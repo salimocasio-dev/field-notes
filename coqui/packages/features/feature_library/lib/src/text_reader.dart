@@ -4,15 +4,15 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_library/src/entry_screen.dart';
+import 'package:feature_library/src/reader_chrome.dart';
 import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reader_page.dart';
 import 'package:feature_library/src/reader_pagination.dart';
+import 'package:feature_library/src/reader_playback.dart';
 import 'package:feature_library/src/reader_settings_sheet.dart';
 import 'package:feature_library/src/reader_word_keeper.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/reading_audio.dart';
-import 'package:feature_library/src/wording.dart';
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -53,11 +53,6 @@ class TextReader extends StatefulWidget {
   State<TextReader> createState() => _TextReaderState();
 }
 
-typedef _WordIndex = ({
-  Map<String, String> exact,
-  Map<String, String> normalized,
-});
-
 class _TextReaderState extends State<TextReader>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   Services get _s => widget.services;
@@ -67,11 +62,30 @@ class _TextReaderState extends State<TextReader>
   );
   late final _audio = ReadingAudio(_s.course);
   late final _meanings = ReaderWordMeanings(_s.course);
-  late final _courseWordIndex = _buildCourseWordIndex();
   late final _wordKeeper = ReaderWordKeeper(
     progress: _s.progress,
     course: _s.course,
     nowMs: _s.clock.nowMs,
+  );
+  late final _playbackController = ReaderPlaybackController(
+    services: _s,
+    audio: _audio,
+    silentPageIdleCapMs: TextReader.silentPageIdleCapMs,
+    isMounted: () => mounted,
+    getDocument: () => _doc,
+    getPages: () => _pages,
+    getPageIndex: () => _pageIndex,
+    isShowingFin: () => _showingFin,
+    isClosing: () => _closing,
+    getSpeed: () => _settings.speed,
+    onStateChanged: ({int? turnToPage, bool clearSelectedWord = false}) {
+      if (!mounted) return;
+      setState(() {
+        if (clearSelectedWord) _selectedWord = null;
+        if (turnToPage != null) _setPageWithTurn(turnToPage);
+      });
+    },
+    onSavePlace: _savePlace,
   );
   late final _settingsStore = _s.storage('leer');
   final _viewportKey = GlobalKey();
@@ -102,21 +116,12 @@ class _TextReaderState extends State<TextReader>
   TextScaler? _lastScaler;
   ReaderSettings? _lastPaginatedSettings;
 
-  int _playback = 0;
-  bool _playing = false;
-  int? _audioStartedAtMs;
-  int? _silentStartedAtMs;
-  int _pendingListenedMs = 0;
-  bool _hasUnsavedEarCredits = false;
-  String? _activeSentenceId;
-  String? _lastSentenceId;
   SelectedWord? _selectedWord;
   bool _missing = false;
   bool _loading = true;
   bool _finished = false;
   bool _showingFin = false;
   bool _closing = false;
-  bool _appPaused = false;
   Future<void> _settingsWrites = Future.value();
   StreamSubscription<void>? _changes;
 
@@ -232,32 +237,18 @@ class _TextReaderState extends State<TextReader>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
-      _appPaused = true;
-      final wasPlaying = _playing || _activeSentenceId != null;
-      _stopNarration();
-      if (wasPlaying && mounted) {
-        setState(() {});
-      }
-    } else if (state == AppLifecycleState.resumed) {
-      _appPaused = false;
-      _beginSilentTiming();
-    }
+    _playbackController.onAppLifecycleChanged(state);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _playback++;
     _paletteController.dispose();
     _aaController.dispose();
     _settingsNotifier.dispose();
     unawaited(_changes?.cancel());
     _changes = null;
-    _flushListeningProgress();
-    unawaited(_s.clips.stop().catchError((Object _) {}));
+    _playbackController.dispose();
     super.dispose();
   }
 
@@ -298,12 +289,16 @@ class _TextReaderState extends State<TextReader>
     _lastPaginatedSettings = _settings;
     _pages = newPages;
 
+    final activeSentenceId = _playbackController.activeSentenceId;
     final activeSentencePage =
-        !_playing || _activeSentenceId == null || newPages.isEmpty
+        !_playbackController.playing ||
+            activeSentenceId == null ||
+            newPages.isEmpty
         ? null
-        : _recordedSentences()
-              .where((e) => e.sentence.id == _activeSentenceId)
-              .firstOrNull;
+        : recordedReaderSentences(
+            doc,
+            newPages,
+          ).where((e) => e.sentence.id == activeSentenceId).firstOrNull;
 
     if (newPages.isEmpty) {
       _pageIndex = 0;
@@ -337,7 +332,7 @@ class _TextReaderState extends State<TextReader>
       if (!mounted) return;
       setState(() {});
       _savePlace();
-      _beginSilentTiming();
+      _playbackController.beginSilentTiming();
     });
   }
 
@@ -391,86 +386,6 @@ class _TextReaderState extends State<TextReader>
         .catchError((Object _) {});
   }
 
-  void _beginSilentTiming() {
-    if (_doc == null ||
-        _pages.isEmpty ||
-        _playing ||
-        _audioStartedAtMs != null ||
-        _showingFin ||
-        _closing ||
-        _appPaused ||
-        _silentStartedAtMs != null) {
-      return;
-    }
-    _silentStartedAtMs = _s.clock.nowMs();
-  }
-
-  void _stopSilentTiming() {
-    final startedAt = _silentStartedAtMs;
-    _silentStartedAtMs = null;
-    if (startedAt == null) return;
-    final elapsedMs = math.min(
-      math.max(0, _s.clock.nowMs() - startedAt),
-      TextReader.silentPageIdleCapMs,
-    );
-    if (elapsedMs > 0) {
-      _pendingListenedMs += elapsedMs;
-    }
-  }
-
-  void _beginAudioTiming() {
-    if (_s.clips.muted) {
-      _audioStartedAtMs = null;
-      return;
-    }
-    _audioStartedAtMs = _s.clock.nowMs();
-  }
-
-  void _stopAudioTiming() {
-    final startedAt = _audioStartedAtMs;
-    _audioStartedAtMs = null;
-    if (startedAt == null || _s.clips.muted) return;
-    final elapsedMs = math.max(0, _s.clock.nowMs() - startedAt);
-    if (elapsedMs > 0) {
-      _pendingListenedMs += elapsedMs;
-    }
-  }
-
-  void _finishAudioTiming(String clipId, {required bool played}) {
-    final startedAt = _audioStartedAtMs;
-    _audioStartedAtMs = null;
-    if (!played || startedAt == null || _s.clips.muted) return;
-    final elapsedMs = math.max(0, _s.clock.nowMs() - startedAt);
-    if (elapsedMs > 0) {
-      _pendingListenedMs += elapsedMs;
-    } else {
-      final clip = _s.course.clip(clipId);
-      if (clip != null && clip.endMs > clip.startMs) {
-        _pendingListenedMs += clip.endMs - clip.startMs;
-      }
-    }
-  }
-
-  void _flushListeningProgress() {
-    _stopSilentTiming();
-    _stopAudioTiming();
-    if (_pendingListenedMs <= 0 && !_hasUnsavedEarCredits) return;
-    final minutes = _pendingListenedMs / 6e4;
-    _pendingListenedMs = 0;
-    _hasUnsavedEarCredits = false;
-    _s.progress.addMinutes(minutes);
-  }
-
-  void _stopNarration({bool clearActive = true}) {
-    _playback++;
-    if (_playing || (clearActive && _activeSentenceId != null)) {
-      _playing = false;
-      if (clearActive) _activeSentenceId = null;
-    }
-    _flushListeningProgress();
-    unawaited(_s.clips.stop().catchError((Object _) {}));
-  }
-
   void _setPageWithTurn(int nextIndex) {
     if (_pages.isEmpty) return;
     final clamped = nextIndex.clamp(0, _pages.length - 1);
@@ -485,15 +400,15 @@ class _TextReaderState extends State<TextReader>
 
   void _turnToPage(int nextIndex) {
     if (_pages.isEmpty) return;
-    _stopNarration();
+    _playbackController.stopNarration();
     setState(() {
       _showingFin = false;
       _selectedWord = null;
-      _activeSentenceId = null;
+      _playbackController.clearActiveSentence();
       _setPageWithTurn(nextIndex);
     });
     _savePlace();
-    _beginSilentTiming();
+    _playbackController.beginSilentTiming();
   }
 
   void _turnForward() {
@@ -511,12 +426,12 @@ class _TextReaderState extends State<TextReader>
       setState(() {
         _showingFin = false;
         _selectedWord = null;
-        _activeSentenceId = null;
+        _playbackController.clearActiveSentence();
         _pageTurnSide = NocheFollowSide.start;
         _pageTurnId++;
       });
       _savePlace();
-      _beginSilentTiming();
+      _playbackController.beginSilentTiming();
       return;
     }
     if (_pageIndex <= 0) return;
@@ -525,12 +440,12 @@ class _TextReaderState extends State<TextReader>
 
   void _enterFinPage() {
     if (_showingFin || _pages.isEmpty) return;
-    _stopNarration();
+    _playbackController.stopNarration();
     setState(() {
       _finished = true;
       _showingFin = true;
       _selectedWord = null;
-      _activeSentenceId = null;
+      _playbackController.clearActiveSentence();
       _pageTurnSide = NocheFollowSide.end;
       _pageTurnId++;
     });
@@ -540,24 +455,24 @@ class _TextReaderState extends State<TextReader>
 
   void _readAgain() {
     if (_pages.isEmpty) return;
-    _stopNarration();
+    _playbackController.stopNarration();
     setState(() {
       _showingFin = false;
       _selectedWord = null;
-      _activeSentenceId = null;
-      _lastSentenceId = null;
+      _playbackController.clearActiveSentence();
+      _playbackController.resetLastSentence();
       _pageTurnSide = NocheFollowSide.start;
       _pageTurnId++;
       _pageIndex = 0;
     });
     _savePlace();
-    _beginSilentTiming();
+    _playbackController.beginSilentTiming();
   }
 
   void _leaveReader(VoidCallback navigate) {
     if (_closing) return;
     _closing = true;
-    _stopNarration();
+    _playbackController.stopNarration();
     _savePlace();
     navigate();
   }
@@ -566,281 +481,6 @@ class _TextReaderState extends State<TextReader>
 
   void _goToLibrary() =>
       _leaveReader(() => _s.nav.go(const TabRoute('library')));
-
-  List<({int firstPage, int lastPage, ReaderSentence sentence})>
-  _recordedSentences() {
-    final doc = _doc;
-    if (doc == null || _pages.isEmpty) return const [];
-    final out = <({int firstPage, int lastPage, ReaderSentence sentence})>[];
-    final byId = <String, int>{};
-    for (final page in _pages) {
-      final chapter = doc.chapters[page.chapterIndex];
-      for (final slice in page.slices) {
-        final paragraph = chapter.paragraphs[slice.paragraphIndex];
-        for (final r in paragraph.sentenceRanges) {
-          if (r.sentence.clipId == null) continue;
-          if (r.end <= slice.charStart || r.start >= slice.charEnd) continue;
-          final existingIndex = byId[r.sentence.id];
-          if (existingIndex == null) {
-            byId[r.sentence.id] = out.length;
-            out.add((
-              firstPage: page.pageIndex,
-              lastPage: page.pageIndex,
-              sentence: r.sentence,
-            ));
-          } else {
-            final prev = out[existingIndex];
-            out[existingIndex] = (
-              firstPage: prev.firstPage,
-              lastPage: math.max(prev.lastPage, page.pageIndex),
-              sentence: prev.sentence,
-            );
-          }
-        }
-      }
-    }
-    return out;
-  }
-
-  static void _addToWordIndex(
-    String word,
-    Language lang,
-    Map<String, String> exact,
-    Map<String, String> normalized,
-  ) {
-    final trimmed = word.trim();
-    if (trimmed.isEmpty) return;
-    exact.putIfAbsent(trimmed.toLowerCase(), () => word);
-    final exactKey = readingExactKey(trimmed, language: lang);
-    if (exactKey.isNotEmpty) {
-      exact.putIfAbsent(exactKey, () => word);
-    }
-    final norm = lang.normalize(trimmed).trim();
-    if (norm.isNotEmpty) {
-      normalized.putIfAbsent(norm, () => word);
-    }
-  }
-
-  _WordIndex _buildCourseWordIndex() {
-    final lang = _s.course.language;
-    final exact = <String, String>{};
-    final normalized = <String, String>{};
-    final catalog = _s.course as Object;
-    final review = catalog is RepasoCatalog ? catalog.repaso : null;
-    for (final word in review?.words ?? const <RepasoWord>[]) {
-      _addToWordIndex(word.word, lang, exact, normalized);
-    }
-    for (final pair in _s.course.pairs) {
-      _addToWordIndex(pair.word, lang, exact, normalized);
-    }
-    for (final item in _s.course.levelItems) {
-      _addToWordIndex(item.word, lang, exact, normalized);
-    }
-    return (exact: exact, normalized: normalized);
-  }
-
-  _WordIndex _progressWordIndex() {
-    final lang = _s.course.language;
-    final exact = <String, String>{};
-    final normalized = <String, String>{};
-    for (final existing in _s.progress.words) {
-      _addToWordIndex(existing.w, lang, exact, normalized);
-    }
-    return (exact: exact, normalized: normalized);
-  }
-
-  String? _resolveFromIndex(String rawToken, _WordIndex index) {
-    final lower = rawToken.toLowerCase();
-    final exactHit = index.exact[lower];
-    if (exactHit != null) return exactHit;
-    final exactKey = readingExactKey(rawToken, language: _s.course.language);
-    if (exactKey.isNotEmpty) {
-      final keyHit = index.exact[exactKey];
-      if (keyHit != null) return keyHit;
-    }
-    final norm = _s.course.language.normalize(rawToken).trim();
-    if (norm.isNotEmpty) {
-      final normHit = index.normalized[norm];
-      if (normHit != null) return normHit;
-    }
-    return null;
-  }
-
-  String? _resolveProgressWord(String rawToken, _WordIndex index) =>
-      _resolveFromIndex(rawToken, index);
-
-  String? _resolveKnownWord(String rawToken, _WordIndex progressIndex) {
-    final audioWord = _audio.word(rawToken)?.word;
-    if (audioWord != null && audioWord.isNotEmpty) return audioWord;
-    final progressWord = _resolveProgressWord(rawToken, progressIndex);
-    if (progressWord != null && progressWord.isNotEmpty) return progressWord;
-    return _resolveFromIndex(rawToken, _courseWordIndex);
-  }
-
-  void _creditWord(String word) {
-    _s.progress.heard(word);
-    _hasUnsavedEarCredits = true;
-  }
-
-  void _creditSentenceWords(ReaderSentence sentence) {
-    final lang = _s.course.language;
-    final index = _progressWordIndex();
-    final keys = <String>{};
-    for (final token in lang.tokens(sentence.text)) {
-      final resolved = _resolveKnownWord(token.text, index);
-      if (resolved != null && resolved.isNotEmpty) keys.add(resolved);
-    }
-    for (final key in keys) {
-      _creditWord(key);
-    }
-  }
-
-  Future<void> _toggleListen() async {
-    if (_doc == null || !_doc!.hasAudio || _showingFin) return;
-    if (_playing) {
-      _playback++;
-      _flushListeningProgress();
-      unawaited(_s.clips.stop().catchError((Object _) {}));
-      setState(() {
-        _playing = false;
-      });
-      _beginSilentTiming();
-      return;
-    }
-
-    final list = _recordedSentences();
-    if (list.isEmpty) return;
-
-    var startIdx = -1;
-    if (_lastSentenceId != null) {
-      final idx = list.indexWhere((e) => e.sentence.id == _lastSentenceId);
-      if (idx >= 0 &&
-          list[idx].firstPage <= _pageIndex &&
-          _pageIndex <= list[idx].lastPage) {
-        startIdx = idx;
-      }
-    }
-    if (startIdx < 0) {
-      startIdx = list.indexWhere((e) => e.lastPage >= _pageIndex);
-    }
-    if (startIdx < 0) startIdx = 0;
-
-    final request = ++_playback;
-    _flushListeningProgress();
-    setState(() {
-      _playing = true;
-      _selectedWord = null;
-    });
-
-    try {
-      await _s.clips.unlock();
-      if (!mounted || request != _playback) return;
-      await _s.clips.stop();
-      if (!mounted || request != _playback) return;
-
-      final sentenceIds = [for (final e in list) e.sentence.id];
-      for (var i = startIdx; i < sentenceIds.length; i++) {
-        if (!mounted || request != _playback) return;
-        final item = _recordedSentences()
-            .where((e) => e.sentence.id == sentenceIds[i])
-            .firstOrNull;
-        if (item == null) continue;
-        setState(() {
-          if (_pages.isNotEmpty &&
-              (_pageIndex < item.firstPage || _pageIndex > item.lastPage)) {
-            _setPageWithTurn(item.firstPage);
-          }
-          _activeSentenceId = item.sentence.id;
-          _lastSentenceId = item.sentence.id;
-        });
-        _savePlace();
-
-        var played = false;
-        try {
-          played = await _playPreparedClip(item.sentence.clipId!, request);
-        } on Object {
-          _audioStartedAtMs = null;
-        }
-        if (!mounted || request != _playback) return;
-        if (played && !_s.clips.muted) {
-          _creditSentenceWords(item.sentence);
-        }
-      }
-    } on Object {
-      // Playback failure must not count as an ear meeting or listening time.
-      _audioStartedAtMs = null;
-    }
-
-    if (!mounted || request != _playback) return;
-    _flushListeningProgress();
-    setState(() {
-      _playing = false;
-      _activeSentenceId = null;
-    });
-    _beginSilentTiming();
-  }
-
-  Future<bool> _playPreparedClip(String clipId, int request) async {
-    final missing = await _s.clips.preload([clipId]);
-    if (!mounted || request != _playback) return false;
-    if (missing.contains(clipId)) return false;
-    _beginAudioTiming();
-    final played = await _s.clips.playAtRate(clipId, rate: _settings.speed);
-    if (!mounted || request != _playback) return false;
-    _finishAudioTiming(clipId, played: played);
-    return played;
-  }
-
-  Future<void> _repeatSentence() async {
-    if (_doc == null || !_doc!.hasAudio || _showingFin) return;
-    final list = _recordedSentences();
-    if (list.isEmpty) return;
-
-    var target = list
-        .where((e) => e.sentence.id == _lastSentenceId)
-        .firstOrNull;
-    target ??= list
-        .where((e) => e.firstPage <= _pageIndex && _pageIndex <= e.lastPage)
-        .firstOrNull;
-    target ??= list.where((e) => e.lastPage >= _pageIndex).firstOrNull;
-    target ??= list.first;
-
-    final request = ++_playback;
-    _flushListeningProgress();
-    setState(() {
-      _playing = true;
-      _selectedWord = null;
-      if (_pageIndex < target!.firstPage || _pageIndex > target.lastPage) {
-        _setPageWithTurn(target.firstPage);
-      }
-      _activeSentenceId = target.sentence.id;
-      _lastSentenceId = target.sentence.id;
-    });
-    _savePlace();
-
-    try {
-      await _s.clips.unlock();
-      if (!mounted || request != _playback) return;
-      await _s.clips.stop();
-      if (!mounted || request != _playback) return;
-      final played = await _playPreparedClip(target.sentence.clipId!, request);
-      if (!mounted || request != _playback) return;
-      if (played && !_s.clips.muted) {
-        _creditSentenceWords(target.sentence);
-      }
-    } on Object {
-      // Ignore playback failures.
-      _audioStartedAtMs = null;
-    }
-
-    if (!mounted || request != _playback) return;
-    _flushListeningProgress();
-    setState(() {
-      _playing = false;
-      _activeSentenceId = null;
-    });
-    _beginSilentTiming();
-  }
 
   Future<void> _handleWordTap(
     int chapterIndex,
@@ -864,10 +504,8 @@ class _TextReaderState extends State<TextReader>
         ? extractReaderSentence(paragraph, charOffset)
         : (sentence: '', opensSentence: false);
 
-    _playback++;
-    _flushListeningProgress();
+    _playbackController.prepareForWordTap();
     setState(() {
-      _playing = false;
       _selectedWord = SelectedWord(
         chapterIndex: chapterIndex,
         paragraphIndex: paragraphIndex,
@@ -882,54 +520,7 @@ class _TextReaderState extends State<TextReader>
       );
     });
 
-    await _playWordClip(wordMatch);
-  }
-
-  Future<void> _replaySelectedWord(SelectedWord selected) async {
-    final clipId = selected.clipId;
-    if (clipId == null) return;
-    _playback++;
-    _flushListeningProgress();
-    setState(() => _playing = false);
-    await _playWordClip((
-      clip: clipId,
-      word:
-          selected.audioWord ??
-          _resolveKnownWord(selected.token, _progressWordIndex()),
-    ));
-  }
-
-  Future<void> _playWordClip(({String clip, String? word})? wordMatch) async {
-    final request = _playback;
-    if (wordMatch == null) {
-      await _s.clips.stop().catchError((Object _) {});
-      if (mounted && request == _playback) {
-        _beginSilentTiming();
-      }
-      return;
-    }
-    var played = false;
-    try {
-      await _s.clips.unlock();
-      if (!mounted || request != _playback) return;
-      await _s.clips.stop();
-      if (!mounted || request != _playback) return;
-      played = await _playPreparedClip(wordMatch.clip, request);
-    } on Object {
-      // Ignore playback failures.
-      _audioStartedAtMs = null;
-    }
-    if (!mounted || request != _playback) return;
-    if (played && !_s.clips.muted) {
-      final word = wordMatch.word;
-      if (word != null && word.isNotEmpty) {
-        _creditWord(word);
-      }
-    }
-    _flushListeningProgress();
-    if (mounted && request == _playback) {
-      _beginSilentTiming();
-    }
+    await _playbackController.playWordClip(wordMatch);
   }
 
   Future<void> _learnSelectedWord(SelectedWord selected) async {
@@ -960,7 +551,7 @@ class _TextReaderState extends State<TextReader>
         NocheA11y.closeSheet,
         courseWords: lang.a11yWords,
       ),
-      builder: (context, close) => _LearnWordMeaningSheet(
+      builder: (context, close) => ReaderLearnWordMeaningSheet(
         onSubmit: (typedMeaning) {
           final added = _wordKeeper.keep(
             word: selected.token,
@@ -1073,46 +664,13 @@ class _TextReaderState extends State<TextReader>
   Future<void> _openChapters() async {
     final doc = _doc;
     if (doc == null || _pages.isEmpty) return;
-    final lang = _s.course.language;
-    final courseDir = lang.direction == LanguageDirection.rtl
-        ? TextDirection.rtl
-        : TextDirection.ltr;
-    final currentChapter = _pages[_pageIndex].chapterIndex;
-    final locale = Locale(lang.code);
-
-    await showNocheSheet<void>(
+    await showReaderChaptersSheet(
       context,
-      title: NocheA11y.label(NocheA11y.chapters, courseWords: lang.a11yWords),
-      closeLabel: NocheA11y.label(
-        NocheA11y.closeSheet,
-        courseWords: lang.a11yWords,
-      ),
-      builder: (context, close) => Directionality(
-        textDirection: courseDir,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < doc.chapters.length; i++)
-              _ChapterRow(
-                chapter: doc.chapters[i],
-                selected: i == currentChapter,
-                language: lang,
-                locale: locale,
-                showTopBorder: i > 0,
-                onPressed: () {
-                  close();
-                  final targetPage = _pages.indexWhere(
-                    (p) => p.chapterIndex == i,
-                  );
-                  if (targetPage >= 0) {
-                    _turnToPage(targetPage);
-                  }
-                },
-              ),
-          ],
-        ),
-      ),
+      doc: doc,
+      pages: _pages,
+      pageIndex: _pageIndex,
+      language: _s.course.language,
+      onSelectPage: _turnToPage,
     );
   }
 
@@ -1156,42 +714,11 @@ class _TextReaderState extends State<TextReader>
         );
 
         if (_missing) {
-          return Directionality(
+          return ReaderMissingView(
+            backButton: backButton,
+            palette: palette,
             textDirection: textDirection,
-            child: Material(
-              color: palette.ground,
-              child: SafeArea(
-                child: Column(
-                  children: [
-                    SizedBox(
-                      height: 56,
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.symmetric(
-                          horizontal: 4,
-                        ),
-                        child: Row(children: [backButton]),
-                      ),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 28,
-                          ),
-                          child: Text(
-                            ReaderTexts.textUnavailable,
-                            textAlign: TextAlign.center,
-                            style: NocheType.body.copyWith(
-                              color: palette.label,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            message: ReaderTexts.textUnavailable,
           );
         }
 
@@ -1379,11 +906,12 @@ class _TextReaderState extends State<TextReader>
                                     distance: NocheMotion.page,
                                     child: SizedBox.expand(
                                       child: _showingFin
-                                          ? _buildFinPage(
-                                              context,
-                                              doc,
-                                              lang,
-                                              palette,
+                                          ? ReaderFinPage(
+                                              doc: doc,
+                                              lang: lang,
+                                              palette: palette,
+                                              onGoToLibrary: _goToLibrary,
+                                              onReadAgain: _readAgain,
                                             )
                                           : ReaderPageView(
                                               document: doc,
@@ -1393,7 +921,8 @@ class _TextReaderState extends State<TextReader>
                                               language: lang,
                                               earIndex: earIndex,
                                               activeSentenceId:
-                                                  _activeSentenceId,
+                                                  _playbackController
+                                                      .activeSentenceId,
                                               selectedWord: selected,
                                               viewportKey: _viewportKey,
                                               onWordTap:
@@ -1417,8 +946,11 @@ class _TextReaderState extends State<TextReader>
                                   settings: _settings,
                                   palette: palette,
                                   language: lang,
-                                  onReplay: (selected) =>
-                                      unawaited(_replaySelectedWord(selected)),
+                                  onReplay: (selected) => unawaited(
+                                    _playbackController.replaySelectedWord(
+                                      selected,
+                                    ),
+                                  ),
                                   keepState: keepState,
                                   onLearnWord: keepState != null
                                       ? () => unawaited(
@@ -1433,558 +965,29 @@ class _TextReaderState extends State<TextReader>
                       },
                     ),
                   ),
-                  _buildFooter(context, doc, lang, palette),
+                  ReaderFooter(
+                    doc: doc,
+                    lang: lang,
+                    palette: palette,
+                    pages: _pages,
+                    pageIndex: _pageIndex,
+                    showingFin: _showingFin,
+                    playing: _playbackController.playing,
+                    speedLabel: _settings.speedLabel,
+                    onTurnBackward: _turnBackward,
+                    onTurnForward: _turnForward,
+                    onRepeatSentence: () =>
+                        unawaited(_playbackController.repeatSentence()),
+                    onToggleListen: () =>
+                        unawaited(_playbackController.toggleListen()),
+                    onCycleSpeed: () => _updateSettings(_settings.cycleSpeed()),
+                  ),
                 ],
               ),
             ),
           ),
         );
       },
-    );
-  }
-
-  Widget _buildFinPage(
-    BuildContext context,
-    ReaderDocument doc,
-    Language lang,
-    ReaderPalette palette,
-  ) {
-    final locale = Locale(lang.code);
-    final textDirection = lang.direction == LanguageDirection.rtl
-        ? TextDirection.rtl
-        : TextDirection.ltr;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Text(
-              LibraryWording.readerFin,
-              key: const Key('reader-fin-title'),
-              textAlign: TextAlign.center,
-              style: NocheType.pageTitle.copyWith(color: palette.heading),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              doc.title,
-              textAlign: TextAlign.center,
-              textDirection: textDirection,
-              locale: locale,
-              style: NocheType.forScript(
-                NocheType.body,
-                lang.script,
-              ).copyWith(color: palette.label),
-            ),
-            const SizedBox(height: 32),
-            NochePrimaryButton(
-              key: const Key('reader-fin-library'),
-              label: LibraryWording.backToLibrary,
-              small: true,
-              onPressed: _goToLibrary,
-            ),
-            const SizedBox(height: 12),
-            Pressable(
-              key: const Key('reader-fin-again'),
-              onPressed: _readAgain,
-              semanticLabel: LibraryWording.readAgain,
-              builder: (context, _) => Container(
-                constraints: const BoxConstraints(minHeight: NocheSize.touch),
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(NocheSize.pillRadius),
-                  border: Border.all(color: palette.rule, width: 1),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    NocheIcon(
-                      NocheIcons.replay,
-                      size: 18,
-                      color: palette.heading,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      LibraryWording.readAgain,
-                      style: NocheType.button.copyWith(color: palette.heading),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFooter(
-    BuildContext context,
-    ReaderDocument doc,
-    Language lang,
-    ReaderPalette palette,
-  ) {
-    final motion = NocheMotion.of(context);
-    final total = math.max(1, _pages.length);
-    final current = _pages.isEmpty ? 1 : _pageIndex + 1;
-    final minLeft = _pages.isEmpty
-        ? 1
-        : _pages[_pageIndex].minutesLeftInChapter;
-    final canGoBack = _showingFin || _pageIndex > 0;
-    final canGoForward = !_showingFin && _pages.isNotEmpty;
-    final isLastPage = _pages.isNotEmpty && _pageIndex >= _pages.length - 1;
-
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Pressable(
-                key: const Key('reader-prev-page'),
-                disc: true,
-                onPressed: canGoBack ? _turnBackward : null,
-                semanticLabel: ReaderTexts.previousPage,
-                builder: (context, _) => Container(
-                  width: NocheSize.touch,
-                  height: NocheSize.touch,
-                  alignment: AlignmentDirectional.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: palette.rule, width: 1),
-                  ),
-                  child: NocheIcon(
-                    NocheIcons.back,
-                    size: 22,
-                    strokeWidth: 2.2,
-                    color: canGoBack ? palette.chromeIcon : palette.rule,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      mainAxisAlignment: _showingFin
-                          ? MainAxisAlignment.start
-                          : MainAxisAlignment.spaceBetween,
-                      children: [
-                        Semantics(
-                          readOnly: true,
-                          label: NocheA11y.label(
-                            NocheA11y.pageProgress,
-                            courseWords: lang.a11yWords,
-                            args: {'current': '$current', 'total': '$total'},
-                          ),
-                          child: ExcludeSemantics(
-                            child: NocheLtr(
-                              child: Text(
-                                '$current / $total',
-                                key: const Key('reader-page-counter'),
-                                style: NocheType.bodySmall.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.label,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (!_showingFin)
-                          Semantics(
-                            readOnly: true,
-                            label: NocheA11y.label(
-                              NocheA11y.minutesRemaining,
-                              courseWords: lang.a11yWords,
-                              args: {'minutes': '$minLeft'},
-                            ),
-                            child: ExcludeSemantics(
-                              child: NocheLtr(
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    NocheIcon(
-                                      NocheIcons.clock,
-                                      size: 14,
-                                      strokeWidth: 2.4,
-                                      color: palette.label,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '$minLeft min',
-                                      style: NocheType.bodySmall.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: palette.label,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TweenAnimationBuilder<double>(
-                      key: ValueKey(
-                        'reader-progress-bar-anim:${_pages.isNotEmpty}',
-                      ),
-                      tween: Tween<double>(
-                        end: _showingFin ? 1.0 : current / total,
-                      ),
-                      duration: motion.reduced ? Duration.zero : motion.move,
-                      curve: motion.travel,
-                      builder: (context, animatedValue, _) => NocheProgressBar(
-                        value: animatedValue,
-                        height: 4,
-                        trackColor: palette.track,
-                        color: palette.label,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Pressable(
-                key: const Key('reader-next-page'),
-                disc: true,
-                onPressed: canGoForward ? _turnForward : null,
-                semanticLabel: isLastPage
-                    ? ReaderTexts.finishBook
-                    : ReaderTexts.nextPage,
-                builder: (context, _) => Container(
-                  width: NocheSize.touch,
-                  height: NocheSize.touch,
-                  alignment: AlignmentDirectional.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: palette.rule, width: 1),
-                  ),
-                  child: Transform.flip(
-                    flipX: true,
-                    child: NocheIcon(
-                      NocheIcons.back,
-                      size: 22,
-                      strokeWidth: 2.2,
-                      color: canGoForward ? palette.chromeIcon : palette.rule,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (doc.hasAudio && !_showingFin) ...[
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Pressable(
-                  disc: true,
-                  onPressed: () => unawaited(_repeatSentence()),
-                  semanticLabel: NocheA11y.label(
-                    NocheA11y.sentenceAgain,
-                    courseWords: lang.a11yWords,
-                  ),
-                  builder: (context, _) => Container(
-                    width: NocheSize.touch,
-                    height: NocheSize.touch,
-                    alignment: AlignmentDirectional.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: palette.rule, width: 1),
-                    ),
-                    child: NocheIcon(
-                      NocheIcons.sentenceAgain,
-                      size: 22,
-                      strokeWidth: 2.2,
-                      color: palette.chromeIcon,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 32),
-                _ReaderPlayDisc(
-                  playing: _playing,
-                  semanticLabel: NocheA11y.label(
-                    _playing ? NocheA11y.pause : NocheA11y.listen,
-                    courseWords: lang.a11yWords,
-                  ),
-                  onPressed: () => unawaited(_toggleListen()),
-                ),
-                const SizedBox(width: 32),
-                Pressable(
-                  disc: true,
-                  onPressed: () => _updateSettings(_settings.cycleSpeed()),
-                  semanticLabel:
-                      '${NocheA11y.label(NocheA11y.speed, courseWords: lang.a11yWords)}: ${_settings.speedLabel}',
-                  builder: (context, _) => Container(
-                    width: NocheSize.touch,
-                    height: NocheSize.touch,
-                    alignment: AlignmentDirectional.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: palette.rule, width: 1),
-                    ),
-                    child: NocheLtr(
-                      child: Text(
-                        _settings.speedLabel,
-                        style: NocheType.bodySmall.copyWith(
-                          fontWeight: FontWeight.w700,
-                          height: 1,
-                          color: palette.chromeIcon,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _LearnWordMeaningSheet extends StatefulWidget {
-  const _LearnWordMeaningSheet({required this.onSubmit});
-
-  final ValueChanged<String> onSubmit;
-
-  @override
-  State<_LearnWordMeaningSheet> createState() => _LearnWordMeaningSheetState();
-}
-
-class _LearnWordMeaningSheetState extends State<_LearnWordMeaningSheet> {
-  final _controller = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final trimmed = _controller.text.trim();
-    if (trimmed.isEmpty) {
-      setState(() => _error = LibraryWording.needMeaning);
-      return;
-    }
-    widget.onSubmit(trimmed);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            key: const Key('reader-learn-meaning-field'),
-            controller: _controller,
-            autofocus: true,
-            cursorColor: NocheColors.next,
-            style: entryFieldStyle(NocheType.body, NocheColors.text),
-            textInputAction: TextInputAction.done,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onSubmitted: (_) => _submit(),
-            decoration: entryDecoration(
-              labelText: LibraryWording.meaningLabel,
-              hintText: LibraryWording.meaningHint,
-            ),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 8),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _error!,
-                key: const Key('reader-learn-meaning-error'),
-                style: NocheType.bodySmall.copyWith(color: NocheColors.text),
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          NochePrimaryButton(
-            key: const Key('reader-learn-meaning-submit'),
-            label: LibraryWording.learnThisWord,
-            small: true,
-            onPressed: _submit,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReaderPlayDisc extends StatelessWidget {
-  const _ReaderPlayDisc({
-    required this.playing,
-    required this.semanticLabel,
-    required this.onPressed,
-  });
-
-  final bool playing;
-  final String semanticLabel;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final motion = NocheMotion.of(context);
-    return Pressable(
-      key: const Key('reader-play-disc'),
-      onPressed: onPressed,
-      semanticLabel: semanticLabel,
-      disc: true,
-      builder: (context, _) => Container(
-        width: NocheSize.disc,
-        height: NocheSize.disc,
-        alignment: AlignmentDirectional.center,
-        decoration: const BoxDecoration(
-          color: NocheColors.next,
-          shape: BoxShape.circle,
-        ),
-        child: Stack(
-          alignment: AlignmentDirectional.center,
-          children: [
-            AnimatedOpacity(
-              key: const Key('reader-play-icon'),
-              opacity: playing ? 0.0 : 1.0,
-              duration: motion.quick,
-              curve: motion.enter,
-              child: const NocheIcon(
-                NocheIcons.play,
-                size: 28,
-                color: NocheColors.onAccent,
-              ),
-            ),
-            AnimatedOpacity(
-              key: const Key('reader-pause-icon'),
-              opacity: playing ? 1.0 : 0.0,
-              duration: motion.quick,
-              curve: motion.enter,
-              child: const NocheIcon(
-                NocheIcons.pause,
-                size: 26,
-                color: NocheColors.onAccent,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ChapterRow extends StatelessWidget {
-  const _ChapterRow({
-    required this.chapter,
-    required this.selected,
-    required this.language,
-    required this.locale,
-    required this.showTopBorder,
-    required this.onPressed,
-  });
-
-  final ReaderChapterDoc chapter;
-  final bool selected;
-  final Language language;
-  final Locale locale;
-  final bool showTopBorder;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final courseDir = language.direction == LanguageDirection.rtl
-        ? TextDirection.rtl
-        : TextDirection.ltr;
-    final hasLabel = chapter.label != null && chapter.label!.trim().isNotEmpty;
-    final labelText = hasLabel
-        ? '${chapter.label} · ${chapter.title}'
-        : chapter.title;
-    return Pressable(
-      onPressed: onPressed,
-      semanticLabel: labelText,
-      selected: selected,
-      builder: (context, _) => Container(
-        constraints: const BoxConstraints(minHeight: 56),
-        padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
-        decoration: showTopBorder
-            ? const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: NocheColors.line, width: 1),
-                ),
-              )
-            : null,
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (hasLabel) ...[
-                    Text(
-                      chapter.label!.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textDirection: courseDir,
-                      locale: locale,
-                      style: NocheType.forScript(
-                        NocheType.label,
-                        language.script,
-                      ).copyWith(color: NocheColors.label),
-                    ),
-                    const SizedBox(height: 2),
-                  ],
-                  Text(
-                    chapter.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textDirection: courseDir,
-                    locale: locale,
-                    style: NocheType.forScript(
-                      NocheType.row,
-                      language.script,
-                    ).copyWith(color: NocheColors.text),
-                  ),
-                ],
-              ),
-            ),
-            if (selected) ...[
-              const SizedBox(width: 12),
-              Container(
-                width: 32,
-                height: 32,
-                alignment: AlignmentDirectional.center,
-                decoration: const BoxDecoration(
-                  color: NocheColors.text,
-                  shape: BoxShape.circle,
-                ),
-                child: const NocheIcon(
-                  NocheIcons.check,
-                  size: 18,
-                  color: NocheColors.ground,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

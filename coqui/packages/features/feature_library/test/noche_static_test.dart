@@ -5,7 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const files = [
     'lib/src/reading_home.dart',
+    'lib/src/library_shelf_widgets.dart',
+    'lib/src/library_story_book_shelves.dart',
+    'lib/src/library_videos_shelf.dart',
     'lib/src/text_reader.dart',
+    'lib/src/reader_playback.dart',
+    'lib/src/reader_chrome.dart',
     'lib/src/reader_model.dart',
     'lib/src/reader_word_keeper.dart',
     'lib/src/reader_pagination.dart',
