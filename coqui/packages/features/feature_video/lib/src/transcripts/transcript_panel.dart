@@ -40,6 +40,7 @@ class TranscriptPanel extends StatefulWidget {
     this.autoFetch = false,
     this.confirmRemove,
     this.controller,
+    this.onCloseCard,
   });
 
   final Services services;
@@ -75,6 +76,10 @@ class TranscriptPanel extends StatefulWidget {
   /// Optional shared controller owned by [VideoScreen] so state survives
   /// orientation changes. When null, [TranscriptPanel] owns its own.
   final TranscriptController? controller;
+
+  /// Optional override when closing the open word card. Defaults to
+  /// [TranscriptController.closeCard].
+  final VoidCallback? onCloseCard;
 
   @override
   State<TranscriptPanel> createState() => _TranscriptPanelState();
@@ -244,16 +249,9 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
 
   void _keep() {
     final button = _keepKey.currentContext?.findRenderObject();
-    final needsFocus = _controller.keepWord(
+    _controller.keepWord(
       buttonHeight: button is RenderBox ? button.size.height : 0,
     );
-    if (needsFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_controller.askingMeaning) return;
-        _controller.meaningFocus.requestFocus();
-        _revealCard();
-      });
-    }
   }
 
   @override
@@ -317,7 +315,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                   keepButtonKey: _keepKey,
                   meaningController: _controller.meaning,
                   meaningFocusNode: _controller.meaningFocus,
-                  onClose: _controller.closeCard,
+                  onClose: widget.onCloseCard ?? _controller.closeCard,
                   onKeep: _keep,
                   onMeaningChanged: (_) => _controller.clearMeaningMissing(),
                 ),

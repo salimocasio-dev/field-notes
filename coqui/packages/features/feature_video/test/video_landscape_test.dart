@@ -600,4 +600,229 @@ void main() {
       await close(t);
     },
   );
+
+  testWidgets(
+    'rotating upright with open word card preserves playback resumption',
+    (t) async {
+      await seed();
+      final p = await open(t, size: const Size(844, 390));
+      p.at = 2.0;
+      p.report(const VideoPlayback(state: VideoPlayState.playing));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+
+      await t.tap(find.byKey(const Key('transcript-word-0-3')));
+      await t.pump();
+      expect(p.commands, contains('pause'));
+      p.report(const VideoPlayback(state: VideoPlayState.paused));
+      await t.pump();
+      p.commands.clear();
+
+      // Rotate to upright 390x844 with the card still open.
+      t.view.physicalSize = const Size(390, 844);
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const Key('video-scroll')), findsOneWidget);
+      expect(find.byKey(const Key('transcript-card')), findsOneWidget);
+
+      await t.ensureVisible(find.byKey(const Key('transcript-card-close')));
+      await t.tap(find.byKey(const Key('transcript-card-close')));
+      await t.pump();
+
+      expect(find.byKey(const Key('transcript-card')), findsNothing);
+      expect(p.commands, contains('play'));
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'trailing playing event before pause preserves word-card resume; manual resume clears it',
+    (t) async {
+      await seed();
+      final p = await open(t);
+      p.at = 2.0;
+      p.report(const VideoPlayback(state: VideoPlayState.playing));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+
+      await t.tap(find.byKey(const Key('transcript-word-0-3')));
+      await t.pump();
+      expect(p.commands, contains('pause'));
+
+      // Player emits one trailing playing event before pause takes effect.
+      p.report(const VideoPlayback(state: VideoPlayState.playing));
+      await t.pump();
+      p.report(const VideoPlayback(state: VideoPlayState.paused));
+      await t.pump();
+      p.commands.clear();
+
+      await t.tap(find.byKey(const Key('transcript-card-close')));
+      await t.pump();
+      expect(p.commands, contains('play'));
+
+      // Manual resume in YouTube's player after pause clears auto-resume.
+      p.report(const VideoPlayback(state: VideoPlayState.playing));
+      await t.pump();
+      await t.tap(find.byKey(const Key('transcript-word-0-3')));
+      await t.pump();
+      p.report(const VideoPlayback(state: VideoPlayState.paused));
+      await t.pump();
+      p.report(const VideoPlayback(state: VideoPlayState.playing));
+      await t.pump();
+      p.commands.clear();
+
+      await t.tap(find.byKey(const Key('transcript-card-close')));
+      await t.pump();
+      expect(p.commands, isNot(contains('play')));
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'tapping a word while buffering pauses and closing word card resumes playback',
+    (t) async {
+      await seed();
+      final p = await open(t);
+      p.at = 2.0;
+      p.report(const VideoPlayback(state: VideoPlayState.buffering));
+      await t.pump();
+      await t.pump();
+
+      await t.tap(find.byKey(const Key('transcript-word-0-3')));
+      await t.pump();
+      expect(p.commands, contains('pause'));
+      p.report(const VideoPlayback(state: VideoPlayState.paused));
+      await t.pump();
+      p.commands.clear();
+
+      await t.tap(find.byKey(const Key('transcript-card-close')));
+      await t.pump();
+      expect(find.byKey(const Key('transcript-card')), findsNothing);
+      expect(p.commands, contains('play'));
+      await close(t);
+    },
+  );
+
+  testWidgets(
+    'sideways subtitle import, editor with keyboard inset, replace, and remove at 844x390',
+    (t) async {
+      final p = await open(t, size: const Size(844, 390), auto: false);
+      await t.pump();
+
+      final playerFinder = find.byKey(const Key('video-player'));
+      final stripFinder = find.byKey(const Key('video-landscape-strip'));
+      final panelFinder = find.byKey(const Key('video-landscape-panel'));
+
+      expect(
+        find.descendant(
+          of: stripFinder,
+          matching: find.text(VideoWording.noTranscript),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: stripFinder,
+          matching: find.text(VideoWording.haveYourOwn),
+        ),
+        findsOneWidget,
+      );
+      final addFinder = find.byKey(const Key('transcript-add'));
+      expect(
+        find.descendant(of: stripFinder, matching: addFinder),
+        findsOneWidget,
+      );
+
+      // Tap Add here -> TranscriptEditor opens in side panel, never over player.
+      await t.tap(addFinder);
+      await t.pumpAndSettle();
+
+      final editorField = find.byKey(const Key('transcript-text'));
+      expect(
+        find.descendant(of: panelFinder, matching: editorField),
+        findsOneWidget,
+      );
+      expect(t.getRect(editorField).overlaps(t.getRect(playerFinder)), isFalse);
+
+      // Keyboard open at 844x390 has zero overflow.
+      t.view.viewInsets = const FakeViewPadding(bottom: 180);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      t.view.viewInsets = FakeViewPadding.zero;
+      await t.pumpAndSettle();
+
+      await t.enterText(
+        editorField,
+        'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nHola mundo\n',
+      );
+      await t.pump();
+      await t.ensureVisible(find.byKey(const Key('transcript-save')));
+      await t.tap(find.byKey(const Key('transcript-save')));
+      await t.pumpAndSettle();
+
+      p.at = 2.0;
+      p.report(const VideoPlayback(state: VideoPlayState.playing));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+
+      expect(
+        find.descendant(of: stripFinder, matching: find.text('0:01')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: stripFinder, matching: find.text('Hola ')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panelFinder,
+          matching: find.text(VideoWording.replaceSubtitles),
+        ),
+        findsOneWidget,
+      );
+      final removeFinder = find.byKey(const Key('transcript-remove'));
+      expect(
+        find.descendant(of: panelFinder, matching: removeFinder),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+
+      // Tap Remove subtitles -> RemoveSubtitlesSheet opens in side panel.
+      await t.tap(removeFinder);
+      await t.pumpAndSettle();
+
+      final sheetFinder = find.byKey(const Key('transcript-remove-sheet'));
+      expect(
+        find.descendant(of: panelFinder, matching: sheetFinder),
+        findsOneWidget,
+      );
+      expect(t.getRect(sheetFinder).overlaps(t.getRect(playerFinder)), isFalse);
+      expect(t.takeException(), isNull);
+
+      // Confirm removal -> returns to empty strip with Add here.
+      await t.ensureVisible(find.byKey(const Key('transcript-remove-confirm')));
+      await t.tap(find.byKey(const Key('transcript-remove-confirm')));
+      await t.pumpAndSettle();
+
+      expect(sheetFinder, findsNothing);
+      expect(
+        find.descendant(
+          of: stripFinder,
+          matching: find.text(VideoWording.noTranscript),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: stripFinder,
+          matching: find.byKey(const Key('transcript-add')),
+        ),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+
+      p.report(const VideoPlayback(state: VideoPlayState.paused));
+      await close(t);
+    },
+  );
 }

@@ -12,18 +12,14 @@ import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/keep_word.dart';
 import 'package:feature_video/src/transcripts/transcript_chrome.dart';
 import 'package:feature_video/src/transcripts/transcript_controller.dart';
+import 'package:feature_video/src/transcripts/transcript_editor.dart';
 import 'package:feature_video/src/transcripts/transcript_word_card.dart';
+import 'package:feature_video/src/video_landscape_controls.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The player's smallest side, in points (YouTube's rule for embeds).
 const double minPlayerSide = 200;
-
-const _forwardChevronIcon = NocheIconData(
-  [NocheIconShape('M9 5l7 7-7 7')],
-  strokeWidth: 2.6,
-  matchTextDirection: true,
-);
 
 /// Geometry for the sideways video layout.
 @immutable
@@ -104,6 +100,10 @@ class VideoLandscapeLayout extends StatefulWidget {
     required this.onCloseCard,
     required this.onReplayLine,
     required this.onGenerate,
+    required this.confirmingRemove,
+    required this.onRequestRemoveSubtitles,
+    required this.onConfirmRemoveSubtitles,
+    required this.onCancelRemoveSubtitles,
   });
 
   final VideoSidewaysMetrics metrics;
@@ -135,6 +135,10 @@ class VideoLandscapeLayout extends StatefulWidget {
   final VoidCallback onCloseCard;
   final ValueChanged<double> onReplayLine;
   final VoidCallback onGenerate;
+  final bool confirmingRemove;
+  final VoidCallback onRequestRemoveSubtitles;
+  final VoidCallback onConfirmRemoveSubtitles;
+  final VoidCallback onCancelRemoveSubtitles;
 
   @override
   State<VideoLandscapeLayout> createState() => _VideoLandscapeLayoutState();
@@ -344,14 +348,24 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
               borderColor: NocheColors.line,
               onPressed: widget.onGenerate,
             ),
+          _buildAddHereInline(transcript),
         ],
       );
     } else if (autoState == TranscriptAutoState.capReached) {
-      content = Text(
-        VideoWording.generateCapReached,
-        key: const Key('transcript-generate-cap'),
-        textAlign: TextAlign.center,
-        style: NocheType.bodySmall.copyWith(color: NocheColors.text),
+      content = Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
+        runSpacing: 6,
+        children: [
+          Text(
+            VideoWording.generateCapReached,
+            key: const Key('transcript-generate-cap'),
+            textAlign: TextAlign.center,
+            style: NocheType.bodySmall.copyWith(color: NocheColors.text),
+          ),
+          _buildAddHereInline(transcript),
+        ],
       );
     } else {
       content = Wrap(
@@ -373,6 +387,7 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
               borderColor: NocheColors.line,
               onPressed: widget.onGenerate,
             ),
+          _buildAddHereInline(transcript),
         ],
       );
     }
@@ -384,6 +399,53 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
       child: Center(child: SingleChildScrollView(child: content)),
     );
   }
+
+  Widget _buildAddHereInline(TranscriptController transcript) => Wrap(
+    alignment: WrapAlignment.center,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 2,
+    children: [
+      Text(
+        VideoWording.haveYourOwn,
+        style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+      ),
+      _buildQuietLink(
+        key: const Key('transcript-add'),
+        label: VideoWording.addHere,
+        onPressed: transcript.startEditing,
+        horizontalPadding: 6,
+      ),
+    ],
+  );
+
+  Widget _buildQuietLink({
+    required Key key,
+    required String label,
+    required VoidCallback onPressed,
+    double horizontalPadding = 0,
+  }) => Pressable(
+    key: key,
+    semanticLabel: label,
+    onPressed: onPressed,
+    builder: (context, _) => Container(
+      constraints: const BoxConstraints(minHeight: 44),
+      padding: horizontalPadding > 0
+          ? EdgeInsetsDirectional.symmetric(horizontal: horizontalPadding)
+          : null,
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          label,
+          style: NocheType.bodySmall.copyWith(
+            color: NocheColors.text,
+            fontWeight: FontWeight.w600,
+            decoration: TextDecoration.underline,
+            decorationColor: NocheColors.text,
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _buildStripWord({
     required int displayIdx,
@@ -539,6 +601,33 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
 
   Widget _buildBodyColumn(BuildContext context) {
     final transcript = widget.transcript;
+    if (widget.confirmingRemove) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RemoveSubtitlesSheet(
+            inline: true,
+            onConfirm: widget.onConfirmRemoveSubtitles,
+            onCancel: widget.onCancelRemoveSubtitles,
+          ),
+        ],
+      );
+    }
+    if (transcript.editing) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TranscriptEditor(
+            controller: transcript.field,
+            note: transcript.editorNote,
+            canLoadFile: transcript.services.filePicker != null,
+            onLoadFile: () => unawaited(transcript.loadFile()),
+            onCancel: transcript.cancelEditing,
+            onSave: () => unawaited(transcript.commit(transcript.field.text)),
+          ),
+        ],
+      );
+    }
     final card = transcript.card;
     if (card != null) {
       return Column(
@@ -569,7 +658,7 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
           ),
           const SizedBox(height: 12),
           const Spacer(),
-          _SidewaysPlayButton(
+          SidewaysPlayButton(
             playing: widget.playing,
             onPressed: widget.onPlayOrPause,
           ),
@@ -649,14 +738,33 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
             ),
           ),
         ],
+        if (transcript.userRaw != null && transcript.cues.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              _buildQuietLink(
+                key: const Key('transcript-add'),
+                label: VideoWording.replaceSubtitles,
+                onPressed: transcript.startEditing,
+              ),
+              _buildQuietLink(
+                key: const Key('transcript-remove'),
+                label: VideoWording.removeSubtitles,
+                onPressed: widget.onRequestRemoveSubtitles,
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
         const Spacer(),
-        _SidewaysPlayButton(
+        SidewaysPlayButton(
           playing: widget.playing,
           onPressed: widget.onPlayOrPause,
         ),
         const SizedBox(height: 10),
-        _SidewaysControlsBar(
+        SidewaysControlsBar(
           rate: widget.rate,
           loop: widget.loop,
           videoSaved: widget.videoSaved,
@@ -670,7 +778,7 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
           Row(
             children: [
               Expanded(
-                child: _SidewaysQueueButton(
+                child: SidewaysQueueButton(
                   key: const Key('video-prev'),
                   label: VideoWording.previous,
                   leadingIcon: NocheIcons.back,
@@ -681,10 +789,10 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _SidewaysQueueButton(
+                child: SidewaysQueueButton(
                   key: const Key('video-next'),
                   label: VideoWording.next,
-                  trailingIcon: _forwardChevronIcon,
+                  trailingIcon: forwardChevronIcon,
                   enabled:
                       widget.currentIndex >= 0 &&
                       widget.currentIndex < p.items.length - 1,
@@ -696,255 +804,6 @@ class _VideoLandscapeLayoutState extends State<VideoLandscapeLayout> {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _SidewaysPlayButton extends StatelessWidget {
-  const _SidewaysPlayButton({required this.playing, required this.onPressed});
-
-  final bool playing;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = playing ? VideoWording.pause : VideoWording.play;
-    return Pressable(
-      key: const Key('video-play'),
-      semanticLabel: label,
-      onPressed: onPressed,
-      builder: (context, _) => Container(
-        width: double.infinity,
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 20,
-          vertical: 12,
-        ),
-        decoration: BoxDecoration(
-          color: NocheColors.next,
-          borderRadius: BorderRadius.circular(26),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            NocheIcon(
-              playing ? NocheIcons.pause : NocheIcons.videoPlay,
-              size: 20,
-              color: NocheColors.onAccent,
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: NocheType.rowTitle.copyWith(color: NocheColors.onAccent),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SidewaysControlsBar extends StatelessWidget {
-  const _SidewaysControlsBar({
-    required this.rate,
-    required this.loop,
-    required this.videoSaved,
-    required this.onBack5,
-    required this.onNextSpeed,
-    required this.onToggleLoop,
-    required this.onToggleSaveVideo,
-  });
-
-  final double rate;
-  final bool loop;
-  final bool videoSaved;
-  final VoidCallback onBack5;
-  final VoidCallback onNextSpeed;
-  final VoidCallback onToggleLoop;
-  final VoidCallback onToggleSaveVideo;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    label: VideoWording.playback,
-    child: Container(
-      key: const Key('video-controls'),
-      constraints: const BoxConstraints(minHeight: NocheSize.playBarHeight),
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: NocheColors.lessonPanel,
-        border: Border.all(color: NocheColors.lessonLine),
-        borderRadius: BorderRadius.circular(NocheSize.playBarRadius),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _SidewaysControlButton(
-              key: const Key('video-back5'),
-              label: VideoWording.back5,
-              onPressed: onBack5,
-              top: const NocheIcon(
-                NocheIcons.sentenceAgain,
-                size: 22,
-                color: NocheColors.text,
-              ),
-            ),
-          ),
-          Expanded(
-            child: _SidewaysControlButton(
-              key: const Key('video-speed'),
-              label: VideoWording.speed,
-              semanticLabel: VideoWording.speedNow(rate),
-              onPressed: onNextSpeed,
-              top: SizedBox(
-                height: 22,
-                child: Center(
-                  child: Text(
-                    VideoWording.rate(rate),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: NocheType.rowTitle.copyWith(color: NocheColors.text),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: _SidewaysControlButton(
-              key: const Key('video-loop'),
-              label: VideoWording.loop,
-              selected: loop,
-              onPressed: onToggleLoop,
-              top: NocheIcon(
-                NocheIcons.loop,
-                size: 22,
-                color: loop ? NocheColors.next : NocheColors.text,
-              ),
-            ),
-          ),
-          Expanded(
-            child: _SidewaysControlButton(
-              key: const Key('video-save'),
-              label: videoSaved ? VideoWording.savedLabel : VideoWording.save,
-              selected: videoSaved,
-              onPressed: onToggleSaveVideo,
-              top: NocheIcon(
-                NocheIcons.bookmark,
-                size: 20,
-                color: videoSaved ? NocheColors.next : NocheColors.text,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _SidewaysControlButton extends StatelessWidget {
-  const _SidewaysControlButton({
-    super.key,
-    required this.label,
-    required this.top,
-    required this.onPressed,
-    this.semanticLabel,
-    this.selected,
-  });
-
-  final String label;
-  final Widget top;
-  final VoidCallback onPressed;
-  final String? semanticLabel;
-  final bool? selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final on = selected ?? false;
-    return Pressable(
-      onPressed: onPressed,
-      semanticLabel: semanticLabel ?? label,
-      selected: selected,
-      builder: (context, _) => Container(
-        constraints: const BoxConstraints(minHeight: 60),
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 2,
-          vertical: 6,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            top,
-            const SizedBox(height: 4),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NocheType.tabLabel.copyWith(
-                color: on ? NocheColors.next : NocheColors.text,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SidewaysQueueButton extends StatelessWidget {
-  const _SidewaysQueueButton({
-    super.key,
-    required this.label,
-    required this.enabled,
-    required this.onPressed,
-    this.leadingIcon,
-    this.trailingIcon,
-  });
-
-  final String label;
-  final bool enabled;
-  final VoidCallback onPressed;
-  final NocheIconData? leadingIcon;
-  final NocheIconData? trailingIcon;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = enabled ? NocheColors.text : NocheColors.label;
-    return Pressable(
-      onPressed: enabled ? onPressed : null,
-      semanticLabel: label,
-      builder: (context, _) => Container(
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          border: Border.all(color: NocheColors.lessonLine),
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (leadingIcon != null) ...[
-              NocheIcon(leadingIcon!, size: 16, color: fg),
-              const SizedBox(width: 4),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: NocheType.button.copyWith(color: fg),
-              ),
-            ),
-            if (trailingIcon != null) ...[
-              const SizedBox(width: 4),
-              NocheIcon(trailingIcon!, size: 16, color: fg),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

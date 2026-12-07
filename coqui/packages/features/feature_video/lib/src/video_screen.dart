@@ -136,6 +136,7 @@ class _VideoScreenState extends State<VideoScreen> {
   Timer? _tick;
   late final TranscriptController _transcript;
   bool _wasPlayingBeforeWord = false;
+  bool _pendingWordPause = false;
 
   VideoPlayback _now = const VideoPlayback();
   final _position = ValueNotifier<double>(0);
@@ -242,6 +243,7 @@ class _VideoScreenState extends State<VideoScreen> {
         oldWidget.enablePending != widget.enablePending;
     if (videoChanged) {
       _wasPlayingBeforeWord = false;
+      _pendingWordPause = false;
       _cancelPendingRemove();
       _playlistHandoffs[_s.nav] = null;
       final rate = _now.rate;
@@ -418,6 +420,7 @@ class _VideoScreenState extends State<VideoScreen> {
 
   void _retryPlayer() {
     _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     unawaited(_sub?.cancel());
     _sub = null;
     _tick?.cancel();
@@ -471,8 +474,13 @@ class _VideoScreenState extends State<VideoScreen> {
       rate: p.state == VideoPlayState.playing ? p.rate : wasRate,
       endedDuration: p.state == VideoPlayState.ended ? p.duration : null,
     );
-    if (p.state == VideoPlayState.playing) {
+    if (p.state != VideoPlayState.playing &&
+        p.state != VideoPlayState.buffering) {
+      _pendingWordPause = false;
+    } else if (p.state == VideoPlayState.playing && !_pendingWordPause) {
       _wasPlayingBeforeWord = false;
+    }
+    if (p.state == VideoPlayState.playing) {
       _tick ??= Timer.periodic(
         const Duration(seconds: 15), // non-motion
         (_) {
@@ -563,6 +571,8 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   void _seekFromTranscript(double seconds) {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     _seekCount++;
     _position.value = seconds;
     _emitPlaybackSample(
@@ -645,6 +655,8 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   Future<void> _back5() async {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     final at = await _player.currentSeconds();
     if (!mounted) return;
     final target = math.max(0.0, at - 5);
@@ -675,6 +687,8 @@ class _VideoScreenState extends State<VideoScreen> {
   );
 
   void _playOrPause() {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     if (_now.state == VideoPlayState.playing) {
       unawaited(_player.pause());
     } else {
@@ -685,18 +699,19 @@ class _VideoScreenState extends State<VideoScreen> {
   void _toggleLoop() => setState(() => _loop = !_loop);
 
   void _selectWordInLandscape(TranscriptOpenCard card) {
-    if (_now.state == VideoPlayState.playing) {
+    if (_now.state == VideoPlayState.playing ||
+        _now.state == VideoPlayState.buffering) {
       _wasPlayingBeforeWord = true;
-      unawaited(_player.pause());
-    } else if (_now.state == VideoPlayState.buffering) {
+      _pendingWordPause = true;
       unawaited(_player.pause());
     }
     _transcript.showCard(card);
   }
 
-  void _closeWordInLandscape() {
+  void _closeWordCard() {
     final resume = _wasPlayingBeforeWord;
     _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     _transcript.closeCard();
     if (resume) {
       unawaited(_player.play());
@@ -704,11 +719,11 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   void _playOrPauseInLandscape() {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     if (_now.state == VideoPlayState.playing) {
-      _wasPlayingBeforeWord = false;
       unawaited(_player.pause());
     } else {
-      _wasPlayingBeforeWord = false;
       if (_transcript.card != null) {
         _transcript.closeCard();
       }
@@ -718,6 +733,7 @@ class _VideoScreenState extends State<VideoScreen> {
 
   void _replayLineInLandscape(double seconds) {
     _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     if (_transcript.card != null) {
       _transcript.closeCard();
     }
@@ -776,13 +792,6 @@ class _VideoScreenState extends State<VideoScreen> {
               box.maxHeight,
             );
             if (sideways != null) {
-              if (_removeCompleter != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted && _removeCompleter != null) {
-                    _finishRemovePrompt(false);
-                  }
-                });
-              }
               final playerBox = buildPlayerBox(
                 sideways.playerWidth,
                 sideways.playerHeight,
@@ -816,9 +825,17 @@ class _VideoScreenState extends State<VideoScreen> {
                   onRetry: _retryPlayer,
                   onSelectIndex: _goTo,
                   onSelectWord: _selectWordInLandscape,
-                  onCloseCard: _closeWordInLandscape,
+                  onCloseCard: _closeWordCard,
                   onReplayLine: _replayLineInLandscape,
                   onGenerate: () => unawaited(_transcript.generate()),
+                  confirmingRemove: _removeCompleter != null,
+                  onRequestRemoveSubtitles: () => unawaited(
+                    _transcript.requestRemove(
+                      confirmRemove: _confirmRemoveSubtitles,
+                    ),
+                  ),
+                  onConfirmRemoveSubtitles: () => _finishRemovePrompt(true),
+                  onCancelRemoveSubtitles: () => _finishRemovePrompt(false),
                 ),
               );
             }
@@ -899,6 +916,7 @@ class _VideoScreenState extends State<VideoScreen> {
                   autoEnabled: widget.enableAutoTranscripts,
                   autoFetch: widget.autoFetchTranscript,
                   confirmRemove: _confirmRemoveSubtitles,
+                  onCloseCard: _closeWordCard,
                 ),
                 if (!canPin && _removeCompleter != null)
                   Padding(
