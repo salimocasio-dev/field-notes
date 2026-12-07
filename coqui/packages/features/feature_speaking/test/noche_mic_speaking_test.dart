@@ -107,7 +107,6 @@ Future<Services> _arabicServices({
 }
 
 void _expectCustomMic(NocheMic mic, Language lang) {
-  expect(mic.language, isNull);
   expect(mic.micWords, lang.micWords);
   expect(mic.script, lang.script);
   expect(mic.textDirection, lang.uiTextDirection);

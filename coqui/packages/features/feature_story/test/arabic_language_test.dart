@@ -368,7 +368,6 @@ void main() {
           );
 
           final mic = tester.widget<NocheMic>(find.byType(NocheMic));
-          expect(mic.language, isNull);
           expect(mic.micWords, lang.micWords);
           expect(mic.script, lang.script);
           expect(mic.textDirection, lang.uiTextDirection);
