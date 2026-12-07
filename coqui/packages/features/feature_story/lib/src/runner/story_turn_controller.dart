@@ -476,7 +476,7 @@ class StoryTurnController {
     }
     final turn = speech.listen(
       locale: course.language.recognitionLocale,
-      limit: Duration(milliseconds: (6000 / _fast).floor()),
+      limit: Duration(milliseconds: (6000 / _fast).floor()), // non-motion
       maxAlternatives: 5,
     );
     HAB.rec = turn;
