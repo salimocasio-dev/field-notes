@@ -1,4 +1,4 @@
-/// Reads the course, stories, review sets, books and the clip list. Pure Dart.
+/// Reads the course, stories, review sets, books, clips and dictionary. Pure Dart.
 ///
 /// [ContentCatalog] is the `CourseCatalog` of page 12, section 2, over a [FetchText] the shell gives it.
 library;
@@ -13,6 +13,8 @@ export 'package:coqui_content/src/level_check_loader.dart'
         LevelCheckValidationIssue,
         LoadedLevelCheck,
         LoadedStageExam;
+export 'package:coqui_content/src/offline_dictionary.dart'
+    show OfflineDictionary;
 export 'package:coqui_content/src/split_story.dart'
     show
         ParsedWordTable,
