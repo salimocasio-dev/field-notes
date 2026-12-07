@@ -119,7 +119,7 @@ extension _RepasoGameAreas on RepasoScreenState {
     final s = session;
     return _Area(
       Directionality(
-        textDirection: _lang.textDirection,
+        textDirection: _lang.uiTextDirection,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -171,7 +171,7 @@ extension _RepasoGameAreas on RepasoScreenState {
       it.word,
       promptStyle,
       innerW,
-      textDirection: _lang.textDirection,
+      textDirection: _lang.uiTextDirection,
     );
     // the badge of a word he added, above the word
     final badgeH = snap.added
@@ -191,8 +191,8 @@ extension _RepasoGameAreas on RepasoScreenState {
     final promptWord = Text(
       it.word,
       textAlign: TextAlign.center,
-      textDirection: _lang.textDirection,
-      locale: _lang.locale,
+      textDirection: _lang.uiTextDirection,
+      locale: _lang.uiLocale,
       style: promptStyle,
     );
     Duration delayFor(int idx) =>
@@ -277,7 +277,7 @@ extension _RepasoGameAreas on RepasoScreenState {
     double tileWidth(String word) {
       final tp = TextPainter(
         text: TextSpan(text: word, style: tileStyle),
-        textDirection: _lang.textDirection,
+        textDirection: _lang.uiTextDirection,
         textScaler: scaler,
       )..layout();
       final w = tp.width + 2 * (16 + nocheLessonBorder);
@@ -307,7 +307,7 @@ extension _RepasoGameAreas on RepasoScreenState {
         text: 'x',
         style: _courseStyle(RepasoScreenState._tileTextStyle),
       ),
-      textDirection: _lang.textDirection,
+      textDirection: _lang.uiTextDirection,
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     final h = tp.height + 24;
@@ -351,7 +351,7 @@ extension _RepasoGameAreas on RepasoScreenState {
     );
     return _Area(
       Directionality(
-        textDirection: _lang.textDirection,
+        textDirection: _lang.uiTextDirection,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -394,7 +394,7 @@ extension _RepasoGameAreas on RepasoScreenState {
     final s = session;
     return _Area(
       Directionality(
-        textDirection: _lang.textDirection,
+        textDirection: _lang.uiTextDirection,
         child: Column(
           children: [
             for (var i = 0; i < snap.speakers.length; i++) ...[
@@ -546,7 +546,7 @@ extension _RepasoGameAreas on RepasoScreenState {
       it.word,
       pillStyle,
       pillTextMaxW,
-      textDirection: _lang.textDirection,
+      textDirection: _lang.uiTextDirection,
     );
     final pillW = pillTextSize.width + 2 * (pillPadX + pillBorder);
     final pillH = pillTextSize.height + 2 * (pillPadY + pillBorder);
@@ -564,7 +564,7 @@ extension _RepasoGameAreas on RepasoScreenState {
                 it.line.text,
                 _courseStyle(RepasoScreenState._saySentenceStyle),
                 innerW,
-                textDirection: _lang.textDirection,
+                textDirection: _lang.uiTextDirection,
               );
     final cardH = 2 * (16 + nocheLessonBorder) + calloutH + sentenceH;
     final micState = switch (snap.mic) {
@@ -635,8 +635,8 @@ extension _RepasoGameAreas on RepasoScreenState {
                       ),
                       child: Text(
                         it.word,
-                        textDirection: _lang.textDirection,
-                        locale: _lang.locale,
+                        textDirection: _lang.uiTextDirection,
+                        locale: _lang.uiLocale,
                         style: pillStyle,
                       ),
                     ),
@@ -658,9 +658,13 @@ extension _RepasoGameAreas on RepasoScreenState {
             ),
           ),
           const SizedBox(height: 24),
-          NocheMic(
+          NocheMic.custom(
             state: micState,
-            language: _lang,
+            micWords: _lang.micWords,
+            script: _lang.script,
+            textDirection: _lang.uiTextDirection,
+            locale: _lang.uiLocale,
+            a11yWords: _lang.a11yWords,
             level: micLevel,
             onPressed: snap.mic == MicState.ready ? s.pressMic : null,
             compactLabel: true,
