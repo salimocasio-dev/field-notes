@@ -34,6 +34,9 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
 
   final Map<String, Future<GraphClip?>> _loading = {};
 
+  /// Bumped by [stop]; a [play] whose load finishes in a later epoch does not start.
+  int _stopEpoch = 0;
+
   @override
   Future<void> unlock() async {
     onUnlock?.call();
@@ -91,7 +94,11 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     if (!rate.isFinite || rate <= 0) {
       throw ArgumentError.value(rate, 'rate', 'must be finite and positive');
     }
-    if (core.clips[clipId] == null && await load(clipId) == null) return false;
+    final epoch = _stopEpoch;
+    if (core.clips[clipId] == null) {
+      if (await load(clipId) == null) return false;
+      if (epoch != _stopEpoch) return false;
+    }
     return core.playClip(clipId, limit: limit, rate: rate);
   }
 
@@ -128,7 +135,11 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   @override
   set muted(bool m) => core.muted = m;
 
-  /// Every clip playing stops and gives false (juego.js: hush). Tones already made and the rain go on.
+  /// Every clip playing stops and gives false (juego.js: hush). A [play] still loading when stop is
+  /// called gives false and never starts. Tones already made and the rain go on.
   @override
-  Future<void> stop() async => core.hush();
+  Future<void> stop() async {
+    _stopEpoch++;
+    core.hush();
+  }
 }

@@ -95,6 +95,9 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   final Map<String, File> _files = {};
   final Map<String, Future<File?>> _loading = {};
   final Set<_Playing> _live = {};
+
+  /// Bumped by [stop]; a [play] whose load finishes in a later epoch does not start.
+  int _stopEpoch = 0;
   late final Directory _dir = cacheDir('clips');
 
   @override
@@ -154,10 +157,12 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     if (!rate.isFinite || rate <= 0) {
       throw ArgumentError.value(rate, 'rate', 'must be finite and positive');
     }
+    final epoch = _stopEpoch;
     final info = clipInfo(clipId);
     if (info == null) return false;
     final file = await _load(clipId);
     if (file == null) return false;
+    if (epoch != _stopEpoch) return false;
     final p = _pool.take();
     final playing = _Playing(p);
     _live.add(playing);
@@ -232,8 +237,11 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     }
   }
 
+  /// Every clip playing ends with false. A [play] still loading its file when stop is called gives
+  /// false and never starts (no pooled player is taken).
   @override
   Future<void> stop() async {
+    _stopEpoch++;
     for (final l in [..._live]) {
       l.end(false);
     }
