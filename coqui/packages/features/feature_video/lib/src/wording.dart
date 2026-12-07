@@ -42,6 +42,7 @@ abstract final class VideoWording {
       'You can still paste or load a .srt or .vtt file.';
   static const tryAgain = 'Try again';
   static const closeCard = 'Close';
+  static const playLineAgain = 'Play this line again';
   static const noMeaning = 'No meaning for this word in the course yet.';
   static const keepWord = 'Learn this word';
   static const inRepaso = 'In Repaso.';
