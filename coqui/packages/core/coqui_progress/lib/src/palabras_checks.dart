@@ -1,13 +1,43 @@
-part of 'palabras_store.dart';
+import 'dart:collection';
 
-extension _PalabrasChecks on PalabrasStore {
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_progress/src/check_records.dart';
+import 'package:coqui_progress/src/js.dart';
+
+/// Reads and updates recorded checks and the learner's CEFR level.
+class PalabrasChecks {
+  PalabrasChecks(
+    this._db,
+    this._clock, {
+    required this._placementStage,
+    required this._readStageExams,
+  });
+
+  final Map<String, dynamic> _db;
+  final Clock _clock;
+  final CheckLevel? Function() _placementStage;
+  final List<StageExamResult> Function() _readStageExams;
+
+  /// Ordered CEFR levels from lowest (`'A1'`) to highest (`'C2'`).
+  static const List<String> cefrLevels = <String>[
+    'A1',
+    'A2',
+    'B1',
+    'B2',
+    'C1',
+    'C2',
+  ];
+
+  /// Default CEFR level for a learner who has not yet unlocked a higher level.
+  static const String defaultCefrLevel = 'A1';
+
   static String? _normalizeCefr(Object? value) {
     if (value is! String) return null;
     final upper = value.trim().toUpperCase();
-    return PalabrasStore.cefrLevels.contains(upper) ? upper : null;
+    return cefrLevels.contains(upper) ? upper : null;
   }
 
-  static int _cefrRank(String cefr) => PalabrasStore.cefrLevels.indexOf(cefr);
+  static int _cefrRank(String cefr) => cefrLevels.indexOf(cefr);
 
   static String _higherCefr(String a, String b) =>
       _cefrRank(b) > _cefrRank(a) ? b : a;
@@ -17,13 +47,13 @@ extension _PalabrasChecks on PalabrasStore {
       .stageCode;
 
   String _derivedCheckCefr() {
-    if (_db['checks'] is! Map) return PalabrasStore.defaultCefrLevel;
-    var level = PalabrasStore.defaultCefrLevel;
-    final placement = checkPlacementStage;
+    if (_db['checks'] is! Map) return defaultCefrLevel;
+    var level = defaultCefrLevel;
+    final placement = _placementStage();
     if (placement != null) {
       level = _higherCefr(level, placement.stageCode);
     }
-    for (final exam in stageExamResults) {
+    for (final exam in _readStageExams()) {
       if (exam.passed) {
         level = _higherCefr(level, _nextStageAfter(exam.stage));
       }
@@ -31,11 +61,11 @@ extension _PalabrasChecks on PalabrasStore {
     return level;
   }
 
-  String _storedCefr() {
+  String storedCefr() {
     final nivel = _db['nivel'];
-    var level = PalabrasStore.defaultCefrLevel;
+    var level = defaultCefrLevel;
     if (nivel is Map) {
-      level = _normalizeCefr(nivel['cefr']) ?? PalabrasStore.defaultCefrLevel;
+      level = _normalizeCefr(nivel['cefr']) ?? defaultCefrLevel;
       if (jsTruthy(nivel['a1Done'])) {
         level = _higherCefr(level, 'A2');
       }
@@ -43,7 +73,7 @@ extension _PalabrasChecks on PalabrasStore {
     return _higherCefr(level, _derivedCheckCefr());
   }
 
-  Map<String, dynamic> _ensureNivelCefr() {
+  Map<String, dynamic> ensureNivelCefr() {
     final existing = _db['nivel'];
     final Map<String, dynamic> nivel;
     if (existing is Map<String, dynamic>) {
@@ -53,28 +83,62 @@ extension _PalabrasChecks on PalabrasStore {
     } else {
       nivel = <String, dynamic>{};
     }
-    nivel['cefr'] = _storedCefr();
+    nivel['cefr'] = storedCefr();
     _db['nivel'] = nivel;
     return nivel;
   }
 
-  bool get _a1Done => _cefrRank(_storedCefr()) >= _cefrRank('A2');
+  bool get a1Done => _cefrRank(storedCefr()) >= _cefrRank('A2');
 
-  void _markA1Done() {
-    final targetCefr = _higherCefr(_storedCefr(), 'A2');
+  bool markA1Done() {
+    final targetCefr = _higherCefr(storedCefr(), 'A2');
     final existing = _db['nivel'];
     if (existing is Map<String, dynamic> &&
         jsTruthy(existing['a1Done']) &&
         existing['cefr'] == targetCefr) {
-      return;
+      return false;
     }
-    final nivel = _ensureNivelCefr();
+    final nivel = ensureNivelCefr();
     nivel['cefr'] = targetCefr;
     if (!jsTruthy(nivel['a1Done'])) {
-      final t = _now();
+      final t = _clock.nowMs();
       nivel['a1Done'] = t == 0 ? 1 : t;
     }
-    _save();
+    return true;
+  }
+
+  /// Writes the placement record while retaining any existing level fields.
+  void recordPresumedLevel({
+    required int at,
+    required List<Object?> log,
+    required int storyCount,
+    required String? cefr,
+    required bool legacyLevel,
+  }) {
+    final existingNivel = _db['nivel'];
+    final String? resolvedCefr;
+    if (legacyLevel) {
+      resolvedCefr = (cefr != null && cefr.isNotEmpty) ? cefr : null;
+    } else {
+      final existingCefr = storedCefr();
+      final requestedCefr = _normalizeCefr(cefr) ?? defaultCefrLevel;
+      resolvedCefr = _higherCefr(existingCefr, requestedCefr);
+    }
+    final nextNivel = <String, dynamic>{
+      't': at,
+      'log': [...log],
+      'historias': storyCount,
+      'cefr': ?resolvedCefr,
+    };
+    if (!legacyLevel && existingNivel is Map) {
+      for (final entry in existingNivel.entries) {
+        final key = entry.key;
+        if (key is String && !nextNivel.containsKey(key)) {
+          nextNivel[key] = entry.value;
+        }
+      }
+    }
+    _db['nivel'] = nextNivel;
   }
 
   // ---- CheckProgressStore (db.checks) ---------------------------------------------------------
@@ -100,7 +164,7 @@ extension _PalabrasChecks on PalabrasStore {
     return sub;
   }
 
-  bool _removeInProgressKey(CheckSkill skill) {
+  bool clearSkillCheckInProgress(CheckSkill skill) {
     final checks = _db['checks'];
     if (checks is! Map) return false;
     final inProgress = checks['inProgress'];
@@ -127,7 +191,7 @@ extension _PalabrasChecks on PalabrasStore {
     return true;
   }
 
-  Map<CheckSkill, SkillCheckResult> get _skillCheckResults {
+  Map<CheckSkill, SkillCheckResult> get skillCheckResults {
     final skills = checkSubMap(_db['checks'], 'skills');
     if (skills == null) return const {};
     final results = <CheckSkill, SkillCheckResult>{};
@@ -145,7 +209,7 @@ extension _PalabrasChecks on PalabrasStore {
     return Map<CheckSkill, SkillCheckResult>.unmodifiable(results);
   }
 
-  SkillCheckResult? _skillCheckResult(CheckSkill skill) {
+  SkillCheckResult? skillCheckResult(CheckSkill skill) {
     final skills = checkSubMap(_db['checks'], 'skills');
     if (skills == null) return null;
     return decodeForSkill(
@@ -156,8 +220,10 @@ extension _PalabrasChecks on PalabrasStore {
     );
   }
 
-  void _saveSkillCheckResult(SkillCheckResult result) {
-    final existing = skillCheckResult(result.skill);
+  bool updateSkillCheckResult(
+    SkillCheckResult result,
+    SkillCheckResult? existing,
+  ) {
     final kept = keepBetterSkillResult(existing, result);
     final skillChanged = existing == null || kept != existing;
     if (skillChanged) {
@@ -165,26 +231,24 @@ extension _PalabrasChecks on PalabrasStore {
       skills[result.skill.name] = kept.toJson();
     }
 
-    final clearedInProgress = _removeInProgressKey(result.skill);
+    final clearedInProgress = clearSkillCheckInProgress(result.skill);
 
     var cefrChanged = false;
-    final placement = checkPlacementStage;
+    final placement = _placementStage();
     if (placement != null) {
-      final targetCefr = _higherCefr(_storedCefr(), placement.stageCode);
+      final targetCefr = _higherCefr(storedCefr(), placement.stageCode);
       final currentNivel = _db['nivel'];
       final currentCefr = currentNivel is Map ? currentNivel['cefr'] : null;
       if (currentCefr != targetCefr) {
-        _ensureNivelCefr()['cefr'] = targetCefr;
+        ensureNivelCefr()['cefr'] = targetCefr;
         cefrChanged = true;
       }
     }
 
-    if (skillChanged || clearedInProgress || cefrChanged) {
-      _save();
-    }
+    return skillChanged || clearedInProgress || cefrChanged;
   }
 
-  SkillCheckInProgress? _skillCheckInProgress(CheckSkill skill) {
+  SkillCheckInProgress? skillCheckInProgress(CheckSkill skill) {
     final inProgress = checkSubMap(_db['checks'], 'inProgress');
     if (inProgress == null) return null;
     return decodeForSkill(
@@ -195,19 +259,12 @@ extension _PalabrasChecks on PalabrasStore {
     );
   }
 
-  void _saveSkillCheckInProgress(SkillCheckInProgress progress) {
+  void writeSkillCheckInProgress(SkillCheckInProgress progress) {
     final inProgress = _ensureChecksSubMap('inProgress');
     inProgress[progress.skill.name] = progress.toJson();
-    _save();
   }
 
-  void _clearSkillCheckInProgress(CheckSkill skill) {
-    if (_removeInProgressKey(skill)) {
-      _save();
-    }
-  }
-
-  List<StageExamResult> get _stageExamResults {
+  List<StageExamResult> get stageExamResults {
     final results = <StageExamResult>[
       for (final item in stageExamEntries(_db['checks']))
         ?decodeStageExam(item),
@@ -215,9 +272,9 @@ extension _PalabrasChecks on PalabrasStore {
     return List<StageExamResult>.unmodifiable(results);
   }
 
-  StageExamResult? _latestStageExamResult(CheckLevel stage) {
+  StageExamResult? latestStageExamResult(CheckLevel stage) {
     StageExamResult? latest;
-    for (final result in stageExamResults) {
+    for (final result in _readStageExams()) {
       if (result.stage != stage) continue;
       if (latest == null || result.completedAtMs >= latest.completedAtMs) {
         latest = result;
@@ -226,10 +283,10 @@ extension _PalabrasChecks on PalabrasStore {
     return latest;
   }
 
-  bool _stageExamPassed(CheckLevel stage) =>
-      stageExamResults.any((r) => r.stage == stage && r.passed);
+  bool stageExamPassed(CheckLevel stage) =>
+      _readStageExams().any((r) => r.stage == stage && r.passed);
 
-  void _saveStageExamResult(StageExamResult result) {
+  void addStageExamResult(StageExamResult result) {
     final checks = _ensureChecksMap();
     final existing = checks['stageExams'];
     final stageExams = existing is List
@@ -237,25 +294,14 @@ extension _PalabrasChecks on PalabrasStore {
         : <Object?>[];
     stageExams.add(result.toJson());
     checks['stageExams'] = stageExams;
-
-    final savesBefore = _saveCount;
-    if (result.passed) {
-      if (result.stage == CheckLevel.a1) {
-        markA1Done();
-      } else {
-        final targetCefr = _higherCefr(
-          _storedCefr(),
-          _nextStageAfter(result.stage),
-        );
-        _ensureNivelCefr()['cefr'] = targetCefr;
-      }
-    }
-    if (_saveCount == savesBefore) {
-      _save();
-    }
   }
 
-  Map<String, dynamic>? get _levelResult {
+  void advanceAfterStageExam(CheckLevel stage) {
+    final targetCefr = _higherCefr(storedCefr(), _nextStageAfter(stage));
+    ensureNivelCefr()['cefr'] = targetCefr;
+  }
+
+  Map<String, dynamic>? get levelResult {
     final n = _db['nivel'];
     if (!jsTruthy(n) || n is! Map<String, dynamic>) return null;
     final log = n['log'];
