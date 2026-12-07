@@ -126,6 +126,7 @@ class _VideoScreenState extends State<VideoScreen> {
   bool _savingVideo = false;
   bool _savingPlaylist = false;
   String? _saveFeedback;
+  Completer<bool>? _removeCompleter;
   StreamSubscription<VideoPlayback>? _sub;
   Timer? _tick;
 
@@ -202,6 +203,7 @@ class _VideoScreenState extends State<VideoScreen> {
         oldWidget.playlists != widget.playlists ||
         oldWidget.enablePending != widget.enablePending;
     if (videoChanged) {
+      _cancelPendingRemove();
       _playlistHandoffs[_s.nav] = null;
       final rate = _now.rate;
       _flush();
@@ -499,6 +501,7 @@ class _VideoScreenState extends State<VideoScreen> {
 
   @override
   void dispose() {
+    _cancelPendingRemove();
     _tick?.cancel();
     _poll?.cancel();
     _position.dispose();
@@ -507,6 +510,33 @@ class _VideoScreenState extends State<VideoScreen> {
     _flush();
     unawaited(_player.close());
     super.dispose();
+  }
+
+  void _cancelPendingRemove() {
+    final pending = _removeCompleter;
+    _removeCompleter = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(false);
+    }
+  }
+
+  Future<bool> _confirmRemoveSubtitles() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_removeCompleter != null && !_removeCompleter!.isCompleted) {
+      return false;
+    }
+    final completer = Completer<bool>();
+    setState(() => _removeCompleter = completer);
+    return completer.future;
+  }
+
+  void _finishRemovePrompt(bool confirmed) {
+    final completer = _removeCompleter;
+    _removeCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(confirmed);
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _back5() async {
@@ -619,7 +649,22 @@ class _VideoScreenState extends State<VideoScreen> {
                   provider: widget.autoTranscriptProvider,
                   autoEnabled: widget.enableAutoTranscripts,
                   autoFetch: widget.autoFetchTranscript,
+                  confirmRemove: _confirmRemoveSubtitles,
                 ),
+                if (!canPin && _removeCompleter != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      16,
+                      12,
+                      16,
+                      0,
+                    ),
+                    child: RemoveSubtitlesSheet(
+                      inline: true,
+                      onConfirm: () => _finishRemovePrompt(true),
+                      onCancel: () => _finishRemovePrompt(false),
+                    ),
+                  ),
                 _info(),
                 if (_playlist != null) _queue(_playlist!),
                 const SizedBox(height: 16),
@@ -627,44 +672,78 @@ class _VideoScreenState extends State<VideoScreen> {
                 const SizedBox(height: 24),
               ],
             );
+            final scrollView = CustomScrollView(
+              key: const Key('video-scroll'),
+              slivers: canPin
+                  ? [
+                      SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _PinnedPlayerHeaderDelegate(
+                          height: headerHeight + playerHeight,
+                          child: ColoredBox(
+                            color: NocheColors.lessonGround,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [_header(), playerBox],
+                            ),
+                          ),
+                        ),
+                      ),
+                      SliverToBoxAdapter(child: scrollableBody),
+                    ]
+                  : [
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_header(), playerBox, scrollableBody],
+                        ),
+                      ),
+                    ],
+            );
             return Center(
               child: SizedBox(
                 width: width,
                 child: Padding(
                   padding: EdgeInsetsDirectional.only(bottom: keyboard),
-                  child: CustomScrollView(
-                    key: const Key('video-scroll'),
-                    slivers: canPin
-                        ? [
-                            SliverPersistentHeader(
-                              pinned: true,
-                              delegate: _PinnedPlayerHeaderDelegate(
-                                height: headerHeight + playerHeight,
-                                child: ColoredBox(
-                                  color: NocheColors.lessonGround,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [_header(), playerBox],
-                                  ),
+                  child: canPin
+                      ? Stack(
+                          children: [
+                            scrollView,
+                            if (_removeCompleter != null)
+                              PositionedDirectional(
+                                top: headerHeight + playerHeight,
+                                start: 0,
+                                end: 0,
+                                bottom: 0,
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: GestureDetector(
+                                        key: const Key(
+                                          'transcript-remove-scrim',
+                                        ),
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => _finishRemovePrompt(false),
+                                        child: const ColoredBox(
+                                          color: NocheColors.scrim,
+                                        ),
+                                      ),
+                                    ),
+                                    Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: RemoveSubtitlesSheet(
+                                        onConfirm: () =>
+                                            _finishRemovePrompt(true),
+                                        onCancel: () =>
+                                            _finishRemovePrompt(false),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                            SliverToBoxAdapter(child: scrollableBody),
-                          ]
-                        : [
-                            SliverToBoxAdapter(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _header(),
-                                  playerBox,
-                                  scrollableBody,
-                                ],
-                              ),
-                            ),
                           ],
-                  ),
+                        )
+                      : scrollView,
                 ),
               ),
             );

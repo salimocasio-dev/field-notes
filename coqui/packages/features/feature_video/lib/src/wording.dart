@@ -20,6 +20,9 @@ abstract final class VideoWording {
   static const addSubtitles = 'Add subtitles';
   static const replaceSubtitles = 'Replace subtitles';
   static const removeSubtitles = 'Remove subtitles';
+  static const removeSubtitlesTitle = 'Remove subtitles?';
+  static const removeSubtitlesBody =
+      'The text under this video goes away. Words you chose to learn stay in Repaso.';
   static const cancel = 'Cancel';
   static const loadFile = 'Load file';
   static const subtitlesLabel = 'Subtitles text';
@@ -27,8 +30,9 @@ abstract final class VideoWording {
   static const noSubtitlesFound =
       'No subtitles found in that text. Paste a .srt or .vtt track.';
   static const fileUnreadable = 'That file could not be read.';
-  static const noTranscript =
-      'No subtitles for this video yet. Add a .srt or .vtt track to read along.';
+  static const noTranscript = 'No subtitles for this video yet.';
+  static const haveYourOwn = 'Have your own?';
+  static const addHere = 'Add here';
   static const generateSubtitles = 'Generate subtitles';
   static const generatingSubtitles = 'Making subtitles…';
   static const generateFailed =

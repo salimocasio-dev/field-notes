@@ -65,7 +65,6 @@ class VideoModule implements FeatureModule {
         playlistId: playlistId,
         personalUseTranscripts: personalUseTranscripts,
         autoTranscriptProvider: provider,
-        autoFetchTranscript: provider != null,
       );
     }(),
     _ => null,

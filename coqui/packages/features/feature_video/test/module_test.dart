@@ -88,7 +88,7 @@ void main() {
       onVideo.autoTranscriptProvider,
       isA<YouTubeCaptionTranscriptProvider>(),
     );
-    expect(onVideo.autoFetchTranscript, isTrue);
+    expect(onVideo.autoFetchTranscript, isFalse);
     expect(onVideo.personalUseTranscripts, isTrue);
     expect(onHub.personalUseTranscripts, isTrue);
 
@@ -121,7 +121,7 @@ void main() {
           ? isA<YouTubeCaptionTranscriptProvider>()
           : isNull,
     );
-    expect(defaultVideo.autoFetchTranscript, kPersonalUseTranscripts);
+    expect(defaultVideo.autoFetchTranscript, isFalse);
   });
 
   test('answers nothing else', () {
