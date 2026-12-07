@@ -132,6 +132,25 @@ extension _TownRoomPlayWorld on TownRoomPlayController {
 
     final isAmbientEntry =
         reaction.eventKind == TownRoomPlayEventKind.roomEntered;
+    if (deferSpeechWordMarks) {
+      TownSpokenBeat? spoken;
+      if (reaction.lineKey != null) {
+        spoken = _speak(
+          lineKey: reaction.lineKey,
+          speakerNpcId:
+              reaction.speakerNpcId ??
+              reaction.actorNpcId ??
+              script.companionNpcId,
+          provesWordIds: reaction.provesWordIds,
+          markWords: !isAmbientEntry,
+          trace: trace,
+        );
+      }
+      if (spoken == null && !isAmbientEntry) {
+        _markWordsMet(reaction.provesWordIds);
+      }
+      return;
+    }
     if (!isAmbientEntry) {
       _markWordsMet(reaction.provesWordIds);
     }
