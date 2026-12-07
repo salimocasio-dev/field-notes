@@ -254,7 +254,7 @@ extension _StoryRunnerSpeech on StoryRunner {
     Duration? limit;
     if (HAB.guard) {
       final i = course.clip(id)!;
-      limit = Duration(milliseconds: i.endMs - i.startMs + 1000);
+      limit = Duration(milliseconds: i.endMs - i.startMs + 1000); // non-motion
     }
     clips.play(id, limit: limit).then(end, onError: (Object _) => end(false));
     return c.future;
