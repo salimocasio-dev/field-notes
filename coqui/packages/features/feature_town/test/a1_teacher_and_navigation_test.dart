@@ -900,6 +900,90 @@ void main() {
     );
 
     testWidgets(
+      'cheer then intro: an unrecorded intro clip shows the fallback word, not the full sentence',
+      (tester) async {
+        _setPhoneView(tester);
+        final progress = FakeProgressStore();
+        final room = esPack.rooms['family_house_living']!;
+        // The people in the room are met already, so Mamá starts with a prop.
+        for (final id in const [
+          'item_mom',
+          'item_dad',
+          'item_brother',
+          'item_sister',
+          'item_baby',
+          'item_family',
+        ]) {
+          TownA1Layer.recordWordMetInProgress(progress, id);
+        }
+        final firstItem = TownA1Teacher.nextUnmetRoomItem(
+          pack: esPack,
+          layout: room,
+          progress: progress,
+          avoidDoorwayOverlap: true,
+        )!;
+        final introRuleClips = {
+          for (final r in esPack.dialogueRules)
+            if (r.criteria['event'] == 'intro' &&
+                r.clipId != null &&
+                r.clipId!.isNotEmpty)
+              r.clipId!,
+        };
+        final clips = _UnrecordedRuleClipPlayer(unrecordedIds: introRuleClips);
+        await tester.pumpWidget(
+          _phoneHarness(
+            screen: TownRoomScreen(
+              services: makeRoomServices(
+                engine: FakeTownEngine(
+                  initialState: _a1Snapshot(roomId: 'family_house_living'),
+                ),
+                pack: esPack,
+                clips: clips,
+                progress: progress,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              worldSprites: world,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+
+        // Mamá introduces the first prop; tapping that prop cheers, then
+        // introduces the next one.
+        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        clips.played.clear();
+        await tapScenePixel(
+          tester,
+          0,
+          0,
+          area: room.touchAreas
+              .firstWhere((ta) => ta.itemId == firstItem.id)
+              .id,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+
+        final nextId = state.activeGuidanceBeat?.targetItemId;
+        expect(nextId, isNotNull);
+        expect(nextId, isNot(firstItem.id));
+        final nextItem = esPack.items[nextId]!;
+        final label = TownA1Teacher.spokenItemLabel(nextItem);
+        expect(clips.played.last, nextItem.forms['clipId']);
+        expect(state.activeGuidanceBeat?.text, label);
+        expect(state.companionPokeText, label);
+      },
+    );
+
+    testWidgets(
       'Mode 4 in need destination room starts due review for item_bread when all kitchen items are met',
       (tester) async {
         _setPhoneView(tester);

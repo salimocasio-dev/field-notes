@@ -199,6 +199,29 @@ void main() {
     expect(channel.current, isNull);
   });
 
+  test('a beat onStart runs before the channel onBeatStart', () async {
+    final order = <String>[];
+    final ordered = RoomAudioChannel(
+      clips: clips,
+      unrecordedClipIds: unrecorded,
+      gap: const Duration(milliseconds: 1),
+      onBeatStart: (beat, clipId, fallback) => order.add('beat-start'),
+      onWordsProven: (ids) => order.add('words'),
+    );
+    unawaited(
+      ordered.say([
+        RoomBeat(
+          clipId: 'c1',
+          provesWordIds: const ['w1'],
+          onStart: () => order.add('on-start'),
+        ),
+      ]),
+    );
+    await settle();
+    expect(order, ['on-start', 'beat-start', 'words']);
+    ordered.dispose();
+  });
+
   test('onStart runs when the beat becomes current', () async {
     final seen = <String>[];
     unawaited(

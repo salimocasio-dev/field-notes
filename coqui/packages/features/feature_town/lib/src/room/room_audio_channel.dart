@@ -102,8 +102,10 @@ final class RoomAudioChannel extends ChangeNotifier {
       _current = beat;
       _currentClipId = clipId;
       notifyListeners();
-      onBeatStart?.call(beat, clipId, usingFallback);
+      // The beat's own UI swap first, so a fallback caption set from
+      // onBeatStart is never overwritten by it.
       beat.onStart?.call();
+      onBeatStart?.call(beat, clipId, usingFallback);
       if (beat.provesWordIds.isNotEmpty) {
         onWordsProven?.call(beat.provesWordIds);
       }
