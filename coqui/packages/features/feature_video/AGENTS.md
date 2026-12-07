@@ -44,7 +44,7 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 - Cost-approval rule: changing the paid transcription backend, raising the `$5` testing cap, or turning auto-transcripts back on after a cost-related disable requires Salim's explicit yes on cost.
 - Zero API keys or live HTTP calls live in `feature_video`; network calls go through the injectable `ScribeTranscriptTransport` seam to a server-side proxy configured at build time (`COQUI_SCRIBE_PROXY_URL`).
 - Audio sources are restricted to learner-imported local audio/video files or creator-licensed non-YouTube HTTPS URLs (`ScribeAudioSource`), never YouTube captions or IFrame audio.
-- When a subtitle line finishes playing continuously, each course word in it is recorded as heard in ProgressStore once per line per viewing (ProgressStore.heard + flush), with nothing shown on the video screen; seeking past a line does not count it. Watching earns no points.
+- When a subtitle line finishes playing continuously, each course word in it is recorded as heard in ProgressStore once per line per viewing (ProgressStore.heard + flush), with nothing shown on the video screen; seeking past a line does not count it. A transcript earns no points or streaks.
 
 ## Rules for the player
 

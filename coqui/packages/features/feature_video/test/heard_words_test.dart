@@ -430,6 +430,170 @@ void main() {
       step(7.5, rate: 1.25);
       expect(progress.word('corre')?.oida, 1);
     });
+
+    test('seeking within an unfinished cue discards prior coverage across all seek paths and keeps counted cues', () {
+      const cues = [
+        Cue(
+          start: Duration(seconds: 0),
+          end: Duration(milliseconds: 800),
+          text: 'El perro',
+        ),
+        Cue(
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 11),
+          text: 'La casa grande',
+        ),
+      ];
+
+      // Path 1: explicit seek: true within unfinished cue (1..6, seek 10.9, play 10.9..11.0).
+      tracker.reset(cues);
+      tracker.record(sample(0.0));
+      step(0.5);
+      step(1.0);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      for (var sec = 1.5; sec <= 6.0; sec += 0.5) {
+        step(sec);
+      }
+      tracker.record(sample(10.9, seek: true));
+      step(11.0, advanceMs: 100);
+      expect(progress.word('casa'), isNull);
+      expect(progress.word('grande'), isNull);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      // Seeking back to replay cue 0 does not double-count.
+      tracker.record(sample(0.0, seek: true));
+      step(0.5);
+      step(1.0);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      // Path 2: discontinuity jump while playing (6.0 -> 10.9 in 500ms).
+      clock = FakeClock();
+      progress = _FlushableFakeProgressStore(clock: clock);
+      tracker = SubtitleHeardTracker(course: course, progress: progress);
+      seq = 0;
+      tracker.reset(cues);
+      tracker.record(sample(0.0));
+      step(0.5);
+      step(1.0);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      for (var sec = 1.5; sec <= 6.0; sec += 0.5) {
+        step(sec);
+      }
+      step(10.9, advanceMs: 500);
+      step(11.0, advanceMs: 100);
+      expect(progress.word('casa'), isNull);
+      expect(progress.word('grande'), isNull);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      // Jumping back to cue 0 does not double-count.
+      step(0.0, advanceMs: 500);
+      step(0.5);
+      step(1.0);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      // Path 3: pause at 6.0, seek while paused to 10.9, resume and play 10.9..11.0.
+      clock = FakeClock();
+      progress = _FlushableFakeProgressStore(clock: clock);
+      tracker = SubtitleHeardTracker(course: course, progress: progress);
+      seq = 0;
+      tracker.reset(cues);
+      tracker.record(sample(0.0));
+      step(0.5);
+      step(1.0);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      for (var sec = 1.5; sec <= 6.0; sec += 0.5) {
+        step(sec);
+      }
+      step(6.0, advanceMs: 100, playing: false, closing: true);
+      clock.advance(const Duration(seconds: 2));
+      tracker.record(sample(10.9, playing: false));
+      clock.advance(const Duration(milliseconds: 500));
+      tracker.record(sample(10.9, playing: true));
+      step(11.0, advanceMs: 100);
+      expect(progress.word('casa'), isNull);
+      expect(progress.word('grande'), isNull);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+
+      // Pausing, seeking back to 0.0 while paused, and replaying cue 0 does not double-count.
+      step(11.0, advanceMs: 100, playing: false, closing: true);
+      clock.advance(const Duration(seconds: 1));
+      tracker.record(sample(0.0, playing: true));
+      step(0.5);
+      step(1.0);
+      expect(progress.word('perro')?.oida, 1);
+      expect(progress.flushes, 1);
+    });
+
+    test(
+      'ordinary pause/resume mid-long-cue preserves coverage and counts once',
+      () {
+        tracker.reset(const [
+          Cue(
+            start: Duration(seconds: 1),
+            end: Duration(seconds: 11),
+            text: 'La casa grande',
+          ),
+        ]);
+
+        tracker.record(sample(1.0));
+        for (var sec = 1.5; sec <= 6.0; sec += 0.5) {
+          step(sec);
+        }
+        step(6.0, advanceMs: 100, playing: false, closing: true);
+        clock.advance(const Duration(seconds: 10));
+        tracker.record(sample(6.0, playing: true));
+        for (var sec = 6.5; sec <= 11.0; sec += 0.5) {
+          step(sec);
+        }
+
+        expect(progress.word('casa')?.oida, 1);
+        expect(progress.word('grande')?.oida, 1);
+        expect(progress.flushes, 1);
+      },
+    );
+
+    test('setCues resets played spans when cues were already non-empty', () {
+      tracker.reset(const [
+        Cue(
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 11),
+          text: 'La casa',
+        ),
+      ]);
+
+      tracker.record(sample(1.0));
+      for (var sec = 1.5; sec <= 7.0; sec += 0.5) {
+        step(sec);
+      }
+
+      // Replacing non-empty cues resets played spans, so playing only 7..11
+      // (40% < 50%) cannot reuse the prior 1..7 coverage.
+      tracker.setCues(const [
+        Cue(
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 11),
+          text: 'El perro',
+        ),
+      ]);
+      for (var sec = 7.5; sec <= 11.0; sec += 0.5) {
+        step(sec);
+      }
+
+      expect(progress.word('perro'), isNull);
+      expect(progress.word('casa'), isNull);
+      expect(progress.flushes, 0);
+    });
   });
 
   group('VideoScreen heard words', () {
@@ -716,6 +880,62 @@ void main() {
         await t.pump();
 
         await playSteps(t, p, 0.5, 3.5);
+        expect(progress.word('casa')?.oida, 1);
+        expect(progress.word('grande')?.oida, 1);
+        expect(progress.flushes, 1);
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'buffering -> playing transition mid-cue preserves coverage and counts once',
+      (t) async {
+        const longCueSrt =
+            '1\n00:00:01,000 --> 00:00:11,000\nLa casa es grande\n';
+        final p = await open(t, srt: longCueSrt);
+
+        await playSteps(t, p, 1.0, 6.0);
+        expect(progress.words, isEmpty);
+
+        // Player buffers mid-cue at 6.0s, then resumes playing at 6.0s.
+        p.report(const VideoPlayback(state: VideoPlayState.buffering));
+        await t.pump();
+        clock.advance(const Duration(seconds: 3));
+        await t.pump(const Duration(seconds: 3));
+
+        await playSteps(t, p, 6.0, 11.0);
+        expect(progress.word('casa')?.oida, 1);
+        expect(progress.word('grande')?.oida, 1);
+        expect(progress.flushes, 1);
+        await close(t);
+      },
+    );
+
+    testWidgets(
+      'mid-cue rate change 1.0x -> 1.25x finishes and counts the cue cleanly',
+      (t) async {
+        const cueSrt = '1\n00:00:01,000 --> 00:00:04,000\nLa casa es grande\n';
+        final p = await open(t, srt: cueSrt);
+
+        await playSteps(t, p, 1.0, 2.0);
+        expect(progress.words, isEmpty);
+
+        // Step playback speed from 1x to 1.25x mid-cue.
+        await t.tap(find.byKey(const Key('video-speed')));
+        await t.pump();
+        expect(p.commands, contains('rate 1.25'));
+        p.report(
+          const VideoPlayback(state: VideoPlayState.playing, rate: 1.25),
+        );
+        await t.pump();
+
+        // Continue at 1.25x: 625ms media per 500ms wall tick.
+        for (final at in [2.625, 3.25, 3.875, 4.5]) {
+          p.at = at;
+          clock.advance(const Duration(milliseconds: 500));
+          await t.pump(const Duration(milliseconds: 500));
+        }
+
         expect(progress.word('casa')?.oida, 1);
         expect(progress.word('grande')?.oida, 1);
         expect(progress.flushes, 1);

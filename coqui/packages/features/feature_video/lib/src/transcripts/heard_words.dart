@@ -110,18 +110,25 @@ class SubtitleHeardTracker {
   final List<({double start, double end})> _playedSpans = [];
   double? _lastSeconds;
   int? _lastWallMs;
+  double? _pausedAtSeconds;
 
   /// Resets all per-viewing state for a new track or viewing.
   void reset(List<Cue> cues) {
     _cues = cues;
     _countedIndices.clear();
     _playedSpans.clear();
+    _pausedAtSeconds = null;
     clearAnchor();
   }
 
   /// Replaces cues on initial async load of a bundled track while preserving
   /// any active playback anchor and played spans from the current viewing.
+  /// Resets all state if cues were already loaded.
   void setCues(List<Cue> cues) {
+    if (_cues.isNotEmpty) {
+      reset(cues);
+      return;
+    }
     _cues = cues;
     _countedIndices.clear();
   }
@@ -133,15 +140,25 @@ class SubtitleHeardTracker {
     _lastWallMs = null;
   }
 
+  void _discardUnfinished() {
+    _playedSpans.clear();
+    _pausedAtSeconds = null;
+    clearAnchor();
+  }
+
   /// Processes [sample] and returns the course words credited for any cues
   /// completed by this continuous playback step.
   List<String> record(PlaybackSample sample) {
     if (!sample.seconds.isFinite || sample.seconds < 0) {
-      if (!sample.playing || sample.seek) clearAnchor();
+      if (sample.seek) {
+        _discardUnfinished();
+      } else if (!sample.playing) {
+        clearAnchor();
+      }
       return const [];
     }
     if (sample.seek) {
-      clearAnchor();
+      _discardUnfinished();
       if (sample.playing) {
         _lastSeconds = sample.seconds;
         _lastWallMs = sample.nowMs;
@@ -149,11 +166,19 @@ class SubtitleHeardTracker {
       return const [];
     }
     if (!sample.playing && !sample.closing) {
+      if (_lastSeconds != null) {
+        _pausedAtSeconds = _lastSeconds;
+      }
       clearAnchor();
       return const [];
     }
     if (_lastSeconds == null || _lastWallMs == null) {
       if (sample.playing) {
+        if (_pausedAtSeconds != null &&
+            (sample.seconds - _pausedAtSeconds!).abs() > 0.5) {
+          _playedSpans.clear();
+        }
+        _pausedAtSeconds = null;
         _lastSeconds = sample.seconds;
         _lastWallMs = sample.nowMs;
       } else {
@@ -172,11 +197,20 @@ class SubtitleHeardTracker {
     if (sample.playing) {
       _lastSeconds = toSec;
       _lastWallMs = sample.nowMs;
+      _pausedAtSeconds = null;
     } else {
+      _pausedAtSeconds = toSec;
       clearAnchor();
     }
 
-    if (dtMedia <= 0 || dtMedia > maxNatural) {
+    if (dtMedia == 0) {
+      return const [];
+    }
+    if (dtMedia < 0 || dtMedia > maxNatural) {
+      _playedSpans.clear();
+      if (!sample.playing) {
+        _pausedAtSeconds = null;
+      }
       return const [];
     }
 
