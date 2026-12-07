@@ -9,6 +9,10 @@ import 'package:coqui_progress/src/js.dart';
 import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
 import 'package:coqui_progress/src/study_calendar.dart';
 
+part 'palabras_added_words.dart';
+part 'palabras_checks.dart';
+part 'palabras_scheduler.dart';
+
 /// The learner's progress: historia/palabras.js (the global PAL), ported rule for rule, on a
 /// [KeyValueStore] and a [Clock].
 ///
@@ -133,9 +137,6 @@ class PalabrasStore
   static const int _slow = 2000; // SLOW
   static final RegExp _whitespaceRuns = RegExp(r'\s+');
 
-  static String _normalizeCanonicalWord(String raw) =>
-      raw.trim().replaceAll(_whitespaceRuns, ' ');
-
   final KeyValueStore _kv;
   final Clock _clock;
   final Language _language;
@@ -206,63 +207,6 @@ class PalabrasStore
     'habla': 1,
   };
 
-  static String? _normalizeCefr(Object? value) {
-    if (value is! String) return null;
-    final upper = value.trim().toUpperCase();
-    return cefrLevels.contains(upper) ? upper : null;
-  }
-
-  static int _cefrRank(String cefr) => cefrLevels.indexOf(cefr);
-
-  static String _higherCefr(String a, String b) =>
-      _cefrRank(b) > _cefrRank(a) ? b : a;
-
-  static String _nextStageAfter(CheckLevel stage) => CheckLevel
-      .values[(stage.index + 1).clamp(CheckLevel.a1.index, CheckLevel.c2.index)]
-      .stageCode;
-
-  String _derivedCheckCefr() {
-    if (_db['checks'] is! Map) return defaultCefrLevel;
-    var level = defaultCefrLevel;
-    final placement = checkPlacementStage;
-    if (placement != null) {
-      level = _higherCefr(level, placement.stageCode);
-    }
-    for (final exam in stageExamResults) {
-      if (exam.passed) {
-        level = _higherCefr(level, _nextStageAfter(exam.stage));
-      }
-    }
-    return level;
-  }
-
-  String _storedCefr() {
-    final nivel = _db['nivel'];
-    var level = defaultCefrLevel;
-    if (nivel is Map) {
-      level = _normalizeCefr(nivel['cefr']) ?? defaultCefrLevel;
-      if (jsTruthy(nivel['a1Done'])) {
-        level = _higherCefr(level, 'A2');
-      }
-    }
-    return _higherCefr(level, _derivedCheckCefr());
-  }
-
-  Map<String, dynamic> _ensureNivelCefr() {
-    final existing = _db['nivel'];
-    final Map<String, dynamic> nivel;
-    if (existing is Map<String, dynamic>) {
-      nivel = existing;
-    } else if (existing is Map) {
-      nivel = Map<String, dynamic>.from(existing);
-    } else {
-      nivel = <String, dynamic>{};
-    }
-    nivel['cefr'] = _storedCefr();
-    _db['nivel'] = nivel;
-    return nivel;
-  }
-
   // palabras.js line 19
   void _fixLoaded() {
     _db['cuentos'] = jsTruthy(_db['cuentos'])
@@ -296,45 +240,8 @@ class PalabrasStore
   // palabras.js: now
   int _now() => _clock.nowMs();
 
-  int _nextMorning(int t) {
-    if (_palabrasJsScheduler) {
-      final d = DateTime.fromMillisecondsSinceEpoch(t);
-      return DateTime(d.year, d.month, d.day, 4).millisecondsSinceEpoch +
-          _day.toInt();
-    }
-    return _calendar.nextMorning(t);
-  }
-
-  double? _finiteTimestamp(Object? v) {
-    if (v is bool || !jsTruthy(v)) return null;
-    final n = jsToNumber(v);
-    return n.isFinite ? n : null;
-  }
-
-  Map<String, dynamic> get _palabras => _db['palabras'] as Map<String, dynamic>;
-  // Object.values(db.palabras)
-  List<dynamic> get _palabrasInJsOrder => [
-    for (final k in jsKeys(_palabras)) _palabras[k],
-  ];
   Map<String, dynamic> get _dias => _db['dias'] as Map<String, dynamic>;
   Map<String, dynamic> get _cuentos => _db['cuentos'] as Map<String, dynamic>;
-
-  // r[sk] / r.ear: reading a field of a record that is not there throws, as in JavaScript.
-  Map<String, dynamic> _skillOf(Object? r, String sk) =>
-      (r as Map<String, dynamic>)[sk] as Map<String, dynamic>;
-
-  Map<String, dynamic> _ensureSkill(Map<String, dynamic> r, String sk) {
-    final existing = r[sk];
-    if (existing is Map<String, dynamic>) return existing;
-    if (existing is Map) {
-      final copy = Map<String, dynamic>.from(existing);
-      r[sk] = copy;
-      return copy;
-    }
-    final created = _skill();
-    r[sk] = created;
-    return created;
-  }
 
   // x++ on a field
   void _inc(Map<String, dynamic> m, String k) {
@@ -348,56 +255,6 @@ class PalabrasStore
     return _cuentos[id] = <String, dynamic>{'n': 0, 'primera': t};
   }
 
-  // ---- palabras.js lines 23 and 24: rec, skill ----------------------------------------------
-
-  // palabras.js: skill
-  Map<String, dynamic> _skill() => <String, dynamic>{
-    'etapa': 0,
-    'paso': 1,
-    'seguidas': 0,
-    'fallos': 0,
-    'gap': 0,
-    'due': 0,
-    'aciertos': <Object?>[],
-    'ultima': 0,
-    'aparcada': 0,
-    'marca': 0,
-    'n': 0,
-    'bien': 0,
-  };
-
-  // palabras.js: rec. It does not save.
-  Map<String, dynamic> _rec(String w) {
-    final p = _palabras;
-    if (!jsTruthy(p[w])) {
-      p[w] = <String, dynamic>{
-        'w': w,
-        'primera': _now(),
-        'oida': 0,
-        'ear': _skill(),
-        'mouth': _skill(),
-      };
-    }
-    return p[w] as Map<String, dynamic>;
-  }
-
-  // ---- palabras.js line 26: oida --------------------------------------------------------------
-
-  // palabras.js: oida. It does not save: only a function that follows it does.
-  Map<String, dynamic> _oida(String w) {
-    final r = _rec(w);
-    r.remove('agregada');
-    r.remove('earAgregada');
-    _inc(r, 'oida');
-    final e = _skillOf(r, 'ear');
-    if (jsNumberAt(e, 'etapa') < 1) e['etapa'] = 1;
-    if (!jsTruthy(e['due'])) {
-      e['due'] = _nextMorning(_now());
-      e['gap'] = 1;
-    }
-    return r;
-  }
-
   /// Persists any unsaved in-memory mutations (such as [heard] calls with
   /// `save: false`) to storage and emits [changes].
   @override
@@ -408,233 +265,7 @@ class PalabrasStore
   /// on [flush] or the next saving call (answer, story, minutes, setting).
   /// Pass `save: true` to persist and emit [changes] immediately.
   @override
-  WordRecord heard(String w, {bool save = false}) {
-    final record = WordRecord.fromJson(_oida(w));
-    if (save) _save();
-    return record;
-  }
-
-  // ---- palabras.js lines 29 to 37: responde ---------------------------------------------------
-
-  // palabras.js: responde
-  Map<String, dynamic> _responde(
-    String w,
-    String sk,
-    bool ok,
-    int? ms,
-    bool intro,
-  ) {
-    final r = _rec(w);
-    final e = sk == Skill.read.name ? _ensureSkill(r, sk) : _skillOf(r, sk);
-    final t = _now();
-    if (_palabrasJsScheduler) {
-      _inc(e, 'n');
-      if (ok) _inc(e, 'bien');
-      e['ultima'] = t;
-      if (intro) {
-        _applyIntro(e, t, ok);
-        _save();
-        return e;
-      }
-      final prevGap = jsTruthy(e['gap']) ? jsNumberAt(e, 'gap') : 0.0;
-      if (ok) {
-        _applyNormalSuccess(e, t, ms, prevGap, allowEarlyScaling: false);
-      } else {
-        _applyMiss(e, t, prevGap);
-      }
-      _save();
-      return e;
-    }
-
-    final prevN = jsNumberAt(e, 'n');
-    final prevUltima = jsNumberAt(e, 'ultima');
-    final prevGap = jsTruthy(e['gap']) ? jsNumberAt(e, 'gap') : 0.0;
-    final prevDue = jsTruthy(e['due']) ? jsNumberAt(e, 'due') : 0.0;
-    final prevFallos = jsNumberAt(e, 'fallos');
-    final wasRecheck = sk == Skill.ear.name && jsTruthy(r['recheck']);
-    final today = _calendar.dayKey(t);
-    final alreadyGradedToday =
-        prevN > 0 &&
-        prevUltima.isFinite &&
-        _calendar.dayKey(prevUltima.toInt()) == today;
-
-    if (wasRecheck && ok) {
-      r.remove('recheck');
-      _inc(e, 'n');
-      _inc(e, 'bien');
-      e['ultima'] = t;
-      e['fallos'] = 0;
-      if (jsNumberAt(e, 'etapa') < 2) e['etapa'] = 2;
-      if (!jsTruthy(e['gap'])) e['gap'] = 1;
-      if (!jsTruthy(e['due']) || jsNumberAt(e, 'due') <= t) {
-        e['due'] = _nextMorning(t);
-      }
-      if (!intro) {
-        final aciertos = e['aciertos'] as List<dynamic>;
-        final lastTs = aciertos.isEmpty
-            ? null
-            : _finiteTimestamp(aciertos.last);
-        if (lastTs == null || _calendar.dayKey(lastTs.toInt()) != today) {
-          aciertos.add(t);
-        }
-      }
-      _save();
-      return e;
-    }
-
-    if (alreadyGradedToday && ok) {
-      final isParked = jsNumberAt(e, 'aparcada') > t;
-      final dueLaterToday =
-          !isParked &&
-          prevDue.isFinite &&
-          prevDue > t &&
-          // Only project timestamps within the next review boundary. Imports
-          // can contain finite due values beyond DateTime's supported range.
-          prevDue < _calendar.nextMorning(t) &&
-          _calendar.dayKey(prevDue.toInt()) == today;
-      if (prevFallos == 0 &&
-          (prevDue == 0 || (prevDue > t && (intro || !dueLaterToday)))) {
-        return e;
-      }
-      _inc(e, 'n');
-      _inc(e, 'bien');
-      e['ultima'] = t;
-      e['fallos'] = 0;
-      final keptGap = prevGap > 0 ? prevGap : 1.0;
-      e['gap'] = jsNumberOut(keptGap);
-      if (intro) {
-        e['due'] = _nextMorning(t);
-      } else {
-        e['due'] = jsNumberOut(t + keptGap * _day);
-      }
-      _save();
-      return e;
-    }
-
-    if (intro) {
-      _inc(e, 'n');
-      if (ok) _inc(e, 'bien');
-      e['ultima'] = t;
-      _applyIntro(e, t, ok);
-      _save();
-      return e;
-    }
-
-    _inc(e, 'n');
-    if (ok) {
-      _inc(e, 'bien');
-      e['ultima'] = t;
-      _applyNormalSuccess(
-        e,
-        t,
-        ms,
-        prevGap,
-        allowEarlyScaling: true,
-        prevN: prevN,
-        prevUltima: prevUltima,
-        prevDue: prevDue,
-      );
-    } else {
-      e['ultima'] = t;
-      _applyMiss(e, t, prevGap);
-    }
-    _save();
-    return e;
-  }
-
-  void _applyIntro(Map<String, dynamic> e, int t, bool ok) {
-    if (ok && jsNumberAt(e, 'etapa') < 2) e['etapa'] = 2;
-    if (jsNumberAt(e, 'etapa') < 1) e['etapa'] = 1;
-    if (!jsTruthy(e['due'])) {
-      e['due'] = _nextMorning(t);
-      e['gap'] = 1;
-    }
-    // Coquí, not palabras.js: a missed word comes back sooner than a right one (back later in
-    // this session), unless parked.
-    if (!ok && !_palabrasJsIntroMiss && !(jsNumberAt(e, 'aparcada') > t)) {
-      e['due'] = t + 10 * 60000;
-    }
-  }
-
-  void _applyNormalSuccess(
-    Map<String, dynamic> e,
-    int t,
-    int? ms,
-    double prevGap, {
-    required bool allowEarlyScaling,
-    double prevN = 0,
-    double prevUltima = 0,
-    double prevDue = 0,
-  }) {
-    e['fallos'] = 0;
-    _inc(e, 'seguidas');
-    if (jsNumberAt(e, 'seguidas') >= 2 && jsNumberAt(e, 'paso') < 4) {
-      _inc(e, 'paso');
-      e['seguidas'] = 0;
-    }
-    final slow = ms != null && ms > _slow;
-    // right but slow: counts as right, the gap is not stretched
-    if (!slow) {
-      if (allowEarlyScaling &&
-          prevN > 0 &&
-          prevUltima.isFinite &&
-          prevUltima > 0 &&
-          prevGap > 0 &&
-          prevDue > 0 &&
-          t < prevDue) {
-        final elapsed = (t - prevUltima) / _day;
-        final fraction = (elapsed / prevGap).clamp(0.0, 1.0);
-        final factor = 1.0 + (2.5 - 1.0) * fraction;
-        e['gap'] = jsNumberOut(math.max(1.0, prevGap * factor));
-      } else if (allowEarlyScaling &&
-          prevN == 0 &&
-          jsTruthy(e['presunta']) &&
-          prevGap > 0 &&
-          prevDue > 0 &&
-          t < prevDue) {
-        final waitStart = prevDue - prevGap * _day;
-        final elapsed = (t - waitStart) / _day;
-        final fraction = (elapsed / prevGap).clamp(0.0, 1.0);
-        final factor = 1.0 + (2.5 - 1.0) * fraction;
-        e['gap'] = jsNumberOut(math.max(1.0, prevGap * factor));
-      } else {
-        final gap = prevGap > 0 ? prevGap : 1.0;
-        e['gap'] = jsNumberOut(math.max(1.0, gap * 2.5));
-      }
-    }
-    (e['aciertos'] as List<dynamic>).add(t);
-    e['due'] = jsNumberOut(t + jsNumberAt(e, 'gap') * _day);
-    if (jsNumberAt(e, 'etapa') < 2) e['etapa'] = 2;
-    final a = e['aciertos'] as List<dynamic>;
-    // aciertos.length>=1
-    if (jsNumberAt(e, 'etapa') < 3 && a.isNotEmpty) e['etapa'] = 3;
-    if (a.length >= 3 &&
-        jsToNumber(a[a.length - 1]) - jsToNumber(a[0]) >= 14 * _day) {
-      e['etapa'] = 4;
-    }
-  }
-
-  void _applyMiss(Map<String, dynamic> e, int t, double prevGap) {
-    e['seguidas'] = 0;
-    _inc(e, 'fallos');
-    if (jsNumberAt(e, 'paso') > 1) {
-      e['paso'] = jsNumberOut(jsNumberAt(e, 'paso') - 1);
-    }
-    if (jsNumberAt(e, 'etapa') > 3) e['etapa'] = 3;
-    final gap = prevGap > 0 ? prevGap : 1.0;
-    e['gap'] = jsNumberOut(math.max(1.0, gap / 3));
-    // back later in this session, and sooner after it
-    e['due'] = t + 10 * 60000;
-    if (jsNumberAt(e, 'fallos') >= 3) {
-      // parked for a week; flagged
-      e['aparcada'] = t + (7 * _day).toInt();
-      e['due'] = e['aparcada'];
-      e['marca'] = 1;
-      e['fallos'] = 0;
-      e['etapa'] = jsNumberOut(math.min(jsNumberAt(e, 'etapa'), 2.0));
-      e['aciertos'] = <Object?>[];
-    }
-  }
+  WordRecord heard(String w, {bool save = false}) => _heard(w, save: save);
 
   @override
   SkillRecord answer(
@@ -643,7 +274,7 @@ class PalabrasStore
     required bool ok,
     int? ms,
     bool intro = false,
-  }) => SkillRecord.fromJson(_responde(w, skill.name, ok, ms, intro));
+  }) => _answer(w, skill, ok: ok, ms: ms, intro: intro);
 
   // ---- palabras.js lines 39 to 44: cuento -----------------------------------------------------
 
@@ -699,34 +330,13 @@ class PalabrasStore
     }
   }
 
-  // ---- palabras.js lines 47 to 49: presume ----------------------------------------------------
-
-  // palabras.js: presume. The level check: words he is presumed to know start at "se queda",
-  // are due for a cold check the next morning, and open for speaking at once. The stories that
-  // teach them count as done.
   @override
   void presume(
     List<String> words,
     List<String> stories,
     List<Object?> log, {
     String? cefr,
-  }) {
-    final t = _now();
-    for (final w in words) {
-      final r = _rec(w);
-      r.remove('agregada');
-      r.remove('earAgregada');
-      final e = _skillOf(r, 'ear');
-      if (jsNumberAt(e, 'etapa') < 3) {
-        e['etapa'] = 3;
-        e['paso'] = jsNumberOut(math.max(jsNumberAt(e, 'paso'), 2.0));
-        e['gap'] = 1;
-        e['due'] = _nextMorning(t);
-        e['presunta'] = 1;
-      }
-    }
-    _finishPresume(t, stories, log, cefr);
-  }
+  }) => _presume(words, stories, log, cefr: cefr);
 
   /// Mirrors [presume] while deterministically spreading initial due dates across
   /// [minDays]..[maxDays] using [rng], marking each word met with no pending re-check.
@@ -739,160 +349,32 @@ class PalabrasStore
     int minDays = 14,
     int maxDays = 21,
     String? cefr,
-  }) {
-    if (minDays < 1) {
-      throw ArgumentError.value(minDays, 'minDays', 'must be >= 1');
-    }
-    if (maxDays < minDays) {
-      throw ArgumentError.value(maxDays, 'maxDays', 'must be >= minDays');
-    }
-    final t = _now();
-    final span = maxDays - minDays + 1;
-    for (final w in words) {
-      final r = _rec(w);
-      r.remove('agregada');
-      r.remove('earAgregada');
-      r['met'] = true;
-      r.remove('recheck');
-      final e = _skillOf(r, 'ear');
-      if (jsNumberAt(e, 'etapa') < 3) {
-        final offset = (rng.next() * span).floor().clamp(0, span - 1);
-        final days = minDays + offset;
-        e['etapa'] = 3;
-        e['paso'] = jsNumberOut(math.max(jsNumberAt(e, 'paso'), 2.0));
-        e['gap'] = days;
-        e['due'] = t + days * _day.toInt();
-        e['presunta'] = 1;
-      }
-    }
-    _finishPresume(t, stories, log, cefr);
-  }
-
-  void _finishPresume(
-    int t,
-    List<String> stories,
-    List<Object?> log,
-    String? cefr,
-  ) {
-    for (final id in stories) {
-      final c = _cuentoRec(id, t);
-      if (!jsTruthy(c['n'])) {
-        c['n'] = 1;
-        c['ultima'] = t;
-        c['presunto'] = 1;
-      }
-    }
-    final existingNivel = _db['nivel'];
-    final String? resolvedCefr;
-    if (_palabrasJsLevel) {
-      resolvedCefr = (cefr != null && cefr.isNotEmpty) ? cefr : null;
-    } else {
-      final existingCefr = _storedCefr();
-      final requestedCefr = _normalizeCefr(cefr) ?? defaultCefrLevel;
-      resolvedCefr = _higherCefr(existingCefr, requestedCefr);
-    }
-    final nextNivel = <String, dynamic>{
-      't': t,
-      'log': [...log],
-      'historias': stories.length,
-      'cefr': ?resolvedCefr,
-    };
-    if (!_palabrasJsLevel && existingNivel is Map) {
-      for (final entry in existingNivel.entries) {
-        final key = entry.key;
-        if (key is String && !nextNivel.containsKey(key)) {
-          nextNivel[key] = entry.value;
-        }
-      }
-    }
-    _db['nivel'] = nextNivel;
-    final dayKey = _activityCalendar.dayKey(t);
-    if (_shared != null) {
-      _shared.recordDayActivity(
-        dayKey,
-        languageCode: _language.code,
-        hasProgress: hasProgress,
-        source: this,
-      );
-      _save(syncSharedProgress: false);
-    } else {
-      _dias[dayKey] = jsTruthy(_dias[dayKey]) ? _dias[dayKey] : 1;
-      _save();
-    }
-  }
+  }) => _presumeSpread(
+    words,
+    stories,
+    log,
+    rng: rng,
+    minDays: minDays,
+    maxDays: maxDays,
+    cefr: cefr,
+  );
 
   @override
-  bool isMet(String w) {
-    final r = _palabras[w];
-    if (r is! Map) return false;
-    return jsTruthy(r['met']);
-  }
+  bool isMet(String w) => _isMet(w);
 
   @override
-  bool needsSessionRecheck(String w) {
-    final r = _palabras[w];
-    if (r is! Map) return false;
-    return jsTruthy(r['recheck']);
-  }
+  bool needsSessionRecheck(String w) => _needsSessionRecheck(w);
 
   @override
-  void markMet(String w) {
-    final existing = _palabras[w];
-    if (existing is Map && jsTruthy(existing['met'])) return;
-    final r = _rec(w);
-    r.remove('agregada');
-    r['met'] = true;
-    r['recheck'] = true;
-    _save();
-  }
+  void markMet(String w) => _markMet(w);
 
   @override
-  bool isFullyLearned(String w) {
-    final r = _palabras[w];
-    if (r is! Map) return false;
-    final mouth = r['mouth'];
-    if (mouth is! Map<String, dynamic>) return false;
-    return jsNumberAt(mouth, 'bien') > 0;
-  }
+  bool isFullyLearned(String w) => _isFullyLearned(w);
 
   // ---- palabras.js lines 53 to 57: abiertaHabla, oido, minutos, vence, racha ------------------
 
-  // palabras.js: abiertaHabla.
   @override
-  bool openForSpeaking(String w) {
-    final r = _palabras[w];
-    if (!jsTruthy(r)) return false;
-    final m = r as Map<String, dynamic>;
-    final ear = m['ear'];
-    final mouth = m['mouth'];
-    if (_palabrasJsScheduler) {
-      if (jsTruthy(ear) &&
-          jsNumberAt(ear as Map<String, dynamic>, 'etapa') >= 3) {
-        return true;
-      }
-      return jsTruthy(mouth) &&
-          jsNumberAt(mouth as Map<String, dynamic>, 'n') > 0;
-    }
-    if (jsTruthy(mouth) && jsNumberAt(mouth as Map<String, dynamic>, 'n') > 0) {
-      return true;
-    }
-    if (ear is Map<String, dynamic>) {
-      if (jsTruthy(ear['presunta'])) return true;
-      if (jsNumberAt(ear, 'etapa') >= maxStage) return true;
-      final aciertos = ear['aciertos'];
-      if (aciertos is List && aciertos.length >= 2) {
-        final days = <String>{};
-        for (final ts in aciertos) {
-          final n = _finiteTimestamp(ts);
-          if (n != null) {
-            days.add(_calendar.dayKey(n.toInt()));
-            if (days.length >= 2) return true;
-          }
-        }
-      }
-    }
-    return false;
-  }
+  bool openForSpeaking(String w) => _openForSpeaking(w);
 
   // palabras.js: oido. Escuchar: how often a piece was heard to the end. Nothing is scored.
   @override
@@ -951,37 +433,8 @@ class PalabrasStore
     _save();
   }
 
-  bool _isSkillDue(Map<String, dynamic> e, int t) =>
-      jsNumberAt(e, 'etapa') > 0 &&
-      jsTruthy(e['due']) &&
-      jsNumberAt(e, 'due') <= t &&
-      !(jsNumberAt(e, 'aparcada') > t);
-
-  // palabras.js: vence. The words whose time has come, most overdue first. `t||now()`: an `at`
-  // of 0 is now. A stored record with no `ear` (or `mouth`) makes it throw, as in the old code.
   @override
-  List<String> due(Skill skill, {int? at}) {
-    final t = (at != null && at != 0) ? at : _now();
-    final sk = skill.name;
-    final rs = _palabrasInJsOrder.where((r) {
-      if (skill == Skill.read) {
-        final rawSkill = (r as Map<String, dynamic>)[sk];
-        if (rawSkill is! Map<String, dynamic>) return false;
-        return _isSkillDue(rawSkill, t);
-      }
-      return _isSkillDue(_skillOf(r, sk), t);
-    }).toList();
-    mergeSort<dynamic>(
-      rs,
-      compare: (a, b) {
-        final d =
-            jsNumberAt(_skillOf(a, sk), 'due') -
-            jsNumberAt(_skillOf(b, sk), 'due');
-        return d > 0 ? 1 : (d < 0 ? -1 : 0);
-      },
-    );
-    return [for (final r in rs) (r as Map<String, dynamic>)['w'] as String];
-  }
+  List<String> due(Skill skill, {int? at}) => _due(skill, at: at);
 
   // palabras.js: racha.
   @override
@@ -1071,16 +524,10 @@ class PalabrasStore
   Map<String, dynamic> get raw => UnmodifiableMapView<String, dynamic>(_db);
 
   @override
-  Iterable<WordRecord> get words => [
-    for (final r in _palabrasInJsOrder)
-      WordRecord.fromJson(r as Map<String, dynamic>),
-  ];
+  Iterable<WordRecord> get words => _words;
 
   @override
-  WordRecord? word(String w) {
-    final r = _palabras[w];
-    return jsTruthy(r) ? WordRecord.fromJson(r as Map<String, dynamic>) : null;
-  }
+  WordRecord? word(String w) => _word(w);
 
   @override
   StoryRecord? story(String id) {
@@ -1174,129 +621,20 @@ class PalabrasStore
     _save();
   }
 
-  // app.html palabras: ex=db().extra||[]
   @override
-  List<String> get added {
-    final x = _db['extra'];
-    return jsTruthy(x) ? [for (final w in x as List<dynamic>) w as String] : [];
-  }
+  List<String> get added => _added;
 
-  // app.html: extra. The value is trimmed as JavaScript trims; an empty one is dropped (nothing is
-  // changed or saved); the rest goes to the end of `extra`, with no check for a word that is
-  // already there and no limit on the length or the number.
   @override
-  void add(String wordOrGoal) {
-    final v = jsTrim(wordOrGoal);
-    if (v.isEmpty) return;
-    _db['extra'] = jsTruthy(_db['extra']) ? _db['extra'] : <Object?>[];
-    (_db['extra'] as List<dynamic>).add(v);
-    _save();
-  }
-
-  // ---- AddedWordsProgressStore (db.addedWords) ------------------------------------------------
-
-  List<AddedWord> _readAddedWords() {
-    final rawList = _db['addedWords'];
-    if (rawList is! List) return const [];
-    final parsed = <AddedWord>[];
-    for (final item in rawList) {
-      if (item is! Map) continue;
-      try {
-        parsed.add(AddedWord.fromJson(Map<String, dynamic>.from(item)));
-      } catch (_) {
-        // Skip malformed added word entries gracefully.
-      }
-    }
-    return deduplicateAddedWords(parsed);
-  }
-
-  ({String key, Map<String, dynamic> record})? _findWordRecordByKey(
-    String key, {
-    String? rawWord,
-  }) {
-    if (key.isEmpty) return null;
-    if (rawWord != null && rawWord.isNotEmpty) {
-      final exactRaw = _palabras[rawWord];
-      if (jsTruthy(exactRaw) && exactRaw is Map<String, dynamic>) {
-        return (key: rawWord, record: exactRaw);
-      }
-    }
-    final exact = _palabras[key];
-    if (jsTruthy(exact) && exact is Map<String, dynamic>) {
-      return (key: key, record: exact);
-    }
-    for (final entry in _palabras.entries) {
-      if (addedWordKey(entry.key) == key &&
-          jsTruthy(entry.value) &&
-          entry.value is Map<String, dynamic>) {
-        return (key: entry.key, record: entry.value as Map<String, dynamic>);
-      }
-    }
-    return null;
-  }
-
-  bool _hasEarProgress(Map<String, dynamic> r) {
-    final ear = r['ear'];
-    if (ear is! Map<String, dynamic>) return false;
-    return jsNumberAt(ear, 'etapa') > 0 ||
-        jsTruthy(ear['due']) ||
-        jsNumberAt(ear, 'n') > 0 ||
-        jsTruthy(ear['presunta']);
-  }
-
-  bool _isAddedOnlyRecord(Map<String, dynamic> r) =>
-      jsTruthy(r['agregada']) &&
-      jsNumberAt(r, 'oida') == 0 &&
-      !jsTruthy(r['met']) &&
-      !(r['ear'] is Map<String, dynamic> &&
-          jsTruthy((r['ear'] as Map<String, dynamic>)['presunta']));
-
-  void _scheduleAddedWordRecord(String word, int nowMs) {
-    final existing = _findWordRecordByKey(addedWordKey(word), rawWord: word);
-    if (existing == null) {
-      final r = _rec(word);
-      r['agregada'] = 1;
-      final ear = _skillOf(r, 'ear');
-      ear['etapa'] = 1;
-      ear['gap'] = 1;
-      ear['due'] = nowMs;
-      return;
-    }
-    if (!_hasEarProgress(existing.record) &&
-        jsNumberAt(existing.record, 'oida') == 0) {
-      existing.record['earAgregada'] = 1;
-      final ear = _ensureSkill(existing.record, 'ear');
-      ear['etapa'] = 1;
-      ear['gap'] = 1;
-      ear['due'] = nowMs;
-    }
-  }
+  void add(String wordOrGoal) => _add(wordOrGoal);
 
   @override
   List<AddedWord> get addedWords => _readAddedWords();
 
   @override
-  AddedWord? addedWord(String word) {
-    final key = addedWordKey(word);
-    if (key.isEmpty) return null;
-    for (final entry in _readAddedWords()) {
-      if (entry.key == key) return entry;
-    }
-    return null;
-  }
+  AddedWord? addedWord(String word) => _addedWord(word);
 
   @override
-  AddedWord addAddedWord(AddedWord entry) {
-    final current = _readAddedWords();
-    for (final existing in current) {
-      if (existing.key == entry.key) return existing;
-    }
-    final next = [...current, entry];
-    _db['addedWords'] = [for (final e in next) e.toJson()];
-    _scheduleAddedWordRecord(entry.word, _now());
-    _save();
-    return entry;
-  }
+  AddedWord addAddedWord(AddedWord entry) => _addAddedWord(entry);
 
   @override
   AddedWord? editAddedWord(
@@ -1305,52 +643,16 @@ class PalabrasStore
     bool clearMeaning = false,
     String? sentence,
     bool clearSentence = false,
-  }) {
-    final key = addedWordKey(word);
-    if (key.isEmpty) return null;
-    final entries = [..._readAddedWords()];
-    final index = entries.indexWhere((e) => e.key == key);
-    if (index < 0) return null;
-    final updated = entries[index].copyWith(
-      meaning: meaning,
-      clearMeaning: clearMeaning,
-      sentence: sentence,
-      clearSentence: clearSentence,
-    );
-    if (updated == entries[index]) return entries[index];
-    entries[index] = updated;
-    _db['addedWords'] = [for (final e in entries) e.toJson()];
-    _save();
-    return updated;
-  }
+  }) => _editAddedWord(
+    word,
+    meaning: meaning,
+    clearMeaning: clearMeaning,
+    sentence: sentence,
+    clearSentence: clearSentence,
+  );
 
   @override
-  bool removeAddedWord(String word) {
-    final key = addedWordKey(word);
-    if (key.isEmpty) return false;
-    final entries = [..._readAddedWords()];
-    final index = entries.indexWhere((e) => e.key == key);
-    if (index < 0) return false;
-    entries.removeAt(index);
-    if (entries.isEmpty) {
-      _db.remove('addedWords');
-    } else {
-      _db['addedWords'] = [for (final e in entries) e.toJson()];
-    }
-    for (final storageKey in [..._palabras.keys]) {
-      if (addedWordKey(storageKey) != key) continue;
-      final rawRecord = _palabras[storageKey];
-      if (!jsTruthy(rawRecord) || rawRecord is! Map<String, dynamic>) continue;
-      if (_isAddedOnlyRecord(rawRecord)) {
-        _palabras.remove(storageKey);
-      } else if (jsTruthy(rawRecord['earAgregada'])) {
-        rawRecord.remove('earAgregada');
-        rawRecord['ear'] = _skill();
-      }
-    }
-    _save();
-    return true;
-  }
+  bool removeAddedWord(String word) => _removeAddedWord(word);
 
   /// Migrates exact course-word entries from legacy `db.extra` into
   /// `addedWords` (with [AddedWordSource.migrated]) and schedules them due
@@ -1358,78 +660,8 @@ class PalabrasStore
   ///
   /// Saves once if `db.extra` or `db.addedWords` changed, and returns the newly
   /// migrated entries (empty if none).
-  List<AddedWord> migrateLegacyExtra(Iterable<String> courseWords) {
-    final result = _migrateLegacyExtraInPlace(courseWords);
-    if (result.changed) {
-      _save();
-    }
-    return List<AddedWord>.unmodifiable(result.migrated);
-  }
-
-  ({bool changed, List<AddedWord> migrated}) _migrateLegacyExtraInPlace(
-    Iterable<String> courseWords,
-  ) {
-    final rawExtra = _db['extra'];
-    if (rawExtra is! List || rawExtra.isEmpty) {
-      return (changed: false, migrated: const <AddedWord>[]);
-    }
-    final courseByKey = <String, String>{};
-    for (final raw in courseWords) {
-      final canonical = _normalizeCanonicalWord(raw);
-      if (canonical.isEmpty) continue;
-      courseByKey.putIfAbsent(addedWordKey(canonical), () => canonical);
-    }
-    if (courseByKey.isEmpty) {
-      return (changed: false, migrated: const <AddedWord>[]);
-    }
-
-    final entries = [..._readAddedWords()];
-    final existingKeys = {for (final e in entries) e.key};
-    final remainingExtra = <Object?>[];
-    final migrated = <AddedWord>[];
-    var changed = false;
-    final nowMs = _now();
-    final addedAt = nowMs < 0 ? 0 : nowMs;
-
-    for (final item in rawExtra) {
-      if (item is! String) {
-        remainingExtra.add(item);
-        continue;
-      }
-      final key = addedWordKey(item);
-      if (key.isNotEmpty && courseByKey.containsKey(key)) {
-        changed = true;
-        if (!existingKeys.contains(key)) {
-          final canonical = courseByKey[key]!;
-          final added = AddedWord(
-            word: canonical,
-            source: AddedWordSource.migrated,
-            addedAt: addedAt,
-          );
-          entries.add(added);
-          existingKeys.add(key);
-          migrated.add(added);
-          _scheduleAddedWordRecord(canonical, nowMs);
-        }
-      } else {
-        remainingExtra.add(item);
-      }
-    }
-
-    if (!changed) {
-      return (changed: false, migrated: const <AddedWord>[]);
-    }
-
-    if (remainingExtra.isEmpty) {
-      _db.remove('extra');
-    } else {
-      _db['extra'] = remainingExtra;
-    }
-    if (entries.isNotEmpty) {
-      _db['addedWords'] = [for (final e in entries) e.toJson()];
-    }
-    return (changed: true, migrated: migrated);
-  }
+  List<AddedWord> migrateLegacyExtra(Iterable<String> courseWords) =>
+      _migrateLegacyExtra(courseWords);
 
   /// The learner's current CEFR level (`'A1'`..`'C2'`), defaulting to [defaultCefrLevel].
   @override
@@ -1437,233 +669,56 @@ class PalabrasStore
 
   /// Whether the learner has unlocked A2 or higher (via [markA1Done] or a higher [presume] level).
   @override
-  bool get a1Done => _cefrRank(_storedCefr()) >= _cefrRank('A2');
+  bool get a1Done => _a1Done;
 
   /// Records that the learner completed A1 (such as passing the A1 stage exam):
   /// upgrades `db.nivel['cefr']` to at least `'A2'` without lowering a higher level,
   /// records `db.nivel['a1Done']` if not yet set, and saves. Idempotent.
   @override
-  void markA1Done() {
-    final targetCefr = _higherCefr(_storedCefr(), 'A2');
-    final existing = _db['nivel'];
-    if (existing is Map<String, dynamic> &&
-        jsTruthy(existing['a1Done']) &&
-        existing['cefr'] == targetCefr) {
-      return;
-    }
-    final nivel = _ensureNivelCefr();
-    nivel['cefr'] = targetCefr;
-    if (!jsTruthy(nivel['a1Done'])) {
-      final t = _now();
-      nivel['a1Done'] = t == 0 ? 1 : t;
-    }
-    _save();
-  }
-
-  // ---- CheckProgressStore (db.checks) ---------------------------------------------------------
-
-  Map<String, dynamic> _ensureChecksMap() {
-    final existing = _db['checks'];
-    if (existing is Map<String, dynamic>) return existing;
-    final checks = existing is Map
-        ? Map<String, dynamic>.from(existing)
-        : <String, dynamic>{};
-    _db['checks'] = checks;
-    return checks;
-  }
-
-  Map<String, dynamic> _ensureChecksSubMap(String key) {
-    final checks = _ensureChecksMap();
-    final existing = checks[key];
-    if (existing is Map<String, dynamic>) return existing;
-    final sub = existing is Map
-        ? Map<String, dynamic>.from(existing)
-        : <String, dynamic>{};
-    checks[key] = sub;
-    return sub;
-  }
-
-  bool _removeInProgressKey(CheckSkill skill) {
-    final checks = _db['checks'];
-    if (checks is! Map) return false;
-    final inProgress = checks['inProgress'];
-    if (inProgress is! Map || !inProgress.containsKey(skill.name)) {
-      return false;
-    }
-    final checksMap = checks is Map<String, dynamic>
-        ? checks
-        : Map<String, dynamic>.from(checks);
-    final inProgressMap = inProgress is Map<String, dynamic>
-        ? inProgress
-        : Map<String, dynamic>.from(inProgress);
-    inProgressMap.remove(skill.name);
-    if (inProgressMap.isEmpty) {
-      checksMap.remove('inProgress');
-    } else {
-      checksMap['inProgress'] = inProgressMap;
-    }
-    if (checksMap.isEmpty) {
-      _db.remove('checks');
-    } else {
-      _db['checks'] = checksMap;
-    }
-    return true;
-  }
+  void markA1Done() => _markA1Done();
 
   @override
-  Map<CheckSkill, SkillCheckResult> get skillCheckResults {
-    final skills = checkSubMap(_db['checks'], 'skills');
-    if (skills == null) return const {};
-    final results = <CheckSkill, SkillCheckResult>{};
-    for (final skill in CheckSkill.values) {
-      final decoded = decodeForSkill(
-        skill,
-        skills[skill.name],
-        SkillCheckResult.fromJson,
-        (r) => r.skill,
-      );
-      if (decoded != null) {
-        results[skill] = decoded;
-      }
-    }
-    return Map<CheckSkill, SkillCheckResult>.unmodifiable(results);
-  }
+  Map<CheckSkill, SkillCheckResult> get skillCheckResults => _skillCheckResults;
 
   @override
-  SkillCheckResult? skillCheckResult(CheckSkill skill) {
-    final skills = checkSubMap(_db['checks'], 'skills');
-    if (skills == null) return null;
-    return decodeForSkill(
-      skill,
-      skills[skill.name],
-      SkillCheckResult.fromJson,
-      (r) => r.skill,
-    );
-  }
+  SkillCheckResult? skillCheckResult(CheckSkill skill) =>
+      _skillCheckResult(skill);
 
   @override
-  void saveSkillCheckResult(SkillCheckResult result) {
-    final existing = skillCheckResult(result.skill);
-    final kept = keepBetterSkillResult(existing, result);
-    final skillChanged = existing == null || kept != existing;
-    if (skillChanged) {
-      final skills = _ensureChecksSubMap('skills');
-      skills[result.skill.name] = kept.toJson();
-    }
-
-    final clearedInProgress = _removeInProgressKey(result.skill);
-
-    var cefrChanged = false;
-    final placement = checkPlacementStage;
-    if (placement != null) {
-      final targetCefr = _higherCefr(_storedCefr(), placement.stageCode);
-      final currentNivel = _db['nivel'];
-      final currentCefr = currentNivel is Map ? currentNivel['cefr'] : null;
-      if (currentCefr != targetCefr) {
-        _ensureNivelCefr()['cefr'] = targetCefr;
-        cefrChanged = true;
-      }
-    }
-
-    if (skillChanged || clearedInProgress || cefrChanged) {
-      _save();
-    }
-  }
+  void saveSkillCheckResult(SkillCheckResult result) =>
+      _saveSkillCheckResult(result);
 
   @override
-  SkillCheckInProgress? skillCheckInProgress(CheckSkill skill) {
-    final inProgress = checkSubMap(_db['checks'], 'inProgress');
-    if (inProgress == null) return null;
-    return decodeForSkill(
-      skill,
-      inProgress[skill.name],
-      SkillCheckInProgress.fromJson,
-      (p) => p.skill,
-    );
-  }
+  SkillCheckInProgress? skillCheckInProgress(CheckSkill skill) =>
+      _skillCheckInProgress(skill);
 
   @override
-  void saveSkillCheckInProgress(SkillCheckInProgress progress) {
-    final inProgress = _ensureChecksSubMap('inProgress');
-    inProgress[progress.skill.name] = progress.toJson();
-    _save();
-  }
+  void saveSkillCheckInProgress(SkillCheckInProgress progress) =>
+      _saveSkillCheckInProgress(progress);
 
   @override
-  void clearSkillCheckInProgress(CheckSkill skill) {
-    if (_removeInProgressKey(skill)) {
-      _save();
-    }
-  }
+  void clearSkillCheckInProgress(CheckSkill skill) =>
+      _clearSkillCheckInProgress(skill);
 
   @override
-  List<StageExamResult> get stageExamResults {
-    final results = <StageExamResult>[
-      for (final item in stageExamEntries(_db['checks']))
-        ?decodeStageExam(item),
-    ];
-    return List<StageExamResult>.unmodifiable(results);
-  }
+  List<StageExamResult> get stageExamResults => _stageExamResults;
 
   @override
-  StageExamResult? latestStageExamResult(CheckLevel stage) {
-    StageExamResult? latest;
-    for (final result in stageExamResults) {
-      if (result.stage != stage) continue;
-      if (latest == null || result.completedAtMs >= latest.completedAtMs) {
-        latest = result;
-      }
-    }
-    return latest;
-  }
+  StageExamResult? latestStageExamResult(CheckLevel stage) =>
+      _latestStageExamResult(stage);
 
   @override
-  bool stageExamPassed(CheckLevel stage) =>
-      stageExamResults.any((r) => r.stage == stage && r.passed);
+  bool stageExamPassed(CheckLevel stage) => _stageExamPassed(stage);
 
   @override
-  void saveStageExamResult(StageExamResult result) {
-    final checks = _ensureChecksMap();
-    final existing = checks['stageExams'];
-    final stageExams = existing is List
-        ? List<Object?>.from(existing)
-        : <Object?>[];
-    stageExams.add(result.toJson());
-    checks['stageExams'] = stageExams;
-
-    final savesBefore = _saveCount;
-    if (result.passed) {
-      if (result.stage == CheckLevel.a1) {
-        markA1Done();
-      } else {
-        final targetCefr = _higherCefr(
-          _storedCefr(),
-          _nextStageAfter(result.stage),
-        );
-        _ensureNivelCefr()['cefr'] = targetCefr;
-      }
-    }
-    if (_saveCount == savesBefore) {
-      _save();
-    }
-  }
+  void saveStageExamResult(StageExamResult result) =>
+      _saveStageExamResult(result);
 
   /// The stored `nivel` (written by [presume] or initialized with default
   /// CEFR level `'A1'`), or null when `palabrasJsLevel: true` and [presume]
   /// has not run. app.html yo: `db().nivel?"Done: "+db().nivel.historias`.
   @override
-  Map<String, dynamic>? get levelResult {
-    final n = _db['nivel'];
-    if (!jsTruthy(n) || n is! Map<String, dynamic>) return null;
-    final log = n['log'];
-    if (log is List) {
-      return UnmodifiableMapView<String, dynamic>(<String, dynamic>{
-        ...n,
-        'log': List<Object?>.unmodifiable(log),
-      });
-    }
-    return UnmodifiableMapView<String, dynamic>(n);
-  }
+  Map<String, dynamic>? get levelResult => _levelResult;
 
   /// The text palabras.js would keep under [storageKey]: `JSON.stringify(db)`.
   @override
