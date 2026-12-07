@@ -16,6 +16,8 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_speaking/src/call_controller.dart'
     show loadPlaceCallWords;
 import 'package:feature_speaking/src/call_text.dart';
+import 'package:feature_speaking/src/hablar_call_cards.dart';
+import 'package:feature_speaking/src/hablar_footer.dart';
 import 'package:feature_speaking/src/hablar_model.dart';
 import 'package:feature_speaking/src/motion.dart';
 import 'package:feature_speaking/src/speech_note.dart';
@@ -303,38 +305,6 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     }
   }
 
-  Widget _fadeWithRoute({
-    required Animation<double>? secondaryAnimation,
-    required NocheMotionData motion,
-    required Widget child,
-    Key? opacityKey,
-  }) {
-    if (secondaryAnimation == null) {
-      return opacityKey == null
-          ? child
-          : Opacity(key: opacityKey, opacity: 1.0, child: child);
-    }
-    return AnimatedBuilder(
-      animation: secondaryAnimation,
-      builder: (context, inner) {
-        final isReturning =
-            secondaryAnimation.status == AnimationStatus.reverse;
-        final opacity = isReturning
-            ? SpeakingMotion.backReturnOpacity(
-                reverseProgress: 1.0 - secondaryAnimation.value,
-                motion: motion,
-              )
-            : SpeakingMotion.outgoingFadeOpacity(
-                routeValue: secondaryAnimation.value,
-                motion: motion,
-                totalDuration: motion.pageIn,
-              );
-        return Opacity(key: opacityKey, opacity: opacity, child: inner);
-      },
-      child: child,
-    );
-  }
-
   Widget _header(
     BuildContext context,
     Language lang,
@@ -576,604 +546,6 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     );
   }
 
-  Widget _nextCallCard(
-    BuildContext context,
-    HablarCallItem featured,
-    List<String> previewWords,
-    Language lang,
-    Locale courseLocale, {
-    required bool callsEntitled,
-  }) {
-    final isRtl = lang.direction == LanguageDirection.rtl;
-    final englishAlign = isRtl ? TextAlign.end : TextAlign.start;
-    final isDone = featured.state == HablarCallState.done;
-    final eyebrow =
-        (isDone
-                ? SpeakWording.doneCallEyebrow(
-                    lang.partnerName,
-                    featured.spec.minutes,
-                  )
-                : SpeakWording.nextCallEyebrow(
-                    lang.partnerName,
-                    featured.spec.minutes,
-                  ))
-            .toUpperCase();
-    final eyebrowText = Text(
-      eyebrow,
-      textAlign: englishAlign,
-      textDirection: TextDirection.ltr,
-      style: NocheType.label.copyWith(
-        color: featured.state == HablarCallState.ready
-            ? NocheColors.next
-            : NocheColors.label,
-      ),
-    );
-    final titleStyle = NocheType.forScript(
-      NocheType.placeTitle.copyWith(height: 36 / 32),
-      lang.script,
-    ).copyWith(color: NocheColors.text);
-
-    final isLockedCard =
-        !featured.canStart && featured.state != HablarCallState.tierLocked;
-    if (isLockedCard) {
-      return Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
-        child: NocheQuietLock(
-          key: const Key('speak-next-call-card'),
-          borderRadius: NocheSize.cardRadius,
-          padding: const EdgeInsetsDirectional.all(15),
-          semanticLabel: featured.lockedHintLine != null
-              ? SpeakWording.lockedCallSemantic(
-                  featured.spec.titleEs,
-                  featured.lockedHintLine!,
-                )
-              : featured.spec.titleEs,
-          onTap: featured.lockedHintLine != null
-              ? () => _showLockedCallHint(featured)
-              : null,
-          builder: (context, reasonColor) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  NocheIcon(
-                    NocheIcons.lock,
-                    key: const Key('speak-next-call-lock'),
-                    size: 18,
-                    color: reasonColor,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      eyebrow,
-                      textAlign: englishAlign,
-                      textDirection: TextDirection.ltr,
-                      style: NocheType.label.copyWith(color: reasonColor),
-                    ),
-                  ),
-                  if (!callsEntitled) ...[
-                    const SizedBox(width: 8),
-                    const NochePill.planTag(
-                      key: Key('speak-plan-tag'),
-                      label: SpeakWording.planTag,
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                featured.spec.titleEs,
-                locale: courseLocale,
-                style: titleStyle.copyWith(color: reasonColor),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                featured.spec.jobEn,
-                textDirection: TextDirection.ltr,
-                style: NocheType.bodyLarge.copyWith(color: NocheColors.label),
-              ),
-              if (callsEntitled && previewWords.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(
-                  SpeakWording.wordsYouCanUse.toUpperCase(),
-                  textDirection: TextDirection.ltr,
-                  style: NocheType.label.copyWith(color: NocheColors.label),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final w in previewWords)
-                      NocheChip(
-                        label: CallTexts.chip(w),
-                        script: lang.script,
-                        locale: courseLocale,
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
-      child: NocheCard(
-        key: const Key('speak-next-call-card'),
-        padding: const EdgeInsetsDirectional.all(15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (callsEntitled)
-              eyebrowText
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(child: eyebrowText),
-                  const SizedBox(width: 8),
-                  const NochePill.planTag(
-                    key: Key('speak-plan-tag'),
-                    label: SpeakWording.planTag,
-                  ),
-                ],
-              ),
-            const SizedBox(height: 8),
-            Text(
-              featured.spec.titleEs,
-              locale: courseLocale,
-              style: titleStyle,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              featured.spec.jobEn,
-              textDirection: TextDirection.ltr,
-              style: NocheType.bodyLarge.copyWith(color: NocheColors.label),
-            ),
-            if (callsEntitled && previewWords.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                SpeakWording.wordsYouCanUse.toUpperCase(),
-                textDirection: TextDirection.ltr,
-                style: NocheType.label.copyWith(color: NocheColors.label),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final w in previewWords)
-                    NocheChip(
-                      label: CallTexts.chip(w),
-                      script: lang.script,
-                      locale: courseLocale,
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _otherCallsGrid(
-    BuildContext context,
-    List<HablarCallItem> others,
-    Language lang,
-    Locale courseLocale,
-  ) {
-    final rows = <Widget>[];
-    for (var i = 0; i < others.length; i += 2) {
-      if (i > 0) rows.add(const SizedBox(height: 16));
-      final first = others[i];
-      final second = i + 1 < others.length ? others[i + 1] : null;
-      rows.add(
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _otherCallCard(first, lang, courseLocale)),
-              const SizedBox(width: 16),
-              Expanded(
-                child: second != null
-                    ? _otherCallCard(second, lang, courseLocale)
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: rows,
-      ),
-    );
-  }
-
-  Widget _otherCallCard(
-    HablarCallItem item,
-    Language lang,
-    Locale courseLocale,
-  ) {
-    final isRtl = lang.direction == LanguageDirection.rtl;
-    final englishAlign = isRtl ? TextAlign.end : TextAlign.start;
-
-    if (item.state == HablarCallState.upcoming ||
-        item.state == HablarCallState.soon ||
-        item.state == HablarCallState.later) {
-      return NocheQuietLock(
-        key: Key('speak-other-call-${item.spec.id}'),
-        borderRadius: NocheSize.cardRadius,
-        padding: const EdgeInsetsDirectional.all(15),
-        semanticLabel: SpeakWording.lockedOtherCallSemantic(
-          item.spec.titleEs,
-          item.lockedHintLine ?? item.cardMetaLine,
-        ),
-        onTap: item.lockedHintLine != null
-            ? () => _showLockedCallHint(item)
-            : null,
-        builder: (context, reasonColor) => ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item.spec.titleEs,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                locale: courseLocale,
-                style: NocheType.forScript(
-                  NocheType.rowTitle,
-                  lang.script,
-                ).copyWith(color: reasonColor),
-              ),
-              const SizedBox(height: 2),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  NocheIcon(NocheIcons.lock, size: 18, color: reasonColor),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: NocheLtr(
-                      child: Text(
-                        item.cardMetaLine,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: englishAlign,
-                        style: NocheType.body.copyWith(
-                          height: 1,
-                          color: reasonColor,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final isReachedCard =
-        item.canStart || item.state == HablarCallState.tierLocked;
-    final titleColor = isReachedCard ? NocheColors.text : NocheColors.label;
-    final titleStyle = NocheType.forScript(
-      NocheType.rowTitle,
-      lang.script,
-    ).copyWith(color: titleColor);
-    final metaStyle = NocheType.body.copyWith(
-      height: 1,
-      color: NocheColors.label,
-    );
-
-    final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            item.spec.titleEs,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            locale: courseLocale,
-            style: titleStyle,
-          ),
-          const SizedBox(height: 2),
-          NocheLtr(
-            child: Text(
-              item.cardMetaLine,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: englishAlign,
-              textDirection: TextDirection.ltr,
-              style: metaStyle,
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (item.canStart) {
-      return NocheCard(
-        key: Key('speak-other-call-${item.spec.id}'),
-        variant: NocheCardVariant.standard,
-        padding: const EdgeInsetsDirectional.all(15),
-        onPressed: () => _startCall(item),
-        semanticLabel: SpeakWording.otherCallSemantic(
-          item.spec.titleEs,
-          item.cardMetaLine,
-        ),
-        child: content,
-      );
-    }
-    if (item.state == HablarCallState.tierLocked) {
-      return NocheCard(
-        key: Key('speak-other-call-${item.spec.id}'),
-        variant: NocheCardVariant.standard,
-        padding: const EdgeInsetsDirectional.all(15),
-        child: content,
-      );
-    }
-    return NocheCard(
-      key: Key('speak-other-call-${item.spec.id}'),
-      variant: NocheCardVariant.dashed,
-      padding: const EdgeInsetsDirectional.all(15),
-      child: content,
-    );
-  }
-
-  Widget _lockedCallHintBanner(
-    String hint,
-    Locale courseLocale,
-    Animation<double>? secondaryAnimation,
-    NocheMotionData motion,
-  ) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
-      child: _fadeWithRoute(
-        secondaryAnimation: secondaryAnimation,
-        motion: motion,
-        child: Semantics(
-          liveRegion: true,
-          child: Container(
-            key: const Key('speak-locked-call-hint'),
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
-            decoration: BoxDecoration(
-              color: NocheColors.panel,
-              border: Border.all(color: NocheColors.line, width: 1),
-              borderRadius: BorderRadius.circular(NocheSize.cardRadius),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                NocheIcon(NocheIcons.lock, size: 18, color: NocheColors.text),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    hint,
-                    textDirection: TextDirection.ltr,
-                    locale: courseLocale,
-                    style: NocheType.body.copyWith(color: NocheColors.text),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _statusCard({
-    required Key key,
-    required HablarCallState state,
-    required String statusLine,
-    required Animation<double>? secondaryAnimation,
-    required NocheMotionData motion,
-  }) {
-    final Widget card = state == HablarCallState.soon
-        ? NocheCard(
-            key: key,
-            variant: NocheCardVariant.dashed,
-            child: Text(
-              statusLine,
-              textAlign: TextAlign.center,
-              textDirection: TextDirection.ltr,
-              style: NocheType.body.copyWith(color: NocheColors.label),
-            ),
-          )
-        : Padding(
-            key: key,
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (state == HablarCallState.upcoming) ...[
-                  NocheIcon(
-                    NocheIcons.lock,
-                    size: 16,
-                    color: NocheColors.label,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Flexible(
-                  child: Text(
-                    statusLine,
-                    textAlign: TextAlign.center,
-                    textDirection: TextDirection.ltr,
-                    style: NocheType.body.copyWith(color: NocheColors.label),
-                  ),
-                ),
-              ],
-            ),
-          );
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
-      child: _fadeWithRoute(
-        secondaryAnimation: secondaryAnimation,
-        motion: motion,
-        child: card,
-      ),
-    );
-  }
-
-  Widget? _footerControl(
-    BuildContext context,
-    HablarCallItem? featured,
-    PlaceJourneyStop? selectedStop,
-    Language lang, {
-    required bool callsEntitled,
-    required NocheMotionData motion,
-    required Animation<double>? secondaryAnimation,
-  }) {
-    if (!callsEntitled) {
-      final isRtl = lang.direction == LanguageDirection.rtl;
-      final englishAlign = isRtl ? TextAlign.end : TextAlign.start;
-      return Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
-        child: _fadeWithRoute(
-          secondaryAnimation: secondaryAnimation,
-          motion: motion,
-          child: NocheCard(
-            key: const Key('speak-plan-card'),
-            variant: NocheCardVariant.highlight,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  header: true,
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Text(
-                      SpeakWording.planCardTitle,
-                      textAlign: englishAlign,
-                      textDirection: TextDirection.ltr,
-                      style: NocheType.sheetTitle.copyWith(
-                        color: NocheColors.text,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: Text(
-                    SpeakWording.planCardBody(lang.partnerName),
-                    textAlign: englishAlign,
-                    textDirection: TextDirection.ltr,
-                    style: NocheType.body.copyWith(color: NocheColors.label),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                NochePrimaryButton(
-                  key: const Key('speak-see-plans-button'),
-                  label: SpeakWording.seePlans,
-                  onPressed: _openPlans,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-    if (featured == null) {
-      if (selectedStop != null && selectedStop.statusLine.isNotEmpty) {
-        return _statusCard(
-          key: selectedStop.state == HablarCallState.soon
-              ? const Key('speak-coming-soon')
-              : const Key('speak-locked-status'),
-          state: selectedStop.state,
-          statusLine: selectedStop.statusLine,
-          secondaryAnimation: secondaryAnimation,
-          motion: motion,
-        );
-      }
-      return null;
-    }
-    if (featured.canStart) {
-      final label = SpeakWording.callPartner(lang.partnerName);
-      final canHero = !motion.reduced && TickerMode.valuesOf(context).enabled;
-      Widget disc = NochePlayDisc(
-        key: const Key('speak-call-disc'),
-        size: NocheSize.mic,
-        icon: NocheIcons.mic,
-        halo: true,
-        semanticLabel: SpeakWording.callDiscSemantic(
-          lang.partnerName,
-          featured.spec.titleEs,
-        ),
-        onPressed: () => _startCall(featured),
-      );
-      if (canHero) {
-        disc = Hero(
-          tag: SpeakingMotion.callMicHeroTag,
-          curve: motion.travel,
-          createRectTween: (begin, end) => RectTween(begin: begin, end: end),
-          child: disc,
-        );
-      }
-      return Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
-        child: NocheArrive(
-          delay: NocheMotion.rowsAfter,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          next: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _fadeWithRoute(
-                secondaryAnimation: secondaryAnimation,
-                motion: motion,
-                child: Text(
-                  label,
-                  textDirection: TextDirection.ltr,
-                  style: NocheType.rowTitle.copyWith(
-                    height: 1,
-                    color: NocheColors.text,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              disc,
-            ],
-          ),
-          children: const [],
-        ),
-      );
-    }
-    if (featured.statusLine.isNotEmpty) {
-      return _statusCard(
-        key: featured.state == HablarCallState.soon
-            ? const Key('speak-coming-soon')
-            : const Key('speak-locked-status'),
-        state: featured.state,
-        statusLine: featured.statusLine,
-        secondaryAnimation: secondaryAnimation,
-        motion: motion,
-      );
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = widget.services;
@@ -1208,7 +580,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     final featured = selectedStop?.featuredCall;
     final others = selectedStop?.otherCalls ?? const <HablarCallItem>[];
     final voiceTest = widget.voiceTestLabel;
-    final footer = _footerControl(
+    final footer = buildHablarFooter(
       context,
       featured,
       selectedStop,
@@ -1216,6 +588,8 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       callsEntitled: snap.callsEntitled,
       motion: motion,
       secondaryAnimation: secondaryAnimation,
+      onStartCall: _startCall,
+      onOpenPlans: _openPlans,
     );
     final footerIsLockedStatus =
         snap.callsEntitled &&
@@ -1249,7 +623,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    child: _fadeWithRoute(
+                    child: HablarRouteFade(
                       secondaryAnimation: secondaryAnimation,
                       motion: motion,
                       opacityKey: const ValueKey('speak-outgoing-opacity'),
@@ -1294,26 +668,30 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                                           padding: EdgeInsetsDirectional.zero,
                                           children: [
                                             if (featured != null)
-                                              _nextCallCard(
-                                                context,
-                                                featured,
-                                                snap.previewWordsFor(
-                                                  _placeWords[selectedStop
-                                                      ?.place
-                                                      .id],
-                                                  language: lang,
-                                                ),
-                                                lang,
-                                                courseLocale,
+                                              HablarNextCallCard(
+                                                featured: featured,
+                                                previewWords: snap
+                                                    .previewWordsFor(
+                                                      _placeWords[selectedStop
+                                                          ?.place
+                                                          .id],
+                                                      language: lang,
+                                                    ),
+                                                lang: lang,
+                                                courseLocale: courseLocale,
                                                 callsEntitled:
                                                     snap.callsEntitled,
+                                                onShowLockedCallHint:
+                                                    _showLockedCallHint,
                                               ),
                                             if (others.isNotEmpty)
-                                              _otherCallsGrid(
-                                                context,
-                                                others,
-                                                lang,
-                                                courseLocale,
+                                              HablarOtherCallsGrid(
+                                                others: others,
+                                                lang: lang,
+                                                courseLocale: courseLocale,
+                                                onStartCall: _startCall,
+                                                onShowLockedCallHint:
+                                                    _showLockedCallHint,
                                               ),
                                           ],
                                         ),
@@ -1384,11 +762,11 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                     ),
                   ),
                   if (_lockedCallHint != null) ...[
-                    _lockedCallHintBanner(
-                      _lockedCallHint!,
-                      courseLocale,
-                      secondaryAnimation,
-                      motion,
+                    HablarLockedCallHintBanner(
+                      hint: _lockedCallHint!,
+                      courseLocale: courseLocale,
+                      secondaryAnimation: secondaryAnimation,
+                      motion: motion,
                     ),
                     if (!footerIsLockedStatus) ?footer,
                   ] else
