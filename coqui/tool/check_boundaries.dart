@@ -32,7 +32,7 @@
 //   [i] added lines in a package or app AGENTS.md (`coqui/**/AGENTS.md`,
 //       excluding `coqui/AGENTS.md`) contain an issue reference (`#<digits>`);
 //       unchanged existing lines are not flagged
-//   [j] production Dart files exceed their line budget, or a restricted
+//   [j] production Dart files or part-joined libraries exceed their line budget, or a restricted
 //       branch relaxes the legacy file-size ratchet
 //
 // The tables below are data. They are copied from the plan, with the
@@ -2445,7 +2445,7 @@ class _InterpFrame {
 /// Replaces comments and string literal bodies with spaces while keeping `\n`
 /// intact so line numbers and offsets remain identical to [source].
 /// Expressions inside `${...}` string interpolations are preserved.
-String _stripCommentsAndStrings(String source) {
+String _stripCommentsAndStrings(String source, {Map<int, String>? literals}) {
   final n = source.length;
   final out = StringBuffer();
   final interpStack = <_InterpFrame>[];
@@ -2563,32 +2563,24 @@ String _stripCommentsAndStrings(String source) {
       }
     }
 
-    // Raw string literal: r'...' / r"..." / r'''...''' / r"""...""".
-    if (c == 0x72 /* r */ &&
+    final raw =
+        c == 0x72 &&
         (i == 0 || !_isIdentPart(source.codeUnitAt(i - 1))) &&
         i + 1 < n &&
-        (source.codeUnitAt(i + 1) == 0x27 ||
-            source.codeUnitAt(i + 1) == 0x22)) {
-      final quote = source.codeUnitAt(i + 1);
-      final triple =
-          i + 3 < n &&
-          source.codeUnitAt(i + 2) == quote &&
-          source.codeUnitAt(i + 3) == quote;
-      out.write(triple ? '    ' : '  ');
-      i += triple ? 4 : 2;
-      scanString(quote, triple: triple, raw: true);
-      continue;
-    }
-
-    // Standard string literal.
-    if (c == 0x27 /* ' */ || c == 0x22 /* " */ ) {
+        (source.codeUnitAt(i + 1) == 0x27 || source.codeUnitAt(i + 1) == 0x22);
+    if (raw || c == 0x27 || c == 0x22) {
+      final start = i;
+      if (raw) i++;
+      final quote = source.codeUnitAt(i);
       final triple =
           i + 2 < n &&
-          source.codeUnitAt(i + 1) == c &&
-          source.codeUnitAt(i + 2) == c;
-      out.write(triple ? '   ' : ' ');
+          source.codeUnitAt(i + 1) == quote &&
+          source.codeUnitAt(i + 2) == quote;
       i += triple ? 3 : 1;
-      scanString(c, triple: triple, raw: false);
+      out.write(literals == null ? ' ' : '"');
+      out.write(' ' * (i - start - 1));
+      scanString(quote, triple: triple, raw: raw);
+      if (literals != null) literals[start] = source.substring(start, i);
       continue;
     }
 
@@ -2680,7 +2672,7 @@ Future<List<String>> _checkAgentsIssueRefs(
 // --- [j]: production Dart file-size budgets --------------------------------
 
 const _fileSizePolicyPath = 'tool/file_size_ratchet.json';
-const _defaultMaxLines = 1000;
+const _defaultMaxLines = 1500;
 const _fileSizeExemptGlobs = [
   'packages/core/coqui_scenes/lib/src/**',
   '**/*.g.dart',
@@ -2693,14 +2685,16 @@ bool _fileSizeExempt(String path) => _fileSizeExemptGlobs.any(
       : _matchLanePattern(glob, path),
 );
 
-Map<String, int> _readFileSizeRatchet(String source) {
+typedef _SizeBudgets = ({Map<String, int> files, Map<String, int> libraries});
+
+_SizeBudgets _readFileSizeRatchet(String source) {
   final policy = jsonDecode(source);
   if (policy is! Map<String, dynamic> ||
-      policy.length != 3 ||
+      policy.length != 4 ||
       policy['default_max_lines'] is! int ||
       policy['default_max_lines'] != _defaultMaxLines) {
     throw const FormatException(
-      'expected default_max_lines (1000), exempt_globs, and ratchet',
+      'expected default_max_lines ($_defaultMaxLines), exempt_globs, ratchet, and library_ratchet',
     );
   }
   final globs = policy['exempt_globs'];
@@ -2709,7 +2703,13 @@ Map<String, int> _readFileSizeRatchet(String source) {
       !_fileSizeExemptGlobs.every(globs.contains)) {
     throw const FormatException('expected the scene and generated exemptions');
   }
-  final entries = policy['ratchet'];
+  return (
+    files: _readCeilings(policy['ratchet']),
+    libraries: _readCeilings(policy['library_ratchet']),
+  );
+}
+
+Map<String, int> _readCeilings(Object? entries) {
   if (entries is! Map<String, dynamic>) {
     throw const FormatException('ratchet must be an object of file ceilings');
   }
@@ -2730,8 +2730,8 @@ Map<String, int> _readFileSizeRatchet(String source) {
   return ratchet;
 }
 
-Map<String, int> _productionDartLineCounts(Directory root) {
-  final counts = SplayTreeMap<String, int>();
+Iterable<String> _productionDartPaths(Directory root) {
+  final paths = <String>[];
   void walk(Directory dir, {required bool inLibrary}) {
     for (final entry in dir.listSync(followLinks: false)) {
       final name = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
@@ -2745,7 +2745,7 @@ Map<String, int> _productionDartLineCounts(Directory root) {
       } else if (inLibrary && entry is File && name.endsWith('.dart')) {
         final path = _rel(root, entry.path);
         if (!_fileSizeExempt(path)) {
-          counts[path] = _logicalLineCount(entry.readAsStringSync());
+          paths.add(path);
         }
       }
     }
@@ -2759,11 +2759,121 @@ Map<String, int> _productionDartLineCounts(Directory root) {
   if (isDirectory(app) && isDirectory(lib)) walk(lib, inLibrary: true);
   final packages = Directory('${root.path}/packages');
   if (isDirectory(packages)) walk(packages, inLibrary: false);
-  return counts;
+  return paths..sort();
 }
 
 int _logicalLineCount(String source) =>
     const LineSplitter().convert(source).length;
+
+typedef _SizeUnit = ({int lines, bool isPart, List<String> parts});
+
+// URI literals in directives may use raw strings and Dart character escapes.
+String _partUriValue(String literal) {
+  final raw = literal.startsWith('r');
+  final start = raw ? 1 : 0;
+  final quote = literal[start];
+  final width = literal.startsWith(quote * 3, start) ? 3 : 1;
+  var body = literal.substring(start + width, literal.length - width);
+  if (width == 3) body = body.replaceFirst(RegExp(r'^[ \t]*\n'), '');
+  if (raw || !body.contains(r'\')) return body;
+  return body.replaceAllMapped(
+    RegExp(
+      r'\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(.))',
+    ),
+    (match) {
+      final hex = match[1] ?? match[2] ?? match[3];
+      if (hex != null) return String.fromCharCode(int.parse(hex, radix: 16));
+      const escapes = {
+        'n': '\n',
+        'r': '\r',
+        't': '\t',
+        'b': '\b',
+        'f': '\f',
+        'v': '\v',
+      };
+      return escapes[match[4]] ?? match[4]!;
+    },
+  );
+}
+
+String _resolvePart(String path, String value) {
+  final uri = Uri.parse(value);
+  final segments = uri.pathSegments;
+  final package = uri.scheme == 'package' && segments.isNotEmpty
+      ? packageRules[segments.first]
+      : null;
+  final resolved = package == null
+      ? Uri.file(path, windows: false).resolveUri(uri)
+      : Uri(
+          pathSegments: [...package.dir.split('/'), 'lib', ...segments.skip(1)],
+        ).normalizePath();
+  if (resolved.hasScheme ||
+      resolved.hasAuthority ||
+      resolved.hasAbsolutePath ||
+      resolved.hasQuery ||
+      resolved.hasFragment ||
+      resolved.pathSegments.contains('..')) {
+    throw FormatException(
+      'cannot resolve part "$value" of $path within the workspace',
+    );
+  }
+  return resolved.toFilePath(windows: false);
+}
+
+// Both the working tree and the adoption merge base use the same part graph.
+// Only production roots start a budget. A reachable part can live elsewhere.
+class _SizeSnapshot {
+  _SizeSnapshot(this.read);
+  final String? Function(String path) read;
+  final _units = <String, _SizeUnit?>{};
+
+  _SizeUnit? unit(String path) => _units.putIfAbsent(path, () {
+    final source = read(path);
+    if (source == null) return null;
+    final lines = _logicalLineCount(source);
+    if (!source.contains('part')) {
+      return (lines: lines, isPart: false, parts: []);
+    }
+    final literals = <int, String>{};
+    final masked = _stripCommentsAndStrings(
+      source.replaceAll(RegExp(r'\r\n?'), '\n'),
+      literals: literals,
+    );
+    // Opening string tokens are marked with a quote at their original offset.
+    final directive = RegExp(r'(?<![\w$])part\s*(?:"\s*)+;');
+    String uriValue(RegExpMatch match) => [
+      for (final quote in '"'.allMatches(match[0]!))
+        _partUriValue(literals[match.start + quote.start]!),
+    ].join();
+    return (
+      lines: lines,
+      isPart: RegExp(
+        r'(?<![\w$])part\s+of\b\s*(?:(?:"\s*)+|[\w$]+(?:\s*\.\s*[\w$]+)*)\s*;',
+      ).hasMatch(masked),
+      parts: [
+        for (final match in directive.allMatches(masked))
+          _resolvePart(path, uriValue(match)),
+      ],
+    );
+  });
+
+  int? libraryLines(String path) {
+    final root = unit(path);
+    if (root == null || root.isPart || root.parts.isEmpty) return null;
+    final seen = {path};
+    final pending = [...root.parts];
+    var lines = root.lines;
+    while (pending.isNotEmpty) {
+      final part = pending.removeLast();
+      if (!seen.add(part)) continue;
+      final child = unit(part);
+      if (child == null) throw FormatException('$path: cannot find part $part');
+      if (!_fileSizeExempt(part)) lines += child.lines;
+      pending.addAll(child.parts);
+    }
+    return lines;
+  }
+}
 
 // ls-tree distinguishes an absent path from a Git error or a non-file entry.
 String? _readBaseFile(Directory root, String commit, String gitPath) {
@@ -2793,8 +2903,8 @@ String? _readBaseFile(Directory root, String commit, String gitPath) {
 
 List<String> _checkRatchetChanges(
   Directory root,
-  Map<String, int> ratchet,
-  Map<String, int> counts, {
+  _SizeBudgets ratchet,
+  _SizeBudgets counts, {
   required String branch,
   String? base,
 }) {
@@ -2809,38 +2919,46 @@ List<String> _checkRatchetChanges(
     '${prefix.out}$_fileSizePolicyPath',
   );
   final problems = <String>[];
-  if (basePolicy != null) {
-    final previous = _readFileSizeRatchet(basePolicy);
-    for (final MapEntry(key: path, value: ceiling) in ratchet.entries) {
-      final oldCeiling = previous[path];
-      if (oldCeiling == null) {
-        problems.add(
-          '$_fileSizePolicyPath: [j] cannot add a ceiling for $path',
+  final previous = basePolicy == null ? null : _readFileSizeRatchet(basePolicy);
+  final atBase = _SizeSnapshot(
+    (path) => _readBaseFile(root, commit, '${prefix.out}$path'),
+  );
+  void compare(
+    Map<String, int> entries,
+    Map<String, int>? old, {
+    required bool library,
+  }) {
+    final label = library ? 'library ceiling' : 'ceiling';
+    for (final MapEntry(key: path, value: ceiling) in entries.entries) {
+      if (old == null) {
+        final exists = (library ? counts.libraries : counts.files).containsKey(
+          path,
         );
-      } else if (ceiling > oldCeiling) {
+        final baseLines = !exists
+            ? 0
+            : (library
+                      ? atBase.libraryLines(path)
+                      : atBase.unit(path)?.lines) ??
+                  0;
+        if (ceiling > baseLines) {
+          problems.add(
+            '$_fileSizePolicyPath: [j] cannot grandfather $path at $ceiling lines '
+            'during adoption (merge-base count: $baseLines)',
+          );
+        }
+      } else if (!old.containsKey(path)) {
+        problems.add('$_fileSizePolicyPath: [j] cannot add a $label for $path');
+      } else if (ceiling > old[path]!) {
         problems.add(
-          '$_fileSizePolicyPath: [j] cannot raise the ceiling for $path '
-          'from $oldCeiling to $ceiling lines',
+          '$_fileSizePolicyPath: [j] cannot raise the $label for $path '
+          'from ${old[path]} to $ceiling lines',
         );
       }
     }
-    return problems;
   }
 
-  // The adoption commit can grandfather only code already over budget at the
-  // merge base, at or below its original line count.
-  for (final MapEntry(key: path, value: ceiling) in ratchet.entries) {
-    final source = counts.containsKey(path)
-        ? _readBaseFile(root, commit, '${prefix.out}$path')
-        : null;
-    final baseLines = source == null ? 0 : _logicalLineCount(source);
-    if (ceiling > baseLines) {
-      problems.add(
-        '$_fileSizePolicyPath: [j] cannot grandfather $path at $ceiling lines '
-        'during adoption (merge-base count: $baseLines)',
-      );
-    }
-  }
+  compare(ratchet.files, previous?.files, library: false);
+  compare(ratchet.libraries, previous?.libraries, library: true);
   return problems;
 }
 
@@ -2860,30 +2978,62 @@ List<String> _checkFileSizes(
     }
     final source = file.readAsStringSync();
     final ratchet = _readFileSizeRatchet(source);
-    final counts = _productionDartLineCounts(root);
+    final workspace = _norm(root.resolveSymbolicLinksSync());
+    final snapshot = _SizeSnapshot((path) {
+      final file = File('${root.path}/$path');
+      if (!file.existsSync()) return null;
+      if (_norm(file.resolveSymbolicLinksSync()) != '$workspace/$path') {
+        throw FormatException('cannot measure linked source $path');
+      }
+      return file.readAsStringSync();
+    });
+    final counts = (files: <String, int>{}, libraries: <String, int>{});
     final problems = <String>[];
-    for (final MapEntry(key: path, value: lines) in counts.entries) {
-      final ceiling = ratchet[path] ?? _defaultMaxLines;
-      if (lines > ceiling) {
-        problems.add(
-          '$path: [j] $lines lines exceeds the $ceiling-line budget. '
-          'Extract focused helpers or controllers to reduce the file size.',
-        );
+    for (final path in _productionDartPaths(root)) {
+      counts.files[path] = snapshot.unit(path)!.lines;
+      final combined = snapshot.libraryLines(path);
+      if (combined != null) counts.libraries[path] = combined;
+    }
+    void checkCounts(
+      Map<String, int> sizes,
+      Map<String, int> ceilings,
+      String label,
+    ) {
+      for (final MapEntry(key: path, value: lines) in sizes.entries) {
+        final ceiling = ceilings[path] ?? _defaultMaxLines;
+        if (lines > ceiling) {
+          problems.add(
+            '$path: [j] $lines ${label}lines exceed the $ceiling-line budget. '
+            'Extract a cohesive module, widget, or controller into a separate library. '
+            'Part files share the same budget. If this scope belongs above 1,500 lines, '
+            'request a CODEOWNERS-approved ratchet entry.',
+          );
+        }
       }
     }
+
+    checkCounts(counts.files, ratchet.files, '');
+    checkCounts(counts.libraries, ratchet.libraries, 'combined library ');
     if (_isRestrictedBranchName(branch)) {
       problems.addAll(
         _checkRatchetChanges(root, ratchet, counts, branch: branch, base: base),
       );
     }
     if (tighten && problems.isEmpty) {
-      final reduced = <String, int>{};
-      for (final path in ratchet.keys) {
-        final lines = counts[path];
-        if (lines != null && lines > _defaultMaxLines) reduced[path] = lines;
-      }
-      final updated =
-          '${const JsonEncoder.withIndent('  ').convert({'default_max_lines': _defaultMaxLines, 'exempt_globs': _fileSizeExemptGlobs, 'ratchet': reduced})}\n';
+      Map<String, int> reduced(
+        Map<String, int> sizes,
+        Map<String, int> ceilings,
+      ) => {
+        for (final path in ceilings.keys)
+          if ((sizes[path] ?? 0) > _defaultMaxLines) path: sizes[path]!,
+      };
+      final policy = {
+        'default_max_lines': _defaultMaxLines,
+        'exempt_globs': _fileSizeExemptGlobs,
+        'ratchet': reduced(counts.files, ratchet.files),
+        'library_ratchet': reduced(counts.libraries, ratchet.libraries),
+      };
+      final updated = '${const JsonEncoder.withIndent('  ').convert(policy)}\n';
       if (source != updated) {
         final temp = file.parent.createTempSync('.file_size_ratchet_');
         try {
