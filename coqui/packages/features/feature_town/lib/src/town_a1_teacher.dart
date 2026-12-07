@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/room_lines.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -36,11 +37,6 @@ final class TownA1GuidanceBeat {
 /// Pure-Dart, language-agnostic A1 teacher orchestrating room curriculum
 /// introduction, point-and-find, say-it-back, and need-driven room guidance.
 abstract final class TownA1Teacher {
-  static final Expando<Map<String, bool>> _manifestRecordedCache =
-      Expando<Map<String, bool>>('townPackManifestRecorded');
-  static final RegExp _trailingIntRe = RegExp(r'(\d+)$');
-  static final RegExp _whitespaceRe = RegExp(r'\s+');
-
   static const Set<String> _nonPropPrefixes = {
     'phrase_',
     'verb_',
@@ -81,114 +77,20 @@ abstract final class TownA1Teacher {
     'quest_lookup',
   };
 
-  static Map<String, bool> _packManifestRecordedMap(TownPack pack) {
-    final cached = _manifestRecordedCache[pack];
-    if (cached != null) return cached;
-    final map = <String, bool>{};
-    try {
-      final rawManifest = (pack as dynamic).audioManifest;
-      if (rawManifest is Map) {
-        for (final entry in rawManifest.entries) {
-          final key = entry.key.toString().trim();
-          if (key.isEmpty) continue;
-          final val = entry.value;
-          var recorded = false;
-          if (val is Map) {
-            final meta = val['metadata'];
-            if (meta is Map) {
-              recorded = meta['recorded'] == true;
-            } else {
-              recorded = val['recorded'] == true;
-            }
-          } else if (val != null) {
-            try {
-              final meta = (val as dynamic).metadata;
-              if (meta is Map) {
-                recorded = meta['recorded'] == true;
-              }
-            } on NoSuchMethodError catch (_) {}
-          }
-          map[key] = recorded;
-        }
-      }
-    } on NoSuchMethodError catch (_) {
-      // TownPack implementation does not expose audioManifest yet.
-    }
-    _manifestRecordedCache[pack] = map;
-    return map;
-  }
+  /// See [RoomLines.isClipRecorded].
+  static const isClipRecorded = RoomLines.isClipRecorded;
 
-  /// Returns all clip IDs in [pack]'s `audioManifest` whose
-  /// `metadata['recorded']` is not `true`.
-  static Set<String> unrecordedManifestClipIds(TownPack pack) => {
-    for (final entry in _packManifestRecordedMap(pack).entries)
-      if (!entry.value) entry.key,
-  };
+  /// See [RoomLines.unrecordedManifestClipIds].
+  static const unrecordedManifestClipIds = RoomLines.unrecordedManifestClipIds;
 
-  /// Returns `true` when [clipId] is non-empty, not in [unrecordedClipIds],
-  /// and marked recorded in [recordedClipIds] or [pack]'s manifest when
-  /// available.
-  static bool isClipRecorded(
-    TownPack pack,
-    String? clipId, {
-    Set<String>? unrecordedClipIds,
-    Set<String>? recordedClipIds,
-  }) {
-    if (clipId == null || clipId.trim().isEmpty) return false;
-    final trimmed = clipId.trim();
-    if (unrecordedClipIds != null && unrecordedClipIds.contains(trimmed)) {
-      return false;
-    }
-    if (recordedClipIds != null) {
-      return recordedClipIds.contains(trimmed);
-    }
-    final manifestMap = _packManifestRecordedMap(pack);
-    if (manifestMap.isNotEmpty) {
-      return manifestMap[trimmed] == true;
-    }
-    return true;
-  }
+  /// See [RoomLines.spokenItemLabel].
+  static const spokenItemLabel = RoomLines.spokenItemLabel;
 
-  /// Language-agnostic spoken display label for [item], combining its
-  /// `article` and `singular` form when both exist.
-  static String spokenItemLabel(TownItem item) {
-    final article = _nonEmpty(item.forms['article']);
-    final singular = _nonEmpty(item.forms['singular']);
-    if (article != null && singular != null) {
-      if (singular.toLowerCase().startsWith('${article.toLowerCase()} ')) {
-        return singular;
-      }
-      return '$article $singular';
-    }
-    return singular ?? item.lemma;
-  }
+  /// See [RoomLines.preferredClipId].
+  static const preferredClipId = RoomLines.preferredClipId;
 
-  /// Resolves the preferred playable clip ID from [ruleClipId] and [item],
-  /// favoring recorded clips over unrecorded ones.
-  static String? preferredClipId(
-    TownPack pack, {
-    String? ruleClipId,
-    TownItem? item,
-    Set<String>? unrecordedClipIds,
-  }) {
-    final trimmedRule = _nonEmpty(ruleClipId);
-    final trimmedItem = _nonEmpty(item?.forms['clipId']);
-    if (isClipRecorded(
-      pack,
-      trimmedRule,
-      unrecordedClipIds: unrecordedClipIds,
-    )) {
-      return trimmedRule;
-    }
-    if (isClipRecorded(
-      pack,
-      trimmedItem,
-      unrecordedClipIds: unrecordedClipIds,
-    )) {
-      return trimmedItem;
-    }
-    return trimmedRule ?? trimmedItem;
-  }
+  /// See [RoomLines.filterForStageLength].
+  static const filterForStageLength = RoomLines.filterForStageLength;
 
   /// Returns `true` if [item] is an abstract or non-physical-prop item that
   /// should never be asked as a physical point-and-find target.
@@ -284,63 +186,6 @@ abstract final class TownA1Teacher {
       }
     }
     return highest;
-  }
-
-  static int? _parseStageOrder(Object? raw) {
-    if (raw is num) return raw.toInt();
-    if (raw is String) {
-      final trimmed = raw.trim();
-      final direct = int.tryParse(trimmed);
-      if (direct != null) return direct;
-      final match = _trailingIntRe.firstMatch(trimmed);
-      if (match != null) {
-        final oneBased = int.parse(match.group(1)!);
-        return oneBased > 0 ? oneBased - 1 : 0;
-      }
-    }
-    return null;
-  }
-
-  static int _wordCount(String text) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return 0;
-    return trimmed.split(_whitespaceRe).where((w) => w.isNotEmpty).length;
-  }
-
-  /// Filters [rules] for stage-appropriate length: at A1-1 / A1-2
-  /// (`activeStageOrder <= 1`), skips future-stage `a1Stage` rules and prefers
-  /// short toddler lines (`<= toddlerMaxWords`), falling back to shortest-first
-  /// when no candidate is short enough.
-  static List<TownDialogueRule> filterForStageLength(
-    List<TownDialogueRule> rules, {
-    required int activeStageOrder,
-    int toddlerMaxWords = 6,
-  }) {
-    if (rules.isEmpty) return const [];
-    if (activeStageOrder >= 2) {
-      return [
-        for (final r in rules)
-          if ((_parseStageOrder(r.criteria['a1Stage']) ?? 0) <=
-              activeStageOrder)
-            r,
-      ];
-    }
-    final stageFiltered = <TownDialogueRule>[];
-    for (final r in rules) {
-      final ruleStage = _parseStageOrder(r.criteria['a1Stage']);
-      if (ruleStage != null && ruleStage > activeStageOrder) continue;
-      stageFiltered.add(r);
-    }
-    final base = stageFiltered.isNotEmpty ? stageFiltered : rules;
-    final shortOnes = [
-      for (final r in base)
-        if (_wordCount(r.template) <= toddlerMaxWords) r,
-    ];
-    if (shortOnes.isNotEmpty) return shortOnes;
-    final sorted = List<TownDialogueRule>.of(
-      base,
-    )..sort((a, b) => _wordCount(a.template).compareTo(_wordCount(b.template)));
-    return sorted;
   }
 
   /// Computes a picture-space stand spot beside [itemId] in [layout] so the
@@ -707,16 +552,16 @@ abstract final class TownA1Teacher {
       final c = rule.criteria;
       if (c['event'] != 'need_cue') continue;
       if (c['activeNeed'] != need.name) continue;
-      if (!_matchesSpeakerOrRole(c, speaker)) continue;
+      if (!RoomLines.matchesSpeakerOrRole(c, speaker)) continue;
 
       final ruleBuilding = c['building'];
       if (ruleBuilding is String && ruleBuilding.isNotEmpty) {
         if (buildingId == null || ruleBuilding != buildingId) continue;
       }
 
-      final hasClip = _nonEmpty(rule.clipId) != null;
+      final hasClip = RoomLines.nonEmpty(rule.clipId) != null;
       if (hasClip &&
-          !isClipRecorded(
+          !RoomLines.isClipRecorded(
             pack,
             rule.clipId,
             unrecordedClipIds: unrecordedClipIds,
@@ -730,30 +575,12 @@ abstract final class TownA1Teacher {
       if (hasClip) score += 6;
       matches.add((rule: rule, score: score, hasClip: hasClip));
     }
-    if (matches.isEmpty) return null;
-    final clipped = [
-      for (final m in matches)
-        if (m.hasClip) m,
-    ];
-    var pool = [
-      for (final m in (clipped.isNotEmpty ? clipped : matches)) m.rule,
-    ];
-    if (activeStageOrder != null) {
-      pool = filterForStageLength(pool, activeStageOrder: activeStageOrder);
-    }
-    if (pool.isEmpty) return null;
-    if (lineDeck != null) {
-      return lineDeck.pickRule(
-        poolKey: 'need:${need.name}:${speaker.id}',
-        candidates: pool,
-        isTeachingLine: false,
-      );
-    }
-    var best = matches.first;
-    for (final m in matches.skip(1)) {
-      if (m.score > best.score) best = m;
-    }
-    return best.rule;
+    return RoomLines.pickScored(
+      matches,
+      poolKey: 'need:${need.name}:${speaker.id}',
+      lineDeck: lineDeck,
+      activeStageOrder: activeStageOrder,
+    );
   }
 
   /// Selects a feedback rule (`speech_accepted`/`cheer`, `wrong_item`/`retry`,
@@ -779,7 +606,7 @@ abstract final class TownA1Teacher {
     for (final rule in pack.dialogueRules) {
       final c = rule.criteria;
       if (!matchesEvent(c['event'])) continue;
-      if (!_matchesSpeakerOrRole(c, speaker)) continue;
+      if (!RoomLines.matchesSpeakerOrRole(c, speaker)) continue;
 
       final ruleItemId = c['itemId'];
       if (ruleItemId is String &&
@@ -788,9 +615,9 @@ abstract final class TownA1Teacher {
         continue;
       }
 
-      final hasClip = _nonEmpty(rule.clipId) != null;
+      final hasClip = RoomLines.nonEmpty(rule.clipId) != null;
       if (hasClip &&
-          !isClipRecorded(
+          !RoomLines.isClipRecorded(
             pack,
             rule.clipId,
             unrecordedClipIds: unrecordedClipIds,
@@ -813,7 +640,7 @@ abstract final class TownA1Teacher {
       for (final m in (clipped.isNotEmpty ? clipped : matches)) m.rule,
     ];
     if (activeStageOrder != null && primaryPool.isNotEmpty) {
-      primaryPool = filterForStageLength(
+      primaryPool = RoomLines.filterForStageLength(
         primaryPool,
         activeStageOrder: activeStageOrder,
       );
@@ -844,9 +671,9 @@ abstract final class TownA1Teacher {
           if (ev != 'poke' && ev != 'warm_poke') continue;
           if (c['kind'] == 'retry') continue;
           if (c['petName'] == true || c['dating'] == true) continue;
-          if (!_matchesSpeakerOrRole(c, speaker)) continue;
-          if (_nonEmpty(rule.clipId) != null &&
-              !isClipRecorded(
+          if (!RoomLines.matchesSpeakerOrRole(c, speaker)) continue;
+          if (RoomLines.nonEmpty(rule.clipId) != null &&
+              !RoomLines.isClipRecorded(
                 pack,
                 rule.clipId,
                 unrecordedClipIds: unrecordedClipIds,
@@ -857,7 +684,7 @@ abstract final class TownA1Teacher {
         }
         var combined = <TownDialogueRule>[...primaryPool, ...cheerPokes];
         if (activeStageOrder != null && combined.isNotEmpty) {
-          combined = filterForStageLength(
+          combined = RoomLines.filterForStageLength(
             combined,
             activeStageOrder: activeStageOrder,
           );
@@ -903,7 +730,7 @@ abstract final class TownA1Teacher {
     for (final rule in pack.dialogueRules) {
       final c = rule.criteria;
       if (c['event'] != 'intro' && c['event'] != 'show') continue;
-      if (!_matchesSpeakerOrRole(c, speaker)) continue;
+      if (!RoomLines.matchesSpeakerOrRole(c, speaker)) continue;
 
       final ruleBuilding = c['building'];
       if (ruleBuilding is String && ruleBuilding.isNotEmpty) {
@@ -936,7 +763,7 @@ abstract final class TownA1Teacher {
 
       final rawLevel = c['level'];
       if (rawLevel is String && rawLevel.trim().isNotEmpty) {
-        final ruleLevel = _parseLevel(rawLevel);
+        final ruleLevel = RoomLines.parseLevel(rawLevel);
         if (ruleLevel == null || ruleLevel.index > targetItem.level.index) {
           continue;
         }
@@ -952,7 +779,7 @@ abstract final class TownA1Teacher {
       );
       if (rendered == null) continue;
 
-      final recorded = isClipRecorded(
+      final recorded = RoomLines.isClipRecorded(
         pack,
         rule.clipId,
         unrecordedClipIds: unrecordedClipIds,
@@ -982,7 +809,7 @@ abstract final class TownA1Teacher {
     if (recordedCandidates.isNotEmpty) {
       var pool = recordedCandidates;
       if (activeStageOrder != null) {
-        final stageRules = filterForStageLength([
+        final stageRules = RoomLines.filterForStageLength([
           for (final c in pool) c.rule,
         ], activeStageOrder: activeStageOrder).toSet();
         final filtered = [
@@ -1027,27 +854,27 @@ abstract final class TownA1Teacher {
 
     // No recorded intro rule matched: fall back to targetItem's single-word
     // clip if recorded, matching its spoken label so subtitle == voice.
-    final itemClipId = _nonEmpty(targetItem.forms['clipId']);
+    final itemClipId = RoomLines.nonEmpty(targetItem.forms['clipId']);
     if (itemClipId != null &&
-        isClipRecorded(
+        RoomLines.isClipRecorded(
           pack,
           itemClipId,
           unrecordedClipIds: unrecordedClipIds,
         )) {
-      final label = spokenItemLabel(targetItem);
+      final label = RoomLines.spokenItemLabel(targetItem);
       lineDeck?.recordSpoken(label);
       return (text: label, clipId: itemClipId);
     }
 
     // If a clip-less rule existed (synthetic packs without clipIds), honor it.
     for (final c in candidates) {
-      if (_nonEmpty(c.rule.clipId) == null) {
+      if (RoomLines.nonEmpty(c.rule.clipId) == null) {
         lineDeck?.recordSpoken(c.rendered, ruleId: c.rule.id);
         return (text: c.rendered, clipId: null);
       }
     }
 
-    final fallbackLabel = spokenItemLabel(targetItem);
+    final fallbackLabel = RoomLines.spokenItemLabel(targetItem);
     lineDeck?.recordSpoken(fallbackLabel);
     return (text: fallbackLabel, clipId: null);
   }
@@ -1077,9 +904,9 @@ abstract final class TownA1Teacher {
       final unspecifiedSpeaker = ruleSpeaker == null && ruleRole == null;
       if (!exactSpeaker && !roleMatch && !unspecifiedSpeaker) continue;
 
-      final hasClip = _nonEmpty(rule.clipId) != null;
+      final hasClip = RoomLines.nonEmpty(rule.clipId) != null;
       if (hasClip &&
-          !isClipRecorded(
+          !RoomLines.isClipRecorded(
             pack,
             rule.clipId,
             unrecordedClipIds: unrecordedClipIds,
@@ -1093,30 +920,12 @@ abstract final class TownA1Teacher {
       matches.add((rule: rule, score: score, hasClip: hasClip));
     }
 
-    if (matches.isEmpty) return null;
-    final clipped = [
-      for (final m in matches)
-        if (m.hasClip) m,
-    ];
-    var pool = [
-      for (final m in (clipped.isNotEmpty ? clipped : matches)) m.rule,
-    ];
-    if (activeStageOrder != null) {
-      pool = filterForStageLength(pool, activeStageOrder: activeStageOrder);
-    }
-    if (pool.isEmpty) return null;
-    if (lineDeck != null) {
-      return lineDeck.pickRule(
-        poolKey: 'scene_beat:${room.id}:${speaker.id}',
-        candidates: pool,
-        isTeachingLine: false,
-      );
-    }
-    var best = matches.first;
-    for (final m in matches.skip(1)) {
-      if (m.score > best.score) best = m;
-    }
-    return best.rule;
+    return RoomLines.pickScored(
+      matches,
+      poolKey: 'scene_beat:${room.id}:${speaker.id}',
+      lineDeck: lineDeck,
+      activeStageOrder: activeStageOrder,
+    );
   }
 
   /// Returns `true` when [rule] or [spokenText] actually introduces the
@@ -1188,8 +997,8 @@ abstract final class TownA1Teacher {
         }
       }
 
-      if (_nonEmpty(rule.clipId) != null &&
-          !isClipRecorded(
+      if (RoomLines.nonEmpty(rule.clipId) != null &&
+          !RoomLines.isClipRecorded(
             pack,
             rule.clipId,
             unrecordedClipIds: unrecordedClipIds,
@@ -1208,19 +1017,19 @@ abstract final class TownA1Teacher {
 
       final event = c['event'];
       if (event == 'come' || event == 'beckon') {
-        if (_matchesSpeakerOrRole(c, speaker) ||
+        if (RoomLines.matchesSpeakerOrRole(c, speaker) ||
             (c['speaker'] == null && c['role'] == null)) {
           directCome.add(rule);
         }
       } else if (event == 'room_move') {
-        if (_matchesSpeakerOrRole(c, speaker) ||
+        if (RoomLines.matchesSpeakerOrRole(c, speaker) ||
             (c['speaker'] == null && c['role'] == null)) {
           directMove.add(rule);
         }
       } else if (event == 'poke' ||
           event == 'warm_poke' ||
           (event == 'scene_beat' && c['room'] == room.id)) {
-        if (_matchesSpeakerOrRole(c, speaker)) {
+        if (RoomLines.matchesSpeakerOrRole(c, speaker)) {
           fallback.add(rule);
         }
       }
@@ -1233,11 +1042,14 @@ abstract final class TownA1Teacher {
     List<TownDialogueRule> applyStage(List<TownDialogueRule> list) {
       final clipped = [
         for (final r in list)
-          if (_nonEmpty(r.clipId) != null) r,
+          if (RoomLines.nonEmpty(r.clipId) != null) r,
       ];
       final base = clipped.isNotEmpty ? clipped : list;
       if (activeStageOrder != null) {
-        return filterForStageLength(base, activeStageOrder: activeStageOrder);
+        return RoomLines.filterForStageLength(
+          base,
+          activeStageOrder: activeStageOrder,
+        );
       }
       return base;
     }
@@ -1580,7 +1392,7 @@ abstract final class TownA1Teacher {
         if (rule != null) {
           lineDeck?.markNeedCueSpoken(topNeed);
         }
-        final text = _nonEmpty(rule?.template);
+        final text = RoomLines.nonEmpty(rule?.template);
         if (text == null && lineDeck == null) return null;
 
         String? targetItemId;
@@ -1605,7 +1417,7 @@ abstract final class TownA1Teacher {
         return TownA1GuidanceBeat(
           mode: TownA1TeachingMode.needGuidance,
           text: text ?? '',
-          clipId: _nonEmpty(rule?.clipId),
+          clipId: RoomLines.nonEmpty(rule?.clipId),
           targetItemId: targetItemId,
           targetDoorwayId: targetDoorwayId,
           activeNeed: topNeed,
@@ -1638,8 +1450,8 @@ abstract final class TownA1Teacher {
           mode: dueNeedItem.skill == Skill.mouth
               ? TownA1TeachingMode.sayItBack
               : TownA1TeachingMode.pointAndFind,
-          text: _nonEmpty(rule?.template) ?? '',
-          clipId: _nonEmpty(rule?.clipId),
+          text: RoomLines.nonEmpty(rule?.template) ?? '',
+          clipId: RoomLines.nonEmpty(rule?.clipId),
           targetItemId: dueNeedItem.item.id,
           activeNeed: topNeed,
           isRoomGreeting: true,
@@ -1673,11 +1485,11 @@ abstract final class TownA1Teacher {
           lineDeck: lineDeck,
           activeStageOrder: stageOrder,
         );
-        final beckonText = _nonEmpty(beckonRule?.template) ?? '';
+        final beckonText = RoomLines.nonEmpty(beckonRule?.template) ?? '';
         return TownA1GuidanceBeat(
           mode: TownA1TeachingMode.needGuidance,
           text: beckonText,
-          clipId: _nonEmpty(beckonRule?.clipId),
+          clipId: RoomLines.nonEmpty(beckonRule?.clipId),
           targetDoorwayId: targetDoorwayId,
           activeNeed: topNeed,
           isRoomGreeting: true,
@@ -1717,9 +1529,9 @@ abstract final class TownA1Teacher {
           lineDeck: lineDeck,
           activeStageOrder: stageOrder,
         );
-    final text = _nonEmpty(greetRule?.template);
+    final text = RoomLines.nonEmpty(greetRule?.template);
     if (text == null && lineDeck == null) return null;
-    final clipId = _nonEmpty(greetRule?.clipId);
+    final clipId = RoomLines.nonEmpty(greetRule?.clipId);
 
     final inRoomDue = inRoomDueItem();
     if (inRoomDue != null) {
@@ -1886,7 +1698,7 @@ abstract final class TownA1Teacher {
         );
       }
 
-      final text = _nonEmpty(rule?.template);
+      final text = RoomLines.nonEmpty(rule?.template);
       if (text == null && lineDeck == null) return null;
       final unmetNeedProp = _firstUnmetNeedPropInRoom(
         pack: pack,
@@ -1910,7 +1722,7 @@ abstract final class TownA1Teacher {
       return TownA1GuidanceBeat(
         mode: TownA1TeachingMode.needGuidance,
         text: text ?? '',
-        clipId: _nonEmpty(rule?.clipId),
+        clipId: RoomLines.nonEmpty(rule?.clipId),
         targetItemId: item?.id,
         targetDoorwayId: doorwayId,
         activeNeed: topNeed,
@@ -1950,7 +1762,7 @@ abstract final class TownA1Teacher {
           lineDeck: lineDeck,
           activeStageOrder: stageOrder,
         );
-    final text = _nonEmpty(rule?.template);
+    final text = RoomLines.nonEmpty(rule?.template);
     if (text == null && lineDeck == null) return null;
     final doorwayId = doorwayForNeedOrNextRoom(
       pack: pack,
@@ -1961,7 +1773,7 @@ abstract final class TownA1Teacher {
     return TownA1GuidanceBeat(
       mode: TownA1TeachingMode.needGuidance,
       text: text ?? '',
-      clipId: _nonEmpty(rule?.clipId),
+      clipId: RoomLines.nonEmpty(rule?.clipId),
       targetDoorwayId: doorwayId,
       isRoomGreeting: false,
       introducesComeVerb: cueIntroducesComeVerb(
@@ -1971,30 +1783,4 @@ abstract final class TownA1Teacher {
       ),
     );
   }
-
-  static bool _matchesSpeakerOrRole(
-    Map<String, Object?> criteria,
-    TownNpc speaker,
-  ) {
-    final ruleSpeaker = criteria['speaker'];
-    final ruleRole = criteria['role'];
-    if (ruleSpeaker is String && ruleSpeaker.isNotEmpty) {
-      return ruleSpeaker == speaker.id;
-    }
-    if (ruleRole is String && ruleRole.isNotEmpty) {
-      return ruleRole == speaker.role;
-    }
-    return false;
-  }
-
-  static CefrLevel? _parseLevel(String raw) {
-    final norm = raw.trim().toLowerCase();
-    for (final level in CefrLevel.values) {
-      if (level.name == norm) return level;
-    }
-    return null;
-  }
-
-  static String? _nonEmpty(String? value) =>
-      value != null && value.trim().isNotEmpty ? value.trim() : null;
 }
