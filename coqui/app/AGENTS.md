@@ -102,6 +102,7 @@ app logs a line and does not crash.
 | the call for a place | `#/llamada/<placeId>` |
 | the voice test | `#/prueba-voz` |
 | the language picker | `#/idiomas` |
+| adding a word or a goal (a sheet over Palabras) | `#/agregar` |
 | the subscription plans | `#/planes` |
 | adding own books/texts | `#/importar` |
 | one place on the map | `#/lugar/<placeId>` |
@@ -130,6 +131,7 @@ How the app moves:
 - `go(TabRoute(...))` from a lesson (a story's Map, Repaso's way back to Palabras, the level check's "To the map")
   leaves it for that tab, or for the Town. Leaving for the Town steps back past the tab under the lesson; leaving a
   lesson the Town opened for a tab puts the tab on top of the Town.
+- The add-word sheet (`#/agregar`, Repaso's way to add a word) is over Palabras wherever it was opened from: Palabras stays on screen behind it, the bar hidden, and `back()` (its close, its scrim, the phone's back) returns to Palabras (`keepsTabBehind` in `shell.dart`; `AddWordRoute` in `navigator.dart`'s `_arrive`).
 
 Repaso (order 27): `ReviewModule(imageUrl: bookImageUrl)` gets the book pictures' address, as Biblioteca does. The phone's own voice (`AppPlatform.phoneVoice`, `createPhoneVoice()` in the real app) is made once and is both `Services.phoneVoice` and `ReviewModule`'s `speakText`, `stopSpeaking` and `canSpeakText`, so Words and Repaso share one voice and one text is said at a time; with no voice all are null. The pictures
 of a whole session for readers:

@@ -36,6 +36,8 @@ bool isHub(AppRoute route) => route is PlaceRoute || route is VideosRoute;
 ///   for a part puts the part on top of the Town.
 /// - A place or the Videos page ([isHub]) is a step above its part, and a screen opened from it (a story, a call, a
 ///   video) a step above it: [back] from that screen returns to it, and [back] again to the part.
+/// - The add-word sheet (`#/agregar`) is over Palabras wherever it was opened from, so [back] from it returns to
+///   Palabras.
 /// - [back] at home does nothing: an in-app back button has nowhere to go there. The phone's own back is the shell's:
 ///   a screen of the Town's own takes it, else it leaves the app.
 ///
@@ -218,6 +220,11 @@ class ShellNavigator implements AppNavigator {
     } else if (isHub(prev)) {
       _originHub = prev;
       _historyDepth += 1;
+    }
+    if (route is AddWordRoute) {
+      // over Palabras, whatever opened it
+      _origin = NocheTabs.words;
+      _originHub = null;
     }
     _current = route;
   }
