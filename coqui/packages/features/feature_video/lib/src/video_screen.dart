@@ -16,6 +16,8 @@ import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
 import 'package:feature_video/src/transcripts/transcript_panel.dart';
+import 'package:feature_video/src/video_playback_controls.dart';
+import 'package:feature_video/src/video_queue_section.dart';
 import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_port.dart';
@@ -618,12 +620,47 @@ class _VideoScreenState extends State<VideoScreen> {
                 ),
               ),
             );
+            final header = VideoScreenHeader(
+              hasPlaylist: _playlist != null,
+              playlistSaved: _playlistSaved,
+              backSemanticLabel: _playlist != null
+                  ? VideoWording.backToPlaylist
+                  : NocheA11y.label(
+                      NocheA11y.back,
+                      courseWords: _s.course.language.a11yWords,
+                    ),
+              onBack: _goBack,
+              onToggleSavePlaylist: () => unawaited(_toggleSavePlaylist()),
+            );
+            final p = _playlist;
+            final i = _index;
+            final fallbackTitle = p != null && i >= 0 ? p.items[i].title : '';
+            final infoTitle = _now.title.isNotEmpty
+                ? _now.title
+                : fallbackTitle;
+            final infoAuthor = _now.author.isNotEmpty
+                ? _now.author
+                : (p?.creator ?? '');
             final scrollableBody = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_now.state == VideoPlayState.failed) _failedBanner(),
+                if (_now.state == VideoPlayState.failed)
+                  VideoPlayerFailedBanner(
+                    onRetry: _retryPlayer,
+                    onOpenInYouTube: () => unawaited(_openInYouTube()),
+                  ),
                 const SizedBox(height: 16),
-                _controls(),
+                VideoPlaybackControls(
+                  playing: _now.state == VideoPlayState.playing,
+                  rate: _now.rate,
+                  loop: _loop,
+                  videoSaved: _videoSaved,
+                  onBack5: () => unawaited(_back5()),
+                  onNextSpeed: _nextSpeed,
+                  onPlayOrPause: _playOrPause,
+                  onToggleLoop: _toggleLoop,
+                  onToggleSaveVideo: () => unawaited(_toggleSaveVideo()),
+                ),
                 if (_saveFeedback != null)
                   Padding(
                     padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
@@ -665,10 +702,22 @@ class _VideoScreenState extends State<VideoScreen> {
                       onCancel: () => _finishRemovePrompt(false),
                     ),
                   ),
-                _info(),
-                if (_playlist != null) _queue(_playlist!),
+                VideoInfoSection(
+                  title: infoTitle,
+                  author: infoAuthor,
+                  totalMinutes: _totalMinutes,
+                ),
+                if (p != null)
+                  VideoQueueSection(
+                    playlist: p,
+                    currentIndex: i,
+                    queueOpen: _queueOpen,
+                    onToggleQueue: () =>
+                        setState(() => _queueOpen = !_queueOpen),
+                    onSelectIndex: _goTo,
+                  ),
                 const SizedBox(height: 16),
-                _legal(),
+                const VideoLegalFooter(),
                 const SizedBox(height: 24),
               ],
             );
@@ -678,13 +727,13 @@ class _VideoScreenState extends State<VideoScreen> {
                   ? [
                       SliverPersistentHeader(
                         pinned: true,
-                        delegate: _PinnedPlayerHeaderDelegate(
+                        delegate: PinnedPlayerHeaderDelegate(
                           height: headerHeight + playerHeight,
                           child: ColoredBox(
                             color: NocheColors.lessonGround,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [_header(), playerBox],
+                              children: [header, playerBox],
                             ),
                           ),
                         ),
@@ -695,7 +744,7 @@ class _VideoScreenState extends State<VideoScreen> {
                       SliverToBoxAdapter(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [_header(), playerBox, scrollableBody],
+                          children: [header, playerBox, scrollableBody],
                         ),
                       ),
                     ],
@@ -753,588 +802,7 @@ class _VideoScreenState extends State<VideoScreen> {
     );
   }
 
-  Widget _header() => SizedBox(
-    height: 56,
-    child: Padding(
-      padding: const EdgeInsetsDirectional.only(start: 4, end: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Pressable(
-            key: const Key('video-back'),
-            disc: true,
-            onPressed: _goBack,
-            semanticLabel: _playlist != null
-                ? VideoWording.backToPlaylist
-                : NocheA11y.label(
-                    NocheA11y.back,
-                    courseWords: _s.course.language.a11yWords,
-                  ),
-            builder: (context, _) => const SizedBox(
-              width: NocheSize.touch,
-              height: NocheSize.touch,
-              child: Center(
-                child: NocheIcon(
-                  NocheIcons.back,
-                  size: 24,
-                  strokeWidth: 2.2,
-                  color: NocheColors.text,
-                ),
-              ),
-            ),
-          ),
-          if (_playlist != null) Flexible(child: _playlistSaveButton()),
-        ],
-      ),
-    ),
-  );
-
-  Widget _failedBanner() => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
-    child: Container(
-      key: const Key('video-player-failed'),
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: NocheColors.lessonPanel,
-        border: Border.all(color: NocheColors.lessonLine),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            VideoWording.playerLoadFailed,
-            style: NocheType.body.copyWith(color: NocheColors.text),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Pressable(
-                  key: const Key('video-retry'),
-                  semanticLabel: VideoWording.tryAgain,
-                  onPressed: _retryPlayer,
-                  builder: (context, _) => Container(
-                    constraints: const BoxConstraints(
-                      minHeight: NocheSize.touch,
-                    ),
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: NocheColors.panel,
-                      border: Border.all(color: NocheColors.line),
-                      borderRadius: BorderRadius.circular(NocheSize.pillRadius),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const NocheIcon(
-                          NocheIcons.sentenceAgain,
-                          size: 18,
-                          color: NocheColors.text,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            VideoWording.tryAgain,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NocheType.button.copyWith(
-                              color: NocheColors.text,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Pressable(
-                  key: const Key('video-open-youtube'),
-                  semanticLabel: VideoWording.openInYouTube,
-                  onPressed: () => unawaited(_openInYouTube()),
-                  builder: (context, _) => Container(
-                    constraints: const BoxConstraints(
-                      minHeight: NocheSize.touch,
-                    ),
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: NocheColors.panel,
-                      border: Border.all(color: NocheColors.line),
-                      borderRadius: BorderRadius.circular(NocheSize.pillRadius),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            VideoWording.openInYouTube,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NocheType.button.copyWith(
-                              color: NocheColors.text,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const NocheIcon(
-                          NocheIcons.externalLink,
-                          size: 16,
-                          color: NocheColors.text,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _playlistSaveButton() {
-    final label = _playlistSaved
-        ? VideoWording.savedLabel
-        : VideoWording.savePlaylist;
-    return Pressable(
-      key: const Key('video-playlist-save'),
-      selected: _playlistSaved,
-      semanticLabel: label,
-      onPressed: () => unawaited(_toggleSavePlaylist()),
-      builder: (context, _) => Container(
-        constraints: const BoxConstraints(minHeight: NocheSize.touch),
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: NocheColors.lessonPanel,
-          border: Border.all(
-            color: _playlistSaved ? NocheColors.next : NocheColors.lessonLine,
-          ),
-          borderRadius: BorderRadius.circular(NocheSize.pillRadius),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            NocheIcon(
-              _playlistSaved ? NocheIcons.check : NocheIcons.bookmark,
-              size: 18,
-              color: _playlistSaved ? NocheColors.next : NocheColors.text,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: NocheType.button.copyWith(
-                  color: _playlistSaved ? NocheColors.next : NocheColors.text,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   int? get _totalMinutes => _now.duration > Duration.zero
       ? (_now.duration.inSeconds / 60).ceil()
       : null;
-
-  Widget _info() {
-    final total = _totalMinutes;
-    final p = _playlist;
-    final i = _index;
-    final fallbackTitle = p != null && i >= 0 ? p.items[i].title : '';
-    final title = _now.title.isNotEmpty ? _now.title : fallbackTitle;
-    final author = _now.author.isNotEmpty ? _now.author : (p?.creator ?? '');
-    final byline = [
-      if (author.isNotEmpty) author,
-      if (total != null) '$total min',
-      VideoWording.onYouTube,
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title.isNotEmpty) ...[
-            Text(title, style: NocheType.row.copyWith(color: NocheColors.text)),
-            const SizedBox(height: 4),
-          ],
-          Text(
-            byline,
-            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _legal() => Padding(
-    padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final line in const [
-          VideoWording.youTubeTerms,
-          VideoWording.googlePrivacy,
-        ])
-          Text(
-            line,
-            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-          ),
-      ],
-    ),
-  );
-
-  /// Previous / Next and a collapsible "Up next" list, below the transcript.
-  Widget _queue(Playlist p) {
-    final i = _index;
-    final last = p.items.length - 1;
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
-      child: Column(
-        key: const Key('video-queue'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _QueueButton(
-                  key: const Key('video-prev'),
-                  label: VideoWording.previous,
-                  enabled: i > 0,
-                  onPressed: () => _goTo(i - 1),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _QueueButton(
-                  key: const Key('video-next'),
-                  label: VideoWording.next,
-                  enabled: i >= 0 && i < last,
-                  onPressed: () => _goTo(i + 1),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Pressable(
-            key: const Key('video-queue-toggle'),
-            onPressed: () => setState(() => _queueOpen = !_queueOpen),
-            semanticLabel: _queueOpen
-                ? VideoWording.hideQueue
-                : VideoWording.showQueue,
-            builder: (context, _) => SizedBox(
-              height: NocheSize.touch,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${VideoWording.upNext} · ${p.title} · '
-                      '${VideoWording.position(i, p.items.length)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NocheType.body.copyWith(
-                        color: NocheColors.text,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  NocheIcon(
-                    _queueOpen ? NocheIcons.chevronUp : NocheIcons.chevronDown,
-                    size: 20,
-                    color: NocheColors.text,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_queueOpen)
-            for (var n = 0; n < p.items.length; n++)
-              Pressable(
-                key: Key('video-queue-item-$n'),
-                onPressed: () => _goTo(n),
-                semanticLabel: p.items[n].title,
-                selected: n == i,
-                builder: (context, _) => Container(
-                  constraints: const BoxConstraints(minHeight: 56),
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: n == i ? NocheColors.litSentence : null,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 20,
-                        child: Center(
-                          child: Text(
-                            '${n + 1}',
-                            style: NocheType.bodySmall.copyWith(
-                              color: n == i
-                                  ? NocheColors.listening
-                                  : NocheColors.label,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      YouTubeThumbnail(
-                        videoId: p.items[n].videoId,
-                        width: 64,
-                        height: 36,
-                        borderRadius: 6,
-                        imageKey: Key(
-                          'video-queue-thumb-${p.items[n].videoId}',
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              p.items[n].title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: NocheType.body.copyWith(
-                                color: n == i
-                                    ? NocheColors.next
-                                    : NocheColors.text,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              '${p.items[n].minutes} min',
-                              style: NocheType.bodySmall.copyWith(
-                                color: NocheColors.label,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-        ],
-      ),
-    );
-  }
-
-  Widget _controls() {
-    final playing = _now.state == VideoPlayState.playing;
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-      child: Semantics(
-        container: true,
-        label: VideoWording.playback,
-        child: Container(
-          key: const Key('video-controls'),
-          height: 88,
-          decoration: BoxDecoration(
-            color: NocheColors.lessonPanel,
-            border: Border.all(color: NocheColors.lessonLine),
-            borderRadius: BorderRadius.circular(44),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _ControlButton(
-                  key: const Key('video-back5'),
-                  label: VideoWording.back5,
-                  onPressed: () => unawaited(_back5()),
-                  top: const NocheIcon(
-                    NocheIcons.sentenceAgain,
-                    color: NocheColors.text,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _ControlButton(
-                  key: const Key('video-speed'),
-                  label: VideoWording.speed,
-                  semanticLabel: VideoWording.speedNow(_now.rate),
-                  onPressed: _nextSpeed,
-                  top: SizedBox(
-                    height: 24,
-                    child: Center(
-                      child: Text(
-                        VideoWording.rate(_now.rate),
-                        style: NocheType.bodyLarge.copyWith(
-                          color: NocheColors.text,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Center(
-                  child: NochePlayDisc(
-                    key: const Key('video-play'),
-                    size: 52,
-                    onPressed: _playOrPause,
-                    semanticLabel: playing
-                        ? VideoWording.pause
-                        : VideoWording.play,
-                    icon: playing ? NocheIcons.pause : NocheIcons.videoPlay,
-                    iconSize: 24,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _ControlButton(
-                  key: const Key('video-loop'),
-                  label: VideoWording.loop,
-                  selected: _loop,
-                  onPressed: _toggleLoop,
-                  top: NocheIcon(
-                    NocheIcons.loop,
-                    color: _loop ? NocheColors.next : NocheColors.text,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _ControlButton(
-                  key: const Key('video-save'),
-                  label: _videoSaved
-                      ? VideoWording.savedLabel
-                      : VideoWording.save,
-                  selected: _videoSaved,
-                  onPressed: () => unawaited(_toggleSaveVideo()),
-                  top: NocheIcon(
-                    NocheIcons.bookmark,
-                    color: _videoSaved ? NocheColors.next : NocheColors.text,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One labelled button of the playback bar: a 24 icon over a 12 label.
-class _ControlButton extends StatelessWidget {
-  const _ControlButton({
-    super.key,
-    required this.label,
-    required this.top,
-    required this.onPressed,
-    this.semanticLabel,
-    this.selected,
-  });
-
-  final String label;
-  final Widget top;
-  final VoidCallback onPressed;
-  final String? semanticLabel;
-  final bool? selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final on = selected ?? false;
-    return Pressable(
-      onPressed: onPressed,
-      semanticLabel: semanticLabel ?? label,
-      selected: selected,
-      builder: (context, _) => SizedBox(
-        height: 64,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            top,
-            const SizedBox(height: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NocheType.tabLabel.copyWith(
-                color: on ? NocheColors.next : NocheColors.text,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Previous / Next: a pill that greys out when there is nothing that way.
-class _QueueButton extends StatelessWidget {
-  const _QueueButton({
-    super.key,
-    required this.label,
-    required this.enabled,
-    required this.onPressed,
-  });
-
-  final String label;
-  final bool enabled;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Pressable(
-      onPressed: enabled ? onPressed : null,
-      semanticLabel: label,
-      builder: (context, _) => Container(
-        height: NocheSize.touch,
-        alignment: AlignmentDirectional.center,
-        decoration: BoxDecoration(
-          color: NocheColors.lessonPanel,
-          border: Border.all(color: NocheColors.lessonLine),
-          borderRadius: BorderRadius.circular(NocheSize.touch / 2),
-        ),
-        child: Text(
-          label,
-          style: NocheType.body.copyWith(
-            color: enabled ? NocheColors.text : NocheColors.label,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PinnedPlayerHeaderDelegate extends SliverPersistentHeaderDelegate {
-  _PinnedPlayerHeaderDelegate({required this.height, required this.child});
-
-  final double height;
-  final Widget child;
-
-  @override
-  double get minExtent => height;
-
-  @override
-  double get maxExtent => height;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) => SizedBox.expand(child: child);
-
-  @override
-  bool shouldRebuild(_PinnedPlayerHeaderDelegate oldDelegate) =>
-      oldDelegate.height != height || oldDelegate.child != child;
 }
