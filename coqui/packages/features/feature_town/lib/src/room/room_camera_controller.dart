@@ -37,10 +37,10 @@ class RoomCameraController {
   /// Whether the user chose the zoom.
   bool get zoomPinnedByUser => _zoomPinnedByUser;
 
-  /// Drag offset from the follow focus, in picture px.
+  /// Drag offset from the follow view, in picture px.
   double get panPicX => _panPicX;
 
-  /// Drag offset from the follow focus, in picture px.
+  /// Drag offset from the follow view, in picture px.
   double get panPicY => _panPicY;
 
   /// Back to the entry view of a new room.
@@ -68,6 +68,13 @@ class RoomCameraController {
     _resetPan();
     resetFocus();
     return true;
+  }
+
+  /// Unless the user pinned a zoom: the whole room while a listening prompt is
+  /// up, and the follow-cam otherwise.
+  void applyPromptZoom({required bool listening}) {
+    if (_zoomPinnedByUser) return;
+    setZoom(listening ? 1 : 2, pin: false);
   }
 
   /// Sets the corner. Returns whether it changed.
@@ -173,7 +180,13 @@ class RoomCameraController {
       picture: bundle.pictureH,
       margin: bundle.scene3d!.marginY,
     );
-    final cam = camAt(focusX + _panPicX, focusY + _panPicY, overview: false);
+    // The pan starts at the centre of the clamped view, not at the follow focus,
+    // which can lie past the margins.
+    final cam = camAt(
+      base[0] + base[2] / 2 + _panPicX,
+      base[1] + base[3] / 2 + _panPicY,
+      overview: false,
+    );
 
     if (walking && _outsideDeadZone(cam, aimX, aimY)) {
       if (reduceMotion) {

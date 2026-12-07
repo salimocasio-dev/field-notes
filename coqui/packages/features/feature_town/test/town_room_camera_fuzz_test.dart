@@ -128,20 +128,32 @@ void main() {
           cornerTurns++;
         }
         previous = now;
-        expect(state.cameraZoom, 2, reason: '$reason: zoom changed');
+        // The zoom button is not pressed here, so only a listening prompt may
+        // change the zoom.
+        final listening =
+            state.effectiveActivePrompt?.kind == TownPromptKind.listening;
+        expect(
+          state.cameraZoom,
+          listening ? 1 : 2,
+          reason: '$reason: surprise zoom change',
+        );
         final cam = state.currentCamera;
-        expect(cam[0], greaterThanOrEqualTo(marginX), reason: reason);
-        expect(cam[1], greaterThanOrEqualTo(marginY), reason: reason);
-        expect(
-          cam[0] + cam[2],
-          lessThanOrEqualTo(bundle.pictureW - marginX),
-          reason: reason,
-        );
-        expect(
-          cam[1] + cam[3],
-          lessThanOrEqualTo(bundle.pictureH - marginY),
-          reason: reason,
-        );
+        if (state.cameraZoom == 1) {
+          expect(cam, [0, 0, bundle.pictureW, bundle.pictureH], reason: reason);
+        } else {
+          expect(cam[0], greaterThanOrEqualTo(marginX), reason: reason);
+          expect(cam[1], greaterThanOrEqualTo(marginY), reason: reason);
+          expect(
+            cam[0] + cam[2],
+            lessThanOrEqualTo(bundle.pictureW - marginX),
+            reason: reason,
+          );
+          expect(
+            cam[1] + cam[3],
+            lessThanOrEqualTo(bundle.pictureH - marginY),
+            reason: reason,
+          );
+        }
         expect(identical(state.currentVisualBundle, bundle), isTrue);
         expect(engine.commands.whereType<TravelTo>(), isEmpty, reason: reason);
       }
@@ -191,11 +203,29 @@ void main() {
       Town3dHitTarget? hitAt(double x, double y) =>
           bundle.hitTest3d(x, y, corner: state.activeRoomCorner, block: block);
 
-      // The farthest of a few random empty-floor points in view, so that walks
-      // reach the far parts of the room where the corner turns.
-      List<Offset> floorTargets() {
-        Offset? farthest;
-        var best = -1.0;
+      // The corners of the box around the walkable floor.
+      final walkable = [
+        for (var y = 0.0; y < bundle.layout.sizeH; y += 4)
+          for (var x = 0.0; x < bundle.layout.sizeW; x += 4)
+            if (bundle.runtime.isWalkable(x, y)) (x: x, y: y),
+      ];
+      final xs = walkable.map((p) => p.x);
+      final ys = walkable.map((p) => p.y);
+      final farCorners = [
+        for (final x in [xs.reduce(math.min), xs.reduce(math.max)])
+          for (final y in [ys.reduce(math.min), ys.reduce(math.max)])
+            (x: x, y: y),
+      ];
+
+      double distanceSquared(TownPoint a, TownPoint b) =>
+          (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+
+      // The best of a few random empty-floor points in view: the farthest from
+      // the player, or, with [toward], the nearest to that point. Both take
+      // walks to the far parts of the room, where the corner turns.
+      List<Offset> floorTargets({TownPoint? toward}) {
+        Offset? chosen;
+        var best = double.negativeInfinity;
         var found = 0;
         final from = state.playerPosition;
         for (var tries = 0; tries < 400 && found < 8; tries++) {
@@ -224,14 +254,15 @@ void main() {
           final screen = screenOf(at.x, at.y);
           if (!reachesStage(screen)) continue;
           found++;
-          final dx = p.x - from.x;
-          final dy = p.y - from.y;
-          if (dx * dx + dy * dy > best) {
-            best = dx * dx + dy * dy;
-            farthest = screen;
+          final score = toward == null
+              ? distanceSquared(p, from)
+              : -distanceSquared(p, toward);
+          if (score > best) {
+            best = score;
+            chosen = screen;
           }
         }
-        return [?farthest];
+        return [?chosen];
       }
 
       List<Offset> propTargets() {
@@ -278,6 +309,12 @@ void main() {
         }
       }
 
+      Future<void> finishWalk() async {
+        for (var i = 0; i < 100 && state.isWalking; i++) {
+          await frame(const Duration(milliseconds: 75));
+        }
+      }
+
       Future<void> tapOne(List<Offset> targets, _Tap kind) async {
         final at = targets[rng.nextInt(targets.length)];
         lastTap = kind;
@@ -290,12 +327,18 @@ void main() {
         // Half of the steps pump, so that many walks get to finish.
         switch (rng.nextInt(8)) {
           case 0 || 1:
-            final targets = floorTargets();
+            // Some taps head for a far corner and let the walk arrive: other
+            // taps would usually retarget it first.
+            final toward = rng.nextBool()
+                ? farCorners[rng.nextInt(farCorners.length)]
+                : null;
+            final targets = floorTargets(toward: toward);
             if (targets.isEmpty) {
               await pumpTicks();
             } else {
               floorTaps++;
               await tapOne(targets, _Tap.floor);
+              if (toward != null) await finishWalk();
             }
           case 2:
             final targets = propTargets();
@@ -327,7 +370,9 @@ void main() {
             await tester.dragFrom(from, offset);
             await frame();
             final pan = state.cameraPan;
-            if (idle && (pan.x != 0 || pan.y != 0)) idlePans++;
+            if (idle && state.cameraZoom == 2 && (pan.x != 0 || pan.y != 0)) {
+              idlePans++;
+            }
           default:
             await pumpTicks();
         }
@@ -339,7 +384,7 @@ void main() {
       expect(drags, greaterThan(10));
       expect(pumps, greaterThan(10));
       expect(idlePans, greaterThan(0));
-      expect(cornerTurns, greaterThan(0));
+      expect(cornerTurns, greaterThanOrEqualTo(3));
       // ignore: avoid_print
       print(
         'camera fuzz: floor=$floorTaps prop=$propTaps drag=$drags '

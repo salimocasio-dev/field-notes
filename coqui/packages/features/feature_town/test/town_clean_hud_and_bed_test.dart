@@ -932,9 +932,6 @@ void main() {
         final roomState = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        // Listening prompts no longer zoom out by themselves: view the whole room.
-        roomState.setCameraZoom(1, pin: true);
-        await tester.pump();
         final introducedId = roomState.activeGuidanceBeat!.targetItemId!;
 
         // Tap Mamá twice (Introduce -> Point & Find) to start listening prompt, then tap introduced prop to reach Mode 3 speaking turn.

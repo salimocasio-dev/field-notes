@@ -1230,11 +1230,6 @@ void main() {
           findsNothing,
         );
 
-        // Listening prompts no longer zoom out by themselves: view the whole room.
-        tester
-            .state<TownRoomScreenState>(find.byType(TownRoomScreen))
-            .setCameraZoom(1, pin: true);
-        await tester.pump();
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');
 
         final roomState = tester.state<TownRoomScreenState>(

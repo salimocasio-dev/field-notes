@@ -620,9 +620,6 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        // Listening prompts no longer zoom out by themselves: view the whole room.
-        state.setCameraZoom(1, pin: true);
-        await tester.pump();
 
         // Room-entry auto-greet: morning Mamá clip plays, companion kneels,
         // guidance banner shows, and zero progress words are written.
@@ -730,11 +727,6 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        // Listening prompts no longer zoom out by themselves: view the whole room.
-        tester
-            .state<TownRoomScreenState>(find.byType(TownRoomScreen))
-            .setCameraZoom(1, pin: true);
-        await tester.pump();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
@@ -1126,11 +1118,6 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        // Listening prompts no longer zoom out by themselves: view the whole room.
-        tester
-            .state<TownRoomScreenState>(find.byType(TownRoomScreen))
-            .setCameraZoom(1, pin: true);
-        await tester.pump();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
@@ -1212,11 +1199,6 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        // Listening prompts no longer zoom out by themselves: view the whole room.
-        tester
-            .state<TownRoomScreenState>(find.byType(TownRoomScreen))
-            .setCameraZoom(1, pin: true);
-        await tester.pump();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
@@ -1332,9 +1314,6 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        // Listening prompts no longer zoom out by themselves: view the whole room.
-        state.setCameraZoom(1, pin: true);
-        await tester.pump();
 
         await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
         await tester.pump();

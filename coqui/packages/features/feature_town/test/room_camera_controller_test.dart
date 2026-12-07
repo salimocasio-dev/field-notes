@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
@@ -176,6 +177,94 @@ void main() {
         expect(camera.panPicY.abs(), lessThan(bundle.pictureH), reason: reason);
       }
     }
+  });
+
+  test('huge drags reach every legal edge from any floor point', () {
+    // The lowest and highest the crop may start on one axis.
+    (int, int) legal(int view, int picture, int margin) =>
+        picture - 2 * margin >= view
+        ? (margin, picture - margin - view)
+        : (0, math.max(0, picture - view));
+
+    final points = <TownPoint>[
+      for (var y = 0.0; y < bundle.layout.sizeH; y += 8)
+        for (var x = 0.0; x < bundle.layout.sizeW; x += 8)
+          if (bundle.runtime.isWalkable(x, y)) (x: x, y: y),
+    ];
+    expect(points.length, greaterThanOrEqualTo(50));
+
+    var tried = 0;
+    var reached = 0;
+    final missed = <String>[];
+    for (final corner in TownRoomCorner.values) {
+      for (final p in points) {
+        // A drag moves the picture, so dragging the finger up reveals what is
+        // below. Each row: drag, camera axis, whether it should hit the max.
+        for (final (name, dx, dy, axis, toMax) in const [
+          ('reveal down', 0.0, -1e5, 1, true),
+          ('reveal up', 0.0, 1e5, 1, false),
+          ('reveal right', -1e5, 0.0, 0, true),
+          ('reveal left', 1e5, 0.0, 0, false),
+        ]) {
+          final camera = roomCamera()..setCorner(corner, pin: true);
+          camera.dragBy(
+            screenDx: dx,
+            screenDy: dy,
+            displayW: 390,
+            cam: camFor(camera, player: p),
+          );
+          final cam = camFor(camera, player: p);
+          final (min, max) = axis == 0
+              ? legal(cam[2], bundle.pictureW, bundle.scene3d!.marginX)
+              : legal(cam[3], bundle.pictureH, bundle.scene3d!.marginY);
+          expect(max, greaterThan(min), reason: 'there is room to pan');
+          expectInsideMargins(cam);
+          tried++;
+          if ((cam[axis] - (toMax ? max : min)).abs() <= 1) {
+            reached++;
+          } else {
+            missed.add('${corner.name} (${p.x}, ${p.y}) $name: ${cam[axis]}');
+          }
+        }
+      }
+    }
+    // ignore: avoid_print
+    print(
+      'pan reach: ${points.length} floor points per corner, '
+      '$reached of $tried edges reached '
+      '(${(100 * reached / tried).toStringAsFixed(1)}%)',
+    );
+    expect(missed.take(5), isEmpty);
+    expect(reached, tried);
+  });
+
+  test('a listening prompt shows the whole room unless the zoom is pinned', () {
+    final camera = roomCamera();
+    drag(camera, -40, -10);
+    camera.applyPromptZoom(listening: false);
+    expect(camera.zoom, 2);
+    expect(camera.panPicX, isNot(0.0), reason: 'no change keeps the pan');
+
+    camera.applyPromptZoom(listening: true);
+    expect(camera.zoom, 1);
+    expect(camera.zoomPinnedByUser, isFalse);
+    expect((camera.panPicX, camera.panPicY), (0.0, 0.0));
+    expect(camFor(camera), [0, 0, bundle.pictureW, bundle.pictureH]);
+
+    camera.applyPromptZoom(listening: false);
+    expect(camera.zoom, 2);
+    expect(camera.zoomPinnedByUser, isFalse);
+    // The follow focus was forgotten, so the camera snaps back at once.
+    expect(camFor(camera), camFor(roomCamera()));
+
+    camera.setZoom(1);
+    camera.setZoom(2);
+    camera.applyPromptZoom(listening: true);
+    expect(camera.zoom, 2, reason: 'a pinned 2x stays');
+
+    camera.setZoom(1);
+    camera.applyPromptZoom(listening: false);
+    expect(camera.zoom, 1, reason: 'a pinned 1x stays');
   });
 
   test('walking out of the dead zone eases the pan back', () {

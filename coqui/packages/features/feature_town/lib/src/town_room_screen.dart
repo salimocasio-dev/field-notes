@@ -1319,6 +1319,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
     );
 
     if (bundle.is3dRoom) {
+      _camera.applyPromptZoom(
+        listening: effectiveActivePrompt?.kind == TownPromptKind.listening,
+      );
       _sync3dFrameForZoom(_camera.zoom);
     }
     _cam = _camera.computeCam(
