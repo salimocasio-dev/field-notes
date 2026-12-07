@@ -1,17 +1,15 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
-import 'dart:math' as math;
 
-import 'package:collection/collection.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_progress/src/check_records.dart';
 import 'package:coqui_progress/src/js.dart';
+import 'package:coqui_progress/src/palabras_added_words.dart';
+import 'package:coqui_progress/src/palabras_checks.dart';
+import 'package:coqui_progress/src/palabras_scheduler.dart';
+import 'package:coqui_progress/src/palabras_word_records.dart';
 import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
 import 'package:coqui_progress/src/study_calendar.dart';
-
-part 'palabras_added_words.dart';
-part 'palabras_checks.dart';
-part 'palabras_scheduler.dart';
 
 /// The learner's progress: historia/palabras.js (the global PAL), ported rule for rule, on a
 /// [KeyValueStore] and a [Clock].
@@ -74,7 +72,7 @@ class PalabrasStore
     _load();
     _shared?.addListener(_onSharedChanged);
     if (_courseWords != null &&
-        _migrateLegacyExtraInPlace(_courseWords).changed) {
+        _addedWords.migrateLegacyExtra(_courseWords).changed) {
       _save();
     }
   }
@@ -102,7 +100,7 @@ class PalabrasStore
     _load();
     shared.addListener(_onSharedChanged);
     if (_courseWords != null &&
-        _migrateLegacyExtraInPlace(_courseWords).changed) {
+        _addedWords.migrateLegacyExtra(_courseWords).changed) {
       _save();
     }
   }
@@ -114,28 +112,17 @@ class PalabrasStore
   static const sharedStorageKey = shared_store.sharedStorageKey;
 
   /// Maximum mastery stage (`etapa` 0..4).
-  static const int maxStage = 4;
+  static const int maxStage = PalabrasScheduler.maxStage;
 
   /// Ordered CEFR levels from lowest (`'A1'`) to highest (`'C2'`).
-  static const List<String> cefrLevels = <String>[
-    'A1',
-    'A2',
-    'B1',
-    'B2',
-    'C1',
-    'C2',
-  ];
+  static const List<String> cefrLevels = PalabrasChecks.cefrLevels;
 
   /// Default CEFR level for a learner who has not yet unlocked a higher level.
-  static const String defaultCefrLevel = 'A1';
+  static const String defaultCefrLevel = PalabrasChecks.defaultCefrLevel;
 
   /// Storage key for a language's word/story store: `coqui.<lang>.palabras.v1`.
   static String storageKeyFor(String languageCode) =>
       shared_store.languageStorageKey(languageCode);
-
-  static const double _day = 864e5; // DAY
-  static const int _slow = 2000; // SLOW
-  static final RegExp _whitespaceRuns = RegExp(r'\s+');
 
   final KeyValueStore _kv;
   final Clock _clock;
@@ -168,6 +155,27 @@ class PalabrasStore
   final StreamController<void> _changes = StreamController<void>.broadcast();
   late Map<String, dynamic> _db;
   int _saveCount = 0;
+
+  PalabrasWordRecords get _wordRecords => PalabrasWordRecords(_db, _clock);
+
+  PalabrasScheduler get _scheduler => PalabrasScheduler(
+    _wordRecords,
+    _clock,
+    _calendar,
+    legacyIntroMiss: _palabrasJsIntroMiss,
+    legacyScheduler: _palabrasJsScheduler,
+  );
+
+  PalabrasAddedWords get _addedWords =>
+      PalabrasAddedWords(_db, _wordRecords, _clock);
+
+  PalabrasChecks get _checks => PalabrasChecks(
+    _db,
+    _clock,
+    // Keep placement and exam lookups routed through the store's public getters.
+    placementStage: () => checkPlacementStage,
+    readStageExams: () => stageExamResults,
+  );
 
   // ---- palabras.js lines 17 to 23: the store, save, now, nextMorning -------------------------
 
@@ -216,7 +224,7 @@ class PalabrasStore
     jsAssign(ajustes, jsTruthy(_db['ajustes']) ? _db['ajustes'] : null);
     _db['ajustes'] = ajustes;
     if (!_palabrasJsLevel) {
-      _ensureNivelCefr();
+      _checks.ensureNivelCefr();
     }
   }
 
@@ -243,11 +251,6 @@ class PalabrasStore
   Map<String, dynamic> get _dias => _db['dias'] as Map<String, dynamic>;
   Map<String, dynamic> get _cuentos => _db['cuentos'] as Map<String, dynamic>;
 
-  // x++ on a field
-  void _inc(Map<String, dynamic> m, String k) {
-    m[k] = jsNumberOut(jsNumberAt(m, k) + 1);
-  }
-
   // db.cuentos[id] || (db.cuentos[id] = {n: 0, primera: t})
   Map<String, dynamic> _cuentoRec(String id, int t) {
     final c = _cuentos[id];
@@ -265,7 +268,11 @@ class PalabrasStore
   /// on [flush] or the next saving call (answer, story, minutes, setting).
   /// Pass `save: true` to persist and emit [changes] immediately.
   @override
-  WordRecord heard(String w, {bool save = false}) => _heard(w, save: save);
+  WordRecord heard(String w, {bool save = false}) {
+    final record = WordRecord.fromJson(_scheduler.hear(w));
+    if (save) _save();
+    return record;
+  }
 
   @override
   SkillRecord answer(
@@ -274,7 +281,19 @@ class PalabrasStore
     required bool ok,
     int? ms,
     bool intro = false,
-  }) => _answer(w, skill, ok: ok, ms: ms, intro: intro);
+  }) => SkillRecord.fromJson(_grade(w, skill, ok: ok, ms: ms, intro: intro));
+
+  Map<String, dynamic> _grade(
+    String w,
+    Skill skill, {
+    required bool ok,
+    required int? ms,
+    required bool intro,
+  }) {
+    final result = _scheduler.grade(w, skill, ok: ok, ms: ms, intro: intro);
+    if (result.changed) _save();
+    return result.record;
+  }
 
   // ---- palabras.js lines 39 to 44: cuento -----------------------------------------------------
 
@@ -283,33 +302,31 @@ class PalabrasStore
   @override
   void storyFinished(StoryResult r) {
     final t = _now();
-    // a word that was due: this play is its return
-    bool pend(String w) {
-      final rec = _palabras[w];
-      if (!jsTruthy(rec)) return false;
-      final ear = _skillOf(rec, 'ear');
-      return jsTruthy(ear['due']) && jsNumberAt(ear, 'due') <= t;
-    }
-
     bool named(Decision x) => x.word != null && x.word!.isNotEmpty;
 
     final ret = <String>{
       for (final x in r.log)
-        if (named(x) && pend(x.word!)) x.word!,
+        if (named(x) && _scheduler.isStoryReturn(x.word!, t)) x.word!,
     };
     for (final w in [...r.focusWords, ...r.backAgain]) {
-      _oida(w);
+      _scheduler.hear(w);
     }
     for (final x in r.log) {
       if (named(x)) {
-        _responde(x.word!, 'ear', x.ok, x.ms, !ret.contains(x.word));
+        _grade(
+          x.word!,
+          Skill.ear,
+          ok: x.ok,
+          ms: x.ms,
+          intro: !ret.contains(x.word),
+        );
       }
     }
     _db['cuentos'] = jsTruthy(_db['cuentos'])
         ? _db['cuentos']
         : <String, dynamic>{};
     final c = _cuentoRec(r.id, t);
-    _inc(c, 'n');
+    jsIncrement(c, 'n');
     c['ultima'] = t;
     c['perdido'] = r.lost; // S._lost||0
     final dayKey = _activityCalendar.dayKey(_palabrasJsScheduler ? _now() : t);
@@ -336,7 +353,10 @@ class PalabrasStore
     List<String> stories,
     List<Object?> log, {
     String? cefr,
-  }) => _presume(words, stories, log, cefr: cefr);
+  }) {
+    final t = _scheduler.presume(words);
+    _finishPresume(t, stories, log, cefr);
+  }
 
   /// Mirrors [presume] while deterministically spreading initial due dates across
   /// [minDays]..[maxDays] using [rng], marking each word met with no pending re-check.
@@ -349,32 +369,70 @@ class PalabrasStore
     int minDays = 14,
     int maxDays = 21,
     String? cefr,
-  }) => _presumeSpread(
-    words,
-    stories,
-    log,
-    rng: rng,
-    minDays: minDays,
-    maxDays: maxDays,
-    cefr: cefr,
-  );
+  }) {
+    final t = _scheduler.presumeSpread(
+      words,
+      rng: rng,
+      minDays: minDays,
+      maxDays: maxDays,
+    );
+    _finishPresume(t, stories, log, cefr);
+  }
+
+  void _finishPresume(
+    int t,
+    List<String> stories,
+    List<Object?> log,
+    String? cefr,
+  ) {
+    for (final id in stories) {
+      final c = _cuentoRec(id, t);
+      if (!jsTruthy(c['n'])) {
+        c['n'] = 1;
+        c['ultima'] = t;
+        c['presunto'] = 1;
+      }
+    }
+    _checks.recordPresumedLevel(
+      at: t,
+      log: log,
+      storyCount: stories.length,
+      cefr: cefr,
+      legacyLevel: _palabrasJsLevel,
+    );
+    final dayKey = _activityCalendar.dayKey(t);
+    if (_shared != null) {
+      _shared.recordDayActivity(
+        dayKey,
+        languageCode: _language.code,
+        hasProgress: hasProgress,
+        source: this,
+      );
+      _save(syncSharedProgress: false);
+    } else {
+      _dias[dayKey] = jsTruthy(_dias[dayKey]) ? _dias[dayKey] : 1;
+      _save();
+    }
+  }
 
   @override
-  bool isMet(String w) => _isMet(w);
+  bool isMet(String w) => _scheduler.isMet(w);
 
   @override
-  bool needsSessionRecheck(String w) => _needsSessionRecheck(w);
+  bool needsSessionRecheck(String w) => _scheduler.needsSessionRecheck(w);
 
   @override
-  void markMet(String w) => _markMet(w);
+  void markMet(String w) {
+    if (_scheduler.markMet(w)) _save();
+  }
 
   @override
-  bool isFullyLearned(String w) => _isFullyLearned(w);
+  bool isFullyLearned(String w) => _scheduler.isFullyLearned(w);
 
   // ---- palabras.js lines 53 to 57: abiertaHabla, oido, minutos, vence, racha ------------------
 
   @override
-  bool openForSpeaking(String w) => _openForSpeaking(w);
+  bool openForSpeaking(String w) => _scheduler.openForSpeaking(w);
 
   // palabras.js: oido. Escuchar: how often a piece was heard to the end. Nothing is scored.
   @override
@@ -434,7 +492,7 @@ class PalabrasStore
   }
 
   @override
-  List<String> due(Skill skill, {int? at}) => _due(skill, at: at);
+  List<String> due(Skill skill, {int? at}) => _scheduler.due(skill, at: at);
 
   // palabras.js: racha.
   @override
@@ -524,10 +582,10 @@ class PalabrasStore
   Map<String, dynamic> get raw => UnmodifiableMapView<String, dynamic>(_db);
 
   @override
-  Iterable<WordRecord> get words => _words;
+  Iterable<WordRecord> get words => _wordRecords.words;
 
   @override
-  WordRecord? word(String w) => _word(w);
+  WordRecord? word(String w) => _wordRecords.word(w);
 
   @override
   StoryRecord? story(String id) {
@@ -622,19 +680,25 @@ class PalabrasStore
   }
 
   @override
-  List<String> get added => _added;
+  List<String> get added => _addedWords.added;
 
   @override
-  void add(String wordOrGoal) => _add(wordOrGoal);
+  void add(String wordOrGoal) {
+    if (_addedWords.add(wordOrGoal)) _save();
+  }
 
   @override
-  List<AddedWord> get addedWords => _readAddedWords();
+  List<AddedWord> get addedWords => _addedWords.readAddedWords();
 
   @override
-  AddedWord? addedWord(String word) => _addedWord(word);
+  AddedWord? addedWord(String word) => _addedWords.addedWord(word);
 
   @override
-  AddedWord addAddedWord(AddedWord entry) => _addAddedWord(entry);
+  AddedWord addAddedWord(AddedWord entry) {
+    final result = _addedWords.addAddedWord(entry);
+    if (result.changed) _save();
+    return result.entry;
+  }
 
   @override
   AddedWord? editAddedWord(
@@ -643,16 +707,24 @@ class PalabrasStore
     bool clearMeaning = false,
     String? sentence,
     bool clearSentence = false,
-  }) => _editAddedWord(
-    word,
-    meaning: meaning,
-    clearMeaning: clearMeaning,
-    sentence: sentence,
-    clearSentence: clearSentence,
-  );
+  }) {
+    final result = _addedWords.editAddedWord(
+      word,
+      meaning: meaning,
+      clearMeaning: clearMeaning,
+      sentence: sentence,
+      clearSentence: clearSentence,
+    );
+    if (result.changed) _save();
+    return result.entry;
+  }
 
   @override
-  bool removeAddedWord(String word) => _removeAddedWord(word);
+  bool removeAddedWord(String word) {
+    final changed = _addedWords.removeAddedWord(word);
+    if (changed) _save();
+    return changed;
+  }
 
   /// Migrates exact course-word entries from legacy `db.extra` into
   /// `addedWords` (with [AddedWordSource.migrated]) and schedules them due
@@ -660,65 +732,87 @@ class PalabrasStore
   ///
   /// Saves once if `db.extra` or `db.addedWords` changed, and returns the newly
   /// migrated entries (empty if none).
-  List<AddedWord> migrateLegacyExtra(Iterable<String> courseWords) =>
-      _migrateLegacyExtra(courseWords);
+  List<AddedWord> migrateLegacyExtra(Iterable<String> courseWords) {
+    final result = _addedWords.migrateLegacyExtra(courseWords);
+    if (result.changed) _save();
+    return List<AddedWord>.unmodifiable(result.migrated);
+  }
 
   /// The learner's current CEFR level (`'A1'`..`'C2'`), defaulting to [defaultCefrLevel].
   @override
-  String get cefrLevel => _storedCefr();
+  String get cefrLevel => _checks.storedCefr();
 
   /// Whether the learner has unlocked A2 or higher (via [markA1Done] or a higher [presume] level).
   @override
-  bool get a1Done => _a1Done;
+  bool get a1Done => _checks.a1Done;
 
   /// Records that the learner completed A1 (such as passing the A1 stage exam):
   /// upgrades `db.nivel['cefr']` to at least `'A2'` without lowering a higher level,
   /// records `db.nivel['a1Done']` if not yet set, and saves. Idempotent.
   @override
-  void markA1Done() => _markA1Done();
+  void markA1Done() {
+    if (_checks.markA1Done()) _save();
+  }
 
   @override
-  Map<CheckSkill, SkillCheckResult> get skillCheckResults => _skillCheckResults;
+  Map<CheckSkill, SkillCheckResult> get skillCheckResults =>
+      _checks.skillCheckResults;
 
   @override
   SkillCheckResult? skillCheckResult(CheckSkill skill) =>
-      _skillCheckResult(skill);
+      _checks.skillCheckResult(skill);
 
   @override
-  void saveSkillCheckResult(SkillCheckResult result) =>
-      _saveSkillCheckResult(result);
+  void saveSkillCheckResult(SkillCheckResult result) {
+    final existing = skillCheckResult(result.skill);
+    if (_checks.updateSkillCheckResult(result, existing)) _save();
+  }
 
   @override
   SkillCheckInProgress? skillCheckInProgress(CheckSkill skill) =>
-      _skillCheckInProgress(skill);
+      _checks.skillCheckInProgress(skill);
 
   @override
-  void saveSkillCheckInProgress(SkillCheckInProgress progress) =>
-      _saveSkillCheckInProgress(progress);
+  void saveSkillCheckInProgress(SkillCheckInProgress progress) {
+    _checks.writeSkillCheckInProgress(progress);
+    _save();
+  }
 
   @override
-  void clearSkillCheckInProgress(CheckSkill skill) =>
-      _clearSkillCheckInProgress(skill);
+  void clearSkillCheckInProgress(CheckSkill skill) {
+    if (_checks.clearSkillCheckInProgress(skill)) _save();
+  }
 
   @override
-  List<StageExamResult> get stageExamResults => _stageExamResults;
+  List<StageExamResult> get stageExamResults => _checks.stageExamResults;
 
   @override
   StageExamResult? latestStageExamResult(CheckLevel stage) =>
-      _latestStageExamResult(stage);
+      _checks.latestStageExamResult(stage);
 
   @override
-  bool stageExamPassed(CheckLevel stage) => _stageExamPassed(stage);
+  bool stageExamPassed(CheckLevel stage) => _checks.stageExamPassed(stage);
 
   @override
-  void saveStageExamResult(StageExamResult result) =>
-      _saveStageExamResult(result);
+  void saveStageExamResult(StageExamResult result) {
+    _checks.addStageExamResult(result);
+    final savesBefore = _saveCount;
+    if (result.passed) {
+      if (result.stage == CheckLevel.a1) {
+        markA1Done();
+      } else {
+        _checks.advanceAfterStageExam(result.stage);
+      }
+    }
+    // A1 completion can save the exam and level together.
+    if (_saveCount == savesBefore) _save();
+  }
 
   /// The stored `nivel` (written by [presume] or initialized with default
   /// CEFR level `'A1'`), or null when `palabrasJsLevel: true` and [presume]
   /// has not run. app.html yo: `db().nivel?"Done: "+db().nivel.historias`.
   @override
-  Map<String, dynamic>? get levelResult => _levelResult;
+  Map<String, dynamic>? get levelResult => _checks.levelResult;
 
   /// The text palabras.js would keep under [storageKey]: `JSON.stringify(db)`.
   @override
@@ -738,7 +832,7 @@ class PalabrasStore
     jsAssign(_db, parsed);
     _fixLoaded();
     if (_courseWords != null) {
-      _migrateLegacyExtraInPlace(_courseWords);
+      _addedWords.migrateLegacyExtra(_courseWords);
     }
     _save();
   }

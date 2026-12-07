@@ -32,6 +32,11 @@ double jsNumberAt(Map<String, dynamic> m, String key) {
   return jsToNumber(v);
 }
 
+/// Increments a field using the JavaScript numeric conversion of `m[key]++`.
+void jsIncrement(Map<String, dynamic> m, String key) {
+  m[key] = jsNumberOut(jsNumberAt(m, key) + 1);
+}
+
 /// A number as it is kept in the store: a whole value is an integer (as JSON.stringify writes
 /// it, and as `jsonDecode` reads it back), anything else stays a double.
 num jsNumberOut(double v) {
