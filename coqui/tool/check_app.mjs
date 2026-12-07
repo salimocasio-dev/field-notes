@@ -222,7 +222,7 @@ async function run(phone, state) {
     if (name === 'library') {
       await step('Videos opens from Biblioteca', async () => {
         const findOpenVideos = (ns) => ns.find(
-          (n) => n.role === 'button' && /^Open videos/.test(n.text) && n.y > 0 && n.y + n.h / 2 < vp.height - 108,
+          (n) => n.role === 'button' && /^All videos/.test(n.text) && n.y > 0 && n.y + n.h / 2 < vp.height - 108,
         );
         let openVideos = findOpenVideos(await nodes(page));
         for (let drags = 0; !openVideos && drags < 12; drags++) {
@@ -233,7 +233,7 @@ async function run(phone, state) {
           await page.waitForTimeout(250);
           openVideos = findOpenVideos(await nodes(page));
         }
-        if (!openVideos) throw new Error('Open videos button never became visible above the tab bar on Biblioteca');
+        if (!openVideos) throw new Error('All videos button never became visible above the tab bar on Biblioteca');
         await page.mouse.click(openVideos.x, openVideos.y);
         await waitForRoute(page, '/videos');
         await waitFor(page, has(/^Suggested for your level$/), 'Videos’s own words', 15000);
