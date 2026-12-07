@@ -41,6 +41,7 @@ class TranscriptWordCard extends StatelessWidget {
     required this.onClose,
     required this.onKeep,
     required this.onMeaningChanged,
+    this.margin = const EdgeInsetsDirectional.only(top: 8),
   });
 
   final String word;
@@ -56,12 +57,13 @@ class TranscriptWordCard extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback onKeep;
   final ValueChanged<String> onMeaningChanged;
+  final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       key: const Key('transcript-card'),
-      margin: const EdgeInsetsDirectional.only(top: 8),
+      margin: margin,
       padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 4, 12),
       decoration: BoxDecoration(
         color: NocheColors.lessonPanel,

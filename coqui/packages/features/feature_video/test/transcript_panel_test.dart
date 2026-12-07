@@ -729,12 +729,12 @@ void main() {
   });
 
   testWidgets(
-    'standalone TranscriptPanel and landscape VideoScreen render inline remove confirmation below player',
+    'standalone TranscriptPanel and short non-pinning VideoScreen render inline remove confirmation below player',
     (t) async {
       await seed();
-      // Landscape (canPin == false when height < headerHeight + minPlayerSide + 80):
+      // Short narrow viewport (canPin == false when height < headerHeight + minPlayerSide + 80):
       // inline sheet in scrollableBody below player.
-      await open(t, size: const Size(844, 320));
+      await open(t, size: const Size(320, 330));
       await reveal(t, find.byKey(const Key('transcript-remove')));
       await t.tap(find.byKey(const Key('transcript-remove')));
       await t.pumpAndSettle();

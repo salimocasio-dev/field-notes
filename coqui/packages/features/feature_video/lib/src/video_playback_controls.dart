@@ -3,6 +3,7 @@
 library;
 
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_video/src/transcripts/transcript_chrome.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -409,4 +410,127 @@ class PinnedPlayerHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(PinnedPlayerHeaderDelegate oldDelegate) =>
       oldDelegate.height != height || oldDelegate.child != child;
+}
+
+/// Portrait layout scaffold for [VideoScreen]: pins the header and player when
+/// [canPin] is true, and hosts [PinnedRemoveSubtitlesOverlay] below the player.
+class VideoPortraitView extends StatelessWidget {
+  const VideoPortraitView({
+    super.key,
+    required this.width,
+    required this.headerHeight,
+    required this.playerHeight,
+    required this.canPin,
+    required this.keyboard,
+    required this.header,
+    required this.playerBox,
+    required this.scrollableBody,
+    required this.showRemoveOverlay,
+    required this.onConfirmRemove,
+    required this.onCancelRemove,
+  });
+
+  final double width;
+  final double headerHeight;
+  final double playerHeight;
+  final bool canPin;
+  final double keyboard;
+  final Widget header;
+  final Widget playerBox;
+  final Widget scrollableBody;
+  final bool showRemoveOverlay;
+  final VoidCallback onConfirmRemove;
+  final VoidCallback onCancelRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scrollView = CustomScrollView(
+      key: const Key('video-scroll'),
+      slivers: canPin
+          ? [
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: PinnedPlayerHeaderDelegate(
+                  height: headerHeight + playerHeight,
+                  child: ColoredBox(
+                    color: NocheColors.lessonGround,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [header, playerBox],
+                    ),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(child: scrollableBody),
+            ]
+          : [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [header, playerBox, scrollableBody],
+                ),
+              ),
+            ],
+    );
+    return Center(
+      child: SizedBox(
+        width: width,
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(bottom: keyboard),
+          child: canPin
+              ? Stack(
+                  children: [
+                    scrollView,
+                    if (showRemoveOverlay)
+                      PinnedRemoveSubtitlesOverlay(
+                        topOffset: headerHeight + playerHeight,
+                        onConfirm: onConfirmRemove,
+                        onCancel: onCancelRemove,
+                      ),
+                  ],
+                )
+              : scrollView,
+        ),
+      ),
+    );
+  }
+}
+
+/// Below-player scrim + confirmation sheet when removing user subtitles on a
+/// pinned portrait player.
+class PinnedRemoveSubtitlesOverlay extends StatelessWidget {
+  const PinnedRemoveSubtitlesOverlay({
+    super.key,
+    required this.topOffset,
+    required this.onConfirm,
+    required this.onCancel,
+  });
+
+  final double topOffset;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) => PositionedDirectional(
+    top: topOffset,
+    start: 0,
+    end: 0,
+    bottom: 0,
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            key: const Key('transcript-remove-scrim'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onCancel,
+            child: const ColoredBox(color: NocheColors.scrim),
+          ),
+        ),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: RemoveSubtitlesSheet(onConfirm: onConfirm, onCancel: onCancel),
+        ),
+      ],
+    ),
+  );
 }

@@ -4,22 +4,17 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
-import 'package:feature_video/src/transcripts/cue_parser.dart';
 import 'package:feature_video/src/transcripts/heard_words.dart';
-import 'package:feature_video/src/transcripts/keep_word.dart';
 import 'package:feature_video/src/transcripts/transcript_chrome.dart';
+import 'package:feature_video/src/transcripts/transcript_controller.dart';
 import 'package:feature_video/src/transcripts/transcript_cue_list.dart';
 import 'package:feature_video/src/transcripts/transcript_editor.dart';
-import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/transcripts/transcript_word_card.dart';
-import 'package:feature_video/src/transcripts/word_lookup.dart';
-import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -27,11 +22,8 @@ import 'package:material_ui/material_ui.dart';
 
 export 'package:feature_video/src/transcripts/transcript_chrome.dart'
     show RemoveSubtitlesSheet;
-
-/// Reads a bundled transcript asset; null when there is none.
-typedef TranscriptAssetLoader = Future<String?> Function(String path);
-
-enum _Auto { idle, loading, failed, capReached }
+export 'package:feature_video/src/transcripts/transcript_controller.dart'
+    show TranscriptAssetLoader, TranscriptAutoState, TranscriptController;
 
 class TranscriptPanel extends StatefulWidget {
   const TranscriptPanel({
@@ -47,6 +39,8 @@ class TranscriptPanel extends StatefulWidget {
     this.autoEnabled = kEnableAutoTranscripts,
     this.autoFetch = false,
     this.confirmRemove,
+    this.controller,
+    this.onCloseCard,
   });
 
   final Services services;
@@ -79,204 +73,138 @@ class TranscriptPanel extends StatefulWidget {
   /// null, [TranscriptPanel] renders an inline [RemoveSubtitlesSheet].
   final Future<bool> Function()? confirmRemove;
 
+  /// Optional shared controller owned by [VideoScreen] so state survives
+  /// orientation changes. When null, [TranscriptPanel] owns its own.
+  final TranscriptController? controller;
+
+  /// Optional override when closing the open word card. Defaults to
+  /// [TranscriptController.closeCard].
+  final VoidCallback? onCloseCard;
+
   @override
   State<TranscriptPanel> createState() => _TranscriptPanelState();
 }
 
 class _TranscriptPanelState extends State<TranscriptPanel> {
-  late TranscriptStore _store;
-  late WordLookup _lookup;
-  late WordKeeper _keeper;
-  late SubtitleHeardTracker _heardTracker;
-  final _field = TextEditingController();
-  final _meaning = TextEditingController();
-  final _meaningFocus = FocusNode();
   final _scroll = ScrollController();
   final _currentKey = GlobalKey();
   final _cardKey = GlobalKey();
   final _keepKey = GlobalKey();
 
-  String? _userRaw;
-  List<Cue> _bundled = const [];
-  List<Cue> _user = const [];
-  int _current = -1;
-  bool _editing = false;
-  bool _confirmingRemove = false;
-  String? _editorNote;
-  TranscriptOpenCard? _card;
+  TranscriptController? _ownedController;
+  int _lastCurrent = -1;
+  TranscriptOpenCard? _lastCard;
+  bool _lastAskingMeaning = false;
+  bool _lastMeaningMissing = false;
 
-  /// Whether the card shows its meaning field, and the note under it.
-  bool _askingMeaning = false;
-  bool _meaningMissing = false;
+  TranscriptController get _controller =>
+      widget.controller ?? _ownedController!;
+  Services get _s => _controller.services;
 
-  /// The keep button's height when the field was asked for: it grows with the
-  /// text size, and the field has to clear all of it above the keyboard.
-  double _buttonHeight = 0;
-  _Auto _auto = _Auto.idle;
-  int _loadToken = 0;
+  TranscriptController _createOwnedController() => TranscriptController(
+    services: widget.services,
+    videoId: widget.videoId,
+    position: widget.position,
+    playback: widget.playback,
+    bundledAsset: widget.bundledAsset,
+    loadAsset: widget.loadAsset,
+    provider: widget.provider,
+    autoEnabled: widget.autoEnabled,
+    autoFetch: widget.autoFetch,
+  );
 
-  Services get _s => widget.services;
-  List<Cue> get _cues => _user.isNotEmpty ? _user : _bundled;
+  void _syncTrackedState() {
+    _lastCurrent = _controller.currentIndex;
+    _lastCard = _controller.card;
+    _lastAskingMeaning = _controller.askingMeaning;
+    _lastMeaningMissing = _controller.meaningMissing;
+  }
 
   @override
   void initState() {
     super.initState();
-    _store = TranscriptStore(_s.storage(videoStorageSpace));
-    _lookup = WordLookup.fromServices(_s.progress, _s.course);
-    _keeper = WordKeeper(
-      progress: _s.progress,
-      course: _s.course,
-      nowMs: _s.clock.nowMs,
-    );
-    _heardTracker = SubtitleHeardTracker(
-      course: _s.course,
-      progress: _s.progress,
-    );
-    widget.position.addListener(_onPosition);
-    widget.playback?.addListener(_onPlaybackSample);
-    _load();
+    if (widget.controller == null) {
+      _ownedController = _createOwnedController();
+    }
+    _syncTrackedState();
+    _controller.addListener(_onControllerChanged);
+    if (_controller.currentIndex >= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
   }
 
   @override
   void didUpdateWidget(TranscriptPanel old) {
     super.didUpdateWidget(old);
-    if (old.position != widget.position) {
-      old.position.removeListener(_onPosition);
-      widget.position.addListener(_onPosition);
+    if (old.controller != widget.controller) {
+      final prev = old.controller ?? _ownedController;
+      prev?.removeListener(_onControllerChanged);
+      if (old.controller == null && widget.controller != null) {
+        _ownedController?.dispose();
+        _ownedController = null;
+      } else if (old.controller != null && widget.controller == null) {
+        _ownedController = _createOwnedController();
+      }
+      _syncTrackedState();
+      _controller.addListener(_onControllerChanged);
+      return;
     }
-    if (old.playback != widget.playback) {
-      old.playback?.removeListener(_onPlaybackSample);
-      widget.playback?.addListener(_onPlaybackSample);
-    }
-    if (old.services.course != widget.services.course ||
-        old.services.progress != widget.services.progress) {
-      _lookup = WordLookup.fromServices(_s.progress, _s.course);
-      _keeper = WordKeeper(
-        progress: _s.progress,
-        course: _s.course,
-        nowMs: _s.clock.nowMs,
+    if (widget.controller == null) {
+      _ownedController?.configure(
+        services: widget.services,
+        videoId: widget.videoId,
+        position: widget.position,
+        playback: widget.playback,
+        bundledAsset: widget.bundledAsset,
+        loadAsset: widget.loadAsset,
+        provider: widget.provider,
+        autoEnabled: widget.autoEnabled,
+        autoFetch: widget.autoFetch,
       );
-      _heardTracker = SubtitleHeardTracker(
-        course: _s.course,
-        progress: _s.progress,
-      )..reset(_cues);
-    }
-    if (old.videoId != widget.videoId ||
-        old.bundledAsset != widget.bundledAsset) {
-      _card = null;
-      _clearMeaning();
-      _editing = false;
-      _confirmingRemove = false;
-      _editorNote = null;
-      _auto = _Auto.idle;
-      _load();
-    } else if ((!old.autoFetch && widget.autoFetch) ||
-        (!old.autoEnabled && widget.autoEnabled) ||
-        (old.provider == null && widget.provider != null)) {
-      _maybeAutoFetch(_loadToken);
+      _syncTrackedState();
     }
   }
 
   @override
   void dispose() {
-    widget.position.removeListener(_onPosition);
-    widget.playback?.removeListener(_onPlaybackSample);
-    _field.dispose();
-    _meaning.dispose();
-    _meaningFocus.dispose();
+    _controller.removeListener(_onControllerChanged);
+    _ownedController?.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  /// Reads the learner's track, then the bundled one if the registry has it,
-  /// and optionally auto-fetches via [widget.provider] when neither has cues.
-  void _load() {
-    final token = ++_loadToken;
-    _userRaw = _store.read(widget.videoId);
-    _user = _userRaw == null ? const [] : parseSubtitles(_userRaw!);
-    _bundled = const [];
-    _heardTracker.reset(_cues);
-    _current = _indexAt(widget.position.value);
-    final path = widget.bundledAsset;
-    final load = widget.loadAsset;
-    if (path == null || load == null) {
-      _maybeAutoFetch(token);
-      return;
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final current = _controller.currentIndex;
+    final card = _controller.card;
+    final asking = _controller.askingMeaning;
+    final missing = _controller.meaningMissing;
+
+    final currentChanged = current != _lastCurrent;
+    final cardChanged = card != _lastCard;
+    final needsMeaningFocus =
+        (asking && !_lastAskingMeaning) || (missing && !_lastMeaningMissing);
+
+    _lastCurrent = current;
+    _lastCard = card;
+    _lastAskingMeaning = asking;
+    _lastMeaningMissing = missing;
+
+    setState(() {});
+
+    if (currentChanged) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
     }
-    unawaited(() async {
-      String? raw;
-      try {
-        raw = await load(path);
-      } on Object {
-        raw = null;
-      }
-      if (!mounted || token != _loadToken) return;
-      if (raw != null) {
-        final parsed = parseSubtitles(raw);
-        if (parsed.isNotEmpty) {
-          setState(() {
-            _bundled = parsed;
-            _current = _indexAt(widget.position.value);
-          });
-          if (_user.isEmpty) {
-            _heardTracker.setCues(_cues);
-          }
-          return;
-        }
-      }
-      _maybeAutoFetch(token);
-    }());
-  }
-
-  void _maybeAutoFetch(int token) {
-    if (!widget.autoFetch ||
-        !widget.autoEnabled ||
-        widget.provider == null ||
-        _cues.isNotEmpty ||
-        _editing ||
-        _auto != _Auto.idle) {
-      return;
+    if (cardChanged && card != null) {
+      _revealAfterFrame();
     }
-    unawaited(
-      Future<void>.microtask(() async {
-        if (!mounted ||
-            token != _loadToken ||
-            !widget.autoFetch ||
-            !widget.autoEnabled ||
-            widget.provider == null ||
-            _cues.isNotEmpty ||
-            _editing ||
-            _auto != _Auto.idle) {
-          return;
-        }
-        await _generate();
-      }),
-    );
-  }
-
-  /// The cue playing at [seconds]: of the cues showing now, the one that
-  /// started last (cues are sorted by start). With overlapping cues an earlier
-  /// one still showing is found once a later, shorter one has ended.
-  int _indexAt(double seconds) {
-    final at = Duration(milliseconds: (seconds * 1000).round()); // non-motion
-    final cues = _cues;
-    for (var i = cues.length - 1; i >= 0; i--) {
-      if (cues[i].start <= at && at < cues[i].end) return i;
+    if (needsMeaningFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.askingMeaning) return;
+        _controller.meaningFocus.requestFocus();
+        _revealCard();
+      });
     }
-    return -1;
-  }
-
-  void _onPosition() {
-    final i = _indexAt(widget.position.value);
-    if (i == _current) return;
-    setState(() => _current = i);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
-  }
-
-  void _onPlaybackSample() {
-    final sample = widget.playback?.value;
-    if (sample == null) return;
-    _heardTracker.record(sample);
   }
 
   /// Scrolls only the transcript list, never the page.
@@ -302,33 +230,6 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     }
   }
 
-  /// Opens or changes the card, then brings all of it into view. Another word
-  /// starts with no meaning field.
-  void _showCard(TranscriptOpenCard card) {
-    final old = _card;
-    setState(() {
-      if (old == null ||
-          old.info.word != card.info.word ||
-          old.line != card.line) {
-        _clearMeaning();
-      }
-      _card = card;
-    });
-    _revealAfterFrame();
-  }
-
-  void _closeCard() => setState(() {
-    _card = null;
-    _clearMeaning();
-  });
-
-  /// Takes away the meaning field, what was typed in it and its note.
-  void _clearMeaning() {
-    _askingMeaning = false;
-    _meaningMissing = false;
-    _meaning.clear();
-  }
-
   void _revealAfterFrame() =>
       WidgetsBinding.instance.addPostFrameCallback((_) => _revealCard());
 
@@ -346,174 +247,19 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     );
   }
 
-  /// Keeps the card's word, then reads progress again so that the lines and the
-  /// card agree with it. A word with no meaning first gets a field to type one
-  /// in, and is kept only with what is in it.
   void _keep() {
-    final card = _card;
-    if (card == null || _keeper.stateOf(card.info.word) != KeepState.notKept) {
-      return;
-    }
-    final needsMeaning = _keeper.needsMeaning(card.info);
-    if (needsMeaning && !_askingMeaning) {
-      final button = _keepKey.currentContext?.findRenderObject();
-      setState(() {
-        _askingMeaning = true;
-        _buttonHeight = button is RenderBox ? button.size.height : 0;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_askingMeaning) return;
-        _meaningFocus.requestFocus();
-        _revealCard();
-      });
-      return;
-    }
-    final kept = _keeper.keep(
-      card.info,
-      line: card.line,
-      opensSentence: card.opensSentence,
-      typedMeaning: needsMeaning ? _meaning.text : null,
+    final button = _keepKey.currentContext?.findRenderObject();
+    _controller.keepWord(
+      buttonHeight: button is RenderBox ? button.size.height : 0,
     );
-    if (!kept) {
-      if (needsMeaning && _meaning.text.trim().isEmpty) {
-        setState(() => _meaningMissing = true);
-        _meaningFocus.requestFocus();
-        _revealAfterFrame();
-      }
-      return;
-    }
-    _meaningFocus.unfocus();
-    _clearMeaning();
-    _lookup = WordLookup.fromServices(_s.progress, _s.course);
-    _showCard((
-      info: WordInfo(
-        word: card.info.word,
-        status: _lookup.statusOf(card.info.word),
-        meaning: card.info.meaning,
-      ),
-      line: card.line,
-      opensSentence: card.opensSentence,
-      lineIndex: card.lineIndex,
-      wordIndex: card.wordIndex,
-    ));
-  }
-
-  /// Parses [raw] and, when it holds cues, keeps it as the learner's track.
-  /// The "no subtitles found" note is for what the learner pasted or loaded
-  /// ([note]); generated text that fails says so on its own line instead.
-  Future<bool> _commit(String raw, {bool note = true}) async {
-    final cues = parseSubtitles(raw);
-    if (cues.isEmpty) {
-      if (note) setState(() => _editorNote = VideoWording.noSubtitlesFound);
-      return false;
-    }
-    await _store.save(widget.videoId, raw);
-    if (!mounted) return true;
-    setState(() {
-      _userRaw = raw;
-      _user = cues;
-      _editing = false;
-      _confirmingRemove = false;
-      _editorNote = null;
-      _field.clear();
-      _card = null;
-      _clearMeaning();
-      _auto = _Auto.idle;
-      _current = _indexAt(widget.position.value);
-    });
-    _heardTracker.reset(_cues);
-    return true;
-  }
-
-  Future<void> _requestRemove() async {
-    if (_userRaw == null) return;
-    final confirm = widget.confirmRemove;
-    if (confirm != null) {
-      final id = widget.videoId;
-      final token = _loadToken;
-      final confirmed = await confirm();
-      if (!confirmed ||
-          !mounted ||
-          id != widget.videoId ||
-          token != _loadToken) {
-        return;
-      }
-      await _remove();
-      return;
-    }
-    setState(() => _confirmingRemove = true);
-  }
-
-  Future<void> _remove() async {
-    await _store.remove(widget.videoId);
-    if (!mounted) return;
-    setState(() {
-      _userRaw = null;
-      _user = const [];
-      _confirmingRemove = false;
-      _card = null;
-      _clearMeaning();
-      _current = _indexAt(widget.position.value);
-    });
-    _heardTracker.reset(_cues);
-  }
-
-  Future<void> _loadFile() async {
-    final picker = _s.filePicker;
-    if (picker == null) return;
-    try {
-      final file = await picker.pick(allowedExtensions: const ['srt', 'vtt']);
-      if (file == null || !mounted) return;
-      await _commit(utf8.decode(file.bytes, allowMalformed: true));
-    } on Object {
-      if (mounted) setState(() => _editorNote = VideoWording.fileUnreadable);
-    }
-  }
-
-  Future<void> _generate() async {
-    final provider = widget.provider;
-    if (provider == null || _auto == _Auto.loading) return;
-    final id = widget.videoId;
-    final token = _loadToken;
-    setState(() => _auto = _Auto.loading);
-    try {
-      final raw = await provider.generate(
-        id,
-        languageCode: _s.course.language.code,
-      );
-      if (!mounted || id != widget.videoId || token != _loadToken) return;
-      // The learner added a track while this ran: theirs stays.
-      if (_userRaw != null) {
-        setState(() => _auto = _Auto.idle);
-        return;
-      }
-      if (!await _commit(raw, note: false)) {
-        if (mounted && id == widget.videoId && token == _loadToken) {
-          setState(() => _auto = _Auto.failed);
-        }
-      }
-    } on AutoTranscriptException catch (e) {
-      if (!mounted || id != widget.videoId || token != _loadToken) return;
-      if (e.kind == AutoTranscriptErrorKind.cancelled ||
-          e.kind == AutoTranscriptErrorKind.disabled) {
-        setState(() => _auto = _Auto.idle);
-      } else if (e.kind == AutoTranscriptErrorKind.capReached) {
-        setState(() => _auto = _Auto.capReached);
-      } else {
-        setState(() => _auto = _Auto.failed);
-      }
-    } on Object {
-      if (mounted && id == widget.videoId && token == _loadToken) {
-        setState(() => _auto = _Auto.failed);
-      }
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final cues = _cues;
-    final canGenerate =
-        widget.autoEnabled && widget.provider != null && cues.isEmpty;
+    final cues = _controller.cues;
+    final card = _controller.card;
+    final auto = _controller.autoState;
+    final canGenerate = _controller.canGenerate;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
       child: Column(
@@ -530,71 +276,65 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             ),
           ),
           const SizedBox(height: 8),
-          if (_editing) ...[
+          if (_controller.editing) ...[
             TranscriptEditor(
-              controller: _field,
-              note: _editorNote,
+              controller: _controller.field,
+              note: _controller.editorNote,
               canLoadFile: _s.filePicker != null,
-              onLoadFile: () => unawaited(_loadFile()),
-              onCancel: () => setState(() {
-                _editing = false;
-                _editorNote = null;
-                _field.clear();
-              }),
-              onSave: () => unawaited(_commit(_field.text)),
+              onLoadFile: () => unawaited(_controller.loadFile()),
+              onCancel: _controller.cancelEditing,
+              onSave: () =>
+                  unawaited(_controller.commit(_controller.field.text)),
             ),
             const SizedBox(height: 16),
           ] else if (cues.isNotEmpty) ...[
             TranscriptCueList(
               cues: cues,
-              currentIndex: _current,
+              currentIndex: _controller.currentIndex,
               scrollController: _scroll,
               currentLineKey: _currentKey,
-              lookup: _lookup,
-              selectedLineIndex: _card?.lineIndex,
-              selectedWordIndex: _card?.wordIndex,
+              lookup: _controller.lookup,
+              selectedLineIndex: card?.lineIndex,
+              selectedWordIndex: card?.wordIndex,
               onSeek: widget.onSeek,
-              onSelectWord: _showCard,
+              onSelectWord: _controller.showCard,
             ),
-            if (_card != null)
+            if (card != null)
               KeyedSubtree(
                 key: _cardKey,
                 child: TranscriptWordCard(
-                  word: _card!.info.word,
+                  word: card.info.word,
                   meaning:
-                      _card!.info.meaning ??
-                      _s.progress.addedWord(_card!.info.word)?.meaning,
-                  keepState: _keeper.stateOf(_card!.info.word),
-                  canKeep: _keeper.canKeep,
-                  askingMeaning: _askingMeaning,
-                  meaningMissing: _meaningMissing,
-                  buttonHeight: _buttonHeight,
+                      card.info.meaning ??
+                      _s.progress.addedWord(card.info.word)?.meaning,
+                  keepState: _controller.keeper.stateOf(card.info.word),
+                  canKeep: _controller.keeper.canKeep,
+                  askingMeaning: _controller.askingMeaning,
+                  meaningMissing: _controller.meaningMissing,
+                  buttonHeight: _controller.buttonHeight,
                   keepButtonKey: _keepKey,
-                  meaningController: _meaning,
-                  meaningFocusNode: _meaningFocus,
-                  onClose: _closeCard,
+                  meaningController: _controller.meaning,
+                  meaningFocusNode: _controller.meaningFocus,
+                  onClose: widget.onCloseCard ?? _controller.closeCard,
                   onKeep: _keep,
-                  onMeaningChanged: (_) {
-                    if (_meaningMissing) {
-                      setState(() => _meaningMissing = false);
-                    }
-                  },
+                  onMeaningChanged: (_) => _controller.clearMeaningMissing(),
                 ),
               ),
-            if (_userRaw != null) ...[
+            if (_controller.userRaw != null) ...[
               const SizedBox(height: 12),
               _userTrackActions(),
-              if (widget.confirmRemove == null && _confirmingRemove) ...[
+              if (widget.confirmRemove == null &&
+                  _controller.confirmingRemove) ...[
                 const SizedBox(height: 12),
                 RemoveSubtitlesSheet(
                   inline: true,
-                  onConfirm: () => unawaited(_remove()),
-                  onCancel: () => setState(() => _confirmingRemove = false),
+                  onConfirm: () => unawaited(_controller.remove()),
+                  onCancel: _controller.cancelConfirmRemove,
                 ),
               ],
             ],
             const SizedBox(height: 16),
-          ] else if (_auto == _Auto.loading) ...[
+          ] else if (auto == TranscriptAutoState.loading) ...[
             Semantics(
               liveRegion: true,
               container: true,
@@ -616,7 +356,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
               ),
             ),
             const SizedBox(height: 16),
-          ] else if (_auto == _Auto.failed) ...[
+          ] else if (auto == TranscriptAutoState.failed) ...[
             const TranscriptStatusRow(
               rowKey: Key('transcript-generate-error'),
               text: VideoWording.generateFailed,
@@ -631,14 +371,14 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                   icon: NocheIcons.sentenceAgain,
                   fill: NocheColors.panel,
                   borderColor: NocheColors.line,
-                  onPressed: () => unawaited(_generate()),
+                  onPressed: () => unawaited(_controller.generate()),
                 ),
               ),
             ],
             const SizedBox(height: 4),
             _addHereRow(),
             const SizedBox(height: 16),
-          ] else if (_auto == _Auto.capReached) ...[
+          ] else if (auto == TranscriptAutoState.capReached) ...[
             const TranscriptStatusRow(
               rowKey: Key('transcript-generate-cap'),
               text: VideoWording.generateCapReached,
@@ -669,7 +409,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 fill: NocheColors.panel,
                 borderColor: NocheColors.line,
                 expand: true,
-                onPressed: () => unawaited(_generate()),
+                onPressed: () => unawaited(_controller.generate()),
               ),
             ],
             const SizedBox(height: 4),
@@ -694,10 +434,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         Pressable(
           key: const Key('transcript-add'),
           semanticLabel: VideoWording.addHere,
-          onPressed: () => setState(() {
-            _editing = true;
-            _editorNote = null;
-          }),
+          onPressed: _controller.startEditing,
           builder: (context, _) => Container(
             constraints: const BoxConstraints(minHeight: NocheSize.touch),
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
@@ -726,17 +463,16 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
         label: VideoWording.replaceSubtitles,
         borderColor: NocheColors.lessonLine,
         expand: true,
-        onPressed: () => setState(() {
-          _editing = true;
-          _editorNote = null;
-        }),
+        onPressed: _controller.startEditing,
       );
       final removeButton = TranscriptOutlinePill(
         key: const Key('transcript-remove'),
         label: VideoWording.removeSubtitles,
         borderColor: NocheColors.lessonLine,
         expand: true,
-        onPressed: () => unawaited(_requestRemove()),
+        onPressed: () => unawaited(
+          _controller.requestRemove(confirmRemove: widget.confirmRemove),
+        ),
       );
       final stackVertically =
           constraints.maxWidth < 300 ||

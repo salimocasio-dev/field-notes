@@ -17,6 +17,8 @@ import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
 import 'package:feature_video/src/transcripts/heard_words.dart';
 import 'package:feature_video/src/transcripts/transcript_panel.dart';
+import 'package:feature_video/src/transcripts/transcript_word_card.dart';
+import 'package:feature_video/src/video_landscape_layout.dart';
 import 'package:feature_video/src/video_playback_controls.dart';
 import 'package:feature_video/src/video_queue_section.dart';
 import 'package:feature_video/src/video_shelf.dart';
@@ -25,11 +27,11 @@ import 'package:feature_video/src/youtube_port.dart';
 import 'package:feature_video/src/youtube_urls.dart';
 import 'package:material_ui/material_ui.dart';
 
+export 'package:feature_video/src/video_landscape_layout.dart'
+    show minPlayerSide;
+
 /// The speeds the Speed button steps through, in order.
 const videoSpeeds = <double>[0.75, 1, 1.25];
-
-/// The player's smallest side, in points (YouTube's rule for embeds).
-const double minPlayerSide = 200;
 
 class _PlaylistHandoff {
   const _PlaylistHandoff({
@@ -132,6 +134,9 @@ class _VideoScreenState extends State<VideoScreen> {
   Completer<bool>? _removeCompleter;
   StreamSubscription<VideoPlayback>? _sub;
   Timer? _tick;
+  late final TranscriptController _transcript;
+  bool _wasPlayingBeforeWord = false;
+  bool _pendingWordPause = false;
 
   VideoPlayback _now = const VideoPlayback();
   final _position = ValueNotifier<double>(0);
@@ -204,6 +209,17 @@ class _VideoScreenState extends State<VideoScreen> {
       unawaited(_player.setRate(initialRate));
     }
     _sub = _player.changes.listen(_onChange);
+    _transcript = TranscriptController(
+      services: _s,
+      videoId: _videoId,
+      position: _position,
+      playback: _playbackSample,
+      bundledAsset: _bundledTranscript,
+      loadAsset: widget.loadAsset ?? loadBundledTranscript,
+      provider: widget.autoTranscriptProvider,
+      autoEnabled: widget.enableAutoTranscripts,
+      autoFetch: widget.autoFetchTranscript,
+    );
   }
 
   _PlaylistHandoff? _takeHandoff() {
@@ -226,6 +242,8 @@ class _VideoScreenState extends State<VideoScreen> {
         oldWidget.playlists != widget.playlists ||
         oldWidget.enablePending != widget.enablePending;
     if (videoChanged) {
+      _wasPlayingBeforeWord = false;
+      _pendingWordPause = false;
       _cancelPendingRemove();
       _playlistHandoffs[_s.nav] = null;
       final rate = _now.rate;
@@ -256,6 +274,17 @@ class _VideoScreenState extends State<VideoScreen> {
         );
       }
     }
+    _transcript.configure(
+      services: _s,
+      videoId: _videoId,
+      position: _position,
+      playback: _playbackSample,
+      bundledAsset: _bundledTranscript,
+      loadAsset: widget.loadAsset ?? loadBundledTranscript,
+      provider: widget.autoTranscriptProvider,
+      autoEnabled: widget.enableAutoTranscripts,
+      autoFetch: widget.autoFetchTranscript,
+    );
   }
 
   void _syncSaved() {
@@ -390,6 +419,8 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   void _retryPlayer() {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     unawaited(_sub?.cancel());
     _sub = null;
     _tick?.cancel();
@@ -443,6 +474,12 @@ class _VideoScreenState extends State<VideoScreen> {
       rate: p.state == VideoPlayState.playing ? p.rate : wasRate,
       endedDuration: p.state == VideoPlayState.ended ? p.duration : null,
     );
+    if (p.state != VideoPlayState.playing &&
+        p.state != VideoPlayState.buffering) {
+      _pendingWordPause = false;
+    } else if (p.state == VideoPlayState.playing && !_pendingWordPause) {
+      _wasPlayingBeforeWord = false;
+    }
     if (p.state == VideoPlayState.playing) {
       _tick ??= Timer.periodic(
         const Duration(seconds: 15), // non-motion
@@ -534,6 +571,8 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   void _seekFromTranscript(double seconds) {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     _seekCount++;
     _position.value = seconds;
     _emitPlaybackSample(
@@ -578,6 +617,7 @@ class _VideoScreenState extends State<VideoScreen> {
     _cancelPendingRemove();
     _tick?.cancel();
     _poll?.cancel();
+    _transcript.dispose();
     _position.dispose();
     _playbackSample.dispose();
     unawaited(_sub?.cancel());
@@ -615,6 +655,8 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   Future<void> _back5() async {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     final at = await _player.currentSeconds();
     if (!mounted) return;
     final target = math.max(0.0, at - 5);
@@ -645,6 +687,8 @@ class _VideoScreenState extends State<VideoScreen> {
   );
 
   void _playOrPause() {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
     if (_now.state == VideoPlayState.playing) {
       unawaited(_player.pause());
     } else {
@@ -653,6 +697,49 @@ class _VideoScreenState extends State<VideoScreen> {
   }
 
   void _toggleLoop() => setState(() => _loop = !_loop);
+
+  void _selectWordInLandscape(TranscriptOpenCard card) {
+    if (_now.state == VideoPlayState.playing ||
+        _now.state == VideoPlayState.buffering) {
+      _wasPlayingBeforeWord = true;
+      _pendingWordPause = true;
+      unawaited(_player.pause());
+    }
+    _transcript.showCard(card);
+  }
+
+  void _closeWordCard() {
+    final resume = _wasPlayingBeforeWord;
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
+    _transcript.closeCard();
+    if (resume) {
+      unawaited(_player.play());
+    }
+  }
+
+  void _playOrPauseInLandscape() {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
+    if (_now.state == VideoPlayState.playing) {
+      unawaited(_player.pause());
+    } else {
+      if (_transcript.card != null) {
+        _transcript.closeCard();
+      }
+      unawaited(_player.play());
+    }
+  }
+
+  void _replayLineInLandscape(double seconds) {
+    _wasPlayingBeforeWord = false;
+    _pendingWordPause = false;
+    if (_transcript.card != null) {
+      _transcript.closeCard();
+    }
+    _seekFromTranscript(seconds);
+    unawaited(_player.play());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -668,6 +755,91 @@ class _VideoScreenState extends State<VideoScreen> {
       child: SafeArea(
         child: LayoutBuilder(
           builder: (context, box) {
+            final p = _playlist;
+            final i = _index;
+            final fallbackTitle = p != null && i >= 0 ? p.items[i].title : '';
+            final infoTitle = _now.title.isNotEmpty
+                ? _now.title
+                : fallbackTitle;
+            final infoAuthor = _now.author.isNotEmpty
+                ? _now.author
+                : (p?.creator ?? '');
+            final backSemanticLabel = p != null
+                ? VideoWording.backToPlaylist
+                : NocheA11y.label(
+                    NocheA11y.back,
+                    courseWords: _s.course.language.a11yWords,
+                  );
+
+            Widget buildPlayerBox(double playerWidth, double playerHeight) =>
+                SizedBox(
+                  key: const Key('video-player'),
+                  width: playerWidth,
+                  height: playerHeight,
+                  child: KeyedSubtree(
+                    key: _playerKey,
+                    child: KeyedSubtree(
+                      key: ValueKey('video-player-attempt-$_playerAttempt'),
+                      child: _player.view(
+                        aspectRatio: playerWidth / playerHeight,
+                      ),
+                    ),
+                  ),
+                );
+
+            final sideways = computeSidewaysMetrics(
+              box.maxWidth,
+              box.maxHeight,
+            );
+            if (sideways != null) {
+              final playerBox = buildPlayerBox(
+                sideways.playerWidth,
+                sideways.playerHeight,
+              );
+              return ListenableBuilder(
+                listenable: _transcript,
+                builder: (context, _) => VideoLandscapeLayout(
+                  metrics: sideways,
+                  playerBox: playerBox,
+                  transcript: _transcript,
+                  playing: _now.state == VideoPlayState.playing,
+                  failed: _now.state == VideoPlayState.failed,
+                  rate: _now.rate,
+                  loop: _loop,
+                  videoSaved: _videoSaved,
+                  title: infoTitle,
+                  author: infoAuthor,
+                  totalMinutes: _totalMinutes,
+                  playlist: p,
+                  currentIndex: i,
+                  backSemanticLabel: backSemanticLabel,
+                  saveFeedback: _saveFeedback,
+                  keyboard: keyboard,
+                  onBack: _goBack,
+                  onOpenInYouTube: () => unawaited(_openInYouTube()),
+                  onPlayOrPause: _playOrPauseInLandscape,
+                  onBack5: () => unawaited(_back5()),
+                  onNextSpeed: _nextSpeed,
+                  onToggleLoop: _toggleLoop,
+                  onToggleSaveVideo: () => unawaited(_toggleSaveVideo()),
+                  onRetry: _retryPlayer,
+                  onSelectIndex: _goTo,
+                  onSelectWord: _selectWordInLandscape,
+                  onCloseCard: _closeWordCard,
+                  onReplayLine: _replayLineInLandscape,
+                  onGenerate: () => unawaited(_transcript.generate()),
+                  confirmingRemove: _removeCompleter != null,
+                  onRequestRemoveSubtitles: () => unawaited(
+                    _transcript.requestRemove(
+                      confirmRemove: _confirmRemoveSubtitles,
+                    ),
+                  ),
+                  onConfirmRemoveSubtitles: () => _finishRemovePrompt(true),
+                  onCancelRemoveSubtitles: () => _finishRemovePrompt(false),
+                ),
+              );
+            }
+
             final width = math.min(box.maxWidth, 720.0);
             const headerHeight = 56.0;
             final availableAfterHeader = box.maxHeight - headerHeight;
@@ -687,42 +859,15 @@ class _VideoScreenState extends State<VideoScreen> {
                 ? math.min(width, playerHeight * 16 / 9)
                 : width;
             final playerBox = Center(
-              child: SizedBox(
-                key: const Key('video-player'),
-                width: playerWidth,
-                height: playerHeight,
-                child: KeyedSubtree(
-                  key: _playerKey,
-                  child: KeyedSubtree(
-                    key: ValueKey('video-player-attempt-$_playerAttempt'),
-                    child: _player.view(
-                      aspectRatio: playerWidth / playerHeight,
-                    ),
-                  ),
-                ),
-              ),
+              child: buildPlayerBox(playerWidth, playerHeight),
             );
             final header = VideoScreenHeader(
-              hasPlaylist: _playlist != null,
+              hasPlaylist: p != null,
               playlistSaved: _playlistSaved,
-              backSemanticLabel: _playlist != null
-                  ? VideoWording.backToPlaylist
-                  : NocheA11y.label(
-                      NocheA11y.back,
-                      courseWords: _s.course.language.a11yWords,
-                    ),
+              backSemanticLabel: backSemanticLabel,
               onBack: _goBack,
               onToggleSavePlaylist: () => unawaited(_toggleSavePlaylist()),
             );
-            final p = _playlist;
-            final i = _index;
-            final fallbackTitle = p != null && i >= 0 ? p.items[i].title : '';
-            final infoTitle = _now.title.isNotEmpty
-                ? _now.title
-                : fallbackTitle;
-            final infoAuthor = _now.author.isNotEmpty
-                ? _now.author
-                : (p?.creator ?? '');
             final scrollableBody = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -759,6 +904,7 @@ class _VideoScreenState extends State<VideoScreen> {
                   ),
                 TranscriptPanel(
                   key: _transcriptKey,
+                  controller: _transcript,
                   services: _s,
                   videoId: _videoId,
                   position: _position,
@@ -770,6 +916,7 @@ class _VideoScreenState extends State<VideoScreen> {
                   autoEnabled: widget.enableAutoTranscripts,
                   autoFetch: widget.autoFetchTranscript,
                   confirmRemove: _confirmRemoveSubtitles,
+                  onCloseCard: _closeWordCard,
                 ),
                 if (!canPin && _removeCompleter != null)
                   Padding(
@@ -804,80 +951,18 @@ class _VideoScreenState extends State<VideoScreen> {
                 const SizedBox(height: 24),
               ],
             );
-            final scrollView = CustomScrollView(
-              key: const Key('video-scroll'),
-              slivers: canPin
-                  ? [
-                      SliverPersistentHeader(
-                        pinned: true,
-                        delegate: PinnedPlayerHeaderDelegate(
-                          height: headerHeight + playerHeight,
-                          child: ColoredBox(
-                            color: NocheColors.lessonGround,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [header, playerBox],
-                            ),
-                          ),
-                        ),
-                      ),
-                      SliverToBoxAdapter(child: scrollableBody),
-                    ]
-                  : [
-                      SliverToBoxAdapter(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [header, playerBox, scrollableBody],
-                        ),
-                      ),
-                    ],
-            );
-            return Center(
-              child: SizedBox(
-                width: width,
-                child: Padding(
-                  padding: EdgeInsetsDirectional.only(bottom: keyboard),
-                  child: canPin
-                      ? Stack(
-                          children: [
-                            scrollView,
-                            if (_removeCompleter != null)
-                              PositionedDirectional(
-                                top: headerHeight + playerHeight,
-                                start: 0,
-                                end: 0,
-                                bottom: 0,
-                                child: Stack(
-                                  children: [
-                                    Positioned.fill(
-                                      child: GestureDetector(
-                                        key: const Key(
-                                          'transcript-remove-scrim',
-                                        ),
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => _finishRemovePrompt(false),
-                                        child: const ColoredBox(
-                                          color: NocheColors.scrim,
-                                        ),
-                                      ),
-                                    ),
-                                    Align(
-                                      alignment: Alignment.bottomCenter,
-                                      child: RemoveSubtitlesSheet(
-                                        onConfirm: () =>
-                                            _finishRemovePrompt(true),
-                                        onCancel: () =>
-                                            _finishRemovePrompt(false),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        )
-                      : scrollView,
-                ),
-              ),
+            return VideoPortraitView(
+              width: width,
+              headerHeight: headerHeight,
+              playerHeight: playerHeight,
+              canPin: canPin,
+              keyboard: keyboard,
+              header: header,
+              playerBox: playerBox,
+              scrollableBody: scrollableBody,
+              showRemoveOverlay: _removeCompleter != null,
+              onConfirmRemove: () => _finishRemovePrompt(true),
+              onCancelRemove: () => _finishRemovePrompt(false),
             );
           },
         ),
