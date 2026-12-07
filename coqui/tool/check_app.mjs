@@ -189,7 +189,7 @@ async function run(phone, state) {
   await shot(page, `${tag}-03-town`);
   for (const [label, route, name, sure] of [
     ['Biblioteca', '/tab/library', 'library', /^\+ Add your own$/],
-    ['Palabras', '/tab/words', 'words', /^\+ Add a word or goal$/],
+    ['Palabras', '/tab/words', 'words', /^\+ Add a word$/],
     ['Hablar', '/tab/speak', 'speak', seed ? /^Place$/ : /opens when you finish La casa\./],
     ['Yo', '/tab/me', 'me', /^How Coquí works$/],
   ]) {
@@ -347,7 +347,7 @@ async function run(phone, state) {
           if (ear <= first) throw new Error('no Ear answer was written');
           await page.goBack();
           await waitForRoute(page, '/tab/words');
-          await waitFor(page, has(/^\+ Add a word or goal$/), 'Palabras after returning from Repaso', 15000);
+          await waitFor(page, has(/^\+ Add a word$/), 'Palabras after returning from Repaso', 15000);
         });
       } else {
         await step('empty Palabras shows Nothing to review yet without Start review', async () => {
