@@ -1408,6 +1408,53 @@ void main() {
   });
 
   group('TownPackLoader cycle, manifest, and file failures', () {
+    test('reports layer and merged validation issues in order', () async {
+      final doorway = _doorwayJson('exit');
+      final files = Files({
+        ..._basePackFiles(),
+        'leaf/manifest.json': jsonEncode({
+          'extends': 'es-PR',
+          'rooms': ['home_living'],
+        }),
+        'leaf/rooms/home_living.json': jsonEncode({
+          'id': 'home_living',
+          'level': 'unknown',
+          'doorways': [doorway, doorway],
+        }),
+        'leaf/signs.json': jsonEncode({'bad_sign': 42}),
+        'leaf/numbers.json': jsonEncode({
+          'digitWords': {'0': 42},
+        }),
+      });
+
+      final error = await _expectValidationFailure(
+        TownPackLoader(files.call),
+        'leaf',
+      );
+      expect(error.issues, const [
+        TownPackValidationIssue(
+          code: 'duplicate_id',
+          path: 'leaf/rooms/home_living.json.doorways[1].id',
+          message: 'Duplicate id "exit" in room "doorways".',
+        ),
+        TownPackValidationIssue(
+          code: 'invalid_signs',
+          path: 'signs.bad_sign',
+          message: 'Sign "bad_sign" must have a non-empty key and non-empty string text.',
+        ),
+        TownPackValidationIssue(
+          code: 'invalid_numbers',
+          path: 'numbers.digitWords.0',
+          message: 'digitWords["0"] must have a non-empty key and non-empty string value.',
+        ),
+        TownPackValidationIssue(
+          code: 'invalid_room_layout',
+          path: 'rooms.home_living.level',
+          message: 'Room "home_living" has missing or invalid level "unknown".',
+        ),
+      ]);
+    });
+
     test(
       'detects self-cycle, 2-node cycle, and excessive inheritance depth',
       () async {

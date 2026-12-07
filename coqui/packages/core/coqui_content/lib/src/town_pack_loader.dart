@@ -1,17 +1,23 @@
-import 'dart:convert';
+import 'package:coqui_content/src/content_catalog.dart'
+    show ContentCatalog, FetchText;
+import 'package:coqui_content/src/split_story.dart' show isSafeSegment;
+import 'package:coqui_content/src/town_pack/town_pack_data.dart'
+    show TownPackLayer;
+import 'package:coqui_content/src/town_pack/town_pack_layer_parser.dart'
+    show TownPackLayerParser, TownPackManifest;
+import 'package:coqui_content/src/town_pack/town_pack_merger.dart'
+    show mergeLayers;
+import 'package:coqui_content/src/town_pack/town_pack_models.dart'
+    show LoadedTownPack, TownPackValidationException, TownPackValidationIssue;
+import 'package:coqui_content/src/town_pack/town_pack_validator.dart'
+    show validateMergedPack;
 
-import 'package:collection/collection.dart';
-import 'package:coqui_content/src/content_catalog.dart';
-import 'package:coqui_content/src/split_story.dart';
-import 'package:coqui_contracts/coqui_contracts.dart';
-
-part 'town_pack/town_pack_dialogue_validator.dart';
-part 'town_pack/town_pack_layer_parser.dart';
-part 'town_pack/town_pack_layout_validator.dart';
-part 'town_pack/town_pack_merger.dart';
-part 'town_pack/town_pack_models.dart';
-part 'town_pack/town_pack_room_validator.dart';
-part 'town_pack/town_pack_validator.dart';
+export 'package:coqui_content/src/town_pack/town_pack_models.dart'
+    show
+        LoadedTownPack,
+        TownAudioEntry,
+        TownPackValidationException,
+        TownPackValidationIssue;
 
 const _maxInheritanceDepth = 8;
 
@@ -27,13 +33,6 @@ final class TownPackLoader {
   final FetchText _fetch;
   final String basePath;
 
-  String _joinPackPath(String packCode, String relativePath) {
-    final prefix = basePath.replaceAll(RegExp(r'^/+|/+$'), '');
-    return prefix.isEmpty
-        ? '$packCode/$relativePath'
-        : '$prefix/$packCode/$relativePath';
-  }
-
   /// Loads and validates [packCode] along with any `"extends"` base layers.
   Future<LoadedTownPack> load(String packCode) async {
     final issues = <TownPackValidationIssue>[];
@@ -47,7 +46,8 @@ final class TownPackLoader {
       ]);
     }
 
-    final manifestsBottomUp = <_ParsedManifest>[];
+    final parser = TownPackLayerParser(_fetch, basePath: basePath);
+    final manifestsBottomUp = <TownPackManifest>[];
     final visited = <String>{};
     String? currentCode = packCode;
 
@@ -74,32 +74,7 @@ final class TownPackLoader {
         throw TownPackValidationException(packCode, issues);
       }
 
-      final manifestPath = _joinPackPath(currentCode, 'manifest.json');
-      final decoded = await _fetchJson(
-        manifestPath,
-        requiredFile: true,
-        issues: issues,
-      );
-      if (decoded == null) {
-        throw TownPackValidationException(packCode, issues);
-      }
-      if (decoded is! Map) {
-        issues.add(
-          TownPackValidationIssue(
-            code: 'invalid_json',
-            path: manifestPath,
-            message: 'Manifest must decode to a JSON object.',
-          ),
-        );
-        throw TownPackValidationException(packCode, issues);
-      }
-
-      final parsed = _parseManifest(
-        currentCode,
-        manifestPath,
-        _stringKeyMap(decoded),
-        issues,
-      );
+      final parsed = await parser.loadManifest(currentCode, issues);
       if (parsed == null) {
         throw TownPackValidationException(packCode, issues);
       }
@@ -115,11 +90,11 @@ final class TownPackLoader {
     final inheritanceChain = [for (final m in manifestsTopDown) m.packCode];
     final leafManifest = manifestsTopDown.last;
 
-    final layers = <_LayerData>[];
+    final layers = <TownPackLayer>[];
     var hasFatalLoadIssue = false;
 
     for (final manifest in manifestsTopDown) {
-      final layer = await _loadLayer(manifest, issues);
+      final layer = await parser.loadLayer(manifest, issues);
       if (layer == null) {
         hasFatalLoadIssue = true;
       } else {
@@ -131,8 +106,8 @@ final class TownPackLoader {
       throw TownPackValidationException(packCode, issues);
     }
 
-    final merged = _mergeLayers(layers);
-    final validated = _validateMergedPack(
+    final merged = mergeLayers(layers);
+    final validated = validateMergedPack(
       packCode: packCode,
       extendsPackCode: leafManifest.extendsPackCode,
       inheritanceChain: inheritanceChain,

@@ -1,19 +1,24 @@
-part of '../town_pack_loader.dart';
-
-const _roomSublistFields = {
-  'touchAreas',
-  'signAnchors',
-  'dynamicOverlays',
-  'doorways',
-};
+import 'package:coqui_content/src/town_pack/town_pack_data.dart'
+    show MergedTownPackData;
+import 'package:coqui_content/src/town_pack/town_pack_dialogue_validator.dart'
+    show validateDialogueRules;
+import 'package:coqui_content/src/town_pack/town_pack_json.dart'
+    show parseEnum, stringKeyMap, validateNonEmptyStringList;
+import 'package:coqui_content/src/town_pack/town_pack_layout_validator.dart'
+    show validateLayout, validateNpcs;
+import 'package:coqui_content/src/town_pack/town_pack_models.dart'
+    show LoadedTownPack, TownAudioEntry, TownPackValidationIssue;
+import 'package:coqui_content/src/town_pack/town_pack_room_validator.dart'
+    show validateRooms;
+import 'package:coqui_contracts/coqui_contracts.dart';
 
 final RegExp _a2SituationRe = RegExp(r'^s(?:[1-9]|10)$');
 
-LoadedTownPack? _validateMergedPack({
+LoadedTownPack? validateMergedPack({
   required String packCode,
   required String? extendsPackCode,
   required List<String> inheritanceChain,
-  required _MergedPackData merged,
+  required MergedTownPackData merged,
   required List<TownPackValidationIssue> issues,
 }) {
   final language = _validateLanguage(merged.language, issues);
@@ -24,28 +29,29 @@ LoadedTownPack? _validateMergedPack({
     merged.digitWords,
     issues,
   );
-  final rooms = _validateRooms(
+  final buildingIds = merged.buildings.keys.toSet();
+  final rooms = validateRooms(
     merged.rooms,
-    buildings: merged.buildings,
-    items: items,
+    buildingIds: buildingIds,
+    itemIds: items.keys.toSet(),
     signs: signs,
     issues: issues,
   );
-  final layout = _validateLayout(
+  final layout = validateLayout(
     merged.nodes,
     merged.streets,
     merged.buildings,
     roomIds: merged.rooms.keys.toSet(),
     issues: issues,
   );
-  final npcs = _validateNpcs(
+  final npcs = validateNpcs(
     merged.npcs,
-    buildingIds: merged.buildings.keys.toSet(),
+    buildingIds: buildingIds,
     rooms: rooms,
     requireRoomSchedule: packCode == 'es',
     issues: issues,
   );
-  final dialogueRules = _validateDialogueRules(
+  final dialogueRules = validateDialogueRules(
     merged.dialogueRules,
     items: items,
     countWords: numbersResult.countWords,
@@ -323,7 +329,7 @@ Map<String, TownItem> _validateItems(
         ),
       );
     } else {
-      level = _parseEnum(CefrLevel.values, rawLevel);
+      level = parseEnum(CefrLevel.values, rawLevel);
       if (level == null) {
         issues.add(
           TownPackValidationIssue(
@@ -347,7 +353,7 @@ Map<String, TownItem> _validateItems(
         ),
       );
     } else {
-      kind = _parseEnum(ItemKind.values, rawKind);
+      kind = parseEnum(ItemKind.values, rawKind);
       if (kind == null) {
         issues.add(
           TownPackValidationIssue(
@@ -363,7 +369,7 @@ Map<String, TownItem> _validateItems(
     SpeakingTier? speakingTier;
     final rawSpeakingTier = raw['speakingTier'];
     if (rawSpeakingTier != null) {
-      speakingTier = _parseEnum(SpeakingTier.values, rawSpeakingTier);
+      speakingTier = parseEnum(SpeakingTier.values, rawSpeakingTier);
       if (speakingTier == null) {
         issues.add(
           TownPackValidationIssue(
@@ -459,7 +465,7 @@ Map<String, TownItem> _validateItems(
     NeedArea? area;
     final rawArea = raw['area'];
     if (rawArea != null) {
-      area = _parseEnum(NeedArea.values, rawArea);
+      area = parseEnum(NeedArea.values, rawArea);
       if (area == null) {
         issues.add(
           TownPackValidationIssue(
@@ -513,13 +519,13 @@ Map<String, TownItem> _validateItems(
       }
     }
 
-    final synonyms = _validateNonEmptyStringList(
+    final synonyms = validateNonEmptyStringList(
       raw['synonyms'],
       path: '$itemPath.synonyms',
       code: 'invalid_item_field',
       issues: issues,
     );
-    final tags = _validateNonEmptyStringList(
+    final tags = validateNonEmptyStringList(
       raw['tags'],
       path: '$itemPath.tags',
       code: 'invalid_item_field',
@@ -550,61 +556,6 @@ Map<String, TownItem> _validateItems(
   }
 
   return result;
-}
-
-void _checkRoomSublistUniqueIds(
-  Map<String, Object?> roomMap,
-  String roomPath,
-  List<TownPackValidationIssue> issues,
-) {
-  for (final field in _roomSublistFields) {
-    final rawList = roomMap[field];
-    if (rawList == null) continue;
-    if (rawList is! List) {
-      issues.add(
-        TownPackValidationIssue(
-          code: 'invalid_room_layout',
-          path: '$roomPath.$field',
-          message: 'Room "$field" must be a JSON array.',
-        ),
-      );
-      continue;
-    }
-    final seen = <String>{};
-    for (var i = 0; i < rawList.length; i++) {
-      final elem = rawList[i];
-      if (elem is! Map) {
-        issues.add(
-          TownPackValidationIssue(
-            code: 'invalid_room_layout',
-            path: '$roomPath.$field[$i]',
-            message: 'Element must be a JSON object.',
-          ),
-        );
-        continue;
-      }
-      final id = elem['id'];
-      if (id is! String || id.trim().isEmpty) {
-        issues.add(
-          TownPackValidationIssue(
-            code: 'invalid_room_layout',
-            path: '$roomPath.$field[$i].id',
-            message: 'Entry in "$field" must have a non-empty string id.',
-          ),
-        );
-        continue;
-      }
-      if (!seen.add(id)) {
-        issues.add(
-          TownPackValidationIssue(
-            code: 'duplicate_id',
-            path: '$roomPath.$field[$i].id',
-            message: 'Duplicate id "$id" in room "$field".',
-          ),
-        );
-      }
-    }
-  }
 }
 
 Map<String, TownAudioEntry> _validateAudioManifest(
@@ -676,7 +627,7 @@ Map<String, TownAudioEntry> _validateAudioManifest(
           ),
         );
       } else {
-        metadata = _stringKeyMap(rawMeta);
+        metadata = stringKeyMap(rawMeta);
       }
     }
 
@@ -704,45 +655,109 @@ Map<String, TownAudioEntry> _validateAudioManifest(
   return result;
 }
 
-List<String> _validateNonEmptyStringList(
-  Object? raw, {
-  required String path,
-  required String code,
-  required List<TownPackValidationIssue> issues,
-}) {
-  if (raw == null) return const [];
-  if (raw is! List) {
-    issues.add(
-      TownPackValidationIssue(
-        code: code,
-        path: path,
-        message: '"$path" must be a JSON array.',
-      ),
-    );
-    return const [];
-  }
-  final result = <String>[];
-  for (var i = 0; i < raw.length; i++) {
-    final elem = raw[i];
-    if (elem is! String || elem.trim().isEmpty) {
+({Map<int, Map<String, String>> countWords, Map<String, String> digitWords})
+_validateNumbers(
+  Map<String, Object?> rawCountWords,
+  Map<String, Object?> rawDigitWords,
+  List<TownPackValidationIssue> issues,
+) {
+  final countWords = <int, Map<String, String>>{};
+  final digitWords = <String, String>{};
+
+  for (final entry in rawCountWords.entries) {
+    final rawKey = entry.key;
+    final parsedInt = int.tryParse(rawKey);
+    if (parsedInt == null ||
+        parsedInt < 1 ||
+        parsedInt.toString() != rawKey ||
+        countWords.containsKey(parsedInt)) {
       issues.add(
         TownPackValidationIssue(
-          code: code,
-          path: '$path[$i]',
-          message: '"$path[$i]" must be a non-empty string.',
+          code: 'invalid_numbers',
+          path: 'numbers.countWords.$rawKey',
+          message: 'countWords key "$rawKey" must be a positive integer >= 1.',
+        ),
+      );
+      continue;
+    }
+    final rawForms = entry.value;
+    if (rawForms is! Map || rawForms.isEmpty) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_numbers',
+          path: 'numbers.countWords.$rawKey',
+          message: 'countWords["$rawKey"] must be a non-empty JSON object.',
+        ),
+      );
+      continue;
+    }
+    final forms = <String, String>{};
+    var formsOk = true;
+    for (final formEntry in rawForms.entries) {
+      final fk = formEntry.key;
+      final fv = formEntry.value;
+      if (fk is! String ||
+          fk.trim().isEmpty ||
+          fv is! String ||
+          fv.trim().isEmpty) {
+        formsOk = false;
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_numbers',
+            path: 'numbers.countWords.$rawKey.$fk',
+            message:
+                'countWords["$rawKey"]["$fk"] must have non-empty key and string value.',
+          ),
+        );
+      } else {
+        forms[fk] = fv;
+      }
+    }
+    if (formsOk) {
+      countWords[parsedInt] = forms;
+    }
+  }
+
+  for (final entry in rawDigitWords.entries) {
+    final k = entry.key;
+    final v = entry.value;
+    if (k.trim().isEmpty || v is! String || v.trim().isEmpty) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_numbers',
+          path: 'numbers.digitWords.$k',
+          message:
+              'digitWords["$k"] must have a non-empty key and non-empty string value.',
         ),
       );
     } else {
-      result.add(elem);
+      digitWords[k] = v;
     }
   }
-  return result;
+
+  return (countWords: countWords, digitWords: digitWords);
 }
 
-T? _parseEnum<T extends Enum>(List<T> values, Object? raw) {
-  if (raw is! String) return null;
-  for (final value in values) {
-    if (value.name == raw) return value;
+Map<String, String> _validateSigns(
+  Map<String, Object?> rawSigns,
+  List<TownPackValidationIssue> issues,
+) {
+  final signs = <String, String>{};
+  for (final entry in rawSigns.entries) {
+    final k = entry.key;
+    final v = entry.value;
+    if (k.trim().isEmpty || v is! String || v.trim().isEmpty) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_signs',
+          path: 'signs.$k',
+          message:
+              'Sign "$k" must have a non-empty key and non-empty string text.',
+        ),
+      );
+    } else {
+      signs[k] = v;
+    }
   }
-  return null;
+  return signs;
 }

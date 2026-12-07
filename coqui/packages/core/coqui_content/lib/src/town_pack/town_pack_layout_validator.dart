@@ -1,6 +1,11 @@
-part of '../town_pack_loader.dart';
+import 'package:collection/collection.dart' show IterableExtension;
+import 'package:coqui_content/src/town_pack/town_pack_json.dart'
+    show parseEnum, readFiniteDouble, readPoint, validateNonEmptyStringList;
+import 'package:coqui_content/src/town_pack/town_pack_models.dart'
+    show TownPackValidationIssue;
+import 'package:coqui_contracts/coqui_contracts.dart';
 
-TownLayout? _validateLayout(
+TownLayout? validateLayout(
   Map<String, Map<String, Object?>> rawNodes,
   Map<String, Map<String, Object?>> rawStreets,
   Map<String, Map<String, Object?>> rawBuildings, {
@@ -25,8 +30,8 @@ TownLayout? _validateLayout(
       );
       continue;
     }
-    final x = _readFiniteDouble(raw['x']);
-    final y = _readFiniteDouble(raw['y']);
+    final x = readFiniteDouble(raw['x']);
+    final y = readFiniteDouble(raw['y']);
     if (x == null || y == null) {
       issues.add(
         TownPackValidationIssue(
@@ -94,7 +99,7 @@ TownLayout? _validateLayout(
         );
       } else {
         for (var i = 0; i < rawWaypoints.length; i++) {
-          final pt = _readPoint(rawWaypoints[i]);
+          final pt = readPoint(rawWaypoints[i]);
           if (pt == null) {
             streetOk = false;
             issues.add(
@@ -156,7 +161,7 @@ TownLayout? _validateLayout(
 
     var lockedUntilLevel = CefrLevel.a1;
     if (raw['lockedUntilLevel'] != null) {
-      final parsedLevel = _parseEnum(CefrLevel.values, raw['lockedUntilLevel']);
+      final parsedLevel = parseEnum(CefrLevel.values, raw['lockedUntilLevel']);
       if (parsedLevel == null) {
         buildingOk = false;
         issues.add(
@@ -174,7 +179,7 @@ TownLayout? _validateLayout(
 
     NeedArea? primaryArea;
     if (raw['primaryArea'] != null) {
-      primaryArea = _parseEnum(NeedArea.values, raw['primaryArea']);
+      primaryArea = parseEnum(NeedArea.values, raw['primaryArea']);
       if (primaryArea == null) {
         buildingOk = false;
         issues.add(
@@ -200,7 +205,7 @@ TownLayout? _validateLayout(
       );
     }
 
-    final unlockWords = _validateNonEmptyStringList(
+    final unlockWords = validateNonEmptyStringList(
       raw['unlockWords'],
       path: '$path.unlockWords',
       code: 'invalid_layout',
@@ -243,7 +248,7 @@ TownLayout? _validateLayout(
   return TownLayout(nodes: nodes, streets: streets, buildings: buildings);
 }
 
-Map<String, TownNpc> _validateNpcs(
+Map<String, TownNpc> validateNpcs(
   Map<String, Map<String, Object?>> rawNpcs, {
   required Set<String> buildingIds,
   required Map<String, TownRoomLayout> rooms,
@@ -292,7 +297,7 @@ Map<String, TownNpc> _validateNpcs(
 
     var level = CefrLevel.a1;
     if (raw['level'] != null) {
-      final parsed = _parseEnum(CefrLevel.values, raw['level']);
+      final parsed = parseEnum(CefrLevel.values, raw['level']);
       if (parsed == null) {
         issues.add(
           TownPackValidationIssue(
@@ -399,7 +404,7 @@ Map<String, TownNpc> _validateNpcs(
       issues: issues,
     );
 
-    final tags = _validateNonEmptyStringList(
+    final tags = validateNonEmptyStringList(
       raw['tags'],
       path: '$path.tags',
       code: 'invalid_npc',
@@ -468,7 +473,7 @@ Map<TownTimeBlock, String?> _validateRoomSchedule(
 
   final schedule = <TownTimeBlock, String?>{};
   for (final entry in raw.entries) {
-    final block = _parseEnum(TownTimeBlock.values, entry.key);
+    final block = parseEnum(TownTimeBlock.values, entry.key);
     final roomId = entry.value;
     final entryPath = '$path.${entry.key}';
     if (block == null) {
@@ -563,7 +568,7 @@ CharacterAppearance? _validateAppearance(
   final hairId = reqField('hairId');
   final hairColorId = reqField('hairColorId');
   final accentColorId = reqField('accentColorId');
-  final gearIds = _validateNonEmptyStringList(
+  final gearIds = validateNonEmptyStringList(
     raw['gearIds'],
     path: '$path.gearIds',
     code: 'invalid_npc',
@@ -587,111 +592,4 @@ CharacterAppearance? _validateAppearance(
     accentColorId: accentColorId,
     gearIds: gearIds,
   );
-}
-
-({Map<int, Map<String, String>> countWords, Map<String, String> digitWords})
-_validateNumbers(
-  Map<String, Object?> rawCountWords,
-  Map<String, Object?> rawDigitWords,
-  List<TownPackValidationIssue> issues,
-) {
-  final countWords = <int, Map<String, String>>{};
-  final digitWords = <String, String>{};
-
-  for (final entry in rawCountWords.entries) {
-    final rawKey = entry.key;
-    final parsedInt = int.tryParse(rawKey);
-    if (parsedInt == null ||
-        parsedInt < 1 ||
-        parsedInt.toString() != rawKey ||
-        countWords.containsKey(parsedInt)) {
-      issues.add(
-        TownPackValidationIssue(
-          code: 'invalid_numbers',
-          path: 'numbers.countWords.$rawKey',
-          message: 'countWords key "$rawKey" must be a positive integer >= 1.',
-        ),
-      );
-      continue;
-    }
-    final rawForms = entry.value;
-    if (rawForms is! Map || rawForms.isEmpty) {
-      issues.add(
-        TownPackValidationIssue(
-          code: 'invalid_numbers',
-          path: 'numbers.countWords.$rawKey',
-          message: 'countWords["$rawKey"] must be a non-empty JSON object.',
-        ),
-      );
-      continue;
-    }
-    final forms = <String, String>{};
-    var formsOk = true;
-    for (final formEntry in rawForms.entries) {
-      final fk = formEntry.key;
-      final fv = formEntry.value;
-      if (fk is! String ||
-          fk.trim().isEmpty ||
-          fv is! String ||
-          fv.trim().isEmpty) {
-        formsOk = false;
-        issues.add(
-          TownPackValidationIssue(
-            code: 'invalid_numbers',
-            path: 'numbers.countWords.$rawKey.$fk',
-            message:
-                'countWords["$rawKey"]["$fk"] must have non-empty key and string value.',
-          ),
-        );
-      } else {
-        forms[fk] = fv;
-      }
-    }
-    if (formsOk) {
-      countWords[parsedInt] = forms;
-    }
-  }
-
-  for (final entry in rawDigitWords.entries) {
-    final k = entry.key;
-    final v = entry.value;
-    if (k.trim().isEmpty || v is! String || v.trim().isEmpty) {
-      issues.add(
-        TownPackValidationIssue(
-          code: 'invalid_numbers',
-          path: 'numbers.digitWords.$k',
-          message:
-              'digitWords["$k"] must have a non-empty key and non-empty string value.',
-        ),
-      );
-    } else {
-      digitWords[k] = v;
-    }
-  }
-
-  return (countWords: countWords, digitWords: digitWords);
-}
-
-Map<String, String> _validateSigns(
-  Map<String, Object?> rawSigns,
-  List<TownPackValidationIssue> issues,
-) {
-  final signs = <String, String>{};
-  for (final entry in rawSigns.entries) {
-    final k = entry.key;
-    final v = entry.value;
-    if (k.trim().isEmpty || v is! String || v.trim().isEmpty) {
-      issues.add(
-        TownPackValidationIssue(
-          code: 'invalid_signs',
-          path: 'signs.$k',
-          message:
-              'Sign "$k" must have a non-empty key and non-empty string text.',
-        ),
-      );
-    } else {
-      signs[k] = v;
-    }
-  }
-  return signs;
 }
