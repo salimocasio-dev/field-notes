@@ -98,7 +98,7 @@ ShellTabs shellTabsOf(Language language, String homeName) => (
   names: {...language.tabNames, NocheTabs.map: homeName},
   script: language.script,
   languageCode: language.code,
-  direction: language.textDirection,
+  direction: language.uiTextDirection,
 );
 
 // The tab of the bar that shows [tabId]: home is the centre one.
@@ -658,7 +658,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final isHome = route == homeRoute;
     final tabs = widget.tabs;
     final lessonDirection =
-        widget.services?.course.language.textDirection ?? tabs.direction;
+        widget.services?.course.language.uiTextDirection ?? tabs.direction;
     final baseSign = _tabFollowSide == NocheFollowSide.end ? 1.0 : -1.0;
     final sign = tabs.direction == TextDirection.rtl ? -baseSign : baseSign;
     final isSinkingTabBar = _tabBarPhase == _TabBarPhase.sinking;
