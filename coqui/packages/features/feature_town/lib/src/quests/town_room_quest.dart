@@ -702,6 +702,7 @@ final class TownSpokenBeat {
     this.clipId,
     List<String> provesWordIds = const <String>[],
     required this.timestampMs,
+    this.marksWords = true,
   }) : provesWordIds = List.unmodifiable(provesWordIds);
 
   final String speakerNpcId;
@@ -711,6 +712,10 @@ final class TownSpokenBeat {
   final String? clipId;
   final List<String> provesWordIds;
   final int timestampMs;
+
+  /// False when [provesWordIds] must not be marked met by whoever plays this
+  /// beat (an ambient line that only carries the words).
+  final bool marksWords;
 }
 
 /// Structured result returned by every action on [TownRoomPlayController].

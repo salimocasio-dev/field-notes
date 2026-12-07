@@ -497,6 +497,7 @@ TownRoomPlayController makeQuestController({
   Map<String, Object?>? initialWorldFlags,
   void Function(TownSpokenBeat beat)? onSpeak,
   TownRoomPlayScript? script,
+  bool deferSpeechWordMarks = false,
 }) {
   final pack = makeQuestTestPack();
   final deck = TownA1LineDeck(rng: FakeRng(42));
@@ -508,5 +509,6 @@ TownRoomPlayController makeQuestController({
     clock: clock ?? FakeClock(),
     initialWorldFlags: initialWorldFlags,
     onSpeak: onSpeak,
+    deferSpeechWordMarks: deferSpeechWordMarks,
   );
 }

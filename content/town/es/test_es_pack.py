@@ -2412,6 +2412,74 @@ class SpanishTownPackTest(unittest.TestCase):
         f"{item['id']} missing valid non-empty trimmed meaning: {m!r}",
       )
 
+  def test_item_clip_ids_are_recorded_on_disk_and_no_recorded_tap_unwired(self) -> None:
+    clips = self.audio["clips"]
+
+    def assert_recorded_clip(cid: str, context: str) -> None:
+      self.assertIn(cid, clips, f"{context} clip {cid!r} missing from audio_manifest.json")
+      clip = clips[cid]
+      voice = clip.get("recordedVoice")
+      self.assertTrue(
+        isinstance(voice, str) and bool(voice.strip()),
+        f"{context} clip {cid!r} missing non-empty recordedVoice",
+      )
+      mp3_path = PACK_DIR / clip["path"]
+      self.assertTrue(mp3_path.is_file(), f"{context} clip {cid!r} missing file {mp3_path}")
+      self.assertGreater(mp3_path.stat().st_size, 0, f"{context} clip {cid!r} empty file {mp3_path}")
+
+    for item in self.items:
+      cid = item.get("forms", {}).get("clipId")
+      if isinstance(cid, str) and cid.strip():
+        assert_recorded_clip(cid, item["id"])
+
+    self.assertEqual(self.items_by_id["item_sofa"]["forms"]["clipId"], "a1_tap_sofa_mama")
+    self.assertEqual(self.items_by_id["item_stove"]["forms"]["clipId"], "a1_tap_stove_abuela")
+
+    family_house_rooms = (
+      "family_house_front",
+      "family_house_living",
+      "family_house_kitchen",
+      "family_house_bedroom",
+      "family_house_bathroom",
+      "family_house_patio",
+    )
+    for room_id in family_house_rooms:
+      for ta in self.rooms[room_id]["touchAreas"]:
+        item = self.items_by_id[ta["itemId"]]
+        cid = item.get("forms", {}).get("clipId", "")
+        self.assertTrue(
+          isinstance(cid, str) and bool(cid.strip()),
+          f"{room_id}.{ta['id']} -> {item['id']} missing non-empty forms.clipId",
+        )
+        assert_recorded_clip(cid, f"{room_id}.{ta['id']} ({item['id']})")
+
+    recorded_on_disk = {
+      cid
+      for cid, clip in clips.items()
+      if isinstance(clip.get("recordedVoice"), str)
+      and clip["recordedVoice"].strip()
+      and (PACK_DIR / clip["path"]).is_file()
+      and (PACK_DIR / clip["path"]).stat().st_size > 0
+    }
+    unwired_recorded: list[tuple[str, str]] = []
+    for item in self.items:
+      if "quest_lookup" in item.get("tags", []):
+        continue
+      cid = item.get("forms", {}).get("clipId", "")
+      if isinstance(cid, str) and cid.strip():
+        continue
+      stem = item["id"][5:] if item["id"].startswith("item_") else item["id"]
+      base_ids = (f"tap_{stem}", f"a1_tap_{stem}")
+      for rec_cid in recorded_on_disk:
+        speaker = clips[rec_cid]["speakerId"]
+        if rec_cid in base_ids or rec_cid in (f"tap_{stem}_{speaker}", f"a1_tap_{stem}_{speaker}"):
+          unwired_recorded.append((item["id"], rec_cid))
+    self.assertEqual(
+      unwired_recorded,
+      [],
+      f"Items lacking forms.clipId have recorded on-disk tap clips: {unwired_recorded}",
+    )
+
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

@@ -968,7 +968,18 @@ Future<void> main() async {
       clip != null && clip.text != null && clip.text!.trim().isNotEmpty,
       '${item.id} forms.clipId $cid missing from audioManifest or missing text',
     );
-    final clipNorm = normClipText(clip!.text!);
+    final rawClip = rawClips[cid] as Map<String, dynamic>?;
+    final recordedVoice = rawClip?['recordedVoice'];
+    _assert(
+      recordedVoice is String && recordedVoice.trim().isNotEmpty,
+      '${item.id} forms.clipId $cid missing non-empty recordedVoice',
+    );
+    final clipFile = File('${repoRoot.path}/content/town/es/${clip!.path}');
+    _assert(
+      clipFile.existsSync() && clipFile.lengthSync() > 0,
+      '${item.id} forms.clipId $cid missing non-empty audio file ${clipFile.path}',
+    );
+    final clipNorm = normClipText(clip.text!);
     final candidates = <String>[
       item.lemma,
       ...item.synonyms,
@@ -986,6 +997,33 @@ Future<void> main() async {
       candNorms.contains(clipNorm),
       '${item.id} clip $cid text "${clip.text}" ($clipNorm) does not match lemma/synonyms/forms $candNorms',
     );
+  }
+  _assert(
+    pack.items['item_sofa']?.forms['clipId'] == 'a1_tap_sofa_mama',
+    'item_sofa forms.clipId must be a1_tap_sofa_mama',
+  );
+  _assert(
+    pack.items['item_stove']?.forms['clipId'] == 'a1_tap_stove_abuela',
+    'item_stove forms.clipId must be a1_tap_stove_abuela',
+  );
+  const familyHouseRooms = <String>[
+    'family_house_front',
+    'family_house_living',
+    'family_house_kitchen',
+    'family_house_bedroom',
+    'family_house_bathroom',
+    'family_house_patio',
+  ];
+  for (final roomId in familyHouseRooms) {
+    final room = pack.rooms[roomId]!;
+    for (final ta in room.touchAreas) {
+      final item = pack.items[ta.itemId];
+      final cid = item?.forms['clipId'];
+      _assert(
+        cid != null && cid.trim().isNotEmpty,
+        '$roomId.${ta.id} -> ${ta.itemId} missing non-empty forms.clipId',
+      );
+    }
   }
 
   final frontTouchAreas = pack.rooms['family_house_front']!.touchAreas;

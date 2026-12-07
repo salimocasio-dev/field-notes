@@ -1,0 +1,873 @@
+part of '../town_pack_loader.dart';
+
+const Set<String> _supportedFileKeys = {
+  'items',
+  'places',
+  'npcs',
+  'dialogueRules',
+  'numbers',
+  'signs',
+  'audioManifest',
+};
+
+const Map<String, String> _defaultFileNames = {
+  'items': 'items.json',
+  'places': 'places.json',
+  'npcs': 'npcs.json',
+  'dialogueRules': 'dialogue_rules.json',
+  'numbers': 'numbers.json',
+  'signs': 'signs.json',
+  'audioManifest': 'audio_manifest.json',
+};
+
+extension _TownPackLayerParser on TownPackLoader {
+  Future<Object?> _fetchJson(
+    String path, {
+    required bool requiredFile,
+    required List<TownPackValidationIssue> issues,
+  }) async {
+    String text;
+    if (requiredFile) {
+      try {
+        text = await _fetch(path);
+      } catch (error) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'missing_file',
+            path: path,
+            message: 'Missing required file "$path": $error',
+          ),
+        );
+        return null;
+      }
+    } else {
+      try {
+        text = await _fetch(path);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded == null) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_json',
+            path: path,
+            message: 'JSON file "$path" must not be null.',
+          ),
+        );
+        return null;
+      }
+      return decoded;
+    } on FormatException catch (error) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_json',
+          path: path,
+          message: 'Malformed JSON in "$path": ${error.message}',
+        ),
+      );
+      return null;
+    }
+  }
+
+  _ParsedManifest? _parseManifest(
+    String expectedPackCode,
+    String manifestPath,
+    Map<String, Object?> raw,
+    List<TownPackValidationIssue> issues,
+  ) {
+    final issueCountBefore = issues.length;
+
+    if (raw.containsKey('schemaVersion')) {
+      final version = raw['schemaVersion'];
+      if (version is! int || version != 1) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'unsupported_schema_version',
+            path: '$manifestPath.schemaVersion',
+            message:
+                'Unsupported schemaVersion "$version"; expected integer 1.',
+          ),
+        );
+      }
+    }
+
+    if (raw.containsKey('packCode') && raw['packCode'] != null) {
+      final declaredCode = raw['packCode'];
+      if (declaredCode is! String || declaredCode != expectedPackCode) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'pack_code_mismatch',
+            path: '$manifestPath.packCode',
+            message:
+                'Manifest packCode "$declaredCode" does not match "$expectedPackCode".',
+          ),
+        );
+      }
+    }
+
+    String? extendsCode;
+    if (raw.containsKey('extends') && raw['extends'] != null) {
+      final rawExt = raw['extends'];
+      if (!isSafeSegment(rawExt)) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_pack_code',
+            path: '$manifestPath.extends',
+            message: 'Invalid or unsafe extends pack code "$rawExt".',
+          ),
+        );
+      } else {
+        extendsCode = rawExt as String;
+      }
+    }
+
+    final fileOverrides = <String, String>{};
+    if (raw.containsKey('files') && raw['files'] != null) {
+      final rawFiles = raw['files'];
+      if (rawFiles is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_manifest',
+            path: '$manifestPath.files',
+            message: 'Manifest "files" must be a JSON object.',
+          ),
+        );
+      } else {
+        for (final entry in rawFiles.entries) {
+          final key = entry.key.toString();
+          if (!_supportedFileKeys.contains(key)) {
+            issues.add(
+              TownPackValidationIssue(
+                code: 'invalid_manifest',
+                path: '$manifestPath.files.$key',
+                message: 'Unknown manifest file key "$key".',
+              ),
+            );
+            continue;
+          }
+          final pathVal = entry.value;
+          if (!_isSafeRelativePath(pathVal)) {
+            issues.add(
+              TownPackValidationIssue(
+                code: 'invalid_manifest',
+                path: '$manifestPath.files.$key',
+                message: 'Unsafe file override path "$pathVal".',
+              ),
+            );
+            continue;
+          }
+          fileOverrides[key] = pathVal as String;
+        }
+      }
+    }
+
+    final roomPaths = <String>[];
+    final seenRoomPaths = <String>{};
+    final isOverlay = extendsCode != null;
+    if (raw.containsKey('rooms') && raw['rooms'] != null) {
+      final rawRooms = raw['rooms'];
+      if (rawRooms is! List) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_room_layout',
+            path: '$manifestPath.rooms',
+            message: 'Manifest "rooms" must be a JSON array.',
+          ),
+        );
+      } else {
+        if (!isOverlay && rawRooms.isEmpty) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_room_layout',
+              path: '$manifestPath.rooms',
+              message: 'Root base pack manifest must list at least one room.',
+            ),
+          );
+        }
+        for (var i = 0; i < rawRooms.length; i++) {
+          final resolved = _resolveRoomEntry(rawRooms[i]);
+          if (resolved == null) {
+            issues.add(
+              TownPackValidationIssue(
+                code: 'invalid_room_layout',
+                path: '$manifestPath.rooms[$i]',
+                message:
+                    'Invalid room entry "${rawRooms[i]}"; expected safe room id or rooms/<id>.json.',
+              ),
+            );
+          } else if (!seenRoomPaths.add(resolved)) {
+            issues.add(
+              TownPackValidationIssue(
+                code: 'duplicate_id',
+                path: '$manifestPath.rooms[$i]',
+                message: 'Duplicate room entry "$resolved" in manifest.',
+              ),
+            );
+          } else {
+            roomPaths.add(resolved);
+          }
+        }
+      }
+    } else if (!isOverlay) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_room_layout',
+          path: '$manifestPath.rooms',
+          message: 'Root base pack manifest must specify non-empty "rooms".',
+        ),
+      );
+    }
+
+    Map<String, Object?>? languageMap;
+    if (raw.containsKey('language') && raw['language'] != null) {
+      final rawLang = raw['language'];
+      if (rawLang is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_language',
+            path: '$manifestPath.language',
+            message: 'Manifest "language" must be a JSON object.',
+          ),
+        );
+      } else {
+        languageMap = _stringKeyMap(rawLang);
+      }
+    }
+
+    Map<String, Object?>? manifestSigns;
+    if (raw.containsKey('signs') && raw['signs'] != null) {
+      final rawSigns = raw['signs'];
+      if (rawSigns is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_signs',
+            path: '$manifestPath.signs',
+            message: 'Manifest "signs" must be a JSON object.',
+          ),
+        );
+      } else {
+        manifestSigns = _stringKeyMap(rawSigns);
+      }
+    }
+
+    if (issues.length > issueCountBefore) {
+      return null;
+    }
+
+    return _ParsedManifest(
+      packCode: expectedPackCode,
+      extendsPackCode: extendsCode,
+      fileOverrides: fileOverrides,
+      roomPaths: roomPaths,
+      language: languageMap,
+      signs: manifestSigns,
+    );
+  }
+
+  Future<_LayerData?> _loadLayer(
+    _ParsedManifest manifest,
+    List<TownPackValidationIssue> issues,
+  ) async {
+    final isOverlay = manifest.extendsPackCode != null;
+    final packCode = manifest.packCode;
+    final issueCountBefore = issues.length;
+
+    bool isFileRequired(String key) {
+      if (manifest.fileOverrides.containsKey(key)) return true;
+      if (isOverlay) return false;
+      return key != 'signs' && key != 'audioManifest';
+    }
+
+    String filePath(String key) => _joinPackPath(
+      packCode,
+      manifest.fileOverrides[key] ?? _defaultFileNames[key]!,
+    );
+
+    final itemsPath = filePath('items');
+    final placesPath = filePath('places');
+    final npcsPath = filePath('npcs');
+    final rulesPath = filePath('dialogueRules');
+    final numbersPath = filePath('numbers');
+    final signsPath = filePath('signs');
+    final audioPath = filePath('audioManifest');
+
+    final rawItemsJson = await _fetchJson(
+      itemsPath,
+      requiredFile: isFileRequired('items'),
+      issues: issues,
+    );
+    final rawPlacesJson = await _fetchJson(
+      placesPath,
+      requiredFile: isFileRequired('places'),
+      issues: issues,
+    );
+    final rawNpcsJson = await _fetchJson(
+      npcsPath,
+      requiredFile: isFileRequired('npcs'),
+      issues: issues,
+    );
+    final rawRulesJson = await _fetchJson(
+      rulesPath,
+      requiredFile: isFileRequired('dialogueRules'),
+      issues: issues,
+    );
+    final rawNumbersJson = await _fetchJson(
+      numbersPath,
+      requiredFile: isFileRequired('numbers'),
+      issues: issues,
+    );
+    final rawSignsJson = await _fetchJson(
+      signsPath,
+      requiredFile: isFileRequired('signs'),
+      issues: issues,
+    );
+    final rawAudioJson = await _fetchJson(
+      audioPath,
+      requiredFile: isFileRequired('audioManifest'),
+      issues: issues,
+    );
+
+    final rawRoomJsons = <String, Object?>{};
+    for (final relRoomPath in manifest.roomPaths) {
+      final fullRoomPath = _joinPackPath(packCode, relRoomPath);
+      final roomDecoded = await _fetchJson(
+        fullRoomPath,
+        requiredFile: true,
+        issues: issues,
+      );
+      if (roomDecoded != null) {
+        rawRoomJsons[fullRoomPath] = roomDecoded;
+      }
+    }
+
+    // If any fetch or JSON decode failed, abort before shape parsing.
+    for (var i = issueCountBefore; i < issues.length; i++) {
+      final code = issues[i].code;
+      if (code == 'missing_file' || code == 'invalid_json') {
+        return null;
+      }
+    }
+
+    final items = rawItemsJson == null
+        ? null
+        : _parseKeyedListFile(
+            rawItemsJson,
+            path: itemsPath,
+            wrapperKeys: const ['items'],
+            invalidCode: 'invalid_item_field',
+            issues: issues,
+          );
+
+    final dialogueRules = rawRulesJson == null
+        ? null
+        : _parseKeyedListFile(
+            rawRulesJson,
+            path: rulesPath,
+            wrapperKeys: const ['rules', 'dialogueRules'],
+            invalidCode: 'invalid_dialogue_rule',
+            issues: issues,
+          );
+
+    final npcs = rawNpcsJson == null
+        ? null
+        : _parseKeyedListFile(
+            rawNpcsJson,
+            path: npcsPath,
+            wrapperKeys: const ['npcs'],
+            invalidCode: 'invalid_npc',
+            issues: issues,
+          );
+
+    _PlacesLayer? places;
+    if (rawPlacesJson != null) {
+      places = _parsePlacesLayer(rawPlacesJson, placesPath, issues);
+    }
+
+    final rooms = <String, Map<String, Object?>>{};
+    for (final entry in rawRoomJsons.entries) {
+      final roomPath = entry.key;
+      final decoded = entry.value;
+      if (decoded is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_room_layout',
+            path: roomPath,
+            message: 'Room file "$roomPath" must decode to a JSON object.',
+          ),
+        );
+        continue;
+      }
+      final roomMap = _stringKeyMap(decoded);
+      final roomId = roomMap['id'];
+      if (roomId is! String || roomId.trim().isEmpty) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_room_layout',
+            path: '$roomPath.id',
+            message: 'Room must have a non-empty string id.',
+          ),
+        );
+        continue;
+      }
+      if (rooms.containsKey(roomId)) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'duplicate_id',
+            path: '$roomPath.id',
+            message: 'Duplicate room id "$roomId" within pack "$packCode".',
+          ),
+        );
+        continue;
+      }
+      _checkRoomSublistUniqueIds(roomMap, roomPath, issues);
+      rooms[roomId] = roomMap;
+    }
+
+    Map<String, Object?>? numbers;
+    if (rawNumbersJson != null) {
+      if (rawNumbersJson is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_numbers',
+            path: numbersPath,
+            message:
+                'Numbers file "$numbersPath" must decode to a JSON object.',
+          ),
+        );
+      } else {
+        numbers = _stringKeyMap(rawNumbersJson);
+      }
+    }
+
+    Map<String, Object?>? fileSigns;
+    if (rawSignsJson != null) {
+      if (rawSignsJson is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_signs',
+            path: signsPath,
+            message: 'Signs file "$signsPath" must decode to a JSON object.',
+          ),
+        );
+      } else {
+        fileSigns = _stringKeyMap(rawSignsJson);
+      }
+    }
+
+    Map<String, Map<String, Object?>>? audioManifest;
+    if (rawAudioJson != null) {
+      audioManifest = _parseAudioLayer(rawAudioJson, audioPath, issues);
+    }
+
+    return _LayerData(
+      packCode: packCode,
+      language: manifest.language,
+      manifestSigns: manifest.signs,
+      items: items,
+      places: places,
+      npcs: npcs,
+      dialogueRules: dialogueRules,
+      rooms: rooms,
+      numbers: numbers,
+      fileSigns: fileSigns,
+      audioManifest: audioManifest,
+      manifestPath: _joinPackPath(packCode, 'manifest.json'),
+      placesPath: placesPath,
+      signsPath: signsPath,
+      numbersPath: numbersPath,
+    );
+  }
+
+  Map<String, Map<String, Object?>>? _parseKeyedListFile(
+    Object decoded, {
+    required String path,
+    required List<String> wrapperKeys,
+    required String invalidCode,
+    required List<TownPackValidationIssue> issues,
+  }) {
+    List<Object?>? list;
+    if (decoded is List) {
+      list = decoded;
+    } else if (decoded is Map) {
+      for (final key in wrapperKeys) {
+        if (decoded.containsKey(key)) {
+          final inner = decoded[key];
+          if (inner is List) {
+            list = inner;
+          } else {
+            issues.add(
+              TownPackValidationIssue(
+                code: invalidCode,
+                path: '$path.$key',
+                message: 'Expected "$key" in "$path" to be a JSON array.',
+              ),
+            );
+            return null;
+          }
+          break;
+        }
+      }
+    }
+
+    if (list == null) {
+      issues.add(
+        TownPackValidationIssue(
+          code: invalidCode,
+          path: path,
+          message:
+              'File "$path" must be a JSON array or object containing ${wrapperKeys.join(' / ')}.',
+        ),
+      );
+      return null;
+    }
+
+    final result = <String, Map<String, Object?>>{};
+    for (var i = 0; i < list.length; i++) {
+      final rawEntry = list[i];
+      if (rawEntry is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: invalidCode,
+            path: '$path[$i]',
+            message: 'Entry at index $i must be a JSON object.',
+          ),
+        );
+        continue;
+      }
+      final entry = _stringKeyMap(rawEntry);
+      final id = entry['id'];
+      if (id is! String || id.trim().isEmpty) {
+        issues.add(
+          TownPackValidationIssue(
+            code: invalidCode,
+            path: '$path[$i].id',
+            message: 'Entry at index $i must have a non-empty string id.',
+          ),
+        );
+        continue;
+      }
+      if (result.containsKey(id)) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'duplicate_id',
+            path: '$path[$i].id',
+            message: 'Duplicate id "$id" in "$path".',
+          ),
+        );
+        continue;
+      }
+      result[id] = entry;
+    }
+    return result;
+  }
+
+  _PlacesLayer? _parsePlacesLayer(
+    Object decoded,
+    String placesPath,
+    List<TownPackValidationIssue> issues,
+  ) {
+    if (decoded is! Map) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_layout',
+          path: placesPath,
+          message: 'Places file "$placesPath" must decode to a JSON object.',
+        ),
+      );
+      return null;
+    }
+
+    final raw = _stringKeyMap(decoded);
+    Map<String, Map<String, Object?>>? nodes;
+    Map<String, Map<String, Object?>>? streets;
+    Map<String, Map<String, Object?>>? buildings;
+    Map<String, Object?>? signs;
+
+    if (raw.containsKey('nodes') && raw['nodes'] != null) {
+      final rawNodes = raw['nodes'];
+      if (rawNodes is! List) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_layout',
+            path: '$placesPath.nodes',
+            message: 'Places "nodes" must be a JSON array.',
+          ),
+        );
+      } else {
+        nodes = _parseKeyedList(
+          rawNodes,
+          path: '$placesPath.nodes',
+          invalidCode: 'invalid_layout',
+          issues: issues,
+        );
+      }
+    }
+
+    if (raw.containsKey('streets') && raw['streets'] != null) {
+      final rawStreets = raw['streets'];
+      if (rawStreets is! List) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_layout',
+            path: '$placesPath.streets',
+            message: 'Places "streets" must be a JSON array.',
+          ),
+        );
+      } else {
+        streets = _parseKeyedList(
+          rawStreets,
+          path: '$placesPath.streets',
+          invalidCode: 'invalid_layout',
+          issues: issues,
+        );
+      }
+    }
+
+    if (raw.containsKey('buildings') && raw['buildings'] != null) {
+      final rawBuildings = raw['buildings'];
+      if (rawBuildings is! List) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_layout',
+            path: '$placesPath.buildings',
+            message: 'Places "buildings" must be a JSON array.',
+          ),
+        );
+      } else {
+        buildings = _parseKeyedList(
+          rawBuildings,
+          path: '$placesPath.buildings',
+          invalidCode: 'invalid_layout',
+          issues: issues,
+        );
+      }
+    }
+
+    if (raw.containsKey('signs') && raw['signs'] != null) {
+      final rawSigns = raw['signs'];
+      if (rawSigns is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_signs',
+            path: '$placesPath.signs',
+            message: 'Places "signs" must be a JSON object.',
+          ),
+        );
+      } else {
+        signs = _stringKeyMap(rawSigns);
+      }
+    }
+
+    return _PlacesLayer(
+      nodes: nodes,
+      streets: streets,
+      buildings: buildings,
+      signs: signs,
+    );
+  }
+
+  Map<String, Map<String, Object?>> _parseKeyedList(
+    List<Object?> list, {
+    required String path,
+    required String invalidCode,
+    required List<TownPackValidationIssue> issues,
+  }) {
+    final result = <String, Map<String, Object?>>{};
+    for (var i = 0; i < list.length; i++) {
+      final elem = list[i];
+      if (elem is! Map) {
+        issues.add(
+          TownPackValidationIssue(
+            code: invalidCode,
+            path: '$path[$i]',
+            message: 'Entry at index $i must be a JSON object.',
+          ),
+        );
+        continue;
+      }
+      final entry = _stringKeyMap(elem);
+      final id = entry['id'];
+      if (id is! String || id.trim().isEmpty) {
+        issues.add(
+          TownPackValidationIssue(
+            code: invalidCode,
+            path: '$path[$i].id',
+            message: 'Entry at index $i must have a non-empty string id.',
+          ),
+        );
+        continue;
+      }
+      if (result.containsKey(id)) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'duplicate_id',
+            path: '$path[$i].id',
+            message: 'Duplicate id "$id" in "$path".',
+          ),
+        );
+        continue;
+      }
+      result[id] = entry;
+    }
+    return result;
+  }
+
+  Map<String, Map<String, Object?>>? _parseAudioLayer(
+    Object decoded,
+    String audioPath,
+    List<TownPackValidationIssue> issues,
+  ) {
+    final result = <String, Map<String, Object?>>{};
+
+    void addListEntries(List<Object?> list, String listPath) {
+      for (var i = 0; i < list.length; i++) {
+        final rawEntry = list[i];
+        if (rawEntry is! Map) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_audio_manifest',
+              path: '$listPath[$i]',
+              message: 'Audio manifest entry must be a JSON object.',
+            ),
+          );
+          continue;
+        }
+        final entry = _stringKeyMap(rawEntry);
+        final rawClipId = entry['clipId'] ?? entry['id'];
+        if (rawClipId is! String || rawClipId.trim().isEmpty) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_audio_manifest',
+              path: '$listPath[$i].clipId',
+              message: 'Audio manifest entry must have a non-empty clipId/id.',
+            ),
+          );
+          continue;
+        }
+        if (result.containsKey(rawClipId)) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'duplicate_id',
+              path: '$listPath[$i].clipId',
+              message: 'Duplicate audio clipId "$rawClipId" in "$audioPath".',
+            ),
+          );
+          continue;
+        }
+        result[rawClipId] = {...entry, 'clipId': rawClipId};
+      }
+    }
+
+    void addMapEntries(Map<String, Object?> map, String mapPath) {
+      for (final kv in map.entries) {
+        final key = kv.key;
+        final rawEntry = kv.value;
+        if (key.trim().isEmpty) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_audio_manifest',
+              path: '$mapPath.$key',
+              message: 'Audio clipId key must be non-empty.',
+            ),
+          );
+          continue;
+        }
+        if (rawEntry is! Map) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_audio_manifest',
+              path: '$mapPath.$key',
+              message: 'Audio manifest entry "$key" must be a JSON object.',
+            ),
+          );
+          continue;
+        }
+        final entry = _stringKeyMap(rawEntry);
+        final declared = entry['clipId'] ?? entry['id'];
+        if (declared != null && declared != key) {
+          issues.add(
+            TownPackValidationIssue(
+              code: 'invalid_audio_manifest',
+              path: '$mapPath.$key',
+              message:
+                  'Audio entry clipId "$declared" does not match key "$key".',
+            ),
+          );
+          continue;
+        }
+        result[key] = {...entry, 'clipId': key};
+      }
+    }
+
+    if (decoded is List) {
+      addListEntries(decoded, audioPath);
+      return result;
+    }
+
+    if (decoded is! Map) {
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_audio_manifest',
+          path: audioPath,
+          message:
+              'Audio manifest "$audioPath" must be a JSON array or object.',
+        ),
+      );
+      return null;
+    }
+
+    final map = _stringKeyMap(decoded);
+    if (map.containsKey('clips')) {
+      final clips = map['clips'];
+      if (clips is List) {
+        addListEntries(clips, '$audioPath.clips');
+        return result;
+      }
+      if (clips is Map) {
+        addMapEntries(_stringKeyMap(clips), '$audioPath.clips');
+        return result;
+      }
+      issues.add(
+        TownPackValidationIssue(
+          code: 'invalid_audio_manifest',
+          path: '$audioPath.clips',
+          message: 'Audio manifest "clips" must be a JSON array or object.',
+        ),
+      );
+      return null;
+    }
+
+    addMapEntries(map, audioPath);
+    return result;
+  }
+}
+
+bool _isSafeRelativePath(Object? value) {
+  if (value is! String || value.isEmpty) return false;
+  if (value.startsWith('/') ||
+      value.endsWith('/') ||
+      value.contains('\\') ||
+      value.contains('..')) {
+    return false;
+  }
+  final segments = value.split('/');
+  return segments.isNotEmpty && segments.every(isSafeSegment);
+}
+
+String? _resolveRoomEntry(Object? entry) {
+  if (entry is! String || entry.isEmpty) return null;
+  if (isSafeSegment(entry)) return 'rooms/$entry.json';
+  if (entry.startsWith('rooms/') && entry.endsWith('.json')) {
+    final roomId = entry.substring('rooms/'.length, entry.length - 5);
+    if (isSafeSegment(roomId)) return entry;
+  }
+  return null;
+}
+
+Map<String, Object?> _stringKeyMap(Map<Object?, Object?> source) => {
+  for (final entry in source.entries) entry.key.toString(): entry.value,
+};

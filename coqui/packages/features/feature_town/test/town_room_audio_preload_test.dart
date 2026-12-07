@@ -93,7 +93,9 @@ final class _RecordingClipPlayer extends FakeClipPlayer {
   @override
   Future<List<String>> preload(Iterable<String> clipIds) {
     final ids = clipIds.toList();
-    calls.add(ids);
+    // A single clip is the room audio channel readying one spoken beat, not
+    // the room's scoped preload.
+    if (ids.length != 1) calls.add(ids);
     return super.preload(ids);
   }
 }
@@ -105,8 +107,11 @@ final class _PendingPreloadClipPlayer extends FakeClipPlayer {
   @override
   Future<List<String>> preload(Iterable<String> clipIds) {
     final ids = clipIds.toList();
-    calls.add(ids);
     preloaded.addAll(ids);
+    // A single clip is the room audio channel readying one spoken beat, not
+    // the room's scoped preload.
+    if (ids.length == 1) return Future.value(const <String>[]);
+    calls.add(ids);
     return completer.future;
   }
 }

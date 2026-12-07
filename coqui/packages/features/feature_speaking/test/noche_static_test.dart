@@ -8,18 +8,24 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const uiFiles = [
     'lib/src/hablar_tab.dart',
+    'lib/src/hablar_call_cards.dart',
+    'lib/src/hablar_footer.dart',
     'lib/src/hablar_model.dart',
     'lib/src/module.dart',
     'lib/src/wording.dart',
     'lib/src/call_look.dart',
     'lib/src/call_mic.dart',
     'lib/src/call_screen.dart',
+    'lib/src/call_live_widgets.dart',
+    'lib/src/call_end_views.dart',
     'lib/src/motion.dart',
     'lib/src/voice_test_screen.dart',
   ];
 
   const strictLeftRightFiles = [
     'lib/src/hablar_tab.dart',
+    'lib/src/hablar_call_cards.dart',
+    'lib/src/hablar_footer.dart',
     'lib/src/hablar_model.dart',
   ];
 

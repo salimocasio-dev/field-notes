@@ -741,6 +741,125 @@ void main() {
       expect(created.single.speeds, [0.75]);
     });
   });
+
+  group('stop() during a clip load (#1062)', () {
+    (GraphClipPlayer, RecordingGraph, Completer<Uint8List>) slowGraphPlayer() {
+      final graph = RecordingGraph([]);
+      final gate = Completer<Uint8List>();
+      final p = GraphClipPlayer(
+        core: SoundCore(() => graph),
+        clipInfo: (id) => id == 'a' ? _info(id, 0, 1000) : null,
+        base: Uri.parse('https://example.test/'),
+        fetch: (_) => gate.future,
+      );
+      return (p, graph, gate);
+    }
+
+    test('GraphClipPlayer: a play whose load is in flight at stop() gives false and never starts', () async {
+      final (p, g, gate) = slowGraphPlayer();
+      final f = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      await p.stop();
+      gate.complete(Uint8List.fromList([1, 2, 3]));
+      expect(await f, isFalse);
+      expect(g.sources, isEmpty);
+    });
+
+    test('GraphClipPlayer: a play started after stop() on the same pending load still plays', () async {
+      final (p, g, gate) = slowGraphPlayer();
+      final first = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      await p.stop();
+      final second = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      gate.complete(Uint8List.fromList([1, 2, 3]));
+      expect(await first, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      g.sources.single.ended!();
+      expect(await second, isTrue);
+      expect(g.sources, hasLength(1));
+    });
+
+    test(
+      'GraphClipPlayer: two concurrent plays in the same epoch both start',
+      () async {
+        final (p, g, gate) = slowGraphPlayer();
+        final one = p.play('a');
+        final two = p.play('a');
+        await Future<void>.delayed(Duration.zero);
+        gate.complete(Uint8List.fromList([1, 2, 3]));
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(g.sources, hasLength(2));
+        for (final s in [...g.sources]) {
+          s.ended!();
+        }
+        expect(await one, isTrue);
+        expect(await two, isTrue);
+      },
+    );
+
+    Future<
+      ({
+        PhoneClipPlayer player,
+        List<_FakePhonePlayer> created,
+        Completer<void> release,
+        int Function() hits,
+      })
+    >
+    slowPhonePlayer() async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final release = Completer<void>();
+      var hits = 0;
+      server.listen((rq) async {
+        hits++;
+        await release.future;
+        rq.response.add([1, 2, 3, 4]);
+        await rq.response.close();
+      });
+      final created = <_FakePhonePlayer>[];
+      final p = PhoneClipPlayer(
+        effects: SoundCore(() => RecordingGraph([])),
+        clipInfo: (id) => id == 'ok' ? _info(id, 100, 1100) : null,
+        base: Uri.parse('http://127.0.0.1:${server.port}/'),
+        makePlayer: () {
+          final fp = _FakePhonePlayer();
+          created.add(fp);
+          return fp;
+        },
+      );
+      return (player: p, created: created, release: release, hits: () => hits);
+    }
+
+    Future<void> untilHit(int Function() hits) async {
+      for (var i = 0; i < 200 && hits() == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(hits(), greaterThan(0));
+    }
+
+    test('PhoneClipPlayer: a play whose file load is in flight at stop() gives false and takes no player', () async {
+      final r = await slowPhonePlayer();
+      final f = r.player.play('ok');
+      await untilHit(r.hits);
+      await r.player.stop();
+      r.release.complete();
+      expect(await f, isFalse);
+      expect(r.created, isEmpty);
+    });
+
+    test('PhoneClipPlayer: a play after a cancelled one plays (stop does not poison later plays)', () async {
+      final r = await slowPhonePlayer();
+      final f = r.player.play('ok');
+      await untilHit(r.hits);
+      await r.player.stop();
+      r.release.complete();
+      expect(await f, isFalse);
+      expect(await r.player.play('ok'), isTrue);
+      expect(r.created.single.clips, hasLength(1));
+    });
+  });
 }
 
 class _FakePhonePlayer implements PhoneAudioPlayer {

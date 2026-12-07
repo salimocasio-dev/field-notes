@@ -5,12 +5,10 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart'
-    show StoryFrame, bandH, displayH, displayW, lineStripPt;
+import 'package:coqui_pixel/coqui_pixel.dart' show StoryFrame;
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_story/src/motion.dart';
@@ -22,666 +20,25 @@ import 'package:feature_story/src/runner/story_runner.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:feature_story/src/screen/frame_renderer.dart';
 import 'package:feature_story/src/screen/scene_frame.dart';
-import 'package:feature_story/src/screen/story_cards.dart';
-import 'package:feature_story/src/screen/story_end.dart';
-import 'package:feature_story/src/screen/story_header.dart';
 import 'package:feature_story/src/screen/story_bubble.dart'
     show measureStoryBubble;
+import 'package:feature_story/src/screen/story_end.dart';
+import 'package:feature_story/src/screen/story_frame_layouts.dart';
+import 'package:feature_story/src/screen/story_header.dart';
+import 'package:feature_story/src/screen/story_lesson_text.dart';
 import 'package:feature_story/src/screen/story_mic.dart';
 import 'package:feature_story/src/screen/story_not_ready.dart';
-import 'package:feature_story/src/screen/story_picture.dart';
+import 'package:feature_story/src/screen/story_screen_layouts.dart';
 import 'package:feature_story/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
 
 export 'package:feature_story/src/screen/story_header.dart';
+export 'package:feature_story/src/screen/story_lesson_text.dart'
+    show StoryLessonText, StorySmallLevelBars;
 
 class _Repaint extends ChangeNotifier {
   void ping() => notifyListeners();
-}
-
-/// Three small `other`-coloured level bars beside a touch-turn line while the
-/// line replays (`Noche-Motion-Tocar.dc.html`: 4 × 24, radius 2, gap 4).
-/// Loops only while [playing] and `motion.loops`; stands still at middle height
-/// under reduced motion.
-class StorySmallLevelBars extends StatefulWidget {
-  const StorySmallLevelBars({
-    super.key,
-    required this.playing,
-    this.reduceMotion = false,
-  });
-
-  final bool playing;
-  final bool reduceMotion;
-
-  static const double barWidth = 4;
-  static const double barHeight = 24;
-  static const double barRadius = 2;
-  static const double barGap = 4;
-
-  @override
-  State<StorySmallLevelBars> createState() => _StorySmallLevelBarsState();
-}
-
-class _StorySmallLevelBarsState extends State<StorySmallLevelBars>
-    with TickerProviderStateMixin {
-  late final AnimationController _barA = AnimationController(
-    vsync: this,
-    duration: StoryMotion.smallBarCycleA,
-  );
-  late final AnimationController _barB = AnimationController(
-    vsync: this,
-    duration: StoryMotion.smallBarCycleB,
-  );
-  late final AnimationController _barC = AnimationController(
-    vsync: this,
-    duration: StoryMotion.smallBarCycleC,
-  );
-
-  void _sync() {
-    if (!mounted) return;
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: widget.reduceMotion,
-    );
-    final loop = widget.playing && motion.loops;
-    for (final c in [_barA, _barB, _barC]) {
-      if (loop) {
-        if (!c.isAnimating) c.repeat(reverse: true);
-      } else if (c.isAnimating) {
-        c.stop();
-      }
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(StorySmallLevelBars old) {
-    super.didUpdateWidget(old);
-    _sync();
-  }
-
-  @override
-  void dispose() {
-    _barA.dispose();
-    _barB.dispose();
-    _barC.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: widget.reduceMotion,
-    );
-    return ExcludeSemantics(
-      child: AnimatedOpacity(
-        key: const ValueKey('story_touch_level_bars'),
-        opacity: widget.playing ? 1.0 : 0.0,
-        duration: motion.quick,
-        curve: motion.enter,
-        child: SizedBox(
-          height: StorySmallLevelBars.barHeight,
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_barA, _barB, _barC]),
-            builder: (context, _) {
-              final scales = motion.loops
-                  ? [
-                      0.15 + 0.85 * _barA.value,
-                      0.15 + 0.85 * _barB.value,
-                      0.15 + 0.85 * _barC.value,
-                    ]
-                  : const [0.6, 0.6, 0.6];
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < 3; i++) ...[
-                    if (i > 0)
-                      const SizedBox(width: StorySmallLevelBars.barGap),
-                    Container(
-                      key: ValueKey('story_touch_level_bar_$i'),
-                      width: StorySmallLevelBars.barWidth,
-                      height: StorySmallLevelBars.barHeight * scales[i],
-                      decoration: BoxDecoration(
-                        color: NocheColors.other,
-                        borderRadius: BorderRadius.circular(
-                          StorySmallLevelBars.barRadius,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Fades the TXT-controlled lines (`line` and `prompt`) over `quick` when
-/// [visible] toggles, omitting them from the tree once fully faded out.
-class _QuickTxtFade extends StatefulWidget {
-  const _QuickTxtFade({
-    required this.visible,
-    required this.reduceMotion,
-    required this.child,
-  });
-
-  final bool visible;
-  final bool reduceMotion;
-  final Widget child;
-
-  @override
-  State<_QuickTxtFade> createState() => _QuickTxtFadeState();
-}
-
-class _QuickTxtFadeState extends State<_QuickTxtFade>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    value: widget.visible ? 1.0 : 0.0,
-  );
-
-  @override
-  void didUpdateWidget(_QuickTxtFade old) {
-    super.didUpdateWidget(old);
-    if (widget.visible != old.visible) {
-      final motion = StoryMotion.resolve(
-        context,
-        serviceReduceMotion: widget.reduceMotion,
-      );
-      _controller.animateTo(
-        widget.visible ? 1.0 : 0.0,
-        duration: motion.quick,
-        curve: motion.enter,
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        if (!widget.visible && _controller.value <= 0.0) {
-          return const SizedBox.shrink();
-        }
-        return Opacity(
-          key: const ValueKey('story_txt_lines_opacity'),
-          opacity: _controller.value.clamp(0.0, 1.0),
-          child: IgnorePointer(
-            ignoring: !widget.visible,
-            child: ExcludeSemantics(excluding: !widget.visible, child: child),
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
-/// The text section under the 400-high scene (`Noche-Cuento.dc.html`,
-/// `Noche-Cuento-AR.dc.html`, `Noche-Motion-Cuento.dc.html`,
-/// `Noche-Motion-Tocar.dc.html`): speaker (`labelStrong`, `label` colour),
-/// line (`lessonLine`, `text` colour, with optional small level bars during
-/// touch-turn replay), and speaking prompt (`lessonPrompt` in `label` colour
-/// with bold `text` for the words to say). Rows rise by `row`, `stagger` apart;
-/// toggling TXT fades the lines in `quick` while keeping the speaker visible.
-class StoryLessonText extends StatelessWidget {
-  const StoryLessonText({
-    super.key,
-    required this.language,
-    required this.txtOn,
-    this.speaker = '',
-    this.line = '',
-    this.promptPrefix = '',
-    this.promptWords = '',
-    this.showReplayBars = false,
-    this.arriveDelay = Duration.zero,
-    this.reduceMotion = false,
-  });
-
-  final Language language;
-  final bool txtOn;
-  final String speaker;
-  final String line;
-  final String promptPrefix;
-  final String promptWords;
-  final bool showReplayBars;
-  final Duration arriveDelay;
-  final bool reduceMotion;
-
-  @override
-  Widget build(BuildContext context) {
-    final isArab = language.script == 'Arab';
-    final topPad = isArab ? 16.0 : 24.0;
-    final itemGap = isArab ? 0.0 : 8.0;
-
-    final hasSpeaker = speaker.isNotEmpty;
-    final hasLine = line.isNotEmpty;
-    final hasPrompt = promptWords.isNotEmpty;
-    if (!hasSpeaker && !hasLine && !hasPrompt) {
-      return const SizedBox.shrink();
-    }
-
-    final speakerStyle = NocheType.forScript(
-      NocheType.labelStrong,
-      language.script,
-    ).copyWith(color: NocheColors.label);
-    final lineStyle = NocheType.forScript(
-      NocheType.lessonLine,
-      language.script,
-    ).copyWith(color: NocheColors.text);
-    final promptLabelStyle = NocheType.forScript(
-      NocheType.lessonPrompt,
-      language.script,
-    ).copyWith(color: NocheColors.label);
-    final promptBoldStyle = NocheType.forScript(
-      NocheType.lessonPrompt.copyWith(fontWeight: FontWeight.w700),
-      language.script,
-    ).copyWith(color: NocheColors.text);
-
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: reduceMotion,
-    );
-    final effectiveDelay = motion.reduced ? Duration.zero : arriveDelay;
-
-    final lineWidget = hasLine
-        ? Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: hasSpeaker && itemGap > 0 ? itemGap : 0,
-            ),
-            child: _QuickTxtFade(
-              visible: txtOn,
-              reduceMotion: reduceMotion,
-              child: showReplayBars
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            line,
-                            textAlign: TextAlign.start,
-                            textDirection: language.uiTextDirection,
-                            locale: language.uiLocale,
-                            style: lineStyle,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        StorySmallLevelBars(
-                          playing: showReplayBars,
-                          reduceMotion: reduceMotion,
-                        ),
-                      ],
-                    )
-                  : Text(
-                      line,
-                      textAlign: TextAlign.start,
-                      textDirection: language.uiTextDirection,
-                      locale: language.uiLocale,
-                      style: lineStyle,
-                    ),
-            ),
-          )
-        : null;
-
-    final promptWidget = hasPrompt
-        ? Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: (hasSpeaker || hasLine) && itemGap > 0 ? itemGap : 0,
-            ),
-            child: _QuickTxtFade(
-              visible: txtOn,
-              reduceMotion: reduceMotion,
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    if (promptPrefix.isNotEmpty)
-                      TextSpan(text: promptPrefix, style: promptLabelStyle),
-                    TextSpan(text: promptWords, style: promptBoldStyle),
-                  ],
-                ),
-                textAlign: TextAlign.start,
-                textDirection: language.uiTextDirection,
-                locale: language.uiLocale,
-              ),
-            ),
-          )
-        : null;
-
-    final rows = <Widget>[
-      if (hasSpeaker)
-        Text(
-          language.script == 'Latn' ? speaker.toUpperCase() : speaker,
-          textAlign: TextAlign.start,
-          textDirection: language.uiTextDirection,
-          locale: language.uiLocale,
-          style: speakerStyle,
-        ),
-      ?lineWidget,
-      ?promptWidget,
-    ];
-
-    return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(24, topPad, 24, 0),
-      child: SizedBox(
-        width: double.infinity,
-        child: NocheArrive(
-          delay: effectiveDelay,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: rows,
-        ),
-      ),
-    );
-  }
-}
-
-/// Cross-transitions between turns: the outgoing turn fades out in `quick` on
-/// `exit` while the incoming turn's rows rise via [NocheArrive] (`row`,
-/// `stagger` apart).
-class _StoryTurnTransition extends StatefulWidget {
-  const _StoryTurnTransition({
-    required this.turnKey,
-    required this.reduceMotion,
-    required this.child,
-  });
-
-  final String turnKey;
-  final bool reduceMotion;
-  final Widget child;
-
-  @override
-  State<_StoryTurnTransition> createState() => _StoryTurnTransitionState();
-}
-
-class _StoryTurnTransitionState extends State<_StoryTurnTransition>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _out = AnimationController(
-    vsync: this,
-    value: 1.0,
-  )..addStatusListener(_onOutStatus);
-
-  Widget? _outgoing;
-  GlobalKey? _outgoingKey;
-  GlobalKey _currentKey = GlobalKey();
-
-  void _onOutStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed && _outgoing != null && mounted) {
-      setState(() {
-        _outgoing = null;
-        _outgoingKey = null;
-      });
-    }
-  }
-
-  @override
-  void didUpdateWidget(_StoryTurnTransition old) {
-    super.didUpdateWidget(old);
-    if (widget.turnKey != old.turnKey) {
-      final motion = StoryMotion.resolve(
-        context,
-        serviceReduceMotion: widget.reduceMotion,
-      );
-      if (old.turnKey.isNotEmpty) {
-        _outgoing = old.child;
-        _outgoingKey = _currentKey;
-        _out.duration = motion.quick;
-        _out.forward(from: 0.0);
-      }
-      _currentKey = GlobalKey();
-    }
-  }
-
-  @override
-  void dispose() {
-    _out
-      ..removeStatusListener(_onOutStatus)
-      ..dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: widget.reduceMotion,
-    );
-    return Stack(
-      alignment: AlignmentDirectional.topStart,
-      children: [
-        if (_outgoing != null)
-          AnimatedBuilder(
-            animation: _out,
-            builder: (context, child) {
-              final opacity = (1.0 - motion.exit.transform(_out.value)).clamp(
-                0.0,
-                1.0,
-              );
-              return IgnorePointer(
-                child: ExcludeSemantics(
-                  child: Opacity(
-                    key: const ValueKey('story_turn_outgoing'),
-                    opacity: opacity,
-                    child: child,
-                  ),
-                ),
-              );
-            },
-            child: KeyedSubtree(key: _outgoingKey, child: _outgoing!),
-          ),
-        KeyedSubtree(key: _currentKey, child: widget.child),
-      ],
-    );
-  }
-}
-
-/// Single-child arrival wrapper matching `NocheArrive` (`row` rise + fade in
-/// `move` on `enter` after [delay]; `quick` fade in place under reduced motion)
-/// while keeping `alwaysIncludeSemantics: true` so controls remain discoverable
-/// to accessibility from frame 0.
-class _StoryArriveSlot extends StatefulWidget {
-  const _StoryArriveSlot({
-    super.key,
-    required this.delay,
-    required this.reduceMotion,
-    required this.child,
-  });
-
-  final Duration delay;
-  final bool reduceMotion;
-  final Widget child;
-
-  @override
-  State<_StoryArriveSlot> createState() => _StoryArriveSlotState();
-}
-
-class _StoryArriveSlotState extends State<_StoryArriveSlot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(vsync: this);
-  late NocheMotionData _motion;
-  bool _started = false;
-  double _totalUs = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    _motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: widget.reduceMotion,
-    );
-    final effectiveDelay = _motion.reduced ? Duration.zero : widget.delay;
-    final total = effectiveDelay + _motion.move;
-    _totalUs = total.inMicroseconds.toDouble();
-    if (_totalUs <= 0) {
-      _controller.value = 1.0;
-    } else {
-      _controller.duration = total;
-      _controller.forward(from: 0.0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final effectiveDelay = _motion.reduced ? Duration.zero : widget.delay;
-    final delayUs = effectiveDelay.inMicroseconds.toDouble();
-    final moveUs = _motion.move.inMicroseconds.toDouble();
-
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final double p;
-        if (_controller.isCompleted || _totalUs <= 0) {
-          p = 1.0;
-        } else {
-          final elapsedUs = _controller.value * _totalUs;
-          if (elapsedUs <= delayUs) {
-            p = 0.0;
-          } else if (moveUs <= 0 || elapsedUs >= delayUs + moveUs) {
-            p = 1.0;
-          } else {
-            final raw = ((elapsedUs - delayUs) / moveUs).clamp(0.0, 1.0);
-            p = _motion.enter.transform(raw);
-          }
-        }
-        final dy = _motion.row * (1.0 - p);
-        return Transform.translate(
-          key: const ValueKey('story_arrive_controls'),
-          offset: Offset(0, dy),
-          child: Opacity(
-            opacity: p.clamp(0.0, 1.0),
-            alwaysIncludeSemantics: true,
-            child: child,
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
-/// A frame-2 scene's line strip under the frame (page 26, section 1): it
-/// scrolls when its text is longer. While a speaking turn shows the words to
-/// say it stands at its end, so that they are in view; else it starts at the
-/// top.
-class _FrameLineStrip extends StatefulWidget {
-  const _FrameLineStrip({required this.turnText, required this.child});
-
-  /// What the speaking turn on screen shows, the words to say among it; null
-  /// when none are shown.
-  final String? turnText;
-  final Widget child;
-
-  @override
-  State<_FrameLineStrip> createState() => _FrameLineStripState();
-}
-
-class _FrameLineStripState extends State<_FrameLineStrip> {
-  final ScrollController _scroll = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    _placeAfterLayout();
-  }
-
-  @override
-  void didUpdateWidget(_FrameLineStrip old) {
-    super.didUpdateWidget(old);
-    if (widget.turnText != old.turnText) _placeAfterLayout();
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _placeAfterLayout() =>
-      WidgetsBinding.instance.addPostFrameCallback((_) => _place());
-
-  void _place() {
-    if (!mounted || !_scroll.hasClients) return;
-    _scroll.jumpTo(
-      widget.turnText == null ? 0 : _scroll.position.maxScrollExtent,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // the text's height changes within a turn too (the TXT button, the turn
-    // before fading out): told after the layout, back to the end
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        if (widget.turnText != null) _place();
-        return false;
-      },
-      child: SingleChildScrollView(
-        controller: _scroll,
-        physics: const ClampingScrollPhysics(),
-        child: widget.child,
-      ),
-    );
-  }
-}
-
-/// Where a frame-2 scene's mic and start disc stand on the frame (page 26,
-/// section 1), centred. While the answer cards are up: over the stage,
-/// [StoryScreen.controlsRowsOverBand] rows above the band. Else over the band,
-/// their bottom [StoryScreen.controlsOverFrame] above the frame's bottom edge;
-/// lower, down to [StoryScreen.controlsOverFrameLeast], when their own height
-/// would take them over the band's top; ones too tall even so reach over it.
-class _FrameControlsPlace extends SingleChildLayoutDelegate {
-  const _FrameControlsPlace({required this.pixel, required this.cardsUp});
-
-  /// The side of one picture pixel of the frame, in points.
-  final double pixel;
-  final bool cardsUp;
-
-  double _bottom(double height) => cardsUp
-      ? (bandH + StoryScreen.controlsRowsOverBand) * pixel
-      : math.max(
-          StoryScreen.controlsOverFrameLeast,
-          math.min(StoryScreen.controlsOverFrame, bandH * pixel - height),
-        );
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) => Offset(
-    (size.width - childSize.width) / 2,
-    size.height - _bottom(childSize.height) - childSize.height,
-  );
-
-  @override
-  bool shouldRelayout(_FrameControlsPlace old) =>
-      old.pixel != pixel || old.cardsUp != cardsUp;
 }
 
 /// Plays [route]'s story. Full screen on `NocheColors.lessonGround`, no tab bar.
@@ -1287,7 +644,7 @@ class _StoryScreenState extends State<StoryScreen>
         : StoryMotion.controlsArriveDelay;
 
     if (v.screen == StoryScreenState.start && v.startShown) {
-      return _StoryArriveSlot(
+      return StoryArriveSlot(
         key: const ValueKey('story_controls_start'),
         delay: controlsDelay,
         reduceMotion: _s.reduceMotion,
@@ -1300,7 +657,7 @@ class _StoryScreenState extends State<StoryScreen>
       );
     }
     if (mic != null && v.screen == StoryScreenState.play) {
-      return _StoryArriveSlot(
+      return StoryArriveSlot(
         key: const ValueKey('story_controls_mic'),
         delay: controlsDelay,
         reduceMotion: _s.reduceMotion,
@@ -1357,684 +714,6 @@ class _StoryScreenState extends State<StoryScreen>
         _s.nav.go(const TabRoute('map'));
       },
       reduceMotion: _s.reduceMotion,
-    );
-  }
-
-  Widget _buildPortrait(
-    BuildContext context,
-    StoryRunner r,
-    FrameRenderer frame,
-    Language lang,
-  ) {
-    final v = r.view;
-    final mic = nocheMicStateOf(v);
-    final isEnd = v.screen == StoryScreenState.end;
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: _s.reduceMotion,
-    );
-    final dpr =
-        MediaQuery.maybeDevicePixelRatioOf(context) ??
-        View.of(context).devicePixelRatio;
-    final controls = _buildPlayControls(r, lang, mic, motion);
-    final playText = _buildPlayTextArea(r, lang, mic);
-    final showBubble = mic == null && !isEnd;
-
-    return ColoredBox(
-      color: NocheColors.lessonGround,
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, viewport) {
-            final viewW = viewport.maxWidth.isFinite
-                ? viewport.maxWidth
-                : displayW.toDouble();
-            final playSceneH = viewport.maxHeight.isFinite
-                ? math.min(
-                    StoryScreen.sceneHeight,
-                    math.max(
-                      180.0,
-                      viewport.maxHeight - StoryHeader.height - 200,
-                    ),
-                  )
-                : StoryScreen.sceneHeight;
-            final endSceneH = math.min(StoryScreen.endSceneHeight, playSceneH);
-            final maxW = math.min(viewW, playSceneH * displayW / displayH);
-            final picSize = storyPictureSize(
-              availableWidth: maxW,
-              devicePixelRatio: dpr,
-            );
-            final windowTag = StoryMotion.storyWindowTag(widget.route.id);
-
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                // 1. Play text & controls area (fades out in quick on exit at end)
-                PositionedDirectional(
-                  key: const ValueKey('story_play_body_slot'),
-                  start: 0,
-                  end: 0,
-                  top: StoryHeader.height + playSceneH,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    ignoring: isEnd,
-                    child: AnimatedOpacity(
-                      key: const ValueKey('story_play_body_opacity'),
-                      opacity: isEnd ? 0.0 : 1.0,
-                      duration: motion.quick,
-                      curve: motion.exit,
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: AlignmentDirectional.topStart,
-                              child: SingleChildScrollView(
-                                physics: const ClampingScrollPhysics(),
-                                padding: const EdgeInsetsDirectional.only(
-                                  bottom: 8,
-                                ),
-                                child: _StoryTurnTransition(
-                                  turnKey: playText.key,
-                                  reduceMotion: _s.reduceMotion,
-                                  child: playText.child,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (controls != null)
-                            Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                bottom: StoryScreen.controlsBottom,
-                              ),
-                              child: Center(child: controls),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 2. End-of-story summary panel under the 296-high window
-                if (isEnd)
-                  PositionedDirectional(
-                    key: const ValueKey('story_end_panel_slot'),
-                    start: 0,
-                    end: 0,
-                    top: endSceneH,
-                    bottom: 0,
-                    child: _buildEndPanel(r, lang),
-                  )
-                else
-                  const SizedBox.shrink(key: ValueKey('story_end_empty_slot')),
-
-                // 3. 64-high header (holds across turns; fades in quick at end)
-                PositionedDirectional(
-                  key: const ValueKey('story_header_slot'),
-                  start: 0,
-                  end: 0,
-                  top: 0,
-                  height: StoryHeader.height,
-                  child: IgnorePointer(
-                    ignoring: isEnd,
-                    child: AnimatedOpacity(
-                      key: const ValueKey('story_header_opacity'),
-                      opacity: isEnd ? 0.0 : 1.0,
-                      duration: motion.quick,
-                      curve: motion.exit,
-                      child: StoryHeader(
-                        onClose: _close,
-                        language: lang,
-                        dots: v.dots,
-                        dotsLit: _displayedDotsLit(v),
-                        txtOn: v.txtOn,
-                        onToggleTxt: r.toggleTxt,
-                        reduceMotion: _s.reduceMotion,
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 4. Shared NocheWindow (400 under header -> 296 at top in pageIn,
-                //    same whole-number PixelView scale throughout; keyed so the
-                //    picture never remounts when entering the end screen)
-                AnimatedBuilder(
-                  key: const ValueKey('story_scene_window_slot'),
-                  animation: _endWindowAnim,
-                  builder: (context, child) {
-                    final p = motion.reduced
-                        ? _endWindowAnim.value
-                        : motion.enter.transform(_endWindowAnim.value);
-                    final winTop = ui.lerpDouble(StoryHeader.height, 0.0, p)!;
-                    final winH = ui.lerpDouble(playSceneH, endSceneH, p)!;
-                    final offset = Offset(
-                      (viewW - picSize.width) / 2,
-                      (winH - picSize.height) / 2,
-                    );
-                    return PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      top: winTop,
-                      height: winH,
-                      child: NocheLtr(
-                        child: NocheWindow(
-                          tag: windowTag,
-                          borderRadius: 0,
-                          pictureSize: picSize,
-                          pictureOffset: offset,
-                          child: child!,
-                        ),
-                      ),
-                    );
-                  },
-                  child: KeyedSubtree(
-                    key: _stageKey,
-                    child: StoryPicture(
-                      runner: r,
-                      pixels: frame.display,
-                      repaint: _repaint,
-                      reduceMotion: _s.reduceMotion,
-                      language: lang,
-                      showBubble: showBubble,
-                      availableWidth: maxW,
-                      onSize: (s) => _stage = s,
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLandscape(
-    BuildContext context,
-    StoryRunner r,
-    FrameRenderer frame,
-    Language lang,
-  ) {
-    final v = r.view;
-    final mic = nocheMicStateOf(v);
-    final isEnd = v.screen == StoryScreenState.end;
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: _s.reduceMotion,
-    );
-    final dpr =
-        MediaQuery.maybeDevicePixelRatioOf(context) ??
-        View.of(context).devicePixelRatio;
-    final controls = _buildPlayControls(r, lang, mic, motion);
-    final playText = _buildPlayTextArea(r, lang, mic);
-    final showBubble = mic == null && !isEnd;
-    final width = MediaQuery.sizeOf(context).width;
-    final windowTag = StoryMotion.storyWindowTag(widget.route.id);
-
-    return ColoredBox(
-      color: NocheColors.lessonGround,
-      child: SafeArea(
-        child: Row(
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.all(16),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: width * 0.5),
-                child: LayoutBuilder(
-                  builder: (context, c) {
-                    final maxW = c.maxHeight.isFinite
-                        ? math.min(
-                            c.maxWidth,
-                            c.maxHeight * displayW / displayH,
-                          )
-                        : c.maxWidth;
-                    final picSize = storyPictureSize(
-                      availableWidth: maxW,
-                      devicePixelRatio: dpr,
-                    );
-                    return Center(
-                      child: SizedBox(
-                        width: picSize.width,
-                        height: picSize.height,
-                        child: NocheLtr(
-                          child: NocheWindow(
-                            tag: windowTag,
-                            borderRadius: 0,
-                            pictureSize: picSize,
-                            pictureOffset: Offset.zero,
-                            child: KeyedSubtree(
-                              key: _stageKey,
-                              child: StoryPicture(
-                                runner: r,
-                                pixels: frame.display,
-                                repaint: _repaint,
-                                reduceMotion: _s.reduceMotion,
-                                language: lang,
-                                showBubble: showBubble,
-                                availableWidth: maxW,
-                                onSize: (s) => _stage = s,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                children: [
-                  IgnorePointer(
-                    ignoring: isEnd,
-                    child: AnimatedOpacity(
-                      key: const ValueKey('story_header_opacity'),
-                      opacity: isEnd ? 0.0 : 1.0,
-                      duration: motion.quick,
-                      curve: motion.exit,
-                      child: StoryHeader(
-                        onClose: _close,
-                        language: lang,
-                        dots: v.dots,
-                        dotsLit: _displayedDotsLit(v),
-                        txtOn: v.txtOn,
-                        onToggleTxt: r.toggleTxt,
-                        reduceMotion: _s.reduceMotion,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: isEnd
-                        ? _buildEndPanel(r, lang)
-                        : v.screen == StoryScreenState.start && controls != null
-                        ? Center(child: controls)
-                        : Column(
-                            children: [
-                              Expanded(
-                                child: Align(
-                                  alignment: AlignmentDirectional.topStart,
-                                  child: SingleChildScrollView(
-                                    physics: const ClampingScrollPhysics(),
-                                    padding: const EdgeInsetsDirectional.only(
-                                      bottom: 8,
-                                    ),
-                                    child: _StoryTurnTransition(
-                                      turnKey: playText.key,
-                                      reduceMotion: _s.reduceMotion,
-                                      child: playText.child,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (controls != null)
-                                Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    bottom: 16,
-                                  ),
-                                  child: Center(child: controls),
-                                ),
-                            ],
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// A frame-2 scene held upright (page 26, section 1): the 64 header, the
-  /// frame right under it, the 64 strip for the line under the frame, and the
-  /// mic or the start disc over the frame: over the band, or over the stage
-  /// just above the band while the answer cards are up.
-  Widget _buildFramePortrait(
-    BuildContext context,
-    StoryRunner r,
-    FrameRenderer frame,
-    Language lang,
-  ) {
-    final v = r.view;
-    final mic = nocheMicStateOf(v);
-    final isEnd = v.screen == StoryScreenState.end;
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: _s.reduceMotion,
-    );
-    final dpr =
-        MediaQuery.maybeDevicePixelRatioOf(context) ??
-        View.of(context).devicePixelRatio;
-    final controls = _buildPlayControls(r, lang, mic, motion);
-    final playText = _buildPlayTextArea(r, lang, mic);
-    final showBubble = mic == null && !isEnd;
-    final picSize = storyFrameSize(r.frame, dpr);
-    final playSceneH = picSize.height;
-    final endSceneH = math.min(StoryScreen.endSceneHeight, playSceneH);
-    final windowTag = StoryMotion.storyWindowTag(widget.route.id);
-    // what a speaking turn shows in the strip, when it has words to say
-    final turnText = mic != null && !isEnd && v.turnPromptWords.isNotEmpty
-        ? '${playText.key}|${v.turnPromptPrefix}'
-        : null;
-
-    return ColoredBox(
-      color: NocheColors.lessonGround,
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, viewport) {
-            final viewW = viewport.maxWidth.isFinite
-                ? viewport.maxWidth
-                : picSize.width;
-
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                // 1. The line strip under the frame (fades out in quick at end)
-                PositionedDirectional(
-                  key: const ValueKey('story_play_body_slot'),
-                  start: 0,
-                  end: 0,
-                  top: StoryHeader.height + playSceneH,
-                  height: lineStripPt.toDouble(),
-                  child: IgnorePointer(
-                    ignoring: isEnd,
-                    child: AnimatedOpacity(
-                      key: const ValueKey('story_play_body_opacity'),
-                      opacity: isEnd ? 0.0 : 1.0,
-                      duration: motion.quick,
-                      curve: motion.exit,
-                      child: Align(
-                        alignment: AlignmentDirectional.topStart,
-                        child: _FrameLineStrip(
-                          turnText: turnText,
-                          child: _StoryTurnTransition(
-                            turnKey: playText.key,
-                            reduceMotion: _s.reduceMotion,
-                            child: playText.child,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 2. End-of-story summary panel under the 296-high window
-                if (isEnd)
-                  PositionedDirectional(
-                    key: const ValueKey('story_end_panel_slot'),
-                    start: 0,
-                    end: 0,
-                    top: endSceneH,
-                    bottom: 0,
-                    child: _buildEndPanel(r, lang),
-                  )
-                else
-                  const SizedBox.shrink(key: ValueKey('story_end_empty_slot')),
-
-                // 3. 64-high header
-                PositionedDirectional(
-                  key: const ValueKey('story_header_slot'),
-                  start: 0,
-                  end: 0,
-                  top: 0,
-                  height: StoryHeader.height,
-                  child: IgnorePointer(
-                    ignoring: isEnd,
-                    child: AnimatedOpacity(
-                      key: const ValueKey('story_header_opacity'),
-                      opacity: isEnd ? 0.0 : 1.0,
-                      duration: motion.quick,
-                      curve: motion.exit,
-                      child: StoryHeader(
-                        onClose: _close,
-                        language: lang,
-                        dots: v.dots,
-                        dotsLit: _displayedDotsLit(v),
-                        txtOn: v.txtOn,
-                        onToggleTxt: r.toggleTxt,
-                        reduceMotion: _s.reduceMotion,
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 4. Shared NocheWindow (the frame under the header -> 296 at
-                //    top in pageIn, at the frame's own scale throughout)
-                AnimatedBuilder(
-                  key: const ValueKey('story_scene_window_slot'),
-                  animation: _endWindowAnim,
-                  builder: (context, child) {
-                    final p = motion.reduced
-                        ? _endWindowAnim.value
-                        : motion.enter.transform(_endWindowAnim.value);
-                    final winTop = ui.lerpDouble(StoryHeader.height, 0.0, p)!;
-                    final winH = ui.lerpDouble(playSceneH, endSceneH, p)!;
-                    final offset = Offset(
-                      (viewW - picSize.width) / 2,
-                      (winH - picSize.height) / 2,
-                    );
-                    return PositionedDirectional(
-                      start: 0,
-                      end: 0,
-                      top: winTop,
-                      height: winH,
-                      child: NocheLtr(
-                        child: NocheWindow(
-                          tag: windowTag,
-                          borderRadius: 0,
-                          pictureSize: picSize,
-                          pictureOffset: offset,
-                          child: child!,
-                        ),
-                      ),
-                    );
-                  },
-                  child: KeyedSubtree(
-                    key: _stageKey,
-                    child: StoryPicture(
-                      runner: r,
-                      pixels: frame.display,
-                      repaint: _repaint,
-                      reduceMotion: _s.reduceMotion,
-                      language: lang,
-                      showBubble: showBubble,
-                      onSize: (s) => _stage = s,
-                    ),
-                  ),
-                ),
-
-                // 5. The mic or the start disc over the frame. Only they take
-                //    a touch: beside them it goes through to the picture.
-                PositionedDirectional(
-                  key: const ValueKey('story_frame_controls_slot'),
-                  start: 0,
-                  end: 0,
-                  top: StoryHeader.height,
-                  height: playSceneH,
-                  child: IgnorePointer(
-                    ignoring: isEnd,
-                    child: AnimatedOpacity(
-                      opacity: isEnd ? 0.0 : 1.0,
-                      duration: motion.quick,
-                      curve: motion.exit,
-                      // the cards come and go with a frame of the story
-                      child: ListenableBuilder(
-                        listenable: _repaint,
-                        builder: (context, _) => CustomSingleChildLayout(
-                          delegate: _FrameControlsPlace(
-                            pixel: r.frame.scale / dpr,
-                            cardsUp: r.hasAnswerCards,
-                          ),
-                          child: KeyedSubtree(
-                            key: const ValueKey('story_frame_controls'),
-                            child: controls ?? const SizedBox.shrink(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  /// A frame-2 scene held on its side (page 26, section 1): the frame at the
-  /// start, and the header, lines, answer cards and controls in the end half
-  /// (cards are NOT in the frame's band).
-  Widget _buildFrameLandscape(
-    BuildContext context,
-    StoryRunner r,
-    FrameRenderer frame,
-    Language lang,
-  ) {
-    final v = r.view;
-    final mic = nocheMicStateOf(v);
-    final isEnd = v.screen == StoryScreenState.end;
-    final motion = StoryMotion.resolve(
-      context,
-      serviceReduceMotion: _s.reduceMotion,
-    );
-    final dpr =
-        MediaQuery.maybeDevicePixelRatioOf(context) ??
-        View.of(context).devicePixelRatio;
-    final controls = _buildPlayControls(r, lang, mic, motion);
-    final playText = _buildPlayTextArea(r, lang, mic);
-    final showBubble = mic == null && !isEnd;
-    final picSize = storyFrameSize(r.frame, dpr);
-    final windowTag = StoryMotion.storyWindowTag(widget.route.id);
-
-    return ColoredBox(
-      color: NocheColors.lessonGround,
-      child: SafeArea(
-        child: Row(
-          children: [
-            SizedBox(
-              width: picSize.width,
-              height: picSize.height,
-              child: NocheLtr(
-                child: NocheWindow(
-                  tag: windowTag,
-                  borderRadius: 0,
-                  pictureSize: picSize,
-                  pictureOffset: Offset.zero,
-                  child: KeyedSubtree(
-                    key: _stageKey,
-                    child: StoryPicture(
-                      runner: r,
-                      pixels: frame.display,
-                      repaint: _repaint,
-                      reduceMotion: _s.reduceMotion,
-                      language: lang,
-                      showBubble: showBubble,
-                      onSize: (s) => _stage = s,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                children: [
-                  IgnorePointer(
-                    ignoring: isEnd,
-                    child: AnimatedOpacity(
-                      key: const ValueKey('story_header_opacity'),
-                      opacity: isEnd ? 0.0 : 1.0,
-                      duration: motion.quick,
-                      curve: motion.exit,
-                      child: StoryHeader(
-                        onClose: _close,
-                        language: lang,
-                        dots: v.dots,
-                        dotsLit: _displayedDotsLit(v),
-                        txtOn: v.txtOn,
-                        onToggleTxt: r.toggleTxt,
-                        reduceMotion: _s.reduceMotion,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: isEnd
-                        ? _buildEndPanel(r, lang)
-                        : v.screen == StoryScreenState.start && controls != null
-                        ? Center(child: controls)
-                        : LayoutBuilder(
-                            builder: (context, bodyConstraints) {
-                              final cards = r.answerCards;
-                              final maxCardHeight = controls != null
-                                  ? math.min(
-                                      84.0,
-                                      math.max(
-                                        58.0,
-                                        bodyConstraints.maxHeight * 0.30,
-                                      ),
-                                    )
-                                  : math.min(
-                                      112.0,
-                                      math.max(
-                                        58.0,
-                                        bodyConstraints.maxHeight * 0.45,
-                                      ),
-                                    );
-                              return Column(
-                                children: [
-                                  Expanded(
-                                    child: Align(
-                                      alignment: AlignmentDirectional.topStart,
-                                      child: SingleChildScrollView(
-                                        physics: const ClampingScrollPhysics(),
-                                        padding:
-                                            const EdgeInsetsDirectional.only(
-                                              bottom: 8,
-                                            ),
-                                        child: _StoryTurnTransition(
-                                          turnKey: playText.key,
-                                          reduceMotion: _s.reduceMotion,
-                                          child: playText.child,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  if (cards.isNotEmpty)
-                                    Padding(
-                                      padding: EdgeInsetsDirectional.fromSTEB(
-                                        16,
-                                        4,
-                                        16,
-                                        controls != null ? 8 : 16,
-                                      ),
-                                      child: StoryLandscapeCards(
-                                        runner: r,
-                                        cards: cards,
-                                        repaint: _repaint,
-                                        maxCardHeight: maxCardHeight,
-                                        onTapCard: (k) {
-                                          r.pump();
-                                          r.tapAnswerCard(k);
-                                        },
-                                      ),
-                                    ),
-                                  if (controls != null)
-                                    Padding(
-                                      padding: const EdgeInsetsDirectional.only(
-                                        bottom: 16,
-                                      ),
-                                      child: Center(child: controls),
-                                    ),
-                                ],
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -2100,14 +779,101 @@ class _StoryScreenState extends State<StoryScreen>
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => r.micAnchor = mounted ? _anchor() : null,
         );
+        final v = r.view;
+        final mic = nocheMicStateOf(v);
+        final motion = StoryMotion.resolve(
+          context,
+          serviceReduceMotion: _s.reduceMotion,
+        );
+        final controls = _buildPlayControls(r, lang, mic, motion);
+        final playText = _buildPlayTextArea(r, lang, mic);
+        final dotsLit = _displayedDotsLit(v);
+
         if (CoquiLayout.lessonLandscape(context)) {
           return r.isFrame2
-              ? _buildFrameLandscape(context, r, frame, lang)
-              : _buildLandscape(context, r, frame, lang);
+              ? buildStoryFrameLandscapeLayout(
+                  context: context,
+                  runner: r,
+                  frame: frame,
+                  language: lang,
+                  storyId: widget.route.id,
+                  reduceMotion: _s.reduceMotion,
+                  repaint: _repaint,
+                  stageKey: _stageKey,
+                  dotsLit: dotsLit,
+                  playText: playText,
+                  controls: controls,
+                  mic: mic,
+                  motion: motion,
+                  onClose: _close,
+                  onStageSize: (s) => _stage = s,
+                  buildEndPanel: () => _buildEndPanel(r, lang),
+                )
+              : buildStoryLandscapeLayout(
+                  context: context,
+                  runner: r,
+                  frame: frame,
+                  language: lang,
+                  storyId: widget.route.id,
+                  reduceMotion: _s.reduceMotion,
+                  repaint: _repaint,
+                  stageKey: _stageKey,
+                  dotsLit: dotsLit,
+                  playText: playText,
+                  controls: controls,
+                  mic: mic,
+                  motion: motion,
+                  onClose: _close,
+                  onStageSize: (s) => _stage = s,
+                  buildEndPanel: () => _buildEndPanel(r, lang),
+                );
         }
         return r.isFrame2
-            ? _buildFramePortrait(context, r, frame, lang)
-            : _buildPortrait(context, r, frame, lang);
+            ? buildStoryFramePortraitLayout(
+                context: context,
+                runner: r,
+                frame: frame,
+                language: lang,
+                storyId: widget.route.id,
+                reduceMotion: _s.reduceMotion,
+                repaint: _repaint,
+                endWindowAnim: _endWindowAnim,
+                stageKey: _stageKey,
+                dotsLit: dotsLit,
+                playText: playText,
+                controls: controls,
+                mic: mic,
+                motion: motion,
+                onClose: _close,
+                onStageSize: (s) => _stage = s,
+                buildEndPanel: () => _buildEndPanel(r, lang),
+                endSceneHeight: StoryScreen.endSceneHeight,
+                controlsOverFrame: StoryScreen.controlsOverFrame,
+                controlsOverFrameLeast: StoryScreen.controlsOverFrameLeast,
+                controlsRowsOverBand: StoryScreen.controlsRowsOverBand,
+              )
+            : buildStoryPortraitLayout(
+                context: context,
+                runner: r,
+                frame: frame,
+                language: lang,
+                storyId: widget.route.id,
+                reduceMotion: _s.reduceMotion,
+                repaint: _repaint,
+                endWindowAnim: _endWindowAnim,
+                stageKey: _stageKey,
+                dotsLit: dotsLit,
+                playText: playText,
+                controls: controls,
+                mic: mic,
+                motion: motion,
+                onClose: _close,
+                onStageSize: (s) => _stage = s,
+                buildEndPanel: () => _buildEndPanel(r, lang),
+                sceneHeight: StoryScreen.sceneHeight,
+                endSceneHeight: StoryScreen.endSceneHeight,
+                controlsBottom: StoryScreen.controlsBottom,
+              );
       },
     );
     if (!widget.showPerf) return directional(story);
