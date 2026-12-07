@@ -9,13 +9,11 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/src/noche_a11y.dart';
 import 'package:coqui_ui/src/noche_icons.dart';
 import 'package:coqui_ui/src/noche_motion.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:coqui_ui/src/pressable.dart';
-import 'package:coqui_ui/src/speech_bubble.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The six states of [NocheMic].
@@ -139,35 +137,10 @@ class _MicVisualSpec {
 
 /// The Noche speaking microphone disc, flanking voice bars, and status word.
 ///
-/// The word under the disc is read from [Language.micWords] for [language]
-/// (or [micWords] when constructed via [NocheMic.custom]) and formatted with
+/// The word under the disc is read from [micWords] and formatted with
 /// [NocheType.forScript].
 class NocheMic extends StatefulWidget {
-  /// A mic that reads its words, script, direction, locale and accessibility
-  /// words from a `coqui_contracts` [Language].
-  ///
-  /// Deprecated: the replacement is [NocheMic.custom], which takes those values
-  /// themselves. (Not annotated with `@Deprecated` yet because other packages
-  /// still call this constructor and `flutter analyze` fails on
-  /// `deprecated_member_use` infos. The annotation comes with the follow-up
-  /// story once the requests `coqui/requests/269-*.md` are closed.)
-  const NocheMic({
-    super.key,
-    required this.state,
-    required Language this.language,
-    this.level = 0.0,
-    this.onPressed,
-    this.compactLabel = false,
-    this.labelGap = 16,
-    this.barGroupGap = defaultBarGroupGap,
-    this.semanticLabel,
-  }) : micWords = null,
-       script = null,
-       textDirection = null,
-       locale = null,
-       a11yWords = null;
-
-  /// Creates a [NocheMic] without requiring a `coqui_contracts` [Language].
+  /// Creates a [NocheMic] from plain words, script, direction and locale.
   const NocheMic.custom({
     super.key,
     required this.state,
@@ -182,19 +155,10 @@ class NocheMic extends StatefulWidget {
     this.labelGap = 16,
     this.barGroupGap = defaultBarGroupGap,
     this.semanticLabel,
-  }) : language = null;
+  });
 
   final NocheMicState state;
 
-  /// The language given to the unnamed constructor; null for [NocheMic.custom].
-  ///
-  /// Deprecated: the replacement is [NocheMic.custom] and its [micWords],
-  /// [script], [textDirection], [locale] and [a11yWords]. (Not annotated with
-  /// `@Deprecated` yet because other packages still call the unnamed
-  /// constructor and `flutter analyze` fails on `deprecated_member_use` infos.
-  /// The annotation comes with the follow-up story once the requests
-  /// `coqui/requests/269-*.md` are closed.)
-  final Language? language;
   final Map<String, String>? micWords;
   final String? script;
   final TextDirection? textDirection;
@@ -207,14 +171,12 @@ class NocheMic extends StatefulWidget {
   final double barGroupGap;
   final String? semanticLabel;
 
-  Map<String, String> get _effectiveMicWords => language?.micWords ?? micWords!;
-  String get _effectiveScript => language?.script ?? script ?? 'Latn';
+  Map<String, String> get _effectiveMicWords => micWords!;
+  String get _effectiveScript => script ?? 'Latn';
   TextDirection get _effectiveTextDirection =>
-      language?.textDirection ?? textDirection ?? TextDirection.ltr;
-  Locale? get _effectiveLocale =>
-      language != null ? Locale(language!.code) : locale;
-  Map<String, String>? get _effectiveA11yWords =>
-      language?.a11yWords ?? a11yWords;
+      textDirection ?? TextDirection.ltr;
+  Locale? get _effectiveLocale => locale;
+  Map<String, String>? get _effectiveA11yWords => a11yWords;
 
   static const double discSize = NocheSize.mic;
   static const double haloSpread = 8;

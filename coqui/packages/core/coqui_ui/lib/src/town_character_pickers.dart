@@ -4,7 +4,6 @@ library;
 
 import 'dart:ui' show SemanticsRole;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/src/noche_icons.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:coqui_ui/src/pressable.dart';
@@ -159,15 +158,8 @@ abstract final class TownCharacterSwatches {
 
 TextDirection _resolveDirection(
   BuildContext context,
-  LanguageDirection? languageDirection,
   TextDirection? textDirection,
-) =>
-    textDirection ??
-    switch (languageDirection) {
-      LanguageDirection.rtl => TextDirection.rtl,
-      LanguageDirection.ltr => TextDirection.ltr,
-      null => Directionality.maybeOf(context) ?? TextDirection.ltr,
-    };
+) => textDirection ?? Directionality.maybeOf(context) ?? TextDirection.ltr;
 
 /// Accessible Noche pigment swatch selector with 48 x 48 circular touch targets.
 class CharacterSwatchBar extends StatelessWidget {
@@ -178,15 +170,11 @@ class CharacterSwatchBar extends StatelessWidget {
     required this.onSelected,
     this.label,
     this.script = 'Latn',
-    this.languageDirection,
     this.textDirection,
     this.locale,
     this.semanticLabel,
     this.showPanel = true,
-  }) : assert(
-         languageDirection == null || textDirection == null,
-         'Pass either languageDirection or textDirection, not both.',
-       );
+  });
 
   /// Deterministic widget key for swatch [id].
   static Key optionKey(String id) => ValueKey<String>('character_swatch:$id');
@@ -196,7 +184,6 @@ class CharacterSwatchBar extends StatelessWidget {
   final ValueChanged<String> onSelected;
   final String? label;
   final String script;
-  final LanguageDirection? languageDirection;
   final TextDirection? textDirection;
   final Locale? locale;
   final String? semanticLabel;
@@ -204,11 +191,7 @@ class CharacterSwatchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolvedDir = _resolveDirection(
-      context,
-      languageDirection,
-      textDirection,
-    );
+    final resolvedDir = _resolveDirection(context, textDirection);
     final headingStyle = NocheType.forScript(
       NocheType.label,
       script,
@@ -355,7 +338,6 @@ class CharacterPartPicker extends StatelessWidget {
     this.label,
     this.category,
     this.script = 'Latn',
-    this.languageDirection,
     this.textDirection,
     this.locale,
     this.semanticLabel,
@@ -364,11 +346,7 @@ class CharacterPartPicker extends StatelessWidget {
     this.hint,
   }) : _multi = false,
        selectedIds = const {},
-       onToggled = null,
-       assert(
-         languageDirection == null || textDirection == null,
-         'Pass either languageDirection or textDirection, not both.',
-       );
+       onToggled = null;
 
   /// Multi-select variant (e.g. wearable gear accessories).
   const CharacterPartPicker.multi({
@@ -379,7 +357,6 @@ class CharacterPartPicker extends StatelessWidget {
     this.label,
     this.category,
     this.script = 'Latn',
-    this.languageDirection,
     this.textDirection,
     this.locale,
     this.semanticLabel,
@@ -388,11 +365,7 @@ class CharacterPartPicker extends StatelessWidget {
     this.hint,
   }) : _multi = true,
        selectedId = null,
-       onSelected = null,
-       assert(
-         languageDirection == null || textDirection == null,
-         'Pass either languageDirection or textDirection, not both.',
-       );
+       onSelected = null;
 
   /// Deterministic widget key for part [id].
   static Key optionKey(String id) => ValueKey<String>('character_part:$id');
@@ -410,7 +383,6 @@ class CharacterPartPicker extends StatelessWidget {
   final String? label;
   final CharacterPartCategory? category;
   final String script;
-  final LanguageDirection? languageDirection;
   final TextDirection? textDirection;
   final Locale? locale;
   final String? semanticLabel;
@@ -421,11 +393,7 @@ class CharacterPartPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolvedDir = _resolveDirection(
-      context,
-      languageDirection,
-      textDirection,
-    );
+    final resolvedDir = _resolveDirection(context, textDirection);
     final hasHint = hint != null && hint!.isNotEmpty;
     final headingStyle = NocheType.forScript(
       NocheType.label,

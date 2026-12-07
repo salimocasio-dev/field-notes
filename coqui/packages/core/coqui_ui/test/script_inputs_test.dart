@@ -1,20 +1,12 @@
-// The design-owned inputs textDirection, script and locale: the gallery page goldens, the proof that they draw what
-// `language:` drew, PressScaleLock, and the assert.
-//
-// The parity and assert tests pass the deprecated `language:` input on purpose: it is the old path they compare with.
-// ignore_for_file: deprecated_member_use_from_same_package
+// The design-owned inputs textDirection, script and locale: the gallery page goldens and PressScaleLock.
 import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/gestures.dart' show kPressTimeout;
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../tool/gallery/lesson_direction.dart';
 import '../tool/gallery/script_inputs.dart';
 
 const Size _phone = Size(390, 844);
@@ -84,97 +76,6 @@ Future<Finder> pumpScriptInputsPage(
   expect(tester.takeException(), isNull);
   return find.byKey(key);
 }
-
-typedef _Drawn = ({
-  List<(String?, TextDirection?, Locale?, String?)> texts,
-  Size size,
-  Uint8List bytes,
-});
-
-/// Pumps [child] afresh and returns what its texts were given and the picture of it.
-Future<_Drawn> _draw(WidgetTester tester, Widget child) async {
-  final key = GlobalKey();
-  await tester.pumpWidget(
-    _screen(
-      Center(
-        child: RepaintBoundary(
-          key: key,
-          // room for what a widget draws outside its box: a bubble's tail, the mic's halo
-          child: ColoredBox(
-            color: NocheColors.lessonGround,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(24),
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-  await tester.pumpAndSettle();
-  expect(tester.takeException(), isNull);
-
-  final texts = [
-    for (final t in tester.widgetList<Text>(
-      find.descendant(of: find.byKey(key), matching: find.byType(Text)),
-    ))
-      (t.data, t.textDirection, t.locale, t.style?.fontFamily),
-  ];
-  final boundary =
-      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  final bytes = await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 1);
-    final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-    final out = Uint8List.fromList(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    );
-    image.dispose();
-    return out;
-  });
-  return (texts: texts, size: boundary.size, bytes: bytes!);
-}
-
-Future<void> _expectSame(
-  WidgetTester tester, {
-  required Widget old,
-  required Widget replacement,
-}) async {
-  _usePhone(tester);
-  final before = await _draw(tester, old);
-  final after = await _draw(tester, replacement);
-  expect(before.texts, isNotEmpty);
-  expect(after.texts, before.texts);
-  expect(after.size, before.size);
-  expect(after.bytes, equals(before.bytes));
-}
-
-typedef _Case = ({
-  Language language,
-  TextDirection textDirection,
-  String script,
-  Locale locale,
-  String word,
-  String line,
-});
-
-final List<_Case> _cases = [
-  (
-    language: Language.spanish,
-    textDirection: TextDirection.ltr,
-    script: 'Latn',
-    locale: const Locale('es'),
-    word: 'puerta',
-    line: '¡Hola! ¿Quieres bizcocho?',
-  ),
-  (
-    language: lessonDirectionArabicLanguage,
-    textDirection: TextDirection.rtl,
-    script: 'Arab',
-    locale: const Locale('ar'),
-    word: 'باب',
-    line: 'مرحباً! هل تريد كعكة؟',
-  ),
-];
 
 /// A descendant that must keep whole-number scaling: it attaches to the nearest [PressScaleLock].
 class _Locker extends StatefulWidget {
@@ -257,87 +158,6 @@ void main() {
     }
   });
 
-  group('the new inputs draw what language: drew', () {
-    for (final c in _cases) {
-      final code = c.language.code;
-
-      for (final sign in [false, true]) {
-        testWidgets('$code WordTile ${sign ? 'with sign' : 'plain'}', (
-          tester,
-        ) async {
-          await _expectSame(
-            tester,
-            old: WordTile(
-              word: c.word,
-              language: c.language,
-              sign: sign,
-              onTap: () {},
-            ),
-            replacement: WordTile(
-              word: c.word,
-              textDirection: c.textDirection,
-              script: c.script,
-              locale: c.locale,
-              sign: sign,
-              onTap: () {},
-            ),
-          );
-        });
-      }
-
-      for (final tailSide in [BubbleTailSide.start, BubbleTailSide.end]) {
-        for (final dark in [false, true]) {
-          testWidgets(
-            '$code LessonSpeechBubble ${tailSide.name} ${dark ? 'dark' : 'light'}',
-            (tester) async {
-              await _expectSame(
-                tester,
-                old: LessonSpeechBubble(
-                  text: c.line,
-                  language: c.language,
-                  tailSide: tailSide,
-                  dark: dark,
-                ),
-                replacement: LessonSpeechBubble(
-                  text: c.line,
-                  textDirection: c.textDirection,
-                  script: c.script,
-                  locale: c.locale,
-                  tailSide: tailSide,
-                  dark: dark,
-                ),
-              );
-            },
-          );
-        }
-      }
-
-      for (final state in [NocheMicState.ready, NocheMicState.listening]) {
-        testWidgets('$code NocheMic ${state.name}', (tester) async {
-          await _expectSame(
-            tester,
-            old: NocheMic(
-              state: state,
-              language: c.language,
-              level: 0.75,
-              onPressed: () {},
-            ),
-            replacement: NocheMic.custom(
-              state: state,
-              micWords: c.language.micWords,
-              script: c.script,
-              textDirection: c.textDirection,
-              locale: c.locale,
-              a11yWords: c.language.a11yWords,
-              level: 0.75,
-              onPressed: () {},
-            ),
-          );
-        });
-      }
-    }
-  });
-
   group('PressScaleLock', () {
     testWidgets(
       'an attached descendant stops the press scale; detach brings it back',
@@ -414,42 +234,5 @@ void main() {
         expect(_scaleOf(tester, outer), closeTo(NocheMotion.pressScale, 1e-6));
       });
     });
-  });
-
-  group('language: is never mixed with the new inputs', () {
-    final mixed = <String, Widget Function()>{
-      'WordTile textDirection': () => WordTile(
-        word: 'sol',
-        language: Language.spanish,
-        textDirection: TextDirection.ltr,
-      ),
-      'WordTile script': () =>
-          WordTile(word: 'sol', language: Language.spanish, script: 'Latn'),
-      'WordTile locale': () => WordTile(
-        word: 'sol',
-        language: Language.spanish,
-        locale: const Locale('es'),
-      ),
-      'LessonSpeechBubble textDirection': () => LessonSpeechBubble(
-        text: 'Hola',
-        language: Language.spanish,
-        textDirection: TextDirection.ltr,
-      ),
-      'LessonSpeechBubble script': () => LessonSpeechBubble(
-        text: 'Hola',
-        language: Language.spanish,
-        script: 'Latn',
-      ),
-      'LessonSpeechBubble locale': () => LessonSpeechBubble(
-        text: 'Hola',
-        language: Language.spanish,
-        locale: const Locale('es'),
-      ),
-    };
-    for (final entry in mixed.entries) {
-      test('${entry.key} with language fails the assert', () {
-        expect(entry.value, throwsAssertionError);
-      });
-    }
   });
 }

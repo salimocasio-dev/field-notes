@@ -18,6 +18,9 @@ class TownQuietReplyChoice {
   });
 
   /// Creates a choice from a contract [TownPromptOption].
+  ///
+  /// Deprecated: use the plain [TownQuietReplyChoice.new] constructor; removed
+  /// once feature_town moves.
   factory TownQuietReplyChoice.fromPromptOption(TownPromptOption option) =>
       TownQuietReplyChoice(
         id: option.id,
@@ -90,6 +93,8 @@ class TownQuietReplyBubbles extends StatefulWidget {
   final String? initialPreviewedId;
   final String? previewedId;
   final String? playingId;
+
+  /// Deprecated: pass [textDirection]; removed once feature_town moves.
   final LanguageDirection? languageDirection;
   final TextDirection? textDirection;
   final String script;

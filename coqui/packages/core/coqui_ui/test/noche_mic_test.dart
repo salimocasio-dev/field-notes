@@ -1,23 +1,19 @@
 import 'dart:io';
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../tool/gallery/language_samples.dart';
 import '../tool/gallery/noche_mic.dart';
 
-final Language _customLatinLanguage = Language(
+const LanguageSample _customLatinLanguage = LanguageSample(
   code: 'en',
   englishName: 'Synthetic Latin',
-  nativeName: 'Synthetic Latin',
-  recognitionLocale: 'en-US',
-  direction: LanguageDirection.ltr,
   script: 'Latn',
-  partnerName: 'Alex',
-  callAgentId: 'test_agent_latin',
-  micWords: const {
+  textDirection: TextDirection.ltr,
+  micWords: {
     'ready': 'Tap now',
     'listening': 'Hearing you',
     'thinking': 'One sec',
@@ -25,14 +21,7 @@ final Language _customLatinLanguage = Language(
     'right': 'Nice job',
     'notYet': 'Try again',
   },
-  tabNames: const {
-    'library': 'Library',
-    'words': 'Words',
-    'map': 'Map',
-    'speak': 'Speak',
-    'me': 'Me',
-  },
-  a11yWords: const {
+  a11yWords: {
     NocheA11y.micReady: 'Course ready label',
     NocheA11y.micListening: 'Course listening label',
     NocheA11y.micThinking: 'Course thinking label',
@@ -41,31 +30,7 @@ final Language _customLatinLanguage = Language(
   },
 );
 
-final Language _arabicLanguage = Language(
-  code: 'ar',
-  englishName: 'Arabic',
-  nativeName: 'العربية',
-  recognitionLocale: 'ar-SA',
-  direction: LanguageDirection.rtl,
-  script: 'Arab',
-  partnerName: 'سالم',
-  callAgentId: 'test_agent_arab',
-  micWords: const {
-    'ready': 'المس وتحدث',
-    'listening': 'أسمعك',
-    'thinking': 'لحظة واحدة',
-    'theySpeak': 'استمع',
-    'right': 'أحسنت!',
-    'notYet': 'مرة أخرى',
-  },
-  tabNames: const {
-    'library': 'المكتبة',
-    'words': 'الكلمات',
-    'map': 'الخريطة',
-    'speak': 'التحدث',
-    'me': 'أنا',
-  },
-);
+const LanguageSample _arabicLanguage = nocheDevArabicSample;
 
 Widget _wrap(
   Widget child, {
@@ -207,10 +172,10 @@ void main() {
         await tester.pumpWidget(
           _wrap(
             Center(
-              child: NocheMic(
+              child: nocheMicFor(
                 key: ValueKey(state),
                 state: state,
-                language: Language.spanish,
+                language: spanishSample,
                 level: 1.0,
                 onPressed: () {},
               ),
@@ -304,11 +269,11 @@ void main() {
           }
         }
 
-        final expectedWord = Language.spanish.micWords[state.wordKey]!;
+        final expectedWord = spanishSample.micWords[state.wordKey]!;
         final textFinder = find.text(expectedWord);
         expect(textFinder, findsOneWidget);
         final textWidget = tester.widget<Text>(textFinder);
-        expect(textWidget.locale, Locale(Language.spanish.code));
+        expect(textWidget.locale, Locale(spanishSample.code));
         expect(textWidget.maxLines, 1);
         expect(textWidget.softWrap, isFalse);
         expect(textWidget.style!.color, spec.wordColor);
@@ -324,16 +289,16 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           Center(
-            child: NocheMic(
+            child: nocheMicFor(
               state: NocheMicState.ready,
-              language: Language.spanish,
+              language: spanishSample,
               compactLabel: true,
             ),
           ),
         ),
       );
       final compactText = tester.widget<Text>(
-        find.text(Language.spanish.micWords['ready']!),
+        find.text(spanishSample.micWords['ready']!),
       );
       expect(compactText.style!.fontSize, 14);
       expect(compactText.style!.height, closeTo(14 / 14, 0.001));
@@ -354,7 +319,7 @@ void main() {
             builder: (context, setState) {
               setOuterState = setState;
               return Center(
-                child: NocheMic(
+                child: nocheMicFor(
                   state: currentState,
                   language: _customLatinLanguage,
                   level: 0.8,
@@ -406,7 +371,7 @@ void main() {
             builder: (context, setState) {
               setOuterState = setState;
               return Center(
-                child: NocheMic(
+                child: nocheMicFor(
                   state: currentState,
                   language: _customLatinLanguage,
                 ),
@@ -551,7 +516,7 @@ void main() {
             await tester.pumpWidget(
               _wrap(
                 Center(
-                  child: NocheMic(
+                  child: nocheMicFor(
                     state: state,
                     language: _customLatinLanguage,
                     level: lvl,
@@ -616,7 +581,10 @@ void main() {
           await tester.pumpWidget(
             _wrap(
               Center(
-                child: NocheMic(state: state, language: _customLatinLanguage),
+                child: nocheMicFor(
+                  state: state,
+                  language: _customLatinLanguage,
+                ),
               ),
             ),
           );
@@ -634,7 +602,7 @@ void main() {
         await tester.pumpWidget(
           _wrap(
             Center(
-              child: NocheMic(
+              child: nocheMicFor(
                 state: NocheMicState.listening,
                 language: _arabicLanguage,
                 level: 1.0,
@@ -687,7 +655,7 @@ void main() {
             await tester.pumpWidget(
               _wrap(
                 Center(
-                  child: NocheMic(
+                  child: nocheMicFor(
                     state: entry.key,
                     language: _customLatinLanguage,
                     onPressed: () {},
@@ -712,7 +680,7 @@ void main() {
           await tester.pumpWidget(
             _wrap(
               Center(
-                child: NocheMic(
+                child: nocheMicFor(
                   state: NocheMicState.ready,
                   language: _customLatinLanguage,
                   onPressed: () {},
@@ -726,7 +694,7 @@ void main() {
           await tester.pumpWidget(
             _wrap(
               Center(
-                child: NocheMic(
+                child: nocheMicFor(
                   state: NocheMicState.notYet,
                   language: _customLatinLanguage,
                   onPressed: () {},
@@ -750,7 +718,7 @@ void main() {
           await tester.pumpWidget(
             _wrap(
               Center(
-                child: NocheMic(
+                child: nocheMicFor(
                   state: NocheMicState.ready,
                   language: _customLatinLanguage,
                   onPressed: () => taps++,
@@ -772,7 +740,7 @@ void main() {
           await tester.pumpWidget(
             _wrap(
               Center(
-                child: NocheMic(
+                child: nocheMicFor(
                   state: NocheMicState.ready,
                   language: _customLatinLanguage,
                   onPressed: null,
@@ -810,7 +778,7 @@ void main() {
       final apiRe = RegExp(
         r'fromLTRB|topLeft|topRight|centerLeft|centerRight|bottomLeft|bottomRight|EdgeInsets\.only|TextAlign\.left|TextAlign\.right|BorderRadius\.only|Positioned\s*\([^)]*(?:left|right)\s*:',
       );
-      final spanishMicWords = Language.spanish.micWords.values.toList();
+      final spanishMicWords = spanishSample.micWords.values.toList();
 
       for (final path in guardedFiles) {
         final content = File(path).readAsStringSync();
@@ -877,7 +845,7 @@ void main() {
               color: NocheColors.ground,
               child: RepaintBoundary(
                 key: key,
-                child: NocheMicBoardShowcase(language: Language.spanish),
+                child: NocheMicBoardShowcase(language: spanishSample),
               ),
             ),
           ),

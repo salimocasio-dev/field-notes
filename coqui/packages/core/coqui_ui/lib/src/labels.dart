@@ -4,8 +4,6 @@
 /// which come from the Noche boards (`Noche-Palabra-Hoja`).
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart' show RepasoGame;
-
 abstract final class CoquiLabels {
   /// The app's name, the page title of every page (`<title>Coquí</title>`). It is also the speaker
   /// label above a book line the app's own voice says (`w.textContent="Coquí"` for `cl.who==="tu"`).
@@ -31,17 +29,20 @@ abstract final class CoquiLabels {
   /// the review lesson is made with (`title:"¿Cuál?"`). app.html:278, 283; cual.js:18
   static const reviewTitle = '¿Cuál?';
 
-  /// The Spanish name of each of Repaso's games, as the Noche boards write it, for any screen that
-  /// names a game (e.g. the word sheet's "Appears in" chips). The switch has no default, so a new
-  /// game cannot be added without a name.
-  static String repasoGame(RepasoGame game) => switch (game) {
-    RepasoGame.cual => reviewTitle,
-    RepasoGame.meaning => '¿Qué significa?',
-    RepasoGame.hear => '¿Qué oyes?',
-    RepasoGame.match => 'Parejas',
-    RepasoGame.say => 'Dilo',
-    RepasoGame.build => 'Arma la frase',
-  };
+  /// The Spanish name of Repaso's meaning game, as the Noche boards write it.
+  static const repasoMeaningTitle = '¿Qué significa?';
+
+  /// The Spanish name of Repaso's hearing game.
+  static const repasoHearTitle = '¿Qué oyes?';
+
+  /// The Spanish name of Repaso's matching game.
+  static const repasoMatchTitle = 'Parejas';
+
+  /// The Spanish name of Repaso's speaking game.
+  static const repasoSayTitle = 'Dilo';
+
+  /// The Spanish name of Repaso's sentence-building game.
+  static const repasoBuildTitle = 'Arma la frase';
 
   /// "Repaso": the review card's title in Palabras (`<b>Repaso</b>`) and the title of the review
   /// lesson's start screen (`pantalla("Repaso", ...)`). app.html:430; cual.js:101

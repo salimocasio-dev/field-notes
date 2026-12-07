@@ -12,14 +12,12 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/src/icons.dart';
 import 'package:coqui_ui/src/lesson_frame.dart'
     show CheckBadge, ChoiceRing, WrongBadge;
 import 'package:coqui_ui/src/noche_motion.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:coqui_ui/src/pressable.dart';
-import 'package:coqui_ui/src/speech_bubble.dart';
 import 'package:coqui_ui/src/text_styles.dart';
 import 'package:coqui_ui/src/tokens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -335,14 +333,7 @@ class WordTile extends StatelessWidget {
     this.textDirection,
     this.script,
     this.locale,
-    @Deprecated(
-      'Pass textDirection, script and locale instead; see coqui/requests/269-coqui-ui-needs-tool-boundaries-final-step.md',
-    )
-    this.language,
-  }) : assert(
-         language == null ||
-             (textDirection == null && script == null && locale == null),
-       );
+  });
 
   final String word;
   final VoidCallback? onTap;
@@ -370,23 +361,17 @@ class WordTile extends StatelessWidget {
   /// The word's locale.
   final Locale? locale;
 
-  /// The old way to give [textDirection], [script] and [locale]; never together with any of them.
-  @Deprecated(
-    'Pass textDirection, script and locale instead; see coqui/requests/269-coqui-ui-needs-tool-boundaries-final-step.md',
-  )
-  final Language? language;
-
   @override
   Widget build(BuildContext context) {
-    final effScript = script ?? language?.script;
+    final effScript = script;
     final wordStyle = effScript == null
         ? CoquiText.lessonTile
         : NocheType.forScript(CoquiText.lessonTile, effScript);
     final text = Text(
       word,
       textAlign: TextAlign.center,
-      textDirection: textDirection ?? language?.textDirection,
-      locale: locale ?? language?.locale,
+      textDirection: textDirection,
+      locale: locale,
       style: wordStyle,
     );
     final empty = look == TileLook.empty;

@@ -50,6 +50,9 @@ class TownSignPlacement {
   });
 
   /// Creates a placement from a contract [TownSignAnchor] and resolved [text].
+  ///
+  /// Deprecated: build a [TownSignPlacement] directly; removed in the final
+  /// step that drops `coqui_contracts`.
   factory TownSignPlacement.fromAnchor(
     TownSignAnchor anchor, {
     required String text,
@@ -107,6 +110,9 @@ class TownSignOverlay extends StatelessWidget {
 
   /// Maps contract [anchors] whose `textKey` has a non-empty entry in
   /// [signTexts] into [TownSignPlacement] overlays.
+  ///
+  /// Deprecated: build [TownSignPlacement]s directly and use the plain
+  /// constructor; removed in the final step that drops `coqui_contracts`.
   factory TownSignOverlay.fromAnchors({
     Key? key,
     required int sceneWidth,
@@ -145,6 +151,8 @@ class TownSignOverlay extends StatelessWidget {
   final int sceneWidth;
   final int sceneHeight;
   final List<TownSignPlacement> signs;
+
+  /// Deprecated: pass [textDirection]; removed once feature_town moves.
   final LanguageDirection? languageDirection;
   final TextDirection? textDirection;
   final String script;
