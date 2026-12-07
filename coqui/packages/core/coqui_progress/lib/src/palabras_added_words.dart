@@ -1,11 +1,22 @@
-part of 'palabras_store.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_progress/src/js.dart';
+import 'package:coqui_progress/src/palabras_word_records.dart';
 
-extension _PalabrasAddedWords on PalabrasStore {
+/// Maintains added words, their initial review records, and legacy extras.
+class PalabrasAddedWords {
+  PalabrasAddedWords(this._db, this._records, this._clock);
+
+  final Map<String, dynamic> _db;
+  final PalabrasWordRecords _records;
+  final Clock _clock;
+
+  static final RegExp _whitespaceRuns = RegExp(r'\s+');
+
   static String _normalizeCanonicalWord(String raw) =>
-      raw.trim().replaceAll(PalabrasStore._whitespaceRuns, ' ');
+      raw.trim().replaceAll(_whitespaceRuns, ' ');
 
   // app.html palabras: ex=db().extra||[]
-  List<String> get _added {
+  List<String> get added {
     final x = _db['extra'];
     return jsTruthy(x) ? [for (final w in x as List<dynamic>) w as String] : [];
   }
@@ -13,17 +24,17 @@ extension _PalabrasAddedWords on PalabrasStore {
   // app.html: extra. The value is trimmed as JavaScript trims; an empty one is dropped (nothing is
   // changed or saved); the rest goes to the end of `extra`, with no check for a word that is
   // already there and no limit on the length or the number.
-  void _add(String wordOrGoal) {
+  bool add(String wordOrGoal) {
     final v = jsTrim(wordOrGoal);
-    if (v.isEmpty) return;
+    if (v.isEmpty) return false;
     _db['extra'] = jsTruthy(_db['extra']) ? _db['extra'] : <Object?>[];
     (_db['extra'] as List<dynamic>).add(v);
-    _save();
+    return true;
   }
 
   // ---- AddedWordsProgressStore (db.addedWords) ------------------------------------------------
 
-  List<AddedWord> _readAddedWords() {
+  List<AddedWord> readAddedWords() {
     final rawList = _db['addedWords'];
     if (rawList is! List) return const [];
     final parsed = <AddedWord>[];
@@ -44,16 +55,16 @@ extension _PalabrasAddedWords on PalabrasStore {
   }) {
     if (key.isEmpty) return null;
     if (rawWord != null && rawWord.isNotEmpty) {
-      final exactRaw = _palabras[rawWord];
+      final exactRaw = _records.raw[rawWord];
       if (jsTruthy(exactRaw) && exactRaw is Map<String, dynamic>) {
         return (key: rawWord, record: exactRaw);
       }
     }
-    final exact = _palabras[key];
+    final exact = _records.raw[key];
     if (jsTruthy(exact) && exact is Map<String, dynamic>) {
       return (key: key, record: exact);
     }
-    for (final entry in _palabras.entries) {
+    for (final entry in _records.raw.entries) {
       if (addedWordKey(entry.key) == key &&
           jsTruthy(entry.value) &&
           entry.value is Map<String, dynamic>) {
@@ -82,9 +93,9 @@ extension _PalabrasAddedWords on PalabrasStore {
   void _scheduleAddedWordRecord(String word, int nowMs) {
     final existing = _findWordRecordByKey(addedWordKey(word), rawWord: word);
     if (existing == null) {
-      final r = _rec(word);
+      final r = _records.ensureWord(word);
       r['agregada'] = 1;
-      final ear = _skillOf(r, 'ear');
+      final ear = _records.skillOf(r, 'ear');
       ear['etapa'] = 1;
       ear['gap'] = 1;
       ear['due'] = nowMs;
@@ -93,35 +104,34 @@ extension _PalabrasAddedWords on PalabrasStore {
     if (!_hasEarProgress(existing.record) &&
         jsNumberAt(existing.record, 'oida') == 0) {
       existing.record['earAgregada'] = 1;
-      final ear = _ensureSkill(existing.record, 'ear');
+      final ear = _records.ensureSkill(existing.record, 'ear');
       ear['etapa'] = 1;
       ear['gap'] = 1;
       ear['due'] = nowMs;
     }
   }
 
-  AddedWord? _addedWord(String word) {
+  AddedWord? addedWord(String word) {
     final key = addedWordKey(word);
     if (key.isEmpty) return null;
-    for (final entry in _readAddedWords()) {
+    for (final entry in readAddedWords()) {
       if (entry.key == key) return entry;
     }
     return null;
   }
 
-  AddedWord _addAddedWord(AddedWord entry) {
-    final current = _readAddedWords();
+  ({AddedWord entry, bool changed}) addAddedWord(AddedWord entry) {
+    final current = readAddedWords();
     for (final existing in current) {
-      if (existing.key == entry.key) return existing;
+      if (existing.key == entry.key) return (entry: existing, changed: false);
     }
     final next = [...current, entry];
     _db['addedWords'] = [for (final e in next) e.toJson()];
-    _scheduleAddedWordRecord(entry.word, _now());
-    _save();
-    return entry;
+    _scheduleAddedWordRecord(entry.word, _clock.nowMs());
+    return (entry: entry, changed: true);
   }
 
-  AddedWord? _editAddedWord(
+  ({AddedWord? entry, bool changed}) editAddedWord(
     String word, {
     String? meaning,
     bool clearMeaning = false,
@@ -129,27 +139,28 @@ extension _PalabrasAddedWords on PalabrasStore {
     bool clearSentence = false,
   }) {
     final key = addedWordKey(word);
-    if (key.isEmpty) return null;
-    final entries = [..._readAddedWords()];
+    if (key.isEmpty) return (entry: null, changed: false);
+    final entries = [...readAddedWords()];
     final index = entries.indexWhere((e) => e.key == key);
-    if (index < 0) return null;
+    if (index < 0) return (entry: null, changed: false);
     final updated = entries[index].copyWith(
       meaning: meaning,
       clearMeaning: clearMeaning,
       sentence: sentence,
       clearSentence: clearSentence,
     );
-    if (updated == entries[index]) return entries[index];
+    if (updated == entries[index]) {
+      return (entry: entries[index], changed: false);
+    }
     entries[index] = updated;
     _db['addedWords'] = [for (final e in entries) e.toJson()];
-    _save();
-    return updated;
+    return (entry: updated, changed: true);
   }
 
-  bool _removeAddedWord(String word) {
+  bool removeAddedWord(String word) {
     final key = addedWordKey(word);
     if (key.isEmpty) return false;
-    final entries = [..._readAddedWords()];
+    final entries = [...readAddedWords()];
     final index = entries.indexWhere((e) => e.key == key);
     if (index < 0) return false;
     entries.removeAt(index);
@@ -158,30 +169,21 @@ extension _PalabrasAddedWords on PalabrasStore {
     } else {
       _db['addedWords'] = [for (final e in entries) e.toJson()];
     }
-    for (final storageKey in [..._palabras.keys]) {
+    for (final storageKey in [..._records.raw.keys]) {
       if (addedWordKey(storageKey) != key) continue;
-      final rawRecord = _palabras[storageKey];
+      final rawRecord = _records.raw[storageKey];
       if (!jsTruthy(rawRecord) || rawRecord is! Map<String, dynamic>) continue;
       if (_isAddedOnlyRecord(rawRecord)) {
-        _palabras.remove(storageKey);
+        _records.raw.remove(storageKey);
       } else if (jsTruthy(rawRecord['earAgregada'])) {
         rawRecord.remove('earAgregada');
-        rawRecord['ear'] = _skill();
+        rawRecord['ear'] = PalabrasWordRecords.newSkill();
       }
     }
-    _save();
     return true;
   }
 
-  List<AddedWord> _migrateLegacyExtra(Iterable<String> courseWords) {
-    final result = _migrateLegacyExtraInPlace(courseWords);
-    if (result.changed) {
-      _save();
-    }
-    return List<AddedWord>.unmodifiable(result.migrated);
-  }
-
-  ({bool changed, List<AddedWord> migrated}) _migrateLegacyExtraInPlace(
+  ({bool changed, List<AddedWord> migrated}) migrateLegacyExtra(
     Iterable<String> courseWords,
   ) {
     final rawExtra = _db['extra'];
@@ -198,12 +200,12 @@ extension _PalabrasAddedWords on PalabrasStore {
       return (changed: false, migrated: const <AddedWord>[]);
     }
 
-    final entries = [..._readAddedWords()];
+    final entries = [...readAddedWords()];
     final existingKeys = {for (final e in entries) e.key};
     final remainingExtra = <Object?>[];
     final migrated = <AddedWord>[];
     var changed = false;
-    final nowMs = _now();
+    final nowMs = _clock.nowMs();
     final addedAt = nowMs < 0 ? 0 : nowMs;
 
     for (final item in rawExtra) {
