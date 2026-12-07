@@ -133,8 +133,9 @@ final class TownBedroom3dScene extends Town3dRoomScene {
         // Cozy oval braided woven Puerto Rican bedroom rug around (0.15, 0.58)
         final rx = (wx - 0.15) / 1.15;
         final ry = (wy - 0.58) / 0.78;
-        final dist = math.sqrt(rx * rx + ry * ry);
-        if (dist <= 1.0) {
+        final distSq = rx * rx + ry * ry;
+        if (distSq <= 1.0) {
+          final dist = math.sqrt(distSq);
           final b0 = math.sin(math.atan2(ry, rx) * 22.0 + dist * 16.0) * 5.0;
           const rings = [
             (0.90, 206, 114, 124, 0.6),
@@ -164,8 +165,8 @@ final class TownBedroom3dScene extends Town3dRoomScene {
         final g = (e.noise(wx * 2.2, wy * 9.5) - 0.5) * 12.0;
         return e.rgb(base[0] + g, base[1] + g * 0.85, base[2] + g * 0.7);
       },
+      markGround: true,
     );
-    TownRoom3dRenderer.markFloorGround(e);
   }
 
   int _wallSurfaceColor(
@@ -176,11 +177,19 @@ final class TownBedroom3dScene extends Town3dRoomScene {
     double bias,
   ) {
     if (z <= 0.16) {
-      return b.shade(const [246, 242, 234], 2.5 + bias, along, z, 0.04);
+      return TownRoom3dRenderer.shade(
+        e,
+        const [246, 242, 234],
+        2.5 + bias,
+        along,
+        z,
+        0.04,
+      );
     }
     if (z <= 0.98) {
       final top = z >= 0.94;
-      return b.shade(
+      return TownRoom3dRenderer.shade(
+        e,
         top ? const [248, 244, 236] : const [244, 232, 208],
         (top ? 2.6 : 2.5) + bias,
         along,
@@ -189,16 +198,19 @@ final class TownBedroom3dScene extends Town3dRoomScene {
       );
     }
     if (z <= 2.62) {
-      final s = (((along * 5.0).floor()) & 1) == 0 ? 1.0 : 0.96;
-      return b.shade(
-        [(224 * s).round(), (206 * s).round(), (230 * s).round()],
-        2.5 + bias,
-        along,
-        z,
-        0.06,
-      );
+      final stripe = (((along * 5.0).floor()) & 1) == 0
+          ? const [224, 206, 230]
+          : const [215, 198, 221];
+      return TownRoom3dRenderer.shade(e, stripe, 2.5 + bias, along, z, 0.06);
     }
-    return b.shade(const [176, 128, 86], 2.4 + bias, along, z, 0.08);
+    return TownRoom3dRenderer.shade(
+      e,
+      const [176, 128, 86],
+      2.4 + bias,
+      along,
+      z,
+      0.08,
+    );
   }
 
   void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
@@ -209,7 +221,7 @@ final class TownBedroom3dScene extends Town3dRoomScene {
           0,
           dy,
           0,
-        ], (u, v, _, _) => b.shade(capColor, s, u, v));
+        ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, s, u, v));
 
     if (e.cameraFacing(0, 1) > 0) {
       b.planeFace(

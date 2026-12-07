@@ -6,7 +6,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
-import 'package:flutter/foundation.dart' show protected;
+import 'package:flutter/foundation.dart' show protected, visibleForTesting;
 
 /// The four orthogonal isometric diorama corners a 3D room can be viewed from.
 enum TownRoomCorner {
@@ -347,12 +347,71 @@ abstract final class TownRoom3dRenderer {
     );
   }
 
+  static final Map<TownTimeBlock, ({Uint8List r, Uint8List g, Uint8List b})>
+  _timeGradeLuts = {};
+
+  /// Evaluates [PpBuild.shade] for a pre-resolved color [ramp], skipping noise/hash
+  /// work when the entire `[base - maxDelta, base + maxDelta]` interval falls within one ramp index.
+  static int shadeRamp(
+    PpEngine e,
+    List<int> ramp,
+    double base, [
+    double a = 0.0,
+    double b = 0.0,
+    double grain = 0.35,
+  ]) {
+    final maxDelta = 0.5 * grain.abs() + 0.125;
+    final lo = (base - maxDelta - 1e-9).floor();
+    final hi = (base + maxDelta + 1e-9).floor();
+    if (lo == hi) {
+      return ramp[lo < 0 ? 0 : (lo > 4 ? 4 : lo)];
+    }
+    final raw =
+        (base +
+                (e.noise(a * 3, b * 3) - 0.5) * grain +
+                (e.hash((a * 40).truncate(), (b * 40).truncate()) - 0.5) * 0.25)
+            .floor();
+    return ramp[raw < 0 ? 0 : (raw > 4 ? 4 : raw)];
+  }
+
+  /// Evaluates [PpBuild.shade] with the same constant-interval fast path as [shadeRamp].
+  static int shade(
+    PpEngine e,
+    List<num> c,
+    double base, [
+    double a = 0.0,
+    double b = 0.0,
+    double grain = 0.35,
+  ]) => shadeRamp(e, e.rampOf(c), base, a, b, grain);
+
   /// Applies [TownLight] color grading for [block] across all drawn scene pixels (`zb > -50`).
   static void applyTimeGrading(PpEngine engine, TownTimeBlock block) {
-    final light = TownLight.of(block);
-    for (var i = 0; i < engine.pix.length; i++) {
-      if (engine.zb[i] <= -50.0) continue;
-      engine.pix[i] = light.apply(engine.pix[i]);
+    final luts = _timeGradeLuts.putIfAbsent(block, () {
+      final light = TownLight.of(block);
+      final r = Uint8List(256);
+      final g = Uint8List(256);
+      final b = Uint8List(256);
+      for (var v = 0; v < 256; v++) {
+        r[v] = (v * light.m[0] + light.a[0]).round().clamp(0, 255);
+        g[v] = (v * light.m[1] + light.a[1]).round().clamp(0, 255);
+        b[v] = (v * light.m[2] + light.a[2]).round().clamp(0, 255);
+      }
+      return (r: r, g: g, b: b);
+    });
+    final lutR = luts.r;
+    final lutG = luts.g;
+    final lutB = luts.b;
+    final pix = engine.pix;
+    final zb = engine.zb;
+    for (var i = 0; i < pix.length; i++) {
+      if (zb[i] <= -50.0) continue;
+      final c = pix[i];
+      pix[i] =
+          (0xFF000000 |
+              (lutB[(c >> 16) & 255] << 16) |
+              (lutG[(c >> 8) & 255] << 8) |
+              lutR[c & 255]) &
+          0xFFFFFFFF;
     }
   }
 
@@ -876,56 +935,59 @@ abstract final class TownRoom3dRenderer {
     final outerW = halfW + wallT;
     final outerD = halfD + wallT;
     final slabZ = -slabH;
+    final frontRamp = e.rampOf(frontColor);
+    final sideRamp = e.rampOf(sideColor);
+    final marginRamp = e.rampOf(marginTone);
 
     if (e.cameraFacing(0, 1) > 0) {
       b.planeFace([-outerW, outerD, slabZ], [outerW * 2, 0.0, 0.0], [
         0.0,
         0.0,
         slabH,
-      ], (u, v, _, _) => b.shade(frontColor, 1.8, u * 6, v));
+      ], (u, v, _, _) => shadeRamp(e, frontRamp, 1.8, u * 6, v));
     }
     if (e.cameraFacing(0, -1) > 0) {
       b.planeFace([-outerW, -outerD, slabZ], [outerW * 2, 0.0, 0.0], [
         0.0,
         0.0,
         slabH,
-      ], (u, v, _, _) => b.shade(frontColor, 1.4, u * 6, v));
+      ], (u, v, _, _) => shadeRamp(e, frontRamp, 1.4, u * 6, v));
     }
     if (e.cameraFacing(1, 0) > 0) {
       b.planeFace([outerW, -outerD, slabZ], [0.0, outerD * 2, 0.0], [
         0.0,
         0.0,
         slabH,
-      ], (u, v, _, _) => b.shade(sideColor, 1.3, u * 6, v));
+      ], (u, v, _, _) => shadeRamp(e, sideRamp, 1.3, u * 6, v));
     }
     if (e.cameraFacing(-1, 0) > 0) {
       b.planeFace([-outerW, -outerD, slabZ], [0.0, outerD * 2, 0.0], [
         0.0,
         0.0,
         slabH,
-      ], (u, v, _, _) => b.shade(sideColor, 1.5, u * 6, v));
+      ], (u, v, _, _) => shadeRamp(e, sideRamp, 1.5, u * 6, v));
     }
 
     b.planeFace([-outerW, -outerD, -0.004], [outerW * 2, 0.0, 0.0], [
       0.0,
       wallT,
       0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
+    ], (u, v, _, _) => shadeRamp(e, marginRamp, 2.2, u, v));
     b.planeFace([-outerW, halfD, -0.004], [outerW * 2, 0.0, 0.0], [
       0.0,
       wallT,
       0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
+    ], (u, v, _, _) => shadeRamp(e, marginRamp, 2.2, u, v));
     b.planeFace([-outerW, -halfD, -0.004], [wallT, 0.0, 0.0], [
       0.0,
       halfD * 2,
       0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
+    ], (u, v, _, _) => shadeRamp(e, marginRamp, 2.2, u, v));
     b.planeFace([halfW, -halfD, -0.004], [wallT, 0.0, 0.0], [
       0.0,
       halfD * 2,
       0.0,
-    ], (u, v, _, _) => b.shade(marginTone, 2.2, u, v));
+    ], (u, v, _, _) => shadeRamp(e, marginRamp, 2.2, u, v));
   }
 
   /// Woven 3D floor threshold mat inside a doorway opening.
@@ -1486,6 +1548,11 @@ abstract class Town3dRoomScene {
 
   final Map<TownRoomCorner, PpEngine> _engines = {};
   final Map<(TownTimeBlock, TownRoomCorner), Town3dCornerBake> _cache = {};
+  int _bakeCount = 0;
+
+  /// Total number of full corner bakes performed by this scene instance.
+  @visibleForTesting
+  int get debugBakeCount => _bakeCount;
 
   /// Number of corner bakes currently retained in the LRU cache.
   int get cachedBakeCount => _cache.length;
@@ -1656,34 +1723,76 @@ abstract class Town3dRoomScene {
     }
   }
 
+  static (int, int, int)? _cachedBackdropKey;
+  static Uint32List? _cachedBackdropPix;
+
+  /// Clears the static ambient backdrop pixel cache (for deterministic unit tests).
+  @visibleForTesting
+  static void resetBackdropCacheForTest() {
+    _cachedBackdropKey = null;
+    _cachedBackdropPix = null;
+  }
+
   /// Fills the warm ambient charcoal vignette backdrop around the room stage.
   @protected
   void fillAmbientBackdrop(PpEngine e, TownTimeBlock block) {
-    final (centerRgb, edgeRgb) = switch (block) {
-      TownTimeBlock.evening => (const [26, 23, 30], const [17, 15, 22]),
-      TownTimeBlock.night => (const [18, 20, 30], const [12, 14, 22]),
+    final paletteVariant = switch (block) {
+      TownTimeBlock.evening => 1,
+      TownTimeBlock.night => 2,
+      _ => 0,
+    };
+    final key = (width, height, paletteVariant);
+    final cached = _cachedBackdropPix;
+    if (_cachedBackdropKey == key &&
+        cached != null &&
+        cached.length == e.pix.length) {
+      e.pix.setRange(0, e.pix.length, cached);
+      return;
+    }
+
+    final (centerRgb, edgeRgb) = switch (paletteVariant) {
+      1 => (const [26, 23, 30], const [17, 15, 22]),
+      2 => (const [18, 20, 30], const [12, 14, 22]),
       _ => (const [38, 33, 36], const [24, 21, 26]),
     };
+    final edgeR = edgeRgb[0].toDouble();
+    final edgeG = edgeRgb[1].toDouble();
+    final edgeB = edgeRgb[2].toDouble();
+    final dr = (centerRgb[0] - edgeRgb[0]).toDouble();
+    final dg = (centerRgb[1] - edgeRgb[1]).toDouble();
+    final db = (centerRgb[2] - edgeRgb[2]).toDouble();
+
     final cxBg = width * 0.5;
     final cyBg = height * 0.46;
+    final invRx = 1.0 / (width * 0.58);
+    final invRy = 1.0 / (height * 0.58);
+    final invH = 0.25 / math.max(1, height - 1);
+
+    final buf = Uint32List(width * height);
     for (var py = 0; py < height; py++) {
-      final dy = (py - cyBg) / (height * 0.58);
-      final vert = 1.0 - (py / math.max(1, height - 1)) * 0.25;
+      final dy = (py - cyBg) * invRy;
+      final dy2 = dy * dy;
+      final vert = 1.0 - py * invH;
       final rowOff = py * width;
       for (var px = 0; px < width; px++) {
-        final dx = (px - cxBg) / (width * 0.58);
-        final r2 = (dx * dx + dy * dy).clamp(0.0, 1.0);
-        final t = ((1.0 - r2) * vert).clamp(0.0, 1.0);
-        e.pix[rowOff + px] = e.rgb(
-          e.lerp(edgeRgb[0], centerRgb[0], t),
-          e.lerp(edgeRgb[1], centerRgb[1], t),
-          e.lerp(edgeRgb[2], centerRgb[2], t),
-        );
+        final dx = (px - cxBg) * invRx;
+        final rawR2 = dx * dx + dy2;
+        final r2 = rawR2 < 0.0 ? 0.0 : (rawR2 > 1.0 ? 1.0 : rawR2);
+        final rawT = (1.0 - r2) * vert;
+        final t = rawT < 0.0 ? 0.0 : (rawT > 1.0 ? 1.0 : rawT);
+        final r = (edgeR + dr * t).truncate();
+        final g = (edgeG + dg * t).truncate();
+        final b = (edgeB + db * t).truncate();
+        buf[rowOff + px] = (0xFF000000 | (b << 16) | (g << 8) | r) & 0xFFFFFFFF;
       }
     }
+    _cachedBackdropKey = key;
+    _cachedBackdropPix = buf;
+    e.pix.setRange(0, buf.length, buf);
   }
 
   Town3dCornerBake _bake(TownTimeBlock block, TownRoomCorner corner) {
+    _bakeCount++;
     final e = _engines.putIfAbsent(
       corner,
       () => PpEngine(

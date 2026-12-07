@@ -179,8 +179,8 @@ final class TownKitchen3dScene extends Town3dRoomScene {
         final n = (e.noise(wx * 2.5, wy * 2.5) - 0.5) * 14.0;
         return e.rgb(base[0] + n, base[1] + n, base[2] + n);
       },
+      markGround: true,
     );
-    TownRoom3dRenderer.markFloorGround(e);
 
     // 2. Architectural cutaway floor slab sides along all 4 outer room edges.
     TownRoom3dRenderer.drawSlabSides(
@@ -212,7 +212,14 @@ final class TownKitchen3dScene extends Town3dRoomScene {
     double shadeBias,
   ) {
     if (z <= 0.16) {
-      return b.shade(const [236, 232, 214], 2.5 + shadeBias, along, z, 0.08);
+      return TownRoom3dRenderer.shade(
+        e,
+        const [236, 232, 214],
+        2.5 + shadeBias,
+        along,
+        z,
+        0.08,
+      );
     }
     if (z <= 1.18) {
       const tileSize = 0.24;
@@ -221,12 +228,33 @@ final class TownKitchen3dScene extends Town3dRoomScene {
       if (gx < 0.06 || gz < 0.06) {
         return e.rgb(188, 212, 224);
       }
-      return b.shade(const [150, 196, 222], 2.7 + shadeBias, along, z, 0.10);
+      return TownRoom3dRenderer.shade(
+        e,
+        const [150, 196, 222],
+        2.7 + shadeBias,
+        along,
+        z,
+        0.10,
+      );
     }
     if (z <= 2.62) {
-      return b.shade(const [244, 232, 200], 2.50 + shadeBias, along, z, 0.08);
+      return TownRoom3dRenderer.shade(
+        e,
+        const [244, 232, 200],
+        2.50 + shadeBias,
+        along,
+        z,
+        0.08,
+      );
     }
-    return b.shade(const [180, 134, 88], 2.4 + shadeBias, along, z, 0.08);
+    return TownRoom3dRenderer.shade(
+      e,
+      const [180, 134, 88],
+      2.4 + shadeBias,
+      along,
+      z,
+      0.08,
+    );
   }
 
   void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
@@ -258,7 +286,7 @@ final class TownKitchen3dScene extends Town3dRoomScene {
         0.0,
         wallT,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 3.0, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 3.0, u, v));
       _drawNorthWindow(e, b, block);
     } else {
       b.fastBlock(-outerW, -outerD, 0.0, outerW, -halfD, curbH, capColor);
@@ -281,7 +309,7 @@ final class TownKitchen3dScene extends Town3dRoomScene {
         0.0,
         wallT,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 3.0, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 3.0, u, v));
     } else {
       // Split cutaway curb on either side of door_to_living (-0.72..+0.72).
       b.fastBlock(-outerW, halfD, 0.0, -0.72, outerD, curbH, capColor);
@@ -304,7 +332,7 @@ final class TownKitchen3dScene extends Town3dRoomScene {
         0.0,
         outerD * 2,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 2.9, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 2.9, u, v));
     } else {
       b.fastBlock(-outerW, -outerD, 0.0, -halfW, outerD, curbH, capColor);
     }
@@ -325,7 +353,7 @@ final class TownKitchen3dScene extends Town3dRoomScene {
         0.0,
         outerD * 2,
         0.0,
-      ], (u, v, _, _) => b.shade(capColor, 2.9, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, capColor, 2.9, u, v));
     } else {
       b.fastBlock(halfW, -outerD, 0.0, outerW, outerD, curbH, capColor);
     }

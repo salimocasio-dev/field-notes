@@ -130,8 +130,8 @@ final class TownPatio3dScene extends Town3dRoomScene {
         final tuft = ((wx * 5).floor() + (wy * 5).floor()).isEven ? 5.0 : -4.0;
         return e.rgb(96 + n + tuft, 164 + n + tuft, 70 + n * 0.6);
       },
+      markGround: true,
     );
-    TownRoom3dRenderer.markFloorGround(e);
   }
 
   void _drawWallsAndBackdrop(PpEngine e, PpBuild b, TownTimeBlock block) {
@@ -208,8 +208,17 @@ final class TownPatio3dScene extends Town3dRoomScene {
         (u, v, _, _) {
           final wx = -halfW + u * (halfW * 2);
           final z = v * gardenWallH;
-          if (z < 0.16) return b.shade(const [206, 194, 174], 2.4, wx, z, 0.06);
-          return b.shade(stucco, 2.5, wx, z, 0.10);
+          if (z < 0.16) {
+            return TownRoom3dRenderer.shade(
+              e,
+              const [206, 194, 174],
+              2.4,
+              wx,
+              z,
+              0.06,
+            );
+          }
+          return TownRoom3dRenderer.shade(e, stucco, 2.5, wx, z, 0.10);
         },
       );
       b.fastBlock(
@@ -233,11 +242,13 @@ final class TownPatio3dScene extends Town3dRoomScene {
         [0.0, 0.0, wallH - 1.48],
         (u, v, _, _) => paintSkyAndHills(-u, v),
       );
-      b.planeFace([-halfW, -halfD, 0.0], [0.0, halfD * 2, 0.0], [
-        0.0,
-        0.0,
-        gardenWallH,
-      ], (u, v, _, _) => b.shade(stucco, 2.3, u * 4, v * 2, 0.10));
+      b.planeFace(
+        [-halfW, -halfD, 0.0],
+        [0.0, halfD * 2, 0.0],
+        [0.0, 0.0, gardenWallH],
+        (u, v, _, _) =>
+            TownRoom3dRenderer.shade(e, stucco, 2.3, u * 4, v * 2, 0.10),
+      );
       b.fastBlock(
         -outerW,
         -outerD,
@@ -259,11 +270,13 @@ final class TownPatio3dScene extends Town3dRoomScene {
         [0.0, 0.0, wallH - 1.48],
         (u, v, _, _) => paintSkyAndHills(1.0 + u, v),
       );
-      b.planeFace([halfW, -halfD, 0.0], [0.0, halfD * 2, 0.0], [
-        0.0,
-        0.0,
-        gardenWallH,
-      ], (u, v, _, _) => b.shade(stucco, 2.2, u * 4, v * 2, 0.10));
+      b.planeFace(
+        [halfW, -halfD, 0.0],
+        [0.0, halfD * 2, 0.0],
+        [0.0, 0.0, gardenWallH],
+        (u, v, _, _) =>
+            TownRoom3dRenderer.shade(e, stucco, 2.2, u * 4, v * 2, 0.10),
+      );
       b.fastBlock(
         halfW - 0.02,
         -outerD,
@@ -288,19 +301,33 @@ final class TownPatio3dScene extends Town3dRoomScene {
           final z = v * wallH;
           if (wx >= -0.72 && wx <= 0.72 && z <= 2.18) return 0;
           if (z <= 0.82) {
-            return b.shade(const [242, 232, 212], 2.3, wx, z, 0.06);
+            return TownRoom3dRenderer.shade(
+              e,
+              const [242, 232, 212],
+              2.3,
+              wx,
+              z,
+              0.06,
+            );
           }
           if (z <= 2.36) {
-            return b.shade(const [238, 186, 142], 2.4, wx, z, 0.08);
+            return TownRoom3dRenderer.shade(
+              e,
+              const [238, 186, 142],
+              2.4,
+              wx,
+              z,
+              0.08,
+            );
           }
-          return b.shade(coping, 2.4, wx, z, 0.10);
+          return TownRoom3dRenderer.shade(e, coping, 2.4, wx, z, 0.10);
         },
       );
       b.planeFace([-outerW, halfD, wallH], [outerW * 2, 0.0, 0.0], [
         0.0,
         wallT,
         0.0,
-      ], (u, v, _, _) => b.shade(coping, 2.9, u, v));
+      ], (u, v, _, _) => TownRoom3dRenderer.shade(e, coping, 2.9, u, v));
     } else {
       b.fastBlock(-outerW, halfD, 0.0, -0.72, outerD, curbH, curbColor);
       b.fastBlock(0.72, halfD, 0.0, outerW, outerD, curbH, curbColor);

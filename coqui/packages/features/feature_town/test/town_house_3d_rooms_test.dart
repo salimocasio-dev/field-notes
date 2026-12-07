@@ -16,6 +16,7 @@ import 'package:feature_town/src/rooms/town_living_3d.dart';
 import 'package:feature_town/src/rooms/town_patio_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
+import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -68,6 +69,43 @@ double _nonBackdropRatio(Uint32List buf) {
     if (!isBackdrop) nonBackdrop++;
   }
   return nonBackdrop / buf.length;
+}
+
+final class _BackdropProbeScene extends Town3dRoomScene {
+  _BackdropProbeScene();
+
+  @override
+  String get roomId => 'probe';
+
+  @override
+  Town3dFloorSpace get roomFloorSpace => const Town3dFloorSpace(
+    minLx: 0,
+    maxLx: 1,
+    minLy: 0,
+    maxLy: 1,
+    minWx: 0,
+    maxWx: 1,
+    minWy: 0,
+    maxWy: 1,
+  );
+
+  @override
+  Map<String, TownPoint> get roomSafeSpots => const {};
+
+  @override
+  List<TownObstacleRect> get obstacles => const [];
+
+  @override
+  void buildRoomGeometry(
+    PpEngine e,
+    PpBuild b,
+    TownRoomCorner corner,
+    TownTimeBlock block,
+    List<Town3dHitTarget> hitTargets,
+  ) {}
+
+  void renderBackdrop(PpEngine e, TownTimeBlock block) =>
+      fillAmbientBackdrop(e, block);
 }
 
 void main() {
@@ -169,15 +207,20 @@ void main() {
           pointPack: pointPack,
           angledPropPack: angledProps,
         )!;
+        expect(scene.debugBakeCount, 0);
+        final cornerMs = <TownRoomCorner, int>{};
+        Town3dCornerBake? seBake;
+        var expectedBakes = 0;
         for (final corner in TownRoomCorner.values) {
           final sw = Stopwatch()..start();
           final bake = scene.bakeFor(TownTimeBlock.morning, corner);
           sw.stop();
-          expect(
-            sw.elapsedMilliseconds,
-            lessThan(500),
-            reason: '$roomId $corner bake took ${sw.elapsedMilliseconds}ms',
-          );
+          expectedBakes++;
+          cornerMs[corner] = sw.elapsedMilliseconds;
+          if (corner == TownRoomCorner.se) {
+            seBake = bake;
+          }
+          expect(scene.debugBakeCount, expectedBakes);
           expect(bake.engine.W, 1260);
           expect(bake.engine.H, 1080);
           expect(
@@ -185,17 +228,171 @@ void main() {
             lessThanOrEqualTo(Town3dRoomScene.maxCachedCorners),
           );
         }
+        expectTown3dCornerBakeBudget(roomId, cornerMs);
         expect(scene.cachedBakeCount, Town3dRoomScene.maxCachedCorners);
         final morningSe = scene.bakeFor(
           TownTimeBlock.morning,
           TownRoomCorner.se,
         );
+        expect(scene.debugBakeCount, 4);
+        expect(identical(morningSe, seBake), isTrue);
         final eveningSe = scene.bakeFor(
           TownTimeBlock.evening,
           TownRoomCorner.se,
         );
+        expect(scene.debugBakeCount, 5);
         expect(identical(morningSe.engine, eveningSe.engine), isTrue);
         expect(scene.cachedBakeCount, Town3dRoomScene.maxCachedCorners);
+      }
+    });
+
+    test('LUT time grading, constant-interval shading, and cached ambient backdrop match reference formulas bit-for-bit', () {
+      for (final block in TownTimeBlock.values) {
+        final light = TownLight.of(block);
+        final e = PpEngine(w: 256, h: 4, s: 1, originX: 0, originY: 0);
+        final expected = Uint32List(e.pix.length);
+        for (var i = 0; i < 256; i++) {
+          final rows = [
+            0xFF000000 | (i << 16) | (i << 8) | i,
+            0xFF000000 |
+                (((i * 179) & 255) << 16) |
+                (((i * 73) & 255) << 8) |
+                i,
+            0xFF000000 |
+                (((255 - i * 3) & 255) << 16) |
+                (i << 8) |
+                ((i * 13) & 255),
+            0xFF000000 | (i << 16) | ((255 - i) << 8) | ((i * 29) & 255),
+          ];
+          for (var row = 0; row < 4; row++) {
+            final idx = row * 256 + i;
+            e.pix[idx] = rows[row];
+            e.zb[idx] = row < 3 ? 0.0 : -100.0;
+            expected[idx] = row < 3 ? light.apply(rows[row]) : rows[row];
+          }
+        }
+        TownRoom3dRenderer.applyTimeGrading(e, block);
+        expect(
+          buffersEqual(e.pix, expected),
+          isTrue,
+          reason: 'applyTimeGrading mismatch for $block',
+        );
+      }
+
+      final shadeEngine = PpEngine(
+        w: 64,
+        h: 64,
+        s: 46,
+        originX: 32,
+        originY: 32,
+      );
+      final build = PpBuild(shadeEngine);
+      const colors = [
+        [246, 242, 234],
+        [224, 206, 230],
+        [150, 196, 222],
+        [118, 72, 54],
+      ];
+      const bases = [2.55, 2.40, 2.25, 2.20, 2.75, 1.40, 3.0, 2.2, 1.8, 2.1];
+      const grains = [0.04, 0.06, 0.08, 0.10, 0.35];
+      for (final color in colors) {
+        final ramp = shadeEngine.rampOf(color);
+        for (final base in bases) {
+          for (final grain in grains) {
+            for (var ia = -2; ia <= 2; ia++) {
+              for (var ib = -2; ib <= 2; ib++) {
+                final a = ia * 0.73;
+                final b = ib * 0.41;
+                final ref = build.shade(color, base, a, b, grain);
+                expect(
+                  TownRoom3dRenderer.shade(
+                    shadeEngine,
+                    color,
+                    base,
+                    a,
+                    b,
+                    grain,
+                  ),
+                  ref,
+                );
+                expect(
+                  TownRoom3dRenderer.shadeRamp(
+                    shadeEngine,
+                    ramp,
+                    base,
+                    a,
+                    b,
+                    grain,
+                  ),
+                  ref,
+                );
+              }
+            }
+          }
+        }
+      }
+
+      final probe = _BackdropProbeScene();
+      final bgEngine = PpEngine(
+        w: probe.width,
+        h: probe.height,
+        s: probe.scale,
+        originX: probe.originX,
+        originY: probe.originY,
+      );
+      final refEngine = PpEngine(
+        w: probe.width,
+        h: probe.height,
+        s: probe.scale,
+        originX: probe.originX,
+        originY: probe.originY,
+      );
+      for (final block in const [
+        TownTimeBlock.morning,
+        TownTimeBlock.evening,
+        TownTimeBlock.night,
+      ]) {
+        final (centerRgb, edgeRgb) = switch (block) {
+          TownTimeBlock.evening => (const [26, 23, 30], const [17, 15, 22]),
+          TownTimeBlock.night => (const [18, 20, 30], const [12, 14, 22]),
+          _ => (const [38, 33, 36], const [24, 21, 26]),
+        };
+        final w = probe.width;
+        final h = probe.height;
+        final cxBg = w * 0.5;
+        final cyBg = h * 0.46;
+        for (var py = 0; py < h; py++) {
+          final dy = (py - cyBg) / (h * 0.58);
+          final vert = 1.0 - (py / math.max(1, h - 1)) * 0.25;
+          final rowOff = py * w;
+          for (var px = 0; px < w; px++) {
+            final dx = (px - cxBg) / (w * 0.58);
+            final r2 = (dx * dx + dy * dy).clamp(0.0, 1.0);
+            final t = ((1.0 - r2) * vert).clamp(0.0, 1.0);
+            refEngine.pix[rowOff + px] = refEngine.rgb(
+              refEngine.lerp(edgeRgb[0], centerRgb[0], t),
+              refEngine.lerp(edgeRgb[1], centerRgb[1], t),
+              refEngine.lerp(edgeRgb[2], centerRgb[2], t),
+            );
+          }
+        }
+
+        Town3dRoomScene.resetBackdropCacheForTest();
+        bgEngine.pix.fillRange(0, bgEngine.pix.length, 0);
+        probe.renderBackdrop(bgEngine, block);
+        expect(
+          buffersEqual(bgEngine.pix, refEngine.pix),
+          isTrue,
+          reason: 'cold backdrop mismatch for $block',
+        );
+
+        bgEngine.pix.fillRange(0, bgEngine.pix.length, 0);
+        probe.renderBackdrop(bgEngine, block);
+        expect(
+          buffersEqual(bgEngine.pix, refEngine.pix),
+          isTrue,
+          reason: 'warm cached backdrop mismatch for $block',
+        );
       }
     });
   });
