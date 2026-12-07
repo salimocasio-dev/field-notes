@@ -30,152 +30,17 @@ import 'package:feature_story/src/runner/renderer.dart';
 import 'package:feature_story/src/runner/speech_session.dart';
 import 'package:feature_story/src/runner/split_story.dart';
 import 'package:feature_story/src/runner/story_options.dart';
+import 'package:feature_story/src/runner/story_runner_types.dart';
 import 'package:feature_story/src/runner/story_view.dart';
 import 'package:feature_story/src/runner/timers.dart';
 
+export 'package:feature_story/src/runner/story_runner_types.dart';
+
 part 'steps.dart';
+part 'story_runner_interaction.dart';
+part 'story_runner_lifecycle.dart';
+part 'story_runner_speech.dart';
 part 'turns.dart';
-
-/// Thrown when a play is left while a wait is going on (juego.js: `throw "stop"`).
-class StopSignal implements Exception {
-  const StopSignal();
-
-  @override
-  String toString() => 'stop';
-}
-
-/// A story file the game cannot play: a step it does not know, an act the scene has not, a missing story key.
-class StoryError extends Error {
-  StoryError(this.message);
-
-  final String message;
-
-  @override
-  String toString() => 'StoryError: $message';
-}
-
-/// juego.js: the options `espera` takes (its `o`).
-class EsperaOpts {
-  EsperaOpts({
-    this.loose = false,
-    this.lock = false,
-    this.voces,
-    this.orden,
-    this.turno,
-    this.sign,
-    this.kind,
-    this.pick,
-    this.alias,
-    this.mudo = false,
-    this.ayuda,
-    this.ronda,
-  });
-
-  factory EsperaOpts.fromMap(Map<String, dynamic>? o) {
-    if (o == null) return EsperaOpts();
-    final v = o['voces'];
-    final ord = o['orden'];
-    return EsperaOpts(
-      loose: jsTruthy(o['loose']),
-      lock: jsTruthy(o['lock']),
-      voces: v == null
-          ? null
-          : {
-              for (final e in (v as Map).entries)
-                e.key as String: e.value as String,
-            },
-      orden: ord == null ? null : [for (final e in ord as List) e as String],
-      sign: o['sign'] as String?,
-      kind: o['kind'] as String?,
-      pick: o['pick'] as String?,
-      alias: o['alias'] as Map<String, dynamic>?,
-      mudo: jsTruthy(o['mudo']),
-      ayuda: o['ayuda'] as String?,
-    );
-  }
-
-  final bool loose, lock, mudo;
-  final Map<String, String>? voces;
-  final List<String>? orden;
-  final Turno? turno;
-  final String? sign, kind, pick, ayuda;
-  final Map<String, dynamic>? alias;
-
-  /// A decision's round: the lines said since its `dots` step, said again in order when he waits (null or one line:
-  /// the `line` alone, as before).
-  final List<String>? ronda;
-}
-
-/// The targets of a marked clip (a `tu_turno` entry): a word and the forms that count.
-typedef Target = ({String palabra, List<String> formas});
-
-/// A speaking turn waiting inside an ask or an elige (juego.js: `turno`).
-class Turno {
-  Turno.ask(this.id, this.T)
-    : kind = 'ask',
-      ids = const [],
-      ops = const [],
-      Ts = const {};
-  Turno.elige(this.ids, this.ops, this.Ts)
-    : kind = 'elige',
-      id = null,
-      T = const [];
-
-  final String kind;
-  final String? id;
-  final List<Target> T;
-  final List<String> ids, ops;
-  final Map<String, List<Target>> Ts;
-}
-
-/// What speaking turns keep (juego.js: `HAB`).
-class Hab {
-  /// Turns this play.
-  int n = 0;
-
-  /// The clips that have been a turn this play.
-  Set<String> hechos = {};
-
-  /// The mic's state: "", dead, ready, listening, processing, ok.
-  String est = '';
-
-  /// Where the turn's bubble sits, decided once for the turn: "", "coqui" or "mic".
-  String q = '';
-  HabAttempt? cur;
-  SpeechTurn? rec;
-
-  /// An index into the stub's results.
-  int si = 0;
-
-  /// A turn has used the mic: clips then get a time limit.
-  bool guard = false;
-  List<Map<String, dynamic>> log = [];
-
-  /// The stub's timers.
-  List<int> t = [];
-}
-
-/// One attempt at a turn (juego.js: `C`).
-class HabAttempt {
-  HabAttempt(this.res);
-
-  final Completer<HabResult> res;
-  int? idle;
-  bool listo = false;
-}
-
-/// What an attempt gave (juego.js: `{alts, err, ms}` or `{cancel: 1}`).
-class HabResult {
-  HabResult({this.alts, this.err = '', this.ms = 0, this.cancel = false});
-
-  final List<String>? alts;
-  final String err;
-  final int ms;
-  final bool cancel;
-}
-
-/// The words of a line, split as the old page splits them (juego.js: `partes`).
-typedef Partes = ({String? cap, String? quien, String? bub, String all});
 
 /// The one camera move in progress (juego.js: `camA`).
 class _CamMove {
@@ -488,144 +353,20 @@ class StoryRunner implements SceneHost {
   /// Where the mic button is, in the stage's pixels, when the screen knows (a turn's bubble that sits above it).
   MicAnchor? micAnchor;
 
+  /// The line [muestra] showed last.
+  String? _shownLine;
+
   // ---------- starting ----------
 
-  // juego.js: arranca (after the story is fetched and its scene loaded)
   /// Gets the story ready to be played: the scene's views, the progress dashes, the tick, and the voice, which loads while
   /// the start disc is shown ([run] waits for it and for the sound to be open, 6 s at most). Call once, before [start].
-  Future<void> init() async {
-    if (spaces == null) {
-      final camOver = S['cam'];
-      _cams = {for (final e in E.CAM.entries) e.key: List<num>.of(e.value)};
-      if (camOver is Map) {
-        camOver.forEach((k, v) {
-          _cams[k as String] = List<num>.of(
-            E.remap([for (final n in v as List) n as num]),
-          );
-        });
-      }
-    }
-    view.dots = S['dots'] != null && S['dots'] != 0
-        ? (S['dots'] as num).toInt()
-        : 5;
-    view.dotsLit = 0;
-    fresh();
-    voiceReady = loadVoice();
-    timers.setInterval(_loop, TICK);
-    draw();
-  }
+  Future<void> init() => _init();
 
-  void _loadMemory() {
-    try {
-      final u = memory.read('ult');
-      ULT = u == null || u.isEmpty
-          ? {}
-          : Map<String, dynamic>.of(
-              (jsonDecode(u) as Map).cast<String, dynamic>(),
-            );
-      final m = memory.read('mem');
-      MEM = m == null || m.isEmpty
-          ? {}
-          : Map<String, dynamic>.of(
-              (jsonDecode(m) as Map).cast<String, dynamic>(),
-            );
-    } catch (_) {
-      // juego.js: `try{...}catch(e){}`
-    }
-  }
-
-  void _saveMemory(String key, Map<String, dynamic> value) {
-    try {
-      unawaited(memory.write(key, jsonEncode(value)).catchError((Object _) {}));
-    } catch (_) {
-      // juego.js: `try{localStorage.setItem(...)}catch(e){}`
-    }
-  }
-
-  // juego.js: loadVoice
   /// Reads the story's lines and gets their recordings ready. [VOICE] is true when every line has one.
-  Future<void> loadVoice() async {
-    LINES = Map<String, dynamic>.of(
-      (S['clips'] as Map?)?.cast<String, dynamic>() ?? const {},
-    );
-    try {
-      final ahoraTu = course.fixedClip('story_your_turn');
-      final info = course.clip(ahoraTu);
-      // a story with speaking turns can say "Ahora tú." even when it does not list the clip
-      if (info != null &&
-          !LINES.containsKey(ahoraTu) &&
-          LINES.values.any((c) => c is Map && jsTruthy(c['tu_turno']))) {
-        LINES = {
-          ...LINES,
-          ahoraTu: {'who': info.who, 'text': info.text},
-        };
-      }
-      final ids = LINES.keys.toList();
-      final failed = (await clips.preload(ids)).toSet();
-      for (final id in ids) {
-        if (!failed.contains(id) && course.clip(id) != null) _have.add(id);
-      }
-      VOICE = ids.every(_have.contains);
-      await _refreshSpeech();
-    } catch (_) {
-      // juego.js: `try{...}catch(e){}`: no voice, the lines are timed
-    }
-  }
+  Future<void> loadVoice() => _loadVoice();
 
-  Future<void> _refreshSpeech() async {
-    try {
-      _speechOk = await speech.available();
-    } catch (_) {
-      _speechOk = false;
-    }
-  }
-
-  // juego.js: fresh
   @override
-  void fresh() {
-    final f = startFrog?.call();
-    final base = <String, dynamic>{
-      'cq': <String, dynamic>{
-        'x': f?.x ?? 150,
-        'y': f?.y ?? 178,
-        's': f?.scale ?? 1,
-        'dy': 0,
-        'al': 1,
-        'vis': 1,
-        'bub': null,
-      },
-      'spot': null,
-      'twinkle': null,
-      'glow': null,
-      'fx': <dynamic>[],
-      'heart': 0,
-      'lost': 0,
-      'resp': null,
-    };
-    W = {...base, ...E.fresh(S)};
-    final s = spaces;
-    if (s == null) {
-      cam = List<num>.of(_cams['wide']!);
-    } else {
-      final v = _view = _startView(s);
-      W['space'] = v.space;
-      cam = _camOf(v);
-    }
-    _camA = null;
-    pending = null;
-    V = {};
-    ronda.clear();
-    _lastLineClip = null;
-    _lastSpeaker = '';
-    _lastLine = '';
-    _turnReplayClip = null;
-    view.touchFeedback = null;
-    LOG = [];
-    for (final k in MEM.keys) {
-      V['mem_$k'] = MEM[k];
-    }
-    options.mem.forEach((k, v) => V['mem_$k'] = v);
-  }
+  void fresh() => _fresh();
 
   /// The time, in ms (juego.js: `performance.now()`).
   int now() => timers.now;
@@ -713,357 +454,43 @@ class StoryRunner implements SceneHost {
 
   // ---------- sound ----------
 
-  // juego.js: tone
   @override
-  void tone(num f0, num at, num dur, [String? type, num? vol, num? f1]) {
-    obs.tone(['tone', f0, at, dur, type, vol, f1]);
-    clips.tone(
-      f0.toDouble(),
-      at: at.toDouble(),
-      dur: dur.toDouble(),
-      wave: type == null || type.isEmpty ? 'square' : type,
-      vol: vol == null || vol == 0 ? .05 : vol.toDouble(),
-      toHz: f1 == null || f1 == 0 ? null : f1.toDouble(),
-    );
-  }
+  void tone(num f0, num at, num dur, [String? type, num? vol, num? f1]) =>
+      _tone(f0, at, dur, type, vol, f1);
 
   /// The sound button (juego.js: `#snd` click).
-  void toggleMute() {
-    clips.muted = !clips.muted;
-    view.muted = clips.muted;
-    view.changed();
-  }
+  void toggleMute() => _toggleMute();
 
   /// The Noche TXT captions toggle pill in the story header.
-  void toggleTxt() {
-    if (_txt == TxtMode.no) {
-      _txt = _lastOnTxt;
-      if (view.speakingNow &&
-          _lastLineClip != null &&
-          !SINLETRAS &&
-          _txt == TxtMode.con) {
-        muestra(_lastLineClip!);
-      }
-    } else {
-      _lastOnTxt = _txt;
-      _txt = TxtMode.no;
-      timers.clear(_capT);
-      if (!MBUB) timers.clear(_bubT);
-      view.captionOn = false;
-      if (!MBUB) {
-        view.bubbleOn = false;
-        BUBQ = null;
-        view.bubbleWho = null;
-      }
-    }
-    view.txtOn = txtOn;
-    view.changed();
-  }
+  void toggleTxt() => _toggleTxt();
 
   /// Whether the "hear it again" control can replay a clip right now.
-  bool get canHearAgain {
-    if (!running || view.speakingNow || _habOcupado() || HAB.est == 'ok') {
-      return false;
-    }
-    return _replayClipId() != null;
-  }
-
-  String? _replayClipId() {
-    final c = _turnReplayClip;
-    if (c != null && c.isNotEmpty) return c;
-    final pLine = pendingNow?.line;
-    if (pLine != null && pLine.isNotEmpty) return pLine;
-    final last = _lastLineClip;
-    if (last != null && last.isNotEmpty) return last;
-    return null;
-  }
+  bool get canHearAgain => _canHearAgain();
 
   /// Replays the current prompt/question clip when the learner taps "hear it again".
-  void hearAgain() {
-    if (!canHearAgain) return;
-    final id = _replayClipId();
-    if (id == null) return;
-    view.replayCount++;
-    view.micMissed = false;
-    view.changed();
-    if (VOICE && _has(id)) {
-      unawaited(playClip(id));
-    } else if (LINES[id] != null) {
-      unawaited(say(id, 0).catchError((Object _) {}));
-    }
-  }
+  void hearAgain() => _hearAgain();
 
-  void _emitTouchFeedback(TouchFeedbackKind kind, String thing) {
-    if (!_cardsInBand && _isAnswerCard(thing)) {
-      view.touchFeedback = TouchFeedback(
-        seq: ++_touchSeq,
-        kind: kind,
-        thing: thing,
-        box: const [],
-      );
-      view.changed();
-      return;
-    }
-    final box = respBox(thing) ?? _signs.hintBoxOf(thing) ?? bx(thing);
-    if (box.length < 4) return;
-    view.touchFeedback = TouchFeedback(
-      seq: ++_touchSeq,
-      kind: kind,
-      thing: thing,
-      box: List<num>.unmodifiable(box),
-    );
-    view.changed();
-  }
-
-  void _syncSpeakingNow() {
-    final nowSpeaking = speaking > 0 || _untimedSpeaking > 0;
-    if (view.speakingNow != nowSpeaking) {
-      view.speakingNow = nowSpeaking;
-      view.changed();
-    }
-  }
-
-  String? _yourTurnClipId() {
-    try {
-      return course.fixedClip('story_your_turn');
-    } catch (_) {
-      return null;
-    }
-  }
-
-  String _clipText(String id) {
-    final cl = LINES[id];
-    if (cl is Map && cl['text'] is String) return (cl['text'] as String).trim();
-    return course.clip(id)?.text.trim() ?? '';
-  }
-
-  ({String speaker, String line}) _speakerAndLine(String id) {
-    final cl = LINES[id];
-    if (cl is! Map) return (speaker: '', line: '');
-    final rawText = cl['text'] is String ? (cl['text'] as String).trim() : '';
-    final explicitSpeaker = cl['speaker'] is String
-        ? (cl['speaker'] as String).trim()
-        : '';
-    if (explicitSpeaker.isNotEmpty) {
-      return (speaker: explicitSpeaker, line: rawText);
-    }
-    final habla = cl['habla'];
-    if (jsTruthy(habla)) {
-      final i = rawText.indexOf(': ');
-      if (i > 0) {
-        return (
-          speaker: rawText.substring(0, i).trim(),
-          line: rawText.substring(i + 2).trim(),
-        );
-      }
-    }
-    return (speaker: '', line: rawText);
-  }
-
-  String _promptPrefixFor(String id) {
-    final cl = LINES[id];
-    if (cl is Map && cl['prompt'] is String) {
-      final p = (cl['prompt'] as String).trim();
-      if (p.isNotEmpty) return '$p ';
-    }
-    final ytId = _yourTurnClipId();
-    if (ytId != null) {
-      var yt = _clipText(ytId);
-      while (yt.endsWith('.') || yt.endsWith(':')) {
-        yt = yt.substring(0, yt.length - 1).trimRight();
-      }
-      if (yt.isNotEmpty) return '$yt: ';
-    }
-    return '';
-  }
-
-  void _recordSpokenClip(String id) {
-    if (SINLETRAS) return;
-    final sl = _speakerAndLine(id);
-    final changed = view.speaker != sl.speaker;
-    view.speaker = sl.speaker;
-    final ytId = _yourTurnClipId();
-    if (id != ytId && (sl.line.isNotEmpty || sl.speaker.isNotEmpty)) {
-      _lastLineClip = id;
-      _lastSpeaker = sl.speaker;
-      _lastLine = sl.line;
-    }
-    if (changed) view.changed();
-  }
-
-  // juego.js: words
-  int _words(String id) {
-    final cl = LINES[id];
-    var t = cl is Map ? cl['text'] : null;
-    if (t is! String || t.isEmpty) t = 'x x';
-    return t.split(RegExp(r'\s+')).length;
-  }
-
-  bool _has(String id) => _have.contains(id);
-
-  // juego.js: dur
   /// How long a line lasts, seconds: its recording's length, or a guess from its words when it has none.
-  double dur(String id) {
-    if (VOICE && _has(id)) {
-      final c = course.clip(id)!;
-      return (c.endMs - c.startMs) / 1000;
-    }
-    return (360 * _words(id) + 300) / 1000;
-  }
+  double dur(String id) => _dur(id);
 
-  // juego.js: playClip
-  Future<bool> playClip(String id) {
-    if (_inSay == 0) {
-      final cl = LINES[id];
-      obs.clip(
-        id,
-        'clip',
-        cl is Map ? cl['who'] as String? : null,
-        cl is Map ? partes(id).quien : null,
-        !(VOICE && _has(id)),
-      );
-    }
-    return _playClip(id);
-  }
+  Future<bool> playClip(String id) => _playClipPublic(id);
 
-  Future<bool> _playClip(String id) {
-    if (!VOICE || !_has(id)) return Future<bool>.value(false);
-    final token = Object(), c = Completer<bool>();
-    speaking++;
-    _syncSpeakingNow();
-    live.add(token);
-    TALK = partes(id).quien;
-    _recordSpokenClip(id);
-    letras(id);
-    var done = false;
-    void end(bool v) {
-      if (done) return;
-      done = true;
-      speaking = math.max(0, speaking - 1);
-      live.remove(token);
-      _ends.remove(token);
-      TALK = null;
-      _syncSpeakingNow();
-      letrasFin(id, v);
-      c.complete(v);
-    }
-
-    _ends[token] = end;
-    // after a speaking turn (iPhone) a clip may never report its end: every clip gets its length + 1 s, so the story
-    // cannot hang
-    Duration? limit;
-    if (HAB.guard) {
-      final i = course.clip(id)!;
-      limit = Duration(milliseconds: i.endMs - i.startMs + 1000);
-    }
-    clips.play(id, limit: limit).then(end, onError: (Object _) => end(false));
-    return c.future;
-  }
-
-  // juego.js: hush
   /// Stops what is playing: each line ends, as not heard to its end.
-  void hush() {
-    final was = live.isNotEmpty;
-    for (final t in List.of(live)) {
-      _ends[t]?.call(false);
-    }
-    if (was) unawaited(clips.stop());
-  }
+  void hush() => _hush();
 
-  // juego.js: say
   @override
-  Future<void> say(String id, [num? gap]) {
-    final cl = LINES[id];
-    obs.clip(
-      id,
-      'say',
-      cl is Map ? cl['who'] as String? : null,
-      cl is Map ? partes(id).quien : null,
-      !(VOICE && _has(id)),
-    );
-    _inSay++;
-    try {
-      return _say(id, gap);
-    } finally {
-      _inSay--;
-    }
-  }
-
-  Future<void> _say(String id, num? gap) async {
-    final my = runId, g = (gap ?? 420) / FAST;
-    if (VOICE && _has(id)) {
-      final ok = await _playClip(id);
-      if (ok) await sleep(g);
-    } else {
-      TALK = partes(id).quien;
-      _untimedSpeaking++;
-      _syncSpeakingNow();
-      _recordSpokenClip(id);
-      letras(id);
-      try {
-        await sleep(dur(id) * 1000 / FAST);
-      } finally {
-        _untimedSpeaking = math.max(0, _untimedSpeaking - 1);
-        TALK = null;
-        _syncSpeakingNow();
-      }
-      letrasFin(id, true);
-      await sleep(g);
-    }
-    if (my != runId) throw const StopSignal();
-  }
+  Future<void> say(String id, [num? gap]) => _sayPublic(id, gap);
 
   // ---------- the words on screen: speech bubbles and captions ----------
 
-  // juego.js: partes
-  Partes partes(String id) {
-    final cl = LINES[id] is Map ? LINES[id] as Map : const {};
-    final text = cl['text'];
-    final t = text is String ? text : '';
-    if (cl['who'] == 'tu') return (cap: null, quien: 'coqui', bub: t, all: t);
-    final habla = cl['habla'];
-    if (jsTruthy(habla)) {
-      final i = t.indexOf(': ');
-      if (i > 0) {
-        return (
-          cap: t.substring(0, i + 1),
-          quien: habla as String,
-          bub: t.substring(i + 2),
-          all: t,
-        );
-      }
-    }
-    return (cap: t, quien: null, bub: null, all: t);
-  }
+  Partes partes(String id) => _partes(id);
 
-  // juego.js: donde
   @override
-  List<num>? donde(String? quien) {
-    if (quien == null || quien.isEmpty) return null;
-    if (quien == 'coqui') {
-      final q = W['cq'] as Map<String, dynamic>;
-      if (!jsTruthy(q['vis'])) return null;
-      final b = frogBox(q);
-      return [
-        b.x + b.w / 2,
-        b.y + jsRound(q['dy'] as num) - (jsTruthy(q['bub']) ? 19 : 1),
-      ];
-    }
-    return E.talkAt(quien, W);
-  }
-
-  /// The line [muestra] showed last.
-  String? _shownLine;
+  List<num>? donde(String? quien) => _donde(quien);
 
   /// The clip id of the line [muestra] showed last, or the active speaking
   /// turn's clip id while [MBUB] is up; null when none has been shown.
-  String? get activeBubbleClipId {
-    if (MBUB && HAB.log.isNotEmpty) {
-      final id = HAB.log.last['id'];
-      if (id is String && id.isNotEmpty) return id;
-    }
-    return _shownLine;
-  }
+  String? get activeBubbleClipId => _activeBubbleClipId();
 
   /// Where the speech bubble stands now (juego.js `placeBub`): beside or above
   /// who speaks, or above the mic button. Null: hidden (including when a words
@@ -1076,38 +503,14 @@ class StoryRunner implements SceneHost {
     required double bh,
     MicAnchor? mic,
     void Function()? onWordsCoverCards,
-  }) {
-    final who = BUBQ;
-    if (who == null) return null;
-    final bandTop = bandTopOn(ch);
-    if (who == 'mic') {
-      return placeAboveMic(mic ?? micAnchor, bw, bandTop: bandTop);
-    }
-    final q = W['cq'] as Map<String, dynamic>;
-    final pl = placeBubble(
-      who: who,
-      cam: cam,
-      cw: cw,
-      ch: ch,
-      bw: bw,
-      bh: bh,
-      frog: frogBox(q),
-      frogDy: q['dy'] as num,
-      at: donde(who),
-      bandTop: bandTop,
-    );
-    // a words bubble that would sit over the answer cards is not drawn: the whole line goes to the caption
-    if (pl != null &&
-        view.bubbleKind == BubbleKind.words &&
-        !MBUB &&
-        bw > 0 &&
-        bh > 0 &&
-        bubbleCoversCards(pl, bw, bh, cw, ch)) {
-      (onWordsCoverCards ?? wordsToCaption)();
-      return null;
-    }
-    return pl;
-  }
+  }) => _placeBubbleFor(
+    cw: cw,
+    ch: ch,
+    bw: bw,
+    bh: bh,
+    mic: mic,
+    onWordsCoverCards: onWordsCoverCards,
+  );
 
   /// Would a bubble of size [bw] by [bh] at [pl], on a stage [cw] by [ch], cover one of the answer cards? False when no
   /// cards are up.
@@ -1121,108 +524,18 @@ class StoryRunner implements SceneHost {
 
   /// The words bubble goes away and the whole line shows in the caption instead (the screen does this when the bubble
   /// would cover the answer cards). Does nothing when no words bubble is up or a turn's bubble is.
-  void wordsToCaption() {
-    if (MBUB ||
-        !view.bubbleOn ||
-        view.bubbleKind != BubbleKind.words ||
-        _shownLine == null) {
-      return;
-    }
-    final p = partes(_shownLine!);
-    view.caption = p.all;
-    view.captionOn = p.all.isNotEmpty;
-    BUBQ = null;
-    view.bubbleOn = false;
-    view.bubbleWho = null;
-    view.bubbleEstate = '';
-    view.changed();
-  }
+  void wordsToCaption() => _wordsToCaption();
 
-  // juego.js: muestra
   @override
-  void muestra(String id) {
-    _shownLine = id;
-    final p = partes(id);
-    var cap = p.cap, bub = p.bub;
-    if (bub != null && bub.isNotEmpty && donde(p.quien) == null) {
-      cap = p.all;
-      bub = null;
-    }
-    timers.clear(_capT);
-    if (!MBUB) timers.clear(_bubT);
-    view.caption = cap ?? '';
-    view.captionOn = cap != null && cap.isNotEmpty;
-    if (MBUB) {
-      view.changed();
-      return;
-    }
-    // while a speaking turn shows its mic bubble, the caption may change but the bubble stays
-    if (bub != null && bub.isNotEmpty) {
-      BUBQ = p.quien;
-      view.bubbleKind = BubbleKind.words;
-      view.bubbleText = bub;
-      view.bubbleOn = true;
-      view.bubbleWho = BUBQ;
-      view.bubbleEstate = '';
-    } else {
-      BUBQ = null;
-      view.bubbleOn = false;
-      view.bubbleWho = null;
-      view.bubbleEstate = '';
-    }
-    view.changed();
-  }
+  void muestra(String id) => _muestra(id);
 
-  // juego.js: borra
-  void borra(num ms) {
-    timers.clear(_capT);
-    timers.clear(_bubT);
-    _capT = timers.setTimeout(() {
-      view.captionOn = false;
-      view.changed();
-    }, ms);
-    _bubT = timers.setTimeout(() {
-      if (MBUB) return;
-      view.bubbleOn = false;
-      BUBQ = null;
-      view.bubbleWho = null;
-      view.changed();
-    }, ms * .7);
-  }
+  void borra(num ms) => _borra(ms);
 
-  // juego.js: letras
-  void letras(String id) {
-    if (TXT == TxtMode.con && !SINLETRAS) muestra(id);
-  }
+  void letras(String id) => _letras(id);
 
-  // juego.js: letrasFin
-  void letrasFin(String id, bool done) {
-    if (TXT == TxtMode.no || SINLETRAS) return;
-    if (TXT == TxtMode.tras) {
-      if (!done) return;
-      muestra(id);
-      final cl = LINES[id] is Map ? LINES[id] as Map : const {};
-      final t = cl['text'] is String ? cl['text'] as String : '';
-      borra(math.max(1800, t.length * 70) / FAST);
-      return;
-    }
-    borra(1700 / FAST);
-  }
+  void letrasFin(String id, bool done) => _letrasFin(id, done);
 
-  // juego.js: callaLetras
-  void callaLetras() {
-    timers.clear(_capT);
-    timers.clear(_bubT);
-    _shownLine = null;
-    view.captionOn = false;
-    view.speaker = '';
-    view.bubbleOn = false;
-    view.bubbleEstate = '';
-    BUBQ = null;
-    view.bubbleWho = null;
-    MBUB = false;
-    view.changed();
-  }
+  void callaLetras() => _callaLetras();
 
   // ---------- the signs ----------
 
@@ -1268,292 +581,41 @@ class StoryRunner implements SceneHost {
     (W['fx'] as List<dynamic>).add(e);
   }
 
-  // ---------- moving things ----------
+  // ---------- moving things, touches, and right-move feedback ----------
 
-  // juego.js: at
   @override
-  bool at(String k) {
-    final s = spaces;
-    if (s == null) return atView(cam, _cams[k]!);
-    final v = s.view(k, inSpace: _here.space);
-    return v.space == _here.space && atView(cam, _camOf(v));
-  }
+  bool at(String k) => _at(k);
 
-  // juego.js: camGo
   @override
-  Future<void> camGo(String k, [int? n]) {
-    if (spaces != null) return _camGoView(k, n);
-    if (at(k)) return Future<void>.value();
-    final m = _camA = _CamMove(CamSlide(from: cam, to: _cams[k]!, f0: F, n: n));
-    return m.done.future;
-  }
+  Future<void> camGo(String k, [int? n]) => _camGo(k, n);
 
-  // a `cam` step of a frame-2 scene (page 26, section 3): to `space.view`, a view of the current space by its bare
-  // name, or an old view name. A change of space shows from the next frame, so the space changes at once, and the
-  // camera with it: a view of one space is never read as a place of another (a step that follows before the next frame
-  // starts from the new view).
-  Future<void> _camGoView(String k, int? n) {
-    final from = _here, v = spaces!.view(k, inSpace: from.space);
-    final to = _camOf(v);
-    if (v.space == from.space && atView(cam, to)) {
-      if (_camA == null) _view = v;
-      return Future<void>.value();
-    }
-    final m = _camA = _CamMove(
-      CamSlide.inFrame(
-        from: cam,
-        to: to,
-        f0: F,
-        frame: _frame,
-        fromSpace: from.space,
-        toSpace: v.space,
-        n: n,
-      ),
-    );
-    _view = v;
-    if (v.space != from.space) {
-      W['space'] = v.space;
-      cam.setAll(0, to);
-    }
-    return m.done.future;
-  }
-
-  // juego.js: hopTo
   @override
-  Future<void> hopTo(num x, num y, int hops, [num? s1]) async {
-    final q = W['cq'] as Map<String, dynamic>,
-        x0 = q['x'] as num,
-        y0 = q['y'] as num,
-        s0 = q['s'] as num;
-    s1 ??= s0;
-    for (var h = 0; h < hops; h++) {
-      SFX.hop();
-      q['s'] = jsRound((s0 + (s1 - s0) * (h + 1) / hops) * 100) / 100;
-      const n = 5;
-      for (var i = 1; i <= n; i++) {
-        final t = (h + i / n) / hops;
-        q['x'] = jsRound(x0 + (x - x0) * t);
-        q['y'] = jsRound(y0 + (y - y0) * t);
-        q['dy'] = -7 * math.sin(math.pi * i / n);
-        await wait(TICK);
-      }
-      q['dy'] = 0;
-      await wait(110);
-    }
-  }
+  Future<void> hopTo(num x, num y, int hops, [num? s1]) =>
+      _hopTo(x, y, hops, s1);
 
-  // juego.js: bounce
   @override
-  void bounce([num? h]) {
-    final q = W['cq'] as Map<String, dynamic>;
-    var i = 0;
-    late final int t;
-    t = timers.setInterval(() {
-      i++;
-      q['dy'] = -(h == null || h == 0 ? 6 : h) * math.sin(math.pi * i / 5);
-      if (i >= 5) {
-        q['dy'] = 0;
-        timers.clear(t);
-      }
-    }, TICK);
-  }
+  void bounce([num? h]) => _bounce(h);
 
-  // juego.js: poke
   /// A touch that is not an answer: it reacts and gets its name. Poking around is free.
   @override
-  void poke(String what, ({int x, int y}) p) {
-    if (what == 'coqui') {
-      bounce(6);
-      final names = S['names'];
-      final nm = names is Map ? names['coqui'] as String? : null;
-      if (nm != null && nm.isNotEmpty && VOICE && _has(nm)) {
-        if (speaking == 0) unawaited(playClip(nm));
-      } else {
-        SFX.coqui();
-      }
-      return;
-    }
-    SFX.blip();
-    fx({
-      't': 'star',
-      'n': 7,
-      'pts': [
-        [p.x - 7, p.y - 4],
-        [p.x + 8, p.y + 2],
-        [p.x, p.y - 10],
-      ],
-    });
-    E.poke(what);
-  }
-
-  // ---------- a touch ----------
+  void poke(String what, ({int x, int y}) p) => _poke(what, p);
 
   /// A touch on the picture at ([x], [y]) in the scene's own pixels (juego.js: `tap`). The screen maps a tap on the
   /// display picture to the scene's picture with `displayToPicture` first.
-  void tap(num x, num y) {
-    bool inb(List<num>? b) =>
-        b != null &&
-        x >= b[0] - 3 &&
-        x < b[0] + b[2] + 3 &&
-        y >= b[1] - 3 &&
-        y < b[1] + b[3] + 3;
-    String? what;
-    final resp = W['resp'];
-    if (resp is List) {
-      // a frame-2 scene's cards in the band have their own, narrower room round them
-      final band = _band;
-      for (final k in resp) {
-        if (band != null
-            ? band.touches(k as String, x, y)
-            : inb(respBox(k as String))) {
-          what = k;
-          break;
-        }
-      }
-    }
-    what ??= E.hit(x, y, W);
-    if (what == null) return;
-    tapThing(what, x, y);
-  }
+  void tap(num x, num y) => _tap(x, y);
 
-  // juego.js: tap (the start of its `if(pn&&!pn.done)` branch)
   /// What a touch on [what] counts as while [pn] is waited for: before the door has a name, the door is the house
   /// (`loose`), and a story may let one thing stand for another (`alias`).
-  String touchedAs(Pending pn, String what) {
-    var w = what;
-    if (pn.loose && (w == 'puerta' || w == 'ventana')) w = 'casa';
-    final al = pn.alias;
-    if (al != null && jsTruthy(al[w])) w = al[w] as String;
-    return w;
-  }
+  String touchedAs(Pending pn, String what) => _touchedAs(pn, what);
 
-  // juego.js: tap, from the hit test on
   /// A touch on a named thing, at ([x], [y]). [tap] finds the thing by the hit test; a player with no screen names it.
-  void tapThing(String what, num x, num y) {
-    final p = (x: jsRound(x), y: jsRound(y));
-    if (_habOcupado() &&
-        !(pending != null &&
-            !pending!.done &&
-            pending!.kind == 'elige' &&
-            pending!.live.contains(what))) {
-      return; // listening or processing a speaking turn: a touch does nothing
-    }
-    final pn = pending;
-    final apodo = W['apodo'];
-    final names = S['names'];
-    String? nm;
-    if (apodo is Map && jsTruthy(apodo[what])) {
-      nm = apodo[what] as String;
-    } else if (names is Map && jsTruthy(names[what])) {
-      nm = names[what] as String;
-    }
-    if (pn != null && !pn.done) {
-      final w = touchedAs(pn, what);
-      if (pn.live.contains(w) && !(pn.lock && !pn.asked)) {
-        pn.done = true;
-        pn.ms = pn.tEnd != null && pn.tEnd != 0
-            ? jsRound((now() - pn.tEnd!) * FAST)
-            : 0;
-        pn.p = p;
-        pn.got = w;
-        hush();
-        pn.res();
-        return;
-      }
-      final resp = W['resp'];
-      if (resp is List && resp.contains(what)) {
-        return; // a bubble that is still speaking
-      }
-      if (pn.voz && what == 'coqui' && pn.asked) {
-        bounce(5);
-        pn.repite(); // touch the frog: the bubbles speak again
-        return;
-      }
-      poke(what, p);
-      if (what == 'coqui') return;
-      if (pn.asked && !pn.turnoOn) {
-        _emitTouchFeedback(TouchFeedbackKind.miss, what);
-      }
-      if (nm != null && speaking == 0 && !pn.busy) {
-        pn.busy = true;
-        // name what was touched, then ask again
-        unawaited(() async {
-          await playClip(nm!);
-          await sleep(300);
-          if (identical(pending, pn) &&
-              !pn.done &&
-              pn.asked &&
-              pn.line != null &&
-              pn.line!.isNotEmpty) {
-            await playClip(pn.line!);
-          }
-          pn.busy = false;
-        }());
-      }
-      return;
-    }
-    if (running) {
-      final busy = speaking;
-      poke(what, p);
-      if (what != 'coqui' && nm != null && busy == 0) unawaited(playClip(nm));
-    }
-  }
+  void tapThing(String what, num x, num y) => _tapThing(what, x, y);
 
-  // ---------- the signal for a right move ----------
+  void senal(String t, ({int x, int y})? p, bool quieto) =>
+      _senal(t, p, quieto);
 
-  // juego.js: senal
-  void senal(String t, ({int x, int y})? p, bool quieto) {
-    if (OIR) {
-      if (!quieto) bounce(4);
-      return;
-    }
-    final isResp = respBox(t) != null || _isAnswerCard(t);
-    List<num> b;
-    if (isResp) {
-      final f = px.frogBox(W['cq'] as Map<String, dynamic>);
-      b = [f.x, f.y, f.w, f.h];
-    } else {
-      b = bx(t);
-    }
-    if (isResp || p == null) {
-      p = (x: jsRound(b[0] + b[2] / 2), y: jsRound(b[1] + b[3] / 2));
-    }
-    final callado = jsTruthy(S['callado']);
-    if (!callado) SFX.right();
-    if (!quieto && !callado) bounce(8);
-    fx({
-      't': 'star',
-      'n': 16,
-      'pts': [
-        [b[0] + 4, b[1] + 2],
-        [b[0] + b[2] - 4, b[1] + 4],
-        [jsRound(b[0] + b[2] / 2), b[1] - 6],
-        [b[0] - 4, jsRound(b[1] + b[3] / 2)],
-        [b[0] + b[2] + 4, jsRound(b[1] + b[3] / 2)],
-        [p.x, p.y - 9],
-      ],
-    });
-  }
-
-  // juego.js: bien
-  // The app plays it only under `StoryOptions.praise`.
   @override
-  Future<void> bien([String? id]) {
-    if (!options.praise || OIR || jsTruthy(S['callado'])) {
-      return Future<void>.value();
-    }
-    return wait(300).then((_) {
-      final own = S['bien'];
-      return say(
-        id != null && id.isNotEmpty
-            ? id
-            : (own is String && own.isNotEmpty
-                  ? own
-                  : course.fixedClip('story_praise')),
-        350,
-      );
-    });
-  }
+  Future<void> bien([String? id]) => _bien(id);
 
   // ---------- the story ----------
 
@@ -1642,103 +704,11 @@ class StoryRunner implements SceneHost {
     return run();
   }
 
-  // juego.js: run
   /// Plays the story from its beginning. Completes when the end screen is up, or at once when the play was left.
-  Future<void> run() async {
-    // a run started while another is under way counts that one's minutes first
-    _addLeftMinutes();
-    _t0 = now();
-    _minutesOwed = true;
-    runId++;
-    final my = runId;
-    hush();
-    habLimpia();
-    HAB.log = [];
-    SFX.calla();
-    callaLetras();
-    fresh();
-    running = true;
-    step(0);
-    view.startShown = false;
-    foot(false, false, false);
-    estado('play');
-    _pantalla('');
-    unawaited(_refreshSpeech());
-    await Future.any<void>([
-      Future.wait<void>([voiceReady, _unlocked]),
-      sleep(6000),
-    ]);
-    if (my != runId) return;
-    try {
-      await pasos(S['beats'] as List<Object?>?);
-      await pasos(S['final'] as List<Object?>?);
-    } on StopSignal {
-      return;
-    }
-    _minutesOwed = false;
-    if (options.recordsProgress) {
-      if (!OIR && !jsTruthy(S['tipo'])) {
-        S['_lost'] = W['lost'];
-        progress.storyFinished(
-          StoryResult(
-            id: S['id'] as String,
-            focusWords: [
-              for (final w in (S['focus_words'] as List?) ?? const [])
-                w as String,
-            ],
-            backAgain: [
-              for (final w in (S['back_again'] as List?) ?? const [])
-                w as String,
-            ],
-            lost: (W['lost'] as num).toInt(),
-            log: LOG,
-          ),
-        );
-      } else {
-        progress.listened(storyId);
-      }
-      progress.addMinutes((now() - _t0) / 6e4);
-    }
-    step(view.dots);
-    await sleep(1200 / FAST);
-    if (my != runId) return;
-    running = false;
-    // juego.js: `!!(S.next&&!OIR)`. One difference, on purpose: a story the course (datos/curso.json) does not name does not
-    // exist for the app (the shell opens no address for it), so a `next` that is not one of the course's stories is no next:
-    // the end screen is the one of a story with no `next` (Map takes the main place). This is how a story file can lead on to
-    // a staged story before the course lists it (coqui/AGENTS.md, "Stories staged by another session").
-    final next = S['next'];
-    final nx =
-        jsTruthy(next) && !OIR && next is String && course.meta(next) != null;
-    estado('end');
-    _pantalla(S['title'] as String?);
-    foot(nx, true, !nx, nx);
-  }
+  Future<void> run() => _run();
 
-  // juego.js: salir
   /// The X: all sound stops. The caller then goes where he came from.
-  void leave() {
-    _addLeftMinutes();
-    runId++;
-    try {
-      hush();
-      SFX.calla();
-    } catch (_) {
-      // juego.js: `try{hush();SFX.calla();}catch(e){}`
-    }
-    habLimpia();
-    view.touchFeedback = null;
-    callaLetras();
-  }
-
-  /// The minutes of a run left before its end count in "minutes listened" too (PAL.minutos), once. On purpose unlike
-  /// juego.js, whose `salir` dropped them. Nothing is added for a run that took no time.
-  void _addLeftMinutes() {
-    if (!_minutesOwed) return;
-    _minutesOwed = false;
-    final m = (now() - _t0) / 6e4;
-    if (options.recordsProgress && m > 0) progress.addMinutes(m);
-  }
+  void leave() => _leave();
 
   // ---------- what a test or a player reads (juego.js: window.Story) ----------
 

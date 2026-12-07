@@ -11,22 +11,28 @@ void main() {
     'lib/src/wording.dart',
     'lib/src/screen/story_bubble.dart',
     'lib/src/screen/story_end.dart',
+    'lib/src/screen/story_frame_layouts.dart',
     'lib/src/screen/story_header.dart',
+    'lib/src/screen/story_lesson_text.dart',
     'lib/src/screen/story_mic.dart',
     'lib/src/screen/story_not_ready.dart',
     'lib/src/screen/story_picture.dart',
     'lib/src/screen/story_screen.dart',
+    'lib/src/screen/story_screen_layouts.dart',
   ];
 
   const motionCheckedFiles = [
     'lib/src/wording.dart',
     'lib/src/screen/story_bubble.dart',
     'lib/src/screen/story_end.dart',
+    'lib/src/screen/story_frame_layouts.dart',
     'lib/src/screen/story_header.dart',
+    'lib/src/screen/story_lesson_text.dart',
     'lib/src/screen/story_mic.dart',
     'lib/src/screen/story_not_ready.dart',
     'lib/src/screen/story_picture.dart',
     'lib/src/screen/story_screen.dart',
+    'lib/src/screen/story_screen_layouts.dart',
   ];
 
   const toolFiles = ['tool/dev_main.dart'];
