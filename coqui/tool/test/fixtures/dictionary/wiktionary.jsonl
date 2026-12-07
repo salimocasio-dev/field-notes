@@ -1,19 +1,20 @@
 {"lang_code":"en","word":"perro","pos":"noun","senses":[{"glosses":["foreign-language entry"]}]}
-{"lang_code":"es","word":"Perro","pos":"noun","senses":[{"glosses":["ignore the earlier gloss"," dog\r\nwith\ta tail "]},{"tags":["masculine"],"glosses":["hound"]}]}
+{"lang_code":"es","word":"perro","pos":"noun","senses":[{"glosses":["ignore the earlier gloss"," dog\r\nwith\ta tail "]},{"tags":["masculine"],"glosses":["hound"]}]}
 {"lang_code":"es","word":"perro","pos":"adj","senses":[{"glosses":["doglike"]},{"glosses":["fourth sense"]}]}
-{"lang_code":"es","word":"ÁRBOL","pos":"noun","senses":[{"glosses":["tree"]}]}
-{"lang_code":"es","word":"NiÑo","pos":"noun","senses":[{"glosses":["child"]}]}
-{"lang_code":"es","word":"NIÑOS","pos":"noun","senses":[{"glosses":["plural of niño"],"form_of":[{"word":"NiÑo"}]}]}
+{"lang_code":"es","word":"árbol","pos":"noun","senses":[{"glosses":["tree"]}]}
+{"lang_code":"es","word":"niño","pos":"noun","senses":[{"glosses":["child"]}]}
+{"lang_code":"es","word":"niños","pos":"noun","senses":[{"glosses":["plural of niño"],"form_of":[{"word":"NiÑo"}]}]}
 {"lang_code":"es","word":"guagua","pos":"noun","senses":[{"glosses":["a trivial thing"]},{"tags":["Canary Islands"],"glosses":["a truck"]}]}
 {"lang_code":"es","word":"guagua","pos":"noun","senses":[{"tags":["Canary-Islands","carIBBEAN"],"glosses":["bus"]},{"raw_tags":["Puerto Rico"],"glosses":["a city bus"]}]}
 {"lang_code":"es","word":"jugo","pos":"noun","senses":[{"tags":["Spain"],"glosses":["far"]},{"tags":["masculine"],"glosses":["general"]}]}
-{"lang_code":"es","word":"Jugo","pos":"noun","tags":["Latin America"],"senses":[{"glosses":["near"]}]}
+{"lang_code":"es","word":"jugo","pos":"noun","tags":["Latin America"],"senses":[{"glosses":["near"]}]}
 {"lang_code":"es","word":"ir","pos":"verb","senses":[{"glosses":["to go"]}]}
 {"lang_code":"es","word":"ser","pos":"verb","senses":[{"glosses":["to be"]}]}
 {"lang_code":"es","word":"tener","pos":"verb","senses":[{"glosses":["to have"]}]}
 {"lang_code":"es","word":"rumbo","pos":"noun","senses":[{"glosses":["direction"]}]}
 {"lang_code":"es","word":"fue","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"Ser"},{"word":"ser"},{"word":"inexistente"}]},{"glosses":["verb form"],"form_of":[{"word":"IR"}]},{"glosses":["synthetic third analysis"],"form_of":[{"word":"rumbo"}]}]}
-{"lang_code":"es","word":"FUE","pos":"verb","senses":[{"glosses":["repeat analysis"],"form_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"fue","pos":"verb","senses":[{"glosses":["repeat analysis"],"form_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"FUE","pos":"verb","senses":[{"glosses":["uppercase analysis: discard me"],"form_of":[{"word":"casa"}]}]}
 {"lang_code":"es","word":"tengo","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"tener"}]}]}
 {"lang_code":"es","word":"como","pos":"adv","senses":[{"glosses":["as"]}]}
 {"lang_code":"es","word":"como","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"comer"},{"word":"COMO"}]}]}
@@ -29,11 +30,47 @@
 {"lang_code":"es","word":"largo","pos":"noun","senses":[{"glosses":["A very long definition has enough short words to wrap near the eighty character limit and continue."]},{"glosses":["short"]}]}
 {"lang_code":"es","word":"pegado","pos":"noun","senses":[{"glosses":["ñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ"]}]}
 {"lang_code":"es","word":"moderado","pos":"adj","senses":[{"tags":["obsolete"],"glosses":["drop"]},{"tags":["archaic"],"glosses":["drop"]},{"tags":["DATED"],"glosses":["drop"]},{"tags":["rare"],"glosses":["drop"]},{"tags":["vulgar"],"glosses":["drop"]},{"tags":["offensive"],"glosses":["drop"]},{"tags":["derogatory"],"glosses":["drop"]},{"raw_tags":["Slur"],"glosses":["drop"]},{"tags":["vulgar"],"glosses":["drop"],"form_of":[{"word":"ser"}]},{"glosses":["moderate"]}]}
-{"lang_code":"es","word":"NOMBRE","pos":"name","senses":[{"glosses":["proper name"]}]}
+{"lang_code":"es","word":"nombre","pos":"name","senses":[{"glosses":["proper name"]}]}
 {"lang_code":"es","word":"signo","pos":"symbol","senses":[{"glosses":["symbol"]}]}
-{"lang_code":"es","word":"a","pos":"character","senses":[{"glosses":["letter"]}]}
+{"lang_code":"es","word":"a","pos":"character","senses":[{"glosses":["the character a"]}]}
 {"lang_code":"es","word":"re-","pos":"prefix","senses":[{"glosses":["prefix"]}]}
 {"lang_code":"es","word":"-ito","pos":"suffix","senses":[{"glosses":["suffix"]}]}
 {"lang_code":"es","word":"de nada","pos":"phrase","senses":[{"glosses":["phrase"]}]}
 {"lang_code":"es","word":"dos\tpalabras","pos":"noun","senses":[{"glosses":["also a phrase"]}]}
 {"lang_code":"es","pos":"noun","senses":[{"glosses":["missing word"]}]}
+{"lang_code":"es","word":"A","pos":"noun","senses":[{"glosses":["bishop"]}]}
+{"lang_code":"es","word":"a","pos":"prep","senses":[{"glosses":["to"]},{"glosses":["by"]}]}
+{"lang_code":"es","word":"Dios","pos":"noun","senses":[{"glosses":["God"]}]}
+{"lang_code":"es","word":"de","pos":"noun","senses":[{"categories":["es:Latin letter names"],"glosses":["the letter D"]}]}
+{"lang_code":"es","word":"de","pos":"prep","senses":[{"glosses":["of"]},{"glosses":["from"]}]}
+{"lang_code":"es","word":"e","pos":"noun","forms":[{"form":"es","tags":["plural"]}],"senses":[{"glosses":["The Name of the LATIN-script Letter E."]}]}
+{"lang_code":"es","word":"e","pos":"conj","senses":[{"glosses":["and"]}]}
+{"lang_code":"es","word":"es","pos":"noun","senses":[{"glosses":["plural of e"],"form_of":[{"word":"e"}]}]}
+{"lang_code":"es","word":"es","pos":"verb","senses":[{"glosses":["third-person singular present of ser"],"form_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"ees","pos":"noun","senses":[{"glosses":["plural analysis"],"form_of":[{"word":"e"},{"word":"casa"}]}]}
+{"lang_code":"es","word":"evar","pos":"conj","senses":[{"glosses":["alternative form of e"],"alt_of":[{"word":"e"}]}]}
+{"lang_code":"es","word":"y","pos":"conj","senses":[{"glosses":["and"]},{"glosses":["and"]},{"glosses":["plus, and"]},{"glosses":["well"]},{"glosses":["what about"]}]}
+{"lang_code":"es","word":"y","pos":"conj","raw_tags":["Puerto Rico"],"senses":[{"glosses":["plus, and"]}]}
+{"lang_code":"es","word":"mi","pos":"det","senses":[{"tags":["apocopic"],"glosses":["apocopic form of mío, my"],"alt_of":[{"word":"mío"}]}]}
+{"lang_code":"es","word":"mío","pos":"pron","senses":[{"glosses":["mine"]}]}
+{"lang_code":"es","word":"mi","pos":"noun","forms":[{"form":"míes"}],"senses":[{"glosses":["mu; THE GREEK LETTER Μ"]}]}
+{"lang_code":"es","word":"mi","pos":"noun","forms":[{"form":"mis"}],"senses":[{"glosses":["mi (solfège)"]}]}
+{"lang_code":"es","word":"míes","pos":"noun","senses":[{"glosses":["plural of mi"],"form_of":[{"word":"mi"}]}]}
+{"lang_code":"es","word":"mis","pos":"noun","senses":[{"glosses":["plural of mi"],"form_of":[{"word":"Mi"}]}]}
+{"lang_code":"es","word":"me","pos":"pron","senses":[{"glosses":["do not keep this: wrong","accusative of yo:\t me "],"form_of":[{"word":"YO"}]},{"glosses":["a direct object"]},{"glosses":["dative of yo: me"],"form_of":[{"word":"yo"}]}]}
+{"lang_code":"es","word":"yo","pos":"pron","senses":[{"glosses":["I"]}]}
+{"lang_code":"es","word":"su","pos":"det","senses":[{"raw_tags":[" APOCOPIC "],"glosses":["apocopic form of suyo; his, her"],"alt_of":[{"word":"suyo"}]},{"tags":["apocopic"],"glosses":["apocopic form, whichever; this follows"],"alt_of":[{"word":"suyo"}]},{"tags":["apocopic"],"glosses":["metadata, ignore; ignore: their: formal"],"alt_of":[{"word":"suyo"}]}]}
+{"lang_code":"es","word":"suyo","pos":"pron","senses":[{"glosses":["his"]}]}
+{"lang_code":"es","word":"nos","pos":"pron","senses":[{"glosses":["accusative of nosotros: us"],"form_of":[{"word":"nosotros"}]}]}
+{"lang_code":"es","word":"nosotros","pos":"pron","senses":[{"glosses":["we"]}]}
+{"lang_code":"es","word":"os","pos":"pron","senses":[{"glosses":["accusative:   "],"form_of":[{"word":"yo"}]},{"glosses":["non-apocopic form, discard this"],"alt_of":[{"word":"yo"}]}]}
+{"lang_code":"es","word":"entradaetiqueta","pos":"noun","tags":["Letter"],"senses":[{"glosses":["entry tags"]}]}
+{"lang_code":"es","word":"entradaraw","pos":"noun","raw_tags":["LETTER"],"senses":[{"glosses":["entry raw tags"]}]}
+{"lang_code":"es","word":"sentidoetiqueta","pos":"noun","senses":[{"tags":["letter"],"glosses":["sense tags"]}]}
+{"lang_code":"es","word":"sentidoraw","pos":"noun","senses":[{"raw_tags":["letter"],"glosses":["sense raw tags: discarded even with a link"],"alt_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"greca","pos":"noun","senses":[{"glosses":["A name of the GREEK script letter Z."]}]}
+{"lang_code":"es","word":"beta","pos":"noun","senses":[{"glosses":["Greek Letter beta"]},{"glosses":["subject"]}]}
+{"lang_code":"es","word":"betas","pos":"noun","senses":[{"glosses":["plural of beta"],"form_of":[{"word":"beta"}]}]}
+{"lang_code":"es","word":"sábado","pos":"noun","forms":[{"form":"sábados"}],"senses":[{"glosses":["The LETTER S in the Spanish Spelling Alphabet"]}]}
+{"lang_code":"es","word":"sábado","pos":"noun","forms":[{"form":"sábados"}],"senses":[{"glosses":["Saturday"]}]}
+{"lang_code":"es","word":"sábados","pos":"noun","senses":[{"glosses":["plural of sábado"],"form_of":[{"word":"sábado"}]}]}

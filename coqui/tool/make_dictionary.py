@@ -28,6 +28,13 @@ OTHER_REGIONS = {
     "uruguay", "paraguay", "rioplatense", "us", "philippines", "equatorial-guinea",
 }
 FIELD_BREAK = re.compile(r"\r\n|[\t\n\r\v\f\x85\u2028\u2029]")
+LETTER_GLOSS = re.compile(
+    r"name of the (?:latin|greek)[- ]script letter|\bthe greek letter\b|"
+    r"^greek letter\b|\bletter \S+ in the spanish spelling alphabet",
+    re.IGNORECASE,
+)
+FORBIDDEN_MEANING = re.compile(r"script letter|greek letter|spelling alphabet", re.IGNORECASE)
+APOCOPIC_SEPARATOR = re.compile(r"[,;] ")
 SOURCES = Path(__file__).with_name("dictionary_sources.json")
 
 
@@ -57,30 +64,53 @@ def read_tags(record):
     }
 
 
+def is_letter_sense(sense, tags, gloss):
+    return (
+        "letter" in tags
+        or any(category.lower().endswith("letter names") for category in sense.get("categories") or ())
+        or LETTER_GLOSS.search(gloss) is not None
+    )
+
+
+def form_meaning(gloss, tags):
+    _, separator, meaning = gloss.partition(": ")
+    if separator:
+        return meaning.strip()
+    if "apocopic" in tags:
+        parts = APOCOPIC_SEPARATOR.split(gloss, maxsplit=1)
+        if len(parts) == 2:
+            return parts[1].strip()
+    return ""
+
+
 def read_wiktionary(path, counts):
     senses_by_word = {}
-    links = defaultdict(set)
+    candidates = defaultdict(set)
+    letter_forms = defaultdict(set)
+    lexical_forms = defaultdict(set)
     with gzip.open(path, "rt", encoding="utf-8") as source:
         for line in source:
             if line.isspace():
                 continue
             entry = json.loads(line)
-            if entry.get("lang_code") != "es" or entry.get("pos") in DROPPED_POS:
+            pos = entry.get("pos")
+            if entry.get("lang_code") != "es" or pos in DROPPED_POS:
                 continue
-            word = word_key(entry.get("word"))
-            if word is None:
+            spelling = entry.get("word")
+            word = word_key(spelling)
+            if word is None or word != spelling:
                 continue
 
             entry_tags = read_tags(entry)
+            has_letter = has_meaning = False
             for sense in entry.get("senses", ()):
                 tags = entry_tags | read_tags(sense)
-                if tags & DROPPED_TAGS:
-                    continue
                 glosses = sense.get("glosses")
-                if not glosses:
+                gloss = FIELD_BREAK.sub(" ", glosses[-1]).strip() if glosses else ""
+                if is_letter_sense(sense, tags, gloss):
+                    has_letter = True
                     continue
-                gloss = FIELD_BREAK.sub(" ", glosses[-1]).strip()
-                if not gloss:
+                if not gloss or tags & DROPPED_TAGS:
                     continue
 
                 references = (sense.get("form_of") or []) + (sense.get("alt_of") or [])
@@ -89,9 +119,12 @@ def read_wiktionary(path, counts):
                         for reference in references:
                             target = word_key(reference.get("word"))
                             if target is not None and target != word:
-                                links[word].add(target)
-                    continue
+                                candidates[word].add((target, pos))
+                    gloss = form_meaning(gloss, tags)
+                    if not gloss:
+                        continue
 
+                has_meaning = True
                 if tags & NEAR_REGIONS:
                     region = 0
                 elif tags & OTHER_REGIONS:
@@ -99,13 +132,36 @@ def read_wiktionary(path, counts):
                 else:
                     region = 1
                 group = senses_by_word.setdefault(word, ([], [], []))[region]
-                if len(group) < MAX_SENSES:
+                if len(group) < MAX_SENSES and gloss not in group:
                     group.append(gloss)
+
+            if has_letter or has_meaning:
+                # Entry-level inventories can distinguish readings in separate entries.
+                # A shared inventory within one entry supports both readings.
+                listed_forms = {
+                    form for record in entry.get("forms") or ()
+                    if (form := word_key(record.get("form"))) in counts
+                }
+                if has_letter:
+                    letter_forms[word, pos].update(listed_forms)
+                if has_meaning:
+                    lexical_forms[word, pos].update(listed_forms)
+
+    links = defaultdict(set)
+    for form, targets in candidates.items():
+        for target, pos in targets:
+            key = (target, pos)
+            if key in letter_forms and (
+                key not in lexical_forms
+                or (form in letter_forms[key] and form not in lexical_forms[key])
+            ):
+                continue
+            links[form].add(target)
     return senses_by_word, links
 
 
 def shorten(senses):
-    senses = senses[:MAX_SENSES]
+    senses = list(islice(dict.fromkeys(senses), MAX_SENSES))
     while len(senses) > 1 and len("; ".join(senses)) > MAX_MEANING_LENGTH:
         senses.pop()
     if len(senses[0]) > MAX_MEANING_LENGTH:
@@ -174,6 +230,19 @@ def validate(headwords, forms, data):
         raise ValueError("fue must point to ir and ser")
     if "guagua" in headwords and "bus" not in headwords["guagua"][0].lower():
         raise ValueError("guagua must start with a sense containing 'bus'")
+    for word, start in (("de", "of"), ("a", "to")):
+        if not re.match(rf"{start}\b", "; ".join(headwords.get(word, ())), re.IGNORECASE):
+            raise ValueError(f"{word} must start with '{start}'")
+    for word, meaning in (("mi", "my"), ("me", "me"), ("casa", "house")):
+        if not re.search(rf"\b{meaning}\b", "; ".join(headwords.get(word, ())), re.IGNORECASE):
+            raise ValueError(f"{word} must have a meaning containing '{meaning}'")
+    if forms.get("es") != ["ser"]:
+        raise ValueError("es must point to ser only")
+    if not (y_senses := headwords.get("y")) or len(y_senses) != len(set(y_senses)):
+        raise ValueError("y must have a meaning without repeated senses")
+    for word, senses in headwords.items():
+        if any(FORBIDDEN_MEANING.search(sense) for sense in senses):
+            raise ValueError(f"{word} has a meaning containing a forbidden letter phrase")
     if len(headwords) > MAX_HEADWORDS:
         raise ValueError(f"{len(headwords)} headwords exceed the {MAX_HEADWORDS} headword limit")
     if len(data) > MAX_BYTES:

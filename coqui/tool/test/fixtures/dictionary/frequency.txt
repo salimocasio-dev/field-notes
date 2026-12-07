@@ -4,7 +4,7 @@ tengo 200
 como 100
 perro 80
 ser 70
-ir 70
+ir 72
 niño 65
 comer 50
 tener 40
@@ -18,3 +18,16 @@ rumbo 15
 moderado 12
 vacío 11
 suelto 3
+Dios 1
+es 2
+ees 2
+evar 2
+mi 1
+me 1
+su 1
+os 1
+mis 1
+míes 1
+betas 1
+sábados 1
+sentidoraw 1
