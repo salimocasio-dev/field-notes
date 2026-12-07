@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:feature_town/src/quests/town_porch_script.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/play/porch_room_script.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
@@ -16,25 +16,21 @@ import 'town_shots_support.dart';
 /// Counts what the controller asks of its screen.
 class _Log {
   var reduceMotion = false;
-  var locked = true;
-  String? gatedId;
+  String? scriptDoorId;
   int acks = 0;
   int acts = 0;
   int entered = 0;
-  int opened = 0;
-  final blocked = <bool>[];
+  final reached = <bool>[];
   final props = <String>[];
   int npcs = 0;
   int drinks = 0;
   int floors = 0;
-  final order = <String>[];
 
   RoomActorsHost host() => RoomActorsHost(
     reduceMotion: () => reduceMotion,
     canOpenMap: () => true,
     timeBlock: () => TownTimeBlock.morning,
-    gatedDoorwayId: () => gatedId,
-    gatedDoorUnlocked: () => !locked,
+    isScriptDoorway: (id) => id == scriptDoorId,
     onTapAck: () => acks++,
     onScriptAct: (_) => acts++,
     onPropTap: (id, item) => props.add(id),
@@ -44,15 +40,8 @@ class _Log {
       floors++;
       walk();
     },
-    onGatedDoorBlocked: (door, {required react}) => blocked.add(react),
-    onGatedDoorOpened: (_) {
-      opened++;
-      order.add('opened');
-    },
-    onEnterDoorway: (_) {
-      entered++;
-      order.add('entered');
-    },
+    onScriptDoorReached: (door, {required react}) => reached.add(react),
+    onEnterDoorway: (_) => entered++,
   );
 }
 
@@ -60,10 +49,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late TownRoomVisualBundle bundle;
-  const binding = TownRoomTouchBinding(
-    kind: TownRoomTouchKind.thing,
-    targetId: 'thing',
-  );
+  const target = RoomTarget(RoomTargetKind.prop, 'thing');
 
   setUpAll(() {
     final content = TownShotContent.load('es');
@@ -93,13 +79,13 @@ void main() {
     ctrl.playerX = spawn.x;
     ctrl.playerY = spawn.y;
     far = bundle.runtime.clampToWalkable(
-      familyHouseFront3dSpec.safeSpots[TownPorchScript.mamaFlowersSpotId]!.x,
-      familyHouseFront3dSpec.safeSpots[TownPorchScript.mamaFlowersSpotId]!.y,
+      familyHouseFront3dSpec.safeSpots[PorchRoomScript.mamaFlowersSpotId]!.x,
+      familyHouseFront3dSpec.safeSpots[PorchRoomScript.mamaFlowersSpotId]!.y,
     );
   });
 
   RoomTap scriptTap([TownPoint? at]) =>
-      RoomTapScript('ta_test', binding, null, at ?? far);
+      RoomTapScript('ta_test', target, null, at ?? far);
 
   /// Ticks until the kid has stopped, at most [max] frames.
   int walkToEnd({int max = 400}) {
@@ -131,7 +117,7 @@ void main() {
     });
 
     test('a seat tap is held the same way', () {
-      final seat = RoomTapSeat('ta_seat', binding, null, far);
+      final seat = RoomTapSeat('ta_seat', target, null, far);
       ctrl.dispatch(seat, bundle);
       expect(log.acts, 0);
       expect(log.acks, 1);
@@ -257,47 +243,37 @@ void main() {
       expect(log.acks, 0);
     });
 
-    test('a locked gated door reacts on arrival, once', () {
-      log.gatedId = door.id;
+    test('a script doorway asks the script on arrival, once', () {
+      log.scriptDoorId = door.id;
       ctrl.dispatch(RoomTapDoor(door), bundle);
-      expect(log.blocked, isEmpty);
+      expect(log.reached, isEmpty);
       expect(log.acks, 1);
+      expect(ctrl.pendingDoorway, isNull);
       walkToEnd();
       for (var i = 0; i < 5; i++) {
         ctrl.tick(bundle);
       }
-      expect(log.blocked, [true]);
+      expect(log.reached, [true]);
       expect(log.entered, 0);
     });
 
-    test('a locked gated door with reduce motion reacts at once', () {
-      log.gatedId = door.id;
+    test('a script doorway with reduce motion asks at once', () {
+      log.scriptDoorId = door.id;
       log.reduceMotion = true;
       ctrl.dispatch(RoomTapDoor(door), bundle);
-      expect(log.blocked, [true]);
+      expect(log.reached, [true]);
       expect(log.acks, 0);
+      expect(log.entered, 0);
     });
 
-    test('an open gated door opens, then goes through, on arrival', () {
-      log.gatedId = door.id;
-      log.locked = false;
-      ctrl.dispatch(RoomTapDoor(door), bundle);
-      expect(log.opened, 0);
-      walkToEnd();
-      for (var i = 0; i < 3; i++) {
-        ctrl.tick(bundle);
-      }
-      expect(log.order, ['opened', 'entered']);
-    });
-
-    test('walking into a locked gated door by the floor reacts quietly', () {
-      log.gatedId = door.id;
+    test('walking into a script doorway by the floor asks quietly', () {
+      log.scriptDoorId = door.id;
       final threshold = bundle.doorwayThresholdPoint(door);
       ctrl.dispatch(RoomTapFloor(threshold), bundle);
-      for (var i = 0; i < 400 && log.blocked.isEmpty; i++) {
+      for (var i = 0; i < 400 && log.reached.isEmpty; i++) {
         ctrl.tick(bundle);
       }
-      expect(log.blocked, [false]);
+      expect(log.reached, [false]);
       expect(log.entered, 0);
     });
   });

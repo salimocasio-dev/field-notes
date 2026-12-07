@@ -295,6 +295,28 @@ void main() {
     expect(rig.met, isEmpty);
   });
 
+  test('an arrival line marks no words, a quest line keeps its own', () {
+    final rig = _Rig(
+      _Probe(),
+      FakeTownPack(
+        dialogueRules: [
+          _rule('hello', const {
+            'quest': 'arrival',
+            'provesWords': ['word_a'],
+          }),
+          _rule('task', const {
+            'quest': 'some_quest',
+            'provesWords': ['word_b'],
+          }),
+        ],
+      ),
+    );
+    final hello = rig.run((c) => c.say('hello')).single;
+    expect(hello.clipId, 'clip_hello');
+    expect(hello.provesWordIds, isEmpty);
+    expect(rig.run((c) => c.say('task')).single.provesWordIds, ['word_b']);
+  });
+
   test('a direct tap is never silent, however often it is repeated', () {
     final rig = _Rig(_P(), pack);
     for (var i = 0; i < 3; i++) {
@@ -366,6 +388,42 @@ void main() {
     rig.run((c) => c.done('probe_quest'));
     expect(rig.met, ['word_a', 'word_b']);
     expect(rig.cards.map((q) => q.id), ['probe_quest']);
+  });
+
+  test('a door opens only after everything else the call did', () {
+    final order = <String>[];
+    final script = _Probe();
+    final host = RoomScriptHost(
+      script: script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng()),
+      worldFlags: const {},
+      onLines: (_) => order.add('lines'),
+      onPersist: (_) => order.add('persist'),
+      markWordMet: (_) => order.add('word'),
+      onQuestDone: (_) => order.add('quest'),
+      onEnterDoor: (id) => order.add('door:$id'),
+    )..addListener(() => order.add('notify'));
+    script.act = (c) {
+      c.enterDoor('some_door');
+      c.sayWord('item_water');
+      c.done('probe_quest');
+    };
+    host.tapDoor('some_door');
+    expect(order, [
+      'lines',
+      'word',
+      'word',
+      'quest',
+      'persist',
+      'notify',
+      'door:some_door',
+    ]);
+    // The door is not remembered for the next call.
+    order.clear();
+    script.act = null;
+    host.idle();
+    expect(order, ['persist', 'notify']);
   });
 
   test('doors are forwarded, and a prompt is null until one exists', () async {

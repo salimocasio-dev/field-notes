@@ -514,6 +514,19 @@ void main() {
       expect(c.take(), ['word:item_table']);
     });
 
+    test('a caught take leaves the bottle in the hand', () {
+      _thirst(s, c);
+      expect(s.onTapProp(c, _P.waterBottleId), isTrue);
+      c.take();
+      final before = s.save();
+      expect(s.onTapProp(c, _P.mamaJuiceId), isFalse);
+      expect(c.take(), ['mama:mama_catches_alert']);
+      expect(s.heldItem!.id, _P.waterBottleId);
+      expect(s.propStates[_P.mamaJuiceId], 'juice');
+      // Only the standing up that every tap does may differ.
+      expect(s.save(), {...before, 'kidSeat': null});
+    });
+
     test('a saved room comes back the same', () {
       _thirst(s, c);
       s.onTapProp(c, _P.shuttersFixtureId);

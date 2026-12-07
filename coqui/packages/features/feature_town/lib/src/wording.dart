@@ -256,6 +256,11 @@ abstract final class TownWording {
   static const String questCardActiveLabel = 'Active';
   static String questCardDoneSemantic(String label) => '$label, done';
 
+  /// The active quest pill: the quest sentence and the steps met.
+  static String questPillLabel(String sentence, int done, int total) =>
+      '$sentence $done/$total';
+  static String questPillSemantic(String label) => '$questSheetButton: $label';
+
   // Room-play held action pill
   static const String drinkActionButton = 'Drink';
   static const String drinkActionSemantic = 'Drink';

@@ -4,10 +4,8 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/quests/town_quest_sheet.dart';
-import 'package:feature_town/src/quests/town_room_play_controller.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
-import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -86,65 +84,37 @@ void _assertZeroRedInTree(WidgetTester tester) {
 
 void main() {
   group('TownQuestButton & TownQuestSheet', () {
-    test(
-      'fromController respects reveal gating and clamps iconItemIds to 2',
-      () {
-        final pack = FakeTownPack(
-          signs: const {
-            'q1_key': 'Riega la planta.',
-            'q2_key': 'Cierra la ventana. ¡Adiós, Abuela!',
-          },
-        );
-        final script = TownRoomPlayScript(
-          roomId: 'room_1',
-          things: const [
-            TownRoomThingSpec(
-              id: 'bottle',
-              itemId: 'item_bottle',
-              initialSurfaceId: 'table',
-            ),
-          ],
-          surfaces: const [
-            TownRoomSurfaceSpec(id: 'table', itemId: 'item_table'),
-          ],
-          quests: [
-            TownRoomQuest(
-              id: 'q1',
-              labelKey: 'q1_key',
-              iconItemIds: const ['item_bottle', 'item_plant', 'item_extra'],
-              doneWhen: const TownStateCondition.thingHeld('bottle'),
-            ),
-            TownRoomQuest(
-              id: 'q2',
-              labelKey: 'q2_key',
-              iconItemIds: const ['item_window', 'item_abuela'],
-              revealWhen: const TownStateCondition.questDone('q1'),
-              doneWhen: const TownStateCondition.flag('never'),
-            ),
-          ],
-        );
-
-        final ctrl = TownRoomPlayController(
-          script: script,
-          pack: pack,
-          lineDeck: TownA1LineDeck(rng: FakeRng(1)),
-        );
-        ctrl.enterRoom();
-
-        var items = TownQuestCardItem.fromController(ctrl, pack);
-        expect(items.length, 1);
-        expect(items.first.id, 'q1');
-        expect(items.first.iconItemIds, ['item_bottle', 'item_plant']);
-        expect(items.first.isDone, isFalse);
-
-        ctrl.takeThing('bottle');
-        items = TownQuestCardItem.fromController(ctrl, pack);
-        expect(items.length, 2);
-        expect(items[0].isDone, isTrue);
-        expect(items[1].id, 'q2');
-        expect(items[1].isDone, isFalse);
-      },
-    );
+    test('fromCards keeps order and state, and clamps iconItemIds to 2', () {
+      final pack = FakeTownPack(
+        signs: const {
+          'q1_key': 'Riega la planta.',
+          'q2_key': 'Cierra la ventana. ¡Adiós, Abuela!',
+        },
+      );
+      final items = TownQuestCardItem.fromCards(const [
+        QuestCard(
+          id: 'q1',
+          labelKey: 'q1_key',
+          iconItemIds: ['item_bottle', 'item_plant', 'item_extra'],
+          isDone: true,
+          stepsDone: 1,
+          stepsTotal: 1,
+        ),
+        QuestCard(
+          id: 'q2',
+          labelKey: 'q2_key',
+          iconItemIds: ['item_window', 'item_abuela'],
+          isDone: false,
+          isCheeky: true,
+          stepsDone: 0,
+          stepsTotal: 1,
+        ),
+      ], pack);
+      expect(items.map((e) => e.id), ['q1', 'q2']);
+      expect(items.first.iconItemIds, ['item_bottle', 'item_plant']);
+      expect(items.map((e) => e.isDone), [true, false]);
+      expect(items.map((e) => e.isCheeky), [false, true]);
+    });
 
     testWidgets(
       'renders active/done states, max 2 PixelViews, word tap, meaning chip, and zero red',
@@ -373,39 +343,22 @@ void main() {
       expect(find.byKey(TownQuestKeys.questSheetKey), findsNothing);
     });
 
-    test('fromController skips quests whose labelKey is missing or empty', () {
+    test('fromCards skips quests whose labelKey is missing or empty', () {
       final pack = FakeTownPack(
         signs: const {'q1_key': 'Riega la planta.', 'q3_empty': '   '},
       );
-      final script = TownRoomPlayScript(
-        roomId: 'room_1',
-        quests: [
-          TownRoomQuest(
-            id: 'q1',
-            labelKey: 'q1_key',
-            doneWhen: const TownStateCondition.flag('never'),
-          ),
-          TownRoomQuest(
-            id: 'q2_missing',
-            labelKey: 'missing_sign_key',
-            doneWhen: const TownStateCondition.flag('never'),
-          ),
-          TownRoomQuest(
-            id: 'q3_blank',
-            labelKey: 'q3_empty',
-            doneWhen: const TownStateCondition.flag('never'),
-          ),
-        ],
+      QuestCard card(String id, String labelKey) => QuestCard(
+        id: id,
+        labelKey: labelKey,
+        isDone: false,
+        stepsDone: 0,
+        stepsTotal: 1,
       );
-
-      final ctrl = TownRoomPlayController(
-        script: script,
-        pack: pack,
-        lineDeck: TownA1LineDeck(rng: FakeRng(1)),
-      );
-      ctrl.enterRoom();
-
-      final items = TownQuestCardItem.fromController(ctrl, pack);
+      final items = TownQuestCardItem.fromCards([
+        card('q1', 'q1_key'),
+        card('q2_missing', 'missing_sign_key'),
+        card('q3_blank', 'q3_empty'),
+      ], pack);
       expect(items.map((e) => e.id).toList(), ['q1']);
       expect(items.single.sentence, 'Riega la planta.');
     });

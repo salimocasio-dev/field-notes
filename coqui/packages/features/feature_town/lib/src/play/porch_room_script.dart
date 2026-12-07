@@ -255,7 +255,6 @@ class PorchRoomScript extends RoomScript {
         c.sayWord('item_water');
         return true;
       }
-      _s.held = null;
     }
     final stealing = _thirstDone && _s.juice == 'juice';
     if (stealing && _mamaWatching) {

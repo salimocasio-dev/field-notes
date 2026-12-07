@@ -5,7 +5,8 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/play/room_script.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_3d_bubbles.dart';
@@ -44,7 +45,7 @@ abstract final class Town3dStagePainter {
     required TownNpc npc,
     required TownRoomLayout layout,
     Town3dRoomScene? scene3d,
-    TownRoomGuestState? guest,
+    NpcStageView? guest,
     String? effectiveCompanionId,
   }) {
     final keys = <String>[
@@ -86,24 +87,22 @@ abstract final class Town3dStagePainter {
     return cdx * cdx + cdy * cdy <= maxDistSq;
   }
 
+  /// The seat [actorId] takes: [explicitSeatId], else the one the room script
+  /// names, while they stand still next to it.
   static Town3dSeatSpec? _resolveSeat({
     required Town3dRoomScene scene3d,
     required String actorId,
     required bool isWalking,
     String? explicitSeatId,
-    TownRoomPlaySnapshot? roomPlaySnapshot,
+    String? scriptSeatId,
     TownPoint? actorPos,
   }) {
     if (explicitSeatId != null) return scene3d.seatById(explicitSeatId);
-    if (isWalking || roomPlaySnapshot == null) return null;
-    for (final seat in scene3d.seats) {
-      if (seat.occupantActorId == actorId &&
-          roomPlaySnapshot.fixtures[seat.id]?.state == 'occupied' &&
-          (actorPos == null || _isNearSeat(scene3d, seat, actorPos))) {
-        return seat;
-      }
-    }
-    return null;
+    if (isWalking || scriptSeatId == null) return null;
+    final seat = scene3d.seatById(scriptSeatId);
+    if (seat == null) return null;
+    if (actorPos != null && !_isNearSeat(scene3d, seat, actorPos)) return null;
+    return seat;
   }
 
   /// Resolves the player's active [Town3dSeatSpec], if seated.
@@ -111,14 +110,14 @@ abstract final class Town3dStagePainter {
     required Town3dRoomScene scene3d,
     required CreatorPose playerPose,
     String? explicitSeatId,
-    TownRoomPlaySnapshot? roomPlaySnapshot,
+    RoomScript? roomScript,
     TownPoint? playerPos,
   }) => _resolveSeat(
     scene3d: scene3d,
     actorId: 'player',
     isWalking: playerPose == CreatorPose.walk,
     explicitSeatId: explicitSeatId,
-    roomPlaySnapshot: roomPlaySnapshot,
+    scriptSeatId: roomScript?.playerSeatId,
     actorPos: playerPos,
   );
 
@@ -128,71 +127,57 @@ abstract final class Town3dStagePainter {
     required String npcId,
     required bool isWalking,
     Map<String, String> explicitNpcSeatIds = const {},
-    TownRoomPlaySnapshot? roomPlaySnapshot,
+    RoomScript? roomScript,
     TownPoint? npcPos,
   }) => _resolveSeat(
     scene3d: scene3d,
     actorId: npcId,
     isWalking: isWalking,
     explicitSeatId: explicitNpcSeatIds[npcId],
-    roomPlaySnapshot: roomPlaySnapshot,
+    scriptSeatId: roomScript?.npcs[npcId]?.seatId,
     actorPos: npcPos,
   );
 
-  /// Syncs legacy porch/fixture/thing overlay flags from [roomPlaySnapshot].
-  static void applyRoomPlayFlags(
-    Set<String> flags,
-    TownRoomPlaySnapshot? snap,
-  ) {
-    if (snap == null) return;
+  /// Syncs the legacy porch overlay flags from the room script's views.
+  static void applyRoomPlayFlags(Set<String> flags, RoomScript? script) {
+    if (script == null) return;
     void set(String k, bool on) => on ? flags.add(k) : flags.remove(k);
-    set('family_front_door_open', snap.fixtures['porch_door']?.state == 'open');
-    set(
-      'porch_shutters_closed',
-      snap.fixtures['porch_shutters']?.state == 'closed',
-    );
-    for (final e in snap.fixtures.entries) {
-      if (e.value.kind == TownFixtureKind.plant &&
-          e.value.state == 'drooping') {
-        flags.add('porch_plant_${e.key}_drooping');
-      }
+    final states = script.propStates;
+    final held = script.heldItem;
+    set('family_front_door_open', states['porch_door'] == 'open');
+    set('porch_shutters_closed', states['porch_shutters'] == 'closed');
+    for (final e in states.entries) {
+      if (e.value == 'drooping') flags.add('porch_plant_${e.key}_drooping');
+      if (e.value == 'held') flags.add('porch_thing_held_${e.key}');
     }
-    for (final e in snap.things.entries) {
-      if (e.value.isHeld) flags.add('porch_thing_held_${e.key}');
-    }
-    final b = snap.things['porch_water_bottle'];
-    if (b != null) flags.add('porch_water_pours_${b.poursLeft.clamp(0, 3)}');
-    if (snap.things['porch_water_glass']?.liquidId == 'water') {
+    String? liquid(String id) =>
+        held?.id == id ? held!.liquidId ?? 'empty' : states[id];
+    const bottle = 'porch_water_bottle';
+    final pours = held?.id == bottle
+        ? held!.poursLeft
+        : int.tryParse(states[bottle]?.split(':').last ?? '');
+    if (pours != null) flags.add('porch_water_pours_${pours.clamp(0, 3)}');
+    if (liquid('porch_water_glass') == 'water') {
       flags.add('porch_water_glass_water');
     }
-    final j = snap.things['porch_mama_juice'];
-    if (j?.liquidId == 'water') {
+    final juice = liquid('porch_mama_juice');
+    if (juice == 'water') {
       flags.add('porch_mama_juice_water');
-    } else if (j != null && j.liquidId == null) {
+    } else if (juice == 'empty') {
       flags.add('porch_mama_juice_empty');
     }
   }
 
-  /// Extracts fixture and thing state tokens for dynamic 3D scene hooks.
-  static Map<String, String> buildPropStates(TownRoomPlaySnapshot? snapshot) =>
-      snapshot == null
-      ? const {}
-      : {
-          for (final f in snapshot.fixtures.values) f.id: f.state,
-          for (final t in snapshot.things.values)
-            t.id: t.isHeld
-                ? 'held'
-                : (t.maxPours != null && t.maxPours! > 0)
-                ? 'pours:${t.poursLeft.clamp(0, t.maxPours!)}'
-                : (t.liquidId ?? 'empty'),
-        };
+  /// Fixture and thing state tokens for dynamic 3D scene hooks.
+  static Map<String, String> buildPropStates(RoomScript? script) =>
+      script?.propStates ?? const {};
 
   /// Composes the guest sprite inside [scene3d.windowOpening] when visible & open.
   static Sprite? composeWindowGuest({
     required Town3dRoomScene scene3d,
     required Town3dCornerBake bake,
     required TownPack pack,
-    required TownRoomPlaySnapshot? roomPlaySnapshot,
+    required RoomScript? roomScript,
     required Set<String> activeFlags,
     required TownRoomCorner corner,
     required int animTick,
@@ -204,22 +189,23 @@ abstract final class Town3dStagePainter {
     Map<String, TownDrawnFigure>? npcDrawnOut,
   }) {
     final w = scene3d.windowOpening;
-    final snap = roomPlaySnapshot;
-    if (w == null || snap == null) return null;
+    final script = roomScript;
+    if (w == null || script == null) return null;
     final winRect = scene3d.windowOpeningScreenRect(bake);
     if (winRect == null) return null;
 
-    final sf = w.shuttersFixtureId != null
-        ? snap.fixtures[w.shuttersFixtureId!]
+    final shutters = w.shuttersFixtureId != null
+        ? script.propStates[w.shuttersFixtureId!]
         : null;
-    final shuttersOpen = sf != null
-        ? sf.state == 'open'
+    final shuttersOpen = shutters != null
+        ? shutters == 'open'
         : (w.shuttersFlag == null || !activeFlags.contains(w.shuttersFlag!));
     if (!shuttersOpen) return null;
 
-    var guest = w.guestNpcId != null ? snap.guests[w.guestNpcId!] : null;
+    final guests = script.npcs;
+    var guest = w.guestNpcId != null ? guests[w.guestNpcId!] : null;
     if (guest == null && w.guestNpcId == null) {
-      for (final g in snap.guests.values) {
+      for (final g in guests.values) {
         if (g.visible && g.location == 'at_window') {
           guest = g;
           break;

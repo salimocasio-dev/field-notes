@@ -3,25 +3,23 @@ import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
-import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/quests/town_porch_script.dart';
-import 'package:feature_town/src/quests/town_room_play_controller.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/play/porch_room_script.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_3d_bubbles.dart';
 import 'package:feature_town/src/town_3d_stage_painter.dart';
-import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'town_porch_helpers.dart';
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
@@ -242,7 +240,7 @@ void main() {
       expect(placed.facingYaw, kidSeat.facingYaw);
       expect(placed.shadowR, 0.0);
 
-      // Verify renderFrame supports both explicit playerSeatId/npcSeatIds and roomPlaySnapshot seats.
+      // Verify renderFrame supports both explicit playerSeatId/npcSeatIds and room script seats.
       final room = content.rooms['family_house_front']!;
       final pack = content.castPack(room, const ['mama']);
       final snap = TownSnapshot(
@@ -293,12 +291,8 @@ void main() {
       expect(drawnExplicit['mama']!.x, closeTo(expectedMamaProj.x, 1e-6));
       expect(drawnExplicit['mama']!.y, closeTo(expectedMamaProj.y, 1e-6));
 
-      final ctrl = TownRoomPlayController(
-        script: TownPorchScript.buildPorchPlayScript(),
-        pack: pack,
-        lineDeck: TownA1LineDeck(rng: FakeRng(42)),
-      );
-      ctrl.useFixture(TownPorchScript.kidChairFixtureId);
+      final seated = porchHost(pack)
+        ..tapChair(PorchRoomScript.kidChairFixtureId);
       final seatedSnapDisplay = Uint32List(frame.w * frame.h);
       bundle.renderFrame(
         engine: engine,
@@ -317,7 +311,7 @@ void main() {
         animTick: 0,
         spritePack: creators,
         angledSpritePack: angledCreators,
-        roomPlaySnapshot: ctrl.snapshot,
+        roomScript: seated.script,
       );
       final standingDisplay = Uint32List(frame.w * frame.h);
       bundle.renderFrame(
@@ -337,6 +331,8 @@ void main() {
         animTick: 0,
         spritePack: creators,
         angledSpritePack: angledCreators,
+        // The same porch with the kid on their feet.
+        roomScript: porchHost(pack).script,
       );
       expect(_pixelDiff(seatedSnapDisplay, standingDisplay), greaterThan(100));
     });
@@ -351,25 +347,26 @@ void main() {
         final room = content.rooms['family_house_front']!;
         final pack = content.castPack(room, const ['mama']);
 
-        final occupiedCtrl = TownRoomPlayController(
-          script: TownPorchScript.buildPorchPlayScript(),
-          pack: pack,
-          lineDeck: TownA1LineDeck(rng: FakeRng(42)),
-        );
-        occupiedCtrl.useFixture(TownPorchScript.kidChairFixtureId);
-        occupiedCtrl.useFixture(TownPorchScript.mamaChairFixtureId);
-
-        final vacantCtrl = TownRoomPlayController(
-          script: TownPorchScript.buildPorchPlayScript(),
-          pack: pack,
-          lineDeck: TownA1LineDeck(rng: FakeRng(42)),
-        );
+        // Mamá sits once she has her juice; then the kid sits too.
+        final occupied = porchHost(pack)
+          ..tapProp(PorchRoomScript.shuttersFixtureId)
+          ..tapDoor(PorchRoomScript.livingDoorwayId)
+          ..tapProp(PorchRoomScript.mamaJuiceId)
+          ..tapNpc(PorchRoomScript.companionMamaId)
+          ..tapChair(PorchRoomScript.kidChairFixtureId);
+        // The same porch with both chairs empty.
+        final vacant = porchHost(pack);
+        vacant.script.restore({
+          ...occupied.script.save(),
+          'kidSeat': null,
+          'mamaSpot': PorchRoomScript.mamaSpotId,
+        });
 
         expect(
           Town3dStagePainter.resolvePlayerSeat(
             scene3d: scene,
             playerPose: CreatorPose.idle,
-            roomPlaySnapshot: occupiedCtrl.snapshot,
+            roomScript: occupied.script,
             playerPos: kidSeat.standPoint,
           )?.id,
           kidSeat.id,
@@ -379,7 +376,7 @@ void main() {
             scene3d: scene,
             npcId: 'mama',
             isWalking: false,
-            roomPlaySnapshot: occupiedCtrl.snapshot,
+            roomScript: occupied.script,
             npcPos: mamaSeat.standPoint,
           )?.id,
           mamaSeat.id,
@@ -390,7 +387,7 @@ void main() {
           Town3dStagePainter.resolvePlayerSeat(
             scene3d: scene,
             playerPose: CreatorPose.idle,
-            roomPlaySnapshot: occupiedCtrl.snapshot,
+            roomScript: occupied.script,
             playerPos: spawn,
           ),
           isNull,
@@ -400,7 +397,7 @@ void main() {
             scene3d: scene,
             npcId: 'mama',
             isWalking: false,
-            roomPlaySnapshot: occupiedCtrl.snapshot,
+            roomScript: occupied.script,
             npcPos: familyHouseFrontSafeSpots['mama_rail_spot'],
           ),
           isNull,
@@ -438,7 +435,7 @@ void main() {
           angledSpritePack: angledCreators,
           companionNpcId: 'mama',
           companionPosition: familyHouseFrontSafeSpots['mama_rail_spot'],
-          roomPlaySnapshot: occupiedCtrl.snapshot,
+          roomScript: occupied.script,
         );
 
         final vacantAtSpawn = Uint32List(frame.w * frame.h);
@@ -461,7 +458,7 @@ void main() {
           angledSpritePack: angledCreators,
           companionNpcId: 'mama',
           companionPosition: familyHouseFrontSafeSpots['mama_rail_spot'],
-          roomPlaySnapshot: vacantCtrl.snapshot,
+          roomScript: vacant.script,
         );
 
         final seatedAtChairs = Uint32List(frame.w * frame.h);
@@ -484,7 +481,7 @@ void main() {
           angledSpritePack: angledCreators,
           companionNpcId: 'mama',
           companionPosition: mamaSeat.standPoint,
-          roomPlaySnapshot: occupiedCtrl.snapshot,
+          roomScript: occupied.script,
         );
 
         expect(_pixelDiff(occupiedAtSpawn, vacantAtSpawn), 0);
@@ -502,15 +499,10 @@ void main() {
         const ['mama'],
         extra: {'abuela': content.npcs['abuela']!},
       );
-      final script = TownPorchScript.buildPorchPlayScript();
-      final ctrl = TownRoomPlayController(
-        script: script,
-        pack: pack,
-        lineDeck: TownA1LineDeck(rng: FakeRng(42)),
-      );
-      ctrl.enterRoom();
-      ctrl.useFixture(TownPorchScript.shuttersFixtureId);
-      expect(ctrl.snapshot.guests['abuela']!.location, 'at_window');
+      final host = porchHost(pack)
+        ..enter()
+        ..tapProp(PorchRoomScript.shuttersFixtureId);
+      expect(host.script.npcs['abuela']!.location, 'at_window');
 
       final snap = TownSnapshot(
         currentBuildingId: room.buildingId,
@@ -578,7 +570,7 @@ void main() {
           angledSpritePack: angledCreators,
           npcDrawnOut: npcDrawn,
           corner: corner,
-          roomPlaySnapshot: ctrl.snapshot,
+          roomScript: host.script,
         );
 
         // Central glass pane hits Abuela.
@@ -594,7 +586,7 @@ void main() {
           npcDrawn: npcDrawn,
           npcHitRects: npcHits,
           listeningOptionIds: null,
-          script: script,
+          targets: host.script.targets,
           holdingThing: false,
           kidPos: const (x: 108, y: 332),
           isHome: true,
@@ -617,7 +609,7 @@ void main() {
             npcDrawn: npcDrawn,
             npcHitRects: npcHits,
             listeningOptionIds: null,
-            script: script,
+            targets: host.script.targets,
             holdingThing: false,
             kidPos: const (x: 108, y: 332),
             isHome: true,
@@ -732,10 +724,9 @@ void main() {
           npc: abuela,
           layout: emptySpotsLayout,
           scene3d: scene,
-          guest: const TownRoomGuestState(
+          guest: const NpcStageView(
             npcId: 'abuela',
             location: 'porch',
-            visible: true,
             spotId: 'guest_abuela_spot',
           ),
         );
@@ -745,11 +736,7 @@ void main() {
           npc: abuela,
           layout: emptySpotsLayout,
           scene3d: scene,
-          guest: const TownRoomGuestState(
-            npcId: 'abuela',
-            location: 'holding_door',
-            visible: true,
-          ),
+          guest: const NpcStageView(npcId: 'abuela', location: 'holding_door'),
         );
         expect(doorSpot, familyHouseFrontSafeSpots['abuela_door_spot']);
 
@@ -757,11 +744,7 @@ void main() {
           npc: abuela,
           layout: emptySpotsLayout,
           scene3d: scene,
-          guest: const TownRoomGuestState(
-            npcId: 'abuela',
-            location: 'at_window',
-            visible: true,
-          ),
+          guest: const NpcStageView(npcId: 'abuela', location: 'at_window'),
         );
         expect(winSpot, familyHouseFrontSafeSpots['abuela_window_spot']);
 
@@ -780,37 +763,11 @@ void main() {
           angledPropPack: angledProps,
           initialBlock: TownTimeBlock.morning,
         );
-        final ctrl = TownRoomPlayController(
-          script: TownPorchScript.buildPorchPlayScript(),
-          pack: pack,
-          lineDeck: TownA1LineDeck(rng: FakeRng(42)),
-        );
-        ctrl.useFixture(TownPorchScript.shuttersFixtureId);
-        // Put Abuela on porch manually in a snapshot to verify renderFrame placement.
-        final porchSnap = TownRoomPlaySnapshot(
-          roomId: room.id,
-          heldThingId: null,
-          things: ctrl.snapshot.things,
-          fixtures: ctrl.snapshot.fixtures,
-          guests: const {
-            'abuela': TownRoomGuestState(
-              npcId: 'abuela',
-              location: 'porch',
-              visible: true,
-              spotId: 'guest_abuela_spot',
-            ),
-          },
-          mama: ctrl.snapshot.mama,
-          activeCosmetics: ctrl.snapshot.activeCosmetics,
-          revealedQuestIds: ctrl.snapshot.revealedQuestIds,
-          doneQuestIds: ctrl.snapshot.doneQuestIds,
-          flags: ctrl.snapshot.flags,
-          counters: ctrl.snapshot.counters,
-          isGatedDoorwayUnlocked: ctrl.snapshot.isGatedDoorwayUnlocked,
-          latestSpeech: ctrl.snapshot.latestSpeech,
-          activeHighlightTargetId: ctrl.snapshot.activeHighlightTargetId,
-          elapsedMs: ctrl.snapshot.elapsedMs,
-        );
+        // Abuela has come out onto the porch.
+        final host = porchHost(pack)
+          ..tapProp(PorchRoomScript.shuttersFixtureId)
+          ..tapDoor(PorchRoomScript.livingDoorwayId);
+        expect(host.script.npcs['abuela']!.location, 'porch');
         final snap = TownSnapshot(
           currentBuildingId: room.buildingId,
           currentRoomId: room.id,
@@ -841,7 +798,7 @@ void main() {
           spritePack: creators,
           angledSpritePack: angledCreators,
           npcDrawnOut: npcDrawn,
-          roomPlaySnapshot: porchSnap,
+          roomScript: host.script,
         );
         final expectedProj = bundle.projectFloorPoint(
           familyHouseFrontSafeSpots['guest_abuela_spot']!.x,

@@ -5,8 +5,8 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/quests/town_porch_script.dart';
-import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/play/porch_room_script.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -32,7 +32,7 @@ void main() {
   late TownWorldSpritePack world;
   late TownRoomVisualBundle porch;
   late TownRoomVisualBundle colmado;
-  final script = TownPorchScript.buildPorchPlayScript();
+  final targets = PorchRoomScript().targets;
 
   setUpAll(() {
     content = TownShotContent.load('es');
@@ -60,7 +60,7 @@ void main() {
     Map<String, TownDrawnFigure> drawn = const {},
     Map<String, TownPicRect> boxes = const {},
     Set<String>? listening,
-    TownRoomPlayScript? withScript,
+    Map<String, RoomTarget>? withTargets,
     bool holding = false,
     TownPoint kid = (x: 0, y: 0),
     bool home = false,
@@ -78,7 +78,7 @@ void main() {
     npcDrawn: drawn,
     npcHitRects: boxes,
     listeningOptionIds: listening,
-    script: withScript,
+    targets: withTargets,
     holdingThing: holding,
     kidPos: kid,
     isHome: home,
@@ -92,7 +92,7 @@ void main() {
 
   /// The first bound touch area of the porch whose centre really hits it.
   ({String id, TownPoint at})? visibleBound(bool Function(String) wanted) {
-    for (final id in script.touchBindings.keys.where(wanted)) {
+    for (final id in targets.keys.where(wanted)) {
       final r = porch.projectedRectForItemOrTouchArea(id);
       if (r == null) continue;
       final at = (x: r.x + r.w / 2, y: r.y + r.h / 2);
@@ -109,12 +109,12 @@ void main() {
       'a bound thing is a script tap, and a plain prop without the script',
       () {
         final thing = visibleBound(
-          (id) => script.touchBindings[id]!.kind == TownRoomTouchKind.thing,
+          (id) => targets[id]!.kind == RoomTargetKind.prop,
         );
         expect(thing, isNotNull);
-        final tap = classify(porch, thing!.at, withScript: script);
+        final tap = classify(porch, thing!.at, withTargets: targets);
         expect(tap, isA<RoomTapScript>());
-        expect((tap as RoomTapScript).binding.targetId, isNotEmpty);
+        expect((tap as RoomTapScript).target.id, isNotEmpty);
         expect(tap.touchAreaId, thing.id);
         // script-bound areas beat the plain touch area at the same point
         expect(classify(porch, thing.at), isA<RoomTapProp>());
@@ -122,26 +122,25 @@ void main() {
     );
 
     test('a chair is a seat and a surface is a script tap', () {
-      final seat = visibleBound((id) {
-        final b = script.touchBindings[id]!;
-        return b.kind == TownRoomTouchKind.fixture &&
-            script.fixtures.any(
-              (f) => f.id == b.targetId && f.kind == TownFixtureKind.chair,
-            );
-      });
+      final seat = visibleBound(
+        (id) => targets[id]!.kind == RoomTargetKind.chair,
+      );
       expect(seat, isNotNull);
-      expect(classify(porch, seat!.at, withScript: script), isA<RoomTapSeat>());
+      expect(
+        classify(porch, seat!.at, withTargets: targets),
+        isA<RoomTapSeat>(),
+      );
     });
 
-    test('the gated door fixture and the doorway are door taps', () {
+    test('the door target and the doorway are door taps', () {
       final door = porch.layout.doorways.firstWhere(
-        (d) => d.id == TownPorchScript.livingDoorwayId,
+        (d) => d.id == PorchRoomScript.livingDoorwayId,
       );
       final r = porch.doorwayRect(door);
       final tap = classify(porch, (
         x: r.x + r.w / 2,
         y: r.y + r.h / 2,
-      ), withScript: script);
+      ), withTargets: targets);
       expect(tap, isA<RoomTapDoor>());
       expect((tap as RoomTapDoor).doorway.id, door.id);
     });
@@ -186,7 +185,7 @@ void main() {
           drawn: people,
           boxes: boxes,
           listening: {area.itemId!},
-          withScript: script,
+          withTargets: targets,
         ),
         isA<RoomTapNpc>(),
       );
@@ -240,11 +239,11 @@ void main() {
 
     test('a surface is a script tap', () {
       final table = visibleBound(
-        (id) => script.touchBindings[id]!.kind == TownRoomTouchKind.surface,
+        (id) => targets[id]!.id == PorchRoomScript.sideTableSurfaceId,
       );
       expect(table, isNotNull);
       expect(
-        classify(porch, table!.at, withScript: script),
+        classify(porch, table!.at, withTargets: targets),
         isA<RoomTapScript>(),
       );
     });

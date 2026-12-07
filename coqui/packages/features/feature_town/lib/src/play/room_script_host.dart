@@ -44,6 +44,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   final List<RoomLine> _lines = [];
   final Set<String> _reported = {};
   final List<String> _justDone = [];
+  String? _enteringDoor;
 
   void enter() => _run(() => script.onEnter(this));
   bool tapProp(String id) => _run(() => script.onTapProp(this, id));
@@ -72,6 +73,10 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     _worldFlags = {..._worldFlags, worldFlagKey(script.roomId): script.save()};
     onPersist(_worldFlags);
     notifyListeners();
+    // Last, because walking through a door may drop this host.
+    final door = _enteringDoor;
+    _enteringDoor = null;
+    if (door != null) onEnterDoor?.call(door);
     return result;
   }
 
@@ -108,7 +113,10 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
           isTeachingLine: false,
         ) ??
         candidates.first;
-    final proves = rule.criteria['provesWords'];
+    // An arrival line is only heard in passing: it marks no words.
+    final proves = rule.criteria['quest'] == 'arrival'
+        ? null
+        : rule.criteria['provesWords'];
     final speaker = rule.criteria['speaker'];
     _lines.add(
       RoomLine(
@@ -162,7 +170,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   }
 
   @override
-  void enterDoor(String doorwayId) => onEnterDoor?.call(doorwayId);
+  void enterDoor(String doorwayId) => _enteringDoor = doorwayId;
 
   @override
   Future<bool?> ask(String promptKey) =>
