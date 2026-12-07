@@ -919,5 +919,7 @@
 {"id":"phrase_thanks_for_coming","lemma":"gracias por venir","meaning":"thanks for coming","kind":"phrase","level":"a1","tags":["stage:a1_10"],"isCore":true,"area":"lonely","forms":{"clipId":"a1_word_phrase_thanks_for_coming"}},
 {"id":"item_grandmother","lemma":"abuela","meaning":"grandmother","kind":"word","level":"a1","forms":{"singular":"abuela","plural":"abuelas","gender":"f","article":"la"},"synonyms":["abuelita"],"tags":["countable","stage:a1_1","quest_lookup"]},
 {"id":"item_plant","lemma":"mata","meaning":"plant","kind":"word","level":"a1","forms":{"singular":"mata","plural":"matas","gender":"f","article":"la"},"synonyms":["planta","plantas"],"tags":["countable","regional:pr","stage:a1_1","quest_lookup"]},
-{"id":"item_thirst","lemma":"sed","meaning":"thirst","kind":"word","level":"a1","forms":{"singular":"sed","gender":"f","article":"la"},"tags":["stage:a1_1","quest_lookup"]}
+{"id":"item_thirst","lemma":"sed","meaning":"thirst","kind":"word","level":"a1","forms":{"singular":"sed","gender":"f","article":"la"},"tags":["stage:a1_1","quest_lookup"]},
+{"id":"item_mailbox","lemma":"buzón","meaning":"mailbox","kind":"word","level":"a1","forms":{"singular":"buzón","plural":"buzones","gender":"m","article":"el"},"tags":["countable","stage:a1_1","quest_lookup"]},
+{"id":"item_umbrella","lemma":"paraguas","meaning":"umbrella","kind":"word","level":"a1","forms":{"singular":"paraguas","plural":"paraguas","gender":"m","article":"el"},"tags":["countable","stage:a1_1","quest_lookup"]}
 ]}
