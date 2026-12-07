@@ -232,6 +232,41 @@ void main() {
     expect(widgetClips.played, ['a']);
   });
 
+  test('a beat whose onStart cancels never plays its clip', () async {
+    unawaited(
+      channel.say([RoomBeat(clipId: 'c1', onStart: () => channel.cancel())]),
+    );
+    await settle();
+    expect(clips.played, isEmpty);
+  });
+
+  test('a beat whose onStart says another line never plays its own', () async {
+    unawaited(
+      channel.say([
+        RoomBeat(
+          clipId: 'c1',
+          onStart: () =>
+              unawaited(channel.say(const [RoomBeat(clipId: 'other')])),
+        ),
+      ]),
+    );
+    await settle();
+    expect(clips.played, ['other']);
+    expect(clips.maxActive, 1);
+  });
+
+  test('sayWordGloss on an unrecorded or failing clip ends once', () async {
+    unrecorded.add('u1');
+    unawaited(channel.sayWordGloss('u1'));
+    await settle();
+    expect(events.where((e) => e == 'end').length, 1);
+    clips.failing.add('g1');
+    unawaited(channel.sayWordGloss('g1'));
+    await settle();
+    expect(events.where((e) => e == 'end').length, 2);
+    expect(clips.played, isEmpty);
+  });
+
   test('after dispose every call is a no-op', () async {
     channel.dispose();
     await channel.say(const [RoomBeat(clipId: 'c1')]);

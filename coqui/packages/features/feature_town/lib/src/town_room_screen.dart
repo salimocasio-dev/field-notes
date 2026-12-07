@@ -2496,8 +2496,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
       },
       onBeatStart: (beat, clipId, usingFallback) {
         if (!mounted) return;
-        if (clipId != null) _lastSpokenClipId = clipId;
-        _showCaption();
+        setState(() {
+          if (clipId != null) _lastSpokenClipId = clipId;
+          _showCaption();
+        });
         final fallbackText = beat.fallbackText?.trim();
         if (usingFallback &&
             clipId != null &&

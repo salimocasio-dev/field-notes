@@ -51,7 +51,7 @@ final class RoomAudioChannel extends ChangeNotifier {
     this.onWordsProven,
     this.onBeatStart,
     this.onSequenceEnd,
-    this.gap = const Duration(milliseconds: 250),
+    this.gap = const Duration(milliseconds: 250), // non-motion
   });
 
   final ClipPlayer clips;
@@ -87,6 +87,7 @@ final class RoomAudioChannel extends ChangeNotifier {
       var usingFallback = false;
       var clipId = await _usable(beat.clipId);
       if (clipId == null) {
+        if (_stale(gen)) return;
         clipId = await _usable(beat.fallbackClipId);
         usingFallback = clipId != null;
       }
@@ -106,6 +107,7 @@ final class RoomAudioChannel extends ChangeNotifier {
       if (beat.provesWordIds.isNotEmpty) {
         onWordsProven?.call(beat.provesWordIds);
       }
+      if (_stale(gen)) return;
       if (clipId != null) {
         // Never blacklist from play: false only means it was stopped.
         await clips.play(clipId);
@@ -128,10 +130,14 @@ final class RoomAudioChannel extends ChangeNotifier {
     if (_disposed) return;
     final gen = _interrupt();
     final id = clipId.trim();
-    if (id.isEmpty || unrecordedClipIds.contains(id)) return;
+    if (id.isEmpty || unrecordedClipIds.contains(id)) {
+      onSequenceEnd?.call();
+      return;
+    }
     final failed = await clips.preload(<String>[id]);
     if (failed.contains(id)) {
       unrecordedClipIds.add(id);
+      if (!_stale(gen)) onSequenceEnd?.call();
       return;
     }
     if (_stale(gen)) return;
