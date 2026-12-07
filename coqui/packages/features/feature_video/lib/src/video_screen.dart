@@ -15,6 +15,7 @@ import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
+import 'package:feature_video/src/transcripts/heard_words.dart';
 import 'package:feature_video/src/transcripts/transcript_panel.dart';
 import 'package:feature_video/src/video_playback_controls.dart';
 import 'package:feature_video/src/video_queue_section.dart';
@@ -134,8 +135,28 @@ class _VideoScreenState extends State<VideoScreen> {
 
   VideoPlayback _now = const VideoPlayback();
   final _position = ValueNotifier<double>(0);
+  final _playbackSample = ValueNotifier<PlaybackSample?>(null);
+  int _sampleSeq = 0;
   Timer? _poll;
   bool _loop = false;
+
+  void _emitPlaybackSample({
+    required double seconds,
+    required bool playing,
+    required double rate,
+    bool seek = false,
+    bool closing = false,
+  }) {
+    _playbackSample.value = PlaybackSample(
+      seq: ++_sampleSeq,
+      seconds: seconds,
+      playing: playing,
+      rate: rate,
+      nowMs: _s.clock.nowMs(),
+      seek: seek,
+      closing: closing,
+    );
+  }
 
   Services get _s => widget.services;
   String? get _playlistSaveId => _playlist?.youTubePlaylistId ?? _playlist?.id;
@@ -217,6 +238,7 @@ class _VideoScreenState extends State<VideoScreen> {
       _poll = null;
       _seekCount++;
       _position.value = 0;
+      _emitPlaybackSample(seconds: 0, playing: false, rate: rate, seek: true);
       _videoId = widget.videoId;
       _now = VideoPlayback(rate: rate);
       unawaited(_player.loadVideo(_videoId));
@@ -381,7 +403,9 @@ class _VideoScreenState extends State<VideoScreen> {
     final rate = _now.rate;
     _playerAttempt++;
     _now = VideoPlayback(rate: rate);
+    _seekCount++;
     _position.value = 0;
+    _emitPlaybackSample(seconds: 0, playing: false, rate: rate, seek: true);
     final make = widget.player ?? YouTubePort.new;
     _player = make(
       _videoId,
@@ -407,11 +431,18 @@ class _VideoScreenState extends State<VideoScreen> {
 
   void _onChange(VideoPlayback p) {
     final was = _now.state;
+    final wasRate = _now.rate;
     _played.setPlaying(p.state == VideoPlayState.playing);
     if (p.state != VideoPlayState.playing && was == VideoPlayState.playing) {
       _flush();
     }
-    _trackPosition(p.state == VideoPlayState.playing);
+    _trackPosition(
+      p.state == VideoPlayState.playing,
+      closingFromPlaying:
+          was == VideoPlayState.playing && p.state != VideoPlayState.playing,
+      rate: p.state == VideoPlayState.playing ? p.rate : wasRate,
+      endedDuration: p.state == VideoPlayState.ended ? p.duration : null,
+    );
     if (p.state == VideoPlayState.playing) {
       _tick ??= Timer.periodic(
         const Duration(seconds: 15), // non-motion
@@ -429,7 +460,16 @@ class _VideoScreenState extends State<VideoScreen> {
         _loop) {
       unawaited(
         _player.seekTo(0).then((_) {
-          if (mounted) return _player.play();
+          if (!mounted) return null;
+          _seekCount++;
+          _position.value = 0;
+          _emitPlaybackSample(
+            seconds: 0,
+            playing: false,
+            rate: _now.rate,
+            seek: true,
+          );
+          return _player.play();
         }),
       );
     }
@@ -438,8 +478,19 @@ class _VideoScreenState extends State<VideoScreen> {
 
   /// Keeps [_position] near the player's clock while it plays, and reads it
   /// once on every state change. Only the transcript panel listens.
-  void _trackPosition(bool playing) {
-    unawaited(_readPosition());
+  void _trackPosition(
+    bool playing, {
+    bool closingFromPlaying = false,
+    double? rate,
+    Duration? endedDuration,
+  }) {
+    unawaited(
+      _readPosition(
+        closing: closingFromPlaying,
+        rate: rate,
+        endedDuration: endedDuration,
+      ),
+    );
     if (!playing) {
       _poll?.cancel();
       _poll = null;
@@ -456,7 +507,11 @@ class _VideoScreenState extends State<VideoScreen> {
   int _seekCount = 0;
 
   /// A failed read leaves the position as it was; the panel keeps working.
-  Future<void> _readPosition() async {
+  Future<void> _readPosition({
+    bool closing = false,
+    double? rate,
+    Duration? endedDuration,
+  }) async {
     final seek = _seekCount;
     double at;
     try {
@@ -464,12 +519,29 @@ class _VideoScreenState extends State<VideoScreen> {
     } on Object {
       return;
     }
-    if (mounted && seek == _seekCount && at.isFinite) _position.value = at;
+    if (!mounted || seek != _seekCount || !at.isFinite) return;
+    _position.value = at;
+    final sampleSeconds =
+        closing && endedDuration != null && endedDuration > Duration.zero
+        ? math.max(at, endedDuration.inMilliseconds / 1000.0)
+        : at;
+    _emitPlaybackSample(
+      seconds: sampleSeconds,
+      playing: !closing && _now.state == VideoPlayState.playing,
+      rate: rate ?? _now.rate,
+      closing: closing,
+    );
   }
 
   void _seekFromTranscript(double seconds) {
     _seekCount++;
     _position.value = seconds;
+    _emitPlaybackSample(
+      seconds: seconds,
+      playing: _now.state == VideoPlayState.playing,
+      rate: _now.rate,
+      seek: true,
+    );
     unawaited(_player.seekTo(seconds));
   }
 
@@ -495,7 +567,7 @@ class _VideoScreenState extends State<VideoScreen> {
     );
   }
 
-  /// Hands the minutes played so far to progress. Words do not count.
+  /// Hands the minutes played so far to progress.
   void _flush() {
     final m = _played.takeMinutes();
     if (m > 0) _s.progress.addMinutes(m);
@@ -507,6 +579,7 @@ class _VideoScreenState extends State<VideoScreen> {
     _tick?.cancel();
     _poll?.cancel();
     _position.dispose();
+    _playbackSample.dispose();
     unawaited(_sub?.cancel());
     _played.setPlaying(false);
     _flush();
@@ -544,7 +617,16 @@ class _VideoScreenState extends State<VideoScreen> {
   Future<void> _back5() async {
     final at = await _player.currentSeconds();
     if (!mounted) return;
-    await _player.seekTo(math.max(0, at - 5));
+    final target = math.max(0.0, at - 5);
+    _seekCount++;
+    _position.value = target;
+    _emitPlaybackSample(
+      seconds: target,
+      playing: _now.state == VideoPlayState.playing,
+      rate: _now.rate,
+      seek: true,
+    );
+    await _player.seekTo(target);
   }
 
   void _nextSpeed() {
@@ -680,6 +762,7 @@ class _VideoScreenState extends State<VideoScreen> {
                   services: _s,
                   videoId: _videoId,
                   position: _position,
+                  playback: _playbackSample,
                   onSeek: _seekFromTranscript,
                   bundledAsset: _bundledTranscript,
                   loadAsset: widget.loadAsset ?? loadBundledTranscript,
