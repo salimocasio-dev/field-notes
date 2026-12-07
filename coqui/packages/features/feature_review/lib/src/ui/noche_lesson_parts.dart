@@ -1,5 +1,4 @@
 /// Noche lesson and game UI pieces for feature_review.
-///
 /// Built solely on Noche tokens (`NocheColors`, `NocheType`, `NocheSize`,
 /// `NocheIcon`, `NocheIcons`) with directional layout APIs and zero red.
 library;
