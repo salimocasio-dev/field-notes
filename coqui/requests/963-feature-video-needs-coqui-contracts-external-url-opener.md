@@ -1,6 +1,11 @@
 ## What I need
 
-- Add an `ExternalUrlOpener` capability (`Future<bool> Function(Uri url)`) to `coqui_contracts` / `Services`, implemented in `coqui_platform` (opening YouTube/browser directly on Android, iOS, and web).
+- The `ExternalUrlOpener` typedef (`Future<bool> Function(Uri url)`) now exists in `coqui_contracts` (`lib/src/external_url.dart`), and `feature_video`'s local copy was removed on `contracts/1124`.
+- Still needed:
+  - An optional `ExternalUrlOpener? openExternalUrl` on `Services` (`coqui_wiring`).
+  - A real implementation in `coqui_platform` (opening the YouTube app or the browser on Android, iOS and web).
+  - Wiring in `app`.
+  - `feature_video` using the `Services` opener before its clipboard fallback.
 
 ## Why
 

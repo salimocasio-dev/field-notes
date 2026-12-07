@@ -18,6 +18,31 @@ abstract interface class TownPack {
   Map<String, String> get signs;
 }
 
+/// Optional interface for a [TownPack] that knows which of its clips have a
+/// recorded audio file.
+///
+/// Kept separate from [TownPack] (same pattern as `DeletableKeyValueStore` and
+/// `CallProgressStore`): adding a member to [TownPack] would break every pack
+/// implemented in other packages. Read it through
+/// [TownPackRecordedClips.recordedClipIds].
+abstract interface class RecordedClipsTownPack {
+  /// The ids of the clips that have a recorded audio file in this pack.
+  Set<String> get recordedClipIds;
+}
+
+/// Recorded-clip lookup on [TownPack], delegating to [RecordedClipsTownPack].
+extension TownPackRecordedClips on TownPack {
+  /// The ids of the clips with a recorded audio file when this pack implements
+  /// [RecordedClipsTownPack], or null when the pack does not say (the caller
+  /// keeps its own rule).
+  Set<String>? get recordedClipIds {
+    final pack = this;
+    return pack is RecordedClipsTownPack
+        ? (pack as RecordedClipsTownPack).recordedClipIds
+        : null;
+  }
+}
+
 /// Core pure-Dart Town world state machine.
 abstract interface class TownEngine {
   TownSnapshot get state;

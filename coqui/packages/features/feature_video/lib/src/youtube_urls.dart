@@ -6,10 +6,6 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Opens [url] outside Coquí (or copies it to clipboard as fallback); returns
-/// whether the action succeeded.
-typedef ExternalUrlOpener = Future<bool> Function(Uri url);
-
 /// Standard medium-quality YouTube thumbnail URL for [videoId].
 String youTubeThumbnailUrl(String videoId) =>
     'https://i.ytimg.com/vi/$videoId/mqdefault.jpg';
