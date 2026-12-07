@@ -649,6 +649,9 @@ class RepasoPlanner {
     return (m == null || m.isEmpty) ? null : m;
   }
 
+  bool _hasMeaningPrompt(RepasoWord w) =>
+      w.solo?.trim().isNotEmpty == true && _meaningText(w) != null;
+
   String? _meaningKey(RepasoWord w) => _meaningText(w)?.toLowerCase();
 
   bool _sameMeaningAsWord(RepasoWord w) =>
@@ -680,14 +683,7 @@ class RepasoPlanner {
     RepasoWord target, {
     bool withPicture = false,
   }) {
-    if (target.solo == null ||
-        target.solo!.isEmpty ||
-        _meaningText(target) == null) {
-      return const [];
-    }
-    if (withPicture && singlePictureFor(target.word) == null) {
-      return const [];
-    }
+    if (!_hasMeaningPrompt(target)) return const [];
     return [
       for (final m in met)
         if (_meaningFairPair(target, m, requireDistinctPictures: withPicture))
@@ -749,9 +745,7 @@ class RepasoPlanner {
   List<RepasoWord> _textMeaningPool(RepasoWord w) {
     final met = meaningWrongChoices(w);
     if (_firstFairMeaningPair(met) != null ||
-        w.solo == null ||
-        w.solo!.isEmpty ||
-        _meaningText(w) == null ||
+        !_hasMeaningPrompt(w) ||
         !isAdded(w.word)) {
       return met;
     }
@@ -764,17 +758,18 @@ class RepasoPlanner {
   // Keep exact-spelling cognates eligible if they could previously be asked
   // with three dedicated pictures. Their answers still come from the text pool.
   bool _hadPicturedMeaning(RepasoWord w) =>
+      singlePictureFor(w.word) != null &&
       _firstFairMeaningPair(
-        meaningWrongChoices(w, withPicture: true),
-        withPicture: true,
-      ) !=
-      null;
+            meaningWrongChoices(w, withPicture: true),
+            withPicture: true,
+          ) !=
+          null;
 
   bool canServeMeaning(RepasoWord w) {
+    if (!_hasMeaningPrompt(w)) return false;
     if (isOwn(w)) return _firstFairMeaningPair(_ownMeaningPool(w)) != null;
-    return _sameMeaningAsWord(w)
-        ? _hadPicturedMeaning(w)
-        : _firstFairMeaningPair(_textMeaningPool(w)) != null;
+    if (_sameMeaningAsWord(w) && !_hadPicturedMeaning(w)) return false;
+    return _firstFairMeaningPair(_textMeaningPool(w)) != null;
   }
 
   /// The word's ¿Cuál? sentences he may get: only when a usable dedicated single-word asset exists (`#10`).

@@ -356,6 +356,40 @@ void main() {
     );
   });
 
+  test('course meaning eligibility requires a solo clip and a meaning, and a cognate needs its own drawing', () {
+    final planner = RepasoPlanner(
+      data: _data,
+      progress: _learner(everythingJson(_data)),
+      pairs: _course.pairs,
+      rng: Mulberry32(1),
+      wordAssets: {
+        for (final word in ['agua', 'jugo'])
+          word: WordPictureAsset(word: word, yesAsset: 'word_assets/$word.png'),
+      },
+    );
+    final chocolate = _data.word('chocolate')!;
+    final wrongWords = planner
+        .meaningWrongChoices(chocolate)
+        .map((w) => w.word);
+    expect(wrongWords, containsAll(['agua', 'jugo']));
+    expect(planner.canServeMeaning(chocolate), isFalse);
+    for (final (solo, meaning) in [
+      (null, 'house'),
+      ('', 'house'),
+      ('solo', null),
+      ('solo', '   '),
+    ]) {
+      final target = RepasoWord(
+        word: 'casa',
+        place: 'casa',
+        scoring: RepasoScoring.none,
+        solo: solo,
+        meaning: meaning,
+      );
+      expect(planner.canServeMeaning(target), isFalse);
+    }
+  });
+
   test('5. Miss behavior: wrong tile gets bad ring + cross, right tile gets pointing hand (no green ring until touched), replays solo once, writes Ear miss once, returns 3 items later rearranged & unscored', () async {
     final b = Bench(seed: 3);
     final at = b.s.queue.indexWhere((q) => q.item is MeaningItem);
