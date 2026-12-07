@@ -182,6 +182,24 @@ final class TownRoomThingState {
   );
 }
 
+/// What a bound touch area acts on in a room-play script.
+enum TownRoomTouchKind { thing, fixture, surface }
+
+/// Binds one touch area id to a thing, fixture, or surface of the script.
+final class TownRoomTouchBinding {
+  const TownRoomTouchBinding({
+    required this.kind,
+    required this.targetId,
+    this.standSpotId,
+  });
+
+  final TownRoomTouchKind kind;
+  final String targetId;
+
+  /// Spot the kid walks to when the touch area itself has no stand spot.
+  final String? standSpotId;
+}
+
 /// Static definition of an in-room fixture (door, shutters, plant, chair).
 final class TownRoomFixtureSpec {
   const TownRoomFixtureSpec({
@@ -651,6 +669,10 @@ final class TownRoomPlayScript {
     List<String> gatedDoorwayRequiredQuestIds = const <String>[],
     this.gatedDoorwayUnlockWhen,
     this.gatedDoorwayBlockedLineKey,
+    Map<String, TownRoomTouchBinding> touchBindings =
+        const <String, TownRoomTouchBinding>{},
+    this.gatedDoorFixtureId,
+    this.gatedDoorTouchAreaId,
     Map<TownPlayVerb, String> verbLineKeys = const <TownPlayVerb, String>{},
     this.helpStepInLineKey,
     this.prankHintLaughLineKey,
@@ -668,6 +690,7 @@ final class TownRoomPlayScript {
        gatedDoorwayRequiredQuestIds = List.unmodifiable(
          gatedDoorwayRequiredQuestIds,
        ),
+       touchBindings = Map.unmodifiable(touchBindings),
        verbLineKeys = Map.unmodifiable(verbLineKeys);
 
   final String roomId;
@@ -686,6 +709,15 @@ final class TownRoomPlayScript {
   final List<String> gatedDoorwayRequiredQuestIds;
   final TownStateCondition? gatedDoorwayUnlockWhen;
   final String? gatedDoorwayBlockedLineKey;
+
+  /// Touch area id to the thing, fixture, or surface it acts on.
+  final Map<String, TownRoomTouchBinding> touchBindings;
+
+  /// The fixture of the gated doorway; a tap bound to it walks to the doorway.
+  final String? gatedDoorFixtureId;
+
+  /// The touch area shown reacting when the locked gated door is tried.
+  final String? gatedDoorTouchAreaId;
   final Map<TownPlayVerb, String> verbLineKeys;
   final String? helpStepInLineKey;
   final String? prankHintLaughLineKey;

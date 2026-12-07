@@ -19,9 +19,8 @@ import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
-import 'package:feature_review/src/logic/repaso_words.dart';
 import 'package:feature_review/src/logic/review_options.dart'
-    show OptionRing, ReviewOptions;
+    show ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/motion.dart';
 import 'package:feature_review/src/ui/book_image.dart';
@@ -29,11 +28,14 @@ import 'package:feature_review/src/ui/host_wait.dart';
 import 'package:feature_review/src/ui/lesson_parts.dart';
 import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_added.dart';
+import 'package:feature_review/src/ui/repaso_end_view.dart';
+import 'package:feature_review/src/ui/repaso_game_areas.dart';
 import 'package:feature_review/src/ui/repaso_layout.dart';
+import 'package:feature_review/src/ui/repaso_snapshot.dart';
+import 'package:feature_review/src/ui/repaso_text.dart';
 import 'package:material_ui/material_ui.dart';
 
-part 'repaso_end_view.dart';
-part 'repaso_game_areas.dart';
+export 'repaso_end_view.dart' show RepasoEndView;
 
 /// The feature's own storage space (the last sentence each word was asked in).
 const String reviewSpace = 'review';
@@ -82,85 +84,6 @@ class _Reveal {
   final String? word;
 }
 
-/// A game's own area and the height it takes.
-class _Area {
-  const _Area(this.child, this.height);
-  final Widget child;
-  final double height;
-}
-
-/// Immutable snapshot of a [Choice] captured when building a game view so
-/// outgoing [NocheItemTransition] layers stay frozen while fading out.
-class _ChoiceSnap {
-  _ChoiceSnap.from(Choice c)
-    : label = c.label,
-      clip = c.clip,
-      right = c.right,
-      pre = c.pre,
-      dim = c.dim,
-      ring = c.ring,
-      check = c.check,
-      cross = c.cross,
-      number = c.number,
-      sign = c.sign,
-      done = c.done,
-      shakes = c.shakes;
-
-  final String label;
-  final String? clip;
-  final bool right;
-  final bool pre;
-  final bool dim;
-  final OptionRing ring;
-  final bool check;
-  final bool cross;
-  final int? number;
-  final bool sign;
-  final bool done;
-  final int shakes;
-}
-
-/// Immutable snapshot of the active item in [RepasoSession].
-class _GameSnap {
-  _GameSnap.from(RepasoSession s, this.pictureProviders)
-    : entry = s.entry!,
-      item = s.item!,
-      streak = s.streak,
-      sentencePlaying = s.sentencePlaying,
-      canReplay = s.canReplay,
-      added = s.item is MeaningItem && s.planner.isAdded(s.item!.word),
-      replayCount = s.replayCount,
-      showText = s.showText,
-      choices = [for (final c in s.choices) _ChoiceSnap.from(c)],
-      speakers = [for (final c in s.speakers) _ChoiceSnap.from(c)],
-      selectedSpeaker = s.selectedSpeaker,
-      placed = List<int>.of(s.placed),
-      mic = s.mic,
-      heard = s.heard,
-      heardRight = s.heardRight,
-      notHeard = s.notHeard;
-
-  final QueueEntry entry;
-  final Map<String, ImageProvider> pictureProviders;
-  final GameItem item;
-  final int streak;
-  final bool sentencePlaying;
-  final bool canReplay;
-
-  /// ¿Qué significa? of a word he added. Not said in the games where it would point at the answer.
-  final bool added;
-  final int replayCount;
-  final bool showText;
-  final List<_ChoiceSnap> choices;
-  final List<_ChoiceSnap> speakers;
-  final int? selectedSpeaker;
-  final List<int> placed;
-  final MicState mic;
-  final String heard;
-  final bool heardRight;
-  final bool notHeard;
-}
-
 class RepasoScreenState extends State<RepasoScreen> {
   late final RepasoSession session;
   HostWait? _host;
@@ -197,16 +120,8 @@ class RepasoScreenState extends State<RepasoScreen> {
     if (!ok || _pendingPictures.isEmpty) result.complete(ok);
   }
 
-  Widget _scoredPicture(_GameSnap snap, String path, int scale) {
-    final provider = snap.pictureProviders[path];
-    if (provider == null) return const SizedBox.shrink();
-    return BookImage(
-      provider: provider,
-      k: scale,
-      placeholderWidth: _wordPictureSize,
-      placeholderHeight: _wordPictureSize,
-      onResolved: (ok) => _pictureResolved(snap.entry, path, ok),
-    );
+  void _touchPicture(QueueEntry entry, int index) {
+    if (identical(entry, session.entry)) session.touch(index);
   }
 
   /// The player of the session: the recordings, and the phone's voice for the words that have none.
@@ -217,7 +132,6 @@ class RepasoScreenState extends State<RepasoScreen> {
   TextStyle _courseStyle(TextStyle style) =>
       NocheType.forScript(style, _lang.script);
 
-  static const double _gap = 12.0;
   static const double _topPad = 8.0;
   static const double _bottomPad = 16.0;
 
@@ -230,22 +144,6 @@ class RepasoScreenState extends State<RepasoScreen> {
   static final TextStyle _revealStyle = NocheType.lessonPrompt.copyWith(
     color: NocheColors.text,
   );
-  static final TextStyle _tileTextStyle = NocheType.row.copyWith(
-    color: NocheColors.text,
-  );
-  static final TextStyle _sayLabelStyle = NocheType.body.copyWith(
-    color: NocheColors.lessonLabel,
-  );
-  static final TextStyle _sayPillStyle = NocheType.rowTitle.copyWith(
-    color: NocheColors.text,
-  );
-  static final TextStyle _saySentenceStyle = NocheType.transcriptNow.copyWith(
-    color: NocheColors.text,
-  );
-  static final TextStyle _meaningPromptStyle = NocheType.pageTitle.copyWith(
-    color: NocheColors.text,
-  );
-  static const int _wordPictureSize = 128;
 
   @override
   void initState() {
@@ -419,7 +317,7 @@ class RepasoScreenState extends State<RepasoScreen> {
               child: _game(
                 context,
                 box,
-                _GameSnap.from(
+                GameSnap.from(
                   s,
                   identical(_pictureEntry, s.entry)
                       ? _pictureProviders
@@ -470,7 +368,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                   label: RepasoStrings.addWord,
                   onPressed: () => _leaveTo(const AddWordRoute()),
                 ),
-                const SizedBox(height: _gap),
+                const SizedBox(height: repasoGap),
                 Text(
                   RepasoStrings.addWordNote,
                   textAlign: TextAlign.center,
@@ -516,7 +414,7 @@ class RepasoScreenState extends State<RepasoScreen> {
   /// The room "Add a word" and its line take at the bottom of the empty start screen.
   double _addRoom(BuildContext context, LessonBox box, BoxConstraints c) =>
       NocheSize.primaryHeight +
-      _gap +
+      repasoGap +
       _textH(
         context,
         RepasoStrings.addWordNote,
@@ -524,14 +422,14 @@ class RepasoScreenState extends State<RepasoScreen> {
         _width(box, c),
       ) +
       24 +
-      _gap;
+      repasoGap;
 
   double _width(LessonBox box, BoxConstraints c) {
     final side = box.landscape ? 0.0 : 16.0;
     return math.min(nocheLessonColumnMax, c.maxWidth - 2 * side);
   }
 
-  Size _textSize(
+  double _textH(
     BuildContext context,
     String text,
     TextStyle style,
@@ -543,18 +441,10 @@ class RepasoScreenState extends State<RepasoScreen> {
       textDirection: textDirection,
       textScaler: MediaQuery.textScalerOf(context),
     )..layout(maxWidth: w);
-    final size = tp.size;
+    final height = tp.size.height;
     tp.dispose();
-    return size;
+    return height;
   }
-
-  double _textH(
-    BuildContext context,
-    String text,
-    TextStyle style,
-    double w, {
-    TextDirection textDirection = TextDirection.ltr,
-  }) => _textSize(context, text, style, w, textDirection: textDirection).height;
 
   /// The line that says what to do, with the chip's place at its end: as high as the tallest of the six lines, so that
   /// what stands under it (the round speaker) is in the same place in every game.
@@ -578,8 +468,8 @@ class RepasoScreenState extends State<RepasoScreen> {
   double _above(BuildContext context, GameItem it, double width) =>
       _topPad +
       _headerH(context, it.kind, width) +
-      _gap +
-      (_hasRound(it) ? NocheRoundSpeaker.size + _gap : 0);
+      repasoGap +
+      (_hasRound(it) ? NocheRoundSpeaker.size + repasoGap : 0);
 
   _Reveal _reveal(GameItem it) => switch (it) {
     CualItem() => _Reveal(it.text, it.word),
@@ -603,9 +493,9 @@ class RepasoScreenState extends State<RepasoScreen> {
     final above =
         _topPad +
         _headerH(context, GameKind.where, width) +
-        _gap +
+        repasoGap +
         NocheRoundSpeaker.size +
-        _gap;
+        repasoGap;
     final text =
         3 *
         _textH(
@@ -615,13 +505,13 @@ class RepasoScreenState extends State<RepasoScreen> {
           width,
           textDirection: _lang.uiTextDirection,
         );
-    final room = box.mainHeight - _foot - above - _gap - text - _bottomPad;
+    final room = box.mainHeight - _foot - above - repasoGap - text - _bottomPad;
     return planWhere(available: 3, width: width, height: room, dpr: dpr);
   }
 
   // ---- a game
 
-  Widget _game(BuildContext context, LessonBox box, _GameSnap snap) =>
+  Widget _game(BuildContext context, LessonBox box, GameSnap snap) =>
       LayoutBuilder(
         builder: (context, c) {
           final it = snap.item;
@@ -645,32 +535,23 @@ class RepasoScreenState extends State<RepasoScreen> {
           Duration rowDelay(int idx) =>
               ReviewMotion.itemRowsDelay + motion.stagger * math.min(idx, 4);
           // the game's own area gets what is left when the reveal has its text
-          final budget = c.maxHeight - above - _gap - textH - _bottomPad;
-          final area = switch (it) {
-            CualItem() => _cual(
-              context,
-              snap,
-              it,
-              width,
-              budget,
-              dpr,
-              motion,
-              areaStartIdx,
-            ),
-            HearItem() => _hear(snap, it, motion, areaStartIdx),
-            MeaningItem() => _meaning(
-              context,
-              snap,
-              it,
-              width,
-              motion,
-              areaStartIdx,
-            ),
-            BuildItem() => _build(context, snap, it, width),
-            MatchItem() => _match(snap, it, motion, areaStartIdx),
-            WhereItem() => _where(context, snap, it, width, budget, dpr),
-            SayItem() => _say(context, snap, it, width),
-          };
+          final budget = c.maxHeight - above - repasoGap - textH - _bottomPad;
+          final area = RepasoGameArea(
+            snap: snap,
+            language: _lang,
+            still: _still,
+            motion: motion,
+            startIdx: areaStartIdx,
+            width: width,
+            budget: budget,
+            dpr: dpr,
+            onChoice: session.touch,
+            onPictureChoice: _touchPicture,
+            onSpeaker: session.touchSpeaker,
+            onMic: session.pressMic,
+            bookProvider: _book,
+            onPictureResolved: _pictureResolved,
+          );
           final areaHasOwnRise =
               it is CualItem ||
               it is HearItem ||
@@ -724,7 +605,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: _gap),
+                    const SizedBox(height: repasoGap),
                     // (2) the round speaker
                     if (hasRound) ...[
                       NocheRiseIn(
@@ -732,18 +613,18 @@ class RepasoScreenState extends State<RepasoScreen> {
                         delay: rowDelay(1),
                         child: _speaker(snap),
                       ),
-                      const SizedBox(height: _gap),
+                      const SizedBox(height: repasoGap),
                     ],
                     // (3) the game's own area
                     if (areaHasOwnRise)
-                      area.child
+                      area
                     else
                       NocheRiseIn(
                         key: ValueKey('review_item_row_$areaStartIdx'),
                         delay: rowDelay(areaStartIdx),
-                        child: area.child,
+                        child: area,
                       ),
-                    const SizedBox(height: _gap),
+                    const SizedBox(height: repasoGap),
                     // (4) the reveal
                     NocheRiseIn(
                       key: const ValueKey('review_item_row_reveal'),
@@ -761,7 +642,7 @@ class RepasoScreenState extends State<RepasoScreen> {
         },
       );
 
-  Widget _speaker(_GameSnap snap) {
+  Widget _speaker(GameSnap snap) {
     const room = NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse;
     return SizedBox(
       height: NocheRoundSpeaker.size,
@@ -802,44 +683,9 @@ class RepasoScreenState extends State<RepasoScreen> {
     );
   }
 
-  /// The sentence written out, the word lit (Noche lit-sentence colours), following the course's language.
-  Widget _litText(
-    String text,
-    String? word, {
-    TextStyle? style,
-    bool underline = false,
-  }) {
-    final at = word == null ? null : findWord(text, word, language: _lang);
-    final base = _courseStyle(style ?? _revealStyle);
-    return Text.rich(
-      at == null
-          ? TextSpan(text: text, style: base)
-          : TextSpan(
-              style: base,
-              children: [
-                TextSpan(text: text.substring(0, at.start)),
-                TextSpan(
-                  text: text.substring(at.start, at.end),
-                  style: base.copyWith(
-                    fontWeight: FontWeight.w700,
-                    backgroundColor: NocheColors.litSentence,
-                    decoration: underline ? TextDecoration.underline : null,
-                    decorationColor: underline ? NocheColors.listening : null,
-                    decorationThickness: underline ? 2 : null,
-                  ),
-                ),
-                TextSpan(text: text.substring(at.end)),
-              ],
-            ),
-      textAlign: TextAlign.center,
-      textDirection: _lang.uiTextDirection,
-      locale: _lang.uiLocale,
-    );
-  }
-
   /// (4) The reveal: a place of its own, as high as the sentence it will show, kept empty until the item is
   /// answered. Nothing round it moves when its content comes (no story-book screenshots under #10).
-  Widget _revealArea(_GameSnap snap, _Reveal r, double textH) {
+  Widget _revealArea(GameSnap snap, _Reveal r, double textH) {
     final text = r.text;
     if (text == null) return const SizedBox.shrink();
     return SizedBox(
@@ -849,7 +695,12 @@ class RepasoScreenState extends State<RepasoScreen> {
               alignment: AlignmentDirectional.topCenter,
               minHeight: 0,
               maxHeight: double.infinity,
-              child: _litText(text, r.word),
+              child: repasoLitText(
+                text,
+                r.word,
+                language: _lang,
+                style: _revealStyle,
+              ),
             )
           : null,
     );

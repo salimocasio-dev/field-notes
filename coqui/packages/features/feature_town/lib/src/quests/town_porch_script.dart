@@ -811,6 +811,59 @@ abstract final class TownPorchScript {
       questEveryoneThirstyId,
     ],
     gatedDoorwayBlockedLineKey: 'water_offer',
+    gatedDoorFixtureId: doorFixtureId,
+    gatedDoorTouchAreaId: 'ta_fh_front_door',
+    touchBindings: const {
+      'ta_fh_front_water': TownRoomTouchBinding(
+        kind: TownRoomTouchKind.thing,
+        targetId: waterBottleId,
+      ),
+      'ta_fh_front_drinking_glass': TownRoomTouchBinding(
+        kind: TownRoomTouchKind.thing,
+        targetId: waterGlassId,
+      ),
+      'ta_fh_front_juice': TownRoomTouchBinding(
+        kind: TownRoomTouchKind.thing,
+        targetId: mamaJuiceId,
+      ),
+      'ta_fh_front_door': TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: doorFixtureId,
+      ),
+      'ta_fh_front_window': TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: shuttersFixtureId,
+      ),
+      'ta_fh_front_chair': TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: kidChairFixtureId,
+      ),
+      'ta_fh_front_chair_2': TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: mamaChairFixtureId,
+        standSpotId: chairMamaSpotId,
+      ),
+      plantWindowBoxId: TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: plantWindowBoxId,
+      ),
+      plantBigPlanterId: TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: plantBigPlanterId,
+      ),
+      plantSmallPot1Id: TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: plantSmallPot1Id,
+      ),
+      plantSmallPot2Id: TownRoomTouchBinding(
+        kind: TownRoomTouchKind.fixture,
+        targetId: plantSmallPot2Id,
+      ),
+      sideTableSurfaceId: TownRoomTouchBinding(
+        kind: TownRoomTouchKind.surface,
+        targetId: sideTableSurfaceId,
+      ),
+    },
     prankHintLaughLineKey: 'prank_tap_mama_laugh',
     splashLineKey: 'prank_tap_mama_laugh',
   );

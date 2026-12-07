@@ -1,0 +1,354 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/quests/town_porch_script.dart';
+import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/room/room_tap_router.dart';
+import 'package:feature_town/src/rooms/town_front_3d.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'town_shots_support.dart';
+
+/// A fully opaque figure standing with its feet at ([x], [y]).
+TownDrawnFigure _figure(double x, double y) {
+  const w = 40, h = 80;
+  return (
+    sprite: Sprite(w, h, Uint32List(w * h)..fillRange(0, w * h, 0xFF808080)),
+    x: x,
+    y: y,
+  );
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late TownShotContent content;
+  late TownWorldSpritePack world;
+  late TownRoomVisualBundle porch;
+  late TownRoomVisualBundle colmado;
+  final script = TownPorchScript.buildPorchPlayScript();
+
+  setUpAll(() {
+    content = TownShotContent.load('es');
+    world = TownWorldSpritePack.decode(
+      File('assets/town_world_manifest.json').readAsStringSync(),
+      File('assets/town_world_sprites.bin').readAsBytesSync(),
+    );
+    TownRoomVisualBundle build(String id, {required bool home}) {
+      final room = content.rooms[id]!;
+      return TownRoomVisualBundle.build(
+        layout: room,
+        pack: content.castPack(room, const ['mama']),
+        isHomeBuilding: home,
+        worldSprites: world,
+      );
+    }
+
+    porch = build('family_house_front', home: true);
+    colmado = build('colmado_interior', home: false);
+  });
+
+  RoomTap classify(
+    TownRoomVisualBundle bundle,
+    TownPoint pic, {
+    Map<String, TownDrawnFigure> drawn = const {},
+    Map<String, TownPicRect> boxes = const {},
+    Set<String>? listening,
+    TownRoomPlayScript? withScript,
+    bool holding = false,
+    TownPoint kid = (x: 0, y: 0),
+    bool home = false,
+    Map<String, bool> homeStates = const {},
+  }) => RoomTapRouter.classify(
+    bundle: bundle,
+    dx: pic.x.floor(),
+    dy: pic.y.floor(),
+    // the camera shows the whole picture 1:1, so a display pixel is a picture pixel
+    cam: [0, 0, bundle.pictureW, bundle.pictureH],
+    frameW: bundle.pictureW,
+    frameH: bundle.pictureH,
+    corner: TownRoomCorner.se,
+    block: TownTimeBlock.morning,
+    npcDrawn: drawn,
+    npcHitRects: boxes,
+    listeningOptionIds: listening,
+    script: withScript,
+    holdingThing: holding,
+    kidPos: kid,
+    isHome: home,
+    homeItemStates: homeStates,
+  );
+
+  TownPoint centreOf(TownRoomVisualBundle b, String key) {
+    final r = b.projectedRectForItemOrTouchArea(key)!;
+    return (x: r.x + r.w / 2, y: r.y + r.h / 2);
+  }
+
+  /// The first bound touch area of the porch whose centre really hits it.
+  ({String id, TownPoint at})? visibleBound(bool Function(String) wanted) {
+    for (final id in script.touchBindings.keys.where(wanted)) {
+      final r = porch.projectedRectForItemOrTouchArea(id);
+      if (r == null) continue;
+      final at = (x: r.x + r.w / 2, y: r.y + r.h / 2);
+      final hit = porch.hitTest3d(at.x, at.y);
+      if (hit?.touchAreaId == id && hit?.doorwayId == null) {
+        return (id: id, at: at);
+      }
+    }
+    return null;
+  }
+
+  group('3D rooms', () {
+    test(
+      'a bound thing is a script tap, and a plain prop without the script',
+      () {
+        final thing = visibleBound(
+          (id) => script.touchBindings[id]!.kind == TownRoomTouchKind.thing,
+        );
+        expect(thing, isNotNull);
+        final tap = classify(porch, thing!.at, withScript: script);
+        expect(tap, isA<RoomTapScript>());
+        expect((tap as RoomTapScript).binding.targetId, isNotEmpty);
+        expect(tap.touchAreaId, thing.id);
+        // script-bound areas beat the plain touch area at the same point
+        expect(classify(porch, thing.at), isA<RoomTapProp>());
+      },
+    );
+
+    test('a chair is a seat and a surface is a script tap', () {
+      final seat = visibleBound((id) {
+        final b = script.touchBindings[id]!;
+        return b.kind == TownRoomTouchKind.fixture &&
+            script.fixtures.any(
+              (f) => f.id == b.targetId && f.kind == TownFixtureKind.chair,
+            );
+      });
+      expect(seat, isNotNull);
+      expect(classify(porch, seat!.at, withScript: script), isA<RoomTapSeat>());
+    });
+
+    test('the gated door fixture and the doorway are door taps', () {
+      final door = porch.layout.doorways.firstWhere(
+        (d) => d.id == TownPorchScript.livingDoorwayId,
+      );
+      final r = porch.doorwayRect(door);
+      final tap = classify(porch, (
+        x: r.x + r.w / 2,
+        y: r.y + r.h / 2,
+      ), withScript: script);
+      expect(tap, isA<RoomTapDoor>());
+      expect((tap as RoomTapDoor).doorway.id, door.id);
+    });
+
+    test('a listening option beats a person standing on it', () {
+      final area = porch.layout.touchAreas.firstWhere(
+        (a) =>
+            a.itemId != null &&
+            porch.projectedRectForItemOrTouchArea(a.id) != null &&
+            porch.hitTest3d(
+                  centreOf(porch, a.id).x,
+                  centreOf(porch, a.id).y,
+                  allowedItemIds: {a.itemId!},
+                  includeDoorways: false,
+                ) !=
+                null,
+      );
+      final at = centreOf(porch, area.id);
+      final people = {'mama': _figure(at.x, at.y + 30)};
+      final boxes = <String, TownPicRect>{
+        'mama': (x: at.x - 20, y: at.y - 50, w: 40, h: 80),
+      };
+      final pick = classify(
+        porch,
+        at,
+        drawn: people,
+        boxes: boxes,
+        listening: {area.itemId!},
+      );
+      expect(pick, isA<RoomTapProp>());
+      expect((pick as RoomTapProp).listeningPick, isTrue);
+      // without the prompt the person is tapped
+      expect(
+        classify(porch, at, drawn: people, boxes: boxes),
+        isA<RoomTapNpc>(),
+      );
+      // a scripted room does not run the listening step
+      expect(
+        classify(
+          porch,
+          at,
+          drawn: people,
+          boxes: boxes,
+          listening: {area.itemId!},
+          withScript: script,
+        ),
+        isA<RoomTapNpc>(),
+      );
+    });
+
+    test('a person box comes after the props, and the floor comes last', () {
+      final prop = porch.layout.touchAreas.firstWhere(
+        (a) =>
+            porch.projectedRectForItemOrTouchArea(a.id) != null &&
+            classify(porch, centreOf(porch, a.id)) is RoomTapProp,
+      );
+      final at = centreOf(porch, prop.id);
+      final box = <String, TownPicRect>{
+        'mama': (x: at.x - 5, y: at.y - 5, w: 10, h: 10),
+      };
+      // the box covers a prop: the prop wins
+      expect(classify(porch, at, boxes: box), isA<RoomTapProp>());
+      // the box over empty floor: the person
+      final floor = classify(porch, const (x: 40.0, y: 60.0));
+      expect(floor, isA<RoomTapFloor>());
+      final emptyBox = <String, TownPicRect>{
+        'mama': (x: 30, y: 50, w: 20, h: 20),
+      };
+      expect(
+        classify(porch, const (x: 40.0, y: 60.0), boxes: emptyBox),
+        isA<RoomTapNpc>(),
+      );
+    });
+
+    test('the kid taps themselves only while holding something', () {
+      // a kid spot whose body box holds no prop: bare floor
+      ({TownPoint kid, TownPoint at})? bare;
+      for (final spot in [
+        ...porch.layout.spots.values,
+        ...TownFront3dScene.safeSpots.values,
+      ]) {
+        final feet = porch.projectFloorPoint(spot.x, spot.y);
+        final at = (x: feet.x, y: feet.y - 30);
+        if (classify(porch, at, kid: (x: spot.x, y: spot.y)) is RoomTapFloor) {
+          bare = (kid: (x: spot.x, y: spot.y), at: at);
+          break;
+        }
+      }
+      expect(bare, isNotNull);
+      expect(
+        classify(porch, bare!.at, kid: bare.kid, holding: true),
+        isA<RoomTapSelf>(),
+      );
+      expect(classify(porch, bare.at, kid: bare.kid), isA<RoomTapFloor>());
+    });
+
+    test('a surface is a script tap', () {
+      final table = visibleBound(
+        (id) => script.touchBindings[id]!.kind == TownRoomTouchKind.surface,
+      );
+      expect(table, isNotNull);
+      expect(
+        classify(porch, table!.at, withScript: script),
+        isA<RoomTapScript>(),
+      );
+    });
+
+    test('the floor tap carries the unprojected floor point', () {
+      final tap = classify(porch, const (x: 40.0, y: 60.0));
+      expect(tap, isA<RoomTapFloor>());
+      final expected = porch.unprojectFloor(40.5, 60.5);
+      final got = (tap as RoomTapFloor).point;
+      expect(got.x, closeTo(expected.x, 1e-6));
+      expect(got.y, closeTo(expected.y, 1e-6));
+    });
+  });
+
+  group('2D rooms', () {
+    test('the colmado is a 2D room', () => expect(colmado.is3dRoom, isFalse));
+
+    test(
+      'priority: listening, person, doorway, prop, box, home item, floor',
+      () {
+        final area = colmado.layout.touchAreas.firstWhere(
+          (a) => a.itemId != null,
+        );
+        final at = (x: area.x + area.w / 2, y: area.y + area.h / 2);
+        final people = {'mama': _figure(at.x, at.y + 30)};
+        final boxes = <String, TownPicRect>{
+          'mama': (x: at.x - 20, y: at.y - 50, w: 40, h: 80),
+        };
+        // 1 listening beats the person
+        final pick = classify(
+          colmado,
+          at,
+          drawn: people,
+          boxes: boxes,
+          listening: {area.itemId!},
+        );
+        expect(pick, isA<RoomTapProp>());
+        expect((pick as RoomTapProp).listeningPick, isTrue);
+        // 2 the person's drawn pixels beat the prop
+        expect(
+          classify(colmado, at, drawn: people, boxes: boxes),
+          isA<RoomTapNpc>(),
+        );
+        // 4 the prop
+        expect(classify(colmado, at), isA<RoomTapProp>());
+        // 5 a person's box over a prop with no drawn pixels: the prop wins
+        expect(classify(colmado, at, boxes: boxes), isA<RoomTapProp>());
+      },
+    );
+
+    test('an in-world doorway is a door tap', () {
+      final doorway = colmado.layout.doorways.first;
+      final r = colmado.doorwayRect(doorway);
+      final tap = classify(colmado, (x: r.x + r.w / 2, y: r.y + r.h / 2));
+      expect(tap, isA<RoomTapDoor>());
+    });
+
+    test('a placed home item outside the touch areas, else the floor', () {
+      final base = content.castPack(content.rooms['home_living']!, const []);
+      final home = TownRoomVisualBundle.build(
+        layout: content.rooms['home_living']!,
+        pack: FakeTownPack(
+          layout: base.layout,
+          items: {
+            ...base.items,
+            for (var i = 0; i < 5; i++)
+              'zz_lamp$i': TownItem(
+                id: 'zz_lamp$i',
+                lemma: 'lamp',
+                kind: ItemKind.word,
+                level: CefrLevel.a1,
+                tags: const {'lamp'},
+              ),
+          },
+          rooms: base.rooms,
+          npcs: const {},
+        ),
+        isHomeBuilding: true,
+        worldSprites: world,
+      );
+      expect(home.placedItemRects, isNotEmpty);
+      final states = {for (final id in home.placedItemRects.keys) id: true};
+      RoomTapHomeItem? found;
+      for (final e in home.placedItemRects.entries) {
+        final r = e.value;
+        final tap = classify(
+          home,
+          (x: r.x + r.w / 2, y: r.y + r.h / 2),
+          home: true,
+          homeStates: states,
+        );
+        if (tap is RoomTapHomeItem) {
+          found = tap;
+          break;
+        }
+      }
+      expect(found, isNotNull);
+      final r = found!.rect;
+      final at = (x: r.x + r.w / 2, y: r.y + r.h / 2);
+      // an item that is not switched on is not tappable: the floor
+      expect(
+        classify(home, at, home: true, homeStates: const {}),
+        isNot(isA<RoomTapHomeItem>()),
+      );
+    });
+  });
+}
