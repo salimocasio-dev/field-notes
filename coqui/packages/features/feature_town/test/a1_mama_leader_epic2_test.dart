@@ -840,6 +840,9 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        // The camera no longer frames the guided prop: view the whole room.
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
 
         // a) Waiting for the idle nudge highlights an unmet prop with
         //    isWordModeled == false.
@@ -909,6 +912,9 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        // The camera no longer frames the guided prop: view the whole room.
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
 
         await tester.pump(const Duration(seconds: 10));
         final targetItemId = state.activeGuidanceBeat!.targetItemId!;

@@ -82,6 +82,9 @@ void main() {
       '$id: with a listening prompt, a tap on the centre of each word picks that word, whoever stands there',
       (tester) async {
         final (state, engine) = await open(tester, id);
+        // Listening prompts no longer zoom out by themselves: view the whole room.
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
         final areas = [
           for (final a in state.currentVisualBundle!.layout.touchAreas)
             if (a.itemId != null) a,
