@@ -29,7 +29,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   dependency.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
   player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the Town's
-  fetch, its optional pack loader and clip player, file picker, book file store, web page fetcher, the phone's voice).
+  fetch, its optional pack loader and clip player, file picker, book file store, web page fetcher, the phone's voice, the offline dictionary).
   `coquiTheme()` with `NocheColors.ground` background and `SystemUiOverlayStyle` status bars; a ground `ColoredBox`
   around a root `SafeArea` paints behind transparent system bars, including Android 16; `MaterialApp.router` on
   go_router; the first tap anywhere calls `clips.unlock()`. The start is the loading surface until the storage
@@ -215,6 +215,10 @@ before they are recorded (`../AGENTS.md`, "Preview content (previa)", has the wh
   new app yet." screen, as an unconverted scene does (it was an empty frame and a reported `ArgumentError`).
 - Nothing goes under `historia/cuentos/`: `git status --porcelain historia/` is empty before every commit.
 - `test/previa_test.dart`: the merge, the fetch, no overlay is today, and a preview story played by its address to its end.
+
+## The offline dictionary
+
+- `lib/src/dictionary.dart`: the offline Spanish dictionary, `assets/dictionary/es-en.tsv`, read once with the root bundle through `OfflineDictionary.load`; the shell starts loading it after the first frame and passes it as `Services.dictionary` to the parts, the shell's own screens and the Town. No network call or language model on a lookup.
 
 ## Run and test it alone
 

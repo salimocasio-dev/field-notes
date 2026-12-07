@@ -204,6 +204,9 @@ class TestApp {
   /// The phone's voice passed to [AppPlatform.phoneVoice]. Null by default (a platform with no voice).
   PhoneVoice? phoneVoice;
 
+  /// The dictionary passed to [AppPlatform.dictionary]. Null by default (tests and fakes carry none).
+  WordDictionary? dictionary;
+
   /// The stored progress for the active language, read back (falling back to
   /// the legacy key when no per-language record has been written yet).
   String? get stored {
@@ -324,6 +327,7 @@ class TestApp {
     bookFiles: bookFiles,
     webPages: webPages,
     phoneVoice: phoneVoice,
+    dictionary: dictionary,
   );
 
   /// Opens the app at [location] with the stored progress [stored] (a seed's text, or nothing) and optional extra

@@ -161,6 +161,11 @@ class _CoquiAppState extends State<CoquiApp> {
   void initState() {
     super.initState();
     SystemChrome.setSystemUIOverlayStyle(nocheSystemUiStyle);
+    // the dictionary loads in the background once the first frame is up; nothing waits for it
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final dictionary = widget.platform.dictionary;
+      if (dictionary is OfflineDictionary) unawaited(dictionary.warm());
+    });
     _router = GoRouter(
       initialLocation: widget.initialLocation ?? townPath,
       // what names no screen, and the centre tab's other name, are the Town's
@@ -294,6 +299,7 @@ class _CoquiAppState extends State<CoquiApp> {
       storage: _openStorage!.space,
       reduceMotion: still,
       entitlements: p.entitlements,
+      dictionary: p.dictionary,
     );
   }
 
@@ -548,6 +554,7 @@ class _CoquiAppState extends State<CoquiApp> {
       bookFiles: p.bookFiles,
       webPages: p.webPages,
       phoneVoice: p.phoneVoice,
+      dictionary: p.dictionary,
       progressStores: _stores,
       availableCourses: _courses(l.course),
     );
