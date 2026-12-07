@@ -312,7 +312,7 @@ class Screen {
   }
 
   Future<void> _touch(GameItem it, int k) async {
-    if (it is HearItem || (it is MeaningItem && !it.usePictures)) {
+    if (it is HearItem || it is MeaningItem) {
       await t.tap(find.byType(NocheWordTile).at(k));
       await settle();
     } else {

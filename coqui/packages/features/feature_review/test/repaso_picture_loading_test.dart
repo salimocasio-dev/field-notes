@@ -56,24 +56,10 @@ class _HeldFrame extends ImageStreamCompleter {
 
 String _path(String name) => 'word_assets/$name.png';
 
-GameItem _pictureItem(
-  Screen screen, {
-  required bool meaning,
-  String suffix = '',
-}) {
+CualItem _pictureItem(Screen screen, {String suffix = ''}) {
   const word = 'puerta';
   final yes = _path('door$suffix');
   final no = _path('window$suffix');
-  if (meaning) {
-    return MeaningItem(
-      word: word,
-      solo: 'solo$suffix',
-      words: const [word, 'ventana', 'casa'],
-      meanings: const ['door', 'window', 'house'],
-      pictures: [yes, no, _path('house$suffix')],
-      answer: 0,
-    );
-  }
   return CualItem(
     word: word,
     pair: screen.services.course.pairFor(word)!,
@@ -175,88 +161,72 @@ void main() {
     expect(planner.cualLines(realRepaso.word('ventana')!), isEmpty);
   });
 
-  for (final kind in ['Cual', 'picture Meaning']) {
-    for (final mode in ['decode error', 'timeout']) {
-      testWidgets(
-        '$kind item with $mode cannot score and late frames cannot enable the next item',
-        (t) async {
-          final screen = Screen(t);
-          final outgoing = _HeldPicture();
-          final incoming = _HeldPicture();
-          await screen.open(
-            imageProvider: (url) {
-              if (url.contains('window.png')) return outgoing;
-              if (url.contains('window_second.png')) return incoming;
-              return dotPicture;
-            },
-          );
-          final meaning = kind == 'picture Meaning';
-          final first = _pictureItem(screen, meaning: meaning);
-          final second = _pictureItem(
-            screen,
-            meaning: meaning,
-            suffix: '_second',
-          );
-          screen.s.queue = [
-            QueueEntry.scored(first),
-            QueueEntry.scored(second),
-          ];
-          await t.tap(find.byKey(const Key('review-start-disc')));
-          await screen.settle();
-          expect(screen.s.item, same(first));
-          expect(screen.s.yourTurn, isFalse);
-          expect(
-            t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
-            isNull,
-          );
-          expect(
-            t.widgetList<BookImage>(find.byType(BookImage)),
-            hasLength(meaning ? 3 : 2),
-          );
-          for (final image in find.byType(BookImage).evaluate()) {
-            final widget = image.widget as BookImage;
-            final side = 128 * widget.k / MediaQuery.devicePixelRatioOf(image);
-            expect(t.getSize(find.byWidget(widget)), Size.square(side));
-          }
-          await screen.down(find.byType(NochePictureChoice).first);
-          await screen.vt.advance(5500);
-          expect(screen.s.item, same(first));
-          expect(screen.s.yourTurn, isFalse);
-          expect(screen.clips.plays, isEmpty);
+  for (final mode in ['decode error', 'timeout']) {
+    testWidgets(
+      'Cual item with $mode cannot score and late frames cannot enable the next item',
+      (t) async {
+        final screen = Screen(t);
+        final outgoing = _HeldPicture();
+        final incoming = _HeldPicture();
+        await screen.open(
+          imageProvider: (url) {
+            if (url.contains('window.png')) return outgoing;
+            if (url.contains('window_second.png')) return incoming;
+            return dotPicture;
+          },
+        );
+        final first = _pictureItem(screen);
+        final second = _pictureItem(screen, suffix: '_second');
+        screen.s.queue = [QueueEntry.scored(first), QueueEntry.scored(second)];
+        await t.tap(find.byKey(const Key('review-start-disc')));
+        await screen.settle();
+        expect(screen.s.item, same(first));
+        expect(screen.s.yourTurn, isFalse);
+        expect(
+          t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
+          isNull,
+        );
+        expect(t.widgetList<BookImage>(find.byType(BookImage)), hasLength(2));
+        for (final image in find.byType(BookImage).evaluate()) {
+          final widget = image.widget as BookImage;
+          final side = 128 * widget.k / MediaQuery.devicePixelRatioOf(image);
+          expect(t.getSize(find.byWidget(widget)), Size.square(side));
+        }
+        await screen.down(find.byType(NochePictureChoice).first);
+        await screen.vt.advance(5500);
+        expect(screen.s.item, same(first));
+        expect(screen.s.yourTurn, isFalse);
+        expect(screen.clips.plays, isEmpty);
 
-          if (mode == 'decode error') outgoing.frame.failDecode();
-          await screen.vt.advance(501);
-          await screen.settle();
-          expect(screen.s.item, same(second));
-          expect(screen.s.barMarks, [DashMark.skipped, DashMark.none]);
-          expect(screen.s.streak, 0);
-          expect(screen.s.returns, 0);
-          expect(screen.s.answers, isEmpty);
-          expect(
-            screen.store.calls.where((c) => c['op'] == 'responde'),
-            isEmpty,
-          );
+        if (mode == 'decode error') outgoing.frame.failDecode();
+        await screen.vt.advance(501);
+        await screen.settle();
+        expect(screen.s.item, same(second));
+        expect(screen.s.barMarks, [DashMark.skipped, DashMark.none]);
+        expect(screen.s.streak, 0);
+        expect(screen.s.returns, 0);
+        expect(screen.s.answers, isEmpty);
+        expect(screen.store.calls.where((c) => c['op'] == 'responde'), isEmpty);
 
-          if (mode == 'timeout') outgoing.frame.resolveImage();
-          await screen.vt.advance(1000);
-          await screen.settle();
-          expect(screen.s.yourTurn, isFalse);
-          expect(screen.clips.plays, isEmpty);
+        if (mode == 'timeout') outgoing.frame.resolveImage();
+        await screen.vt.advance(1000);
+        await screen.settle();
+        expect(screen.s.yourTurn, isFalse);
+        expect(screen.clips.plays, isEmpty);
 
-          incoming.frame.resolveImage();
-          await screen.vt.runUntil(() => screen.s.yourTurn);
-          await screen.settle();
-          expect(screen.s.yourTurn, isTrue);
-          expect(
-            t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
-            isNotNull,
-          );
-          await screen.down(find.byType(NochePictureChoice).first);
-          expect(screen.s.answers.single.ok, isTrue);
-          expect(screen.s.canNext, isTrue);
-        },
-      );
-    }
+        incoming.frame.resolveImage();
+        await screen.vt.runUntil(() => screen.s.yourTurn);
+        await screen.settle();
+        expect(screen.s.yourTurn, isTrue);
+        expect(
+          t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
+          isNotNull,
+        );
+        await screen.down(find.byType(NochePictureChoice).first);
+        expect(screen.s.answers.single.ok, isTrue);
+        expect(screen.s.canNext, isTrue);
+      },
+    );
   }
 
   testWidgets('X closes a pending image item and returns to its caller', (
@@ -266,7 +236,7 @@ void main() {
     final held = _HeldPicture();
     await screen.open(imageProvider: (_) => held);
     final session = screen.s;
-    session.queue = [QueueEntry.scored(_pictureItem(screen, meaning: false))];
+    session.queue = [QueueEntry.scored(_pictureItem(screen))];
     await t.tap(find.byKey(const Key('review-start-disc')));
     await screen.settle();
     expect(session.yourTurn, isFalse);

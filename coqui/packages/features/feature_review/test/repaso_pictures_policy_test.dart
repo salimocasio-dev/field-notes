@@ -524,14 +524,13 @@ void main() {
     expect(LastAsked(kv).readKind(), 2);
   });
 
-  testWidgets(
-    '¿Qué significa? never calls PictureSource, rejects story crops, and uses only word_assets/... when all 3 choices have one',
-    (t) async {
+  test(
+    'singlePictureFor accepts dedicated drawings and rejects story crops',
+    () {
       final p = FakeProgressStore(
         clock: FakeClock(curseNow),
         json: everythingJson(realRepaso),
       );
-      // Rejecting img/... and libros/... in singlePictureFor keeps meaningItem in written mode.
       final cropAssets = {
         'casa': const WordPictureAsset(
           word: 'casa',
@@ -556,49 +555,6 @@ void main() {
       expect(plCrop.singlePictureFor('casa'), isNull);
       expect(plCrop.singlePictureFor('puerta'), isNull);
       expect(plCrop.singlePictureFor('ventana'), 'word_assets/ventana.png');
-      final casaItem = plCrop.meaningItem(realRepaso.word('casa')!);
-      expect(casaItem.usePictures, isFalse);
-      expect(casaItem.pictures, isNull);
-
-      // With dedicated single-word assets on casa + >=2 fair casa words, MeaningItem uses word_assets/... only
-      final imgA = await wordAssetStandIn(t, color: NocheColors.right);
-      final requestedUrls = <String>[];
-      final sc = Screen(
-        t,
-        json: everythingJson(realRepaso),
-        pictures: _ForbidPictures(),
-        wordAssets: {
-          'casa': const WordPictureAsset(
-            word: 'casa',
-            yesAsset: 'word_assets/casa.png',
-          ),
-          'puerta': const WordPictureAsset(
-            word: 'puerta',
-            yesAsset: 'word_assets/puerta.png',
-          ),
-          'ventana': const WordPictureAsset(
-            word: 'ventana',
-            yesAsset: 'word_assets/ventana.png',
-          ),
-        },
-      );
-      await sc.open(
-        imageProvider: (url) {
-          requestedUrls.add(url);
-          return imgA;
-        },
-      );
-      final m = sc.s.planner.meaningItem(realRepaso.word('casa')!);
-      expect(m.usePictures, isTrue);
-      expect(m.pictures!.every(isDedicatedWordAssetPath), isTrue);
-      sc.s.queue = [QueueEntry.scored(m)];
-      await t.tap(find.byType(NochePlayDisc));
-      await sc.settle();
-      await sc.vt.runUntil(() => sc.s.yourTurn);
-      await sc.settle();
-      expect(find.byType(NochePictureChoice), findsNWidgets(3));
-      expect(find.byType(BookImage), findsNWidgets(3));
-      expect(requestedUrls.every((u) => u.contains('word_assets/')), isTrue);
     },
   );
 }

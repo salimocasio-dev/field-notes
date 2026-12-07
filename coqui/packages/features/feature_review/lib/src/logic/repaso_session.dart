@@ -876,23 +876,11 @@ class RepasoSession extends LessonBase {
     return _playScoredChoices(it, again: again, answer: it.answer);
   }
 
-  Future<bool> _meaning(MeaningItem it, bool again) async {
-    final paths = it.pictures;
-    if (paths != null &&
-        (paths.length != it.words.length ||
-            paths.toSet().length != paths.length ||
-            !paths.every(isDedicatedWordAssetPath))) {
-      return _skipItem();
-    }
+  Future<bool> _meaning(MeaningItem it, bool again) {
     choices = [
-      for (var k = 0; k < it.words.length; k++)
+      for (var k = 0; k < it.meanings.length; k++)
         Choice(label: it.meanings[k], right: k == it.answer),
     ];
-    if (paths != null) {
-      final ready = _awaitPictures(paths);
-      changed();
-      if (!await ready) return _skipItem();
-    }
     return _playScoredChoices(it, again: again, answer: it.answer);
   }
 
@@ -909,8 +897,7 @@ class RepasoSession extends LessonBase {
   }) async {
     _checkActive();
     final clip = it.clip!;
-    final textCanStandAlone =
-        it is MeaningItem && !it.usePictures && phoneVoiceText(clip) != null;
+    final textCanStandAlone = it is MeaningItem && phoneVoiceText(clip) != null;
     changed();
     await waitMs(500);
     final loaded = clipReady(clip) || await _loadClip(clip);

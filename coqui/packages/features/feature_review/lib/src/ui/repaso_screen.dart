@@ -660,8 +660,6 @@ class RepasoScreenState extends State<RepasoScreen> {
               snap,
               it,
               width,
-              budget,
-              dpr,
               motion,
               areaStartIdx,
             ),
@@ -876,12 +874,7 @@ class RepasoScreenState extends State<RepasoScreen> {
         )
       : child;
 
-  Widget _choicePicture(
-    _GameSnap snap,
-    int i,
-    Widget picture, {
-    String? semanticLabel,
-  }) {
+  Widget _choicePicture(_GameSnap snap, int i, Widget picture) {
     final c = snap.choices[i];
     return _signed(
       IgnorePointer(
@@ -898,7 +891,6 @@ class RepasoScreenState extends State<RepasoScreen> {
                 : (c.pre ? ChoiceDim.whileSentence : ChoiceDim.none),
             check: c.check,
             cross: c.cross,
-            semanticLabel: semanticLabel,
             // a picture's frame is drawn inside its box: it is the same size marked or not
             inside: true,
             child: picture,
@@ -1008,14 +1000,12 @@ class RepasoScreenState extends State<RepasoScreen> {
     );
   }
 
-  // ¿Qué significa?: the word shown and spoken alone, with 3 English meanings or 3 single-word pictures
+  // ¿Qué significa?: the word shown and spoken alone, with three written English meanings
   _Area _meaning(
     BuildContext context,
     _GameSnap snap,
     MeaningItem it,
     double width,
-    double budget,
-    double dpr,
     NocheMotionData motion,
     int startIdx,
   ) {
@@ -1083,80 +1073,44 @@ class RepasoScreenState extends State<RepasoScreen> {
             : promptWord,
       ),
     );
-    if (!it.usePictures) {
-      return _Area(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            prompt,
-            const SizedBox(height: _gap),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var k = 0; k < snap.choices.length; k++) ...[
-                    if (k > 0) const SizedBox(height: _gap),
-                    NocheRiseIn(
-                      key: ValueKey('review_item_row_${startIdx + 1 + k}'),
-                      delay: delayFor(startIdx + 1 + k),
-                      child: NocheWordTile(
-                        word: snap.choices[k].label,
-                        language: null,
-                        expand: true,
-                        reserveSignRoom: true,
-                        look: _look(snap.choices[k]),
-                        ring: choiceRing(snap.choices[k].ring),
-                        check: snap.choices[k].check,
-                        cross: snap.choices[k].cross,
-                        sign: snap.choices[k].sign,
-                        still: _still,
-                        onTap: () => s.touch(k),
-                        onSpeaker: null,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-        promptH + _gap + 3 * 56.0 + 2 * _gap,
-      );
-    }
-    final picBudget = math.max(0.0, budget - promptH - _gap);
-    final kw = (width * dpr / _wordPictureSize).floor();
-    final kh = ((picBudget - 2 * _gap) / 3 * dpr / _wordPictureSize).floor();
-    final scale = math.max(1, math.min(kw, kh));
-    final picSide = _wordPictureSize * scale / dpr;
     return _Area(
       Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           prompt,
           const SizedBox(height: _gap),
-          for (var i = 0; i < snap.choices.length; i++) ...[
-            if (i > 0) const SizedBox(height: _gap),
-            NocheRiseIn(
-              key: ValueKey('review_item_row_${startIdx + 1 + i}'),
-              delay: delayFor(startIdx + 1 + i),
-              child: KeyedSubtree(
-                key: ValueKey((snap.entry, i)),
-                child: _choicePicture(
-                  snap,
-                  i,
-                  SizedBox(
-                    width: picSide,
-                    height: picSide,
-                    child: _scoredPicture(snap, it.pictures![i], scale),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var k = 0; k < snap.choices.length; k++) ...[
+                  if (k > 0) const SizedBox(height: _gap),
+                  NocheRiseIn(
+                    key: ValueKey('review_item_row_${startIdx + 1 + k}'),
+                    delay: delayFor(startIdx + 1 + k),
+                    child: NocheWordTile(
+                      word: snap.choices[k].label,
+                      language: null,
+                      expand: true,
+                      reserveSignRoom: true,
+                      look: _look(snap.choices[k]),
+                      ring: choiceRing(snap.choices[k].ring),
+                      check: snap.choices[k].check,
+                      cross: snap.choices[k].cross,
+                      sign: snap.choices[k].sign,
+                      still: _still,
+                      onTap: () => s.touch(k),
+                      onSpeaker: null,
+                    ),
                   ),
-                  semanticLabel: snap.choices[i].label,
-                ),
-              ),
+                ],
+              ],
             ),
-          ],
+          ),
         ],
       ),
-      promptH + _gap + 3 * picSide + 2 * _gap,
+      promptH + _gap + 3 * 56.0 + 2 * _gap,
     );
   }
 
