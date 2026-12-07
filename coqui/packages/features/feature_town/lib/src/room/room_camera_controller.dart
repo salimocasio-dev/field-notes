@@ -1,0 +1,263 @@
+import 'dart:math' as math;
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+
+/// Owns a Town room's camera: corner, zoom, follow focus, and drag pan.
+///
+/// Plain state and math. The screen keeps the widgets, repaints, and the
+/// corner-switch fade.
+class RoomCameraController {
+  /// How far above the player's feet the follow-cam aims, in picture px.
+  static const double _followLift = 66.0;
+
+  /// Dead-zone inset on every side, as a share of the crop's width and height.
+  static const double _deadZoneInset = 0.20;
+
+  TownRoomCorner _corner = TownRoomCorner.se;
+  bool _cornerPinnedByUser = false;
+  int _zoom = 1;
+  bool _zoomPinnedByUser = false;
+  double? _focusX;
+  double? _focusY;
+  double _panPicX = 0.0;
+  double _panPicY = 0.0;
+  bool _instantMove = false;
+
+  /// Active 3D diorama corner.
+  TownRoomCorner get corner => _corner;
+
+  /// Whether the user chose the corner, which stops auto-turn for the visit.
+  bool get cornerPinnedByUser => _cornerPinnedByUser;
+
+  /// Whole-number zoom: `1` (overview) or `2` (follow-cam).
+  int get zoom => _zoom;
+
+  /// Whether the user chose the zoom.
+  bool get zoomPinnedByUser => _zoomPinnedByUser;
+
+  /// Drag offset from the follow view, in picture px.
+  double get panPicX => _panPicX;
+
+  /// Drag offset from the follow view, in picture px.
+  double get panPicY => _panPicY;
+
+  /// Back to the entry view of a new room.
+  void resetForRoom({required bool is3d}) {
+    _corner = TownRoomCorner.se;
+    _cornerPinnedByUser = false;
+    _zoom = is3d ? 2 : 1;
+    _zoomPinnedByUser = false;
+    resetFocus();
+    _resetPan();
+  }
+
+  /// Forgets the eased follow focus, so the next camera snaps to its target.
+  void resetFocus() {
+    _focusX = null;
+    _focusY = null;
+  }
+
+  /// Sets the zoom, clamped to 1 or 2. Returns whether it changed.
+  bool setZoom(int zoom, {bool pin = true}) {
+    final next = zoom <= 1 ? 1 : 2;
+    _zoomPinnedByUser = pin;
+    if (next == _zoom) return false;
+    _zoom = next;
+    _resetPan();
+    resetFocus();
+    return true;
+  }
+
+  /// Unless the user pinned a zoom: the whole room while a listening prompt is
+  /// up, and the follow-cam otherwise.
+  void applyPromptZoom({required bool listening}) {
+    if (_zoomPinnedByUser) return;
+    setZoom(listening ? 1 : 2, pin: false);
+  }
+
+  /// Sets the corner. Returns whether it changed.
+  bool setCorner(TownRoomCorner c, {required bool pin}) {
+    _cornerPinnedByUser = pin;
+    if (c == _corner) return false;
+    _corner = c;
+    _resetPan();
+    resetFocus();
+    return true;
+  }
+
+  /// The corner to turn to now that the player has stopped at `(lx, ly)`, or
+  /// `null` to stay.
+  TownRoomCorner? cornerAfterWalkStop(
+    TownRoomVisualBundle bundle,
+    double lx,
+    double ly,
+  ) {
+    if (!bundle.is3dRoom || _cornerPinnedByUser) return null;
+    final suggested = bundle.scene3d!.suggestCornerForPlayer(lx, ly, _corner);
+    return suggested == _corner ? null : suggested;
+  }
+
+  /// Records an instant (reduced-motion) player move, so the next [computeCam]
+  /// checks the pan against the dead zone as if the player had walked there.
+  void noteInstantMove() {
+    _instantMove = true;
+  }
+
+  /// Moves the pan by a drag of `(screenDx, screenDy)` on a stage [displayW]
+  /// wide that shows [cam]. The next [computeCam] clamps it.
+  void dragBy({
+    required double screenDx,
+    required double screenDy,
+    required double displayW,
+    required List<int> cam,
+  }) {
+    if (_zoom != 2 || displayW <= 0) return;
+    final k = cam[2] / displayW;
+    // Dragging right shows what is to the left.
+    _panPicX -= screenDx * k;
+    _panPicY -= screenDy * k;
+  }
+
+  /// This frame's camera `[x, y, w, h]` in picture coordinates. Each call
+  /// advances the follow easing and the pan reset by one step.
+  List<int> computeCam({
+    required TownRoomVisualBundle bundle,
+    required StoryFrame frame,
+    required double playerX,
+    required double playerY,
+    required TownTimeBlock block,
+    required bool reduceMotion,
+    required bool walking,
+  }) {
+    if (!bundle.is3dRoom) {
+      return bundle.runtime.cameraAt(playerX, playerY, zoom: 1, frame: frame);
+    }
+
+    List<int> camAt(double focusX, double focusY, {required bool overview}) =>
+        bundle.cameraAt(
+          playerX,
+          playerY,
+          zoom: 1,
+          frame: frame,
+          corner: _corner,
+          focusPicX: focusX,
+          focusPicY: focusY,
+          block: block,
+          overview: overview,
+        );
+
+    if (_zoom <= 1) {
+      final centerX = bundle.pictureW * 0.5;
+      final centerY = bundle.pictureH * 0.5;
+      _focusX = centerX;
+      _focusY = centerY;
+      return camAt(centerX, centerY, overview: true);
+    }
+
+    final proj = bundle.projectFloorPoint(
+      playerX,
+      playerY,
+      corner: _corner,
+      block: block,
+    );
+    final aimX = proj.x;
+    final aimY = proj.y - _followLift;
+    // Lean toward the picture centre so more of the room stays in view.
+    final targetX = aimX * 0.65 + (bundle.pictureW * 0.5) * 0.35;
+    final targetY = aimY * 0.65 + (bundle.pictureH * 0.5) * 0.35;
+    _easeFocus(targetX, targetY, snap: reduceMotion);
+    final focusX = _focusX!;
+    final focusY = _focusY!;
+
+    final base = camAt(focusX, focusY, overview: false);
+    _panPicX = _clampPan(
+      _panPicX,
+      baseAt: base[0],
+      view: base[2],
+      picture: bundle.pictureW,
+      margin: bundle.scene3d!.marginX,
+    );
+    _panPicY = _clampPan(
+      _panPicY,
+      baseAt: base[1],
+      view: base[3],
+      picture: bundle.pictureH,
+      margin: bundle.scene3d!.marginY,
+    );
+    // The pan starts at the centre of the clamped view, not at the follow focus,
+    // which can lie past the margins.
+    final cam = camAt(
+      base[0] + base[2] / 2 + _panPicX,
+      base[1] + base[3] / 2 + _panPicY,
+      overview: false,
+    );
+
+    final moved = walking || _instantMove;
+    _instantMove = false;
+    if (moved && _outsideDeadZone(cam, aimX, aimY)) {
+      if (reduceMotion) {
+        _resetPan();
+        return base;
+      }
+      _panPicX = _easePan(_panPicX);
+      _panPicY = _easePan(_panPicY);
+    }
+    return cam;
+  }
+
+  void _resetPan() {
+    _panPicX = 0.0;
+    _panPicY = 0.0;
+  }
+
+  void _easeFocus(double targetX, double targetY, {required bool snap}) {
+    final fromX = _focusX;
+    final fromY = _focusY;
+    if (!snap && fromX != null && fromY != null) {
+      final dx = targetX - fromX;
+      final dy = targetY - fromY;
+      if (dx.abs() >= 0.5 || dy.abs() >= 0.5) {
+        _focusX = fromX + dx * 0.30;
+        _focusY = fromY + dy * 0.30;
+        return;
+      }
+    }
+    _focusX = targetX;
+    _focusY = targetY;
+  }
+
+  /// Keeps [pan] within what moves the crop from [baseAt] to the margin limits
+  /// that [TownRoomVisualBundle.cameraAt] applies on this axis.
+  static double _clampPan(
+    double pan, {
+    required int baseAt,
+    required int view,
+    required int picture,
+    required int margin,
+  }) {
+    if (view >= picture) return 0.0;
+    final hasMargins = picture - 2 * margin >= view;
+    final minAt = hasMargins ? margin : 0;
+    final maxAt = hasMargins
+        ? picture - margin - view
+        : math.max(0, picture - view);
+    return pan.clamp(minAt - baseAt, maxAt - baseAt).toDouble();
+  }
+
+  static bool _outsideDeadZone(List<int> cam, double x, double y) {
+    final insetX = cam[2] * _deadZoneInset;
+    final insetY = cam[3] * _deadZoneInset;
+    return x < cam[0] + insetX ||
+        x > cam[0] + cam[2] - insetX ||
+        y < cam[1] + insetY ||
+        y > cam[1] + cam[3] - insetY;
+  }
+
+  static double _easePan(double pan) {
+    final next = pan * 0.70;
+    return next.abs() < 0.5 ? 0.0 : next;
+  }
+}
