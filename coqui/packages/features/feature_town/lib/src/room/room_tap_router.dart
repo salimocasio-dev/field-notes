@@ -1,0 +1,331 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/quests/town_room_quest.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+
+/// What a tap on a Town room picture means. Typed, so the screen decides
+/// nothing from raw pixels.
+sealed class RoomTap {
+  const RoomTap();
+}
+
+/// A touch area (a prop); [listeningPick] when it picks a prompt option.
+final class RoomTapProp extends RoomTap {
+  const RoomTapProp(this.area, {this.listeningPick = false});
+  final TownTouchArea area;
+  final bool listeningPick;
+}
+
+/// A placed home item outside the touch areas (2D rooms only).
+final class RoomTapHomeItem extends RoomTap {
+  const RoomTapHomeItem(this.itemId, this.rect);
+  final String itemId;
+  final TownPicRect rect;
+}
+
+/// A touch area the room script binds to a fixture, thing, or surface.
+sealed class RoomTapBound extends RoomTap {
+  const RoomTapBound(
+    this.touchAreaId,
+    this.binding,
+    this.area,
+    this.floorPoint,
+  );
+  final String touchAreaId;
+  final TownRoomTouchBinding binding;
+
+  /// The room's touch area for the hit, when it has one.
+  final TownTouchArea? area;
+
+  /// The tapped point on the floor, a walk target when nothing else is.
+  final TownPoint floorPoint;
+}
+
+/// A bound touch area of a chair fixture: a seat.
+final class RoomTapSeat extends RoomTapBound {
+  const RoomTapSeat(
+    super.touchAreaId,
+    super.binding,
+    super.area,
+    super.floorPoint,
+  );
+}
+
+/// A bound touch area of a thing, a surface, or a fixture that is not a chair.
+final class RoomTapScript extends RoomTapBound {
+  const RoomTapScript(
+    super.touchAreaId,
+    super.binding,
+    super.area,
+    super.floorPoint,
+  );
+}
+
+/// A person, by their drawn pixels or their hit box.
+final class RoomTapNpc extends RoomTap {
+  const RoomTapNpc(this.npcId, this.rect);
+  final String npcId;
+  final TownPicRect rect;
+}
+
+/// A doorway; [facePropKey] is the prop the kid turns to on arrival.
+final class RoomTapDoor extends RoomTap {
+  const RoomTapDoor(this.doorway, {this.facePropKey});
+  final TownRoomDoorway doorway;
+  final String? facePropKey;
+}
+
+/// The kid's own sprite, while the room script says something is held.
+final class RoomTapSelf extends RoomTap {
+  const RoomTapSelf();
+}
+
+/// Empty floor.
+final class RoomTapFloor extends RoomTap {
+  const RoomTapFloor(this.point);
+  final TownPoint point;
+}
+
+/// Turns a tapped pixel into a [RoomTap]. Pure: no widget or state access.
+abstract final class RoomTapRouter {
+  /// The picture point of display pixel ([dx], [dy]).
+  static TownPoint toPicture(
+    TownRoomVisualBundle bundle,
+    List<int> cam,
+    int dx,
+    int dy, {
+    required int frameW,
+    required int frameH,
+  }) => bundle.is3dRoom
+      ? (
+          x: cam[0] + (dx + 0.5) * cam[2] / frameW,
+          y: cam[1] + (dy + 0.5) * cam[3] / frameH,
+        )
+      : displayToPicture(cam, dx, dy, frameW: frameW, frameH: frameH);
+
+  /// The doorway of the layout with [id], or `null`.
+  static TownRoomDoorway? doorwayById(TownRoomVisualBundle bundle, String? id) {
+    if (id == null) return null;
+    for (final d in bundle.layout.doorways) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  /// The touch area a 3D hit belongs to.
+  static TownTouchArea? touchAreaForHit(
+    TownRoomVisualBundle bundle,
+    Town3dHitTarget hit,
+  ) {
+    for (final a in bundle.layout.touchAreas) {
+      if (hit.touchAreaId != null && a.id == hit.touchAreaId) return a;
+      if (hit.itemId != null && a.itemId == hit.itemId) return a;
+    }
+    return null;
+  }
+
+  /// The doorway whose sign rectangle holds ([px], [py]), nearest centre.
+  static TownRoomDoorway? hitTestDoorway(
+    double px,
+    double py,
+    TownRoomVisualBundle bundle,
+  ) {
+    TownRoomDoorway? best;
+    var bestDist = double.infinity;
+    for (final d in bundle.layout.doorways) {
+      final r = bundle.doorwayRect(d);
+      if (px < r.x || px >= r.x + r.w || py < r.y || py >= r.y + r.h) {
+        continue;
+      }
+      final dx = px - (r.x + r.w / 2);
+      final dy = py - (r.y + r.h / 2);
+      final dist = dx * dx + dy * dy;
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  /// Classifies the tap at display pixel ([dx], [dy]).
+  ///
+  /// [listeningOptionIds] is the item ids of a listening prompt, else `null`.
+  static RoomTap classify({
+    required TownRoomVisualBundle bundle,
+    required int dx,
+    required int dy,
+    required List<int> cam,
+    required int frameW,
+    required int frameH,
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+    required Map<String, TownDrawnFigure> npcDrawn,
+    required Map<String, TownPicRect> npcHitRects,
+    required Set<String>? listeningOptionIds,
+    required TownRoomPlayScript? script,
+    required bool holdingThing,
+    required TownPoint kidPos,
+    required bool isHome,
+    required Map<String, bool> homeItemStates,
+  }) {
+    final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
+    final is3d = bundle.is3dRoom;
+    final drawnPad = is3d ? 6 : 2;
+
+    RoomTapNpc? npcDrawnAt() {
+      for (final e in npcDrawn.entries) {
+        if (!townFigureNear(e.value, p.x, p.y, pad: drawnPad)) continue;
+        final r = npcHitRects[e.key];
+        if (r != null) return RoomTapNpc(e.key, r);
+      }
+      return null;
+    }
+
+    RoomTapNpc? npcBoxAt() {
+      for (final e in npcHitRects.entries) {
+        final r = e.value;
+        if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
+          return RoomTapNpc(e.key, r);
+        }
+      }
+      return null;
+    }
+
+    if (is3d) {
+      // 1. Listening: front-to-back hit test restricted to prompt options.
+      if (script == null && listeningOptionIds != null) {
+        final hit = bundle.hitTest3d(
+          p.x,
+          p.y,
+          corner: corner,
+          block: block,
+          allowedItemIds: listeningOptionIds,
+          includeDoorways: false,
+        );
+        final pick = hit != null ? touchAreaForHit(bundle, hit) : null;
+        if (pick != null) return RoomTapProp(pick, listeningPick: true);
+      }
+      // 2. People, by their drawn pixels.
+      final drawn = npcDrawnAt();
+      if (drawn != null) return drawn;
+      // 3. Projected props and doorways, front to back.
+      final hit = bundle.hitTest3d(
+        p.x,
+        p.y,
+        corner: corner,
+        block: block,
+        includeDoorways: true,
+      );
+      if (hit != null) {
+        final hitDoor = doorwayById(bundle, hit.doorwayId);
+        if (hitDoor != null) return RoomTapDoor(hitDoor);
+        final area = touchAreaForHit(bundle, hit);
+        final touchId = hit.touchAreaId;
+        final binding = touchId == null ? null : script?.touchBindings[touchId];
+        if (binding != null) {
+          return _bound(
+            script!,
+            bundle,
+            touchId!,
+            binding,
+            area,
+            bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
+          );
+        }
+        if (area != null) return RoomTapProp(area);
+      }
+      // 4. A person, anywhere in their box.
+      final box = npcBoxAt();
+      if (box != null) return box;
+      // 4b. The kid's own sprite, while holding something.
+      if (holdingThing) {
+        final kid = bundle.projectFloorPoint(
+          kidPos.x,
+          kidPos.y,
+          corner: corner,
+          block: block,
+        );
+        if ((p.x - kid.x).abs() <= 38 &&
+            p.y >= kid.y - 120 &&
+            p.y <= kid.y + 8) {
+          return const RoomTapSelf();
+        }
+      }
+      // 5. Empty floor.
+      return RoomTapFloor(
+        bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
+      );
+    }
+
+    // 1. Listening: inside an option's touch area, nearest centre.
+    if (listeningOptionIds != null) {
+      TownTouchArea? pick;
+      var best = double.infinity;
+      for (final a in bundle.layout.touchAreas) {
+        if (a.itemId == null || !listeningOptionIds.contains(a.itemId)) {
+          continue;
+        }
+        if (p.x < a.x || p.x >= a.x + a.w || p.y < a.y || p.y >= a.y + a.h) {
+          continue;
+        }
+        final cx = p.x - (a.x + a.w / 2), cy = p.y - (a.y + a.h / 2);
+        if (cx * cx + cy * cy < best) {
+          best = cx * cx + cy * cy;
+          pick = a;
+        }
+      }
+      if (pick != null) return RoomTapProp(pick, listeningPick: true);
+    }
+    // 2. A person, on their drawn pixels.
+    final drawn = npcDrawnAt();
+    if (drawn != null) return drawn;
+    // 3. In-world doorways.
+    final doorway = hitTestDoorway(p.x, p.y, bundle);
+    if (doorway != null) return RoomTapDoor(doorway);
+    // 4. Room touch areas.
+    final area = bundle.hitTest(p.x, p.y);
+    if (area != null) return RoomTapProp(area);
+    // 5. A person, anywhere in their box.
+    final box = npcBoxAt();
+    if (box != null) return box;
+    // 6. Placed functional home items that may sit outside the touch areas.
+    if (isHome) {
+      for (final e in bundle.placedItemRects.entries) {
+        if (homeItemStates[e.key] != true) continue;
+        final r = e.value;
+        if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
+          return RoomTapHomeItem(e.key, r);
+        }
+      }
+    }
+    // 7. Empty floor.
+    return RoomTapFloor((x: p.x, y: p.y));
+  }
+
+  static RoomTap _bound(
+    TownRoomPlayScript script,
+    TownRoomVisualBundle bundle,
+    String touchId,
+    TownRoomTouchBinding binding,
+    TownTouchArea? area,
+    TownPoint floor,
+  ) {
+    final fixtureId = binding.kind == TownRoomTouchKind.fixture
+        ? binding.targetId
+        : null;
+    if (fixtureId != null && fixtureId == script.gatedDoorFixtureId) {
+      final door = doorwayById(bundle, script.gatedDoorwayId);
+      if (door != null) return RoomTapDoor(door, facePropKey: touchId);
+    }
+    final isChair =
+        fixtureId != null &&
+        script.fixtures.any(
+          (f) => f.id == fixtureId && f.kind == TownFixtureKind.chair,
+        );
+    return isChair
+        ? RoomTapSeat(touchId, binding, area, floor)
+        : RoomTapScript(touchId, binding, area, floor);
+  }
+}

@@ -11,6 +11,8 @@ import 'package:feature_review/src/ui/book_image.dart'
 /// Three pictures of ¿Dónde? are shown only when each is at least this wide (logical px); otherwise the item has two.
 const double whereMinWidth = 150;
 
+const double repasoGap = 12.0;
+
 /// The gap between two pictures of a column.
 const double whereGap = 12;
 
