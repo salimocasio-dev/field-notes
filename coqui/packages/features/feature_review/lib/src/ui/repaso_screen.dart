@@ -613,7 +613,7 @@ class RepasoScreenState extends State<RepasoScreen> {
           'x',
           _courseStyle(_revealStyle),
           width,
-          textDirection: _lang.textDirection,
+          textDirection: _lang.uiTextDirection,
         );
     final room = box.mainHeight - _foot - above - _gap - text - _bottomPad;
     return planWhere(available: 3, width: width, height: room, dpr: dpr);
@@ -636,7 +636,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                   reveal.text!,
                   _courseStyle(_revealStyle),
                   width,
-                  textDirection: _lang.textDirection,
+                  textDirection: _lang.uiTextDirection,
                 );
           final above = _above(context, it, width);
           final motion = NocheMotion.of(context);
@@ -832,8 +832,8 @@ class RepasoScreenState extends State<RepasoScreen> {
               ],
             ),
       textAlign: TextAlign.center,
-      textDirection: _lang.textDirection,
-      locale: _lang.locale,
+      textDirection: _lang.uiTextDirection,
+      locale: _lang.uiLocale,
     );
   }
 

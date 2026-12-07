@@ -59,7 +59,7 @@ class _RepasoEndViewState extends State<RepasoEndView> {
       key: ValueKey('end_word_${r.word}'),
       delay: wordStart,
       child: Directionality(
-        textDirection: _lang.textDirection,
+        textDirection: _lang.uiTextDirection,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -85,8 +85,8 @@ class _RepasoEndViewState extends State<RepasoEndView> {
                         children: [
                           Text(
                             r.word,
-                            textDirection: _lang.textDirection,
-                            locale: _lang.locale,
+                            textDirection: _lang.uiTextDirection,
+                            locale: _lang.uiLocale,
                             style: NocheType.forScript(
                               NocheType.row,
                               _lang.script,
@@ -96,8 +96,8 @@ class _RepasoEndViewState extends State<RepasoEndView> {
                             const SizedBox(height: 2),
                             Text(
                               r.text,
-                              textDirection: _lang.textDirection,
-                              locale: _lang.locale,
+                              textDirection: _lang.uiTextDirection,
+                              locale: _lang.uiLocale,
                               style: NocheType.forScript(
                                 NocheType.bodyLarge,
                                 _lang.script,

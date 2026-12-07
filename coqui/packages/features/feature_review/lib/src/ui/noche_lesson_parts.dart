@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart' show LanguageLayout;
 import 'package:feature_review/src/motion.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -162,8 +163,8 @@ class NocheLessonFrame extends StatelessWidget {
     maxLines: 2,
     overflow: TextOverflow.ellipsis,
     textAlign: TextAlign.center,
-    textDirection: language?.textDirection,
-    locale: language?.locale,
+    textDirection: language?.uiTextDirection,
+    locale: language?.uiLocale,
     style: _captionStyle(),
   );
 
@@ -1343,8 +1344,8 @@ class NocheWordTile extends StatelessWidget {
     final text = Text(
       word,
       textAlign: TextAlign.center,
-      textDirection: language?.textDirection,
-      locale: language?.locale,
+      textDirection: language?.uiTextDirection,
+      locale: language?.uiLocale,
       style: wordStyle,
     );
     final empty = look == TileLook.empty;

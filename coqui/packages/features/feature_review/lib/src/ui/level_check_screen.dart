@@ -268,8 +268,8 @@ class _LevelResultCard extends StatelessWidget {
             NocheType.rowTitle,
             language.script,
           ).copyWith(color: NocheColors.text),
-          valueTextDirection: language.textDirection,
-          valueLocale: language.locale,
+          valueTextDirection: language.uiTextDirection,
+          valueLocale: language.uiLocale,
         ),
     ];
 
