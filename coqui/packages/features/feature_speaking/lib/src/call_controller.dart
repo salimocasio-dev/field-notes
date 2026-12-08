@@ -748,13 +748,13 @@ class CallController extends ChangeNotifier {
     if (el >= effectiveMaxAtSeconds) finish('max');
   }
 
-  // llamada.js: cuenta. A call counts like a story: its minutes go into the minutes listened, and a day with
-  // a call keeps the streak (progress.addMinutes does both).
+  // llamada.js: cuenta. A call's minutes count toward learning minutes,
+  // without marking a streak day (Town needs own the streak).
   void _cuenta(double secs) {
     if (_minutesCounted || _t0 == null) return;
     _minutesCounted = true;
     try {
-      progress.addMinutes(secs / 60);
+      progress.addLearningMinutes(secs / 60);
     } catch (_) {}
   }
 
