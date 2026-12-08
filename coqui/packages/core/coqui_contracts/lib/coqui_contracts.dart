@@ -33,3 +33,4 @@ export 'package:coqui_contracts/src/town.dart';
 export 'package:coqui_contracts/src/video_link.dart';
 export 'package:coqui_contracts/src/video_shelf.dart';
 export 'package:coqui_contracts/src/word_pictures.dart';
+export 'package:coqui_contracts/src/word_progress_key.dart';
