@@ -2585,7 +2585,13 @@ class TownAudioWorkflowTests(unittest.TestCase):
         self.assertNotIn("git push", code)
         for word in ("azure", "eleven", "historia"):
             self.assertNotIn(word, code.lower())
-        self.assertNotRegex(code, re.compile(r"^\s*environment:", re.M))
+        # The key lives in the `town-audio` environment (main only, no reviewers): real runs use it,
+        # dry runs use none. Never `paid-audio`, which asks Salim to approve every run.
+        self.assertEqual(
+            re.findall(r"^\s*environment:\s*(.+)$", code, re.M),
+            ["${{ !inputs.dry_run && 'town-audio' || '' }}"],
+        )
+        self.assertNotIn("paid-audio", code)
 
         self.assertEqual(code.count("secrets.GEMINI_API_KEY"), 1)
         self.assertIn("GEMINI_API_KEY: ${{ !inputs.dry_run && secrets.GEMINI_API_KEY || '' }}", code)

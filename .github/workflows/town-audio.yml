@@ -1,14 +1,17 @@
 # Records the Town voice clips with Gemini TTS and saves them into a PR branch (never directly to main).
 # Manual only (Actions tab, "Run workflow"). Only recording runs started from main are allowed; dry runs work anywhere.
-# Needs one repository secret:
-#   GEMINI_API_KEY     the Gemini API key (only the recorder step sees it, and only when dry_run is off)
+# Needs one secret, kept in the `town-audio` environment (only `main` may use it):
+#   GEMINI_API_KEY     the Gemini key for recording (only the recorder step sees it, and only when dry_run is off).
+#                      It is Salim's recording key, not the one the pull request reviews use.
 # Optional secret:
 #   VOZ_PR_TOKEN       fine-grained PAT/token if you want the workflow to auto-open PRs that trigger CI
 # Re-runs resume: the clips and manifest wait on the open audio branch, the recorder's journal
 # (batches in flight, held budget) waits on its own ref. Both are restored before recording and
 # saved after it, even if the recorder fails, so clips already paid for are never paid for twice.
 # The recorder enforces the shared Wave 1 cap (CAP in coqui/tool/town_audio/town_audio_plan.py), not this workflow.
-# No `environment:` gate on purpose: Salim already approved this wave and asked not to be asked again.
+# No approval gate on purpose: Salim already approved this wave and asked not to be asked again. The
+# `town-audio` environment has no reviewers; it only keeps the key where a branch cannot read it.
+# Dry runs use no environment, so they still work on any branch.
 name: Town audio
 on:
   workflow_dispatch:
@@ -45,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     if: inputs.dry_run || github.ref == 'refs/heads/main'
+    environment: ${{ !inputs.dry_run && 'town-audio' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
