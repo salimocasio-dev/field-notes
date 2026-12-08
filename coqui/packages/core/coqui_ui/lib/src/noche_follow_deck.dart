@@ -23,7 +23,8 @@ import 'package:material_ui/material_ui.dart';
 /// exactly as [NocheFollow] does. [side] defaults to [NocheFollowSide.end] when
 /// the new id comes after the old one in [children], and
 /// [NocheFollowSide.start] otherwise. Mirrors in RTL. Under reduced motion the
-/// distance is zero and the timing is the same.
+/// distance is zero and the timing is the same; the follow is not shortened when
+/// the platform disables animations.
 class NocheFollowDeck<K extends Object> extends StatefulWidget {
   const NocheFollowDeck({
     super.key,
@@ -82,6 +83,7 @@ class _NocheFollowDeckState<K extends Object> extends State<NocheFollowDeck<K>>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     value: 1.0,
+    animationBehavior: AnimationBehavior.preserve,
   )..addStatusListener(_handleStatus);
 
   final Set<K> _visited = <K>{};
