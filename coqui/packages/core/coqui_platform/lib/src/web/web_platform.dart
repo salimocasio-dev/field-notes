@@ -5,6 +5,7 @@ import 'dart:js_interop_unsafe';
 import 'package:coqui_contracts/coqui_contracts.dart'
     show
         AppInfo,
+        BackupFileSaver,
         BookFileStore,
         CallSession,
         ClipPlayer,
@@ -24,6 +25,7 @@ import 'package:coqui_platform/src/info/app_info.dart';
 import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:coqui_platform/src/storage/spaces.dart';
 import 'package:coqui_platform/src/web/web_audio_graph.dart';
+import 'package:coqui_platform/src/web/web_backup_file_saver.dart';
 import 'package:coqui_platform/src/web/web_book_file_store.dart';
 import 'package:coqui_platform/src/web/web_external_url_opener.dart';
 import 'package:coqui_platform/src/web/web_import_file_picker.dart';
@@ -126,6 +128,18 @@ class _LocalStorage implements StringBackend {
       web.window.localStorage.removeItem(key);
     } catch (_) {}
   }
+
+  // No try/catch: a failed listing must not look like an empty one.
+  @override
+  Iterable<String> keys() {
+    final ls = web.window.localStorage;
+    final out = <String>[];
+    for (var i = 0; i < ls.length; i++) {
+      final k = ls.key(i);
+      if (k != null) out.add(k);
+    }
+    return out;
+  }
 }
 
 /// The browser's localStorage, read and written directly (the old app's keys are simply there).
@@ -223,3 +237,6 @@ PhoneVoice? createPhoneVoice() => WebPhoneVoice.create();
 
 /// Opens an http or https link in a new tab, opened inside the learner's tap; false when blocked.
 ExternalUrlOpener createExternalUrlOpener() => webExternalUrlOpener();
+
+/// The learner's backup file as a browser download ("your downloads").
+BackupFileSaver? createBackupFileSaver() => WebBackupFileSaver();

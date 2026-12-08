@@ -58,4 +58,34 @@ void main() {
     expect(bookFileName('ñ' * 50), matches(safe));
     expect(() => bookFileName('ñ' * 51), throwsArgumentError);
   });
+
+  group('bookIdFromFileName', () {
+    test('is the inverse of bookFileName', () {
+      for (final id in ['a', 'la-lluvia', 'canción-niño', '📚', 'x' * 100]) {
+        expect(bookIdFromFileName(bookFileName(id)), id, reason: id);
+      }
+    });
+
+    test('anything else is null', () {
+      final a = bookFileName('a'); // 61.book
+      for (final name in [
+        '$a.1-2.tmp',
+        '$a.123.tmp',
+        '61.BOOK',
+        'AB.book',
+        '6C.book',
+        '616.book',
+        'zz.book',
+        'ff.book',
+        '.book',
+        '61.txt',
+        '61',
+        '',
+        'hello.book',
+        '${'61' * 101}.book',
+      ]) {
+        expect(bookIdFromFileName(name), isNull, reason: name);
+      }
+    });
+  });
 }
