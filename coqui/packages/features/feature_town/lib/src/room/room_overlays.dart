@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -60,11 +61,14 @@ class TownRoomHudOverlay extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         if (onOpenMap != null)
-          TownRoomRoundButton(
-            key: TownRoomKeys.mapButtonKey,
-            icon: NocheIcons.map,
-            semanticLabel: TownWording.townMapButton,
-            onPressed: onOpenMap,
+          RoomHudFocus(
+            onActivate: onOpenMap,
+            child: TownRoomRoundButton(
+              key: TownRoomKeys.mapButtonKey,
+              icon: NocheIcons.map,
+              semanticLabel: TownWording.townMapButton,
+              onPressed: onOpenMap,
+            ),
           )
         else
           const SizedBox(height: NocheSize.touch),
