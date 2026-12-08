@@ -289,7 +289,7 @@ void main() {
             'a1_4',
             'a1_5',
           }.any((stage) => item.tags.contains('stage:$stage'))) {
-        progress.markMet(item.id);
+        progress.markMet(item.progressKey);
       }
     }
 
@@ -506,7 +506,7 @@ void main() {
       for (final item in pack.items.values) {
         if (item.level == CefrLevel.a1 &&
             unlockStages.contains(stageTagOf(item))) {
-          progress.markMet(item.id);
+          progress.markMet(item.progressKey);
         }
       }
       await app.settle(rounds: 5);
@@ -540,7 +540,7 @@ void main() {
           if (item.level == CefrLevel.a1 && item.isCore) item,
       ];
       for (final item in a1Core) {
-        progress.markMet(item.id);
+        progress.markMet(item.progressKey);
       }
       await app.settle(rounds: 5);
       expect(find.byKey(growUpSendOffKey), findsNothing);
