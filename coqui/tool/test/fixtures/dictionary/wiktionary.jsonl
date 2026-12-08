@@ -12,7 +12,7 @@
 {"lang_code":"es","word":"ser","pos":"verb","senses":[{"glosses":["to be"]}]}
 {"lang_code":"es","word":"tener","pos":"verb","senses":[{"glosses":["to have"]}]}
 {"lang_code":"es","word":"rumbo","pos":"noun","senses":[{"glosses":["direction"]}]}
-{"lang_code":"es","word":"fue","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"Ser"},{"word":"ser"},{"word":"inexistente"}]},{"glosses":["verb form"],"form_of":[{"word":"IR"}]},{"glosses":["synthetic third analysis"],"form_of":[{"word":"rumbo"}]}]}
+{"lang_code":"es","word":"fue","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"Ser"},{"word":"ser"},{"word":"inexistente"}]},{"glosses":["verb form"],"form_of":[{"word":"IR"}]}]}
 {"lang_code":"es","word":"fue","pos":"verb","senses":[{"glosses":["repeat analysis"],"form_of":[{"word":"ser"}]}]}
 {"lang_code":"es","word":"FUE","pos":"verb","senses":[{"glosses":["uppercase analysis: discard me"],"form_of":[{"word":"casa"}]}]}
 {"lang_code":"es","word":"tengo","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"tener"}]}]}
@@ -23,7 +23,7 @@
 {"lang_code":"es","word":"comí","pos":"verb","senses":[{"glosses":["verb form"],"form_of":[{"word":"comer"}]},{"glosses":["synthetic alternate form"],"alt_of":[{"word":"COMER"}]}]}
 {"lang_code":"es","word":"casa","pos":"noun","senses":[{"glosses":["house"]}]}
 {"lang_code":"es","word":"casas","pos":"noun","senses":[{"glosses":["plural of casa"],"form_of":[{"word":"casa"}]}]}
-{"lang_code":"es","word":"suelto","pos":"noun","senses":[{"glosses":["synthetic redirect"],"alt_of":[{"word":"rumbo"}]}]}
+{"lang_code":"es","word":"suelto","pos":"noun","senses":[{"glosses":["synthetic three-way redirect"],"alt_of":[{"word":"rumbo"},{"word":"casa"},{"word":"perro"}]}]}
 {"lang_code":"es","word":"sinfrecuencia","pos":"noun","senses":[{"glosses":["redirect for a form outside the frequency list"],"alt_of":[{"word":"ser"}]}]}
 {"lang_code":"es","word":"vacío","pos":"noun","senses":[{},{"glosses":[]},{"glosses":["do not fall back to this gloss",""]},{"glosses":[" \t\n "]},{"glosses":["blank follow-up"," \t"],"form_of":[{"word":"ser"}]}]}
 {"lang_code":"es","word":"cierre","pos":"noun","senses":[{"glosses":["The first meaning in this example has a little room for more text."]},{"glosses":["second"]},{"glosses":["third is excessively long when added"]},{"glosses":["end"]}]}
@@ -59,7 +59,7 @@
 {"lang_code":"es","word":"mis","pos":"noun","senses":[{"glosses":["plural of mi"],"form_of":[{"word":"Mi"}]}]}
 {"lang_code":"es","word":"me","pos":"pron","senses":[{"glosses":["do not keep this: wrong","accusative of yo:\t me "],"form_of":[{"word":"YO"}]},{"glosses":["a direct object"]},{"glosses":["dative of yo: me"],"form_of":[{"word":"yo"}]}]}
 {"lang_code":"es","word":"yo","pos":"pron","senses":[{"glosses":["I"]}]}
-{"lang_code":"es","word":"su","pos":"det","senses":[{"raw_tags":[" APOCOPIC "],"glosses":["apocopic form of suyo; his, her"],"alt_of":[{"word":"suyo"}]},{"tags":["apocopic"],"glosses":["apocopic form, whichever; this follows"],"alt_of":[{"word":"suyo"}]},{"tags":["apocopic"],"glosses":["metadata, ignore; ignore: their: formal"],"alt_of":[{"word":"suyo"}]}]}
+{"lang_code":"es","word":"su","pos":"det","senses":[{"raw_tags":[" APOCOPIC "],"glosses":["apocopic form of suyo; his, her"],"alt_of":[{"word":"suyo"}]},{"tags":["apocopic"],"glosses":["apocopic form of suyo, their"],"alt_of":[{"word":"suyo"}]},{"tags":["apocopic"],"glosses":["apocopic form of suyo: your (formal)"],"alt_of":[{"word":"suyo"}]}]}
 {"lang_code":"es","word":"suyo","pos":"pron","senses":[{"glosses":["his"]}]}
 {"lang_code":"es","word":"nos","pos":"pron","senses":[{"glosses":["accusative of nosotros: us"],"form_of":[{"word":"nosotros"}]}]}
 {"lang_code":"es","word":"nosotros","pos":"pron","senses":[{"glosses":["we"]}]}

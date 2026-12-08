@@ -1,0 +1,81 @@
+{"lang_code":"es","word":"de","pos":"prep","senses":[{"glosses":["of; 's; used after the thing owned and before the owner"]},{"glosses":["from (with the source or provenance of or at)"]}]}
+{"lang_code":"es","word":"la","pos":"article","senses":[{"glosses":["feminine singular definite article; the"]}]}
+{"lang_code":"es","word":"la","pos":"pron","senses":[{"glosses":["accusative of ella and ello; her, it"],"form_of":[{"word":"ella"},{"word":"ello"}]}]}
+{"lang_code":"es","word":"que","pos":"conj","senses":[{"glosses":["that"]},{"glosses":["indicates reason; because, for"]}]}
+{"lang_code":"es","word":"el","pos":"article","forms":[{"form":"los","tags":["plural"]},{"form":"las","tags":["feminine","plural"]}],"senses":[{"glosses":["masculine singular definite article; the"]}]}
+{"lang_code":"es","word":"en","pos":"prep","senses":[{"glosses":["in, at, on"]}]}
+{"lang_code":"es","word":"y","pos":"conj","senses":[{"glosses":["and"]},{"glosses":["and."]},{"glosses":["plus, and"]}]}
+{"lang_code":"es","word":"a","pos":"prep","senses":[{"glosses":["to"]},{"glosses":["by"]}]}
+{"lang_code":"es","word":"a","pos":"intj","senses":[{"tags":["alt-of","alternative"],"glosses":["alternative form of ah"],"alt_of":[{"word":"ah"}]}]}
+{"lang_code":"es","word":"ah","pos":"intj","forms":[{"form":"a","tags":["alternative"]}],"senses":[{"glosses":["ah!"]}]}
+{"lang_code":"es","word":"los","pos":"pron","senses":[{"glosses":["accusative of ellos; them"],"form_of":[{"word":"ellos"}]}]}
+{"lang_code":"es","word":"los","pos":"article","senses":[{"tags":["masculine","plural"],"glosses":["masculine plural of el (“the”)"],"form_of":[{"word":"el"}]}]}
+{"lang_code":"es","word":"se","pos":"pron","senses":[{"glosses":["A reflexive or reciprocal pronoun: oneself, himself, herself."]},{"glosses":["Used to form an impersonal imperative."]}]}
+{"lang_code":"es","word":"se","pos":"verb","senses":[{"tags":["misspelling"],"glosses":["misspelling of sé"],"alt_of":[{"word":"sé"}]}]}
+{"lang_code":"es","word":"sé","pos":"verb","senses":[{"glosses":["I know"]}]}
+{"lang_code":"es","word":"del","pos":"contraction","senses":[{"glosses":["of the, from the (+ a masculine noun in singular)."]}]}
+{"lang_code":"es","word":"las","pos":"article","senses":[{"glosses":["feminine plural definite article; the"]}]}
+{"lang_code":"es","word":"las","pos":"pron","senses":[{"glosses":["accusative of ellas; them"],"form_of":[{"word":"ellas"}]}]}
+{"lang_code":"es","word":"un","pos":"article","forms":[{"form":"una","tags":["feminine"]}],"senses":[{"glosses":["an; a (masculine singular)"]}]}
+{"lang_code":"es","word":"un","pos":"num","senses":[{"tags":["apocopic","alt-of"],"glosses":["apocopic form of uno"],"alt_of":[{"word":"uno"}]}]}
+{"lang_code":"es","word":"por","pos":"prep","senses":[{"glosses":["by; through"]}]}
+{"lang_code":"es","word":"con","pos":"prep","senses":[{"glosses":["with"]}]}
+{"lang_code":"es","word":"no","pos":"adv","senses":[{"glosses":["not"]}]}
+{"lang_code":"es","word":"no","pos":"noun","forms":[{"form":"nos","tags":["plural"]}],"senses":[{"glosses":["a negative vote"]}]}
+{"lang_code":"es","word":"una","pos":"article","senses":[{"tags":["feminine","singular","form-of"],"glosses":["feminine singular of un"],"form_of":[{"word":"un"}]}]}
+{"lang_code":"es","word":"una","pos":"det","senses":[{"tags":["feminine","singular","form-of"],"glosses":["feminine singular of uno"],"form_of":[{"word":"uno"}]}]}
+{"lang_code":"es","word":"uno","pos":"num","senses":[{"glosses":["one"]}]}
+{"lang_code":"es","word":"uno","pos":"det","senses":[{"glosses":["one"]}]}
+{"lang_code":"es","word":"su","pos":"det","senses":[{"tags":["apocopic","alt-of"],"glosses":["apocopic form of suyo"],"alt_of":[{"word":"suyo"}]},{"glosses":["used to express an approximate number: about, approximately"]}]}
+{"lang_code":"es","word":"suyo","pos":"pron","senses":[{"glosses":["his, hers, its"]},{"glosses":["theirs"]},{"glosses":["yours"]}]}
+{"lang_code":"es","word":"para","pos":"prep","senses":[{"glosses":["for, to (expressing a recipient)"]}]}
+{"lang_code":"es","word":"para","pos":"verb","senses":[{"glosses":["third-person singular present indicative"],"form_of":[{"word":"parar"}]},{"tags":["subjunctive"],"glosses":["first/third-person singular present subjunctive"],"form_of":[{"word":"parir"}]}]}
+{"lang_code":"es","word":"parar","pos":"verb","senses":[{"glosses":["to stop"]}]}
+{"lang_code":"es","word":"parir","pos":"verb","senses":[{"glosses":["to give birth"]}]}
+{"lang_code":"es","word":"es","pos":"verb","senses":[{"glosses":["third-person singular present indicative of ser"],"form_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"es","pos":"noun","senses":[{"glosses":["plural of e"],"form_of":[{"word":"e"}]}]}
+{"lang_code":"es","word":"e","pos":"noun","forms":[{"form":"es","tags":["plural"]}],"senses":[{"glosses":["The name of the Latin script letter E."]}]}
+{"lang_code":"es","word":"al","pos":"contraction","senses":[{"tags":["contraction"],"glosses":["contraction of a + el, literally “at the, to the”"],"alt_of":[{"word":"a"}]}]}
+{"lang_code":"es","word":"lo","pos":"article","senses":[{"glosses":["neuter definite article used only before nominalized adjectives: the, that which is"]}]}
+{"lang_code":"es","word":"lo","pos":"pron","senses":[{"glosses":["accusative of él and usted; him, you (formal), it, that"],"form_of":[{"word":"él and usted"}]}]}
+{"lang_code":"es","word":"como","pos":"conj","senses":[{"glosses":["as"]}]}
+{"lang_code":"es","word":"como","pos":"verb","senses":[{"glosses":["first-person singular present indicative of comer"],"form_of":[{"word":"comer"}]}]}
+{"lang_code":"es","word":"comer","pos":"verb","senses":[{"glosses":["to eat"]}]}
+{"lang_code":"es","word":"más","pos":"adv","senses":[{"glosses":["more; -er (used to make comparisons)"]}]}
+{"lang_code":"es","word":"pero","pos":"conj","senses":[{"glosses":["but"]}]}
+{"lang_code":"es","word":"sus","pos":"det","senses":[{"tags":["plural","form-of"],"glosses":["plural of su; one's, his, her, its, their (with plural possessee)"],"form_of":[{"word":"su"}]},{"glosses":["your (with plural possessee)"]}]}
+{"lang_code":"es","word":"le","pos":"pron","senses":[{"glosses":["to him, for him; dative of él"]},{"glosses":["to her, for her; dative of ella"]}]}
+{"lang_code":"es","word":"ya","pos":"adv","senses":[{"glosses":["already"]}]}
+{"lang_code":"es","word":"o","pos":"conj","senses":[{"glosses":["or"]}]}
+{"lang_code":"es","word":"me","pos":"pron","senses":[{"tags":["Latin America","colloquial"],"glosses":["Used as an emphatic pronoun or as an expletive."]},{"glosses":["accusative of yo: me"],"form_of":[{"word":"yo"}]},{"glosses":["dative of yo: to me, for me"],"form_of":[{"word":"yo"}]}]}
+{"lang_code":"es","word":"te","pos":"pron","senses":[{"glosses":["accusative of tú and vos; you"],"form_of":[{"word":"tú and vos"}]}]}
+{"lang_code":"es","word":"mi","pos":"det","senses":[{"tags":["apocopic"],"glosses":["apocopic form of mío, my"],"alt_of":[{"word":"mío"}]}]}
+{"lang_code":"es","word":"tu","pos":"det","senses":[{"tags":["apocopic"],"glosses":["apocopic form of tuyo"],"alt_of":[{"word":"tuyo"}]}]}
+{"lang_code":"es","word":"nos","pos":"pron","senses":[{"glosses":["dative of nosotros: to us, for us"],"form_of":[{"word":"nosotros"}]},{"glosses":["accusative of nosotros: us"],"form_of":[{"word":"nosotros"}]}]}
+{"lang_code":"es","word":"nos","pos":"noun","senses":[{"glosses":["plural of no"],"form_of":[{"word":"no"}]}]}
+{"lang_code":"es","word":"os","pos":"intj","tags":["Spain"],"senses":[{"glosses":["alternative form of ox"],"alt_of":[{"word":"ox"}]}]}
+{"lang_code":"es","word":"ox","pos":"intj","forms":[{"form":"os","tags":["alternative"]}],"senses":[{"glosses":["shoo!"]}]}
+{"lang_code":"es","word":"os","pos":"pron","tags":["Spain"],"senses":[{"glosses":["dative and accusative of vosotros: you, to you, for you"],"form_of":[{"word":"vosotros"}]}]}
+{"lang_code":"es","word":"vosotros","pos":"pron","senses":[{"tags":["archaic","Philippines"],"glosses":["you, you guys"]}]}
+{"lang_code":"es","word":"perro","pos":"noun","senses":[{"glosses":["dog."]}]}
+{"lang_code":"es","word":"casa","pos":"noun","senses":[{"glosses":["house"]}]}
+{"lang_code":"es","word":"casa","pos":"verb","senses":[{"glosses":["third-person singular present indicative of casar"],"form_of":[{"word":"casar"}]}]}
+{"lang_code":"es","word":"casar","pos":"verb","senses":[{"glosses":["to marry"]}]}
+{"lang_code":"es","word":"fue","pos":"verb","senses":[{"glosses":["third-person singular preterite indicative of ir"],"form_of":[{"word":"ir"}]},{"glosses":["third-person singular preterite indicative of ser"],"form_of":[{"word":"ser"}]}]}
+{"lang_code":"es","word":"ir","pos":"verb","senses":[{"glosses":["to go"]}]}
+{"lang_code":"es","word":"ser","pos":"verb","senses":[{"glosses":["to be"]}]}
+{"lang_code":"es","word":"tengo","pos":"verb","senses":[{"glosses":["first-person singular present indicative of tener"],"form_of":[{"word":"tener"}]}]}
+{"lang_code":"es","word":"tener","pos":"verb","senses":[{"glosses":["to have"]}]}
+{"lang_code":"es","word":"guagua","pos":"noun","senses":[{"tags":["Chile"],"glosses":["baby, infant"]},{"tags":["Caribbean"],"glosses":["bus"]}]}
+{"lang_code":"es","word":"ella","pos":"pron","senses":[{"glosses":["she"]}]}
+{"lang_code":"es","word":"ello","pos":"pron","senses":[{"glosses":["it"]}]}
+{"lang_code":"es","word":"ellos","pos":"pron","senses":[{"glosses":["plural of él (“they, them”)"],"form_of":[{"word":"él"}]}]}
+{"lang_code":"es","word":"ellas","pos":"pron","senses":[{"glosses":["plural of ella (“they, them”)"],"form_of":[{"word":"ella"}]}]}
+{"lang_code":"es","word":"él","pos":"pron","senses":[{"glosses":["he, him"]}]}
+{"lang_code":"es","word":"usted","pos":"pron","senses":[{"glosses":["you (formal)"]}]}
+{"lang_code":"es","word":"tú","pos":"pron","forms":[{"form":"te","tags":["oblique"]}],"senses":[{"glosses":["you (second-person singular pronoun)"]}]}
+{"lang_code":"es","word":"vos","pos":"pron","senses":[{"tags":["Latin America"],"glosses":["you (singular)"]}]}
+{"lang_code":"es","word":"yo","pos":"pron","senses":[{"glosses":["I"]}]}
+{"lang_code":"es","word":"mío","pos":"pron","senses":[{"glosses":["mine"]}]}
+{"lang_code":"es","word":"tuyo","pos":"pron","senses":[{"glosses":["yours"]}]}
+{"lang_code":"es","word":"nosotros","pos":"pron","senses":[{"glosses":["we"]}]}

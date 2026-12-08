@@ -1,0 +1,46 @@
+{"lang_code":"es","word":"apunte","pos":"noun","senses":[{"tags":["Latin America"],"glosses":["Used as an emphatic noun."]},{"glosses":["Used in written reminders."]},{"glosses":["Used to prompt the reader."]},{"glosses":["Indicates a small written reminder: note."]},{"glosses":["short note (used when writing)."]},{"glosses":["note"]},{"glosses":["A note in e.g."]},{"glosses":["irrelevant fourth sense"]}]}
+{"lang_code":"es","word":"abreviatura","pos":"noun","senses":[{"glosses":["Mr."]},{"glosses":["U.S."]},{"glosses":["vs."]}]}
+{"lang_code":"es","word":"limpio","pos":"adj","senses":[{"glosses":["clean"]}]}
+{"lang_code":"es","word":"sucio","pos":"adj","raw_tags":["Eye dialect","Latin America"],"senses":[{"glosses":["alternative form of limpio: wrong"],"alt_of":[{"word":"limpio"}]}]}
+{"lang_code":"es","word":"sucio","pos":"adj","senses":[{"tags":["misspelling","Puerto Rico"],"glosses":["bad sense: wrong"],"form_of":[{"word":"limpio"}]},{"raw_tags":["non standard","Caribbean"],"glosses":["bad sense: wrong"],"form_of":[{"word":"limpio"}]},{"glosses":["misspelling of limpio"],"alt_of":[{"word":"limpio"}]},{"tags":["archaic"],"glosses":["archaic meaning"],"form_of":[{"word":"limpio"}]},{"tags":["obsolete"],"glosses":["obsolete meaning"],"form_of":[{"word":"limpio"}]},{"tags":["dated"],"glosses":["dated meaning"],"alt_of":[{"word":"limpio"}]},{"tags":["rare"],"glosses":["rare meaning"],"alt_of":[{"word":"limpio"}]}]}
+{"lang_code":"es","word":"cercano","pos":"adj","tags":["dialectal"],"raw_tags":["Puerto Rico"],"senses":[{"glosses":["close"]}]}
+{"lang_code":"es","word":"lejano","pos":"adj","tags":["dialectal","Spain"],"senses":[{"glosses":["distant"]}]}
+{"lang_code":"es","word":"común","pos":"adj","senses":[{"glosses":["common"]},{"tags":["dialectal","Latin America"],"glosses":["special: local"],"alt_of":[{"word":"cercano"}]}]}
+{"lang_code":"es","word":"común","pos":"noun","tags":["dialectal","Puerto Rico"],"senses":[{"glosses":["village"]}]}
+{"lang_code":"es","word":"localito","pos":"adj","tags":["dialectal","Puerto Rico"],"senses":[{"glosses":["alternative form of cercano"],"alt_of":[{"word":"cercano"}]}]}
+{"lang_code":"es","word":"vía","pos":"noun","senses":[{"glosses":["way"]}]}
+{"lang_code":"es","word":"vías","pos":"noun","senses":[{"glosses":["plural of vía"],"form_of":[{"word":"vía"}]}]}
+{"lang_code":"es","word":"vias","pos":"noun","senses":[{"glosses":["plural of vías"],"form_of":[{"word":"vías"}]}]}
+{"lang_code":"es","word":"mi","pos":"det","senses":[{"tags":["apocopic"],"glosses":["apocopic form of mío"],"alt_of":[{"word":"mío"}]}]}
+{"lang_code":"es","word":"míoz","pos":"det","senses":[{"tags":["apocopic"],"glosses":["apocopic form of mío"],"alt_of":[{"word":"mío"}]}]}
+{"lang_code":"es","word":"mío","pos":"noun","senses":[{"glosses":["a bellow"]}]}
+{"lang_code":"es","word":"mío","pos":"det","senses":[{"glosses":["mine, my; of mine"]}]}
+{"lang_code":"es","word":"gran","pos":"adj","senses":[{"tags":["apocopic"],"glosses":["apocopic form of grande (“great, grand”)"],"alt_of":[{"word":"grande"}]}]}
+{"lang_code":"es","word":"grande","pos":"adj","senses":[{"glosses":["big, large"]}]}
+{"lang_code":"es","word":"buen","pos":"adj","senses":[{"tags":["apocopic"],"glosses":["apocopic form of bueno"],"alt_of":[{"word":"bueno"}]}]}
+{"lang_code":"es","word":"bueno","pos":"intj","senses":[{"glosses":["hello"]}]}
+{"lang_code":"es","word":"bueno","pos":"adj","senses":[{"glosses":["good"]}]}
+{"lang_code":"es","word":"sinraíz","pos":"adj","senses":[{"tags":["apocopic"],"glosses":["apocopic form of ausente"],"alt_of":[{"word":"ausente"}]}]}
+{"lang_code":"es","word":"ciclo","pos":"adj","senses":[{"tags":["apocopic"],"glosses":["apocopic form of ciclado"],"alt_of":[{"word":"ciclado"}]}]}
+{"lang_code":"es","word":"ciclado","pos":"adj","senses":[{"tags":["apocopic"],"glosses":["apocopic form of ciclo"],"alt_of":[{"word":"ciclo"}]}]}
+{"lang_code":"es","word":"hay","pos":"verb","senses":[{"tags":["form-of","impersonal"],"glosses":["third-person singular present indicative of haber (“there is, there are”)"],"form_of":[{"word":"haber"}]}]}
+{"lang_code":"es","word":"hay","pos":"adv","senses":[{"tags":["Internet","alternative"],"glosses":["alternative form of ahí"],"alt_of":[{"word":"ahí"}]}]}
+{"lang_code":"es","word":"haber","pos":"verb","senses":[{"glosses":["to have"]}]}
+{"lang_code":"es","word":"ahí","pos":"adv","senses":[{"glosses":["there"]}]}
+{"lang_code":"es","word":"chin","pos":"noun","senses":[{"raw_tags":["DialECTal","Caribbean"],"glosses":["small amount."]}]}
+{"lang_code":"es","word":"ahorita","pos":"adv","senses":[{"tags":["dialectal","Latin America"],"glosses":["right now."]}]}
+{"lang_code":"es","word":"tus","pos":"det","senses":[{"tags":["plural"],"glosses":["plural of tu"],"form_of":[{"word":"tu"}]}]}
+{"lang_code":"es","word":"tu","pos":"det","senses":[{"tags":["apocopic"],"glosses":["apocopic form of tuyo"],"form_of":[{"word":"tuyo"}]}]}
+{"lang_code":"es","word":"tuyo","pos":"pron","senses":[{"glosses":["yours"]}]}
+{"lang_code":"es","word":"mis","pos":"det","senses":[{"tags":["plural"],"glosses":["plural of mi"],"form_of":[{"word":"mi"}]}]}
+{"lang_code":"es","word":"mal","pos":"adv","senses":[{"glosses":["badly, poorly, ill"]}]}
+{"lang_code":"es","word":"mal","pos":"adj","forms":[{"form":"malo","tags":["standard"]}],"senses":[{"tags":["apocopic","alt-of"],"glosses":["apocopic form of malo bad; evil"],"alt_of":[{"word":"malo bad","extra":"evil"}]}]}
+{"lang_code":"es","word":"malo","pos":"adj","senses":[{"glosses":["bad"]}]}
+{"lang_code":"es","word":"primer","pos":"adj","senses":[{"tags":["apocopic","alt-of"],"glosses":["apocopic form of primero (first)"],"alt_of":[{"word":"primero","extra":"first"}]}]}
+{"lang_code":"es","word":"primero","pos":"num","senses":[{"glosses":["first"]}]}
+{"lang_code":"es","word":"solo","pos":"adj","senses":[{"glosses":["sole; one; only; single (unique)"]},{"glosses":["alone, by oneself"]}]}
+{"lang_code":"es","word":"solo","pos":"adv","senses":[{"glosses":["only; solely; just"]}]}
+{"lang_code":"es","word":"sólo","pos":"adv","senses":[{"tags":["alt-of","archaic"],"glosses":["superseded spelling of solo"],"alt_of":[{"word":"solo"}]}]}
+{"lang_code":"es","word":"Sr.","pos":"noun","senses":[{"tags":["abbreviation","alt-of"],"glosses":["abbreviation of Señor (“Mister”); Mr."],"alt_of":[{"word":"Señor"}]}]}
+{"lang_code":"es","word":"señor","pos":"noun","senses":[{"glosses":["sir; gentleman"]}]}
+{"lang_code":"es","word":"cercano","pos":"adj","senses":[{"glosses":["Used as a predicate or modifier."]}]}
