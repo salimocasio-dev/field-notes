@@ -8,6 +8,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -94,7 +95,7 @@ void main() {
       final block = engine.state.timeBlock;
       final marginX = bundle.scene3d!.marginX;
       final marginY = bundle.scene3d!.marginY;
-      final stage = find.byKey(TownRoomScreen.stagePixelViewKey);
+      final stage = find.byKey(TownRoomKeys.stagePixelViewKey);
 
       final rng = math.Random(1015);
       var lastTap = _Tap.none;
@@ -391,7 +392,7 @@ void main() {
         'pump=$pumps idlePans=$idlePans cornerTurns=$cornerTurns',
       );
 
-      await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
+      await tester.tap(find.byKey(TownRoomKeys.cameraZoomButtonKey));
       await tester.pump();
       expect(state.cameraZoom, 1);
       for (final corner in TownRoomCorner.values) {

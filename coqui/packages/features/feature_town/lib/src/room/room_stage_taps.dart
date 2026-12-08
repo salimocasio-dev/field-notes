@@ -19,8 +19,8 @@ import 'package:feature_town/src/town_room_visuals.dart';
 
 /// Taps on the room itself: a person, the floor or a pixel of the picture, and
 /// what the companion does once the kid is sent somewhere.
-final class RoomStageTaps {
-  RoomStageTaps(
+final class RoomStageTapHandler {
+  RoomStageTapHandler(
     this.host,
     this.session, {
     required this.bridge,

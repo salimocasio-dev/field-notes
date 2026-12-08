@@ -277,8 +277,8 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.returnDoorwayButtonKey), findsNothing);
-        final mapBtn = find.byKey(TownRoomScreen.mapButtonKey);
+        expect(find.byKey(TownRoomKeys.returnDoorwayButtonKey), findsNothing);
+        final mapBtn = find.byKey(TownRoomKeys.mapButtonKey);
         expect(mapBtn, findsOneWidget);
         await tester.tap(mapBtn);
         await tester.pump();
@@ -306,7 +306,7 @@ void main() {
           await tester.pump();
 
           expect(
-            find.byKey(TownRoomScreen.returnDoorwayButtonKey),
+            find.byKey(TownRoomKeys.returnDoorwayButtonKey),
             findsNothing,
             reason: 'Return pill should stay removed in $roomId',
           );
@@ -369,7 +369,7 @@ void main() {
           find.byType(TownRoomScreen),
         );
         final cam = state.currentCamera;
-        final stageFinder = find.byKey(TownRoomScreen.stagePixelViewKey);
+        final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
         final stageTopLeft = tester.getTopLeft(stageFinder);
         final stageSize = tester.getSize(stageFinder);
         final doorCenterPicX = returnDoor.x + returnDoor.w / 2;
@@ -481,10 +481,7 @@ void main() {
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_living_sofa');
         await tester.pump();
 
-        expect(
-          find.byKey(TownRoomScreen.lockedInteractionHintKey),
-          findsNothing,
-        );
+        expect(find.byKey(TownRoomKeys.lockedInteractionHintKey), findsNothing);
         expect(clips.played, isNotEmpty);
 
         // Tapping a word token opens the single-word meaning chip on demand.
@@ -497,7 +494,7 @@ void main() {
         expect(wordFinder, findsWidgets);
         await tester.tap(wordFinder.first);
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
       },
     );
   });
@@ -625,17 +622,14 @@ void main() {
         // guidance banner shows, and zero progress words are written.
         expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
         expect(state.companionPose, TownNpcPose.kneeling);
-        expect(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
         expect(clips.played, isNotEmpty);
         expect(progress.words, isEmpty);
 
         // Tap 1 on Mamá: Mode 1 Introduce & Model.
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
@@ -647,7 +641,7 @@ void main() {
 
         // Tap 2 on Mamá: Mode 2 Point & Find (Skill.ear listening prompt).
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         final earPrompt = state.effectiveActivePrompt;
@@ -686,7 +680,7 @@ void main() {
         expect(find.byKey(TownRoomKeys.quietBubblesKey), findsNothing);
 
         // Speak via mic button -> FakeSpeechListener returns target lemma -> logs Skill.mouth!
-        await tester.tap(find.byKey(TownRoomScreen.micButtonKey));
+        await tester.tap(find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
         expect(
@@ -727,9 +721,9 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         final state = tester.state<TownRoomScreenState>(
@@ -865,7 +859,7 @@ void main() {
 
         // Mode 1 (Introduce): rule clip returns false -> caches ID & falls back to item clip.
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
         await tester.pump();
 
@@ -878,7 +872,7 @@ void main() {
 
         // Mode 2 (Point & Find): listen_prompt rule clip returns false -> caches ID & falls back.
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
         await tester.pump();
 
@@ -890,9 +884,9 @@ void main() {
         );
 
         // Tapping Mamá uses cached unrecorded ID and skips directly to the recorded item clip.
-        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.repeatButtonKey), findsNothing);
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(clips.played, [recordedItemClip]);
@@ -959,7 +953,7 @@ void main() {
 
         // Mamá introduces the first prop; tapping that prop cheers, then
         // introduces the next one.
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         clips.played.clear();
@@ -1060,7 +1054,7 @@ void main() {
         );
         expect(state.effectiveActivePrompt, isNull);
 
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(state.effectiveActivePrompt, isNotNull);
@@ -1118,9 +1112,9 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         final state1 = tester.state<TownRoomScreenState>(
@@ -1199,9 +1193,9 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         final state2 = tester.state<TownRoomScreenState>(
@@ -1221,7 +1215,7 @@ void main() {
         final playedAccept2 = clips2.played.single;
         expect(allAcceptedClips, contains(playedAccept2));
 
-        await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tester.tap(find.byKey(TownRoomKeys.walkAwayButtonKey));
         await tester.pump();
         expect(state2.effectiveActivePrompt, isNull);
 
@@ -1315,9 +1309,9 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
         final targetId = state.effectiveActivePrompt!.dueWordId!;
@@ -1344,7 +1338,7 @@ void main() {
         );
 
         // Tapping Mamá during Say It Back also never plays the word clip.
-        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.repeatButtonKey), findsNothing);
         clips.played.clear();
         await tapScenePixel(tester, 0, 0, npc: 'mama');
         await tester.pump();
@@ -1578,7 +1572,7 @@ void main() {
         // Tap 1 on Mamá: Mode 1 Introduce & Model for first non-prop A1-1 item.
         final propIds = TownA1Teacher.allRoomPropItemIds(esPack);
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
@@ -1591,7 +1585,7 @@ void main() {
 
         // Tap 2 on Mamá: Mode 2 Point & Find renders compact fallback listening pills.
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         final listenPrompt = state.effectiveActivePrompt;
@@ -1599,7 +1593,7 @@ void main() {
         expect(listenPrompt!.kind, TownPromptKind.listening);
         expect(listenPrompt.dueWordId, firstNonPropId);
         final optionFinder = find.byKey(
-          TownRoomScreen.listeningOptionKey(firstNonPropId),
+          TownRoomKeys.listeningOptionKey(firstNonPropId),
         );
         expect(optionFinder, findsOneWidget);
 
@@ -1618,7 +1612,7 @@ void main() {
         expect(speakPrompt.dueWordId, firstNonPropId);
 
         // Speaking the word logs Skill.mouth and returns to Mode 4 with doorway cue lit.
-        await tester.tap(find.byKey(TownRoomScreen.micButtonKey));
+        await tester.tap(find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
@@ -1633,7 +1627,7 @@ void main() {
         // Tapping Mamá again continues to the next non-prop A1-1 item.
         state.setCameraZoom(1, pin: true);
         await tester.pump();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);

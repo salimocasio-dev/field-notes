@@ -12,6 +12,7 @@ import 'package:feature_town/src/character_preview_stage.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
@@ -59,7 +60,7 @@ FakeTownPack _packWithMirror() {
 }
 
 Future<void> _tapMirrorProp(WidgetTester tester) async {
-  final finder = find.byKey(TownRoomScreen.stagePixelViewKey);
+  final finder = find.byKey(TownRoomKeys.stagePixelViewKey);
   await tester.ensureVisible(finder);
   await tester.pump();
   final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
@@ -1063,7 +1064,7 @@ void main() {
         // an actual mirror/closet prop is tapped.
         expect(find.byKey(TownEntryScreen.homeScreenKey), findsOneWidget);
         expect(find.byKey(TownEntryScreen.closetButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.closetActionButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.closetActionButtonKey), findsNothing);
         expect(find.text(TownWording.closetButton), findsNothing);
         final homePixels = Uint32List.fromList(
           tester
@@ -1072,10 +1073,7 @@ void main() {
         );
         await _tapMirrorProp(tester);
         expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
-        expect(
-          find.byKey(TownRoomScreen.closetActionButtonKey),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.closetActionButtonKey), findsOneWidget);
         expect(find.text(TownWording.closetButton), findsOneWidget);
 
         // Reload with fresh TownEntryScreen + fresh FakeTownEngine on same store.
@@ -1113,7 +1111,7 @@ void main() {
 
         // Open Mirror & closet in edit mode via in-world mirror prop.
         await _tapMirrorProp(tester);
-        await tester.tap(find.byKey(TownRoomScreen.closetActionButtonKey));
+        await tester.tap(find.byKey(TownRoomKeys.closetActionButtonKey));
         await tester.pump();
 
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
@@ -1334,10 +1332,10 @@ void main() {
 
         // Home entry view also stays overflow-free and mirror prop reveals closet button cleanly.
         expect(find.byKey(TownEntryScreen.closetButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.closetActionButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.closetActionButtonKey), findsNothing);
         await _tapMirrorProp(tester);
         expect(find.byKey(TownEntryScreen.closetButtonKey), findsOneWidget);
-        final closetButton = find.byKey(TownRoomScreen.closetActionButtonKey);
+        final closetButton = find.byKey(TownRoomKeys.closetActionButtonKey);
         await tester.ensureVisible(closetButton);
         await tester.pump();
         expect(tester.takeException(), isNull);

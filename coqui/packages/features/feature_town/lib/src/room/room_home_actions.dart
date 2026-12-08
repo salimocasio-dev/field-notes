@@ -50,6 +50,26 @@ final class RoomHomeActions {
   /// Stops the pending end of the sleep transition.
   void cancelSleepTransition() => _sleepTransitionTimer?.cancel();
 
+  void toggleItemsDrawer() {
+    host.update(() {
+      session.itemsDrawerOpen = !session.itemsDrawerOpen;
+      session.shopFeedbackText = null;
+    });
+    if (session.itemsDrawerOpen) {
+      idleNudge.cancel();
+    } else {
+      idleNudge.reset();
+    }
+  }
+
+  void closeItemsDrawer() {
+    host.update(() {
+      session.itemsDrawerOpen = false;
+      session.shopFeedbackText = null;
+    });
+    idleNudge.reset();
+  }
+
   void handleRepeat() {
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
