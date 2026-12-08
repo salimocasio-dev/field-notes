@@ -27,6 +27,7 @@ import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/feature_profile.dart';
+import 'package:feature_video/feature_video.dart' show createVideoShelfSource;
 import 'package:flutter/services.dart'
     show SystemChrome, SystemUiOverlayStyle, rootBundle;
 import 'package:go_router/go_router.dart';
@@ -561,6 +562,12 @@ class _CoquiAppState extends State<CoquiApp> {
       webPages: p.webPages,
       phoneVoice: p.phoneVoice,
       dictionary: p.dictionary,
+      videoShelf: createVideoShelfSource(
+        storage: l.storage.space,
+        progress: l.progress,
+        languageCode: () => l.course.language.code,
+      ),
+      openExternalUrl: p.openExternalUrl,
       progressStores: _stores,
       availableCourses: _courses(l.course),
     );
