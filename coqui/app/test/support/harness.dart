@@ -23,6 +23,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'listable_stores.dart';
+
 /// The repository's root (the tests run in coqui/app).
 final String repoRoot = Directory.current.parent.parent.path;
 
@@ -94,7 +96,11 @@ class TimedClips extends FakeClipPlayer {
 /// One store of strings for every space: the progress store's key as it is, a space's under `coqui.<name>.`, as
 /// coqui_platform keeps them in the browser.
 class Spaces {
-  Spaces([Map<String, String>? values]) : kv = FakeKeyValueStore(values);
+  /// With [listable], the progress store lists its keys ([ListableFakeKeyValueStore]), as the real one does.
+  Spaces([Map<String, String>? values, bool listable = false])
+    : kv = listable
+          ? ListableFakeKeyValueStore(values)
+          : FakeKeyValueStore(values);
 
   static final RegExp _validSpaceName = RegExp(r'^[A-Za-z0-9_-]+$');
 
@@ -203,6 +209,12 @@ class TestApp {
   /// Scripted web page fetcher passed to [AppPlatform.webPages]. Defaults to
   /// a fresh [FakeWebPageFetcher].
   FakeWebPageFetcher? webPages = FakeWebPageFetcher();
+
+  /// The progress store lists its keys, so the app makes its backup. Off by default.
+  bool listableProgress = false;
+
+  /// The saver passed to [AppPlatform.backupFileSaver]. Null by default.
+  BackupFileSaver? backupFileSaver;
 
   /// The phone's voice passed to [AppPlatform.phoneVoice]. Null by default (a platform with no voice).
   PhoneVoice? phoneVoice;
@@ -345,6 +357,7 @@ class TestApp {
     phoneVoice: phoneVoice,
     dictionary: dictionary,
     openExternalUrl: openExternalUrl,
+    backupFileSaver: backupFileSaver,
   );
 
   /// Opens the app at [location] with the stored progress [stored] (a seed's text, or nothing) and optional extra
@@ -369,7 +382,10 @@ class TestApp {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         FakeAccessibilityFeatures(disableAnimations: reduceMotion);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    spaces = Spaces({progressKey: ?stored, ...?initialStorage});
+    spaces = Spaces({
+      progressKey: ?stored,
+      ...?initialStorage,
+    }, listableProgress);
     speech = FakeSpeechListener(results: micStub, isAvailable: speechAvailable);
     call = FakeCallSession(stub: switches.stubOptions);
     addTearDown(call.dispose);

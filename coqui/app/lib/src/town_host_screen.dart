@@ -67,6 +67,7 @@ class TownHostScreen extends StatefulWidget {
     this.requestedPackCode,
     this.onPackRequestApplied,
     this.onActiveClipsChanged,
+    this.onActiveEngineChanged,
     this.onRoomModeChanged,
   });
 
@@ -90,6 +91,11 @@ class TownHostScreen extends StatefulWidget {
   /// [requestedPackCode] has been written: the address can be the Town's again.
   final VoidCallback? onPackRequestApplied;
   final ValueChanged<ClipPlayer?>? onActiveClipsChanged;
+
+  /// The engine of the Town that is loaded and ready, or null when there is none (torn down, reloading). Like
+  /// [onActiveClipsChanged] it may report from initState, build or dispose, so it only keeps what it is given. The
+  /// app's backup awaits its `flushWrites`.
+  final ValueChanged<AppTownEngine?>? onActiveEngineChanged;
 
   /// Called when a Town room starts or stops filling home (the shell hides its bar then).
   final ValueChanged<bool>? onRoomModeChanged;
@@ -161,6 +167,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
     _cachedServices = null;
     _cachedReduceMotion = null;
     widget.onActiveClipsChanged?.call(null);
+    widget.onActiveEngineChanged?.call(null);
     _speech.abort();
     unawaited(active.clips.stop());
     unawaited(active.engine.dispose());
@@ -282,6 +289,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       _cachedServices = null;
       _cachedReduceMotion = null;
       widget.onActiveClipsChanged?.call(clips);
+      widget.onActiveEngineChanged?.call(engine);
 
       setState(() => _phase = _TownHostPhase.ready);
     } on Object {
