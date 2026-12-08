@@ -18,12 +18,14 @@ import 'package:coqui_platform/src/call/call_session.dart';
 import 'package:coqui_platform/src/call/call_stub.dart';
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
+import 'package:coqui_platform/src/io/channel_synthesizer.dart';
 import 'package:coqui_platform/src/io/io_book_file_store.dart';
 import 'package:coqui_platform/src/io/io_import_file_picker.dart';
 import 'package:coqui_platform/src/io/io_web_page_fetcher.dart';
 import 'package:coqui_platform/src/io/just_audio_sink.dart';
 import 'package:coqui_platform/src/io/phone_clip_player.dart';
 import 'package:coqui_platform/src/io/phone_speech.dart';
+import 'package:coqui_platform/src/speech/phone_voice.dart';
 import 'package:coqui_platform/src/storage/spaces.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -119,5 +121,14 @@ BookFileStore createBookFileStore() =>
 /// body cap, 20 s deadline, and up to 5 redirects.
 WebPageFetcher createWebPageFetcher() => IoWebPageFetcher();
 
-/// Null in a phone build: there is no approved text-to-speech plugin yet, so screens hide the speaker.
-PhoneVoice? createPhoneVoice() => null;
+/// The phone's own offline text-to-speech (AVSpeechSynthesizer on iOS, android.speech.tts.TextToSpeech on
+/// Android) over the app's native method channel; offline voices only. Null on any other host, so screens hide
+/// the speaker.
+PhoneVoice? createPhoneVoice() {
+  try {
+    if (Platform.isAndroid || Platform.isIOS) {
+      return SynthesisPhoneVoice(ChannelSynthesizer());
+    }
+  } catch (_) {}
+  return null;
+}

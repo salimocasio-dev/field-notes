@@ -15,7 +15,9 @@
 /// a 20 MiB streaming cap (CORS `fetch` on the web, `dart:io` `HttpClient` in a phone build).
 ///
 /// `createPhoneVoice()` is the browser's `speechSynthesis` on the web, offline voices only (`localService`),
-/// and null in a phone build until a text-to-speech plugin is approved, so screens hide the speaker.
+/// and on Android and iOS the phone's own offline text-to-speech over the method channel
+/// `dev.salimocasio.coqui/phone_voice` (native side in the app, offline voices only); null on any other host, so
+/// screens hide the speaker.
 ///
 /// In a phone build `createAppInfo().callsAllowed` is always false, as `createCallSession` has no calls there.
 ///

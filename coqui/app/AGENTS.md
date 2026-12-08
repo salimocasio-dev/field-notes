@@ -84,6 +84,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 - `ios/`: bundle id `dev.salimocasio.coqui`, display name "Coquí", the microphone and speech-recognition usage lines in
   `Runner/Info.plist`, which allows landscape on iPhone (portrait only on iPad); the app keeps itself upright outside a
   video. Built unsigned, weekly, by CI.
+- The app's native code holds the phone voice's handlers: channel `dev.salimocasio.coqui/phone_voice`, `ios/Runner/AppDelegate.swift` (AVSpeechSynthesizer), `android/.../PhoneVoiceChannel.kt` (TextToSpeech), and the manifest's `TTS_SERVICE` query. The protocol is owned by coqui_platform's `channel_synthesizer.dart`; both sides change together.
 - Do not run `flutter create` here again. If a platform file must change, change it by hand.
 
 ## Addresses
