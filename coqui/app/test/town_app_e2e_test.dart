@@ -657,26 +657,25 @@ void main() {
         isEmpty,
         reason: 'no room writing is forced left-to-right',
       );
-      final signTexts = tester
-          .widgetList<Text>(
-            find.descendant(
-              of: find.descendant(
-                of: room,
-                matching: find.byType(TownSignOverlay),
-              ),
-              matching: find.byType(Text),
-            ),
-          )
-          .where((t) => t.textDirection != null);
-      for (final t in signTexts) {
-        expect(t.textDirection, TextDirection.rtl, reason: 'sign "${t.data}"');
-      }
-
       await travelToBuilding(app, cornerShopCardKey);
       expect(
         activeServices(tester).townEngine!.state.currentBuildingId,
         'corner_shop',
       );
+      // the shop's sign overlay writes right to left
+      final shopSigns = tester
+          .widgetList<Text>(
+            find.descendant(
+              of: find.byType(TownSignOverlay),
+              matching: find.byType(Text),
+            ),
+          )
+          .where((t) => t.textDirection != null)
+          .toList();
+      expect(shopSigns, isNotEmpty, reason: 'the corner shop shows a sign');
+      for (final t in shopSigns) {
+        expect(t.textDirection, TextDirection.rtl, reason: 'sign "${t.data}"');
+      }
       await travelToBuilding(app, homeCardKey);
       await sleepAtHome(app);
       expect(readTownSave(app, 'ar').townDay, 2);
