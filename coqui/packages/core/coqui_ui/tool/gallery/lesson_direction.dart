@@ -1,60 +1,74 @@
-/// Lesson direction gallery page (#49): Spanish (LTR) and Arabic (RTL)
-/// side-by-side proof of Noche lesson chrome, LessonSpeechBubble, and
-/// unmirrored PixelView.
+/// Lesson direction gallery page: Spanish (LTR) and Arabic (RTL)
+/// side-by-side proof of Noche lesson chrome, LessonSpeechBubble, and an
+/// unmirrored picture.
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'gallery_picture.dart';
+import 'language_samples.dart';
 import 'sample_art.dart';
 
-// NOT CHECKED BY AN ARABIC SPEAKER. Test-only Arabic fixture matching #85 arabicTestLanguage.
-final Language lessonDirectionArabicLanguage = Language(
-  code: 'ar',
-  englishName: 'Arabic',
-  nativeName: 'العربية',
-  recognitionLocale: 'ar-SA',
-  direction: LanguageDirection.rtl,
-  script: 'Arab',
-  partnerName: 'Tariq',
-  callAgentId: 'agent_arabic_test',
-  micWords: const {
-    'ready': 'اضغط وتكلم',
-    'listening': 'أسمعك',
-    'thinking': 'لحظة',
-    'theySpeak': 'استمع',
-    'right': 'ممتاز',
-    'notYet': 'مرة أخرى',
-  },
-  tabNames: const {
-    'library': 'المكتبة',
-    'words': 'الكلمات',
-    'map': 'الخريطة',
-    'speak': 'تكلم',
-    'me': 'أنا',
-  },
+/// The words, script and direction one lesson direction page draws with.
+class LessonDirectionSample {
+  const LessonDirectionSample({
+    required this.language,
+    required this.caption,
+    required this.bubbleText,
+  });
+
+  final LanguageSample language;
+  final String caption;
+  final String bubbleText;
+
+  TextDirection get textDirection => language.textDirection;
+  String get script => language.script;
+  Locale get locale => language.locale;
+}
+
+/// Spanish (LTR) sample page.
+const LessonDirectionSample lessonDirectionSpanish = LessonDirectionSample(
+  language: spanishSample,
+  caption: 'Mira la casa de abuela.',
+  bubbleText: 'Abuela dice: ¡Hola! ¿Quieres bizcocho?',
+);
+
+// NOT CHECKED BY AN ARABIC SPEAKER. Test-only Arabic fixture.
+/// Arabic (RTL) sample page.
+const LessonDirectionSample lessonDirectionArabic = LessonDirectionSample(
+  language: LanguageSample(
+    code: 'ar',
+    englishName: 'Arabic',
+    script: 'Arab',
+    textDirection: TextDirection.rtl,
+    micWords: {
+      'ready': 'اضغط وتكلم',
+      'listening': 'أسمعك',
+      'thinking': 'لحظة',
+      'theySpeak': 'استمع',
+      'right': 'ممتاز',
+      'notYet': 'مرة أخرى',
+    },
+  ),
+  caption: 'انظر إلى بيت جدة.',
+  bubbleText: 'تقول جدة: مرحباً! هل تريد كعكة؟',
 );
 
 /// Renders a Noche dark lesson layout with a [LessonSpeechBubble] over an
-/// unmirrored [PixelView] scene for [language].
+/// unmirrored picture scene for [sample].
 class LessonDirectionGalleryPage extends StatelessWidget {
-  const LessonDirectionGalleryPage({super.key, required this.language});
+  const LessonDirectionGalleryPage({super.key, required this.sample});
 
-  final Language language;
-
-  bool get _isRtl => language.direction == LanguageDirection.rtl;
+  final LessonDirectionSample sample;
 
   @override
   Widget build(BuildContext context) {
-    final caption = _isRtl ? 'انظر إلى بيت جدة.' : 'Mira la casa de abuela.';
-    final bubbleText = _isRtl
-        ? 'تقول جدة: مرحباً! هل تريد كعكة؟'
-        : 'Abuela dice: ¡Hola! ¿Quieres bizcocho?';
+    final caption = sample.caption;
+    final bubbleText = sample.bubbleText;
 
     return Directionality(
-      textDirection: language.textDirection,
+      textDirection: sample.textDirection,
       child: ColoredBox(
         color: NocheColors.lessonGround,
         child: SafeArea(
@@ -119,7 +133,7 @@ class LessonDirectionGalleryPage extends StatelessWidget {
                           clipBehavior: Clip.none,
                           children: [
                             PictureFrame(
-                              child: PixelView(
+                              child: GalleryPicture(
                                 pixels: sampleScene(196, 216),
                                 width: 196,
                                 height: 216,
@@ -133,9 +147,9 @@ class LessonDirectionGalleryPage extends StatelessWidget {
                                 alignment: AlignmentDirectional.topCenter,
                                 child: LessonSpeechBubble(
                                   text: bubbleText,
-                                  textDirection: language.textDirection,
-                                  script: language.script,
-                                  locale: language.locale,
+                                  textDirection: sample.textDirection,
+                                  script: sample.script,
+                                  locale: sample.locale,
                                   tailSide: BubbleTailSide.bottom,
                                   maxWidth: 230,
                                   dark: true,
@@ -148,13 +162,13 @@ class LessonDirectionGalleryPage extends StatelessWidget {
                         Text(
                           caption,
                           textAlign: TextAlign.center,
-                          textDirection: language.textDirection,
-                          locale: language.locale,
+                          textDirection: sample.textDirection,
+                          locale: sample.locale,
                           style: NocheType.forScript(
                             NocheType.lessonPrompt.copyWith(
                               color: NocheColors.text,
                             ),
-                            language.script,
+                            sample.script,
                           ),
                         ),
                       ],

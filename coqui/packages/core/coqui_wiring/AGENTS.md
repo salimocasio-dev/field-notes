@@ -8,19 +8,19 @@ Widget-level service contracts (`PictureRef`, `PictureSource`, `Services`, `Feat
 
 ## May depend on
 
-- Coquí packages: `coqui_contracts`.
+- Coquí packages: `coqui_contracts`, `coqui_ui`.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK).
 - Material widgets come from `package:material_ui/material_ui.dart`. Nobody imports `package:flutter/material.dart`.
-- Never depend on `coqui_ui`, `coqui_pixel`, `coqui_scenes`, or `coqui_testing`.
+- Never depend on `coqui_pixel`, `coqui_scenes`, or `coqui_testing`.
 - `dart run tool/check_boundaries.dart` (at `coqui/`) fails the branch otherwise.
 
 ## Public surface
 
 - `lib/coqui_wiring.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
-- Exports `PictureRef`, `PictureSource`, `Services`, `FeatureTab`, `FeatureModule`, `PixelFrameMetrics`, `PixelFrameMetricsCallback`, `PixelView`, `PressablePixelScope`, and `pixelViewScale`.
-- `PressablePixelScope` is exported solely for `coqui_ui`'s `Pressable` widget to disable fractional press scaling around `PixelView`; feature packages must not depend on or use it directly.
+- Exports `PictureRef`, `PictureSource`, `Services`, `FeatureTab`, `FeatureModule`, `PixelFrameMetrics`, `PixelFrameMetricsCallback`, `PixelView`, and `pixelViewScale`, plus the layout extensions `LanguageLayout`, `LanguageDirectionLayout`, `NeedAreaLayout` and `NeedSeverityLayout` (contract values to the plain inputs `coqui_ui` takes).
+- `PixelView` attaches to `coqui_ui`'s `PressScaleLock`, so a `Pressable` around a picture stops its press scale and still dims.
 
 ## Run and test it alone
 

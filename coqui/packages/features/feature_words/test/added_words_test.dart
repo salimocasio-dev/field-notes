@@ -1029,7 +1029,6 @@ void main() {
           RepasoGame.build: 'Arma la frase',
         };
         for (final g in RepasoGame.values) {
-          expect(WordsWording.gameName(g), CoquiLabels.repasoGame(g));
           expect(WordsWording.gameName(g), expectedNames[g]);
         }
 

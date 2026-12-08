@@ -1,12 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter/gestures.dart' show kPressTimeout;
 import 'package:flutter/rendering.dart'
     show ColorFilterLayer, ContainerLayer, Layer, RendererBinding;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../tool/gallery/gallery_picture.dart';
 
 double _pressableScale(WidgetTester tester, {Finder? root}) {
   final scope = root ?? find.byType(Pressable);
@@ -587,7 +588,7 @@ void main() {
     });
   });
 
-  group('Pressable whole-number PixelView protection', () {
+  group('Pressable whole-number picture protection', () {
     testWidgets('scaleOnPress: false keeps scale 1.0 while dimming to 0.90', (
       tester,
     ) async {
@@ -630,7 +631,7 @@ void main() {
     });
 
     testWidgets(
-      'Pressable wrapping PixelView keeps scale 1.0, dims, and keeps PixelView mounted',
+      'Pressable wrapping a picture keeps scale 1.0, dims, and keeps the picture mounted',
       (tester) async {
         final pixels = Uint32List.fromList(
           List<int>.filled(16 * 16, 0xFF112233),
@@ -646,7 +647,11 @@ void main() {
                   builder: (context, _) => SizedBox(
                     width: 64,
                     height: 64,
-                    child: PixelView(pixels: pixels, width: 16, height: 16),
+                    child: GalleryPicture(
+                      pixels: pixels,
+                      width: 16,
+                      height: 16,
+                    ),
                   ),
                 ),
               ),
@@ -654,7 +659,7 @@ void main() {
           ),
         );
 
-        final initialPixelViewState = tester.state(find.byType(PixelView));
+        final initialPixelViewState = tester.state(find.byType(GalleryPicture));
         expect(_pressableScale(tester), closeTo(1.0, 1e-6));
         expect(_collectColorFilterLayers(), isEmpty);
 
@@ -670,7 +675,7 @@ void main() {
         expect(layers.single.colorFilter, _expectedDimFilter);
         expect(
           identical(
-            tester.state(find.byType(PixelView)),
+            tester.state(find.byType(GalleryPicture)),
             initialPixelViewState,
           ),
           isTrue,
@@ -684,7 +689,7 @@ void main() {
         expect(_collectColorFilterLayers(), isEmpty);
         expect(
           identical(
-            tester.state(find.byType(PixelView)),
+            tester.state(find.byType(GalleryPicture)),
             initialPixelViewState,
           ),
           isTrue,
@@ -693,7 +698,7 @@ void main() {
     );
 
     testWidgets(
-      'nested Pressable -> Pressable -> PixelView keeps outer Pressable scale 1.0 too',
+      'nested Pressable -> Pressable -> picture keeps outer Pressable scale 1.0 too',
       (tester) async {
         final pixels = Uint32List.fromList(
           List<int>.filled(16 * 16, 0xFF334455),
@@ -721,7 +726,7 @@ void main() {
                         builder: (context, _) => SizedBox(
                           width: 64,
                           height: 64,
-                          child: PixelView(
+                          child: GalleryPicture(
                             pixels: pixels,
                             width: 16,
                             height: 16,

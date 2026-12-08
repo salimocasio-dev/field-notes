@@ -617,21 +617,55 @@ void main() {
   });
 
   group('TownNeedBadge', () {
-    test('maps all 5 NeedArea icons and calm English semantics', () {
-      expect(TownNeedBadge.iconFor(NeedArea.hungry), TownIcons.hungry);
-      expect(TownNeedBadge.iconFor(NeedArea.tired), TownIcons.tired);
-      expect(TownNeedBadge.iconFor(NeedArea.messyHome), TownIcons.messyHome);
-      expect(TownNeedBadge.iconFor(NeedArea.bills), TownIcons.bills);
-      expect(TownNeedBadge.iconFor(NeedArea.lonely), TownIcons.lonely);
+    test('maps all 5 kinds to icons and calm English semantics', () {
+      expect(TownNeedBadge.iconFor(TownNeedKind.hungry), TownIcons.hungry);
+      expect(TownNeedBadge.iconFor(TownNeedKind.tired), TownIcons.tired);
+      expect(
+        TownNeedBadge.iconFor(TownNeedKind.messyHome),
+        TownIcons.messyHome,
+      );
+      expect(TownNeedBadge.iconFor(TownNeedKind.bills), TownIcons.bills);
+      expect(TownNeedBadge.iconFor(TownNeedKind.lonely), TownIcons.lonely);
 
-      for (final area in NeedArea.values) {
-        expect(TownNeedBadge.defaultSemanticLabel(area), isNotEmpty);
+      for (final kind in TownNeedKind.values) {
+        expect(TownNeedBadge.defaultSemanticLabel(kind), isNotEmpty);
       }
     });
 
+    test('forKind and the deprecated constructor agree on every getter', () {
+      expect(TownNeedKind.values, hasLength(NeedArea.values.length));
+      expect(TownNeedLevel.values, hasLength(NeedSeverity.values.length));
+      for (var i = 0; i < NeedArea.values.length; i++) {
+        for (var j = 0; j < NeedSeverity.values.length; j++) {
+          final plain = TownNeedBadge.forKind(
+            kind: TownNeedKind.values[i],
+            level: TownNeedLevel.values[j],
+          );
+          final old = TownNeedBadge(
+            area: NeedArea.values[i],
+            severity: NeedSeverity.values[j],
+          );
+          for (final b in [plain, old]) {
+            expect(b.kind, TownNeedKind.values[i]);
+            expect(b.level, TownNeedLevel.values[j]);
+            expect(b.area, NeedArea.values[i]);
+            expect(b.severity, NeedSeverity.values[j]);
+          }
+        }
+      }
+      expect(
+        const TownNeedBadge.forKind(kind: TownNeedKind.tired).level,
+        TownNeedLevel.medium,
+      );
+      expect(
+        const TownNeedBadge(area: NeedArea.tired).severity,
+        NeedSeverity.medium,
+      );
+    });
+
     test('palettes use Noche tokens with zero red hue', () {
-      for (final severity in NeedSeverity.values) {
-        final p = TownNeedBadge.paletteFor(severity);
+      for (final level in TownNeedLevel.values) {
+        final p = TownNeedBadge.paletteFor(level);
         for (final c in [p.fill, p.border, p.icon]) {
           // Ensure none of the badge colors are red-dominant warning reds.
           final argb = c.toARGB32();
@@ -639,23 +673,23 @@ void main() {
           final g = (argb >> 8) & 0xFF;
           final b = argb & 0xFF;
           final isRedHue = r > 180 && g < 90 && b < 90;
-          expect(isRedHue, isFalse, reason: 'unexpected red in $severity');
+          expect(isRedHue, isFalse, reason: 'unexpected red in $level');
         }
       }
-      expect(TownNeedBadge.paletteFor(NeedSeverity.high).halo, isTrue);
-      expect(TownNeedBadge.paletteFor(NeedSeverity.medium).halo, isFalse);
-      expect(TownNeedBadge.paletteFor(NeedSeverity.low).halo, isFalse);
+      expect(TownNeedBadge.paletteFor(TownNeedLevel.high).halo, isTrue);
+      expect(TownNeedBadge.paletteFor(TownNeedLevel.medium).halo, isFalse);
+      expect(TownNeedBadge.paletteFor(TownNeedLevel.low).halo, isFalse);
     });
 
     testWidgets(
-      'NeedSeverity.none shrinks; active severities have zero Text and >=48x48 target',
+      'TownNeedLevel.none shrinks; active levels have zero Text and >=48x48 target',
       (tester) async {
         await tester.pumpWidget(
           _wrap(
             const Center(
-              child: TownNeedBadge(
-                area: NeedArea.hungry,
-                severity: NeedSeverity.none,
+              child: TownNeedBadge.forKind(
+                kind: TownNeedKind.hungry,
+                level: TownNeedLevel.none,
               ),
             ),
           ),
@@ -669,15 +703,15 @@ void main() {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TownNeedBadge(
-                    area: NeedArea.hungry,
-                    severity: NeedSeverity.high,
+                  TownNeedBadge.forKind(
+                    kind: TownNeedKind.hungry,
+                    level: TownNeedLevel.high,
                     selected: true,
                     onPressed: () => taps++,
                   ),
-                  const TownNeedBadge(
-                    area: NeedArea.bills,
-                    severity: NeedSeverity.low,
+                  const TownNeedBadge.forKind(
+                    kind: TownNeedKind.bills,
+                    level: TownNeedLevel.low,
                   ),
                 ],
               ),
@@ -760,7 +794,7 @@ void main() {
                   child: CharacterSwatchBar(
                     label: 'لون البشرة',
                     script: 'Arab',
-                    languageDirection: LanguageDirection.rtl,
+                    textDirection: TextDirection.rtl,
                     locale: const Locale('ar'),
                     options: TownCharacterSwatches.skinTones,
                     selectedId: selected,
@@ -901,22 +935,20 @@ void main() {
         final handle = tester.ensureSemantics();
         try {
           for (final (showPanel, dir, script, locale, label) in const [
-            (true, LanguageDirection.ltr, 'Latn', Locale('es'), 'Hair color'),
-            (false, LanguageDirection.ltr, 'Latn', Locale('es'), 'Skin tone'),
-            (false, LanguageDirection.rtl, 'Arab', Locale('ar'), 'لون البشرة'),
+            (true, TextDirection.ltr, 'Latn', Locale('es'), 'Hair color'),
+            (false, TextDirection.ltr, 'Latn', Locale('es'), 'Skin tone'),
+            (false, TextDirection.rtl, 'Arab', Locale('ar'), 'لون البشرة'),
           ]) {
             var selected = 'skin_tan';
             await tester.pumpWidget(
               _wrap(
-                textDirection: dir == LanguageDirection.rtl
-                    ? TextDirection.rtl
-                    : TextDirection.ltr,
+                textDirection: dir,
                 StatefulBuilder(
                   builder: (context, setState) => Center(
                     child: CharacterSwatchBar(
                       label: label,
                       script: script,
-                      languageDirection: dir,
+                      textDirection: dir,
                       locale: locale,
                       showPanel: showPanel,
                       options: TownCharacterSwatches.skinTones,
@@ -1131,7 +1163,7 @@ void main() {
               builder: (context, setState) => CharacterPartPicker.multi(
                 label: 'الإكسسوارات',
                 script: 'Arab',
-                languageDirection: LanguageDirection.rtl,
+                textDirection: TextDirection.rtl,
                 locale: const Locale('ar'),
                 selectedIds: selectedIds,
                 scrollableRow: true,
@@ -1253,7 +1285,7 @@ void main() {
                 hint: 'اختر ما تشاء',
                 semanticLabel: 'Custom gear group',
                 script: 'Arab',
-                languageDirection: LanguageDirection.rtl,
+                textDirection: TextDirection.rtl,
                 locale: const Locale('ar'),
                 selectedId: 'glasses',
                 options: const [

@@ -6,12 +6,10 @@
 /// course data.
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 typedef _TownSample = ({
-  LanguageDirection direction,
   TextDirection textDirection,
   String script,
   Locale locale,
@@ -34,7 +32,6 @@ typedef _TownSample = ({
 
 // Placeholder words for the preview only; not course data.
 const _TownSample _latinSample = (
-  direction: LanguageDirection.ltr,
   textDirection: TextDirection.ltr,
   script: 'Latn',
   locale: Locale('es'),
@@ -72,7 +69,6 @@ const _TownSample _latinSample = (
 // NOT CHECKED BY AN ARABIC SPEAKER. Placeholder words for the preview only; not
 // course data.
 const _TownSample _arabicSample = (
-  direction: LanguageDirection.rtl,
   textDirection: TextDirection.rtl,
   script: 'Arab',
   locale: Locale('ar'),
@@ -128,7 +124,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
   String _bodyId = 'tee';
   String _hairStyleId = 'wavy';
   final Set<String> _gearIds = {'glasses'};
-  NeedArea _selectedNeed = NeedArea.hungry;
+  TownNeedKind _selectedNeed = TownNeedKind.hungry;
 
   _TownSample get _sample => widget.rtl ? _arabicSample : _latinSample;
 
@@ -168,7 +164,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
               child: TownSignOverlay(
                 sceneWidth: 216,
                 sceneHeight: 120,
-                languageDirection: s.direction,
+                textDirection: s.textDirection,
                 script: s.script,
                 locale: s.locale,
                 signs: [
@@ -203,7 +199,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           choices: s.replies,
           initialPreviewedId: 'b',
           playingId: 'b',
-          languageDirection: s.direction,
+          textDirection: s.textDirection,
           script: s.script,
           locale: s.locale,
           onPreview: (_) {},
@@ -226,18 +222,18 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
               runSpacing: NocheSize.grid,
               alignment: WrapAlignment.spaceEvenly,
               children: [
-                for (final (area, severity) in const [
-                  (NeedArea.hungry, NeedSeverity.high),
-                  (NeedArea.tired, NeedSeverity.medium),
-                  (NeedArea.messyHome, NeedSeverity.low),
-                  (NeedArea.bills, NeedSeverity.high),
-                  (NeedArea.lonely, NeedSeverity.medium),
+                for (final (kind, level) in const [
+                  (TownNeedKind.hungry, TownNeedLevel.high),
+                  (TownNeedKind.tired, TownNeedLevel.medium),
+                  (TownNeedKind.messyHome, TownNeedLevel.low),
+                  (TownNeedKind.bills, TownNeedLevel.high),
+                  (TownNeedKind.lonely, TownNeedLevel.medium),
                 ])
-                  TownNeedBadge(
-                    area: area,
-                    severity: severity,
-                    selected: _selectedNeed == area,
-                    onPressed: () => setState(() => _selectedNeed = area),
+                  TownNeedBadge.forKind(
+                    kind: kind,
+                    level: level,
+                    selected: _selectedNeed == kind,
+                    onPressed: () => setState(() => _selectedNeed = kind),
                   ),
               ],
             ),
@@ -252,7 +248,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           options: TownCharacterSwatches.skinTones,
           selectedId: _skinToneId,
           script: s.script,
-          languageDirection: s.direction,
+          textDirection: s.textDirection,
           locale: s.locale,
           showPanel: false,
           onSelected: (id) => setState(() => _skinToneId = id),
@@ -263,7 +259,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           options: TownCharacterSwatches.hairColors,
           selectedId: _hairColorId,
           script: s.script,
-          languageDirection: s.direction,
+          textDirection: s.textDirection,
           locale: s.locale,
           onSelected: (id) => setState(() => _hairColorId = id),
         ),
@@ -273,7 +269,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           category: CharacterPartCategory.body,
           selectedId: _bodyId,
           script: s.script,
-          languageDirection: s.direction,
+          textDirection: s.textDirection,
           locale: s.locale,
           scrollableRow: true,
           options: [
@@ -288,7 +284,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           category: CharacterPartCategory.hairStyle,
           selectedId: _hairStyleId,
           script: s.script,
-          languageDirection: s.direction,
+          textDirection: s.textDirection,
           locale: s.locale,
           options: [
             for (final (id, label) in s.hairStyles)
@@ -307,7 +303,7 @@ class _TownUiGalleryPageState extends State<TownUiGalleryPage> {
           category: CharacterPartCategory.gear,
           selectedIds: _gearIds,
           script: s.script,
-          languageDirection: s.direction,
+          textDirection: s.textDirection,
           locale: s.locale,
           scrollableRow: true,
           options: [

@@ -5,42 +5,8 @@ library;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:coqui_ui/coqui_ui.dart' show PressScaleLock;
 import 'package:material_ui/material_ui.dart';
-
-/// Scope allowing [PixelView] descendants to opt enclosing pressable targets
-/// out of fractional press scaling so pixel art always keeps whole-number
-/// device-pixel scaling.
-class PressablePixelScope extends InheritedWidget {
-  const PressablePixelScope({
-    super.key,
-    required this.owner,
-    required this.onAttach,
-    required this.onDetach,
-    required this.parent,
-    required super.child,
-  });
-
-  final Object owner;
-  final VoidCallback onAttach;
-  final VoidCallback onDetach;
-  final PressablePixelScope? parent;
-
-  void attach() {
-    onAttach();
-    parent?.attach();
-  }
-
-  void detach() {
-    onDetach();
-    parent?.detach();
-  }
-
-  static PressablePixelScope? maybeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<PressablePixelScope>();
-
-  @override
-  bool updateShouldNotify(PressablePixelScope oldWidget) => false;
-}
 
 /// Device pixels per picture pixel:
 /// `max(1, floor(availableWidth * devicePixelRatio / width))`.
@@ -171,7 +137,7 @@ class _PixelViewState extends State<PixelView> {
   Stopwatch? _stopwatch;
   int? _lastTickStartUs;
   final _paintKey = GlobalKey();
-  PressablePixelScope? _pixelScope;
+  PressScaleLock? _pixelScope;
 
   @override
   void initState() {
@@ -188,7 +154,7 @@ class _PixelViewState extends State<PixelView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final next = PressablePixelScope.maybeOf(context);
+    final next = PressScaleLock.maybeOf(context);
     if (next?.owner != _pixelScope?.owner) {
       _pixelScope?.detach();
       _pixelScope = next;

@@ -3,7 +3,6 @@
 library;
 
 import 'package:coqui_ui/src/noche_motion.dart';
-import 'package:coqui_wiring/coqui_wiring.dart' show PressablePixelScope;
 import 'package:flutter/rendering.dart' show ColorFilterLayer, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
@@ -12,9 +11,8 @@ import 'package:material_ui/material_ui.dart';
 /// accessibility and ignores taps.
 ///
 /// Picture-bearing targets can dim without scaling (`scaleOnPress: false`), and
-/// `PixelView` descendants automatically disable press scaling to preserve
-/// whole-number pixel rendering. Any descendant that needs the same attaches to
-/// [PressScaleLock].
+/// a descendant such as `PixelView` can disable press scaling to preserve
+/// whole-number pixel rendering by attaching to [PressScaleLock].
 class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
@@ -120,13 +118,7 @@ class _PressableState extends State<Pressable>
                 onAttach: _addPixelView,
                 onDetach: _removePixelView,
                 parent: PressScaleLock.maybeOf(context),
-                child: PressablePixelScope(
-                  owner: this,
-                  onAttach: _addPixelView,
-                  onDetach: _removePixelView,
-                  parent: PressablePixelScope.maybeOf(context),
-                  child: widget.builder(context, _down && enabled),
-                ),
+                child: widget.builder(context, _down && enabled),
               ),
               builder: (context, child) {
                 final allowScale = widget.scaleOnPress && _pixelViewCount == 0;

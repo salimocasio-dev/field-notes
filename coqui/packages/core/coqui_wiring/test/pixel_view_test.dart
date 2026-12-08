@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:coqui_ui/coqui_ui.dart'
+    show NocheMotion, Pressable, PressScaleLock;
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:coqui_wiring/src/pixel_view.dart' show RenderPixelView;
+import 'package:flutter/gestures.dart' show kPressTimeout;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -550,19 +553,220 @@ void main() {
     });
   });
 
-  group('PressablePixelScope', () {
-    testWidgets('receives onAttach on mount and onDetach on unmount', (
+  group('PixelView unmirrored in RTL', () {
+    testWidgets(
+      'an asymmetric picture draws the same in LTR and RTL and a tap returns physical (x, y)',
+      (tester) async {
+        const w = 16;
+        const h = 8;
+        final pixels = _picture(w, h, (x, y) => x < w ~/ 2 ? red : blue);
+
+        Future<({int w, int h, Uint32List px})> render(
+          ui.TextDirection dir,
+        ) async {
+          final key = GlobalKey();
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: dir,
+              child: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(160, 80),
+                  devicePixelRatio: 1,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: SizedBox(
+                    width: 160,
+                    height: 80,
+                    child: RepaintBoundary(
+                      key: key,
+                      child: PixelView(pixels: pixels, width: w, height: h),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await _waitForPicture(tester);
+          await tester.pump();
+          return _capture(tester, key, 1);
+        }
+
+        final ltr = await render(ui.TextDirection.ltr);
+        final rtl = await render(ui.TextDirection.rtl);
+        expect(rtl.px, equals(ltr.px));
+        // The physical left pixel is red and the physical right pixel is blue.
+        expect(rtl.px[0], red);
+        expect(rtl.px[rtl.w - 1], blue);
+
+        final tapped = <(int, int)>[];
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: ui.TextDirection.rtl,
+            child: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(160, 80),
+                devicePixelRatio: 1,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.topStart,
+                child: PixelView(
+                  pixels: pixels,
+                  width: w,
+                  height: h,
+                  onTapPixel: (x, y) => tapped.add((x, y)),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _waitForPicture(tester);
+        final rect = tester.getRect(find.byType(PixelView));
+        await tester.tapAt(Offset(rect.left + 2, rect.top + 2));
+        await tester.tapAt(Offset(rect.right - 2, rect.top + 2));
+        expect(tapped.length, 2);
+        expect(tapped[0].$1, lessThan(4));
+        expect(tapped[1].$1, greaterThan(w - 5));
+      },
+    );
+  });
+
+  group('PixelView inside a coqui_ui Pressable', () {
+    double pressedScale(WidgetTester tester) {
+      final transform = find.descendant(
+        of: find.byType(Pressable),
+        matching: find.byType(Transform),
+      );
+      return tester.widget<Transform>(transform.first).transform.storage[0];
+    }
+
+    int dimLayers() {
+      var count = 0;
+      void visit(Layer? layer) {
+        if (layer == null) return;
+        if (layer is ColorFilterLayer) count++;
+        if (layer is ContainerLayer) {
+          var child = layer.firstChild;
+          while (child != null) {
+            visit(child);
+            child = child.nextSibling;
+          }
+        }
+      }
+
+      visit(RendererBinding.instance.renderViews.first.debugLayer);
+      return count;
+    }
+
+    Widget host(Widget Function(BuildContext) inner) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: const MediaQueryData(disableAnimations: false),
+        child: Center(
+          child: Pressable(
+            onPressed: () {},
+            builder: (context, _) => inner(context),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('stops the press scale but the target still dims', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          (_) => SizedBox(
+            width: 64,
+            height: 64,
+            child: PixelView(
+              pixels: Uint32List(16 * 16),
+              width: 16,
+              height: 16,
+            ),
+          ),
+        ),
+      );
+      expect(pressedScale(tester), closeTo(1.0, 1e-6));
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(Pressable)),
+      );
+      await tester.pump(kPressTimeout);
+      await tester.pump(NocheMotion.press);
+
+      expect(pressedScale(tester), closeTo(1.0, 1e-6));
+      expect(dimLayers(), 1);
+
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(NocheMotion.pressBack);
+      expect(pressedScale(tester), closeTo(1.0, 1e-6));
+      expect(dimLayers(), 0);
+    });
+
+    testWidgets('without a PixelView the target scales down', (tester) async {
+      await tester.pumpWidget(
+        host((_) => const SizedBox(width: 64, height: 64)),
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(Pressable)),
+      );
+      await tester.pump(kPressTimeout);
+      await tester.pump(NocheMotion.press);
+      expect(pressedScale(tester), lessThan(1.0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('leaving the scope detaches, so the press scales again', (
+      tester,
+    ) async {
+      var showPicture = true;
+      late StateSetter update;
+      await tester.pumpWidget(
+        host(
+          (_) => StatefulBuilder(
+            builder: (context, setState) {
+              update = setState;
+              return SizedBox(
+                width: 64,
+                height: 64,
+                child: showPicture
+                    ? PixelView(
+                        pixels: Uint32List(16 * 16),
+                        width: 16,
+                        height: 16,
+                      )
+                    : null,
+              );
+            },
+          ),
+        ),
+      );
+      update(() => showPicture = false);
+      await tester.pump();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(Pressable)),
+      );
+      await tester.pump(kPressTimeout);
+      await tester.pump(NocheMotion.press);
+      expect(pressedScale(tester), lessThan(1.0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('attaches once on mount and detaches once on unmount', (
       tester,
     ) async {
       var attached = 0;
       var detached = 0;
-      final owner = Object();
-
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: PressablePixelScope(
-            owner: owner,
+          child: PressScaleLock(
+            owner: Object(),
             onAttach: () => attached++,
             onDetach: () => detached++,
             parent: null,

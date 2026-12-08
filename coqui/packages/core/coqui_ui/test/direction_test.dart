@@ -1,17 +1,13 @@
-// These tests pass the deprecated `language:` input on purpose: they are the old path's coverage.
-// ignore_for_file: deprecated_member_use_from_same_package
 import 'dart:io';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_contracts/coqui_contracts.dart' show LanguageDirection;
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../tool/gallery/gallery_picture.dart';
+import '../tool/gallery/language_samples.dart';
 import '../tool/gallery/lesson_direction.dart';
 
 Widget _wrap(
@@ -34,21 +30,6 @@ Widget _wrap(
     ),
   ),
 );
-
-Future<Uint8List> _captureBytes(WidgetTester tester, GlobalKey key) async {
-  final boundary =
-      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  final out = await tester.runAsync(() async {
-    final image = await boundary.toImage(pixelRatio: 1);
-    final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-    final bytes = Uint8List.fromList(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    );
-    image.dispose();
-    return bytes;
-  });
-  return out!;
-}
 
 void main() {
   setUpAll(() async {
@@ -129,14 +110,10 @@ void main() {
     });
   });
 
-  group('LanguageUi / LanguageDirectionUi', () {
-    test('maps direction and locale for Spanish and Arabic', () {
+  group('LanguageDirectionUi', () {
+    test('maps both directions', () {
       expect(LanguageDirection.ltr.textDirection, TextDirection.ltr);
       expect(LanguageDirection.rtl.textDirection, TextDirection.rtl);
-      expect(Language.spanish.textDirection, TextDirection.ltr);
-      expect(Language.spanish.locale, const Locale('es'));
-      expect(lessonDirectionArabicLanguage.textDirection, TextDirection.rtl);
-      expect(lessonDirectionArabicLanguage.locale, const Locale('ar'));
     });
   });
 
@@ -151,11 +128,15 @@ void main() {
             children: [
               LessonSpeechBubble(
                 text: '¡Hola! ¿Quieres bizcocho?',
-                language: Language.spanish,
+                textDirection: spanishSample.textDirection,
+                script: spanishSample.script,
+                locale: spanishSample.locale,
               ),
               LessonSpeechBubble(
                 text: 'مرحباً! هل تريد كعكة؟',
-                language: lessonDirectionArabicLanguage,
+                textDirection: lessonDirectionArabic.textDirection,
+                script: lessonDirectionArabic.script,
+                locale: lessonDirectionArabic.locale,
               ),
             ],
           ),
@@ -185,7 +166,9 @@ void main() {
             textDirection: TextDirection.ltr,
             LessonSpeechBubble(
               text: 'مرحباً',
-              language: lessonDirectionArabicLanguage,
+              textDirection: lessonDirectionArabic.textDirection,
+              script: lessonDirectionArabic.script,
+              locale: lessonDirectionArabic.locale,
               tailSide: BubbleTailSide.start,
             ),
           ),
@@ -216,7 +199,9 @@ void main() {
             textDirection: TextDirection.rtl,
             LessonSpeechBubble(
               text: 'Hola',
-              language: Language.spanish,
+              textDirection: spanishSample.textDirection,
+              script: spanishSample.script,
+              locale: spanishSample.locale,
               tailSide: BubbleTailSide.start,
             ),
           ),
@@ -248,7 +233,9 @@ void main() {
             _wrap(
               LessonSpeechBubble(
                 text: 'Hola',
-                language: Language.spanish,
+                textDirection: spanishSample.textDirection,
+                script: spanishSample.script,
+                locale: spanishSample.locale,
                 tailSide: side,
                 dark: dark,
               ),
@@ -280,33 +267,15 @@ void main() {
       tester,
     ) async {
       NocheType.unbundledScripts.clear();
-      final cyrlLang = Language(
-        code: 'ru',
-        englishName: 'Russian',
-        nativeName: 'Русский',
-        recognitionLocale: 'ru-RU',
-        direction: LanguageDirection.ltr,
-        script: 'Cyrl',
-        partnerName: 'Ivan',
-        callAgentId: 'test_cyrl',
-        micWords: const {
-          'ready': 'Говори',
-          'listening': 'Слушаю',
-          'thinking': 'Секунду',
-          'theySpeak': 'Слушай',
-          'right': 'Верно',
-          'notYet': 'Ещё раз',
-        },
-        tabNames: const {
-          'library': 'Библиотека',
-          'words': 'Слова',
-          'map': 'Карта',
-          'speak': 'Говорить',
-          'me': 'Я',
-        },
-      );
       await tester.pumpWidget(
-        _wrap(LessonSpeechBubble(text: 'Привет', language: cyrlLang)),
+        _wrap(
+          LessonSpeechBubble(
+            text: 'Привет',
+            textDirection: TextDirection.ltr,
+            script: 'Cyrl',
+            locale: Locale('ru'),
+          ),
+        ),
       );
       final text = tester.widget<Text>(find.text('Привет'));
       expect(text.style!.fontFamily, isNull);
@@ -364,7 +333,9 @@ void main() {
                 children: [
                   WordTile(
                     word: 'بيت',
-                    language: lessonDirectionArabicLanguage,
+                    textDirection: lessonDirectionArabic.textDirection,
+                    script: lessonDirectionArabic.script,
+                    locale: lessonDirectionArabic.locale,
                     onTap: () {},
                     onSpeaker: () {},
                     check: true,
@@ -373,7 +344,9 @@ void main() {
                   const SizedBox(height: 16),
                   WordTile(
                     word: 'باب',
-                    language: lessonDirectionArabicLanguage,
+                    textDirection: lessonDirectionArabic.textDirection,
+                    script: lessonDirectionArabic.script,
+                    locale: lessonDirectionArabic.locale,
                     onTap: () {},
                     sign: true,
                     still: true,
@@ -419,7 +392,12 @@ void main() {
           TileTray(
             line: true,
             children: [
-              WordTile(word: 'بيت', language: lessonDirectionArabicLanguage),
+              WordTile(
+                word: 'بيت',
+                textDirection: lessonDirectionArabic.textDirection,
+                script: lessonDirectionArabic.script,
+                locale: lessonDirectionArabic.locale,
+              ),
             ],
           ),
         ),
@@ -500,96 +478,20 @@ void main() {
         _wrap(
           textDirection: TextDirection.ltr,
           Center(
-            child: NocheMic(
+            child: nocheMicFor(
               state: NocheMicState.ready,
-              language: lessonDirectionArabicLanguage,
+              language: lessonDirectionArabic.language,
               onPressed: () {},
             ),
           ),
         ),
       );
       final statusText = tester.widget<Text>(
-        find.text(lessonDirectionArabicLanguage.micWords['ready']!),
+        find.text(lessonDirectionArabic.language.micWords['ready']!),
       );
       expect(statusText.textDirection, TextDirection.rtl);
       expect(statusText.locale, const Locale('ar'));
     });
-  });
-
-  group('PixelView unmirrored in RTL', () {
-    testWidgets(
-      'asymmetric pixel buffer renders identically in LTR and RTL and tap returns physical (x, y)',
-      (tester) async {
-        const w = 16;
-        const h = 8;
-        final pixels = Uint32List(w * h);
-        const red = 0xFF0000FF; // 0xAABBGGRR -> R=255, G=0, B=0
-        const blue = 0xFFFF0000; // 0xAABBGGRR -> R=0, G=0, B=255
-        for (var y = 0; y < h; y++) {
-          for (var x = 0; x < w; x++) {
-            pixels[y * w + x] = x < w ~/ 2 ? red : blue;
-          }
-        }
-
-        Future<Uint8List> render(TextDirection dir) async {
-          final key = GlobalKey();
-          await tester.pumpWidget(
-            _wrap(
-              textDirection: dir,
-              size: const Size(160, 80),
-              Center(
-                child: RepaintBoundary(
-                  key: key,
-                  child: PixelView(pixels: pixels, width: w, height: h),
-                ),
-              ),
-            ),
-          );
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)),
-          );
-          await tester.pump();
-          return _captureBytes(tester, key);
-        }
-
-        final ltrBytes = await render(TextDirection.ltr);
-        final rtlBytes = await render(TextDirection.rtl);
-        expect(rtlBytes, equals(ltrBytes));
-        // Physical left pixel (0,0) is red; physical right pixel (159,0) is blue (scaled 10x).
-        expect(rtlBytes[0], 255); // R
-        expect(rtlBytes[2], 0); // B
-        const rightByte = (160 - 1) * 4;
-        expect(rtlBytes[rightByte], 0); // R
-        expect(rtlBytes[rightByte + 2], 255); // B
-
-        // Tap physical left & right inside RTL and verify coordinates.
-        final tapped = <(int, int)>[];
-        await tester.pumpWidget(
-          _wrap(
-            textDirection: TextDirection.rtl,
-            size: const Size(160, 80),
-            Center(
-              child: PixelView(
-                pixels: pixels,
-                width: w,
-                height: h,
-                onTapPixel: (x, y) => tapped.add((x, y)),
-              ),
-            ),
-          ),
-        );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
-        await tester.pump();
-        final rect = tester.getRect(find.byType(PixelView));
-        await tester.tapAt(Offset(rect.left + 2, rect.top + 2));
-        await tester.tapAt(Offset(rect.right - 2, rect.top + 2));
-        expect(tapped.length, 2);
-        expect(tapped[0].$1, lessThan(4));
-        expect(tapped[1].$1, greaterThan(w - 5));
-      },
-    );
   });
 
   group('LessonDirectionGalleryPage', () {
@@ -607,7 +509,9 @@ void main() {
               debugShowCheckedModeBanner: false,
               theme: coquiTheme(),
               home: Scaffold(
-                body: LessonDirectionGalleryPage(language: Language.spanish),
+                body: LessonDirectionGalleryPage(
+                  sample: lessonDirectionSpanish,
+                ),
               ),
             ),
           );
@@ -618,7 +522,7 @@ void main() {
             find.text('Abuela dice: ¡Hola! ¿Quieres bizcocho?'),
             findsOneWidget,
           );
-          expect(find.byType(PixelView), findsOneWidget);
+          expect(find.byType(GalleryPicture), findsOneWidget);
           final esCloseX = tester.getCenter(find.bySemanticsLabel('Close')).dx;
           final esSoundX = tester.getCenter(find.bySemanticsLabel('Sound')).dx;
           expect(esCloseX, lessThan(esSoundX));
@@ -629,9 +533,7 @@ void main() {
               debugShowCheckedModeBanner: false,
               theme: coquiTheme(),
               home: Scaffold(
-                body: LessonDirectionGalleryPage(
-                  language: lessonDirectionArabicLanguage,
-                ),
+                body: LessonDirectionGalleryPage(sample: lessonDirectionArabic),
               ),
             ),
           );
@@ -639,7 +541,7 @@ void main() {
           expect(tester.takeException(), isNull);
           expect(find.text('انظر إلى بيت جدة.'), findsOneWidget);
           expect(find.text('تقول جدة: مرحباً! هل تريد كعكة؟'), findsOneWidget);
-          expect(find.byType(PixelView), findsOneWidget);
+          expect(find.byType(GalleryPicture), findsOneWidget);
           final arCloseX = tester.getCenter(find.bySemanticsLabel('Close')).dx;
           final arSoundX = tester.getCenter(find.bySemanticsLabel('Sound')).dx;
           expect(arCloseX, greaterThan(arSoundX));

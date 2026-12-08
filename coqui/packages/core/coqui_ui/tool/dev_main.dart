@@ -5,7 +5,6 @@
 ///   flutter run -d chrome -t tool/dev_main.dart --web-launch-url "/?section=noche-ltr"
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -74,7 +73,9 @@ class GalleryApp extends StatelessWidget {
         theme: coquiTheme(),
         home: Scaffold(
           backgroundColor: NocheColors.lessonGround,
-          body: LessonDirectionGalleryPage(language: Language.spanish),
+          body: const LessonDirectionGalleryPage(
+            sample: lessonDirectionSpanish,
+          ),
         ),
       );
     }
@@ -85,9 +86,7 @@ class GalleryApp extends StatelessWidget {
         theme: coquiTheme(),
         home: Scaffold(
           backgroundColor: NocheColors.lessonGround,
-          body: LessonDirectionGalleryPage(
-            language: lessonDirectionArabicLanguage,
-          ),
+          body: const LessonDirectionGalleryPage(sample: lessonDirectionArabic),
         ),
       );
     }
@@ -192,14 +191,12 @@ class _Index extends StatelessWidget {
             (
               'lesson-direction-es',
               'Lesson direction · Spanish (LTR)',
-              LessonDirectionGalleryPage(language: Language.spanish),
+              const LessonDirectionGalleryPage(sample: lessonDirectionSpanish),
             ),
             (
               'lesson-direction-ar',
               'Lesson direction · Arabic (RTL)',
-              LessonDirectionGalleryPage(
-                language: lessonDirectionArabicLanguage,
-              ),
+              const LessonDirectionGalleryPage(sample: lessonDirectionArabic),
             ),
             (
               'script-inputs-ltr',

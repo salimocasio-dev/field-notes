@@ -1,37 +1,10 @@
 /// Noche mic showcase and dev page (story N1.3, board `Noche-Mic.dc.html`).
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-// NOT CHECKED BY AN ARABIC SPEAKER. Sample Arabic language for RTL dev
-// preview only; not course data.
-final Language nocheDevArabicLanguage = Language(
-  code: 'ar',
-  englishName: 'Arabic',
-  nativeName: 'العربية',
-  recognitionLocale: 'ar-SA',
-  direction: LanguageDirection.rtl,
-  script: 'Arab',
-  partnerName: 'سالم',
-  callAgentId: 'sample_dev_agent',
-  micWords: const {
-    'ready': 'المس وتحدث',
-    'listening': 'أسمعك',
-    'thinking': 'لحظة واحدة',
-    'theySpeak': 'استمع',
-    'right': 'أحسنت!',
-    'notYet': 'مرة أخرى',
-  },
-  tabNames: const {
-    'library': 'المكتبة',
-    'words': 'الكلمات',
-    'map': 'الخريطة',
-    'speak': 'التحدث',
-    'me': 'أنا',
-  },
-);
+import 'language_samples.dart';
 
 typedef _BoardEntry = ({NocheMicState state, String caption, double level});
 
@@ -76,7 +49,7 @@ class NocheMicBoardShowcase extends StatelessWidget {
     this.onStatePressed,
   });
 
-  final Language language;
+  final LanguageSample language;
   final ValueChanged<NocheMicState>? onStatePressed;
 
   static const double boardWidth = 808;
@@ -106,7 +79,7 @@ class NocheMicBoardShowcase extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          NocheMic(
+          nocheMicFor(
             state: entry.state,
             language: language,
             level: entry.level,
@@ -163,7 +136,7 @@ class _NocheMicDevPageState extends State<NocheMicDevPage> {
   NocheMicState _lastTapped = NocheMicState.ready;
 
   bool get _isRtl => widget.textDirection == TextDirection.rtl;
-  Language get _language => _isRtl ? nocheDevArabicLanguage : Language.spanish;
+  LanguageSample get _language => _isRtl ? nocheDevArabicSample : spanishSample;
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +180,7 @@ class _NocheMicDevPageState extends State<NocheMicDevPage> {
                       ),
                     ),
                     const SizedBox(height: 24),
-                    NocheMic(
+                    nocheMicFor(
                       state: entry.state,
                       language: language,
                       level: entry.level,
@@ -240,7 +213,7 @@ class _NocheMicDevPageState extends State<NocheMicDevPage> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  NocheMic(
+                  nocheMicFor(
                     state: NocheMicState.listening,
                     language: language,
                     level: 0.75,
