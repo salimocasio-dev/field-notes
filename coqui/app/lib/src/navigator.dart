@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:app/src/addresses.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -9,9 +10,17 @@ import 'package:coqui_ui/coqui_ui.dart' show NocheTabs;
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
-/// A screen other screens open over as new steps, and come back to: a place (`#/lugar/<id>`) and the Videos page
-/// (`#/videos`). Its own back returns to the tab that opened it.
-bool isHub(AppRoute route) => route is PlaceRoute || route is VideosRoute;
+/// A screen other screens open over as new steps, and come back to: a place (`#/lugar/<id>`), the Videos page
+/// (`#/videos`) and a playlist (`#/playlist/<id>`). Its own back returns to what opened it: the tab, or for a playlist
+/// the Videos page.
+bool isHub(AppRoute route) =>
+    route is PlaceRoute || route is VideosRoute || route is PlaylistRoute;
+
+/// Whether [route], asked for from [below], is a new step above it: a screen opened from a hub is. The only hub that
+/// opens over another hub is a playlist over the Videos page.
+bool opensOver(AppRoute below, AppRoute route) =>
+    isHub(below) &&
+    (!isHub(route) || (below is VideosRoute && route is PlaylistRoute));
 
 /// The shell's [AppNavigator], on go_router. The address is where the app is: home's (`#/town`), a part's
 /// (`#/tab/<id>`) or a lesson's (story, Repaso, level check, book, call, voice test; see `addresses.dart`).
@@ -36,6 +45,10 @@ bool isHub(AppRoute route) => route is PlaceRoute || route is VideosRoute;
 ///   for a part puts the part on top of the Town.
 /// - A place or the Videos page ([isHub]) is a step above its part, and a screen opened from it (a story, a call, a
 ///   video) a step above it: [back] from that screen returns to it, and [back] again to the part.
+/// - A playlist (`#/playlist/<id>`) opened from the Videos page is a step above it, and a video opened from the playlist
+///   a step above that: back steps Video -> Playlist -> Videos -> the tab ([opensOver]). A playlist opened by its address
+///   goes back to the Videos page then home, in place; a video with a playlist opened by its address goes back to that
+///   playlist, the Videos page, then home, in place.
 /// - The add-word sheet (`#/agregar`) is over Palabras wherever it was opened from, so [back] from it, and the browser's own back,
 ///   return to Palabras.
 /// - [back] at home does nothing: an in-app back button has nowhere to go there. The phone's own back is the shell's:
@@ -60,16 +73,20 @@ class ShellNavigator implements AppNavigator {
   String get origin => _origin;
   String _origin = homeTab;
 
-  /// The place screen a lesson was opened from (null when opened from a tab, from the Videos page, or directly).
-  PlaceRoute? get originPlace => switch (_originHub) {
+  /// The place screen a lesson was opened from (null when opened from a tab, from the Videos page or a playlist, or
+  /// directly).
+  PlaceRoute? get originPlace => switch (originHub) {
     final PlaceRoute p => p,
     _ => null,
   };
 
-  /// The screen a lesson was opened from when it is not a tab: a place, or the Videos page (`#/videos`), whose
-  /// videos open over it and come back to it. Null when opened from a tab or directly.
-  AppRoute? get originHub => _originHub;
-  AppRoute? _originHub;
+  /// The screen the one shown was opened from when it is not a tab: a place, the Videos page (`#/videos`) or a
+  /// playlist, whose screens open over it and come back to it. Null when opened from a tab, or from nothing.
+  AppRoute? get originHub => _hubs.lastOrNull;
+
+  /// The hubs under the screen shown, nearest last (e.g. the Videos page, then a playlist).
+  List<AppRoute> get hubs => List.unmodifiable(_hubs);
+  final List<AppRoute> _hubs = [];
 
   /// The route shown now (null before the first).
   AppRoute? get current => _current;
@@ -86,7 +103,7 @@ class ShellNavigator implements AppNavigator {
   // or Lesson over a part, 2 for Lesson over a hub over a part).
   int _historyDepth = 0;
   // While the browser's back is in flight: where it is going (home, a part, or
-  // the place a lesson was opened from). Whatever address the browser answers
+  // a hub under the screen). Whatever address the browser answers
   // with, the shell ends there.
   AppRoute? _pending;
   // While the add-word sheet shows: the step behind it in the browser's
@@ -131,9 +148,14 @@ class ShellNavigator implements AppNavigator {
       );
       return;
     }
+    if (_hubs.contains(route)) {
+      // going to a hub under the screen is going back to it
+      _leaveTo(route);
+      return;
+    }
     if (cur == null || cur is TabRoute) {
       _push(route);
-    } else if (isHub(cur) && !isHub(route)) {
+    } else if (opensOver(cur, route)) {
       _push(route);
     } else {
       _replace(route);
@@ -148,8 +170,7 @@ class ShellNavigator implements AppNavigator {
       go(homeRoute);
       return;
     }
-    final hub = _originHub;
-    _leaveTo(hub ?? TabRoute(_origin));
+    _leaveTo(_hubs.lastOrNull ?? TabRoute(_origin));
   }
 
   /// The shell shows the address [route]: what it means for where a lesson returns to. Returns the route to show: a
@@ -193,7 +214,7 @@ class ShellNavigator implements AppNavigator {
         _aboveHome = false;
       }
       _current = route;
-      _originHub = null;
+      _hubs.clear();
       _historyDepth = 0;
       _origin = route.tab;
       return;
@@ -205,41 +226,63 @@ class ShellNavigator implements AppNavigator {
     _backGuard?.cancel();
     if (isHub(route)) {
       if (prev == null) {
+        // opened by its address: a playlist goes back to the Videos page
         _origin = homeTab;
-        _originHub = null;
         _historyDepth = 0;
+        _hubs.clear();
+        if (route is PlaylistRoute && answers(const VideosRoute())) {
+          _hubs.add(const VideosRoute());
+        }
       } else if (prev is TabRoute) {
         _origin = prev.tab;
-        _originHub = null;
+        _hubs.clear();
         _historyDepth = 1;
-      } else if (route == _originHub) {
-        _originHub = null;
-        _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;
+      } else if (_hubs.contains(route)) {
+        // back to a hub under the screen
+        final i = _hubs.indexOf(route);
+        final removed = _hubs.length - i;
+        _hubs.removeRange(i, _hubs.length);
+        _historyDepth = max(0, _historyDepth - removed);
+      } else if (opensOver(prev, route)) {
+        // a playlist opened from the Videos page
+        _hubs.add(prev);
+        _historyDepth += 1;
       } else {
-        _originHub = null;
+        // in place of the screen: only what it opens over stays under it
+        while (_hubs.isNotEmpty && !opensOver(_hubs.last, route)) {
+          _hubs.removeLast();
+        }
       }
       _current = route;
       return;
     }
     if (prev == null) {
       _origin = homeTab;
-      _originHub = null;
       _historyDepth = 0;
+      _hubs.clear();
+      // a playlist's video opened by its address goes back to the playlist
+      if (route case VideoRoute(:final playlistId?)) {
+        final playlist = PlaylistRoute(playlistId);
+        if (answers(playlist)) {
+          if (answers(const VideosRoute())) _hubs.add(const VideosRoute());
+          _hubs.add(playlist);
+        }
+      }
     } else if (prev is TabRoute) {
       _origin = prev.tab;
-      _originHub = null;
+      _hubs.clear();
       _historyDepth = 1;
     } else if (isHub(prev)) {
-      _originHub = prev;
+      _hubs.add(prev);
       _historyDepth += 1;
     }
     if (route is AddWordRoute) {
       _behindSheet = _historyDepth > 0
-          ? (_originHub ?? TabRoute(_origin))
+          ? (_hubs.lastOrNull ?? TabRoute(_origin))
           : null;
       // over Palabras, whatever opened it
       _origin = NocheTabs.words;
-      _originHub = null;
+      _hubs.clear();
     }
     _current = route;
   }
@@ -252,7 +295,7 @@ class ShellNavigator implements AppNavigator {
     final tab = TabRoute(prev is TabRoute ? prev.tab : _origin);
     _current = tab;
     _origin = tab.tab;
-    _originHub = null;
+    _hubs.clear();
     _historyDepth = 0;
     if (tab == homeRoute) _aboveHome = false;
     _later(() => _replace(tab));
@@ -265,9 +308,8 @@ class ShellNavigator implements AppNavigator {
   void _arriveLeaving(AppRoute route, AppRoute target) {
     _behindSheet = null;
     _backGuard?.cancel();
-    final fromHub = _originHub;
-    _historyDepth = _historyDepth > 0 ? _historyDepth - 1 : 0;
-    _originHub = null;
+    _historyDepth = max(0, _historyDepth - 1);
+    final hubIndex = _hubs.indexOf(route);
     if (route == target) {
       _pending = null;
       _current = route;
@@ -275,13 +317,23 @@ class ShellNavigator implements AppNavigator {
         _origin = route.tab;
         _historyDepth = 0;
         if (route == homeRoute) _aboveHome = false;
+        _hubs.clear();
+      } else if (hubIndex >= 0) {
+        _hubs.removeRange(hubIndex, _hubs.length);
+      } else {
+        _hubs.clear();
       }
       return;
     }
     final hb = historyBack;
-    if (target is TabRoute && hb != null) {
-      // a lesson opened from a hub: the hub, then what is behind it
-      if (route == fromHub && _historyDepth > 0) {
+    if (hb != null) {
+      // a hub on the way: what is behind it holds the target (a tab, or a hub
+      // further down), so one step more
+      if (hubIndex >= 0 &&
+          _historyDepth > 0 &&
+          (target is TabRoute ||
+              (_hubs.contains(target) && _hubs.indexOf(target) < hubIndex))) {
+        _hubs.removeRange(hubIndex, _hubs.length);
         _current = route;
         _stepBack(hb, target);
         return;
@@ -296,6 +348,13 @@ class ShellNavigator implements AppNavigator {
       }
     }
     _pending = null;
+    // what stays under the target
+    final targetIndex = _hubs.indexOf(target);
+    if (targetIndex >= 0) {
+      _hubs.removeRange(targetIndex, _hubs.length);
+    } else {
+      _hubs.clear();
+    }
     if (target is TabRoute) {
       _origin = target.tab;
       _historyDepth = 0;
@@ -333,8 +392,9 @@ class ShellNavigator implements AppNavigator {
     if (hb != null && _historyDepth > 0) {
       _stepBack(hb, target);
     } else {
+      // a hub stays listed until its address comes in ([_arrive] drops it)
       if (target is TabRoute) {
-        _originHub = null;
+        _hubs.clear();
         _historyDepth = 0;
       }
       _replace(target);
@@ -355,7 +415,7 @@ class ShellNavigator implements AppNavigator {
           final to = _pending!;
           _pending = null;
           if (to is TabRoute) {
-            _originHub = null;
+            _hubs.clear();
             _historyDepth = 0;
             if (to == homeRoute) _aboveHome = false;
           }
