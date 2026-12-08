@@ -2536,6 +2536,9 @@ class SpanishTownPackTest(unittest.TestCase):
       f"Items lacking forms.clipId have recorded on-disk tap clips: {unwired_recorded}",
     )
 
+  def test_sign_town_map(self) -> None:
+    self.assertEqual(self.signs.get("sign_town_map"), "El pueblo")
+
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

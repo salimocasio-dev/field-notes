@@ -638,20 +638,44 @@ void main() {
       expect(barDir, TextDirection.ltr);
       final arServices = activeServices(tester);
       expect(arServices.townPack!.language.direction, LanguageDirection.rtl);
-      // the room's own writing goes right to left
-      final signs = tester.widget<TownSignOverlay>(
-        find.descendant(
-          of: find.byKey(homeEntryScreenKey),
-          matching: find.byType(TownSignOverlay),
-        ),
+      // the room's own writing goes right to left: read the rendered Text
+      // widgets, not a TownSignOverlay field, so this holds whichever
+      // direction input feature_town passes to the overlay.
+      final room = find.byKey(homeEntryScreenKey);
+      final roomTexts = tester
+          .widgetList<Text>(
+            find.descendant(of: room, matching: find.byType(Text)),
+          )
+          .toList();
+      expect(
+        roomTexts.where((t) => t.textDirection == TextDirection.rtl),
+        isNotEmpty,
+        reason: 'the Arabic room draws right-to-left writing',
       );
-      expect(signs.languageDirection, LanguageDirection.rtl);
-
+      expect(
+        roomTexts.where((t) => t.textDirection == TextDirection.ltr),
+        isEmpty,
+        reason: 'no room writing is forced left-to-right',
+      );
       await travelToBuilding(app, cornerShopCardKey);
       expect(
         activeServices(tester).townEngine!.state.currentBuildingId,
         'corner_shop',
       );
+      // the shop's sign overlay writes right to left
+      final shopSigns = tester
+          .widgetList<Text>(
+            find.descendant(
+              of: find.byType(TownSignOverlay),
+              matching: find.byType(Text),
+            ),
+          )
+          .where((t) => t.textDirection != null)
+          .toList();
+      expect(shopSigns, isNotEmpty, reason: 'the corner shop shows a sign');
+      for (final t in shopSigns) {
+        expect(t.textDirection, TextDirection.rtl, reason: 'sign "${t.data}"');
+      }
       await travelToBuilding(app, homeCardKey);
       await sleepAtHome(app);
       expect(readTownSave(app, 'ar').townDay, 2);

@@ -230,6 +230,9 @@ class FrenchTownPackTest(unittest.TestCase):
             for pat, desc in FORBIDDEN_CONTENT_PATTERNS:
                 self.assertIsNone(pat.search(raw), f"{desc} in {jp.name}")
 
+    def test_sign_town_map(self) -> None:
+        self.assertEqual(self.signs.get("sign_town_map"), "La ville")
+
     def test_dart_loader_verifier(self) -> None:
         res = subprocess.run(
             ["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/fr/verify_with_loader.dart"],
