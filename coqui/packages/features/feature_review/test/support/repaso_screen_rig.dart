@@ -14,7 +14,6 @@ import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter_test/flutter_test.dart';
@@ -277,8 +276,8 @@ class Screen {
               final k = s.choices.indexWhere((c) => !c.done && c.label == w);
               final tile = find
                   .descendant(
-                    of: find.byType(LocalNocheTileTray).last,
-                    matching: find.byType(LocalNocheWordTile),
+                    of: find.byType(NocheTileTray).last,
+                    matching: find.byType(NocheWordTile),
                   )
                   .at(k);
               // the bank can reach below the visible part of the screen (the test font is wider than the real one)
@@ -288,13 +287,13 @@ class Screen {
             }
           case MatchItem():
             for (var i = 0; i < 4; i++) {
-              await t.ensureVisible(find.byType(LocalNocheSpeakerTile).at(i));
-              await t.tap(find.byType(LocalNocheSpeakerTile).at(i));
+              await t.ensureVisible(find.byType(NocheSpeakerTile).at(i));
+              await t.tap(find.byType(NocheSpeakerTile).at(i));
               await settle();
               final word = find
                   .descendant(
                     of: find.byType(Row),
-                    matching: find.byType(LocalNocheWordTile),
+                    matching: find.byType(NocheWordTile),
                   )
                   .at(it.wordOrder.indexOf(i));
               await t.ensureVisible(word);
@@ -313,10 +312,10 @@ class Screen {
 
   Future<void> _touch(GameItem it, int k) async {
     if (it is HearItem || it is MeaningItem) {
-      await t.tap(find.byType(LocalNocheWordTile).at(k));
+      await t.tap(find.byType(NocheWordTile).at(k));
       await settle();
     } else {
-      await down(find.byType(LocalNochePictureChoice).at(k));
+      await down(find.byType(NochePictureChoice).at(k));
     }
   }
 }

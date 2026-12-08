@@ -10,7 +10,6 @@ import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -142,8 +141,8 @@ class _DoneHarness {
 
   Future<void> _touchChoice(GameItem it, int k) async {
     final finder = (it is HearItem || it is MeaningItem)
-        ? find.byType(LocalNocheWordTile).at(k)
-        : find.byType(LocalNochePictureChoice).at(k);
+        ? find.byType(NocheWordTile).at(k)
+        : find.byType(NochePictureChoice).at(k);
     await t.ensureVisible(finder);
     await t.tap(finder);
   }
@@ -182,8 +181,8 @@ class _DoneHarness {
               final k = s.choices.indexWhere((c) => !c.done && c.label == tok);
               final tile = find
                   .descendant(
-                    of: find.byType(LocalNocheTileTray).last,
-                    matching: find.byType(LocalNocheWordTile),
+                    of: find.byType(NocheTileTray).last,
+                    matching: find.byType(NocheWordTile),
                   )
                   .at(k);
               await t.ensureVisible(tile);
@@ -192,13 +191,13 @@ class _DoneHarness {
             }
           case MatchItem():
             for (var i = 0; i < it.words.length; i++) {
-              await t.ensureVisible(find.byType(LocalNocheSpeakerTile).at(i));
-              await t.tap(find.byType(LocalNocheSpeakerTile).at(i));
+              await t.ensureVisible(find.byType(NocheSpeakerTile).at(i));
+              await t.tap(find.byType(NocheSpeakerTile).at(i));
               await settle();
               final word = find
                   .descendant(
                     of: find.byType(Row),
-                    matching: find.byType(LocalNocheWordTile),
+                    matching: find.byType(NocheWordTile),
                   )
                   .at(it.wordOrder.indexOf(i));
               await t.ensureVisible(word);

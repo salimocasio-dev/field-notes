@@ -7,7 +7,6 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/block_layout.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -33,7 +32,7 @@ void main() {
   }
 
   List<Rect> choiceRects(WidgetTester t) {
-    final finder = find.byType(LocalNochePictureChoice);
+    final finder = find.byType(NochePictureChoice);
     expect(finder, findsNWidgets(4));
     return [for (var i = 0; i < 4; i++) t.getRect(finder.at(i))];
   }
@@ -58,7 +57,7 @@ void main() {
   }
 
   void expectIntegerScaledInnerBoxes(WidgetTester t, double dpr) {
-    final choices = find.byType(LocalNochePictureChoice);
+    final choices = find.byType(NochePictureChoice);
     expect(choices, findsNWidgets(4));
     for (var i = 0; i < 4; i++) {
       final fitted = find.descendant(

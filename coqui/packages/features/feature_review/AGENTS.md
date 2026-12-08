@@ -31,7 +31,7 @@ Repaso (¿Cuál?) and the level check.
 The following keys are standing contracts relied on by cross-package and shell tests; keep them intact:
 
 - `Key('review-start-disc')` — start `NochePlayDisc` on `RepasoScreen` and `LevelCheckScreen`.
-- `Key('review-close-button')` — close `NocheLessonCloseButton` in `NocheLessonFrame`.
+- `NocheLessonFrame.closeKey` — close `NocheLessonCloseButton` in `NocheLessonFrame`.
 - `Key('review-next-button')` — Next `NochePrimaryButton` in `RepasoScreen`.
 - `Key('review-end-action')` — end-screen `NochePrimaryButton` in `RepasoScreen`.
 - `Key('level-check-end-action')` — end-screen `NochePrimaryButton` in `LevelCheckScreen`.
@@ -40,7 +40,7 @@ The following keys are standing contracts relied on by cross-package and shell t
 ## What is where (order 23)
 
 - `lib/src/logic/`: the lessons as plain Dart taking `Rng`, `Clock`, the catalog, the store, a clip player and the host's `wait`: `repaso_session.dart`, `level_check.dart` (nivel.js), `lesson_base.dart` (the voice, captions and sounds of juego.js), `js_sort.dart` (V8's `Array.prototype.sort`, so that `list.sort(() => Math.random() - .5)` draws as the old page does).
-- `lib/src/ui/`: the screens from coqui_ui (`repaso_screen.dart`, `level_check_screen.dart`), the page's layout arithmetic (`block_layout.dart`), local stand-ins that stay local (`lesson_parts.dart`: the lesson's text screen, the choice that takes the touch when the finger goes down; the Repaso end list): the answer to order 23's requests. The level check's cells are `PictureRef.ofLevel` pictures, asked for 96 x 106 (`test/level_picture_ref_test.dart` checks that ref against the crop this package made itself, over every item of `historia/datos/nivel.json`).
+- `lib/src/ui/`: the feature screens (`repaso_screen.dart`, `level_check_screen.dart`) built with the Noche lesson and game widgets from `coqui_ui`, the page's layout arithmetic (`block_layout.dart`), local stand-ins that stay local (`lesson_parts.dart`: the lesson's text screen, the choice that takes the touch when the finger goes down; the Repaso end list): the answer to order 23's requests. The level check's cells are `PictureRef.ofLevel` pictures, asked for 96 x 106 (`test/level_picture_ref_test.dart` checks that ref against the crop this package made itself, over every item of `historia/datos/nivel.json`).
 - `test/`: the differential tests (`*_differential_test.dart`, `js_sort_test.dart`, `layout_test.dart`) against the old code run in Node, and the widget tests (`repaso_screen_test.dart`, `repaso_done_screen_test.dart`, `level_screen_test.dart`, `strings_test.dart`), one for each check of `repaso_check.py`, `cual_check.py` and `nivel_check.py`.
 - `tool/diff/`: the Node scripts that run nivel.js (`old_harness.mjs`, `runs.mjs`) and write `test/fixtures/` (`make_fixture.mjs`, `sort_probe.mjs`). Re-run: `node tool/diff/make_fixture.mjs`; the files come out byte for byte the same.
 - Level check dev entry: `tool/dev_main.dart`, `dev_states.dart`, `dev_data.g.dart` (made by `node tool/embed_dev_data.mjs` from `historia/` and `ref/pantallas/seeds/`), `support/`: the dev entry. Its address parameters are in the file's header (`?screen=level&seed=vacio&state=explicacion`).
@@ -69,7 +69,7 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
 - The readers' fixes (page 15's lines for them are in the page; the tests of each are named for its letter): the one rule
   for which words Repaso can serve is `RepasoServing` in coqui_contracts (the plan delegates to it; Palabras and the map
   count by it). The screen has one fixed layout from the moment an item is asked: (1) the instruction line, and the
-  streak chip's place (reserved); (2) the round speaker (`RoundSpeaker`, not in Parejas, whose sounds are its tiles),
+  streak chip's place (reserved); (2) the round speaker (`NocheRoundSpeaker`, not in Parejas, whose sounds are its tiles),
   the same size and place in every game that plays a sentence; (3) the game's own area; (4) the reveal, a place of its
   own (key `reveal`) that holds the sentence and its story picture after the answer; (5) Next's place (key `next-slot`),
   empty until Next shows (Dilo's "Can't speak now" stands in it until then). Every item ends with Next (it shows at once
@@ -77,7 +77,7 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
   right-answer sound and the sign stay); no text of the sentence shows before the answer (the session's captions are off). A wrong touch has
   the red-orange ring and the X badge; the right one then has the pointing hand (inside a picture's bottom-right corner,
   12 px from both edges; at the right end of a word tile, inside it, the word still centred and whole) and no ring until
-  it is touched. A picture's ring is drawn inside its box (`PictureChoice(inside: true)`), so a picture is the same size
+  it is touched. A picture's ring is drawn inside its box (`NochePictureChoice(inside: true)`), so a picture is the same size
   marked or not. A missed sentence item (CualItem, HearItem) returns in a different sentence when the course has another for that word (RepasoPlanner.returnItem), falling back to the same sentence with rearranged choices (CualItem.rearranged, HearItem.rearranged) when none exists; a missed MeaningItem returns rearranged. The start screen promises a new sentence only when every scored item in the session has an alternate sentence available. The bar has one dash for each planned item and tells how it went: a
   dash takes the colour of its item's first answer, for every game, at that answer (`RepasoSession.barMarks`: right
   green, wrong red-orange; Parejas and Arma la frase turn red-orange at the first wrong pair or tile and green when the
@@ -93,7 +93,7 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
   sentence he touches goes onto the line, from the left, green at once (`RepasoSession.placed`), any other tile stays in
   the bank red-orange with the X for about a second and the item counts as missed, a placed tile cannot be taken back; the
   line is as high as the sentence needs from the first moment (two rows, or more when the sentence and its check would
-  take more at this width and text size: `_lineRows`, `TileTray.lineRows`), so nothing under it moves; the check of a
+  take more at this width and text size: `_lineRows`, `NocheTileTray.lineRows`), so nothing under it moves; the check of a
   whole sentence is 8 px after the last tile on its row or at the start of a row below; Parejas:
   a wrong pair flashes about a second, a matched pair has its number; Dilo: "Listening…", "Heard: …" (green with the check
   when heard right, with Next at once; a try not heard right has the X badge beside the mic and "Try again" under it; after

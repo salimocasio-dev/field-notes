@@ -11,7 +11,6 @@ import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/review_options.dart' show OptionRing;
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -106,7 +105,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byType(LocalNocheWordTile), findsNWidgets(3));
+      expect(find.byType(NocheWordTile), findsNWidgets(3));
       for (final m in item.meanings) {
         expect(find.text(m), findsOneWidget);
       }
@@ -163,13 +162,13 @@ void main() {
         await sc.vt.runUntil(() => sc.s.yourTurn);
         await sc.settle();
 
-        final tiles = find.byType(LocalNocheWordTile);
+        final tiles = find.byType(NocheWordTile);
         expect(tiles, findsNWidgets(3));
         expect(
-          t.widgetList<LocalNocheWordTile>(tiles).map((tile) => tile.word),
+          t.widgetList<NocheWordTile>(tiles).map((tile) => tile.word),
           item.meanings,
         );
-        expect(find.byType(LocalNochePictureChoice), findsNothing);
+        expect(find.byType(NochePictureChoice), findsNothing);
         expect(find.byType(BookImage), findsNothing);
         expect([for (final play in sc.clips.plays) play['id']], [target.solo]);
         await t.tap(tiles.at(item.answer));
@@ -726,7 +725,7 @@ void main() {
       // Answer MeaningItem right.
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      await t.tap(find.byType(LocalNocheWordTile).at(meaningItem.answer));
+      await t.tap(find.byType(NocheWordTile).at(meaningItem.answer));
       await sc.vt.runUntil(() => sc.s.canNext);
       await sc.settle();
       await t.tap(find.text(RepasoStrings.next));
@@ -735,7 +734,7 @@ void main() {
       // Answer HearItem right.
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      await t.tap(find.byType(LocalNocheWordTile).at(hearItem.answer));
+      await t.tap(find.byType(NocheWordTile).at(hearItem.answer));
       await sc.vt.runUntil(() => sc.s.canNext);
       await sc.settle();
       await t.tap(find.text(RepasoStrings.next));
@@ -806,7 +805,7 @@ void main() {
         await sc.settle();
 
         final asked = geometry(t);
-        final meaningSpeaker = t.getRect(find.byType(LocalNocheRoundSpeaker));
+        final meaningSpeaker = t.getRect(find.byType(NocheRoundSpeaker));
         void expectSameLayout(String stage) {
           final nowGeo = geometry(t);
           expect(nowGeo.length, asked.length, reason: stage);
@@ -828,7 +827,7 @@ void main() {
         // Wrong touch -> bad ring + hand: zero layout shift!
         final r = sc.s.choices.indexWhere((c) => c.right);
         final wrong = r == 0 ? 1 : 0;
-        final wrongTile = find.byType(LocalNocheWordTile).at(wrong);
+        final wrongTile = find.byType(NocheWordTile).at(wrong);
         await t.ensureVisible(wrongTile);
         await sc.settle();
         await t.tap(wrongTile);
@@ -837,7 +836,7 @@ void main() {
         expectSameLayout('after miss $name');
 
         // Touch right -> Next: zero layout shift!
-        final rightTile = find.byType(LocalNocheWordTile).at(r);
+        final rightTile = find.byType(NocheWordTile).at(r);
         await t.ensureVisible(rightTile);
         await sc.settle();
         await t.tap(rightTile);
@@ -851,11 +850,11 @@ void main() {
         await sc.vt.runUntil(() => sc.s.yourTurn);
         await sc.settle();
         expect(
-          t.getRect(find.byType(LocalNocheRoundSpeaker)),
+          t.getRect(find.byType(NocheRoundSpeaker)),
           meaningSpeaker,
           reason: 'speaker aligned on $name',
         );
-        final hearTile = find.byType(LocalNocheWordTile).at(hearIt.answer);
+        final hearTile = find.byType(NocheWordTile).at(hearIt.answer);
         await t.ensureVisible(hearTile);
         await sc.settle();
         await t.tap(hearTile);

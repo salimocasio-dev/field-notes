@@ -326,14 +326,16 @@ class RepasoScreenState extends State<RepasoScreen> {
               ),
             )
           : const SizedBox.shrink();
-      return LocalNocheLessonFrame(
+      return NocheLessonFrame(
         onClose: _close,
         showClose: !end,
         showSound: !end,
         onSound: _toggleSound,
         muted: _clips.muted,
-        language: _lang,
-        progress: LocalNocheReviewDashes(
+        textDirection: _lang.uiTextDirection,
+        script: _lang.script,
+        locale: _lang.uiLocale,
+        progress: NocheReviewDashes(
           segments: s.barSegments,
           marks: s.barMarks,
           current: s.barCurrent,
@@ -352,7 +354,7 @@ class RepasoScreenState extends State<RepasoScreen> {
               padding: const EdgeInsetsDirectional.only(bottom: 16),
               child: NochePlayDisc(
                 key: const Key('review-start-disc'),
-                size: nocheLessonStartDisc,
+                size: NocheLessonFrame.startDisc,
                 icon: NocheIcons.play,
                 semanticLabel: 'Start',
                 onPressed: _start,
@@ -426,7 +428,7 @@ class RepasoScreenState extends State<RepasoScreen> {
 
   double _width(LessonBox box, BoxConstraints c) {
     final side = box.landscape ? 0.0 : 16.0;
-    return math.min(nocheLessonColumnMax, c.maxWidth - 2 * side);
+    return math.min(NocheLessonFrame.columnMax, c.maxWidth - 2 * side);
   }
 
   double _textH(
@@ -449,7 +451,7 @@ class RepasoScreenState extends State<RepasoScreen> {
   /// The line that says what to do, with the chip's place at its end: as high as the tallest of the six lines, so that
   /// what stands under it (the round speaker) is in the same place in every game.
   double _headerH(BuildContext context, GameKind kind, double width) => [
-    LocalNocheStreakChip.height,
+    NocheStreakChip.height,
     for (final line in [
       for (final k in GameKind.values) gameInstruction(k),
       RepasoStrings.sayWordInstruction,
@@ -458,7 +460,7 @@ class RepasoScreenState extends State<RepasoScreen> {
         context,
         line,
         _instructionStyle,
-        width - LocalNocheStreakChip.reservedWidth - 12,
+        width - NocheStreakChip.reservedWidth - 12,
       ),
   ].reduce(math.max);
 
@@ -469,7 +471,7 @@ class RepasoScreenState extends State<RepasoScreen> {
       _topPad +
       _headerH(context, it.kind, width) +
       repasoGap +
-      (_hasRound(it) ? LocalNocheRoundSpeaker.size + repasoGap : 0);
+      (_hasRound(it) ? NocheRoundSpeaker.size + repasoGap : 0);
 
   _Reveal _reveal(GameItem it) => switch (it) {
     CualItem() => _Reveal(it.text, it.word),
@@ -494,7 +496,7 @@ class RepasoScreenState extends State<RepasoScreen> {
         _topPad +
         _headerH(context, GameKind.where, width) +
         repasoGap +
-        LocalNocheRoundSpeaker.size +
+        NocheRoundSpeaker.size +
         repasoGap;
     final text =
         3 *
@@ -596,7 +598,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            LocalNocheStreakChip(
+                            NocheStreakChip(
                               count: snap.streak,
                               from: repasoStreakFrom,
                               reserve: true,
@@ -643,9 +645,9 @@ class RepasoScreenState extends State<RepasoScreen> {
       );
 
   Widget _speaker(GameSnap snap) {
-    const room = LocalNocheRoundSpeaker.size + 2 * LocalNocheRoundSpeaker.pulse;
+    const room = NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse;
     return SizedBox(
-      height: LocalNocheRoundSpeaker.size,
+      height: NocheRoundSpeaker.size,
       child: Stack(
         clipBehavior: Clip.none,
         alignment: AlignmentDirectional.center,
@@ -655,7 +657,7 @@ class RepasoScreenState extends State<RepasoScreen> {
             minHeight: 0,
             maxWidth: room,
             maxHeight: room,
-            child: LocalNocheRoundSpeaker(
+            child: NocheRoundSpeaker(
               onTap: snap.canReplay
                   ? () {
                       if (identical(session.entry, snap.entry)) {
@@ -672,7 +674,7 @@ class RepasoScreenState extends State<RepasoScreen> {
             alignment: AlignmentDirectional.center,
             child: Padding(
               padding: const EdgeInsetsDirectional.only(start: room + 24),
-              child: LocalNocheSmallLevelBars(
+              child: NocheSmallLevelBars(
                 playing: snap.sentencePlaying,
                 still: _still,
               ),

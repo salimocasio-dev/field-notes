@@ -5,7 +5,6 @@ library;
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/review_options.dart' show OptionRing;
 import 'package:feature_review/src/ui/block_layout.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter/rendering.dart' show ColorFilterLayer, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
@@ -243,7 +242,7 @@ class LessonBox {
       width: w,
       height: h,
       mainWidth: w - safe.horizontal,
-      mainHeight: h - safe.bottom - (nocheLessonTopBar + safe.top),
+      mainHeight: h - safe.bottom - (NocheLessonFrame.topBar + safe.top),
       landscape: false,
       dpr: dpr,
       safeTop: safe.top,
@@ -292,7 +291,9 @@ class LessonTextScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final top = box.landscape
         ? 8.0
-        : (portraitTopFactor * box.height - nocheLessonTopBar - box.safeTop)
+        : (portraitTopFactor * box.height -
+                  NocheLessonFrame.topBar -
+                  box.safeTop)
               .clamp(extra != null ? 16.0 : 0.0, double.infinity);
     return Positioned.fill(
       child: ColoredBox(
@@ -303,7 +304,9 @@ class LessonTextScreen extends StatelessWidget {
               : EdgeInsetsDirectional.fromSTEB(16, top, 16, bottomRoom),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: nocheLessonColumnMax),
+              constraints: const BoxConstraints(
+                maxWidth: NocheLessonFrame.columnMax,
+              ),
               child: Column(
                 // `#fin>*{width:100%;max-width:480px}`: each line is as wide as the column
                 crossAxisAlignment: CrossAxisAlignment.stretch,

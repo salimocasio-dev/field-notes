@@ -19,8 +19,7 @@ class ChoiceSnap {
       cross = c.cross,
       number = c.number,
       sign = c.sign,
-      done = c.done,
-      shakes = c.shakes;
+      done = c.done;
 
   final String label;
   final String? clip;
@@ -33,7 +32,6 @@ class ChoiceSnap {
   final int? number;
   final bool sign;
   final bool done;
-  final int shakes;
 }
 
 /// Immutable snapshot of the active item in [RepasoSession].

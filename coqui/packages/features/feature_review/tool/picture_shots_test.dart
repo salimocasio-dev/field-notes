@@ -11,7 +11,6 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
@@ -172,8 +171,8 @@ void main() {
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      expect(find.byType(LocalNocheWordTile), findsNWidgets(3));
-      expect(find.byType(LocalNochePictureChoice), findsNothing);
+      expect(find.byType(NocheWordTile), findsNWidgets(3));
+      expect(find.byType(NochePictureChoice), findsNothing);
       expect(find.byType(BookImage), findsNothing);
       await _saveShot(t, dir, 'pictures_01_hear_unpicturable_si.png');
     }
@@ -199,7 +198,7 @@ void main() {
       await t.tap(find.byType(NochePlayDisc));
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
-      await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
+      await t.tap(find.byType(NocheWordTile).at(hear.answer));
       await sc.vt.runUntil(() => sc.s.canNext);
       await sc.settle();
       expect(find.byType(BookImage), findsNothing);
@@ -235,8 +234,8 @@ void main() {
         final k = sc.s.choices.indexWhere((c) => !c.done && c.label == w);
         final tile = find
             .descendant(
-              of: find.byType(LocalNocheTileTray).last,
-              matching: find.byType(LocalNocheWordTile),
+              of: find.byType(NocheTileTray).last,
+              matching: find.byType(NocheWordTile),
             )
             .at(k);
         await t.ensureVisible(tile);
@@ -283,7 +282,7 @@ void main() {
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      expect(find.byType(LocalNochePictureChoice), findsNWidgets(2));
+      expect(find.byType(NochePictureChoice), findsNWidgets(2));
       await _saveShot(t, dir, 'pictures_04_cual_dedicated_asset.png');
     }
   });

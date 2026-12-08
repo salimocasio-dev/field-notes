@@ -11,7 +11,6 @@ import 'package:feature_review/feature_review.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_unavailable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -343,7 +342,7 @@ void main() {
       'nivel_check: the close X goes back to where it was opened from',
       (t) async {
         final lab = await open(t);
-        await t.tap(find.byType(LocalNocheLessonCloseButton));
+        await t.tap(find.byType(NocheLessonCloseButton));
         await t.pump();
         expect(lab.nav.backs, 1);
       },
@@ -391,19 +390,19 @@ void main() {
       (t) async {
         final lab = await open(t);
         expect(find.byKey(replayKey), findsNothing);
-        expect(find.byType(LocalNocheRoundSpeaker), findsNothing);
+        expect(find.byType(NocheRoundSpeaker), findsNothing);
         expect(find.bySemanticsLabel('Hear it again'), findsNothing);
 
         await lab.start();
         await lab.until(() => lab.lv.panels != null);
         expect(find.byKey(replayKey), findsOneWidget);
-        expect(find.byType(LocalNocheRoundSpeaker), findsOneWidget);
+        expect(find.byType(NocheRoundSpeaker), findsOneWidget);
         expect(find.bySemanticsLabel('Hear it again'), findsOneWidget);
 
         await lab.driveLevel((s, k) => false);
         expect(lab.lv.screen, LessonScreen.end);
         expect(find.byKey(replayKey), findsNothing);
-        expect(find.byType(LocalNocheRoundSpeaker), findsNothing);
+        expect(find.byType(NocheRoundSpeaker), findsNothing);
         expect(find.bySemanticsLabel('Hear it again'), findsNothing);
       },
     );
@@ -544,12 +543,12 @@ void main() {
     );
 
     testWidgets(
-      'top-right LocalNocheLessonSoundButton toggles mute independently of the replay button',
+      'top-right NocheLessonSoundButton toggles mute independently of the replay button',
       (t) async {
         final lab = await open(t);
         expect(lab.clips.muted, isFalse);
 
-        await t.tap(find.byType(LocalNocheLessonSoundButton));
+        await t.tap(find.byType(NocheLessonSoundButton));
         await t.pump();
         expect(lab.clips.muted, isTrue);
 
@@ -561,7 +560,7 @@ void main() {
         expect(lab.clips.plays.length, 2);
         expect(lab.clips.muted, isTrue);
 
-        await t.tap(find.byType(LocalNocheLessonSoundButton));
+        await t.tap(find.byType(NocheLessonSoundButton));
         await t.pump();
         expect(lab.clips.muted, isFalse);
         expect(lab.lv.replayCount, 1);
@@ -615,7 +614,7 @@ void main() {
           expect(replayRect.right, lessThanOrEqualTo(spec.width + 0.5));
           expect(replayRect.bottom, lessThanOrEqualTo(spec.height + 0.5));
 
-          final choiceFinder = find.byType(LocalNochePictureChoice);
+          final choiceFinder = find.byType(NochePictureChoice);
           expect(choiceFinder, findsNWidgets(4));
           for (var i = 0; i < 4; i++) {
             expect(
