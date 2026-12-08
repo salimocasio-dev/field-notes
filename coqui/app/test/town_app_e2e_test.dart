@@ -638,14 +638,39 @@ void main() {
       expect(barDir, TextDirection.ltr);
       final arServices = activeServices(tester);
       expect(arServices.townPack!.language.direction, LanguageDirection.rtl);
-      // the room's own writing goes right to left
-      final signs = tester.widget<TownSignOverlay>(
-        find.descendant(
-          of: find.byKey(homeEntryScreenKey),
-          matching: find.byType(TownSignOverlay),
-        ),
+      // the room's own writing goes right to left: read the rendered Text
+      // widgets, not a TownSignOverlay field, so this holds whichever
+      // direction input feature_town passes to the overlay.
+      final room = find.byKey(homeEntryScreenKey);
+      final roomTexts = tester
+          .widgetList<Text>(
+            find.descendant(of: room, matching: find.byType(Text)),
+          )
+          .toList();
+      expect(
+        roomTexts.where((t) => t.textDirection == TextDirection.rtl),
+        isNotEmpty,
+        reason: 'the Arabic room draws right-to-left writing',
       );
-      expect(signs.languageDirection, LanguageDirection.rtl);
+      expect(
+        roomTexts.where((t) => t.textDirection == TextDirection.ltr),
+        isEmpty,
+        reason: 'no room writing is forced left-to-right',
+      );
+      final signTexts = tester
+          .widgetList<Text>(
+            find.descendant(
+              of: find.descendant(
+                of: room,
+                matching: find.byType(TownSignOverlay),
+              ),
+              matching: find.byType(Text),
+            ),
+          )
+          .where((t) => t.textDirection != null);
+      for (final t in signTexts) {
+        expect(t.textDirection, TextDirection.rtl, reason: 'sign "${t.data}"');
+      }
 
       await travelToBuilding(app, cornerShopCardKey);
       expect(
