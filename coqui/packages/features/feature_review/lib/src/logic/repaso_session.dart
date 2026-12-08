@@ -1522,7 +1522,7 @@ class RepasoSession extends LessonBase {
   void _addMinutes() {
     if (_minutesAdded || !_started) return;
     _minutesAdded = true;
-    progress.addMinutes((clock.nowMs() - _t0) / 6e4);
+    progress.addLearningMinutes((clock.nowMs() - _t0) / 6e4);
   }
 
   void _stop() {
