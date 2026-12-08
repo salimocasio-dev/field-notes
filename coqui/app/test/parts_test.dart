@@ -257,6 +257,31 @@ void main() {
         );
       },
     );
+    test(
+      'the split content tree is content/, beside historia/, never cached',
+      () async {
+        final app = Uri.parse(
+          'https://salimocasio-dev.github.io/field-notes/app/',
+        );
+        final base = splitContentBaseOf(app);
+        expect(
+          base.toString(),
+          'https://salimocasio-dev.github.io/field-notes/content/',
+        );
+        final asked = <String>[];
+        final fetch = splitContentFetch(base, (url, {required noStore}) async {
+          asked.add('$url${noStore ? ' no-store' : ''}');
+          return '{}';
+        });
+        await fetch('games/x.json');
+        await fetch('lines/es/words.json');
+        expect(asked, [
+          'https://salimocasio-dev.github.io/field-notes/content/games/x.json no-store',
+          'https://salimocasio-dev.github.io/field-notes/content/lines/es/words.json no-store',
+        ]);
+      },
+    );
+
     test('each file as the old pages ask for it', () {
       final base = Uri.parse('http://h/field-notes/historia/');
       String ask(String p) {

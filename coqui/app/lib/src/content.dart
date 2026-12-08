@@ -3,13 +3,17 @@
 /// Until cutover the app reads the old site's files by address (page 11, "Decisions made here"): the app is served
 /// at `/field-notes/app/` and the old site's files at `/field-notes/historia/`, so the content base is `../historia/`
 /// from the app's base address, on the live site and on a local server that serves the repository at `/field-notes/`
-/// alike. The fetch follows the old pages' cache rules ([contentRequest]).
+/// alike. The fetch follows the old pages' cache rules ([contentRequest]). The split content tree (`games/`, `lines/`) is
+/// `content/`, a sibling of `historia/` ([splitContentBaseOf]).
 library;
 
 import 'package:coqui_content/coqui_content.dart';
 
 /// The content base: `../historia/` from the app's base address ([appBase], the page's `<base href>`).
 Uri contentBaseOf(Uri appBase) => appBase.resolve('../historia/');
+
+/// The split content tree's base: `../content/` from the app's base address ([appBase]), a sibling of `historia/`.
+Uri splitContentBaseOf(Uri appBase) => appBase.resolve('../content/');
 
 /// The Town packs' base: `../content/town/` from the app's base address ([appBase]).
 Uri townContentBaseOf(Uri appBase) => appBase.resolve('../content/town/');
@@ -65,3 +69,8 @@ FetchText contentFetch(Uri base, HttpText get) => (path) {
   final r = contentRequest(base, path);
   return get(r.url, noStore: r.noStore);
 };
+
+/// Fetches one file of the split content tree under [splitBase] (`games/<id>.json`, `lines/<lang>/<id>.json`,
+/// `lines/<lang>/words.json`), never from the browser cache, as `cuentos/` and `datos/`.
+FetchText splitContentFetch(Uri splitBase, HttpText get) =>
+    (path) => get(splitBase.resolve(path), noStore: true);

@@ -379,9 +379,15 @@ class _CoquiAppState extends State<CoquiApp> {
     if (packCode != null && packCode != Language.spanish.code) {
       return TownCourseCatalogAdapter(await widget.platform.loadPack(packCode));
     }
-    // the site's files, with the preview content merged in (previa.dart)
+    // the site's files and the split content/ tree, with the preview content merged in (previa.dart)
+    final fetches = previaFetches(
+      widget.platform.fetch,
+      widget.platform.previa ?? noPrevia,
+      split: widget.platform.fetchSplit,
+    );
     final course = ContentCatalog(
-      previaFetch(widget.platform.fetch, widget.platform.previa ?? noPrevia),
+      fetches.fetch,
+      fetchSplit: fetches.fetchSplit,
     );
     await course.load();
     return course;

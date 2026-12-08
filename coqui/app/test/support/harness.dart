@@ -147,6 +147,13 @@ class TestApp {
   /// Every path the Town pack loader fetched, in order.
   final List<String> townFetched = [];
 
+  /// Every path the split content fetch asked for (under `content/`), in order; empty unless [split] is on.
+  final List<String> fetchedSplit = [];
+
+  /// Gives the app the split content fetch ([AppPlatform.fetchSplit]), reading `content/` of the repository; off by
+  /// default, so every test that does not ask for it reads `historia/` only.
+  bool split = false;
+
   /// The network is down: every fetch fails.
   bool offline = false;
 
@@ -308,6 +315,17 @@ class TestApp {
         ReleaseEntitlements.preBilling(callsAllowed: info.callsAllowed),
     clock: clock,
     previa: previa,
+    fetchSplit: split
+        ? (path) {
+            fetchedSplit.add(path);
+            if (offline) return Future.error(const SocketException('offline'));
+            final f = File('$repoRoot/content/$path');
+            if (!f.existsSync()) {
+              return Future.error(StateError('404 content/$path'));
+            }
+            return Future.value(f.readAsStringSync());
+          }
+        : null,
     loadCourse: loadCourse,
     townFetch:
         townFetch ??

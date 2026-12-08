@@ -23,6 +23,7 @@ AppPlatform realPlatform(AppSwitches sw) {
   final info = createAppInfo();
   return AppPlatform(
     fetch: contentFetch(base, httpText),
+    fetchSplit: splitContentFetch(splitContentBaseOf(appBase), httpText),
     contentBase: base,
     townFetch: townContentFetch(townBase, httpText),
     storage: () async {
