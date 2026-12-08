@@ -22,7 +22,8 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 
 - None. This is the app, not a library.
 - `lib/main.dart` starts it: the address switches, read once, and the real platform (`lib/src/real_platform.dart`).
-- `lib/src/modules.dart` is the one list of feature modules: Biblioteca, Palabras, Hablar, Yo, Repaso / the level check, the Town (`TownModule`), then the YouTube video module (`VideoModule`, feature_video), opened by `VideoRoute`. A route opens the first module whose `screenFor` answers it. Removing YouTube from the app is removing that one line and the dependency.
+- `lib/src/modules.dart` is the one list of feature modules: Biblioteca, Palabras, Hablar, Yo, Repaso / the level check, the Town (`TownModule`), then the YouTube video module (`VideoModule`, feature_video), opened by `VideoRoute`. Biblioteca, Palabras, Repaso / the level check and the video module are deferred (`lib/src/deferred_modules.dart`). A route opens the first module whose `screenFor` answers it. Removing YouTube from the app is removing that one line and the dependency.
+- Startup JavaScript (web): only what the Town needs at startup is imported eagerly. Every other feature module goes through `deferred as` in `lib/src/modules.dart`, wrapped by `DeferredModule`. A new eager import of a feature must fit under the 5,000,000-byte first-download cap that `tool/check_sitio.mjs` checks.
 - `coqui_scenes` is a dependency only for `ScenePictures`, the pictures of the old level check and of the course books in Biblioteca. `#/cuento/...` and `#/lugar/...` open the Town like any unknown address.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
   player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the split content's

@@ -7,7 +7,6 @@ import 'dart:async';
 import 'package:app/src/home_chips.dart';
 import 'package:app/src/home_speech.dart';
 import 'package:app/src/loading.dart';
-import 'package:app/src/modules.dart';
 import 'package:app/src/platform.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/switches.dart';
@@ -344,12 +343,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
     return services;
   }
 
-  TownModule _townModule() {
-    final cached = _cachedTownModule;
-    if (cached != null) return cached;
-    final modules = coquiModules(bookImageUrl: (_) => '');
-    return _cachedTownModule = modules.whereType<TownModule>().single;
-  }
+  TownModule _townModule() => _cachedTownModule ??= const TownModule();
 
   Widget _buildPhase(BuildContext context) {
     switch (_phase) {
