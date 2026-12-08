@@ -10,7 +10,6 @@ import 'package:app/src/entitlements.dart';
 import 'package:app/src/home_chips.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/platform.dart';
-import 'package:app/src/previa.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/switches.dart';
@@ -164,9 +163,6 @@ class TestApp {
   /// [spaces]'s storage, at once.
   Future<AppStorage> Function()? openStorage;
 
-  /// The preview content the app is built with (`previa.dart`); null: none, as the tests of the site's own files want.
-  PreviaRead? previa;
-
   /// Optional per-language course loader passed to [AppPlatform.loadCourse].
   Future<CourseCatalog> Function(String languageCode)? loadCourse;
 
@@ -317,7 +313,6 @@ class TestApp {
         entitlements ??
         ReleaseEntitlements.preBilling(callsAllowed: info.callsAllowed),
     clock: clock,
-    previa: previa,
     fetchSplit: split
         ? (path) {
             fetchedSplit.add(path);
@@ -473,52 +468,3 @@ Finder findShellTab(String id, {bool skipOffstage = true}) =>
 
 /// The shell's mounted wrapper for a non-tab [route] screen.
 Finder findShellRoute(AppRoute route) => find.byKey(ShellKeys.route(route));
-
-/// The story lesson's start disc (N4.3's `story-start-disc`).
-Finder findStoryStartButton() => find.byKey(const Key('story-start-disc'));
-
-/// Opens the story [storyId] by its route and plays it to
-/// completion using scattered grid taps over `PixelView` (driven strictly by
-/// keys and progress state — zero feature wording, zero type-name probes).
-/// Returns the virtual ms elapsed.
-Future<int> playUpNextStoryToEnd(TestApp app, String storyId) async {
-  final tester = app.tester;
-  app.services.nav.go(StoryRoute(storyId));
-  await tester.pump();
-  await app.until(
-    () =>
-        findShellRoute(StoryRoute(storyId)).evaluate().isNotEmpty &&
-        findStoryStartButton().evaluate().isNotEmpty &&
-        !app.tabBarShown,
-    what: 'story $storyId start disc and tab bar sink',
-  );
-  expect(findShellRoute(StoryRoute(storyId)), findsOneWidget);
-  expect(app.lessonShown, isTrue);
-  expect(find.byKey(ShellKeys.tabBar), findsNothing);
-  expect(findStoryStartButton(), findsOneWidget);
-
-  await app.tap(findStoryStartButton());
-  final pic = tester.getRect(find.byType(PixelView));
-  final points = <Offset>[
-    for (var j = 0; j < 9; j++)
-      for (var i = 0; i < 7; i++)
-        Offset(
-          pic.left + pic.width * (i + .5) / 7,
-          pic.top + pic.height * (j + .5) / 9,
-        ),
-  ];
-  final endAction = find.byType(NochePrimaryButton);
-  var k = 0;
-  var t = 0;
-  for (
-    ;
-    !(app.services.progress.played(storyId) && endAction.evaluate().isNotEmpty);
-    t += 700
-  ) {
-    if (t > 15 * 60 * 1000) fail('story $storyId did not end in 15 minutes');
-    await tester.tapAt(points[(k * 17) % points.length]);
-    k++;
-    await app.advance(700);
-  }
-  return t;
-}

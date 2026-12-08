@@ -7,7 +7,6 @@
 // - feature_library: module_test.dart, reading_home_test.dart, reader_test.dart
 // - feature_speaking: llamada_expected_test.dart, call_screen_test.dart,
 //   arabic_language_test.dart, voice_test_test.dart
-// - feature_story: screen_test.dart, lines_test.dart, not_converted_test.dart
 import 'dart:convert';
 
 import 'package:app/src/shell.dart';
@@ -20,41 +19,6 @@ import 'package:material_ui/material_ui.dart';
 import 'support/harness.dart';
 
 void main() {
-  testWidgets(
-    'StoryRoute (play and listen) reaches its screen under ShellKeys.route and returns on back',
-    (tester) async {
-      final app = TestApp(tester);
-      await app.open(stored: seed('curso'), speechAvailable: false);
-      // home: the centre tab of the bar
-      await app.openTab('map');
-
-      for (final route in const [
-        StoryRoute('la-lluvia'),
-        StoryRoute('la-lluvia', listen: true),
-      ]) {
-        await app.go(route);
-        await app.until(
-          () => findStoryStartButton().evaluate().isNotEmpty,
-          what: 'story start disc for $route',
-        );
-        expect(findShellRoute(route), findsOneWidget, reason: '$route');
-        expect(app.lessonShown, isTrue, reason: '$route');
-        expect(find.byKey(ShellKeys.tabBar), findsNothing, reason: '$route');
-        expect(findStoryStartButton(), findsOneWidget, reason: '$route');
-        expect(tester.takeException(), isNull, reason: '$route');
-
-        expect(await tester.binding.handlePopRoute(), isTrue, reason: '$route');
-        await app.settle(rounds: 10);
-        expect(findShellRoute(route), findsNothing, reason: '$route');
-        expect(app.tabBarShown, isTrue, reason: '$route');
-        expect(app.selectedTab, 'map', reason: '$route');
-        expect(findShellTab('map').hitTestable(), findsOneWidget);
-      }
-
-      await app.advance(5000);
-    },
-  );
-
   testWidgets(
     'ReviewRoute (direct, practice, and from Words tab) reaches its screen under ShellKeys.route and returns cleanly',
     (tester) async {
@@ -395,26 +359,12 @@ void main() {
   );
 
   testWidgets(
-    'PlaceRoute, LanguagesRoute, and PlansRoute reach their screens under ShellKeys.route with expected tab-bar visibility',
+    'LanguagesRoute and PlansRoute reach their screens under ShellKeys.route with expected tab-bar visibility',
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'));
       // home: the centre tab of the bar
       await app.openTab('map');
-
-      // PlaceRoute('casa'): keeps tab bar visible with map selected.
-      await app.go(const PlaceRoute('casa'));
-      expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      expect(find.byKey(const Key('place-back')), findsOneWidget);
-      expect(app.tabBarShown, isTrue);
-      expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
-      expect(app.selectedTab, 'map');
-      expect(tester.takeException(), isNull);
-
-      expect(await tester.binding.handlePopRoute(), isTrue);
-      await app.settle(rounds: 10);
-      expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
-      expect(app.selectedTab, 'map');
 
       // LanguagesRoute(): hides tab bar, exposes language-card-es.
       await app.go(const LanguagesRoute());

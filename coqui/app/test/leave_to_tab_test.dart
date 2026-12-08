@@ -39,7 +39,7 @@ void main() {
     expect(history.shown, '/tab/$tab');
   }
 
-  // "To the map" and a place's back arrow send `TabRoute('map')`, which is home
+  // "To the map" sends `TabRoute('map')`, which is home
   void expectHome(TestApp app, FakeBrowserHistory history) {
     expect(navOf(app).current, homeRoute);
     expect(app.townShown, isTrue);
@@ -110,51 +110,13 @@ void main() {
     });
   });
 
-  group('place page: the back arrow returns to the Town (#452)', () {
-    testWidgets('a finished story behind it in the history', (tester) async {
-      final (app, history) = await openWeb(tester, stored: seed('curso'));
-      // a story, finished and left by its end screen's Map
-      await app.go(const StoryRoute('la-familia'));
-      expect(findShellRoute(const StoryRoute('la-familia')), findsOneWidget);
-      app.services.nav.go(const TabRoute('map'));
-      await land(app);
-      expectHome(app, history);
-
-      await app.go(const PlaceRoute('casa'));
-      expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      history.rewriteBehind(['/town', '/cuento/la-familia']);
-      final backsBefore = history.backs;
-
-      final back = find.byKey(const Key('place-back'));
-      expect(back, findsOneWidget);
-      await app.tap(back);
-      await land(app);
-
-      expect(history.backs, backsBefore + 1);
-      expect(findShellRoute(const StoryRoute('la-familia')), findsNothing);
-      expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
-      expectHome(app, history);
-    });
-
-    testWidgets('nothing behind it: the browser does not answer', (
-      tester,
-    ) async {
-      final (app, history) = await openWeb(tester, stored: seed('curso'));
-      await app.go(const PlaceRoute('casa'));
-      history.rewriteBehind([]);
-      await app.tap(find.byKey(const Key('place-back')));
-      await land(app);
-      expectHome(app, history);
-    });
-  });
-
   group('any other screen behind (#462)', () {
-    for (final behind in ['/cuento/la-lluvia', '/repaso', '/tab/words']) {
-      testWidgets('a story left for the Palabras tab, $behind behind it', (
+    for (final behind in ['/libro/la-lluvia', '/repaso', '/tab/words']) {
+      testWidgets('a book left for the Palabras tab, $behind behind it', (
         tester,
       ) async {
         final (app, history) = await openWeb(tester, stored: seed('curso'));
-        await app.go(const StoryRoute('la-familia'));
+        await app.go(const BookRoute('la-familia'));
         history.rewriteBehind(['/town', behind]);
         app.services.nav.go(const TabRoute('words'));
         await land(app);
@@ -163,12 +125,12 @@ void main() {
     }
 
     testWidgets(
-      'a lesson opened from a place, left for the Town: place then tab',
+      'a lesson opened from the Videos page, left for the Town: Videos page then tab',
       (tester) async {
         final (app, history) = await openWeb(tester, stored: seed('curso'));
-        await app.go(const PlaceRoute('casa'));
-        await app.go(const StoryRoute('la-familia'));
-        expect(history.stack, ['/tab/me', '/lugar/casa', '/cuento/la-familia']);
+        await app.go(const VideosRoute());
+        await app.go(const BookRoute('la-familia'));
+        expect(history.stack, ['/tab/me', '/videos', '/libro/la-familia']);
         app.services.nav.go(const TabRoute('map'));
         await land(app);
         expect(history.backs, 2);
@@ -193,18 +155,19 @@ void main() {
       expect(history.stack, ['/tab/words']);
     });
 
-    testWidgets('the X of a lesson opened from a place returns to the place', (
-      tester,
-    ) async {
-      final (app, history) = await openWeb(tester, stored: seed('curso'));
-      await app.go(const PlaceRoute('casa'));
-      await app.go(const StoryRoute('la-familia'));
-      app.services.nav.back();
-      await land(app);
-      expect(navOf(app).current, const PlaceRoute('casa'));
-      expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      expect(history.stack, ['/tab/me', '/lugar/casa']);
-    });
+    testWidgets(
+      'the X of a lesson opened from the Videos page returns to the Videos page',
+      (tester) async {
+        final (app, history) = await openWeb(tester, stored: seed('curso'));
+        await app.go(const VideosRoute());
+        await app.go(const BookRoute('la-familia'));
+        app.services.nav.back();
+        await land(app);
+        expect(navOf(app).current, const VideosRoute());
+        expect(findShellRoute(const VideosRoute()), findsOneWidget);
+        expect(history.stack, ['/tab/me', '/videos']);
+      },
+    );
 
     testWidgets('switching tabs adds no history step', (tester) async {
       final (app, history) = await openWeb(tester, stored: seed('curso'));

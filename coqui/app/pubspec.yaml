@@ -14,16 +14,15 @@ dependencies:
   coqui_pixel: any
   coqui_platform: any
   coqui_progress: any
+  # only for ScenePictures (the old level check's and the course books' pictures); goes when the new level check replaces the old one
   coqui_scenes: any
   coqui_ui: any
   coqui_wiring: any
   coqui_world: any
   feature_library: any
-  feature_map: any
   feature_profile: any
   feature_review: any
   feature_speaking: any
-  feature_story: any
   feature_town: any
   feature_video: any
   feature_words: any
@@ -40,11 +39,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  # The preview content (lib/src/previa.dart), made by coqui/tool/make_previa.py: never edited by hand.
   # The Town bar's names, script and direction for each language: lib/src/shell_names.dart.
   assets:
     - assets/shell/names.json
-    - assets/previa/
-    - assets/previa/cuentos/
     # The offline Spanish dictionary (lib/src/dictionary.dart), made by coqui/tool/make_dictionary.py: never edited by hand. NOTICE.md beside it holds its licence and credits.
     - assets/dictionary/

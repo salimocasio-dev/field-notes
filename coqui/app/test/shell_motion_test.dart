@@ -126,9 +126,6 @@ double _slotOpacity(WidgetTester tester, Key key) {
       .opacity;
 }
 
-double _slotDy(WidgetTester tester, Key key) =>
-    tester.widget<Transform>(find.byKey(key)).transform.getTranslation().y;
-
 void main() {
   group('AppShell tab switching (NocheFollow keep-alive)', () {
     for (final (label, isArabic) in [
@@ -954,139 +951,6 @@ void main() {
 
   group('CoquiApp Noche PageRoute & HeroController transitions', () {
     testWidgets(
-      'Place(casa) <-> Story(la-lluvia) runs NocheWindow Hero flights, secondaryAnimation fades, and preserves PlaceScreen state',
-      (tester) async {
-        final app = TestApp(tester);
-        await app.open(
-          stored: seed('vacio'),
-          reduceMotion: false,
-          speechAvailable: false,
-        );
-        await app.advance(700);
-        await app.settle(rounds: 5);
-        final tabElement = tester.element(findShellTab('me'));
-
-        // 1. Push Place('casa') from a tab: the bar stays at dy == 0.
-        app.services.nav.go(const PlaceRoute('casa'));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 321));
-        await app.advance(400);
-        await app.settle(rounds: 5);
-
-        final windowSurface = find.byKey(NocheWindow.surfaceKey('la-lluvia'));
-        expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-        expect(_tabBarDy(tester), 0.0);
-        expect(_groundColor(tester), NocheColors.ground);
-        final placeWindow = tester.getRect(windowSurface);
-        final placeElement = tester.element(
-          find.byKey(const Key('place-screen')),
-        );
-
-        // 2. Push Place('casa') -> Story('la-lluvia'): NocheTabBar sinks, ground
-        // transitions to lessonGround, PlaceScreen stays mounted offstage.
-        app.services.nav.go(const StoryRoute('la-lluvia'));
-        await tester.pump();
-        await tester.pump();
-
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(_tabBarDy(tester), greaterThan(0.0));
-        expect(_groundColor(tester), isNot(NocheColors.ground));
-
-        await app.until(
-          () =>
-              findStoryStartButton().evaluate().isNotEmpty && !app.tabBarShown,
-          what: 'story start disc and tab bar sink',
-        );
-        await app.advance(200);
-        expect(find.byKey(ShellKeys.tabBar), findsNothing);
-        expect(_groundColor(tester), NocheColors.lessonGround);
-        final storyWindow = tester.getRect(windowSurface);
-        expect(storyWindow.height, greaterThan(placeWindow.height + 20));
-        expect(
-          identical(
-            tester.element(
-              find.byKey(const Key('place-screen'), skipOffstage: false),
-            ),
-            placeElement,
-          ),
-          isTrue,
-        );
-
-        // 3. Pop Story -> Place: the window flies back, PlaceScreen Element is
-        // identical (not recreated), returns via secondaryAnimation after 40ms
-        // with zero rise, tab bar rises, StoryRoute unmounts at pageOut (200ms).
-        expect(await tester.binding.handlePopRoute(), isTrue);
-        await tester.pump();
-        await tester.pump();
-
-        await tester.pump(const Duration(milliseconds: 40));
-        expect(
-          identical(
-            tester.element(find.byKey(const Key('place-screen'))),
-            placeElement,
-          ),
-          isTrue,
-        );
-        expect(_slotDy(tester, const Key('place-motion-title')), 0.0);
-        expect(_slotOpacity(tester, const Key('place-motion-title')), 0.0);
-
-        await tester.pump(const Duration(milliseconds: 70));
-        final placeReturnMid = _slotOpacity(
-          tester,
-          const Key('place-motion-title'),
-        );
-        expect(_slotDy(tester, const Key('place-motion-title')), 0.0);
-        expect(placeReturnMid, greaterThan(0.0));
-        expect(placeReturnMid, lessThan(1.0));
-        final midBack = tester.getRect(windowSurface);
-        expect(midBack.height, greaterThan(placeWindow.height + 1));
-        expect(midBack.height, lessThan(storyWindow.height - 1));
-        expect(_tabBarDy(tester), greaterThan(0.0));
-        expect(_tabBarDy(tester), lessThan(ShellMotion.tabBarSinkDistance));
-        expect(findShellRoute(const StoryRoute('la-lluvia')), findsOneWidget);
-
-        await tester.pump(const Duration(milliseconds: 91));
-        expect(findShellRoute(const StoryRoute('la-lluvia')), findsNothing);
-        expect(
-          identical(
-            tester.element(find.byKey(const Key('place-screen'))),
-            placeElement,
-          ),
-          isTrue,
-        );
-        expect(_slotOpacity(tester, const Key('place-motion-title')), 1.0);
-        expect(_slotDy(tester, const Key('place-motion-title')), 0.0);
-        expect(
-          tester.getRect(windowSurface).height,
-          closeTo(placeWindow.height, 1.0),
-        );
-
-        await tester.pump(const Duration(milliseconds: 80));
-        expect(_tabBarDy(tester), 0.0);
-        expect(_tabBarOpacity(tester), 1.0);
-        expect(_groundColor(tester), NocheColors.ground);
-
-        // 4. Pop Place -> the tab it was opened from, as it was.
-        expect(await tester.binding.handlePopRoute(), isTrue);
-        await tester.pump();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-        expect(_tabBarDy(tester), 0.0);
-        await tester.pump(const Duration(milliseconds: 101));
-        expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
-        expect(
-          identical(tester.element(findShellTab('me')), tabElement),
-          isTrue,
-        );
-        expect(tester.takeException(), isNull);
-
-        await app.advance(500);
-      },
-    );
-
-    testWidgets(
       'HablarTab <-> CallScreen runs call-mic Hero flight, fades outgoing Speak tab, and preserves HablarTab state',
       (tester) async {
         final app = TestApp(tester);
@@ -1216,7 +1080,7 @@ void main() {
     );
 
     testWidgets(
-      'reduced motion completes PlaceRoute, StoryRoute, and CallRoute push/pop in quick (140ms) while preserving state',
+      'reduced motion completes ReviewRoute and CallRoute push/pop in quick (140ms) while preserving state',
       (tester) async {
         final app = TestApp(tester);
         await app.open(
@@ -1229,13 +1093,14 @@ void main() {
 
         final tabElement = tester.element(findShellTab('me'));
 
-        // 1. PlaceRoute push + pop completes in quick (140ms), not 320ms / 200ms.
-        app.services.nav.go(const PlaceRoute('casa'));
+        // 1. ReviewRoute push + pop completes in quick (140ms), keeping the tab under it.
+        app.services.nav.go(const ReviewRoute());
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 141));
-        expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-        expect(findShellTab('me'), findsNothing);
+        expect(findShellRoute(const ReviewRoute()), findsOneWidget);
+        expect(find.byKey(ShellKeys.tabBar), findsNothing);
+        expect(_groundColor(tester), NocheColors.lessonGround);
         expect(
           identical(
             tester.element(findShellTab('me', skipOffstage: false)),
@@ -1243,46 +1108,18 @@ void main() {
           ),
           isTrue,
         );
-        final placeElement = tester.element(
-          find.byKey(const Key('place-screen')),
-        );
-
-        // 2. StoryRoute push from Place + pop completes in quick (140ms).
-        app.services.nav.go(const StoryRoute('la-lluvia'));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 141));
-        expect(findShellRoute(const StoryRoute('la-lluvia')), findsOneWidget);
-        expect(find.byKey(const Key('place-screen')), findsNothing);
-        expect(find.byKey(ShellKeys.tabBar), findsNothing);
-        expect(_groundColor(tester), NocheColors.lessonGround);
 
         expect(await tester.binding.handlePopRoute(), isTrue);
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 141));
-        expect(findShellRoute(const StoryRoute('la-lluvia')), findsNothing);
-        expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-        expect(
-          identical(
-            tester.element(find.byKey(const Key('place-screen'))),
-            placeElement,
-          ),
-          isTrue,
-        );
-
-        // Pop Place -> the tab under it in quick (140ms).
-        expect(await tester.binding.handlePopRoute(), isTrue);
-        await tester.pump();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 141));
-        expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
+        expect(findShellRoute(const ReviewRoute()), findsNothing);
         expect(
           identical(tester.element(findShellTab('me')), tabElement),
           isTrue,
         );
 
-        // 3. CallRoute push from Speak + pop completes in quick (140ms).
+        // 2. CallRoute push from Speak + pop completes in quick (140ms).
         await app.openTab('speak');
         await app.advance(300);
         final hablarElement = tester.element(

@@ -22,11 +22,8 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 
 - None. This is the app, not a library.
 - `lib/main.dart` starts it: the address switches, read once, and the real platform (`lib/src/real_platform.dart`).
-- `lib/src/modules.dart` is the one list of feature modules: the five tabs' own in v=39's order (Biblioteca, Palabras,
-  Mapa, Hablar, Yo), then the story and Repaso / the level check, then the YouTube video module (`VideoModule`,
-  feature_video), opened by `VideoRoute`. A route opens the first module whose `screenFor` answers it. The map module
-  fills no tab: it is there for a place (`PlaceRoute`). Removing YouTube from the app is removing that one line and the
-  dependency.
+- `lib/src/modules.dart` is the one list of feature modules: Biblioteca, Palabras, Hablar, Yo, Repaso / the level check, the Town (`TownModule`), then the YouTube video module (`VideoModule`, feature_video), opened by `VideoRoute`. A route opens the first module whose `screenFor` answers it. Removing YouTube from the app is removing that one line and the dependency.
+- `coqui_scenes` is a dependency only for `ScenePictures`, the pictures of the old level check and of the course books in Biblioteca. `#/cuento/...` and `#/lugar/...` open the Town like any unknown address.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
   player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the split content's
   fetch (`fetchSplit`, a path under `content/`), the Town's
@@ -65,10 +62,8 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   `SystemNavigator.pop`. While a Town room fills home (`Services.onTownRoomModeChanged` reported true, passed as
   `AppShell.townInRoom`), home drops the chips and their clearance, the shell hides the bar and drops its clearance, and the phone's back never leaves the app from a room.
 - `lib/src/orientation.dart`: the phone stays upright everywhere except a YouTube video (`VideoRoute`), where it may also turn sideways (portrait up, landscape left and right) for feature_video's sideways layout; `RouteOrientation` in the shell applies it on every route change and puts the phone upright again when the video is left; `main.dart` sets upright before the first frame; the web build makes no orientation call (the browser and `web/manifest.json` decide).
-- `lib/src/place_gate.dart`: a story opens behind the place gate (`PlaceCodeGate` around the story module in `modules.dart`): on the web its place's scenes download first, with the shell's loading surface (`lib/src/loading.dart`) and the course-load failed surface (Try again) if the download fails; phones load nothing. The gate finds a story's place from the course (`Place.stories`), while `loadSheet` loads the scene's place from `scenePlaces`; `place_scenes_course_test.dart` keeps the two the same.
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
-- `lib/src/content.dart`: the content base, the split content base (`../content/`) and the cache rules. `lib/src/previa.dart`: the preview content (below), the
-  fetch the catalog is given. `lib/src/switches.dart`: the address switches.
+- `lib/src/content.dart`: the content base, the split content base (`../content/`) and the cache rules. `lib/src/switches.dart`: the address switches.
   `lib/src/scripted_speech.dart`: the recogniser of `?mic=stub:` / `?mic=off`. `lib/src/voice_test_data.dart`: the voice
   test's file read; `modules.dart` builds from it the `VoiceTestContent` of `SpeakingModule(voiceTest:)`, so `#/prueba-voz`
   opens the voice test (no entry to it on a tab: v=39 links it from nowhere).
@@ -93,15 +88,14 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 ## Addresses
 
 Hash addresses (GitHub Pages has no fallback for path addresses). Reloading an address opens that screen; an address
-that names nothing opens the Town, and so does a lesson no module answers when it is opened by its address (a story the
-course does not have, a call for a place with none, or a Noche route whose module does not yet have its screen): the
+that names nothing opens the Town, and so does a lesson no module answers when it is opened by its address (a call for a
+place with none, or a Noche route whose module does not yet have its screen): the
 app logs a line and does not crash.
 
 | Screen | Address |
 | --- | --- |
 | the Town, home (`TabRoute('town')`); `?pack=es`, `fr` or `ar` sets the language once | `#/town` |
 | a tab (`library`, `words`, `speak`, `me`); `#/tab/map`, the centre tab's other name, is the Town | `#/tab/<id>` |
-| a story / told straight through | `#/cuento/<id>` / `#/cuento/<id>?oir=1` |
 | Repaso / practice | `#/repaso` / `#/repaso?practica=1` |
 | the level check | `#/nivel` |
 | a book | `#/libro/<id>` |
@@ -111,7 +105,6 @@ app logs a line and does not crash.
 | adding a word or a goal (a sheet over Palabras) | `#/agregar` |
 | the subscription plans | `#/planes` |
 | adding own books/texts | `#/importar` |
-| one place on the map | `#/lugar/<placeId>` |
 | the Videos page | `#/videos` |
 | a YouTube playlist | `#/playlist/<playlistId>` |
 | a YouTube video | `#/video/<videoId>` |
@@ -126,19 +119,18 @@ How the app moves:
   leaves the app, except on the first run, until the character is made.
 - `go(TabRoute('map'))` means home.
 - Repaso is opened from Palabras and the Videos page from Biblioteca: neither has an item on the bar.
-- A lesson opened from home or a tab is a new step in the history; one opened from a lesson (Next story) takes its
+- A lesson opened from home or a tab is a new step in the history; one opened from a lesson takes its
   place.
-- `back()` (a lesson's X, Android's system back) returns to what opened the lesson, kept while he moves from story to
-  story (juego.js `origen`). On the web it is the browser's own `history.back()`, so the browser's back and the X do the
+- `back()` (a lesson's X, Android's system back) returns to what opened the lesson. On the web it is the browser's own `history.back()`, so the browser's back and the X do the
   same thing and the history is as it was before the lesson. A lesson whose address was opened as it is (a reload)
   returns to the Town.
-- A place (`#/lugar/<id>`) and the Videos page (`#/videos`) are steps above what opened them, and a screen opened from
-  one (a story, a call, a video) is a step above it: `back()` from that screen returns to the place or the Videos page,
-  and `back()` again to what opened that (`isHub` in `navigator.dart`). A playlist (`#/playlist/<id>`) opened from the
+- The Videos page (`#/videos`) is a step above what opened it, and a screen opened from it (a call, a video) is a step
+  above it: `back()` from that screen returns to the Videos page, and `back()` again to what opened that (`isHub` in
+  `navigator.dart`). A playlist (`#/playlist/<id>`) opened from the
   Videos page is a step above it, and a video opened from the playlist a step above that: back steps Video -> Playlist ->
   Videos -> the tab. A playlist opened by its address goes back to the Videos page then home, in place; a video with a
   playlist opened by its address goes back to that playlist, the Videos page, then home, in place.
-- `go(TabRoute(...))` from a lesson (a story's Map, Repaso's way back to Palabras, the level check's "To the map")
+- `go(TabRoute(...))` from a lesson (Repaso's way back to Palabras, the level check's "To the map")
   leaves it for that tab, or for the Town. Leaving for the Town steps back past the tab under the lesson; leaving a
   lesson the Town opened for a tab puts the tab on top of the Town.
 - The add-word sheet (`#/agregar`, Repaso's way to add a word) is over Palabras wherever it was opened from: Palabras stays on screen behind it, the bar hidden, and `back()` (its close, its scrim, the phone's back) and the browser's own back return to Palabras (`keepsTabBehind` in `shell.dart`; `AddWordRoute` in `navigator.dart`'s `_arrive`).
@@ -180,7 +172,7 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
   is finished takes the setting (`welcome_once.dart`). A first start is the welcome over the Town, then the character
   creator, then the room.
 - The bar is Biblioteca, Palabras, the Town, Hablar and Yo, in that order, always left to right, named in the chosen
-  language. It shows on every tab and on a place, and is hidden on a lesson. `NocheTabBar` caps its own names' text size
+  language. It shows on every tab and is hidden on a lesson. `NocheTabBar` caps its own names' text size
   to fit the bar, in every language; the shell adds no cap.
 - Over the Town, in every phase (loading, failed, ready): the language pill (its English name and the level; it opens
   the languages sheet) and, with a streak, the streak pill. The Town is told what the chips and the bar cover through its
@@ -198,35 +190,14 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
 
 ## Address switches
 
-Before the `#`, read once at the start, never kept: `?perf=1` (the map's bake and frame times and a story's scene bake in
-corner chips: `MapModule(showPerf:)`, `StoryModule(showPerf:)`), `?callstub=1` with `stub=` and `clock=` (the call is
-coqui_platform's `CallStub`), `?mic=stub:<r1>|<r2>|...` and `?mic=off` (the scripted recogniser,
-docs/hablar/01-decisiones.md, "Machine tests"), and `?txt=con|tras|no` (juego.js's TXT: when a story's words show, as the
-line is spoken, right after it, never; anything else is `con`; `StoryModule(txt:)`).
+Before the `#`, read once at the start, never kept: `?callstub=1` with `stub=` and `clock=` (the call is coqui_platform's
+`CallStub`) and `?mic=stub:<r1>|<r2>|...` and `?mic=off` (the scripted recogniser, docs/hablar/01-decisiones.md,
+"Machine tests").
 
 ## The cache rules (the old pages')
 
 `audio/ready.json`, `audio/marcas.json`, `datos/*.json` and `cuentos/*.json`: `cache: "no-store"`. `libros/*.json` and the
 books' pictures: `?v=39`. Clips: `audio/<id>.mp3?v=<ready.json's v>` (the catalog's url, from the content base).
-
-## Preview content (previa)
-
-Stories of places 4 to 10 that are not on the old site yet, bundled here so that a published build plays them, silent,
-before they are recorded (`../AGENTS.md`, "Preview content (previa)", has the whole rule).
-
-- `assets/previa/curso.json` (the overlay: each place id's preview stories in order, each story's `t` and `min`, nothing
-  else) and `assets/previa/cuentos/<id>.json` (the generators' story files, byte for byte), listed in `pubspec.yaml`.
-  Made only by `python3 coqui/tool/make_previa.py --places <ids>` from the repo root; `--check` says whether they are
-  current. The committed overlay is empty until a place's four scenes are ported.
-- `lib/src/previa.dart` wraps the platform's fetch (`AppPlatform.previa`: the root bundle in the app, none in the tests
-  unless a test gives one): `datos/curso.json` gains each overlay story the site's file does not list, and such a story's
-  file is the bundled one. The site wins for every story it lists. No overlay: every file is the site's, byte for byte.
-  The catalog's split fetch (`previaFetches`) never asks `content/` for a preview story: it is not there, so the catalog
-  falls back to the bundled file.
-- `modules.dart`'s `storyScenes`: a scene id `sceneRegistry` does not have opens feature_story's "This story is not in the
-  new app yet." screen, as an unconverted scene does (it was an empty frame and a reported `ArgumentError`).
-- Nothing goes under `historia/cuentos/`: `git status --porcelain historia/` is empty before every commit.
-- `test/previa_test.dart`: the merge, the fetch, no overlay is today, and a preview story played by its address to its end.
 
 ## The offline dictionary
 
@@ -244,27 +215,6 @@ flutter build web --no-web-resources-cdn
 The tests run the real modules, the real `PalabrasStore`, the real `ContentCatalog` on the files of `historia/` read
 from disk and the real `ScenePictures`; fakes only for sound, speech, the call, the clock, haptics, `AppInfo`, the import
 file picker, the book file store and the web page fetcher (`test/support/harness.dart`).
-
-Gate A's pictures (a tool, not a test; it is not run by `flutter test`): `tool/gate_a_frames_test.dart` plays stories 1 to 3
-(El frente), each right and wrong, by touches in the real app on a 390 x 844 screen at ratio 2, and saves what is seen.
-`STORIES` plays other stories instead (order 30b: `--dart-define=STORIES=el-jugo,que-calor`, El balcón's), each right and wrong:
-
-```
-flutter test tool/gate_a_frames_test.dart --dart-define=OUT=<dir>   # [--dart-define=ONLY=la-lluvia-right,...] [--dart-define=TXT=con|tras|no] [--dart-define=STORIES=el-jugo,que-calor]
-flutter test tool/gate_a_sheets_test.dart --dart-define=OUT=<dir>   # the contact sheets again, from the pictures on disk
-```
-
-It writes `<dir>/<story>-<plan>/NN-<kind>.png`, `index.json` and `sheet-NN.png` (4 pictures a sheet), and `<dir>/summary.json`.
-`--dart-define=ASKW=yes` also writes the story's W and frame number at each ask picture into `index.json` (`askW`, `askF`),
-for a scene's test of its asks against its JS preview (coqui_scenes' `tool/estufa_asks_ref.mjs --plays`, order 38b). An
-option no thing is named for is touched on the thing the step's `alias` lets stand for it (h-estufa's olla_fria: olla0).
-`--dart-define=LIMIT_S=<n>` gives each play n seconds of story time to reach its end screen (300 by default): La nevera's
-no-hay-leche played by the wrong learner ends at 302 s (order 39b: play it with LIMIT_S=600).
-`TXT` (default `con`) starts the app as the address `?txt=` does (`AppSwitches.fromQuery({'txt': ...})`): when the story's words
-show, as the line is spoken, right after it, or never. With `no` nothing of the story's words is on the screen (the speech
-bubble's mic and tick, the end title and the buttons still are, as in the old page). The tool still finds its way: it reads the
-runner and the clip player, not the screen. In `index.json` each picture's `caption` and `bubble` are what the runner shows
-(empty with `no`); `said` is the text of the last line the story began to speak, whether it shows or not; `txt` names the setting.
 
 The build the live site gets, and the browser checks of it:
 

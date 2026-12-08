@@ -347,11 +347,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
   TownModule _townModule() {
     final cached = _cachedTownModule;
     if (cached != null) return cached;
-    final modules = coquiModules(
-      switches: widget.switches,
-      bookImageUrl: (_) => '',
-      entitlements: widget.platform.entitlements,
-    );
+    final modules = coquiModules(bookImageUrl: (_) => '');
     return _cachedTownModule = modules.whereType<TownModule>().single;
   }
 

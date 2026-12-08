@@ -11,7 +11,6 @@ import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/platform.dart';
-import 'package:app/src/previa.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/shell_names.dart';
@@ -380,15 +379,10 @@ class _CoquiAppState extends State<CoquiApp> {
     if (packCode != null && packCode != Language.spanish.code) {
       return TownCourseCatalogAdapter(await widget.platform.loadPack(packCode));
     }
-    // the site's files and the split content/ tree, with the preview content merged in (previa.dart)
-    final fetches = previaFetches(
-      widget.platform.fetch,
-      widget.platform.previa ?? noPrevia,
-      split: widget.platform.fetchSplit,
-    );
+    // the site's files and the split content/ tree
     final course = ContentCatalog(
-      fetches.fetch,
-      fetchSplit: fetches.fetchSplit,
+      widget.platform.fetch,
+      fetchSplit: widget.platform.fetchSplit,
     );
     await course.load();
     return course;
@@ -572,9 +566,7 @@ class _CoquiAppState extends State<CoquiApp> {
       availableCourses: _courses(l.course),
     );
     final modules = coquiModules(
-      switches: widget.switches,
       bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
-      entitlements: p.entitlements,
       voiceTest: l.voiceTest,
       phoneVoice: p.phoneVoice,
     );

@@ -2,9 +2,7 @@
 // precedence changes), and every address, `/video/<id>` included, resolves through go_router's `addressPatterns`.
 // The real screen builds YouTube's player (a webview), so no test here pumps it.
 import 'package:app/src/addresses.dart';
-import 'package:app/src/entitlements.dart';
 import 'package:app/src/modules.dart';
-import 'package:app/src/switches.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -21,7 +19,6 @@ const _otherRoutes = <AppRoute>[
   TabRoute('map'),
   TabRoute('speak'),
   TabRoute('me'),
-  StoryRoute('la-lluvia'),
   ReviewRoute(),
   ReviewRoute(practice: true),
   LevelCheckRoute(),
@@ -31,14 +28,10 @@ const _otherRoutes = <AppRoute>[
   LanguagesRoute(),
   PlansRoute(),
   ImportRoute(),
-  PlaceRoute('casa'),
 ];
 
-List<FeatureModule> _modules() => coquiModules(
-  switches: const AppSwitches(),
-  bookImageUrl: (path) => 'https://example.com/$path',
-  entitlements: ReleaseEntitlements.preBilling(callsAllowed: true),
-);
+List<FeatureModule> _modules() =>
+    coquiModules(bookImageUrl: (path) => 'https://example.com/$path');
 
 void main() {
   Future<Services> services() async {
@@ -70,7 +63,6 @@ void main() {
   ) async {
     const routes = <AppRoute>[
       ..._otherRoutes,
-      StoryRoute('la-lluvia', listen: true),
       CallRoute('casa', callId: 'casa_agua'),
       _video,
       VideoRoute(

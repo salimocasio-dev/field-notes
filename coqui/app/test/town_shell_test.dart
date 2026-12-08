@@ -732,7 +732,7 @@ void main() {
     (tester) async {
       final course = Completer<CourseCatalog>();
       final app = TestApp(tester)..loadCourse = (_) => course.future;
-      await _open(app, stored: seed('curso'), location: '/cuento/la-lluvia');
+      await _open(app, stored: seed('curso'), location: '/libro/la-familia');
       await _land(app);
       expect(find.byKey(shellLoadingKey), findsOneWidget);
       expect(find.byType(NocheTabBar), findsNothing);
@@ -740,15 +740,15 @@ void main() {
 
       course.complete(FakeCourseCatalog());
       await app.until(
-        () => _on(findShellRoute(const StoryRoute('la-lluvia'))),
-        what: 'the story',
+        () => _on(findShellRoute(const BookRoute('la-familia'))),
+        what: 'the book',
       );
       await _land(app);
       expect(find.byType(NocheTabBar), findsNothing);
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _townReady(app);
       await _land(app);
-      _expectTownShown(app, 'back from the story');
+      _expectTownShown(app, 'back from the book');
       expect(tester.takeException(), isNull);
     },
   );
@@ -763,16 +763,16 @@ void main() {
       await _townReady(app);
       await _makeCharacter(app);
 
-      // a story is a page of the shell's own navigator: with the motion on it
+      // a book is a page of the shell's own navigator: with the motion on it
       // would slide out, under a layer whose tickers are stopped
       await _openTab(app, 'words');
-      await app.go(const StoryRoute('la-familia'));
-      expect(findShellRoute(const StoryRoute('la-familia')), findsOneWidget);
+      await app.go(const BookRoute('la-familia'));
+      expect(findShellRoute(const BookRoute('la-familia')), findsOneWidget);
       app.services.nav.go(const TabRoute('town'));
       await _land(app);
       expect(
         find.byKey(
-          ShellKeys.route(const StoryRoute('la-familia')),
+          ShellKeys.route(const BookRoute('la-familia')),
           skipOffstage: false,
         ),
         findsNothing,
@@ -859,6 +859,9 @@ void main() {
         '/dev/town-bench',
         '/town/x',
         '/cuento/no-es-un-cuento',
+        '/cuento/la-lluvia',
+        '/cuento/la-lluvia?oir=1',
+        '/lugar/casa',
         '/llamada/luna',
         '/lugar/no-existe',
       ]) {

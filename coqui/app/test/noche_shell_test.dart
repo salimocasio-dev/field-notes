@@ -422,7 +422,7 @@ void main() {
   );
 
   testWidgets(
-    'unknown PlaceRoute falls back and logs; LanguagesRoute, PlaceRoute, PlansRoute, and ImportRoute behave cleanly',
+    'unknown PlaceRoute falls back and logs; LanguagesRoute, PlansRoute, and ImportRoute behave cleanly; the old story and place addresses open the Town',
     (tester) async {
       final logs = <String>[];
       final DebugPrintCallback previous = debugPrint;
@@ -478,7 +478,7 @@ void main() {
       expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
       expect(app.tabBarShown, isFalse, reason: 'LanguagesRoute()');
 
-      // Opening unknown PlaceRoute directly falls back to the Town and logs.
+      // An address that names no route (the old /lugar/<id>) opens the Town.
       logs.clear();
       await tester.pumpWidget(const SizedBox());
       final unknownPlaceDirect = TestApp(tester);
@@ -488,11 +488,6 @@ void main() {
       );
       expect(findShellRoute(const PlaceRoute('no-existe')), findsNothing);
       expect(unknownPlaceDirect.townShown, isTrue);
-      expect(
-        logs,
-        isNotEmpty,
-        reason: 'expected log line for /lugar/no-existe',
-      );
       expect(tester.takeException(), isNull);
 
       // /planes opens under ShellKeys.route(PlansRoute()) with tab bar hidden.
@@ -531,16 +526,22 @@ void main() {
       expect(find.byKey(const ValueKey('language-card-es')), findsOneWidget);
       expect(languagesDirect.tabBarShown, isFalse, reason: '/idiomas');
 
-      // /lugar/casa opens under ShellKeys.route(PlaceRoute('casa')) with the tab bar, its centre selected.
-      logs.clear();
-      await tester.pumpWidget(const SizedBox());
-      final placeDirect = TestApp(tester);
-      await placeDirect.open(stored: seed('curso'), location: '/lugar/casa');
-      expect(placeDirect.tabBarShown, isTrue);
-      expect(placeDirect.selectedTab, 'map');
-      expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      expect(find.byKey(const Key('place-back')), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      // The old story and place addresses (Classic, gone) open the Town like any unknown address.
+      for (final old in [
+        '/lugar/casa',
+        '/cuento/la-lluvia',
+        '/cuento/la-lluvia?oir=1',
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        final oldDirect = TestApp(tester);
+        await oldDirect.open(stored: seed('curso'), location: old);
+        expect(oldDirect.townShown, isTrue, reason: old);
+        expect(oldDirect.tabBarShown, isTrue, reason: old);
+        expect(oldDirect.selectedTab, 'map', reason: old);
+        expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
+        expect(findShellRoute(const StoryRoute('la-lluvia')), findsNothing);
+        expect(tester.takeException(), isNull, reason: old);
+      }
     },
   );
 
