@@ -43,10 +43,20 @@ class _CourseWithClips extends FakeCourseCatalog {
 }
 
 class _CourseWithRepaso extends TestCourse implements RepasoCatalog {
-  _CourseWithRepaso({super.books, super.stories, super.recorded});
+  _CourseWithRepaso({
+    super.books,
+    super.stories,
+    super.recorded,
+    this.repaso,
+    this.extraClips = const {},
+  });
 
   @override
-  RepasoData? get repaso => null;
+  final RepasoData? repaso;
+  final Map<String, ClipInfo> extraClips;
+
+  @override
+  ClipInfo? clip(String id) => extraClips[id] ?? super.clip(id);
 }
 
 class _ConfigurableClips extends TimedClips implements VariableSpeedClipPlayer {
@@ -360,6 +370,7 @@ void main() {
           progress.minutes,
           closeTo(TextReader.silentPageIdleCapMs / 6e4, 1e-9),
         );
+        expect(progress.streak, 0);
 
         // 2. Time spent while backgrounded does not count.
         clock.advance(const Duration(minutes: 4));
@@ -377,6 +388,7 @@ void main() {
         await tester.tap(find.byKey(const Key('reader-play-disc')));
         await tester.pump();
         expect(progress.minutes, closeTo(2.5, 1e-9));
+        expect(progress.streak, 0);
 
         clock.advance(const Duration(seconds: 45)); // preload delay -> 0 min
         preloadGate.complete();
@@ -385,6 +397,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 150));
         await settle(tester);
         expect(progress.minutes, closeTo(2.75, 1e-9));
+        expect(progress.streak, 0);
 
         // 4. Muted audio for 20s logs 0 minutes; Fin page time logs 0 minutes.
         clips.muted = true;
@@ -402,8 +415,106 @@ void main() {
         await tester.tap(find.byKey(const Key('reader-fin-library')));
         await settle(tester);
         expect(progress.minutes, closeTo(2.75, 1e-9));
+        expect(progress.streak, 0);
         expect(nav.backs, 0);
         expect(nav.routes, [const TabRoute('library')]);
+      },
+    );
+
+    testWidgets(
+      'silent reading, Listen narration, and tapped word clip add daily and total minutes without marking a streak day',
+      (tester) async {
+        _view(tester);
+        final clock = FakeClock();
+        final progress = FakeProgressStore(clock: clock);
+        final clips = _ConfigurableClips();
+        final course = _CourseWithRepaso(
+          books: {
+            'minutes-only': Book(
+              id: 'minutes-only',
+              title: 'Minutos',
+              readable: true,
+              pages: [
+                BookPage(image: 'img/1.png', clips: ['c1']),
+              ],
+            ),
+          },
+          stories: {
+            'minutes-only': {
+              'title': 'Minutos',
+              'clips': {'c1': line('narr', 'La casa azul.')},
+            },
+          },
+          recorded: {'c1'},
+          extraClips: {
+            'solo-casa': ClipInfo(
+              id: 'solo-casa',
+              who: 'narr',
+              text: 'casa',
+              startMs: 0,
+              endMs: 400,
+              url: 'audio/solo-casa.mp3',
+            ),
+          },
+          repaso: RepasoData(
+            sentences: const [],
+            words: [
+              RepasoWord(
+                word: 'casa',
+                place: 'casa',
+                scoring: RepasoScoring.cual,
+                solo: 'solo-casa',
+                meaning: 'house',
+              ),
+            ],
+          ),
+        );
+        final services = fakeServices(
+          course: course,
+          progress: progress,
+          clips: clips,
+          clock: clock,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: services, id: 'minutes-only'),
+          ),
+        );
+        await settle(tester);
+
+        final today = DateTime.fromMillisecondsSinceEpoch(clock.now);
+
+        // 1. Silent reading for 30s -> +0.5 min, streak remains 0.
+        clock.advance(const Duration(seconds: 30));
+        await tester.tap(find.byKey(const Key('reader-play-disc')));
+        await tester.pump();
+        expect(progress.minutes, closeTo(0.5, 1e-9));
+        expect(progress.minutesOn(today), closeTo(0.5, 1e-9));
+        expect(progress.streak, 0);
+
+        // 2. Listen narration playback for 15s -> +0.25 min (0.75 min total), streak remains 0.
+        clock.advance(const Duration(seconds: 15));
+        await tester.pump(const Duration(milliseconds: 150));
+        await settle(tester);
+        expect(clips.played, ['c1']);
+        expect(progress.minutes, closeTo(0.75, 1e-9));
+        expect(progress.minutesOn(today), closeTo(0.75, 1e-9));
+        expect(progress.streak, 0);
+
+        // 3. Tapping a recorded word plays its clip (6s) and closes reader -> +0.1 min (0.85 min total), streak remains 0.
+        await tester.tapAt(_centerOfWord(tester, 'casa'));
+        await tester.pump();
+        clock.advance(const Duration(seconds: 6));
+        await tester.pump(const Duration(milliseconds: 150));
+        await settle(tester);
+        expect(clips.played, ['c1', 'solo-casa']);
+
+        await tester.tap(find.byKey(const Key('reader-close-button')));
+        await settle(tester);
+        expect(progress.minutes, closeTo(0.85, 1e-9));
+        expect(progress.minutesOn(today), closeTo(0.85, 1e-9));
+        expect(progress.streak, 0);
       },
     );
   });
