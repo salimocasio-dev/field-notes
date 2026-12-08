@@ -1,12 +1,15 @@
-/// The English lines of the Yo tab and the welcome, copied from historia/app.html (v=39). Nothing here is
-/// Spanish; every place name on screen comes from the catalog.
+/// The English lines of the Me tab and the welcome. Welcome and daily-goal copy
+/// describe the Town; legacy Me settings copy still comes from
+/// historia/app.html (v=39). Nothing here is Spanish; every place name on
+/// screen comes from the catalog.
 library;
 
 // ---- yo (app.html:471-480) ----
 
 /// The tab's title is `CoquiLabels.me`.
 const String yoMinutesADay = 'Minutes a day';
-const String yoPlanSized = "Today's plan is sized to this.";
+const String yoPlanSized =
+    'Your daily goal. Minutes count for everything you do.';
 const String yoSpeakInStories = 'Speak in stories';
 const String yoSpeakInStoriesHelp =
     "Some of the coquí's lines become your turn: you say them and the app listens.";
@@ -24,26 +27,25 @@ String minutePillLabel(int minutes) => '$minutes min';
 
 const String welcomeTitle = 'Welcome to Coquí';
 const String welcomeP1 =
-    'You learn Spanish the way children do: by hearing it, with pictures, in short stories.';
+    'You live in a small town where people talk to you every day. You start at home with your family, and more of town opens as your words grow.';
 const String welcomeP2 =
-    'You answer by touching the picture. What you touch changes what happens.';
+    'Tap things around you and answer out loud. Your needs for the day guide what you do next.';
 const String welcomeP3 = 'Words come back just before you would forget them.';
-const String welcomeP4 =
-    'English is only in the menus, to help you find your way.';
+const String welcomeP4 = 'Tap any word on screen to see its meaning.';
 const String welcomeLevelCheck = 'Level check';
 
-/// app.html:483 (`NIVELTXT`).
+/// app.html:483 (`NIVELTXT`), updated for the Town.
 const String levelCheckText =
-    'The words of the stories you already understand are yours to keep: each gets one cold check tomorrow, and they are open for speaking now.';
+    'The words you already understand are yours to keep: each gets one cold check tomorrow, and they are open for speaking now.';
 const String welcomeBack = 'Back';
 const String welcomeNext = 'Next';
 const String welcomeDone = 'Done';
 const String welcomeTimeTitle = 'How much time a day?';
 const String welcomeTimeHelp =
-    "Today's plan is sized to it. You can change it in Yo.";
+    'Set your daily goal. Minutes count for everything you do, and you can change this anytime in Me.';
 const String welcomeStartTitle = 'Where do you start?';
 const String welcomeStartHelp =
-    'The level check takes about 3 minutes. You hear a sentence and touch one of four pictures.';
+    'Start from day one at home in town, or take the level check to jump ahead if you already know some Spanish.';
 const String welcomeNew = "I'm new to Spanish";
 const String welcomeSome = 'I understand some Spanish';
 

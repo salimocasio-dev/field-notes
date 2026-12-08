@@ -26,17 +26,27 @@ import 'support/harness.dart';
 Map<String, dynamic> m(Object? o) => (o as Map).cast<String, dynamic>();
 List<String> strings(Object? o) => (o as List).cast<String>();
 
-List<String> expectedWelcomeTexts(
-  Map<String, dynamic> fact, {
-  required bool seen,
-}) {
-  final k = (fact['k'] ?? fact['dot']) as int;
-  final footer = strings(fact['footer']);
-  final orderedFooter = seen && k == 1
-      ? [welcomeDone]
-      : (fact['dot'] == 2 ? footer.reversed.toList() : footer);
-  return [if (k > 0) welcomeBack, ...strings(fact['texts']), ...orderedFooter];
-}
+List<String> expectedWelcomeTexts({required int step, required bool seen}) => [
+  if (step > 0) welcomeBack,
+  ...switch (step) {
+    0 => [
+      welcomeTitle,
+      welcomeP1,
+      welcomeP2,
+      welcomeP3,
+      welcomeP4,
+      if (seen) ...[welcomeLevelCheck, levelCheckText],
+      welcomeNext,
+    ],
+    1 => [
+      welcomeTimeTitle,
+      welcomeTimeHelp,
+      for (final m in minutePills) minutePillLabel(m),
+      seen ? welcomeDone : welcomeNext,
+    ],
+    _ => [welcomeStartTitle, welcomeStartHelp, welcomeSome, welcomeNew],
+  },
+];
 
 Finder _closeButton() =>
     find.bySemanticsLabel(NocheA11y.label(NocheA11y.closeSheet));
@@ -63,7 +73,7 @@ void main() {
           await pumpWelcome(tester, f, seen: seen, step: k);
           expect(
             textsOf(tester, find.byType(NocheSheet)),
-            expectedWelcomeTexts(w, seen: seen),
+            expectedWelcomeTexts(step: (w['k'] ?? w['dot']) as int, seen: seen),
           );
           if (k == 1) {
             expect(
@@ -95,19 +105,67 @@ void main() {
       final f = fixture(seed: 'vacio');
       await pumpYo(tester, f, how: 0);
       expect(
-        find.text('Level check'),
+        find.text(welcomeLevelCheck),
         findsNWidgets(2),
       ); // the card in Yo, the heading in the sheet
-      expect(
-        find.text(
-          'The words of the stories you already understand are yours to keep: each gets one cold check tomorrow, and they are open for speaking now.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(levelCheckText), findsOneWidget);
       final g = fixture();
       await pumpGate(tester, g);
-      expect(find.text('Level check'), findsNothing);
+      expect(find.text(welcomeLevelCheck), findsNothing);
     });
+
+    test(
+      'welcome and daily-goal copy contain no legacy old-course phrases',
+      () {
+        const removedPhrases = [
+          'stories',
+          'picture',
+          'map of',
+          'english is only in the menus',
+          "today's plan",
+          'in yo',
+          '3 minutes',
+          'streak freeze',
+          'open every place',
+          'your plan',
+          'course + calls',
+        ];
+        final allCopy = [
+          welcomeTitle,
+          welcomeP1,
+          welcomeP2,
+          welcomeP3,
+          welcomeP4,
+          levelCheckText,
+          welcomeTimeTitle,
+          welcomeTimeHelp,
+          welcomeStartTitle,
+          welcomeStartHelp,
+          yoPlanSized,
+        ];
+        for (final line in allCopy) {
+          final lower = line.toLowerCase();
+          for (final phrase in removedPhrases) {
+            expect(lower, isNot(contains(phrase)));
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'step 2 minutes choice renders min unit pills and Town daily-goal help',
+      (tester) async {
+        final f = fixture();
+        await pumpGate(tester, f, step: 1);
+        for (final m in minutePills) {
+          final label = minutePillLabel(m);
+          expect(label, endsWith(' min'));
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(find.text(welcomeTimeHelp), findsOneWidget);
+        expect(find.textContaining("Today's plan"), findsNothing);
+      },
+    );
   });
 
   // ---- W2 ----
@@ -148,7 +206,7 @@ void main() {
             final want = m(w);
             expect(
               textsOf(tester, find.byType(NocheSheet)),
-              expectedWelcomeTexts(want, seen: seen),
+              expectedWelcomeTexts(step: want['dot'] as int, seen: seen),
             );
             expect(dotOf(tester), want['dot']);
             if (want['pills'] != null && (want['pills'] as List).isNotEmpty) {
@@ -172,7 +230,7 @@ void main() {
         final f = fixture();
         await pumpGate(tester, f, step: 2);
         final before = settingsOf(f.progress);
-        await tapText(tester, "I'm new to Spanish");
+        await tapText(tester, welcomeNew);
         expect(settingsOf(f.progress), {
           ...before,
           ...m(oldExpected['listo'])['after'] as Map<String, dynamic>,
@@ -190,7 +248,7 @@ void main() {
         final f = fixture();
         await pumpGate(tester, f, step: 1);
         for (final mins in [15, 60, 120, 30]) {
-          await tapText(tester, '$mins min');
+          await tapText(tester, minutePillLabel(mins));
           expect(f.progress.setting('min'), mins);
           expect(dotOf(tester), 1);
           expect(
@@ -198,7 +256,7 @@ void main() {
               tester,
               find.byType(NocheSheet),
             ).where((p) => p.on).single.text,
-            '$mins min',
+            minutePillLabel(mins),
           );
         }
         expect(f.progress.setting('bienvenida'), 0);
@@ -225,10 +283,10 @@ void main() {
         scroll.position.jumpTo(40);
         await tester.pump();
         expect(scroll.position.pixels, 40);
-        await tester.ensureVisible(find.text('Next'));
+        await tester.ensureVisible(find.text(welcomeNext));
         await tester.pump();
         expect(scroll.position.pixels, greaterThan(0));
-        await tapText(tester, 'Next');
+        await tapText(tester, welcomeNext);
         expect(dotOf(tester), 1);
         expect(scroll.position.pixels, 0);
       },
@@ -239,11 +297,11 @@ void main() {
       await pumpGate(tester, f);
       final saves = f.progress.saves;
       expect(dotOf(tester), 0);
-      await tapText(tester, 'Next');
+      await tapText(tester, welcomeNext);
       expect(dotOf(tester), 1);
-      await tapText(tester, 'Next');
+      await tapText(tester, welcomeNext);
       expect(dotOf(tester), 2);
-      expect(find.text('Next'), findsNothing);
+      expect(find.text(welcomeNext), findsNothing);
       expect(f.progress.saves, saves);
     });
 
@@ -397,7 +455,7 @@ void main() {
       await tester.tapAt(const Offset(200, 40)); // the app above the sheet
       await settle(tester);
       expect(sheetOpen(tester), isTrue);
-      expect(find.text('Welcome to Coquí'), findsOneWidget);
+      expect(find.text(welcomeTitle), findsOneWidget);
     });
 
     testWidgets(
@@ -458,7 +516,7 @@ void main() {
         );
         await pumpGate(tester, f);
         expect(sheetOpen(tester), isTrue);
-        expect(find.text('Welcome to Coquí'), findsOneWidget);
+        expect(find.text(welcomeTitle), findsOneWidget);
         expect(dotOf(tester), 0);
       });
     }
@@ -496,7 +554,7 @@ void main() {
       (tester) async {
         final f = fixture();
         await pumpGate(tester, f, step: 2);
-        await tapText(tester, "I'm new to Spanish");
+        await tapText(tester, welcomeNew);
         expect(sheetOpen(tester), isFalse);
         final again = f.reload(); // the app starts again on what was stored
         await pumpGate(tester, again);
@@ -510,7 +568,7 @@ void main() {
       (tester) async {
         final f = fixture();
         await pumpGate(tester, f, step: 2);
-        await tapText(tester, 'I understand some Spanish');
+        await tapText(tester, welcomeSome);
         expect(f.nav.routes, [const LevelCheckRoute()]);
         expect(sheetOpen(tester), isFalse);
         final again = f.reload();
@@ -524,15 +582,15 @@ void main() {
       (tester) async {
         final f = fixture();
         await pumpGate(tester, f);
-        await tapText(tester, 'Next');
-        await tapText(tester, '120 min');
+        await tapText(tester, welcomeNext);
+        await tapText(tester, minutePillLabel(120));
         expect(dotOf(tester), 1);
         final again = f.reload(); // the page is loaded again
         await pumpGate(tester, again);
         expect(sheetOpen(tester), isTrue);
         expect(dotOf(tester), 0);
         expect(again.progress.setting('min'), 120);
-        await tapText(tester, 'Next');
+        await tapText(tester, welcomeNext);
         expect(
           pillsOf(tester, find.byType(NocheSheet)).indexWhere((p) => p.on),
           3,
@@ -545,7 +603,7 @@ void main() {
     ) async {
       final f = fixture();
       await pumpGate(tester, f, step: 2);
-      await tapText(tester, "I'm new to Spanish");
+      await tapText(tester, welcomeNew);
       f.progress.setSetting('min', 15);
       f.progress.addMinutes(2);
       await settle(tester);
@@ -574,7 +632,7 @@ void main() {
         await tester.tapAt(const Offset(200, 40));
         await settle(tester);
         expect(taps, 0);
-        await tapText(tester, "I'm new to Spanish");
+        await tapText(tester, welcomeNew);
         await tester.tapAt(const Offset(200, 40));
         await settle(tester);
         expect(taps, 1);

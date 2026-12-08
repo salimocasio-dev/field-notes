@@ -225,9 +225,16 @@ void main() {
         if (onclick == 'bienvenida(0)') {
           final w = m(h['welcome']);
           expect(textsOf(tester, find.byType(NocheSheet)), [
-            ...strings(w['texts']),
-            ...strings(w['footer']),
+            welcomeTitle,
+            welcomeP1,
+            welcomeP2,
+            welcomeP3,
+            welcomeP4,
+            welcomeLevelCheck,
+            levelCheckText,
+            welcomeNext,
           ]);
+          expect(dotOf(tester), w['dot']);
           expect(sheetOpen(tester), isTrue);
         }
       });
@@ -372,7 +379,7 @@ void main() {
           tester.widget<NocheSheet>(find.byType(NocheSheet)).onClose,
           isNotNull,
         );
-        expect(find.text('Welcome to Coquí'), findsOneWidget);
+        expect(find.text(welcomeTitle), findsOneWidget);
         expect(
           find.bySemanticsLabel(NocheA11y.label(NocheA11y.closeSheet)),
           findsOneWidget,
@@ -388,7 +395,7 @@ void main() {
       await pumpYo(tester, f);
       await tester.tap(find.byKey(const Key('yo-how-it-works')));
       await settle(tester);
-      await tapText(tester, 'Next');
+      await tapText(tester, welcomeNext);
       expect(dotOf(tester), 1);
       await tester.tap(
         find.bySemanticsLabel(NocheA11y.label(NocheA11y.closeSheet)),

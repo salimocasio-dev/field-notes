@@ -68,10 +68,10 @@ The dev entry lives in `tool/dev_main.dart`, not in `lib/` (`lib/` may not impor
   - No Plans row on Me while billing does not exist; `PlansRoute` opens the pre-billing placeholder `PlansScreen` with no purchase or restore actions.
   - No `"Open every place"` switch on Me.
   - No streak-freeze label under the streak count.
-  - `"Minutes a day"` segmented options show `min` units (`15 min`, `30 min`, `60 min`, `120 min`) with the help line `"Today's plan is sized to this."` directly underneath.
+  - `"Minutes a day"` segmented options show `min` units (`15 min`, `30 min`, `60 min`, `120 min`) with the daily-goal help line from `lib/src/texts.dart` directly underneath (no "Today's plan" wording).
   - Stats card reads `"minutes studied"` (and chart semantics use `"Minutes studied..."` with `min a day`).
   - `"Your languages"` reads each language store's `cefrLevel` (`ProgressStore.cefrLevel`) instead of a hardcoded `'A1'`.
-  - Welcome has a top-start Back pill on steps after step 1; `"How Coquí works"` for returning learners ends after step 2 (`"Done"`, closing the sheet without showing `"Where do you start?"`).
+  - Welcome explains the Town (live in a town, people talk to you, tap things and answer out loud, daily needs, spaced words, tapping a word shows its meaning, minutes count for everything); all wording lives in `lib/src/texts.dart` and tests read it from there. It has a top-start Back pill on steps after step 1; `"How Coquí works"` for returning learners ends after step 2 (`"Done"`, closing the sheet without showing `"Where do you start?"`).
   - About includes Contact, Privacy, and Licences sections.
 - The dev entry's address sets state (`tool/dev_main.dart` lists them): `?seed=curso`, `?screen=welcome&step=1`, `?how=1`, `?about=1`, `?mic=off`, `?ios=1`, `?do=min:120,habla`, `?build=39`. The root widget and its fixture are in `test/support/dev_app.dart`.
 - Generated files (each has a `--check`): `dart run tool/make_licence.dart`, `dart run tool/make_seeds.dart`, `node tool/make_course.mjs`, `node tool/old_expected.mjs`.
