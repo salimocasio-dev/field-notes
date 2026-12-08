@@ -9,6 +9,8 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'gallery/lesson_direction.dart';
+import 'gallery/noche_follow_deck.dart';
+import 'gallery/noche_lesson.dart';
 import 'gallery/noche_mic.dart';
 import 'gallery/noche_pieces.dart';
 import 'gallery/script_inputs.dart';
@@ -63,6 +65,39 @@ class GalleryApp extends StatelessWidget {
         home: const Scaffold(
           backgroundColor: NocheColors.ground,
           body: NocheMicDevPage(textDirection: TextDirection.rtl),
+        ),
+      );
+    }
+    if (name == 'noche-lesson-ltr') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Noche Lesson LTR',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.lessonGround,
+          body: NocheLessonGalleryPage(rtl: false),
+        ),
+      );
+    }
+    if (name == 'noche-lesson-rtl') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Noche Lesson RTL',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.lessonGround,
+          body: NocheLessonGalleryPage(rtl: true),
+        ),
+      );
+    }
+    if (name == 'noche-follow-deck') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Noche Follow Deck',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.lessonGround,
+          body: NocheFollowDeckGalleryPage(),
         ),
       );
     }
@@ -162,6 +197,8 @@ class _Index extends StatelessWidget {
           Text(
             'Noche shared pieces (?section=noche-ltr, ?section=noche-rtl), '
             'Noche mic (?section=noche-mic, ?section=noche-mic-rtl), '
+            'Noche lesson (?section=noche-lesson-ltr, ?section=noche-lesson-rtl), '
+            'Noche follow deck (?section=noche-follow-deck), '
             'lesson direction (?section=lesson-direction-es, ?section=lesson-direction-ar), '
             'script inputs (?section=script-inputs-ltr, ?section=script-inputs-rtl), and '
             'town UI (?section=town-ui-ltr, ?section=town-ui-rtl).',
@@ -187,6 +224,21 @@ class _Index extends StatelessWidget {
               'noche-mic-rtl',
               'Noche mic · six states (RTL)',
               const NocheMicDevPage(textDirection: TextDirection.rtl),
+            ),
+            (
+              'noche-lesson-ltr',
+              'Noche lesson pieces · Spanish (LTR)',
+              const NocheLessonGalleryPage(rtl: false),
+            ),
+            (
+              'noche-lesson-rtl',
+              'Noche lesson pieces · Arabic (RTL)',
+              const NocheLessonGalleryPage(rtl: true),
+            ),
+            (
+              'noche-follow-deck',
+              'Noche follow deck · three slots',
+              const NocheFollowDeckGalleryPage(),
             ),
             (
               'lesson-direction-es',
