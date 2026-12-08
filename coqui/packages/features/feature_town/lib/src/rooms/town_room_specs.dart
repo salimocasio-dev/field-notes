@@ -399,7 +399,20 @@ const _front = TownRoomSpec(
     TownSlot(152, 236, surface: 28, only: {'item_drinking_glass'}),
   ],
   placements: [
-    TownPlacement('prop_bistro_chair', 48, 252, facing: _right),
+    TownPlacement(
+      'prop_bistro_chair',
+      48,
+      252,
+      facing: _right,
+      touchId: 'ta_fh_front_chair',
+    ),
+    TownPlacement(
+      'prop_bistro_chair',
+      128,
+      276,
+      facing: _left,
+      touchId: 'ta_fh_front_chair_2',
+    ),
     TownPlacement('prop_dining_table', 166, 256, width: 40),
     TownPlacement('prop_glass_juice', 163, 236, surface: 28, cut: false),
     TownPlacement('prop_water_bottle', 175, 236, surface: 28, cut: false),

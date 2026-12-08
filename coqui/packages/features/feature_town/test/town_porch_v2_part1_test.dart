@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -605,6 +606,93 @@ void main() {
           await tester.pump(const Duration(milliseconds: 75));
         }
         expect(script.quests.first.isDone, isFalse);
+
+        await tearDownRoom(tester);
+      },
+    );
+
+    testWidgets(
+      'Tapping standing Abuela walks kid beside her without displacing Abuela onto ta_fh_front_juice',
+      (tester) async {
+        final state = await pumpRoom(tester, reduceMotion: false);
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
+        final host = state.roomHost!;
+        final script = host.script;
+        final bundle = state.currentVisualBundle!;
+
+        // Complete Quest 1 via taps so Abuela stands on the porch (guest_abuela_spot)
+        // and Mamá walks to chair_mama_spot.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        for (var i = 0; i < 80 && state.isWalking; i++) {
+          await tester.pump(const Duration(milliseconds: 75));
+        }
+        await tapScenePixel(
+          tester,
+          0,
+          0,
+          area: PorchRoomScript.livingDoorwayId,
+        );
+        for (
+          var i = 0;
+          i < 80 && (state.isWalking || state.companionTarget != null);
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 75));
+        }
+        await tester.pump();
+
+        // Walk to the drinks table (as in Quest 2) so the kid starts away from
+        // door_to_living before tapping Abuela.
+        await tapScenePixel(tester, 0, 0, area: 'porch_side_table');
+        for (var i = 0; i < 80 && state.isWalking; i++) {
+          await tester.pump(const Duration(milliseconds: 75));
+        }
+        await tester.pump();
+
+        expect(script.npcs[PorchRoomScript.guestAbuelaId]?.location, 'porch');
+        final abuelaSpot = familyHouseFrontSafeSpots['guest_abuela_spot']!;
+        final mamaPosBefore = state.companionPosition!;
+        final mamaRectBefore = state.npcHitRects['mama']!;
+
+        // Tap Abuela on the porch: kid walks beside her, not onto her exact spot.
+        await tapScenePixel(tester, 0, 0, npc: 'abuela');
+        for (var i = 0; i < 80 && state.isWalking; i++) {
+          await tester.pump(const Duration(milliseconds: 75));
+        }
+        await tester.pump();
+
+        final adx = state.playerPosition.x - abuelaSpot.x;
+        final ady = state.playerPosition.y - abuelaSpot.y;
+        final distToAbuela = math.sqrt(adx * adx + ady * ady);
+        expect(distToAbuela, greaterThanOrEqualTo(28.0));
+
+        // Mamá was not displaced, and Abuela's hit rect does not block ta_fh_front_juice.
+        final abuelaRectAfter = state.npcHitRects['abuela']!;
+        final mamaRectAfter = state.npcHitRects['mama']!;
+        expect(mamaRectAfter.x, closeTo(mamaRectBefore.x, 4.0));
+        expect(mamaRectAfter.y, closeTo(mamaRectBefore.y, 4.0));
+        expect(state.companionPosition!.x, closeTo(mamaPosBefore.x, 1.0));
+        expect(state.companionPosition!.y, closeTo(mamaPosBefore.y, 1.0));
+
+        // Tapping ta_fh_front_juice right afterward still picks up Mamá's juice cleanly.
+        final juiceRect = bundle.projectedRectForItemOrTouchArea(
+          'ta_fh_front_juice',
+          corner: state.activeRoomCorner,
+        )!;
+        final juiceOverlapsAbuela =
+            juiceRect.x < abuelaRectAfter.x + abuelaRectAfter.w &&
+            juiceRect.x + juiceRect.w > abuelaRectAfter.x &&
+            juiceRect.y < abuelaRectAfter.y + abuelaRectAfter.h &&
+            juiceRect.y + juiceRect.h > abuelaRectAfter.y;
+        expect(juiceOverlapsAbuela, isFalse);
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
+        for (var i = 0; i < 80 && state.isWalking; i++) {
+          await tester.pump(const Duration(milliseconds: 75));
+        }
+        await tester.pump();
+        expect(host.heldId, PorchRoomScript.mamaJuiceId);
 
         await tearDownRoom(tester);
       },
