@@ -7,7 +7,7 @@
 # Re-runs resume: the clips and manifest wait on the open audio branch, the recorder's journal
 # (batches in flight, held budget) waits on its own ref. Both are restored before recording and
 # saved after it, even if the recorder fails, so clips already paid for are never paid for twice.
-# The hard $0.29 cap lives in the recorder (coqui/tool/town_audio), not here.
+# The recorder enforces the shared Wave 1 cap (CAP in coqui/tool/town_audio/town_audio_plan.py), not this workflow.
 # No `environment:` gate on purpose: Salim already approved this wave and asked not to be asked again.
 name: Town audio
 on:
@@ -31,7 +31,7 @@ on:
         type: string
         default: "500"
       batch:
-        description: "Use Gemini Batch prices. Standard prices for the whole wave pass the $0.29 cap."
+        description: "Use Gemini Batch prices."
         type: boolean
         default: true
 permissions:
