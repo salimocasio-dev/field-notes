@@ -214,6 +214,7 @@ class Services {
     this.dictionary,
     this.townEngine,
     this.townPack,
+    this.onTownRoomModeChanged,
     this.videoShelf,
     this.openExternalUrl,
   });
@@ -266,6 +267,9 @@ class Services {
 
   /// The active language's Town content pack. Null when the shell provides none.
   final TownPack? townPack;
+
+  /// Reports `true` in a Town room and `false` when returning to the Town Map.
+  final void Function(bool inRoom)? onTownRoomModeChanged;
 
   /// The read-only Videos shelf. Null when the shell provides none.
   final VideoShelfSource? videoShelf;

@@ -346,6 +346,7 @@ void main() {
       );
       expect(direct.townEngine, isNull);
       expect(direct.townPack, isNull);
+      expect(direct.onTownRoomModeChanged, isNull);
       expect(direct.videoShelf, isNull);
       expect(direct.openExternalUrl, isNull);
 
@@ -364,6 +365,19 @@ void main() {
       );
       expect(identical(s.townEngine, engine), isTrue);
       expect(identical(s.townPack, pack), isTrue);
+    });
+
+    test('onTownRoomModeChanged passes through room and map modes', () {
+      final modes = <bool>[];
+      final s = _stubServices(
+        entitlements: _StubEntitlements(),
+        onTownRoomModeChanged: modes.add,
+      );
+
+      s.onTownRoomModeChanged!(true);
+      s.onTownRoomModeChanged!(false);
+
+      expect(modes, [true, false]);
     });
 
     test('videoShelf and openExternalUrl pass through when given', () {
@@ -411,6 +425,7 @@ Services _stubServices({
   WordDictionary? dictionary,
   TownEngine? townEngine,
   TownPack? townPack,
+  void Function(bool inRoom)? onTownRoomModeChanged,
   VideoShelfSource? videoShelf,
   ExternalUrlOpener? openExternalUrl,
 }) => Services(
@@ -437,6 +452,7 @@ Services _stubServices({
   dictionary: dictionary,
   townEngine: townEngine,
   townPack: townPack,
+  onTownRoomModeChanged: onTownRoomModeChanged,
   videoShelf: videoShelf,
   openExternalUrl: openExternalUrl,
 );
