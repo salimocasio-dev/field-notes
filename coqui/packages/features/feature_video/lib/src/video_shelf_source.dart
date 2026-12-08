@@ -3,7 +3,6 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_video/src/learner.dart';
@@ -229,12 +228,9 @@ class RegistryVideoShelfSource implements VideoShelfSource {
       final wp = watchMap[v.videoId];
       return wp != null && (wp.completed || wp.watchedSeconds > 0);
     }).length;
-    final watchedCount =
-        (items.isEmpty || (trackedWatched == 0 && placeIndex < 0))
+    final watchedCount = (items.isEmpty || trackedWatched == 0)
         ? null
-        : math
-              .max(trackedWatched, placeIndex > 0 ? placeIndex : 0)
-              .clamp(0, items.length);
+        : trackedWatched;
     final watchedSecSum = items.fold<int>(
       0,
       (sum, v) => sum + (watchMap[v.videoId]?.watchedSeconds ?? 0),

@@ -10,6 +10,10 @@ import 'package:feature_video/src/video_store_changes.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Persisted watch state for one YouTube video.
+///
+/// `watchedSeconds` tracks the furthest playback position reached for
+/// resume/progress-bar display (separate from `PlayTimeCounter` listening
+/// minutes), and `completed` marks reaching >= 90% duration or `VideoPlayState.ended`.
 @immutable
 class VideoWatchProgress {
   const VideoWatchProgress({

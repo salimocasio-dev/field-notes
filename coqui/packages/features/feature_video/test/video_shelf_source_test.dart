@@ -464,8 +464,18 @@ void main() {
         expect(unknownSaved.openVideoId, isNull);
         expect(unknownSaved.playlistId, 'PLunknownList1234');
 
-        // Advance playlist place to item 3 (index 2) and record watch progress.
+        // Advance playlist place to item 3 (index 2) without any watch
+        // records -> openVideoId updates, watchedCount stays null.
         await places.save('PLknownPlaylist123', 'vid00000003');
+        data = source.shelf;
+        final placedOnly = data.cards[0];
+        expect(placedOnly.thumbnailVideoId, 'vid00000001');
+        expect(placedOnly.openVideoId, 'vid00000003');
+        expect(placedOnly.watchedCount, isNull);
+        expect(placedOnly.watchedMinutes, isNull);
+
+        // Recording watch progress sets watchedCount to the exact count of
+        // videos with watch records in VideoWatchProgressStore.
         await watch.record(
           'vid00000001',
           watchedSeconds: 180,
@@ -473,11 +483,23 @@ void main() {
         );
 
         data = source.shelf;
-        final updatedKnown = data.cards[0];
+        var updatedKnown = data.cards[0];
         expect(updatedKnown.thumbnailVideoId, 'vid00000001');
         expect(updatedKnown.openVideoId, 'vid00000003');
-        expect(updatedKnown.watchedCount, 2);
+        expect(updatedKnown.watchedCount, 1);
         expect(updatedKnown.watchedMinutes, 3);
+
+        await watch.record(
+          'vid00000002',
+          watchedSeconds: 60,
+          durationSeconds: 420,
+        );
+
+        data = source.shelf;
+        updatedKnown = data.cards[0];
+        expect(updatedKnown.openVideoId, 'vid00000003');
+        expect(updatedKnown.watchedCount, 2);
+        expect(updatedKnown.watchedMinutes, 4);
       },
     );
 
