@@ -14,7 +14,6 @@ import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/review_options.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
@@ -179,7 +178,7 @@ void main() {
           await sc.vt.runUntil(() => sc.s.yourTurn);
           await sc.settle();
           final wrongIdx = hear.answer == 0 ? 1 : 0;
-          await t.tap(find.byType(LocalNocheWordTile).at(wrongIdx));
+          await t.tap(find.byType(NocheWordTile).at(wrongIdx));
           await sc.vt.runUntil(() => sc.s.choices.any((c) => c.sign));
           await sc.settle();
           expect(sc.s.choices[wrongIdx].ring, OptionRing.bad);
@@ -206,8 +205,8 @@ void main() {
             (c) => !c.done && c.label == build.order.first,
           );
           final bankTiles = find.descendant(
-            of: find.byType(LocalNocheTileTray).last,
-            matching: find.byType(LocalNocheWordTile),
+            of: find.byType(NocheTileTray).last,
+            matching: find.byType(NocheWordTile),
           );
           await t.ensureVisible(bankTiles.at(firstK));
           await t.tap(bankTiles.at(firstK));
@@ -238,13 +237,13 @@ void main() {
           await sc.settle();
           await sc.vt.runUntil(() => sc.s.yourTurn);
           await sc.settle();
-          await t.ensureVisible(find.byType(LocalNocheSpeakerTile).at(0));
-          await t.tap(find.byType(LocalNocheSpeakerTile).at(0));
+          await t.ensureVisible(find.byType(NocheSpeakerTile).at(0));
+          await t.tap(find.byType(NocheSpeakerTile).at(0));
           await sc.settle();
           final wordTile = find
               .descendant(
                 of: find.byType(Row),
-                matching: find.byType(LocalNocheWordTile),
+                matching: find.byType(NocheWordTile),
               )
               .at(match.wordOrder.indexOf(0));
           await t.ensureVisible(wordTile);
@@ -427,7 +426,7 @@ void main() {
           await vt.settle();
           await vt.runUntil(() => session.yourTurn);
           await t.pump(const Duration(milliseconds: 50));
-          await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
+          await t.tap(find.byType(NocheWordTile).at(hear.answer));
           await vt.runUntil(() => session.canNext);
           await vt.settle();
           await t.pump(const Duration(milliseconds: 500));

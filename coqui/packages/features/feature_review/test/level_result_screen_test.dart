@@ -6,7 +6,6 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/lesson_base.dart' hide ReviewStrings;
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -420,8 +419,8 @@ void main() {
           expect(lab.choices[k].check, isFalse);
           expect(lab.choices[k].dim, ChoiceDim.none);
         }
-        expect(find.byType(LocalNocheCheckBadge), findsNothing);
-        expect(find.byType(LocalNocheWrongBadge), findsNothing);
+        expect(find.byType(NocheCheckBadge), findsNothing);
+        expect(find.byType(NocheWrongBadge), findsNothing);
 
         // Advance to second question: touch a WRONG choice
         await lab.until(() => lab.lv.ready && lab.lv.index == 1);
@@ -436,8 +435,8 @@ void main() {
           expect(lab.choices[k].check, isFalse);
           expect(lab.choices[k].dim, ChoiceDim.none);
         }
-        expect(find.byType(LocalNocheCheckBadge), findsNothing);
-        expect(find.byType(LocalNocheWrongBadge), findsNothing);
+        expect(find.byType(NocheCheckBadge), findsNothing);
+        expect(find.byType(NocheWrongBadge), findsNothing);
       },
     );
 

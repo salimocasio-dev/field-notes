@@ -5,7 +5,6 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,8 +21,8 @@ List<(String, Rect)> _geometry(WidgetTester t) {
   }
 
   add('instruction', find.byKey(const ValueKey('game-instruction')));
-  add('chip', find.byType(LocalNocheStreakChip));
-  add('speaker', find.byType(LocalNocheRoundSpeaker));
+  add('chip', find.byType(NocheStreakChip));
+  add('speaker', find.byType(NocheRoundSpeaker));
   add('prompt', find.byKey(const ValueKey('say-prompt')));
   add('mic', find.byKey(const ValueKey('noche_mic_disc')));
   add('reveal', find.byKey(const ValueKey('reveal')));
