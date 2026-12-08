@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
+import 'package:feature_video/src/video_store_changes.dart';
 
 /// Persists the last opened `videoId` per playlist in `video` storage so the
 /// playlist screen shows `Continue · X of N` and highlights `You are here`.
@@ -49,11 +50,18 @@ class PlaylistPlaceStore {
     String? alternateId,
   }) async {
     final map = _readAll();
+    if (map[playlistId] == videoId &&
+        (alternateId == null ||
+            alternateId == playlistId ||
+            !map.containsKey(alternateId))) {
+      return;
+    }
     map[playlistId] = videoId;
     if (alternateId != null && alternateId != playlistId) {
       map.remove(alternateId);
     }
     await _store.write(_key, jsonEncode(map));
+    notifyVideoStoreChanged(_store);
   }
 
   /// Returns the 0-based index of the saved video in [playlist], or `-1` if

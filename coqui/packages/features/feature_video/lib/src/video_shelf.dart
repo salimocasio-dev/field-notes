@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_video/src/video_store_changes.dart';
 
 /// feature_video's storage namespace.
 const videoStorageSpace = 'video';
@@ -65,15 +66,19 @@ class VideoShelf {
     if (items.any((i) => i.kind == kind && i.id == id)) return items;
     final next = [...items, SavedItem(kind: kind, id: id, savedAt: nowMs)];
     await _write(next);
+    notifyVideoStoreChanged(_store);
     return next;
   }
 
   Future<List<SavedItem>> remove(SavedKind kind, String id) async {
+    final items = read();
     final next = [
-      for (final i in read())
+      for (final i in items)
         if (!(i.kind == kind && i.id == id)) i,
     ];
+    if (next.length == items.length) return items;
     await _write(next);
+    notifyVideoStoreChanged(_store);
     return next;
   }
 

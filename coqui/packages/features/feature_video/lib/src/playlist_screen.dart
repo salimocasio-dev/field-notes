@@ -144,10 +144,12 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
       playlistId: _canonicalId,
       title: _playlist?.title,
     );
-    final opener = widget.openExternalUrl ?? defaultOpenExternalUrl;
-    final ok = await opener(url);
+    final copied = await openExternalUrlWithFallback(
+      url,
+      opener: widget.openExternalUrl ?? _s.openExternalUrl,
+    );
     if (!mounted) return;
-    if (widget.openExternalUrl == null && ok) {
+    if (copied) {
       setState(() => _status = VideoWording.youTubeLinkCopied);
     }
   }
