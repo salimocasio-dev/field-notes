@@ -478,6 +478,12 @@ void main() {
 
             // Check every visible room touchArea.
             for (final ta in bundle.layout.touchAreas) {
+              if (ta.id == 'ta_fh_front_window' &&
+                  !(scene.windowOpening?.visibleCorners.contains(corner) ??
+                      true)) {
+                expect(bake.touchRects[ta.id], isNull);
+                continue;
+              }
               final r = bake.touchRects[ta.id];
               expect(
                 r,

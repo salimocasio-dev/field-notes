@@ -93,6 +93,7 @@ final class RoomCompanionSync {
       return switch (bridge.companionView?.pose) {
         'kneeling_point' => TownNpcPose.kneeling,
         'laughing' => TownNpcPose.waving,
+        'scolding_warm' => TownNpcPose.scoldingWarm,
         _ => TownNpcPose.idle,
       };
     }

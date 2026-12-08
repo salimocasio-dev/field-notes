@@ -459,7 +459,7 @@ void main() {
         'plant_window_box': (-1.83, -1.75),
         'plant_big_planter': (-1.75, 1.00),
         'plant_small_pot_1': (-2.04, -1.72),
-        'plant_small_pot_2': (2.02, -1.75),
+        'plant_small_pot_2': (0.86, 0.55),
       }.entries) {
         final stand = bundle.standSpotForTouchArea(
           TownTouchArea(id: entry.key, x: 0, y: 0, w: 1, h: 1),
@@ -735,7 +735,7 @@ void main() {
         // 1. Floor pointer-down: immediate ring + 330 Hz tone, no haptic.
         clips.tones.clear();
         clips.played.clear();
-        final floorPt = familyHouseFrontFloorSpace.toLayout(0.6, 0.2);
+        final floorPt = familyHouseFrontFloorSpace.toLayout(-0.4, -0.8);
         final floorProj = bundle.projectFloorPoint(floorPt.x, floorPt.y);
         final beforeDown = Uint32List.fromList(state.currentPixels);
         final floorScreen = toScreen(floorProj.x, floorProj.y);

@@ -100,41 +100,98 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     );
   }
 
-  /// Blits [guest]'s upper torso and head (~65%) centered and clipped to [winRect].
-  static void blitWindowGuestSprite(
+  /// Blits [guest]'s upright head-and-shoulders bust clipped strictly to the
+  /// 3D window quad (`[minX..maxX] x [minZ..maxZ]` at depth plane [y]).
+  static void blitWindowGuestInQuad(
     PpEngine e,
-    Sprite guest,
-    TownPicRect winRect,
-  ) {
-    final cropH = math.max(1, (guest.h * 0.65).round());
+    Sprite guest, {
+    required double minX,
+    required double maxX,
+    required double y,
+    required double minZ,
+    required double maxZ,
+  }) {
+    final s0 = e.project(minX, y, minZ);
+    final s1 = e.project(maxX, y, minZ);
+    final s2 = e.project(minX, y, maxZ);
+    final dsxU = s1.sx - s0.sx;
+    final dsyU = s1.sy - s0.sy;
+    final ddU = s1.d - s0.d;
+    final dsxV = s2.sx - s0.sx;
+    final dsyV = s2.sy - s0.sy;
+    final ddV = s2.d - s0.d;
+    final det = dsxU * dsyV - dsyU * dsxV;
+    if (det.abs() < 1e-9) return;
+    final invDet = 1.0 / det;
+    final dudx = dsyV * invDet;
+    final dudy = -dsxV * invDet;
+    final dvdx = -dsyU * invDet;
+    final dvdy = dsxU * invDet;
+
+    final cx = (minX + maxX) * 0.5;
+    final pBot = e.project(cx, y, minZ);
+    final pTop = e.project(cx, y, maxZ);
+    final winScreenW = (s1.sx - s0.sx).abs();
+    final winScreenH = (pBot.sy - pTop.sy).abs();
+    final cropH = math.max(1, (guest.h * 0.52).round());
     final scale = math.min(
-      (winRect.w * 0.88) / math.max(1, guest.w),
-      (winRect.h * 0.94) / cropH,
+      (winScreenW * 0.78) / math.max(1, guest.w),
+      (winScreenH * 0.90) / cropH,
     );
     final dstW = math.max(1, (guest.w * scale).round());
     final dstH = math.max(1, (cropH * scale).round());
-    final left = (winRect.x + (winRect.w - dstW) * 0.5).round();
-    final top = (winRect.y + winRect.h - dstH).round();
-    final minX = math.max(0, winRect.x.floor());
-    final maxX = math.min(e.W - 1, (winRect.x + winRect.w).ceil());
-    final minY = math.max(0, winRect.y.floor());
-    final maxY = math.min(e.H - 1, (winRect.y + winRect.h).ceil());
+    final left = (pBot.sx - dstW * 0.5).round();
+    final top = (pBot.sy - dstH + winScreenH * 0.06).round();
 
     for (var dy = 0; dy < dstH; dy++) {
       final iy = top + dy;
-      if (iy < minY || iy > maxY) continue;
+      if (iy < 0 || iy >= e.H) continue;
       final srcRow = math.min(cropH - 1, (dy / scale).floor()) * guest.w;
       final dstRow = iy * e.W;
       for (var dx = 0; dx < dstW; dx++) {
         final ix = left + dx;
-        if (ix < minX || ix > maxX) continue;
-        final px =
-            guest.px[srcRow + math.min(guest.w - 1, (dx / scale).floor())];
-        if (((px >> 24) & 0xFF) < 128) continue;
-        e.pix[dstRow + ix] = (0xFF000000 | (px & 0x00FFFFFF)) & 0xFFFFFFFF;
+        if (ix < 0 || ix >= e.W) continue;
+        final rx = ix + 0.5 - s0.sx;
+        final ry = iy + 0.5 - s0.sy;
+        final u = rx * dudx + ry * dudy;
+        final v = rx * dvdx + ry * dvdy;
+        if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) continue;
+        final pixelD = s0.d + u * ddU + v * ddV;
+        final idx = dstRow + ix;
+        if (pixelD < e.zb[idx]) continue;
+        final srcX = math.min(guest.w - 1, (dx / scale).floor());
+        final px = guest.px[srcRow + srcX];
+        final a = (px >>> 24) & 0xFF;
+        if (a == 0) continue;
+        if (a >= 250) {
+          e.pix[idx] = (0xFF000000 | (px & 0xFFFFFF)) & 0xFFFFFFFF;
+        } else {
+          final bg = e.pix[idx];
+          e.pix[idx] = e.rgb(
+            (px & 255) * a / 255 + (bg & 255) * (255 - a) / 255,
+            ((px >> 8) & 255) * a / 255 + ((bg >> 8) & 255) * (255 - a) / 255,
+            ((px >> 16) & 255) * a / 255 + ((bg >> 16) & 255) * (255 - a) / 255,
+          );
+        }
+        if (a >= 128) e.zb[idx] = pixelD;
       }
     }
   }
+
+  /// Blits [guest] inside the glass opening of [w].
+  static void blitWindowGuestInOpening(
+    PpEngine e,
+    Sprite guest,
+    Town3dWindowOpeningSpec w,
+  ) => blitWindowGuestInQuad(
+    e,
+    guest,
+    minX: w.minX + w.glassInset,
+    maxX: w.maxX - w.glassInset,
+    y: w.minY + 0.01,
+    minZ: w.minZ + w.glassInset,
+    maxZ: w.maxZ - w.glassInset,
+  );
 
   /// Resolves an actor's 3D stage placement, bypassing floor clamping when seated.
   static Town3dActorPlacement resolveActorPlacement({
@@ -305,7 +362,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
             ),
         standWorld: w.standWorld,
       );
-    } else if (w.cutawayBox != null) {
+    } else if (w.cutawayBox != null && e.cameraFacing(0, 1) > 0) {
       _addBoxTarget(
         e,
         out,
@@ -383,9 +440,11 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   }) {
     final w = spec.windowOpening;
     final guest = _windowGuestSprite;
-    if (w != null && !w.customRendered && guest != null) {
-      final winRect = windowOpeningScreenRect(bake);
-      if (winRect != null) blitWindowGuestSprite(e, guest, winRect);
+    if (w != null &&
+        !w.customRendered &&
+        guest != null &&
+        w.visibleCorners.contains(bake.corner)) {
+      blitWindowGuestInOpening(e, guest, w);
     }
     spec.customPreActors?.call(
       e,
