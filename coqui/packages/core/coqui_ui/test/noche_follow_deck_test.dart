@@ -136,7 +136,7 @@ bool _offstage(WidgetTester tester, String id) => tester
     .offstage;
 
 bool _tickers(WidgetTester tester, String id) =>
-    TickerMode.of(tester.element(_probe(id)));
+    TickerMode.valuesOf(tester.element(_probe(id))).enabled;
 
 bool _ignoring(WidgetTester tester, String id) => tester
     .widget<IgnorePointer>(
