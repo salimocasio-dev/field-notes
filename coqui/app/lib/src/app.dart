@@ -782,6 +782,13 @@ class _ScreensState extends State<_Screens>
 
   void _goHome() => widget.app._nav.go(homeRoute);
 
+  bool _townInRoom = false;
+
+  void _onTownRoomModeChanged(bool inRoom) {
+    if (!mounted || inRoom == _townInRoom) return;
+    setState(() => _townInRoom = inRoom);
+  }
+
   Widget? _surface(_Start state) => switch (state) {
     _Start.loading => ShellLoading(key: _loadingKey),
     _Start.failed => LoadFailed(
@@ -842,6 +849,7 @@ class _ScreensState extends State<_Screens>
           : null,
       onPackRequestApplied: app._dropPackQuery,
       onActiveClipsChanged: app._onActiveTownClipsChanged,
+      onRoomModeChanged: _onTownRoomModeChanged,
     );
   }
 
@@ -870,6 +878,7 @@ class _ScreensState extends State<_Screens>
           ),
           cover: _cover(),
           animateLoadArrival: true,
+          townInRoom: _townInRoom,
         ),
         // over the whole app, the tab bar too; closed, it lets every tap by
         WelcomeGate(

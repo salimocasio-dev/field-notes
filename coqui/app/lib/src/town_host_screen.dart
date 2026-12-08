@@ -20,6 +20,7 @@ import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/feature_town.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Stable widget keys for the Town host.
@@ -45,7 +46,8 @@ typedef _TownLoaded = ({
 
 /// Home. The Town of the app's language (`stores.currentLanguageCode`, the only record of it; Spanish for a language
 /// with no pack), loaded without fetching anything under `historia/`. In every phase it fills the tab, behind the
-/// floating bar, with [chips] over its top.
+/// floating bar, with [chips] over its top. While a Town room fills home (`Services.onTownRoomModeChanged`), the chips
+/// and the clearances for them and for the bar are dropped.
 class TownHostScreen extends StatefulWidget {
   const TownHostScreen({
     super.key,
@@ -60,6 +62,7 @@ class TownHostScreen extends StatefulWidget {
     this.requestedPackCode,
     this.onPackRequestApplied,
     this.onActiveClipsChanged,
+    this.onRoomModeChanged,
   });
 
   final AppPlatform platform;
@@ -70,7 +73,7 @@ class TownHostScreen extends StatefulWidget {
   final Future<({AppStorage storage, ProgressStores stores})> Function()
   ensureStorageAndStores;
 
-  /// Drawn over the top of the Town, in every phase.
+  /// Drawn over the top of the Town, in every phase, except while a room fills home.
   final Widget chips;
 
   /// Whether the Town is what shows. It stays alive when it is not.
@@ -82,6 +85,9 @@ class TownHostScreen extends StatefulWidget {
   /// [requestedPackCode] has been written: the address can be the Town's again.
   final VoidCallback? onPackRequestApplied;
   final ValueChanged<ClipPlayer?>? onActiveClipsChanged;
+
+  /// Called when a Town room starts or stops filling home (the shell hides its bar then).
+  final ValueChanged<bool>? onRoomModeChanged;
 
   /// Active [Services] wired into the mounted Town host, or `null` while loading/failed.
   @visibleForTesting
@@ -102,6 +108,8 @@ class _TownHostScreenState extends State<TownHostScreen> {
   int _generation = 0;
   int _loadTicket = 0;
   bool _createdShown = false;
+  bool _inRoom = false;
+  bool? _pendingRoomMode;
 
   _TownLoaded? _loaded;
   Services? _cachedServices;
@@ -183,8 +191,35 @@ class _TownHostScreenState extends State<TownHostScreen> {
     unawaited(_loadPack());
   }
 
+  // The Town may report from initState, build or dispose: in a frame it waits
+  // for the frame's end.
+  void _reportRoomMode(bool inRoom) {
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      final waiting = _pendingRoomMode != null;
+      _pendingRoomMode = inRoom;
+      if (!waiting) binding.addPostFrameCallback((_) => _flushRoomMode());
+    } else {
+      _applyRoomMode(inRoom);
+    }
+  }
+
+  void _flushRoomMode() {
+    final pending = _pendingRoomMode;
+    _pendingRoomMode = null;
+    if (pending != null) _applyRoomMode(pending);
+  }
+
+  void _applyRoomMode(bool inRoom) {
+    if (!mounted || inRoom == _inRoom) return;
+    setState(() => _inRoom = inRoom);
+    widget.onRoomModeChanged?.call(inRoom);
+  }
+
   Future<void> _loadPack() async {
     final ticket = ++_loadTicket;
+    // a reload, retry or language switch never leaves a room open
+    _reportRoomMode(false);
     if (_stores != null && mounted) {
       setState(() => _phase = _TownHostPhase.loading);
     } else {
@@ -295,6 +330,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       progressStores: loaded.stores,
       townEngine: loaded.engine,
       townPack: loaded.pack,
+      onTownRoomModeChanged: _reportRoomMode,
     );
     _cachedServices = services;
     _cachedReduceMotion = reduceMotion;
@@ -334,13 +370,16 @@ class _TownHostScreenState extends State<TownHostScreen> {
   }
 
   // [surface] fills the tab and paints to its edges; the padding it is told of
-  // keeps its controls clear of the chips over it and of the bar under it.
-  Widget _frame(BuildContext context, Widget surface) {
+  // keeps its controls clear of the chips over it and of the bar under it. While
+  // a room fills home ([inRoom]) the chips and both clearances are dropped.
+  Widget _frame(BuildContext context, Widget surface, {required bool inRoom}) {
     final media = MediaQuery.of(context);
-    final padding = media.padding.copyWith(
-      top: media.padding.top + homeChipsClearance,
-      bottom: media.padding.bottom + NocheSize.aboveTabBar,
-    );
+    final padding = inRoom
+        ? media.padding
+        : media.padding.copyWith(
+            top: media.padding.top + homeChipsClearance,
+            bottom: media.padding.bottom + NocheSize.aboveTabBar,
+          );
     return ColoredBox(
       color: NocheColors.ground,
       child: Stack(
@@ -350,12 +389,13 @@ class _TownHostScreenState extends State<TownHostScreen> {
             data: media.copyWith(padding: padding),
             child: surface,
           ),
-          PositionedDirectional(
-            top: 0,
-            start: 0,
-            end: 0,
-            child: SafeArea(bottom: false, child: widget.chips),
-          ),
+          if (!inRoom)
+            PositionedDirectional(
+              top: 0,
+              start: 0,
+              end: 0,
+              child: SafeArea(bottom: false, child: widget.chips),
+            ),
         ],
       ),
     );
@@ -372,7 +412,11 @@ class _TownHostScreenState extends State<TownHostScreen> {
     // the Town answers its own steps back.
     return PopScope(
       canPop: !widget.active || _createdShown,
-      child: _frame(context, _buildPhase(context)),
+      child: _frame(
+        context,
+        _buildPhase(context),
+        inRoom: _phase == _TownHostPhase.ready && _inRoom,
+      ),
     );
   }
 }

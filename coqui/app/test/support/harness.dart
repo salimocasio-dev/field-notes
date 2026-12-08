@@ -449,6 +449,7 @@ AppShell testShell({
   Widget home = const Center(child: Text('home')),
   String? homeName,
   Widget? languages,
+  bool townInRoom = false,
 }) => AppShell(
   nav: nav,
   route: route,
@@ -462,6 +463,7 @@ AppShell testShell({
   services: services,
   modules: modules,
   languages: languages,
+  townInRoom: townInRoom,
 );
 
 /// The shell's mounted wrapper for tab [id] (visible when active; pass
