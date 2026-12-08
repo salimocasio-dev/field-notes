@@ -23,7 +23,8 @@ concurrency:
 jobs:
   coqui:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # The full suite (main, coqui_contracts, coqui_ui, wiring_move) takes about 50 minutes; 90 leaves headroom (#1139).
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
