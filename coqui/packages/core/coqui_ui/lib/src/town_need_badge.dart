@@ -1,7 +1,6 @@
 /// Wordless, high-contrast 48 px need-area icon badge for Town map buildings.
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/src/noche_icons.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:coqui_ui/src/pressable.dart';
@@ -20,75 +19,21 @@ class TownNeedBadge extends StatelessWidget {
   /// A badge for [kind] at [level].
   const TownNeedBadge.forKind({
     super.key,
-    required TownNeedKind this._kind,
-    TownNeedLevel this._level = TownNeedLevel.medium,
+    required this.kind,
+    this.level = TownNeedLevel.medium,
     this.onPressed,
     this.selected = false,
     this.semanticLabel,
-  }) : _area = null,
-       _severity = null;
+  });
 
-  /// Deprecated: use [TownNeedBadge.forKind]; removed once feature_town moves.
-  const TownNeedBadge({
-    super.key,
-    required NeedArea this._area,
-    NeedSeverity this._severity = NeedSeverity.medium,
-    this.onPressed,
-    this.selected = false,
-    this.semanticLabel,
-  }) : _kind = null,
-       _level = null;
+  /// The need area drawn.
+  final TownNeedKind kind;
 
-  final TownNeedKind? _kind;
-  final TownNeedLevel? _level;
-  final NeedArea? _area;
-  final NeedSeverity? _severity;
+  /// How strong the need is.
+  final TownNeedLevel level;
   final VoidCallback? onPressed;
   final bool selected;
   final String? semanticLabel;
-
-  /// The need area drawn.
-  TownNeedKind get kind => _kind ?? _kindOfArea(_area!);
-
-  /// How strong the need is.
-  TownNeedLevel get level => _level ?? _levelOfSeverity(_severity!);
-
-  /// Deprecated: use [kind]; removed once feature_town moves.
-  NeedArea get area => _area ?? _areaOfKind(_kind!);
-
-  /// Deprecated: use [level]; removed once feature_town moves.
-  NeedSeverity get severity => _severity ?? _severityOfLevel(_level!);
-
-  static TownNeedKind _kindOfArea(NeedArea area) => switch (area) {
-    NeedArea.hungry => TownNeedKind.hungry,
-    NeedArea.tired => TownNeedKind.tired,
-    NeedArea.messyHome => TownNeedKind.messyHome,
-    NeedArea.bills => TownNeedKind.bills,
-    NeedArea.lonely => TownNeedKind.lonely,
-  };
-
-  static NeedArea _areaOfKind(TownNeedKind kind) => switch (kind) {
-    TownNeedKind.hungry => NeedArea.hungry,
-    TownNeedKind.tired => NeedArea.tired,
-    TownNeedKind.messyHome => NeedArea.messyHome,
-    TownNeedKind.bills => NeedArea.bills,
-    TownNeedKind.lonely => NeedArea.lonely,
-  };
-
-  static TownNeedLevel _levelOfSeverity(NeedSeverity severity) =>
-      switch (severity) {
-        NeedSeverity.none => TownNeedLevel.none,
-        NeedSeverity.low => TownNeedLevel.low,
-        NeedSeverity.medium => TownNeedLevel.medium,
-        NeedSeverity.high => TownNeedLevel.high,
-      };
-
-  static NeedSeverity _severityOfLevel(TownNeedLevel level) => switch (level) {
-    TownNeedLevel.none => NeedSeverity.none,
-    TownNeedLevel.low => NeedSeverity.low,
-    TownNeedLevel.medium => NeedSeverity.medium,
-    TownNeedLevel.high => NeedSeverity.high,
-  };
 
   /// Maps a [TownNeedKind] to its wordless [TownIcons] icon.
   static NocheIconData iconFor(TownNeedKind kind) => switch (kind) {
@@ -140,8 +85,6 @@ class TownNeedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final level = this.level;
-    final kind = this.kind;
     if (level == TownNeedLevel.none) {
       return const SizedBox.shrink();
     }

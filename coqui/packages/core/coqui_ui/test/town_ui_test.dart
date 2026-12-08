@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show SemanticsAction, SemanticsRole, Tristate;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -155,7 +154,7 @@ void main() {
       },
     );
 
-    test('asserts positive scene dimensions and single direction param', () {
+    test('asserts positive scene dimensions', () {
       expect(
         () => townSignRectFor(
           x: 0,
@@ -165,16 +164,6 @@ void main() {
           sceneWidth: 0,
           sceneHeight: 100,
           viewportSize: const Size(390, 200),
-        ),
-        throwsAssertionError,
-      );
-      expect(
-        () => TownSignOverlay(
-          sceneWidth: 200,
-          sceneHeight: 100,
-          signs: const [],
-          languageDirection: LanguageDirection.ltr,
-          textDirection: TextDirection.ltr,
         ),
         throwsAssertionError,
       );
@@ -195,7 +184,7 @@ void main() {
                 child: TownSignOverlay(
                   sceneWidth: 180,
                   sceneHeight: 100,
-                  languageDirection: LanguageDirection.rtl,
+                  textDirection: TextDirection.rtl,
                   script: 'Arab',
                   locale: const Locale('ar'),
                   signs: const [
@@ -241,92 +230,73 @@ void main() {
       },
     );
 
-    testWidgets(
-      'fromAnchors filters missing/empty keys, handles Latn & Hani fallback, and zero overflow at 360x640',
-      (tester) async {
-        NocheType.unbundledScripts.clear();
-        const anchors = [
-          TownSignAnchor(
-            id: 'a1',
-            textKey: 'shop.bakery',
-            x: 10,
-            y: 10,
-            w: 120,
-            h: 24,
-          ),
-          TownSignAnchor(
-            id: 'a2',
-            textKey: 'shop.empty',
-            x: 10,
-            y: 50,
-            w: 80,
-            h: 24,
-          ),
-          TownSignAnchor(
-            id: 'a3',
-            textKey: 'shop.missing',
-            x: 10,
-            y: 90,
-            w: 80,
-            h: 24,
-          ),
-        ];
-
-        await tester.pumpWidget(
-          _wrap(
-            size: const Size(360, 640),
-            SizedBox(
-              width: 360,
-              height: 200,
-              child: TownSignOverlay.fromAnchors(
-                sceneWidth: 216,
-                sceneHeight: 120,
-                anchors: anchors,
-                signTexts: const {
-                  'shop.bakery':
-                      'Panadería y Confitería del Barrio Antiguo San Juan',
-                  'shop.empty': '',
-                },
-                languageDirection: LanguageDirection.ltr,
-                script: 'Latn',
-                locale: const Locale('es'),
-              ),
+    testWidgets('Latn & Hani fallback and zero overflow at 360x640', (
+      tester,
+    ) async {
+      NocheType.unbundledScripts.clear();
+      await tester.pumpWidget(
+        _wrap(
+          size: const Size(360, 640),
+          SizedBox(
+            width: 360,
+            height: 200,
+            child: TownSignOverlay(
+              sceneWidth: 216,
+              sceneHeight: 120,
+              signs: const [
+                TownSignPlacement(
+                  id: 'a1',
+                  text: 'Panadería y Confitería del Barrio Antiguo San Juan',
+                  x: 10,
+                  y: 10,
+                  w: 120,
+                  h: 24,
+                ),
+              ],
+              textDirection: TextDirection.ltr,
+              script: 'Latn',
+              locale: const Locale('es'),
             ),
           ),
-        );
-        expect(tester.takeException(), isNull);
-        final esText = tester.widget<Text>(
-          find.text('Panadería y Confitería del Barrio Antiguo San Juan'),
-        );
-        expect(esText.textDirection, TextDirection.ltr);
-        expect(
-          esText.style!.fontFamily,
-          'packages/coqui_ui/$nocheFontAtkinson',
-        );
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final esText = tester.widget<Text>(
+        find.text('Panadería y Confitería del Barrio Antiguo San Juan'),
+      );
+      expect(esText.textDirection, TextDirection.ltr);
+      expect(esText.style!.fontFamily, 'packages/coqui_ui/$nocheFontAtkinson');
 
-        // Unbundled Hani script fallback.
-        await tester.pumpWidget(
-          _wrap(
-            size: const Size(360, 640),
-            SizedBox(
-              width: 360,
-              height: 200,
-              child: TownSignOverlay.fromAnchors(
-                sceneWidth: 216,
-                sceneHeight: 120,
-                anchors: anchors,
-                signTexts: const {'shop.bakery': '面包店'},
-                script: 'Hani',
-              ),
+      // Unbundled Hani script fallback.
+      await tester.pumpWidget(
+        _wrap(
+          size: const Size(360, 640),
+          SizedBox(
+            width: 360,
+            height: 200,
+            child: TownSignOverlay(
+              sceneWidth: 216,
+              sceneHeight: 120,
+              signs: const [
+                TownSignPlacement(
+                  id: 'a1',
+                  text: '面包店',
+                  x: 10,
+                  y: 10,
+                  w: 120,
+                  h: 24,
+                ),
+              ],
+              script: 'Hani',
             ),
           ),
-        );
-        expect(tester.takeException(), isNull);
-        final haniText = tester.widget<Text>(find.text('面包店'));
-        expect(haniText.style!.fontFamily, isNull);
-        expect(NocheType.unbundledScripts, contains('Hani'));
-      },
-    );
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final haniText = tester.widget<Text>(find.text('面包店'));
+      expect(haniText.style!.fontFamily, isNull);
+      expect(NocheType.unbundledScripts, contains('Hani'));
+    });
 
     testWidgets(
       'showSignPlate: false omits DecoratedBox plate and guards unbounded constraints',
@@ -378,7 +348,7 @@ void main() {
       TownQuietReplyChoice(id: 'c', text: 'Gracias', clipId: 'clip_c'),
     ];
 
-    test('asserts 2-3 choices and single direction parameter', () {
+    test('asserts 2-3 choices', () {
       expect(
         () => TownQuietReplyBubbles(
           choices: const [],
@@ -406,29 +376,6 @@ void main() {
         ),
         throwsAssertionError,
       );
-      expect(
-        () => TownQuietReplyBubbles(
-          choices: esChoices,
-          languageDirection: LanguageDirection.ltr,
-          textDirection: TextDirection.ltr,
-          onPreview: (_) {},
-          onConfirm: (_) {},
-        ),
-        throwsAssertionError,
-      );
-    });
-
-    test('fromPromptOption maps contract TownPromptOption', () {
-      const option = TownPromptOption(
-        id: 'opt_1',
-        label: 'Agua, por favor',
-        clipId: 'clip_agua',
-        itemId: 'water',
-      );
-      final choice = TownQuietReplyChoice.fromPromptOption(option);
-      expect(choice.id, 'opt_1');
-      expect(choice.text, 'Agua, por favor');
-      expect(choice.clipId, 'clip_agua');
     });
 
     testWidgets('uncontrolled 2-step preview -> switch -> confirm flow', (
@@ -584,7 +531,7 @@ void main() {
                 TownQuietReplyChoice(id: 'b', text: 'شكراً'),
               ],
               initialPreviewedId: 'a',
-              languageDirection: LanguageDirection.rtl,
+              textDirection: TextDirection.rtl,
               script: 'Arab',
               locale: const Locale('ar'),
               onPreview: (_) {},
@@ -632,34 +579,17 @@ void main() {
       }
     });
 
-    test('forKind and the deprecated constructor agree on every getter', () {
-      expect(TownNeedKind.values, hasLength(NeedArea.values.length));
-      expect(TownNeedLevel.values, hasLength(NeedSeverity.values.length));
-      for (var i = 0; i < NeedArea.values.length; i++) {
-        for (var j = 0; j < NeedSeverity.values.length; j++) {
-          final plain = TownNeedBadge.forKind(
-            kind: TownNeedKind.values[i],
-            level: TownNeedLevel.values[j],
-          );
-          final old = TownNeedBadge(
-            area: NeedArea.values[i],
-            severity: NeedSeverity.values[j],
-          );
-          for (final b in [plain, old]) {
-            expect(b.kind, TownNeedKind.values[i]);
-            expect(b.level, TownNeedLevel.values[j]);
-            expect(b.area, NeedArea.values[i]);
-            expect(b.severity, NeedSeverity.values[j]);
-          }
+    test('forKind exposes kind and level, level defaults to medium', () {
+      for (final kind in TownNeedKind.values) {
+        for (final level in TownNeedLevel.values) {
+          final b = TownNeedBadge.forKind(kind: kind, level: level);
+          expect(b.kind, kind);
+          expect(b.level, level);
         }
       }
       expect(
         const TownNeedBadge.forKind(kind: TownNeedKind.tired).level,
         TownNeedLevel.medium,
-      );
-      expect(
-        const TownNeedBadge(area: NeedArea.tired).severity,
-        NeedSeverity.medium,
       );
     });
 

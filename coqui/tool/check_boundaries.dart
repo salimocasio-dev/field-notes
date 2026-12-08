@@ -92,11 +92,11 @@ const _everything = {
 /// coqui_testing as a dev dependency only.
 ///
 /// Changes by the orchestrator, Nov 19, 2026: coqui_ui's row was "contracts,
-/// Flutter" (the plan says "Flutter only"; page 12, section 3 needed the
-/// contracts), and coqui_testing is a dev dependency of the features,
-/// coqui_scenes and app. coqui_ui no longer depends on coqui_wiring: coqui_wiring
-/// depends on coqui_ui (`PixelView` attaches to coqui_ui's `PressScaleLock`). The
-/// final step drops coqui_contracts from coqui_ui, leaving it no Coquí package.
+/// Flutter" for a while (the plan says "Flutter only"; page 12, section 3
+/// needed the contracts) and is now "Flutter only" again: coqui_ui depends on no
+/// Coquí package. coqui_wiring depends on coqui_ui (`PixelView` attaches to
+/// coqui_ui's `PressScaleLock`). coqui_testing is a dev dependency of the
+/// features, coqui_scenes and app.
 const packageRules = <String, PackageRule>{
   'coqui_contracts': PackageRule(
     'packages/core/coqui_contracts',
@@ -133,11 +133,7 @@ const packageRules = <String, PackageRule>{
     flutter: true,
     workspace: {'coqui_contracts', 'coqui_ui'},
   ),
-  'coqui_ui': PackageRule(
-    'packages/core/coqui_ui',
-    flutter: true,
-    workspace: {'coqui_contracts'},
-  ),
+  'coqui_ui': PackageRule('packages/core/coqui_ui', flutter: true),
   'coqui_testing': PackageRule(
     'packages/core/coqui_testing',
     flutter: true,

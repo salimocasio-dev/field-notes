@@ -380,35 +380,57 @@ import 'package:feature_words/feature_words.dart';
   });
 
   group('[a] coqui_ui, material_ui and coqui_testing (Nov 19 decisions)', () {
-    test('passes: coqui_ui lists coqui_contracts', () async {
-      package('coqui_ui', deps: ['coqui_contracts', 'material_ui']);
+    test('passes: coqui_ui lists only material_ui', () async {
+      package('coqui_ui', deps: ['material_ui']);
       expect(await check(), isEmpty);
     });
 
+    test('fails: coqui_ui lists coqui_contracts', () async {
+      package('coqui_ui', deps: ['coqui_contracts', 'material_ui']);
+      final problems = await check();
+      expect(problems, hasLength(1));
+      expect(problems.single, contains('coqui_ui lists coqui_contracts'));
+    });
+
+    test('fails: coqui_ui imports coqui_contracts', () async {
+      package('coqui_ui', deps: ['material_ui']);
+      src(
+        'coqui_ui',
+        'lib/a.dart',
+        "import 'package:coqui_contracts/coqui_contracts.dart';\n",
+      );
+      final problems = await check();
+      expect(problems, hasLength(1));
+      expect(
+        problems.single,
+        contains('coqui_ui imports package:coqui_contracts'),
+      );
+    });
+
     test('fails: coqui_ui lists another Coquí package', () async {
-      package('coqui_ui', deps: ['coqui_contracts', 'coqui_pixel']);
+      package('coqui_ui', deps: ['coqui_pixel']);
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('coqui_ui lists coqui_pixel'));
-      expect(problems.single, contains('its row allows coqui_contracts'));
+      expect(problems.single, contains('its row allows no Coquí package'));
     });
 
     test('fails: coqui_ui lists coqui_wiring', () async {
-      package('coqui_ui', deps: ['coqui_contracts', 'coqui_wiring']);
+      package('coqui_ui', deps: ['coqui_wiring']);
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('coqui_ui lists coqui_wiring'));
     });
 
     test('fails: coqui_ui lists a feature', () async {
-      package('coqui_ui', deps: ['coqui_contracts', 'feature_words']);
+      package('coqui_ui', deps: ['feature_words']);
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('coqui_ui lists feature_words'));
     });
 
     test('fails: coqui_ui imports coqui_wiring', () async {
-      package('coqui_ui', deps: ['coqui_contracts']);
+      package('coqui_ui', deps: []);
       src(
         'coqui_ui',
         'lib/a.dart',
@@ -423,7 +445,7 @@ import 'package:feature_words/feature_words.dart';
     });
 
     test('fails: coqui_ui imports a feature', () async {
-      package('coqui_ui', deps: ['coqui_contracts']);
+      package('coqui_ui', deps: []);
       src(
         'coqui_ui',
         'lib/a.dart',
@@ -478,7 +500,7 @@ import 'package:feature_words/feature_words.dart';
 
     test('passes: material_ui in a feature, coqui_ui, coqui_wiring, scenes and app', () async {
       package('feature_words', deps: ['coqui_ui', 'material_ui']);
-      package('coqui_ui', deps: ['coqui_contracts', 'material_ui']);
+      package('coqui_ui', deps: ['material_ui']);
       package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
       package('coqui_scenes', deps: ['coqui_wiring', 'material_ui']);
       package('app', deps: ['coqui_ui', 'material_ui']);
@@ -540,11 +562,7 @@ import 'package:feature_words/feature_words.dart';
     });
 
     test('fails: coqui_testing where it is not allowed, even as dev', () async {
-      package(
-        'coqui_ui',
-        deps: ['coqui_contracts'],
-        devDeps: ['coqui_testing'],
-      );
+      package('coqui_ui', deps: [], devDeps: ['coqui_testing']);
       package(
         'coqui_progress',
         deps: ['coqui_contracts'],
@@ -1810,7 +1828,7 @@ import 'package:material_ui/material_ui.dart';
 
     setUp(() {
       installRealLaneMap();
-      package('coqui_ui', deps: ['coqui_contracts']);
+      package('coqui_ui', deps: []);
       package(
         'coqui_scenes',
         deps: ['coqui_pixel', 'coqui_contracts', 'coqui_wiring'],
@@ -2035,7 +2053,7 @@ final s = 'value: \${Alignment.centerLeft}';
 
     setUp(() {
       installRealLaneMap();
-      package('coqui_ui', deps: ['coqui_contracts']);
+      package('coqui_ui', deps: []);
       package('feature_words', deps: ['coqui_ui']);
       package('coqui_story_checks', deps: ['coqui_scenes', 'feature_story']);
       package('app', deps: ['coqui_ui', 'feature_words']);

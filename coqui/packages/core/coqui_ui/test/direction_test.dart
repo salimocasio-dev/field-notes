@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:coqui_contracts/coqui_contracts.dart' show LanguageDirection;
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,13 +106,6 @@ void main() {
           reason: '$path has non-directional layout API',
         );
       }
-    });
-  });
-
-  group('LanguageDirectionUi', () {
-    test('maps both directions', () {
-      expect(LanguageDirection.ltr.textDirection, TextDirection.ltr);
-      expect(LanguageDirection.rtl.textDirection, TextDirection.rtl);
     });
   });
 

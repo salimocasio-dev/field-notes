@@ -3,7 +3,6 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -49,30 +48,6 @@ class TownSignPlacement {
     this.semanticLabel,
   });
 
-  /// Creates a placement from a contract [TownSignAnchor] and resolved [text].
-  ///
-  /// Deprecated: build a [TownSignPlacement] directly; removed in the final
-  /// step that drops `coqui_contracts`.
-  factory TownSignPlacement.fromAnchor(
-    TownSignAnchor anchor, {
-    required String text,
-    Color? surfaceColor,
-    Color? textColor,
-    Color? borderColor,
-    String? semanticLabel,
-  }) => TownSignPlacement(
-    id: anchor.id,
-    text: text,
-    x: anchor.x,
-    y: anchor.y,
-    w: anchor.w,
-    h: anchor.h,
-    surfaceColor: surfaceColor,
-    textColor: textColor,
-    borderColor: borderColor,
-    semanticLabel: semanticLabel,
-  );
-
   final String id;
   final String text;
   final double x;
@@ -93,7 +68,6 @@ class TownSignOverlay extends StatelessWidget {
     required this.sceneWidth,
     required this.sceneHeight,
     required this.signs,
-    this.languageDirection,
     this.textDirection,
     this.script = 'Latn',
     this.locale,
@@ -102,58 +76,12 @@ class TownSignOverlay extends StatelessWidget {
   }) : assert(
          sceneWidth > 0 && sceneHeight > 0,
          'sceneWidth and sceneHeight must be positive.',
-       ),
-       assert(
-         languageDirection == null || textDirection == null,
-         'Pass either languageDirection or textDirection, not both.',
        );
-
-  /// Maps contract [anchors] whose `textKey` has a non-empty entry in
-  /// [signTexts] into [TownSignPlacement] overlays.
-  ///
-  /// Deprecated: build [TownSignPlacement]s directly and use the plain
-  /// constructor; removed in the final step that drops `coqui_contracts`.
-  factory TownSignOverlay.fromAnchors({
-    Key? key,
-    required int sceneWidth,
-    required int sceneHeight,
-    required List<TownSignAnchor> anchors,
-    required Map<String, String> signTexts,
-    LanguageDirection? languageDirection,
-    TextDirection? textDirection,
-    String script = 'Latn',
-    Locale? locale,
-    bool showSignPlate = true,
-    Widget? child,
-  }) {
-    final placements = <TownSignPlacement>[
-      for (final anchor in anchors)
-        if ((signTexts[anchor.textKey] ?? '').isNotEmpty)
-          TownSignPlacement.fromAnchor(
-            anchor,
-            text: signTexts[anchor.textKey]!,
-          ),
-    ];
-    return TownSignOverlay(
-      key: key,
-      sceneWidth: sceneWidth,
-      sceneHeight: sceneHeight,
-      signs: placements,
-      languageDirection: languageDirection,
-      textDirection: textDirection,
-      script: script,
-      locale: locale,
-      showSignPlate: showSignPlate,
-      child: child,
-    );
-  }
 
   final int sceneWidth;
   final int sceneHeight;
   final List<TownSignPlacement> signs;
 
-  /// Deprecated: pass [textDirection]; removed once feature_town moves.
-  final LanguageDirection? languageDirection;
   final TextDirection? textDirection;
   final String script;
   final Locale? locale;
@@ -163,12 +91,7 @@ class TownSignOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final resolvedDir =
-        textDirection ??
-        switch (languageDirection) {
-          LanguageDirection.rtl => TextDirection.rtl,
-          LanguageDirection.ltr => TextDirection.ltr,
-          null => Directionality.maybeOf(context) ?? TextDirection.ltr,
-        };
+        textDirection ?? Directionality.maybeOf(context) ?? TextDirection.ltr;
 
     return LayoutBuilder(
       builder: (context, constraints) {
