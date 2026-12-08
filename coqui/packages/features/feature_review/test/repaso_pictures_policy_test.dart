@@ -11,7 +11,6 @@ import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -218,7 +217,7 @@ void main() {
   });
 
   testWidgets(
-    'default Repaso session (curso.json and everythingJson) has zero CualItem, zero WhereItem, zero BookImage, zero LocalNochePictureChoice, and never calls PictureSource',
+    'default Repaso session (curso.json and everythingJson) has zero CualItem, zero WhereItem, zero BookImage, zero NochePictureChoice, and never calls PictureSource',
     (t) async {
       for (final json in [seedJson('curso'), everythingJson(realRepaso)]) {
         final sc = Screen(t, json: json, pictures: _ForbidPictures());
@@ -230,7 +229,7 @@ void main() {
             expect(it.kind, isNot(GameKind.where), reason: moment);
             expect(find.byType(BookImage), findsNothing, reason: moment);
             expect(
-              find.byType(LocalNochePictureChoice),
+              find.byType(NochePictureChoice),
               findsNothing,
               reason: moment,
             );
@@ -285,7 +284,7 @@ void main() {
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
 
-      expect(find.byType(LocalNochePictureChoice), findsNWidgets(2));
+      expect(find.byType(NochePictureChoice), findsNWidgets(2));
       expect(find.byType(BookImage), findsNWidgets(2));
       expect(
         requestedUrls,
@@ -343,7 +342,7 @@ void main() {
         expect(sc.s.barMarks, [DashMark.skipped]);
         expect(sc.store.calls.where((c) => c['op'] == 'responde'), isEmpty);
         expect(sc.store.word('puerta')!.ear.n, earBefore);
-        expect(find.byType(LocalNochePictureChoice), findsNothing);
+        expect(find.byType(NochePictureChoice), findsNothing);
         expect(find.byType(BookImage), findsNothing);
       }
 
@@ -369,7 +368,7 @@ void main() {
         await sc.vt.runUntil(() => sc.s.screen == LessonScreen.end);
         await sc.settle();
         expect(sc.s.screen, LessonScreen.end);
-        expect(find.byType(LocalNochePictureChoice), findsNothing);
+        expect(find.byType(NochePictureChoice), findsNothing);
         expect(find.byType(BookImage), findsNothing);
       }
 
@@ -388,7 +387,7 @@ void main() {
         await t.tap(find.byType(NochePlayDisc));
         await sc.settle();
         await sc.vt.runUntil(() => sc.s.yourTurn);
-        await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
+        await t.tap(find.byType(NocheWordTile).at(hear.answer));
         await sc.vt.runUntil(() => sc.s.canNext);
         await sc.settle();
         expect(
@@ -417,8 +416,8 @@ void main() {
           final k = sc.s.choices.indexWhere((c) => !c.done && c.label == w);
           final tile = find
               .descendant(
-                of: find.byType(LocalNocheTileTray).last,
-                matching: find.byType(LocalNocheWordTile),
+                of: find.byType(NocheTileTray).last,
+                matching: find.byType(NocheWordTile),
               )
               .at(k);
           await t.ensureVisible(tile);

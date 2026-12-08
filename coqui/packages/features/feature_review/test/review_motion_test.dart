@@ -14,8 +14,8 @@ import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/motion.dart';
 import 'package:feature_review/src/ui/lesson_parts.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
+import 'package:feature_review/src/ui/review_end_schedule.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -208,7 +208,7 @@ RepasoData _arabicMotionData() => RepasoData(
 void main() {
   group('Rule 1 press feedback', () {
     testWidgets(
-      'LocalNocheWordTile and OptionTouch scale down in press (0.97) and return in pressBack (1.0)',
+      'NocheWordTile and OptionTouch scale down in press (0.97) and return in pressBack (1.0)',
       (t) async {
         var optionTouched = -1;
         await t.pumpWidget(
@@ -217,7 +217,7 @@ void main() {
               backgroundColor: NocheColors.lessonGround,
               body: Column(
                 children: [
-                  LocalNocheWordTile(
+                  NocheWordTile(
                     key: const ValueKey('test-word-tile'),
                     word: 'casa',
                     onTap: () {},
@@ -229,7 +229,7 @@ void main() {
                       key: const ValueKey('test-option-touch'),
                       index: 0,
                       onTouch: (k) => optionTouched = k,
-                      child: const LocalNochePictureChoice(
+                      child: const NochePictureChoice(
                         inside: true,
                         child: ColoredBox(color: NocheColors.lessonPanel),
                       ),
@@ -241,7 +241,7 @@ void main() {
           ),
         );
 
-        // 1) LocalNocheWordTile (Pressable)
+        // 1) NocheWordTile (Pressable)
         final tileFinder = find.byKey(const ValueKey('test-word-tile'));
         final tileScaleFinder = find
             .descendant(of: tileFinder, matching: find.byType(Transform))
@@ -266,7 +266,7 @@ void main() {
         await t.pump(NocheMotion.pressBack);
         expect(_scaleOf(t, tileScaleFinder), closeTo(1.0, 0.001));
 
-        // 2) OptionTouch + LocalNochePictureChoice: fires immediately on pointerDown
+        // 2) OptionTouch + NochePictureChoice: fires immediately on pointerDown
         final optFinder = find.byKey(const ValueKey('test-option-touch'));
         final optScaleFinder = find
             .descendant(of: optFinder, matching: find.byType(Transform))
@@ -320,10 +320,10 @@ void main() {
         await t.pump(const Duration(milliseconds: 500));
 
         final wrongIdx = hear.answer == 0 ? 1 : 0;
-        final wrongTile = find.byType(LocalNocheWordTile).at(wrongIdx);
+        final wrongTile = find.byType(NocheWordTile).at(wrongIdx);
         final playsBefore = rig.clips.plays.length;
         final replayBefore = rig.s.replayCount;
-        final arrowFinder = find.byKey(const ValueKey('review_replay_arrow'));
+        final arrowFinder = find.byKey(NocheRoundSpeaker.replayArrowKey);
         expect(_rotationAngleOf(t, arrowFinder), closeTo(0.0, 0.01));
 
         // Tap wrong tile
@@ -338,7 +338,7 @@ void main() {
         expect(rig.s.sentencePlaying, isTrue);
 
         // Start of quick (t = 0): border still transitioning, badge starting
-        final badgeFinder = find.byType(LocalNocheWrongBadge);
+        final badgeFinder = find.byType(NocheWrongBadge);
         expect(badgeFinder, findsOneWidget);
         final badgeOpacityStart = t
             .widget<Opacity>(
@@ -352,7 +352,7 @@ void main() {
         // Mid of quick (70 ms): border width between 1.5 and 3.0, badge mid-way
         await t.pump(NocheMotion.quick ~/ 2);
         final midWidth = _tileBorderWidth(t, wrongTile);
-        expect(midWidth, greaterThan(nocheLessonBorder));
+        expect(midWidth, greaterThan(NocheLessonFrame.border));
         expect(midWidth, lessThan(3.0));
         final midBadgeOp = t
             .widget<Opacity>(
@@ -371,15 +371,9 @@ void main() {
         expect(_tileBorderColor(t, wrongTile), isNot(CoquiColors.lessonBad));
         expect(_rotationAngleOf(t, arrowFinder), closeTo(0.0, 0.01));
 
-        final bar0A = _scaleYOf(
-          t,
-          find.byKey(const ValueKey('review_level_bar_0')),
-        );
+        final bar0A = _scaleYOf(t, find.byKey(NocheSmallLevelBars.barKey(0)));
         await t.pump(const Duration(milliseconds: 120));
-        final bar0B = _scaleYOf(
-          t,
-          find.byKey(const ValueKey('review_level_bar_0')),
-        );
+        final bar0B = _scaleYOf(t, find.byKey(NocheSmallLevelBars.barKey(0)));
         expect(bar0B, isNot(closeTo(bar0A, 0.001)));
 
         await rig.vt.runUntil(() => rig.s.replayCount == replayBefore + 1);
@@ -396,7 +390,7 @@ void main() {
         // Tile keeps its miss outline even after right tile is touched
         await rig.vt.runUntil(() => rig.s.choices.any((c) => c.sign));
         await t.pump(const Duration(milliseconds: 200));
-        await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
+        await t.tap(find.byType(NocheWordTile).at(hear.answer));
         await rig.vt.runUntil(() => rig.s.canNext);
         await t.pump(const Duration(milliseconds: 500));
         expect(_tileBorderColor(t, wrongTile), NocheColors.text);
@@ -426,16 +420,16 @@ void main() {
         await rig.vt.runUntil(() => rig.s.yourTurn);
         await t.pump(const Duration(milliseconds: 500));
 
-        final rightTile = find.byType(LocalNocheWordTile).at(hear.answer);
+        final rightTile = find.byType(NocheWordTile).at(hear.answer);
         final otherIdx = hear.answer == 0 ? 1 : 0;
-        final otherTile = find.byType(LocalNocheWordTile).at(otherIdx);
+        final otherTile = find.byType(NocheWordTile).at(otherIdx);
 
         await t.tap(rightTile);
         await rig.vt.runUntil(() => rig.s.canNext);
         await t.pump();
 
         // Expanding ring starts at scale 1.0, opacity 0.9
-        final ringFinder = find.byKey(const ValueKey('choice_right_ring'));
+        final ringFinder = find.byKey(NochePictureChoice.rightRingKey);
         expect(ringFinder, findsOneWidget);
         expect(_scaleOf(t, ringFinder), closeTo(1.0, 0.01));
         expect(
@@ -457,9 +451,9 @@ void main() {
         expect(otherAnimOp.opacity, 0.4);
         expect(otherAnimOp.duration, NocheMotion.move);
 
-        // Dash fill waits during the 300 ms dashFillDelay (checked at 150 ms)
+        // Dash fill waits during the 300 ms delay (checked at 150 ms)
         await t.pump(const Duration(milliseconds: 150));
-        final dashFillFinder = find.byKey(const ValueKey('review_dash_fill_0'));
+        final dashFillFinder = find.byKey(NocheReviewDashes.fillKey(0));
         expect(dashFillFinder, findsOneWidget);
         expect(
           t.widget<FractionallySizedBox>(dashFillFinder).widthFactor,
@@ -523,8 +517,8 @@ void main() {
         await rig.vt.runUntil(() => rig.s.yourTurn);
         await t.pump(const Duration(milliseconds: 500));
 
-        final frameBefore = t.getRect(find.byType(LocalNocheReviewDashes));
-        await t.tap(find.byType(LocalNocheWordTile).at(h0.answer));
+        final frameBefore = t.getRect(find.byType(NocheReviewDashes));
+        await t.tap(find.byType(NocheWordTile).at(h0.answer));
         await rig.vt.runUntil(() => rig.s.canNext);
         await t.pump(const Duration(milliseconds: 600));
 
@@ -534,8 +528,8 @@ void main() {
         await t.pump();
 
         // Frame holds
-        expect(t.getRect(find.byType(LocalNocheReviewDashes)), frameBefore);
-        expect(find.byKey(const Key('review-close-button')), findsOneWidget);
+        expect(t.getRect(find.byType(NocheReviewDashes)), frameBefore);
+        expect(find.byKey(NocheLessonFrame.closeKey), findsOneWidget);
 
         // Outgoing item starts at opacity ~1.0, mid-way at quick/2, gone after quick
         final outgoing = find.byKey(const ValueKey('review_item_outgoing'));
@@ -634,14 +628,14 @@ void main() {
             await t.pump(const Duration(milliseconds: 450));
           } else if (rig.s.choices.any((c) => c.sign)) {
             final k = rig.s.choices.indexWhere((c) => c.sign);
-            await t.tap(find.byType(LocalNocheWordTile).at(k));
+            await t.tap(find.byType(NocheWordTile).at(k));
             await rig.vt.settle();
             await t.pump(const Duration(milliseconds: 200));
           } else if (rig.s.yourTurn && !identical(acted, rig.s.entry)) {
             acted = rig.s.entry;
             final r = rig.s.choices.indexWhere((c) => c.right);
             final pick = rig.s.index == 0 ? (r == 0 ? 1 : 0) : r;
-            await t.tap(find.byType(LocalNocheWordTile).at(pick));
+            await t.tap(find.byType(NocheWordTile).at(pick));
             await rig.vt.settle();
             await t.pump(const Duration(milliseconds: 200));
           }
@@ -797,7 +791,7 @@ void main() {
 
         // 1) Press scale stays 1.0 under reduced motion
         final wrongIdx = h0.answer == 0 ? 1 : 0;
-        final wrongTile = find.byType(LocalNocheWordTile).at(wrongIdx);
+        final wrongTile = find.byType(NocheWordTile).at(wrongIdx);
         final tileTransform = find
             .descendant(of: wrongTile, matching: find.byType(Transform))
             .first;
@@ -809,28 +803,28 @@ void main() {
         await t.pump(const Duration(milliseconds: 60));
 
         // 2) Miss under reduced motion: replay arrow stays at 0.0, level bars stand still at 0.6
-        final arrowFinder = find.byKey(const ValueKey('review_replay_arrow'));
+        final arrowFinder = find.byKey(NocheRoundSpeaker.replayArrowKey);
         expect(_rotationAngleOf(t, arrowFinder), closeTo(0.0, 0.001));
         expect(
-          _scaleYOf(t, find.byKey(const ValueKey('review_level_bar_0'))),
+          _scaleYOf(t, find.byKey(NocheSmallLevelBars.barKey(0))),
           closeTo(0.6, 0.001),
         );
         await t.pump(const Duration(milliseconds: 120));
         expect(_rotationAngleOf(t, arrowFinder), closeTo(0.0, 0.001));
         expect(
-          _scaleYOf(t, find.byKey(const ValueKey('review_level_bar_0'))),
+          _scaleYOf(t, find.byKey(NocheSmallLevelBars.barKey(0))),
           closeTo(0.6, 0.001),
         );
 
         // 3) Right touch under reduced motion: zero expanding ring
         await rig.vt.runUntil(() => rig.s.choices.any((c) => c.sign));
         await t.pump(const Duration(milliseconds: 200));
-        await t.tap(find.byType(LocalNocheWordTile).at(h0.answer));
+        await t.tap(find.byType(NocheWordTile).at(h0.answer));
         await rig.vt.runUntil(() => rig.s.canNext);
         await t.pump();
-        expect(find.byKey(const ValueKey('choice_right_ring')), findsNothing);
+        expect(find.byKey(NochePictureChoice.rightRingKey), findsNothing);
         await t.pump(const Duration(milliseconds: 200));
-        expect(find.byKey(const ValueKey('choice_right_ring')), findsNothing);
+        expect(find.byKey(NochePictureChoice.rightRingKey), findsNothing);
 
         // 4) Item transition under reduced motion: dy == 0, zero stagger
         await t.tap(find.byKey(const Key('review-next-button')));
@@ -953,10 +947,10 @@ void main() {
         // Item 0: answer right -> verify RTL dash fill alignment
         await vt.runUntil(() => s.yourTurn);
         await t.pump(const Duration(milliseconds: 450));
-        await t.tap(find.byType(LocalNocheWordTile).at(h0.answer));
+        await t.tap(find.byType(NocheWordTile).at(h0.answer));
         await vt.runUntil(() => s.canNext);
         await t.pump(const Duration(milliseconds: 350));
-        final dashFill = find.byKey(const ValueKey('review_dash_fill_0'));
+        final dashFill = find.byKey(NocheReviewDashes.fillKey(0));
         expect(dashFill, findsOneWidget);
         final align = t.widget<Align>(
           find.ancestor(of: dashFill, matching: find.byType(Align)).first,
@@ -971,10 +965,10 @@ void main() {
         await vt.runUntil(() => s.yourTurn);
         await t.pump(const Duration(milliseconds: 450));
         final wrongIdx = h1.answer == 0 ? 1 : 0;
-        await t.tap(find.byType(LocalNocheWordTile).at(wrongIdx));
+        await t.tap(find.byType(NocheWordTile).at(wrongIdx));
         await vt.runUntil(() => s.choices.any((c) => c.sign));
         await t.pump(const Duration(milliseconds: 250));
-        await t.tap(find.byType(LocalNocheWordTile).at(h1.answer));
+        await t.tap(find.byType(NocheWordTile).at(h1.answer));
         await vt.runUntil(() => s.canNext);
         await t.pump(const Duration(milliseconds: 450));
         await t.tap(find.byKey(const Key('review-next-button')));
@@ -985,9 +979,7 @@ void main() {
         await vt.runUntil(() => s.yourTurn);
         await t.pump(const Duration(milliseconds: 450));
         await t.tap(
-          find
-              .byType(LocalNocheWordTile)
-              .at(s.choices.indexWhere((c) => c.right)),
+          find.byType(NocheWordTile).at(s.choices.indexWhere((c) => c.right)),
         );
         await vt.runUntil(() => s.canNext);
         await t.pump(const Duration(milliseconds: 450));
@@ -1004,12 +996,12 @@ void main() {
 
   group('Request #261 keys and addMinutes', () {
     testWidgets(
-      'RepasoScreen exposes review-start-disc, review-close-button, review-next-button, review-end-action and calls progress.addMinutes(> 0) on completion',
+      'RepasoScreen exposes review-start-disc, the shared close key, review-next-button, review-end-action and calls progress.addMinutes(> 0) on completion',
       (t) async {
         final sc = Screen(t);
         await sc.open();
         expect(find.byKey(const Key('review-start-disc')), findsOneWidget);
-        expect(find.byKey(const Key('review-close-button')), findsOneWidget);
+        expect(find.byKey(NocheLessonFrame.closeKey), findsOneWidget);
 
         // Run a single scored item to completion
         final word = realRepaso.words.firstWhere(
@@ -1025,7 +1017,7 @@ void main() {
         await sc.settle();
         await sc.vt.runUntil(() => sc.s.yourTurn);
         await sc.settle();
-        await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
+        await t.tap(find.byType(NocheWordTile).at(hear.answer));
         await sc.vt.runUntil(() => sc.s.canNext);
         await sc.settle();
 
@@ -1047,7 +1039,7 @@ void main() {
       final levelLab = Lab(t, db: dbJson([]));
       await levelLab.openLevel();
       expect(find.byKey(const Key('review-start-disc')), findsOneWidget);
-      expect(find.byKey(const Key('review-close-button')), findsOneWidget);
+      expect(find.byKey(NocheLessonFrame.closeKey), findsOneWidget);
       await t.tap(find.byKey(const Key('review-start-disc')));
       await levelLab.settle();
       await levelLab.driveLevel((s, k) => s <= 1);

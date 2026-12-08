@@ -13,7 +13,6 @@ import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/block_layout.dart';
 import 'package:feature_review/src/ui/host_wait.dart';
 import 'package:feature_review/src/ui/lesson_parts.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -136,7 +135,7 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
           : OptionTouch(
               index: k,
               onTouch: s.touch,
-              child: LocalNochePictureChoice(
+              child: NochePictureChoice(
                 ring: choiceRing(s.rings[k]),
                 inside: true,
                 child: _picture(panels[k], r, box.dpr),
@@ -146,16 +145,16 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
   }
 
   Widget _replayButton() {
-    const room = LocalNocheRoundSpeaker.size + 2 * LocalNocheRoundSpeaker.pulse;
+    const room = NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse;
     return SizedBox(
-      height: LocalNocheRoundSpeaker.size,
+      height: NocheRoundSpeaker.size,
       child: Center(
         child: OverflowBox(
           minWidth: 0,
           minHeight: 0,
           maxWidth: room,
           maxHeight: room,
-          child: LocalNocheRoundSpeaker(
+          child: NocheRoundSpeaker(
             key: const Key('level-check-replay-button'),
             onTap: session.replay,
             playing: session.sentencePlaying,
@@ -175,13 +174,15 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
       final start = s.screen == LessonScreen.start;
       final end = s.screen == LessonScreen.end;
       final showPictures = s.screen == LessonScreen.play && s.panels != null;
-      return LocalNocheLessonFrame(
+      return NocheLessonFrame(
         onClose: _close,
         onSound: _toggleSound,
         muted: _s.clips.muted,
         progress: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: nocheLessonColumnMax),
+            constraints: const BoxConstraints(
+              maxWidth: NocheLessonFrame.columnMax,
+            ),
             child: NocheDashes.progress(
               count: s.barSegments,
               done: s.barLit,
@@ -194,7 +195,9 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
         picture: showPictures ? _choices(box) : null,
         caption: showPictures && s.caption.isNotEmpty ? s.caption : null,
         speaking: showPictures && s.sentencePlaying,
-        language: _s.course.language,
+        textDirection: _s.course.language.uiTextDirection,
+        script: _s.course.language.script,
+        locale: _s.course.language.uiLocale,
         overlay: (start || end) && s.screenTitle.isNotEmpty
             ? LessonTextScreen(
                 box: box,
@@ -215,7 +218,7 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
               padding: const EdgeInsetsDirectional.only(bottom: 16),
               child: NochePlayDisc(
                 key: const Key('review-start-disc'),
-                size: nocheLessonStartDisc,
+                size: NocheLessonFrame.startDisc,
                 icon: NocheIcons.play,
                 semanticLabel: 'Start',
                 onPressed: _start,

@@ -1,4 +1,4 @@
-/// Feature-local motion waits and loop periods for `feature_review`
+/// Feature-local motion waits for `feature_review`
 /// (`docs/proyecto/24-noche-motion.md` Part 1.2 & Part 2 "Review").
 ///
 /// This is the only file under `feature_review/lib/` allowed to call
@@ -16,9 +16,6 @@ abstract final class ReviewMotion {
   static Duration voiceLimit(int characters) =>
       NocheMotion.ms(4000 + 150 * characters);
 
-  /// 300 ms wait after a right answer before the progress dash fills.
-  static final Duration dashFillDelay = NocheMotion.ms(300);
-
   /// 300 ms wait after a word arrives on the end screen before its
   /// `NocheStageBar` starts growing.
   static final Duration stageBarDelay = NocheMotion.ms(300);
@@ -31,10 +28,4 @@ abstract final class ReviewMotion {
 
   /// Speech recognition listen timeout for Dilo (6 s).
   static final Duration speechListenLimit = NocheMotion.ms(6000);
-
-  /// Touch sign gentle bounce period (700 ms).
-  static final Duration touchSignCycle = NocheMotion.ms(700);
-
-  /// Round speaker listening pulse cycle (900 ms).
-  static final Duration speakerPulseCycle = NocheMotion.ms(900);
 }

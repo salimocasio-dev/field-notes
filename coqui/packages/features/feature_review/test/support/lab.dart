@@ -9,7 +9,6 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/level_check_screen.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -203,14 +202,14 @@ class Lab {
   /// A finger down on picture [k] (the old page takes `pointerdown`).
   Future<void> touchPicture(int k) async {
     final g = await tester.startGesture(
-      tester.getCenter(find.byType(LocalNochePictureChoice).at(k)),
+      tester.getCenter(find.byType(NochePictureChoice).at(k)),
     );
     await g.up();
     await settle();
   }
 
-  List<LocalNochePictureChoice> get choices => tester
-      .widgetList<LocalNochePictureChoice>(find.byType(LocalNochePictureChoice))
+  List<NochePictureChoice> get choices => tester
+      .widgetList<NochePictureChoice>(find.byType(NochePictureChoice))
       .toList();
 
   Future<void> driveLevel(

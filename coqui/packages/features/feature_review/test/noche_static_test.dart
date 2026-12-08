@@ -2,7 +2,6 @@
 import 'dart:io';
 
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -99,24 +98,24 @@ void main() {
             backgroundColor: NocheColors.lessonGround,
             body: Column(
               children: [
-                LocalNochePictureChoice(
+                NochePictureChoice(
                   key: ValueKey('pic-wrong'),
                   ring: ChoiceRing.wrong,
                   inside: true,
                   child: SizedBox(width: 80, height: 60),
                 ),
-                LocalNochePictureChoice(
+                NochePictureChoice(
                   key: ValueKey('pic-selected'),
                   ring: ChoiceRing.selected,
                   inside: true,
                   child: SizedBox(width: 80, height: 60),
                 ),
-                LocalNocheWordTile(
+                NocheWordTile(
                   key: ValueKey('tile-wrong'),
                   word: 'casa',
                   ring: ChoiceRing.wrong,
                 ),
-                LocalNocheWordTile(
+                NocheWordTile(
                   key: ValueKey('tile-selected'),
                   word: 'puerta',
                   ring: ChoiceRing.selected,
@@ -127,33 +126,33 @@ void main() {
         ),
       );
 
-      // Wrong picture & wrong tile ALWAYS show the white-outlined LocalNocheWrongBadge
+      // Wrong picture & wrong tile ALWAYS show the white-outlined NocheWrongBadge
       // even when cross is not explicitly passed, while selected shows none.
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('pic-wrong')),
-          matching: find.byType(LocalNocheWrongBadge),
+          matching: find.byType(NocheWrongBadge),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('pic-selected')),
-          matching: find.byType(LocalNocheWrongBadge),
+          matching: find.byType(NocheWrongBadge),
         ),
         findsNothing,
       );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('tile-wrong')),
-          matching: find.byType(LocalNocheWrongBadge),
+          matching: find.byType(NocheWrongBadge),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('tile-selected')),
-          matching: find.byType(LocalNocheWrongBadge),
+          matching: find.byType(NocheWrongBadge),
         ),
         findsNothing,
       );
@@ -184,13 +183,13 @@ void main() {
   );
 
   testWidgets(
-    'LocalNocheReviewDashes distinguishes current item (listening ring) from missed item (white outline)',
+    'NocheReviewDashes distinguishes current item (listening ring) from missed item (white outline)',
     (t) async {
       await t.pumpWidget(
         const MaterialApp(
           home: Scaffold(
             backgroundColor: NocheColors.lessonGround,
-            body: LocalNocheReviewDashes(
+            body: NocheReviewDashes(
               segments: 3,
               marks: [DashMark.wrong, DashMark.none, DashMark.right],
               current: 1,
@@ -201,7 +200,7 @@ void main() {
       final containers = t
           .widgetList<AnimatedContainer>(
             find.descendant(
-              of: find.byType(LocalNocheReviewDashes),
+              of: find.byType(NocheReviewDashes),
               matching: find.byType(AnimatedContainer),
             ),
           )
