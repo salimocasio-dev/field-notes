@@ -140,6 +140,7 @@ final class RoomVoiceLines {
       presentNpcs: presentNpcs,
       activeCompanion: activeCompanion,
       unrecordedClipIds: _prompts.unrecordedClipIds,
+      scriptedRoom: session.roomHost != null,
     );
     if (ids.isEmpty) return;
     unawaited(
