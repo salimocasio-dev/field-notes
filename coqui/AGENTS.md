@@ -175,12 +175,11 @@ The site and the phone builds (order 03; the orchestrator's):
 bash tool/build_sitio.sh <out dir>   # the web app as the live site wants it. COQUI_BUILD=<n> sets the number it shows ("build dev" without)
 node tool/check_sitio.mjs <out dir> [--shot=<png>]   # that build, served at /field-notes/app/, in headless Chrome at phone size: starts on the Town, reads its content from /field-notes/historia/, Yo shows the build number of coqui/BUILD (or --build=<n>)
 node tool/check_app.mjs <out dir> --out=<dir>        # order 26: that build at /field-notes/app/ beside the repo's historia/, every tab and lesson on both phone sizes, screenshots, ?perf=1 timings
-bash tool/dry_sitio.sh               # dry run of the "commit to main" step of coqui-sitio.yml, on a local repo
 dart run tool/make_icons.dart        # the placeholder web icons in app/web/ (replaced after order 11)
 bash tool/check_apk.sh key|emulator <apk>   # what coqui-android.yml checks about the debug apk
 ```
 
-How the app gets onto the live site: Pages keeps serving the repo root of main. `.github/workflows/coqui-sitio.yml` builds the app and commits it to `app/` at the repo root of main. It starts only when `coqui/BUILD` (one line: the build number) changes on main, or by hand. Only the orchestrator raises that number. Never edit `app/` at the repo root by hand: the next build replaces it. Android and iOS: `coqui-android.yml` (debug apk on every push to main touching `coqui/`, installed twice on an emulator) and `coqui-ios.yml` (weekly, `flutter build ios --no-codesign`).
+How the app gets onto the live site: GitHub Pages is set to "GitHub Actions", so nothing built is kept in the repo. `.github/workflows/coqui-sitio.yml` builds the app fresh (`tool/build_sitio.sh`), puts it beside the runtime `historia/` and `content/` files (`.github/scripts/stage_pages_site.py`) and hands that folder to Pages. It starts when `coqui/BUILD` (one line: the build number), `index.html`, or a runtime file under `historia/` or `content/` changes on main, or by hand, and it refuses to publish while the newest full `coqui` check on main is not green. Only the orchestrator raises `coqui/BUILD`. Nothing under `app/` at the repo root is read by the site: never add or edit files there. Android and iOS: `coqui-android.yml` (debug apk on every push to main touching `coqui/`, installed twice on an emulator) and `coqui-ios.yml` (weekly, `flutter build ios --no-codesign`).
 
 In a package:
 
