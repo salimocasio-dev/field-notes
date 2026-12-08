@@ -120,12 +120,6 @@ class Bench {
       if (c['op'] == 'responde' && (c['args'] as List)[1] == k.name) c,
   ];
 
-  bool _needsMe(QueueEntry? acted) =>
-      s.canNext ||
-      s.choices.any((c) => c.sign) ||
-      s.mic == MicState.ready ||
-      (s.yourTurn && !identical(acted, s.entry));
-
   Future<void>? _run;
   int? endedAt;
 
@@ -137,26 +131,8 @@ class Bench {
     bool Function()? until,
     int limit = 4000,
   }) async {
-    QueueEntry? acted;
-    var n = 0;
     _run ??= s.run();
-    bool stop() => s.screen == LessonScreen.end || (until?.call() ?? false);
-    for (var g = 0; g < limit && !stop(); g++) {
-      await vt.runUntil(() => stop() || _needsMe(acted));
-      if (stop()) break;
-      if (s.canNext) {
-        s.pressNext();
-      } else if (s.choices.any((c) => c.sign)) {
-        s.touch(s.choices.indexWhere((c) => c.sign));
-      } else if (s.mic == MicState.ready) {
-        s.pressMic();
-      } else if (s.yourTurn && !identical(acted, s.entry)) {
-        acted = s.entry;
-        act(plan?.call(s.entry!, n) ?? 'r');
-        n++;
-      }
-      await vt.settle();
-    }
+    await _driveSession(s, vt, plan: plan, until: until, limit: limit);
     if (until != null && until()) return;
     endedAt = vt.now - _startNow;
     await vt.runUntil(() => false, limit: 50);
@@ -173,30 +149,66 @@ class Bench {
     await vt.runUntil(() => false, limit: 20);
   }
 
-  void act(String what) {
-    final it = s.item!;
-    switch (it) {
-      case CualItem() || HearItem() || MeaningItem() || WhereItem():
-        final r = s.choices.indexWhere((c) => c.right);
-        if (what == 'r') s.touch(r);
-        if (what == 'w') s.touch(r == 0 ? 1 : 0);
-      case BuildItem():
-        if (what == 'w') {
-          s.touch(s.choices.indexWhere((c) => c.label != it.order.first));
-        }
-        for (final t in it.order) {
-          s.touch(s.choices.indexWhere((c) => !c.done && c.label == t));
-        }
-      case MatchItem():
-        for (var i = 0; i < it.words.length; i++) {
-          s.touchSpeaker(i);
-          final k = it.wordOrder.indexOf(i);
-          if (what == 'w' && i == 0) s.touch((k + 1) % 4);
-          s.touch(k);
-        }
-      case SayItem():
-        break;
+  void act(String what) => _actOnSession(s, what);
+}
+
+bool _needsAction(RepasoSession s, QueueEntry? acted) =>
+    s.canNext ||
+    s.choices.any((c) => c.sign) ||
+    s.mic == MicState.ready ||
+    (s.yourTurn && !identical(acted, s.entry));
+
+Future<void> _driveSession(
+  RepasoSession s,
+  VirtualTime vt, {
+  String Function(QueueEntry e, int n)? plan,
+  bool Function()? until,
+  int limit = 4000,
+}) async {
+  QueueEntry? acted;
+  var n = 0;
+  bool stop() => s.screen == LessonScreen.end || (until?.call() ?? false);
+  for (var g = 0; g < limit && !stop(); g++) {
+    await vt.runUntil(() => stop() || _needsAction(s, acted));
+    if (stop()) break;
+    if (s.canNext) {
+      s.pressNext();
+    } else if (s.choices.any((c) => c.sign)) {
+      s.touch(s.choices.indexWhere((c) => c.sign));
+    } else if (s.mic == MicState.ready) {
+      s.pressMic();
+    } else if (s.yourTurn && !identical(acted, s.entry)) {
+      acted = s.entry;
+      _actOnSession(s, plan?.call(s.entry!, n) ?? 'r');
+      n++;
     }
+    await vt.settle();
+  }
+}
+
+void _actOnSession(RepasoSession s, String what) {
+  final it = s.item!;
+  switch (it) {
+    case CualItem() || HearItem() || MeaningItem() || WhereItem():
+      final r = s.choices.indexWhere((c) => c.right);
+      if (what == 'r') s.touch(r);
+      if (what == 'w') s.touch(r == 0 ? 1 : 0);
+    case BuildItem():
+      if (what == 'w') {
+        s.touch(s.choices.indexWhere((c) => c.label != it.order.first));
+      }
+      for (final t in it.order) {
+        s.touch(s.choices.indexWhere((c) => !c.done && c.label == t));
+      }
+    case MatchItem():
+      for (var i = 0; i < it.words.length; i++) {
+        s.touchSpeaker(i);
+        final k = it.wordOrder.indexOf(i);
+        if (what == 'w' && i == 0) s.touch((k + 1) % 4);
+        s.touch(k);
+      }
+    case SayItem():
+      break;
   }
 }
 
@@ -258,6 +270,8 @@ void main() {
     expect(b.s.streak, greaterThanOrEqualTo(10));
     // the session's time went to the day's minutes, once
     expect(b.store.minutes, closeTo(108.9 + b.endedAt! / 6e4, 1e-6));
+    expect(b.store.streak, 0);
+    expect(b.store.legacyAddMinutes, isEmpty);
     // the last sentence of each word is remembered in the feature's own space
     final last = jsonDecode(b.kv.read(LastAsked.key)!) as Map;
     expect(last.keys.toSet(), {...scored});
@@ -831,8 +845,77 @@ void main() {
       b.s.leave();
       await b.leave();
       expect(b.store.minutes - m0, closeTo(t / 6e4, 1e-9));
+      expect(b.store.streak, 0);
+      expect(b.store.legacyAddMinutes, isEmpty);
     },
   );
+
+  test('plain FakeProgressStore: Repaso adds learning minutes without marking a streak day on completion or mid-session leave', () async {
+    RepasoSession makeSession(VirtualTime vt, FakeProgressStore store) =>
+        RepasoSession(
+          data: realRepaso,
+          rng: FakeRng(3),
+          clock: vt,
+          course: course,
+          progress: store,
+          clips: ScriptedClips(vt),
+          wait: vt.wait,
+          speech: FakeSpeechListener(isAvailable: false, instant: true),
+          storage: FakeKeyValueStore(),
+        )..prepare();
+
+    // Full completion on a plain FakeProgressStore
+    final vt1 = VirtualTime()..now = curseNow;
+    final store1 = FakeProgressStore(
+      clock: vt1,
+      json: everythingJson(realRepaso, now: curseNow),
+    );
+    expect(store1.streak, 0);
+    expect(store1.minutes, 0);
+
+    final s1 = makeSession(vt1, store1);
+    final t0Full = vt1.now;
+    final run1 = s1.run();
+    await _driveSession(s1, vt1);
+    final elapsedFull = (vt1.now - t0Full) / 6e4;
+    await vt1.runUntil(() => false, limit: 50);
+    await run1;
+
+    expect(s1.screen, LessonScreen.end);
+    expect(store1.minutes, greaterThan(0));
+    expect(store1.minutes, closeTo(elapsedFull, 1e-9));
+    expect(
+      store1.minutesOn(DateTime.fromMillisecondsSinceEpoch(vt1.now)),
+      closeTo(elapsedFull, 1e-9),
+    );
+    expect(store1.streak, 0);
+
+    // Mid-session leave on a fresh plain FakeProgressStore
+    final vt2 = VirtualTime()..now = curseNow;
+    final store2 = FakeProgressStore(
+      clock: vt2,
+      json: everythingJson(realRepaso, now: curseNow),
+    );
+    expect(store2.streak, 0);
+    expect(store2.minutes, 0);
+
+    final s2 = makeSession(vt2, store2);
+    final t0Leave = vt2.now;
+    final run2 = s2.run();
+    await _driveSession(s2, vt2, until: () => s2.index == 2 && s2.yourTurn);
+    final elapsedLeave = (vt2.now - t0Leave) / 6e4;
+    s2.leave();
+    await vt2.runUntil(() => false, limit: 20);
+    await run2;
+
+    expect(store2.minutes, greaterThan(0));
+    expect(store2.minutes, closeTo(elapsedLeave, 1e-9));
+    expect(
+      store2.minutesOn(DateTime.fromMillisecondsSinceEpoch(vt2.now)),
+      closeTo(elapsedLeave, 1e-9),
+    );
+    expect(store2.streak, 0);
+  });
 
   // ---- the readers' fixes (B, C, E, F, G, J, K, L), at the session's level
 

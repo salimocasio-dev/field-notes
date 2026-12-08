@@ -48,4 +48,34 @@ void main() {
       },
     ]);
   });
+
+  test('RecordingStore.addLearningMinutes records minutes without marking a streak day', () {
+    final vt = VirtualTime()..now = 1795312800001;
+    final clock = FakeClock(1795312800001);
+    final store = RecordingStore(vt, clock: clock);
+
+    store.addLearningMinutes(2.5);
+
+    expect(store.minutes, 2.5);
+    expect(
+      store.minutesOn(DateTime.fromMillisecondsSinceEpoch(clock.nowMs())),
+      2.5,
+    );
+    expect(store.addedMinutes, [2.5]);
+    expect(store.legacyAddMinutes, isEmpty);
+    expect(store.streak, 0);
+  });
+
+  test('RecordingStore.addMinutes records legacy call and marks today as a streak day', () {
+    final vt = VirtualTime()..now = 1795312800001;
+    final clock = FakeClock(1795312800001);
+    final store = RecordingStore(vt, clock: clock);
+
+    store.addMinutes(3.25);
+
+    expect(store.minutes, 3.25);
+    expect(store.addedMinutes, [3.25]);
+    expect(store.legacyAddMinutes, [3.25]);
+    expect(store.streak, 1);
+  });
 }

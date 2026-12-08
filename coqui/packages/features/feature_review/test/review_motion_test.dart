@@ -1,4 +1,4 @@
-// N8.9 review motion tests and Request #261 key/addMinutes checks:
+// N8.9 review motion tests and Request #261 key/addLearningMinutes checks:
 // Rule 1 press, choice miss/right & replay, dash fill delay, item transitions,
 // end-screen arrival choreography + full-width NocheStageBar (RepasoScreen &
 // RepasoScreen), reduced motion, Arabic RTL, and stable widget keys.
@@ -994,9 +994,9 @@ void main() {
     );
   });
 
-  group('Request #261 keys and addMinutes', () {
+  group('Request #261 keys and addLearningMinutes', () {
     testWidgets(
-      'RepasoScreen exposes review-start-disc, the shared close key, review-next-button, review-end-action and calls progress.addMinutes(> 0) on completion',
+      'RepasoScreen exposes review-start-disc, the shared close key, review-next-button, review-end-action and calls progress.addLearningMinutes(> 0) without marking a streak day on completion',
       (t) async {
         final sc = Screen(t);
         await sc.open();
@@ -1029,6 +1029,8 @@ void main() {
         expect(find.byKey(const Key('review-end-action')), findsOneWidget);
         expect(sc.store.addedMinutes, isNotEmpty);
         expect(sc.store.addedMinutes.single, greaterThan(0));
+        expect(sc.store.legacyAddMinutes, isEmpty);
+        expect(sc.store.streak, 0);
       },
     );
 

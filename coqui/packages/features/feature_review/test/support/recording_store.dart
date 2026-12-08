@@ -10,10 +10,18 @@ class RecordingStore extends FakeProgressStore {
   final VirtualTime vt;
   final List<Map<String, Object?>> calls = [];
   final List<double> addedMinutes = [];
+  final List<double> legacyAddMinutes = [];
 
   @override
   void addMinutes(double m) {
     super.addMinutes(m);
+    legacyAddMinutes.add(m);
+    addedMinutes.add(m);
+  }
+
+  @override
+  void addLearningMinutes(double m) {
+    super.addLearningMinutes(m);
     addedMinutes.add(m);
   }
 
