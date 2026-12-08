@@ -284,7 +284,7 @@ class ReaderPlaybackController {
     final minutes = _pendingListenedMs / 6e4;
     _pendingListenedMs = 0;
     _hasUnsavedEarCredits = false;
-    _services.progress.addMinutes(minutes);
+    _services.progress.addLearningMinutes(minutes);
   }
 
   void stopNarration({bool clearActive = true}) {

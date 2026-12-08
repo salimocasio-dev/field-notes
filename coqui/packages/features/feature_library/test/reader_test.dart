@@ -118,9 +118,10 @@ class _CourseWithRepaso extends _CourseWithWords implements RepasoCatalog {
 }
 
 /// Mimics `PalabrasStore` persistence semantics: [heard] mutates memory without
-/// saving to [kv] or firing [changes], while [addMinutes] and other write
+/// saving to [kv] or firing [changes], while [addLearningMinutes] and other write
 /// methods persist the full store snapshot to [kv].
-class _DeferredSaveProgressStore implements ProgressStore {
+class _DeferredSaveProgressStore
+    implements ProgressStore, StreakDayProgressStore {
   _DeferredSaveProgressStore(this.kv, {Clock? clock})
     : _inner = FakeProgressStore(clock: clock, json: kv.read(storageKey));
 
@@ -130,6 +131,7 @@ class _DeferredSaveProgressStore implements ProgressStore {
   final FakeProgressStore _inner;
   final StreamController<void> _changes = StreamController<void>.broadcast();
   final List<double> addedMinutes = [];
+  final List<double> addedLearningMinutes = [];
   int persistCount = 0;
 
   void _persist() {
@@ -212,6 +214,19 @@ class _DeferredSaveProgressStore implements ProgressStore {
   void addMinutes(double m) {
     addedMinutes.add(m);
     _inner.addMinutes(m);
+    _persist();
+  }
+
+  @override
+  void addLearningMinutes(double m) {
+    addedLearningMinutes.add(m);
+    _inner.addLearningMinutes(m);
+    _persist();
+  }
+
+  @override
+  void recordStreakDay() {
+    _inner.recordStreakDay();
     _persist();
   }
 
@@ -1562,17 +1577,20 @@ void main() {
           );
         }
 
-        // Listening duration logged via addMinutes and persisted to backing KV.
-        expect(progress.addedMinutes, hasLength(1));
+        // Listening duration logged via addLearningMinutes and persisted to backing KV.
+        expect(progress.addedLearningMinutes, hasLength(1));
+        expect(progress.addedMinutes, isEmpty);
         expect(progress.minutes, closeTo(12 / 60, 1e-9));
+        expect(progress.streak, 0);
 
         // Reopen with a brand-new progress store from backing storage:
-        // credited words and listening minutes survive.
+        // credited words and listening minutes survive without marking a streak day.
         final reopened = _DeferredSaveProgressStore(kv, clock: clock);
         expect(reopened.word('parcha')?.oida, 1);
         expect(reopened.word('azul')?.oida, 1);
         expect(reopened.word('casa')?.oida, 1);
         expect(reopened.minutes, closeTo(12 / 60, 1e-9));
+        expect(reopened.streak, 0);
         for (final untracked in ['la', 'de', 'y', 'grande']) {
           expect(reopened.word(untracked), isNull);
         }
@@ -1622,7 +1640,7 @@ void main() {
           generated: false,
         );
 
-        // 1. Open and close without playing any audio -> addMinutes is not called.
+        // 1. Open and close without playing any audio -> addLearningMinutes is not called.
         await tester.pumpWidget(
           MaterialApp(
             home: TextReader(
@@ -1635,8 +1653,10 @@ void main() {
         await settle(tester);
         await tester.tap(find.byTooltip(ReaderTexts.close));
         await settle(tester);
+        expect(progress.addedLearningMinutes, isEmpty);
         expect(progress.addedMinutes, isEmpty);
         expect(progress.minutes, 0);
+        expect(progress.streak, 0);
 
         // 2. Reopen, tap recorded word "casa", let solo clip finish, close.
         await tester.pumpWidget(
@@ -1668,8 +1688,10 @@ void main() {
         await settle(tester);
 
         expect(clips.played, ['solo-casa']);
-        expect(progress.addedMinutes, hasLength(1));
+        expect(progress.addedLearningMinutes, hasLength(1));
+        expect(progress.addedMinutes, isEmpty);
         expect(progress.minutes, closeTo(3 / 60, 1e-9));
+        expect(progress.streak, 0);
 
         // Fresh store from storage preserves both the word ear credit and minutes.
         final reopened = _DeferredSaveProgressStore(kv, clock: clock);
@@ -1677,6 +1699,7 @@ void main() {
         expect(reopened.word('casa')?.ear.etapa, 1);
         expect(reopened.word('la'), isNull);
         expect(reopened.minutes, closeTo(3 / 60, 1e-9));
+        expect(reopened.streak, 0);
       },
     );
 
@@ -1742,7 +1765,9 @@ void main() {
         await tester.tap(find.byTooltip(ReaderTexts.close));
         await settle(tester);
         expect(progress.words, isEmpty);
+        expect(progress.addedLearningMinutes, isEmpty);
         expect(progress.addedMinutes, isEmpty);
+        expect(progress.streak, 0);
 
         // 2. Audible playback interrupted by Close during l2 flushes l1 credits + (6 + 3)s.
         clips.muted = false;
@@ -1772,6 +1797,10 @@ void main() {
         await tester.tap(find.byTooltip(ReaderTexts.close));
         await settle(tester);
 
+        expect(progress.addedLearningMinutes, hasLength(1));
+        expect(progress.addedMinutes, isEmpty);
+        expect(progress.streak, 0);
+
         final reopened = _DeferredSaveProgressStore(kv, clock: clock);
         expect(reopened.word('casa')?.oida, 1);
         expect(reopened.word('hermano'), isNull);
@@ -1779,6 +1808,7 @@ void main() {
         expect(reopened.word('de'), isNull);
         expect(reopened.word('papel'), isNull);
         expect(reopened.minutes, closeTo(9 / 60, 1e-9));
+        expect(reopened.streak, 0);
       },
     );
 
@@ -1846,8 +1876,10 @@ void main() {
         await settle(tester);
         clips.finishPreload();
         await settle(tester);
+        expect(progress.addedLearningMinutes, isEmpty);
         expect(progress.addedMinutes, isEmpty);
         expect(progress.minutes, 0);
+        expect(progress.streak, 0);
 
         // 2. Slow preload (10s) followed by 4s playback logs only 4s.
         clips.resetPreload();
@@ -1874,7 +1906,10 @@ void main() {
         await settle(tester);
 
         expect(progress.word('casa')?.oida, 1);
+        expect(progress.addedLearningMinutes, hasLength(1));
+        expect(progress.addedMinutes, isEmpty);
         expect(progress.minutes, closeTo(4 / 60, 1e-9));
+        expect(progress.streak, 0);
       },
     );
 
@@ -1938,7 +1973,10 @@ void main() {
         await settle(tester);
 
         expect(clips.stops, greaterThanOrEqualTo(1));
+        expect(progress.addedLearningMinutes, hasLength(1));
+        expect(progress.addedMinutes, isEmpty);
         expect(progress.minutes, closeTo(3 / 60, 1e-9));
+        expect(progress.streak, 0);
 
         // Time spent backgrounded (60s) is not counted; resuming shows Listen and records fresh 6s play.
         clock.advance(const Duration(seconds: 60));
@@ -1957,9 +1995,14 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         await settle(tester);
 
+        expect(progress.addedLearningMinutes, hasLength(2));
+        expect(progress.addedMinutes, isEmpty);
+        expect(progress.streak, 0);
+
         final reopened = _DeferredSaveProgressStore(kv, clock: clock);
         expect(reopened.word('casa')?.oida, 1);
         expect(reopened.minutes, closeTo(9 / 60, 1e-9));
+        expect(reopened.streak, 0);
       },
     );
 
