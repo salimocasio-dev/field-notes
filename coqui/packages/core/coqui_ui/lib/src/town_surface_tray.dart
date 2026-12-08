@@ -41,8 +41,9 @@ class TownSurfaceTrayItem {
 /// Big tiles for the things on a surface, with an optional put-down slot.
 ///
 /// It fills its parent: place it over the room with `Positioned.fill`. A touch
-/// outside the card calls [onDismiss]. The card sits above [anchor] (below it
-/// when there is no room), or at the bottom centre when there is none.
+/// outside the card calls [onDismiss]. With a null onDismiss nothing but the
+/// card takes touches. The card sits above [anchor] (below it when there is no
+/// room), or at the bottom centre when there is none.
 class TownSurfaceTray extends StatelessWidget {
   const TownSurfaceTray({
     super.key,
@@ -56,7 +57,7 @@ class TownSurfaceTray extends StatelessWidget {
     this.semanticLabel,
   });
 
-  /// On the barrier behind the card.
+  /// On the barrier behind the card, there only with an [onDismiss].
   static const barrierKey = ValueKey('nocheTownTrayBarrier');
 
   /// On the put-down slot.
@@ -83,23 +84,6 @@ class TownSurfaceTray extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget barrier = GestureDetector(
-      key: barrierKey,
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      onTap: onDismiss,
-      child: const SizedBox.expand(),
-    );
-    if (onDismiss != null) {
-      barrier = Semantics(
-        container: true,
-        label: 'Close',
-        button: true,
-        onTap: onDismiss,
-        child: barrier,
-      );
-    }
-
     Widget card = GestureDetector(
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
@@ -135,11 +119,25 @@ class TownSurfaceTray extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        barrier,
+        if (onDismiss case final dismiss?) _barrier(dismiss),
         CustomSingleChildLayout(delegate: _TrayLayout(anchor), child: card),
       ],
     );
   }
+
+  Widget _barrier(VoidCallback dismiss) => Semantics(
+    container: true,
+    label: 'Close',
+    button: true,
+    onTap: dismiss,
+    child: GestureDetector(
+      key: barrierKey,
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: dismiss,
+      child: const SizedBox.expand(),
+    ),
+  );
 
   Widget _tile(TownSurfaceTrayItem item) {
     final tap = onItemTap;

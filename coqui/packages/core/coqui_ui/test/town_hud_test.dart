@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show SemanticsAction, Tristate;
@@ -10,10 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tool/gallery/town_hud.dart';
-
-/// While true the golden tests write the PNGs and print them, so the ones CI
-/// renders on Linux can be committed.
-const bool _dumpGoldens = true;
 
 Widget _wrap(
   Widget child, {
@@ -871,22 +866,21 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('with no onDismiss the barrier says and does nothing', (
+    testWidgets('with no onDismiss only the card takes touches', (
       tester,
     ) async {
       final handle = tester.ensureSemantics();
       var below = 0;
       await tester.pumpWidget(tray(below: () => below++));
+      expect(find.byKey(TownSurfaceTray.barrierKey), findsNothing);
       expect(find.bySemanticsLabel('Close'), findsNothing);
-      expect(
-        tester
-            .widget<GestureDetector>(find.byKey(TownSurfaceTray.barrierKey))
-            .onTap,
-        isNull,
-      );
-      // The barrier still keeps the room behind from being touched.
       await tester.tapAt(const Offset(5, 5));
-      expect(below, 0);
+      expect(below, 1);
+      // 4 px outside the first tile is the card's own padding.
+      await tester.tapAt(
+        tester.getRect(tile('glass')).centerLeft - const Offset(4, 0),
+      );
+      expect(below, 1);
       handle.dispose();
     });
 
@@ -1046,34 +1040,6 @@ void main() {
       return checked;
     }
 
-    Future<void> golden(Finder page, String name) async {
-      final matches = matchesGoldenFile('goldens/town_hud_$name.png');
-      if (!_dumpGoldens) {
-        await expectLater(page, matches);
-        return;
-      }
-      final before = autoUpdateGoldenFiles;
-      autoUpdateGoldenFiles = true;
-      try {
-        await expectLater(page, matches);
-      } finally {
-        autoUpdateGoldenFiles = before;
-      }
-      final text = base64Encode(
-        File('test/goldens/town_hud_$name.png').readAsBytesSync(),
-      );
-      const size = 3000;
-      final count = (text.length / size).ceil();
-      for (var i = 0; i < count; i++) {
-        final chunk = text.substring(
-          i * size,
-          math.min((i + 1) * size, text.length),
-        );
-        // ignore: avoid_print
-        print('TOWN_HUD_GOLDEN $name ${i + 1}/$count $chunk');
-      }
-    }
-
     for (final (rtl, name) in const [(false, 'ltr'), (true, 'rtl')]) {
       testWidgets('$name gallery passes the touch audit & matches golden', (
         tester,
@@ -1082,7 +1048,10 @@ void main() {
         // 2 round + 3 goal buttons; 4 words + replay; barrier, card, 4 tiles
         // and the put-down slot.
         expect(auditTouchTargets(tester, name.toUpperCase()), 17);
-        await golden(page, name);
+        await expectLater(
+          page,
+          matchesGoldenFile('goldens/town_hud_$name.png'),
+        );
       });
     }
   });
