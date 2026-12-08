@@ -32,6 +32,7 @@ class AppPlatform {
     this.bundle,
     this.historyBack,
     this.previa,
+    this.fetchSplit,
     this.loadCourse,
     this.townFetch,
     this.loadTownPack,
@@ -45,6 +46,10 @@ class AppPlatform {
 
   /// A file under `historia/`, by its path, with the old pages' cache rules (`content.dart`).
   final FetchText fetch;
+
+  /// The split content's fetch, a path under `content/` (`games/<id>.json`, `lines/<lang>/<id>.json`,
+  /// `lines/<lang>/words.json`). Null: the Spanish catalog reads `historia/` only.
+  final FetchText? fetchSplit;
 
   /// `historia/` on the site: where clips and book pictures are.
   final Uri contentBase;

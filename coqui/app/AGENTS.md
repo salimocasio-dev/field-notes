@@ -28,7 +28,8 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   fills no tab: it is there for a place (`PlaceRoute`). Removing YouTube from the app is removing that one line and the
   dependency.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
-  player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the Town's
+  player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the split content's
+  fetch (`fetchSplit`, a path under `content/`), the Town's
   fetch, its optional pack loader and clip player, file picker, book file store, web page fetcher, the phone's voice, the offline dictionary).
   `coquiTheme()` with `NocheColors.ground` background and `SystemUiOverlayStyle` status bars; a ground `ColoredBox`
   around a root `SafeArea` paints behind transparent system bars, including Android 16; `MaterialApp.router` on
@@ -64,7 +65,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 - `lib/src/orientation.dart`: the phone stays upright everywhere except a YouTube video (`VideoRoute`), where it may also turn sideways (portrait up, landscape left and right) for feature_video's sideways layout; `RouteOrientation` in the shell applies it on every route change and puts the phone upright again when the video is left; `main.dart` sets upright before the first frame; the web build makes no orientation call (the browser and `web/manifest.json` decide).
 - `lib/src/place_gate.dart`: a story opens behind the place gate (`PlaceCodeGate` around the story module in `modules.dart`): on the web its place's scenes download first, with the shell's loading surface (`lib/src/loading.dart`) and the course-load failed surface (Try again) if the download fails; phones load nothing. The gate finds a story's place from the course (`Place.stories`), while `loadSheet` loads the scene's place from `scenePlaces`; `place_scenes_course_test.dart` keeps the two the same.
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
-- `lib/src/content.dart`: the content base and the cache rules. `lib/src/previa.dart`: the preview content (below), the
+- `lib/src/content.dart`: the content base, the split content base (`../content/`) and the cache rules. `lib/src/previa.dart`: the preview content (below), the
   fetch the catalog is given. `lib/src/switches.dart`: the address switches.
   `lib/src/scripted_speech.dart`: the recogniser of `?mic=stub:` / `?mic=off`. `lib/src/voice_test_data.dart`: the voice
   test's file read; `modules.dart` builds from it the `VoiceTestContent` of `SpeakingModule(voiceTest:)`, so `#/prueba-voz`
@@ -214,6 +215,8 @@ before they are recorded (`../AGENTS.md`, "Preview content (previa)", has the wh
 - `lib/src/previa.dart` wraps the platform's fetch (`AppPlatform.previa`: the root bundle in the app, none in the tests
   unless a test gives one): `datos/curso.json` gains each overlay story the site's file does not list, and such a story's
   file is the bundled one. The site wins for every story it lists. No overlay: every file is the site's, byte for byte.
+  The catalog's split fetch (`previaFetches`) never asks `content/` for a preview story: it is not there, so the catalog
+  falls back to the bundled file.
 - `modules.dart`'s `storyScenes`: a scene id `sceneRegistry` does not have opens feature_story's "This story is not in the
   new app yet." screen, as an unconverted scene does (it was an empty frame and a reported `ArgumentError`).
 - Nothing goes under `historia/cuentos/`: `git status --porcelain historia/` is empty before every commit.
