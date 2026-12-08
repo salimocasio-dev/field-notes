@@ -29,6 +29,7 @@ import 'package:feature_town/src/room/room_voice_lines.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
 
 /// Everything one room screen is made of, built once and wired together here.
 final class RoomScreenParts {
@@ -211,7 +212,7 @@ final class RoomScreenParts {
       }
     }
     if (npcId == host.activeCompanionId && npc.position != null) {
-      return bundle.runtime.clampToWalkable(npc.position!.x, npc.position!.y);
+      return _standBesideNpc(bundle, npc.position!, targetNpcId: npcId);
     }
     final npcData = host.services.townPack?.npcs[npcId];
     if (npcData != null) {
@@ -223,10 +224,135 @@ final class RoomScreenParts {
         effectiveCompanionId: host.activeCompanionId,
       );
       if (spot != null) {
-        return bundle.runtime.clampToWalkable(spot.x, spot.y);
+        return _standBesideNpc(bundle, spot, targetNpcId: npcId);
       }
     }
     return null;
+  }
+
+  /// Picks a walkable spot beside [npcSpot] so the player does not walk onto a
+  /// standing NPC's coordinates and trigger anti-overlap teleportation.
+  TownPoint _standBesideNpc(
+    TownRoomVisualBundle bundle,
+    TownPoint npcSpot, {
+    required String targetNpcId,
+  }) {
+    final anchor = bundle.runtime.clampToWalkable(npcSpot.x, npcSpot.y);
+    final block = host.snapshot?.timeBlock ?? TownTimeBlock.morning;
+    final corner = camera.corner;
+    final scene3d = bundle.scene3d;
+    final packNpcs = host.services.townPack?.npcs;
+    final scriptNpcs = session.roomHost?.script.npcs;
+    final activeCompanionId = host.activeCompanionId;
+
+    final avoidAnchors = <TownPoint>[anchor];
+    final seenIds = <String>{targetNpcId};
+    final candidateIds = <String>{
+      if (activeCompanionId != null && npc.position != null) activeCompanionId,
+      ...?scriptNpcs?.keys,
+      ...renderer.npcHitRects.keys,
+    };
+    for (final otherId in candidateIds) {
+      if (!seenIds.add(otherId)) continue;
+      final otherGuest = scriptNpcs?[otherId];
+      if (otherGuest != null &&
+          (!otherGuest.visible || otherGuest.location == 'at_window')) {
+        continue;
+      }
+      final TownPoint? rawSpot;
+      if (otherId == activeCompanionId && npc.position != null) {
+        rawSpot = npc.position;
+      } else {
+        final otherNpc = packNpcs?[otherId];
+        if (otherNpc == null) continue;
+        final isScriptVisibleGuest =
+            otherGuest != null &&
+            otherGuest.visible &&
+            otherGuest.location != 'at_window';
+        if (!isScriptVisibleGuest &&
+            !renderer.npcHitRects.containsKey(otherId)) {
+          continue;
+        }
+        rawSpot = Town3dStagePainter.resolveNpcSpot(
+          npc: otherNpc,
+          layout: bundle.layout,
+          scene3d: scene3d,
+          guest: otherGuest,
+          effectiveCompanionId: activeCompanionId,
+        );
+      }
+      if (rawSpot != null) {
+        avoidAnchors.add(bundle.runtime.clampToWalkable(rawSpot.x, rawSpot.y));
+      }
+    }
+
+    final avoidProj = [
+      for (final p in avoidAnchors)
+        bundle.projectFloorPoint(p.x, p.y, corner: corner, block: block),
+    ];
+
+    const offsets = <(double, double)>[
+      (0, 32),
+      (-36, 16),
+      (36, 16),
+      (-38, 0),
+      (38, 0),
+      (-36, -18),
+      (36, -18),
+      (0, -32),
+      (0, 44),
+      (-48, 20),
+      (48, 20),
+      (-48, 0),
+      (48, 0),
+    ];
+
+    final player = actors.playerPos;
+    TownPoint? bestBoth;
+    var bestBothDistSq = double.infinity;
+    TownPoint? bestFloorOnly;
+    var bestFloorDistSq = double.infinity;
+
+    for (final (ox, oy) in offsets) {
+      final cand = bundle.runtime.clampToWalkable(anchor.x + ox, anchor.y + oy);
+      var floorClear = true;
+      for (final p in avoidAnchors) {
+        final dx = cand.x - p.x;
+        final dy = cand.y - p.y;
+        if (dx * dx + dy * dy < 28.0 * 28.0 ||
+            (dy.abs() < 18.0 && dx.abs() < 34.0)) {
+          floorClear = false;
+          break;
+        }
+      }
+      if (!floorClear) continue;
+
+      final pdx = cand.x - player.x;
+      final pdy = cand.y - player.y;
+      final distSq = pdx * pdx + pdy * pdy;
+
+      final candProj = bundle.projectFloorPoint(
+        cand.x,
+        cand.y,
+        corner: corner,
+        block: block,
+      );
+      final screenClear = avoidProj.every(
+        (ap) =>
+            (candProj.x - ap.x).abs() >= 96.0 ||
+            (candProj.y - ap.y).abs() >= 110.0,
+      );
+      if (screenClear && distSq < bestBothDistSq) {
+        bestBothDistSq = distSq;
+        bestBoth = cand;
+      }
+      if (distSq < bestFloorDistSq) {
+        bestFloorDistSq = distSq;
+        bestFloorOnly = cand;
+      }
+    }
+
+    return bestBoth ?? bestFloorOnly ?? anchor;
   }
 
   RoomActorsHost _actorsHost() => RoomActorsHost(

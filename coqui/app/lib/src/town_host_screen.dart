@@ -13,6 +13,7 @@ import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/town_runtime.dart';
 import 'package:app/src/welcome_once.dart';
+import 'package:app/src/wording.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
@@ -27,6 +28,11 @@ import 'package:material_ui/material_ui.dart';
 abstract final class TownHostKeys {
   /// What the host shows once the Town is ready.
   static const ValueKey<String> screen = ValueKey<String>('town-host-screen');
+
+  /// Shown over the Town while writes to `town_save` are failing.
+  static const ValueKey<String> saveFailedBanner = ValueKey<String>(
+    'town-save-failed-banner',
+  );
 
   static ValueKey<String> entryKey(String packCode, int generation) =>
       ValueKey<String>('town-entry:$packCode:$generation');
@@ -319,8 +325,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
         still: reduceMotion,
       ),
       storage: (space) => space == townPrefsStorageSpace
-          ? _NotifyingStore(
+          ? _TownSpaceStore(
               loaded.storage.space(townPackStorageSpace(loaded.packCode)),
+              loaded.engine,
               _onTownSaved,
             )
           : loaded.storage.space(space),
@@ -380,6 +387,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
             top: media.padding.top + homeChipsClearance,
             bottom: media.padding.bottom + NocheSize.aboveTabBar,
           );
+    final engine = _phase == _TownHostPhase.ready ? _loaded?.engine : null;
     return ColoredBox(
       color: NocheColors.ground,
       child: Stack(
@@ -395,6 +403,50 @@ class _TownHostScreenState extends State<TownHostScreen> {
               start: 0,
               end: 0,
               child: SafeArea(bottom: false, child: widget.chips),
+            ),
+          if (engine != null)
+            PositionedDirectional(
+              top: 0,
+              start: 0,
+              end: 0,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: engine.saveFailed,
+                  builder: (context, failed, _) {
+                    if (!failed) return const SizedBox.shrink();
+                    return SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.fromSTEB(
+                          NocheSize.grid * 2,
+                          inRoom ? NocheSize.grid : homeChipsClearance,
+                          NocheSize.grid * 2,
+                          0,
+                        ),
+                        child: Semantics(
+                          liveRegion: true,
+                          container: true,
+                          child: NocheCard(
+                            key: TownHostKeys.saveFailedBanner,
+                            variant: NocheCardVariant.highlight,
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: NocheSize.grid * 2,
+                              vertical: NocheSize.grid,
+                            ),
+                            child: Text(
+                              townSaveFailedLine,
+                              style: NocheType.bodySmall.copyWith(
+                                color: NocheColors.text,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
         ],
       ),
@@ -421,11 +473,14 @@ class _TownHostScreenState extends State<TownHostScreen> {
   }
 }
 
-/// A [KeyValueStore] that says when it has been written.
-class _NotifyingStore implements KeyValueStore {
-  const _NotifyingStore(this._inner, this._written);
+/// The Town's storage space: routes `town_save` writes through [AppTownEngine]
+/// so unreadable saves are preserved and failed writes flip `saveFailed`, and
+/// notifies the host after each write.
+class _TownSpaceStore implements KeyValueStore {
+  const _TownSpaceStore(this._inner, this._engine, this._written);
 
   final KeyValueStore _inner;
+  final AppTownEngine _engine;
   final VoidCallback _written;
 
   @override
@@ -433,7 +488,11 @@ class _NotifyingStore implements KeyValueStore {
 
   @override
   Future<void> write(String key, String value) async {
-    await _inner.write(key, value);
+    if (key == AppTownEngine.saveKey) {
+      await _engine.writeExternalSave(value);
+    } else {
+      await _inner.write(key, value);
+    }
     _written();
   }
 }
