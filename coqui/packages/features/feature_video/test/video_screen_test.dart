@@ -181,6 +181,7 @@ void main() {
     p.report(playing);
     clock.advance(const Duration(seconds: 90));
     p.report(paused);
+    expect(progress.streak, 0);
     clock.advance(const Duration(minutes: 10));
     p.report(const VideoPlayback(state: VideoPlayState.buffering));
     clock.advance(const Duration(minutes: 1));
@@ -190,6 +191,7 @@ void main() {
     expect(find.byKey(const Key('video-minutes')), findsNothing);
     await close(t);
     expect(progress.minutes - before, closeTo(1.5, 1e-9));
+    expect(progress.streak, 0);
   });
 
   testWidgets('leaving the screen while playing counts the minutes so far', (
@@ -201,8 +203,40 @@ void main() {
     clock.advance(const Duration(seconds: 30));
     await close(t);
     expect(progress.minutes - before, closeTo(0.5, 1e-9));
+    expect(progress.streak, 0);
     expect(p.closed, isTrue);
   });
+
+  testWidgets(
+    'watching adds learning minutes (even 1 second) and never marks a streak day',
+    (t) async {
+      expect(progress.streak, 0);
+      final p = await open(t);
+      p.report(playing);
+      clock.advance(const Duration(seconds: 1));
+      p.report(paused);
+
+      expect(progress.minutes, closeTo(1 / 60, 1e-9));
+      expect(
+        progress.minutesOn(DateTime.fromMillisecondsSinceEpoch(clock.nowMs())),
+        closeTo(1 / 60, 1e-9),
+      );
+      expect(progress.streak, 0);
+
+      p.report(playing);
+      clock.advance(const Duration(seconds: 15));
+      await t.pump(const Duration(seconds: 15));
+      clock.advance(const Duration(seconds: 5));
+      await close(t);
+
+      expect(progress.minutes, closeTo(21 / 60, 1e-9));
+      expect(
+        progress.minutesOn(DateTime.fromMillisecondsSinceEpoch(clock.nowMs())),
+        closeTo(21 / 60, 1e-9),
+      );
+      expect(progress.streak, 0);
+    },
+  );
 
   testWidgets('words are not counted', (t) async {
     final p = await open(t);

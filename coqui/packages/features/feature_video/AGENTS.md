@@ -56,4 +56,4 @@ YouTube videos: YouTube's own embedded player, and Coquí's controls under it.
 - When YouTube fails to load (`VideoPlayState.failed`, from `PlayerError`, IFrame script load error, or mobile WebView resource error), a recovery card appears below the player (never over it) with `"Try again"` and `"Open in YouTube"`.
 - Coquí's controls sit under the player and drive it through the player API.
 - Subtitles are YouTube's own, in any language it has. Nothing here limits them to one language.
-- Minutes the video plays count as minutes listened in the background; `VideoScreen` does not show a "Counts as listening" UI row or any heard-word counter, mark, or stage.
+- Minutes the video plays count as minutes listened in the background (via `addLearningMinutes`, never marking a streak day); `VideoScreen` does not show a "Counts as listening" UI row or any heard-word counter, mark, or stage.

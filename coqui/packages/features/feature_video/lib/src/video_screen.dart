@@ -646,10 +646,11 @@ class _VideoScreenState extends State<VideoScreen> {
     );
   }
 
-  /// Hands the minutes played so far to progress and persists watch progress.
+  /// Hands the minutes played so far to progress (without marking a streak day)
+  /// and persists watch progress.
   void _flush() {
     final m = _played.takeMinutes();
-    if (m > 0) _s.progress.addMinutes(m);
+    if (m > 0) _s.progress.addLearningMinutes(m);
     _recordWatchProgress();
   }
 
