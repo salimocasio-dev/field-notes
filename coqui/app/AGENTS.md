@@ -52,16 +52,17 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   (`assets/shell/names.json`). `lib/src/wording.dart`: the chips' English words and labels. No course-language word is
   written in Dart here.
 - `lib/src/shell.dart`: the one shell, `AppShell`: five tabs over one floating `NocheTabBar`. The centre tab is `home`,
-  given from outside; the other four and every screen are the modules', on the parts' `Services`, which may be null
-  (not loaded, failed, or reloading): then no tab or screen of theirs is made, `cover` shows in their place under the
-  bar (a lesson takes the whole screen), and `languages` still opens. A tab is built the first time it is shown and then
-  kept (offstage, tickers off, out of focus when not shown: Hablar reads `call.available`, which loads the ElevenLabs
-  library, only once it is shown). The parts' tabs and screens are keyed by an epoch, so new `services` or `modules`
-  discard their state; home's key never changes. The bar's names are `tabs` (`FeatureTab.icon` and `FeatureTab.label`
-  are not used). A lesson screen is over everything, the bar hidden. `Directionality` sets the course language's
-  direction on lesson routes (`isLessonRoute`) while the tabs, the bar and the other routes stay LTR. Its `PopScope` is
-  the shell's only back handler: away from home the system back is `nav.back()`; at home it goes to a screen of home's
-  that takes it, else it leaves the app. Nothing here calls `SystemNavigator.pop`.
+  given from outside; the other four and every screen are the modules', on the parts' `Services`, which may be null (not
+  loaded, failed, or reloading): then no tab or screen of theirs is made, `cover` shows in their place under the bar (a
+  lesson takes the whole screen), and `languages` still opens. A tab is built the first time it is shown and then kept
+  (offstage, tickers off, out of focus when not shown: Hablar reads `call.available`, which loads the ElevenLabs
+  library, only once it is shown; the tabs are kept and followed by `coqui_ui`'s `NocheFollowDeck`). The parts' tabs and
+  screens are keyed by an epoch, so new `services` or `modules` discard their state; home's key never changes. The bar's
+  names are `tabs` (`FeatureTab.icon` and `FeatureTab.label` are not used). A lesson screen is over everything, the bar
+  hidden. `Directionality` sets the course language's direction on lesson routes (`isLessonRoute`) while the tabs, the
+  bar and the other routes stay LTR. Its `PopScope` is the shell's only back handler: away from home the system back is
+  `nav.back()`; at home it goes to a screen of home's that takes it, else it leaves the app. Nothing here calls
+  `SystemNavigator.pop`.
 - `lib/src/orientation.dart`: the phone stays upright everywhere except a YouTube video (`VideoRoute`), where it may also turn sideways (portrait up, landscape left and right) for feature_video's sideways layout; `RouteOrientation` in the shell applies it on every route change and puts the phone upright again when the video is left; `main.dart` sets upright before the first frame; the web build makes no orientation call (the browser and `web/manifest.json` decide).
 - `lib/src/place_gate.dart`: a story opens behind the place gate (`PlaceCodeGate` around the story module in `modules.dart`): on the web its place's scenes download first, with the shell's loading surface (`lib/src/loading.dart`) and the course-load failed surface (Try again) if the download fails; phones load nothing. The gate finds a story's place from the course (`Place.stories`), while `loadSheet` loads the scene's place from `scenePlaces`; `place_scenes_course_test.dart` keeps the two the same.
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
