@@ -4,6 +4,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_video/feature_video.dart';
 import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/playlist_place.dart';
 import 'package:feature_video/src/playlist_screen.dart';
@@ -65,11 +66,22 @@ Playlist _nineVideoPlaylist() => Playlist(
   ),
 );
 
+List<AppRoute> _seedStack(AppRoute initial) => switch (initial) {
+  VideoRoute(:final playlistId?) => [
+    const VideosRoute(),
+    PlaylistRoute(playlistId),
+    initial,
+  ],
+  PlaylistRoute() => [const VideosRoute(), initial],
+  _ => [initial],
+};
+
 /// Minimal route host that mirrors [ShellNavigator] + [AppShell] for
-/// `VideosRoute` and `VideoRoute` so full round-trip Back tests run in-package.
+/// `VideosRoute`, `PlaylistRoute`, and `VideoRoute` so full round-trip Back
+/// tests run in-package.
 class _StackNavigator extends FakeNavigator {
   _StackNavigator({required AppRoute initial})
-    : stack = ValueNotifier([initial]);
+    : stack = ValueNotifier(_seedStack(initial));
 
   final ValueNotifier<List<AppRoute>> stack;
 
@@ -79,6 +91,12 @@ class _StackNavigator extends FakeNavigator {
     final current = stack.value;
     if (route is VideosRoute) {
       stack.value = [route];
+    } else if (route is PlaylistRoute) {
+      if (current.isNotEmpty && current.last is PlaylistRoute) {
+        stack.value = [...current.sublist(0, current.length - 1), route];
+      } else {
+        stack.value = [...current, route];
+      }
     } else if (route is VideoRoute) {
       if (current.isNotEmpty && current.last is VideoRoute) {
         stack.value = [...current.sublist(0, current.length - 1), route];
@@ -119,7 +137,7 @@ void main() {
     );
   });
 
-  group('PlaylistPlaceStore and PlaylistNavReturn', () {
+  group('PlaylistPlaceStore', () {
     test('malformed or non-map JSON returns null without throwing', () async {
       final places = PlaylistPlaceStore(store);
       final p = _nineVideoPlaylist();
@@ -172,34 +190,6 @@ void main() {
         expect(places.indexFor(p), -1);
       },
     );
-
-    test('markPlaylistNavReturn, peekPlaylistNavReturn, takePlaylistNavReturn, and clearPlaylistNavReturn', () {
-      final otherNav = FakeNavigator();
-      expect(peekPlaylistNavReturn(nav), isNull);
-      expect(takePlaylistNavReturn(nav), isNull);
-
-      markPlaylistNavReturn(nav, playlistId: 'PLfirst', openedFromHub: true);
-      expect(peekPlaylistNavReturn(otherNav), isNull);
-
-      final peeked = peekPlaylistNavReturn(nav);
-      expect(peeked, isNotNull);
-      expect(peeked!.playlistId, 'PLfirst');
-      expect(peeked.openedFromHub, isTrue);
-
-      // Peek leaves the handoff intact; take returns and clears it.
-      final taken = takePlaylistNavReturn(nav);
-      expect(taken, isNotNull);
-      expect(taken!.playlistId, 'PLfirst');
-      expect(taken.openedFromHub, isTrue);
-      expect(peekPlaylistNavReturn(nav), isNull);
-      expect(takePlaylistNavReturn(nav), isNull);
-
-      // Clear removes a pending handoff.
-      markPlaylistNavReturn(nav, playlistId: 'PLsecond', openedFromHub: false);
-      expect(peekPlaylistNavReturn(nav)?.playlistId, 'PLsecond');
-      clearPlaylistNavReturn(nav);
-      expect(peekPlaylistNavReturn(nav), isNull);
-    });
   });
 
   group('PlaylistScreen', () {
@@ -211,21 +201,10 @@ void main() {
         addTearDown(t.view.reset);
 
         final p = _nineVideoPlaylist();
-        String? openedVideo;
-        String? openedList;
 
         await t.pumpWidget(
           MaterialApp(
-            home: PlaylistScreen(
-              services: s,
-              playlistId: p.id,
-              playlists: [p],
-              onBack: () {},
-              onOpenVideo: (v, list) {
-                openedVideo = v;
-                openedList = list;
-              },
-            ),
+            home: PlaylistScreen(services: s, playlistId: p.id, playlists: [p]),
           ),
         );
         await t.pumpAndSettle();
@@ -261,11 +240,13 @@ void main() {
           'https://i.ytimg.com/vi/vid00000000/mqdefault.jpg',
         );
 
-        // Tapping CTA opens item 0 and saves place.
+        // Tapping CTA opens item 0 via VideoRoute and saves place.
         await t.tap(find.byKey(const Key('playlist-go')));
         await t.pumpAndSettle();
-        expect(openedVideo, 'vid00000000');
-        expect(openedList, p.youTubePlaylistId);
+        expect(
+          nav.last,
+          VideoRoute('vid00000000', playlistId: p.youTubePlaylistId),
+        );
         expect(PlaylistPlaceStore(store).indexFor(p), 0);
 
         // Seed place at video 3 (index 2) and rebuild PlaylistScreen.
@@ -278,11 +259,6 @@ void main() {
               services: s,
               playlistId: p.youTubePlaylistId!,
               playlists: [p],
-              onBack: () {},
-              onOpenVideo: (v, list) {
-                openedVideo = v;
-                openedList = list;
-              },
             ),
           ),
         );
@@ -305,23 +281,31 @@ void main() {
           expect(icons.where((ic) => ic.data == NocheIcons.check), isEmpty);
         }
 
-        // Tapping row 1 opens item 1 and saves place.
+        // Tapping row 1 opens item 1 via VideoRoute and saves place.
         await t.tap(find.byKey(const Key('playlist-item-1')));
         await t.pumpAndSettle();
-        expect(openedVideo, 'vid00000001');
-        expect(openedList, p.youTubePlaylistId);
+        expect(
+          nav.last,
+          VideoRoute('vid00000001', playlistId: p.youTubePlaylistId),
+        );
         expect(PlaylistPlaceStore(store).indexFor(p), 1);
+
+        // Tapping Back invokes nav.back().
+        final backsBefore = nav.backs;
+        await t.tap(find.byKey(const Key('playlist-back')));
+        await t.pumpAndSettle();
+        expect(nav.backs, backsBefore + 1);
       },
     );
 
     testWidgets(
-      'empty curated playlist and unknown playlist link show empty card and Open in YouTube',
+      'empty curated playlist and unknown playlist link via PlaylistRoute show empty card, Open in YouTube, Save toggle, and Back',
       (t) async {
         t.view.physicalSize = const Size(390, 844);
         t.view.devicePixelRatio = 1;
         addTearDown(t.view.reset);
 
-        final emptyPlaylist = const Playlist(
+        const emptyPlaylist = Playlist(
           id: 'empty-pl',
           title: 'VideoEle A1',
           creator: 'VideoEle',
@@ -340,29 +324,61 @@ void main() {
           return true;
         }
 
+        final stackNav = _StackNavigator(initial: const VideosRoute());
+        addTearDown(stackNav.stack.dispose);
+        final stackedServices = fakeServices(
+          clock: clock,
+          progress: progress,
+          nav: stackNav,
+          storage: (space) =>
+              space == videoStorageSpace ? store : FakeKeyValueStore(),
+        );
+
         await t.pumpWidget(
           MaterialApp(
-            home: VideosScreen(
-              services: s,
-              playlists: [emptyPlaylist],
-              openExternalUrl: fakeOpener,
+            home: ValueListenableBuilder<List<AppRoute>>(
+              valueListenable: stackNav.stack,
+              builder: (context, routes, _) {
+                final top = routes.last;
+                return switch (top) {
+                  VideosRoute() => VideosScreen(
+                    key: const ValueKey('videos-hub'),
+                    services: stackedServices,
+                    playlists: const [emptyPlaylist],
+                    openExternalUrl: fakeOpener,
+                  ),
+                  PlaylistRoute(:final playlistId) => PlaylistScreen(
+                    key: ValueKey('playlist-$playlistId'),
+                    services: stackedServices,
+                    playlistId: playlistId,
+                    playlists: const [emptyPlaylist],
+                    openExternalUrl: fakeOpener,
+                  ),
+                  _ => const SizedBox(),
+                };
+              },
             ),
           ),
         );
         await t.pumpAndSettle();
 
-        // Tap empty suggested card -> PlaylistScreen empty state.
+        // Tap empty suggested card -> PlaylistRoute -> PlaylistScreen empty state.
         await t.tap(find.byKey(const Key('videos-card-empty-pl')));
         await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, const PlaylistRoute('empty-pl'));
         expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);
         await t.tap(find.byKey(const Key('playlist-open-youtube')));
         await t.pumpAndSettle();
         expect(openedUrls.last, youTubePlaylistUrl(title: 'VideoEle A1'));
 
-        // Go back to hub, paste unknown YouTube playlist link -> PlaylistScreen empty state.
+        // Go back to hub -> nav.back() called.
+        final backsBeforeEmpty = stackNav.backs;
         await t.tap(find.byKey(const Key('playlist-back')));
         await t.pumpAndSettle();
+        expect(stackNav.backs, backsBeforeEmpty + 1);
+        expect(stackNav.stack.value.last, const VideosRoute());
 
+        // Paste unknown YouTube playlist link -> PlaylistRoute -> PlaylistScreen empty state.
         const unknownListId = 'PLunknownunknown123';
         await t.enterText(
           find.byKey(const Key('videos-link')),
@@ -372,15 +388,33 @@ void main() {
         await t.tap(find.byKey(const Key('videos-open')));
         await t.pumpAndSettle();
 
+        expect(stackNav.stack.value.last, const PlaylistRoute(unknownListId));
         expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);
         await t.tap(find.byKey(const Key('playlist-open-youtube')));
         await t.pumpAndSettle();
         expect(openedUrls.last, youTubePlaylistUrl(playlistId: unknownListId));
+
+        // Save toggle works on unknown playlist route.
+        await t.tap(find.byKey(const Key('playlist-save')));
+        await t.pumpAndSettle();
+        expect(
+          VideoShelf(store).read().any(
+            (i) => i.kind == SavedKind.playlist && i.id == unknownListId,
+          ),
+          isTrue,
+        );
+
+        // Back calls nav.back() and returns to VideosScreen.
+        final backsBeforeUnknown = stackNav.backs;
+        await t.tap(find.byKey(const Key('playlist-back')));
+        await t.pumpAndSettle();
+        expect(stackNav.backs, backsBeforeUnknown + 1);
+        expect(stackNav.stack.value.last, const VideosRoute());
       },
     );
 
     testWidgets(
-      'saved known playlist shows current place on VideosScreen, saved unknown playlist opens PlaylistScreen, and default Open in YouTube copies URL',
+      'saved known playlist shows current place on VideosScreen, saved unknown playlist opens PlaylistRoute, and default Open in YouTube copies URL',
       (t) async {
         t.view.physicalSize = const Size(390, 844);
         t.view.devicePixelRatio = 1;
@@ -409,9 +443,38 @@ void main() {
         await PlaylistPlaceStore(store)
             .save(p.youTubePlaylistId!, 'vid00000002');
 
+        final stackNav = _StackNavigator(initial: const VideosRoute());
+        addTearDown(stackNav.stack.dispose);
+        final stackedServices = fakeServices(
+          clock: clock,
+          progress: progress,
+          nav: stackNav,
+          storage: (space) =>
+              space == videoStorageSpace ? store : FakeKeyValueStore(),
+        );
+
         await t.pumpWidget(
           MaterialApp(
-            home: VideosScreen(services: s, playlists: [p]),
+            home: ValueListenableBuilder<List<AppRoute>>(
+              valueListenable: stackNav.stack,
+              builder: (context, routes, _) {
+                final top = routes.last;
+                return switch (top) {
+                  VideosRoute() => VideosScreen(
+                    key: const ValueKey('videos-hub'),
+                    services: stackedServices,
+                    playlists: [p],
+                  ),
+                  PlaylistRoute(:final playlistId) => PlaylistScreen(
+                    key: ValueKey('playlist-$playlistId'),
+                    services: stackedServices,
+                    playlistId: playlistId,
+                    playlists: [p],
+                  ),
+                  _ => const SizedBox(),
+                };
+              },
+            ),
           ),
         );
         await t.pumpAndSettle();
@@ -424,11 +487,15 @@ void main() {
           findsOneWidget,
         );
 
-        // Saved unknown playlist is tappable and opens PlaylistScreen empty state.
+        // Saved unknown playlist is tappable and opens PlaylistRoute empty state.
         await t.tap(
           find.byKey(const Key('videos-saved-playlist-PLunknownsaved123')),
         );
         await t.pumpAndSettle();
+        expect(
+          stackNav.stack.value.last,
+          const PlaylistRoute('PLunknownsaved123'),
+        );
         expect(find.byKey(const Key('playlist-list')), findsOneWidget);
         expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);
 
@@ -606,6 +673,12 @@ void main() {
                     services: stackedServices,
                     playlists: [p],
                   ),
+                  PlaylistRoute(:final playlistId) => PlaylistScreen(
+                    key: ValueKey('playlist-$playlistId'),
+                    services: stackedServices,
+                    playlistId: playlistId,
+                    playlists: [p],
+                  ),
                   VideoRoute(:final videoId, :final playlistId) => VideoScreen(
                     key: ValueKey('video-$videoId'),
                     services: stackedServices,
@@ -631,25 +704,32 @@ void main() {
         );
         await t.pumpAndSettle();
 
-        // Tap suggested card -> PlaylistScreen.
+        // Tap suggested card -> PlaylistRoute -> PlaylistScreen.
         await t.tap(find.byKey(Key('videos-card-${p.id}')));
         await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, PlaylistRoute(p.youTubePlaylistId!));
         expect(find.byKey(const Key('playlist-list')), findsOneWidget);
 
-        // Tap Start -> VideoScreen.
+        // Tap Start -> VideoRoute -> VideoScreen.
         await t.tap(find.byKey(const Key('playlist-go')));
         await t.pumpAndSettle();
+        expect(
+          stackNav.stack.value.last,
+          VideoRoute(p.items.first.videoId, playlistId: p.youTubePlaylistId),
+        );
         expect(find.byKey(const Key('video-player')), findsOneWidget);
 
-        // Back from VideoScreen -> PlaylistScreen.
+        // Back from VideoScreen -> PlaylistRoute -> PlaylistScreen (Continue · 1 of 9).
         await t.tap(find.byKey(const Key('video-back')));
         await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, PlaylistRoute(p.youTubePlaylistId!));
         expect(find.byKey(const Key('playlist-list')), findsOneWidget);
         expect(find.text('Continue · 1 of 9'), findsOneWidget);
 
-        // Back from PlaylistScreen -> VideosScreen.
+        // Back from PlaylistScreen -> VideosRoute -> VideosScreen.
         await t.tap(find.byKey(const Key('playlist-back')));
         await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, const VideosRoute());
         expect(find.byKey(const Key('videos-list')), findsOneWidget);
 
         // Back from VideosScreen -> nav.back() called once.
@@ -661,7 +741,82 @@ void main() {
     );
 
     testWidgets(
-      'reload on VideoRoute(item3, listId): Back returns to PlaylistScreen at Continue · 3 of 9, then VideosScreen',
+      'VideoModule.screenFor routes Videos -> Playlist -> Video -> Back -> Playlist -> Back -> Videos',
+      (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+
+        final p = playlistById('spanish-playground-buena-gente')!;
+        final stackNav = _StackNavigator(initial: const VideosRoute());
+        addTearDown(stackNav.stack.dispose);
+        final stackedServices = fakeServices(
+          clock: clock,
+          progress: progress,
+          nav: stackNav,
+          storage: (space) =>
+              space == videoStorageSpace ? store : FakeKeyValueStore(),
+        );
+        const module = VideoModule();
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<List<AppRoute>>(
+              valueListenable: stackNav.stack,
+              builder: (context, routes, _) {
+                final top = routes.last;
+                return switch (top) {
+                  VideosRoute() ||
+                  PlaylistRoute() => module.screenFor(top, stackedServices)!,
+                  VideoRoute(:final videoId, :final playlistId) => VideoScreen(
+                    key: ValueKey('video-$videoId'),
+                    services: stackedServices,
+                    videoId: videoId,
+                    playlistId: playlistId,
+                    player:
+                        (
+                          id, {
+                          required captionLanguage,
+                          bool autoPlay = false,
+                        }) => FakePlayer(
+                          id,
+                          captionLanguage: captionLanguage,
+                          autoPlay: autoPlay,
+                        ),
+                  ),
+                  _ => const SizedBox(),
+                };
+              },
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+
+        await t.tap(find.byKey(Key('videos-card-${p.id}')));
+        await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, PlaylistRoute(p.youTubePlaylistId!));
+        expect(find.byKey(const Key('playlist-list')), findsOneWidget);
+        expect(find.text(p.title), findsOneWidget);
+
+        await t.tap(find.byKey(const Key('playlist-go')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('video-player')), findsOneWidget);
+
+        await t.tap(find.byKey(const Key('video-back')));
+        await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, PlaylistRoute(p.youTubePlaylistId!));
+        expect(find.byKey(const Key('playlist-list')), findsOneWidget);
+        expect(find.text('Continue · 1 of ${p.items.length}'), findsOneWidget);
+
+        await t.tap(find.byKey(const Key('playlist-back')));
+        await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, const VideosRoute());
+        expect(find.byKey(const Key('videos-list')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'reload on VideoRoute(item3, listId): Back returns to PlaylistRoute at Continue · 3 of 9, then VideosScreen',
       (t) async {
         t.view.physicalSize = const Size(390, 844);
         t.view.devicePixelRatio = 1;
@@ -690,6 +845,12 @@ void main() {
                   VideosRoute() => VideosScreen(
                     key: const ValueKey('videos-hub'),
                     services: stackedServices,
+                    playlists: [p],
+                  ),
+                  PlaylistRoute(:final playlistId) => PlaylistScreen(
+                    key: ValueKey('playlist-$playlistId'),
+                    services: stackedServices,
+                    playlistId: playlistId,
                     playlists: [p],
                   ),
                   VideoRoute(:final videoId, :final playlistId) => VideoScreen(
@@ -721,17 +882,25 @@ void main() {
         expect(PlaylistPlaceStore(store).indexFor(p), 2);
         expect(find.textContaining('3 of 9'), findsOneWidget);
 
-        // Back goes to VideosRoute (never Map/Town) and immediately shows PlaylistScreen at 3 of 9.
+        // Back steps VideoRoute -> PlaylistRoute at Continue · 3 of 9 with You are here on row 2.
         await t.tap(find.byKey(const Key('video-back')));
         await t.pumpAndSettle();
-        expect(stackNav.last, const VideosRoute());
-        expect(stackNav.backs, 0);
+        expect(stackNav.stack.value.last, PlaylistRoute(p.youTubePlaylistId!));
+        expect(stackNav.backs, 1);
         expect(find.byKey(const Key('playlist-list')), findsOneWidget);
         expect(find.text('Continue · 3 of 9'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('playlist-item-2')),
+            matching: find.textContaining(VideoWording.youAreHere),
+          ),
+          findsOneWidget,
+        );
 
         // Back from PlaylistScreen returns to VideosScreen hub.
         await t.tap(find.byKey(const Key('playlist-back')));
         await t.pumpAndSettle();
+        expect(stackNav.stack.value.last, const VideosRoute());
         expect(find.byKey(const Key('videos-list')), findsOneWidget);
       },
     );
@@ -914,6 +1083,12 @@ void main() {
                     services: stackedServices,
                     playlists: [p],
                   ),
+                  PlaylistRoute(:final playlistId) => PlaylistScreen(
+                    key: ValueKey('playlist-$playlistId'),
+                    services: stackedServices,
+                    playlistId: playlistId,
+                    playlists: [p],
+                  ),
                   VideoRoute(:final videoId, :final playlistId) => VideoScreen(
                     key: ValueKey('video-$videoId'),
                     services: stackedServices,
@@ -953,12 +1128,12 @@ void main() {
         await t.pumpAndSettle();
         expect(find.textContaining('2 of 3'), findsOneWidget);
 
-        // Back invokes nav.back() and returns to PlaylistScreen at Continue · 2 of 3.
+        // Back invokes nav.back() and returns to PlaylistRoute at Continue · 2 of 3.
         final backsBefore = stackNav.backs;
         await t.tap(find.byKey(const Key('video-back')));
         await t.pumpAndSettle();
         expect(stackNav.backs, backsBefore + 1);
-        expect(stackNav.stack.value.last, const VideosRoute());
+        expect(stackNav.stack.value.last, PlaylistRoute(p.youTubePlaylistId!));
         expect(find.byKey(const Key('playlist-list')), findsOneWidget);
         expect(find.text('Continue · 2 of 3'), findsOneWidget);
 

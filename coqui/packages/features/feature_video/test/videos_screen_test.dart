@@ -144,7 +144,7 @@ void main() {
   });
 
   testWidgets(
-    'a playlist-only link opens PlaylistScreen with Open in YouTube and does not auto-save',
+    'a playlist-only link navigates to PlaylistRoute and does not auto-save',
     (t) async {
       await show(t);
       await paste(
@@ -152,22 +152,14 @@ void main() {
         'https://www.youtube.com/playlist?list=$_fakeList',
         'videos-open',
       );
-      expect(nav.routes, isEmpty);
-      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
-      expect(find.text(VideoWording.savedPlaylist), findsOneWidget);
-      expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);
-      expect(find.byKey(const Key('playlist-open-youtube')), findsOneWidget);
+      expect(nav.routes, [const PlaylistRoute(_fakeList)]);
+      expect(find.byKey(const Key('playlist-list')), findsNothing);
       expect(store.values['saved'], isNull);
-
-      await t.tap(find.byKey(const Key('playlist-save')));
-      await t.pumpAndSettle();
-      expect(store.values['saved'], contains(_fakeList));
-      expect(store.values['saved'], contains('"kind":"playlist"'));
     },
   );
 
   testWidgets(
-    'a playlist link the registry knows opens PlaylistScreen first, then its first video',
+    'a playlist link the registry knows navigates to PlaylistRoute with its canonical id',
     (t) async {
       final p = _list('known', listId: _fakeList);
       await show(t, playlists: [p]);
@@ -176,16 +168,8 @@ void main() {
         'https://www.youtube.com/playlist?list=$_fakeList',
         'videos-open',
       );
-      expect(nav.routes, isEmpty);
-      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
-      expect(find.text('Title known'), findsOneWidget);
-
-      await t.tap(find.byKey(const Key('playlist-go')));
-      await t.pump();
-      expect(
-        nav.last,
-        VideoRoute(p.items.first.videoId, playlistId: _fakeList),
-      );
+      expect(nav.routes, [const PlaylistRoute(_fakeList)]);
+      expect(find.byKey(const Key('playlist-list')), findsNothing);
     },
   );
 
@@ -260,34 +244,27 @@ void main() {
     expect(find.text('Attribution aye'), findsOneWidget);
   });
 
-  testWidgets(
-    'a card opens PlaylistScreen first, then its first video with the playlist id',
-    (t) async {
-      final p = _list('aye');
-      await show(t, playlists: [p]);
-      await t.tap(find.byKey(const Key('videos-card-aye')));
-      await t.pumpAndSettle();
-      expect(nav.routes, isEmpty);
-      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
-
-      await t.tap(find.byKey(const Key('playlist-go')));
-      await t.pump();
-      expect(nav.last, VideoRoute(p.items.first.videoId, playlistId: 'aye'));
-    },
-  );
+  testWidgets('a card navigates to PlaylistRoute with the playlist id', (
+    t,
+  ) async {
+    final p = _list('aye');
+    await show(t, playlists: [p]);
+    await t.tap(find.byKey(const Key('videos-card-aye')));
+    await t.pumpAndSettle();
+    expect(nav.routes, [const PlaylistRoute('aye')]);
+    expect(find.byKey(const Key('playlist-list')), findsNothing);
+  });
 
   testWidgets(
-    'a playlist with no videos opens PlaylistScreen with Open in YouTube fallback',
+    'a playlist with no videos shows empty note and navigates to PlaylistRoute',
     (t) async {
       await show(t, playlists: [_list('none', items: const [])]);
       expect(find.byKey(const Key('videos-empty-none')), findsOneWidget);
       expect(find.text(VideoWording.noVideosYet), findsOneWidget);
       await t.tap(find.byKey(const Key('videos-card-none')));
       await t.pumpAndSettle();
-      expect(nav.routes, isEmpty);
-      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
-      expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);
-      expect(find.byKey(const Key('playlist-open-youtube')), findsOneWidget);
+      expect(nav.routes, [const PlaylistRoute('none')]);
+      expect(find.byKey(const Key('playlist-list')), findsNothing);
     },
   );
 
@@ -525,7 +502,7 @@ void main() {
   );
 
   testWidgets(
-    'saved known playlist shows its title and opens PlaylistScreen, then first video',
+    'saved known playlist shows its title and navigates to PlaylistRoute',
     (t) async {
       final p = _list('known', listId: _fakeList);
       await VideoShelf(store).save(SavedKind.playlist, _fakeList, 1);
@@ -546,15 +523,8 @@ void main() {
 
       await t.tap(rowFinder);
       await t.pumpAndSettle();
-      expect(nav.routes, isEmpty);
-      expect(find.byKey(const Key('playlist-list')), findsOneWidget);
-
-      await t.tap(find.byKey(const Key('playlist-go')));
-      await t.pump();
-      expect(
-        nav.last,
-        VideoRoute(p.items.first.videoId, playlistId: _fakeList),
-      );
+      expect(nav.routes, [const PlaylistRoute(_fakeList)]);
+      expect(find.byKey(const Key('playlist-list')), findsNothing);
     },
   );
 

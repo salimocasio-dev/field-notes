@@ -1,5 +1,5 @@
 /// The Videos hub: paste a link, videos suggested for the learner's level, and
-/// the saved shelf. No player here; a tap opens [VideoRoute].
+/// the saved shelf. No player here; a tap opens [PlaylistRoute] or [VideoRoute].
 library;
 
 import 'dart:async';
@@ -10,12 +10,12 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/learner.dart';
 import 'package:feature_video/src/playlist_place.dart';
-import 'package:feature_video/src/playlist_screen.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcript_scorer.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/video_feed.dart';
 import 'package:feature_video/src/video_shelf.dart';
+import 'package:feature_video/src/video_store_changes.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_urls.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,8 +62,8 @@ class _VideosScreenState extends State<VideosScreen> {
   late final VideoShelf _shelf;
   late final TranscriptStore _transcripts;
   late final PlaylistPlaceStore _places;
+  StreamSubscription<void>? _storeSub;
   List<SavedItem> _saved = const [];
-  String? _openPlaylistId;
   String? _line;
   bool _linkHasText = false;
   final Map<String, double> _percents = {};
@@ -80,10 +80,9 @@ class _VideosScreenState extends State<VideosScreen> {
     _transcripts = TranscriptStore(store);
     _places = PlaylistPlaceStore(store);
     _saved = _shelf.read();
-    final ret = takePlaylistNavReturn(_s.nav);
-    if (ret != null) {
-      _openPlaylistId = ret.playlistId;
-    }
+    _storeSub = videoStoreChanges(store).listen((_) {
+      if (mounted) setState(() => _saved = _shelf.read());
+    });
     _lastLink = _link.text;
     _link.addListener(() {
       final changed = _link.text != _lastLink;
@@ -103,6 +102,7 @@ class _VideosScreenState extends State<VideosScreen> {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_storeSub?.cancel());
     _link.dispose();
     super.dispose();
   }
@@ -190,10 +190,10 @@ class _VideosScreenState extends State<VideosScreen> {
       _s.nav.go(VideoRoute(id, playlistId: playlistId));
 
   void _openPlaylist(String playlistId) {
-    setState(() {
-      _openPlaylistId = playlistId;
-      _line = null;
-    });
+    if (_line != null) {
+      setState(() => _line = null);
+    }
+    _s.nav.go(PlaylistRoute(playlistId));
   }
 
   void _open() {
@@ -201,7 +201,6 @@ class _VideosScreenState extends State<VideosScreen> {
     final video = youTubeVideoId(text);
     final list = youTubePlaylistId(text);
     if (video != null) {
-      clearPlaylistNavReturn(_s.nav);
       _openVideo(video, playlistId: list);
       return;
     }
@@ -226,32 +225,6 @@ class _VideosScreenState extends State<VideosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final openPlaylistId = _openPlaylistId;
-    if (openPlaylistId != null) {
-      return PlaylistScreen(
-        services: _s,
-        playlistId: openPlaylistId,
-        playlists: widget.playlists,
-        enablePending: widget.enablePending,
-        personalUseTranscripts: widget.personalUseTranscripts,
-        openExternalUrl: widget.openExternalUrl ?? _s.openExternalUrl,
-        onBack: () {
-          clearPlaylistNavReturn(_s.nav);
-          setState(() {
-            _openPlaylistId = null;
-            _saved = _shelf.read();
-          });
-        },
-        onOpenVideo: (videoId, canonicalPlaylistId) {
-          markPlaylistNavReturn(
-            _s.nav,
-            playlistId: canonicalPlaylistId,
-            openedFromHub: true,
-          );
-          _openVideo(videoId, playlistId: canonicalPlaylistId);
-        },
-      );
-    }
     final ranked = rankFeed([
       for (final p in _enabled)
         FeedEntry(playlist: p, knownPercent: _percents[p.id]),
@@ -550,10 +523,7 @@ class _VideosScreenState extends State<VideosScreen> {
             child: Pressable(
               key: Key('videos-saved-${i.kind.name}-${i.id}'),
               onPressed: video
-                  ? () {
-                      clearPlaylistNavReturn(_s.nav);
-                      _openVideo(i.id);
-                    }
+                  ? () => _openVideo(i.id)
                   : () => _openPlaylist(p?.youTubePlaylistId ?? p?.id ?? i.id),
               semanticLabel: placeText != null ? '$label, $placeText' : label,
               builder: (context, _) => ConstrainedBox(

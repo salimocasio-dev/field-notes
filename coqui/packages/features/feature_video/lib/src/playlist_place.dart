@@ -1,5 +1,4 @@
-/// Persisted playlist position ("place") and session return handoff between
-/// [VideosScreen] / [PlaylistScreen] and [VideoScreen].
+/// Persisted playlist position ("place") store for `feature_video`.
 library;
 
 import 'dart:convert';
@@ -74,48 +73,4 @@ class PlaylistPlaceStore {
     if (videoId == null) return -1;
     return playlist.indexOf(videoId);
   }
-}
-
-/// Session handoff recorded when stepping between [PlaylistScreen] and
-/// [VideoScreen] so Back returns to the playlist screen first.
-class PlaylistNavReturn {
-  const PlaylistNavReturn({
-    required this.playlistId,
-    required this.openedFromHub,
-  });
-
-  final String playlistId;
-  final bool openedFromHub;
-}
-
-final Expando<PlaylistNavReturn> _navReturns = Expando<PlaylistNavReturn>(
-  'playlistNavReturn',
-);
-
-/// Records that [nav] should show [playlistId] in [PlaylistScreen] next time
-/// [VideosScreen] mounts or resumes.
-void markPlaylistNavReturn(
-  AppNavigator nav, {
-  required String playlistId,
-  required bool openedFromHub,
-}) {
-  _navReturns[nav] = PlaylistNavReturn(
-    playlistId: playlistId,
-    openedFromHub: openedFromHub,
-  );
-}
-
-/// Reads the current [PlaylistNavReturn] for [nav] without clearing it.
-PlaylistNavReturn? peekPlaylistNavReturn(AppNavigator nav) => _navReturns[nav];
-
-/// Reads and clears the current [PlaylistNavReturn] for [nav].
-PlaylistNavReturn? takePlaylistNavReturn(AppNavigator nav) {
-  final value = _navReturns[nav];
-  _navReturns[nav] = null;
-  return value;
-}
-
-/// Clears any pending [PlaylistNavReturn] for [nav].
-void clearPlaylistNavReturn(AppNavigator nav) {
-  _navReturns[nav] = null;
 }

@@ -1,5 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_video/src/playlist_screen.dart';
+import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/auto_transcript.dart';
 import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
@@ -9,8 +11,10 @@ import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/videos_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// feature_video's module: no tab; it answers [VideoRoute] with the video screen
-/// and [VideosRoute] with the Videos hub.
+/// feature_video's module: no tab; it answers [VideoRoute] with the video
+/// screen, [PlaylistRoute] with the playlist screen (falling back to the
+/// Videos hub for unrecognized non-YouTube ids), and [VideosRoute] with the
+/// Videos hub.
 class VideoModule implements FeatureModule {
   const VideoModule({
     this.captionProxyUrl = kCaptionProxyUrl,
@@ -48,15 +52,27 @@ class VideoModule implements FeatureModule {
     );
   }
 
+  VideosScreen _videosScreen(Services s) => VideosScreen(
+    key: const ValueKey('videos'),
+    services: s,
+    loadTranscript: loadBundledTranscript,
+    personalUseTranscripts: personalUseTranscripts,
+    openExternalUrl: s.openExternalUrl,
+  );
+
   @override
   Widget? screenFor(AppRoute route, Services s) => switch (route) {
-    VideosRoute() => VideosScreen(
-      key: const ValueKey('videos'),
-      services: s,
-      loadTranscript: loadBundledTranscript,
-      personalUseTranscripts: personalUseTranscripts,
-      openExternalUrl: s.openExternalUrl,
-    ),
+    VideosRoute() => _videosScreen(s),
+    PlaylistRoute(:final playlistId) =>
+      playlistFor(playlistId) != null || isYouTubePlaylistId(playlistId)
+          ? PlaylistScreen(
+              key: ValueKey('playlist:$playlistId'),
+              services: s,
+              playlistId: playlistId,
+              personalUseTranscripts: personalUseTranscripts,
+              openExternalUrl: s.openExternalUrl,
+            )
+          : _videosScreen(s),
     VideoRoute(:final videoId, :final playlistId) => () {
       final provider = _captionProvider(s);
       return VideoScreen(

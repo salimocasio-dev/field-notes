@@ -42,7 +42,6 @@ class _PlaylistHandoff {
     required this.autoPlay,
     required this.loop,
     required this.queueOpen,
-    required this.openedFromHub,
   });
 
   final String videoId;
@@ -51,7 +50,6 @@ class _PlaylistHandoff {
   final bool autoPlay;
   final bool loop;
   final bool queueOpen;
-  final bool openedFromHub;
 }
 
 final Expando<_PlaylistHandoff> _playlistHandoffs = Expando<_PlaylistHandoff>(
@@ -124,7 +122,6 @@ class _VideoScreenState extends State<VideoScreen> {
   late String _videoId;
   Playlist? _playlist;
   bool _queueOpen = false;
-  bool _openedFromHub = false;
   int _playerAttempt = 0;
   final GlobalKey _playerKey = GlobalKey();
   final GlobalKey _transcriptKey = GlobalKey();
@@ -185,19 +182,9 @@ class _VideoScreenState extends State<VideoScreen> {
     }
     _syncSaved();
     final handoff = _takeHandoff();
-    final navReturn = peekPlaylistNavReturn(_s.nav);
     if (handoff != null) {
       _loop = handoff.loop;
       _queueOpen = handoff.queueOpen;
-      _openedFromHub = handoff.openedFromHub;
-    } else {
-      _openedFromHub =
-          navReturn != null &&
-          navReturn.openedFromHub &&
-          _playlist != null &&
-          (navReturn.playlistId == _playlistSaveId ||
-              navReturn.playlistId == _playlist!.id ||
-              navReturn.playlistId == widget.playlistId);
     }
     final initialRate = handoff?.rate ?? 1;
     final autoPlay = handoff?.autoPlay ?? false;
@@ -404,28 +391,11 @@ class _VideoScreenState extends State<VideoScreen> {
       autoPlay: true,
       loop: _loop,
       queueOpen: _queueOpen,
-      openedFromHub: _openedFromHub,
     );
     _s.nav.go(VideoRoute(nextId, playlistId: listId));
   }
 
-  void _goBack() {
-    if (_playlist != null) {
-      final listId = _playlistSaveId!;
-      markPlaylistNavReturn(
-        _s.nav,
-        playlistId: listId,
-        openedFromHub: _openedFromHub,
-      );
-      if (_openedFromHub) {
-        _s.nav.back();
-      } else {
-        _s.nav.go(const VideosRoute());
-      }
-      return;
-    }
-    _s.nav.back();
-  }
+  void _goBack() => _s.nav.back();
 
   void _retryPlayer() {
     _wasPlayingBeforeWord = false;

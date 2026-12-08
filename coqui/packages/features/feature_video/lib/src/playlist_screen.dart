@@ -12,6 +12,7 @@ import 'package:feature_video/src/playlist_place.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/video_shelf.dart';
+import 'package:feature_video/src/video_store_changes.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_urls.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,8 +22,6 @@ class PlaylistScreen extends StatefulWidget {
     super.key,
     required this.services,
     required this.playlistId,
-    required this.onBack,
-    required this.onOpenVideo,
     this.playlists,
     this.enablePending = kEnablePendingPermissionPlaylists,
     this.personalUseTranscripts = kPersonalUseTranscripts,
@@ -31,8 +30,6 @@ class PlaylistScreen extends StatefulWidget {
 
   final Services services;
   final String playlistId;
-  final VoidCallback onBack;
-  final void Function(String videoId, String canonicalPlaylistId) onOpenVideo;
   final List<Playlist>? playlists;
   final bool enablePending;
   final bool personalUseTranscripts;
@@ -43,9 +40,10 @@ class PlaylistScreen extends StatefulWidget {
 }
 
 class _PlaylistScreenState extends State<PlaylistScreen> {
-  late final VideoShelf _shelf;
-  late final TranscriptStore _transcripts;
-  late final PlaylistPlaceStore _places;
+  late VideoShelf _shelf;
+  late TranscriptStore _transcripts;
+  late PlaylistPlaceStore _places;
+  StreamSubscription<void>? _storeSub;
   Playlist? _playlist;
   bool _saved = false;
   bool _saving = false;
@@ -62,6 +60,9 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     _shelf = VideoShelf(store);
     _transcripts = TranscriptStore(store);
     _places = PlaylistPlaceStore(store);
+    _storeSub = videoStoreChanges(store).listen((_) {
+      if (mounted) setState(_syncSaved);
+    });
     _playlist = _resolve();
     _syncSaved();
   }
@@ -69,13 +70,30 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   @override
   void didUpdateWidget(PlaylistScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.playlistId != widget.playlistId ||
+    if (oldWidget.services != widget.services) {
+      unawaited(_storeSub?.cancel());
+      final store = _s.storage(videoStorageSpace);
+      _shelf = VideoShelf(store);
+      _transcripts = TranscriptStore(store);
+      _places = PlaylistPlaceStore(store);
+      _storeSub = videoStoreChanges(store).listen((_) {
+        if (mounted) setState(_syncSaved);
+      });
+    }
+    if (oldWidget.services != widget.services ||
+        oldWidget.playlistId != widget.playlistId ||
         oldWidget.playlists != widget.playlists ||
         oldWidget.enablePending != widget.enablePending) {
       _playlist = _resolve();
       _status = null;
       _syncSaved();
     }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_storeSub?.cancel());
+    super.dispose();
   }
 
   Playlist? _resolve() => playlistFor(
@@ -136,7 +154,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     unawaited(
       _places.save(canonical, item.videoId, alternateId: _playlist?.id),
     );
-    widget.onOpenVideo(item.videoId, canonical);
+    _s.nav.go(VideoRoute(item.videoId, playlistId: canonical));
   }
 
   Future<void> _openInYouTube() async {
@@ -287,7 +305,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
             Pressable(
               key: const Key('playlist-back'),
               disc: true,
-              onPressed: widget.onBack,
+              onPressed: _s.nav.back,
               semanticLabel: VideoWording.backToVideos,
               builder: (context, _) => const SizedBox(
                 width: NocheSize.touch,

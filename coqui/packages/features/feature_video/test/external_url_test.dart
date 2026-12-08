@@ -6,7 +6,6 @@ import 'package:feature_video/src/player.dart';
 import 'package:feature_video/src/playlist_screen.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/video_screen.dart';
-import 'package:feature_video/src/videos_screen.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_urls.dart';
 import 'package:flutter/services.dart';
@@ -165,8 +164,6 @@ void main() {
                 services: s,
                 playlistId: 'empty-pl',
                 playlists: [_emptyPlaylist()],
-                onBack: () {},
-                onOpenVideo: (_, _) {},
               ),
             ),
           );
@@ -193,22 +190,15 @@ void main() {
             return true;
           });
 
-          final hub =
-              const VideoModule().screenFor(const VideosRoute(), s)!
-                  as VideosScreen;
-          await t.pumpWidget(
-            MaterialApp(
-              home: VideosScreen(
-                services: s,
-                playlists: [_emptyPlaylist()],
-                openExternalUrl: hub.openExternalUrl,
-              ),
-            ),
-          );
+          final screen =
+              const VideoModule().screenFor(
+                    const PlaylistRoute('PLemptyTestList123'),
+                    s,
+                  )!
+                  as PlaylistScreen;
+          await t.pumpWidget(MaterialApp(home: screen));
           await t.pumpAndSettle();
 
-          await t.tap(find.byKey(const Key('videos-card-empty-pl')));
-          await t.pumpAndSettle();
           await t.tap(find.byKey(const Key('playlist-open-youtube')));
           await t.pumpAndSettle();
 
@@ -239,8 +229,6 @@ void main() {
                   services: s,
                   playlistId: 'empty-pl',
                   playlists: [_emptyPlaylist()],
-                  onBack: () {},
-                  onOpenVideo: (_, _) {},
                 ),
               ),
             );
@@ -282,8 +270,6 @@ void main() {
                   widgetCalls.add(uri);
                   return true;
                 },
-                onBack: () {},
-                onOpenVideo: (_, _) {},
               ),
             ),
           );
