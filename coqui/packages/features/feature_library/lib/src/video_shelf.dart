@@ -10,7 +10,15 @@ String? youTubeThumbnailUrl(String? videoId) =>
     : null;
 
 /// Kind of item rendered on the Library Videos shelf.
-enum LibraryVideoKind { video, playlist }
+enum LibraryVideoKind {
+  video,
+  playlist;
+
+  static LibraryVideoKind fromContract(VideoShelfKind kind) => switch (kind) {
+    VideoShelfKind.video => LibraryVideoKind.video,
+    VideoShelfKind.playlist => LibraryVideoKind.playlist,
+  };
+}
 
 /// Display model for one card on the Library Videos shelf.
 @immutable
@@ -32,6 +40,25 @@ class LibraryVideoCard {
     this.accent,
     this.suggested = false,
   });
+
+  factory LibraryVideoCard.fromContract(VideoShelfCard card) =>
+      LibraryVideoCard(
+        id: card.id,
+        kind: LibraryVideoKind.fromContract(card.kind),
+        title: card.title,
+        thumbnailVideoId: card.thumbnailVideoId,
+        openVideoId: card.openVideoId,
+        playlistId: card.playlistId,
+        durationSeconds: card.durationSeconds,
+        watchedSeconds: card.watchedSeconds,
+        totalMinutes: card.totalMinutes,
+        watchedMinutes: card.watchedMinutes,
+        videoCount: card.videoCount,
+        watchedCount: card.watchedCount,
+        cefrLevel: card.cefrLevel,
+        accent: card.accent,
+        suggested: card.suggested,
+      );
 
   final String id;
   final LibraryVideoKind kind;
@@ -106,6 +133,18 @@ class LibraryVideoCard {
 @immutable
 class LibraryVideoShelfData {
   const LibraryVideoShelfData({required this.cards, required this.hasSaved});
+
+  factory LibraryVideoShelfData.fromContract(VideoShelfData data) {
+    if (data.cards.isEmpty && !data.hasSaved) {
+      return LibraryVideoShelfData.empty;
+    }
+    return LibraryVideoShelfData(
+      cards: List<LibraryVideoCard>.unmodifiable(
+        data.cards.map(LibraryVideoCard.fromContract),
+      ),
+      hasSaved: data.hasSaved,
+    );
+  }
 
   /// Empty Videos shelf shown when no saved videos or suggested playlists exist.
   static const LibraryVideoShelfData empty = LibraryVideoShelfData(
