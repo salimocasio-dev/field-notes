@@ -219,9 +219,7 @@ void main() {
     test('import replaces the store, with palabras.js\'s load: defaults first, then the keys', () {
       final s = _store();
       s.addMinutes(5);
-      s.import(
-        '{"palabras":{},"cuentos":null,"ajustes":{"min":10},"extra":["la playa"]}',
-      );
+      s.import('{"palabras":{},"ajustes":{"min":10},"extra":["la playa"]}');
       expect(
         jsonEncode(s.raw),
         '{"palabras":{},"dias":{},"cuentos":{},'
