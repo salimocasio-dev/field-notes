@@ -55,7 +55,8 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | coqui_platform | Flutter | contracts, plugins | - |
 | coqui_pixel | pure Dart | contracts | - |
 | coqui_scenes | Flutter | pixel, contracts, ui | coqui_testing |
-| coqui_ui | Flutter | contracts, Flutter | - |
+| coqui_ui | Flutter | Flutter only | - |
+| coqui_wiring | Flutter | contracts, ui | - |
 | coqui_testing | Flutter | contracts, ui | - |
 | coqui_world | pure Dart | contracts | coqui_progress |
 | feature_map | Flutter | contracts, ui, pixel | coqui_testing |
@@ -74,7 +75,7 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 
 `coqui_progress` is a dev-only dependency of `coqui_world` (tests and `tool/` only, never `lib/`), matching `coqui_testing`'s dev-only rule.
 
-The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only" and is now "contracts, Flutter": page 12, section 3 needs the contracts, and contracts depends on nothing. `coqui_testing` is a dev dependency of the seven features, coqui_scenes and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`. `coqui_story_checks` was added in #65 to hold every scene's play-every-path and sheet-rules checks so scene ports do not hold `lane:feature_story`; no other package (including `app`) may depend on it.
+The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only", then "contracts, Flutter" for page 12, section 3; it is "Flutter only" again: coqui_ui depends on no Coquí package, and `coqui_wiring` (contracts, ui) depends on `coqui_ui`. `coqui_testing` is a dev dependency of the seven features, coqui_scenes and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`. `coqui_story_checks` was added in #65 to hold every scene's play-every-path and sheet-rules checks so scene ports do not hold `lane:feature_story`; no other package (including `app`) may depend on it.
 
 ## The boundary rules
 
