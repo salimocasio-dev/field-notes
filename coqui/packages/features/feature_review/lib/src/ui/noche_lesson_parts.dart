@@ -25,8 +25,8 @@ const double nocheBadgeInset = 8.0;
 const double nocheBadgeRing = 2.0;
 
 /// 48x48 close button on the Noche lesson frame.
-class NocheLessonCloseButton extends StatelessWidget {
-  const NocheLessonCloseButton({super.key, required this.onPressed});
+class LocalNocheLessonCloseButton extends StatelessWidget {
+  const LocalNocheLessonCloseButton({super.key, required this.onPressed});
 
   final VoidCallback? onPressed;
 
@@ -78,8 +78,8 @@ class _MutedSlashPainter extends CustomPainter {
 }
 
 /// 48x48 sound toggle button on the Noche lesson frame.
-class NocheLessonSoundButton extends StatelessWidget {
-  const NocheLessonSoundButton({
+class LocalNocheLessonSoundButton extends StatelessWidget {
+  const LocalNocheLessonSoundButton({
     super.key,
     required this.onPressed,
     this.muted = false,
@@ -119,8 +119,8 @@ class NocheLessonSoundButton extends StatelessWidget {
 }
 
 /// Full-screen Noche lesson frame on [NocheColors.lessonGround].
-class NocheLessonFrame extends StatelessWidget {
-  const NocheLessonFrame({
+class LocalNocheLessonFrame extends StatelessWidget {
+  const LocalNocheLessonFrame({
     super.key,
     this.onClose,
     this.showClose = true,
@@ -179,7 +179,7 @@ class NocheLessonFrame extends StatelessWidget {
       children: [
         Flexible(child: _captionText()),
         const SizedBox(width: 8),
-        NocheSmallLevelBars(playing: speaking),
+        LocalNocheSmallLevelBars(playing: speaking),
       ],
     );
   }
@@ -209,7 +209,7 @@ class NocheLessonFrame extends StatelessWidget {
             maintainSize: true,
             maintainAnimation: true,
             maintainState: true,
-            child: NocheLessonCloseButton(
+            child: LocalNocheLessonCloseButton(
               key: const Key('review-close-button'),
               onPressed: onClose,
             ),
@@ -223,7 +223,10 @@ class NocheLessonFrame extends StatelessWidget {
                 maintainSize: true,
                 maintainAnimation: true,
                 maintainState: true,
-                child: NocheLessonSoundButton(onPressed: onSound, muted: muted),
+                child: LocalNocheLessonSoundButton(
+                  onPressed: onSound,
+                  muted: muted,
+                ),
               ),
         ],
       ),
@@ -388,8 +391,8 @@ class NocheLessonFrame extends StatelessWidget {
 }
 
 /// Progress dashes for Repaso with per-item outcome marks (no red).
-class NocheReviewDashes extends StatelessWidget {
-  const NocheReviewDashes({
+class LocalNocheReviewDashes extends StatelessWidget {
+  const LocalNocheReviewDashes({
     super.key,
     required this.segments,
     this.done = 0,
@@ -601,8 +604,8 @@ class _NocheReviewDashState extends State<_NocheReviewDash>
 }
 
 /// 28x28 green check badge with a white ring.
-class NocheCheckBadge extends StatelessWidget {
-  const NocheCheckBadge({super.key});
+class LocalNocheCheckBadge extends StatelessWidget {
+  const LocalNocheCheckBadge({super.key});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -626,8 +629,8 @@ class NocheCheckBadge extends StatelessWidget {
 }
 
 /// 28x28 calm wrong badge: panel fill with white outline (never red).
-class NocheWrongBadge extends StatelessWidget {
-  const NocheWrongBadge({super.key});
+class LocalNocheWrongBadge extends StatelessWidget {
+  const LocalNocheWrongBadge({super.key});
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -653,8 +656,8 @@ class NocheWrongBadge extends StatelessWidget {
 }
 
 /// 22x22 pair-number badge for Parejas.
-class NocheNumberBadge extends StatelessWidget {
-  const NocheNumberBadge({super.key, required this.number});
+class LocalNocheNumberBadge extends StatelessWidget {
+  const LocalNocheNumberBadge({super.key, required this.number});
 
   static const double size = 22;
   final int number;
@@ -683,8 +686,8 @@ class NocheNumberBadge extends StatelessWidget {
 }
 
 /// 44x44 pointing-hand disc indicating the right option to touch.
-class NocheTouchSign extends StatefulWidget {
-  const NocheTouchSign({super.key, this.still = false});
+class LocalNocheTouchSign extends StatefulWidget {
+  const LocalNocheTouchSign({super.key, this.still = false});
 
   static const double size = 44;
   static const double pictureInset = 12;
@@ -693,7 +696,7 @@ class NocheTouchSign extends StatefulWidget {
   final bool still;
 
   @override
-  State<NocheTouchSign> createState() => _NocheTouchSignState();
+  State<LocalNocheTouchSign> createState() => _NocheTouchSignState();
 }
 
 const _nocheTouchAppIcon = NocheIconData([
@@ -709,7 +712,7 @@ const _nocheTouchAppIcon = NocheIconData([
   ),
 ], strokeWidth: 0);
 
-class _NocheTouchSignState extends State<NocheTouchSign>
+class _NocheTouchSignState extends State<LocalNocheTouchSign>
     with SingleTickerProviderStateMixin {
   late final AnimationController _a = AnimationController(
     vsync: this,
@@ -725,7 +728,7 @@ class _NocheTouchSignState extends State<NocheTouchSign>
   }
 
   @override
-  void didUpdateWidget(NocheTouchSign old) {
+  void didUpdateWidget(LocalNocheTouchSign old) {
     super.didUpdateWidget(old);
     _sync();
   }
@@ -758,13 +761,14 @@ class _NocheTouchSignState extends State<NocheTouchSign>
               0,
               _still
                   ? 0
-                  : -NocheTouchSign.bounce * motion.travel.transform(_a.value),
+                  : -LocalNocheTouchSign.bounce *
+                        motion.travel.transform(_a.value),
             ),
             child: child,
           ),
           child: Container(
-            width: NocheTouchSign.size,
-            height: NocheTouchSign.size,
+            width: LocalNocheTouchSign.size,
+            height: LocalNocheTouchSign.size,
             alignment: AlignmentDirectional.center,
             decoration: const BoxDecoration(
               shape: BoxShape.circle,
@@ -792,8 +796,8 @@ class _NocheTouchSignState extends State<NocheTouchSign>
 
 /// Noche picture choice frame (green right, white outline + calm wrong badge on
 /// wrong and never red, plain white outline on selected).
-class NochePictureChoice extends StatefulWidget {
-  const NochePictureChoice({
+class LocalNochePictureChoice extends StatefulWidget {
+  const LocalNochePictureChoice({
     super.key,
     required this.child,
     this.ring = ChoiceRing.none,
@@ -815,10 +819,10 @@ class NochePictureChoice extends StatefulWidget {
   final String? semanticLabel;
 
   @override
-  State<NochePictureChoice> createState() => _NochePictureChoiceState();
+  State<LocalNochePictureChoice> createState() => _NochePictureChoiceState();
 }
 
-class _NochePictureChoiceState extends State<NochePictureChoice>
+class _NochePictureChoiceState extends State<LocalNochePictureChoice>
     with TickerProviderStateMixin {
   late final AnimationController _ringCtrl = AnimationController(
     vsync: this,
@@ -852,7 +856,7 @@ class _NochePictureChoiceState extends State<NochePictureChoice>
   }
 
   @override
-  void didUpdateWidget(NochePictureChoice oldWidget) {
+  void didUpdateWidget(LocalNochePictureChoice oldWidget) {
     super.didUpdateWidget(oldWidget);
     final motion = NocheMotion.of(context);
     if (widget.ring != oldWidget.ring) {
@@ -1000,13 +1004,13 @@ class _NochePictureChoiceState extends State<NochePictureChoice>
           PositionedDirectional(
             end: nocheBadgeInset,
             top: nocheBadgeInset,
-            child: _animatedBadge(motion, const NocheCheckBadge()),
+            child: _animatedBadge(motion, const LocalNocheCheckBadge()),
           )
         else if (showCross)
           PositionedDirectional(
             end: nocheBadgeInset,
             top: nocheBadgeInset,
-            child: _animatedBadge(motion, const NocheWrongBadge()),
+            child: _animatedBadge(motion, const LocalNocheWrongBadge()),
           ),
       ],
     );
@@ -1268,19 +1272,19 @@ class _NocheTileFaceState extends State<_NocheTileFace>
           PositionedDirectional(
             end: -6,
             top: -10,
-            child: _animatedBadge(motion, const NocheCheckBadge()),
+            child: _animatedBadge(motion, const LocalNocheCheckBadge()),
           ),
         if (showCross)
           PositionedDirectional(
             end: -6,
             top: -10,
-            child: _animatedBadge(motion, const NocheWrongBadge()),
+            child: _animatedBadge(motion, const LocalNocheWrongBadge()),
           ),
         if (widget.number != null)
           PositionedDirectional(
             end: (widget.check || showCross) ? 28 : -4,
             top: (widget.check || showCross) ? -7 : -8,
-            child: NocheNumberBadge(number: widget.number!),
+            child: LocalNocheNumberBadge(number: widget.number!),
           ),
         if (widget.sign)
           PositionedDirectional(
@@ -1288,7 +1292,7 @@ class _NocheTileFaceState extends State<_NocheTileFace>
             top: 0,
             bottom: 0,
             child: IgnorePointer(
-              child: Center(child: NocheTouchSign(still: calm)),
+              child: Center(child: LocalNocheTouchSign(still: calm)),
             ),
           ),
       ],
@@ -1297,8 +1301,8 @@ class _NocheTileFaceState extends State<_NocheTileFace>
 }
 
 /// Noche word tile (56 min height, radius 16, calm feedback without shaking or red).
-class NocheWordTile extends StatelessWidget {
-  const NocheWordTile({
+class LocalNocheWordTile extends StatelessWidget {
+  const LocalNocheWordTile({
     super.key,
     required this.word,
     this.onTap,
@@ -1326,7 +1330,7 @@ class NocheWordTile extends StatelessWidget {
   final int? number;
   final bool sign;
 
-  /// Reserve trailing padding for [NocheTouchSign] even when [sign] is false and [onSpeaker] is null, so
+  /// Reserve trailing padding for [LocalNocheTouchSign] even when [sign] is false and [onSpeaker] is null, so
   /// speakerless tiles never re-wrap or change height when the pointing hand appears.
   final bool reserveSignRoom;
 
@@ -1417,8 +1421,8 @@ class _NocheSpeakerButton extends StatelessWidget {
 }
 
 /// Noche speaker tile for Parejas.
-class NocheSpeakerTile extends StatelessWidget {
-  const NocheSpeakerTile({
+class LocalNocheSpeakerTile extends StatelessWidget {
+  const LocalNocheSpeakerTile({
     super.key,
     required this.onTap,
     this.label = 'Play',
@@ -1467,8 +1471,8 @@ class NocheSpeakerTile extends StatelessWidget {
 }
 
 /// Noche tile tray for the word bank or answer line in Arma la frase.
-class NocheTileTray extends StatelessWidget {
-  const NocheTileTray({
+class LocalNocheTileTray extends StatelessWidget {
+  const LocalNocheTileTray({
     super.key,
     required this.children,
     this.line = false,
@@ -1514,8 +1518,8 @@ class NocheTileTray extends StatelessWidget {
 }
 
 /// Noche streak chip ("N in a row").
-class NocheStreakChip extends StatelessWidget {
-  const NocheStreakChip({
+class LocalNocheStreakChip extends StatelessWidget {
+  const LocalNocheStreakChip({
     super.key,
     required this.count,
     this.from = 3,
@@ -1582,8 +1586,8 @@ class NocheStreakChip extends StatelessWidget {
 
 /// Noche 64px round speaker button with listening pulse ring and replay arrow
 /// spin (`settle`, `enter`, 1 counter-clockwise turn on replay).
-class NocheRoundSpeaker extends StatefulWidget {
-  const NocheRoundSpeaker({
+class LocalNocheRoundSpeaker extends StatefulWidget {
+  const LocalNocheRoundSpeaker({
     super.key,
     required this.onTap,
     this.playing = false,
@@ -1602,10 +1606,10 @@ class NocheRoundSpeaker extends StatefulWidget {
   final String label;
 
   @override
-  State<NocheRoundSpeaker> createState() => _NocheRoundSpeakerState();
+  State<LocalNocheRoundSpeaker> createState() => _NocheRoundSpeakerState();
 }
 
-class _NocheRoundSpeakerState extends State<NocheRoundSpeaker>
+class _NocheRoundSpeakerState extends State<LocalNocheRoundSpeaker>
     with TickerProviderStateMixin {
   late final AnimationController _a = AnimationController(
     vsync: this,
@@ -1622,7 +1626,7 @@ class _NocheRoundSpeakerState extends State<NocheRoundSpeaker>
   }
 
   @override
-  void didUpdateWidget(NocheRoundSpeaker old) {
+  void didUpdateWidget(LocalNocheRoundSpeaker old) {
     super.didUpdateWidget(old);
     _sync();
     if (widget.replayCount != old.replayCount &&
@@ -1656,7 +1660,7 @@ class _NocheRoundSpeakerState extends State<NocheRoundSpeaker>
   @override
   Widget build(BuildContext context) {
     final motion = NocheMotion.of(context);
-    const box = NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse;
+    const box = LocalNocheRoundSpeaker.size + 2 * LocalNocheRoundSpeaker.pulse;
     return SizedBox(
       width: box,
       height: box,
@@ -1670,7 +1674,8 @@ class _NocheRoundSpeakerState extends State<NocheRoundSpeaker>
                 builder: (context, _) {
                   final t = _calm ? 0.5 : _a.value;
                   final r =
-                      NocheRoundSpeaker.size / 2 + NocheRoundSpeaker.pulse * t;
+                      LocalNocheRoundSpeaker.size / 2 +
+                      LocalNocheRoundSpeaker.pulse * t;
                   return Container(
                     width: 2 * r,
                     height: 2 * r,
@@ -1692,8 +1697,8 @@ class _NocheRoundSpeakerState extends State<NocheRoundSpeaker>
             semanticLabel: widget.label,
             disc: true,
             builder: (context, pressed) => Container(
-              width: NocheRoundSpeaker.size,
-              height: NocheRoundSpeaker.size,
+              width: LocalNocheRoundSpeaker.size,
+              height: LocalNocheRoundSpeaker.size,
               alignment: AlignmentDirectional.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -1739,8 +1744,8 @@ class _NocheRoundSpeakerState extends State<NocheRoundSpeaker>
 /// 4 px wide, 24 px max height, 2 px radius, 4 px gap, `NocheColors.other`.
 /// Fades in/out over `quick` and loops bar heights on `NocheMotion.levelCycle`
 /// (`0.15..1.0`); stands still at `0.6` under reduced motion or [still].
-class NocheSmallLevelBars extends StatefulWidget {
-  const NocheSmallLevelBars({
+class LocalNocheSmallLevelBars extends StatefulWidget {
+  const LocalNocheSmallLevelBars({
     super.key = const ValueKey('review_level_bars'),
     required this.playing,
     this.still = false,
@@ -1755,10 +1760,10 @@ class NocheSmallLevelBars extends StatefulWidget {
   static const double radius = 2;
 
   @override
-  State<NocheSmallLevelBars> createState() => _NocheSmallLevelBarsState();
+  State<LocalNocheSmallLevelBars> createState() => _NocheSmallLevelBarsState();
 }
 
-class _NocheSmallLevelBarsState extends State<NocheSmallLevelBars>
+class _NocheSmallLevelBarsState extends State<LocalNocheSmallLevelBars>
     with SingleTickerProviderStateMixin {
   late final AnimationController _loop = AnimationController(
     vsync: this,
@@ -1774,7 +1779,7 @@ class _NocheSmallLevelBarsState extends State<NocheSmallLevelBars>
   }
 
   @override
-  void didUpdateWidget(NocheSmallLevelBars oldWidget) {
+  void didUpdateWidget(LocalNocheSmallLevelBars oldWidget) {
     super.didUpdateWidget(oldWidget);
     _sync();
   }
@@ -1810,7 +1815,7 @@ class _NocheSmallLevelBarsState extends State<NocheSmallLevelBars>
           duration: motion.quick,
           curve: motion.enter,
           child: SizedBox(
-            height: NocheSmallLevelBars.maxHeight,
+            height: LocalNocheSmallLevelBars.maxHeight,
             child: AnimatedBuilder(
               animation: _loop,
               builder: (context, _) => Row(
@@ -1818,18 +1823,19 @@ class _NocheSmallLevelBarsState extends State<NocheSmallLevelBars>
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   for (var i = 0; i < 3; i++) ...[
-                    if (i > 0) const SizedBox(width: NocheSmallLevelBars.gap),
+                    if (i > 0)
+                      const SizedBox(width: LocalNocheSmallLevelBars.gap),
                     Transform.scale(
                       key: ValueKey('review_level_bar_$i'),
                       scaleY: _scaleFor(i),
                       alignment: AlignmentDirectional.center,
                       child: Container(
-                        width: NocheSmallLevelBars.barWidth,
-                        height: NocheSmallLevelBars.maxHeight,
+                        width: LocalNocheSmallLevelBars.barWidth,
+                        height: LocalNocheSmallLevelBars.maxHeight,
                         decoration: BoxDecoration(
                           color: NocheColors.other,
                           borderRadius: BorderRadius.circular(
-                            NocheSmallLevelBars.radius,
+                            LocalNocheSmallLevelBars.radius,
                           ),
                         ),
                       ),

@@ -124,20 +124,20 @@ List<(String, Rect)> geometry(WidgetTester t) {
   }
 
   add('instruction', find.byKey(const ValueKey('game-instruction')));
-  add('chip', find.byType(NocheStreakChip));
-  add('speaker', find.byType(NocheRoundSpeaker));
-  add('picture', find.byType(NochePictureChoice));
+  add('chip', find.byType(LocalNocheStreakChip));
+  add('speaker', find.byType(LocalNocheRoundSpeaker));
+  add('picture', find.byType(LocalNochePictureChoice));
   // the tiles of the game's own area; the tiles put on Arma la frase's line come and go, and the line itself does not
   final tiles = [
-    for (final e in find.byType(NocheWordTile).evaluate())
-      if (e.findAncestorWidgetOfExactType<NocheTileTray>()?.line != true)
+    for (final e in find.byType(LocalNocheWordTile).evaluate())
+      if (e.findAncestorWidgetOfExactType<LocalNocheTileTray>()?.line != true)
         e.widget,
   ];
   for (var i = 0; i < tiles.length; i++) {
     out.add(('tile[$i]', t.getRect(find.byWidget(tiles[i]))));
   }
   add('line', find.byKey(const ValueKey('answer-line')));
-  add('sound', find.byType(NocheSpeakerTile));
+  add('sound', find.byType(LocalNocheSpeakerTile));
   add('mic', find.byKey(const ValueKey('noche_mic_disc')));
   add('reveal', find.byKey(const ValueKey('reveal')));
   add('next', find.byKey(const ValueKey('next-slot')));
@@ -229,10 +229,10 @@ void main() {
         await sc.vt.runUntil(() => sc.s.yourTurn && sc.s.index == n);
         await sc.settle();
         expect(sceneError, findsNothing, reason: 'item $n asked');
-        expect(find.byType(NochePictureChoice), findsNWidgets(2));
+        expect(find.byType(LocalNochePictureChoice), findsNWidgets(2));
         await sc.down(
           find
-              .byType(NochePictureChoice)
+              .byType(LocalNochePictureChoice)
               .at(sc.s.choices.indexWhere((c) => c.right)),
         );
         await sc.vt.runUntil(() => sc.s.canNext);
@@ -264,8 +264,8 @@ void main() {
         await sc.settle();
         final isTile = kind == GameKind.hear || kind == GameKind.meaning;
         final tiles = isTile
-            ? find.byType(NocheWordTile)
-            : find.byType(NochePictureChoice);
+            ? find.byType(LocalNocheWordTile)
+            : find.byType(LocalNochePictureChoice);
         final r = sc.s.choices.indexWhere((c) => c.right);
         final w = r == 0 ? 1 : 0;
         if (isTile) {
@@ -276,9 +276,13 @@ void main() {
         await sc.vt.runUntil(() => sc.s.choices.any((c) => c.sign));
         await sc.settle();
         // his: the badge with an X, at the corner of a check
-        expect(find.byType(NocheWrongBadge), findsOneWidget, reason: '$kind');
+        expect(
+          find.byType(LocalNocheWrongBadge),
+          findsOneWidget,
+          reason: '$kind',
+        );
         final wrongRect = t.getRect(tiles.at(w));
-        final x = t.getRect(find.byType(NocheWrongBadge));
+        final x = t.getRect(find.byType(LocalNocheWrongBadge));
         if (isTile) {
           expect(x.right, closeTo(wrongRect.right + 6, .5));
           expect(x.top, closeTo(wrongRect.top - 10, .5));
@@ -288,16 +292,16 @@ void main() {
         }
         // the right one: the hand, no ring, no check
         expect(
-          find.byType(NocheCheckBadge),
+          find.byType(LocalNocheCheckBadge),
           findsNothing,
           reason: '$kind: not a hit yet',
         );
-        expect(find.byType(NocheTouchSign), findsOneWidget);
+        expect(find.byType(LocalNocheTouchSign), findsOneWidget);
         final rightRect = t.getRect(tiles.at(r));
-        final hand = t.getCenter(find.byType(NocheTouchSign));
+        final hand = t.getCenter(find.byType(LocalNocheTouchSign));
         if (isTile) {
           // on a word: at the right end of its tile, inside it, level with its middle, and the word is not under it
-          final sign = t.getRect(find.byType(NocheTouchSign));
+          final sign = t.getRect(find.byType(LocalNocheTouchSign));
           final word = t.getRect(
             find.descendant(
               of: tiles.at(r),
@@ -315,7 +319,7 @@ void main() {
           expect(word.center.dx, closeTo(rightRect.center.dx, .5));
         } else {
           // on a picture: inside its bottom-right corner, 12 px from both edges, never over its middle
-          final sign = t.getRect(find.byType(NocheTouchSign));
+          final sign = t.getRect(find.byType(LocalNocheTouchSign));
           expect(
             rightRect.right - sign.right,
             closeTo(12, .01),
@@ -334,10 +338,13 @@ void main() {
           );
         }
         if (isTile) {
-          expect(t.widget<NocheWordTile>(tiles.at(r)).ring, ChoiceRing.none);
+          expect(
+            t.widget<LocalNocheWordTile>(tiles.at(r)).ring,
+            ChoiceRing.none,
+          );
         } else {
           expect(
-            t.widget<NochePictureChoice>(tiles.at(r)).ring,
+            t.widget<LocalNochePictureChoice>(tiles.at(r)).ring,
             ChoiceRing.none,
           );
         }
@@ -349,18 +356,21 @@ void main() {
         }
         await sc.vt.runUntil(() => sc.s.canNext);
         await sc.settle();
-        expect(find.byType(NocheTouchSign), findsNothing);
-        expect(find.byType(NocheCheckBadge), findsOneWidget);
+        expect(find.byType(LocalNocheTouchSign), findsNothing);
+        expect(find.byType(LocalNocheCheckBadge), findsOneWidget);
         expect(
-          find.byType(NocheWrongBadge),
+          find.byType(LocalNocheWrongBadge),
           findsOneWidget,
           reason: 'his keeps its X',
         );
         if (isTile) {
-          expect(t.widget<NocheWordTile>(tiles.at(r)).ring, ChoiceRing.right);
+          expect(
+            t.widget<LocalNocheWordTile>(tiles.at(r)).ring,
+            ChoiceRing.right,
+          );
         } else {
           expect(
-            t.widget<NochePictureChoice>(tiles.at(r)).ring,
+            t.widget<LocalNochePictureChoice>(tiles.at(r)).ring,
             ChoiceRing.right,
           );
         }
@@ -445,8 +455,8 @@ void main() {
         expect(
           speakers.values.first.size,
           const Size(
-            NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse,
-            NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse,
+            LocalNocheRoundSpeaker.size + 2 * LocalNocheRoundSpeaker.pulse,
+            LocalNocheRoundSpeaker.size + 2 * LocalNocheRoundSpeaker.pulse,
           ),
         );
         // every active game ended with Next
@@ -490,16 +500,20 @@ void main() {
             await sc.settle();
             await sc.vt.runUntil(() => sc.s.yourTurn);
             await sc.settle();
-            final tiles = find.byType(NocheWordTile);
+            final tiles = find.byType(LocalNocheWordTile);
             expect(tiles, findsNWidgets(3), reason: reason);
             final r = sc.s.choices.indexWhere((c) => c.right);
             await t.tap(tiles.at(r == 0 ? 1 : 0));
             await sc.vt.runUntil(() => sc.s.choices.any((c) => c.sign));
             await sc.settle();
             // every tile's word is centred in its tile; the right one's is clear of the hand
-            expect(find.byType(NocheTouchSign), findsOneWidget, reason: reason);
+            expect(
+              find.byType(LocalNocheTouchSign),
+              findsOneWidget,
+              reason: reason,
+            );
             final tile = t.getRect(tiles.at(r));
-            final sign = t.getRect(find.byType(NocheTouchSign));
+            final sign = t.getRect(find.byType(LocalNocheTouchSign));
             for (var k = 0; k < 3; k++) {
               final word = t.getRect(
                 find.descendant(
@@ -534,9 +548,13 @@ void main() {
             await t.tapAt(sign.center);
             await sc.vt.runUntil(() => sc.s.canNext);
             await sc.settle();
-            expect(find.byType(NocheTouchSign), findsNothing, reason: reason);
             expect(
-              t.widget<NocheWordTile>(tiles.at(r)).ring,
+              find.byType(LocalNocheTouchSign),
+              findsNothing,
+              reason: reason,
+            );
+            expect(
+              t.widget<LocalNocheWordTile>(tiles.at(r)).ring,
               ChoiceRing.right,
               reason: reason,
             );
@@ -651,25 +669,25 @@ void main() {
       final lineBox = find.byKey(const ValueKey('answer-line'));
       final line = find.descendant(
         of: lineBox,
-        matching: find.byType(NocheWordTile),
+        matching: find.byType(LocalNocheWordTile),
       );
       final bank = find.descendant(
-        of: find.byType(NocheTileTray).last,
-        matching: find.byType(NocheWordTile),
+        of: find.byType(LocalNocheTileTray).last,
+        matching: find.byType(LocalNocheWordTile),
       );
       // nothing on the line, and no empty places on it: the shapes of the words cannot be read
       expect(line, findsNothing);
       expect(
-        t.widget<NocheTileTray>(lineBox).lineRows,
+        t.widget<LocalNocheTileTray>(lineBox).lineRows,
         greaterThanOrEqualTo(2),
         reason: 'two rows are reserved',
       );
       final lineRect = t.getRect(lineBox);
       expect(
         lineRect.height,
-        NocheTileTray.lineHeight(
-          t.widget<NocheTileTray>(lineBox).lineRows,
-          tileHeight: t.widget<NocheTileTray>(lineBox).lineTileHeight,
+        LocalNocheTileTray.lineHeight(
+          t.widget<LocalNocheTileTray>(lineBox).lineRows,
+          tileHeight: t.widget<LocalNocheTileTray>(lineBox).lineTileHeight,
         ),
         reason: 'as high as its rows from the start',
       );
@@ -682,19 +700,19 @@ void main() {
       await t.tap(bank.at(k0));
       await sc.settle();
       expect(line, findsOneWidget);
-      expect(t.widget<NocheWordTile>(line.at(0)).word, it.order[0]);
-      expect(t.widget<NocheWordTile>(line.at(0)).ring, ChoiceRing.right);
+      expect(t.widget<LocalNocheWordTile>(line.at(0)).word, it.order[0]);
+      expect(t.widget<LocalNocheWordTile>(line.at(0)).ring, ChoiceRing.right);
       expect(t.getRect(line.at(0)).left, closeTo(lineRect.left, .01));
       // the line did not move or change size; the bank keeps its shape, with an empty place where the tile was
       expect(t.getRect(lineBox), lineRect);
       expect([
         for (var i = 0; i < it.pool.length; i++) t.getRect(bank.at(i)),
       ], bankRects);
-      expect(t.widget<NocheWordTile>(bank.at(k0)).look, TileLook.empty);
+      expect(t.widget<LocalNocheWordTile>(bank.at(k0)).look, TileLook.empty);
       for (var i = 0; i < it.pool.length; i++) {
         if (i != k0) {
           expect(
-            t.widget<NocheWordTile>(bank.at(i)).look,
+            t.widget<LocalNocheWordTile>(bank.at(i)).look,
             isNot(TileLook.empty),
           );
         }
@@ -706,36 +724,42 @@ void main() {
       await t.ensureVisible(bank.at(wrong));
       await t.tap(bank.at(wrong));
       await t.pump();
-      expect(t.widget<NocheWordTile>(bank.at(wrong)).ring, ChoiceRing.wrong);
-      expect(find.byType(NocheWrongBadge), findsOneWidget);
-      final x = t.getRect(find.byType(NocheWrongBadge));
+      expect(
+        t.widget<LocalNocheWordTile>(bank.at(wrong)).ring,
+        ChoiceRing.wrong,
+      );
+      expect(find.byType(LocalNocheWrongBadge), findsOneWidget);
+      final x = t.getRect(find.byType(LocalNocheWrongBadge));
       final wrongRect = t.getRect(bank.at(wrong));
       expect(x.right, closeTo(wrongRect.right + 6, .5));
       expect(x.top, closeTo(wrongRect.top - 10, .5));
       expect(line, findsOneWidget, reason: 'nothing went onto the line');
       expect(
-        t.widget<NocheWordTile>(bank.at(wrong)).look,
+        t.widget<LocalNocheWordTile>(bank.at(wrong)).look,
         isNot(TileLook.empty),
       );
       await sc.vt.advance(900);
       await t.pump();
       expect(
-        find.byType(NocheWrongBadge),
+        find.byType(LocalNocheWrongBadge),
         findsOneWidget,
         reason: 'about a second',
       );
       await sc.vt.advance(200);
       await t.pump();
-      expect(t.widget<NocheWordTile>(bank.at(wrong)).ring, ChoiceRing.none);
-      expect(find.byType(NocheWrongBadge), findsNothing);
+      expect(
+        t.widget<LocalNocheWordTile>(bank.at(wrong)).ring,
+        ChoiceRing.none,
+      );
+      expect(find.byType(LocalNocheWrongBadge), findsNothing);
       // a tile on the line cannot be taken back
       await t.tap(line.at(0));
       await sc.settle();
       expect(line, findsOneWidget);
-      expect(t.widget<NocheWordTile>(bank.at(k0)).look, TileLook.empty);
+      expect(t.widget<LocalNocheWordTile>(bank.at(k0)).look, TileLook.empty);
       // the whole sentence: one tile after another, left to right (a row below when the row is full), a check after
       // the last, the sentence in the reveal, Next
-      expect(find.byType(NocheCheckBadge), findsNothing);
+      expect(find.byType(LocalNocheCheckBadge), findsNothing);
       for (var i = 1; i < it.order.length; i++) {
         final k = sc.s.choices.indexWhere(
           (c) => !c.done && c.label == it.order[i],
@@ -750,12 +774,12 @@ void main() {
           isTrue,
           reason: 'one after another: to the right, or on the row below',
         );
-        expect(t.widget<NocheWordTile>(line.at(i)).ring, ChoiceRing.right);
+        expect(t.widget<LocalNocheWordTile>(line.at(i)).ring, ChoiceRing.right);
       }
       expect(t.getRect(lineBox), lineRect, reason: 'the line never grew');
-      expect(find.byType(NocheCheckBadge), findsOneWidget);
+      expect(find.byType(LocalNocheCheckBadge), findsOneWidget);
       // after the last tile, on its row (the check's own test, 'J (the check)', has where and how far)
-      final check = t.getRect(find.byType(NocheCheckBadge));
+      final check = t.getRect(find.byType(LocalNocheCheckBadge));
       final lastTile = t.getRect(line.at(it.order.length - 1));
       expect(
         check.left > lastTile.right || check.top > lastTile.bottom,
@@ -810,21 +834,21 @@ void main() {
         final lineBox = find.byKey(const ValueKey('answer-line'));
         final line = find.descendant(
           of: lineBox,
-          matching: find.byType(NocheWordTile),
+          matching: find.byType(LocalNocheWordTile),
         );
         final bank = find.descendant(
-          of: find.byType(NocheTileTray).last,
-          matching: find.byType(NocheWordTile),
+          of: find.byType(LocalNocheTileTray).last,
+          matching: find.byType(LocalNocheWordTile),
         );
         expect(line, findsNothing, reason: reason);
-        expect(find.byType(NocheCheckBadge), findsNothing, reason: reason);
+        expect(find.byType(LocalNocheCheckBadge), findsNothing, reason: reason);
         expect(
-          t.widget<NocheTileTray>(lineBox).lineRows,
+          t.widget<LocalNocheTileTray>(lineBox).lineRows,
           greaterThanOrEqualTo(2),
           reason: reason,
         );
         final trayBefore = t.getRect(lineBox);
-        final bankBefore = t.getRect(find.byType(NocheTileTray).last);
+        final bankBefore = t.getRect(find.byType(LocalNocheTileTray).last);
         final nextBefore = t.getRect(find.byKey(const ValueKey('next-slot')));
         for (final word in words) {
           final k = sc.s.choices.indexWhere((c) => !c.done && c.label == word);
@@ -832,16 +856,20 @@ void main() {
           await sc.settle();
         }
         expect(line, findsNWidgets(words.length), reason: reason);
-        expect(find.byType(NocheCheckBadge), findsOneWidget, reason: reason);
+        expect(
+          find.byType(LocalNocheCheckBadge),
+          findsOneWidget,
+          reason: reason,
+        );
         final tiles = [
           for (var i = 0; i < words.length; i++) t.getRect(line.at(i)),
         ];
-        final badge = t.getRect(find.byType(NocheCheckBadge));
+        final badge = t.getRect(find.byType(LocalNocheCheckBadge));
         final last = tiles.last;
         final tray = t.getRect(lineBox);
         // nothing moved from the first moment: the line (as high as the whole sentence needs), the bank, Next
         expect(tray, trayBefore, reason: '$reason: the line');
-        expect(t.getRect(find.byType(NocheTileTray).last), bankBefore);
+        expect(t.getRect(find.byType(LocalNocheTileTray).last), bankBefore);
         expect(t.getRect(find.byKey(const ValueKey('next-slot'))), nextBefore);
         // the tiles and the check are inside the line, above its baseline
         for (final r in [...tiles, badge]) {
@@ -896,21 +924,27 @@ void main() {
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      final sounds = find.byType(NocheSpeakerTile);
+      final sounds = find.byType(LocalNocheSpeakerTile);
       final words = find.descendant(
         of: find.byType(Row),
-        matching: find.byType(NocheWordTile),
+        matching: find.byType(LocalNocheWordTile),
       );
       await t.tap(sounds.at(0));
       final wrong = (it.wordOrder.indexOf(0) + 1) % 4;
       await t.tap(words.at(wrong));
       await t.pump();
-      expect(find.byType(NocheWrongBadge), findsNWidgets(2));
-      expect(t.widget<NocheSpeakerTile>(sounds.at(0)).ring, ChoiceRing.wrong);
-      expect(t.widget<NocheWordTile>(words.at(wrong)).ring, ChoiceRing.wrong);
+      expect(find.byType(LocalNocheWrongBadge), findsNWidgets(2));
+      expect(
+        t.widget<LocalNocheSpeakerTile>(sounds.at(0)).ring,
+        ChoiceRing.wrong,
+      );
+      expect(
+        t.widget<LocalNocheWordTile>(words.at(wrong)).ring,
+        ChoiceRing.wrong,
+      );
       await sc.vt.advance(1100);
       await t.pump();
-      expect(find.byType(NocheWrongBadge), findsNothing);
+      expect(find.byType(LocalNocheWrongBadge), findsNothing);
       // the pairs, each number on both of its tiles, beside a check
       for (var n = 0; n < 4; n++) {
         final i = [1, 3, 0, 2][n];
@@ -918,17 +952,22 @@ void main() {
         await sc.settle();
         await t.tap(words.at(it.wordOrder.indexOf(i)));
         await sc.settle();
-        expect(t.widget<NocheSpeakerTile>(sounds.at(i)).number, n + 1);
+        expect(t.widget<LocalNocheSpeakerTile>(sounds.at(i)).number, n + 1);
         expect(
-          t.widget<NocheWordTile>(words.at(it.wordOrder.indexOf(i))).number,
+          t
+              .widget<LocalNocheWordTile>(words.at(it.wordOrder.indexOf(i)))
+              .number,
           n + 1,
         );
       }
-      expect(find.byType(NocheNumberBadge), findsNWidgets(8));
+      expect(find.byType(LocalNocheNumberBadge), findsNWidgets(8));
       for (var n = 1; n <= 4; n++) {
-        expect(find.widgetWithText(NocheNumberBadge, '$n'), findsNWidgets(2));
+        expect(
+          find.widgetWithText(LocalNocheNumberBadge, '$n'),
+          findsNWidgets(2),
+        );
       }
-      expect(find.byType(NocheCheckBadge), findsNWidgets(8));
+      expect(find.byType(LocalNocheCheckBadge), findsNWidgets(8));
     },
   );
 
@@ -955,7 +994,7 @@ void main() {
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      expect(find.byType(NochePictureChoice), findsNothing);
+      expect(find.byType(LocalNochePictureChoice), findsNothing);
     },
   );
 
@@ -1079,7 +1118,7 @@ void main() {
       expect(find.text(RepasoStrings.next), findsOneWidget);
       expect(find.text(RepasoStrings.cantSpeak), findsNothing);
       expect(find.text('Try again'), findsNothing);
-      expect(find.byType(NocheWrongBadge), findsNothing);
+      expect(find.byType(LocalNocheWrongBadge), findsNothing);
       final heard = t.widget<Text>(find.text('Heard: $said'));
       expect(heard.style!.color, NocheColors.right);
       expect(
@@ -1105,7 +1144,7 @@ void main() {
       List<(Color?, bool, bool)> dashes() => [
         for (final c in t.widgetList<AnimatedContainer>(
           find.descendant(
-            of: find.byType(NocheReviewDashes),
+            of: find.byType(LocalNocheReviewDashes),
             matching: find.byType(AnimatedContainer),
           ),
         ))
@@ -1118,8 +1157,8 @@ void main() {
       // the pictures or the tiles of the item on screen, whichever it has
       Finder choice(int k) =>
           ((sc.s.item is HearItem || sc.s.item is MeaningItem)
-                  ? find.byType(NocheWordTile)
-                  : find.byType(NochePictureChoice))
+                  ? find.byType(LocalNocheWordTile)
+                  : find.byType(LocalNochePictureChoice))
               .at(k);
       const off = NocheColors.lessonLine;
       const ok = NocheColors.right;
@@ -1216,7 +1255,7 @@ void main() {
       final colors = [
         for (final c in t.widgetList<AnimatedContainer>(
           find.descendant(
-            of: find.byType(NocheReviewDashes),
+            of: find.byType(LocalNocheReviewDashes),
             matching: find.byType(AnimatedContainer),
           ),
         ))
@@ -1242,9 +1281,9 @@ void main() {
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await t.pump(const Duration(milliseconds: 300));
-      final pics = find.byType(NochePictureChoice);
+      final pics = find.byType(LocalNochePictureChoice);
       for (var i = 0; i < pics.evaluate().length; i++) {
-        expect(t.widget<NochePictureChoice>(pics.at(i)).inside, isTrue);
+        expect(t.widget<LocalNochePictureChoice>(pics.at(i)).inside, isTrue);
       }
       final w = sc.s.choices.indexWhere((c) => !c.right);
       final box = t.getRect(pics.at(w));

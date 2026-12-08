@@ -33,7 +33,7 @@ void main() {
   }
 
   List<Rect> choiceRects(WidgetTester t) {
-    final finder = find.byType(NochePictureChoice);
+    final finder = find.byType(LocalNochePictureChoice);
     expect(finder, findsNWidgets(4));
     return [for (var i = 0; i < 4; i++) t.getRect(finder.at(i))];
   }
@@ -58,7 +58,7 @@ void main() {
   }
 
   void expectIntegerScaledInnerBoxes(WidgetTester t, double dpr) {
-    final choices = find.byType(NochePictureChoice);
+    final choices = find.byType(LocalNochePictureChoice);
     expect(choices, findsNWidgets(4));
     for (var i = 0; i < 4; i++) {
       final fitted = find.descendant(

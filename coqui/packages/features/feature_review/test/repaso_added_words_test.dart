@@ -800,19 +800,19 @@ void main() {
           // the end
           sc.s.words = sc.s.words.take(1).toList();
           sc.s.queue.removeRange(1, sc.s.queue.length);
-          await t.ensureVisible(find.byType(NocheWordTile).first);
+          await t.ensureVisible(find.byType(LocalNocheWordTile).first);
           await sc.settle();
           final item = sc.s.item! as MeaningItem;
-          final tiles = find.byType(NocheWordTile);
+          final tiles = find.byType(LocalNocheWordTile);
           expect(tiles, findsNWidgets(3));
           expect(
-            t.widgetList<NocheWordTile>(tiles).map((tile) => tile.word),
+            t.widgetList<LocalNocheWordTile>(tiles).map((tile) => tile.word),
             item.meanings,
           );
-          expect(find.byType(NochePictureChoice), findsNothing);
+          expect(find.byType(LocalNochePictureChoice), findsNothing);
           await t.ensureVisible(tiles.at(item.answer));
           await sc.settle();
-          await t.tap(find.byType(NocheWordTile).at(item.answer));
+          await t.tap(find.byType(LocalNocheWordTile).at(item.answer));
           await sc.vt.runUntil(() => sc.s.canNext);
           await sc.settle();
           await t.tap(find.text(RepasoStrings.next));
@@ -906,7 +906,7 @@ void main() {
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
       expect(find.byType(AddedBadge), findsNothing);
-      await t.tap(find.byType(NocheWordTile).at(hear.answer));
+      await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
       await sc.vt.runUntil(() => sc.s.canNext);
       await sc.settle();
       await t.tap(find.text(RepasoStrings.next));

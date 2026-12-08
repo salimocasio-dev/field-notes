@@ -343,7 +343,7 @@ void main() {
       'nivel_check: the close X goes back to where it was opened from',
       (t) async {
         final lab = await open(t);
-        await t.tap(find.byType(NocheLessonCloseButton));
+        await t.tap(find.byType(LocalNocheLessonCloseButton));
         await t.pump();
         expect(lab.nav.backs, 1);
       },
@@ -391,19 +391,19 @@ void main() {
       (t) async {
         final lab = await open(t);
         expect(find.byKey(replayKey), findsNothing);
-        expect(find.byType(NocheRoundSpeaker), findsNothing);
+        expect(find.byType(LocalNocheRoundSpeaker), findsNothing);
         expect(find.bySemanticsLabel('Hear it again'), findsNothing);
 
         await lab.start();
         await lab.until(() => lab.lv.panels != null);
         expect(find.byKey(replayKey), findsOneWidget);
-        expect(find.byType(NocheRoundSpeaker), findsOneWidget);
+        expect(find.byType(LocalNocheRoundSpeaker), findsOneWidget);
         expect(find.bySemanticsLabel('Hear it again'), findsOneWidget);
 
         await lab.driveLevel((s, k) => false);
         expect(lab.lv.screen, LessonScreen.end);
         expect(find.byKey(replayKey), findsNothing);
-        expect(find.byType(NocheRoundSpeaker), findsNothing);
+        expect(find.byType(LocalNocheRoundSpeaker), findsNothing);
         expect(find.bySemanticsLabel('Hear it again'), findsNothing);
       },
     );
@@ -544,12 +544,12 @@ void main() {
     );
 
     testWidgets(
-      'top-right NocheLessonSoundButton toggles mute independently of the replay button',
+      'top-right LocalNocheLessonSoundButton toggles mute independently of the replay button',
       (t) async {
         final lab = await open(t);
         expect(lab.clips.muted, isFalse);
 
-        await t.tap(find.byType(NocheLessonSoundButton));
+        await t.tap(find.byType(LocalNocheLessonSoundButton));
         await t.pump();
         expect(lab.clips.muted, isTrue);
 
@@ -561,7 +561,7 @@ void main() {
         expect(lab.clips.plays.length, 2);
         expect(lab.clips.muted, isTrue);
 
-        await t.tap(find.byType(NocheLessonSoundButton));
+        await t.tap(find.byType(LocalNocheLessonSoundButton));
         await t.pump();
         expect(lab.clips.muted, isFalse);
         expect(lab.lv.replayCount, 1);
@@ -615,7 +615,7 @@ void main() {
           expect(replayRect.right, lessThanOrEqualTo(spec.width + 0.5));
           expect(replayRect.bottom, lessThanOrEqualTo(spec.height + 0.5));
 
-          final choiceFinder = find.byType(NochePictureChoice);
+          final choiceFinder = find.byType(LocalNochePictureChoice);
           expect(choiceFinder, findsNWidgets(4));
           for (var i = 0; i < 4; i++) {
             expect(

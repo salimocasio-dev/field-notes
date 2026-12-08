@@ -134,24 +134,24 @@ BlockFit fitBlock(
 /// Spacing between the four cells of the level-check 2x2 grid (CSS px).
 const double levelGridGap = 12.0;
 
-// Chrome dimensions mirrored from NocheLessonFrame (noche_lesson_parts.dart);
+// Chrome dimensions mirrored from LocalNocheLessonFrame (noche_lesson_parts.dart);
 // kept here so block_layout.dart stays pure Dart with no Flutter imports.
-/// Total horizontal stage padding (`start: 16` + `end: 16`) in `NocheLessonFrame._portrait`.
+/// Total horizontal stage padding (`start: 16` + `end: 16`) in `LocalNocheLessonFrame._portrait`.
 const double _portraitHorizontalInset = 32.0;
 
-/// Bottom foot reserve mirrored from `nocheLessonFootReserve` in `NocheLessonFrame._portrait`.
+/// Bottom foot reserve mirrored from `nocheLessonFootReserve` in `LocalNocheLessonFrame._portrait`.
 const double _portraitFootReserve = 112.0;
 
-/// Vertical slack inside `NocheLessonFrame._portrait`'s stage.
+/// Vertical slack inside `LocalNocheLessonFrame._portrait`'s stage.
 const double _portraitVerticalMargin = 24.0;
 
-/// Outer padding (`EdgeInsetsDirectional.all(16)` on opposite edges) in `NocheLessonFrame._landscape`.
+/// Outer padding (`EdgeInsetsDirectional.all(16)` on opposite edges) in `LocalNocheLessonFrame._landscape`.
 const double _landscapeOuterInset = 32.0;
 
-/// Minimum width reserved for the right-hand caption/controls column in `NocheLessonFrame._landscape`.
+/// Minimum width reserved for the right-hand caption/controls column in `LocalNocheLessonFrame._landscape`.
 const double _landscapeCaptionMinWidth = 240.0;
 
-/// Trailing `end: 16` padding of the caption column in `NocheLessonFrame._landscape`.
+/// Trailing `end: 16` padding of the caption column in `LocalNocheLessonFrame._landscape`.
 const double _landscapeColumnGap = 16.0;
 
 /// Fits the 2x2 level-check picture grid to fill the available answer area while
