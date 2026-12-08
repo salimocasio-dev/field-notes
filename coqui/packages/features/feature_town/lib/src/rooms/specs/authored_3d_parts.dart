@@ -431,7 +431,28 @@ void drawPlazaGeometry(
   b.fastBlock(2.38, -2.32, 1.98, 2.62, -2.08, 2.26, const [252, 224, 134]);
 }
 
-/// Dynamic umbrella awning, street-lamp glow, and fountain water shimmer.
+/// Dynamic striped cart umbrella drawn before actors so depth-sorting is exact.
+void drawPlazaPreActors(
+  PpEngine e,
+  PpBuild b,
+  Town3dCornerBake bake,
+  Set<String> activeFlags,
+  Map<String, String> propStates,
+  int animTick,
+  Sprite? windowGuestSprite,
+) {
+  if (!activeFlags.contains('plaza_cart_open')) return;
+  TownRoom3dRenderer.drawFastDrum(e, b, 2.30, -0.95, 0.88, 1.86, 0.035, const [
+    184,
+    146,
+    98,
+  ]);
+  b.fastBlock(1.78, -1.52, 1.84, 2.82, -0.38, 1.96, const [212, 64, 56]);
+  b.fastBlock(1.98, -1.52, 1.85, 2.24, -0.38, 1.97, const [246, 242, 232]);
+  b.fastBlock(2.44, -1.52, 1.85, 2.68, -0.38, 1.97, const [246, 242, 232]);
+}
+
+/// Dynamic street-lamp glow and fountain water shimmer.
 void drawPlazaPostActors(
   PpEngine e,
   PpBuild b,
@@ -444,21 +465,6 @@ void drawPlazaPostActors(
   final fProj = e.project(0.0, -0.92, 0.36);
   TownRoomFx.glints(e, fProj.sx - 28, fProj.sy - 14, 56, 28, animTick);
 
-  if (activeFlags.contains('plaza_cart_open')) {
-    TownRoom3dRenderer.drawFastDrum(
-      e,
-      b,
-      2.30,
-      -0.95,
-      0.88,
-      1.86,
-      0.035,
-      const [184, 146, 98],
-    );
-    b.fastBlock(1.78, -1.52, 1.84, 2.82, -0.38, 1.96, const [212, 64, 56]);
-    b.fastBlock(1.98, -1.52, 1.85, 2.24, -0.38, 1.97, const [246, 242, 232]);
-    b.fastBlock(2.44, -1.52, 1.85, 2.68, -0.38, 1.97, const [246, 242, 232]);
-  }
   final nightOrLit =
       activeFlags.contains('plaza_evening_lights') ||
       bake.block == TownTimeBlock.evening ||
@@ -543,6 +549,63 @@ void drawHomeLivingGeometry(
       height: 2.15,
       alongX: true,
       color: const [154, 106, 66],
+    );
+  }
+}
+
+final Sprite _billsStackSprite = TownRoomFx.scaleNearest(
+  (Buf(14, 10)
+        ..rect(1, 5, 11, 4, 0xFFE2D6BC)
+        ..rect(2, 3, 11, 4, 0xFFF2E8D0)
+        ..rect(1, 1, 11, 4, 0xFFFAF4E4)
+        ..rect(3, 2, 4, 2, 0xFFD44038)
+        ..rect(8, 2, 3, 1, 0xFF7A6A58))
+      .outline(0xFF3A3028)
+      .done(),
+  2,
+);
+
+final Sprite _foldedBlanketSprite = TownRoomFx.scaleNearest(
+  (Buf(20, 11)
+        ..rect(1, 4, 18, 6, 0xFF3A7B8C)
+        ..rect(2, 2, 16, 4, 0xFF5298AA)
+        ..rect(2, 6, 16, 1, 0xFFF0DFBE)
+        ..rect(3, 3, 14, 1, 0xFF6CB2C4))
+      .outline(0xFF284854)
+      .done(),
+  2,
+);
+
+/// Dynamic need cues for `home_living` (`need_bills`, `need_tired`).
+void drawHomeLivingPreActors(
+  PpEngine e,
+  PpBuild b,
+  Town3dCornerBake bake,
+  Set<String> activeFlags,
+  Map<String, String> propStates,
+  int animTick,
+  Sprite? windowGuestSprite,
+) {
+  if (activeFlags.contains('need_bills')) {
+    final p = e.project(-0.02, -0.36, 0.78);
+    TownRoom3dRenderer.blitDepthTested(
+      e,
+      _billsStackSprite,
+      p.sx,
+      p.sy,
+      p.d,
+      depthBias: 0.16,
+    );
+  }
+  if (activeFlags.contains('need_tired')) {
+    final p = e.project(1.35, -1.96, 0.48);
+    TownRoom3dRenderer.blitDepthTested(
+      e,
+      _foldedBlanketSprite,
+      p.sx,
+      p.sy,
+      p.d,
+      depthBias: 0.16,
     );
   }
 }
@@ -642,6 +705,65 @@ void drawHomeKitchenGeometry(
       alongX: true,
       color: woodDark,
     );
+  }
+}
+
+/// Dynamic need cues for `home_kitchen` (`need_messy_home`, `need_hungry`).
+void drawHomeKitchenPreActors(
+  PpEngine e,
+  PpBuild b,
+  Town3dCornerBake bake,
+  Set<String> activeFlags,
+  Map<String, String> propStates,
+  int animTick,
+  Sprite? windowGuestSprite,
+) {
+  if (activeFlags.contains('need_messy_home')) {
+    // Stacked dirty dishes on counter_r (clear of sink and water bottle).
+    b.fastBlock(1.72, -2.20, 0.88, 2.02, -1.92, 0.94, const [156, 146, 134]);
+    b.fastBlock(1.74, -2.18, 0.94, 2.00, -1.94, 1.00, const [172, 162, 148]);
+    b.fastBlock(1.75, -2.17, 1.00, 1.99, -1.95, 1.06, const [148, 138, 126]);
+    b.fastBlock(1.79, -2.13, 1.06, 1.95, -1.99, 1.18, const [134, 118, 102]);
+    b.fastBlock(1.81, -2.11, 1.18, 1.93, -2.01, 1.20, const [96, 82, 70]);
+
+    // Sculpted broom & mop leaning against the SW wall.
+    b.fastBlock(-2.78, 1.56, 0.0, -2.56, 1.72, 0.24, const [212, 178, 94]);
+    b.fastBlock(-2.74, 1.58, 0.24, -2.60, 1.70, 0.30, const [168, 58, 48]);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      -2.67,
+      1.64,
+      0.30,
+      1.35,
+      0.025,
+      const [166, 114, 66],
+    );
+    b.fastBlock(-2.56, 1.72, 0.0, -2.42, 1.88, 0.16, const [184, 192, 196]);
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      -2.49,
+      1.80,
+      0.16,
+      1.28,
+      0.024,
+      const [98, 148, 178],
+    );
+  }
+  if (activeFlags.contains('need_hungry')) {
+    // Pale-blue empty cold-interior face on the fridge front.
+    b.fastBlock(-2.76, -1.56, 0.22, -2.04, -1.50, 1.80, const [184, 224, 244]);
+    for (final zShelf in const [0.68, 1.22]) {
+      b.fastBlock(-2.74, -1.50, zShelf, -2.06, -1.46, zShelf + 0.04, const [
+        226,
+        242,
+        250,
+      ]);
+    }
+    // Refrigerator door swung open in front of the fridge.
+    b.fastBlock(-2.02, -1.48, 0.14, -1.90, -0.92, 1.86, const [232, 238, 242]);
+    b.fastBlock(-1.90, -1.04, 0.92, -1.86, -0.96, 1.32, const [168, 176, 184]);
   }
 }
 
@@ -777,6 +899,24 @@ void drawHomeDoorstepGeometry(
   b.fastBlock(-2.68, 1.72, 0.78, -2.32, 1.98, 1.04, const [64, 108, 148]);
   TownRoom3dRenderer.drawFastDrum(e, b, 2.55, 1.85, 0.0, 1.92, 0.06, iron);
   b.fastBlock(2.43, 1.73, 1.92, 2.67, 1.97, 2.18, const [252, 224, 134]);
+}
+
+/// Dynamic need cues for `home_doorstep` (`need_bills`).
+void drawHomeDoorstepPreActors(
+  PpEngine e,
+  PpBuild b,
+  Town3dCornerBake bake,
+  Set<String> activeFlags,
+  Map<String, String> propStates,
+  int animTick,
+  Sprite? windowGuestSprite,
+) {
+  if (!activeFlags.contains('need_bills')) return;
+  // Envelope stack sitting atop the SW mailbox.
+  b.fastBlock(-2.62, 1.76, 1.04, -2.38, 1.94, 1.08, const [236, 226, 204]);
+  b.fastBlock(-2.60, 1.78, 1.08, -2.36, 1.92, 1.12, const [246, 240, 224]);
+  b.fastBlock(-2.61, 1.77, 1.12, -2.39, 1.93, 1.16, const [250, 246, 232]);
+  b.fastBlock(-2.56, 1.80, 1.15, -2.44, 1.88, 1.18, const [212, 64, 56]);
 }
 
 /// Dynamic porch light glow and power-outage darkness for `home_doorstep`.

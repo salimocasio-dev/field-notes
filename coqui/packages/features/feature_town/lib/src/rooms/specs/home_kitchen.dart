@@ -232,5 +232,6 @@ final Town3dRoomSpec homeKitchen3dSpec = Town3dRoomSpec(
   ),
   ceilingLampPool: const (wx: 0.0, wy: -0.2),
   customGeometry: drawHomeKitchenGeometry,
+  customPreActors: drawHomeKitchenPreActors,
   customPostActors: drawHomeKitchenPostActors,
 );

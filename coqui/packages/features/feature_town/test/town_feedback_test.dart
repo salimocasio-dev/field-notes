@@ -13,6 +13,22 @@ import 'town_shots_support.dart';
 
 int _opaque(Sprite s) => s.px.where((c) => (c >> 24) >= 250).length;
 
+/// How many of [sprite]'s opaque pixels show at ([left], [top]) in a [w]x[h] frame.
+int _shown(Uint32List pix, Sprite sprite, int left, int top, int w, int h) {
+  var n = 0;
+  for (var y = 0; y < sprite.h; y++) {
+    for (var x = 0; x < sprite.w; x++) {
+      final c = sprite.px[y * sprite.w + x];
+      if ((c >> 24) < 250) continue;
+      final ix = left + x;
+      final iy = top + y;
+      if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+      if ((pix[iy * w + ix] & 0xFFFFFF) == (c & 0xFFFFFF)) n++;
+    }
+  }
+  return n;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late TownWorldSpritePack world;
@@ -55,6 +71,51 @@ void main() {
     withCreators: pack,
     frame: frame ?? const StoryFrame(1260, 1080, 1),
   );
+
+  test('feedback is never behind a cut-out: the counter badge is whole', () {
+    final plain = render('colmado_interior', TownTimeBlock.midday);
+    final placed = render(
+      'colmado_interior',
+      TownTimeBlock.midday,
+      counter: 'item_apple',
+    );
+    final badge = TownRoomFx.scaleNearest(
+      TownRoomArt.buildHeldItemBadgeSprite(
+        placed.bundle.itemSprites['item_apple']!,
+      ),
+      3,
+    );
+    final spot = placed.bundle.layout.spots['counter']!;
+    final p = placed.bundle.projectFloorPoint(
+      spot.x,
+      spot.y,
+      block: TownTimeBlock.midday,
+    );
+    final left =
+        ((p.x - badge.w / 2).clamp(12.0, 1260.0 - badge.w - 12.0) + 0.5)
+            .floor();
+    final top =
+        ((p.y - badge.h - 48.0).clamp(12.0, 1080.0 - badge.h - 12.0) + 0.5)
+            .floor();
+    expect(
+      _shown(placed.pix, badge, left, top, 1260, 1080),
+      greaterThanOrEqualTo((_opaque(badge) * .97).floor()),
+      reason: 'the counter must not cover the 3x counter badge',
+    );
+    var changedNearSpot = 0;
+    for (var y = top; y < top + badge.h; y++) {
+      for (var x = left; x < left + badge.w; x++) {
+        if (plain.pix[y * 1260 + x] != placed.pix[y * 1260 + x]) {
+          changedNearSpot++;
+        }
+      }
+    }
+    expect(
+      changedNearSpot,
+      greaterThanOrEqualTo((_opaque(badge) * .90).floor()),
+      reason: 'counterPlacedItemId must visibly paint around the counter spot',
+    );
+  });
 
   test(
     'feedback is never behind a cut-out: the held badge in colmado is whole',

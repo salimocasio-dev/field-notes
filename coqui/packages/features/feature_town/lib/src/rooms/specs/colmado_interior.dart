@@ -65,19 +65,56 @@ Town3dPropSpec _shelfProp(
 /// Declarative 3D room specification for `colmado_interior`.
 Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
   final areas = layout?.touchAreas ?? const <TownTouchArea>[];
-  String? findArea(String fakeId, String fakeItem) {
+  (String, String) findArea(
+    String fakeId,
+    String fakeItem,
+    String defaultId,
+    String defaultItemId,
+  ) {
     for (final a in areas) {
-      if (a.id == fakeId || a.itemId == fakeItem) return a.id;
+      if (a.id == fakeId || a.itemId == fakeItem) {
+        return (a.id, a.itemId ?? defaultItemId);
+      }
     }
-    return null;
+    return (defaultId, defaultItemId);
   }
 
-  final panId = findArea('colmado_pan', 'pan');
-  final aguaId = findArea('colmado_agua', 'agua');
-  final polloId = findArea('colmado_pollo', 'pollo');
-  final bolloId = findArea('colmado_bollo', 'bollo');
-  final cafeId = findArea('colmado_cafe', 'cafe');
-  final sopaId = findArea('colmado_sopa', 'sopa');
+  final (panId, panItem) = findArea(
+    'colmado_pan',
+    'pan',
+    'ta_colmado_bread',
+    'item_bread',
+  );
+  final (aguaId, aguaItem) = findArea(
+    'colmado_agua',
+    'agua',
+    'ta_colmado_water',
+    'item_water',
+  );
+  final (polloId, polloItem) = findArea(
+    'colmado_pollo',
+    'pollo',
+    'ta_colmado_chicken',
+    'item_chicken',
+  );
+  final (bolloId, bolloItem) = findArea(
+    'colmado_bollo',
+    'bollo',
+    'ta_colmado_bun',
+    'item_bun',
+  );
+  final (cafeId, cafeItem) = findArea(
+    'colmado_cafe',
+    'cafe',
+    'ta_colmado_coffee',
+    'item_coffee',
+  );
+  final (sopaId, sopaItem) = findArea(
+    'colmado_sopa',
+    'sopa',
+    'ta_colmado_can',
+    'item_can',
+  );
 
   return Town3dRoomSpec(
     roomId: 'colmado_interior',
@@ -170,46 +207,16 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
       _shelfProp('ta_colmado_hot_sauce', 'item_hot_sauce', null, -0.40, 2.02),
       _shelfProp('ta_colmado_beer', 'item_beer', null, 0.48, 2.02),
       _shelfProp('ta_colmado_box', 'item_box', 'prop_moving_box', 1.36, 2.02),
-      _shelfProp(
-        polloId ?? 'ta_colmado_chicken',
-        polloId != null ? 'pollo' : 'item_chicken',
-        null,
-        -2.15,
-        1.40,
-      ),
-      _shelfProp(
-        bolloId ?? 'ta_colmado_bun',
-        bolloId != null ? 'bollo' : 'item_bun',
-        null,
-        -1.28,
-        1.40,
-      ),
+      _shelfProp(polloId, polloItem, null, -2.15, 1.40),
+      _shelfProp(bolloId, bolloItem, null, -1.28, 1.40),
       _shelfProp('ta_colmado_beans', 'item_beans', null, -0.40, 1.40),
       _shelfProp('ta_colmado_pineapple', 'item_pineapple', null, 0.48, 1.40),
       _shelfProp('ta_colmado_lime', 'item_lime', null, 1.36, 1.40),
       _shelfProp('ta_colmado_rice', 'item_rice', 'prop_rice_bag', -2.15, 0.78),
-      _shelfProp(
-        sopaId ?? 'ta_colmado_can',
-        sopaId != null ? 'sopa' : 'item_can',
-        'prop_canned_food',
-        -1.28,
-        0.78,
-      ),
-      _shelfProp(
-        cafeId ?? 'ta_colmado_coffee',
-        cafeId != null ? 'cafe' : 'item_coffee',
-        'prop_coffee_bag',
-        -0.40,
-        0.78,
-      ),
+      _shelfProp(sopaId, sopaItem, 'prop_canned_food', -1.28, 0.78),
+      _shelfProp(cafeId, cafeItem, 'prop_coffee_bag', -0.40, 0.78),
       _shelfProp('ta_colmado_egg', 'item_egg', 'prop_egg_carton', 0.48, 0.78),
-      _shelfProp(
-        panId ?? 'ta_colmado_bread',
-        panId != null ? 'pan' : 'item_bread',
-        'prop_bread',
-        1.36,
-        0.78,
-      ),
+      _shelfProp(panId, panItem, 'prop_bread', 1.36, 0.78),
       // East cooler (2 rows in Y x 3 shelves in Z).
       Town3dPropSpec(
         id: 'ta_colmado_juice',
@@ -251,9 +258,9 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
         standWorld: const (x: 1.82, y: -2.00),
       ),
       Town3dPropSpec(
-        id: aguaId ?? 'ta_colmado_water',
-        touchAreaId: aguaId ?? 'ta_colmado_water',
-        itemId: aguaId != null ? 'agua' : 'item_water',
+        id: aguaId,
+        touchAreaId: aguaId,
+        itemId: aguaItem,
         propId: 'prop_water_bottle',
         wx: 2.66,
         wy: -1.00,

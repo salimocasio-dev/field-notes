@@ -334,6 +334,7 @@ Town3dRoomSpec homeLiving3dSpec({TownRoomLayout? layout}) {
     ),
     ceilingLampPool: const (wx: 0.0, wy: -0.1),
     customGeometry: drawHomeLivingGeometry,
+    customPreActors: drawHomeLivingPreActors,
     customPostActors: drawHomeLivingPostActors,
   );
 }

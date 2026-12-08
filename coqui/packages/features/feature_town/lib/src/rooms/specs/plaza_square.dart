@@ -310,5 +310,6 @@ final Town3dRoomSpec plazaSquare3dSpec = Town3dRoomSpec(
   floorSunPatch: const (centerX: 0.1, centerY: 0.4, radiusX: 2.1, radiusY: 1.6),
   ceilingLampPool: null,
   customGeometry: drawPlazaGeometry,
+  customPreActors: drawPlazaPreActors,
   customPostActors: drawPlazaPostActors,
 );

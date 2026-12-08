@@ -70,7 +70,7 @@ final Town3dRoomSpec homeDoorstep3dSpec = Town3dRoomSpec(
       minWx: 0.45,
       minWy: -2.68,
       maxWx: 1.65,
-      maxWy: -1.80,
+      maxWy: -1.75,
     ),
     Town3dObstacleSpec(
       id: 'entry_ledge',
@@ -257,5 +257,6 @@ final Town3dRoomSpec homeDoorstep3dSpec = Town3dRoomSpec(
   ),
   ceilingLampPool: null,
   customGeometry: drawHomeDoorstepGeometry,
+  customPreActors: drawHomeDoorstepPreActors,
   customPostActors: drawHomeDoorstepPostActors,
 );

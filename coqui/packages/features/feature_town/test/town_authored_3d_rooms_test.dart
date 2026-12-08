@@ -373,6 +373,133 @@ void main() {
         }
       },
     );
+
+    test('home_kitchen renders measurably different pixels for need_messy_home and need_hungry, home_living/home_doorstep render need cues, and colmado_interior renders counterPlacedItemId', () {
+      Uint32List renderScene(
+        String roomId, {
+        Map<NeedArea, NeedSeverity> needs = const {},
+        Set<String> extraFlags = const {},
+        String? counterPlacedItemId,
+      }) {
+        final room = esContent.rooms[roomId]!;
+        final isHome = room.buildingId == 'home';
+        final pack = esContent.castPack(
+          room,
+          castFor(roomId, TownTimeBlock.morning),
+        );
+        final bundle = TownRoomVisualBundle.build(
+          layout: room,
+          pack: pack,
+          isHomeBuilding: isHome,
+          pointPack: pointPack,
+          angledPropPack: angledProps,
+        );
+        const frame = StoryFrame(1260, 1080, 1);
+        final snap = TownSnapshot(
+          currentBuildingId: room.buildingId,
+          currentRoomId: room.id,
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 100,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          areaNeeds: needs,
+        );
+        final spawn = bundle.layout.spots['spawn']!;
+        final cam = bundle.cameraAt(
+          spawn.x,
+          spawn.y,
+          zoom: 1,
+          frame: frame,
+          corner: TownRoomCorner.se,
+          overview: true,
+        );
+        final engine = PpEngine(
+          w: bundle.pictureW,
+          h: bundle.pictureH,
+          s: bundle.scene3d!.scale,
+        );
+        final buf = Uint32List(frame.w * frame.h);
+        final flags = {
+          ...TownVisualFlags.computeFlags(
+            layout: bundle.layout,
+            snapshot: snap,
+            isHomeBuilding: isHome,
+            activeHomeItemToggles: const {},
+          ),
+          ...extraFlags,
+        };
+        bundle.renderFrame(
+          engine: engine,
+          display: buf,
+          frame: frame,
+          cam: cam,
+          snapshot: snap,
+          pack: pack,
+          isHomeBuilding: isHome,
+          activeFlags: flags,
+          activeHomeItemToggles: const {},
+          playerX: spawn.x,
+          playerY: spawn.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          playerWorldYaw: TownRoomCorner.se.yaw + math.pi * 0.5,
+          isA1KidMode: true,
+          corner: TownRoomCorner.se,
+          counterPlacedItemId: counterPlacedItemId,
+        );
+        return buf;
+      }
+
+      int diffPixels(Uint32List a, Uint32List b) {
+        var diff = 0;
+        for (var i = 0; i < a.length; i++) {
+          if (a[i] != b[i]) diff++;
+        }
+        return diff;
+      }
+
+      final kitchenPlain = renderScene('home_kitchen');
+      final kitchenMessy = renderScene(
+        'home_kitchen',
+        needs: const {NeedArea.messyHome: NeedSeverity.high},
+      );
+      final kitchenHungry = renderScene(
+        'home_kitchen',
+        needs: const {NeedArea.hungry: NeedSeverity.high},
+      );
+      expect(diffPixels(kitchenPlain, kitchenMessy), greaterThan(500));
+      expect(diffPixels(kitchenPlain, kitchenHungry), greaterThan(500));
+
+      final livingPlain = renderScene('home_living');
+      final livingBills = renderScene(
+        'home_living',
+        needs: const {NeedArea.bills: NeedSeverity.high},
+      );
+      final livingTired = renderScene(
+        'home_living',
+        needs: const {NeedArea.tired: NeedSeverity.high},
+      );
+      expect(diffPixels(livingPlain, livingBills), greaterThan(200));
+      expect(diffPixels(livingPlain, livingTired), greaterThan(200));
+
+      final doorstepPlain = renderScene('home_doorstep');
+      final doorstepBills = renderScene(
+        'home_doorstep',
+        needs: const {NeedArea.bills: NeedSeverity.high},
+      );
+      expect(diffPixels(doorstepPlain, doorstepBills), greaterThan(150));
+
+      final colmadoPlain = renderScene('colmado_interior');
+      final colmadoCounter = renderScene(
+        'colmado_interior',
+        counterPlacedItemId: 'item_apple',
+      );
+      expect(diffPixels(colmadoPlain, colmadoCounter), greaterThan(500));
+    });
   });
 
   group('2. Proof PNG Export (TOWN_AUTHORED_3D_SHOTS_OUT)', () {

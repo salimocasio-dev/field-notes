@@ -280,6 +280,7 @@ abstract final class Town3dStagePainter {
     required String? guidedTargetItemId,
     required String? guidedDoorwayId,
     required String? heldCorrectionItemId,
+    String? counterPlacedItemId,
     required TownPicRect? primaryNpcRect,
     required String? highlightTouchAreaId,
     required int sparkleTicks,
@@ -474,6 +475,28 @@ abstract final class Town3dStagePainter {
             : pw * 0.56;
         final hy = primaryNpcRect != null ? primaryNpcRect.y + 54 : ph * 0.42;
         blitC(badge, hx, hy, p: 12.0);
+      }
+    }
+
+    if (counterPlacedItemId != null) {
+      final placed = itemSprites[counterPlacedItemId];
+      if (placed != null) {
+        final badge = s3(TownRoomArt.buildHeldItemBadgeSprite(placed));
+        final spot = layout.spots['counter'];
+        final double cx;
+        final double cy;
+        if (spot != null) {
+          final p = bake.projectFloor(spot.x, spot.y);
+          cx = p.x - badge.w / 2;
+          cy = p.y - badge.h - 48.0;
+        } else if (primaryNpcRect != null) {
+          cx = primaryNpcRect.x + primaryNpcRect.w * 0.5 - badge.w / 2;
+          cy = primaryNpcRect.y + 42.0;
+        } else {
+          cx = pw * 0.5 - badge.w / 2;
+          cy = ph * 0.55 - badge.h - 48.0;
+        }
+        blitC(badge, cx, cy, p: 12.0);
       }
     }
 
