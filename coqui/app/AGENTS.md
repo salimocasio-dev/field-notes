@@ -112,6 +112,7 @@ app logs a line and does not crash.
 | adding own books/texts | `#/importar` |
 | one place on the map | `#/lugar/<placeId>` |
 | the Videos page | `#/videos` |
+| a YouTube playlist | `#/playlist/<playlistId>` |
 | a YouTube video | `#/video/<videoId>` |
 
 go_router's paths are `addressPatterns` in `lib/src/addresses.dart`; every address needs its pattern there, or the address
@@ -132,7 +133,10 @@ How the app moves:
   returns to the Town.
 - A place (`#/lugar/<id>`) and the Videos page (`#/videos`) are steps above what opened them, and a screen opened from
   one (a story, a call, a video) is a step above it: `back()` from that screen returns to the place or the Videos page,
-  and `back()` again to what opened that (`isHub` in `navigator.dart`).
+  and `back()` again to what opened that (`isHub` in `navigator.dart`). A playlist (`#/playlist/<id>`) opened from the
+  Videos page is a step above it, and a video opened from the playlist a step above that: back steps Video -> Playlist ->
+  Videos -> the tab. A playlist opened by its address goes back to the Videos page then home, in place; a video with a
+  playlist opened by its address goes back to that playlist, the Videos page, then home, in place.
 - `go(TabRoute(...))` from a lesson (a story's Map, Repaso's way back to Palabras, the level check's "To the map")
   leaves it for that tab, or for the Town. Leaving for the Town steps back past the tab under the lesson; leaving a
   lesson the Town opened for a tab puts the tab on top of the Town.
