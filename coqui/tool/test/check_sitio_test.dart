@@ -1,5 +1,5 @@
-// Tests for tool/check_sitio.mjs static built-JS host checks, vendored SDK
-// integrity, and CSP alignment.
+// Tests for tool/check_sitio.mjs download accounting, static built-JS host
+// checks, vendored SDK integrity, and CSP alignment.
 //
 // Run at coqui/:  dart test tool/test
 
@@ -194,6 +194,44 @@ void _writeFile(String path, String content) {
   file.writeAsStringSync(content);
 }
 
+List<String> _checkFirstDownloads(
+  File checkSitioFile,
+  Directory root,
+  Map<String, List<String>> windows,
+) {
+  const script = r'''
+const { createSiteServer, checkFirstDownload } = await import(process.argv[1]);
+const root = process.argv[2];
+const served = [];
+const server = createSiteServer(`${root}/build`, `${root}/repo`, served);
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const check = (ok, what, detail) => console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}  (${detail})`);
+try {
+  for (const [label, requests] of Object.entries(JSON.parse(process.argv[3]))) {
+    const servedFrom = served.length;
+    for (const request of requests) {
+      const response = await fetch(`${origin}/field-notes/${request}`);
+      await response.arrayBuffer();
+    }
+    if (label) checkFirstDownload(served, servedFrom, label, check);
+  }
+} finally {
+  server.close();
+}
+''';
+  final res = Process.runSync('node', [
+    '--input-type=module',
+    '-e',
+    script,
+    Uri.file(checkSitioFile.path).toString(),
+    root.path,
+    jsonEncode(windows),
+  ]);
+  expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
+  return const LineSplitter().convert(res.stdout as String);
+}
+
 Map<String, dynamic> _runNodeCheckBuiltJsHosts(
   File checkSitioFile,
   Directory rootDir,
@@ -368,6 +406,61 @@ void main() {
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+  });
+
+  group('first download', () {
+    test('counts raw bytes once per successful app JavaScript file', () {
+      _writeFile('${tmp.path}/build/main.dart.js', 'é');
+      _writeFile('${tmp.path}/build/main.dart.js_1.part.js', 'abc');
+      _writeFile('${tmp.path}/build/canvaskit/canvaskit.js', 'abcd');
+      _writeFile('${tmp.path}/build/canvaskit/chromium/canvaskit.js', 'abcde');
+      _writeFile('${tmp.path}/build/canvaskit/canvaskit.wasm', 'ignored');
+      _writeFile('${tmp.path}/build/worker.mjs', 'ignored');
+      _writeFile('${tmp.path}/repo/historia/main.dart.js', 'ignored');
+
+      expect(
+        _checkFirstDownloads(checkSitioFile, tmp, {
+          'startup': [
+            'app/main.dart.js?version=1',
+            'app/main.dart.js?version=2#fragment',
+            'app/%6Dain.dart.js',
+            'app/main.dart.js_1.part.js',
+            'app/canvaskit/chromium/canvaskit.js',
+            'app/canvaskit/canvaskit.js',
+            'app/canvaskit/canvaskit.wasm',
+            'app/worker.mjs',
+            'app/missing.js',
+            'historia/main.dart.js',
+          ],
+        }),
+        [
+          'INFO  startup: first download 14 bytes (canvaskit/canvaskit.js, canvaskit/chromium/canvaskit.js, main.dart.js, main.dart.js_1.part.js)',
+          'PASS  startup: first download within cap  (14 bytes, cap 5000000 bytes)',
+        ],
+      );
+    });
+
+    test('checks each navigation window independently at the cap', () {
+      File('${tmp.path}/build/main.dart.js')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(Uint8List(5000000));
+      _writeFile('${tmp.path}/build/after-town.js', 'ignored');
+      _writeFile('${tmp.path}/build/sw.js', 'x');
+
+      expect(
+        _checkFirstDownloads(checkSitioFile, tmp, {
+          'chromium variant': ['app/main.dart.js'],
+          '': ['app/after-town.js'],
+          'full variant': ['app/main.dart.js', 'app/sw.js'],
+        }),
+        [
+          'INFO  chromium variant: first download 5000000 bytes (main.dart.js)',
+          'PASS  chromium variant: first download within cap  (5000000 bytes, cap 5000000 bytes)',
+          'INFO  full variant: first download 5000001 bytes (main.dart.js, sw.js)',
+          'FAIL  full variant: first download within cap  (5000001 bytes, cap 5000000 bytes)',
+        ],
+      );
+    });
   });
 
   group('pure-Dart SHA-256', () {

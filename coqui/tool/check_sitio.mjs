@@ -41,6 +41,7 @@
 //     load). Only Chromium is installed here, so the second pass hides Intl.v8BreakIterator, which is
 //     what makes the loader choose the full variant. Each pass must open the Town and show the build number,
 //     answer 200 to every request, send none outside 127.0.0.1, print no error, and request the variant it should.
+//   - each pass serves at most 5 MB of unique app JavaScript from navigation until Town is ready
 // The screenshot is phone size (390 x 844), deviceScaleFactor 1.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -51,6 +52,9 @@ import {
   blockExternalRequests, enableSemantics, finishWelcome, isExternal, nodes, says,
   townReady, waitForWelcome, watchTownStartup,
 } from './check_town.mjs';
+
+const FIRST_DOWNLOAD_CAP_BYTES = 5_000_000;
+const PREFIX = '/field-notes/app/';
 
 // ---- static built-JS external host allowlist ------------------------------------------------------------
 
@@ -595,6 +599,53 @@ function decodeHtmlEntities(s) {
   return { filesScanned: jsFiles.length, urlsChecked, violations };
 }
 
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
+  '.png': 'image/png', '.wasm': 'application/wasm', '.otf': 'font/otf', '.ttf': 'font/ttf', '.frag': 'text/plain',
+  '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml', '.css': 'text/css',
+};
+
+// The app mount serves the build. The rest of /field-notes/ serves the repository.
+export function createSiteServer(buildRoot, repoRoot, served) {
+  return http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    let status = 404;
+    let body = 'not found';
+    let type = 'text/plain';
+    let appPath;
+    const p = decodeURIComponent(url.pathname);
+    const inApp = p.startsWith(PREFIX);
+    let root = null;
+    let rel = null;
+    if (inApp) { root = buildRoot; rel = p.slice(PREFIX.length); }
+    else if (p.startsWith('/field-notes/')) { root = repoRoot; rel = p.slice('/field-notes/'.length); }
+    if (root !== null) {
+      if (rel === '' || rel.endsWith('/')) rel += 'index.html';
+      const file = path.resolve(root, rel);
+      if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+        status = 200;
+        body = fs.readFileSync(file);
+        type = TYPES[path.extname(file)] || 'application/octet-stream';
+        if (inApp) appPath = path.relative(buildRoot, file).split(path.sep).join('/');
+      }
+    }
+    served.push({ url: url.pathname, status, appPath, bytes: status === 200 ? body.length : 0 });
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+    res.end(body);
+  });
+}
+
+export function checkFirstDownload(served, servedFrom, label, check) {
+  const files = new Map();
+  for (const { appPath, bytes } of served.slice(servedFrom)) {
+    if (appPath?.endsWith('.js') && !files.has(appPath)) files.set(appPath, bytes);
+  }
+  const total = [...files.values()].reduce((sum, bytes) => sum + bytes, 0);
+  console.log(`INFO  ${label}: first download ${total} bytes (${[...files.keys()].sort().join(', ') || 'no JS files'})`);
+  check(total <= FIRST_DOWNLOAD_CAP_BYTES, `${label}: first download within cap`,
+    `${total} bytes, cap ${FIRST_DOWNLOAD_CAP_BYTES} bytes`);
+}
+
 const isMain = (() => {
   if (!process.argv[1]) return false;
   try {
@@ -665,42 +716,12 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BUILD = flag('build', fs.readFileSync(path.join(REPO, 'coqui/BUILD'), 'utf8').trim());
 const SHOT = flag('shot', '');
-const PREFIX = '/field-notes/app/';
 const HISTORIA = '/field-notes/historia/';
 // the progress with the welcome done and nothing played (check_app.mjs puts seeds in the same way)
 const SEED = fs.readFileSync(path.join(REPO, 'coqui/ref/pantallas/seeds/vacio.json'), 'utf8').replace(/\n/g, '');
 
-const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
-  '.png': 'image/png', '.wasm': 'application/wasm', '.otf': 'font/otf', '.ttf': 'font/ttf', '.frag': 'text/plain',
-  '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml', '.css': 'text/css',
-};
-
-// ---- the server: /field-notes/app/ is the build, the rest of /field-notes/ the repository, everything else a 404 ---------
-const served = []; // { url, status }
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
-  let status = 404;
-  let body = 'not found';
-  let type = 'text/plain';
-  const p = decodeURIComponent(url.pathname);
-  let root = null;
-  let rel = null;
-  if (p.startsWith(PREFIX)) { root = ROOT; rel = p.slice(PREFIX.length); }
-  else if (p.startsWith('/field-notes/')) { root = REPO; rel = p.slice('/field-notes/'.length); }
-  if (root !== null) {
-    if (rel === '' || rel.endsWith('/')) rel += 'index.html';
-    const file = path.resolve(root, rel);
-    if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-      status = 200;
-      body = fs.readFileSync(file);
-      type = TYPES[path.extname(file)] || 'application/octet-stream';
-    }
-  }
-  served.push({ url: url.pathname, status });
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
-  res.end(body);
-});
+const served = [];
+const server = createSiteServer(ROOT, REPO, served);
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 
@@ -721,6 +742,7 @@ const watch = (pg) => {
   return w;
 };
 const openTown = async (pg, label, seed) => {
+  const servedFrom = served.length;
   await pg.goto(`${ORIGIN}${PREFIX}`, { waitUntil: 'load' });
   await pg.waitForSelector('flt-glass-pane', { state: 'attached', timeout: 60000 });
   await enableSemantics(pg);
@@ -728,12 +750,13 @@ const openTown = async (pg, label, seed) => {
     let tabs;
     if (seed) {
       tabs = await townReady(pg);
-      check(true, `${label}: the welcome is absent with saved progress`);
     } else {
       await waitForWelcome(pg);
       tabs = await finishWelcome(pg);
-      check(true, `${label}: the first-run welcome appears over Town and completes there`);
     }
+    checkFirstDownload(served, servedFrom, label, check);
+    check(true, seed ? `${label}: the welcome is absent with saved progress`
+      : `${label}: the first-run welcome appears over Town and completes there`);
     check(
       true,
       `${label}: a bare address opens #/town with the Noche bottom tab bar (Biblioteca, Palabras, Pueblo, Hablar, Yo; Pueblo selected) and language pill ("Spanish, level A1. Change language.")`,
