@@ -47,8 +47,8 @@ concurrency:
 jobs:
   sitio:
     runs-on: ubuntu-latest
-    # The publish gate may wait up to 60 min for main CI, then the build runs.
-    timeout-minutes: 90
+    # The publish gate may wait up to 100 min for main CI, then the build runs.
+    timeout-minutes: 130
     outputs:
       should_deploy: ${{ steps.gate.outputs.should_deploy }}
       build: ${{ steps.gate.outputs.build }}

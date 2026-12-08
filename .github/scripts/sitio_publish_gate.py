@@ -35,9 +35,9 @@ HEX40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 ZERO_SHA = "0" * 40
 TRUTHY = {"1", "true", "yes", "on"}
 FALSY = {"0", "false", "no", "off"}
-# Must exceed coqui.yml's timeout-minutes (50 min = 3000s) and leave room inside the
+# Must exceed coqui.yml's timeout-minutes (90 min = 5400s) and leave room inside the
 # sitio job's timeout (coqui-sitio.yml) for the build. workflow_dispatch still waits 0s.
-DEFAULT_PUSH_WAIT_TIMEOUT_SECONDS = 3600.0
+DEFAULT_PUSH_WAIT_TIMEOUT_SECONDS = 6000.0
 DEFAULT_WAIT_POLL_SECONDS = 30.0
 REGISTRATION_GRACE_SECONDS = 120.0
 
