@@ -148,6 +148,7 @@ final class TownSaveCodec {
         ? save.normalDailyNeedTarget
         : kDefaultNormalDailyNeedTarget;
     _world.lastRealDayUtc = save.lastRealDayUtc;
+    _world.streakRecordedDayUtc = null;
     _world.clearPromptState();
     _world.lastResolvedPlans.clear();
 
@@ -237,6 +238,7 @@ final class TownSaveCodec {
     }
 
     _navigation.syncClock(emit: emit, forceEmit: emit);
+    _world.recordStreakDayIfMet();
   }
 
   int _readIntFlag(Object? value, [int fallback = 0]) =>

@@ -320,6 +320,7 @@ final class TownChallengeHandler {
         canonicalProgressKey(_world.progress, _world.pack, targetWordId);
     _world.ensureWordMet(key);
     _world.progress.answer(key, Skill.mouth, ok: false);
+    _world.recordStreakDayIfMet();
     _world.clearPromptState();
     return _speechOutcome(
       targetWordId: targetWordId,
@@ -432,6 +433,7 @@ final class TownChallengeHandler {
           _world.progress.answer(key, Skill.ear, ok: true, intro: true);
           _world.syncA1StageProgress();
         }
+        _world.recordStreakDayIfMet();
         _world.clearPromptState(emitSnapshot: true);
         return TownListeningOutcomeEvent(
           targetWordId: targetWordId,
@@ -678,6 +680,7 @@ final class TownChallengeHandler {
         _world.slumpLevel = recoverSlumpOnNeedCleared(_world.slumpLevel);
       }
     }
+    _world.recordStreakDayIfMet();
   }
 
   void confirmWrongItemPurchase(String itemId) {

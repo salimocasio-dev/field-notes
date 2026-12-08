@@ -102,6 +102,7 @@ final class TownEngineState {
   int newWordsMetToday = 0;
   int newWordsMetYesterday = 0;
   int bingeSurplus = 0;
+  String? streakRecordedDayUtc;
   bool quietMode;
   String? lifeStage;
   bool? movedOutFlag;
@@ -137,6 +138,21 @@ final class TownEngineState {
   bool get bingeImmunityActive =>
       newWordsMetYesterday >= bingeNewWordThreshold(normalDailyNeedTarget) ||
       bingeSurplus > 0;
+
+  /// Whether today's Town needs are met: at least one need cleared or new word
+  /// met today, and no active need remaining in the Town.
+  bool get dailyNeedsMet =>
+      (needsClearedToday >= 1 || newWordsMetToday >= 1) &&
+      !inspectNeeds().hasAnyNeed;
+
+  /// Records today as a streak day in [progress] when [dailyNeedsMet] is true,
+  /// at most once per Town day (`lastRealDayUtc`).
+  void recordStreakDayIfMet() {
+    if (streakRecordedDayUtc == lastRealDayUtc) return;
+    if (!dailyNeedsMet) return;
+    streakRecordedDayUtc = lastRealDayUtc;
+    progress.recordStreakDay();
+  }
 
   bool get movedOut => movedOutFlag ?? (lifeStage == a1.kTownLifeStageAdult);
 

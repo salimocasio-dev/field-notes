@@ -145,6 +145,7 @@ final class TownNavigationHandler {
       _world.lastRealDayUtc = currentDay;
       _world.needsClearedToday = 0;
       _world.newWordsMetToday = 0;
+      _world.streakRecordedDayUtc = null;
       _world.gradedPlanWordsToday.clear();
 
       if (rollover.passedOut) {
@@ -202,6 +203,7 @@ final class TownNavigationHandler {
       _world.creditNeedClearedIfActive(clearedNeedArea);
     }
     advanceStopClock();
+    _world.recordStreakDayIfMet();
     _world.refreshSnapshotAndEmit(forceEmit: true);
     return TownDayAdvancedEvent(
       townDay: _world.townDay,
@@ -414,6 +416,9 @@ final class TownNavigationHandler {
     }
 
     _world.activePlans = [...remaining, ...rescheduled];
+    if (resolved.isNotEmpty) {
+      _world.recordStreakDayIfMet();
+    }
     if (resolved.isNotEmpty || clearIfEmpty) {
       _world.lastResolvedPlans
         ..clear()
