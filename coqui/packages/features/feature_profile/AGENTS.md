@@ -35,6 +35,8 @@ Keep these keys stable as shell and integration test contracts:
 - `Key('welcome-new-button')`
 - `Key('me-scroll')`
 - `Key('yo-level-check')`
+- `Key('yo-move-progress-row')`
+- `Key('yo-start-over-row')`
 - `Key('plans-scroll')`
 - `Key('plans-back')`
 - `Key('plans-screen')`
@@ -63,8 +65,9 @@ The dev entry lives in `tool/dev_main.dart`, not in `lib/` (`lib/` may not impor
 
 ## Files and standing screen rules
 
-- `lib/src/`: `module.dart`, `yo_screen.dart`, `me_data.dart`, `plans_screen.dart`, `languages_data.dart`, `languages_sheet.dart`, `language_chip.dart`, `welcome.dart` (`welcomeSheet` in place for the gate, `welcomeRouteBody` for "How Coquí works", which Yo opens with `showNocheSheet`), `welcome_gate.dart`, `about_sheet.dart`, `install_hint.dart`, `texts.dart` (every English line), `js.dart` (JavaScript truthiness, rounding, and plural helpers), `motion.dart`, `licence_text.dart` (generated).
+- `lib/src/`: `module.dart`, `yo_screen.dart`, `me_data.dart`, `plans_screen.dart`, `languages_data.dart`, `languages_sheet.dart`, `language_chip.dart`, `welcome.dart` (`welcomeSheet` in place for the gate, `welcomeRouteBody` for "How Coquí works", which Yo opens with `showNocheSheet`), `welcome_gate.dart`, `about_sheet.dart`, `progress_backup_sheets.dart`, `install_hint.dart`, `texts.dart` (every English line), `wording.dart` (Move my progress and Start over wording and backup summary formatting), `js.dart` (JavaScript truthiness, rounding, and plural helpers), `motion.dart`, `licence_text.dart` (generated).
 - Me (`YoScreen`) standing rules:
+  - When `services.progressBackup` is non-null, show the `"Move my progress"` (`Key('yo-move-progress-row')`) and `"Start over"` (`Key('yo-start-over-row')`) rows right above About, opening `showMoveProgressSheet` and `showStartOverSheet`; hide both rows when `services.progressBackup` is null.
   - No Plans row on Me while billing does not exist; `PlansRoute` opens the pre-billing placeholder `PlansScreen` with no purchase or restore actions.
   - No `"Open every place"` switch on Me.
   - No streak-freeze label under the streak count.
