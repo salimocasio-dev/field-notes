@@ -908,6 +908,17 @@ Future<void> main() async {
     );
   }
 
+  const expectedHeldSigns = {
+    'town_held_drink': 'Tomar',
+    'town_held_put_down': 'Soltar',
+  };
+  for (final entry in expectedHeldSigns.entries) {
+    _assert(
+      pack.signs[entry.key] == entry.value,
+      'held sign mismatch for ${entry.key}: ${pack.signs[entry.key]}',
+    );
+  }
+
   final porchQuestRules = [
     for (final r in pack.dialogueRules)
       if (r.criteria['event'] == 'quest' &&
