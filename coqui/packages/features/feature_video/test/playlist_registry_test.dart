@@ -1,3 +1,4 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/bundled_transcripts.dart';
 import 'package:feature_video/src/transcripts/cue_parser.dart';
@@ -82,6 +83,29 @@ void main() {
   test('real playlists have unique ids', () {
     final ids = kPlaylists.map((p) => p.id).toList();
     expect(ids.toSet().length, ids.length);
+  });
+
+  test(
+    'every playlist in kPlaylists satisfies isYouTubePlaylistId for routing',
+    () {
+      for (final p in kPlaylists) {
+        final routeId = p.youTubePlaylistId ?? p.id;
+        expect(
+          isYouTubePlaylistId(routeId),
+          isTrue,
+          reason: '${p.id} (routeId=$routeId) must satisfy isYouTubePlaylistId',
+        );
+      }
+    },
+  );
+
+  test('legacy videoele-a1 id resolves to videoele-spanish-a1', () {
+    expect(playlistById('videoele-a1')?.id, 'videoele-spanish-a1');
+    expect(playlistFor('videoele-a1')?.id, 'videoele-spanish-a1');
+    expect(playlistById('videoele-spanish-a1')?.id, 'videoele-spanish-a1');
+    expect(playlistFor('videoele-spanish-a1')?.id, 'videoele-spanish-a1');
+    expect(playlistById('videoele-a1', enablePending: false), isNull);
+    expect(playlistFor('videoele-a1', enablePending: false), isNull);
   });
 
   test('every seeded playlist has no items or only non-empty video ids', () {

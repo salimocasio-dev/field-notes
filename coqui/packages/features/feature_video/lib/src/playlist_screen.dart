@@ -12,6 +12,7 @@ import 'package:feature_video/src/playlist_place.dart';
 import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/transcripts/transcript_store.dart';
 import 'package:feature_video/src/video_shelf.dart';
+import 'package:feature_video/src/video_store_changes.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_urls.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,8 +22,6 @@ class PlaylistScreen extends StatefulWidget {
     super.key,
     required this.services,
     required this.playlistId,
-    required this.onBack,
-    required this.onOpenVideo,
     this.playlists,
     this.enablePending = kEnablePendingPermissionPlaylists,
     this.personalUseTranscripts = kPersonalUseTranscripts,
@@ -31,8 +30,6 @@ class PlaylistScreen extends StatefulWidget {
 
   final Services services;
   final String playlistId;
-  final VoidCallback onBack;
-  final void Function(String videoId, String canonicalPlaylistId) onOpenVideo;
   final List<Playlist>? playlists;
   final bool enablePending;
   final bool personalUseTranscripts;
@@ -43,9 +40,10 @@ class PlaylistScreen extends StatefulWidget {
 }
 
 class _PlaylistScreenState extends State<PlaylistScreen> {
-  late final VideoShelf _shelf;
-  late final TranscriptStore _transcripts;
-  late final PlaylistPlaceStore _places;
+  late VideoShelf _shelf;
+  late TranscriptStore _transcripts;
+  late PlaylistPlaceStore _places;
+  StreamSubscription<void>? _storeSub;
   Playlist? _playlist;
   bool _saved = false;
   bool _saving = false;
@@ -62,6 +60,9 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     _shelf = VideoShelf(store);
     _transcripts = TranscriptStore(store);
     _places = PlaylistPlaceStore(store);
+    _storeSub = videoStoreChanges(store).listen((_) {
+      if (mounted) setState(_syncSaved);
+    });
     _playlist = _resolve();
     _syncSaved();
   }
@@ -69,7 +70,18 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
   @override
   void didUpdateWidget(PlaylistScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.playlistId != widget.playlistId ||
+    if (oldWidget.services != widget.services) {
+      unawaited(_storeSub?.cancel());
+      final store = _s.storage(videoStorageSpace);
+      _shelf = VideoShelf(store);
+      _transcripts = TranscriptStore(store);
+      _places = PlaylistPlaceStore(store);
+      _storeSub = videoStoreChanges(store).listen((_) {
+        if (mounted) setState(_syncSaved);
+      });
+    }
+    if (oldWidget.services != widget.services ||
+        oldWidget.playlistId != widget.playlistId ||
         oldWidget.playlists != widget.playlists ||
         oldWidget.enablePending != widget.enablePending) {
       _playlist = _resolve();
@@ -78,21 +90,38 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    unawaited(_storeSub?.cancel());
+    super.dispose();
+  }
+
   Playlist? _resolve() => playlistFor(
     widget.playlistId,
     all: widget.playlists ?? kPlaylists,
     enablePending: widget.enablePending,
   );
 
+  bool _matchesCurrentPlaylist(SavedItem i) {
+    if (i.kind != SavedKind.playlist) return false;
+    if (i.id == _canonicalId ||
+        i.id == _playlist?.id ||
+        i.id == widget.playlistId) {
+      return true;
+    }
+    final p = _playlist;
+    if (p == null) return false;
+    return playlistFor(
+          i.id,
+          all: widget.playlists ?? kPlaylists,
+          enablePending: widget.enablePending,
+        )?.id ==
+        p.id;
+  }
+
   void _syncSaved() {
     final items = _shelf.read();
-    _saved = items.any(
-      (i) =>
-          i.kind == SavedKind.playlist &&
-          (i.id == _canonicalId ||
-              i.id == _playlist?.id ||
-              i.id == widget.playlistId),
-    );
+    _saved = items.any(_matchesCurrentPlaylist);
   }
 
   Future<void> _toggleSave() async {
@@ -102,19 +131,16 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     final pId = _playlist?.id;
     final rawId = widget.playlistId;
     try {
-      final already = _shelf.read().any(
-        (i) =>
-            i.kind == SavedKind.playlist &&
-            (i.id == canonical || i.id == pId || i.id == rawId),
-      );
+      final matchingIds = <String>{
+        for (final i in _shelf.read())
+          if (_matchesCurrentPlaylist(i)) i.id,
+      };
+      final already = matchingIds.isNotEmpty;
       final String feedback;
       if (already) {
-        await _shelf.remove(SavedKind.playlist, canonical);
-        if (pId != null && pId != canonical) {
-          await _shelf.remove(SavedKind.playlist, pId);
-        }
-        if (rawId != canonical && rawId != pId) {
-          await _shelf.remove(SavedKind.playlist, rawId);
+        final idsToRemove = <String>{...matchingIds, canonical, ?pId, rawId};
+        for (final id in idsToRemove) {
+          await _shelf.remove(SavedKind.playlist, id);
         }
         feedback = VideoWording.removed;
       } else {
@@ -136,12 +162,14 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     unawaited(
       _places.save(canonical, item.videoId, alternateId: _playlist?.id),
     );
-    widget.onOpenVideo(item.videoId, canonical);
+    _s.nav.go(VideoRoute(item.videoId, playlistId: canonical));
   }
 
   Future<void> _openInYouTube() async {
     final url = youTubePlaylistUrl(
-      playlistId: _canonicalId,
+      playlistId: _playlist != null
+          ? _playlist!.youTubePlaylistId
+          : widget.playlistId,
       title: _playlist?.title,
     );
     final copied = await openExternalUrlWithFallback(
@@ -287,7 +315,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
             Pressable(
               key: const Key('playlist-back'),
               disc: true,
-              onPressed: widget.onBack,
+              onPressed: _s.nav.back,
               semanticLabel: VideoWording.backToVideos,
               builder: (context, _) => const SizedBox(
                 width: NocheSize.touch,

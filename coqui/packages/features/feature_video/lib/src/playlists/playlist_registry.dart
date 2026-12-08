@@ -107,7 +107,7 @@ const bool kEnablePendingPermissionPlaylists = true;
 // and `items` stays empty until a verified id is added.
 const List<Playlist> kPlaylists = [
   Playlist(
-    id: 'videoele-a1',
+    id: 'videoele-spanish-a1',
     title: 'VideoEle A1',
     creator: 'VideoEle (Agustín Iruela)',
     language: 'es',
@@ -601,14 +601,21 @@ List<Playlist> enabledPlaylists({
       p,
 ];
 
+/// Legacy registry ids renamed so every registry playlist id satisfies
+/// `isYouTubePlaylistId` for `#/playlist/<id>` routing.
+const Map<String, String> _legacyPlaylistIds = {
+  'videoele-a1': 'videoele-spanish-a1',
+};
+
 /// The playlist [id] when it is enabled; null when missing or removed.
 Playlist? playlistById(
   String id, {
   List<Playlist> all = kPlaylists,
   bool enablePending = kEnablePendingPermissionPlaylists,
 }) {
+  final target = _legacyPlaylistIds[id] ?? id;
   for (final p in enabledPlaylists(all: all, enablePending: enablePending)) {
-    if (p.id == id) return p;
+    if (p.id == target) return p;
   }
   return null;
 }
@@ -620,8 +627,9 @@ Playlist? playlistFor(
   List<Playlist> all = kPlaylists,
   bool enablePending = kEnablePendingPermissionPlaylists,
 }) {
+  final target = _legacyPlaylistIds[idOrListId] ?? idOrListId;
   for (final p in enabledPlaylists(all: all, enablePending: enablePending)) {
-    if (p.id == idOrListId || p.youTubePlaylistId == idOrListId) return p;
+    if (p.id == target || p.youTubePlaylistId == idOrListId) return p;
   }
   return null;
 }
