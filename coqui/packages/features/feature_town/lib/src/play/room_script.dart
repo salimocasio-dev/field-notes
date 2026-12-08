@@ -93,6 +93,11 @@ abstract class RoomScript {
   /// on the surface when its [propStates] value is not `held`.
   Map<String, List<String>> get surfaceProps => const {};
 
+  /// The ids of the surfaces and of the things that lie on them.
+  Set<String> get surfacePropIds => {
+    for (final e in surfaceProps.entries) ...[e.key, ...e.value],
+  };
+
   /// Touch-area id to what it stands for.
   Map<String, RoomTarget> get targets;
 

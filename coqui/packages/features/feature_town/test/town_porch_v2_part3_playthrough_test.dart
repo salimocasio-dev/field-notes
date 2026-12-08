@@ -30,14 +30,11 @@ Map<String, String> _wantsPainted(RoomScriptHost host) => {
     if (npc.visible && npc.wants != null) npc.npcId: npc.wants!,
 };
 
-/// The actors whose bubble is gold: the same test the stage painter applies.
-Set<String> _goldPainted(RoomScriptHost host) {
-  final held = host.script.heldItem?.itemId;
-  return {
-    for (final e in _wantsPainted(host).entries)
-      if (e.value == held) e.key,
-  };
-}
+/// The actors whose bubble is gold: the same set the renderer passes on.
+Set<String> _goldPainted(RoomScriptHost host) => {
+  for (final npc in host.script.npcs.values)
+    if (npc.visible && npc.wantMet) npc.npcId,
+};
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -205,24 +202,10 @@ void main() {
       await arrive();
     }
 
-    /// Taps a drawn pixel of the person, as a finger on the figure would.
+    /// Taps the center of the person's tap box, as a finger on them would.
     Future<void> tapNpc(String id) async {
-      final f = state.parts.renderer.npcDrawn[id]!;
-      final sprite = f.sprite;
-      final left = (f.x + .5).floor() - (sprite.w >> 1);
-      final top = (f.y + .5).floor() - sprite.h;
-      final y = (sprite.h * 0.4).round();
-      var x = sprite.w >> 1;
-      for (var dx = 0; dx < sprite.w; dx++) {
-        final candidate =
-            (sprite.w >> 1) + (dx.isEven ? dx ~/ 2 : -(dx + 1) ~/ 2);
-        if (candidate < 0 || candidate >= sprite.w) continue;
-        if ((sprite.px[y * sprite.w + candidate] >> 24) != 0) {
-          x = candidate;
-          break;
-        }
-      }
-      await tapScenePixel(tester, (left + x).toDouble(), (top + y).toDouble());
+      final r = state.npcHitRects[id]!;
+      await tapScenePixel(tester, r.x + r.w / 2, r.y + r.h / 2);
       await arrive();
     }
 
@@ -357,7 +340,7 @@ void main() {
       steps: (1, 4),
       flash: false,
       wants: both,
-      gold: null,
+      gold: const <String>{},
     );
     await arrive();
     await tapArea('porch_side_table', putDown: true);

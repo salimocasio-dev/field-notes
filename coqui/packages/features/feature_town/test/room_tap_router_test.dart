@@ -88,6 +88,7 @@ void main() {
     TownPoint kid = (x: 0, y: 0),
     bool home = false,
     Map<String, bool> homeStates = const {},
+    Set<String> surfaces = const {},
   }) => RoomTapRouter.classify(
     bundle: bundle,
     dx: pic.x.floor(),
@@ -106,6 +107,7 @@ void main() {
     kidPos: kid,
     isHome: home,
     homeItemStates: homeStates,
+    surfacePropIds: surfaces,
   );
 
   TownPoint centreOf(TownRoomVisualBundle b, String key) {
@@ -167,6 +169,71 @@ void main() {
       expect(tap, isA<RoomTapDoor>());
       expect((tap as RoomTapDoor).doorway.id, door.id);
     });
+
+    test(
+      'a person in a fixture is tapped, but a surface and a door are not',
+      () {
+        const surfaces = {
+          PorchRoomScript.sideTableSurfaceId,
+          PorchRoomScript.waterBottleId,
+          PorchRoomScript.waterGlassId,
+          PorchRoomScript.mamaJuiceId,
+        };
+        TownPicRect boxAround(TownPoint at) =>
+            (x: at.x - 30, y: at.y - 30, w: 60, h: 60);
+        final window = visibleBound(
+          (id) => targets[id]!.id == PorchRoomScript.shuttersFixtureId,
+        );
+        expect(window, isNotNull);
+        final boxes = {'abuela': boxAround(window!.at)};
+        // the shutters win without a person there ...
+        expect(
+          classify(porch, window.at, withTargets: targets, surfaces: surfaces),
+          isA<RoomTapScript>(),
+        );
+        // ... and the person wins with one
+        final npcTap = classify(
+          porch,
+          window.at,
+          boxes: boxes,
+          withTargets: targets,
+          surfaces: surfaces,
+        );
+        expect(npcTap, isA<RoomTapNpc>());
+        expect((npcTap as RoomTapNpc).npcId, 'abuela');
+        // a thing on the table keeps its own tap under a person's box
+        final bottle = visibleBound(
+          (id) => targets[id]!.id == PorchRoomScript.waterBottleId,
+        );
+        expect(bottle, isNotNull);
+        expect(
+          classify(
+            porch,
+            bottle!.at,
+            boxes: {'mama': boxAround(bottle.at)},
+            withTargets: targets,
+            surfaces: surfaces,
+          ),
+          isA<RoomTapScript>(),
+        );
+        // a door keeps its own tap too
+        final door = porch.layout.doorways.firstWhere(
+          (d) => d.id == PorchRoomScript.livingDoorwayId,
+        );
+        final r = porch.doorwayRect(door);
+        final doorAt = (x: r.x + r.w / 2, y: r.y + r.h / 2);
+        expect(
+          classify(
+            porch,
+            doorAt,
+            boxes: {'mama': boxAround(doorAt)},
+            withTargets: targets,
+            surfaces: surfaces,
+          ),
+          isA<RoomTapDoor>(),
+        );
+      },
+    );
 
     test('a listening option beats a person standing on it', () {
       final area = porch.layout.touchAreas.firstWhere(
