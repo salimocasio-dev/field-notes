@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/src/check_records.dart';
 import 'package:coqui_progress/src/js.dart';
+import 'package:coqui_progress/src/progress_file.dart';
 import 'package:coqui_progress/src/study_calendar.dart';
 
 /// Legacy single-language storage key (`historia/palabras.js`).
@@ -119,6 +120,32 @@ class SharedProgress {
     _byStorage[kv] = created;
     return created;
   }
+
+  /// Checks saved shared progress without loading it into a store.
+  /// Returns null for a valid file or a short reason if it is invalid.
+  static String? checkFile(String text) => checkProgressFile(() {
+    final decoded = decodeProgressFile(
+      text,
+      objects: const ['minutosDia'],
+      arrays: const ['idiomas'],
+    );
+    final minutesByDay = decoded['minutosDia'];
+    if (minutesByDay is Map &&
+        !minutesByDay.values.every(isFiniteProgressNumber)) {
+      throw const FormatException('minutosDia entries must be finite numbers.');
+    }
+    final languages = decoded['idiomas'];
+    if (languages is List && !languages.every(_isStoredLanguageCode)) {
+      throw const FormatException('idiomas must contain valid language codes.');
+    }
+    if (decoded.containsKey('idioma') &&
+        !_isStoredLanguageCode(decoded['idioma'])) {
+      throw const FormatException('idioma must be a valid language code.');
+    }
+  });
+
+  static bool _isStoredLanguageCode(Object? value) =>
+      value is String && isValidLanguageCode(value);
 
   static final Expando<SharedProgress> _byStorage = Expando<SharedProgress>(
     'coqui_progress.SharedProgress',

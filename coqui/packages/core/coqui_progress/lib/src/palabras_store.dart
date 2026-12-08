@@ -8,6 +8,7 @@ import 'package:coqui_progress/src/palabras_added_words.dart';
 import 'package:coqui_progress/src/palabras_checks.dart';
 import 'package:coqui_progress/src/palabras_scheduler.dart';
 import 'package:coqui_progress/src/palabras_word_records.dart';
+import 'package:coqui_progress/src/progress_file.dart';
 import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
 import 'package:coqui_progress/src/study_calendar.dart';
 
@@ -818,16 +819,16 @@ class PalabrasStore
   @override
   String export() => jsonStringify(_db);
 
-  /// Replaces the store with [json], read as palabras.js reads its stored text when it starts
-  /// (the defaults, then every key of [json] over them; `cuentos` and `ajustes` made whole),
-  /// and saves. Input that is not a JSON object throws a [FormatException] before changing
-  /// the store.
+  /// Checks a language progress file without changing or saving progress.
+  /// Returns null for a valid file or a short reason if it is invalid.
+  static String? checkFile(String text) =>
+      checkProgressFile(() => decodeLanguageProgressFile(text));
+
+  /// Validates [json], replaces the store over the usual defaults, and saves.
+  /// Invalid input throws a [FormatException] before changing the store.
   @override
   void import(String json) {
-    final parsed = jsonDecode(json);
-    if (parsed is! Map<String, dynamic>) {
-      throw const FormatException('Progress import requires a JSON object.');
-    }
+    final parsed = decodeLanguageProgressFile(json);
     _db = _emptyDb();
     jsAssign(_db, parsed);
     _fixLoaded();

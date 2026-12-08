@@ -7,3 +7,4 @@ library;
 
 export 'package:coqui_progress/src/palabras_store.dart' show PalabrasStore;
 export 'package:coqui_progress/src/progress_stores.dart' show ProgressStores;
+export 'package:coqui_progress/src/shared_progress.dart' show SharedProgress;
