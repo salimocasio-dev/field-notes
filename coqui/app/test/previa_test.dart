@@ -55,6 +55,14 @@ String previewStory(String from, String id, {String? scene}) {
   return jsonEncode(j);
 }
 
+/// The split content tree's files (`content/<path>`), read from disk; every path asked for is kept in [asked].
+FetchText splitFiles(List<String> asked) => (path) {
+  asked.add(path);
+  final f = File('$repoRoot/content/$path');
+  if (!f.existsSync()) return Future.error(StateError('404 content/$path'));
+  return Future.value(f.readAsStringSync());
+};
+
 Map<String, dynamic> obj(String text) =>
     jsonDecode(text) as Map<String, dynamic>;
 
@@ -225,6 +233,119 @@ void main() {
       expect(course.meta('p-uno')!.title, 'T p-uno');
       expect((await course.story('p-uno'))['scene'], 'frente');
       expect(await course.book('p-uno'), isNull);
+    });
+  });
+
+  group('the split content', () {
+    late List<String> site, split;
+    late PreviaFetches f;
+
+    setUp(() {
+      site = [];
+      split = [];
+      f = previaFetches(
+        siteFiles(site),
+        memoryPrevia({
+          'curso.json': overlayOf({
+            'colmado': ['p-uno'],
+          }),
+          'cuentos/p-uno.json': previewStory('la-lluvia', 'p-uno'),
+        }),
+        split: splitFiles(split),
+      );
+    });
+
+    test(
+      'the catalog reads words.json of the split tree and has a word table',
+      () async {
+        final course = ContentCatalog(f.fetch, fetchSplit: f.fetchSplit);
+        await course.load();
+        expect(split, contains('lines/es/words.json'));
+        expect(course.wordTable, isNotEmpty);
+      },
+    );
+
+    test('a preview story is the bundled file and the split tree is never asked for it', () async {
+      final course = ContentCatalog(f.fetch, fetchSplit: f.fetchSplit);
+      await course.load();
+      expect((await course.story('p-uno'))['scene'], 'frente');
+      expect(split.where((p) => p.contains('p-uno')), isEmpty);
+      expect(site, isNot(contains('cuentos/p-uno.json')));
+    });
+
+    test('a story the site lists is read through the split tree, and is the old file\'s story', () async {
+      final course = ContentCatalog(f.fetch, fetchSplit: f.fetchSplit);
+      await course.load();
+      final story = await course.story('la-lluvia');
+      expect(
+        split,
+        containsAll(['games/la-lluvia.json', 'lines/es/la-lluvia.json']),
+      );
+      expect(site, isNot(contains('cuentos/la-lluvia.json')));
+      final old = obj(repoFile('historia/cuentos/la-lluvia.json'));
+      expect(story['scene'], old['scene']);
+      expect(
+        (story['clips'] as Map).keys.toSet(),
+        (old['clips'] as Map).keys.toSet(),
+      );
+    });
+
+    test(
+      'a preview story\'s split paths throw, without asking the split tree',
+      () async {
+        await f.fetch('datos/curso.json');
+        for (final path in ['games/p-uno.json', 'lines/es/p-uno.json']) {
+          await expectLater(
+            f.fetchSplit!(path),
+            throwsStateError,
+            reason: path,
+          );
+        }
+        expect(split, isEmpty);
+        // other paths, and the site's stories, go through as they are
+        expect(
+          await f.fetchSplit!('lines/es/words.json'),
+          repoFile('content/lines/es/words.json'),
+        );
+        await f.fetchSplit!('games/la-lluvia.json');
+        expect(split, ['lines/es/words.json', 'games/la-lluvia.json']);
+      },
+    );
+
+    test(
+      'an empty overlay: every split path goes straight to the split tree',
+      () async {
+        final asked = <String>[];
+        final g = previaFetches(
+          siteFiles([]),
+          noPrevia,
+          split: splitFiles(asked),
+        );
+        for (final path in [
+          'games/p-uno.json',
+          'games/la-lluvia.json',
+          'lines/es/words.json',
+        ]) {
+          final text = await g.fetchSplit!(path).then(
+            (t) => t,
+            onError: (_) => '404',
+          );
+          if (File('$repoRoot/content/$path').existsSync()) {
+            expect(text, repoFile('content/$path'));
+          } else {
+            expect(text, '404');
+          }
+        }
+        expect(asked, [
+          'games/p-uno.json',
+          'games/la-lluvia.json',
+          'lines/es/words.json',
+        ]);
+      },
+    );
+
+    test('no split fetch given: fetchSplit is null', () {
+      expect(previaFetches(siteFiles([]), noPrevia).fetchSplit, isNull);
     });
   });
 

@@ -27,6 +27,7 @@ import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/feature_profile.dart';
+import 'package:feature_video/feature_video.dart' show createVideoShelfSource;
 import 'package:flutter/services.dart'
     show SystemChrome, SystemUiOverlayStyle, rootBundle;
 import 'package:go_router/go_router.dart';
@@ -379,9 +380,15 @@ class _CoquiAppState extends State<CoquiApp> {
     if (packCode != null && packCode != Language.spanish.code) {
       return TownCourseCatalogAdapter(await widget.platform.loadPack(packCode));
     }
-    // the site's files, with the preview content merged in (previa.dart)
+    // the site's files and the split content/ tree, with the preview content merged in (previa.dart)
+    final fetches = previaFetches(
+      widget.platform.fetch,
+      widget.platform.previa ?? noPrevia,
+      split: widget.platform.fetchSplit,
+    );
     final course = ContentCatalog(
-      previaFetch(widget.platform.fetch, widget.platform.previa ?? noPrevia),
+      fetches.fetch,
+      fetchSplit: fetches.fetchSplit,
     );
     await course.load();
     return course;
@@ -555,6 +562,12 @@ class _CoquiAppState extends State<CoquiApp> {
       webPages: p.webPages,
       phoneVoice: p.phoneVoice,
       dictionary: p.dictionary,
+      videoShelf: createVideoShelfSource(
+        storage: l.storage.space,
+        progress: l.progress,
+        languageCode: () => l.course.language.code,
+      ),
+      openExternalUrl: p.openExternalUrl,
       progressStores: _stores,
       availableCourses: _courses(l.course),
     );

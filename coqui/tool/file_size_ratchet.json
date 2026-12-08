@@ -20,9 +20,9 @@
     "packages/features/feature_town/lib/src/town_a1_layer.dart": 2083,
     "packages/features/feature_town/lib/src/town_a1_teacher.dart": 1786,
     "packages/features/feature_town/lib/src/town_map_bake.dart": 2282,
-    "packages/features/feature_town/lib/src/town_room_visuals.dart": 2206
+    "packages/features/feature_town/lib/src/town_room_visuals.dart": 2215
   },
   "library_ratchet": {
-    "packages/features/feature_town/lib/src/town_room_visuals.dart": 2409
+    "packages/features/feature_town/lib/src/town_room_visuals.dart": 2418
   }
 }

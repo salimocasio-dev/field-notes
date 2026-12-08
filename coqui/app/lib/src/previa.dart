@@ -7,10 +7,12 @@
 ///   for each preview story its title and minutes (`cuentos`: `{"t": ..., "min": ...}`). Nothing else.
 /// - `assets/previa/cuentos/<id>.json`, each story file as its generator writes it, byte for byte.
 ///
-/// The shell wraps the catalog's fetch ([previaFetch]); `coqui_content` knows nothing of it. `datos/curso.json` is the site's
+/// The shell wraps the catalog's fetches ([previaFetches]); `coqui_content` knows nothing of it. `datos/curso.json` is the site's
 /// file with the overlay merged in ([mergeCourse]) for every overlay story the site's file does not list; `cuentos/<id>.json`
 /// of such a story is the bundled file. A story the site lists is the site's alone: the overlay's copy is ignored, so nothing
 /// has to be removed when the content lane publishes. With an empty or missing overlay every fetch is the site's, as it was.
+///
+/// A preview story never reaches the split `content/` tree (it is not there): it is always the bundled file.
 library;
 
 import 'dart:convert';
@@ -150,11 +152,28 @@ class PreviaOverlay {
 /// The overlay is read once, on the first fetch; one that is missing or broken is empty. `datos/curso.json` is
 /// [mergeCourse]'s text; `cuentos/<id>.json` of a story the last course read took from the overlay is the bundled file;
 /// everything else is [site]'s. With an empty overlay every path goes to [site] as it is.
-FetchText previaFetch(FetchText site, PreviaRead read) {
+FetchText previaFetch(FetchText site, PreviaRead read) =>
+    previaFetches(site, read).fetch;
+
+/// The catalog's two fetches: [fetch] ([previaFetch]) and [fetchSplit], the split `content/` tree's.
+typedef PreviaFetches = ({FetchText fetch, FetchText? fetchSplit});
+
+/// [previaFetch] and the split fetch, sharing one overlay and one set of preview stories. [split] is the fetch of
+/// `content/<path>`; with none, [PreviaFetches.fetchSplit] is null.
+///
+/// A preview story is not in `content/`: its split paths (`games/<id>.json`, `lines/<lang>/<id>.json`) are never asked
+/// of [split] and throw a [StateError]; the catalog then reads the bundled file (`cuentos/<id>.json`). Every other path
+/// goes to [split] as it is.
+PreviaFetches previaFetches(
+  FetchText site,
+  PreviaRead read, {
+  FetchText? split,
+}) {
   Future<PreviaOverlay>? overlay;
   var preview = const <String>{};
-  return (path) async {
-    final o = await (overlay ??= _overlay(read));
+  Future<PreviaOverlay> shared() => overlay ??= _overlay(read);
+  Future<String> fetch(String path) async {
+    final o = await shared();
     if (o.isEmpty) return site(path);
     if (path == 'datos/curso.json') {
       final merged = mergeCourse(await site(path), o);
@@ -167,7 +186,19 @@ FetchText previaFetch(FetchText site, PreviaRead read) {
       if (text != null) return text;
     }
     return site(path);
-  };
+  }
+
+  Future<String> fetchSplit(String path) async {
+    final o = await shared();
+    if (o.isEmpty) return split!(path);
+    final id = _splitStoryOf(path);
+    if (id != null && preview.contains(id)) {
+      throw StateError('preview story $id is not in content/');
+    }
+    return split!(path);
+  }
+
+  return (fetch: fetch, fetchSplit: split == null ? null : fetchSplit);
 }
 
 Future<PreviaOverlay> _overlay(PreviaRead read) async {
@@ -185,4 +216,21 @@ String? _storyOf(String path) {
   if (!path.startsWith(pre) || !path.endsWith(post)) return null;
   final id = path.substring(pre.length, path.length - post.length);
   return id.isEmpty || id.contains('/') ? null : id;
+}
+
+// `games/<id>.json` or `lines/<lang>/<id>.json` -> id
+String? _splitStoryOf(String path) {
+  final parts = path.split('/');
+  final String file;
+  if (parts.length == 2 && parts[0] == 'games') {
+    file = parts[1];
+  } else if (parts.length == 3 && parts[0] == 'lines') {
+    file = parts[2];
+  } else {
+    return null;
+  }
+  const post = '.json';
+  if (!file.endsWith(post)) return null;
+  final id = file.substring(0, file.length - post.length);
+  return id.isEmpty ? null : id;
 }

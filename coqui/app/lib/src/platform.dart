@@ -32,6 +32,7 @@ class AppPlatform {
     this.bundle,
     this.historyBack,
     this.previa,
+    this.fetchSplit,
     this.loadCourse,
     this.townFetch,
     this.loadTownPack,
@@ -41,10 +42,15 @@ class AppPlatform {
     this.webPages,
     this.phoneVoice,
     this.dictionary,
+    this.openExternalUrl,
   });
 
   /// A file under `historia/`, by its path, with the old pages' cache rules (`content.dart`).
   final FetchText fetch;
+
+  /// The split content's fetch, a path under `content/` (`games/<id>.json`, `lines/<lang>/<id>.json`,
+  /// `lines/<lang>/words.json`). Null: the Spanish catalog reads `historia/` only.
+  final FetchText? fetchSplit;
 
   /// `historia/` on the site: where clips and book pictures are.
   final Uri contentBase;
@@ -121,6 +127,10 @@ class AppPlatform {
   /// The offline word dictionary (`bundledDictionary(rootBundle)` in the real app; null in tests and on the fakes). The
   /// shell warms it after the first frame and passes it as `Services.dictionary`.
   final WordDictionary? dictionary;
+
+  /// Opens an http/https link outside Coquí (`createExternalUrlOpener()` in the real app; null in tests and on the
+  /// fakes). The shell passes it as `Services.openExternalUrl`.
+  final ExternalUrlOpener? openExternalUrl;
 }
 
 /// The time now, from the system.
