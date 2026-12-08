@@ -218,6 +218,22 @@ final class VideoRoute extends AppRoute {
       : 'VideoRoute($videoId, playlistId: $playlistId)';
 }
 
+/// One YouTube playlist's screen (`#/playlist/<playlistId>`), between
+/// [VideosRoute] and [VideoRoute]. [playlistId] is YouTube's `list=` id; see
+/// [youTubePlaylistId].
+final class PlaylistRoute extends AppRoute {
+  const PlaylistRoute(this.playlistId);
+  final String playlistId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaylistRoute && other.playlistId == playlistId;
+  @override
+  int get hashCode => Object.hash(PlaylistRoute, playlistId);
+  @override
+  String toString() => 'PlaylistRoute($playlistId)';
+}
+
 /// Moves between screens. Only the shell implements it.
 abstract interface class AppNavigator {
   void go(AppRoute route);

@@ -46,6 +46,7 @@ void main() {
         playlistId: 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U',
       ),
       VideosRoute(),
+      PlaylistRoute('PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U'),
     ];
     test(
       'each route has one address, and the address gives the route back',
