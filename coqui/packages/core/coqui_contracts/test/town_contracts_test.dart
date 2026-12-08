@@ -759,6 +759,63 @@ void main() {
     );
   });
 
+  group('TownTouchArea propId', () {
+    Map<String, dynamic> raw({String? propId}) => {
+      'id': 't1',
+      'itemId': 'sofa',
+      'propId': ?propId,
+      'x': 1,
+      'y': 2,
+      'w': 3,
+      'h': 4,
+    };
+
+    test('absent propId stays null and is not serialized', () {
+      final a = TownTouchArea.fromJson(raw());
+      expect(a.propId, isNull);
+      expect(a.toJson().containsKey('propId'), isFalse);
+      expect(a.toString(), 'TownTouchArea(t1, item: sofa)');
+    });
+
+    test('present propId is parsed, serialized and round-trips', () {
+      final a = TownTouchArea.fromJson(raw(propId: 'prop_mailbox'));
+      expect(a.propId, 'prop_mailbox');
+      expect(a.toJson()['propId'], 'prop_mailbox');
+      expect(TownTouchArea.fromJson(a.toJson()), a);
+      expect(a.toString(), contains(', prop: prop_mailbox'));
+      expect(a.toString(), 'TownTouchArea(t1, item: sofa, prop: prop_mailbox)');
+    });
+
+    test('equality and hashCode include propId', () {
+      final none = TownTouchArea.fromJson(raw());
+      final a = TownTouchArea.fromJson(raw(propId: 'prop_a'));
+      final a2 = TownTouchArea.fromJson(raw(propId: 'prop_a'));
+      final b = TownTouchArea.fromJson(raw(propId: 'prop_b'));
+      expect(none, isNot(a));
+      expect(a, isNot(b));
+      expect(a, a2);
+      expect(a.hashCode, a2.hashCode);
+      expect(none, TownTouchArea.fromJson(raw()));
+      expect(none.hashCode, TownTouchArea.fromJson(raw()).hashCode);
+    });
+
+    test('TownRoomLayout.fromJson keeps touch area propId', () {
+      final room = TownRoomLayout.fromJson({
+        'id': 'front',
+        'buildingId': 'family_house',
+        'level': 'a1',
+        'sizeW': 100,
+        'sizeH': 80,
+        'touchAreas': [raw(propId: 'prop_mailbox')],
+      });
+      expect(room.touchAreas.single.propId, 'prop_mailbox');
+      expect(
+        TownRoomLayout.fromJson(room.toJson()).touchAreas.single.propId,
+        'prop_mailbox',
+      );
+    });
+  });
+
   group('TownNpc room placement, life stage and doorways', () {
     final appearance = CharacterAppearance(
       bodyId: 'body_b',
