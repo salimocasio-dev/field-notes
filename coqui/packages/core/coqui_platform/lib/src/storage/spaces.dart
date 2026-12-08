@@ -6,6 +6,10 @@ abstract interface class StringBackend {
   String? read(String key);
   Future<void> write(String key, String value);
   Future<void> delete(String key);
+
+  /// Every raw key the backend holds, as a new collection (a snapshot). Throws
+  /// when it cannot list; a failed listing is never reported as empty.
+  Iterable<String> keys();
 }
 
 /// The app's storage, one [KeyValueStore] per space. A space is a key prefix:
@@ -41,7 +45,8 @@ class CoquiStorage {
 }
 
 /// One space: every key read, written, and deleted under [prefix].
-class SpaceStore implements KeyValueStore, DeletableKeyValueStore {
+class SpaceStore
+    implements KeyValueStore, DeletableKeyValueStore, ListableKeyValueStore {
   SpaceStore(this.backend, this.prefix);
 
   final StringBackend backend;
@@ -56,4 +61,17 @@ class SpaceStore implements KeyValueStore, DeletableKeyValueStore {
 
   @override
   Future<void> delete(String key) => backend.delete('$prefix$key');
+
+  /// The keys of this space, [prefix] stripped, as a new list. Only keys that
+  /// start with `coqui.` ([kBackupKeyPrefix]) are listed, so a key another
+  /// library wrote (`flutter.x`) never is. The [CoquiStorage.progress] space
+  /// has no prefix, so it lists every `coqui.*` key, including
+  /// `coqui.palabras.v1` and `coqui.hablaprueba.run`: leaving those out is the
+  /// caller's job (`isBackupKey`). Throws when the backend cannot list.
+  @override
+  List<String> keys() => [
+    for (final k in backend.keys())
+      if (k.startsWith(kBackupKeyPrefix) && k.startsWith(prefix))
+        k.substring(prefix.length),
+  ];
 }

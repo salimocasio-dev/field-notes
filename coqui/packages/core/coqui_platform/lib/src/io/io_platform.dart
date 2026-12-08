@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:coqui_contracts/coqui_contracts.dart'
     show
         AppInfo,
+        BackupFileSaver,
         BookFileStore,
         CallSession,
         ClipPlayer,
@@ -21,6 +22,7 @@ import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
 import 'package:coqui_platform/src/io/channel_external_url_opener.dart';
 import 'package:coqui_platform/src/io/channel_synthesizer.dart';
+import 'package:coqui_platform/src/io/io_backup_file_saver.dart';
 import 'package:coqui_platform/src/io/io_book_file_store.dart';
 import 'package:coqui_platform/src/io/io_import_file_picker.dart';
 import 'package:coqui_platform/src/io/io_web_page_fetcher.dart';
@@ -62,6 +64,9 @@ class _Prefs implements StringBackend {
 
   @override
   Future<void> delete(String key) => p.remove(key);
+
+  @override
+  Iterable<String> keys() => p.keys.toList();
 }
 
 /// shared_preferences, loaded once (reads are then synchronous).
@@ -137,3 +142,8 @@ PhoneVoice? createPhoneVoice() {
 
 /// Opens an http or https link through the method channel `coqui/external_url`; false when no native side answers.
 ExternalUrlOpener createExternalUrlOpener() => channelExternalUrlOpener();
+
+/// The learner's backup file: a folder picked on Android, the app's Documents folder (shown in Files) on
+/// iOS; null on any other host.
+BackupFileSaver? createBackupFileSaver() =>
+    backupFileSaverFor(isAndroid: Platform.isAndroid, isIos: Platform.isIOS);

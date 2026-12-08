@@ -14,6 +14,11 @@
 /// the web and in app-private files in path_provider's application support folder in a phone build; `createWebPageFetcher()` fetches web pages with
 /// a 20 MiB streaming cap (CORS `fetch` on the web, `dart:io` `HttpClient` in a phone build).
 ///
+/// Backup: `CoquiStorage` spaces implement `ListableKeyValueStore` (only `coqui.` keys, the space's prefix
+/// stripped) and both book stores implement `ListableBookFileStore`; `createBackupFileSaver()` saves the
+/// backup file the learner keeps (a download on the web, a picked folder on Android, the Files app on iOS),
+/// null on any other host and null from `save` only on a cancel.
+///
 /// `createPhoneVoice()` is the browser's `speechSynthesis` on the web, offline voices only (`localService`),
 /// and on Android and iOS the phone's own offline text-to-speech over the method channel
 /// `dev.salimocasio.coqui/phone_voice` (native side in the app, offline voices only); null on any other host, so
@@ -46,6 +51,7 @@ export 'package:coqui_platform/src/io/io_platform.dart'
     if (dart.library.js_interop) 'package:coqui_platform/src/web/web_platform.dart'
     show
         createAppInfo,
+        createBackupFileSaver,
         createBookFileStore,
         createCallSession,
         createClipPlayer,
