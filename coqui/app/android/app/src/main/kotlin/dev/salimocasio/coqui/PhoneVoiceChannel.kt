@@ -6,6 +6,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import java.util.Locale
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -43,7 +44,7 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
 
                 override fun onStop(utteranceId: String?, interrupted: Boolean) = done(utteranceId, false)
             })
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             tts = null
         }
     }
@@ -52,7 +53,7 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
         main.post {
             try {
                 channel.invokeMethod(method, args)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
             }
         }
     }
@@ -60,6 +61,33 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
     private fun done(utteranceId: String?, ok: Boolean) {
         val id = utteranceId?.toIntOrNull() ?: return
         send("done", mapOf("id" to id, "ok" to ok))
+    }
+
+    private val languages: Map<String, String> by lazy {
+        val m = HashMap<String, String>()
+        for (code in Locale.getISOLanguages()) {
+            runCatching { m[Locale(code).isO3Language] = code }
+        }
+        m
+    }
+
+    private val countries: Map<String, String> by lazy {
+        val m = HashMap<String, String>()
+        for (code in Locale.getISOCountries()) {
+            runCatching { m[Locale("", code).isO3Country] = code }
+        }
+        m
+    }
+
+    /** `es-US` for a locale, also when the engine reports ISO-3 codes such as `spa` and `USA`. */
+    private fun tagOf(locale: Locale): String {
+        var lang = locale.language
+        if (lang.length == 3) lang = languages[lang] ?: lang
+        var country = locale.country
+        if (country.length == 3 && country.all { it.isLetter() }) {
+            country = countries[country] ?: country
+        }
+        return if (country.isEmpty()) lang else "$lang-$country"
     }
 
     private fun isLocal(v: Voice): Boolean {
@@ -73,7 +101,7 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
     private fun voiceList(): Set<Voice> {
         return try {
             tts?.voices ?: emptySet()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             emptySet()
         }
     }
@@ -90,7 +118,7 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
                         voiceList().map {
                             mapOf(
                                 "id" to it.name,
-                                "lang" to it.locale.toLanguageTag(),
+                                "lang" to tagOf(it.locale),
                                 "local" to isLocal(it),
                             )
                         },
@@ -105,10 +133,10 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
 
                 else -> result.notImplemented()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             try {
                 result.success(if (call.method == "speak") false else null)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
             }
         }
     }
@@ -130,7 +158,7 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
             channel.setMethodCallHandler(null)
             tts?.stop()
             tts?.shutdown()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
         }
         tts = null
         ready = false

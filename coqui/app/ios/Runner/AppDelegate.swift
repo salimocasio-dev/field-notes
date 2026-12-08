@@ -75,9 +75,10 @@ final class PhoneVoiceChannel: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func finish(_ utterance: AVSpeechUtterance, ok: Bool) {
-    guard let id = ids.removeValue(forKey: ObjectIdentifier(utterance)) else { return }
+    let key = ObjectIdentifier(utterance)
     DispatchQueue.main.async { [weak self] in
-      self?.channel.invokeMethod("done", arguments: ["id": id, "ok": ok])
+      guard let self = self, let id = self.ids.removeValue(forKey: key) else { return }
+      self.channel.invokeMethod("done", arguments: ["id": id, "ok": ok])
     }
   }
 
