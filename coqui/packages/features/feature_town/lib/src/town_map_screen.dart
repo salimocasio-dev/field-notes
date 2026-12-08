@@ -623,7 +623,7 @@ class TownMapScreenState extends State<TownMapScreen>
     }
 
     final locale = Locale(pack.language.code);
-    final dir = pack.language.direction.textDirection;
+    final dir = pack.language.uiTextDirection;
     final pad = MediaQuery.paddingOf(context);
 
     return ColoredBox(
@@ -1019,10 +1019,10 @@ class TownMapScreenState extends State<TownMapScreen>
           PositionedDirectional(
             start: badgeStart,
             top: badgeTop,
-            child: TownNeedBadge(
+            child: TownNeedBadge.forKind(
               key: TownMapKeys.needBadgeKey(building.id),
-              area: topNeed.area,
-              severity: topNeed.severity,
+              kind: topNeed.area.uiNeedKind,
+              level: topNeed.severity.uiNeedLevel,
               selected: isCurrent,
               semanticLabel: TownWording.needVisualSemantic(topNeed.area),
               onPressed: () => _selectBuilding(building.id),

@@ -233,7 +233,7 @@ class RoomStageView extends StatelessWidget {
                 sceneWidth: frame.w,
                 sceneHeight: frame.h,
                 signs: signPlacements,
-                languageDirection: pack.language.direction,
+                textDirection: pack.language.uiTextDirection,
                 script: pack.language.script,
                 locale: locale,
                 child: SizedBox(

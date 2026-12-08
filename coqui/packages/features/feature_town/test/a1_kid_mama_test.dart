@@ -1087,7 +1087,7 @@ void main() {
         final familyBadge = tester.widget<TownNeedBadge>(
           find.byKey(TownMapKeys.needBadgeKey('family_house')),
         );
-        expect(familyBadge.area, NeedArea.hungry);
+        expect(familyBadge.kind, TownNeedKind.hungry);
         for (final t in tester.widgetList<Text>(find.byType(Text))) {
           expect(RegExp(r'\d').hasMatch(t.data ?? ''), isFalse);
         }

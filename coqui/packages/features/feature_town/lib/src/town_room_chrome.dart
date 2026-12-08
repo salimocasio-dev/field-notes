@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
@@ -426,12 +427,16 @@ class TownSubtitleBar extends StatelessWidget {
               key: TownRoomKeys.quietBubblesKey,
               choices: [
                 for (final opt in prompt!.options)
-                  TownQuietReplyChoice.fromPromptOption(opt),
+                  TownQuietReplyChoice(
+                    id: opt.id,
+                    text: opt.label,
+                    clipId: opt.clipId,
+                  ),
               ],
               previewedId: previewedQuietOptionId,
               onPreview: onPreviewQuietOption,
               onConfirm: onConfirmQuietOption,
-              languageDirection: pack.language.direction,
+              textDirection: pack.language.uiTextDirection,
               script: pack.language.script,
               locale: locale,
             ),

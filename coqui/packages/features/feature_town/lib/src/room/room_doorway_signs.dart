@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/room/room_walk_step.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
@@ -76,7 +76,7 @@ class RoomDoorwaySigns extends StatelessWidget {
   Widget build(BuildContext context) {
     final RoomDoorwayViewport(:availW, :availH, :displayW, :displayH, :cam) =
         viewport;
-    final dir = pack.language.direction.textDirection;
+    final dir = pack.language.uiTextDirection;
     final stageOffsetX = (availW - displayW) * 0.5 + viewport.panX;
     final stageOffsetY = (availH - displayH) * 0.5;
     final visLeft = math.max(0.0, -stageOffsetX);
