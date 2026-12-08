@@ -10,7 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _hasPersonalDefine = bool.hasEnvironment('COQUI_PERSONAL_TRANSCRIPTS');
 
-Services _withWebPages(Services s, WebPageFetcher webPages) => Services(
+Services _withOverrides(
+  Services s, {
+  WebPageFetcher? webPages,
+  ExternalUrlOpener? openExternalUrl,
+}) => Services(
   progress: s.progress,
   course: s.course,
   clips: s.clips,
@@ -24,7 +28,8 @@ Services _withWebPages(Services s, WebPageFetcher webPages) => Services(
   pictures: s.pictures,
   storage: s.storage,
   entitlements: s.entitlements,
-  webPages: webPages,
+  webPages: webPages ?? s.webPages,
+  openExternalUrl: openExternalUrl ?? s.openExternalUrl,
 );
 
 void main() {
@@ -59,7 +64,7 @@ void main() {
   );
 
   test('gates YouTubeCaptionTranscriptProvider and screens via personalUseTranscripts', () {
-    final sWithWeb = _withWebPages(s, FakeWebPageFetcher());
+    final sWithWeb = _withOverrides(s, webPages: FakeWebPageFetcher());
 
     const personalOff = VideoModule(
       captionProxyUrl: 'https://captions.example.test/v1',
@@ -122,6 +127,17 @@ void main() {
           : isNull,
     );
     expect(defaultVideo.autoFetchTranscript, isFalse);
+  });
+
+  test('wires Services.openExternalUrl into VideosScreen and VideoScreen', () {
+    Future<bool> opener(Uri url) async => true;
+    final wired = _withOverrides(s, openExternalUrl: opener);
+    final hub = module.screenFor(const VideosRoute(), wired)! as VideosScreen;
+    final video =
+        module.screenFor(const VideoRoute('dQw4w9WgXcQ'), wired)!
+            as VideoScreen;
+    expect(hub.openExternalUrl, same(opener));
+    expect(video.openExternalUrl, same(opener));
   });
 
   test('answers nothing else', () {

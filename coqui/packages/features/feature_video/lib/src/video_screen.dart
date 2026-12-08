@@ -22,6 +22,7 @@ import 'package:feature_video/src/video_landscape_layout.dart';
 import 'package:feature_video/src/video_playback_controls.dart';
 import 'package:feature_video/src/video_queue_section.dart';
 import 'package:feature_video/src/video_shelf.dart';
+import 'package:feature_video/src/video_watch_progress.dart';
 import 'package:feature_video/src/wording.dart';
 import 'package:feature_video/src/youtube_port.dart';
 import 'package:feature_video/src/youtube_urls.dart';
@@ -118,6 +119,7 @@ class _VideoScreenState extends State<VideoScreen> {
   late VideoPlayerPort _player;
   late final VideoShelf _shelf;
   late final PlaylistPlaceStore _places;
+  late final VideoWatchProgressStore _watchProgress;
   late PlayTimeCounter _played;
   late String _videoId;
   Playlist? _playlist;
@@ -172,6 +174,7 @@ class _VideoScreenState extends State<VideoScreen> {
     final store = _s.storage(videoStorageSpace);
     _shelf = VideoShelf(store);
     _places = PlaylistPlaceStore(store);
+    _watchProgress = VideoWatchProgressStore(store);
     _played = PlayTimeCounter(_s.clock.nowMs);
     _videoId = widget.videoId;
     _playlist = _resolvePlaylist();
@@ -311,15 +314,21 @@ class _VideoScreenState extends State<VideoScreen> {
       final already = _shelf.read().any(
         (i) => i.kind == SavedKind.video && i.id == targetId,
       );
+      final bool saved;
       final String feedback;
       if (already) {
         await _shelf.remove(SavedKind.video, targetId);
+        saved = false;
         feedback = VideoWording.removed;
       } else {
         await _shelf.save(SavedKind.video, targetId, _s.clock.nowMs());
+        saved = true;
         feedback = VideoWording.saved;
       }
       if (mounted && _videoId == targetId) {
+        if (saved) {
+          _recordWatchProgress();
+        }
         setState(() {
           _syncSaved();
           _saveFeedback = feedback;
@@ -452,10 +461,12 @@ class _VideoScreenState extends State<VideoScreen> {
 
   Future<void> _openInYouTube() async {
     final url = youTubeVideoUrl(_videoId, playlistId: _playlistSaveId);
-    final opener = widget.openExternalUrl ?? defaultOpenExternalUrl;
-    final ok = await opener(url);
+    final copied = await openExternalUrlWithFallback(
+      url,
+      opener: widget.openExternalUrl ?? _s.openExternalUrl,
+    );
     if (!mounted) return;
-    if (widget.openExternalUrl == null && ok) {
+    if (copied) {
       setState(() => _saveFeedback = VideoWording.youTubeLinkCopied);
     }
   }
@@ -466,6 +477,12 @@ class _VideoScreenState extends State<VideoScreen> {
     _played.setPlaying(p.state == VideoPlayState.playing);
     if (p.state != VideoPlayState.playing && was == VideoPlayState.playing) {
       _flush();
+    }
+    if (p.state == VideoPlayState.ended) {
+      _recordWatchProgress(completed: true, playback: p);
+    } else if ((p.title.trim().isNotEmpty && p.title != _now.title) ||
+        (p.duration > Duration.zero && p.duration != _now.duration)) {
+      _recordWatchProgress(playback: p);
     }
     _trackPosition(
       p.state == VideoPlayState.playing,
@@ -606,10 +623,34 @@ class _VideoScreenState extends State<VideoScreen> {
     );
   }
 
-  /// Hands the minutes played so far to progress.
+  void _recordWatchProgress({bool completed = false, VideoPlayback? playback}) {
+    final pb = playback ?? _now;
+    final durationSec = pb.duration > Duration.zero
+        ? pb.duration.inSeconds
+        : null;
+    final pos = _position.value;
+    final posSec = pos.isFinite && pos > 0 ? pos.floor() : 0;
+    final watchedSec = completed && durationSec != null
+        ? math.max(posSec, durationSec)
+        : posSec;
+    unawaited(
+      _watchProgress
+          .record(
+            _videoId,
+            watchedSeconds: watchedSec,
+            durationSeconds: durationSec,
+            completed: completed,
+            title: pb.title,
+          )
+          .catchError((Object _, StackTrace _) {}),
+    );
+  }
+
+  /// Hands the minutes played so far to progress and persists watch progress.
   void _flush() {
     final m = _played.takeMinutes();
     if (m > 0) _s.progress.addMinutes(m);
+    _recordWatchProgress();
   }
 
   @override
@@ -617,12 +658,12 @@ class _VideoScreenState extends State<VideoScreen> {
     _cancelPendingRemove();
     _tick?.cancel();
     _poll?.cancel();
+    _played.setPlaying(false);
+    _flush();
     _transcript.dispose();
     _position.dispose();
     _playbackSample.dispose();
     unawaited(_sub?.cancel());
-    _played.setPlaying(false);
-    _flush();
     unawaited(_player.close());
     super.dispose();
   }
