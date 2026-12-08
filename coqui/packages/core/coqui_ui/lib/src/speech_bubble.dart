@@ -1,21 +1,10 @@
-/// Lesson speech bubble and a language-direction helper.
+/// Lesson speech bubble.
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart' show LanguageDirection;
 import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:coqui_ui/src/text_styles.dart';
 import 'package:coqui_ui/src/tokens.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// UI layout helper for [LanguageDirection].
-///
-/// Deprecated: use `LanguageDirectionLayout.uiTextDirection` from
-/// `coqui_wiring`; removed once feature_town moves.
-extension LanguageDirectionUi on LanguageDirection {
-  /// Flutter [TextDirection] for this language direction.
-  TextDirection get textDirection =>
-      this == LanguageDirection.rtl ? TextDirection.rtl : TextDirection.ltr;
-}
 
 /// Which side of a [LessonSpeechBubble] holds the speech tail.
 enum BubbleTailSide { bottom, start, end, none }

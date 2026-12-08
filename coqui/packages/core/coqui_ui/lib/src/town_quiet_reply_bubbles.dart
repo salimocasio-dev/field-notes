@@ -1,7 +1,6 @@
 /// Two-step target-language reply bubbles for Quiet mode in Town.
 library;
 
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/src/noche_icons.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:coqui_ui/src/pressable.dart';
@@ -16,17 +15,6 @@ class TownQuietReplyChoice {
     this.clipId,
     this.semanticLabel,
   });
-
-  /// Creates a choice from a contract [TownPromptOption].
-  ///
-  /// Deprecated: use the plain [TownQuietReplyChoice.new] constructor; removed
-  /// once feature_town moves.
-  factory TownQuietReplyChoice.fromPromptOption(TownPromptOption option) =>
-      TownQuietReplyChoice(
-        id: option.id,
-        text: option.label,
-        clipId: option.clipId,
-      );
 
   final String id;
   final String text;
@@ -44,7 +32,6 @@ class TownQuietReplyBubbles extends StatefulWidget {
     required this.onConfirm,
     this.initialPreviewedId,
     this.playingId,
-    this.languageDirection,
     this.textDirection,
     this.script = 'Latn',
     this.locale,
@@ -54,10 +41,6 @@ class TownQuietReplyBubbles extends StatefulWidget {
        assert(
          choices.length >= 2 && choices.length <= 3,
          'TownQuietReplyBubbles requires 2 or 3 choices.',
-       ),
-       assert(
-         languageDirection == null || textDirection == null,
-         'Pass either languageDirection or textDirection, not both.',
        );
 
   /// Controlled variant where the parent owns [previewedId] (including reset).
@@ -68,7 +51,6 @@ class TownQuietReplyBubbles extends StatefulWidget {
     required this.onPreview,
     required this.onConfirm,
     this.playingId,
-    this.languageDirection,
     this.textDirection,
     this.script = 'Latn',
     this.locale,
@@ -78,10 +60,6 @@ class TownQuietReplyBubbles extends StatefulWidget {
        assert(
          choices.length >= 2 && choices.length <= 3,
          'TownQuietReplyBubbles requires 2 or 3 choices.',
-       ),
-       assert(
-         languageDirection == null || textDirection == null,
-         'Pass either languageDirection or textDirection, not both.',
        );
 
   /// Deterministic widget key for the bubble matching [id].
@@ -94,8 +72,6 @@ class TownQuietReplyBubbles extends StatefulWidget {
   final String? previewedId;
   final String? playingId;
 
-  /// Deprecated: pass [textDirection]; removed once feature_town moves.
-  final LanguageDirection? languageDirection;
   final TextDirection? textDirection;
   final String script;
   final Locale? locale;
@@ -151,11 +127,8 @@ class _TownQuietReplyBubblesState extends State<TownQuietReplyBubbles> {
   Widget build(BuildContext context) {
     final resolvedDir =
         widget.textDirection ??
-        switch (widget.languageDirection) {
-          LanguageDirection.rtl => TextDirection.rtl,
-          LanguageDirection.ltr => TextDirection.ltr,
-          null => Directionality.maybeOf(context) ?? TextDirection.ltr,
-        };
+        Directionality.maybeOf(context) ??
+        TextDirection.ltr;
     final activePreviewedId = _activePreviewedId;
     final textStyle = NocheType.forScript(
       NocheType.rowTitle,
