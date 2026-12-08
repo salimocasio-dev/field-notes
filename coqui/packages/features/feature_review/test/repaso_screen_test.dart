@@ -10,7 +10,6 @@ import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:feature_review/src/ui/repaso_unavailable.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,9 +95,9 @@ void main() {
             expect(find.text(gameInstruction(it.kind)), findsOneWidget);
             final screen = Rect.fromLTWH(0, 0, w, h);
             for (final f in [
-              find.byType(LocalNocheWordTile),
-              find.byType(LocalNochePictureChoice),
-              find.byType(LocalNocheSpeakerTile),
+              find.byType(NocheWordTile),
+              find.byType(NochePictureChoice),
+              find.byType(NocheSpeakerTile),
             ]) {
               for (var i = 0; i < f.evaluate().length; i++) {
                 final r = t.getRect(f.at(i));

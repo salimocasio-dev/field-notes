@@ -10,7 +10,6 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
@@ -88,7 +87,7 @@ void main() {
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
       expect(find.byKey(const ValueKey('meaning-prompt')), findsOneWidget);
-      expect(find.byType(LocalNocheWordTile), findsNWidgets(3));
+      expect(find.byType(NocheWordTile), findsNWidgets(3));
       await _saveShot(t, dir, 'meaning_01_written.png');
     }
 
@@ -105,11 +104,11 @@ void main() {
       await sc.settle();
       final r = sc.s.choices.indexWhere((c) => c.right);
       final w = r == 0 ? 1 : 0;
-      await t.tap(find.byType(LocalNocheWordTile).at(w));
+      await t.tap(find.byType(NocheWordTile).at(w));
       await sc.vt.runUntil(() => sc.s.choices.any((c) => c.sign));
       await sc.settle();
-      expect(find.byType(LocalNocheWrongBadge), findsOneWidget);
-      expect(find.byType(LocalNocheTouchSign), findsOneWidget);
+      expect(find.byType(NocheWrongBadge), findsOneWidget);
+      expect(find.byType(NocheTouchSign), findsOneWidget);
       await _saveShot(t, dir, 'meaning_02_miss.png');
     }
 
@@ -135,7 +134,7 @@ void main() {
 
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      await t.tap(find.byType(LocalNocheWordTile).at(meaningItem.answer));
+      await t.tap(find.byType(NocheWordTile).at(meaningItem.answer));
       await sc.vt.runUntil(() => sc.s.canNext);
       await sc.settle();
       await t.tap(find.text('Next'));
@@ -143,7 +142,7 @@ void main() {
 
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      await t.tap(find.byType(LocalNocheWordTile).at(hearItem.answer));
+      await t.tap(find.byType(NocheWordTile).at(hearItem.answer));
       await sc.vt.runUntil(() => sc.s.canNext);
       await sc.settle();
       await t.tap(find.text('Next'));
@@ -188,8 +187,8 @@ void main() {
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
-      expect(find.byType(LocalNocheWordTile), findsNWidgets(3));
-      expect(find.byType(LocalNochePictureChoice), findsNothing);
+      expect(find.byType(NocheWordTile), findsNWidgets(3));
+      expect(find.byType(NochePictureChoice), findsNothing);
       await _saveShot(t, dir, 'meaning_04_pictured_words.png');
     }
   });

@@ -334,6 +334,55 @@ Future<TownPackValidationException> _expectValidationFailure(
 }
 
 void main() {
+  group('TownPackLoader touch-area propId', () {
+    const rect = {'x': 20, 'y': 30, 'w': 40, 'h': 30};
+
+    TownPackLoader loaderForTouchAreas(List<Map<String, Object?>> touchAreas) {
+      final files = _basePackFiles();
+      files['es-PR/rooms/home_living.json'] = jsonEncode(
+        _validRoomJson(touchAreas: touchAreas),
+      );
+      return TownPackLoader(Files(files).call);
+    }
+
+    test('preserves authored IDs and accepts omitted or null IDs', () async {
+      const authoredPropId = ' prop_custom ';
+      final loader = loaderForTouchAreas(const [
+        {...rect, 'id': 'ta_authored', 'propId': authoredPropId},
+        {...rect, 'id': 'ta_omitted'},
+        {...rect, 'id': 'ta_null', 'propId': null},
+      ]);
+
+      final pack = await loader.load('es-PR');
+      final touchAreas = pack.rooms['home_living']!.touchAreas;
+      expect(touchAreas.map((area) => (area.id, area.propId)), [
+        ('ta_authored', authoredPropId),
+        ('ta_omitted', null),
+        ('ta_null', null),
+      ]);
+    });
+
+    test('rejects the pack and reports each invalid ID at its index', () async {
+      final loader = loaderForTouchAreas(const [
+        {...rect, 'id': 'ta_empty', 'propId': ''},
+        {...rect, 'id': 'ta_blank', 'propId': ' \t '},
+        {...rect, 'id': 'ta_number', 'propId': 42},
+      ]);
+
+      final error = await _expectValidationFailure(loader, 'es-PR');
+      expect(
+        error.issues
+            .where((issue) => issue.code == 'touch_area_bad_prop_id')
+            .map((issue) => issue.path),
+        [
+          'rooms.home_living.touchAreas[0].propId',
+          'rooms.home_living.touchAreas[1].propId',
+          'rooms.home_living.touchAreas[2].propId',
+        ],
+      );
+    });
+  });
+
   group('TownPackLoader NPC room placement and doorways', () {
     const missingSchedules = <String, Map<String, Object?>>{
       'omitted': {},

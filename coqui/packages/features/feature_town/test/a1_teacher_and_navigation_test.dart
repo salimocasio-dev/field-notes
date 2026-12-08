@@ -368,18 +368,32 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        if (state.currentVisualBundle!.is3dRoom) {
+          state.setCameraZoom(1);
+          await tester.pump();
+        }
         final cam = state.currentCamera;
         final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
         final stageTopLeft = tester.getTopLeft(stageFinder);
         final stageSize = tester.getSize(stageFinder);
-        final doorCenterPicX = returnDoor.x + returnDoor.w / 2;
+        final doorRect = state.currentVisualBundle!.doorwayRect(
+          returnDoor,
+          corner: state.activeRoomCorner,
+        );
+        final doorCenterPicX = doorRect.x + doorRect.w / 2;
         final screenX =
             stageTopLeft.dx +
             (doorCenterPicX - cam[0]) * stageSize.width / cam[2];
+        final screenY = state.currentVisualBundle!.is3dRoom
+            ? stageTopLeft.dy +
+                  ((doorRect.y + doorRect.h / 2) - cam[1]) *
+                      stageSize.height /
+                      cam[3]
+            : 810.0;
 
-        // Tap inside the bottom-safe margin below chrome pills (y = 810 on 844).
+        // Tap inside the return doorway (or bottom-safe band aligned with it in 2D).
         engine.commands.clear();
-        await tester.tapAt(Offset(screenX, 810));
+        await tester.tapAt(Offset(screenX, screenY));
         await tester.pump();
         expect(
           engine.commands.whereType<TravelTo>().map((c) => c.roomId),

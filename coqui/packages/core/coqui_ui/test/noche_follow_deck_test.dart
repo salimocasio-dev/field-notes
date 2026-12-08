@@ -427,6 +427,32 @@ void main() {
       expect(_offstage(tester, 'a'), isTrue);
     });
 
+    testWidgets('platform disableAnimations does not shorten the follow '
+        '(AnimationBehavior.preserve)', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final r = NocheMotion.reduced;
+      await follow(tester, to: 'b', reduced: true);
+      expect(_dx(tester, 'b'), 0);
+      expect(_opacity(tester, 'b'), 0);
+      await tester.pump(r.followAfter + r.quick ~/ 2);
+      expect(_dx(tester, 'b'), 0);
+      expect(
+        _opacity(tester, 'b'),
+        moreOrLessEquals(NocheMotion.enter.transform(0.5), epsilon: 1e-6),
+      );
+      await tester.pump(r.quick ~/ 2);
+      expect(_dx(tester, 'b'), 0);
+      expect(_opacity(tester, 'b'), 1);
+      expect(_offstage(tester, 'a'), isTrue);
+      await tester.pumpAndSettle();
+      expect(_opacity(tester, 'b'), 1);
+      expect(_offstage(tester, 'a'), isTrue);
+    });
+
     testWidgets('a change in the middle of a follow restarts it', (
       tester,
     ) async {

@@ -203,7 +203,7 @@ class _RepasoEndViewState extends State<RepasoEndView> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
-                  maxWidth: nocheLessonColumnMax,
+                  maxWidth: NocheLessonFrame.columnMax,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

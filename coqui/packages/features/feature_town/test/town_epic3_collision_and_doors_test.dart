@@ -781,13 +781,31 @@ void main() {
         expect(find.text('El pueblo'), findsOneWidget);
 
         // Verify fallback when sign_town_map is absent.
+        final packWithoutTownMapSign = FakeTownPack(
+          language: esPack.language,
+          layout: esPack.layout,
+          items: esPack.items,
+          rooms: esPack.rooms,
+          npcs: esPack.npcs,
+          dialogueRules: esPack.dialogueRules,
+          countWords: esPack.countWords,
+          digitWords: esPack.digitWords,
+          signs: Map<String, String>.of(esPack.signs)..remove('sign_town_map'),
+        );
         expect(
-          TownDoorwaySign.resolveLabel(
-            esPack.rooms['family_house_front']!.doorways.firstWhere(
-              (d) => d.id == 'exit_to_town_map',
-            ),
-            esPack,
-          ),
+          packWithoutTownMapSign.signs.containsKey('sign_town_map'),
+          isFalse,
+        );
+        final exitToTownMap = packWithoutTownMapSign
+            .rooms['family_house_front']!
+            .doorways
+            .firstWhere((d) => d.id == 'exit_to_town_map');
+        expect(
+          TownDoorwaySign.resolveLabel(exitToTownMap, customPack),
+          'El pueblo',
+        );
+        expect(
+          TownDoorwaySign.resolveLabel(exitToTownMap, packWithoutTownMapSign),
           'Mapa',
         );
 

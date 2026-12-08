@@ -12,7 +12,6 @@ import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/review_options.dart'
     show ReviewOptions;
 import 'package:feature_review/src/logic/word_picture.dart';
-import 'package:feature_review/src/ui/noche_lesson_parts.dart';
 import 'package:feature_review/src/ui/repaso_added.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -800,19 +799,19 @@ void main() {
           // the end
           sc.s.words = sc.s.words.take(1).toList();
           sc.s.queue.removeRange(1, sc.s.queue.length);
-          await t.ensureVisible(find.byType(LocalNocheWordTile).first);
+          await t.ensureVisible(find.byType(NocheWordTile).first);
           await sc.settle();
           final item = sc.s.item! as MeaningItem;
-          final tiles = find.byType(LocalNocheWordTile);
+          final tiles = find.byType(NocheWordTile);
           expect(tiles, findsNWidgets(3));
           expect(
-            t.widgetList<LocalNocheWordTile>(tiles).map((tile) => tile.word),
+            t.widgetList<NocheWordTile>(tiles).map((tile) => tile.word),
             item.meanings,
           );
-          expect(find.byType(LocalNochePictureChoice), findsNothing);
+          expect(find.byType(NochePictureChoice), findsNothing);
           await t.ensureVisible(tiles.at(item.answer));
           await sc.settle();
-          await t.tap(find.byType(LocalNocheWordTile).at(item.answer));
+          await t.tap(find.byType(NocheWordTile).at(item.answer));
           await sc.vt.runUntil(() => sc.s.canNext);
           await sc.settle();
           await t.tap(find.text(RepasoStrings.next));
@@ -906,7 +905,7 @@ void main() {
       await sc.vt.runUntil(() => sc.s.yourTurn);
       await sc.settle();
       expect(find.byType(AddedBadge), findsNothing);
-      await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
+      await t.tap(find.byType(NocheWordTile).at(hear.answer));
       await sc.vt.runUntil(() => sc.s.canNext);
       await sc.settle();
       await t.tap(find.text(RepasoStrings.next));

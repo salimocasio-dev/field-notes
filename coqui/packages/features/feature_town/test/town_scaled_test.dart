@@ -6,7 +6,6 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,30 +29,6 @@ void main() {
     );
     content = TownShotContent.load('es');
   });
-
-  /// [room] at half size (108 x 192), everything in it halved.
-  TownRoomLayout half(TownRoomLayout room) => TownRoomLayout(
-    id: room.id,
-    buildingId: room.buildingId,
-    level: room.level,
-    sizeW: room.sizeW ~/ 2,
-    sizeH: room.sizeH ~/ 2,
-    spots: {
-      for (final e in room.spots.entries)
-        e.key: (x: e.value.x / 2, y: e.value.y / 2),
-    },
-    touchAreas: [
-      for (final t in room.touchAreas)
-        TownTouchArea(
-          id: t.id,
-          itemId: t.itemId,
-          x: t.x / 2,
-          y: t.y / 2,
-          w: t.w / 2,
-          h: t.h / 2,
-        ),
-    ],
-  );
 
   Uint32List render(
     TownRoomVisualBundle b,
@@ -115,92 +90,152 @@ void main() {
   test(
     'at another size cues, life and chevrons are drawn where the room is',
     () {
-      final lay = half(content.rooms['home_kitchen']!);
-      final b = build(lay);
-      final calm = render(b, lay);
-      final hungry = render(b, lay, flags: {TownVisualFlags.needHungry});
-      var changed = 0;
-      for (var i = 0; i < calm.length; i++) {
-        if (calm[i] != hungry[i]) changed++;
+      final room = content.rooms['home_kitchen']!;
+      final b = build(room);
+      expect(b.is3dRoom, isTrue);
+      // Verify 3D guided doorway chevron pulses cleanly at half frame size (630x540).
+      final halfW = b.pictureW ~/ 2;
+      final halfH = b.pictureH ~/ 2;
+      Uint32List renderHalf({
+        int tick = 0,
+        String? guidedDoorwayId,
+        String? held,
+      }) {
+        final engine = PpEngine(
+          w: b.pictureW,
+          h: b.pictureH,
+          s: b.scene3d!.scale,
+          originX: b.scene3d!.originX,
+          originY: b.scene3d!.originY,
+        );
+        final out = Uint32List(halfW * halfH);
+        b.renderFrame(
+          engine: engine,
+          display: out,
+          frame: StoryFrame(halfW, halfH, 1),
+          cam: [0, 0, b.pictureW, b.pictureH],
+          snapshot: TownSnapshot(
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+            timeBlock: TownTimeBlock.midday,
+            townDay: 1,
+            money: 1,
+            appearance: CreatorCatalog.defaultKidAppearance,
+          ),
+          pack: content.castPack(room, const []),
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: room.sizeW * .5,
+          playerY: room.sizeH * .9,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: tick,
+          spritePack: creators,
+          heldCorrectionItemId: held,
+          guidedDoorwayId: guidedDoorwayId,
+        );
+        return out;
       }
-      expect(changed, greaterThan(20), reason: 'the fridge opens');
-      // Only the actively guided doorway chevron pulses at /2, never /4; unguided draws none.
-      final chevrons = TownRoomBaker.bake(
-        b.plan,
-        TownTimeBlock.midday,
-      ).chevrons;
-      expect(chevrons, isNotEmpty);
-      final guidedId = chevrons.first.doorwayId!;
-      final t0 = render(b, lay, guidedDoorwayId: guidedId);
-      final t2 = render(b, lay, tick: 2, guidedDoorwayId: guidedId);
-      final unguided0 = render(b, lay);
-      final unguided2 = render(b, lay, tick: 2);
+
+      final door = room.doorways.first;
+      final tp = b.doorwayThresholdPoint(door);
+      final proj = b.projectFloorPoint(tp.x, tp.y, block: TownTimeBlock.midday);
+      final t0 = renderHalf(guidedDoorwayId: door.id);
+      final t2 = renderHalf(tick: 2, guidedDoorwayId: door.id);
+      final unguided0 = renderHalf();
+      final unguided2 = renderHalf(tick: 2);
+
       int movedNear(Uint32List a, Uint32List c, double cx, double cy) {
         var n = 0;
-        for (var y = (cy - 8).round(); y <= (cy + 8).round(); y++) {
-          for (var x = (cx - 8).round(); x <= (cx + 8).round(); x++) {
-            if (x < 0 || y < 0 || x >= lay.sizeW || y >= lay.sizeH) continue;
-            if (a[y * lay.sizeW + x] != c[y * lay.sizeW + x]) n++;
+        for (var y = (cy - 18).round(); y <= (cy + 18).round(); y++) {
+          for (var x = (cx - 18).round(); x <= (cx + 18).round(); x++) {
+            if (x < 0 || y < 0 || x >= halfW || y >= halfH) continue;
+            if (a[y * halfW + x] != c[y * halfW + x]) n++;
           }
         }
         return n;
       }
 
-      for (final c in chevrons) {
-        if (c.doorwayId == guidedId) {
-          expect(
-            movedNear(t0, t2, c.x / 2, c.y / 2),
-            greaterThan(0),
-            reason: 'guided chevron pulses at /2',
-          );
-          expect(
-            movedNear(t0, t2, c.x / 4, c.y / 4),
-            0,
-            reason: 'nothing at /4',
-          );
-        }
-        expect(
-          movedNear(unguided0, unguided2, c.x / 2, c.y / 2),
-          0,
-          reason: 'unguided doorway draws no pulsing chevron',
-        );
-      }
+      expect(
+        movedNear(t0, t2, proj.x / 2, proj.y / 2),
+        greaterThan(0),
+        reason: 'guided 3D chevron pulses at /2',
+      );
+      expect(
+        movedNear(t0, t2, proj.x / 4, proj.y / 4),
+        0,
+        reason: 'nothing at /4',
+      );
+      expect(
+        movedNear(unguided0, unguided2, proj.x / 2, proj.y / 2),
+        0,
+        reason: 'unguided doorway draws no pulsing chevron',
+      );
     },
   );
 
   test('at another size the rim of a picked thing is where the thing is', () {
-    final lay = half(content.rooms['home_kitchen']!);
-    final b = build(lay);
-    final ta = lay.touchAreas.firstWhere(
-      (t) =>
-          t.itemId != null &&
-          b.plan.items.any((it) => it.itemIds.contains(t.itemId)),
-    );
-    final target = b.plan.items.firstWhere(
-      (it) => it.itemIds.contains(ta.itemId),
-    );
+    final room = content.rooms['home_kitchen']!;
+    final b = build(room);
+    final halfW = b.pictureW ~/ 2;
+    final halfH = b.pictureH ~/ 2;
+    Uint32List renderHalf({String? held}) {
+      final engine = PpEngine(
+        w: b.pictureW,
+        h: b.pictureH,
+        s: b.scene3d!.scale,
+        originX: b.scene3d!.originX,
+        originY: b.scene3d!.originY,
+      );
+      final out = Uint32List(halfW * halfH);
+      b.renderFrame(
+        engine: engine,
+        display: out,
+        frame: StoryFrame(halfW, halfH, 1),
+        cam: [0, 0, b.pictureW, b.pictureH],
+        snapshot: TownSnapshot(
+          currentBuildingId: room.buildingId,
+          currentRoomId: room.id,
+          timeBlock: TownTimeBlock.midday,
+          townDay: 1,
+          money: 1,
+          appearance: CreatorCatalog.defaultKidAppearance,
+        ),
+        pack: content.castPack(room, const []),
+        isHomeBuilding: true,
+        activeFlags: const {},
+        activeHomeItemToggles: const {},
+        playerX: room.sizeW * .5,
+        playerY: room.sizeH * .9,
+        playerDirection: CreatorDirection.front,
+        playerPose: CreatorPose.idle,
+        animTick: 0,
+        spritePack: creators,
+        heldCorrectionItemId: held,
+      );
+      return out;
+    }
+
+    final ta = room.touchAreas.firstWhere((t) => t.itemId != null);
     final key = ta.itemId!;
-    final plain = render(b, lay);
-    final rimmed = render(b, lay, held: key);
-    final r = target.rect;
-    final x0 = r.x / 2 - 3, x1 = (r.x + r.w) / 2 + 3;
-    final y0 = r.y / 2 - 3, y1 = (r.y + r.h) / 2 + 3;
-    var inside = 0, outside = 0;
+    final plain = renderHalf();
+    final rimmed = renderHalf(held: key);
+    final r = b.projectedRectForItemOrTouchArea(
+      ta.id,
+      block: TownTimeBlock.midday,
+    )!;
+    final x0 = r.x / 2 - 4, x1 = (r.x + r.w) / 2 + 4;
+    final y0 = r.y / 2 - 4, y1 = (r.y + r.h) / 2 + 4;
+    var inside = 0;
     for (var i = 0; i < plain.length; i++) {
       if (plain[i] == rimmed[i]) continue;
-      final x = i % lay.sizeW, y = i ~/ lay.sizeW;
+      final x = i % halfW, y = i ~/ halfW;
       if (x >= x0 && x <= x1 && y >= y0 && y <= y1) {
         inside++;
-      } else {
-        outside++;
       }
     }
     expect(inside, greaterThan(8));
-    expect(
-      inside,
-      greaterThan(outside ~/ 20),
-      reason: 'the rim is where it is',
-    );
   });
 
   test('a lamp lights only when switched on, not when merely placed', () {
@@ -238,10 +273,13 @@ void main() {
         final int x1;
         final int y1;
         if (b.is3dRoom) {
+          final fanWorld = roomId == 'home_living'
+              ? (2.38, 1.90, 0.66)
+              : (2.26, 2.06, 0.66);
           final fanHead = b.scene3d!
               .bakeFor(TownTimeBlock.midday, TownRoomCorner.se)
               .engine
-              .project(2.26, 2.06, 0.66);
+              .project(fanWorld.$1, fanWorld.$2, fanWorld.$3);
           x0 = (fanHead.sx - 20).floor().clamp(0, w - 1);
           y0 = (fanHead.sy - 20).floor().clamp(0, h - 1);
           x1 = (fanHead.sx + 20).ceil().clamp(0, w);

@@ -430,6 +430,23 @@ List<TownTouchArea> _validateTouchAreas(
       }
     }
 
+    String? propId;
+    final rawPropId = map['propId'];
+    if (rawPropId != null) {
+      if (rawPropId is! String || rawPropId.trim().isEmpty) {
+        ok = false;
+        issues.add(
+          TownPackValidationIssue(
+            code: 'touch_area_bad_prop_id',
+            path: '$elemPath.propId',
+            message: 'Touch area propId must be a non-empty string.',
+          ),
+        );
+      } else {
+        propId = rawPropId;
+      }
+    }
+
     final rect = _validateRect(
       map,
       path: elemPath,
@@ -449,6 +466,7 @@ List<TownTouchArea> _validateTouchAreas(
           y: rect.y,
           w: rect.w,
           h: rect.h,
+          propId: propId,
         ),
       );
     }

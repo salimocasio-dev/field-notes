@@ -143,6 +143,10 @@ void main() {
       '$id: without a prompt, a tap on a person\'s chest talks to the person',
       (tester) async {
         final (state, engine) = await open(tester, id);
+        if (state.currentVisualBundle!.is3dRoom) {
+          state.setCameraZoom(1);
+          await tester.pump();
+        }
         expect(state.npcDrawn.keys.toSet(), state.npcHitRects.keys.toSet());
         for (final e in state.npcDrawn.entries.toList()) {
           final f = e.value;

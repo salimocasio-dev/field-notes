@@ -31,11 +31,11 @@ double _overlap(TownRect a, TownRect b) {
   return w * h / small;
 }
 
-int _lum(Uint32List p, int x0, int x1, int y0, int y1) {
+int _lum(Uint32List p, int x0, int x1, int y0, int y1, {int stride = 216}) {
   var s = 0;
   for (var y = y0; y < y1; y++) {
     for (var x = x0; x < x1; x++) {
-      final c = p[y * 216 + x];
+      final c = p[y * stride + x];
       s += (c & 255) + (c >> 8 & 255) + (c >> 16 & 255);
     }
   }
@@ -201,6 +201,7 @@ void main() {
   });
 
   test('a character’s shadow darkens the floor round the feet', () {
+    const frame3d = StoryFrame(1260, 1080, 1);
     final withMama = renderRoom(
       content: content,
       room: content.rooms['colmado_interior']!,
@@ -208,6 +209,7 @@ void main() {
       creators: creators,
       block: TownTimeBlock.midday,
       cast: const ['mama'],
+      frame: frame3d,
     );
     final without = renderRoom(
       content: content,
@@ -217,16 +219,22 @@ void main() {
       block: TownTimeBlock.midday,
       cast: const [],
       reuse: withMama.bundle,
+      frame: frame3d,
     );
     final spot = withMama.bundle.layout.spots['mama_spot']!;
-    final x = spot.x.round(), y = spot.y.round();
-    // beside the feet, below the legs: the floor, in shadow
+    final p = withMama.bundle.projectFloorPoint(
+      spot.x,
+      spot.y,
+      block: TownTimeBlock.midday,
+    );
+    final x = p.x.round(), y = p.y.round();
+    // beside the feet: the 3D floor, in shadow
     final darkWith =
-        _lum(withMama.pix, x - 9, x - 6, y - 1, y + 3) +
-        _lum(withMama.pix, x + 6, x + 9, y - 1, y + 3);
+        _lum(withMama.pix, x - 28, x - 16, y - 3, y + 6, stride: 1260) +
+        _lum(withMama.pix, x + 16, x + 28, y - 3, y + 6, stride: 1260);
     final darkWithout =
-        _lum(without.pix, x - 9, x - 6, y - 1, y + 3) +
-        _lum(without.pix, x + 6, x + 9, y - 1, y + 3);
+        _lum(without.pix, x - 28, x - 16, y - 3, y + 6, stride: 1260) +
+        _lum(without.pix, x + 16, x + 28, y - 3, y + 6, stride: 1260);
     expect(darkWith, lessThan(darkWithout));
   });
 
@@ -246,7 +254,19 @@ void main() {
             accentColorId: 'accent_navy',
           ),
         );
-        final room = content.rooms['home_living']!;
+        final realHome = content.rooms['home_living']!;
+        final room = TownRoomLayout(
+          id: 'test_2d_home_living',
+          buildingId: realHome.buildingId,
+          level: realHome.level,
+          sizeW: realHome.sizeW,
+          sizeH: realHome.sizeH,
+          spots: {...realHome.spots, 'pet_x': (x: 150.0, y: 290.0)},
+          touchAreas: realHome.touchAreas,
+          signAnchors: realHome.signAnchors,
+          walkablePolygon: realHome.walkablePolygon,
+          dynamicOverlays: realHome.dynamicOverlays,
+        );
         final withPet = renderRoom(
           content: content,
           room: room,

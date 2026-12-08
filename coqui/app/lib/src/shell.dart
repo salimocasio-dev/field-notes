@@ -188,6 +188,7 @@ bool isLessonRoute(AppRoute route) => switch (route) {
   PlansRoute() ||
   ImportRoute() ||
   AddWordRoute() ||
+  PlaylistRoute() ||
   VideosRoute() => false,
 };
 

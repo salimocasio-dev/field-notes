@@ -55,6 +55,10 @@ void main() {
       expect(pack.inheritanceChain, ['es']);
       expect(pack.language.code, 'es-PR');
       expect(pack.language.recognitionLocale, 'es-PR');
+      final bread = pack.rooms['colmado_interior']!.touchAreas.singleWhere(
+        (area) => area.id == 'ta_colmado_bread',
+      );
+      expect(bread.propId, 'prop_bread');
     });
 
     test('exposes the recorded voices for Spanish Wave 1 audio', () async {
