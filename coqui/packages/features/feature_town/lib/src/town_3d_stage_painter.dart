@@ -289,6 +289,7 @@ abstract final class Town3dStagePainter {
     Map<String, TownPicRect> npcHitRects = const {},
     TownPicRect? playerRect,
     Map<String, String> actorWantItemIds = const {},
+    String? heldItemId,
     Sprite? windowGuestSprite,
     TownPicRect? musicNoteRect,
     bool reduceMotion = false,
@@ -404,6 +405,10 @@ abstract final class Town3dStagePainter {
           for (final id in actorWantItemIds.values) id: ?itemSprites[id],
         },
         animTick: animTick,
+        goldActorIds: {
+          for (final e in actorWantItemIds.entries)
+            if (e.value == heldItemId) e.key,
+        },
       );
     }
 

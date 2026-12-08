@@ -13,9 +13,10 @@ abstract final class Town3dBubbles {
   static Sprite buildThoughtBubbleSprite({
     required Sprite itemIcon,
     int scale = 3,
+    bool gold = false,
   }) {
     final key =
-        '${itemIcon.w}x${itemIcon.h}|$scale|${Object.hashAll(itemIcon.px)}';
+        '${itemIcon.w}x${itemIcon.h}|$scale|$gold|${Object.hashAll(itemIcon.px)}';
     final cached = _cache[key];
     if (cached != null) return cached;
 
@@ -23,25 +24,21 @@ abstract final class Town3dBubbles {
     final h = math.max(30, itemIcon.h + 13);
     final cx = w * 0.5;
     final b = Buf(w, h);
+    final fill = gold ? TownRoomArt.amberSoft : TownRoomArt.cream;
+    final shade = gold ? TownRoomArt.amber : TownRoomArt.creamShade;
+    final edge = gold ? TownRoomArt.amber : TownRoomArt.outline;
 
     // Main thought cloud body with overlapping lobes and soft lower shade.
     final cloudCy = (h - 11) * 0.5 + 1.0;
-    b.ell(cx, cloudCy, w * 0.43, cloudCy - 1.5, [
-      TownRoomArt.creamShade,
-      TownRoomArt.cream,
-    ]);
-    b.ell(cx - w * 0.22, cloudCy - 1.5, w * 0.23, cloudCy * 0.52, [
-      TownRoomArt.cream,
-    ]);
-    b.ell(cx + w * 0.22, cloudCy - 1.5, w * 0.23, cloudCy * 0.52, [
-      TownRoomArt.cream,
-    ]);
-    b.ell(cx, cloudCy - 2.5, w * 0.26, cloudCy * 0.48, [TownRoomArt.cream]);
+    b.ell(cx, cloudCy, w * 0.43, cloudCy - 1.5, [shade, fill]);
+    b.ell(cx - w * 0.22, cloudCy - 1.5, w * 0.23, cloudCy * 0.52, [fill]);
+    b.ell(cx + w * 0.22, cloudCy - 1.5, w * 0.23, cloudCy * 0.52, [fill]);
+    b.ell(cx, cloudCy - 2.5, w * 0.26, cloudCy * 0.48, [fill]);
 
     // Two trailing thought dots below the cloud (separated for clean 1px outlines).
-    b.ell(cx - 2.0, h - 7.0, 2.0, 1.5, [TownRoomArt.cream]);
-    b.rect(cx - 5.0, h - 3.0, 2, 2, TownRoomArt.cream);
-    b.outline(TownRoomArt.outline);
+    b.ell(cx - 2.0, h - 7.0, 2.0, 1.5, [fill]);
+    b.rect(cx - 5.0, h - 3.0, 2, 2, fill);
+    b.outline(edge);
 
     final base = b.done();
     final ox = (w - itemIcon.w) ~/ 2;
@@ -88,6 +85,7 @@ abstract final class Town3dBubbles {
     required Map<String, Sprite> itemSprites,
     required int animTick,
     int scale = 3,
+    Set<String> goldActorIds = const {},
   }) {
     if (wantItemByActor.isEmpty) return;
     final bob = animTick == 0
@@ -97,7 +95,11 @@ abstract final class Town3dBubbles {
       final rect = actorRects[entry.key];
       final icon = itemSprites[entry.value];
       if (rect == null || icon == null) continue;
-      final bubble = buildThoughtBubbleSprite(itemIcon: icon, scale: scale);
+      final bubble = buildThoughtBubbleSprite(
+        itemIcon: icon,
+        scale: scale,
+        gold: goldActorIds.contains(entry.key),
+      );
       final bx = TownRoomArt.clampDouble(
         rect.x + rect.w * 0.5 - bubble.w * 0.5,
         3.0,
