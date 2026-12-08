@@ -100,7 +100,10 @@ class _Probe extends RoomScript {
   @override
   String get companionId => 'mama';
 
+  int _calls = 0;
+
   bool _run(RoomCtx c) {
+    _calls++;
     act?.call(c);
     return true;
   }
@@ -152,7 +155,7 @@ class _Probe extends RoomScript {
   @override
   String? get playerSeatId => null;
   @override
-  Map<String, Object?> save() => const {'probe': true};
+  Map<String, Object?> save() => {'probe': _calls};
   @override
   void restore(Map<String, Object?> data) {}
 }
@@ -191,7 +194,7 @@ class _Rig {
   List<RoomLine> run(void Function(RoomCtx c) act) {
     final before = batches.length;
     (script as _Probe).act = act;
-    host.idle();
+    host.tapSelf();
     return batches.length == before ? const [] : batches.last;
   }
 }
@@ -353,21 +356,37 @@ void main() {
     ]);
   });
 
-  test('every call persists the room and keeps the other flags', () {
+  test('a call persists only a real change, and idle never persists', () {
     final rig = _Rig(_P(), pack, worldFlags: const {'other': 'kept'});
     var notified = 0;
     rig.host.addListener(() => notified++);
     rig.host.enter();
+    expect(rig.persisted, hasLength(1));
     rig.host.tapProp(_P.shuttersFixtureId);
-    rig.host.idle();
-    rig.host.putDownHeld();
-    rig.host.tapSelf();
+    expect(rig.persisted, hasLength(2));
     expect(
       RoomScriptHost.worldFlagKey(_P.porchRoomId),
       'quest.${_P.porchRoomId}',
     );
-    expect(rig.persisted, hasLength(5));
-    expect(notified, 5);
+
+    // The idle routine is cosmetic: it writes nothing, however often it runs.
+    for (var i = 0; i < 5; i++) {
+      rig.host.idle();
+    }
+    expect(rig.persisted, hasLength(2));
+
+    // A tap that changes nothing writes nothing (the first one catches up with
+    // whatever the idle routine moved).
+    rig.host.tapSelf();
+    final settled = rig.persisted.length;
+    rig.host.tapSelf();
+    rig.host.putDownHeld();
+    expect(rig.persisted, hasLength(settled));
+    expect(notified, 10);
+
+    // A real change writes once.
+    rig.host.tapProp(_P.waterBottleId);
+    expect(rig.persisted, hasLength(settled + 1));
     final flags = rig.persisted.last;
     expect(flags['other'], 'kept');
     expect(flags['quest.family_house_front'], rig.script.save());
@@ -377,6 +396,9 @@ void main() {
     final decoded = jsonDecode(jsonEncode(flags)) as Map<String, dynamic>;
     final again = _Rig(_P(), pack, worldFlags: decoded);
     expect(again.script.save(), rig.script.save());
+    // A restored room writes nothing until something changes.
+    again.host.tapSelf();
+    expect(again.persisted, isEmpty);
   });
 
   test('done marks the quest words once and reports the card once', () {
@@ -422,7 +444,7 @@ void main() {
     // The door is not remembered for the next call.
     order.clear();
     script.act = null;
-    host.idle();
+    host.tapSelf();
     expect(order, ['persist', 'notify']);
   });
 

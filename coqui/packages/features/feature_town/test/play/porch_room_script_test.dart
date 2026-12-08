@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_script.dart';
@@ -18,11 +20,26 @@ class _Ctx implements RoomCtx {
     return out;
   }
 
+  /// Lines the pretend pack has; `hasLine` answers from this set.
+  final Set<String> have = {};
+
+  /// `speaker:key` of every line said with `asksForAction`.
+  final List<String> asked = [];
+
   @override
-  void say(String lineKey, {String? speakerId}) =>
-      said.add('$speakerId:$lineKey');
+  bool hasLine(String lineKey) => have.contains(lineKey);
   @override
-  void sayWord(String wordId, {String? speakerId}) => said.add('word:$wordId');
+  void say(String lineKey, {String? speakerId, bool asksForAction = false}) {
+    said.add('$speakerId:$lineKey');
+    if (asksForAction) asked.add('$speakerId:$lineKey');
+  }
+
+  @override
+  void sayWord(String wordId, {String? speakerId, bool asksForAction = false}) {
+    said.add('word:$wordId');
+    if (asksForAction) asked.add('word:$wordId');
+  }
+
   @override
   void done(String questId) => finished.add(questId);
   @override
@@ -104,8 +121,8 @@ void main() {
       expect(c.take(), ['abuela:water_offer']);
       expect(c.finished, [_P.questCallAbuelaId]);
       expect(s.npcs[_P.guestAbuelaId]!.spotId, _P.abuelaSpotId);
-      expect(s.npcs[_P.guestAbuelaId]!.wants, _P.waterGlassId);
-      expect(s.npcs[_P.companionMamaId]!.wants, _P.mamaJuiceId);
+      expect(s.npcs[_P.guestAbuelaId]!.wants, 'item_drinking_glass');
+      expect(s.npcs[_P.companionMamaId]!.wants, 'item_juice');
       expect(s.propStates[_P.doorFixtureId], 'open');
       expect(c.doors, isEmpty);
     });
@@ -139,7 +156,7 @@ void main() {
       expect(c.take(), ['abuela:bottle_refill_offer']);
 
       s.onTapProp(c, _P.shuttersFixtureId);
-      expect(s.npcs[_P.guestAbuelaId]!.wants, _P.waterBottleId);
+      expect(s.npcs[_P.guestAbuelaId]!.wants, 'item_water');
       c.take();
       expect(s.onTapNpc(c, _P.guestAbuelaId), isTrue);
       expect(c.take(), ['abuela:bottle_refilled']);
@@ -544,5 +561,187 @@ void main() {
       again.restore(const {'v': 2});
       expect(again.save(), _P().save());
     });
+  });
+
+  group('thirst hints and thought-bubble wants', () {
+    String? lastHint() {
+      c.take();
+      c.asked.clear();
+      s.onTapNpc(c, _P.companionMamaId);
+      return c.asked.isEmpty ? null : c.asked.single;
+    }
+
+    test('the everyone-thirsty card shows the two bubbles then the chair', () {
+      _callAbuela(s, c);
+      final card = s.quests.last;
+      expect(card.id, _P.questEveryoneThirstyId);
+      expect(card.iconItemIds, ['item_drinking_glass', 'item_juice']);
+      expect(card.stepsTotal, 4);
+      s.onTapProp(c, _P.waterBottleId);
+      s.onTapProp(c, _P.waterGlassId);
+      s.onTapProp(c, _P.waterGlassId);
+      s.onDrinkHeld(c);
+      expect(s.quests.last.stepsDone, 1);
+      s.onTapProp(c, _P.waterBottleId);
+      s.onTapProp(c, _P.waterGlassId);
+      s.onTapProp(c, _P.waterGlassId);
+      s.onTapNpc(c, _P.guestAbuelaId);
+      expect(s.quests.last.stepsDone, 2);
+      s.onTapProp(c, _P.mamaJuiceId);
+      s.onTapNpc(c, _P.companionMamaId);
+      expect(s.quests.last.stepsDone, 3);
+    });
+
+    test('each water step has its own target and falls back without lines', () {
+      _callAbuela(s, c);
+      // Fallbacks, because the pretend pack has none of the new beats.
+      expect(lastHint(), 'mama:pickup_water');
+      expect(s.highlightTargetId, _P.waterBottleId);
+      s.onTapProp(c, _P.waterBottleId);
+      expect(lastHint(), 'mama:pickup_drinking_glass');
+      expect(s.highlightTargetId, _P.waterGlassId);
+      s.onTapProp(c, _P.waterGlassId);
+      s.onTapProp(c, _P.sideTableSurfaceId);
+      expect(lastHint(), 'mama:verb_drink_take');
+      expect(s.highlightTargetId, _P.waterGlassId);
+      s.onTapProp(c, _P.waterGlassId);
+      // Tapping Mamá with a full glass is her refusal, not a hint, so only the
+      // highlight can be read here.
+      expect(s.highlightTargetId, RoomHighlight.heldItem);
+      s.onDrinkHeld(c);
+      s.onTapProp(c, _P.waterBottleId);
+      s.onTapProp(c, _P.waterGlassId);
+      s.onTapProp(c, _P.waterGlassId);
+      expect(s.highlightTargetId, _P.guestAbuelaId);
+      s.onTapNpc(c, _P.guestAbuelaId);
+      expect(lastHint(), 'mama:mama_asks_juice');
+      expect(s.highlightTargetId, _P.mamaJuiceId);
+      s.onTapProp(c, _P.mamaJuiceId);
+      s.onTapNpc(c, _P.companionMamaId);
+      // Abuela is on the porch, so she invites the kid to sit.
+      c.have.add('abuela_invites_sit');
+      expect(lastHint(), 'abuela:abuela_invites_sit');
+      expect(s.highlightTargetId, _P.kidChairFixtureId);
+      c.have.clear();
+      expect(lastHint(), 'mama:mama_cheers_chair');
+    });
+
+    test('a new beat is preferred when the pack has it', () {
+      _callAbuela(s, c);
+      c.have.addAll(['hint_fetch_water', 'hint_pour', 'hint_pick_up_glass']);
+      c.have.addAll(['hint_drink', 'hint_hand_over']);
+      expect(lastHint(), 'mama:hint_fetch_water');
+      s.onTapProp(c, _P.waterBottleId);
+      expect(lastHint(), 'mama:hint_pour');
+      s.onTapProp(c, _P.waterGlassId);
+      s.onTapProp(c, _P.sideTableSurfaceId);
+      expect(lastHint(), 'mama:hint_pick_up_glass');
+      s.onTapProp(c, _P.waterGlassId);
+      expect(s.highlightTargetId, RoomHighlight.heldItem);
+      s.onDrinkHeld(c);
+      s.onTapProp(c, _P.waterBottleId);
+      s.onTapProp(c, _P.waterGlassId);
+      s.onTapProp(c, _P.waterGlassId);
+      expect(s.highlightTargetId, _P.guestAbuelaId);
+    });
+
+    test('the lines that ask for an action are marked', () {
+      c.take();
+      s.onEnter(c);
+      expect(c.asked, ['mama:enter_porch']);
+      c.asked.clear();
+      s.onTapProp(c, _P.shuttersFixtureId);
+      expect(c.asked, ['abuela:abuela_at_door']);
+      c.asked.clear();
+      s.onTapDoor(c, _P.livingDoorwayId);
+      expect(c.asked, ['abuela:water_offer']);
+      expect(c.said, contains('abuela:water_offer'));
+    });
+
+    test(
+      'wants hold the pack items the kid can hold, and Mamá wants juice',
+      () {
+        _callAbuela(s, c);
+        expect(s.npcs[_P.guestAbuelaId]!.wants, 'item_drinking_glass');
+        expect(s.npcs[_P.companionMamaId]!.wants, 'item_juice');
+        s.onTapProp(c, _P.waterGlassId);
+        expect(s.heldItem!.itemId, s.npcs[_P.guestAbuelaId]!.wants);
+        s.onTapProp(c, _P.mamaJuiceId);
+        expect(s.heldItem!.itemId, s.npcs[_P.companionMamaId]!.wants);
+      },
+    );
+  });
+
+  group('pointing from the quest sheet', () {
+    final targets = <String, (String, String)>{
+      'item_door': (_P.livingDoorwayId, _P.mamaDoorSpotId),
+      'item_house': (_P.livingDoorwayId, _P.mamaDoorSpotId),
+      'item_window': (_P.shuttersFixtureId, _P.mamaWindowChatSpotId),
+      'item_grandmother': (_P.shuttersFixtureId, _P.mamaWindowChatSpotId),
+      'item_grandparent': (_P.shuttersFixtureId, _P.mamaWindowChatSpotId),
+      'item_water': (_P.waterBottleId, _P.mamaSpotId),
+      'item_drinking_glass': (_P.waterGlassId, _P.mamaSpotId),
+      'item_juice': (_P.mamaJuiceId, _P.mamaSpotId),
+      'item_plant': (_P.plantWindowBoxId, _P.mamaFlowersSpotId),
+      'item_chair': (_P.kidChairFixtureId, _P.mamaSpotId),
+    };
+    for (final e in targets.entries) {
+      test('${e.key} makes Mamá point at ${e.value.$1}', () {
+        final before = jsonEncode(s.save());
+        expect(s.onPointAt(c, e.key), isTrue);
+        expect(c.take(), ['word:${e.key}']);
+        expect(s.highlightTargetId, e.value.$1);
+        final mama = s.npcs[_P.companionMamaId]!;
+        expect(mama.pose, 'kneeling_point');
+        expect(mama.spotId, e.value.$2);
+        expect(mama.backTurned, isFalse);
+        expect(jsonEncode(s.save()), before);
+      });
+    }
+
+    test('an unknown picture is not handled', () {
+      expect(s.onPointAt(c, 'item_banana'), isFalse);
+      expect(c.take(), isEmpty);
+      expect(s.highlightTargetId, isNull);
+    });
+
+    test('the window picture points at Abuela once she is on the porch', () {
+      _callAbuela(s, c);
+      expect(s.onPointAt(c, 'item_window'), isTrue);
+      expect(s.highlightTargetId, _P.guestAbuelaId);
+    });
+
+    test('the plant picture points at the first drooping plant', () {
+      _thirst(s, c);
+      s.onTapProp(c, _P.waterBottleId);
+      s.onTapProp(c, _P.plantWindowBoxId);
+      s.onPointAt(c, 'item_plant');
+      expect(s.highlightTargetId, _P.plantBigPlanterId);
+    });
+
+    test('the point spot is transient: a tap or idle clears it', () {
+      final home = _mamaSpot(s);
+      s.onPointAt(c, 'item_door');
+      expect(_mamaSpot(s), _P.mamaDoorSpotId);
+      s.onTapProp(c, _P.waterBottleId);
+      expect(_mamaSpot(s), home);
+      s.onPointAt(c, 'item_water');
+      expect(_mamaSpot(s), _P.mamaSpotId);
+      s.onIdle(c);
+      expect(_mamaSpot(s), _P.mamaDoorSpotId);
+    });
+  });
+
+  test('the side table lists its three props, bottle first', () {
+    expect(s.surfaceProps, {
+      _P.sideTableSurfaceId: [
+        _P.waterBottleId,
+        _P.waterGlassId,
+        _P.mamaJuiceId,
+      ],
+    });
+    expect(s.propStates[_P.waterGlassId], isNot('held'));
+    s.onTapProp(c, _P.waterGlassId);
+    expect(s.propStates[_P.waterGlassId], 'held');
   });
 }
