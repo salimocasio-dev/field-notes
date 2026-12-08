@@ -16,8 +16,9 @@
 ///
 /// Backup: `CoquiStorage` spaces implement `ListableKeyValueStore` (only `coqui.` keys, the space's prefix
 /// stripped) and both book stores implement `ListableBookFileStore`; `createBackupFileSaver()` saves the
-/// backup file the learner keeps (a download on the web, a picked folder on Android, the Files app on iOS),
-/// null on any other host and null from `save` only on a cancel.
+/// backup file the learner keeps (a download on the web, the system save screen on Android over the
+/// method channel `coqui/backup_file`, whose native side is in the app, the Files app on iOS), null on any
+/// other host and null from `save` only on a cancel; a missing native side or an error throws.
 ///
 /// `createPhoneVoice()` is the browser's `speechSynthesis` on the web, offline voices only (`localService`),
 /// and on Android and iOS the phone's own offline text-to-speech over the method channel
@@ -37,6 +38,8 @@ library;
 
 export 'package:coqui_platform/src/audio/graph_clip_player.dart'
     show ClipLookup;
+export 'package:coqui_platform/src/backup/backup_file_saver.dart'
+    show backupFileChannelName;
 export 'package:coqui_platform/src/call/call_session.dart'
     show elevenLabsClientUrl;
 export 'package:coqui_platform/src/call/call_stub.dart'
