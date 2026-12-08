@@ -14,7 +14,7 @@ typedef TownPicRect = ({double x, double y, double w, double h});
 enum TownRoomArchetype { home, shop, plaza }
 
 /// Pose for NPC sprite composition in room scenes.
-enum TownNpcPose { idle, walk, kneeling, waving }
+enum TownNpcPose { idle, walk, kneeling, waving, scoldingWarm }
 
 /// Prop visual category for room touch areas and placed home furniture.
 enum TownPropKind {
@@ -42,6 +42,9 @@ enum TownPropKind {
 /// Pixel palette constants, room architecture painters, and sprite builders
 /// for [TownRoomVisualBundle].
 abstract final class TownRoomArt {
+  /// Fraction of seated sprite height corresponding to the hip/cushion anchor.
+  static const double seatedHipAnchorRatio = 0.78;
+
   // Palette constants converted once to 0xFFBBGGRR.
   static final int outline = hexColour('#10182A');
   static final int homeWallTop = hexColour('#D8C7B0');
@@ -557,6 +560,13 @@ abstract final class TownRoomArt {
       return applyKneelingPoseToSpriteCopy(basePx, warmReaction: warmReaction);
     }
 
+    if (pose == TownNpcPose.scoldingWarm) {
+      return applyScoldingWarmPoseToSpriteCopy(
+        basePx,
+        warmReaction: warmReaction,
+      );
+    }
+
     if (pose == TownNpcPose.waving || warmReaction) {
       final copy = Uint32List.fromList(basePx);
       _paintWarmSparkleAccent(copy, 48, 64);
@@ -630,6 +640,15 @@ abstract final class TownRoomArt {
       );
     }
 
+    if (pose == TownNpcPose.scoldingWarm) {
+      return applyScoldingWarmPoseToSpriteCopy(
+        basePx,
+        w: w,
+        h: h,
+        warmReaction: warmReaction,
+      );
+    }
+
     if (pose == TownNpcPose.waving || warmReaction) {
       final copy = Uint32List.fromList(basePx);
       _paintWarmSparkleAccent(copy, w, h);
@@ -637,6 +656,81 @@ abstract final class TownRoomArt {
     }
 
     return Sprite(w, h, basePx);
+  }
+
+  static ({int minX, int maxX, int minY, int maxY})? _opaqueBounds(
+    Uint32List px,
+    int w,
+    int h,
+  ) {
+    var minX = w;
+    var maxX = -1;
+    var minY = h;
+    var maxY = -1;
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        if ((px[row + x] >>> 24) == 0) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    return maxY < minY
+        ? null
+        : (minX: minX, maxX: maxX, minY: minY, maxY: maxY);
+  }
+
+  /// Transforms a standing sprite buffer into a seated pose (upper body
+  /// lowered onto the seat cushion, lower legs compressed underneath).
+  static Sprite applySeatedPoseToSpriteCopy(
+    Uint32List src, {
+    int w = 48,
+    int h = 64,
+  }) {
+    assert(
+      src.length == w * h,
+      'Expected ${w}x$h (${w * h}) pixels, got ${src.length}',
+    );
+    final b = _opaqueBounds(src, w, h);
+    if (b == null) return Sprite(w, h, Uint32List.fromList(src));
+    final yTop = b.minY;
+    final yBot = b.maxY;
+    final figH = yBot - yTop + 1;
+    final upperH = math.max(1, (figH * 0.62).round());
+    final hipY = yTop + upperH;
+    final rawLegH = math.max(1, yBot - hipY + 1);
+    final legH = math.max(1, (rawLegH * 0.45).round());
+    final seatedH = upperH + legH;
+    final dstTop = math.max(0, yBot + 1 - seatedH);
+    final out = Uint32List(w * h);
+
+    for (var dy = 0; dy < upperH; dy++) {
+      final srcY = yTop + dy;
+      final dstY = dstTop + dy;
+      if (srcY > yBot || dstY >= h) break;
+      final srcRow = srcY * w;
+      final dstRow = dstY * w;
+      for (var x = 0; x < w; x++) {
+        final px = src[srcRow + x];
+        if ((px >>> 24) != 0) out[dstRow + x] = px;
+      }
+    }
+
+    for (var dy = 0; dy < legH; dy++) {
+      final dstY = dstTop + upperH + dy;
+      if (dstY >= h) break;
+      final srcY = math.min(yBot, hipY + (dy * rawLegH) ~/ legH);
+      final srcRow = srcY * w;
+      final dstRow = dstY * w;
+      for (var x = 0; x < w; x++) {
+        final px = src[srcRow + x];
+        if ((px >>> 24) != 0) out[dstRow + x] = px;
+      }
+    }
+
+    return Sprite(w, h, out);
   }
 
   /// Transforms a standing sprite buffer into a visibly distinct kneeling
@@ -653,37 +747,39 @@ abstract final class TownRoomArt {
       src.length == w * h,
       'Expected ${w}x$h (${w * h}) pixels, got ${src.length}',
     );
+    final b = _opaqueBounds(src, w, h);
+    if (b == null) return Sprite(w, h, Uint32List.fromList(src));
+    final figH = b.maxY - b.minY + 1;
+    final upperH = math.max(1, (figH * 0.54).round());
+    final splitY = b.minY + upperH;
+    final rawLegH = math.max(1, b.maxY - splitY + 1);
+    final tuckH = math.max(1, (rawLegH * 0.34).round());
+    final tuckEnd = b.maxY + 1;
+    final tuckStart = tuckEnd - tuckH;
+    final upperTop = math.max(0, tuckStart - upperH);
     final out = Uint32List(w * h);
-    final splitY = (36 * h) ~/ 64;
-    final shiftY = (8 * h) ~/ 64;
-    final tuckStart = (44 * h) ~/ 64;
-    final tuckEnd = (56 * h) ~/ 64;
 
-    // Shift upper body (y < splitY) down by shiftY to kid eye level.
-    for (var y = 0; y < splitY; y++) {
-      final dstY = y + shiftY;
-      if (dstY >= h) continue;
-      final srcRow = y * w;
-      final dstRow = dstY * w;
-      for (var x = 0; x < w; x++) {
-        final px = src[srcRow + x];
-        if ((px >>> 24) != 0) {
-          out[dstRow + x] = px;
-        }
-      }
-    }
-
-    // Tuck lower legs compactly into rows [tuckStart..tuckEnd).
-    for (var dstY = tuckStart; dstY < tuckEnd; dstY++) {
-      final srcY = splitY + ((dstY - tuckStart) * 2);
-      if (srcY >= h) break;
+    for (var dy = 0; dy < upperH; dy++) {
+      final srcY = b.minY + dy;
+      final dstY = upperTop + dy;
+      if (srcY >= h || dstY >= h) break;
       final srcRow = srcY * w;
       final dstRow = dstY * w;
       for (var x = 0; x < w; x++) {
         final px = src[srcRow + x];
-        if ((px >>> 24) != 0) {
-          out[dstRow + x] = px;
-        }
+        if ((px >>> 24) != 0) out[dstRow + x] = px;
+      }
+    }
+
+    for (var dy = 0; dy < tuckH; dy++) {
+      final dstY = tuckStart + dy;
+      if (dstY < 0 || dstY >= h) continue;
+      final srcY = math.min(b.maxY, splitY + (dy * rawLegH) ~/ tuckH);
+      final srcRow = srcY * w;
+      final dstRow = dstY * w;
+      for (var x = 0; x < w; x++) {
+        final px = src[srcRow + x];
+        if ((px >>> 24) != 0) out[dstRow + x] = px;
       }
     }
 
@@ -693,10 +789,103 @@ abstract final class TownRoomArt {
     return Sprite(w, h, out);
   }
 
+  /// Transforms a standing sprite buffer into a warm attentive scolding pose
+  /// (gentle forward lean + playful amber exclamation accent inside bounds).
+  static Sprite applyScoldingWarmPoseToSpriteCopy(
+    Uint32List src, {
+    int w = 48,
+    int h = 64,
+    bool warmReaction = false,
+  }) {
+    assert(
+      src.length == w * h,
+      'Expected ${w}x$h (${w * h}) pixels, got ${src.length}',
+    );
+    final b = _opaqueBounds(src, w, h);
+    if (b == null) return Sprite(w, h, Uint32List.fromList(src));
+    final out = Uint32List(w * h);
+    final bodyW = b.maxX - b.minX + 1;
+    final bodyH = b.maxY - b.minY + 1;
+    final k = math.max(1, (bodyH / 48).round().clamp(1, 2));
+    final leanEnd = b.minY + (bodyH * 0.42).round();
+
+    for (var y = leanEnd; y <= b.maxY; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        final px = src[row + x];
+        if ((px >>> 24) != 0) out[row + x] = px;
+      }
+    }
+    for (var y = b.minY; y < leanEnd; y++) {
+      final dstY = y + k;
+      if (dstY >= h) continue;
+      final srcRow = y * w;
+      final dstRow = dstY * w;
+      for (var x = 0; x < w; x++) {
+        final px = src[srcRow + x];
+        if ((px >>> 24) != 0) out[dstRow + x] = px;
+      }
+    }
+
+    final minAx = b.minX + k;
+    final maxAx = math.max(minAx, b.maxX - 2 * k);
+    final ax = ((b.minX + b.maxX) ~/ 2 + (bodyW * 0.30).round())
+        .clamp(minAx, maxAx)
+        .toInt();
+    final ay = (b.minY + k + (bodyH * 0.14).round())
+        .clamp(3 * k, math.max(3 * k, h - 4 * k))
+        .toInt();
+    void mark(int dx, int dy, int color) {
+      final bx = ax + dx * k;
+      final by = ay + dy * k;
+      for (var oy = 0; oy < k; oy++) {
+        final y = by + oy;
+        if (y < 0 || y >= h) continue;
+        final row = y * w;
+        for (var ox = 0; ox < k; ox++) {
+          final x = bx + ox;
+          if (x < 0 || x >= w) continue;
+          if (bodyW >= 3 * k && (x < b.minX || x > b.maxX)) continue;
+          out[row + x] = color;
+        }
+      }
+    }
+
+    mark(0, -3, outline);
+    mark(-1, -2, outline);
+    mark(1, -2, outline);
+    mark(-1, -1, outline);
+    mark(1, -1, outline);
+    mark(-1, 0, outline);
+    mark(1, 0, outline);
+    mark(0, 1, outline);
+    mark(-1, 2, outline);
+    mark(1, 2, outline);
+    mark(0, 3, outline);
+    mark(0, -2, amberSoft);
+    mark(0, -1, amber);
+    mark(0, 0, amber);
+    mark(0, 2, amberSoft);
+
+    if (warmReaction) {
+      _paintWarmSparkleAccent(out, w, h);
+    }
+    return Sprite(w, h, out);
+  }
+
   static void _paintWarmSparkleAccent(Uint32List px, int w, int h) {
-    final k = math.max(1, h ~/ 64);
-    final cx = (37 * w) ~/ 48;
-    final cy = (15 * h) ~/ 64;
+    final b = _opaqueBounds(px, w, h);
+    if (b == null) return;
+    final bodyW = b.maxX - b.minX + 1;
+    final bodyH = b.maxY - b.minY + 1;
+    final bodyCx = (b.minX + b.maxX) ~/ 2;
+    final k = math.max(1, (bodyH / 48).round().clamp(1, 2));
+    final minCx = b.minX + 5 * k;
+    final maxCx = math.max(minCx, b.maxX - 3 * k);
+    final cx = (bodyCx + (bodyW * 0.32).round()).clamp(minCx, maxCx).toInt();
+    final cy = (b.minY + (bodyH * 0.14).round())
+        .clamp(5 * k, math.max(5 * k, h - 2 * k))
+        .toInt();
     void dot(int dx, int dy, int color) {
       final bx = cx + dx * k;
       final by = cy + dy * k;
@@ -706,9 +895,9 @@ abstract final class TownRoomArt {
         final row = y * w;
         for (var ox = 0; ox < k; ox++) {
           final x = bx + ox;
-          if (x >= 0 && x < w) {
-            px[row + x] = color;
-          }
+          if (x < 0 || x >= w) continue;
+          if (bodyW >= 8 * k && (x < b.minX || x > b.maxX)) continue;
+          px[row + x] = color;
         }
       }
     }

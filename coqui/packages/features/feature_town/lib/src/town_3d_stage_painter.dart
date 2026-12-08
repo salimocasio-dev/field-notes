@@ -26,6 +26,7 @@ final class Town3dStageActor {
     required this.d,
     required this.shadowR,
     this.seated = false,
+    this.anchorY,
   });
 
   final Sprite sprite;
@@ -36,6 +37,7 @@ final class Town3dStageActor {
   final double d;
   final double shadowR;
   final bool seated;
+  final int? anchorY;
 }
 
 /// Polymorphic 3D stage painter, seat/spot resolver, and window-guest compositor.
@@ -323,7 +325,14 @@ abstract final class Town3dStagePainter {
         return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
       });
     for (final (_, a) in sorted) {
-      TownRoom3dRenderer.blitDepthTested(e, a.sprite, a.sx, a.sy, a.d);
+      TownRoom3dRenderer.blitDepthTested(
+        e,
+        a.sprite,
+        a.sx,
+        a.sy,
+        a.d,
+        anchorY: a.anchorY,
+      );
     }
 
     scene3d.renderDynamicPostActors(

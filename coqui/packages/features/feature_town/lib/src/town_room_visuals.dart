@@ -1060,20 +1060,31 @@ class TownRoomVisualBundle {
       w: useAngled3d ? angledSpritePack.cellWidth : 48,
       h: useAngled3d ? angledSpritePack.cellHeight : 64,
     );
+    if (playerSeat != null) {
+      playerRoomSprite = TownRoomArt.applySeatedPoseToSpriteCopy(
+        playerRoomSprite.px,
+        w: playerRoomSprite.w,
+        h: playerRoomSprite.h,
+      );
+    }
     final jmSuffix = canDrawMoustache ? '|jm' : '';
+    final seatSuffix = playerSeat != null ? '|seat' : '';
     if (useAngled3d) {
       playerRoomSprite = TownRoomFx.cropAndSmoothScale(
         playerRoomSprite,
-        'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix',
+        'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix$seatSuffix',
         factor: TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.02 : 1.32,
       );
     } else if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
       playerRoomSprite = TownRoomFx.kidSprite(
         playerRoomSprite,
-        'p|${_appearanceKey(snapshot.appearance)}|${playerDirection.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix',
+        'p|${_appearanceKey(snapshot.appearance)}|${playerDirection.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix$seatSuffix',
       );
     }
     playerRoomSprite = TownRoomFx.lit(playerRoomSprite, light);
+    final playerAnchorY = playerSeat != null
+        ? (playerRoomSprite.h * TownRoomArt.seatedHipAnchorRatio).round()
+        : null;
     final clampedPlayer = playerSeat != null
         ? (x: playerX, y: playerY)
         : runtime.clampToWalkable(playerX, playerY);
@@ -1190,6 +1201,7 @@ class TownRoomVisualBundle {
           d: playerPlace.d,
           shadowR: playerPlace.shadowR,
           seated: playerPlace.seated,
+          anchorY: playerAnchorY,
         ),
       );
     }
@@ -1243,9 +1255,15 @@ class TownRoomVisualBundle {
       }
     }
 
-    TownPicRect hitRectFor(double cx, double cy, double w, double h) => (
+    TownPicRect hitRectFor(
+      double cx,
+      double cy,
+      double w,
+      double h, {
+      double? anchorY,
+    }) => (
       x: TownRoomArt.clampDouble(cx - w / 2, 0.0, pictureW - w),
-      y: TownRoomArt.clampDouble(cy - (h - 2), 0.0, pictureH - h),
+      y: TownRoomArt.clampDouble(cy - (anchorY ?? (h - 2)), 0.0, pictureH - h),
       w: w,
       h: h,
     );
@@ -1255,6 +1273,7 @@ class TownRoomVisualBundle {
             playerPlace.sy,
             playerRoomSprite.w.toDouble(),
             playerRoomSprite.h.toDouble(),
+            anchorY: playerAnchorY?.toDouble(),
           )
         : null;
 
@@ -1357,6 +1376,11 @@ class TownRoomVisualBundle {
       final animalSpriteId = (npc.spriteId != null && npc.spriteId!.isNotEmpty)
           ? npc.spriteId!
           : (bodyId.startsWith('ani_') ? bodyId : null);
+      final npcStageView = roomScript?.npcs[npc.id];
+      final isBackTurned =
+          !isWalkingNpc &&
+          npcSeat == null &&
+          (npcStageView?.backTurned ?? false);
       Sprite npcSprite;
       var hop = 0.0;
       if (animalSpriteId != null) {
@@ -1377,15 +1401,27 @@ class TownRoomVisualBundle {
           clampedPlayer.y,
         );
         final npcW = bake3d.floorSpace.toWorld(initialSpot.x, initialSpot.y);
-        final npcWorldYaw =
-            npcSeat?.facingYaw ??
-            (isCompanion
-                ? (companionWorldYaw ??
-                      math.atan2(playerW.y - npcW.y, playerW.x - npcW.x))
-                : (npcWorldYaws[npc.id] ??
-                      (roomPlayGuestById.containsKey(npc.id)
-                          ? math.atan2(playerW.y - npcW.y, playerW.x - npcW.x)
-                          : (math.pi / 2))));
+        final double npcWorldYaw;
+        if (isBackTurned) {
+          final awayYaw = math.atan2(npcW.y - playerW.y, npcW.x - playerW.x);
+          npcWorldYaw =
+              CharacterDirection8.fromWorldYaw(
+                characterFacingYaw: awayYaw,
+                cameraCornerYaw: corner.yaw,
+              ).isRearFacing
+              ? awayYaw
+              : corner.yaw - 3 * math.pi / 4;
+        } else {
+          npcWorldYaw =
+              npcSeat?.facingYaw ??
+              (isCompanion
+                  ? (companionWorldYaw ??
+                        math.atan2(playerW.y - npcW.y, playerW.x - npcW.x))
+                  : (npcWorldYaws[npc.id] ??
+                        (roomPlayGuestById.containsKey(npc.id)
+                            ? math.atan2(playerW.y - npcW.y, playerW.x - npcW.x)
+                            : (math.pi / 2))));
+        }
         final npcDir8 = CharacterDirection8.fromWorldYaw(
           characterFacingYaw: npcWorldYaw,
           cameraCornerYaw: corner.yaw,
@@ -1398,24 +1434,43 @@ class TownRoomVisualBundle {
           pose: isCompanion ? companionPose : TownNpcPose.idle,
           warmReaction: isCompanion && companionWarmReaction,
         );
+        if (npcSeat != null) {
+          npcSprite = TownRoomArt.applySeatedPoseToSpriteCopy(
+            npcSprite.px,
+            w: npcSprite.w,
+            h: npcSprite.h,
+          );
+        }
+        final npcSeatSuffix = npcSeat != null ? '|seat' : '';
         npcSprite = TownRoomFx.cropAndSmoothScale(
           npcSprite,
-          'n3d|${npc.id}|${npcDir8.id}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}',
+          'n3d|${npc.id}|${npcDir8.id}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}$npcSeatSuffix',
           factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
         );
       } else {
+        final npcDir2d = isBackTurned
+            ? CreatorDirection.back
+            : (isCompanion ? companionDirection : CreatorDirection.front);
         npcSprite = TownRoomArt.composeNpcSprite(
           spritePack: spritePack,
           appearance: npc.appearance,
           frameIndex: npcFrameIdx,
-          direction: isCompanion ? companionDirection : CreatorDirection.front,
+          direction: npcDir2d,
           pose: isCompanion ? companionPose : TownNpcPose.idle,
           warmReaction: isCompanion && companionWarmReaction,
         );
+        if (npcSeat != null) {
+          npcSprite = TownRoomArt.applySeatedPoseToSpriteCopy(
+            npcSprite.px,
+            w: npcSprite.w,
+            h: npcSprite.h,
+          );
+        }
+        final npcSeatSuffix = npcSeat != null ? '|seat' : '';
         if (TownRoomFx.isKidBody(bodyId)) {
           npcSprite = TownRoomFx.kidSprite(
             npcSprite,
-            'n|${npc.id}|${isCompanion ? companionDirection.id : 'f'}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}',
+            'n|${npc.id}|${npcDir2d.id}|${isCompanion ? companionPose.name : 'i'}|$npcFrameIdx|${companionWarmReaction ? 1 : 0}$npcSeatSuffix',
           );
         }
       }
@@ -1449,9 +1504,15 @@ class TownRoomVisualBundle {
           npc.role == 'grocer' ||
           npc.role == 'clerk' ||
           npc.id == 'colmado_clerk';
+      final guestView = roomPlayGuestById[npc.id];
+      final isAnchoredScriptGuest =
+          guestView != null &&
+          (guestView.location == 'holding_door' ||
+              (guestView.location == 'porch' && guestView.spotId != null));
       var spot = initialSpot;
       if (npcSeat == null &&
           !isCounterClerk &&
+          !isAnchoredScriptGuest &&
           !isSpotSeparated(spot.x, spot.y, hitW, hitH)) {
         ({double x, double y})? bestSpot;
         var bestDistSq = double.infinity;
@@ -1475,6 +1536,9 @@ class TownRoomVisualBundle {
       }
 
       npcSprite = TownRoomFx.lit(npcSprite, light);
+      final npcAnchorY = npcSeat != null
+          ? (npcSprite.h * TownRoomArt.seatedHipAnchorRatio).round()
+          : null;
       if (bake3d != null) {
         final npcPlace = Town3dSpecRoomScene.resolveActorPlacement(
           bake: bake3d,
@@ -1488,7 +1552,13 @@ class TownRoomVisualBundle {
           x: npcPlace.sx,
           y: npcPlace.sy + hop,
         );
-        final hitRect = hitRectFor(npcPlace.sx, npcPlace.sy, hitW, hitH);
+        final hitRect = hitRectFor(
+          npcPlace.sx,
+          npcPlace.sy,
+          hitW,
+          hitH,
+          anchorY: npcAnchorY?.toDouble(),
+        );
         placedActors.add(spot);
         placedHitRects.add(hitRect);
         npcHitRects[npc.id] = hitRect;
@@ -1503,6 +1573,7 @@ class TownRoomVisualBundle {
             d: npcPlace.d,
             shadowR: npcPlace.shadowR,
             seated: npcPlace.seated,
+            anchorY: npcAnchorY,
           ),
         );
       } else {
@@ -1520,7 +1591,13 @@ class TownRoomVisualBundle {
             ),
           ),
         );
-        final hitRect = hitRectFor(spot.x, spot.y, hitW, hitH);
+        final hitRect = hitRectFor(
+          spot.x,
+          spot.y,
+          hitW,
+          hitH,
+          anchorY: npcAnchorY?.toDouble(),
+        );
         placedActors.add(spot);
         placedHitRects.add(hitRect);
         npcHitRects[npc.id] = hitRect;

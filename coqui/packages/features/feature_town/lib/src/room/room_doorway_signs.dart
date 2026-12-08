@@ -58,6 +58,23 @@ class RoomDoorwaySigns extends StatelessWidget {
 
   static const double _pillBoxW = 128.0;
   static const double _minSideSpacing = 28.0;
+  static const List<TownDoorwayDirection> _compass = [
+    TownDoorwayDirection.north,
+    TownDoorwayDirection.east,
+    TownDoorwayDirection.south,
+    TownDoorwayDirection.west,
+  ];
+
+  /// Rotates world doorway [direction] into screen-relative placement for [corner].
+  static TownDoorwayDirection screenDirectionForCorner(
+    TownDoorwayDirection direction,
+    TownRoomCorner corner,
+  ) {
+    final idx = direction == TownDoorwayDirection.exit
+        ? 2
+        : _compass.indexOf(direction);
+    return _compass[((idx - corner.index) % 4 + 4) % 4];
+  }
 
   final List<Widget> under;
   final RoomDoorwayViewport viewport;
@@ -112,7 +129,10 @@ class RoomDoorwaySigns extends StatelessWidget {
       final sy0 = (r.y - cam[1]) * displayH / camH;
       final sw = r.w * displayW / camW;
       final sh = r.h * displayH / camH;
-      switch (d.direction) {
+      final screenDir = bundle.is3dRoom
+          ? screenDirectionForCorner(d.direction, corner)
+          : d.direction;
+      switch (screenDir) {
         case TownDoorwayDirection.west:
           final top = (sy0 + sh * 0.5 - 12.0).clamp(hudTopClear, maxSignTop);
           westSigns.add((doorway: d, top: top, sx0: sx0));
