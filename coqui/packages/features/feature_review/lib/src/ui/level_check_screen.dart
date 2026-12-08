@@ -136,7 +136,7 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
           : OptionTouch(
               index: k,
               onTouch: s.touch,
-              child: NochePictureChoice(
+              child: LocalNochePictureChoice(
                 ring: choiceRing(s.rings[k]),
                 inside: true,
                 child: _picture(panels[k], r, box.dpr),
@@ -146,16 +146,16 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
   }
 
   Widget _replayButton() {
-    const room = NocheRoundSpeaker.size + 2 * NocheRoundSpeaker.pulse;
+    const room = LocalNocheRoundSpeaker.size + 2 * LocalNocheRoundSpeaker.pulse;
     return SizedBox(
-      height: NocheRoundSpeaker.size,
+      height: LocalNocheRoundSpeaker.size,
       child: Center(
         child: OverflowBox(
           minWidth: 0,
           minHeight: 0,
           maxWidth: room,
           maxHeight: room,
-          child: NocheRoundSpeaker(
+          child: LocalNocheRoundSpeaker(
             key: const Key('level-check-replay-button'),
             onTap: session.replay,
             playing: session.sentencePlaying,
@@ -175,7 +175,7 @@ class LevelCheckScreenState extends State<LevelCheckScreen> {
       final start = s.screen == LessonScreen.start;
       final end = s.screen == LessonScreen.end;
       final showPictures = s.screen == LessonScreen.play && s.panels != null;
-      return NocheLessonFrame(
+      return LocalNocheLessonFrame(
         onClose: _close,
         onSound: _toggleSound,
         muted: _s.clips.muted,

@@ -6,10 +6,6 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Opens [url] outside Coquí (or copies it to clipboard as fallback); returns
-/// whether the action succeeded.
-typedef ExternalUrlOpener = Future<bool> Function(Uri url);
-
 /// Standard medium-quality YouTube thumbnail URL for [videoId].
 String youTubeThumbnailUrl(String videoId) =>
     'https://i.ytimg.com/vi/$videoId/mqdefault.jpg';
@@ -39,12 +35,39 @@ Uri youTubePlaylistUrl({String? playlistId, String? title}) {
   return Uri.https('www.youtube.com', '/');
 }
 
-/// Default [ExternalUrlOpener] while `coqui_contracts` has no URL-launcher
-/// capability: copies [url] to the clipboard so the learner can open it.
+/// Clipboard fallback [ExternalUrlOpener] used when no external URL opener is
+/// available or when opening fails: copies [url] to the clipboard so the
+/// learner can open it.
 Future<bool> defaultOpenExternalUrl(Uri url) async {
   try {
     await Clipboard.setData(ClipboardData(text: url.toString()));
     return true;
+  } on Object {
+    return false;
+  }
+}
+
+/// Opens [url] via [opener] when provided, falling back to [fallback]
+/// (defaulting to [defaultOpenExternalUrl]) if [opener] is null, returns
+/// false, or throws.
+///
+/// Returns `true` when [fallback] handled the URL (so the caller can show
+/// [VideoWording.youTubeLinkCopied]), and `false` when [opener] succeeded
+/// or when neither could handle the URL. Never throws.
+Future<bool> openExternalUrlWithFallback(
+  Uri url, {
+  ExternalUrlOpener? opener,
+  ExternalUrlOpener fallback = defaultOpenExternalUrl,
+}) async {
+  if (opener != null) {
+    try {
+      if (await opener(url)) return false;
+    } on Object {
+      // Fall through to the clipboard fallback.
+    }
+  }
+  try {
+    return await fallback(url);
   } on Object {
     return false;
   }

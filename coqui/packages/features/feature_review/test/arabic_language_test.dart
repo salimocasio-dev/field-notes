@@ -618,14 +618,14 @@ void main() {
           expect(hearInstr, findsOneWidget);
           expect(Directionality.of(t.element(hearInstr)), TextDirection.ltr);
           // Arabic WordTiles follow RTL direction and ar locale
-          final hearTile = find.byType(NocheWordTile).first;
+          final hearTile = find.byType(LocalNocheWordTile).first;
           expect(Directionality.of(t.element(hearTile)), TextDirection.rtl);
           expect(
-            t.widget<NocheWordTile>(hearTile).language,
+            t.widget<LocalNocheWordTile>(hearTile).language,
             arabicTestLanguage,
           );
           final answerIdx = session.choices.indexWhere((c) => c.right);
-          await t.tap(find.byType(NocheWordTile).at(answerIdx));
+          await t.tap(find.byType(LocalNocheWordTile).at(answerIdx));
           await vt.runUntil(() => session.canNext);
           await t.pump(const Duration(milliseconds: 50));
           // Reveal sentence is RTL with Locale('ar')
@@ -664,8 +664,8 @@ void main() {
             );
             final tile = find
                 .descendant(
-                  of: find.byType(NocheTileTray).last,
-                  matching: find.byType(NocheWordTile),
+                  of: find.byType(LocalNocheTileTray).last,
+                  matching: find.byType(LocalNocheWordTile),
                 )
                 .at(k);
             await t.ensureVisible(tile);
@@ -676,7 +676,7 @@ void main() {
           // In RTL, the first placed Arabic word sits to the right of the second
           final placedTiles = find.descendant(
             of: answerLineFinder,
-            matching: find.byType(NocheWordTile),
+            matching: find.byType(LocalNocheWordTile),
           );
           expect(placedTiles, findsNWidgets(buildItem.order.length));
           expect(
@@ -703,8 +703,8 @@ void main() {
             TextDirection.ltr,
           );
           // RTL Parejas row: speaker at start (right), word tile at end (left)
-          final firstSpeaker = find.byType(NocheSpeakerTile).first;
-          final firstWord = find.byType(NocheWordTile).first;
+          final firstSpeaker = find.byType(LocalNocheSpeakerTile).first;
+          final firstWord = find.byType(LocalNocheWordTile).first;
           expect(Directionality.of(t.element(firstWord)), TextDirection.rtl);
           expect(
             t.getRect(firstSpeaker).left,
@@ -712,12 +712,12 @@ void main() {
             reason: 'RTL Parejas places speaker at start (right) of word tile',
           );
           for (var i = 0; i < 4; i++) {
-            await t.ensureVisible(find.byType(NocheSpeakerTile).at(i));
-            await t.tap(find.byType(NocheSpeakerTile).at(i));
+            await t.ensureVisible(find.byType(LocalNocheSpeakerTile).at(i));
+            await t.tap(find.byType(LocalNocheSpeakerTile).at(i));
             await vt.settle();
             await t.pump(const Duration(milliseconds: 50));
             final wordTile = find
-                .byType(NocheWordTile)
+                .byType(LocalNocheWordTile)
                 .at(matchItem.wordOrder.indexOf(i));
             await t.ensureVisible(wordTile);
             await t.tap(wordTile);
@@ -859,7 +859,7 @@ void main() {
             await t.pump(const Duration(milliseconds: 50));
             expect(t.takeException(), isNull);
             final right = session.panels!.indexWhere((p) => p.right);
-            final pic = find.byType(NochePictureChoice).at(right);
+            final pic = find.byType(LocalNochePictureChoice).at(right);
             final g = await t.startGesture(t.getCenter(pic));
             await g.up();
             await vt.settle();

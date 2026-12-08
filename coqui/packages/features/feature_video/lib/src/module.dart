@@ -55,6 +55,7 @@ class VideoModule implements FeatureModule {
       services: s,
       loadTranscript: loadBundledTranscript,
       personalUseTranscripts: personalUseTranscripts,
+      openExternalUrl: s.openExternalUrl,
     ),
     VideoRoute(:final videoId, :final playlistId) => () {
       final provider = _captionProvider(s);
@@ -65,6 +66,7 @@ class VideoModule implements FeatureModule {
         playlistId: playlistId,
         personalUseTranscripts: personalUseTranscripts,
         autoTranscriptProvider: provider,
+        openExternalUrl: s.openExternalUrl,
       );
     }(),
     _ => null,

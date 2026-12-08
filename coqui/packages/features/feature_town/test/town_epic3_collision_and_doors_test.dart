@@ -9,6 +9,7 @@ import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -698,7 +699,7 @@ void main() {
 
         // Tapping the front gate sign walks down and opens Town map.
         await tester.tap(
-          find.byKey(TownRoomScreen.doorwaySignKey('exit_to_town_map')),
+          find.byKey(TownRoomKeys.doorwaySignKey('exit_to_town_map')),
         );
         await tester.pump();
         expect(state.pendingDoorway?.id, 'exit_to_town_map');
@@ -728,7 +729,7 @@ void main() {
         expect(mapOpened, 2);
 
         // Top-left Map HUD button also opens Town map immediately.
-        await tester.tap(find.byKey(TownRoomScreen.mapButtonKey));
+        await tester.tap(find.byKey(TownRoomKeys.mapButtonKey));
         await tester.pump();
         expect(mapOpened, 3);
       },
@@ -769,11 +770,11 @@ void main() {
         await tester.pump();
 
         expect(
-          find.byKey(TownRoomScreen.doorwaySignKey('door_to_living')),
+          find.byKey(TownRoomKeys.doorwaySignKey('door_to_living')),
           findsOneWidget,
         );
         expect(
-          find.byKey(TownRoomScreen.doorwaySignKey('exit_to_town_map')),
+          find.byKey(TownRoomKeys.doorwaySignKey('exit_to_town_map')),
           findsOneWidget,
         );
         expect(find.text('La sala'), findsOneWidget);
@@ -805,17 +806,17 @@ void main() {
         };
         for (final entry in expectedLabels.entries) {
           expect(
-            find.byKey(TownRoomScreen.doorwaySignKey(entry.key)),
+            find.byKey(TownRoomKeys.doorwaySignKey(entry.key)),
             findsOneWidget,
           );
           expect(find.text(entry.value), findsOneWidget);
         }
 
         final bedroomRect = tester.getRect(
-          find.byKey(TownRoomScreen.doorwaySignKey('door_to_bedroom')),
+          find.byKey(TownRoomKeys.doorwaySignKey('door_to_bedroom')),
         );
         final bathroomRect = tester.getRect(
-          find.byKey(TownRoomScreen.doorwaySignKey('door_to_bathroom')),
+          find.byKey(TownRoomKeys.doorwaySignKey('door_to_bathroom')),
         );
         expect(bedroomRect.overlaps(bathroomRect), isFalse);
 
@@ -824,7 +825,7 @@ void main() {
           find.byType(TownRoomScreen),
         );
         await tester.tap(
-          find.byKey(TownRoomScreen.doorwaySignKey('door_to_kitchen')),
+          find.byKey(TownRoomKeys.doorwaySignKey('door_to_kitchen')),
         );
         await tester.pump();
         expect(state.pendingDoorway?.id, 'door_to_kitchen');

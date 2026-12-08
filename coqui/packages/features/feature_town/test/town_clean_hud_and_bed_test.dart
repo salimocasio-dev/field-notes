@@ -223,8 +223,8 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.mapButtonKey), findsOneWidget);
-        final mapSize = tester.getSize(find.byKey(TownRoomScreen.mapButtonKey));
+        expect(find.byKey(TownRoomKeys.mapButtonKey), findsOneWidget);
+        final mapSize = tester.getSize(find.byKey(TownRoomKeys.mapButtonKey));
         expect(mapSize.width, 44);
         expect(mapSize.height, 44);
         expect(find.text(TownWording.townMapButton), findsNothing);
@@ -233,13 +233,13 @@ void main() {
           findsOneWidget,
         );
 
-        expect(find.byKey(TownRoomScreen.timeBlockIndicatorKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.sleepButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.returnDoorwayButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.itemsDrawerToggleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.timeBlockIndicatorKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.sleepButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.returnDoorwayButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.repeatButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.itemsDrawerToggleKey), findsOneWidget);
 
         // In bedroom (no companion present), Review pill stays visible.
         final bedroomEngine = FakeTownEngine(
@@ -262,7 +262,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsOneWidget);
       },
     );
 
@@ -357,14 +357,14 @@ void main() {
         );
         await tester.pump();
 
-        final plateFinder = find.byKey(TownRoomScreen.roomTitlePlateKey);
+        final plateFinder = find.byKey(TownRoomKeys.roomTitlePlateKey);
         expect(plateFinder, findsOneWidget);
         final plateRect = tester.getRect(plateFinder);
         for (final otherKey in [
-          TownRoomScreen.mapButtonKey,
-          TownRoomScreen.needBadgeKey(item.area!),
-          TownRoomScreen.itemsDrawerToggleKey,
-          TownRoomScreen.planEncounterBannerKey,
+          TownRoomKeys.mapButtonKey,
+          TownRoomKeys.needBadgeKey(item.area!),
+          TownRoomKeys.itemsDrawerToggleKey,
+          TownRoomKeys.planEncounterBannerKey,
         ]) {
           expect(find.byKey(otherKey), findsOneWidget);
           expect(
@@ -377,7 +377,7 @@ void main() {
         // Primary room title anchor is omitted from TownSignOverlay, while
         // secondary signboard (sa_grocery_special) remains in TownSignOverlay.
         final signOverlay = tester.widget<TownSignOverlay>(
-          find.byKey(TownRoomScreen.signOverlayKey),
+          find.byKey(TownRoomKeys.signOverlayKey),
         );
         final colmadoAnchors = esPack.rooms['colmado_interior']!.signAnchors;
         if (colmadoAnchors.isNotEmpty) {
@@ -485,29 +485,29 @@ void main() {
         await tester.pump();
 
         expect(
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.lonely)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.lonely)),
           findsNothing,
         );
         expect(
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.bills)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.bills)),
           findsNothing,
         );
         expect(
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.tired)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.tired)),
           findsNothing,
         );
         expect(
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.hungry)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.hungry)),
           findsOneWidget,
         );
         expect(
-          find.byKey(TownRoomScreen.needBadgeKey(frontItem.area!)),
+          find.byKey(TownRoomKeys.needBadgeKey(frontItem.area!)),
           findsOneWidget,
         );
 
         // Tap hungry badge (target is in kitchen, another unlocked room) -> lights doorway arrow.
         await tester.tap(
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.hungry)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.hungry)),
         );
         await tester.pump();
         final roomState = tester.state<TownRoomScreenState>(
@@ -518,7 +518,7 @@ void main() {
 
         // Tap in-room actionable badge -> immediately starts due review prompt.
         await tester.tap(
-          find.byKey(TownRoomScreen.needBadgeKey(frontItem.area!)),
+          find.byKey(TownRoomKeys.needBadgeKey(frontItem.area!)),
         );
         await tester.pump();
         expect(roomState.effectiveActivePrompt, isNotNull);
@@ -578,16 +578,16 @@ void main() {
         await tapScenePixel(tester, 0, 0, area: firstTa.id);
         await tester.pump();
 
-        final echoFinder = find.byKey(TownRoomScreen.freeTapEchoKey);
+        final echoFinder = find.byKey(TownRoomKeys.freeTapEchoKey);
         expect(echoFinder, findsOneWidget);
         final echoSize = tester.getSize(echoFinder);
         expect(echoSize.width, lessThan(336.0));
         expect(echoSize.height, inInclusiveRange(30.0, 44.0));
 
         // 1-speaker room omits speaker prefix in greeting/warm banner.
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
-        final bubbleOrWarm = find.byKey(TownRoomScreen.companionWarmBannerKey);
+        final bubbleOrWarm = find.byKey(TownRoomKeys.companionWarmBannerKey);
         expect(bubbleOrWarm, findsOneWidget);
         final mamaName = esPack.npcs['mama']!.name;
         expect(find.text('$mamaName:'), findsNothing);
@@ -602,11 +602,11 @@ void main() {
         expect(bubbleOrWarm, findsNothing);
 
         // Tapping Mamá again advances/replays and brings caption back (listening prompt).
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         // Quiet toggle stays absent during listening prompts too.
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
         // Tapping a word in the caption opens wordMeaningChipKey (#434).
         final activeText = tester
@@ -617,12 +617,12 @@ void main() {
         if (activeText.contains(targetLemma)) {
           await tester.tap(find.text(targetLemma).first);
           await tester.pump();
-          expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+          expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
         }
 
         // Verify speaking-turn quiet toggle sits beside mic during speaking prompt
         // and stays absent on idle room / listening prompt.
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
         engine.emitSnapshot(
           copyTownSnapshot(
             engine.state,
@@ -635,17 +635,17 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.micButtonKey), findsOneWidget);
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsOneWidget);
-        final micRect = tester.getRect(find.byKey(TownRoomScreen.micButtonKey));
+        expect(find.byKey(TownRoomKeys.micButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
+        final micRect = tester.getRect(find.byKey(TownRoomKeys.micButtonKey));
         final quietRect = tester.getRect(
-          find.byKey(TownRoomScreen.quietToggleKey),
+          find.byKey(TownRoomKeys.quietToggleKey),
         );
         expect(quietRect.left, greaterThan(micRect.right));
         expect(micRect.overlaps(quietRect), isFalse);
         engine.emitSnapshot(copyTownSnapshot(engine.state, clearPrompt: true));
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
         // Verify 2-speaker room shows tiny inline speaker label on TownSubtitleBar.
         final colmadoNpcs = TownA1Layer.npcsForRoom(
@@ -927,7 +927,7 @@ void main() {
         await tester.pump();
 
         // Idle room with quietMode: false hides quietToggleKey.
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
         final roomState = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
@@ -935,8 +935,8 @@ void main() {
         final introducedId = roomState.activeGuidanceBeat!.targetItemId!;
 
         // Tap Mamá twice (Introduce -> Point & Find) to start listening prompt, then tap introduced prop to reach Mode 3 speaking turn.
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
         await tapScenePixel(
           tester,
@@ -949,17 +949,17 @@ void main() {
         await tester.pump();
 
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
-        expect(find.byKey(TownRoomScreen.micButtonKey), findsOneWidget);
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.micButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
 
         // Toggle Quiet mode ON -> A1 speaking prompt clears, and quietToggleKey stays reachable in top HUD.
-        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(roomState.effectiveActivePrompt, isNull);
         expect(roomState.isQuietMode, isTrue);
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
         expect(
-          tester.getRect(find.byKey(TownRoomScreen.quietToggleKey)).top,
+          tester.getRect(find.byKey(TownRoomKeys.quietToggleKey)).top,
           lessThan(140.0),
         );
         expect(
@@ -968,10 +968,10 @@ void main() {
         );
 
         // Tapping the active HUD toggle turns Quiet mode OFF and immediately hides it.
-        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
         expect(engine.commands, contains(const SetQuietMode(false)));
         expect(roomState.isQuietMode, isFalse);
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
         // Reopening a room with saved quietMode: true shows quietToggleKey in the top HUD.
         await tester.pumpWidget(
@@ -997,7 +997,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
       },
     );
 
@@ -1075,7 +1075,7 @@ void main() {
 
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.needBadgeKey(frontItem.area!)),
+          find.byKey(TownRoomKeys.needBadgeKey(frontItem.area!)),
         );
         expect(clearingEngine.commands, contains(const WalkAway()));
         final clearingState = tester.state<TownRoomScreenState>(
@@ -1114,7 +1114,7 @@ void main() {
 
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.needBadgeKey(frontItem.area!)),
+          find.byKey(TownRoomKeys.needBadgeKey(frontItem.area!)),
         );
         expect(stickyEngine.commands, contains(const WalkAway()));
         final stickyState = tester.state<TownRoomScreenState>(
@@ -1157,31 +1157,31 @@ void main() {
         await tester.pump();
 
         // Tap Mamá twice (Introduce -> Point & Find) to start an active listening prompt.
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         final roomState = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
-        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
 
         // Advance past caption auto-fade delay + fade animation.
         await tester.pump();
         await tester.pump(TownMotion.captionAutoFadeDelay);
         // Mid-fade: caption ignores taps while walkAwayButtonKey is already clickable outside the fading caption.
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
         await tester.pump(TownMotion.captionFade);
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
 
         // Tapping the surviving walkAwayButtonKey dismisses the active prompt cleanly.
-        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.walkAwayButtonKey));
         expect(roomState.effectiveActivePrompt, isNull);
         expect(engine.commands, contains(const WalkAway()));
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsNothing);
 
         // Direct TownSubtitleBar check: fading caption (captionVisible: false, captionMounted: true)
         // ignores word taps while keeping exactly one clickable walkAwayButtonKey beside controls.
@@ -1221,8 +1221,8 @@ void main() {
         await tester.tap(find.text('mesa'), warnIfMissed: false);
         await tester.pump();
         expect(tappedWords, 0);
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
-        await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
+        await tester.tap(find.byKey(TownRoomKeys.walkAwayButtonKey));
         await tester.pump();
         expect(walkedAway, 1);
       },
@@ -1554,19 +1554,19 @@ void main() {
         // clears effectiveActivePrompt, and lights the target doorway.
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.messyHome)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.messyHome)),
         );
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
         expect(roomState.effectiveActivePrompt?.dueWordId, messyItem.id);
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 50));
         expect(speech.listens.length, 1);
         expect(roomState.micState, NocheMicState.listening);
 
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.hungry)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.hungry)),
         );
         expect(speech.cancelCount, 1);
         expect(roomState.effectiveActivePrompt, isNull);
@@ -1581,18 +1581,18 @@ void main() {
         // turn so its stale result (tiredItem.lemma) never grades the new review.
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.messyHome)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.messyHome)),
         );
         expect(roomState.effectiveActivePrompt?.dueWordId, messyItem.id);
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 50));
         expect(speech.listens.length, 2);
         expect(roomState.micState, NocheMicState.listening);
 
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.needBadgeKey(NeedArea.tired)),
+          find.byKey(TownRoomKeys.needBadgeKey(NeedArea.tired)),
         );
         expect(speech.cancelCount, 2);
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);

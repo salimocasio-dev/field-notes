@@ -7,6 +7,7 @@ import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 import 'package:feature_town/src/town_entry_screen.dart';
@@ -88,7 +89,7 @@ void main() {
         expect(clips.played, contains('clip_pan'));
         expect(clips.noises, isEmpty);
         expect(progress.saves, 0);
-        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsOneWidget);
         expect(find.text('pan'), findsOneWidget);
       },
     );
@@ -125,7 +126,7 @@ void main() {
         // Pixel tap on Don Rafa's clerk spot (108, 168 -> center 108, 140).
         await tapScenePixel(tester, 108, 140, npc: 'don_rafa');
         expect(engine.commands.last, const TapPerson('don_rafa'));
-        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         for (final w in const [
           '¡Buenos',
           'días!',
@@ -139,7 +140,7 @@ void main() {
         expect(clips.played, contains('fake_colmado_greet'));
 
         // Accessible NPC pill tap also dispatches TapPerson.
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('don_rafa')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('don_rafa')));
         await tester.pump();
         expect(engine.commands.whereType<TapPerson>().length, 2);
       },
@@ -219,19 +220,19 @@ void main() {
         );
         // Real rooms with in-world touchAreas have zero listening-pill clutter.
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('pan')),
+          find.byKey(TownRoomKeys.listeningOptionKey('pan')),
           findsNothing,
         );
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('agua')),
+          find.byKey(TownRoomKeys.listeningOptionKey('agua')),
           findsNothing,
         );
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('pollo')),
+          find.byKey(TownRoomKeys.listeningOptionKey('pollo')),
           findsNothing,
         );
-        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.repeatButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
 
         // Wrong pixel tap on 'agua' (x: 76, y: 180, w: 32, h: 24 -> center 92, 192).
         await tapScenePixel(tester, 92, 192, area: 'colmado_agua');
@@ -250,18 +251,18 @@ void main() {
         expect(engine.commands, contains(const SubmitListeningPick('pan')));
         expect(state.heldCorrectionItemId, isNull);
         expect(clips.played, contains('good_pan'));
-        expect(find.byKey(TownRoomScreen.repeatButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.repeatButtonKey), findsNothing);
 
         // Re-seed prompt and test WalkAway.
         engine.emitSnapshot(
           copyTownSnapshot(engine.state, activePrompt: listeningPrompt),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsOneWidget);
-        await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
+        await tester.tap(find.byKey(TownRoomKeys.walkAwayButtonKey));
         await tester.pump();
         expect(engine.commands, contains(const WalkAway()));
-        expect(find.byKey(TownRoomScreen.walkAwayButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsNothing);
       },
     );
   });
@@ -381,7 +382,7 @@ void main() {
         expect(state.micState, NocheMicState.ready);
 
         // 1. Speak 'bollo' -> wrongValidItem places bollo on counter + shows confirm options.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
 
@@ -392,17 +393,17 @@ void main() {
         expect(find.text('¿Un'), findsOneWidget);
         expect(find.text('bollo?'), findsOneWidget);
         expect(
-          find.byKey(TownRoomScreen.wrongItemOptionKey('retry')),
+          find.byKey(TownRoomKeys.wrongItemOptionKey('retry')),
           findsOneWidget,
         );
         expect(
-          find.byKey(TownRoomScreen.wrongItemOptionKey('confirm_wrong')),
+          find.byKey(TownRoomKeys.wrongItemOptionKey('confirm_wrong')),
           findsOneWidget,
         );
 
         // Verify keep choice dispatches SubmitListeningPick('confirm_wrong'), then reset to test retry.
         await tester.tap(
-          find.byKey(TownRoomScreen.wrongItemOptionKey('confirm_wrong')),
+          find.byKey(TownRoomKeys.wrongItemOptionKey('confirm_wrong')),
         );
         await tester.pump();
         expect(
@@ -428,15 +429,13 @@ void main() {
           ),
         );
         await tester.pump();
-        await tester.tap(
-          find.byKey(TownRoomScreen.wrongItemOptionKey('retry')),
-        );
+        await tester.tap(find.byKey(TownRoomKeys.wrongItemOptionKey('retry')));
         await tester.pump();
         expect(engine.commands, contains(const SubmitListeningPick('retry')));
-        expect(find.byKey(TownRoomScreen.micButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.micButtonKey), findsOneWidget);
 
         // 2. Speak 'none' -> unrecognized shows pardon + NocheMicState.notYet.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(state.micState, NocheMicState.notYet);
@@ -446,7 +445,7 @@ void main() {
         expect(clips.noises, isEmpty);
 
         // 3. Speak 'pan' -> accepted sets NocheMicState.right.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(state.micState, NocheMicState.right);
@@ -524,18 +523,18 @@ void main() {
         await tester.pump();
 
         // Start listening, then toggle Quiet mode mid-listen -> cancels speech turn cleanly.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         expect(speech.listens.length, 1);
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
         await tester.pump(const Duration(milliseconds: 600));
 
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(engine.state.quietMode, isTrue);
         expect(clips.muted, isFalse);
-        expect(find.byKey(TownRoomScreen.micButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.micButtonKey), findsNothing);
         // At A1, Quiet reply bubbles MUST NOT appear even with allowQuietBubbles: true!
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsNothing);
         expect(engine.commands.whereType<SubmitQuietBubble>(), isEmpty);
 
         // Upgrade snapshot to A2 -> TownQuietReplyBubbles appears.
@@ -548,7 +547,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsOneWidget);
         final opt1 = TownQuietReplyBubbles.optionKey('opt_1');
 
         // First tap previews audio and arms; second tap confirms; zero progress credit.
@@ -672,7 +671,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsOneWidget);
         final optA = TownQuietReplyBubbles.optionKey('opt_a');
         final optB = TownQuietReplyBubbles.optionKey('opt_b');
 
@@ -684,7 +683,7 @@ void main() {
         expect(armedOptionId, 'opt_a');
         expect(clips.played, const ['clip_opt_a']);
         expect(engine.state.activePrompt, isNotNull);
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsOneWidget);
 
         // 2. Tap 1 on opt_b (switching bubbles): re-arms to opt_b, plays opt_b
         // fallback event clip, and still keeps prompt open without confirming.
@@ -696,7 +695,7 @@ void main() {
         expect(armedOptionId, 'opt_b');
         expect(clips.played, const ['clip_opt_a', 'event_clip_opt_b']);
         expect(engine.state.activePrompt, isNotNull);
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsOneWidget);
 
         // 3. Tap 2 on opt_b: confirms armed bubble, clears activePrompt,
         // removes TownQuietReplyBubbles, and awards zero mastery credit.
@@ -709,7 +708,7 @@ void main() {
         expect(armedOptionId, isNull);
         expect(clips.played, const ['clip_opt_a', 'event_clip_opt_b']);
         expect(engine.state.activePrompt, isNull);
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsNothing);
         expect(progress.saves, 0);
       },
     );
@@ -791,7 +790,7 @@ void main() {
           find.byType(TownRoomScreen),
         );
         expect(roomState.isQuietMode, isFalse);
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
         // Emit a speaking prompt to surface Quiet toggle beside mic, then toggle Quiet mode on.
         final speakingPrompt = TownActivePrompt(
@@ -804,7 +803,7 @@ void main() {
           copyTownSnapshot(engine.state, activePrompt: speakingPrompt),
         );
         await tester.pump();
-        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
         expect(roomState.isQuietMode, isTrue);
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(engine.state.quietMode, isTrue);
@@ -832,7 +831,7 @@ void main() {
           copyTownSnapshot(engine.state, activePrompt: speakingPrompt),
         );
         await tester.pump();
-        await tapWidget(tester, find.byKey(TownRoomScreen.quietToggleKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
         expect(roomState.isQuietMode, isFalse);
         expect(engine.commands, contains(const SetQuietMode(false)));
         expect(engine.state.quietMode, isFalse);
@@ -913,14 +912,14 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('colmado')),
+          find.byKey(TownRoomKeys.buildingTabKey('colmado')),
           findsNothing,
         );
-        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         for (final w in const ['Bonjour', '!', 'Vous', 'désirez', '?']) {
           expect(find.text(w), findsOneWidget);
         }
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsOneWidget);
 
         // Arabic RTL pack on the exact same TownRoomScreen.
         final arabicLanguage = Language(
@@ -993,14 +992,14 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('colmado')),
+          find.byKey(TownRoomKeys.buildingTabKey('colmado')),
           findsNothing,
         );
-        expect(find.byKey(TownRoomScreen.dialogueBubbleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         for (final w in const ['أهلاً', 'بك!', 'ماذا', 'تريد', 'اليوم؟']) {
           expect(find.text(w), findsOneWidget);
         }
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsOneWidget);
 
         // Short landscape 844x360 renders TownRoomScreen cleanly without overflow.
         tester.view.physicalSize = const Size(844, 360);
@@ -1169,7 +1168,7 @@ void main() {
           contains(const TapObject('ta_fh_front_chair', itemId: 'item_chair')),
         );
         expect(frontEngine.commands.whereType<SleepAtHome>(), isEmpty);
-        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsOneWidget);
         expect(find.text(pack.items['item_chair']!.lemma), findsOneWidget);
 
         // Now test family_house_bedroom with stages up to a1_9 unlocked.
@@ -1357,33 +1356,27 @@ void main() {
         );
         await tester.pump();
 
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.itemsDrawerToggleKey),
-        );
+        await tapWidget(tester, find.byKey(TownRoomKeys.itemsDrawerToggleKey));
         expect(tester.takeException(), isNull);
 
         expect(
-          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+          find.byKey(TownRoomKeys.buyItemKey('item_bread')),
           findsOneWidget,
         );
         expect(
-          find.byKey(TownRoomScreen.buyItemKey('item_water')),
+          find.byKey(TownRoomKeys.buyItemKey('item_water')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(TownRoomScreen.buyItemKey('item_beer')),
-          findsNothing,
-        );
+        expect(find.byKey(TownRoomKeys.buyItemKey('item_beer')), findsNothing);
         expect(find.text(TownWording.shopEmpty), findsNothing);
 
         // Failed BuyItem (insufficient_funds): zero chime tones + feedback banner.
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+          find.byKey(TownRoomKeys.buyItemKey('item_bread')),
         );
         expect(clips.tones, isEmpty);
-        expect(find.byKey(TownRoomScreen.shopFeedbackKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.shopFeedbackKey), findsOneWidget);
         expect(
           find.text(TownWording.buyFailedMessage('insufficient_funds')),
           findsOneWidget,
@@ -1393,7 +1386,7 @@ void main() {
         nextNoOpReason = 'out_of_stock';
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+          find.byKey(TownRoomKeys.buyItemKey('item_bread')),
         );
         expect(clips.tones, isEmpty);
         expect(
@@ -1405,14 +1398,11 @@ void main() {
         shouldFailBuy = false;
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
+          find.byKey(TownRoomKeys.buyItemKey('item_bread')),
         );
         expect(clips.tones, isNotEmpty);
-        expect(find.byKey(TownRoomScreen.shopFeedbackKey), findsNothing);
-        expect(
-          find.byKey(TownRoomScreen.buyItemKey('item_bread')),
-          findsNothing,
-        );
+        expect(find.byKey(TownRoomKeys.shopFeedbackKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.buyItemKey('item_bread')), findsNothing);
       },
     );
   });

@@ -203,14 +203,14 @@ class Lab {
   /// A finger down on picture [k] (the old page takes `pointerdown`).
   Future<void> touchPicture(int k) async {
     final g = await tester.startGesture(
-      tester.getCenter(find.byType(NochePictureChoice).at(k)),
+      tester.getCenter(find.byType(LocalNochePictureChoice).at(k)),
     );
     await g.up();
     await settle();
   }
 
-  List<NochePictureChoice> get choices => tester
-      .widgetList<NochePictureChoice>(find.byType(NochePictureChoice))
+  List<LocalNochePictureChoice> get choices => tester
+      .widgetList<LocalNochePictureChoice>(find.byType(LocalNochePictureChoice))
       .toList();
 
   Future<void> driveLevel(

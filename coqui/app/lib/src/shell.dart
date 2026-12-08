@@ -7,6 +7,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:app/src/addresses.dart';
 import 'package:app/src/motion.dart';
 import 'package:app/src/navigator.dart';
+import 'package:app/src/orientation.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -872,71 +873,74 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     // The one place that answers the phone's back. Home's own screens (the
     // character creator) register with the navigator below, as in Flutter's
     // NavigatorPopHandler; when none of them takes it, home lets it leave.
-    return PopScope(
-      canPop: isHome && !_innerHandlesPop,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_resolvedRoute == homeRoute) {
-          unawaited(_navigatorKey.currentState?.maybePop());
-        } else {
-          widget.nav.back();
-        }
-      },
-      child: AnimatedBuilder(
-        animation: _groundController,
-        builder: (context, child) => ColoredBox(
-          key: ShellKeys.ground,
-          color: _currentGroundColor(),
-          child: child,
-        ),
+    return RouteOrientation(
+      route: route,
+      child: PopScope(
+        canPop: isHome && !_innerHandlesPop,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (_resolvedRoute == homeRoute) {
+            unawaited(_navigatorKey.currentState?.maybePop());
+          } else {
+            widget.nav.back();
+          }
+        },
         child: AnimatedBuilder(
-          animation: _tabBarController,
-          child: navigatorHost,
-          builder: (context, navHost) {
-            final mountTabBar =
-                _tabBarPhase != _TabBarPhase.hidden &&
-                !(_tabBarPhase == _TabBarPhase.sinking &&
-                    _tabBarController.value >= 1.0);
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                navHost!,
-                if (!isSheet) ?screenOverlay,
-                if (cover != null) _covering(context, cover),
-                if (isSheet) ?screenOverlay,
-                if (mountTabBar)
-                  PositionedDirectional(
-                    key: ShellKeys.tabBar,
-                    start: 0,
-                    end: 0,
-                    bottom: 0,
-                    child: IgnorePointer(
-                      ignoring: isSinkingTabBar,
-                      child: ExcludeSemantics(
-                        excluding: isSinkingTabBar,
-                        child: Transform.translate(
-                          key: ShellKeys.tabBarMotion,
-                          offset: Offset(0, _currentTabBarDy()),
-                          child: Opacity(
-                            opacity: _currentTabBarOpacity(),
-                            child: Directionality(
-                              textDirection: TextDirection.ltr,
-                              child: NocheTabBar(
-                                selectedId: selectedTab,
-                                tabNames: tabs.names,
-                                script: tabs.script,
-                                languageCode: tabs.languageCode,
-                                onTap: _onTab,
+          animation: _groundController,
+          builder: (context, child) => ColoredBox(
+            key: ShellKeys.ground,
+            color: _currentGroundColor(),
+            child: child,
+          ),
+          child: AnimatedBuilder(
+            animation: _tabBarController,
+            child: navigatorHost,
+            builder: (context, navHost) {
+              final mountTabBar =
+                  _tabBarPhase != _TabBarPhase.hidden &&
+                  !(_tabBarPhase == _TabBarPhase.sinking &&
+                      _tabBarController.value >= 1.0);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  navHost!,
+                  if (!isSheet) ?screenOverlay,
+                  if (cover != null) _covering(context, cover),
+                  if (isSheet) ?screenOverlay,
+                  if (mountTabBar)
+                    PositionedDirectional(
+                      key: ShellKeys.tabBar,
+                      start: 0,
+                      end: 0,
+                      bottom: 0,
+                      child: IgnorePointer(
+                        ignoring: isSinkingTabBar,
+                        child: ExcludeSemantics(
+                          excluding: isSinkingTabBar,
+                          child: Transform.translate(
+                            key: ShellKeys.tabBarMotion,
+                            offset: Offset(0, _currentTabBarDy()),
+                            child: Opacity(
+                              opacity: _currentTabBarOpacity(),
+                              child: Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: NocheTabBar(
+                                  selectedId: selectedTab,
+                                  tabNames: tabs.names,
+                                  script: tabs.script,
+                                  languageCode: tabs.languageCode,
+                                  onTap: _onTab,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

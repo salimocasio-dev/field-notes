@@ -1,0 +1,144 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+
+/// What sits at the foot of the room screen (the items drawer or the subtitle
+/// bar), and how much of the stage it takes.
+final class RoomBottomOverlay {
+  const RoomBottomOverlay._({
+    required this.fallbackListeningOptions,
+    required this.subtitleBottom,
+    required this.showClosetAction,
+    required this.clearY,
+  });
+
+  /// Listening picks that have nothing to tap in the room.
+  final List<TownPromptOption> fallbackListeningOptions;
+
+  /// How far up the subtitle bar sits, clear of what it asks the learner to
+  /// tap.
+  final double subtitleBottom;
+
+  final bool showClosetAction;
+
+  /// How much of the foot of the stage the signs stay out of.
+  final double clearY;
+
+  factory RoomBottomOverlay.measure({
+    required TownRoomVisualBundle bundle,
+    required TownSnapshot snapshot,
+    required TownActivePrompt? prompt,
+    required List<int> cam,
+    required StoryFrame frame,
+    required TownRoomCorner corner,
+    required double availH,
+    required double displayH,
+    required double maxH,
+    required double padBottom,
+    required bool isHome,
+    required bool lastTappedClosetProp,
+    required void Function()? onOpenCloset,
+    required bool itemsDrawerOpen,
+    required bool holdingItem,
+    required bool quietMode,
+    required String? freeTapLabel,
+    required String? dialogueText,
+    required String? speechFeedbackText,
+    required bool companionWarmReaction,
+    required String? companionWarmText,
+    required String? lockedInteractionHint,
+    required bool captionVisible,
+    required bool captionMounted,
+  }) {
+    bool hasInWorldTouchArea(String? id) {
+      if (id == null || id.isEmpty) return false;
+      return bundle.layout.touchAreas.any(
+        (ta) => ta.itemId == id || ta.id == id,
+      );
+    }
+
+    final allListeningOptionsInWorld =
+        prompt != null &&
+        prompt.kind == TownPromptKind.listening &&
+        prompt.options.isNotEmpty &&
+        (prompt.dueWordId == null || hasInWorldTouchArea(prompt.dueWordId)) &&
+        prompt.options.every(
+          (opt) => hasInWorldTouchArea(opt.itemId ?? opt.id),
+        );
+    final fallbackListeningOptions = <TownPromptOption>[
+      if (prompt != null &&
+          prompt.kind == TownPromptKind.listening &&
+          !allListeningOptionsInWorld)
+        ...prompt.options,
+    ];
+
+    var subtitleBottom = padBottom + 12;
+    if (prompt != null && prompt.kind == TownPromptKind.listening) {
+      final targetIds = <String>{
+        if (prompt.dueWordId != null && prompt.dueWordId!.isNotEmpty)
+          prompt.dueWordId!,
+        for (final o in prompt.options)
+          if ((o.itemId ?? o.id).isNotEmpty) (o.itemId ?? o.id),
+      };
+      final camY = cam[1];
+      final camH = cam[3] > 0 ? cam[3] : frame.h.toDouble();
+      final clipTop = (displayH - availH) / 2;
+      for (final ta in bundle.layout.touchAreas) {
+        final matchesTarget =
+            (ta.itemId != null && targetIds.contains(ta.itemId)) ||
+            targetIds.contains(ta.id);
+        if (!matchesTarget || camH <= 0) continue;
+        final taRect = bundle.is3dRoom
+            ? (bundle.projectedRectForItemOrTouchArea(
+                    ta.id,
+                    corner: corner,
+                    block: snapshot.timeBlock,
+                  ) ??
+                  (x: ta.x, y: ta.y, w: ta.w, h: ta.h))
+            : (x: ta.x, y: ta.y, w: ta.w, h: ta.h);
+        final screenTop = (taRect.y - camY) / camH * displayH - clipTop;
+        final clearBottom = (maxH - screenTop) + 8;
+        if (screenTop > maxH * 0.6 &&
+            clearBottom > subtitleBottom &&
+            clearBottom < maxH * 0.5) {
+          subtitleBottom = clearBottom;
+        }
+      }
+    }
+
+    final showClosetAction =
+        isHome && lastTappedClosetProp && onOpenCloset != null;
+    final hasBottomOverlay =
+        itemsDrawerOpen ||
+        holdingItem ||
+        TownSubtitleBar.willRenderContent(
+          learnerLevel: snapshot.learnerLevel,
+          quietMode: quietMode,
+          prompt: prompt,
+          freeTapLabel: freeTapLabel,
+          dialogueText: dialogueText,
+          speechFeedbackText: speechFeedbackText,
+          companionWarmReaction: companionWarmReaction,
+          companionWarmText: companionWarmText,
+          lockedInteractionHint: lockedInteractionHint,
+          showClosetAction: showClosetAction,
+          fallbackListeningOptions: fallbackListeningOptions,
+          onOpenCloset: onOpenCloset,
+          captionVisible: captionVisible,
+          captionMounted: captionMounted,
+          hasQuietToggleHandler: true,
+        );
+    final clearY = hasBottomOverlay
+        ? (itemsDrawerOpen ? maxH * 0.44 + padBottom : subtitleBottom + 96.0)
+        : padBottom + 34.0;
+
+    return RoomBottomOverlay._(
+      fallbackListeningOptions: fallbackListeningOptions,
+      subtitleBottom: subtitleBottom,
+      showClosetAction: showClosetAction,
+      clearY: clearY,
+    );
+  }
+}

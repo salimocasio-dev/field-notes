@@ -375,13 +375,13 @@ void main() {
         await tester.pump();
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
         await tester.pump();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('abuela')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('abuela')));
         await tester.pump();
         expect(host.script.save()['abuelaGotWater'], isTrue);
 
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
         await tester.pump();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
         expect(host.script.save()['mamaGotJuice'], isTrue);
 
@@ -472,10 +472,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 600));
         }
         expect(state.companionPokeText, '¡Oye! Por aquí.');
-        expect(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
 
         // 2. The screen offers no way to drink it: no drink pill, only
         // put-down, and a tap on the kid does nothing.
@@ -743,14 +740,11 @@ void main() {
           host.script.npcs[PorchRoomScript.companionMamaId]?.pose,
           'laughing',
         );
-        expect(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
 
         // Confirm Mamá's caption at 360px phone width fits cleanly within <= 2 rows.
         final bannerBox = tester.renderObject<RenderBox>(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
+          find.byKey(TownRoomKeys.companionWarmBannerKey),
         );
         expect(bannerBox.size.height, lessThan(96.0));
 

@@ -11,7 +11,7 @@ class RepasoUnavailable extends StatelessWidget {
   final Services services;
 
   @override
-  Widget build(BuildContext context) => NocheLessonFrame(
+  Widget build(BuildContext context) => LocalNocheLessonFrame(
     language: services.course.language,
     onClose: services.nav.back,
     showSound: false,

@@ -55,6 +55,8 @@ class _ReadingHomeState extends State<ReadingHome>
   bool? _lastTickerEnabled;
   StreamSubscription<void>? _changes;
   StreamSubscription<String>? _placeChanges;
+  StreamSubscription<void>? _videoShelfChanges;
+  VideoShelfSource? _subscribedVideoShelf;
   StoryGenerator? _generator;
   bool? _canWrite;
   int _loadVersion = 0;
@@ -84,16 +86,47 @@ class _ReadingHomeState extends State<ReadingHome>
     });
   }
 
-  LibraryVideoShelfData _resolveVideoShelf() =>
-      widget.videoShelf ??
-      widget.videoShelfSource?.call(_s) ??
-      LibraryVideoShelfData.empty;
+  LibraryVideoShelfData _resolveVideoShelf() {
+    final explicit = widget.videoShelf;
+    if (explicit != null) return explicit;
+    final callback = widget.videoShelfSource;
+    if (callback != null) return callback(_s);
+    final source = _s.videoShelf;
+    if (source == null) return LibraryVideoShelfData.empty;
+    try {
+      return LibraryVideoShelfData.fromContract(source.shelf);
+    } on Object {
+      return LibraryVideoShelfData.empty;
+    }
+  }
+
+  void _syncVideoShelfSubscription() {
+    final target = widget.videoShelf == null && widget.videoShelfSource == null
+        ? _s.videoShelf
+        : null;
+    if (identical(target, _subscribedVideoShelf)) return;
+    unawaited(_videoShelfChanges?.cancel());
+    _videoShelfChanges = null;
+    _subscribedVideoShelf = target;
+    if (target != null) {
+      _videoShelfChanges = target.changes.listen((_) {
+        if (!mounted) return;
+        _refreshVideoShelf();
+      }, onError: (Object _, StackTrace _) {});
+    }
+  }
+
+  void _refreshVideoShelf() {
+    final nextVideoShelf = _resolveVideoShelf();
+    setState(() => _videoShelf = nextVideoShelf);
+  }
 
   @override
   void initState() {
     super.initState();
     _subscribePlaces();
     _texts = _store.texts();
+    _syncVideoShelfSubscription();
     _videoShelf = _resolveVideoShelf();
     _generator = widget.generator;
     if (_generator != null) {
@@ -198,6 +231,7 @@ class _ReadingHomeState extends State<ReadingHome>
       unawaited(_refreshTextsAsync());
     }
     if (servicesChanged || videoShelfChanged) {
+      _syncVideoShelfSubscription();
       _videoShelf = _resolveVideoShelf();
     }
   }
@@ -230,6 +264,9 @@ class _ReadingHomeState extends State<ReadingHome>
     _storiesScrollController.dispose();
     unawaited(_changes?.cancel());
     unawaited(_placeChanges?.cancel());
+    unawaited(_videoShelfChanges?.cancel());
+    _videoShelfChanges = null;
+    _subscribedVideoShelf = null;
     super.dispose();
   }
 

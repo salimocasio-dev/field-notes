@@ -208,7 +208,7 @@ RepasoData _arabicMotionData() => RepasoData(
 void main() {
   group('Rule 1 press feedback', () {
     testWidgets(
-      'NocheWordTile and OptionTouch scale down in press (0.97) and return in pressBack (1.0)',
+      'LocalNocheWordTile and OptionTouch scale down in press (0.97) and return in pressBack (1.0)',
       (t) async {
         var optionTouched = -1;
         await t.pumpWidget(
@@ -217,7 +217,7 @@ void main() {
               backgroundColor: NocheColors.lessonGround,
               body: Column(
                 children: [
-                  NocheWordTile(
+                  LocalNocheWordTile(
                     key: const ValueKey('test-word-tile'),
                     word: 'casa',
                     onTap: () {},
@@ -229,7 +229,7 @@ void main() {
                       key: const ValueKey('test-option-touch'),
                       index: 0,
                       onTouch: (k) => optionTouched = k,
-                      child: const NochePictureChoice(
+                      child: const LocalNochePictureChoice(
                         inside: true,
                         child: ColoredBox(color: NocheColors.lessonPanel),
                       ),
@@ -241,7 +241,7 @@ void main() {
           ),
         );
 
-        // 1) NocheWordTile (Pressable)
+        // 1) LocalNocheWordTile (Pressable)
         final tileFinder = find.byKey(const ValueKey('test-word-tile'));
         final tileScaleFinder = find
             .descendant(of: tileFinder, matching: find.byType(Transform))
@@ -266,7 +266,7 @@ void main() {
         await t.pump(NocheMotion.pressBack);
         expect(_scaleOf(t, tileScaleFinder), closeTo(1.0, 0.001));
 
-        // 2) OptionTouch + NochePictureChoice: fires immediately on pointerDown
+        // 2) OptionTouch + LocalNochePictureChoice: fires immediately on pointerDown
         final optFinder = find.byKey(const ValueKey('test-option-touch'));
         final optScaleFinder = find
             .descendant(of: optFinder, matching: find.byType(Transform))
@@ -320,7 +320,7 @@ void main() {
         await t.pump(const Duration(milliseconds: 500));
 
         final wrongIdx = hear.answer == 0 ? 1 : 0;
-        final wrongTile = find.byType(NocheWordTile).at(wrongIdx);
+        final wrongTile = find.byType(LocalNocheWordTile).at(wrongIdx);
         final playsBefore = rig.clips.plays.length;
         final replayBefore = rig.s.replayCount;
         final arrowFinder = find.byKey(const ValueKey('review_replay_arrow'));
@@ -338,7 +338,7 @@ void main() {
         expect(rig.s.sentencePlaying, isTrue);
 
         // Start of quick (t = 0): border still transitioning, badge starting
-        final badgeFinder = find.byType(NocheWrongBadge);
+        final badgeFinder = find.byType(LocalNocheWrongBadge);
         expect(badgeFinder, findsOneWidget);
         final badgeOpacityStart = t
             .widget<Opacity>(
@@ -396,7 +396,7 @@ void main() {
         // Tile keeps its miss outline even after right tile is touched
         await rig.vt.runUntil(() => rig.s.choices.any((c) => c.sign));
         await t.pump(const Duration(milliseconds: 200));
-        await t.tap(find.byType(NocheWordTile).at(hear.answer));
+        await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
         await rig.vt.runUntil(() => rig.s.canNext);
         await t.pump(const Duration(milliseconds: 500));
         expect(_tileBorderColor(t, wrongTile), NocheColors.text);
@@ -426,9 +426,9 @@ void main() {
         await rig.vt.runUntil(() => rig.s.yourTurn);
         await t.pump(const Duration(milliseconds: 500));
 
-        final rightTile = find.byType(NocheWordTile).at(hear.answer);
+        final rightTile = find.byType(LocalNocheWordTile).at(hear.answer);
         final otherIdx = hear.answer == 0 ? 1 : 0;
-        final otherTile = find.byType(NocheWordTile).at(otherIdx);
+        final otherTile = find.byType(LocalNocheWordTile).at(otherIdx);
 
         await t.tap(rightTile);
         await rig.vt.runUntil(() => rig.s.canNext);
@@ -523,8 +523,8 @@ void main() {
         await rig.vt.runUntil(() => rig.s.yourTurn);
         await t.pump(const Duration(milliseconds: 500));
 
-        final frameBefore = t.getRect(find.byType(NocheReviewDashes));
-        await t.tap(find.byType(NocheWordTile).at(h0.answer));
+        final frameBefore = t.getRect(find.byType(LocalNocheReviewDashes));
+        await t.tap(find.byType(LocalNocheWordTile).at(h0.answer));
         await rig.vt.runUntil(() => rig.s.canNext);
         await t.pump(const Duration(milliseconds: 600));
 
@@ -534,7 +534,7 @@ void main() {
         await t.pump();
 
         // Frame holds
-        expect(t.getRect(find.byType(NocheReviewDashes)), frameBefore);
+        expect(t.getRect(find.byType(LocalNocheReviewDashes)), frameBefore);
         expect(find.byKey(const Key('review-close-button')), findsOneWidget);
 
         // Outgoing item starts at opacity ~1.0, mid-way at quick/2, gone after quick
@@ -634,14 +634,14 @@ void main() {
             await t.pump(const Duration(milliseconds: 450));
           } else if (rig.s.choices.any((c) => c.sign)) {
             final k = rig.s.choices.indexWhere((c) => c.sign);
-            await t.tap(find.byType(NocheWordTile).at(k));
+            await t.tap(find.byType(LocalNocheWordTile).at(k));
             await rig.vt.settle();
             await t.pump(const Duration(milliseconds: 200));
           } else if (rig.s.yourTurn && !identical(acted, rig.s.entry)) {
             acted = rig.s.entry;
             final r = rig.s.choices.indexWhere((c) => c.right);
             final pick = rig.s.index == 0 ? (r == 0 ? 1 : 0) : r;
-            await t.tap(find.byType(NocheWordTile).at(pick));
+            await t.tap(find.byType(LocalNocheWordTile).at(pick));
             await rig.vt.settle();
             await t.pump(const Duration(milliseconds: 200));
           }
@@ -797,7 +797,7 @@ void main() {
 
         // 1) Press scale stays 1.0 under reduced motion
         final wrongIdx = h0.answer == 0 ? 1 : 0;
-        final wrongTile = find.byType(NocheWordTile).at(wrongIdx);
+        final wrongTile = find.byType(LocalNocheWordTile).at(wrongIdx);
         final tileTransform = find
             .descendant(of: wrongTile, matching: find.byType(Transform))
             .first;
@@ -825,7 +825,7 @@ void main() {
         // 3) Right touch under reduced motion: zero expanding ring
         await rig.vt.runUntil(() => rig.s.choices.any((c) => c.sign));
         await t.pump(const Duration(milliseconds: 200));
-        await t.tap(find.byType(NocheWordTile).at(h0.answer));
+        await t.tap(find.byType(LocalNocheWordTile).at(h0.answer));
         await rig.vt.runUntil(() => rig.s.canNext);
         await t.pump();
         expect(find.byKey(const ValueKey('choice_right_ring')), findsNothing);
@@ -953,7 +953,7 @@ void main() {
         // Item 0: answer right -> verify RTL dash fill alignment
         await vt.runUntil(() => s.yourTurn);
         await t.pump(const Duration(milliseconds: 450));
-        await t.tap(find.byType(NocheWordTile).at(h0.answer));
+        await t.tap(find.byType(LocalNocheWordTile).at(h0.answer));
         await vt.runUntil(() => s.canNext);
         await t.pump(const Duration(milliseconds: 350));
         final dashFill = find.byKey(const ValueKey('review_dash_fill_0'));
@@ -971,10 +971,10 @@ void main() {
         await vt.runUntil(() => s.yourTurn);
         await t.pump(const Duration(milliseconds: 450));
         final wrongIdx = h1.answer == 0 ? 1 : 0;
-        await t.tap(find.byType(NocheWordTile).at(wrongIdx));
+        await t.tap(find.byType(LocalNocheWordTile).at(wrongIdx));
         await vt.runUntil(() => s.choices.any((c) => c.sign));
         await t.pump(const Duration(milliseconds: 250));
-        await t.tap(find.byType(NocheWordTile).at(h1.answer));
+        await t.tap(find.byType(LocalNocheWordTile).at(h1.answer));
         await vt.runUntil(() => s.canNext);
         await t.pump(const Duration(milliseconds: 450));
         await t.tap(find.byKey(const Key('review-next-button')));
@@ -985,7 +985,9 @@ void main() {
         await vt.runUntil(() => s.yourTurn);
         await t.pump(const Duration(milliseconds: 450));
         await t.tap(
-          find.byType(NocheWordTile).at(s.choices.indexWhere((c) => c.right)),
+          find
+              .byType(LocalNocheWordTile)
+              .at(s.choices.indexWhere((c) => c.right)),
         );
         await vt.runUntil(() => s.canNext);
         await t.pump(const Duration(milliseconds: 450));
@@ -1023,7 +1025,7 @@ void main() {
         await sc.settle();
         await sc.vt.runUntil(() => sc.s.yourTurn);
         await sc.settle();
-        await t.tap(find.byType(NocheWordTile).at(hear.answer));
+        await t.tap(find.byType(LocalNocheWordTile).at(hear.answer));
         await sc.vt.runUntil(() => sc.s.canNext);
         await sc.settle();
 

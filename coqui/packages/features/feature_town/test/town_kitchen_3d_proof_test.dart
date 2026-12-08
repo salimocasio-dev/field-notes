@@ -14,6 +14,7 @@ import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -881,7 +882,7 @@ void main() {
 
         // Play mode fills 390x844 edge-to-edge with exact integer device pixels per art pixel.
         final playStageSize = tester.getSize(
-          find.byKey(TownRoomScreen.stagePixelViewKey),
+          find.byKey(TownRoomKeys.stagePixelViewKey),
         );
         expect(playStageSize.width, greaterThanOrEqualTo(viewport.width));
         expect(playStageSize.height, greaterThanOrEqualTo(viewport.height));
@@ -935,15 +936,15 @@ void main() {
         expect(state.activeRoomCorner, TownRoomCorner.se);
 
         // Toggling zoom switches cleanly between 2 (Close Play Follow) and 1 (Overview) and back.
-        expect(find.byKey(TownRoomScreen.cameraZoomButtonKey), findsOneWidget);
-        expect(find.byKey(TownRoomScreen.cameraOrbitButtonKey), findsOneWidget);
-        await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
+        expect(find.byKey(TownRoomKeys.cameraZoomButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.cameraOrbitButtonKey), findsOneWidget);
+        await tester.tap(find.byKey(TownRoomKeys.cameraZoomButtonKey));
         await tester.pump();
         expect(state.cameraZoom, 1);
         expect(state.currentFrame, const StoryFrame(780, 666, 1));
         expect(state.currentCamera, const [0, 0, 1260, 1080]);
         final overviewStageSize = tester.getSize(
-          find.byKey(TownRoomScreen.stagePixelViewKey),
+          find.byKey(TownRoomKeys.stagePixelViewKey),
         );
         final overviewScaleDpr =
             (overviewStageSize.width / state.currentFrame.w) * dpr;
@@ -974,7 +975,7 @@ void main() {
         }
 
         // Toggle back to Play (2) and verify hit-testing in Play across all 4 corners.
-        await tester.tap(find.byKey(TownRoomScreen.cameraZoomButtonKey));
+        await tester.tap(find.byKey(TownRoomKeys.cameraZoomButtonKey));
         await tester.pump();
         expect(state.cameraZoom, 2);
         expect(state.currentFrame, const StoryFrame(390, 846, 2));
@@ -1015,7 +1016,7 @@ void main() {
           TownRoomCorner.ne,
           TownRoomCorner.se,
         ]) {
-          await tester.tap(find.byKey(TownRoomScreen.cameraOrbitButtonKey));
+          await tester.tap(find.byKey(TownRoomKeys.cameraOrbitButtonKey));
           await tester.pump();
           expect(state.activeRoomCorner, expected);
           await tester.pump(const Duration(milliseconds: 300));

@@ -234,7 +234,7 @@ class _VideosScreenState extends State<VideosScreen> {
         playlists: widget.playlists,
         enablePending: widget.enablePending,
         personalUseTranscripts: widget.personalUseTranscripts,
-        openExternalUrl: widget.openExternalUrl,
+        openExternalUrl: widget.openExternalUrl ?? _s.openExternalUrl,
         onBack: () {
           clearPlaylistNavReturn(_s.nav);
           setState(() {

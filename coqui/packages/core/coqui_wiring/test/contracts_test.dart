@@ -327,8 +327,8 @@ void main() {
     expect(s.dictionary, same(dictionary));
   });
 
-  group('Services Town seams', () {
-    test('townEngine and townPack default to null', () {
+  group('Services optional feature fields', () {
+    test('Town and video services default to null', () {
       final direct = Services(
         progress: _StubProgressStore(),
         course: _StubCourseCatalog(),
@@ -346,6 +346,8 @@ void main() {
       );
       expect(direct.townEngine, isNull);
       expect(direct.townPack, isNull);
+      expect(direct.videoShelf, isNull);
+      expect(direct.openExternalUrl, isNull);
 
       final s = _stubServices(entitlements: _StubEntitlements());
       expect(s.townEngine, isNull);
@@ -362,6 +364,18 @@ void main() {
       );
       expect(identical(s.townEngine, engine), isTrue);
       expect(identical(s.townPack, pack), isTrue);
+    });
+
+    test('videoShelf and openExternalUrl pass through when given', () {
+      final shelf = _StubVideoShelfSource();
+      Future<bool> open(Uri _) async => true;
+      final s = _stubServices(
+        entitlements: _StubEntitlements(),
+        videoShelf: shelf,
+        openExternalUrl: open,
+      );
+      expect(s.videoShelf, same(shelf));
+      expect(s.openExternalUrl, same(open));
     });
   });
 
@@ -397,6 +411,8 @@ Services _stubServices({
   WordDictionary? dictionary,
   TownEngine? townEngine,
   TownPack? townPack,
+  VideoShelfSource? videoShelf,
+  ExternalUrlOpener? openExternalUrl,
 }) => Services(
   progress: _StubProgressStore(),
   course: _StubCourseCatalog(),
@@ -421,6 +437,8 @@ Services _stubServices({
   dictionary: dictionary,
   townEngine: townEngine,
   townPack: townPack,
+  videoShelf: videoShelf,
+  openExternalUrl: openExternalUrl,
 );
 
 class _StubFeatureModule implements FeatureModule {
@@ -553,6 +571,8 @@ class _StubShareInbox implements ShareInbox {
 class _StubPhoneVoice extends Fake implements PhoneVoice {}
 
 class _StubWordDictionary extends Fake implements WordDictionary {}
+
+class _StubVideoShelfSource extends Fake implements VideoShelfSource {}
 
 class _StubTownEngine implements TownEngine {
   @override

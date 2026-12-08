@@ -1022,6 +1022,49 @@ void main() {
       return TownPackLoader(files.call);
     }
 
+    test('exposes only recorded clip ids as an immutable set', () async {
+      final files = Files(
+        _basePackFiles(
+          audioOverride: {
+            'recorded_voice': {
+              'path': 'audio/recorded_voice.mp3',
+              'recordedVoice': 'voice_rosa',
+            },
+            'legacy_recorded': {
+              'path': 'audio/legacy_recorded.mp3',
+              'metadata': {'recorded': true},
+            },
+            'explicitly_unrecorded': {
+              'path': 'audio/explicitly_unrecorded.mp3',
+              'recordedVoice': 'voice_rosa',
+              'metadata': {'recorded': false},
+            },
+            'missing_flag': {'path': 'audio/missing_flag.mp3'},
+            'string_flag': {
+              'path': 'audio/string_flag.mp3',
+              'metadata': {'recorded': 'true'},
+            },
+          },
+        ),
+      );
+      final pack = await TownPackLoader(files.call).load('es-PR');
+
+      const expected = {'recorded_voice', 'legacy_recorded'};
+      expect(pack.recordedClipIds, expected);
+      expect(TownPackRecordedClips(pack).recordedClipIds, expected);
+      expect(
+        () => pack.recordedClipIds.add('missing_flag'),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('exposes a known empty set when no clips are recorded', () async {
+      final pack = await loaderForClip({}).load('es-PR');
+
+      expect(pack.recordedClipIds, isEmpty);
+      expect(TownPackRecordedClips(pack).recordedClipIds, isEmpty);
+    });
+
     test(
       'marks a nonblank recordedVoice and keeps its original value',
       () async {

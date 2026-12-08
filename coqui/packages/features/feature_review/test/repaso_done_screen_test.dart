@@ -142,8 +142,8 @@ class _DoneHarness {
 
   Future<void> _touchChoice(GameItem it, int k) async {
     final finder = (it is HearItem || it is MeaningItem)
-        ? find.byType(NocheWordTile).at(k)
-        : find.byType(NochePictureChoice).at(k);
+        ? find.byType(LocalNocheWordTile).at(k)
+        : find.byType(LocalNochePictureChoice).at(k);
     await t.ensureVisible(finder);
     await t.tap(finder);
   }
@@ -182,8 +182,8 @@ class _DoneHarness {
               final k = s.choices.indexWhere((c) => !c.done && c.label == tok);
               final tile = find
                   .descendant(
-                    of: find.byType(NocheTileTray).last,
-                    matching: find.byType(NocheWordTile),
+                    of: find.byType(LocalNocheTileTray).last,
+                    matching: find.byType(LocalNocheWordTile),
                   )
                   .at(k);
               await t.ensureVisible(tile);
@@ -192,13 +192,13 @@ class _DoneHarness {
             }
           case MatchItem():
             for (var i = 0; i < it.words.length; i++) {
-              await t.ensureVisible(find.byType(NocheSpeakerTile).at(i));
-              await t.tap(find.byType(NocheSpeakerTile).at(i));
+              await t.ensureVisible(find.byType(LocalNocheSpeakerTile).at(i));
+              await t.tap(find.byType(LocalNocheSpeakerTile).at(i));
               await settle();
               final word = find
                   .descendant(
                     of: find.byType(Row),
-                    matching: find.byType(NocheWordTile),
+                    matching: find.byType(LocalNocheWordTile),
                   )
                   .at(it.wordOrder.indexOf(i));
               await t.ensureVisible(word);

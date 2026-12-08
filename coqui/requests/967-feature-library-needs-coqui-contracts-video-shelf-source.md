@@ -2,15 +2,12 @@
 
 ## What I need
 
-Add a read-only `VideoShelfSource` contract in `coqui_contracts` (wired via `Services` in `coqui_wiring`, implemented by `feature_video` using its single playlist registry (`kPlaylists`) + `enabled` / `kEnablePendingPermissionPlaylists` switches + full saved-video metadata + watch/playlist progress + `changes` stream, and wired in `app`) exposing:
-
-- Saved videos and playlists with:
-  - `id`, `kind` (`video` or `playlist`), `title`
-  - `thumbnailVideoId`, `openVideoId`, `playlistId`
-  - `durationSeconds`, `watchedSeconds`, `totalMinutes`, `watchedMinutes`
-  - `videoCount`, `watchedCount`
-- Level-matched suggested playlists read from `feature_video`'s single playlist registry (`kPlaylists`), honouring each playlist's `enabled` flag and `kEnablePendingPermissionPlaylists`.
-- A `Stream<void> get changes` stream so `ReadingHome` redraws whenever saved videos, watch progress, or playlists change.
+- The read-only contract (`VideoShelfSource`, `VideoShelfData`, `VideoShelfCard`, `VideoShelfKind`) now exists in `coqui_contracts` (`lib/src/video_shelf.dart`), added on `contracts/1124`.
+- Still needed:
+  - An optional `VideoShelfSource? videoShelf` on `Services` (`coqui_wiring`).
+  - `feature_video` implementing it from its playlist registry (`kPlaylists`, honouring each playlist's `enabled` flag and `kEnablePendingPermissionPlaylists`) and its saved-video storage, with the `changes` stream.
+  - `app` wiring it.
+  - `feature_library` mapping it onto its `LibraryVideoShelfData`.
 
 ## Why
 

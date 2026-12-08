@@ -418,9 +418,10 @@ void main() {
         expect(find.textContaining('min'), findsNothing);
         expect(rig.store.place(book.id).finished, isTrue);
 
-        // A1 learner: zero word records and no ProgressStore.markRead.
+        // A1/unverified learner: zero word records, while ProgressStore.markRead is recorded.
         expect(rig.services.progress.words, isEmpty);
-        expect(rig.services.progress.hasRead(book.id), isFalse);
+        expect(rig.store.place(book.id).words, isEmpty);
+        expect(rig.services.progress.hasRead(book.id), isTrue);
 
         // Back arrow on Fin returns to page 2 while keeping finished == true.
         await tester.tap(find.byKey(const Key('reader-prev-page')));
@@ -473,6 +474,8 @@ void main() {
           find.byKey(Key('library-read-badge:${story.id}')),
           findsOneWidget,
         );
+        expect(rig.services.progress.hasRead(story.id), isTrue);
+        expect(rig.store.place(story.id).words, isEmpty);
       },
     );
   });

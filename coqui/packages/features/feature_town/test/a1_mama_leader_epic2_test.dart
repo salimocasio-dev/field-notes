@@ -12,6 +12,7 @@ import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -319,7 +320,7 @@ void main() {
         // Dismiss prompt and mark remaining askable room props met except
         // drinking_glass, then Show -> Cheer drinking_glass -> Mamá walks to
         // the next-room doorway!
-        await tester.tap(find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tester.tap(find.byKey(TownRoomKeys.walkAwayButtonKey));
         await tester.pump();
         for (final prop in TownA1Teacher.askableRoomProps(
           pack: esPack,
@@ -781,7 +782,7 @@ void main() {
         // Tapping Mamá MUST NOT repeat any messyHome need cue — immediately asks
         // the due prop (item_house)!
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(clips.played.where(messyNeedClips.contains), isEmpty);
@@ -903,7 +904,7 @@ void main() {
 
         // Tap 1 on Mamá after idle nudge: models the prop's word first.
         clips.played.clear();
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(state.effectiveActivePrompt, isNull);
@@ -913,7 +914,7 @@ void main() {
         expect(clips.played, isNotEmpty);
 
         // Tap 2 on Mamá: now starts Point & Find for that modeled prop.
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
@@ -957,12 +958,9 @@ void main() {
         );
         expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
 
-        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        await tester.tap(find.byKey(TownRoomKeys.itemsDrawerToggleKey));
         await tester.pump();
-        expect(
-          find.byKey(TownRoomScreen.placeItemKey('radio')),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.placeItemKey('radio')), findsOneWidget);
         clips.played.clear();
 
         await tester.pump(
@@ -971,9 +969,9 @@ void main() {
         expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
         expect(clips.played, isEmpty);
 
-        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        await tester.tap(find.byKey(TownRoomKeys.itemsDrawerToggleKey));
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.placeItemKey('radio')), findsNothing);
+        expect(find.byKey(TownRoomKeys.placeItemKey('radio')), findsNothing);
         expect(state.activeGuidanceBeat?.isRoomGreeting, isTrue);
 
         await tester.pump(TownMotion.idleNudgeDelay);
@@ -1338,7 +1336,7 @@ void main() {
         );
         await tester.pump();
 
-        final banner = find.byKey(TownRoomScreen.companionWarmBannerKey);
+        final banner = find.byKey(TownRoomKeys.companionWarmBannerKey);
         // A first line plays; its caption then fades out completely.
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();

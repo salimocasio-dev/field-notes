@@ -317,6 +317,115 @@ void main() {
     await ready(tester);
     expect(progress.hasRead(text.id), isTrue);
   });
+
+  testWidgets(
+    'unverified and A1 learners record markRead on Fin without word records',
+    (tester) async {
+      Future<void> advanceToFin() async {
+        for (
+          var i = 0;
+          i < 10 &&
+              find.byKey(const Key('reader-fin-title')).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.tap(find.byKey(const Key('reader-next-page')));
+          await ready(tester);
+        }
+        expect(find.byKey(const Key('reader-fin-title')), findsOneWidget);
+      }
+
+      // (a) No level result (levelResult == null): markRead recorded on Fin,
+      //     with encountered reading words and progress.words remaining empty.
+      final unverifiedProgress = _NullLevelProgressStore();
+      expect(unverifiedProgress.levelResult, isNull);
+      final unverifiedServices = fakeServices(progress: unverifiedProgress);
+      final unverifiedStore = ReadingStore(
+        unverifiedServices.storage(ReadingStore.space),
+      );
+      final unverifiedText = await unverifiedStore.add(
+        now: 0,
+        title: 'Prueba sin nivel',
+        body: '¡Hola! ¡Hola, casa!',
+        generated: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TextReader(
+            key: ValueKey(unverifiedText.id),
+            services: unverifiedServices,
+            id: unverifiedText.id,
+          ),
+        ),
+      );
+      await ready(tester);
+      expect(unverifiedProgress.hasRead(unverifiedText.id), isFalse);
+      expect(unverifiedStore.place(unverifiedText.id).words, isEmpty);
+
+      await advanceToFin();
+      expect(unverifiedProgress.hasRead(unverifiedText.id), isTrue);
+      expect(unverifiedStore.place(unverifiedText.id).finished, isTrue);
+      expect(unverifiedStore.place(unverifiedText.id).words, isEmpty);
+      expect(unverifiedProgress.words, isEmpty);
+
+      // (b) Explicit A1 level result: markRead recorded on Fin, zero word records.
+      final a1Progress = FakeProgressStore();
+      a1Progress.import(
+        jsonEncode({
+          ...a1Progress.raw,
+          'nivel': {'cefr': 'A1'},
+        }),
+      );
+      expect(a1Progress.levelResult?['cefr'], 'A1');
+      final a1Services = fakeServices(progress: a1Progress);
+      final a1Store = ReadingStore(a1Services.storage(ReadingStore.space));
+      final a1Text = await a1Store.add(
+        now: 1,
+        title: 'Prueba A1',
+        body: '¡Hola! ¡Hola, casa!',
+        generated: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TextReader(
+            key: ValueKey(a1Text.id),
+            services: a1Services,
+            id: a1Text.id,
+          ),
+        ),
+      );
+      await ready(tester);
+      expect(a1Progress.hasRead(a1Text.id), isFalse);
+      expect(a1Store.place(a1Text.id).words, isEmpty);
+
+      await advanceToFin();
+      expect(a1Progress.hasRead(a1Text.id), isTrue);
+      expect(a1Store.place(a1Text.id).finished, isTrue);
+      expect(a1Store.place(a1Text.id).words, isEmpty);
+      expect(a1Progress.words, isEmpty);
+
+      // (c) Course book via LibraryModule with no level result records markRead
+      //     while keeping progress.words empty.
+      final rig = Rig(progress: _NullLevelProgressStore());
+      expect(rig.store.levelResult, isNull);
+      const module = LibraryModule();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: module.screenFor(const BookRoute('uno'), rig.services)!,
+        ),
+      );
+      await ready(tester);
+      expect(rig.store.hasRead('uno'), isFalse);
+
+      await advanceToFin();
+      expect(rig.store.hasRead('uno'), isTrue);
+      expect(rig.store.words, isEmpty);
+    },
+  );
+}
+
+class _NullLevelProgressStore extends FakeProgressStore {
+  @override
+  Map<String, dynamic>? get levelResult => null;
 }
 
 class _WordCatalog extends FakeCourseCatalog {

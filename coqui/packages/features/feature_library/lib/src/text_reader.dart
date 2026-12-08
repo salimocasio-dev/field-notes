@@ -449,7 +449,7 @@ class _TextReaderState extends State<TextReader>
       _pageTurnSide = NocheFollowSide.end;
       _pageTurnId++;
     });
-    if (tracksReading(_s.progress)) _s.progress.markRead(widget.id);
+    _s.progress.markRead(widget.id);
     _savePlace(finished: true);
   }
 
