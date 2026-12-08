@@ -40,7 +40,8 @@ class DeferredPart {
   }
 }
 
-/// A [FeatureModule] whose real module lives in a deferred library.
+/// A [FeatureModule] whose real module lives in a deferred library. The wrapper stays around the real screen even
+/// after loading, so a screen opened before its library arrived keeps its state.
 class DeferredModule implements FeatureModule {
   DeferredModule({
     required this.id,
@@ -77,11 +78,15 @@ class DeferredModule implements FeatureModule {
 
   @override
   FeatureTab? tab(Services s) {
-    final id = tabId;
-    if (id == null) return null;
-    if (part.isLoaded) return real.tab(s);
+    final declared = tabId;
+    if (declared == null) return null;
+    String? loadedId;
+    if (part.isLoaded) {
+      loadedId = real.tab(s)?.id;
+      if (loadedId == null) return null;
+    }
     return FeatureTab(
-      id: id,
+      id: loadedId ?? declared,
       label: '',
       icon: Icons.circle,
       builder: (context) => _DeferredScreen(
@@ -94,7 +99,12 @@ class DeferredModule implements FeatureModule {
 
   @override
   Widget? screenFor(AppRoute route, Services s) {
-    if (part.isLoaded) return real.screenFor(route, s);
+    if (part.isLoaded) {
+      final w = real.screenFor(route, s);
+      return w == null
+          ? null
+          : _DeferredScreen(part: part, nav: s.nav, build: (_) => w);
+    }
     if (!owns(route, s)) return null;
     return _DeferredScreen(
       part: part,

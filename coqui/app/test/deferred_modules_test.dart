@@ -71,6 +71,32 @@ class _LegacyProgress implements ProgressStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Counter extends StatefulWidget {
+  const _Counter();
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  @override
+  Widget build(BuildContext context) => const Text('counter');
+}
+
+class _RealStateful implements FeatureModule {
+  @override
+  String get id => 'real';
+  @override
+  FeatureTab? tab(Services s) => FeatureTab(
+    id: 'real',
+    label: 'x',
+    icon: Icons.circle,
+    builder: (_) => const _Counter(),
+  );
+  @override
+  Widget? screenFor(AppRoute route, Services s) =>
+      route is ReviewRoute ? const _Counter() : null;
+}
+
 class _Real implements FeatureModule {
   @override
   String get id => 'real';
@@ -161,8 +187,11 @@ void main() {
     expect(find.byType(ShellLoading), findsNothing);
     expect(find.text('real screen'), findsOneWidget);
     expect(find.text('real tab'), findsOneWidget);
-    // loaded now: the next screen is the real one straight away
-    expect(m.screenFor(const ReviewRoute(), s), isA<Text>());
+    // loaded now: the wrapper stays around the real screen, which builds straight away
+    expect(
+      m.screenFor(const ReviewRoute(), s)!.runtimeType.toString(),
+      '_DeferredScreen',
+    );
   });
 
   testWidgets('a failed load shows LoadFailed, and Try again loads', (
@@ -216,5 +245,57 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect((s.nav as FakeNavigator).last, homeRoute);
+  });
+
+  testWidgets('a screen opened before its library arrived keeps its State', (
+    tester,
+  ) async {
+    final s = await services();
+    final done = Completer<void>();
+    final part = DeferredPart(() => done.future);
+    final m = _wrap(
+      part,
+      _RealStateful.new,
+      (r, s) => r is ReviewRoute,
+      tabId: 'real',
+    );
+    Widget app() => MaterialApp(
+      home: Column(
+        children: [
+          Expanded(child: m.screenFor(const ReviewRoute(), s)!),
+          Expanded(child: Builder(builder: m.tab(s)!.builder)),
+        ],
+      ),
+    );
+    await tester.pumpWidget(app());
+    expect(find.byType(_Counter), findsNothing);
+    done.complete();
+    await tester.pump();
+    await tester.pump();
+    final first = tester.stateList<State>(find.byType(_Counter)).toList();
+    expect(first, hasLength(2));
+
+    // A fresh screenFor and tab in the same place: the same States.
+    await tester.pumpWidget(app());
+    final second = tester.stateList<State>(find.byType(_Counter)).toList();
+    expect(second, hasLength(2));
+    expect(identical(second[0], first[0]), isTrue);
+    expect(identical(second[1], first[1]), isTrue);
+
+    // Loaded: still wrapped, for the screen and for the tab.
+    expect(
+      m.screenFor(const ReviewRoute(), s)!.runtimeType.toString(),
+      '_DeferredScreen',
+    );
+    expect(
+      m
+          .tab(s)!
+          .builder(tester.element(find.byType(Column)))
+          .runtimeType
+          .toString(),
+      '_DeferredScreen',
+    );
+    expect(m.tab(s)!.id, 'real');
+    expect(m.screenFor(const VideosRoute(), s), isNull);
   });
 }
