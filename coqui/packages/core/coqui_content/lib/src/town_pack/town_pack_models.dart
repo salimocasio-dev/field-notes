@@ -115,7 +115,7 @@ final class TownAudioEntry {
 }
 
 /// A validated, deeply immutable [TownPack] resolved through its `"extends"` chain.
-final class LoadedTownPack implements TownPack {
+final class LoadedTownPack implements TownPack, RecordedClipsTownPack {
   LoadedTownPack({
     required this.packCode,
     this.extendsPackCode,
@@ -147,6 +147,12 @@ final class LoadedTownPack implements TownPack {
   final String? extendsPackCode;
   final List<String> inheritanceChain;
   final Map<String, TownAudioEntry> audioManifest;
+
+  @override
+  late final Set<String> recordedClipIds = Set<String>.unmodifiable([
+    for (final entry in audioManifest.entries)
+      if (entry.value.metadata['recorded'] == true) entry.key,
+  ]);
 
   @override
   final Language language;
