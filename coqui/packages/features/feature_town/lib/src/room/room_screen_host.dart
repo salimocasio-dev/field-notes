@@ -1,8 +1,10 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
 /// How a spoken reply to a local A1 prompt was heard.
@@ -90,4 +92,40 @@ abstract interface class RoomScreenHost {
     String? targetItemId,
     String? targetDoorwayId,
   });
+
+  /// Hides the caption after its usual wait.
+  void scheduleCaptionAutoFade();
+
+  /// Keeps the caption from hiding on its own.
+  void cancelCaptionFade();
+
+  /// Brings the room on screen up to the engine's state and draws it.
+  void syncRoomAndRender({required bool notifyPaint});
+
+  TownRoomLayout? resolveRoomLayout(TownSnapshot? snapshot, TownPack? pack);
+
+  bool isHomeBuilding(TownSnapshot snapshot, TownPack pack);
+
+  /// Opens the town map, if the screen can.
+  void Function()? get onOpenMap;
+
+  /// Opens the closet, if the screen can.
+  void Function()? get onOpenCloset;
+
+  /// Shows the quest sheet, and completes when it is closed.
+  Future<void> showQuestSheet(RoomScriptHost roomHost, TownPack pack);
+
+  /// Size and scale of the picture on screen.
+  StoryFrame get currentFrame;
+
+  /// Camera view `[x, y, w, h]` in picture coordinates.
+  List<int> get currentCamera;
+
+  TownRoomCorner get activeRoomCorner;
+
+  /// The people as drawn last frame.
+  Map<String, TownDrawnFigure> get npcDrawn;
+
+  /// Where the people can be tapped, in picture px.
+  Map<String, TownPicRect> get npcHitRects;
 }

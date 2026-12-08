@@ -1,0 +1,189 @@
+import 'dart:async';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/room_audio_channel.dart';
+import 'package:feature_town/src/room/room_prompt_controller.dart';
+import 'package:feature_town/src/room/room_screen_host.dart';
+import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_word_meaning.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/town_a1_teacher.dart';
+import 'package:feature_town/src/town_room_audio_preload.dart';
+
+/// The room's voice: the audio channel, the lines it speaks, what a line puts
+/// on screen, and the clips loaded ahead.
+final class RoomVoiceLines {
+  RoomVoiceLines(this.host, this.session, this.wordMeaning);
+
+  final RoomScreenHost host;
+  final RoomSession session;
+  final RoomWordMeaning wordMeaning;
+
+  /// The channel the room speaks through. The screen makes it and disposes it.
+  late RoomAudioChannel audio;
+
+  /// What the clips were last loaded ahead for.
+  String? lastPreloadedAudioKey;
+
+  RoomPromptController get _prompts => host.prompts;
+
+  RoomAudioChannel createAudioChannel() {
+    return RoomAudioChannel(
+      clips: host.services.clips,
+      phoneVoice: host.services.phoneVoice,
+      unrecordedClipIds: _prompts.unrecordedClipIds,
+      onWordsProven: (ids) {
+        for (final id in ids) {
+          if (id.isNotEmpty) {
+            TownA1Layer.recordWordMetInProgress(host.services.progress, id);
+          }
+        }
+      },
+      onBeatStart: (beat, clipId, usingFallback) {
+        if (!host.mounted) return;
+        host.update(() {
+          if (clipId != null) session.lastSpokenClipId = clipId;
+          host.showCaption();
+        });
+        final fallbackText = beat.fallbackText?.trim();
+        if (usingFallback &&
+            clipId != null &&
+            fallbackText != null &&
+            fallbackText.isNotEmpty) {
+          _applyFallbackSubtitleText(fallbackText, clipId);
+        }
+      },
+      onSequenceEnd: () {
+        if (host.mounted) host.scheduleCaptionAutoFade();
+      },
+    );
+  }
+
+  void cancelRoomAudio() {
+    audio.cancel();
+  }
+
+  void sayClip(
+    String? clipId, {
+    String? fallbackClipId,
+    String? fallbackText,
+    String? speakerId,
+  }) {
+    unawaited(
+      audio.say([
+        RoomBeat(
+          speakerId: speakerId,
+          clipId: clipId,
+          fallbackClipId: fallbackClipId,
+          fallbackText: fallbackText,
+        ),
+      ]),
+    );
+  }
+
+  /// One script call's lines, spoken one after another.
+  void sayRoomLines(List<RoomLine> lines) {
+    unawaited(
+      audio.say([
+        for (final line in lines)
+          RoomBeat(
+            speakerId: line.speakerId,
+            text: line.text,
+            clipId: line.clipId,
+            fallbackText: line.text,
+            provesWordIds: line.provesWordIds,
+            onStart: () => _showRoomLine(line),
+          ),
+      ]),
+    );
+  }
+
+  void _showRoomLine(RoomLine line) {
+    if (!host.mounted) return;
+    host.update(() {
+      wordMeaning.clearSelectedWordMeaning();
+      session.freeTapLabel = null;
+      session.speechFeedbackText = null;
+      session.lockedInteractionHint = null;
+      session.lastDialogueSpeakerId = line.speakerId;
+      final spokenText = line.text;
+      if (spokenText != null && spokenText.isNotEmpty) {
+        if (line.speakerId == host.activeCompanionId) {
+          session.companionWarmActive = true;
+          session.companionPokeText = spokenText;
+          session.dialogueText = null;
+        } else {
+          session.dialogueText = spokenText;
+          session.companionWarmActive = false;
+          session.companionPokeText = null;
+        }
+      }
+      host.showCaption();
+    });
+  }
+
+  void preloadRoomClips({
+    required TownPack pack,
+    required TownRoomLayout layout,
+    required TownSnapshot snapshot,
+    required List<TownNpc> presentNpcs,
+    required TownNpc? activeCompanion,
+  }) {
+    final ids = TownRoomAudioPreload.selectRoomClipIds(
+      pack: pack,
+      layout: layout,
+      snapshot: snapshot,
+      presentNpcs: presentNpcs,
+      activeCompanion: activeCompanion,
+      unrecordedClipIds: _prompts.unrecordedClipIds,
+    );
+    if (ids.isEmpty) return;
+    unawaited(
+      host.services.clips.preload(ids).then((failed) {
+        if (!host.mounted || failed.isEmpty) return;
+        _prompts.unrecordedClipIds.addAll(failed);
+      }),
+    );
+  }
+
+  void _applyFallbackSubtitleText(String text, String clipId) {
+    if (!host.mounted) return;
+    host.update(() {
+      if (_prompts.localPrompt != null) {
+        _prompts.localPrompt = TownActivePrompt(
+          kind: _prompts.localPrompt!.kind,
+          speakerId: _prompts.localPrompt!.speakerId,
+          text: text,
+          clipId: clipId,
+          dueWordId: _prompts.localPrompt!.dueWordId,
+          options: _prompts.localPrompt!.options,
+          allowQuietBubbles: _prompts.localPrompt!.allowQuietBubbles,
+        );
+      }
+      if (_prompts.guidanceBeat != null) {
+        _prompts.guidanceBeat = TownA1GuidanceBeat(
+          mode: _prompts.guidanceBeat!.mode,
+          text: text,
+          clipId: clipId,
+          targetItemId: _prompts.guidanceBeat!.targetItemId,
+          targetDoorwayId: _prompts.guidanceBeat!.targetDoorwayId,
+          activeNeed: _prompts.guidanceBeat!.activeNeed,
+          isRoomGreeting: _prompts.guidanceBeat!.isRoomGreeting,
+          introducesComeVerb: _prompts.guidanceBeat!.introducesComeVerb,
+          isWordModeled: _prompts.guidanceBeat!.isWordModeled,
+        );
+      }
+      if (session.companionPokeText != null) {
+        session.companionPokeText = text;
+      }
+      if (session.dialogueText != null) {
+        session.dialogueText = text;
+      }
+      if (session.freeTapLabel != null) {
+        session.freeTapLabel = text;
+      }
+      host.render();
+    });
+  }
+}
