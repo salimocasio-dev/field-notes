@@ -2,7 +2,7 @@
 
 ## What I need
 
-After 1134 merges and the `Local` rename request is merged, replace each `Local*` copy in `coqui/packages/features/feature_review/lib/src/ui/noche_lesson_parts.dart` with the piece of the same name (without `Local`) from `package:coqui_ui/coqui_ui.dart`, and delete the copy. Keep `NocheItemTransition` and `NocheRiseIn` in that file: they were not promoted.
+After 1134 merges (the `Local` rename already landed in #1161), replace each `Local*` copy in `coqui/packages/features/feature_review/lib/src/ui/noche_lesson_parts.dart` with the piece of the same name (without `Local`) from `package:coqui_ui/coqui_ui.dart`, and delete the copy. Keep `NocheItemTransition` and `NocheRiseIn` in that file: they were not promoted.
 
 | Local copy | coqui_ui |
 | --- | --- |
