@@ -19,6 +19,10 @@
 /// `dev.salimocasio.coqui/phone_voice` (native side in the app, offline voices only); null on any other host, so
 /// screens hide the speaker.
 ///
+/// `createExternalUrlOpener()` opens an http/https link outside Coquí (a new tab on the web, the method
+/// channel `coqui/external_url` to the app's native side on Android and iOS); any other link, a blocked
+/// tab, a missing native side or an error gives false, never a throw.
+///
 /// In a phone build `createAppInfo().callsAllowed` is always false, as `createCallSession` has no calls there.
 ///
 /// Storage spaces: `CoquiStorage.progress` is the progress store's (its own key, `coqui.palabras.v1`, is
@@ -34,6 +38,8 @@ export 'package:coqui_platform/src/call/call_stub.dart'
     show CallStub, CallStubScript;
 export 'package:coqui_platform/src/call/call_token.dart'
     show CallToken, CallTokenSource;
+export 'package:coqui_platform/src/external_url/external_url.dart'
+    show externalUrlChannelName;
 export 'package:coqui_platform/src/info/app_info.dart'
     show coquiBuild, coquiCallsAllowed, iosAudioSessionType;
 export 'package:coqui_platform/src/io/io_platform.dart'
@@ -43,6 +49,7 @@ export 'package:coqui_platform/src/io/io_platform.dart'
         createBookFileStore,
         createCallSession,
         createClipPlayer,
+        createExternalUrlOpener,
         createHaptics,
         createImportFilePicker,
         createPhoneVoice,
