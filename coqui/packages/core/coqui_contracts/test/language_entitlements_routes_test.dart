@@ -277,6 +277,64 @@ void main() {
       }
     });
 
+    test('Arabic normalize keeps ta marbuta/ha and alef maksura/ya apart', () {
+      String n(String s) => _arabicLanguage.normalize(s);
+
+      expect(n('مدرسة'), ' مدرسة ');
+      expect(n('مدرسه'), ' مدرسه ');
+      expect(n('مدرسة'), isNot(n('مدرسه')));
+
+      expect(n('على'), ' على ');
+      expect(n('علي'), ' علي ');
+      expect(n('على'), isNot(n('علي')));
+
+      // Still apart after tashkeel is stripped.
+      expect(n('عَلَى'), ' على ');
+      expect(n('عَلِيّ'), ' علي ');
+    });
+
+    test('Arabic normalize keeps Eastern Arabic-Indic and ASCII digits', () {
+      String n(String s) => _arabicLanguage.normalize(s);
+
+      // Every digit of both sets survives on its own, unconverted.
+      for (var i = 0; i < 10; i++) {
+        final eastern = String.fromCharCode(0x0660 + i);
+        final ascii = String.fromCharCode(0x30 + i);
+        expect(n(eastern), ' $eastern ');
+        expect(n(ascii), ' $ascii ');
+        expect(n(eastern), isNot(n(ascii)));
+      }
+      expect(n('٠١٢٣٤٥٦٧٨٩'), ' ٠١٢٣٤٥٦٧٨٩ ');
+      expect(n('0123456789'), ' 0123456789 ');
+      expect(n('١٠٠'), ' ١٠٠ ');
+
+      // After tashkeel stripping.
+      expect(n('٣ تُفَّاحَات'), ' ٣ تفاحات ');
+      expect(n('3 تُفَّاحَات'), ' 3 تفاحات ');
+      expect(n('٣ً'), ' ٣ ');
+
+      // After tatweel stripping.
+      expect(n('شـــاي ٥'), ' شاي ٥ ');
+      expect(n('شـــاي 5'), ' شاي 5 ');
+
+      // After alef variant folding.
+      expect(n('٥ أرغفة'), ' ٥ ارغفة ');
+      expect(n('5 أرغفة'), ' 5 ارغفة ');
+      expect(n('إثنان ٢ و 2'), ' اثنان ٢ و 2 ');
+
+      // Arabic punctuation between digits becomes a space.
+      expect(n('١٢،٣٤'), ' ١٢ ٣٤ ');
+
+      // Tokens keep both digit sets as their own words.
+      expect(
+        _arabicLanguage
+            .tokens('٣ تفاحات و 5 أرغفة')
+            .map((t) => t.text)
+            .toList(),
+        ['٣', 'تفاحات', 'و', '5', 'أرغفة'],
+      );
+    });
+
     test('unknown script throws UnsupportedError naming the script', () {
       expect(
         () => _cyrillicLanguage.normalize('Привет'),

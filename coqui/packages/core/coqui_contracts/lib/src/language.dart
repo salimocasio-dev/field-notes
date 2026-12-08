@@ -246,14 +246,26 @@ Map<String, String> _exactly(
   return given;
 }
 
-// NOT CHECKED BY AN ARABIC SPEAKER. First-pass Arabic word normalisation:
+// Arabic word normalisation. Not yet reviewed by a native Arabic speaker.
+// Steps:
 // - lower-case (for any embedded Latin);
 // - strip Arabic diacritics/tashkeel (U+0610-061A, U+064B-065F, U+0670,
 //   U+06D6-06ED) and tatweel (U+0640);
 // - fold alef variants (آ أ إ ٱ) to bare alef (ا);
 // - collapse runs of non-letter/non-digit characters to one space, trim, and
 //   wrap with one space on each side (same format as Latin).
-// Ta marbuta (ة) and alef maksura (ى) are NOT folded.
+//
+// Digits: Eastern Arabic-Indic digits (٠-٩, U+0660-0669) and ASCII digits
+// (0-9) both pass through unchanged and are never converted into each other.
+// Turning either set into words is the pack's job (its `digitWords`).
+//
+// Letter policy: ta marbuta (ة) and ha (ه), and alef maksura (ى) and ya (ي),
+// are kept distinct and never folded. They are different letters that tell
+// real words apart (على "on" and علي "Ali"), and folding them here would
+// change every pack's matching at once. When a pack accepts a variant
+// spelling (for example a keyboard or speech-recognition spelling that writes
+// ه for ة, or ي for ى), it lists that form in the word's `synonyms`.
+// Changing this policy is a coqui_contracts decision, not a pack one.
 String _normalizeArabic(String? s) {
   final out = StringBuffer();
   for (final rune in (s ?? '').toLowerCase().runes) {
