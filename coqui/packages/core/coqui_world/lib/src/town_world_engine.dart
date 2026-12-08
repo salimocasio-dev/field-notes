@@ -13,7 +13,6 @@ import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_needs.dart';
 import 'package:coqui_world/src/town_slump.dart';
 import 'package:coqui_world/src/town_unlocks.dart' as unlocks;
-import 'package:coqui_world/src/utc_day.dart';
 
 /// Pure-Dart headless Town simulation engine implementing [TownEngine].
 class TownWorldEngine implements TownEngine {
@@ -31,6 +30,7 @@ class TownWorldEngine implements TownEngine {
     TownInteractionConfig interactionConfig = const TownInteractionConfig(),
     bool quietMode = false,
     TownSave? initialSave,
+    Duration? utcOffset,
   }) : homeBuildingId = TownEngineState.resolveHomeBuildingId(
          pack,
          homeBuildingId,
@@ -49,6 +49,7 @@ class TownWorldEngine implements TownEngine {
       economyConfig: economyConfig,
       interactionConfig: interactionConfig,
       quietMode: quietMode,
+      utcOffset: utcOffset,
     );
     final dialogue = TownEngineDialogue(_world);
     _navigation = TownNavigationHandler(_world);
@@ -60,7 +61,7 @@ class TownWorldEngine implements TownEngine {
       dialogue,
     );
     _saves = TownSaveCodec(_world, _navigation);
-    _world.lastRealDayUtc = utcDayKey(_world.clock.nowMs());
+    _world.lastRealDayUtc = _world.calendar.dayKey(_world.clock.nowMs());
     if (initialSave != null) {
       _saves.loadSave(initialSave, emit: false);
     } else {

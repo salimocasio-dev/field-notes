@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/town_a1.dart' as a1;
+import 'package:coqui_world/src/town_calendar.dart';
 import 'package:coqui_world/src/town_dialogue_selector.dart';
 import 'package:coqui_world/src/town_economy.dart';
 import 'package:coqui_world/src/town_interactions.dart';
@@ -52,11 +53,13 @@ final class TownEngineState {
     required this.economyConfig,
     required this.interactionConfig,
     required this.quietMode,
+    Duration? utcOffset,
   }) : normalDailyNeedTarget = normalDailyNeedTarget < 1
            ? 1
            : normalDailyNeedTarget,
        appearance = initialAppearance ?? _defaultAppearance,
-       money = initialMoney;
+       money = initialMoney,
+       calendar = TownCalendar(utcOffset);
 
   static final CharacterAppearance _defaultAppearance = CharacterAppearance(
     bodyId: 'default',
@@ -80,6 +83,7 @@ final class TownEngineState {
   final CefrLevel? initialLearnerLevel;
   final TownEconomyConfig economyConfig;
   final TownInteractionConfig interactionConfig;
+  final TownCalendar calendar;
   final StreamController<TownSnapshot> changes =
       StreamController<TownSnapshot>.broadcast();
   final StreamController<TownEvent> events =

@@ -3,12 +3,12 @@ import 'dart:collection';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/engine/town_engine_state.dart';
 import 'package:coqui_world/src/town_a1.dart' as a1;
+import 'package:coqui_world/src/town_calendar.dart';
 import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_needs.dart';
 import 'package:coqui_world/src/town_plans.dart';
 import 'package:coqui_world/src/town_slump.dart';
 import 'package:coqui_world/src/town_unlocks.dart' as unlocks;
-import 'package:coqui_world/src/utc_day.dart';
 
 /// Travel, scheduled plans, and transitions of the Town and UTC clocks.
 final class TownNavigationHandler {
@@ -86,8 +86,20 @@ final class TownNavigationHandler {
     bool deferSameTimestampRefresh = false,
     List<TownPlanResolvedEvent>? resolvedPlansOut,
   }) {
-    final currentDay = utcDayKey(_world.clock.nowMs());
-    final daysElapsed = daysBetweenUtcKeys(_world.lastRealDayUtc, currentDay);
+    final currentDay = _world.calendar.dayKey(_world.clock.nowMs());
+    final rawDaysElapsed = TownCalendar.daysBetween(
+      _world.lastRealDayUtc,
+      currentDay,
+    );
+    final clampedFutureDay = rawDaysElapsed < 0;
+    if (clampedFutureDay) {
+      final previousDay = _world.lastRealDayUtc;
+      _world.lastRealDayUtc = currentDay;
+      if (_world.streakRecordedDayUtc == previousDay) {
+        _world.streakRecordedDayUtc = currentDay;
+      }
+    }
+    final daysElapsed = rawDaysElapsed < 0 ? 0 : rawDaysElapsed;
     TownDayAdvancedEvent? passOutEvent;
 
     if (daysElapsed > 0) {
@@ -109,7 +121,7 @@ final class TownNavigationHandler {
       final prevNeeds = evaluateNeeds(
         pack: _world.pack,
         progress: _world.progress,
-        atMs: utcDayEndMs(_world.lastRealDayUtc),
+        atMs: _world.calendar.dayEndMs(_world.lastRealDayUtc),
         unlockedBuildingIds: unlockedBuildings,
         receptiveFirstMinPasses: _world.economyConfig.receptiveFirstMinPasses,
         suppressedAreas: _world.suppressedNeedAreas,
@@ -120,11 +132,14 @@ final class TownNavigationHandler {
         daysElapsed: daysElapsed,
         hadActiveNeedsOnPreviousDay: prevNeeds.hasAnyNeed,
         hasActiveNeedsOnSkippedDay: (offset) {
-          final skippedDay = addUtcDays(_world.lastRealDayUtc, offset);
+          final skippedDay = TownCalendar.addDays(
+            _world.lastRealDayUtc,
+            offset,
+          );
           final report = evaluateNeeds(
             pack: _world.pack,
             progress: _world.progress,
-            atMs: utcDayEndMs(skippedDay),
+            atMs: _world.calendar.dayEndMs(skippedDay),
             unlockedBuildingIds: unlockedBuildings,
             receptiveFirstMinPasses:
                 _world.economyConfig.receptiveFirstMinPasses,
@@ -174,6 +189,7 @@ final class TownNavigationHandler {
     _world.syncA1StageProgress();
     final clockChanged = _world.clock.nowMs() != _world.lastSnapshotAtMs;
     if (daysElapsed > 0 ||
+        clampedFutureDay ||
         passOutEvent != null ||
         forceEmit ||
         clockChanged ||
@@ -357,6 +373,7 @@ final class TownNavigationHandler {
         wordId: plan.wordId,
         nowMs: _world.clock.nowMs(),
         gradedPlanWordsToday: _world.gradedPlanWordsToday,
+        calendar: _world.calendar,
       );
       if (graded) {
         final key = canonicalProgressKey(

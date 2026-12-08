@@ -2,9 +2,9 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/engine/town_engine_state.dart';
 import 'package:coqui_world/src/engine/town_navigation_handler.dart';
 import 'package:coqui_world/src/town_a1.dart' as a1;
+import 'package:coqui_world/src/town_calendar.dart';
 import 'package:coqui_world/src/town_economy.dart';
 import 'package:coqui_world/src/town_slump.dart';
-import 'package:coqui_world/src/utc_day.dart';
 
 /// Exports and restores engine data using the TownSave schema.
 final class TownSaveCodec {
@@ -68,7 +68,7 @@ final class TownSaveCodec {
         'Unsupported TownSave schemaVersion: ${save.schemaVersion}',
       );
     }
-    parseUtcDayKey(save.lastRealDayUtc);
+    TownCalendar.parseDayKey(save.lastRealDayUtc);
 
     final flags = save.worldFlags;
     _world.externalWorldFlags = {
