@@ -271,6 +271,30 @@ void main() {
       );
     });
 
+    test('a surface under the kid beats the kid: no self-tap, no drink', () {
+      final table = visibleBound(
+        (id) => targets[id]!.id == PorchRoomScript.sideTableSurfaceId,
+      );
+      expect(table, isNotNull);
+      // The kid stands at the table, their body over the tap point.
+      final feet = porch.unprojectFloor(table!.at.x, table.at.y + 40);
+      final kid = (x: feet.x, y: feet.y);
+      final kidScreen = porch.projectFloorPoint(kid.x, kid.y);
+      expect((kidScreen.x - table.at.x).abs(), lessThan(38));
+      expect(kidScreen.y - 120, lessThan(table.at.y));
+      expect(kidScreen.y + 8, greaterThan(table.at.y));
+      expect(
+        classify(
+          porch,
+          table.at,
+          withTargets: targets,
+          holding: true,
+          kid: kid,
+        ),
+        isA<RoomTapScript>(),
+      );
+    });
+
     test('the floor tap carries the unprojected floor point', () {
       final tap = classify(porch, const (x: 40.0, y: 60.0));
       expect(tap, isA<RoomTapFloor>());

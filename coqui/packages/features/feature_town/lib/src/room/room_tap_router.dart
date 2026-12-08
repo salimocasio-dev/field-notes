@@ -224,20 +224,6 @@ abstract final class RoomTapRouter {
       // 2. People, by their drawn pixels.
       final drawn = npcDrawnAt();
       if (drawn != null) return drawn;
-      // 2b. The kid's own sprite while holding something beats overlapping props/chairs.
-      if (holdingThing) {
-        final kid = bundle.projectFloorPoint(
-          kidPos.x,
-          kidPos.y,
-          corner: corner,
-          block: block,
-        );
-        if ((p.x - kid.x).abs() <= 38 &&
-            p.y >= kid.y - 120 &&
-            p.y <= kid.y + 8) {
-          return const RoomTapSelf();
-        }
-      }
       // 3. Projected props and doorways, front to back.
       final hit = bundle.hitTest3d(
         p.x,
@@ -269,7 +255,22 @@ abstract final class RoomTapRouter {
       // 4. A person, anywhere in their box.
       final box = npcBoxAt();
       if (box != null) return box;
-      // 5. Empty floor.
+      // 5. The kid's own sprite while holding something, only when nothing
+      // else is under the tap: a prop, surface or person beats it.
+      if (holdingThing) {
+        final kid = bundle.projectFloorPoint(
+          kidPos.x,
+          kidPos.y,
+          corner: corner,
+          block: block,
+        );
+        if ((p.x - kid.x).abs() <= 38 &&
+            p.y >= kid.y - 120 &&
+            p.y <= kid.y + 8) {
+          return const RoomTapSelf();
+        }
+      }
+      // 6. Empty floor.
       return RoomTapFloor(
         bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
       );
