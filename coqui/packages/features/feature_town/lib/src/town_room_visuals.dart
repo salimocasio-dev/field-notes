@@ -302,15 +302,18 @@ class TownRoomVisualBundle {
     final effectivePointPack = pointPack ?? TownPointPackLoader.loadedOrNull;
     final effectiveAngledPropPack =
         angledPropPack ?? TownAngledPropPack.loadedOrNull;
-    final scene3d = createTown3dRoomScene(
-      layout.id,
-      pointPack: effectivePointPack,
-      angledPropPack: effectiveAngledPropPack,
-    );
     final archetype = TownRoomArt.classifyArchetype(
       layout: layout,
       isHomeBuilding: isHomeBuilding,
       building: pack.layout.buildingById(layout.buildingId),
+    );
+    final scene3d = createTown3dRoomScene(
+      layout.id,
+      pointPack: effectivePointPack,
+      angledPropPack: effectiveAngledPropPack,
+      layout: layout,
+      archetype: archetype,
+      itemsById: pack.items,
     );
     final spec = resolveSpecFor(layout, archetype, townAuthoredRoomSpecs);
     var plan = TownRoomPlan.resolve(
@@ -369,7 +372,13 @@ class TownRoomVisualBundle {
       if (scene3d != null) ...scene3d.roomSafeSpots,
     };
     final floor = [
-      for (final p in spec.floorPolygon()) (x: p.x * sx, y: p.y * sy),
+      if (scene3d is Town3dSpecRoomScene && scene3d.spec.shell != null) ...[
+        (x: scene3d.roomFloorSpace.minLx, y: scene3d.roomFloorSpace.minLy),
+        (x: scene3d.roomFloorSpace.maxLx, y: scene3d.roomFloorSpace.minLy),
+        (x: scene3d.roomFloorSpace.maxLx, y: scene3d.roomFloorSpace.maxLy),
+        (x: scene3d.roomFloorSpace.minLx, y: scene3d.roomFloorSpace.maxLy),
+      ] else
+        for (final p in spec.floorPolygon()) (x: p.x * sx, y: p.y * sy),
     ];
     final walk = townWalkableFor(
       layout.walkablePolygon,
