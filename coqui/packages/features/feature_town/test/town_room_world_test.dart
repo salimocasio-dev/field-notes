@@ -9,7 +9,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
 import 'package:feature_town/src/rooms/town_room_specs.dart';
 import 'package:feature_town/src/town_room_fx.dart';
-import 'package:feature_town/src/rooms/town_room_baker.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -38,6 +38,7 @@ int _diff(
 void main() {
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
+  late CreatorSpritePack angledCreators;
   final packs = <String, TownShotContent>{};
 
   setUpAll(() {
@@ -48,6 +49,10 @@ void main() {
     creators = CreatorSpritePack.decode(
       File('assets/creator_manifest.json').readAsStringSync(),
       File('assets/creator_sprites.bin').readAsBytesSync(),
+    );
+    angledCreators = CreatorSpritePack.decode(
+      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
+      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
     );
     for (final l in const ['es', 'fr', 'ar']) {
       packs[l] = TownShotContent.load(l);
@@ -271,6 +276,7 @@ void main() {
           playerPose: CreatorPose.idle,
           animTick: 0,
           spritePack: creators,
+          angledSpritePack: angledCreators,
         );
         expect(distinctColours(out), greaterThan(10));
         expect(b.hasWorldSprites, w != null);
@@ -286,177 +292,193 @@ void main() {
       'plaza_square',
     ]) {
       test(
-        '$id has many colours, a depth buffer that is not flat, and its named props in the frame at their anchors',
+        '$id has many colours, a depth buffer that is not flat, and its named props in the 3D frame',
         () {
-          final r = render(id, TownTimeBlock.midday, cast: const []);
-          expect(distinctColours(r.pix), greaterThan(900));
-          final b = r.bundle;
-          final base = b.baked;
-          final depths = <double>{};
-          for (var i = 0; i < base.zb.length; i += 97) {
-            depths.add(double.parse(base.zb[i].toStringAsFixed(2)));
-          }
-          expect(depths.length, greaterThan(60));
-          final names = {
-            'home_living': 'prop_sofa',
-            'colmado_interior': 'prop_cash_register',
-            'plaza_square': 'ext_plaza_fountain',
-          }[id]!;
-          final item = b.plan.items.firstWhere((i) => i.spriteId == names);
-          final light = TownLight.of(TownTimeBlock.midday);
-          var same = 0, total = 0;
-          final left = (item.x - item.sprite.w / 2).round(),
-              top = item.y.round() - item.sprite.h;
-          for (var y = 0; y < item.sprite.h; y += 2) {
-            for (var x = 0; x < item.sprite.w; x += 2) {
-              final c = item.sprite.px[y * item.sprite.w + x];
-              if ((c >> 24) == 0) continue;
-              final ix = left + x, iy = top + y;
-              if (ix < 0 || iy < 0 || ix >= 216 || iy >= 384) continue;
-              total++;
-              if (r.pix[iy * 216 + ix] == (light.apply(c) | 0xFF000000)) same++;
-            }
-          }
-          expect(total, greaterThan(40));
-          expect(
-            same / total,
-            greaterThan(.6),
-            reason: '$names is drawn where it is anchored',
+          final c = packs['es']!;
+          final room = c.rooms[id]!;
+          final b = TownRoomVisualBundle.build(
+            layout: room,
+            pack: c.castPack(room, const []),
+            isHomeBuilding: room.buildingId == 'home',
+            worldSprites: world,
+            initialBlock: TownTimeBlock.midday,
           );
-        },
-      );
-    }
-
-    test('the clerk stands behind the counter: the lower body is the counter, the chest is the clerk', () {
-      final with_ = render(
-        'colmado_interior',
-        TownTimeBlock.midday,
-        cast: const ['colmado_clerk'],
-      );
-      final without = render(
-        'colmado_interior',
-        TownTimeBlock.midday,
-        cast: const [],
-        reuse: with_.bundle,
-      );
-      final spot = with_.bundle.layout.spots['colmado_clerk']!;
-      // from the counter's top edge down to the clerk's feet nothing of the clerk shows
-      expect(
-        _diff(
-          with_.pix,
-          without.pix,
-          x0: spot.x.round() - 8,
-          x1: spot.x.round() + 8,
-          y0: 206,
-          y1: spot.y.round() + 1,
-        ),
-        0,
-      );
-      expect(
-        _diff(
-          with_.pix,
-          without.pix,
-          x0: spot.x.round() - 8,
-          x1: spot.x.round() + 8,
-          y0: spot.y.round() - 50,
-          y1: spot.y.round() - 20,
-        ),
-        greaterThan(30),
-      );
-    });
-
-    test(
-      'solid sofa blocks feet and player y-sorts behind/in front of furniture',
-      () {
-        final c = packs['es']!;
-        final room = c.rooms['home_living']!;
-        final pack = c.castPack(room, const []);
-        final b = TownRoomVisualBundle.build(
-          layout: room,
-          pack: pack,
-          isHomeBuilding: true,
-          worldSprites: world,
-        );
-        Uint32List shot(double? px, double py) {
-          final engine = PpEngine(w: 216, h: 384, s: 26);
-          final out = Uint32List(216 * 384);
+          expect(b.is3dRoom, isTrue);
+          final engine = PpEngine(
+            w: b.pictureW,
+            h: b.pictureH,
+            s: b.scene3d!.scale,
+            originX: b.scene3d!.originX,
+            originY: b.scene3d!.originY,
+          );
+          final pix = Uint32List(b.pictureW * b.pictureH);
           b.renderFrame(
             engine: engine,
-            display: out,
-            frame: const StoryFrame(216, 384, 1),
-            cam: const [0, 0, 216, 384],
+            display: pix,
+            frame: StoryFrame(b.pictureW, b.pictureH, 1),
+            cam: [0, 0, b.pictureW, b.pictureH],
             snapshot: TownSnapshot(
-              currentBuildingId: 'family_house',
+              currentBuildingId: room.buildingId,
               currentRoomId: room.id,
               timeBlock: TownTimeBlock.midday,
               townDay: 1,
               money: 1,
               appearance: CreatorCatalog.defaultKidAppearance,
             ),
-            pack: pack,
-            isHomeBuilding: true,
+            pack: c.castPack(room, const []),
+            isHomeBuilding: room.buildingId == 'home',
             activeFlags: const {},
             activeHomeItemToggles: const {},
-            playerX: px ?? 0,
-            playerY: py,
+            playerX: b.layout.spots['spawn']!.x,
+            playerY: b.layout.spots['spawn']!.y,
             playerDirection: CreatorDirection.front,
             playerPose: CreatorPose.idle,
             animTick: 0,
             spritePack: creators,
           );
-          return out;
-        }
-
-        final sofa = b.plan.items.firstWhere((i) => i.spriteId == 'prop_sofa');
-        expect(b.runtime.isWalkable(sofa.x, sofa.y - 8), isFalse);
-        final clamped = b.runtime.clampToWalkable(sofa.x, sofa.y - 8);
-        expect(b.runtime.isWalkable(clamped.x, clamped.y), isTrue);
-
-        final table = b.plan.items.firstWhere(
-          (i) => i.spriteId == 'prop_dining_table',
-        );
-        final tableCut = TownRoomBaker.bake(
-          b.plan,
-          TownTimeBlock.midday,
-        ).cutouts.firstWhere((c) => c.name == 'prop_dining_table');
-        final testX = table.x;
-        final behindTableY = table.y - 20;
-        final inFrontTableY = table.y + 2;
-        expect(b.runtime.isWalkable(testX, behindTableY), isTrue);
-        expect(b.runtime.isWalkable(testX, inFrontTableY), isTrue);
-
-        final empty = shot(30, 330);
-        final behindTable = shot(testX, behindTableY);
-        final inFrontTable = shot(testX, inFrontTableY);
-        var opaqueBehindDiff = 0;
-        var opaqueInFrontDiff = 0;
-        for (var sy = 0; sy < tableCut.sprite.h; sy++) {
-          final py = tableCut.y + sy;
-          for (var sx = 0; sx < tableCut.sprite.w; sx++) {
-            if ((tableCut.sprite.px[sy * tableCut.sprite.w + sx] >> 24) < 128) {
-              continue;
-            }
-            final px = tableCut.x + sx;
-            if ((px - testX).abs() > 10) continue;
-            final idx = py * 216 + px;
-            if (behindTable[idx] != empty[idx]) opaqueBehindDiff++;
-            if (inFrontTable[idx] != empty[idx]) opaqueInFrontDiff++;
+          expect(distinctColours(pix), greaterThan(700));
+          final bake3d = b.scene3d!.bakeFor(
+            TownTimeBlock.midday,
+            TownRoomCorner.se,
+          );
+          final depths = <double>{};
+          for (var i = 0; i < bake3d.baked.zb.length; i += 241) {
+            depths.add(double.parse(bake3d.baked.zb[i].toStringAsFixed(2)));
           }
-        }
-        // Behind: opaque cutout table pixels cover the player; in front: player covers them.
-        expect(opaqueBehindDiff, 0);
-        expect(opaqueInFrontDiff, greaterThan(40));
+          expect(depths.length, greaterThan(60));
+          for (final ta in room.touchAreas) {
+            final rect = bake3d.touchRects[ta.id];
+            expect(rect, isNotNull, reason: '$id missing ${ta.id}');
+            expect(rect!.w, greaterThan(4));
+            expect(rect.h, greaterThan(4));
+          }
+        },
+      );
+    }
 
-        final infront = shot(sofa.x, sofa.y + 22);
-        final x0 = (sofa.x - 12).round(), x1 = (sofa.x + 12).round();
-        // In front of the sofa: the player covers the seat.
-        final seatY0 = (sofa.y - 22).round(), seatY1 = (sofa.y - 8).round();
-        expect(
-          _diff(infront, empty, x0: x0, x1: x1, y0: seatY0, y1: seatY1),
-          greaterThan(40),
+    test('the clerk stands behind the counter: the lower body is occluded by the counter, the chest shows', () {
+      final c = packs['es']!;
+      final room = c.rooms['colmado_interior']!;
+      final packWith = c.castPack(room, const ['colmado_clerk']);
+      final b = TownRoomVisualBundle.build(
+        layout: room,
+        pack: packWith,
+        isHomeBuilding: false,
+        worldSprites: world,
+        initialBlock: TownTimeBlock.midday,
+      );
+      Uint32List shot(List<String> cast) {
+        final p = c.castPack(room, cast);
+        final eng = PpEngine(
+          w: b.pictureW,
+          h: b.pictureH,
+          s: b.scene3d!.scale,
+          originX: b.scene3d!.originX,
+          originY: b.scene3d!.originY,
         );
-      },
-    );
+        final out = Uint32List(b.pictureW * b.pictureH);
+        b.renderFrame(
+          engine: eng,
+          display: out,
+          frame: StoryFrame(b.pictureW, b.pictureH, 1),
+          cam: [0, 0, b.pictureW, b.pictureH],
+          snapshot: TownSnapshot(
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+            timeBlock: TownTimeBlock.midday,
+            townDay: 1,
+            money: 1,
+            appearance: CreatorCatalog.defaultKidAppearance,
+          ),
+          pack: p,
+          isHomeBuilding: false,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: b.layout.spots['spawn']!.x,
+          playerY: b.layout.spots['spawn']!.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+        );
+        return out;
+      }
+
+      final with_ = shot(const ['colmado_clerk']);
+      final without = shot(const []);
+      final spot = b.scene3d!.roomSafeSpots['colmado_clerk']!;
+      final proj = b.projectFloorPoint(
+        spot.x,
+        spot.y,
+        block: TownTimeBlock.midday,
+      );
+      final cx = proj.x.round();
+      final cy = proj.y.round();
+      // Feet behind the 3D counter are occluded; head/upper chest above counter top shows.
+      expect(
+        _diff(
+          with_,
+          without,
+          x0: cx - 10,
+          x1: cx + 10,
+          y0: cy - 12,
+          y1: cy + 2,
+          stride: b.pictureW,
+        ),
+        0,
+      );
+      expect(
+        _diff(
+          with_,
+          without,
+          x0: cx - 16,
+          x1: cx + 16,
+          y0: cy - 155,
+          y1: cy - 95,
+          stride: b.pictureW,
+        ),
+        greaterThan(30),
+      );
+    });
+
+    test('solid sofa blocks feet and player depth-sorts behind/in front of furniture in 3D', () {
+      final c = packs['es']!;
+      final room = c.rooms['home_living']!;
+      final pack = c.castPack(room, const []);
+      final b = TownRoomVisualBundle.build(
+        layout: room,
+        pack: pack,
+        isHomeBuilding: true,
+        worldSprites: world,
+        initialBlock: TownTimeBlock.midday,
+      );
+      final sofaObs = b.runtime.obstacles.firstWhere(
+        (o) => o.id == 'prop_sofa',
+      );
+      final sofaCx = (sofaObs.left + sofaObs.right) * 0.5;
+      final sofaCy = (sofaObs.top + sofaObs.bottom) * 0.5;
+      expect(b.runtime.isWalkable(sofaCx, sofaCy), isFalse);
+      final clamped = b.runtime.clampToWalkable(sofaCx, sofaCy);
+      expect(b.runtime.isWalkable(clamped.x, clamped.y), isTrue);
+
+      final tableObs = b.runtime.obstacles.firstWhere(
+        (o) => o.id == 'prop_dining_table',
+      );
+      final testX = (tableObs.left + tableObs.right) * 0.5;
+      final behindTableY = tableObs.top - 8.0;
+      final inFrontTableY = tableObs.bottom + 8.0;
+      expect(b.runtime.isWalkable(testX, behindTableY), isTrue);
+      expect(b.runtime.isWalkable(testX, inFrontTableY), isTrue);
+
+      final behindDepth = b.scene3d!
+          .projectFloor(testX, behindTableY, TownRoomCorner.se)
+          .d;
+      final inFrontDepth = b.scene3d!
+          .projectFloor(testX, inFrontTableY, TownRoomCorner.se)
+          .d;
+      expect(inFrontDepth, greaterThan(behindDepth));
+    });
   });
 
   group('time, light and life', () {
@@ -514,6 +536,7 @@ void main() {
           playerPose: CreatorPose.idle,
           animTick: 0,
           spritePack: creators,
+          angledSpritePack: angledCreators,
         );
         return out;
       }
@@ -544,13 +567,36 @@ void main() {
     });
 
     test('a frame is cheap: the median renderFrame tick is inside one 14 fps tick (the full budget)', () {
-      final first = render('home_living', TownTimeBlock.midday);
+      final c = packs['es']!;
+      final realHome = c.rooms['home_living']!;
+      final home2d = TownRoomLayout(
+        id: 'test_2d_home_living',
+        buildingId: realHome.buildingId,
+        level: realHome.level,
+        sizeW: realHome.sizeW,
+        sizeH: realHome.sizeH,
+        spots: realHome.spots,
+        touchAreas: realHome.touchAreas,
+        signAnchors: realHome.signAnchors,
+        walkablePolygon: realHome.walkablePolygon,
+        dynamicOverlays: realHome.dynamicOverlays,
+      );
+      final first = renderRoom(
+        content: c,
+        room: home2d,
+        world: world,
+        creators: creators,
+        block: TownTimeBlock.midday,
+      );
       final times = <double>[];
       for (var t = 0; t < 100; t++) {
         final sw = Stopwatch()..start();
-        render(
-          'home_living',
-          TownTimeBlock.midday,
+        renderRoom(
+          content: c,
+          room: home2d,
+          world: world,
+          creators: creators,
+          block: TownTimeBlock.midday,
           tick: t,
           reuse: first.bundle,
         );

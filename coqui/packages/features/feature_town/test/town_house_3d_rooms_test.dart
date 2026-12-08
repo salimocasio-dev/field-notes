@@ -141,7 +141,7 @@ void main() {
   });
 
   group('1. Shared Town3dRoomScene Base, Registry & LRU Cache', () {
-    test('createTown3dRoomScene resolves kitchen, front, living, patio, bedroom, bathroom and null for 2D rooms', () {
+    test('createTown3dRoomScene resolves kitchen, front, living, patio, bedroom, bathroom and null for unknown rooms', () {
       expect(
         createTown3dRoomScene(
           'family_house_kitchen',
@@ -190,7 +190,7 @@ void main() {
         ),
         isA<TownBathroom3dScene>(),
       );
-      expect(createTown3dRoomScene('home_living'), isNull);
+      expect(createTown3dRoomScene('corner_shop_interior'), isNull);
     });
 
     test('front, living, patio, bedroom, and bathroom bound LRU bake cache to maxCachedCorners (4) and reuse engines', () {

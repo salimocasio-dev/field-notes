@@ -77,28 +77,24 @@ void main() {
   });
 
   group('1. All 14 Generic 3D Rooms', () {
-    test('registry resolves all 14 generic rooms and keeps non-generic 2D rooms null', () {
-      expect(generic3dTownRoomIds.length, 14);
-      for (final roomId in generic3dTownRoomIds) {
-        final room = content.rooms[roomId]!;
-        final scene = createTown3dRoomScene(
-          roomId,
-          pointPack: pointPack,
-          angledPropPack: angledProps,
-          layout: room,
-          itemsById: content.pack.items,
-        );
-        expect(scene, isA<Town3dSpecRoomScene>(), reason: roomId);
-      }
-      for (final twoDRoom in const [
-        'home_living',
-        'colmado_interior',
-        'plaza_square',
-        'corner_shop_interior',
-      ]) {
-        expect(createTown3dRoomScene(twoDRoom), isNull, reason: twoDRoom);
-      }
-    });
+    test(
+      'registry resolves all 14 generic rooms and keeps unknown rooms null',
+      () {
+        expect(generic3dTownRoomIds.length, 14);
+        for (final roomId in generic3dTownRoomIds) {
+          final room = content.rooms[roomId]!;
+          final scene = createTown3dRoomScene(
+            roomId,
+            pointPack: pointPack,
+            angledPropPack: angledProps,
+            layout: room,
+            itemsById: content.pack.items,
+          );
+          expect(scene, isA<Town3dSpecRoomScene>(), reason: roomId);
+        }
+        expect(createTown3dRoomScene('corner_shop_interior'), isNull);
+      },
+    );
 
     test('all 14 rooms bake validly in 4 corners with non-overlapping obstacles, reachable spots, touchAreas, and doorways', () {
       for (final roomId in generic3dTownRoomIds) {

@@ -1718,6 +1718,7 @@ class TownRoomVisualBundle {
         guidedTargetItemId: guidedTargetItemId,
         guidedDoorwayId: guidedDoorwayId,
         heldCorrectionItemId: heldCorrectionItemId,
+        counterPlacedItemId: counterPlacedItemId,
         primaryNpcRect: primaryNpcRect,
         highlightTouchAreaId: highlightTouchAreaId,
         sparkleTicks: sparkleTicks,
