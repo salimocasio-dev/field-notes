@@ -5,6 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -181,7 +182,7 @@ Future<void> tapScenePixel(
   String? area,
   String? npc,
 }) async {
-  final finder = find.byKey(TownRoomScreen.stagePixelViewKey);
+  final finder = find.byKey(TownRoomKeys.stagePixelViewKey);
   await tester.ensureVisible(finder);
   await tester.pump();
   final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));

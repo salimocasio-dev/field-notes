@@ -602,49 +602,43 @@ void main() {
 
         // Full-bleed stage (> 70% of 844px viewport height).
         final stageSize = tester.getSize(
-          find.byKey(TownRoomScreen.stagePixelViewKey),
+          find.byKey(TownRoomKeys.stagePixelViewKey),
         );
         expect(stageSize.height, greaterThan(844 * 0.70));
 
         // Zero building tabs, zero LessonSpeechBubble, zero uninvited NPCs.
         expect(
-          find.byKey(TownRoomScreen.buildingTabKey('family_house')),
+          find.byKey(TownRoomKeys.buildingTabKey('family_house')),
           findsNothing,
         );
         expect(find.byType(LessonSpeechBubble), findsNothing);
-        expect(find.byKey(TownRoomScreen.npcKey('mama')), findsOneWidget);
-        expect(find.byKey(TownRoomScreen.npcKey('spouse_f')), findsNothing);
-        expect(find.byKey(TownRoomScreen.npcKey('papa')), findsNothing);
-        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
-        expect(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.npcKey('mama')), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.npcKey('spouse_f')), findsNothing);
+        expect(find.byKey(TownRoomKeys.npcKey('papa')), findsNothing);
+        expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.activeQuestPillKey), findsOneWidget);
         expect(clips.played, isNotEmpty);
 
         // Tap Mamá -> in Room 1 Porch she gives the active quest hint cleanly.
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
         expect(clips.played, isNotEmpty);
-        expect(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
-          findsOneWidget,
-        );
-        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
 
         // Tap a real Spanish word in Mamá's subtitle -> shows English gloss,
         // and tapping again clears it.
-        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
         final puertaFinder = find.text('puerta.');
         expect(puertaFinder, findsOneWidget);
         await tester.tap(puertaFinder);
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
         expect(find.text('puerta — door'), findsOneWidget);
         await tester.tap(puertaFinder);
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
 
         // Tap house facade -> free-tap word echo & word lookup works cleanly too.
         final state = tester.state<TownRoomScreenState>(
@@ -658,22 +652,22 @@ void main() {
         expect(casaFinder, findsOneWidget);
         await tester.tap(casaFinder);
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
         expect(find.text('casa — house'), findsOneWidget);
         await tester.tap(casaFinder);
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
 
         // Porch chair does NOT trigger SleepAtHome (#792 preserved).
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
         expect(engine.commands.whereType<SleepAtHome>(), isEmpty);
 
         // Idle room hides quiet toggle; A1 quiet mode never shows TownQuietReplyBubbles.
-        expect(find.byKey(TownRoomScreen.quietToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
         engine.dispatch(const SetQuietMode(true));
         await tester.pump();
         expect(engine.commands, contains(const SetQuietMode(true)));
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsNothing);
 
         // Tapping exit_to_town_map invokes onOpenMap.
         state.setCameraZoom(1, pin: true);
@@ -755,20 +749,17 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
         expect(progress.saves, 0);
 
         // Tap Mamá twice -> Mode 1 Introduce -> Mode 2 Point & Find listening prompt.
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
-        expect(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
-          findsOneWidget,
-        );
-        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
         expect(progress.saves, 0);
 
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
 
         final roomState = tester.state<TownRoomScreenState>(
@@ -871,7 +862,7 @@ void main() {
         // On entry, Mamá greets with "¡Buenos días! ..." -> tapping "¡Buenos" resolves phrase_good_morning.
         await tester.tap(find.text('¡Buenos'));
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
         expect(find.text('buenos días — good morning'), findsOneWidget);
 
         // Explicit TownItem.meaning takes precedence over ID fallback.
@@ -1078,24 +1069,24 @@ void main() {
         await tester.pump();
 
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_baby')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_baby')),
           findsOneWidget,
         );
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_window')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_window')),
           findsOneWidget,
         );
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_chair')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_chair')),
           findsOneWidget,
         );
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_water')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_water')),
           findsOneWidget,
         );
 
         await tester.tap(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_baby')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_baby')),
         );
         await tester.pump();
 
@@ -1195,15 +1186,15 @@ void main() {
         await tester.pump();
 
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_water')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_water')),
           findsNothing,
         );
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_juice')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_juice')),
           findsNothing,
         );
         expect(
-          find.byKey(TownRoomScreen.listeningOptionKey('item_chair')),
+          find.byKey(TownRoomKeys.listeningOptionKey('item_chair')),
           findsNothing,
         );
 
@@ -1339,7 +1330,7 @@ void main() {
       await tester.pump();
 
       if (tapMamaForSubtitle) {
-        await tester.tap(find.byKey(TownRoomScreen.npcKey('mama')));
+        await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
       }
 
@@ -1448,7 +1439,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.itemsDrawerToggleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.itemsDrawerToggleKey), findsNothing);
 
         engine.emitSnapshot(
           copyTownSnapshot(initial, ownedHomeItems: const ['radio']),
@@ -1456,13 +1447,10 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.itemsDrawerToggleKey), findsOneWidget);
-        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        expect(find.byKey(TownRoomKeys.itemsDrawerToggleKey), findsOneWidget);
+        await tester.tap(find.byKey(TownRoomKeys.itemsDrawerToggleKey));
         await tester.pump();
-        expect(
-          find.byKey(TownRoomScreen.placeItemKey('radio')),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.placeItemKey('radio')), findsOneWidget);
       },
     );
 
@@ -1510,8 +1498,8 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        final stageFinder = find.byKey(TownRoomScreen.stagePixelViewKey);
-        final mamaFinder = find.byKey(TownRoomScreen.npcKey('mama'));
+        final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
+        final mamaFinder = find.byKey(TownRoomKeys.npcKey('mama'));
         final initialHitRect = state.npcHitRects['mama']!;
         final initialOverlayRect = tester.getRect(mamaFinder);
 

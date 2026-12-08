@@ -7,6 +7,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -870,7 +871,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.a1GrowUpButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.a1GrowUpButtonKey), findsNothing);
         expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsNothing);
 
         progress.markA1Done();
@@ -933,7 +934,7 @@ void main() {
         );
         expect(state.isA1KidMode, isTrue);
         expect(state.activeCompanionId, 'guide_fr');
-        expect(find.byKey(TownRoomScreen.npcKey('guide_fr')), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.npcKey('guide_fr')), findsOneWidget);
 
         final initialCompPos = state.companionPosition!;
         final parkLayout = pack.rooms['park_exterior']!;
@@ -1125,24 +1126,18 @@ void main() {
 
         // Tapping an A2 item inside an open room reacts cleanly with zero locked hint and zero progress writes.
         await tapScenePixel(tester, 168, 276, area: 'ta_family_a2_bills');
-        expect(
-          find.byKey(TownRoomScreen.lockedInteractionHintKey),
-          findsNothing,
-        );
-        expect(find.byKey(TownRoomScreen.freeTapEchoKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.lockedInteractionHintKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsOneWidget);
         expect(progress.saves, 0);
 
         // Zero dead Learn more button wall; tapping Mamá directly advances A1 program.
-        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
         // With active hungry need and no kitchen doorway in this minimal room,
         // Mamá guides to the in-room hungry item (item_water): Mode 1 -> Mode 2.
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        expect(
-          find.byKey(TownRoomScreen.companionWarmBannerKey),
-          findsOneWidget,
-        );
-        expect(find.byKey(TownRoomScreen.a1ExtraIntroButtonKey), findsNothing);
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
+        expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
         expect(roomState.companionPose, TownNpcPose.kneeling);
 
@@ -1174,7 +1169,7 @@ void main() {
           isTrue,
         );
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
-        await tapWidget(tester, find.byKey(TownRoomScreen.walkAwayButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.walkAwayButtonKey));
 
         // Still only 2/4 met (50%), so town_park remains locked.
         expect(
@@ -1227,8 +1222,8 @@ void main() {
         // Same-session re-check is queued under Mamá when companion is present
         // (Review pill stays hidden when Mamá is in the room); hungry need
         // prioritizes the hungry re-check item (item_water) first.
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_water');
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
         await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
@@ -1307,11 +1302,8 @@ void main() {
           find.byType(TownRoomScreen),
         );
         expect(roomState.activeCompanionId, isNull);
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsOneWidget);
-        await tapWidget(
-          tester,
-          find.byKey(TownRoomScreen.a1DueReviewButtonKey),
-        );
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsOneWidget);
+        await tapWidget(tester, find.byKey(TownRoomKeys.a1DueReviewButtonKey));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
       },
@@ -1363,8 +1355,8 @@ void main() {
         await tester.pump();
 
         expect(clips.muted, isFalse);
-        expect(find.byKey(TownRoomScreen.micButtonKey), findsNothing);
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.micButtonKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsNothing);
         expect(engine.commands.whereType<SubmitQuietBubble>(), isEmpty);
 
         // Also test buildA1InteractionPrompt strictly disables allowQuietBubbles.
@@ -1386,7 +1378,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomScreen.quietBubblesKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietBubblesKey), findsOneWidget);
       },
     );
   });
@@ -1485,12 +1477,12 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
-        expect(find.byKey(TownRoomScreen.npcKey('ommi')), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.npcKey('ommi')), findsOneWidget);
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('ommi')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('ommi')));
         expect(tester.takeException(), isNull);
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.mapButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.mapButtonKey));
         expect(find.byKey(TownMapKeys.screenKey), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
@@ -1992,8 +1984,8 @@ void main() {
         );
 
         // Tap Mamá twice (Mode 1 Introduce -> Mode 2 Point & Find) -> prompts unmet item_lamp.
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
 
         // First wrong pick -> records miss once (n == 1, bien == 0) and holds correction.
@@ -2029,8 +2021,8 @@ void main() {
 
         // Advance Mamá to next unintroduced unmet item (item_bed):
         // clean first-pick hit DOES mark met and unlock town_park!
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_bed');
         expect(
@@ -2320,14 +2312,14 @@ void main() {
         );
 
         // Start due speaking review for item_bed by tapping Mamá.
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
         // 1-3. Unrecognized speech (error, empty, low confidence) -> zero penalty.
         for (var i = 0; i < 3; i++) {
-          await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+          await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
           await tester.pump(const Duration(milliseconds: 10));
           await tester.pump();
           expect(progress.word('item_bed')?.mouth.n, 0);
@@ -2336,7 +2328,7 @@ void main() {
         }
 
         // 4. First missed speech -> records Skill.mouth ok: false once (n == 1, bien == 0).
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(progress.word('item_bed')?.mouth.n, 1);
@@ -2344,14 +2336,14 @@ void main() {
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
         // 5. Second missed speech -> does NOT increment n.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(progress.word('item_bed')?.mouth.n, 1);
         expect(progress.word('item_bed')?.mouth.bien, 0);
 
         // 6. Subsequent accepted retry -> clears prompt WITHOUT logging ok: true.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(roomState.effectiveActivePrompt, isNull);
@@ -2376,10 +2368,10 @@ void main() {
           ),
         );
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(roomState.effectiveActivePrompt, isNull);
@@ -2433,12 +2425,12 @@ void main() {
           find.byType(TownRoomScreen),
         );
 
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
         // Say another room item ('agua') -> wrongItemConfirm, zero grade yet.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(
@@ -2451,19 +2443,19 @@ void main() {
         // Tap retry -> returns to speaking without grading.
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.wrongItemOptionKey('retry')),
+          find.byKey(TownRoomKeys.wrongItemOptionKey('retry')),
         );
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
         expect(roomState.counterPlacedItemId, isNull);
         expect(progress.word('item_bed')?.mouth.n, 0);
 
         // Say 'agua' again, then confirm_wrong -> grades Skill.mouth ok: false once.
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         await tapWidget(
           tester,
-          find.byKey(TownRoomScreen.wrongItemOptionKey('confirm_wrong')),
+          find.byKey(TownRoomKeys.wrongItemOptionKey('confirm_wrong')),
         );
         expect(roomState.effectiveActivePrompt, isNull);
         expect(roomState.counterPlacedItemId, isNull);
@@ -2681,8 +2673,8 @@ void main() {
         );
 
         // 1. Listening review grades 'mesa' (Skill.ear), not 'item_table'.
-        expect(find.byKey(TownRoomScreen.a1DueReviewButtonKey), findsNothing);
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsNothing);
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.listening);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
@@ -2702,11 +2694,11 @@ void main() {
         expect(dueMouth?.skill, Skill.mouth);
         expect(dueMouth?.progressKey, 'mesa');
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.npcKey('mama')));
+        await tapWidget(tester, find.byKey(TownRoomKeys.npcKey('mama')));
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_table');
 
-        await tapWidget(tester, find.byKey(TownRoomScreen.micButtonKey));
+        await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
 

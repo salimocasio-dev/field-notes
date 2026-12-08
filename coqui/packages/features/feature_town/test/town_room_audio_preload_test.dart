@@ -9,6 +9,7 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_audio_preload.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -618,7 +619,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.stagePixelViewKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.stagePixelViewKey), findsOneWidget);
         expect(clips.calls, hasLength(1));
         expect(clips.completer.isCompleted, isFalse);
 

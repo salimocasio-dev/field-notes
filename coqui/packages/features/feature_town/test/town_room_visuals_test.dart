@@ -5,6 +5,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 import 'package:feature_town/src/town_room_screen.dart';
@@ -59,8 +60,8 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomScreen.stagePixelViewKey), findsOneWidget);
-        expect(find.byKey(TownRoomScreen.signOverlayKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.stagePixelViewKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.signOverlayKey), findsOneWidget);
         expect(find.text('Casa'), findsWidgets);
 
         final state = tester.state<TownRoomScreenState>(
@@ -253,11 +254,11 @@ void main() {
         await tester.pump();
 
         // Open Shop drawer and buy mesa (table), radio, and fan.
-        await tester.tap(find.byKey(TownRoomScreen.itemsDrawerToggleKey));
+        await tester.tap(find.byKey(TownRoomKeys.itemsDrawerToggleKey));
         await tester.pump();
 
         for (final id in ['mesa', 'radio', 'fan']) {
-          final buyFinder = find.byKey(TownRoomScreen.buyItemKey(id));
+          final buyFinder = find.byKey(TownRoomKeys.buyItemKey(id));
           await tester.ensureVisible(buyFinder);
           await tester.pump();
           await tester.tap(buyFinder);
@@ -485,7 +486,7 @@ void main() {
           );
           await tester.pump();
           expect(tester.takeException(), isNull);
-          expect(find.byKey(TownRoomScreen.stagePixelViewKey), findsOneWidget);
+          expect(find.byKey(TownRoomKeys.stagePixelViewKey), findsOneWidget);
           expect(find.text('Casa'), findsWidgets);
         },
       );
