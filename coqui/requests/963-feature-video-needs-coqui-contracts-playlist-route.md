@@ -17,5 +17,5 @@ Playlists now have their own detail screen (`PlaylistScreen`) between the Videos
 
 ## Status
 
-- `PlaylistRoute(String playlistId)` landed in `coqui_contracts` (story #1175, branch `contracts/1175`), with one conformance arm each in `app/`'s `addressOf` (`/playlist/<playlistId>`) and `isLessonRoute` (`false`).
-- Still open: the `lane:app` follow-up that parses `#/playlist/<id>` in `routeOf`, wires `navigator.dart`/`shell.dart` back-stack (`VideoRoute -> PlaylistRoute -> VideosRoute`) and its tests, and the `feature_video` change that answers `PlaylistRoute` and navigates to it.
+- `PlaylistRoute(String playlistId)` landed in `coqui_contracts` (story #1175, branch `contracts/1175`), with the address conformance in `app/`: `addressOf` (`/playlist/<playlistId>`), `routeOf` (parses `#/playlist/<id>` when `isYouTubePlaylistId` passes) and its `addressPatterns` entry, and `isLessonRoute` (`false`).
+- Still open: the `lane:app` follow-up that wires the `navigator.dart`/`shell.dart` back-stack (`VideoRoute -> PlaylistRoute -> VideosRoute`) with its tests (incl. an `addressOf`/`routeOf` round-trip test), and the `feature_video` change that answers `PlaylistRoute` and navigates to it. Until a module answers it, the shell treats `#/playlist/<id>` as an unanswered route and shows the Town.

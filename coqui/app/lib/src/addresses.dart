@@ -20,6 +20,7 @@
 /// | adding a word or a goal        | `#/agregar`                         | `AddWordRoute()`                     |
 /// | one place on the map           | `#/lugar/<placeId>`                 | `PlaceRoute(placeId)`                |
 /// | the videos hub                 | `#/videos`                          | `VideosRoute()`                      |
+/// | a YouTube playlist             | `#/playlist/<playlistId>`           | `PlaylistRoute(playlistId)`          |
 /// | a YouTube video                | `#/video/<videoId>`                 | `VideoRoute(videoId)`                |
 /// | a video, from a playlist       | `#/video/<videoId>?list=<listId>`   | `VideoRoute(videoId, playlistId: listId)` |
 ///
@@ -66,6 +67,7 @@ const List<String> addressPatterns = [
   '/lugar/:id',
   '/video/:id',
   '/videos',
+  '/playlist/:id',
 ];
 
 final RegExp _id = RegExp(r'^[a-z0-9][a-z0-9-]*$');
@@ -136,6 +138,8 @@ AppRoute? routeOf(Uri address) {
         return isYouTubePlaylistId(listId)
             ? VideoRoute(id, playlistId: listId)
             : null;
+      case 'playlist':
+        return isYouTubePlaylistId(id) ? PlaylistRoute(id) : null;
     }
     return null;
   }
