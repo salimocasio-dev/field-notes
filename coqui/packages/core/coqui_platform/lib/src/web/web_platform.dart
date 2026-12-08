@@ -8,6 +8,7 @@ import 'package:coqui_contracts/coqui_contracts.dart'
         BookFileStore,
         CallSession,
         ClipPlayer,
+        ExternalUrlOpener,
         Haptics,
         ImportFilePicker,
         PhoneVoice,
@@ -24,6 +25,7 @@ import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:coqui_platform/src/storage/spaces.dart';
 import 'package:coqui_platform/src/web/web_audio_graph.dart';
 import 'package:coqui_platform/src/web/web_book_file_store.dart';
+import 'package:coqui_platform/src/web/web_external_url_opener.dart';
 import 'package:coqui_platform/src/web/web_import_file_picker.dart';
 import 'package:coqui_platform/src/web/web_phone_voice.dart';
 import 'package:coqui_platform/src/web/web_recognizer.dart';
@@ -218,3 +220,6 @@ WebPageFetcher createWebPageFetcher() => WebWebPageFetcher();
 /// The browser's `speechSynthesis`, with offline voices only (`localService`), or null when the browser
 /// has no speech synthesis.
 PhoneVoice? createPhoneVoice() => WebPhoneVoice.create();
+
+/// Opens an http or https link in a new tab, opened inside the learner's tap; false when blocked.
+ExternalUrlOpener createExternalUrlOpener() => webExternalUrlOpener();

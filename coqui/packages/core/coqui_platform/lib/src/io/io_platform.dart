@@ -6,6 +6,7 @@ import 'package:coqui_contracts/coqui_contracts.dart'
         BookFileStore,
         CallSession,
         ClipPlayer,
+        ExternalUrlOpener,
         Haptics,
         ImportFilePicker,
         PhoneVoice,
@@ -18,6 +19,7 @@ import 'package:coqui_platform/src/call/call_session.dart';
 import 'package:coqui_platform/src/call/call_stub.dart';
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
+import 'package:coqui_platform/src/io/channel_external_url_opener.dart';
 import 'package:coqui_platform/src/io/channel_synthesizer.dart';
 import 'package:coqui_platform/src/io/io_book_file_store.dart';
 import 'package:coqui_platform/src/io/io_import_file_picker.dart';
@@ -132,3 +134,6 @@ PhoneVoice? createPhoneVoice() {
   } catch (_) {}
   return null;
 }
+
+/// Opens an http or https link through the method channel `coqui/external_url`; false when no native side answers.
+ExternalUrlOpener createExternalUrlOpener() => channelExternalUrlOpener();
