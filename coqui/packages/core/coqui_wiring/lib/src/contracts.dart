@@ -214,6 +214,8 @@ class Services {
     this.dictionary,
     this.townEngine,
     this.townPack,
+    this.videoShelf,
+    this.openExternalUrl,
   });
 
   final ProgressStore progress;
@@ -264,6 +266,12 @@ class Services {
 
   /// The active language's Town content pack. Null when the shell provides none.
   final TownPack? townPack;
+
+  /// The read-only Videos shelf. Null when the shell provides none.
+  final VideoShelfSource? videoShelf;
+
+  /// Opens links outside Coquí. Null when the shell provides no opener.
+  final ExternalUrlOpener? openExternalUrl;
 }
 
 /// A feature's tab in the tab bar.
