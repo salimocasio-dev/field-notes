@@ -138,6 +138,26 @@ void main() {
         },
       );
     }
+
+    test('family_house_front resolves ta_fh_front_chair and ta_fh_front_chair_2 to distinct non-overlapping sprites', () {
+      final room = content.rooms['family_house_front']!;
+      final b = TownRoomVisualBundle.build(
+        layout: room,
+        pack: content.pack,
+        isHomeBuilding: true,
+        worldSprites: world,
+      );
+      final chair1 = b.plan.itemFor('ta_fh_front_chair');
+      final chair2 = b.plan.itemFor('ta_fh_front_chair_2');
+      expect(chair1, isNotNull);
+      expect(chair2, isNotNull);
+      expect(identical(chair1, chair2), isFalse);
+      expect(chair1!.touchIds, contains('ta_fh_front_chair'));
+      expect(chair1.touchIds, isNot(contains('ta_fh_front_chair_2')));
+      expect(chair2!.touchIds, contains('ta_fh_front_chair_2'));
+      expect(chair2.touchIds, isNot(contains('ta_fh_front_chair')));
+      expect(_overlap(chair1.rect, chair2.rect), 0.0);
+    });
   });
 
   test('item icons are made when asked for, and kept for every bundle of the same sprites', () {
