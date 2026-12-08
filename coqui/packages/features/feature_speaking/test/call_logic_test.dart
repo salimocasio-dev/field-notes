@@ -1038,6 +1038,76 @@ void main() {
       expect(c.heardLine, '');
       rig.dispose();
     });
+
+    testWidgets(
+      'natural finish adds learning minutes and never marks a streak day',
+      (tester) async {
+        final rig = await opened();
+        final c = rig.controller;
+        rig.clock.advance(const Duration(days: 2));
+        final before = rig.progress.minutes;
+        final today = DateTime.fromMillisecondsSinceEpoch(rig.clock.nowMs());
+        expect(rig.progress.streak, 0);
+        expect(rig.progress.minutesOn(today), 0);
+
+        c.start();
+        await rig.until(tester, () => c.state == CallState.done);
+
+        expect(rig.progress.minutes, greaterThan(before));
+        expect(
+          rig.progress.minutesOn(today),
+          closeTo(rig.progress.minutes - before, 1e-9),
+        );
+        expect(rig.progress.streak, 0);
+        rig.dispose();
+      },
+    );
+
+    testWidgets(
+      'closing a live call via X or pageHide adds learning minutes and never marks a streak day',
+      (tester) async {
+        // Subcase A: closeX
+        final xRig = await opened(stub: {'manual', 'nofin'});
+        final xCtrl = xRig.controller;
+        xRig.clock.advance(const Duration(days: 2));
+        final xBefore = xRig.progress.minutes;
+        final xToday = DateTime.fromMillisecondsSinceEpoch(xRig.clock.nowMs());
+        expect(xRig.progress.streak, 0);
+        xCtrl.start();
+        await tester.pump();
+        xRig.call
+          ..go('connect')
+          ..go('danny1')
+          ..go('you1');
+        await xRig.elapse(tester, 3200);
+        xCtrl.closeX();
+        expect(xRig.progress.minutes - xBefore, closeTo(3.2 / 60, 0.01));
+        expect(xRig.progress.minutesOn(xToday), closeTo(3.2 / 60, 0.01));
+        expect(xRig.progress.streak, 0);
+        xRig.dispose();
+
+        // Subcase B: pageHide
+        final hideRig = await opened(stub: {'manual'});
+        final hideCtrl = hideRig.controller;
+        hideRig.clock.advance(const Duration(days: 2));
+        final hideBefore = hideRig.progress.minutes;
+        final hideToday = DateTime.fromMillisecondsSinceEpoch(
+          hideRig.clock.nowMs(),
+        );
+        expect(hideRig.progress.streak, 0);
+        hideCtrl.start();
+        await tester.pump();
+        hideRig.call
+          ..go('connect')
+          ..go('danny1');
+        await hideRig.elapse(tester, 1200);
+        hideCtrl.pageHide();
+        expect(hideRig.progress.minutes - hideBefore, closeTo(1.2 / 60, 0.01));
+        expect(hideRig.progress.minutesOn(hideToday), closeTo(1.2 / 60, 0.01));
+        expect(hideRig.progress.streak, 0);
+        hideRig.dispose();
+      },
+    );
   });
 
   group('call completion persistence and live-readiness gating', () {
