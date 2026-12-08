@@ -187,6 +187,9 @@ class PalabrasWordRecords {
     return ear != null &&
         _finiteNumber(record, 'oida') == 0 &&
         !jsTruthy(ear['presunta']) &&
+        _finiteNumber(ear, 'n') == 0 &&
+        _finiteNumber(ear, 'bien') == 0 &&
+        _finiteNumber(ear, 'ultima') == 0 &&
         (isAddedOnlyRecord(record) || jsTruthy(record['earAgregada']));
   }
 
@@ -197,6 +200,7 @@ class PalabrasWordRecords {
 
   static bool _isAddedOnlyForMerge(Map<String, dynamic> record) =>
       isAddedOnlyRecord(record) &&
+      !_hasEarnedEar(record) &&
       !_hasSkillProgress(_skillMap(record, Skill.mouth)) &&
       !_hasSkillProgress(_skillMap(record, Skill.read));
 

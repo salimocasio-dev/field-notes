@@ -321,6 +321,24 @@ void main() {
     );
   }
 
+  for (final alsoAdded in [false, true]) {
+    test('keeps a graded added ear after merging (both added: $alsoAdded)', () {
+      final store = _open(_savedWords({}));
+      if (alsoAdded) {
+        store.addAddedWord(AddedWord(word: _from, addedAt: _now));
+      } else {
+        store.answer(_from, Skill.mouth, ok: true);
+      }
+      store.addAddedWord(AddedWord(word: _into, addedAt: _now));
+      store.answer(_into, Skill.ear, ok: true);
+      final earned = store.word(_into)!.ear.toJson();
+
+      expect(store.mergeWordKey(_from, _into), isTrue);
+      expect(store.removeAddedWord(_into), isTrue);
+      expect(store.word(_into)!.ear.toJson(), earned);
+    });
+  }
+
   test('a selected ear-only marker still clears a purely synthetic ear', () {
     final store = _open(
       _savedWords({
