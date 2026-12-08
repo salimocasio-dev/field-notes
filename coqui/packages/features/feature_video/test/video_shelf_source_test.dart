@@ -480,6 +480,43 @@ void main() {
         expect(updatedKnown.watchedMinutes, 3);
       },
     );
+
+    test('saved playlist with 0-minute items and watch progress returns null totalMinutes without RangeError', () async {
+      final store = FakeKeyValueStore();
+      final shelf = VideoShelf(store);
+      final watch = VideoWatchProgressStore(store);
+      final playlists = [
+        _playlist(
+          id: 'zero-min-pl',
+          title: 'Zero Minutes Playlist',
+          youTubePlaylistId: 'PLzeroMinutes1234',
+          items: const [
+            VideoItem(videoId: 'vid00000001', title: 'Ep 1', minutes: 0),
+            VideoItem(videoId: 'vid00000002', title: 'Ep 2', minutes: 0),
+          ],
+        ),
+      ];
+      final source = RegistryVideoShelfSource(
+        store: store,
+        playlists: playlists,
+      );
+
+      expect(source.shelf.hasSaved, isFalse);
+      expect(source.shelf.cards.single.totalMinutes, isNull);
+
+      await shelf.save(SavedKind.playlist, 'zero-min-pl', 1);
+      await watch.record('vid00000001', watchedSeconds: 120);
+
+      final data = source.shelf;
+      expect(data, isNot(VideoShelfData.empty));
+      expect(data.hasSaved, isTrue);
+      expect(data.cards, hasLength(1));
+      final card = data.cards.single;
+      expect(card.id, 'zero-min-pl');
+      expect(card.totalMinutes, isNull);
+      expect(card.watchedMinutes, greaterThan(0));
+      expect(card.watchedMinutes, 2);
+    });
   });
 
   group('RegistryVideoShelfSource changes stream & resilience', () {

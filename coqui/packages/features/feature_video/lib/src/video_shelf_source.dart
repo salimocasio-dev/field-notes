@@ -224,9 +224,7 @@ class RegistryVideoShelfSource implements VideoShelfSource {
         : (placeIndex >= 0 ? items[placeIndex].videoId : items.first.videoId);
     final thumbId = items.isNotEmpty ? items.first.videoId : null;
     final videoCount = items.isNotEmpty ? items.length : null;
-    final totalMinutes = items.isNotEmpty
-        ? items.fold<int>(0, (sum, v) => sum + v.minutes)
-        : null;
+    final totalMinutes = _playlistTotalMinutes(items);
     final trackedWatched = items.where((v) {
       final wp = watchMap[v.videoId];
       return wp != null && (wp.completed || wp.watchedSeconds > 0);
@@ -302,14 +300,20 @@ class RegistryVideoShelfSource implements VideoShelfSource {
       thumbnailVideoId: items.isNotEmpty ? items.first.videoId : null,
       openVideoId: items.isNotEmpty ? items.first.videoId : null,
       playlistId: p.youTubePlaylistId ?? p.id,
-      totalMinutes: items.isNotEmpty
-          ? items.fold<int>(0, (sum, v) => sum + v.minutes)
-          : null,
+      totalMinutes: _playlistTotalMinutes(items),
       videoCount: items.isNotEmpty ? items.length : null,
       cefrLevel: p.cefrLevel,
       accent: p.accent,
       suggested: true,
     );
+  }
+
+  int? _playlistTotalMinutes(List<VideoItem> items) {
+    final sumMinutes = items.fold<int>(
+      0,
+      (sum, v) => sum + (v.minutes > 0 ? v.minutes : 0),
+    );
+    return sumMinutes > 0 ? sumMinutes : null;
   }
 
   String? _resolveLevel() {

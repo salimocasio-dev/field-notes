@@ -314,16 +314,21 @@ class _VideoScreenState extends State<VideoScreen> {
       final already = _shelf.read().any(
         (i) => i.kind == SavedKind.video && i.id == targetId,
       );
+      final bool saved;
       final String feedback;
       if (already) {
         await _shelf.remove(SavedKind.video, targetId);
+        saved = false;
         feedback = VideoWording.removed;
       } else {
         await _shelf.save(SavedKind.video, targetId, _s.clock.nowMs());
-        _recordWatchProgress();
+        saved = true;
         feedback = VideoWording.saved;
       }
       if (mounted && _videoId == targetId) {
+        if (saved) {
+          _recordWatchProgress();
+        }
         setState(() {
           _syncSaved();
           _saveFeedback = feedback;
@@ -629,13 +634,15 @@ class _VideoScreenState extends State<VideoScreen> {
         ? math.max(posSec, durationSec)
         : posSec;
     unawaited(
-      _watchProgress.record(
-        _videoId,
-        watchedSeconds: watchedSec,
-        durationSeconds: durationSec,
-        completed: completed,
-        title: pb.title,
-      ),
+      _watchProgress
+          .record(
+            _videoId,
+            watchedSeconds: watchedSec,
+            durationSeconds: durationSec,
+            completed: completed,
+            title: pb.title,
+          )
+          .catchError((Object _, StackTrace _) {}),
     );
   }
 
