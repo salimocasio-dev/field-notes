@@ -22,8 +22,8 @@ List<(String, Rect)> _geometry(WidgetTester t) {
   }
 
   add('instruction', find.byKey(const ValueKey('game-instruction')));
-  add('chip', find.byType(NocheStreakChip));
-  add('speaker', find.byType(NocheRoundSpeaker));
+  add('chip', find.byType(LocalNocheStreakChip));
+  add('speaker', find.byType(LocalNocheRoundSpeaker));
   add('prompt', find.byKey(const ValueKey('say-prompt')));
   add('mic', find.byKey(const ValueKey('noche_mic_disc')));
   add('reveal', find.byKey(const ValueKey('reveal')));

@@ -96,9 +96,9 @@ void main() {
             expect(find.text(gameInstruction(it.kind)), findsOneWidget);
             final screen = Rect.fromLTWH(0, 0, w, h);
             for (final f in [
-              find.byType(NocheWordTile),
-              find.byType(NochePictureChoice),
-              find.byType(NocheSpeakerTile),
+              find.byType(LocalNocheWordTile),
+              find.byType(LocalNochePictureChoice),
+              find.byType(LocalNocheSpeakerTile),
             ]) {
               for (var i = 0; i < f.evaluate().length; i++) {
                 final r = t.getRect(f.at(i));

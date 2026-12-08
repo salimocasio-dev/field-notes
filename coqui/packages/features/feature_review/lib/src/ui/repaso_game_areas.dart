@@ -109,9 +109,9 @@ class RepasoGameArea extends StatelessWidget {
             children: [
               child,
               PositionedDirectional(
-                end: NocheTouchSign.pictureInset,
-                bottom: NocheTouchSign.pictureInset,
-                child: NocheTouchSign(still: still),
+                end: LocalNocheTouchSign.pictureInset,
+                bottom: LocalNocheTouchSign.pictureInset,
+                child: LocalNocheTouchSign(still: still),
               ),
             ],
           ),
@@ -126,7 +126,7 @@ class RepasoGameArea extends StatelessWidget {
         child: OptionTouch(
           index: i,
           onTouch: (k) => onPictureChoice(snap.entry, k),
-          child: NochePictureChoice(
+          child: LocalNochePictureChoice(
             ring: choiceRing(c.ring),
             dim: c.dim
                 ? ChoiceDim.unchosen
@@ -199,7 +199,7 @@ class RepasoGameArea extends StatelessWidget {
               delay:
                   ReviewMotion.itemRowsDelay +
                   motion.stagger * math.min(startIdx + k, 4),
-              child: NocheWordTile(
+              child: LocalNocheWordTile(
                 word: snap.choices[k].label,
                 language: language,
                 expand: true,
@@ -278,7 +278,7 @@ class RepasoGameArea extends StatelessWidget {
                 NocheRiseIn(
                   key: ValueKey('review_item_row_${startIdx + 1 + k}'),
                   delay: delayFor(startIdx + 1 + k),
-                  child: NocheWordTile(
+                  child: LocalNocheWordTile(
                     word: snap.choices[k].label,
                     language: null,
                     expand: true,
@@ -352,14 +352,14 @@ class RepasoGameArea extends StatelessWidget {
     final done = snap.showText;
     final rows = _lineRows(context, it, width);
     final tileH = _tileHeight(context);
-    final line = NocheTileTray(
+    final line = LocalNocheTileTray(
       key: const ValueKey('answer-line'),
       line: true,
       lineRows: rows,
       lineTileHeight: tileH,
       children: [
         for (final k in snap.placed)
-          NocheWordTile(
+          LocalNocheWordTile(
             word: snap.choices[k].label,
             language: language,
             ring: choiceRing(snap.choices[k].ring),
@@ -369,7 +369,7 @@ class RepasoGameArea extends StatelessWidget {
           key: const ValueKey('check-place'),
           width: nocheBadgeSize,
           height: nocheBadgeSize,
-          child: done ? const NocheCheckBadge() : null,
+          child: done ? const LocalNocheCheckBadge() : null,
         ),
       ],
     );
@@ -380,10 +380,10 @@ class RepasoGameArea extends StatelessWidget {
         children: [
           line,
           const SizedBox(height: 24),
-          NocheTileTray(
+          LocalNocheTileTray(
             children: [
               for (var k = 0; k < snap.choices.length; k++)
-                NocheWordTile(
+                LocalNocheWordTile(
                   word: snap.choices[k].label,
                   language: language,
                   look: snap.choices[k].done
@@ -417,7 +417,7 @@ class RepasoGameArea extends StatelessWidget {
                   motion.stagger * math.min(startIdx + i, 4),
               child: Row(
                 children: [
-                  NocheSpeakerTile(
+                  LocalNocheSpeakerTile(
                     onTap: snap.speakers[i].done ? null : () => onSpeaker(i),
                     label: 'Sound ${i + 1}',
                     ring: choiceRing(snap.speakers[i].ring),
@@ -429,7 +429,7 @@ class RepasoGameArea extends StatelessWidget {
                   ),
                   const SizedBox(width: 16),
                   Expanded(
-                    child: NocheWordTile(
+                    child: LocalNocheWordTile(
                       word: snap.choices[i].label,
                       language: language,
                       expand: true,

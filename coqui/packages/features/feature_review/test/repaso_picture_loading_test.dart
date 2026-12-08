@@ -183,7 +183,11 @@ void main() {
         expect(screen.s.item, same(first));
         expect(screen.s.yourTurn, isFalse);
         expect(
-          t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
+          t
+              .widget<LocalNocheRoundSpeaker>(
+                find.byType(LocalNocheRoundSpeaker),
+              )
+              .onTap,
           isNull,
         );
         expect(t.widgetList<BookImage>(find.byType(BookImage)), hasLength(2));
@@ -192,7 +196,7 @@ void main() {
           final side = 128 * widget.k / MediaQuery.devicePixelRatioOf(image);
           expect(t.getSize(find.byWidget(widget)), Size.square(side));
         }
-        await screen.down(find.byType(NochePictureChoice).first);
+        await screen.down(find.byType(LocalNochePictureChoice).first);
         await screen.vt.advance(5500);
         expect(screen.s.item, same(first));
         expect(screen.s.yourTurn, isFalse);
@@ -219,10 +223,14 @@ void main() {
         await screen.settle();
         expect(screen.s.yourTurn, isTrue);
         expect(
-          t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
+          t
+              .widget<LocalNocheRoundSpeaker>(
+                find.byType(LocalNocheRoundSpeaker),
+              )
+              .onTap,
           isNotNull,
         );
-        await screen.down(find.byType(NochePictureChoice).first);
+        await screen.down(find.byType(LocalNochePictureChoice).first);
         expect(screen.s.answers.single.ok, isTrue);
         expect(screen.s.canNext, isTrue);
       },
@@ -271,7 +279,7 @@ void main() {
         await t.pumpWidget(MaterialApp(theme: coquiTheme(), home: page));
         expect(find.text(RepasoStrings.unavailable), findsOneWidget);
         expect(find.byKey(const Key('review-start-disc')), findsNothing);
-        expect(find.byType(NochePictureChoice), findsNothing);
+        expect(find.byType(LocalNochePictureChoice), findsNothing);
         await t.tap(find.byKey(const Key('review-close-button')));
         expect(nav.backs, 1);
         expect(nav.routes, isEmpty);

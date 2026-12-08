@@ -420,8 +420,8 @@ void main() {
           expect(lab.choices[k].check, isFalse);
           expect(lab.choices[k].dim, ChoiceDim.none);
         }
-        expect(find.byType(NocheCheckBadge), findsNothing);
-        expect(find.byType(NocheWrongBadge), findsNothing);
+        expect(find.byType(LocalNocheCheckBadge), findsNothing);
+        expect(find.byType(LocalNocheWrongBadge), findsNothing);
 
         // Advance to second question: touch a WRONG choice
         await lab.until(() => lab.lv.ready && lab.lv.index == 1);
@@ -436,8 +436,8 @@ void main() {
           expect(lab.choices[k].check, isFalse);
           expect(lab.choices[k].dim, ChoiceDim.none);
         }
-        expect(find.byType(NocheCheckBadge), findsNothing);
-        expect(find.byType(NocheWrongBadge), findsNothing);
+        expect(find.byType(LocalNocheCheckBadge), findsNothing);
+        expect(find.byType(LocalNocheWrongBadge), findsNothing);
       },
     );
 
