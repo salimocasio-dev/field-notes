@@ -2,6 +2,7 @@ import 'package:coqui_contracts/src/json.dart';
 import 'package:coqui_contracts/src/town/town_enums.dart';
 import 'package:coqui_contracts/src/town/town_codec.dart';
 import 'package:coqui_contracts/src/town/town_engine.dart';
+import 'package:coqui_contracts/src/word_progress_key.dart';
 
 /// A vocabulary item, phrase, pattern, or verb form in a [TownPack].
 final class TownItem {
@@ -117,6 +118,15 @@ final class TownItem {
 
   @override
   String toString() => 'TownItem($id, $lemma, ${level.name})';
+}
+
+/// The saved name of a [TownItem] in the progress store.
+extension TownItemProgressKey on TownItem {
+  /// `wordProgressKey(lemma)`: the word itself, never the item id
+  /// (`item_bed`, `verb_rent`, ...). Items with the same spelling share one
+  /// saved name and one record: `item_bank` and `item_park_bench` are both
+  /// `banco`.
+  String get progressKey => wordProgressKey(lemma);
 }
 
 /// A template-based NPC dialogue rule with cooldown and optional due-word slot.

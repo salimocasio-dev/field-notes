@@ -6,6 +6,7 @@
 library;
 
 import 'package:coqui_contracts/src/progress.dart';
+import 'package:coqui_contracts/src/word_progress_key.dart';
 
 /// Where a learner-added word originated.
 enum AddedWordSource {
@@ -46,7 +47,10 @@ String? _normalizeOptionalText(String? value) {
 /// Trims outer whitespace, collapses internal whitespace runs to a single space,
 /// and folds to lowercase while preserving accents (so `'papa'` != `'papá'`,
 /// while `'Zapato'`, `'zapato'`, and `'  ZAPATO  '` share the same key).
-String addedWordKey(String word) => _collapseWhitespace(word).toLowerCase();
+///
+/// The same rule as [wordProgressKey], which it calls, so the two never drift
+/// apart.
+String addedWordKey(String word) => wordProgressKey(word);
 
 /// Returns an unmodifiable list keeping only the first entry for each
 /// `addedWordKey(w.word)`.

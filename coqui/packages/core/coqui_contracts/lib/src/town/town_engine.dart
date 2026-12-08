@@ -43,6 +43,24 @@ extension TownPackRecordedClips on TownPack {
   }
 }
 
+/// Lookups by saved name on [TownPack].
+extension TownPackProgressKeys on TownPack {
+  /// Every item whose [TownItemProgressKey.progressKey] equals [key], sorted
+  /// by id, as an unmodifiable list; empty when none does. `'banco'` in the es
+  /// pack gives `item_bank` and `item_park_bench`.
+  ///
+  /// [key] is compared exactly as given: pass a saved name
+  /// (`wordProgressKey(word)`). An item id is never a saved name, so it finds
+  /// nothing.
+  List<TownItem> itemsForProgressKey(String key) {
+    final found = [
+      for (final item in items.values)
+        if (item.progressKey == key) item,
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    return List.unmodifiable(found);
+  }
+}
+
 /// Core pure-Dart Town world state machine.
 abstract interface class TownEngine {
   TownSnapshot get state;
