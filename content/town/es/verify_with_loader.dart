@@ -926,8 +926,8 @@ Future<void> main() async {
         r,
   ];
   _assert(
-    porchQuestRules.length == 48,
-    'expected 48 family_house_front quest rules, got ${porchQuestRules.length}',
+    porchQuestRules.length == 49,
+    'expected 49 family_house_front quest rules, got ${porchQuestRules.length}',
   );
   for (final r in porchQuestRules) {
     _assert(
@@ -947,6 +947,12 @@ Future<void> main() async {
       cid != null && pack.audioManifest.containsKey(cid),
       '${r.id} missing audioManifest clip $cid',
     );
+    _assert(
+      cid != 'a1_asr_abuela' &&
+          cid != 'a1_asr_mama' &&
+          !cid!.startsWith('a1_mama_asr_'),
+      '${r.id} must not use ASR failure clip $cid',
+    );
     final clip = pack.audioManifest[cid]!;
     _assert(clip.metadata['wave'] == 1, '${r.id} clip $cid must be wave 1');
     _assert(
@@ -958,6 +964,108 @@ Future<void> main() async {
     _assert(
       recordedVoice is String && recordedVoice.trim().isNotEmpty,
       '${r.id} clip $cid missing recordedVoice',
+    );
+  }
+  final rulesById = {for (final r in pack.dialogueRules) r.id: r};
+  const expectedPorchRuleClips = <String, ({String clipId, String template})>{
+    'rule_quest_fh_front_call_abuela_knock_unheard': (
+      clipId: 'a1_abuela_context_02',
+      template: '¡Qué rico huele la comida!',
+    ),
+    'rule_quest_fh_front_mama_juice_prank_catch_reclaim': (
+      clipId: 'a1_mama_ask_juice_v2',
+      template: '¿Me das el jugo?',
+    ),
+    'rule_quest_fh_front_mama_juice_prank_spots_moustache': (
+      clipId: 'a1_mama_repeat_tap_01',
+      template: '¡Te gustó mucho!',
+    ),
+    'rule_quest_fh_front_shutter_prank_first_slam_abuela': (
+      clipId: 'a1_word_verb_wait',
+      template: 'espera',
+    ),
+    'rule_quest_fh_front_shutter_prank_first_slam_mama': (
+      clipId: 'a1_mama_poke_16',
+      template: 'Con calma, sin prisa.',
+    ),
+    'rule_quest_fh_front_idle_beckon': (
+      clipId: 'a1_mama_come_12',
+      template: 'Por aquí, ven.',
+    ),
+  };
+
+  List<String> normWords(String raw) {
+    final stripped = raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'''[¿¡?!.,:;"'()«»…—–-]+'''), ' ')
+        .trim();
+    if (stripped.isEmpty) return const [];
+    return stripped.split(RegExp(r'\s+'));
+  }
+
+  bool containsWordSeq(List<String> haystack, List<String> needle) {
+    if (needle.isEmpty || needle.length > haystack.length) return false;
+    for (var i = 0; i <= haystack.length - needle.length; i++) {
+      var matched = true;
+      for (var j = 0; j < needle.length; j++) {
+        if (haystack[i + j] != needle[j]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return true;
+    }
+    return false;
+  }
+
+  for (final entry in expectedPorchRuleClips.entries) {
+    final rule = rulesById[entry.key];
+    _assert(rule != null, 'missing Porch rule ${entry.key}');
+    _assert(
+      rule!.clipId == entry.value.clipId &&
+          rule.template == entry.value.template,
+      '${entry.key} mismatch: clip=${rule.clipId}, template=${rule.template}',
+    );
+    final templateWords = normWords(rule.template);
+    final provesWords = rule.criteria['provesWords'] as List;
+    for (final wordId in provesWords) {
+      final item = pack.items[wordId as String];
+      _assert(item != null, '${entry.key} unknown provesWords item $wordId');
+      final candidates = <String>[
+        item!.lemma,
+        ...item.synonyms,
+        for (final formEntry in item.forms.entries)
+          if (formEntry.key != 'gender' &&
+              formEntry.key != 'article' &&
+              formEntry.key != 'clipId')
+            formEntry.value,
+      ];
+      final matchesTemplate = candidates.any(
+        (cand) => containsWordSeq(templateWords, normWords(cand)),
+      );
+      _assert(
+        matchesTemplate,
+        '${entry.key} provesWords $wordId does not appear in template "${rule.template}"',
+      );
+    }
+  }
+  const expectedIntroTableRules = <String, ({String clipId, String template})>{
+    'rule_a1_mama_intro_table_v1': (
+      clipId: 'a1_mama_intro_table_v1',
+      template: '¡Mira! La mesa.',
+    ),
+    'rule_a1_mama_intro_table_v2': (
+      clipId: 'a1_mama_intro_table_v2',
+      template: 'Aquí está la mesa.',
+    ),
+  };
+  for (final entry in expectedIntroTableRules.entries) {
+    final rule = rulesById[entry.key];
+    _assert(rule != null, 'missing intro table rule ${entry.key}');
+    _assert(
+      rule!.clipId == entry.value.clipId &&
+          rule.template == entry.value.template,
+      '${entry.key} mismatch: clip=${rule.clipId}, template=${rule.template}',
     );
   }
 
@@ -1132,13 +1240,32 @@ Future<void> main() async {
     }
   }
 
-  final frontTouchAreas = pack.rooms['family_house_front']!.touchAreas;
+  final frontRoom = pack.rooms['family_house_front']!;
+  final frontTouchAreas = frontRoom.touchAreas;
   _assert(
     !frontTouchAreas.any(
       (ta) =>
           ta.id == 'ta_fh_front_grandparent' || ta.itemId == 'item_grandparent',
     ),
     'family_house_front must not contain ta_fh_front_grandparent or item_grandparent touch area',
+  );
+  final chair2 = frontTouchAreas.where((ta) => ta.id == 'ta_fh_front_chair_2');
+  _assert(
+    chair2.length == 1 && chair2.single.itemId == 'item_chair',
+    'family_house_front must include ta_fh_front_chair_2 with itemId item_chair',
+  );
+  final frontPoly = frontRoom.walkablePolygon;
+  final minFrontX = frontPoly.map((p) => p.x).reduce((a, b) => a < b ? a : b);
+  final maxFrontX = frontPoly.map((p) => p.x).reduce((a, b) => a > b ? a : b);
+  final minFrontY = frontPoly.map((p) => p.y).reduce((a, b) => a < b ? a : b);
+  _assert(
+    minFrontY >= 203 &&
+        minFrontX >= 36 &&
+        maxFrontX <= 180 &&
+        !_pointInPolygon(40, 360, frontPoly) &&
+        !_pointInPolygon(176, 360, frontPoly) &&
+        _pointInPolygon(108, 362, frontPoly),
+    'family_house_front walkablePolygon bounds mismatch',
   );
   final abuelaNpc = pack.npcs['abuela'];
   _assert(
