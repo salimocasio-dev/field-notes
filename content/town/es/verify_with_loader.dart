@@ -981,21 +981,87 @@ Future<void> main() async {
       template: '¡Te gustó mucho!',
     ),
     'rule_quest_fh_front_shutter_prank_first_slam_abuela': (
-      clipId: 'a1_abuela_poke_01',
-      template: '¡Hola! Aquí estoy cocinando.',
+      clipId: 'a1_word_verb_wait',
+      template: 'espera',
     ),
     'rule_quest_fh_front_shutter_prank_first_slam_mama': (
-      clipId: 'a1_mama_poke_11',
-      template: '¿Qué pasó?',
+      clipId: 'a1_mama_poke_16',
+      template: 'Con calma, sin prisa.',
     ),
     'rule_quest_fh_front_idle_beckon': (
       clipId: 'a1_mama_come_12',
       template: 'Por aquí, ven.',
     ),
   };
+
+  List<String> normWords(String raw) {
+    final stripped = raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'''[¿¡?!.,:;"'()«»…—–-]+'''), ' ')
+        .trim();
+    if (stripped.isEmpty) return const [];
+    return stripped.split(RegExp(r'\s+'));
+  }
+
+  bool containsWordSeq(List<String> haystack, List<String> needle) {
+    if (needle.isEmpty || needle.length > haystack.length) return false;
+    for (var i = 0; i <= haystack.length - needle.length; i++) {
+      var matched = true;
+      for (var j = 0; j < needle.length; j++) {
+        if (haystack[i + j] != needle[j]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return true;
+    }
+    return false;
+  }
+
   for (final entry in expectedPorchRuleClips.entries) {
     final rule = rulesById[entry.key];
     _assert(rule != null, 'missing Porch rule ${entry.key}');
+    _assert(
+      rule!.clipId == entry.value.clipId &&
+          rule.template == entry.value.template,
+      '${entry.key} mismatch: clip=${rule.clipId}, template=${rule.template}',
+    );
+    final templateWords = normWords(rule.template);
+    final provesWords = rule.criteria['provesWords'] as List;
+    for (final wordId in provesWords) {
+      final item = pack.items[wordId as String];
+      _assert(item != null, '${entry.key} unknown provesWords item $wordId');
+      final candidates = <String>[
+        item!.lemma,
+        ...item.synonyms,
+        for (final formEntry in item.forms.entries)
+          if (formEntry.key != 'gender' &&
+              formEntry.key != 'article' &&
+              formEntry.key != 'clipId')
+            formEntry.value,
+      ];
+      final matchesTemplate = candidates.any(
+        (cand) => containsWordSeq(templateWords, normWords(cand)),
+      );
+      _assert(
+        matchesTemplate,
+        '${entry.key} provesWords $wordId does not appear in template "${rule.template}"',
+      );
+    }
+  }
+  const expectedIntroTableRules = <String, ({String clipId, String template})>{
+    'rule_a1_mama_intro_table_v1': (
+      clipId: 'a1_mama_intro_table_v1',
+      template: '¡Mira! La mesa.',
+    ),
+    'rule_a1_mama_intro_table_v2': (
+      clipId: 'a1_mama_intro_table_v2',
+      template: 'Aquí está la mesa.',
+    ),
+  };
+  for (final entry in expectedIntroTableRules.entries) {
+    final rule = rulesById[entry.key];
+    _assert(rule != null, 'missing intro table rule ${entry.key}');
     _assert(
       rule!.clipId == entry.value.clipId &&
           rule.template == entry.value.template,

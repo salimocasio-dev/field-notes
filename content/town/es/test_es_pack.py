@@ -2322,15 +2322,37 @@ class SpanishTownPackTest(unittest.TestCase):
       "rule_quest_fh_front_call_abuela_knock_unheard": ("a1_abuela_context_02", "¡Qué rico huele la comida!"),
       "rule_quest_fh_front_mama_juice_prank_catch_reclaim": ("a1_mama_ask_juice_v2", "¿Me das el jugo?"),
       "rule_quest_fh_front_mama_juice_prank_spots_moustache": ("a1_mama_repeat_tap_01", "¡Te gustó mucho!"),
-      "rule_quest_fh_front_shutter_prank_first_slam_abuela": ("a1_abuela_poke_01", "¡Hola! Aquí estoy cocinando."),
-      "rule_quest_fh_front_shutter_prank_first_slam_mama": ("a1_mama_poke_11", "¿Qué pasó?"),
+      "rule_quest_fh_front_shutter_prank_first_slam_abuela": ("a1_word_verb_wait", "espera"),
+      "rule_quest_fh_front_shutter_prank_first_slam_mama": ("a1_mama_poke_16", "Con calma, sin prisa."),
       "rule_quest_fh_front_idle_beckon": ("a1_mama_come_12", "Por aquí, ven."),
     }
+    def norm_words(raw: str) -> list[str]:
+      stripped = re.sub(r"[¿¡?!.,;:\"'()«»…—–-]+", " ", raw.lower()).strip()
+      return stripped.split() if stripped else []
+
+    def contains_word_seq(haystack: list[str], needle: list[str]) -> bool:
+      if not needle or len(needle) > len(haystack):
+        return False
+      return any(
+        haystack[i : i + len(needle)] == needle
+        for i in range(len(haystack) - len(needle) + 1)
+      )
+
     for rule_id, (exp_clip, exp_template) in expected_porch_rule_clips.items():
       self.assertIn(rule_id, rules_by_id, f"Missing rule {rule_id}")
       rule = rules_by_id[rule_id]
       self.assertEqual(rule.get("clipId"), exp_clip, rule_id)
       self.assertEqual(rule.get("template"), exp_template, rule_id)
+      template_words = norm_words(rule["template"])
+      for word_id in rule["criteria"]["provesWords"]:
+        item = self.items_by_id[word_id]
+        candidates = [item["lemma"]] + list(item.get("synonyms", [])) + [
+          v for k, v in item.get("forms", {}).items() if k not in ("gender", "article", "clipId")
+        ]
+        self.assertTrue(
+          any(contains_word_seq(template_words, norm_words(cand)) for cand in candidates),
+          f"{rule_id} provesWords {word_id!r} does not appear in template {rule['template']!r}",
+        )
 
     self.assertEqual(rules_by_id["rule_a1_mama_intro_table_v1"]["template"], "¡Mira! La mesa.")
     self.assertEqual(rules_by_id["rule_a1_mama_intro_table_v2"]["template"], "Aquí está la mesa.")
