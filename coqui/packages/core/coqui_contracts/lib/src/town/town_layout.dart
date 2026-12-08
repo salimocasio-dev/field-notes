@@ -225,6 +225,7 @@ final class TownTouchArea {
   const TownTouchArea({
     required this.id,
     this.itemId,
+    this.propId,
     required this.x,
     required this.y,
     required this.w,
@@ -234,6 +235,7 @@ final class TownTouchArea {
   factory TownTouchArea.fromJson(Map<String, dynamic> j) => TownTouchArea(
     id: j['id'] as String,
     itemId: j['itemId'] as String?,
+    propId: j['propId'] as String?,
     x: jsonDouble(j['x']),
     y: jsonDouble(j['y']),
     w: jsonDouble(j['w']),
@@ -242,6 +244,10 @@ final class TownTouchArea {
 
   final String id;
   final String? itemId;
+
+  /// The 3D prop model this hitbox stands on (for example `prop_mailbox`),
+  /// or null when the room JSON names none.
+  final String? propId;
   final double x;
   final double y;
   final double w;
@@ -250,6 +256,7 @@ final class TownTouchArea {
   Map<String, dynamic> toJson() => {
     'id': id,
     if (itemId != null) 'itemId': itemId,
+    if (propId != null) 'propId': propId,
     'x': jsonNumber(x),
     'y': jsonNumber(y),
     'w': jsonNumber(w),
@@ -261,16 +268,19 @@ final class TownTouchArea {
       other is TownTouchArea &&
       other.id == id &&
       other.itemId == itemId &&
+      other.propId == propId &&
       other.x == x &&
       other.y == y &&
       other.w == w &&
       other.h == h;
 
   @override
-  int get hashCode => Object.hash(TownTouchArea, id, itemId, x, y, w, h);
+  int get hashCode =>
+      Object.hash(TownTouchArea, id, itemId, propId, x, y, w, h);
 
   @override
-  String toString() => 'TownTouchArea($id, item: $itemId)';
+  String toString() =>
+      'TownTouchArea($id, item: $itemId${propId == null ? '' : ', prop: $propId'})';
 }
 
 /// A doorway hitbox inside a [TownRoomLayout], in picture space.
