@@ -2279,7 +2279,7 @@ class SpanishTownPackTest(unittest.TestCase):
       if r.get("criteria", {}).get("event") == "quest"
       and r.get("criteria", {}).get("room") == "family_house_front"
     ]
-    self.assertEqual(len(quest_rules), 48)
+    self.assertEqual(len(quest_rules), 49)
     banned_pet_rx = re.compile(r"\b(?:mi amor|nen[ea]|mi vida|cariño|corazón|bebé)\b", re.I)
 
     proved_words: set[str] = set()
@@ -2304,6 +2304,10 @@ class SpanishTownPackTest(unittest.TestCase):
 
       cid = r.get("clipId")
       self.assertIn(cid, clips, r["id"])
+      self.assertFalse(
+        cid in {"a1_asr_abuela", "a1_asr_mama"} or cid.startswith("a1_mama_asr_"),
+        f"{r['id']} must not use ASR failure clip {cid}",
+      )
       clip = clips[cid]
       self.assertEqual(clip["metadata"].get("wave"), 1, f"{r['id']} clip {cid} not wave 1")
       self.assertTrue(bool(clip.get("recordedVoice")), f"{r['id']} clip {cid} missing recordedVoice")
@@ -2312,6 +2316,24 @@ class SpanishTownPackTest(unittest.TestCase):
       mp3_path = PACK_DIR / clip["path"]
       self.assertTrue(mp3_path.is_file(), f"{r['id']} missing audio file {mp3_path}")
       self.assertIsNone(banned_pet_rx.search(r["template"]), f"Banned pet name in {r['id']}: {r['template']!r}")
+
+    rules_by_id = {r["id"]: r for r in self.rules}
+    expected_porch_rule_clips = {
+      "rule_quest_fh_front_call_abuela_knock_unheard": ("a1_abuela_context_02", "¡Qué rico huele la comida!"),
+      "rule_quest_fh_front_mama_juice_prank_catch_reclaim": ("a1_mama_ask_juice_v2", "¿Me das el jugo?"),
+      "rule_quest_fh_front_mama_juice_prank_spots_moustache": ("a1_mama_repeat_tap_01", "¡Te gustó mucho!"),
+      "rule_quest_fh_front_shutter_prank_first_slam_abuela": ("a1_abuela_poke_01", "¡Hola! Aquí estoy cocinando."),
+      "rule_quest_fh_front_shutter_prank_first_slam_mama": ("a1_mama_poke_11", "¿Qué pasó?"),
+      "rule_quest_fh_front_idle_beckon": ("a1_mama_come_12", "Por aquí, ven."),
+    }
+    for rule_id, (exp_clip, exp_template) in expected_porch_rule_clips.items():
+      self.assertIn(rule_id, rules_by_id, f"Missing rule {rule_id}")
+      rule = rules_by_id[rule_id]
+      self.assertEqual(rule.get("clipId"), exp_clip, rule_id)
+      self.assertEqual(rule.get("template"), exp_template, rule_id)
+
+    self.assertEqual(rules_by_id["rule_a1_mama_intro_table_v1"]["template"], "¡Mira! La mesa.")
+    self.assertEqual(rules_by_id["rule_a1_mama_intro_table_v2"]["template"], "Aquí está la mesa.")
 
     expected_porch_words = {
       "verb_knock", "item_house", "item_door", "item_grandmother", "item_grandparent",
@@ -2398,10 +2420,22 @@ class SpanishTownPackTest(unittest.TestCase):
 
     self.assertEqual(self.items_by_id["item_grandmother"]["meaning"], "grandmother")
     self.assertNotIn("abuela", self.items_by_id["item_grandparent"].get("synonyms", []))
-    front_tas = {ta["id"] for ta in self.rooms["family_house_front"]["touchAreas"]}
-    self.assertNotIn("ta_fh_front_grandparent", front_tas)
-    front_item_ids = {ta["itemId"] for ta in self.rooms["family_house_front"]["touchAreas"]}
+    front_room = self.rooms["family_house_front"]
+    front_tas_by_id = {ta["id"]: ta for ta in front_room["touchAreas"]}
+    self.assertNotIn("ta_fh_front_grandparent", front_tas_by_id)
+    front_item_ids = {ta["itemId"] for ta in front_room["touchAreas"]}
     self.assertNotIn("item_grandparent", front_item_ids)
+    for chair_ta_id in ("ta_fh_front_chair", "ta_fh_front_chair_2"):
+      self.assertIn(chair_ta_id, front_tas_by_id, f"Missing {chair_ta_id} in family_house_front")
+      self.assertEqual(front_tas_by_id[chair_ta_id]["itemId"], "item_chair", chair_ta_id)
+
+    front_poly = front_room["walkablePolygon"]
+    self.assertGreaterEqual(min(pt["y"] for pt in front_poly), 203)
+    self.assertGreaterEqual(min(pt["x"] for pt in front_poly), 36)
+    self.assertLessEqual(max(pt["x"] for pt in front_poly), 180)
+    self.assertFalse(_point_in_polygon(40, 360, front_poly))
+    self.assertFalse(_point_in_polygon(176, 360, front_poly))
+    self.assertTrue(_point_in_polygon(108, 362, front_poly))
     abuela = next((n for n in self.npcs if n["id"] == "abuela"), None)
     self.assertIsNotNone(abuela)
     self.assertEqual(abuela["level"], "a1")
