@@ -34,7 +34,8 @@ class PalabrasStore
         TownProgressStore,
         LevelProgressStore,
         CheckProgressStore,
-        AddedWordsProgressStore {
+        AddedWordsProgressStore,
+        WordKeyMergeStore {
   /// Loads what is under [storageKey] in [kv] (palabras.js lines 17 to 19), as the old file
   /// does when it starts. [clock] is the old `now()`: `Date.now()` and the `__PAL_NOW` hook.
   ///
@@ -587,6 +588,13 @@ class PalabrasStore
 
   @override
   WordRecord? word(String w) => _wordRecords.word(w);
+
+  @override
+  bool mergeWordKey(String from, String into) {
+    if (!_wordRecords.mergeWordKey(from, into)) return false;
+    _save();
+    return true;
+  }
 
   @override
   StoryRecord? story(String id) {

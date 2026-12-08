@@ -11,6 +11,7 @@ import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/platform.dart';
+import 'package:app/src/progress_backup.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/shell_names.dart';
@@ -96,6 +97,9 @@ class _Loaded {
 
 /// The app on [platform], for the address switches [switches]. [initialLocation]: the address to open when the platform
 /// gives none (tests; on the web the page's own address is used).
+///
+/// It holds one run of the whole app at a time. Restoring a backup or starting over ends the run and begins another, a
+/// cold start: new stores read from storage, a new router, a new Town, and the Town as the first address.
 class CoquiApp extends StatefulWidget {
   const CoquiApp({
     super.key,
@@ -113,6 +117,50 @@ class CoquiApp extends StatefulWidget {
 }
 
 class _CoquiAppState extends State<CoquiApp> {
+  // counts the cold starts; the run is keyed by it
+  int _run = 0;
+
+  void _restart() {
+    if (mounted) setState(() => _run++);
+  }
+
+  @override
+  Widget build(BuildContext context) => _CoquiRun(
+    key: ValueKey(_run),
+    platform: widget.platform,
+    switches: widget.switches,
+    initialLocation: _run == 0 ? widget.initialLocation : townPath,
+    restarted: _run > 0,
+    restart: _restart,
+  );
+}
+
+/// One run of the app: its stores, router and Town, from the storage opening to the app's end or its restart.
+class _CoquiRun extends StatefulWidget {
+  const _CoquiRun({
+    super.key,
+    required this.platform,
+    required this.switches,
+    required this.initialLocation,
+    required this.restarted,
+    required this.restart,
+  });
+
+  final AppPlatform platform;
+  final AppSwitches switches;
+  final String? initialLocation;
+
+  /// This run began as a restart: it opens on the Town.
+  final bool restarted;
+
+  /// Ends this run and begins another.
+  final VoidCallback restart;
+
+  @override
+  State<_CoquiRun> createState() => _CoquiRunState();
+}
+
+class _CoquiRunState extends State<_CoquiRun> {
   /// Mulberry32, seeded once from the clock at the start.
   late final Rng _rng = Mulberry32(widget.platform.clock.nowMs());
   late final ShellNavigator _nav = ShellNavigator(
@@ -137,6 +185,9 @@ class _CoquiAppState extends State<CoquiApp> {
   CallSession? _call;
   Future<CallSession>? _callFuture;
   ClipPlayer? _activeTownClips;
+  AppTownEngine? _activeTownEngine;
+  // null where the progress space or the book store cannot list what they hold: Yo then hides its backup rows
+  AppProgressBackup? _backup;
   _Loaded? _loaded;
   Services? _services;
   List<FeatureModule>? _modules;
@@ -190,6 +241,9 @@ class _CoquiAppState extends State<CoquiApp> {
       ],
     );
     _nav.router = _router;
+    if (widget.restarted) {
+      _townInPlaceAfterFrame((uri) => uri.path != townPath);
+    }
     unawaited(_bootShell());
   }
 
@@ -211,6 +265,7 @@ class _CoquiAppState extends State<CoquiApp> {
       _storesChanges ??= stores.changes.listen(_onProgressChanged);
       _names = await _namesRead;
       _openStorage = storage;
+      _backup ??= _makeBackup(storage);
       return (storage: storage, stores: stores);
     }();
     _storageAndStores = future;
@@ -221,6 +276,43 @@ class _CoquiAppState extends State<CoquiApp> {
       _storage = null;
       rethrow;
     }
+  }
+
+  AppProgressBackup? _makeBackup(AppStorage storage) {
+    final keys = storage.progress;
+    final books = widget.platform.bookFiles;
+    if (books == null ||
+        !keys.supportsKeyListing ||
+        keys is! DeletableKeyValueStore ||
+        !books.supportsBookIdListing) {
+      return null;
+    }
+    return AppProgressBackup(
+      keys: keys,
+      books: books,
+      build: widget.platform.info.build,
+      clock: widget.platform.clock,
+      flush: _flushAll,
+      onRestored: _restart,
+      onErased: _restart,
+    );
+  }
+
+  // Everything that holds a write back: the language's store, the parts' store, the Town's save queue.
+  Future<void> _flushAll() async {
+    if (_boot.value == _Start.ready) _stores?.forLanguage(_language).flush();
+    _loaded?.progress.flush();
+    await _activeTownEngine?.flushWrites();
+  }
+
+  // A cold start: the browser's history is back on the Town, then, after the frame, the whole run begins again.
+  void _restart() {
+    _nav.go(homeRoute);
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) widget.restart();
+      })
+      ..ensureVisualUpdate();
   }
 
   // What the shell needs before it can show: the storage and the names.
@@ -300,6 +392,8 @@ class _CoquiAppState extends State<CoquiApp> {
       reduceMotion: still,
       entitlements: p.entitlements,
       dictionary: p.dictionary,
+      progressBackup: _backup,
+      backupFileSaver: p.backupFileSaver,
     );
   }
 
@@ -333,15 +427,21 @@ class _CoquiAppState extends State<CoquiApp> {
     }
   }
 
+  void _onActiveTownEngineChanged(AppTownEngine? engine) =>
+      _activeTownEngine = engine;
+
   // `/town?pack=fr` has been applied: the address is `/town` again, in place.
-  void _dropPackQuery() {
+  void _dropPackQuery() => _townInPlaceAfterFrame(
+    (uri) => uri.path == townPath && uri.queryParameters.containsKey('pack'),
+  );
+
+  // After the frame, when [needed] says of the current address that it must change: the address is `/town`, in place
+  // (no new history step).
+  void _townInPlaceAfterFrame(bool Function(Uri uri) needed) {
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
         if (!mounted) return;
-        final uri = _router.routeInformationProvider.value.uri;
-        if (uri.path != townPath || !uri.queryParameters.containsKey('pack')) {
-          return;
-        }
+        if (!needed(_router.routeInformationProvider.value.uri)) return;
         final ctx = _router.routerDelegate.navigatorKey.currentContext;
         if (ctx == null) {
           _router.go(townPath);
@@ -564,6 +664,8 @@ class _CoquiAppState extends State<CoquiApp> {
       openExternalUrl: p.openExternalUrl,
       progressStores: _stores,
       availableCourses: _courses(l.course),
+      progressBackup: _backup,
+      backupFileSaver: p.backupFileSaver,
     );
     final modules = coquiModules(
       bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
@@ -624,7 +726,7 @@ class _CoquiAppState extends State<CoquiApp> {
 class _Screens extends StatefulWidget {
   const _Screens({required this.app, required this.address});
 
-  final _CoquiAppState app;
+  final _CoquiRunState app;
   final Uri address;
 
   @override
@@ -658,13 +760,13 @@ class _ScreensState extends State<_Screens>
     _listen(widget.app);
   }
 
-  void _listen(_CoquiAppState app) {
+  void _listen(_CoquiRunState app) {
     app._boot.addListener(_onBootChanged);
     app._start.addListener(_onStartChanged);
     app._languageChanges.addListener(_redraw);
   }
 
-  void _unlisten(_CoquiAppState app) {
+  void _unlisten(_CoquiRunState app) {
     app._boot.removeListener(_onBootChanged);
     app._start.removeListener(_onStartChanged);
     app._languageChanges.removeListener(_redraw);
@@ -841,6 +943,7 @@ class _ScreensState extends State<_Screens>
           : null,
       onPackRequestApplied: app._dropPackQuery,
       onActiveClipsChanged: app._onActiveTownClipsChanged,
+      onActiveEngineChanged: app._onActiveTownEngineChanged,
       onRoomModeChanged: _onTownRoomModeChanged,
     );
   }

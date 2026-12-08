@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart'
-    show BookFileStore, BookStorageFullException;
+    show BookFileStore, BookStorageFullException, ListableBookFileStore;
 import 'package:coqui_platform/src/books/book_ids.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
@@ -29,7 +29,7 @@ Future<Directory> defaultBookDirectory({
 /// The [BookFileStore] of a phone build: one app-private file per book in
 /// the books folder. A write goes to a temporary file first and is renamed
 /// over the book, so a failed write leaves the earlier body as it was.
-class IoBookFileStore implements BookFileStore {
+class IoBookFileStore implements BookFileStore, ListableBookFileStore {
   /// A store over the folder [root], known now.
   IoBookFileStore(Directory root) : this.resolving(() async => root);
 
@@ -91,5 +91,20 @@ class IoBookFileStore implements BookFileStore {
       if (e.osError?.errorCode == _enoent) return;
       rethrow;
     }
+  }
+
+  @override
+  Future<List<String>> bookIds() async {
+    final root = await _folder();
+    if (!await root.exists()) return [];
+    final ids = <String>[];
+    await for (final entry in root.list(followLinks: false)) {
+      if (entry is! File) continue;
+      final id = bookIdFromFileName(
+        entry.path.split(Platform.pathSeparator).last,
+      );
+      if (id != null) ids.add(id);
+    }
+    return ids;
   }
 }

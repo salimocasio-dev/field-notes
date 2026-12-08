@@ -284,4 +284,38 @@ void main() {
       expect(lookups, 0);
     });
   });
+
+  group('bookIds', () {
+    test('empty for a missing folder', () async {
+      final gone = IoBookFileStore(Directory('${root.path}/not/there'));
+      expect(await gone.bookIds(), isEmpty);
+    });
+
+    test('lists every written id, and drops a deleted one', () async {
+      const ids = ['a', 'canción-niño', '📚', '../escape'];
+      for (final id in ids) {
+        await store.writeBook(id, 'x');
+      }
+      expect(await store.bookIds(), unorderedEquals(ids));
+      await store.deleteBook('a');
+      expect(await store.bookIds(), unorderedEquals(ids.skip(1)));
+    });
+
+    test('ignores a stray temp file and a foreign file', () async {
+      await store.writeBook('a', 'x');
+      File('${root.path}/${bookFileName('b')}.123-4.tmp')
+          .writeAsStringSync('t');
+      File('${root.path}/notes.txt').writeAsStringSync('t');
+      File('${root.path}/ZZ.book').writeAsStringSync('t');
+      Directory('${root.path}/${bookFileName('c')}').createSync();
+      expect(await store.bookIds(), ['a']);
+    });
+
+    test('is a new list each call', () async {
+      await store.writeBook('a', 'x');
+      final first = await store.bookIds();
+      first.clear();
+      expect(await store.bookIds(), ['a']);
+    });
+  });
 }
