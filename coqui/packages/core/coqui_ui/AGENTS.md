@@ -10,8 +10,8 @@ Colours, type, shared widgets, the lesson frame, the widget that shows a pixel p
 
 ## May depend on
 
-- The plan's row: contracts, Flutter.
-  The plan's table says "Flutter only". The orchestrator changed it on Nov 19, 2026: page 12, section 3 needs the contracts, and contracts depends on nothing.
+- The plan's row: Flutter only.
+  The orchestrator made it "contracts, Flutter" on Nov 19, 2026 for page 12, section 3. It is "Flutter only" again: the Town inputs take plain values, so this package needs no contract type.
 - Coquí packages: none. `tool/check_boundaries.dart` fails a `coqui_*` or `feature_*` dependency or import here. Never `coqui_wiring`: it depends on this package.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK).
