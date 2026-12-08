@@ -92,6 +92,7 @@ String addressOf(AppRoute route) => switch (route) {
   AddWordRoute() => '/agregar',
   PlaceRoute(:final placeId) => '/lugar/$placeId',
   VideosRoute() => '/videos',
+  PlaylistRoute(:final playlistId) => '/playlist/$playlistId',
   VideoRoute(:final videoId, :final playlistId) =>
     playlistId == null
         ? '/video/$videoId'

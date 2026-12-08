@@ -14,3 +14,8 @@ Playlists now have their own detail screen (`PlaylistScreen`) between the Videos
 ## Order and branch
 
 - Story #963, branch `lane/feature_video/963`.
+
+## Status
+
+- `PlaylistRoute(String playlistId)` landed in `coqui_contracts` (story #1175, branch `contracts/1175`), with one conformance arm each in `app/`'s `addressOf` (`/playlist/<playlistId>`) and `isLessonRoute` (`false`).
+- Still open: the `lane:app` follow-up that parses `#/playlist/<id>` in `routeOf`, wires `navigator.dart`/`shell.dart` back-stack (`VideoRoute -> PlaylistRoute -> VideosRoute`) and its tests, and the `feature_video` change that answers `PlaylistRoute` and navigates to it.
