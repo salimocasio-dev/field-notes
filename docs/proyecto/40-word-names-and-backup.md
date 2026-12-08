@@ -159,7 +159,7 @@ The file is JSON:
   1. Keep the current keys and books in memory.
   2. Delete them, including the old `coqui.palabras.v1`.
   3. Write the file's keys, reading each one back, then its books.
-  4. If any write fails, write the kept copy back and say nothing changed.
+  4. If any write fails, delete every key and book already written from the file, then write the kept copy back and say nothing changed. A key or book the device did not have before must not survive a failed restore.
   5. The app rebuilds every store from storage, as at a cold start, and opens the Town.
 - **Start over** deletes every `coqui.` key (the old copy too) and every book. The app then rebuilds and opens the welcome. All languages go: it is "start over", not "forget Spanish".
 - **Versions.** `version` 1 is this format. A later app reads older versions and converts them. An older app refuses a newer file. Version 1 needs no migration, because it copies saved text as is. A file made before the Part 1 fix is cleaned by the next Town start.
@@ -211,7 +211,7 @@ Nothing moves. The backup reads what is there. The first backup made after the u
 
   And:
   - `null`, `{}`, a newer version and a damaged language file are refused, with nothing changed.
-  - A write that fails halfway leaves the old progress.
+  - A write that fails halfway, after the file added a key and a book this device did not have, leaves exactly the old progress: the added ones are gone too.
   - After start over and a restart, no Spanish comes back.
 - feature_profile (on the fakes): each button, cancel, each refusal message, the double confirm, and the rows hidden without the seam.
 
