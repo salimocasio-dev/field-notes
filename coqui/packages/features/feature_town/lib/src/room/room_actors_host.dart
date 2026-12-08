@@ -4,9 +4,13 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 
+/// Where the kid goes to use the surface tray that a tap opened.
+typedef RoomTrayOpening = ({String touchAreaId, String? standSpotId});
+
 void _noop() {}
 void _noopDoor(TownRoomDoorway d) {}
 void _noopReached(TownRoomDoorway d, {required bool react}) {}
+RoomTrayOpening? _noTray(RoomTapBound tap) => null;
 
 /// What the screen does for [RoomActorsController]. Everything that is not
 /// the kid's own walking stays on the screen side of this line.
@@ -31,6 +35,7 @@ final class RoomActorsHost {
     this.onDoorwayActivated = _noop,
     this.onScriptDoorReached = _noopReached,
     this.onEnterDoorway = _noopDoor,
+    this.openTrayFor = _noTray,
   });
 
   static bool _never(String id) => false;
@@ -74,4 +79,8 @@ final class RoomActorsHost {
   final void Function(TownRoomDoorway door, {required bool react})
   onScriptDoorReached;
   final void Function(TownRoomDoorway door) onEnterDoorway;
+
+  /// A tap on a script target: opens the surface tray when the tap should and
+  /// says where the kid walks (then nothing else happens); null otherwise.
+  final RoomTrayOpening? Function(RoomTapBound tap) openTrayFor;
 }

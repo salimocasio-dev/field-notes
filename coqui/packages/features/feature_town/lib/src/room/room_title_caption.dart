@@ -2,31 +2,49 @@ import 'dart:async';
 
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
+import 'package:feature_town/src/room/room_session.dart';
 
-/// The room's title plate and the caption: whether each shows, and when it
-/// fades away.
+/// The room's title plate and the caption card: whether each shows, and when
+/// the card folds into its replay chip and the chip goes away.
+///
+/// A line that asks the learner to do something stays open until a call on the
+/// script changes the room or the learner taps the stage. Any other line folds
+/// by itself after [TownMotion.captionHold]. The chip then stays for
+/// [TownMotion.captionChipDisplay]. The times are the same with reduced motion.
 final class RoomTitleCaption {
-  RoomTitleCaption(this.host);
+  RoomTitleCaption(this.host, this.session);
 
   final RoomScreenHost host;
+  final RoomSession session;
 
   String? roomTitleText;
   bool roomTitleVisible = false;
   bool roomTitleMounted = false;
   Timer? _roomTitleTimer;
 
+  /// The card is open.
   bool captionVisible = true;
-  bool captionMounted = true;
-  Timer? _captionFadeTimer;
 
-  /// Stops both pending fades.
+  /// The card or its chip is on screen. With [captionVisible] false it is the
+  /// chip.
+  bool captionMounted = true;
+  Timer? _foldTimer;
+  Timer? _chipTimer;
+  bool _frozen = false;
+  int _lineSerial = 0;
+
+  /// Raised each time a line opens the card.
+  int get lineSerial => _lineSerial;
+
+  /// Stops all pending changes.
   void cancelTimers() {
     _roomTitleTimer?.cancel();
-    _captionFadeTimer?.cancel();
+    _foldTimer?.cancel();
+    _chipTimer?.cancel();
   }
 
-  /// Keeps the caption from hiding on its own.
-  void cancelCaptionFade() => _captionFadeTimer?.cancel();
+  /// Keeps the caption from folding on its own.
+  void cancelCaptionFade() => _foldTimer?.cancel();
 
   void showRoomTitle(String title) {
     _roomTitleTimer?.cancel();
@@ -45,35 +63,90 @@ final class RoomTitleCaption {
     });
   }
 
+  /// Whether the line on screen waits for the learner: it asks for an action,
+  /// or a prompt is open.
+  bool get holdsOpen =>
+      session.captionAsksForAction || host.effectiveActivePrompt != null;
+
+  /// Opens the card for a line that has just begun.
   void showCaption({bool scheduleFadeNow = false}) {
-    _captionFadeTimer?.cancel();
+    _foldTimer?.cancel();
+    _chipTimer?.cancel();
+    _lineSerial++;
     captionVisible = true;
     captionMounted = true;
-    if (scheduleFadeNow) {
-      scheduleCaptionAutoFade();
-    }
+    scheduleCaptionAutoFade();
   }
 
+  /// Starts the wait before the card folds. Nothing starts for a line that
+  /// holds the card open or while a word bubble is open.
   void scheduleCaptionAutoFade() {
-    _captionFadeTimer?.cancel();
-    _captionFadeTimer = Timer(TownMotion.captionAutoFadeDelay, () {
+    _foldTimer?.cancel();
+    if (_frozen || holdsOpen || !captionVisible) return;
+    _foldTimer = Timer(TownMotion.captionHold(_wordCount()), _fold);
+  }
+
+  /// The learner opened a word bubble: the card stays until it closes.
+  void freezeFold() {
+    _frozen = true;
+    _foldTimer?.cancel();
+  }
+
+  /// The word bubble closed: the card gets a little longer.
+  void resumeFold() {
+    if (!_frozen) return;
+    _frozen = false;
+    _foldTimer?.cancel();
+    if (!captionVisible || holdsOpen) return;
+    _foldTimer = Timer(TownMotion.captionResumeExtra, _fold);
+  }
+
+  /// A call on the room's script changed it: the line the call began from
+  /// folds, unless a newer line has opened since.
+  void noteStateChange(int serialBefore) {
+    if (_lineSerial == serialBefore) _foldHeld();
+  }
+
+  /// The learner tapped the stage: an open line that waited folds.
+  void noteStageTap() => _foldHeld();
+
+  /// The chip was tapped: the card opens again.
+  void reopen() {
+    if (!captionMounted) return;
+    _chipTimer?.cancel();
+    host.update(() => captionVisible = true);
+    scheduleCaptionAutoFade();
+  }
+
+  void _foldHeld() {
+    if (captionVisible && captionMounted && holdsOpen) _fold();
+  }
+
+  void _fold() {
+    if (!host.mounted || !captionVisible) return;
+    _foldTimer?.cancel();
+    host.update(() => captionVisible = false);
+    _chipTimer?.cancel();
+    _chipTimer = Timer(TownMotion.captionChipDisplay, () {
       if (!host.mounted) return;
-      host.update(() {
-        captionVisible = false;
-        if (host.services.reduceMotion) {
-          captionMounted = false;
-        }
-      });
+      host.update(() => captionMounted = false);
     });
+  }
+
+  int _wordCount() {
+    final text =
+        session.speechFeedbackText ??
+        host.effectiveActivePrompt?.text ??
+        session.dialogueText ??
+        session.companionPokeText ??
+        session.freeTapLabel ??
+        session.lockedInteractionHint ??
+        '';
+    return text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
   }
 
   void handleRoomTitleFadeEnd() {
     if (!host.mounted || roomTitleVisible) return;
     host.update(() => roomTitleMounted = false);
-  }
-
-  void handleCaptionFadeEnd() {
-    if (!host.mounted || captionVisible) return;
-    host.update(() => captionMounted = false);
   }
 }

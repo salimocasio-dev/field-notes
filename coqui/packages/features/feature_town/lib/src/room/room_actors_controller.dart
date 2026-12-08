@@ -301,6 +301,26 @@ class RoomActorsController {
       case final RoomTapBound bound:
         _forgetDoorwayWalk();
         facePropKey = bound.touchAreaId;
+        final tray = host.openTrayFor(bound);
+        if (tray != null) {
+          // The tray is on screen at once and the kid goes to its surface.
+          facePropKey = tray.touchAreaId;
+          final traySpot = tray.standSpotId == null
+              ? null
+              : host.spotById(tray.standSpotId!);
+          TownTouchArea? surface;
+          for (final a in bundle.layout.touchAreas) {
+            if (a.id == tray.touchAreaId) surface = a;
+          }
+          movePlayerTo(
+            traySpot ??
+                (surface != null
+                    ? bundle.standSpotForTouchArea(surface, from: playerPos)
+                    : bound.floorPoint),
+            bundle,
+          );
+          return;
+        }
         final spotId = bound.target.standSpotId;
         final spot = spotId == null ? null : host.spotById(spotId);
         final area = bound.area;

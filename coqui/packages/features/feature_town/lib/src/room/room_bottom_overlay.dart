@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/room/room_controls_layer.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -113,6 +114,10 @@ final class RoomBottomOverlay {
     final hasBottomOverlay =
         itemsDrawerOpen ||
         holdingItem ||
+        RoomSubtitleLayer.showsQuietDock(
+          quietMode: quietMode,
+          prompt: prompt,
+        ) ||
         TownSubtitleBar.willRenderContent(
           learnerLevel: snapshot.learnerLevel,
           quietMode: quietMode,

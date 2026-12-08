@@ -73,6 +73,9 @@ final class RoomVoiceLines {
     String? fallbackText,
     String? speakerId,
   }) {
+    session
+      ..captionAsksForAction = false
+      ..captionTargetWordIds = const <String>{};
     unawaited(
       audio.say([
         RoomBeat(
@@ -110,6 +113,11 @@ final class RoomVoiceLines {
       session.speechFeedbackText = null;
       session.lockedInteractionHint = null;
       session.lastDialogueSpeakerId = line.speakerId;
+      session.captionAsksForAction = line.asksForAction;
+      session.captionTargetWordIds = {
+        ...line.provesWordIds,
+        if (line.wordId != null) line.wordId!,
+      };
       final spokenText = line.text;
       if (spokenText != null && spokenText.isNotEmpty) {
         if (line.speakerId == host.activeCompanionId) {

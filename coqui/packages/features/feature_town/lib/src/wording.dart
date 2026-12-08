@@ -255,6 +255,15 @@ abstract final class TownWording {
   /// The picture on a quest card that makes Mamá point at the thing.
   static String questPictureSemantic(String name) => 'Show $name';
 
+  /// The caption card's replay button and the chip it folds into.
+  static const String replayLineSemantic = 'Play the line again';
+
+  /// The replay button on a word's meaning bubble.
+  static const String wordBubbleReplaySemantic = 'Play the word again';
+
+  /// What a screen reader calls the surface tray.
+  static const String surfaceTraySemantic = 'Things on the table';
+
   // Room-play held action pill
   static const String drinkActionButton = 'Drink';
   static const String drinkActionSemantic = 'Drink';
