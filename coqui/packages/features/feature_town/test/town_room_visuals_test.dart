@@ -498,7 +498,7 @@ void main() {
           final basePack = FakeTownPack();
           final baseColmado = basePack.rooms['colmado_interior']!;
           final multiSpotRoom = TownRoomLayout(
-            id: baseColmado.id,
+            id: 'test_2d_colmado',
             buildingId: baseColmado.buildingId,
             level: baseColmado.level,
             sizeW: baseColmado.sizeW,
@@ -516,7 +516,7 @@ void main() {
             dynamicOverlays: baseColmado.dynamicOverlays,
           );
           final pack = FakeTownPack(
-            rooms: {...basePack.rooms, 'colmado_interior': multiSpotRoom},
+            rooms: {...basePack.rooms, 'test_2d_colmado': multiSpotRoom},
             npcs: {
               'don_rafa': TownNpc(
                 id: 'don_rafa',
@@ -543,7 +543,7 @@ void main() {
           final snapshot = copyTownSnapshot(
             FakeTownEngine.defaultSnapshot(),
             currentBuildingId: 'colmado',
-            currentRoomId: 'colmado_interior',
+            currentRoomId: 'test_2d_colmado',
           );
           final hitRects = bundle.renderFrame(
             engine: PpEngine(
@@ -625,16 +625,32 @@ void main() {
               ),
             },
           );
+          final fallbackLayout = TownRoomLayout(
+            id: 'test_2d_colmado',
+            buildingId: baseColmado.buildingId,
+            level: baseColmado.level,
+            sizeW: baseColmado.sizeW,
+            sizeH: baseColmado.sizeH,
+            spots: baseColmado.spots,
+            touchAreas: baseColmado.touchAreas,
+            signAnchors: baseColmado.signAnchors,
+            walkablePolygon: baseColmado.walkablePolygon,
+            dynamicOverlays: baseColmado.dynamicOverlays,
+          );
           final fallbackBundle = TownRoomVisualBundle.build(
-            layout: baseColmado,
+            layout: fallbackLayout,
             pack: fallbackPack,
             isHomeBuilding: false,
           );
           final fallbackRects = fallbackBundle.renderFrame(
-            engine: PpEngine(w: baseColmado.sizeW, h: baseColmado.sizeH, s: 26),
-            display: Uint32List(baseColmado.sizeW * baseColmado.sizeH),
-            frame: StoryFrame(baseColmado.sizeW, baseColmado.sizeH, 1),
-            cam: [0, 0, baseColmado.sizeW, baseColmado.sizeH],
+            engine: PpEngine(
+              w: fallbackLayout.sizeW,
+              h: fallbackLayout.sizeH,
+              s: 26,
+            ),
+            display: Uint32List(fallbackLayout.sizeW * fallbackLayout.sizeH),
+            frame: StoryFrame(fallbackLayout.sizeW, fallbackLayout.sizeH, 1),
+            cam: [0, 0, fallbackLayout.sizeW, fallbackLayout.sizeH],
             snapshot: snapshot,
             pack: fallbackPack,
             isHomeBuilding: false,
@@ -834,6 +850,10 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        if (state.currentVisualBundle!.is3dRoom) {
+          state.setCameraZoom(1);
+          await tester.pump();
+        }
         final startPos = state.playerPosition;
 
         // Tap 'pan' touch area (x: 36, y: 180, w: 32, h: 24 -> target (52, 204)).

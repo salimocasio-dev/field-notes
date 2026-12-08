@@ -50,8 +50,31 @@ void main() {
       );
     }
 
+    TownRoomLayout as2dLayout(TownRoomLayout src, String id) => TownRoomLayout(
+      id: id,
+      buildingId: src.buildingId,
+      level: src.level,
+      sizeW: src.sizeW,
+      sizeH: src.sizeH,
+      spots: src.spots,
+      touchAreas: src.touchAreas,
+      signAnchors: src.signAnchors,
+      walkablePolygon: src.walkablePolygon,
+      dynamicOverlays: src.dynamicOverlays,
+      doorways: src.doorways,
+    );
+
     porch = build('family_house_front', home: true);
-    colmado = build('colmado_interior', home: false);
+    final colmado2d = as2dLayout(
+      content.rooms['colmado_interior']!,
+      'test_2d_colmado',
+    );
+    colmado = TownRoomVisualBundle.build(
+      layout: colmado2d,
+      pack: content.castPack(colmado2d, const ['mama']),
+      isHomeBuilding: false,
+      worldSprites: world,
+    );
   });
 
   RoomTap classify(
@@ -259,7 +282,10 @@ void main() {
   });
 
   group('2D rooms', () {
-    test('the colmado is a 2D room', () => expect(colmado.is3dRoom, isFalse));
+    test(
+      'synthetic 2D room is not 3D',
+      () => expect(colmado.is3dRoom, isFalse),
+    );
 
     test(
       'priority: listening, person, doorway, prop, box, home item, floor',
@@ -302,9 +328,23 @@ void main() {
     });
 
     test('a placed home item outside the touch areas, else the floor', () {
-      final base = content.castPack(content.rooms['home_living']!, const []);
+      final srcHome = content.rooms['home_living']!;
+      final home2d = TownRoomLayout(
+        id: 'test_2d_home_living',
+        buildingId: srcHome.buildingId,
+        level: srcHome.level,
+        sizeW: srcHome.sizeW,
+        sizeH: srcHome.sizeH,
+        spots: srcHome.spots,
+        touchAreas: srcHome.touchAreas,
+        signAnchors: srcHome.signAnchors,
+        walkablePolygon: srcHome.walkablePolygon,
+        dynamicOverlays: srcHome.dynamicOverlays,
+        doorways: srcHome.doorways,
+      );
+      final base = content.castPack(home2d, const []);
       final home = TownRoomVisualBundle.build(
-        layout: content.rooms['home_living']!,
+        layout: home2d,
         pack: FakeTownPack(
           layout: base.layout,
           items: {

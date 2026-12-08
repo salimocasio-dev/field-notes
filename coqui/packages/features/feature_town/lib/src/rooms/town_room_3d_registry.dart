@@ -1,7 +1,12 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
+import 'package:feature_town/src/rooms/specs/colmado_interior.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
+import 'package:feature_town/src/rooms/specs/home_doorstep.dart';
+import 'package:feature_town/src/rooms/specs/home_kitchen.dart';
+import 'package:feature_town/src/rooms/specs/home_living.dart';
+import 'package:feature_town/src/rooms/specs/plaza_square.dart';
 import 'package:feature_town/src/rooms/town_bathroom_3d.dart';
 import 'package:feature_town/src/rooms/town_bedroom_3d.dart';
 import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
@@ -50,6 +55,36 @@ Town3dRoomScene? createTown3dRoomScene(
       );
     case 'family_house_bathroom':
       return TownBathroom3dScene(
+        pointPack: pointPack,
+        angledPropPack: angledPropPack,
+      );
+    case 'colmado_interior':
+      return Town3dSpecRoomScene(
+        spec: colmadoInterior3dSpec(layout: layout),
+        pointPack: pointPack,
+        angledPropPack: angledPropPack,
+      );
+    case 'plaza_square':
+      return Town3dSpecRoomScene(
+        spec: plazaSquare3dSpec,
+        pointPack: pointPack,
+        angledPropPack: angledPropPack,
+      );
+    case 'home_living':
+      return Town3dSpecRoomScene(
+        spec: homeLiving3dSpec(layout: layout),
+        pointPack: pointPack,
+        angledPropPack: angledPropPack,
+      );
+    case 'home_kitchen':
+      return Town3dSpecRoomScene(
+        spec: homeKitchen3dSpec,
+        pointPack: pointPack,
+        angledPropPack: angledPropPack,
+      );
+    case 'home_doorstep':
+      return Town3dSpecRoomScene(
+        spec: homeDoorstep3dSpec,
         pointPack: pointPack,
         angledPropPack: angledPropPack,
       );

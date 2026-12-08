@@ -74,9 +74,13 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        if (state.currentVisualBundle!.is3dRoom) {
+          state.setCameraZoom(1);
+          await tester.pump();
+        }
         final beforeTapPixels = Uint32List.fromList(state.currentPixels);
 
-        // Tap 'pan' touch area (x: 36, y: 180, w: 32, h: 24 -> center 52, 192).
+        // Tap 'pan' touch area.
         await tapScenePixel(tester, 52, 192, area: 'colmado_pan');
 
         expect(
@@ -123,7 +127,15 @@ void main() {
         );
         await tester.pump();
 
-        // Pixel tap on Don Rafa's clerk spot (108, 168 -> center 108, 140).
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        if (state.currentVisualBundle!.is3dRoom) {
+          state.setCameraZoom(1);
+          await tester.pump();
+        }
+
+        // Pixel tap on Don Rafa's clerk spot.
         await tapScenePixel(tester, 108, 140, npc: 'don_rafa');
         expect(engine.commands.last, const TapPerson('don_rafa'));
         expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
