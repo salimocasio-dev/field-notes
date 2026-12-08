@@ -102,6 +102,7 @@ final class TownEngineState {
   int newWordsMetToday = 0;
   int newWordsMetYesterday = 0;
   int bingeSurplus = 0;
+  String? streakRecordedDayUtc;
   bool quietMode;
   String? lifeStage;
   bool? movedOutFlag;
@@ -137,6 +138,21 @@ final class TownEngineState {
   bool get bingeImmunityActive =>
       newWordsMetYesterday >= bingeNewWordThreshold(normalDailyNeedTarget) ||
       bingeSurplus > 0;
+
+  /// Whether today's Town needs are met: at least one need cleared or new word
+  /// met today, and no active need remaining in the Town.
+  bool get dailyNeedsMet =>
+      (needsClearedToday >= 1 || newWordsMetToday >= 1) &&
+      !hasActiveNeedForArea(null);
+
+  /// Records today as a streak day in [progress] when [dailyNeedsMet] is true,
+  /// at most once per Town day (`lastRealDayUtc`).
+  void recordStreakDayIfMet() {
+    if (streakRecordedDayUtc == lastRealDayUtc) return;
+    if (!dailyNeedsMet) return;
+    streakRecordedDayUtc = lastRealDayUtc;
+    progress.recordStreakDay();
+  }
 
   bool get movedOut => movedOutFlag ?? (lifeStage == a1.kTownLifeStageAdult);
 
@@ -369,33 +385,40 @@ final class TownEngineState {
   }
 
   bool hasActiveNeedForArea(NeedArea? area) {
-    if (area != null) {
-      if (suppressedNeedAreas.contains(area)) return false;
-      final atMs = clock.nowMs();
-      final earDue = progress.due(Skill.ear, at: atMs).toSet();
-      final mouthDue = progress.due(Skill.mouth, at: atMs).toSet();
-      final readDue = progress is TownProgressStore
-          ? progress.due(Skill.read, at: atMs).toSet()
-          : const <String>{};
-      for (final item in pack.items.values) {
-        if (!item.isCore || item.area != area) continue;
-        if (!unlocks.isItemMet(progress, item)) continue;
-        final keys = unlocks.itemWordKeys(item);
-        if (keys.any((k) => earDue.contains(k) || readDue.contains(k))) {
-          return true;
-        }
-        if (keys.any(mouthDue.contains) &&
-            unlocks.isItemEligibleForSpeaking(
-              progress,
-              item,
-              receptiveFirstMinPasses: economyConfig.receptiveFirstMinPasses,
-            )) {
-          return true;
-        }
+    if (area != null && suppressedNeedAreas.contains(area)) return false;
+    final atMs = clock.nowMs();
+    final earList = progress.due(Skill.ear, at: atMs);
+    final mouthList = progress.due(Skill.mouth, at: atMs);
+    final readList = progress is TownProgressStore
+        ? progress.due(Skill.read, at: atMs)
+        : const <String>[];
+    if (earList.isEmpty && mouthList.isEmpty && readList.isEmpty) return false;
+    final earDue = earList.toSet();
+    final mouthDue = mouthList.toSet();
+    final readDue = readList.isEmpty ? const <String>{} : readList.toSet();
+    for (final item in pack.items.values) {
+      final itemArea = item.area;
+      if (!item.isCore || itemArea == null) continue;
+      if (area != null) {
+        if (itemArea != area) continue;
+      } else if (suppressedNeedAreas.contains(itemArea)) {
+        continue;
       }
-      return false;
+      if (!unlocks.isItemMet(progress, item)) continue;
+      final keys = unlocks.itemWordKeys(item);
+      if (keys.any((k) => earDue.contains(k) || readDue.contains(k))) {
+        return true;
+      }
+      if (keys.any(mouthDue.contains) &&
+          unlocks.isItemEligibleForSpeaking(
+            progress,
+            item,
+            receptiveFirstMinPasses: economyConfig.receptiveFirstMinPasses,
+          )) {
+        return true;
+      }
     }
-    return inspectNeeds().hasAnyNeed;
+    return false;
   }
 
   void creditNeedClearedIfActive(NeedArea? area) {

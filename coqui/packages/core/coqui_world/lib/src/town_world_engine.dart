@@ -133,6 +133,11 @@ class TownWorldEngine implements TownEngine {
   int get needsClearedToday => _world.needsClearedToday;
   int get newWordsMetToday => _world.newWordsMetToday;
   bool get bingeImmunityActive => _world.bingeImmunityActive;
+
+  /// Whether today's Town needs are met (`inspectNeeds().hasAnyNeed == false`
+  /// and at least one need cleared or new word met today).
+  bool get dailyNeedsMet => _world.dailyNeedsMet;
+
   TownDailyState get dailyState => _world.dailyState;
 
   String? get lifeStage => _world.lifeStage;
@@ -332,6 +337,7 @@ class TownWorldEngine implements TownEngine {
     _navigation.syncClock(emit: true, deferSameTimestampRefresh: true);
     _world.ensureWordMet(wordId);
     _world.syncA1StageProgress();
+    _world.recordStreakDayIfMet();
     _world.refreshSnapshotAndEmit();
   }
 
@@ -376,6 +382,7 @@ class TownWorldEngine implements TownEngine {
     if (advanceTownClock) {
       _navigation.advanceStopClock();
     }
+    _world.recordStreakDayIfMet();
     _world.refreshSnapshotAndEmit(forceEmit: true);
     return TownInventoryChangedEvent(
       itemId: expenseId,
