@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -22,6 +23,7 @@ class _ToggleKeyValueStore implements KeyValueStore {
   final Map<String, String> values;
   bool dropWrites = false;
   bool throwOnWrite = false;
+  Completer<void>? writeGate;
   int writeCalls = 0;
 
   @override
@@ -30,6 +32,10 @@ class _ToggleKeyValueStore implements KeyValueStore {
   @override
   Future<void> write(String key, String value) async {
     writeCalls++;
+    final gate = writeGate;
+    if (gate != null && !gate.isCompleted) {
+      await gate.future;
+    }
     if (throwOnWrite) {
       throw StateError('simulated storage write failure');
     }
@@ -73,13 +79,17 @@ Future<void> _loadNocheFonts() async {
   }
 }
 
-TownSave _makeCreatedSave({String buildingId = 'family_house'}) => TownSave(
+TownSave _makeCreatedSave({
+  String buildingId = 'family_house',
+  String? roomId,
+  Map<String, Object?> extraWorldFlags = const {},
+}) => TownSave(
   townDay: 1,
   timeBlock: TownTimeBlock.morning,
   currentBuildingId: buildingId,
-  currentRoomId: buildingId == 'family_house'
-      ? 'family_living'
-      : 'grocery_aisles',
+  currentRoomId:
+      roomId ??
+      (buildingId == 'family_house' ? 'family_living' : 'grocery_aisles'),
   money: 20,
   slumpLevel: 0,
   appearance: CharacterAppearance(
@@ -89,10 +99,11 @@ TownSave _makeCreatedSave({String buildingId = 'family_house'}) => TownSave(
     hairColorId: 'black',
     accentColorId: 'coral',
   ),
-  worldFlags: const {
+  worldFlags: {
     'characterCreated': true,
     'lifeStage': 'a1_kid',
     'movedOut': false,
+    ...extraWorldFlags,
   },
   normalDailyNeedTarget: 3,
   lastRealDayUtc: '2026-11-19',
@@ -335,6 +346,72 @@ void main() {
         jsonDecode(store.read(AppTownEngine.saveKey)!) as Map<String, dynamic>,
       );
       expect(persisted.currentBuildingId, 'grocery_store');
+    });
+
+    test('async delayed store preserves pending external world flags across synchronous dispatch(TravelTo)', () async {
+      final initialSave = _makeCreatedSave(roomId: 'family_house_front');
+      final store = _ToggleKeyValueStore({
+        AppTownEngine.saveKey: jsonEncode(initialSave.toJson()),
+      });
+      final engine = makeEngine(store);
+      addTearDown(engine.dispose);
+
+      final gate = Completer<void>();
+      store.writeGate = gate;
+
+      final updatedJson = jsonEncode(
+        _makeCreatedSave(
+          roomId: 'family_house_front',
+          extraWorldFlags: const {'enteredLiving': true},
+        ).toJson(),
+      );
+
+      unawaited(engine.writeExternalSave(updatedJson));
+      engine.dispatch(
+        const TravelTo('family_house', roomId: 'family_house_living'),
+      );
+
+      gate.complete();
+      await engine.flushWrites();
+
+      expect(engine.saveFailed.value, isFalse);
+      final persisted = TownSave.fromJson(
+        jsonDecode(store.read(AppTownEngine.saveKey)!) as Map<String, dynamic>,
+      );
+      expect(persisted.currentRoomId, 'family_house_living');
+      expect(persisted.worldFlags['enteredLiving'], isTrue);
+    });
+
+    test('async delayed store preserves unreadable backup, external flags, and TravelTo room when town_save was unreadable', () async {
+      const brokenRaw = '  {corrupt town save :::  ';
+      final gate = Completer<void>();
+      final store = _ToggleKeyValueStore({AppTownEngine.saveKey: brokenRaw})
+        ..writeGate = gate;
+      final engine = makeEngine(store);
+      addTearDown(engine.dispose);
+
+      final updatedJson = jsonEncode(
+        _makeCreatedSave(
+          roomId: 'family_house_front',
+          extraWorldFlags: const {'enteredLiving': true},
+        ).toJson(),
+      );
+
+      unawaited(engine.writeExternalSave(updatedJson));
+      engine.dispatch(
+        const TravelTo('family_house', roomId: 'family_house_living'),
+      );
+
+      gate.complete();
+      await engine.flushWrites();
+
+      expect(engine.saveFailed.value, isFalse);
+      expect(store.read(AppTownEngine.unreadableSaveKey), brokenRaw);
+      final persisted = TownSave.fromJson(
+        jsonDecode(store.read(AppTownEngine.saveKey)!) as Map<String, dynamic>,
+      );
+      expect(persisted.currentRoomId, 'family_house_living');
+      expect(persisted.worldFlags['enteredLiving'], isTrue);
     });
   });
 

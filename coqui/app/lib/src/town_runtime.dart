@@ -270,6 +270,8 @@ class AppTownEngine implements TownEngine {
   TownSave? _cachedSaved;
   TownSave? _failedWriteSave;
   String? _rawAtFailure;
+  TownSave? _pendingExternalSave;
+  int _pendingExternalWrites = 0;
   int _pendingWrites = 0;
   Future<void> _writeQueue = Future<void>.value();
 
@@ -311,8 +313,7 @@ class AppTownEngine implements TownEngine {
 
   /// Whether the saved Town says the character has been made.
   bool get characterCreated =>
-      (_readSaved() ?? _failedWriteSave)?.worldFlags['characterCreated'] ==
-      true;
+      _latestSaved()?.worldFlags['characterCreated'] == true;
 
   @override
   TownSnapshot get state => _inner.state;
@@ -339,34 +340,47 @@ class AppTownEngine implements TownEngine {
   ///
   /// Rethrows if the underlying store throws so callers with their own
   /// error UI keep working.
-  Future<void> writeExternalSave(String value) => _enqueueWrite(() async {
-    await _backupCurrentIfUnreadable();
-    try {
-      await _townStore.write(saveKey, value);
-    } on Object {
-      _recordFailedWrite(value);
-      rethrow;
+  Future<void> writeExternalSave(String value) {
+    final parsed = _tryDecodeSave(value);
+    if (parsed != null) {
+      _pendingExternalSave = parsed;
     }
-    final stored = _safeRead(saveKey);
-    if (stored == value) {
-      _lastRawSave = value;
-      _cachedSaved = _tryDecodeSave(value);
-      _failedWriteSave = null;
-      _rawAtFailure = null;
-      _setSaveFailed(false);
-    } else {
-      _recordFailedWrite(value);
-    }
-  });
+    _pendingExternalWrites++;
+    return _enqueueWrite(() async {
+      try {
+        final unreadable = _unreadableSaveToBackup();
+        if (unreadable != null) {
+          await _writeUnreadableBackupIfAbsent(unreadable);
+        }
+        try {
+          await _townStore.write(saveKey, value);
+        } on Object {
+          _recordFailedWrite(value);
+          rethrow;
+        }
+        final stored = _safeRead(saveKey);
+        if (stored == value) {
+          _lastRawSave = value;
+          _cachedSaved = parsed;
+          _failedWriteSave = null;
+          _rawAtFailure = null;
+          _setSaveFailed(false);
+        } else {
+          _recordFailedWrite(value);
+        }
+      } finally {
+        _pendingExternalWrites--;
+        if (_pendingExternalWrites == 0) {
+          _pendingExternalSave = null;
+        }
+      }
+    });
+  }
 
   @override
   TownEvent dispatch(TownCommand cmd) {
     final event = _inner.dispatch(cmd);
-    final storeSaved = _readSaved();
-    final rawNow = _safeRead(saveKey);
-    final saved = (_failedWriteSave != null && rawNow == _rawAtFailure)
-        ? _failedWriteSave
-        : storeSaved;
+    final saved = _latestSaved();
     if (saved != null) {
       final desiredHomeId = resolveHomeBuildingId(_pack, _progress, saved);
       if (_inner.homeBuildingId != desiredHomeId) {
@@ -377,10 +391,7 @@ class AppTownEngine implements TownEngine {
     if (cmd is! UpdateAppearance &&
         (saved?.worldFlags['characterCreated'] == true ||
             _failedWriteSave != null)) {
-      final merged = saved != null
-          ? _mergeExternalFlags(_inner.exportSave(), saved)
-          : _inner.exportSave();
-      unawaited(_persistSave(merged));
+      unawaited(_persistSave(_inner.exportSave(), fallbackSaved: saved));
     }
     return event;
   }
@@ -424,6 +435,16 @@ class AppTownEngine implements TownEngine {
     }
   }
 
+  TownSave? _latestSaved() {
+    if (_pendingExternalSave != null) return _pendingExternalSave;
+    final storeSaved = _readSaved();
+    final rawNow = _safeRead(saveKey);
+    if (_failedWriteSave != null && rawNow == _rawAtFailure) {
+      return _failedWriteSave;
+    }
+    return storeSaved;
+  }
+
   TownSave? _readSaved() {
     final raw = _safeRead(saveKey);
     if (raw == _lastRawSave) return _cachedSaved;
@@ -465,10 +486,17 @@ class AppTownEngine implements TownEngine {
     );
   }
 
-  Future<void> _persistSave(TownSave save) {
-    final encoded = jsonEncode(save.toJson());
+  Future<void> _persistSave(TownSave snapshot, {TownSave? fallbackSaved}) {
     return _enqueueWrite(() async {
-      await _backupCurrentIfUnreadable();
+      final latest = _latestSaved() ?? fallbackSaved;
+      final toWrite = latest != null
+          ? _mergeExternalFlags(snapshot, latest)
+          : snapshot;
+      final encoded = jsonEncode(toWrite.toJson());
+      final unreadable = _unreadableSaveToBackup();
+      if (unreadable != null) {
+        await _writeUnreadableBackupIfAbsent(unreadable);
+      }
       var ok = false;
       try {
         await _townStore.write(saveKey, encoded);
@@ -478,12 +506,12 @@ class AppTownEngine implements TownEngine {
       }
       if (ok) {
         _lastRawSave = encoded;
-        _cachedSaved = save;
+        _cachedSaved = toWrite;
         _failedWriteSave = null;
         _rawAtFailure = null;
         _setSaveFailed(false);
       } else {
-        _failedWriteSave = save;
+        _failedWriteSave = toWrite;
         _rawAtFailure = _safeRead(saveKey);
         _setSaveFailed(true);
       }
@@ -523,12 +551,14 @@ class AppTownEngine implements TownEngine {
     }
   }
 
-  Future<void> _backupCurrentIfUnreadable() async {
+  String? _unreadableSaveToBackup() {
     final currentRaw = _safeRead(saveKey);
-    if (currentRaw == null || currentRaw.isEmpty) return;
-    if (currentRaw == _lastRawSave && _cachedSaved != null) return;
-    if (_tryDecodeSave(currentRaw) != null) return;
-    await _writeUnreadableBackupIfAbsent(currentRaw);
+    if (currentRaw == null || currentRaw.isEmpty) return null;
+    if (currentRaw == _lastRawSave && _cachedSaved != null) return null;
+    if (_tryDecodeSave(currentRaw) != null) return null;
+    final existing = _safeRead(unreadableSaveKey);
+    if (existing != null && existing.isNotEmpty) return null;
+    return currentRaw;
   }
 
   Future<void> _writeUnreadableBackupIfAbsent(String raw) async {
