@@ -1,0 +1,232 @@
+import 'dart:async';
+
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/play/room_script.dart';
+import 'package:feature_town/src/play/room_script_host.dart';
+import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/room_actors_controller.dart';
+import 'package:feature_town/src/room/room_idle_nudge.dart';
+import 'package:feature_town/src/room/room_npc_routine.dart';
+import 'package:feature_town/src/room/room_prompt_controller.dart';
+import 'package:feature_town/src/room/room_screen_host.dart';
+import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_tap_router.dart';
+import 'package:feature_town/src/room/room_voice_lines.dart';
+import 'package:feature_town/src/room/room_word_meaning.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_save_store.dart';
+
+/// Between the screen and the room's script: makes its host, runs taps on it,
+/// saves its flags, follows its companion and goes through doorways.
+final class RoomScriptBridge {
+  RoomScriptBridge(
+    this.host,
+    this.session, {
+    required this.voice,
+    required this.wordMeaning,
+    required this.idleNudge,
+    required this.npc,
+    required this.actors,
+  });
+
+  final RoomScreenHost host;
+  final RoomSession session;
+  final RoomVoiceLines voice;
+  final RoomWordMeaning wordMeaning;
+  final RoomIdleNudge idleNudge;
+  final RoomNpcRoutine npc;
+  final RoomActorsController actors;
+
+  Timer? _questToastTimer;
+
+  RoomPromptController get _prompts => host.prompts;
+  TownSnapshot? get _snapshot => host.snapshot;
+  TownRoomVisualBundle? get _bundle => host.currentVisualBundle;
+
+  /// The scripted room's companion as the script shows them.
+  NpcStageView? get companionView {
+    final script = session.roomHost?.script;
+    return script?.npcs[script.companionId];
+  }
+
+  /// Stops the finished quest's sentence from being taken down later.
+  void cancelQuestToast() => _questToastTimer?.cancel();
+
+  /// The touch area of the room script's door target for [doorwayId], if the
+  /// script has one.
+  String? doorTargetTouchId(String doorwayId) {
+    for (final e
+        in session.roomHost?.script.targets.entries ??
+            const Iterable<MapEntry<String, RoomTarget>>.empty()) {
+      if (e.value.kind == RoomTargetKind.door && e.value.id == doorwayId) {
+        return e.key;
+      }
+    }
+    return null;
+  }
+
+  RoomScriptHost createRoomHost(RoomScript script, TownPack pack) =>
+      RoomScriptHost(
+        script: script,
+        pack: pack,
+        lineDeck: _prompts.lineDeck,
+        worldFlags: host.worldFlags,
+        onLines: voice.sayRoomLines,
+        onPersist: _persistRoomWorldFlags,
+        markWordMet: (id) =>
+            TownA1Layer.recordWordMetInProgress(host.services.progress, id),
+        onQuestDone: _showQuestDone,
+        onEnterDoor: (id) {
+          final bundle = _bundle;
+          if (bundle == null) return;
+          final door = RoomTapRouter.doorwayById(bundle, id);
+          if (door != null) enterDoorway(door);
+        },
+      );
+
+  void _persistRoomWorldFlags(Map<String, Object?> nextFlags) {
+    final store = host.services.storage(TownSaveStore.storageSpace);
+    final baseSave =
+        session.cachedSave ?? host.services.townEngine?.exportSave();
+    if (baseSave != null) {
+      session.cachedSave = TownSave(
+        schemaVersion: baseSave.schemaVersion,
+        townDay: baseSave.townDay,
+        timeBlock: baseSave.timeBlock,
+        currentBuildingId: baseSave.currentBuildingId,
+        currentRoomId: baseSave.currentRoomId,
+        money: baseSave.money,
+        slumpLevel: baseSave.slumpLevel,
+        ownedHomeItems: baseSave.ownedHomeItems,
+        activePlans: baseSave.activePlans,
+        appearance: baseSave.appearance,
+        dialogueCooldowns: baseSave.dialogueCooldowns,
+        worldFlags: nextFlags,
+        normalDailyNeedTarget: baseSave.normalDailyNeedTarget,
+        lastRealDayUtc: baseSave.lastRealDayUtc,
+      );
+    }
+    unawaited(
+      TownSaveStore.persistWorldFlags(
+        store: store,
+        worldFlags: nextFlags,
+        engine: host.services.townEngine,
+        clock: host.services.clock,
+      ).then((saved) {
+        if (!host.mounted) return;
+        session.cachedSave = saved;
+      }),
+    );
+  }
+
+  /// A finished quest: two rising notes, and its sentence for a moment. The
+  /// screen redraws after the script call that reported it.
+  void _showQuestDone(QuestCard card) {
+    host.services.clips
+      ..tone(523.25, dur: 0.09, wave: 'sine', vol: 0.04)
+      ..tone(659.25, at: 0.1, dur: 0.12, wave: 'sine', vol: 0.04);
+    final sentence = host.services.townPack?.signs[card.labelKey]?.trim();
+    if (sentence == null || sentence.isEmpty) return;
+    session.questToastText = sentence;
+    _questToastTimer?.cancel();
+    _questToastTimer = Timer(TownMotion.questToastDisplay, () {
+      if (!host.mounted) return;
+      host.update(() => session.questToastText = null);
+    });
+  }
+
+  void syncCompanionToRoomPlay(
+    TownRoomVisualBundle bundle, {
+    bool snap = false,
+  }) {
+    if (session.roomHost == null) return;
+    final placed = npc.syncToSpot(
+      bundle,
+      companionView?.spotId,
+      (spotId) =>
+          bundle.scene3d?.roomSafeSpots[spotId] ?? bundle.layout.spots[spotId],
+      snap: snap,
+      reduceMotion: host.services.reduceMotion,
+    );
+    if (placed || (!snap && npc.position != null)) return;
+    final pack = host.services.townPack;
+    final companion = pack != null ? host.activeCompanionNpc(pack) : null;
+    if (companion == null) return;
+    final homeSpot = TownA1Layer.companionHomeSpot(
+      bundle.layout,
+      companion,
+      actors.playerPos,
+    );
+    npc.placeAt(bundle.runtime.clampToWalkable(homeSpot.x, homeSpot.y));
+  }
+
+  Future<void> handleOpenQuestSheet() async {
+    final roomHost = session.roomHost;
+    final pack = host.services.townPack;
+    if (roomHost == null || pack == null) return;
+    idleNudge.reset();
+    wordMeaning.clearSelectedWordMeaning();
+    await host.showQuestSheet(roomHost, pack);
+  }
+
+  /// Runs one tap on the room script and redraws what it changed. A sparkle
+  /// (when [sparkle] asks for one) says something really happened: only when
+  /// [act] answers true.
+  void actInRoom(
+    bool Function(RoomScriptHost host) act, {
+    bool sparkle = false,
+    String? sparkleAt,
+    bool canSetState = true,
+  }) {
+    final roomHost = session.roomHost;
+    final bundle = _bundle;
+    if (roomHost == null || bundle == null) return;
+    idleNudge.reset();
+    final changed = act(roomHost);
+    // A script door may have taken the kid out of this room.
+    if (!identical(session.roomHost, roomHost)) return;
+    syncCompanionToRoomPlay(bundle);
+    void apply() {
+      if (changed && sparkle) {
+        if (sparkleAt != null) session.lastReactedTouchAreaId = sparkleAt;
+        session.sparkleTicks = host.services.reduceMotion ? 0 : 10;
+      }
+      host.refreshA1UnlockCache();
+      host.render(notifyPaint: canSetState);
+    }
+
+    if (canSetState) {
+      host.update(apply);
+    } else {
+      apply();
+    }
+  }
+
+  /// The kid has arrived at a script target: a seat or a prop.
+  void handleRoomPlayAct(RoomTapBound tap) => actInRoom(
+    (h) => tap is RoomTapSeat
+        ? h.tapChair(tap.target.id)
+        : h.tapProp(tap.target.id),
+    sparkle: true,
+    sparkleAt: tap.touchAreaId,
+  );
+
+  void enterDoorway(TownRoomDoorway doorway) {
+    final snapshot = _snapshot;
+    if (snapshot == null) return;
+    switch (doorway.targetKind) {
+      case TownDoorwayTargetKind.townMap:
+        host.services.clips.tone(440.0, dur: 0.06, wave: 'sine', vol: 0.03);
+        host.onOpenMap?.call();
+      case TownDoorwayTargetKind.room:
+        if (doorway.targetRoomId != null && doorway.targetRoomId!.isNotEmpty) {
+          host.services.clips.tone(523.25, dur: 0.07, wave: 'sine', vol: 0.03);
+          host.services.townEngine?.dispatch(
+            TravelTo(snapshot.currentBuildingId, roomId: doorway.targetRoomId),
+          );
+        }
+    }
+  }
+}

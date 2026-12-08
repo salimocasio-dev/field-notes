@@ -9,7 +9,6 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_scripts.dart';
 import 'package:feature_town/src/play/room_views.dart';
@@ -18,6 +17,7 @@ import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_controls_layer.dart';
+import 'package:feature_town/src/room/room_home_actions.dart';
 import 'package:feature_town/src/room/room_hud_layer.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_mama_beats.dart';
@@ -25,15 +25,19 @@ import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/room/room_post_teacher_beat.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
+import 'package:feature_town/src/room/room_prop_taps.dart';
+import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_speech_turn.dart';
 import 'package:feature_town/src/room/room_stage_pan.dart';
+import 'package:feature_town/src/room/room_stage_taps.dart' as stage_taps;
 import 'package:feature_town/src/room/room_stage_view.dart';
-import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_teacher_answers.dart';
 import 'package:feature_town/src/room/room_teacher_flow.dart';
 import 'package:feature_town/src/room/room_teacher_guidance.dart';
+import 'package:feature_town/src/room/room_voice_lines.dart';
+import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
@@ -42,12 +46,10 @@ import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
-import 'package:feature_town/src/town_room_audio_preload.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
-import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -159,14 +161,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   final _RoomFrameNotifier _repaint = _RoomFrameNotifier();
   Uint32List _playerPixels = Uint32List(_spritePixelCount);
-  final Set<String> _activeHomeItemToggles = <String>{};
 
   late final Ticker _ticker;
   StreamSubscription<TownSnapshot>? _snapshotSub;
   StreamSubscription<void>? _progressSub;
 
   TownSnapshot? _snapshot;
-  TownSave? _cachedSave;
   CreatorSpritePack? _spritePack;
   CreatorSpritePack? _angledSpritePack;
   TownWorldSpritePack? _worldSprites;
@@ -175,7 +175,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
   TownRoomVisualBundle? _bundle;
   PpEngine? _ppEngine;
   String? _loadedRoomKey;
-  String? _lastPreloadedAudioKey;
 
   final RoomCameraController _camera = RoomCameraController();
   TownRoomCorner get _activeCorner => _camera.corner;
@@ -204,15 +203,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
   final Map<String, TownDrawnFigure> _npcDrawn = {};
 
   /// The people as drawn last frame.
+  @override
   Map<String, TownDrawnFigure> get npcDrawn => _npcDrawn;
 
   /// Where the people of the room can be tapped, in picture px.
+  @override
   Map<String, TownPicRect> get npcHitRects => _npcHitRects;
   Set<String> _activeVisualFlags = const {};
   NeedArea? _displayedTopNeed;
 
-  double _manualPanX = 0.0;
-  bool _hasManualPan = false;
   String? _currentRoomId;
 
   /// Pending doorway the player is currently walking toward before entering.
@@ -224,34 +223,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   int _animTick = 0;
   int _lastTickBucket = -1;
-  String? _shopFeedbackText;
-  String? _lastSpokenClipId;
-  String? _selectedWordMeaning;
-  final ValueNotifier<String?> _selectedWordMeaningNotifier =
-      ValueNotifier<String?>(null);
-  int _wordLookupGeneration = 0;
-  bool _lastTappedClosetProp = false;
-  String? _lastTappedBedTouchAreaId;
-
-  RoomScriptHost? _roomHost;
 
   /// The host running the current room's script (e.g. the porch in A1 Kid
   /// mode), else `null`.
   @override
-  RoomScriptHost? get roomHost => _roomHost;
-
-  String? _questToastText;
-  Timer? _questToastTimer;
-
-  /// The scripted room's companion as the script shows them.
-  NpcStageView? get _companionView {
-    final script = _roomHost?.script;
-    return script?.npcs[script.companionId];
-  }
+  RoomScriptHost? get roomHost => _session.roomHost;
 
   /// The visible people the room script brings, besides the companion.
   List<String> get _scriptGuestIds {
-    final script = _roomHost?.script;
+    final script = _session.roomHost?.script;
     if (script == null) return const [];
     return [
       for (final v in script.npcs.values)
@@ -261,7 +241,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   /// The quest the top pill shows, in a scripted room with an open quest.
   QuestCard? get _activeQuestCard {
-    final host = _roomHost;
+    final host = _session.roomHost;
     return host == null
         ? null
         : TownActiveQuestPill.primaryOf(host.script.quests, host.pack);
@@ -283,13 +263,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
   bool _captionMounted = true;
   Timer? _captionFadeTimer;
 
-  bool _itemsDrawerOpen = false;
   bool _frameCallbackScheduled = false;
-  bool _sleepTransitionActive = false;
-  Timer? _sleepTransitionTimer;
-  TownPlan? _activeArrivalPlan;
   String? _handledArrivalPlanId;
-  late RoomAudioChannel _audio;
 
   /// State the screen shares with its controllers.
   final RoomSession _session = RoomSession();
@@ -324,6 +299,52 @@ class TownRoomScreenState extends State<TownRoomScreen>
     RoomPostTeacherBeat(this, _session),
     _idleNudge,
   );
+  late final RoomWordMeaning _wordMeaning = RoomWordMeaning(this, _session);
+  late final RoomVoiceLines _voice = RoomVoiceLines(
+    this,
+    _session,
+    _wordMeaning,
+  );
+  late final RoomScriptBridge _bridge = RoomScriptBridge(
+    this,
+    _session,
+    voice: _voice,
+    wordMeaning: _wordMeaning,
+    idleNudge: _idleNudge,
+    npc: _npc,
+    actors: _actors,
+  );
+  late final RoomPropTaps _propTaps = RoomPropTaps(
+    this,
+    _session,
+    wordMeaning: _wordMeaning,
+    answers: _answers,
+    teacher: _teacher,
+    idleNudge: _idleNudge,
+    onSleepAtHome: () => _homeActions.handleSleepAtHome(),
+  );
+  late final RoomHomeActions _homeActions = RoomHomeActions(
+    this,
+    _session,
+    voice: _voice,
+    wordMeaning: _wordMeaning,
+    speech: _speech,
+    idleNudge: _idleNudge,
+    propTaps: _propTaps,
+    onDispatchTapNpc: (npcId, {required canSetState}) =>
+        _stageTaps.dispatchTapNpc(npcId, canSetState: canSetState),
+  );
+  late final stage_taps.RoomStageTaps _stageTaps = stage_taps.RoomStageTaps(
+    this,
+    _session,
+    bridge: _bridge,
+    homeActions: _homeActions,
+    wordMeaning: _wordMeaning,
+    idleNudge: _idleNudge,
+    mamaBeats: _mamaBeats,
+    npc: _npc,
+    actors: _actors,
+  );
 
   @override
   Services get services => widget.services;
@@ -334,7 +355,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   @override
   RoomPromptController get prompts => _prompts;
   @override
-  RoomAudioChannel get audio => _audio;
+  RoomAudioChannel get audio => _voice.audio;
   @override
   List<TownTouchArea> get roomTouchAreas =>
       _bundle?.layout.touchAreas ?? const <TownTouchArea>[];
@@ -348,19 +369,24 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _showCaption(scheduleFadeNow: scheduleFadeNow);
   @override
   void sayClip(String? id, {String? fallbackClipId, String? fallbackText}) =>
-      _sayClip(id, fallbackClipId: fallbackClipId, fallbackText: fallbackText);
+      _voice.sayClip(
+        id,
+        fallbackClipId: fallbackClipId,
+        fallbackText: fallbackText,
+      );
   @override
   set snapshot(TownSnapshot? next) => _snapshot = next;
   @override
   Duration get idleNudgeDelay => widget.idleNudgeDelay;
   @override
-  bool get isItemsDrawerOpen => _itemsDrawerOpen;
+  bool get isItemsDrawerOpen => _session.itemsDrawerOpen;
   @override
   String? get loadedRoomKey => _loadedRoomKey;
   @override
   Set<String> get unlockedStages => _unlockedStages;
   @override
-  Map<String, Object?> get worldFlags => _cachedSave?.worldFlags ?? const {};
+  Map<String, Object?> get worldFlags =>
+      _session.cachedSave?.worldFlags ?? const {};
   @override
   TownLifeStage resolvedLifeStage() => _resolvedLifeStage();
   @override
@@ -369,7 +395,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   void refreshA1UnlockCache() => _refreshA1UnlockCache();
   @override
   void syncCompanionToRoomPlay(TownRoomVisualBundle bundle) =>
-      _syncCompanionToRoomPlay(bundle);
+      _bridge.syncCompanionToRoomPlay(bundle);
   @override
   void leadCompanionToTarget({
     required TownRoomVisualBundle bundle,
@@ -380,6 +406,40 @@ class TownRoomScreenState extends State<TownRoomScreen>
     targetItemId: targetItemId,
     targetDoorwayId: targetDoorwayId,
   );
+  @override
+  void scheduleCaptionAutoFade() => _scheduleCaptionAutoFade();
+  @override
+  void cancelCaptionFade() => _captionFadeTimer?.cancel();
+  @override
+  void syncRoomAndRender({required bool notifyPaint}) =>
+      _syncRoomAndRender(notifyPaint: notifyPaint);
+  @override
+  TownRoomLayout? resolveRoomLayout(TownSnapshot? snapshot, TownPack? pack) =>
+      _resolveRoomLayout(snapshot, pack);
+  @override
+  bool isHomeBuilding(TownSnapshot snapshot, TownPack pack) =>
+      _isHomeBuilding(snapshot, pack);
+  @override
+  VoidCallback? get onOpenMap => widget.onOpenMap;
+  @override
+  VoidCallback? get onOpenCloset => widget.onOpenCloset;
+  @override
+  Future<void> showQuestSheet(RoomScriptHost roomHost, TownPack pack) {
+    List<TownQuestCardItem> items() =>
+        TownQuestCardItem.fromCards(roomHost.script.quests, pack);
+    return showTownQuestSheet(
+      context,
+      items: items(),
+      script: pack.language.script,
+      dir: pack.language.direction.textDirection,
+      locale: Locale(pack.language.code),
+      onTapWord: _wordMeaning.handleTapSubtitleWord,
+      itemIcons: _bundle?.itemSprites,
+      selectedWordMeaningListenable: _wordMeaning.selectedWordMeaningNotifier,
+      itemsListenable: roomHost,
+      itemsBuilder: items,
+    );
+  }
 
   /// Whether A1 Kid + Companion mode is currently active.
   @override
@@ -393,7 +453,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     return TownA1Layer.isA1KidMode(
       snapshot: snapshot,
       pack: pack,
-      save: _cachedSave,
+      save: _session.cachedSave,
     );
   }
 
@@ -413,7 +473,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       return TownLifeStage.a1Kid;
     }
     final snapshot = _snapshot;
-    final flags = _cachedSave?.worldFlags ?? const <String, Object?>{};
+    final flags = _session.cachedSave?.worldFlags ?? const <String, Object?>{};
     if ((snapshot != null &&
             snapshot.learnerLevel.index >= CefrLevel.a2.index) ||
         flags[TownA1Layer.lifeStageFlag] == TownA1Layer.lifeStageAdult ||
@@ -437,8 +497,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final companionId = activeCompanionId;
     if (companionId == null) return TownNpcPose.idle;
     if (_npc.target != null) return TownNpcPose.walk;
-    if (_roomHost != null) {
-      return switch (_companionView?.pose) {
+    if (_session.roomHost != null) {
+      return switch (_bridge.companionView?.pose) {
         'kneeling_point' => TownNpcPose.kneeling,
         'laughing' => TownNpcPose.waving,
         _ => TownNpcPose.idle,
@@ -460,7 +520,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
   TownA1GuidanceBeat? get activeGuidanceBeat => _prompts.guidanceBeat;
 
   String? get _guidedTargetItemId {
-    if (_roomHost != null) return _roomHost!.script.highlightTargetId;
+    if (_session.roomHost != null) {
+      return _session.roomHost!.script.highlightTargetId;
+    }
     final prompt = effectiveActivePrompt;
     if (prompt?.kind == TownPromptKind.speaking) {
       return prompt!.dueWordId;
@@ -471,15 +533,16 @@ class TownRoomScreenState extends State<TownRoomScreen>
     return null;
   }
 
-  String? get _guidedDoorwayId => _roomHost != null
+  String? get _guidedDoorwayId => _session.roomHost != null
       ? null
       : (effectiveActivePrompt == null
             ? _prompts.guidanceBeat?.targetDoorwayId
             : null);
 
   /// Whether the companion is currently displaying a warm poke reaction.
-  bool get isCompanionWarmReactionActive => _roomHost != null
-      ? (_session.companionWarmActive || _companionView?.pose == 'laughing')
+  bool get isCompanionWarmReactionActive => _session.roomHost != null
+      ? (_session.companionWarmActive ||
+            _bridge.companionView?.pose == 'laughing')
       : _session.companionWarmActive;
 
   /// Current warm poke line shown for the companion, if any.
@@ -487,7 +550,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   /// Currently active prompt (engine-owned or local A1 rhythm prompt).
   @override
-  TownActivePrompt? get effectiveActivePrompt => _roomHost != null
+  TownActivePrompt? get effectiveActivePrompt => _session.roomHost != null
       ? null
       : (_snapshot?.activePrompt ?? _prompts.localPrompt);
 
@@ -502,11 +565,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   /// Whether the calm sleep transition overlay is currently visible.
   @override
-  bool get isSleepTransitionActive => _sleepTransitionActive;
+  bool get isSleepTransitionActive => _session.sleepTransitionActive;
 
   /// Scheduled visit plan that triggered an arrival encounter in this room.
   @override
-  TownPlan? get activeArrivalPlan => _activeArrivalPlan;
+  TownPlan? get activeArrivalPlan => _session.activeArrivalPlan;
 
   /// Current `frame: 2` rendered display pixel buffer (`0xAABBGGRR`).
   Uint32List get currentPixels => _displayPixels;
@@ -515,9 +578,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
   Uint32List get currentPlayerPixels => _playerPixels;
 
   /// Current [StoryFrame] dimensions and scale.
+  @override
   StoryFrame get currentFrame => _frame;
 
   /// Current camera view `[x, y, w, h]` in picture coordinates.
+  @override
   List<int> get currentCamera => List.unmodifiable(_cam);
 
   /// Active visual overlay flags applied in the last rendered frame.
@@ -550,7 +615,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   /// Set of currently toggled active home item IDs.
   Set<String> get activeHomeItemToggles =>
-      Set.unmodifiable(_activeHomeItemToggles);
+      Set.unmodifiable(_session.activeHomeItemToggles);
 
   /// Current player position in picture coordinates.
   TownPoint get playerPosition => (x: _actors.playerX, y: _actors.playerY);
@@ -559,6 +624,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   int get sparkleTicksRemaining => _session.sparkleTicks;
 
   /// Active 3D diorama camera corner (`se`, `sw`, `nw`, `ne`).
+  @override
   TownRoomCorner get activeRoomCorner => _activeCorner;
 
   /// Active whole-number camera zoom multiplier (`1` or `2`).
@@ -648,7 +714,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   @override
   void initState() {
     super.initState();
-    _audio = _createAudioChannel();
+    _voice.audio = _voice.createAudioChannel();
     _spritePack = widget.spritePack;
     if (_spritePack == null) {
       CreatorSpritePack.load().then((pack) {
@@ -729,7 +795,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (widget.initialArrivalPlan != null &&
         widget.initialArrivalPlan!.id != _handledArrivalPlanId) {
       _handledArrivalPlanId = widget.initialArrivalPlan!.id;
-      _applyPlanArrivalEncounter(
+      _homeActions.applyPlanArrivalEncounter(
         widget.initialArrivalPlan!,
         canSetState: false,
       );
@@ -747,11 +813,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.services.clips, widget.services.clips) ||
         !identical(oldWidget.services.phoneVoice, widget.services.phoneVoice)) {
-      _audio.dispose();
-      _audio = _createAudioChannel();
+      _voice.audio.dispose();
+      _voice.audio = _voice.createAudioChannel();
     }
     if (!identical(oldWidget.services.dictionary, widget.services.dictionary)) {
-      _wordLookupGeneration++;
+      _wordMeaning.wordLookupGeneration++;
     }
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
@@ -792,12 +858,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _loadedRoomKey = null;
       _currentRoomId = null;
       _actors.clearDoorwayState();
-      _lastPreloadedAudioKey = null;
+      _voice.lastPreloadedAudioKey = null;
       _prompts.lastAutoGreetedRoomKey = null;
       _prompts.guidanceBeat = null;
-      _lastTappedClosetProp = false;
-      _lastTappedBedTouchAreaId = null;
-      _clearSelectedWordMeaning();
+      _session.lastTappedClosetProp = false;
+      _session.lastTappedBedTouchAreaId = null;
+      _wordMeaning.clearSelectedWordMeaning();
       _session.dialogueText = null;
       _session.speechFeedbackText = null;
       _prompts.unrecordedClipIds.clear();
@@ -807,8 +873,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
           TownA1Teacher.unrecordedManifestClipIds(nextPack),
         );
       }
-      _roomHost?.dispose();
-      _roomHost = null;
+      _session.roomHost?.dispose();
+      _session.roomHost = null;
       _prompts.beckoningActive = false;
       _prompts.comeCueIntroduced = false;
       _prompts.metPropsSinceLastAsk = 0;
@@ -831,7 +897,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (widget.initialArrivalPlan != null &&
         widget.initialArrivalPlan!.id != _handledArrivalPlanId) {
       _handledArrivalPlanId = widget.initialArrivalPlan!.id;
-      _applyPlanArrivalEncounter(
+      _homeActions.applyPlanArrivalEncounter(
         widget.initialArrivalPlan!,
         canSetState: false,
       );
@@ -854,25 +920,25 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   @override
   void dispose() {
-    _audio.dispose();
+    _voice.audio.dispose();
     _idleNudge.cancel();
-    _questToastTimer?.cancel();
-    _sleepTransitionTimer?.cancel();
+    _bridge.cancelQuestToast();
+    _homeActions.cancelSleepTransition();
     _roomTitleTimer?.cancel();
     _captionFadeTimer?.cancel();
     _cornerFadeTimer?.cancel();
     _speech.cancel();
     _snapshotSub?.cancel();
     _progressSub?.cancel();
-    _roomHost?.dispose();
-    _selectedWordMeaningNotifier.dispose();
+    _session.roomHost?.dispose();
+    _wordMeaning.selectedWordMeaningNotifier.dispose();
     _ticker.dispose();
     _repaint.dispose();
     super.dispose();
   }
 
   void _refreshCachedSave() {
-    _cachedSave = TownSaveStore.read(
+    _session.cachedSave = TownSaveStore.read(
       widget.services.storage(TownSaveStore.storageSpace),
     );
   }
@@ -936,11 +1002,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _refreshCachedSave();
     }
     if (roomChanged) {
-      _cancelRoomAudio();
+      _voice.cancelRoomAudio();
       _actors.walkTarget = null;
       _actors.clearDoorwayState();
-      _manualPanX = 0.0;
-      _hasManualPan = false;
+      _session.manualPanX = 0.0;
+      _session.hasManualPan = false;
       _actors.playerDirection = CreatorDirection.front;
       _actors.playerPose = CreatorPose.idle;
       _actors.playerWorldYaw = 0.0;
@@ -954,13 +1020,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _prompts.guidanceBeat = null;
       _prompts.lastAutoGreetedRoomKey = null;
       _session.lockedInteractionHint = null;
-      _shopFeedbackText = null;
-      _itemsDrawerOpen = false;
+      _session.shopFeedbackText = null;
+      _session.itemsDrawerOpen = false;
       _session.lastDialogueSpeakerId = null;
-      _lastSpokenClipId = null;
-      _clearSelectedWordMeaning();
-      _lastTappedClosetProp = false;
-      _lastTappedBedTouchAreaId = null;
+      _session.lastSpokenClipId = null;
+      _wordMeaning.clearSelectedWordMeaning();
+      _session.lastTappedClosetProp = false;
+      _session.lastTappedBedTouchAreaId = null;
       _prompts.clearLocalPrompt();
       _session.freeTapLabel = null;
       _session.speechFeedbackText = null;
@@ -973,8 +1039,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _prompts.metPropsSinceLastAsk = 0;
       _prompts.guidedFaceItemId = null;
       _idleNudge.cancel();
-      if (_activeArrivalPlan?.buildingId != next.currentBuildingId) {
-        _activeArrivalPlan = null;
+      if (_session.activeArrivalPlan?.buildingId != next.currentBuildingId) {
+        _session.activeArrivalPlan = null;
         _session.dialogueText = null;
       }
     }
@@ -1001,8 +1067,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
       if (prev?.activePrompt != next.activePrompt) {
         _session.speechFeedbackText = null;
-        _clearSelectedWordMeaning();
-        _lastTappedClosetProp = false;
+        _wordMeaning.clearSelectedWordMeaning();
+        _session.lastTappedClosetProp = false;
         _session.previewedQuietOptionId = null;
         _session.companionWarmActive = false;
         _session.companionPokeText = null;
@@ -1126,14 +1192,14 @@ class TownRoomScreenState extends State<TownRoomScreen>
     final pack = widget.services.townPack;
     final layout = _resolveRoomLayout(snapshot, pack);
     if (snapshot == null || pack == null || layout == null) {
-      _roomHost?.dispose();
-      _roomHost = null;
+      _session.roomHost?.dispose();
+      _session.roomHost = null;
       _bundle = null;
       _ppEngine = null;
       _loadedRoomKey = null;
       _currentRoomId = null;
       _actors.clearDoorwayState();
-      _lastPreloadedAudioKey = null;
+      _voice.lastPreloadedAudioKey = null;
       _unlockedStages = const <String>{};
       _lockedTouchAreaIds = const <String>{};
       return;
@@ -1146,12 +1212,12 @@ class TownRoomScreenState extends State<TownRoomScreen>
     );
     var enteredRoomPlay = false;
     if (nextScript == null) {
-      _roomHost?.dispose();
-      _roomHost = null;
-    } else if (_roomHost == null ||
-        _roomHost!.script.roomId != nextScript.roomId) {
-      _roomHost?.dispose();
-      _roomHost = _createRoomHost(nextScript, pack);
+      _session.roomHost?.dispose();
+      _session.roomHost = null;
+    } else if (_session.roomHost == null ||
+        _session.roomHost!.script.roomId != nextScript.roomId) {
+      _session.roomHost?.dispose();
+      _session.roomHost = _bridge.createRoomHost(nextScript, pack);
       enteredRoomPlay = true;
     }
 
@@ -1254,10 +1320,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
           _displayPixels = Uint32List(initW * initH);
         }
       }
-      if (enteredRoomPlay) _roomHost?.enter();
+      if (enteredRoomPlay) _session.roomHost?.enter();
       _syncCompanionInRoom(preserveExisting: keepScene);
     } else {
-      if (enteredRoomPlay) _roomHost?.enter();
+      if (enteredRoomPlay) _session.roomHost?.enter();
       _syncCompanionInRoom(preserveExisting: true);
     }
 
@@ -1267,15 +1333,15 @@ class TownRoomScreenState extends State<TownRoomScreen>
       layout: layout,
       isA1KidMode: isA1KidMode,
       lifeStage: _resolvedLifeStage(),
-      worldFlags: _cachedSave?.worldFlags ?? const {},
+      worldFlags: _session.cachedSave?.worldFlags ?? const {},
     );
     final guestIds = _scriptGuestIds;
     final activeCompanion = _activeCompanionNpc(pack);
     final preloadKey =
         '${snapshot.currentBuildingId}:${layout.id}:${snapshot.timeBlock.name}:${snapshot.learnerLevel.name}:${presentNpcs.map((n) => n.id).join(',')}:${guestIds.join(',')}';
-    if (_lastPreloadedAudioKey != preloadKey) {
-      _lastPreloadedAudioKey = preloadKey;
-      _preloadRoomClips(
+    if (_voice.lastPreloadedAudioKey != preloadKey) {
+      _voice.lastPreloadedAudioKey = preloadKey;
+      _voice.preloadRoomClips(
         pack: pack,
         layout: layout,
         snapshot: snapshot,
@@ -1301,7 +1367,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       layout: layout,
       isA1KidMode: true,
       lifeStage: _resolvedLifeStage(),
-      worldFlags: _cachedSave?.worldFlags ?? const {},
+      worldFlags: _session.cachedSave?.worldFlags ?? const {},
     );
   }
 
@@ -1315,8 +1381,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
       _npc.clear();
       return;
     }
-    if (_roomHost != null) {
-      _syncCompanionToRoomPlay(
+    if (_session.roomHost != null) {
+      _bridge.syncCompanionToRoomPlay(
         bundle,
         snap: !preserveExisting || widget.services.reduceMotion,
       );
@@ -1354,7 +1420,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       layout: bundle.layout,
       snapshot: snapshot,
       isHomeBuilding: isHome,
-      activeHomeItemToggles: _activeHomeItemToggles,
+      activeHomeItemToggles: _session.activeHomeItemToggles,
       suppressBillsNeed: kidMode,
     );
     _activeVisualFlags = flags;
@@ -1409,7 +1475,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       pack: pack,
       isHomeBuilding: isHome,
       activeFlags: flags,
-      activeHomeItemToggles: _activeHomeItemToggles,
+      activeHomeItemToggles: _session.activeHomeItemToggles,
       playerX: _actors.playerX,
       playerY: _actors.playerY,
       playerDirection: _actors.playerDirection,
@@ -1436,9 +1502,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       guidedDoorwayId: _guidedDoorwayId,
       isA1KidMode: kidMode,
       lifeStage: _resolvedLifeStage(),
-      worldFlags: _cachedSave?.worldFlags ?? const {},
+      worldFlags: _session.cachedSave?.worldFlags ?? const {},
       corner: _activeCorner,
-      roomScript: _roomHost?.script,
+      roomScript: _session.roomHost?.script,
     );
 
     if (notifyPaint) {
@@ -1548,1438 +1614,32 @@ class TownRoomScreenState extends State<TownRoomScreen>
     reduceMotion: () => widget.services.reduceMotion,
     canOpenMap: () => widget.onOpenMap != null,
     timeBlock: () => _snapshot?.timeBlock ?? TownTimeBlock.morning,
-    isScriptDoorway: (id) => _doorTargetTouchId(id) != null,
+    isScriptDoorway: (id) => _bridge.doorTargetTouchId(id) != null,
     spotById: (id) => _bundle?.scene3d?.roomSafeSpots[id],
     turnCorner: _triggerCornerSwitch,
     requestRender: () => setState(() => _renderCurrentFrame(notifyPaint: true)),
     onTapAck: () =>
         widget.services.clips.tone(392.0, dur: 0.05, wave: 'sine', vol: 0.02),
-    onPlayerMoved: _onPlayerMoved,
+    onPlayerMoved: (dest) => _stageTaps.onPlayerMoved(dest),
     onPropTap: (id, itemId) =>
-        _handleTouchAreaOrItemTap(touchAreaId: id, itemId: itemId),
-    onNpcTap: _handleTapNpc,
-    onScriptAct: _handleRoomPlayAct,
-    onDrinkHeld: () => _actInRoom((h) => h.tapSelf(), sparkle: true),
-    onFloorTap: _handleFloorTap,
+        _propTaps.handleTouchAreaOrItemTap(touchAreaId: id, itemId: itemId),
+    onNpcTap: (id) => _stageTaps.handleTapNpc(id),
+    onScriptAct: (tap) => _bridge.handleRoomPlayAct(tap),
+    onDrinkHeld: () => _bridge.actInRoom((h) => h.tapSelf(), sparkle: true),
+    onFloorTap: ({required is3d, required walk}) =>
+        _stageTaps.handleFloorTap(is3d: is3d, walk: walk),
     onDoorwayActivated: () {
-      _clearSelectedWordMeaning();
-      _lastTappedClosetProp = false;
-      _lastTappedBedTouchAreaId = null;
+      _wordMeaning.clearSelectedWordMeaning();
+      _session.lastTappedClosetProp = false;
+      _session.lastTappedBedTouchAreaId = null;
     },
-    onScriptDoorReached: (door, {required react}) => _actInRoom(
+    onScriptDoorReached: (door, {required react}) => _bridge.actInRoom(
       (h) => h.tapDoor(door.id),
       sparkle: react,
-      sparkleAt: _doorTargetTouchId(door.id),
+      sparkleAt: _bridge.doorTargetTouchId(door.id),
     ),
-    onEnterDoorway: _enterDoorway,
+    onEnterDoorway: (door) => _bridge.enterDoorway(door),
   );
-
-  /// The kid has been sent to [dest]: the companion reacts.
-  void _onPlayerMoved(TownPoint dest) {
-    _manualPanX = 0.0;
-    _hasManualPan = false;
-    final bundle = _bundle;
-    if (bundle == null) return;
-    final npcPos = _npc.position;
-    if (isA1KidMode &&
-        _prompts.beckoningActive &&
-        _prompts.comeCueIntroduced &&
-        npcPos != null) {
-      final cdx = dest.x - npcPos.x;
-      final cdy = dest.y - npcPos.y;
-      if (cdx * cdx + cdy * cdy <= 36.0 * 36.0) {
-        final pack = widget.services.townPack;
-        final comeItem = pack?.items['verb_come_imp'];
-        if (comeItem != null &&
-            !TownA1Layer.isItemMetInProgress(
-              widget.services.progress,
-              comeItem,
-            )) {
-          TownA1Layer.recordWordMetInProgress(
-            widget.services.progress,
-            'verb_come_imp',
-          );
-          _prompts.sessionRecheckIds.add('verb_come_imp');
-        }
-        _prompts.beckoningActive = false;
-        _prompts.comeCueIntroduced = false;
-      }
-    }
-
-    final hasGuidedTarget =
-        _prompts.guidanceBeat?.targetItemId != null ||
-        _prompts.guidanceBeat?.targetDoorwayId != null ||
-        _session.heldCorrectionItemId != null ||
-        _prompts.beckoningActive;
-    if (isA1KidMode && activeCompanionId != null) {
-      _npc.followKid(
-        bundle,
-        dest,
-        _actors.playerDirection,
-        hasScript: _roomHost != null,
-        guided: hasGuidedTarget,
-        reduceMotion: widget.services.reduceMotion,
-      );
-    }
-  }
-
-  void _handleTapPixel(int dx, int dy) {
-    final snapshot = _snapshot;
-    final pack = widget.services.townPack;
-    final bundle = _bundle;
-    if (snapshot == null || pack == null || bundle == null) return;
-    _idleNudge.reset();
-    final prompt = effectiveActivePrompt;
-    final script = _roomHost?.script;
-    final tap = RoomTapRouter.classify(
-      bundle: bundle,
-      dx: dx,
-      dy: dy,
-      cam: _cam,
-      frameW: _frame.w,
-      frameH: _frame.h,
-      corner: _activeCorner,
-      block: snapshot.timeBlock,
-      npcDrawn: _npcDrawn,
-      npcHitRects: _npcHitRects,
-      listeningOptionIds:
-          prompt != null && prompt.kind == TownPromptKind.listening
-          ? {for (final opt in prompt.options) (opt.itemId ?? opt.id)}
-          : null,
-      targets: script?.targets,
-      holdingThing: script?.heldItem != null,
-      kidPos: _actors.playerPos,
-      isHome: _isHomeBuilding(snapshot, pack),
-      homeItemStates: snapshot.homeItemStates,
-    );
-    _actors.dispatch(tap, bundle);
-  }
-
-  void _handleFloorTap({required bool is3d, required VoidCallback walk}) {
-    setState(() {
-      _clearSelectedWordMeaning();
-      _lastTappedClosetProp = false;
-      _lastTappedBedTouchAreaId = null;
-      walk();
-      _renderCurrentFrame(notifyPaint: true);
-    });
-  }
-
-  /// The touch area of the room script's door target for [doorwayId], if the
-  /// script has one.
-  String? _doorTargetTouchId(String doorwayId) {
-    for (final e
-        in _roomHost?.script.targets.entries ??
-            const Iterable<MapEntry<String, RoomTarget>>.empty()) {
-      if (e.value.kind == RoomTargetKind.door && e.value.id == doorwayId) {
-        return e.key;
-      }
-    }
-    return null;
-  }
-
-  RoomScriptHost _createRoomHost(RoomScript script, TownPack pack) =>
-      RoomScriptHost(
-        script: script,
-        pack: pack,
-        lineDeck: _prompts.lineDeck,
-        worldFlags: _cachedSave?.worldFlags ?? const <String, Object?>{},
-        onLines: _sayRoomLines,
-        onPersist: _persistRoomWorldFlags,
-        markWordMet: (id) =>
-            TownA1Layer.recordWordMetInProgress(widget.services.progress, id),
-        onQuestDone: _showQuestDone,
-        onEnterDoor: (id) {
-          final bundle = _bundle;
-          if (bundle == null) return;
-          final door = RoomTapRouter.doorwayById(bundle, id);
-          if (door != null) _enterDoorway(door);
-        },
-      );
-
-  void _persistRoomWorldFlags(Map<String, Object?> nextFlags) {
-    final store = widget.services.storage(TownSaveStore.storageSpace);
-    final baseSave = _cachedSave ?? widget.services.townEngine?.exportSave();
-    if (baseSave != null) {
-      _cachedSave = TownSave(
-        schemaVersion: baseSave.schemaVersion,
-        townDay: baseSave.townDay,
-        timeBlock: baseSave.timeBlock,
-        currentBuildingId: baseSave.currentBuildingId,
-        currentRoomId: baseSave.currentRoomId,
-        money: baseSave.money,
-        slumpLevel: baseSave.slumpLevel,
-        ownedHomeItems: baseSave.ownedHomeItems,
-        activePlans: baseSave.activePlans,
-        appearance: baseSave.appearance,
-        dialogueCooldowns: baseSave.dialogueCooldowns,
-        worldFlags: nextFlags,
-        normalDailyNeedTarget: baseSave.normalDailyNeedTarget,
-        lastRealDayUtc: baseSave.lastRealDayUtc,
-      );
-    }
-    unawaited(
-      TownSaveStore.persistWorldFlags(
-        store: store,
-        worldFlags: nextFlags,
-        engine: widget.services.townEngine,
-        clock: widget.services.clock,
-      ).then((saved) {
-        if (!mounted) return;
-        _cachedSave = saved;
-      }),
-    );
-  }
-
-  RoomAudioChannel _createAudioChannel() {
-    return RoomAudioChannel(
-      clips: widget.services.clips,
-      phoneVoice: widget.services.phoneVoice,
-      unrecordedClipIds: _prompts.unrecordedClipIds,
-      onWordsProven: (ids) {
-        for (final id in ids) {
-          if (id.isNotEmpty) {
-            TownA1Layer.recordWordMetInProgress(widget.services.progress, id);
-          }
-        }
-      },
-      onBeatStart: (beat, clipId, usingFallback) {
-        if (!mounted) return;
-        setState(() {
-          if (clipId != null) _lastSpokenClipId = clipId;
-          _showCaption();
-        });
-        final fallbackText = beat.fallbackText?.trim();
-        if (usingFallback &&
-            clipId != null &&
-            fallbackText != null &&
-            fallbackText.isNotEmpty) {
-          _applyFallbackSubtitleText(fallbackText, clipId);
-        }
-      },
-      onSequenceEnd: () {
-        if (mounted) _scheduleCaptionAutoFade();
-      },
-    );
-  }
-
-  void _cancelRoomAudio() {
-    _audio.cancel();
-  }
-
-  void _sayClip(
-    String? clipId, {
-    String? fallbackClipId,
-    String? fallbackText,
-    String? speakerId,
-  }) {
-    unawaited(
-      _audio.say([
-        RoomBeat(
-          speakerId: speakerId,
-          clipId: clipId,
-          fallbackClipId: fallbackClipId,
-          fallbackText: fallbackText,
-        ),
-      ]),
-    );
-  }
-
-  /// One script call's lines, spoken one after another.
-  void _sayRoomLines(List<RoomLine> lines) {
-    unawaited(
-      _audio.say([
-        for (final line in lines)
-          RoomBeat(
-            speakerId: line.speakerId,
-            text: line.text,
-            clipId: line.clipId,
-            fallbackText: line.text,
-            provesWordIds: line.provesWordIds,
-            onStart: () => _showRoomLine(line),
-          ),
-      ]),
-    );
-  }
-
-  void _showRoomLine(RoomLine line) {
-    if (!mounted) return;
-    setState(() {
-      _clearSelectedWordMeaning();
-      _session.freeTapLabel = null;
-      _session.speechFeedbackText = null;
-      _session.lockedInteractionHint = null;
-      _session.lastDialogueSpeakerId = line.speakerId;
-      final spokenText = line.text;
-      if (spokenText != null && spokenText.isNotEmpty) {
-        if (line.speakerId == activeCompanionId) {
-          _session.companionWarmActive = true;
-          _session.companionPokeText = spokenText;
-          _session.dialogueText = null;
-        } else {
-          _session.dialogueText = spokenText;
-          _session.companionWarmActive = false;
-          _session.companionPokeText = null;
-        }
-      }
-      _showCaption();
-    });
-  }
-
-  /// A finished quest: two rising notes, and its sentence for a moment. The
-  /// screen redraws after the script call that reported it.
-  void _showQuestDone(QuestCard card) {
-    widget.services.clips
-      ..tone(523.25, dur: 0.09, wave: 'sine', vol: 0.04)
-      ..tone(659.25, at: 0.1, dur: 0.12, wave: 'sine', vol: 0.04);
-    final sentence = widget.services.townPack?.signs[card.labelKey]?.trim();
-    if (sentence == null || sentence.isEmpty) return;
-    _questToastText = sentence;
-    _questToastTimer?.cancel();
-    _questToastTimer = Timer(TownMotion.questToastDisplay, () {
-      if (!mounted) return;
-      setState(() => _questToastText = null);
-    });
-  }
-
-  void _syncCompanionToRoomPlay(
-    TownRoomVisualBundle bundle, {
-    bool snap = false,
-  }) {
-    if (_roomHost == null) return;
-    final placed = _npc.syncToSpot(
-      bundle,
-      _companionView?.spotId,
-      (spotId) =>
-          bundle.scene3d?.roomSafeSpots[spotId] ?? bundle.layout.spots[spotId],
-      snap: snap,
-      reduceMotion: widget.services.reduceMotion,
-    );
-    if (placed || (!snap && _npc.position != null)) return;
-    final pack = widget.services.townPack;
-    final companion = pack != null ? _activeCompanionNpc(pack) : null;
-    if (companion == null) return;
-    final homeSpot = TownA1Layer.companionHomeSpot(
-      bundle.layout,
-      companion,
-      _actors.playerPos,
-    );
-    _npc.placeAt(bundle.runtime.clampToWalkable(homeSpot.x, homeSpot.y));
-  }
-
-  Future<void> _handleOpenQuestSheet() async {
-    final host = _roomHost;
-    final pack = widget.services.townPack;
-    if (host == null || pack == null) return;
-    _idleNudge.reset();
-    _clearSelectedWordMeaning();
-    List<TownQuestCardItem> items() =>
-        TownQuestCardItem.fromCards(host.script.quests, pack);
-    await showTownQuestSheet(
-      context,
-      items: items(),
-      script: pack.language.script,
-      dir: pack.language.direction.textDirection,
-      locale: Locale(pack.language.code),
-      onTapWord: _handleTapSubtitleWord,
-      itemIcons: _bundle?.itemSprites,
-      selectedWordMeaningListenable: _selectedWordMeaningNotifier,
-      itemsListenable: host,
-      itemsBuilder: items,
-    );
-  }
-
-  /// Runs one tap on the room script and redraws what it changed. A sparkle
-  /// (when [sparkle] asks for one) says something really happened: only when
-  /// [act] answers true.
-  void _actInRoom(
-    bool Function(RoomScriptHost host) act, {
-    bool sparkle = false,
-    String? sparkleAt,
-    bool canSetState = true,
-  }) {
-    final host = _roomHost;
-    final bundle = _bundle;
-    if (host == null || bundle == null) return;
-    _idleNudge.reset();
-    final changed = act(host);
-    // A script door may have taken the kid out of this room.
-    if (!identical(_roomHost, host)) return;
-    _syncCompanionToRoomPlay(bundle);
-    void apply() {
-      if (changed && sparkle) {
-        if (sparkleAt != null) _session.lastReactedTouchAreaId = sparkleAt;
-        _session.sparkleTicks = widget.services.reduceMotion ? 0 : 10;
-      }
-      _refreshA1UnlockCache();
-      _renderCurrentFrame(notifyPaint: canSetState);
-    }
-
-    if (canSetState) {
-      setState(apply);
-    } else {
-      apply();
-    }
-  }
-
-  /// The kid has arrived at a script target: a seat or a prop.
-  void _handleRoomPlayAct(RoomTapBound tap) => _actInRoom(
-    (h) => tap is RoomTapSeat
-        ? h.tapChair(tap.target.id)
-        : h.tapProp(tap.target.id),
-    sparkle: true,
-    sparkleAt: tap.touchAreaId,
-  );
-
-  void _enterDoorway(TownRoomDoorway doorway) {
-    final snapshot = _snapshot;
-    if (snapshot == null) return;
-    switch (doorway.targetKind) {
-      case TownDoorwayTargetKind.townMap:
-        widget.services.clips.tone(440.0, dur: 0.06, wave: 'sine', vol: 0.03);
-        widget.onOpenMap?.call();
-      case TownDoorwayTargetKind.room:
-        if (doorway.targetRoomId != null && doorway.targetRoomId!.isNotEmpty) {
-          widget.services.clips.tone(
-            523.25,
-            dur: 0.07,
-            wave: 'sine',
-            vol: 0.03,
-          );
-          widget.services.townEngine?.dispatch(
-            TravelTo(snapshot.currentBuildingId, roomId: doorway.targetRoomId),
-          );
-        }
-    }
-  }
-
-  void _handleTouchAreaOrItemTap({
-    required String touchAreaId,
-    String? itemId,
-  }) {
-    final engine = widget.services.townEngine;
-    final snapshot = _snapshot;
-    final pack = widget.services.townPack;
-    if (engine == null || snapshot == null || pack == null) return;
-
-    _clearSelectedWordMeaning();
-
-    final prompt = effectiveActivePrompt;
-    if (prompt != null &&
-        prompt.kind == TownPromptKind.listening &&
-        itemId != null) {
-      _answers.handleListeningPick(itemId);
-      return;
-    }
-
-    _session.lockedInteractionHint = null;
-
-    final isHome = _isHomeBuilding(snapshot, pack);
-    final item = itemId != null ? pack.items[itemId] : null;
-    if (isHome &&
-        TownRoomArt.isSleepInteractionProp(
-          id: touchAreaId,
-          itemId: itemId,
-          item: item,
-        )) {
-      final isTired =
-          snapshot.slumpTier != SlumpTier.none ||
-          (snapshot.areaNeeds[NeedArea.tired] ?? NeedSeverity.none) !=
-              NeedSeverity.none;
-      if (isTired || _lastTappedBedTouchAreaId == touchAreaId) {
-        _lastTappedBedTouchAreaId = null;
-        _lastTappedClosetProp = false;
-        _handleSleepAtHome();
-        return;
-      }
-      _lastTappedBedTouchAreaId = touchAreaId;
-    } else {
-      _lastTappedBedTouchAreaId = null;
-    }
-
-    final isClosetProp =
-        isHome &&
-        widget.onOpenCloset != null &&
-        TownRoomArt.isClosetInteractionProp(
-          id: touchAreaId,
-          itemId: itemId,
-          item: item,
-        );
-
-    final openShopFromRegister =
-        !isHome &&
-        (touchAreaId == 'prop_cash_register' ||
-            touchAreaId == 'ta_colmado_register' ||
-            itemId == 'item_cash_register' ||
-            itemId == 'item_register');
-
-    // Toggle placed functional home item state if placed in Home.
-    if (isHome && itemId != null && snapshot.homeItemStates[itemId] == true) {
-      if (_activeHomeItemToggles.contains(itemId)) {
-        _activeHomeItemToggles.remove(itemId);
-      } else {
-        _activeHomeItemToggles.add(itemId);
-      }
-    }
-
-    final event = engine.dispatch(TapObject(touchAreaId, itemId: itemId));
-    widget.services.clips.tone(587.33, dur: 0.09, wave: 'sine', vol: 0.04);
-
-    String? echo;
-    String? eventClipId;
-    if (event is TownObjectReactedEvent) {
-      echo =
-          event.label ??
-          (event.itemId != null ? pack.items[event.itemId!]?.lemma : null);
-      if (event.clipId != null && event.clipId!.isNotEmpty) {
-        eventClipId = event.clipId;
-      }
-    } else if (itemId != null) {
-      echo = pack.items[itemId]?.lemma;
-    }
-
-    final companionId = activeCompanionId;
-    final companion = companionId != null ? pack.npcs[companionId] : null;
-    final bundle = _bundle;
-    final stageOrder = TownA1Teacher.activeA1StageOrder(
-      pack: pack,
-      progress: widget.services.progress,
-    );
-    final isAskableProp =
-        item != null &&
-        bundle != null &&
-        TownA1Teacher.isAskablePhysicalProp(item: item, layout: bundle.layout);
-    final canTeacherGuide =
-        _roomHost == null &&
-        prompt == null &&
-        isA1KidMode &&
-        companion != null &&
-        item != null &&
-        !isClosetProp &&
-        !openShopFromRegister &&
-        item.level == CefrLevel.a1 &&
-        !TownA1Layer.isItemMetInProgress(widget.services.progress, item);
-
-    if (canTeacherGuide &&
-        _prompts.guidanceBeat?.mode == TownA1TeachingMode.introduce &&
-        _prompts.guidanceBeat?.targetItemId == item.id &&
-        _prompts.guidanceBeat!.isWordModeled &&
-        _prompts.introducedItemIds.contains(item.id)) {
-      _session.lastReactedTouchAreaId = touchAreaId;
-      _session.sparkleTicks = widget.services.reduceMotion ? 0 : 12;
-      _lastTappedClosetProp = false;
-      TownA1Layer.recordWordMetInProgress(widget.services.progress, item.id);
-      _prompts.sessionRecheckIds.add(item.id);
-      _prompts.metPropsSinceLastAsk++;
-      widget.services.clips.tone(659.25, dur: 0.1, wave: 'sine', vol: 0.05);
-
-      final cheerRule = TownA1Teacher.selectFeedbackRule(
-        pack: pack,
-        speaker: companion,
-        event: 'speech_accepted',
-        itemId: item.id,
-        unrecordedClipIds: _prompts.unrecordedClipIds,
-        lineDeck: _prompts.lineDeck,
-        activeStageOrder: stageOrder,
-      );
-      final cheerClipId =
-          (cheerRule?.clipId != null &&
-              TownA1Teacher.isClipRecorded(
-                pack,
-                cheerRule!.clipId,
-                unrecordedClipIds: _prompts.unrecordedClipIds,
-              ))
-          ? cheerRule.clipId
-          : null;
-
-      final askTarget = (_prompts.metPropsSinceLastAsk >= 2 && bundle != null)
-          ? _prompts.nextInRoomReview(
-              pack,
-              snapshot,
-              bundle.layout,
-              progress: widget.services.progress,
-              nowMs: widget.services.clock.nowMs,
-            )
-          : null;
-      if (_prompts.metPropsSinceLastAsk >= 2 && askTarget != null) {
-        _prompts.metPropsSinceLastAsk = 0;
-        if (cheerClipId != null && cheerClipId.isNotEmpty) {
-          _teacher.startTeacherListeningPrompt(
-            pack: pack,
-            targetItem: askTarget.item,
-            isIntro: false,
-            progressKey: askTarget.progressKey,
-            playClip: false,
-          );
-          final active = _prompts.localPrompt;
-          unawaited(
-            _audio.say([
-              RoomBeat(clipId: cheerClipId),
-              if (active != null)
-                RoomBeat(
-                  clipId: active.clipId,
-                  fallbackClipId: RoomPromptController.promptFallbackClipId(
-                    active,
-                    askTarget.item,
-                  ),
-                  fallbackText: TownA1Teacher.spokenItemLabel(askTarget.item),
-                ),
-            ]),
-          );
-        } else {
-          _teacher.startTeacherListeningPrompt(
-            pack: pack,
-            targetItem: askTarget.item,
-            isIntro: false,
-            progressKey: askTarget.progressKey,
-          );
-        }
-        _idleNudge.reset();
-        return;
-      }
-
-      final nextProp = bundle != null
-          ? TownA1Teacher.nextUnmetRoomItem(
-              pack: pack,
-              layout: bundle.layout,
-              progress: widget.services.progress,
-              introducedItemIds: _prompts.introducedItemIds,
-              preferUnintroduced: true,
-              avoidDoorwayOverlap: true,
-            )
-          : null;
-
-      if (nextProp != null && bundle != null) {
-        _prompts.introducedItemIds.add(nextProp.id);
-        _leadCompanionToTarget(bundle: bundle, targetItemId: nextProp.id);
-        final nextIntro = TownA1Teacher.buildIntroduceBeat(
-          pack: pack,
-          companion: companion,
-          layout: bundle.layout,
-          targetItem: nextProp,
-          unrecordedClipIds: _prompts.unrecordedClipIds,
-          lineDeck: _prompts.lineDeck,
-          activeStageOrder: stageOrder,
-        );
-        final cheerText = cheerRule?.template ?? '';
-        final showText = cheerText.isNotEmpty ? cheerText : nextIntro.text;
-        final hasCheer = cheerClipId != null && cheerClipId.isNotEmpty;
-        final hasIntroClip =
-            nextIntro.clipId != null && nextIntro.clipId!.isNotEmpty;
-        if (hasCheer && hasIntroClip) {
-          unawaited(
-            _audio.say([
-              RoomBeat(clipId: cheerClipId),
-              RoomBeat(
-                clipId: nextIntro.clipId,
-                fallbackClipId: nextProp.forms['clipId'],
-                fallbackText: TownA1Teacher.spokenItemLabel(nextProp),
-                guard: () => mounted && effectiveActivePrompt == null,
-                onStart: () {
-                  if (!mounted) return;
-                  setState(() {
-                    _prompts.guidanceBeat = nextIntro;
-                    _session.companionWarmActive = nextIntro.text.isNotEmpty;
-                    _session.companionPokeText = nextIntro.text.isNotEmpty
-                        ? nextIntro.text
-                        : null;
-                    _renderCurrentFrame(notifyPaint: true);
-                  });
-                },
-              ),
-            ]),
-          );
-        } else if (hasCheer) {
-          _sayClip(cheerClipId);
-        } else if (hasIntroClip) {
-          _sayClip(
-            nextIntro.clipId,
-            fallbackClipId: nextProp.forms['clipId'],
-            fallbackText: TownA1Teacher.spokenItemLabel(nextProp),
-          );
-        }
-        setState(() {
-          _prompts.guidanceBeat = !hasCheer
-              ? nextIntro
-              : TownA1GuidanceBeat(
-                  mode: TownA1TeachingMode.introduce,
-                  text: showText,
-                  clipId: nextIntro.clipId,
-                  targetItemId: nextProp.id,
-                  isRoomGreeting: false,
-                  isWordModeled: false,
-                );
-          final display = _prompts.guidanceBeat!.text;
-          _session.companionWarmActive = display.isNotEmpty;
-          _session.companionPokeText = display.isNotEmpty ? display : null;
-          _session.lastDialogueSpeakerId = companion.id;
-          _session.freeTapLabel = null;
-          _session.dialogueText = null;
-          _session.speechFeedbackText = null;
-          _refreshA1UnlockCache();
-          _renderCurrentFrame(notifyPaint: true);
-        });
-        _idleNudge.reset();
-        return;
-      }
-
-      _prompts.metPropsSinceLastAsk = 0;
-      final topNeed = TownVisualFlags.topNeedFor(
-        snapshot.areaNeeds,
-        suppressBillsNeed: true,
-      );
-      final nextDoorway = bundle != null
-          ? TownA1Teacher.doorwayForNeedOrNextRoom(
-              pack: pack,
-              layout: bundle.layout,
-              progress: widget.services.progress,
-              activeNeed: topNeed,
-            )
-          : null;
-      if (nextDoorway != null && bundle != null) {
-        _leadCompanionToTarget(bundle: bundle, targetDoorwayId: nextDoorway);
-        _prompts.beckoningActive = true;
-      }
-      final beckonRule = (nextDoorway != null && bundle != null)
-          ? TownA1Teacher.selectBeckonOrMoveRule(
-              pack: pack,
-              speaker: companion,
-              room: bundle.layout,
-              unrecordedClipIds: _prompts.unrecordedClipIds,
-              lineDeck: _prompts.lineDeck,
-              activeStageOrder: stageOrder,
-            )
-          : null;
-      final endText = cheerRule?.template ?? beckonRule?.template ?? '';
-      final hasBeckonClip =
-          beckonRule?.clipId != null && beckonRule!.clipId!.isNotEmpty;
-      final bool introducesCome;
-      if (nextDoorway == null || bundle == null) {
-        introducesCome = false;
-      } else if (cheerRule == null) {
-        introducesCome = TownA1Teacher.cueIntroducesComeVerb(
-          pack: pack,
-          rule: beckonRule,
-          spokenText: beckonRule?.template,
-        );
-      } else {
-        introducesCome =
-            TownA1Teacher.cueIntroducesComeVerb(
-              pack: pack,
-              rule: cheerRule,
-              spokenText: cheerRule.template,
-            ) ||
-            (hasBeckonClip &&
-                TownA1Teacher.cueIntroducesComeVerb(
-                  pack: pack,
-                  rule: beckonRule,
-                  spokenText: beckonRule.template,
-                ));
-      }
-      _prompts.comeCueIntroduced = introducesCome;
-      if (cheerClipId != null && cheerClipId.isNotEmpty) {
-        if (hasBeckonClip) {
-          unawaited(
-            _audio.say([
-              RoomBeat(clipId: cheerClipId),
-              RoomBeat(
-                clipId: beckonRule.clipId,
-                guard: () => mounted && effectiveActivePrompt == null,
-              ),
-            ]),
-          );
-        } else {
-          _sayClip(cheerClipId);
-        }
-      } else if (hasBeckonClip) {
-        _sayClip(beckonRule.clipId);
-      }
-      setState(() {
-        _prompts.guidanceBeat = TownA1GuidanceBeat(
-          mode: TownA1TeachingMode.needGuidance,
-          text: endText,
-          clipId: cheerClipId ?? beckonRule?.clipId,
-          targetDoorwayId: nextDoorway,
-          isRoomGreeting: false,
-          introducesComeVerb: introducesCome,
-        );
-        _session.companionWarmActive = endText.isNotEmpty;
-        _session.companionPokeText = endText.isNotEmpty ? endText : null;
-        _session.lastDialogueSpeakerId = companion.id;
-        _session.freeTapLabel = null;
-        _session.dialogueText = null;
-        _session.speechFeedbackText = null;
-        _refreshA1UnlockCache();
-        _renderCurrentFrame(notifyPaint: true);
-      });
-      _idleNudge.reset();
-      return;
-    }
-
-    if (isA1KidMode &&
-        companion != null &&
-        item != null &&
-        !isClosetProp &&
-        !openShopFromRegister &&
-        bundle != null &&
-        prompt == null) {
-      _leadCompanionToTarget(bundle: bundle, targetItemId: item.id);
-    }
-
-    final clipId = TownA1Teacher.preferredClipId(
-      pack,
-      ruleClipId: eventClipId,
-      item: item,
-      unrecordedClipIds: _prompts.unrecordedClipIds,
-    );
-
-    TownA1GuidanceBeat? introBeat;
-    if (canTeacherGuide && isAskableProp) {
-      _prompts.introducedItemIds.add(item.id);
-      introBeat = TownA1Teacher.buildIntroduceBeat(
-        pack: pack,
-        companion: companion,
-        layout: bundle.layout,
-        targetItem: item,
-        unrecordedClipIds: _prompts.unrecordedClipIds,
-        lineDeck: _prompts.lineDeck,
-        activeStageOrder: stageOrder,
-      );
-    } else if (item != null &&
-        isA1KidMode &&
-        TownA1Layer.isItemMetInProgress(widget.services.progress, item)) {
-      echo = TownA1Teacher.spokenItemLabel(item);
-      _prompts.lineDeck.recordSpoken(echo);
-    }
-
-    final itemLabel = item != null ? TownA1Teacher.spokenItemLabel(item) : null;
-    final hasIntroClip =
-        introBeat != null &&
-        introBeat.text != itemLabel &&
-        introBeat.text != item?.lemma &&
-        introBeat.clipId != null &&
-        introBeat.clipId!.isNotEmpty;
-    if (hasIntroClip) {
-      _sayClip(
-        introBeat.clipId,
-        fallbackClipId: clipId ?? item?.forms['clipId'],
-        fallbackText: itemLabel,
-      );
-    } else {
-      _sayClip(
-        introBeat?.clipId ?? clipId,
-        fallbackClipId: item?.forms['clipId'],
-        fallbackText: itemLabel,
-      );
-    }
-
-    setState(() {
-      _session.lastReactedTouchAreaId = touchAreaId;
-      _session.sparkleTicks = widget.services.reduceMotion ? 0 : 12;
-      _lastTappedClosetProp = isClosetProp;
-      if (openShopFromRegister) {
-        _itemsDrawerOpen = true;
-      }
-      if (introBeat != null) {
-        _prompts.guidanceBeat = introBeat;
-        if (introBeat.text != itemLabel &&
-            introBeat.text != item?.lemma &&
-            introBeat.text.isNotEmpty) {
-          _session.freeTapLabel = null;
-          _session.dialogueText = null;
-          _session.speechFeedbackText = null;
-          _session.companionWarmActive = true;
-          _session.companionPokeText = introBeat.text;
-          _session.lastDialogueSpeakerId = companion!.id;
-        } else {
-          _session.freeTapLabel = echo ?? itemLabel;
-          _session.dialogueText = null;
-          _session.speechFeedbackText = null;
-          _session.companionWarmActive = false;
-          _session.companionPokeText = null;
-          _session.lastDialogueSpeakerId = null;
-        }
-      } else {
-        _session.freeTapLabel = echo;
-        if (prompt == null) {
-          _session.dialogueText = null;
-          _session.speechFeedbackText = null;
-          _session.companionWarmActive = false;
-          _session.companionPokeText = null;
-          _session.lastDialogueSpeakerId = null;
-        }
-      }
-      _renderCurrentFrame(notifyPaint: true);
-    });
-    _idleNudge.reset();
-  }
-
-  void _preloadRoomClips({
-    required TownPack pack,
-    required TownRoomLayout layout,
-    required TownSnapshot snapshot,
-    required List<TownNpc> presentNpcs,
-    required TownNpc? activeCompanion,
-  }) {
-    final ids = TownRoomAudioPreload.selectRoomClipIds(
-      pack: pack,
-      layout: layout,
-      snapshot: snapshot,
-      presentNpcs: presentNpcs,
-      activeCompanion: activeCompanion,
-      unrecordedClipIds: _prompts.unrecordedClipIds,
-    );
-    if (ids.isEmpty) return;
-    unawaited(
-      widget.services.clips.preload(ids).then((failed) {
-        if (!mounted || failed.isEmpty) return;
-        _prompts.unrecordedClipIds.addAll(failed);
-      }),
-    );
-  }
-
-  void _applyFallbackSubtitleText(String text, String clipId) {
-    if (!mounted) return;
-    setState(() {
-      if (_prompts.localPrompt != null) {
-        _prompts.localPrompt = TownActivePrompt(
-          kind: _prompts.localPrompt!.kind,
-          speakerId: _prompts.localPrompt!.speakerId,
-          text: text,
-          clipId: clipId,
-          dueWordId: _prompts.localPrompt!.dueWordId,
-          options: _prompts.localPrompt!.options,
-          allowQuietBubbles: _prompts.localPrompt!.allowQuietBubbles,
-        );
-      }
-      if (_prompts.guidanceBeat != null) {
-        _prompts.guidanceBeat = TownA1GuidanceBeat(
-          mode: _prompts.guidanceBeat!.mode,
-          text: text,
-          clipId: clipId,
-          targetItemId: _prompts.guidanceBeat!.targetItemId,
-          targetDoorwayId: _prompts.guidanceBeat!.targetDoorwayId,
-          activeNeed: _prompts.guidanceBeat!.activeNeed,
-          isRoomGreeting: _prompts.guidanceBeat!.isRoomGreeting,
-          introducesComeVerb: _prompts.guidanceBeat!.introducesComeVerb,
-          isWordModeled: _prompts.guidanceBeat!.isWordModeled,
-        );
-      }
-      if (_session.companionPokeText != null) {
-        _session.companionPokeText = text;
-      }
-      if (_session.dialogueText != null) {
-        _session.dialogueText = text;
-      }
-      if (_session.freeTapLabel != null) {
-        _session.freeTapLabel = text;
-      }
-      _renderCurrentFrame(notifyPaint: true);
-    });
-  }
-
-  void _handleTapNpc(String npcId) {
-    _dispatchTapNpc(npcId, canSetState: true);
-  }
-
-  static const Map<String, String> _familyNpcItemIds = {
-    'papa': 'item_dad',
-    'abuelo': 'item_grandparent',
-    'abuela': 'item_grandparent',
-    'hermana': 'item_sister',
-    'hermano': 'item_brother',
-  };
-
-  void _dispatchTapNpc(String npcId, {required bool canSetState}) {
-    final engine = widget.services.townEngine;
-    final pack = widget.services.townPack;
-    if (engine == null) return;
-    if (_roomHost != null) {
-      _session.lastDialogueSpeakerId = npcId;
-      _actInRoom((h) => h.tapNpc(npcId), canSetState: canSetState);
-      return;
-    }
-    _idleNudge.reset();
-
-    _clearSelectedWordMeaning();
-    _lastTappedClosetProp = false;
-    _lastTappedBedTouchAreaId = null;
-    _session.freeTapLabel = null;
-    _session.lastDialogueSpeakerId = npcId;
-
-    final companionId = activeCompanionId;
-    if (companionId != null && npcId == companionId && pack != null) {
-      _npc.target = null;
-      final companion = pack.npcs[companionId];
-      final activePrompt = effectiveActivePrompt;
-      if (activePrompt != null) {
-        widget.services.clips.tone(523.25, dur: 0.08, wave: 'sine', vol: 0.04);
-        final targetItem = activePrompt.dueWordId != null
-            ? pack.items[activePrompt.dueWordId!]
-            : null;
-        _sayClip(
-          activePrompt.clipId,
-          fallbackClipId: RoomPromptController.promptFallbackClipId(
-            activePrompt,
-            targetItem,
-          ),
-        );
-        _session.lockedInteractionHint = null;
-        if (canSetState) {
-          setState(() => _renderCurrentFrame(notifyPaint: true));
-        } else {
-          _renderCurrentFrame(notifyPaint: false);
-        }
-        return;
-      }
-
-      final event = engine.dispatch(TapPerson(npcId));
-      final enginePrompt = engine.state.activePrompt;
-      if (enginePrompt != null) {
-        final targetItem = enginePrompt.dueWordId != null
-            ? pack.items[enginePrompt.dueWordId!]
-            : null;
-        _sayClip(
-          enginePrompt.clipId,
-          fallbackClipId: RoomPromptController.promptFallbackClipId(
-            enginePrompt,
-            targetItem,
-          ),
-        );
-        _snapshot = engine.state;
-        _prompts.guidanceBeat = null;
-        _session.dialogueText = enginePrompt.text;
-        _session.speechFeedbackText = null;
-        _session.heldCorrectionItemId = null;
-        _session.companionWarmActive = false;
-        _session.companionPokeText = null;
-        if (canSetState) {
-          setState(() => _renderCurrentFrame(notifyPaint: true));
-        } else {
-          _renderCurrentFrame(notifyPaint: false);
-        }
-        return;
-      }
-
-      _snapshot = engine.state;
-      if (companion != null) {
-        _mamaBeats.advanceMamaTeacherBeat(
-          pack,
-          companion,
-          event: event,
-          canSetState: canSetState,
-        );
-        return;
-      }
-    }
-
-    final existingEnginePrompt = engine.state.activePrompt;
-    if (existingEnginePrompt != null &&
-        (existingEnginePrompt.speakerId == null ||
-            existingEnginePrompt.speakerId == npcId)) {
-      _session.lockedInteractionHint = null;
-      _handleRepeat();
-      if (canSetState) {
-        setState(() => _renderCurrentFrame(notifyPaint: true));
-      } else {
-        _renderCurrentFrame(notifyPaint: false);
-      }
-      return;
-    }
-
-    final event = engine.dispatch(TapPerson(npcId));
-    String? line;
-    String? clipId;
-
-    if (event is TownDialogueEvent) {
-      line = event.text;
-      clipId = event.clipId;
-    } else {
-      final prompt = engine.state.activePrompt;
-      if (prompt != null) {
-        line = prompt.text;
-        clipId = prompt.clipId;
-      }
-    }
-
-    if (pack != null) {
-      final npc = pack.npcs[npcId];
-      if (isA1KidMode &&
-          npc != null &&
-          RoomTeacherGuidance.familyRoles.contains(npc.role)) {
-        final helloItem = pack.items['phrase_hello'];
-        if (helloItem != null &&
-            !TownA1Layer.isItemMetInProgress(
-              widget.services.progress,
-              helloItem,
-            )) {
-          TownA1Layer.recordWordMetInProgress(
-            widget.services.progress,
-            'phrase_hello',
-          );
-          _prompts.sessionRecheckIds.add('phrase_hello');
-        }
-        final familyItemId = _familyNpcItemIds[npc.id];
-        if (familyItemId != null) {
-          final familyItem = pack.items[familyItemId];
-          if (familyItem != null &&
-              !TownA1Layer.isItemMetInProgress(
-                widget.services.progress,
-                familyItem,
-              )) {
-            TownA1Layer.recordWordMetInProgress(
-              widget.services.progress,
-              familyItemId,
-            );
-            _prompts.sessionRecheckIds.add(familyItemId);
-          }
-        }
-      }
-      if (npc != null &&
-          ((line == null || line.isEmpty) ||
-              (clipId == null || clipId.isEmpty))) {
-        final greetRule = TownA1Layer.selectGreetingRule(
-          pack: pack,
-          npc: npc,
-          timeBlock: engine.state.timeBlock,
-          buildingId: engine.state.currentBuildingId,
-          roomId: _bundle?.layout.id,
-          learnerLevel: engine.state.learnerLevel,
-          unrecordedClipIds: _prompts.unrecordedClipIds,
-          lineDeck: _prompts.lineDeck,
-          activeStageOrder: TownA1Teacher.activeA1StageOrder(
-            pack: pack,
-            progress: widget.services.progress,
-          ),
-        );
-        if (greetRule != null) {
-          if (line == null || line.isEmpty) line = greetRule.template;
-          if (clipId == null || clipId.isEmpty) clipId = greetRule.clipId;
-        }
-      }
-    }
-
-    final activePrompt = engine.state.activePrompt;
-    final targetItem = (activePrompt?.dueWordId != null && pack != null)
-        ? pack.items[activePrompt!.dueWordId!]
-        : null;
-    _sayClip(
-      clipId ?? activePrompt?.clipId,
-      fallbackClipId: RoomPromptController.promptFallbackClipId(
-        activePrompt,
-        targetItem,
-      ),
-    );
-
-    _snapshot = engine.state;
-    _session.dialogueText = line;
-    _session.speechFeedbackText = null;
-    _session.heldCorrectionItemId = null;
-    _session.companionWarmActive = false;
-    _session.companionPokeText = null;
-    _session.lockedInteractionHint = null;
-    if (canSetState) {
-      setState(() {
-        _renderCurrentFrame(notifyPaint: true);
-      });
-    } else {
-      _renderCurrentFrame(notifyPaint: false);
-    }
-  }
-
-  void _handleRepeat() {
-    final engine = widget.services.townEngine;
-    final pack = widget.services.townPack;
-    if (engine == null) return;
-    if (_snapshot?.activePrompt == null && _prompts.localPrompt != null) {
-      final prompt = _prompts.localPrompt!;
-      final targetItem = (prompt.dueWordId != null && pack != null)
-          ? pack.items[prompt.dueWordId!]
-          : null;
-      _sayClip(
-        prompt.clipId,
-        fallbackClipId: RoomPromptController.promptFallbackClipId(
-          prompt,
-          targetItem,
-        ),
-      );
-      return;
-    }
-    if (effectiveActivePrompt == null &&
-        _lastSpokenClipId != null &&
-        _lastSpokenClipId!.isNotEmpty) {
-      final activeItemId = _prompts.guidanceBeat?.targetItemId;
-      final targetItem = (activeItemId != null && pack != null)
-          ? pack.items[activeItemId]
-          : null;
-      _sayClip(_lastSpokenClipId, fallbackClipId: targetItem?.forms['clipId']);
-      return;
-    }
-    final event = engine.dispatch(const RepeatPrompt());
-    String? clipId;
-    if (event is TownDialogueEvent) {
-      clipId = event.clipId;
-    }
-    final prompt = _snapshot?.activePrompt;
-    clipId ??= prompt?.clipId;
-    final targetItem = (prompt?.dueWordId != null && pack != null)
-        ? pack.items[prompt!.dueWordId!]
-        : null;
-    _sayClip(
-      clipId,
-      fallbackClipId: RoomPromptController.promptFallbackClipId(
-        prompt,
-        targetItem,
-      ),
-    );
-  }
-
-  void _handleWalkAway() {
-    _cancelRoomAudio();
-    _captionFadeTimer?.cancel();
-    _speech.cancel();
-    final engine = widget.services.townEngine;
-    engine?.dispatch(const WalkAway());
-    setState(() {
-      _activeArrivalPlan = null;
-      _prompts.guidanceBeat = null;
-      _prompts.beckoningActive = false;
-      _prompts.comeCueIntroduced = false;
-      _prompts.guidedFaceItemId = null;
-      _prompts.clearLocalPrompt();
-      _session.companionWarmActive = false;
-      _session.companionPokeText = null;
-      _session.lockedInteractionHint = null;
-      _session.dialogueText = null;
-      _session.speechFeedbackText = null;
-      _session.lastDialogueSpeakerId = null;
-      _lastSpokenClipId = null;
-      _clearSelectedWordMeaning();
-      _lastTappedClosetProp = false;
-      _lastTappedBedTouchAreaId = null;
-      _session.heldCorrectionItemId = null;
-      _session.counterPlacedItemId = null;
-      _session.previewedQuietOptionId = null;
-      _session.micState = NocheMicState.ready;
-      _renderCurrentFrame(notifyPaint: true);
-    });
-    _idleNudge.reset();
-  }
-
-  void _handleBuyItem(String itemId) {
-    final engine = widget.services.townEngine;
-    if (engine == null) return;
-    final event = engine.dispatch(BuyItem(itemId));
-    if (event is TownInventoryChangedEvent) {
-      _shopFeedbackText = null;
-      widget.services.clips.tone(659.25, dur: 0.08, wave: 'sine', vol: 0.04);
-    } else if (event is TownNoOpEvent) {
-      _shopFeedbackText = TownWording.buyFailedMessage(event.reason);
-    } else {
-      _shopFeedbackText = null;
-    }
-    setState(() {
-      _renderCurrentFrame(notifyPaint: true);
-    });
-  }
-
-  void _handlePlaceHomeItem(String itemId) {
-    final engine = widget.services.townEngine;
-    final bundle = _bundle;
-    if (engine == null) return;
-    final spotId = bundle?.layout.spots.containsKey(itemId) == true
-        ? itemId
-        : null;
-    engine.dispatch(PlaceHomeItem(itemId, spotId: spotId));
-    widget.services.clips.tone(523.25, dur: 0.08, wave: 'sine', vol: 0.04);
-    setState(() {
-      _renderCurrentFrame(notifyPaint: true);
-    });
-  }
-
-  void _handleUseHomeItem(String itemId) {
-    _handleTouchAreaOrItemTap(touchAreaId: 'home_item_$itemId', itemId: itemId);
-  }
-
-  void _applyPlanArrivalEncounter(TownPlan plan, {required bool canSetState}) {
-    final snapshot = _snapshot;
-    final pack = widget.services.townPack;
-    final layout = _bundle?.layout ?? _resolveRoomLayout(snapshot, pack);
-    if (snapshot == null || pack == null || layout == null) return;
-    _activeArrivalPlan = plan;
-    final npcs = TownA1Layer.npcsForRoom(
-      pack: pack,
-      snapshot: snapshot,
-      layout: layout,
-      isA1KidMode: isA1KidMode,
-      lifeStage: _resolvedLifeStage(),
-      worldFlags: _cachedSave?.worldFlags ?? const {},
-    );
-    if (npcs.isNotEmpty && snapshot.activePrompt == null) {
-      _dispatchTapNpc(npcs.first.id, canSetState: canSetState);
-    } else if (canSetState) {
-      setState(() {});
-    }
-  }
-
-  void _handleSleepAtHome() {
-    final engine = widget.services.townEngine;
-    if (engine == null) return;
-    _cancelRoomAudio();
-    _idleNudge.cancel();
-    _captionFadeTimer?.cancel();
-    _speech.cancel();
-    engine.dispatch(const SleepAtHome());
-    _sleepTransitionTimer?.cancel();
-    setState(() {
-      _snapshot = engine.state;
-      _sleepTransitionActive = true;
-      _prompts.guidanceBeat = null;
-      _prompts.lastAutoGreetedRoomKey = null;
-      _prompts.beckoningActive = false;
-      _prompts.comeCueIntroduced = false;
-      _prompts.metPropsSinceLastAsk = 0;
-      _prompts.guidedFaceItemId = null;
-      _prompts.clearLocalPrompt();
-      _session.freeTapLabel = null;
-      _session.dialogueText = null;
-      _session.speechFeedbackText = null;
-      _shopFeedbackText = null;
-      _session.lastDialogueSpeakerId = null;
-      _lastSpokenClipId = null;
-      _clearSelectedWordMeaning();
-      _lastTappedClosetProp = false;
-      _lastTappedBedTouchAreaId = null;
-      _session.heldCorrectionItemId = null;
-      _session.counterPlacedItemId = null;
-      _session.previewedQuietOptionId = null;
-      _activeArrivalPlan = null;
-      _session.sparkleTicks = 0;
-      _syncRoomAndRender(notifyPaint: true);
-    });
-    final dur = widget.services.reduceMotion
-        ? TownMotion.sleepTransitionReduced
-        : TownMotion.sleepTransition;
-    _sleepTransitionTimer = Timer(dur, () {
-      if (!mounted) return;
-      setState(() {
-        _sleepTransitionActive = false;
-      });
-      _idleNudge.reset();
-    });
-  }
-
-  void _clearSelectedWordMeaning() {
-    _wordLookupGeneration++;
-    _selectedWordMeaning = null;
-    _selectedWordMeaningNotifier.value = null;
-  }
-
-  String? _toggleSelectedWordMeaning(String gloss) {
-    final nextGloss = (_selectedWordMeaning == gloss) ? null : gloss;
-    setState(() {
-      _selectedWordMeaning = nextGloss;
-      _selectedWordMeaningNotifier.value = nextGloss;
-    });
-    return nextGloss;
-  }
-
-  void _handleTapSubtitleWord(
-    String rawWord, {
-    String? fullSubtitle,
-    int? wordIndex,
-  }) {
-    final pack = widget.services.townPack;
-    if (pack == null) return;
-    final gen = ++_wordLookupGeneration;
-    final item = TownWordLookup.forPack(pack)
-        .lookup(rawWord, fullSubtitle: fullSubtitle, wordIndex: wordIndex);
-    final packMeaning = item != null
-        ? TownA1Layer.meaningForItem(item)?.trim()
-        : null;
-    final clipId = item?.forms['clipId']?.trim();
-
-    if (item != null && packMeaning != null && packMeaning.isNotEmpty) {
-      if (clipId != null && clipId.isNotEmpty) {
-        unawaited(_audio.sayWordGloss(clipId));
-      }
-      _toggleSelectedWordMeaning(
-        TownWording.wordMeaningGloss(item.lemma, packMeaning),
-      );
-      return;
-    }
-
-    final stripped = TownWordLookup.stripSurroundingPunctuation(rawWord);
-    final displayWord = stripped.isNotEmpty ? stripped : rawWord.trim();
-    if (displayWord.isEmpty) {
-      setState(_clearSelectedWordMeaning);
-      return;
-    }
-
-    final dict = TownWordLookup.dictionaryForPack(
-      pack,
-      widget.services.dictionary,
-    );
-    if (dict == null) {
-      if (clipId != null && clipId.isNotEmpty) {
-        unawaited(_audio.sayWordGloss(clipId));
-      }
-      _toggleSelectedWordMeaning(
-        TownWording.wordNotInDictionaryGloss(displayWord),
-      );
-      return;
-    }
-
-    unawaited(
-      _resolveWordFromDictionary(
-        gen: gen,
-        dict: dict,
-        pack: pack,
-        displayWord: displayWord,
-        clipId: clipId,
-      ),
-    );
-  }
-
-  Future<void> _resolveWordFromDictionary({
-    required int gen,
-    required WordDictionary dict,
-    required TownPack pack,
-    required String displayWord,
-    required String? clipId,
-  }) async {
-    List<DictionaryMeaning> meanings;
-    try {
-      meanings = await dict.lookup(displayWord);
-    } on Object {
-      meanings = const <DictionaryMeaning>[];
-    }
-    if (!mounted || _wordLookupGeneration != gen) return;
-
-    final foundGloss = TownWordLookup.formatDictionaryGloss(meanings);
-    if (foundGloss != null) {
-      final nextGloss = _toggleSelectedWordMeaning(foundGloss);
-      if (nextGloss != null) {
-        unawaited(
-          _audio.sayWordGlossWithFallback(
-            clipId,
-            fallbackText: displayWord,
-            locale: pack.language.recognitionLocale,
-          ),
-        );
-      } else {
-        _audio.stopWordGloss();
-      }
-      return;
-    }
-
-    if (clipId != null && clipId.isNotEmpty) {
-      unawaited(_audio.sayWordGloss(clipId));
-    }
-    _toggleSelectedWordMeaning(
-      TownWording.wordNotInDictionaryGloss(displayWord),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -3096,7 +1756,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
               isA1GraduationReady &&
               widget.onRequestGrowUp != null;
 
-          final host = _roomHost;
+          final host = _session.roomHost;
           final questCard = _activeQuestCard;
           final presentNpcs = TownA1Layer.npcsForRoom(
             pack: pack,
@@ -3104,7 +1764,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
             layout: bundle.layout,
             isA1KidMode: kidMode,
             lifeStage: _resolvedLifeStage(),
-            worldFlags: _cachedSave?.worldFlags ?? const {},
+            worldFlags: _session.cachedSave?.worldFlags ?? const {},
           );
           final presentIds = {for (final n in presentNpcs) n.id};
           final extraGuests = _scriptGuestIds
@@ -3194,9 +1854,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
           final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
           final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
           final showClosetAction =
-              isHome && _lastTappedClosetProp && widget.onOpenCloset != null;
+              isHome &&
+              _session.lastTappedClosetProp &&
+              widget.onOpenCloset != null;
           final hasBottomOverlay =
-              _itemsDrawerOpen ||
+              _session.itemsDrawerOpen ||
               held != null ||
               TownSubtitleBar.willRenderContent(
                 learnerLevel: snapshot.learnerLevel,
@@ -3216,7 +1878,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                 hasQuietToggleHandler: true,
               );
           final bottomOverlayClearY = hasBottomOverlay
-              ? (_itemsDrawerOpen
+              ? (_session.itemsDrawerOpen
                     ? maxH * 0.44 + pad.bottom
                     : subtitleBottom + 96.0)
               : pad.bottom + 34.0;
@@ -3226,8 +1888,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
             maxPanX: maxPanX,
             isListeningPrompt: isListeningPrompt,
             playerX: _actors.playerX,
-            hasManualPan: _hasManualPan,
-            manualPanX: _manualPanX,
+            hasManualPan: _session.hasManualPan,
+            manualPanX: _session.manualPanX,
           );
 
           final stageWidget = _buildStage(
@@ -3252,7 +1914,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
           );
 
           final cues = RoomHudCues(
-            hasArrivalPlan: _activeArrivalPlan != null,
+            hasArrivalPlan: _session.activeArrivalPlan != null,
             showDueCue: showDueCue,
             showGrowUpCue: showGrowUpCue,
           );
@@ -3271,11 +1933,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
                     ? (dx) {
                         final currentPanX = panXFor(maxPanX);
                         setState(() {
-                          _manualPanX = (currentPanX + dx).clamp(
+                          _session.manualPanX = (currentPanX + dx).clamp(
                             -maxPanX,
                             maxPanX,
                           );
-                          _hasManualPan = true;
+                          _session.hasManualPan = true;
                         });
                       }
                     : null,
@@ -3299,7 +1961,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                 status: RoomHudStatus(
                   snapshot: snapshot,
                   isHome: isHome,
-                  itemsDrawerOpen: _itemsDrawerOpen,
+                  itemsDrawerOpen: _session.itemsDrawerOpen,
                   actionableNeeds: [
                     for (final b in actionableNeedBadges)
                       (area: b.area, severity: b.severity),
@@ -3313,7 +1975,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   dir: dir,
                   locale: locale,
                   questCard: questCard,
-                  questToastText: _questToastText,
+                  questToastText: _session.questToastText,
                   roomTitleText: _roomTitleText,
                   roomTitleVisible: _roomTitleVisible,
                   roomTitleMounted: _roomTitleMounted,
@@ -3323,7 +1985,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   onToggleQuietMode: _speech.toggleQuietMode,
                   onToggleItemsDrawer: _toggleItemsDrawer,
                   onOpenMap: widget.onOpenMap,
-                  onOpenQuestSheet: _handleOpenQuestSheet,
+                  onOpenQuestSheet: _bridge.handleOpenQuestSheet,
                   onStartDueReview: _teacher.handleStartA1DueReview,
                   onGrowUp: widget.onRequestGrowUp,
                   onRoomTitleFadeEnd: _handleRoomTitleFadeEnd,
@@ -3336,7 +1998,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   onOrbitCorner: cycleRoomCorner,
                   onToggleZoom: toggleCameraZoom,
                 ),
-              if (_itemsDrawerOpen)
+              if (_session.itemsDrawerOpen)
                 RoomItemsDrawerLayer(
                   bottom: pad.bottom + 12,
                   maxHeight: maxH * 0.42,
@@ -3345,11 +2007,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
                   isHome: isHome,
                   dir: dir,
                   locale: locale,
-                  activeHomeItemToggles: _activeHomeItemToggles,
-                  shopFeedbackText: _shopFeedbackText,
-                  onBuyItem: _handleBuyItem,
-                  onPlaceHomeItem: _handlePlaceHomeItem,
-                  onUseHomeItem: _handleUseHomeItem,
+                  activeHomeItemToggles: _session.activeHomeItemToggles,
+                  shopFeedbackText: _session.shopFeedbackText,
+                  onBuyItem: _homeActions.handleBuyItem,
+                  onPlaceHomeItem: _homeActions.handlePlaceHomeItem,
+                  onUseHomeItem: _homeActions.handleUseHomeItem,
                   onClose: _closeItemsDrawer,
                 )
               else
@@ -3382,17 +2044,19 @@ class TownRoomScreenState extends State<TownRoomScreen>
                     companionWarmReaction: isCompanionWarmReactionActive,
                     companionWarmText: _session.companionPokeText,
                     lockedInteractionHint: _session.lockedInteractionHint,
-                    selectedWordMeaning: _selectedWordMeaning,
+                    selectedWordMeaning: _wordMeaning.selectedWordMeaning,
                     fallbackListeningOptions: fallbackListeningOptions,
                   ),
                   actions: RoomSubtitleActions(
                     onDrinkHeld: () =>
-                        _actInRoom((h) => h.drinkHeld(), sparkle: true),
-                    onPutDownHeld: () =>
-                        _actInRoom((h) => h.putDownHeld(), sparkle: true),
+                        _bridge.actInRoom((h) => h.drinkHeld(), sparkle: true),
+                    onPutDownHeld: () => _bridge.actInRoom(
+                      (h) => h.putDownHeld(),
+                      sparkle: true,
+                    ),
                     onCaptionFadeEnd: _handleCaptionFadeEnd,
-                    onTapWord: _handleTapSubtitleWord,
-                    onWalkAway: _handleWalkAway,
+                    onTapWord: _wordMeaning.handleTapSubtitleWord,
+                    onWalkAway: _homeActions.handleWalkAway,
                     onListeningPick: _answers.handleListeningPick,
                     onMicPressed:
                         (_session.micState == NocheMicState.ready ||
@@ -3414,10 +2078,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   void _toggleItemsDrawer() {
     setState(() {
-      _itemsDrawerOpen = !_itemsDrawerOpen;
-      _shopFeedbackText = null;
+      _session.itemsDrawerOpen = !_session.itemsDrawerOpen;
+      _session.shopFeedbackText = null;
     });
-    if (_itemsDrawerOpen) {
+    if (_session.itemsDrawerOpen) {
       _idleNudge.cancel();
     } else {
       _idleNudge.reset();
@@ -3426,8 +2090,8 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   void _closeItemsDrawer() {
     setState(() {
-      _itemsDrawerOpen = false;
-      _shopFeedbackText = null;
+      _session.itemsDrawerOpen = false;
+      _session.shopFeedbackText = null;
     });
     _idleNudge.reset();
   }
@@ -3513,11 +2177,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
       npcHitRects: () => _npcHitRects,
       npcDrawn: (id) => _npcDrawn[id],
       hiddenDoorwayIds: () =>
-          _roomHost?.script.hiddenDoorwayIds ?? const <String>{},
+          _session.roomHost?.script.hiddenDoorwayIds ?? const <String>{},
       guidedDoorwayId: () => _guidedDoorwayId,
     ),
     taps: RoomStageTaps(
-      onTapPixel: _handleTapPixel,
+      onTapPixel: _stageTaps.handleTapPixel,
       onNpcTapDown: (at) => _pendingNpcOverlayTap = at,
       takeNpcTapDown: () {
         final at = _pendingNpcOverlayTap;
@@ -3527,6 +2191,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
       onRoomTap: (tap) => _actors.dispatch(tap, scene.bundle),
     ),
     canOpenMap: widget.onOpenMap != null,
-    sleepTransitionActive: _sleepTransitionActive,
+    sleepTransitionActive: _session.sleepTransitionActive,
   );
 }
