@@ -143,7 +143,7 @@ final class TownEngineState {
   /// met today, and no active need remaining in the Town.
   bool get dailyNeedsMet =>
       (needsClearedToday >= 1 || newWordsMetToday >= 1) &&
-      !hasActiveNeedForArea(null);
+      !inspectNeeds().hasAnyNeed;
 
   /// Records today as a streak day in [progress] when [dailyNeedsMet] is true,
   /// at most once per Town day (`lastRealDayUtc`).
@@ -385,40 +385,33 @@ final class TownEngineState {
   }
 
   bool hasActiveNeedForArea(NeedArea? area) {
-    if (area != null && suppressedNeedAreas.contains(area)) return false;
-    final atMs = clock.nowMs();
-    final earList = progress.due(Skill.ear, at: atMs);
-    final mouthList = progress.due(Skill.mouth, at: atMs);
-    final readList = progress is TownProgressStore
-        ? progress.due(Skill.read, at: atMs)
-        : const <String>[];
-    if (earList.isEmpty && mouthList.isEmpty && readList.isEmpty) return false;
-    final earDue = earList.toSet();
-    final mouthDue = mouthList.toSet();
-    final readDue = readList.isEmpty ? const <String>{} : readList.toSet();
-    for (final item in pack.items.values) {
-      final itemArea = item.area;
-      if (!item.isCore || itemArea == null) continue;
-      if (area != null) {
-        if (itemArea != area) continue;
-      } else if (suppressedNeedAreas.contains(itemArea)) {
-        continue;
+    if (area != null) {
+      if (suppressedNeedAreas.contains(area)) return false;
+      final atMs = clock.nowMs();
+      final earDue = progress.due(Skill.ear, at: atMs).toSet();
+      final mouthDue = progress.due(Skill.mouth, at: atMs).toSet();
+      final readDue = progress is TownProgressStore
+          ? progress.due(Skill.read, at: atMs).toSet()
+          : const <String>{};
+      for (final item in pack.items.values) {
+        if (!item.isCore || item.area != area) continue;
+        if (!unlocks.isItemMet(progress, item)) continue;
+        final keys = unlocks.itemWordKeys(item);
+        if (keys.any((k) => earDue.contains(k) || readDue.contains(k))) {
+          return true;
+        }
+        if (keys.any(mouthDue.contains) &&
+            unlocks.isItemEligibleForSpeaking(
+              progress,
+              item,
+              receptiveFirstMinPasses: economyConfig.receptiveFirstMinPasses,
+            )) {
+          return true;
+        }
       }
-      if (!unlocks.isItemMet(progress, item)) continue;
-      final keys = unlocks.itemWordKeys(item);
-      if (keys.any((k) => earDue.contains(k) || readDue.contains(k))) {
-        return true;
-      }
-      if (keys.any(mouthDue.contains) &&
-          unlocks.isItemEligibleForSpeaking(
-            progress,
-            item,
-            receptiveFirstMinPasses: economyConfig.receptiveFirstMinPasses,
-          )) {
-        return true;
-      }
+      return false;
     }
-    return false;
+    return inspectNeeds().hasAnyNeed;
   }
 
   void creditNeedClearedIfActive(NeedArea? area) {

@@ -7,12 +7,14 @@ import 'town_test_helpers.dart';
 
 class _MemKv implements KeyValueStore {
   final Map<String, String> _values = <String, String>{};
+  int writes = 0;
 
   @override
   String? read(String key) => _values[key];
 
   @override
   Future<void> write(String key, String value) async {
+    writes += 1;
     _values[key] = value;
   }
 }
@@ -340,6 +342,114 @@ void main() {
       },
     );
 
+    test('completeStop resolving a due plan clears the last need and first records streak day', () {
+      final clock = TestClock();
+      final kv = _MemKv();
+      final progress = _StreakSpyStore(kv, clock);
+      _makeEarDue(progress, clock, 'pan');
+      clock.advanceDays(2);
+
+      final (:engine, clock: _, progress: _, kv: _) = _createEnv(
+        clock: clock,
+        progress: progress,
+        kv: kv,
+      );
+
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.state.timeBlock, TownTimeBlock.morning);
+      expect(engine.inspectNeeds().hasAnyNeed, isTrue);
+      expect(engine.dailyNeedsMet, isFalse);
+
+      engine.schedulePlan(
+        wordId: 'pan',
+        buildingId: 'colmado',
+        kind: TownPlanKind.laterToday,
+      );
+      engine.completeStop(countsAsNeed: false);
+
+      expect(engine.state.timeBlock, TownTimeBlock.midday);
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(engine.lastResolvedPlans.single.remembered, isTrue);
+      expect(engine.lastResolvedPlans.single.gradedOnRealClock, isTrue);
+      expect(engine.needsClearedToday, 1);
+      expect(engine.inspectNeeds().hasAnyNeed, isFalse);
+      expect(engine.dailyNeedsMet, isTrue);
+      expect(progress.streak, 1);
+      expect(progress.recordStreakDayCalls, 1);
+      expect(progress.minutes, 0);
+      expect(progress.addMinutesCalls, 0);
+    });
+
+    test('payExpense advancing clock to resolve a due plan clears the last need and first records streak day', () {
+      final clock = TestClock();
+      final kv = _MemKv();
+      final progress = _StreakSpyStore(kv, clock);
+      _makeEarDue(progress, clock, 'pan');
+      clock.advanceDays(2);
+
+      final (:engine, clock: _, progress: _, kv: _) = _createEnv(
+        clock: clock,
+        progress: progress,
+        kv: kv,
+        money: 20,
+      );
+
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.state.timeBlock, TownTimeBlock.morning);
+      expect(engine.inspectNeeds().hasAnyNeed, isTrue);
+      expect(engine.dailyNeedsMet, isFalse);
+
+      engine.schedulePlan(
+        wordId: 'pan',
+        buildingId: 'colmado',
+        kind: TownPlanKind.laterToday,
+      );
+      engine.payExpense(expenseId: 'bill_1', amount: 5, advanceTownClock: true);
+
+      expect(engine.state.timeBlock, TownTimeBlock.midday);
+      expect(engine.lastResolvedPlans.length, 1);
+      expect(engine.lastResolvedPlans.single.remembered, isTrue);
+      expect(engine.lastResolvedPlans.single.gradedOnRealClock, isTrue);
+      expect(engine.needsClearedToday, 1);
+      expect(engine.inspectNeeds().hasAnyNeed, isFalse);
+      expect(engine.dailyNeedsMet, isTrue);
+      expect(progress.streak, 1);
+      expect(progress.recordStreakDayCalls, 1);
+      expect(progress.minutes, 0);
+      expect(progress.addMinutesCalls, 0);
+    });
+
+    test('completeStop and payExpense while a core need remains open do not record streak day', () {
+      final clock = TestClock();
+      final kv = _MemKv();
+      final progress = _StreakSpyStore(kv, clock);
+      _makeEarDue(progress, clock, 'pan');
+
+      final (:engine, clock: _, progress: _, kv: _) = _createEnv(
+        clock: clock,
+        progress: progress,
+        kv: kv,
+        money: 20,
+      );
+
+      engine.dispatch(const TravelTo('colmado'));
+      expect(engine.inspectNeeds().hasAnyNeed, isTrue);
+
+      engine.completeStop(countsAsNeed: true);
+      expect(engine.inspectNeeds().hasAnyNeed, isTrue);
+      expect(engine.dailyNeedsMet, isFalse);
+      expect(progress.streak, 0);
+      expect(progress.recordStreakDayCalls, 0);
+
+      engine.payExpense(expenseId: 'bill_1', amount: 5, advanceTownClock: true);
+      expect(engine.inspectNeeds().hasAnyNeed, isTrue);
+      expect(engine.dailyNeedsMet, isFalse);
+      expect(progress.streak, 0);
+      expect(progress.recordStreakDayCalls, 0);
+      expect(progress.minutes, 0);
+      expect(progress.addMinutesCalls, 0);
+    });
+
     test('reloading the same day keeps dailyNeedsMet and streak idempotently, and backfills streak if missing in progress', () {
       final clock = TestClock();
       final kv = _MemKv();
@@ -357,8 +467,10 @@ void main() {
       engine.dispatch(const SubmitListeningPick('pan'));
       expect(engine.dailyNeedsMet, isTrue);
       expect(progress.streak, 1);
+      expect(progress.recordStreakDayCalls, 1);
 
       final saved = engine.exportSave();
+      final writesBeforeReload = kv.writes;
 
       // Reload via TownWorldEngine(..., initialSave: saved) on same progress.
       final reloadedFromCtor = _createEnv(
@@ -368,13 +480,26 @@ void main() {
         initialSave: saved,
       );
       expect(reloadedFromCtor.engine.dailyNeedsMet, isTrue);
+      expect(progress.recordStreakDayCalls, 2);
+      expect(kv.writes, writesBeforeReload);
+      expect(progress.streak, 1);
+      expect(progress.minutes, 0);
+      expect(progress.addMinutesCalls, 0);
+
+      // Subsequent same-day action on reloadedFromCtor.engine must not call
+      // recordStreakDay again.
+      reloadedFromCtor.engine.recordWordMet('bollo');
+      expect(progress.recordStreakDayCalls, 2);
       expect(progress.streak, 1);
       expect(progress.minutes, 0);
       expect(progress.addMinutesCalls, 0);
 
       // Reload via engine.loadSave(saved).
+      final writesBeforeLoadSave = kv.writes;
       engine.loadSave(saved);
       expect(engine.dailyNeedsMet, isTrue);
+      expect(progress.recordStreakDayCalls, 3);
+      expect(kv.writes, writesBeforeLoadSave);
       expect(progress.streak, 1);
       expect(progress.minutes, 0);
       expect(progress.addMinutesCalls, 0);
