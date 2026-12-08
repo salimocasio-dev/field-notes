@@ -83,13 +83,6 @@ class PalabrasAddedWords {
         jsTruthy(ear['presunta']);
   }
 
-  bool _isAddedOnlyRecord(Map<String, dynamic> r) =>
-      jsTruthy(r['agregada']) &&
-      jsNumberAt(r, 'oida') == 0 &&
-      !jsTruthy(r['met']) &&
-      !(r['ear'] is Map<String, dynamic> &&
-          jsTruthy((r['ear'] as Map<String, dynamic>)['presunta']));
-
   void _scheduleAddedWordRecord(String word, int nowMs) {
     final existing = _findWordRecordByKey(addedWordKey(word), rawWord: word);
     if (existing == null) {
@@ -173,7 +166,7 @@ class PalabrasAddedWords {
       if (addedWordKey(storageKey) != key) continue;
       final rawRecord = _records.raw[storageKey];
       if (!jsTruthy(rawRecord) || rawRecord is! Map<String, dynamic>) continue;
-      if (_isAddedOnlyRecord(rawRecord)) {
+      if (PalabrasWordRecords.isAddedOnlyRecord(rawRecord)) {
         _records.raw.remove(storageKey);
       } else if (jsTruthy(rawRecord['earAgregada'])) {
         rawRecord.remove('earAgregada');
