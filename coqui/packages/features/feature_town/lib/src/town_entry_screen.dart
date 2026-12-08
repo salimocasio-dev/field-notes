@@ -318,7 +318,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       }
     }
 
-    final dir = pack?.language.direction.textDirection ?? TextDirection.ltr;
+    final dir = pack?.language.uiTextDirection ?? TextDirection.ltr;
     final script = pack?.language.script ?? 'Latn';
     final locale = pack != null ? Locale(pack.language.code) : null;
 

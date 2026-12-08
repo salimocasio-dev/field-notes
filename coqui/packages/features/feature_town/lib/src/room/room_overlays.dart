@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -73,10 +74,10 @@ class TownRoomHudOverlay extends StatelessWidget {
                 children: [
                   for (var i = 0; i < actionableNeeds.length; i++) ...[
                     if (i > 0) const SizedBox(width: 4),
-                    TownNeedBadge(
+                    TownNeedBadge.forKind(
                       key: TownRoomKeys.needBadgeKey(actionableNeeds[i].area),
-                      area: actionableNeeds[i].area,
-                      severity: actionableNeeds[i].severity,
+                      kind: actionableNeeds[i].area.uiNeedKind,
+                      level: actionableNeeds[i].severity.uiNeedLevel,
                       selected: selectedNeed == actionableNeeds[i].area,
                       semanticLabel: TownWording.needVisualSemantic(
                         actionableNeeds[i].area,
@@ -573,7 +574,7 @@ class _TownQuestPlate extends StatelessWidget {
             label,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            textDirection: pack.language.direction.textDirection,
+            textDirection: pack.language.uiTextDirection,
             locale: Locale(pack.language.code),
             style: NocheType.forScript(
               NocheType.label,

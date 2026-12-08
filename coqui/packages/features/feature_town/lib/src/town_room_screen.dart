@@ -111,7 +111,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       context,
       items: items(),
       script: pack.language.script,
-      dir: pack.language.direction.textDirection,
+      dir: pack.language.uiTextDirection,
       locale: Locale(pack.language.code),
       onTapWord: _parts.wordMeaning.handleTapSubtitleWord,
       itemIcons: _parts.loader.bundle?.itemSprites,

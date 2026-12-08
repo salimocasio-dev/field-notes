@@ -67,7 +67,7 @@ class RoomScreenView extends StatelessWidget {
     final host = parts.host;
 
     final isHome = host.isHomeBuilding(snapshot, pack);
-    final dir = pack.language.direction.textDirection;
+    final dir = pack.language.uiTextDirection;
     final locale = Locale(pack.language.code);
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final pad = MediaQuery.paddingOf(context);
