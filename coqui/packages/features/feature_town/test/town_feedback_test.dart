@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite, StoryFrame;
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
@@ -11,22 +11,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'town_shots_support.dart';
 
-/// How many of [sprite]'s opaque pixels show, exactly as drawn, with its top-left at ([left], [top]) in [pix].
-int _shown(Uint32List pix, Sprite sprite, int left, int top) {
+int _opaque(Sprite s) => s.px.where((c) => (c >> 24) >= 250).length;
+
+/// How many of [sprite]'s opaque pixels show at ([left], [top]) in a [w]x[h] frame.
+int _shown(Uint32List pix, Sprite sprite, int left, int top, int w, int h) {
   var n = 0;
   for (var y = 0; y < sprite.h; y++) {
     for (var x = 0; x < sprite.w; x++) {
       final c = sprite.px[y * sprite.w + x];
       if ((c >> 24) < 250) continue;
-      final ix = left + x, iy = top + y;
-      if (ix < 0 || iy < 0 || ix >= 216 || iy >= 384) continue;
-      if ((pix[iy * 216 + ix] & 0xFFFFFF) == (c & 0xFFFFFF)) n++;
+      final ix = left + x;
+      final iy = top + y;
+      if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+      if ((pix[iy * w + ix] & 0xFFFFFF) == (c & 0xFFFFFF)) n++;
     }
   }
   return n;
 }
-
-int _opaque(Sprite s) => s.px.where((c) => (c >> 24) >= 250).length;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -54,38 +55,96 @@ void main() {
     ({double x, double y})? at,
     Map<NeedArea, NeedSeverity> needs = const {},
     bool pack = true,
+    List<String>? cast,
+    StoryFrame? frame,
   }) => renderRoom(
     content: content,
     room: content.rooms[id]!,
     world: world,
     creators: creators,
     block: block,
+    cast: cast,
     counterPlacedItemId: counter,
     heldCorrectionItemId: held,
     playerAt: at,
     needs: needs,
     withCreators: pack,
+    frame: frame ?? const StoryFrame(1260, 1080, 1),
   );
 
   test('feedback is never behind a cut-out: the counter badge is whole', () {
-    final r = render(
+    final plain = render('colmado_interior', TownTimeBlock.midday);
+    final placed = render(
       'colmado_interior',
       TownTimeBlock.midday,
       counter: 'item_apple',
     );
-    final item = r.bundle.itemSprites['item_apple']!;
-    final badge = TownRoomArt.buildHeldItemBadgeSprite(item);
-    final spot =
-        r.bundle.layout.spots['counter'] ??
-        (x: r.bundle.layout.sizeW * .5, y: r.bundle.layout.sizeH * .55);
-    final left = (spot.x - 11).clamp(4.0, r.bundle.layout.sizeW - 26.0);
-    final top = (spot.y - 20).clamp(4.0, r.bundle.layout.sizeH - 26.0);
+    final badge = TownRoomFx.scaleNearest(
+      TownRoomArt.buildHeldItemBadgeSprite(
+        placed.bundle.itemSprites['item_apple']!,
+      ),
+      3,
+    );
+    final spot = placed.bundle.layout.spots['counter']!;
+    final p = placed.bundle.projectFloorPoint(
+      spot.x,
+      spot.y,
+      block: TownTimeBlock.midday,
+    );
+    final left =
+        ((p.x - badge.w / 2).clamp(12.0, 1260.0 - badge.w - 12.0) + 0.5)
+            .floor();
+    final top =
+        ((p.y - badge.h - 48.0).clamp(12.0, 1080.0 - badge.h - 12.0) + 0.5)
+            .floor();
     expect(
-      _shown(r.pix, badge, left.round(), top.round()),
+      _shown(placed.pix, badge, left, top, 1260, 1080),
       greaterThanOrEqualTo((_opaque(badge) * .97).floor()),
-      reason: 'the counter cut-out must not cover the badge',
+      reason: 'the counter must not cover the 3x counter badge',
+    );
+    var changedNearSpot = 0;
+    for (var y = top; y < top + badge.h; y++) {
+      for (var x = left; x < left + badge.w; x++) {
+        if (plain.pix[y * 1260 + x] != placed.pix[y * 1260 + x]) {
+          changedNearSpot++;
+        }
+      }
+    }
+    expect(
+      changedNearSpot,
+      greaterThanOrEqualTo((_opaque(badge) * .90).floor()),
+      reason: 'counterPlacedItemId must visibly paint around the counter spot',
     );
   });
+
+  test(
+    'feedback is never behind a cut-out: the held badge in colmado is whole',
+    () {
+      final plain = render(
+        'colmado_interior',
+        TownTimeBlock.midday,
+        cast: const ['colmado_clerk'],
+      );
+      final held = render(
+        'colmado_interior',
+        TownTimeBlock.midday,
+        cast: const ['colmado_clerk'],
+        held: 'item_apple',
+      );
+      final badge = TownRoomArt.buildHeldItemBadgeSprite(
+        held.bundle.itemSprites['item_apple']!,
+      );
+      var changed = 0;
+      for (var i = 0; i < plain.pix.length; i++) {
+        if (plain.pix[i] != held.pix[i]) changed++;
+      }
+      expect(
+        changed,
+        greaterThanOrEqualTo((_opaque(badge) * 9 * .9).floor()),
+        reason: 'the counter and shelving must not cover the 3x held badge',
+      );
+    },
+  );
 
   test(
     'feedback is never behind a cut-out: held badge and need icon are whole',
@@ -105,14 +164,14 @@ void main() {
         }
         expect(
           changed,
-          greaterThanOrEqualTo((_opaque(badge) * .9).floor()),
-          reason: '$id: the held badge is whole',
+          greaterThanOrEqualTo((_opaque(badge) * 9 * .9).floor()),
+          reason: '$id: the 3x held badge is whole',
         );
       }
       // the player stands behind the sofa and the counter: the top-need icon must still be drawn over everything
       for (final e in {
-        'home_living': (x: 68.0, y: 196.0),
-        'colmado_interior': (x: 100.0, y: 214.0),
+        'home_living': (x: 68.0, y: 238.0),
+        'colmado_interior': (x: 108.0, y: 256.0),
       }.entries) {
         final block = e.key == 'colmado_interior'
             ? TownTimeBlock.midday
@@ -131,8 +190,8 @@ void main() {
         }
         expect(
           changed,
-          greaterThanOrEqualTo((_opaque(icon) * .9).floor()),
-          reason: '${e.key}: the need icon is whole',
+          greaterThanOrEqualTo((_opaque(icon) * 9 * .9).floor()),
+          reason: '${e.key}: the 3x need icon is whole',
         );
       }
     },
@@ -150,19 +209,24 @@ void main() {
       at: (x: 108.0, y: 300.0),
       needs: const {NeedArea.hungry: NeedSeverity.high},
     );
+    final feet = plain.bundle.projectFloorPoint(
+      108.0,
+      300.0,
+      block: TownTimeBlock.evening,
+    );
     var lowest = -1;
-    var highest = 999;
+    var highest = 9999;
     for (var i = 0; i < plain.pix.length; i++) {
       if (plain.pix[i] == hungry.pix[i]) continue;
-      final y = i ~/ 216;
+      final y = i ~/ 1260;
       if (y > lowest) lowest = y;
       if (y < highest) highest = y;
     }
-    // the kid (.8 of 60 px) is about 48 px tall; the icon's bottom is within 8 px above the head
+    // 3x need icon sits 9 px above the ~48 px child sprite head
     expect(
-      300 - lowest,
-      inInclusiveRange(40, 53),
-      reason: 'icon bottom $lowest',
+      feet.y.round() - lowest,
+      inInclusiveRange(44, 68),
+      reason: 'icon bottom $lowest vs feet ${feet.y}',
     );
     expect(highest, lessThan(lowest));
   });
