@@ -5,8 +5,6 @@
 /// | ------------------------------ | ----------------------------------- | ------------------------------------ |
 /// | the Town (home)                | `#/town`                            | `TabRoute('town')`                   |
 /// | a tab                          | `#/tab/<id>`                        | `TabRoute(id)`                       |
-/// | a story                        | `#/cuento/<id>`                     | `StoryRoute(id)`                     |
-/// | a story told straight through  | `#/cuento/<id>?oir=1`               | `StoryRoute(id, listen: true)`       |
 /// | Repaso                         | `#/repaso`                          | `ReviewRoute()`                      |
 /// | Repaso, practice               | `#/repaso?practica=1`               | `ReviewRoute(practice: true)`        |
 /// | the level check                | `#/nivel`                           | `LevelCheckRoute()`                  |
@@ -18,7 +16,6 @@
 /// | the subscription plans         | `#/planes`                          | `PlansRoute()`                       |
 /// | adding own books/texts         | `#/importar`                        | `ImportRoute()`                      |
 /// | adding a word or a goal        | `#/agregar`                         | `AddWordRoute()`                     |
-/// | one place on the map           | `#/lugar/<placeId>`                 | `PlaceRoute(placeId)`                |
 /// | the videos hub                 | `#/videos`                          | `VideosRoute()`                      |
 /// | a YouTube playlist             | `#/playlist/<playlistId>`           | `PlaylistRoute(playlistId)`          |
 /// | a YouTube video                | `#/video/<videoId>`                 | `VideoRoute(videoId)`                |
@@ -30,7 +27,8 @@
 /// nothing. Story, book and place ids are the course's (lower-case
 /// letters, digits and hyphens). Call ids also allow underscores (`[a-z0-9][a-z0-9_-]*`). Video ids are YouTube's 11-character ids
 /// (`isYouTubeVideoId`); playlist ids pass `isYouTubePlaylistId`, and only one `list=` is allowed. Anything else is
-/// not an address of the app.
+/// not an address of the app. `#/cuento/<id>` and `#/lugar/<id>` (Classic, gone) open the Town like any unknown
+/// address.
 library;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -53,7 +51,6 @@ const String townPath = '/town';
 const List<String> addressPatterns = [
   townPath,
   '/tab/:id',
-  '/cuento/:id',
   '/repaso',
   '/nivel',
   '/examen/:id',
@@ -64,7 +61,6 @@ const List<String> addressPatterns = [
   '/planes',
   '/importar',
   '/agregar',
-  '/lugar/:id',
   '/video/:id',
   '/videos',
   '/playlist/:id',
@@ -77,8 +73,7 @@ final RegExp _callId = RegExp(r'^[a-z0-9][a-z0-9_-]*$');
 String addressOf(AppRoute route) => switch (route) {
   TabRoute(tab: homeTab || NocheTabs.map) => townPath,
   TabRoute(:final tab) => '/tab/$tab',
-  StoryRoute(:final id, :final listen) =>
-    '/cuento/$id${listen ? '?oir=1' : ''}',
+  StoryRoute() => townPath,
   ReviewRoute(:final practice) => '/repaso${practice ? '?practica=1' : ''}',
   LevelCheckRoute() => '/nivel',
   StageExamRoute(:final stage) => '/examen/${stage.name}',
@@ -92,7 +87,7 @@ String addressOf(AppRoute route) => switch (route) {
   PlansRoute() => '/planes',
   ImportRoute() => '/importar',
   AddWordRoute() => '/agregar',
-  PlaceRoute(:final placeId) => '/lugar/$placeId',
+  PlaceRoute() => townPath,
   VideosRoute() => '/videos',
   PlaylistRoute(:final playlistId) => '/playlist/$playlistId',
   VideoRoute(:final videoId, :final playlistId) =>
@@ -111,10 +106,6 @@ AppRoute? routeOf(Uri address) {
       case 'tab':
         if (id == NocheTabs.map) return homeRoute;
         return tabIds.contains(id) ? TabRoute(id) : null;
-      case 'cuento':
-        return _id.hasMatch(id)
-            ? StoryRoute(id, listen: q['oir'] == '1')
-            : null;
       case 'libro':
         return _id.hasMatch(id) ? BookRoute(id) : null;
       case 'llamada':
@@ -124,8 +115,6 @@ AppRoute? routeOf(Uri address) {
         if (calls.length != 1) return null;
         final callId = calls.single;
         return _callId.hasMatch(callId) ? CallRoute(id, callId: callId) : null;
-      case 'lugar':
-        return _id.hasMatch(id) ? PlaceRoute(id) : null;
       case 'examen':
         final stage = CheckLevel.fromStageSlug(id);
         return stage == null ? null : StageExamRoute(stage);

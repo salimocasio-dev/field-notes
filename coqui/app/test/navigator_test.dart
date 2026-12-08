@@ -159,7 +159,7 @@ void main() {
     (tester) async {
       final history = FakeBrowserHistory(tester);
       final (nav, _) = await _open(tester, history: history);
-      const lesson = StoryRoute('no-such-story');
+      const lesson = BookRoute('no-such-book');
       await _go(tester, nav, lesson);
       expect(nav.current, lesson);
 
@@ -185,14 +185,14 @@ void main() {
     final history = FakeBrowserHistory(tester);
     final (nav, _) = await _open(tester, history: history);
     await _go(tester, nav, _words);
-    await _go(tester, nav, const PlaceRoute('casa'));
-    await _go(tester, nav, const StoryRoute('la-lluvia'));
+    await _go(tester, nav, const VideosRoute());
+    await _go(tester, nav, const VideoRoute('dQw4w9WgXcQ'));
     nav.back();
     await _land(tester);
-    expect(nav.current, const PlaceRoute('casa'));
-    expect(nav.arrive(const PlaceRoute('casa')), const PlaceRoute('casa'));
+    expect(nav.current, const VideosRoute());
+    expect(nav.arrive(const VideosRoute()), const VideosRoute());
     expect(history.backs, 1);
-    expect(history.stack, ['/town', '/tab/words', '/lugar/casa']);
+    expect(history.stack, ['/town', '/tab/words', '/videos']);
   });
 
   testWidgets('a phone build: no history, the same places', (tester) async {

@@ -1,12 +1,8 @@
 import 'package:app/src/entitlements.dart';
-import 'package:app/src/modules.dart';
 import 'package:app/src/real_platform.dart';
-import 'package:app/src/shell.dart';
 import 'package:app/src/switches.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:feature_map/feature_map.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import 'support/harness.dart';
 
@@ -113,38 +109,16 @@ void main() {
       );
     });
 
-    test('coquiModules passes explicit entitlements to MapModule', () {
-      final entitlements = ReleaseEntitlements.preBilling(callsAllowed: false);
-      final modules = coquiModules(
-        switches: const AppSwitches(),
-        bookImageUrl: (path) => 'https://example.com/$path',
-        entitlements: entitlements,
-      );
+    testWidgets('CoquiApp wires ReleaseEntitlements by default into Services', (
+      tester,
+    ) async {
+      final app = TestApp(tester);
+      await app.open(stored: seed('curso'));
 
-      final mapModule = modules.whereType<MapModule>().single;
-      expect(identical(mapModule.entitlements, entitlements), isTrue);
-      expect(mapModule.entitlements, isNot(isA<AllowAllEntitlements>()));
+      expect(app.services.entitlements, isA<ReleaseEntitlements>());
+      expect(app.services.entitlements, isNot(isA<AllowAllEntitlements>()));
+      expect(app.services.entitlements.plan, Plan.courseAndCalls);
     });
-
-    testWidgets(
-      'CoquiApp wires ReleaseEntitlements by default into Services and MapModule',
-      (tester) async {
-        final app = TestApp(tester);
-        await app.open(stored: seed('curso'));
-
-        expect(app.services.entitlements, isA<ReleaseEntitlements>());
-        expect(app.services.entitlements, isNot(isA<AllowAllEntitlements>()));
-        expect(app.services.entitlements.plan, Plan.courseAndCalls);
-
-        final shell = tester.widget<AppShell>(find.byType(AppShell));
-        final mapModule = shell.modules.whereType<MapModule>().single;
-        expect(
-          identical(mapModule.entitlements, app.services.entitlements),
-          isTrue,
-        );
-        expect(mapModule.entitlements, isNot(isA<AllowAllEntitlements>()));
-      },
-    );
 
     testWidgets('CoquiApp propagates callsAllowed == false to entitlements', (
       tester,
@@ -156,13 +130,6 @@ void main() {
       expect(app.services.entitlements.has(Feature.everyPlace), isTrue);
       expect(app.services.entitlements.has(Feature.library), isTrue);
       expect(app.services.entitlements.plan, Plan.course);
-
-      final shell = tester.widget<AppShell>(find.byType(AppShell));
-      final mapModule = shell.modules.whereType<MapModule>().single;
-      expect(
-        identical(mapModule.entitlements, app.services.entitlements),
-        isTrue,
-      );
     });
 
     testWidgets('CoquiApp propagates explicit default-deny entitlements', (
@@ -176,51 +143,6 @@ void main() {
         expect(app.services.entitlements.has(f), isFalse);
       }
       expect(app.services.entitlements.plan, Plan.free);
-
-      final shell = tester.widget<AppShell>(find.byType(AppShell));
-      final mapModule = shell.modules.whereType<MapModule>().single;
-      expect(
-        identical(mapModule.entitlements, app.services.entitlements),
-        isTrue,
-      );
-      for (final f in Feature.values) {
-        expect(mapModule.entitlements.has(f), isFalse);
-      }
     });
-
-    testWidgets(
-      'paid place route locks behind place-plan-card unless granted and routes to PlansRoute',
-      (tester) async {
-        final lockedApp = TestApp(tester)
-          ..entitlements = ReleaseEntitlements(allowed: const {});
-        await lockedApp.open(stored: seed('curso'));
-        await lockedApp.go(const PlaceRoute('parque'));
-
-        expect(findShellRoute(const PlaceRoute('parque')), findsOneWidget);
-        expect(find.byKey(const Key('place-plan-card')), findsOneWidget);
-        expect(find.byKey(const Key('place-see-plans')), findsOneWidget);
-        expect(find.byKey(const Key('place-play-bar')), findsNothing);
-        expect(tester.takeException(), isNull);
-
-        await lockedApp.tap(find.byKey(const Key('place-see-plans')));
-        await lockedApp.settle(rounds: 10);
-        expect(findShellRoute(const PlansRoute()), findsOneWidget);
-        expect(find.byKey(const Key('plans-scroll')), findsOneWidget);
-        expect(lockedApp.tabBarShown, isFalse);
-        expect(tester.takeException(), isNull);
-
-        await tester.pumpWidget(const SizedBox());
-
-        final unlockedApp = TestApp(tester)
-          ..entitlements = ReleaseEntitlements.preBilling(callsAllowed: true);
-        await unlockedApp.open(stored: seed('curso'));
-        await unlockedApp.go(const PlaceRoute('parque'));
-
-        expect(findShellRoute(const PlaceRoute('parque')), findsOneWidget);
-        expect(find.byKey(const Key('place-play-bar')), findsOneWidget);
-        expect(find.byKey(const Key('place-plan-card')), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
   });
 }

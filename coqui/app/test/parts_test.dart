@@ -2,17 +2,12 @@
 // recogniser, the voice test's file.
 import 'package:app/src/addresses.dart';
 import 'package:app/src/content.dart';
-import 'package:app/src/entitlements.dart';
 import 'package:app/src/modules.dart';
-import 'package:app/src/place_gate.dart';
 import 'package:app/src/scripted_speech.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/voice_test_data.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_scenes/coqui_scenes.dart' show sceneRegistry;
-import 'package:feature_map/feature_map.dart';
 import 'package:feature_speaking/feature_speaking.dart';
-import 'package:feature_story/feature_story.dart' show StoryModule, TxtMode;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/harness.dart';
@@ -24,8 +19,6 @@ void main() {
       TabRoute('words'),
       TabRoute('speak'),
       TabRoute('me'),
-      StoryRoute('la-lluvia'),
-      StoryRoute('la-lluvia', listen: true),
       ReviewRoute(),
       ReviewRoute(practice: true),
       LevelCheckRoute(),
@@ -39,7 +32,6 @@ void main() {
       PlansRoute(),
       ImportRoute(),
       AddWordRoute(),
-      PlaceRoute('casa'),
       VideoRoute('dQw4w9WgXcQ'),
       VideoRoute(
         'dQw4w9WgXcQ',
@@ -57,10 +49,6 @@ void main() {
           expect(seen.add(a), isTrue, reason: a);
           expect(routeOf(Uri.parse(a)), r, reason: a);
         }
-        expect(
-          addressOf(const StoryRoute('la-lluvia', listen: true)),
-          '/cuento/la-lluvia?oir=1',
-        );
         expect(addressOf(const CallRoute('casa')), '/llamada/casa');
         expect(
           addressOf(const CallRoute('casa', callId: 'casa_agua')),
@@ -75,7 +63,6 @@ void main() {
         expect(addressOf(const PlansRoute()), '/planes');
         expect(addressOf(const ImportRoute()), '/importar');
         expect(addressOf(const AddWordRoute()), '/agregar');
-        expect(addressOf(const PlaceRoute('casa')), '/lugar/casa');
         expect(addressOf(const VideosRoute()), '/videos');
         expect(
           addressOf(const VideoRoute('dQw4w9WgXcQ')),
@@ -92,6 +79,20 @@ void main() {
         );
       },
     );
+    test('the old story and place addresses open the Town', () {
+      for (final a in [
+        '/cuento/la-lluvia',
+        '/cuento/la-lluvia?oir=1',
+        '/lugar/casa',
+      ]) {
+        expect(routeOf(Uri.parse(a)), isNull, reason: a);
+      }
+      expect(addressOf(const StoryRoute('x')), townPath);
+      expect(addressOf(const StoryRoute('x', listen: true)), townPath);
+      expect(addressOf(const PlaceRoute('x')), townPath);
+      expect(addressPatterns, isNot(contains('/cuento/:id')));
+      expect(addressPatterns, isNot(contains('/lugar/:id')));
+    });
     test('the centre tab is home, by either name', () {
       expect(addressOf(const TabRoute('map')), '/town');
       expect(addressOf(homeRoute), '/town');
@@ -168,20 +169,18 @@ void main() {
     test('none: nothing on', () {
       final s = AppSwitches.fromQuery(const {});
       expect(
-        (s.perf, s.callStub, s.stubClock, s.micStub, s.micOff, s.txt),
-        (false, false, 1, null, false, TxtMode.con),
+        (s.callStub, s.stubClock, s.micStub, s.micOff),
+        (false, 1, null, false),
       );
       expect(s.stubOptions, isEmpty);
     });
     test('as the old pages read them', () {
       final s = AppSwitches.fromQuery(const {
-        'perf': '1',
         'callstub': '1',
         'stub': 'manual,nofin',
         'clock': '20',
         'mic': 'stub:hola abuela/ola abuela|none|error:not-allowed',
       });
-      expect(s.perf, isTrue);
       expect(s.callStub, isTrue);
       expect(s.stubOptions, {'manual', 'nofin'});
       expect(s.stubClock, 20);
@@ -195,37 +194,17 @@ void main() {
       expect(AppSwitches.fromQuery(const {'clock': 'x'}).stubClock, 1);
       expect(AppSwitches.fromQuery(const {'clock': '0'}).stubClock, 1);
     });
-    test(
-      '?txt= is con, tras or no, and con for anything else (juego.js: TXT)',
-      () {
-        expect(AppSwitches.fromQuery(const {}).txt, TxtMode.con);
-        expect(AppSwitches.fromQuery(const {'txt': 'con'}).txt, TxtMode.con);
-        expect(AppSwitches.fromQuery(const {'txt': 'tras'}).txt, TxtMode.tras);
-        expect(AppSwitches.fromQuery(const {'txt': 'no'}).txt, TxtMode.no);
-        for (final other in ['', 'NO', 'si', 'tras ', '1']) {
-          expect(
-            AppSwitches.fromQuery({'txt': other}).txt,
-            TxtMode.con,
-            reason: '"$other"',
-          );
-        }
-      },
-    );
-    test('N6: gates stub switches off when COQUI_BUILD != dev unless COQUI_TEST_SWITCHES=true, keeping perf and txt active', () {
+    test('N6: gates stub switches off when COQUI_BUILD != dev unless COQUI_TEST_SWITCHES=true', () {
       expect(testSwitchesAllowed(build: 'dev', forceEnabled: false), isTrue);
       expect(testSwitchesAllowed(build: '42', forceEnabled: false), isFalse);
       expect(testSwitchesAllowed(build: '42', forceEnabled: true), isTrue);
 
       final prod = AppSwitches.fromQuery(const {
-        'perf': '1',
         'callstub': '1',
         'stub': 'manual,nofin',
         'clock': '20',
         'mic': 'stub:hola|none',
-        'txt': 'tras',
       }, allowTestSwitches: false);
-      expect(prod.perf, isTrue);
-      expect(prod.txt, TxtMode.tras);
       expect(prod.callStub, isFalse);
       expect(prod.stubOptions, isEmpty);
       expect(prod.stubClock, 1);
@@ -234,10 +213,8 @@ void main() {
 
       final prodMicOff = AppSwitches.fromQuery(const {
         'mic': 'off',
-        'txt': 'no',
       }, allowTestSwitches: false);
       expect(prodMicOff.micOff, isFalse);
-      expect(prodMicOff.txt, TxtMode.no);
     });
   });
 
@@ -417,37 +394,18 @@ void main() {
   });
 
   group('module wiring', () {
-    test('coquiModules forwards switches.perf and switches.txt to MapModule and StoryModule and enables shortCallsEnabled', () {
-      for (final (query, expectedPerf, expectedTxt) in const [
-        (<String, String>{}, false, TxtMode.con),
-        ({'perf': '1', 'txt': 'tras'}, true, TxtMode.tras),
-        ({'txt': 'no'}, false, TxtMode.no),
-      ]) {
+    test(
+      'coquiModules lists the seven modules and enables shortCallsEnabled',
+      () {
         final modules = coquiModules(
-          switches: AppSwitches.fromQuery(query),
           bookImageUrl: (path) => 'https://example.com/$path',
-          entitlements: ReleaseEntitlements.preBilling(callsAllowed: true),
         );
-        final map = modules.whereType<MapModule>().single;
-        final speaking = modules.whereType<SpeakingModule>().single;
-        final story =
-            modules.whereType<PlaceCodeGate>().single.inner as StoryModule;
-        expect(map.showPerf, expectedPerf, reason: '$query');
-        expect(map.overlayOpacity, isNull, reason: '$query');
-        expect(map.animateColdLoad, isFalse, reason: '$query');
-        expect(speaking.shortCallsEnabled, isTrue, reason: '$query');
-        expect(story.showPerf, expectedPerf, reason: '$query');
-        expect(story.txt, expectedTxt, reason: '$query');
-      }
-    });
-
-    test('storyScenes throws UnimplementedError for an unknown scene id not in sceneRegistry', () async {
-      const unknownScene = 'no-es-una-escena';
-      expect(sceneRegistry.containsKey(unknownScene), isFalse);
-      await expectLater(
-        storyScenes(unknownScene, Mulberry32(1)),
-        throwsA(isA<UnimplementedError>()),
-      );
-    });
+        expect(modules, hasLength(7));
+        expect(
+          modules.whereType<SpeakingModule>().single.shortCallsEnabled,
+          isTrue,
+        );
+      },
+    );
   });
 }

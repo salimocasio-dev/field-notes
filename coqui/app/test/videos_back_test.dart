@@ -50,7 +50,7 @@ Future<ShellNavigator> _open(
   FakeBrowserHistory? history,
 }) async {
   final nav = ShellNavigator(historyBack: history?.back)
-    ..answers = (r) => r is VideosRoute || r is VideoRoute || r is StoryRoute;
+    ..answers = (r) => r is VideosRoute || r is VideoRoute || r is BookRoute;
   addTearDown(nav.dispose);
   final router = GoRouter(
     initialLocation: '/tab/library',
@@ -179,12 +179,12 @@ void main() {
       expect(history.stack, ['/tab/library']);
     });
 
-    testWidgets('a story opened from a tab still returns to that tab', (
+    testWidgets('a book opened from a tab still returns to that tab', (
       tester,
     ) async {
       final history = FakeBrowserHistory(tester);
       final nav = await _open(tester, history: history);
-      await _go(tester, nav, const StoryRoute('la-lluvia'));
+      await _go(tester, nav, const BookRoute('la-familia'));
 
       nav.back();
       await _land(tester);

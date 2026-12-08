@@ -553,7 +553,6 @@ void main() {
           routes: [
             for (final path in const [
               '/tab/:id',
-              '/cuento/:id',
               '/repaso',
               '/nivel',
               '/libro/:id',
@@ -562,7 +561,6 @@ void main() {
               '/idiomas',
               '/planes',
               '/importar',
-              '/lugar/:id',
             ])
               GoRoute(path: path, builder: (_, _) => const SizedBox.shrink()),
           ],
@@ -642,7 +640,6 @@ void main() {
 
         // Non-lesson overlay/detail routes stay LTR.
         const nonLessonRoutes = <AppRoute>[
-          PlaceRoute('casa'),
           LanguagesRoute(),
           PlansRoute(),
           ImportRoute(),
@@ -656,9 +653,8 @@ void main() {
           );
         }
 
-        // All 6 lesson routes get RTL.
+        // All 5 lesson routes get RTL.
         const lessonRoutes = <AppRoute>[
-          StoryRoute('la-lluvia'),
           ReviewRoute(),
           LevelCheckRoute(),
           BookRoute('la-lluvia'),
@@ -688,7 +684,6 @@ void main() {
           routes: [
             for (final path in const [
               '/tab/:id',
-              '/cuento/:id',
               '/repaso',
               '/nivel',
               '/libro/:id',
@@ -758,7 +753,6 @@ void main() {
           expect(tabDirections[id], TextDirection.ltr, reason: 'tab $id');
         }
         for (final route in const <AppRoute>[
-          StoryRoute('la-lluvia'),
           ReviewRoute(),
           LevelCheckRoute(),
           BookRoute('la-lluvia'),
@@ -772,7 +766,7 @@ void main() {
     );
 
     testWidgets(
-      'end-to-end CoquiApp with Arabic course keeps home and Me LTR while StoryRoute is RTL',
+      'end-to-end CoquiApp with Arabic course keeps home and Me LTR while ReviewRoute is RTL',
       (tester) async {
         final app = TestApp(tester)
           ..loadCourse = (_) async => FakeCourseCatalog.arabic();
@@ -809,17 +803,14 @@ void main() {
           TextDirection.ltr,
         );
 
-        await app.go(const StoryRoute('la-lluvia'));
+        await app.go(const ReviewRoute());
         await app.until(
-          () =>
-              findShellRoute(const StoryRoute('la-lluvia'))
-                  .evaluate()
-                  .isNotEmpty,
-          what: 'StoryRoute(la-lluvia)',
+          () => findShellRoute(const ReviewRoute()).evaluate().isNotEmpty,
+          what: 'ReviewRoute()',
         );
         expect(
           Directionality.of(
-            tester.element(findShellRoute(const StoryRoute('la-lluvia'))),
+            tester.element(findShellRoute(const ReviewRoute())),
           ),
           TextDirection.rtl,
         );

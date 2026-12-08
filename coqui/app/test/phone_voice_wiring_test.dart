@@ -1,6 +1,5 @@
 import 'package:app/src/modules.dart';
 import 'package:app/src/shell.dart';
-import 'package:app/src/switches.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart' show FeatureModule;
@@ -10,9 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/harness.dart';
 
 List<FeatureModule> _modules({PhoneVoice? phoneVoice}) => coquiModules(
-  switches: const AppSwitches(),
   bookImageUrl: (path) => 'https://example.com/$path',
-  entitlements: AllowAllEntitlements(),
   phoneVoice: phoneVoice,
 );
 

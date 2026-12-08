@@ -81,59 +81,6 @@ void main() {
   );
 
   testWidgets(
-    '(c) place -> story hides the tab bar and mounts under ShellKeys.route; system back pops story -> place -> Town with the bar back',
-    (tester) async {
-      final app = TestApp(tester);
-      await app.open(stored: seed('curso'));
-      await app.openTab('map');
-
-      await app.go(const PlaceRoute('casa'));
-      expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      expect(app.tabBarShown, isTrue);
-      expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
-      expect(app.selectedTab, 'map');
-
-      final storyTile = find.byKey(const Key('story-tile-la-lluvia'));
-      expect(storyTile, findsOneWidget);
-      await tester.ensureVisible(storyTile);
-      await app.tap(storyTile);
-      await app.until(
-        () => findStoryStartButton().evaluate().isNotEmpty && !app.tabBarShown,
-        what: 'story start disc and tab bar sink',
-      );
-
-      expect(findShellRoute(const StoryRoute('la-lluvia')), findsOneWidget);
-      expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
-      expect(app.lessonShown, isTrue);
-      expect(find.byKey(ShellKeys.tabBar), findsNothing);
-      expect(findStoryStartButton(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      final firstHandled = await tester.binding.handlePopRoute();
-      await app.settle(rounds: 10);
-      expect(firstHandled, isTrue);
-      expect(app.tabBarShown, isTrue);
-      expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
-      expect(app.selectedTab, 'map');
-      expect(findShellRoute(const StoryRoute('la-lluvia')), findsNothing);
-      expect(findShellRoute(const PlaceRoute('casa')), findsOneWidget);
-      expect(find.byKey(const Key('place-back')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      final secondHandled = await tester.binding.handlePopRoute();
-      await app.settle(rounds: 10);
-      expect(secondHandled, isTrue);
-      expect(app.tabBarShown, isTrue);
-      expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
-      expect(app.selectedTab, 'map');
-      expect(findShellRoute(const PlaceRoute('casa')), findsNothing);
-      expect(findShellTab('map').hitTestable(), findsOneWidget);
-      expect(app.townShown, isTrue);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     '(j) system back from a lesson returns to the tab that opened it, direct reload returns to the Town, and switching tabs leaves a lesson',
     (tester) async {
       final app = TestApp(tester);
@@ -149,14 +96,14 @@ void main() {
       expect(app.selectedTab, 'me');
       expect(findShellTab('me').hitTestable(), findsOneWidget);
 
-      // from a story opened on Speak, going to another story still returns to Speak on back
+      // from a book opened on Speak, going to another book still returns to Speak on back
       await app.openTab('speak');
-      await app.go(const StoryRoute('la-lluvia'));
+      await app.go(const BookRoute('la-familia'));
       expect(app.lessonShown, isTrue);
-      expect(findShellRoute(const StoryRoute('la-lluvia')), findsOneWidget);
-      await app.go(const StoryRoute('el-bizcocho'));
+      expect(findShellRoute(const BookRoute('la-familia')), findsOneWidget);
+      await app.go(const BookRoute('el-bizcocho'));
       expect(app.lessonShown, isTrue);
-      expect(findShellRoute(const StoryRoute('el-bizcocho')), findsOneWidget);
+      expect(findShellRoute(const BookRoute('el-bizcocho')), findsOneWidget);
       await tester.binding.handlePopRoute();
       await app.settle(rounds: 10);
       expect(app.tabBarShown, isTrue);
