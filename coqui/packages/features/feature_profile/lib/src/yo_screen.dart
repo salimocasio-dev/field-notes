@@ -9,8 +9,10 @@ import 'package:feature_profile/src/js.dart';
 import 'package:feature_profile/src/language_chip.dart';
 import 'package:feature_profile/src/me_data.dart';
 import 'package:feature_profile/src/motion.dart';
+import 'package:feature_profile/src/progress_backup_sheets.dart';
 import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/welcome.dart';
+import 'package:feature_profile/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The day the "speaking is not available" note was first shown on this page
@@ -192,6 +194,16 @@ class _YoScreenState extends State<YoScreen> {
     ),
   );
 
+  void _openMoveProgress() {
+    _s.haptics.tick();
+    unawaited(showMoveProgressSheet(context, _s));
+  }
+
+  void _openStartOver() {
+    _s.haptics.tick();
+    unawaited(showStartOverSheet(context, _s));
+  }
+
   // ---- the page ----
 
   @override
@@ -371,6 +383,34 @@ class _YoScreenState extends State<YoScreen> {
                         ),
                       ),
                     ),
+                    if (_s.progressBackup != null) ...[
+                      Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          16,
+                          16,
+                          0,
+                        ),
+                        child: _MeActionRow(
+                          key: const Key('yo-move-progress-row'),
+                          label: backupMoveTitle,
+                          onTap: _openMoveProgress,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          16,
+                          16,
+                          0,
+                        ),
+                        child: _MeActionRow(
+                          key: const Key('yo-start-over-row'),
+                          label: startOverTitle,
+                          onTap: _openStartOver,
+                        ),
+                      ),
+                    ],
                     Padding(
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         16,
@@ -823,6 +863,43 @@ class _LevelCheckRow extends StatelessWidget {
             label: yoStart,
             expand: false,
             onPressed: onStart,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MeActionRow extends StatelessWidget {
+  const _MeActionRow({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return NocheCard(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 16,
+        vertical: 16,
+      ),
+      onPressed: onTap,
+      semanticLabel: label,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+            ),
+          ),
+          const SizedBox(width: NocheSize.grid),
+          ExcludeSemantics(
+            child: Text(
+              '›',
+              style: NocheType.rowTitle.copyWith(color: NocheColors.label),
+            ),
           ),
         ],
       ),

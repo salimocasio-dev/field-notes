@@ -17,6 +17,7 @@ void main() {
     'lib/src/install_hint.dart',
     'lib/src/module.dart',
     'lib/src/plans_screen.dart',
+    'lib/src/progress_backup_sheets.dart',
     'lib/src/welcome.dart',
     'lib/src/welcome_gate.dart',
   ];
