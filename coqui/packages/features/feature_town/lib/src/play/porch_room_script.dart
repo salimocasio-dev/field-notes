@@ -409,7 +409,10 @@ class PorchRoomScript extends RoomScript {
       _checkThirst(c);
       return true;
     }
-    if (_s.held == waterGlassId && _s.glassWater && !_s.mamaGotJuice) {
+    if (_s.held == waterGlassId &&
+        _s.glassWater &&
+        !_s.mamaGotJuice &&
+        _nextStep()?.$1 == mamaJuiceId) {
       _mama(c, 'mama_refuses_water');
     } else if (juice && _s.juice != 'juice') {
       _putDown(c);

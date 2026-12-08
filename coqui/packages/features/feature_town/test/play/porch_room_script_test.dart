@@ -528,12 +528,34 @@ void main() {
       expect(s.onTapProp(c, _P.waterGlassId), isTrue);
       expect(s.onTapProp(c, _P.waterGlassId), isTrue);
       expect(s.onTapProp(c, _P.waterGlassId), isFalse);
-      // A refusal.
+      // A full glass before the kid drank is a hint, not a refusal.
       c.take();
       expect(s.onTapNpc(c, _P.companionMamaId), isFalse);
-      expect(c.take(), ['mama:mama_refuses_water']);
+      expect(c.take(), ['mama:window_hint']);
       expect(s.onPutDownHeld(c), isTrue);
       expect(c.take(), isEmpty);
+    });
+
+    test('Mama refuses water only when her juice is the next step', () {
+      _callAbuela(s, c);
+      _fillAndTakeGlass(s, c);
+      c.take();
+      // Holding the full glass, the kid has not drunk: the drink hint.
+      expect(s.onTapNpc(c, _P.companionMamaId), isFalse);
+      expect(c.take(), ['mama:verb_drink_take']);
+      expect(c.take(), isNot(contains('mama:mama_refuses_water')));
+      s.onDrinkHeld(c);
+      _fillAndTakeGlass(s, c);
+      c.take();
+      // Drank, Abuela not served: the hand-over hint.
+      expect(s.onTapNpc(c, _P.companionMamaId), isFalse);
+      expect(c.take(), ['mama:mama_greeting']);
+      s.onTapNpc(c, _P.guestAbuelaId);
+      _fillAndTakeGlass(s, c);
+      c.take();
+      // Drank and Abuela served: her juice is next, so the refusal.
+      expect(s.onTapNpc(c, _P.companionMamaId), isFalse);
+      expect(c.take(), ['mama:mama_refuses_water']);
     });
 
     test('a caught take leaves the bottle in the hand', () {
