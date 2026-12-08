@@ -54,6 +54,13 @@ void main() {
         isFalse,
         reason: '${file.path} must not branch on language.code',
       );
+      if (file.uri.pathSegments.last != 'utc_day.dart') {
+        expect(
+          source.contains('utcDayKey('),
+          isFalse,
+          reason: '${file.path} must use TownCalendar instead of utcDayKey(',
+        );
+      }
     }
   });
 }

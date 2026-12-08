@@ -3,6 +3,7 @@
 library;
 
 export 'package:coqui_world/src/town_a1.dart';
+export 'package:coqui_world/src/town_calendar.dart';
 export 'package:coqui_world/src/town_dialogue_selector.dart';
 export 'package:coqui_world/src/town_economy.dart';
 export 'package:coqui_world/src/town_interactions.dart';

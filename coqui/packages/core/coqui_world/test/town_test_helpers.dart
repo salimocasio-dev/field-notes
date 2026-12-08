@@ -25,7 +25,7 @@ class TestClock implements Clock {
 typedef AnswerRec = ({String word, Skill skill, bool ok});
 
 class TestProgress extends PalabrasStore {
-  TestProgress(this._clock) : super(_MemKv(), _clock);
+  TestProgress(this._clock, {super.utcOffset}) : super(_MemKv(), _clock);
 
   final TestClock _clock;
   final Set<String> _met = {}, _recheck = {}, _learned = {};
@@ -395,6 +395,7 @@ TownSave mkSave(
   int slump = 0,
   List<TownPlan> plans = const [],
   Map<String, Object?> flags = const {},
+  Duration? utcOffset,
 }) => TownSave(
   townDay: day,
   timeBlock: block,
@@ -404,7 +405,7 @@ TownSave mkSave(
   slumpLevel: slump,
   appearance: testApp(),
   normalDailyNeedTarget: 4,
-  lastRealDayUtc: utcDayKey(clock.nowMs()),
+  lastRealDayUtc: TownCalendar(utcOffset).dayKey(clock.nowMs()),
   activePlans: plans,
   worldFlags: flags,
 );
@@ -419,6 +420,7 @@ TownWorldEngine mkEngine(
   TownEconomyConfig economy = const TownEconomyConfig(),
   TownInteractionConfig interaction = const TownInteractionConfig(),
   TownSave? save,
+  Duration? utcOffset,
 }) {
   final e = TownWorldEngine(
     pack: pack ?? esPack(),
@@ -430,6 +432,7 @@ TownWorldEngine mkEngine(
     economyConfig: economy,
     interactionConfig: interaction,
     initialSave: save,
+    utcOffset: utcOffset,
   );
   addTearDown(e.dispose);
   return e;
@@ -443,9 +446,10 @@ TownWorldEngine mkEngine(
   TownEconomyConfig economy = const TownEconomyConfig(),
   TownInteractionConfig interaction = const TownInteractionConfig(),
   TownSave? save,
+  Duration? utcOffset,
 }) {
   final clock = TestClock();
-  final progress = TestProgress(clock);
+  final progress = TestProgress(clock, utcOffset: utcOffset);
   final engine = mkEngine(
     clock,
     progress,
@@ -456,6 +460,7 @@ TownWorldEngine mkEngine(
     economy: economy,
     interaction: interaction,
     save: save,
+    utcOffset: utcOffset,
   );
   return (clock: clock, progress: progress, engine: engine);
 }

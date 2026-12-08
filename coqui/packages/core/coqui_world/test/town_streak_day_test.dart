@@ -73,6 +73,7 @@ _createEnv({
     rng: Mulberry32(1),
     initialMoney: money,
     initialSave: initialSave,
+    utcOffset: Duration.zero,
   );
   addTearDown(engine.dispose);
   return (clock: c, progress: store, engine: engine, kv: mem);

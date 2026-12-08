@@ -1,7 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_world/src/town_calendar.dart';
 import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_unlocks.dart';
-import 'package:coqui_world/src/utc_day.dart';
 
 /// Compares two Town schedule points `(day, timeBlock)`.
 int compareTownSchedule(
@@ -70,17 +70,19 @@ int compareTownSchedule(
 /// grade `Skill.ear` in [progress].
 ///
 /// Plans resolve in-world on every Town day, but only grade [progress] when the
-/// word is actually due on the real UTC clock right now and has not already
-/// been graded for a plan (or ear check) on the current real UTC day.
+/// word is actually due on the real clock right now and has not already been
+/// graded for a plan (or ear check) on the current local calendar day in
+/// [calendar].
 bool canGradePlanWordOnRealClock({
   required TownPack pack,
   required ProgressStore progress,
   required String wordId,
   required int nowMs,
   required Set<String> gradedPlanWordsToday,
+  TownCalendar calendar = const TownCalendar(),
 }) {
   final key = canonicalProgressKey(progress, pack, wordId);
-  final todayUtc = utcDayKey(nowMs);
+  final today = calendar.dayKey(nowMs);
 
   if (gradedPlanWordsToday.contains(key) ||
       gradedPlanWordsToday.contains(wordId)) {
@@ -89,7 +91,7 @@ bool canGradePlanWordOnRealClock({
   final record = progress.word(key);
   if (record != null &&
       record.ear.ultima > 0 &&
-      utcDayKey(record.ear.ultima) == todayUtc) {
+      calendar.dayKey(record.ear.ultima) == today) {
     return false;
   }
 
