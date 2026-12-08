@@ -225,6 +225,9 @@ final class RoomBundleLoader {
       renderer.fitFrameForNewRoom(layout);
     }
     if (enteredRoomPlay) session.roomHost?.enter();
-    companion.syncCompanionInRoom(preserveExisting: keepScene);
+    companion.syncCompanionInRoom(
+      preserveExisting: keepScene,
+      initialEntry: !keepScene && enteredRoomPlay,
+    );
   }
 }

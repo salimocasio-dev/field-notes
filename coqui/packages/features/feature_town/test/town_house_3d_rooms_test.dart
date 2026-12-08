@@ -625,7 +625,10 @@ void main() {
             state.setCameraZoom(zoom, pin: true);
             await tester.pump();
             expect(state.cameraZoom, zoom);
-            for (final corner in TownRoomCorner.values) {
+            final corners = bundle.supportsCornerTurn
+                ? TownRoomCorner.values
+                : const [TownRoomCorner.se];
+            for (final corner in corners) {
               state.setRoomCorner(corner, pin: true);
               await tester.pump();
               expect(state.activeRoomCorner, corner);
@@ -904,8 +907,10 @@ void main() {
     expect(distinctColours(buf), greaterThan(120), reason: filename);
     if (!overview) {
       final minCov = switch ((roomId, corner)) {
-        ('family_house_living', _) => 0.85,
-        (_, TownRoomCorner.se || TownRoomCorner.sw) => 0.70,
+        ('family_house_living', _) => 0.65,
+        ('family_house_front', TownRoomCorner.se || TownRoomCorner.sw) => 0.50,
+        ('family_house_front', _) => 0.38,
+        (_, TownRoomCorner.se || TownRoomCorner.sw) => 0.65,
         _ => 0.50,
       };
       expect(

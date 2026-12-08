@@ -58,6 +58,7 @@ final class RoomCornerSwitch {
   }
 
   void triggerCornerSwitch(TownRoomCorner nextCorner, {bool pin = false}) {
+    if (host.currentVisualBundle?.supportsCornerTurn == false) return;
     if (!camera.setCorner(nextCorner, pin: pin)) return;
     _fadeTimer?.cancel();
     if (host.services.reduceMotion) {

@@ -94,7 +94,9 @@ void main() {
 
       expect(s.onTapProp(c, _P.shuttersFixtureId), isTrue);
       expect(c.take(), ['abuela:abuela_at_door']);
-      expect(s.quests.single.stepsDone, 1);
+      expect(s.quests.single.stepsDone, 2);
+      expect(s.quests.single.stepsTotal, 3);
+      expect(s.quests.single.provesWordIds, isNot(contains('verb_knock')));
       expect(s.npcs[_P.guestAbuelaId]!.spotId, _P.abuelaWindowSpotId);
       expect(s.npcs[_P.guestAbuelaId]!.visible, isTrue);
 
@@ -340,7 +342,7 @@ void main() {
         expect(s.heldItem, isNull);
         expect(s.propStates[chair], 'occupied');
         expect(s.onTapChair(c, chair), isTrue);
-        expect(c.take(), ['word:item_chair']);
+        expect(c.take(), isEmpty);
         s.onTapProp(c, _P.sideTableSurfaceId);
         expect(s.playerSeatId, isNull);
       });
@@ -353,7 +355,7 @@ void main() {
       expect(s.propStates[_P.mamaChairFixtureId], 'occupied');
       c.take();
       expect(s.onTapChair(c, _P.mamaChairFixtureId), isFalse);
-      expect(c.take(), ['word:item_chair']);
+      expect(c.take(), isEmpty);
       expect(s.playerSeatId, isNull);
     });
 
@@ -362,7 +364,7 @@ void main() {
       s.onTapProp(c, _P.waterGlassId);
       c.take();
       expect(s.onTapProp(c, _P.waterGlassId), isTrue);
-      expect(c.take(), ['word:item_drinking_glass']);
+      expect(c.take(), isEmpty);
       expect(s.heldItem!.id, _P.waterGlassId);
       expect(s.heldItem!.canDrink, isTrue);
       expect(s.propStates[_P.waterBottleId], 'pours:2');
@@ -377,25 +379,27 @@ void main() {
       expect(s.heldItem!.id, _P.waterBottleId);
     });
 
-    test('a plant without a bottle says its word', () {
+    test('a plant without a bottle says no bare word', () {
       expect(s.onTapProp(c, _P.plantBigPlanterId), isFalse);
-      expect(c.take(), ['word:item_plant']);
+      expect(c.take(), isEmpty);
       s.onTapProp(c, _P.waterGlassId);
       c.take();
       expect(s.onTapProp(c, _P.plantBigPlanterId), isFalse);
-      expect(c.take(), ['word:item_plant']);
+      expect(c.take(), isEmpty);
     });
 
     test('Mamá never follows the kid and keeps a calm routine', () {
+      s.onEnter(c);
       for (final tap in [
         () => s.onTapProp(c, _P.plantBigPlanterId),
         () => s.onTapProp(c, _P.waterBottleId),
-        () => s.onTapDoor(c, _P.livingDoorwayId),
         () => s.onIdle(c),
       ]) {
         tap();
-        expect(_mamaSpot(s), _P.mamaSpotId);
+        expect(_mamaSpot(s), _P.mamaDoorSpotId);
       }
+      s.onTapDoor(c, _P.livingDoorwayId);
+      expect(_mamaSpot(s), _P.mamaWindowChatSpotId);
       s.restore(_P().save());
       _thirst(s, c);
       expect(_mamaSpot(s), _P.chairMamaSpotId);
@@ -453,9 +457,9 @@ void main() {
       expect(s.npcs[_P.companionMamaId]!.pose, 'kneeling_point');
       expect(c.take(), ['mama:enter_porch']);
       s.onTapDoor(c, _P.livingDoorwayId);
-      expect(s.highlightTargetId, isNull);
-      expect(s.npcs[_P.companionMamaId]!.pose, 'idle');
-      c.take();
+      expect(s.highlightTargetId, _P.shuttersFixtureId);
+      expect(s.npcs[_P.companionMamaId]!.pose, 'kneeling_point');
+      expect(c.take(), ['abuela:knock_unheard', 'mama:window_hint']);
       s.onTapNpc(c, _P.companionMamaId);
       expect(s.highlightTargetId, _P.shuttersFixtureId);
       expect(c.take(), ['mama:window_hint']);
@@ -490,6 +494,7 @@ void main() {
       expect(s.onTapChair(c, 'no_such_chair'), isFalse);
       expect(s.onTapNpc(c, 'no_such_npc'), isFalse);
       expect(s.onTapDoor(c, 'exit_to_town_map'), isFalse);
+      expect(s.onTapDoor(c, _P.livingDoorwayId), isTrue);
       expect(s.onTapDoor(c, _P.livingDoorwayId), isFalse);
       expect(s.onTapSelf(c), isFalse);
       expect(s.onDrinkHeld(c), isFalse);
@@ -511,7 +516,7 @@ void main() {
       expect(s.onTapNpc(c, _P.companionMamaId), isFalse);
       expect(c.take(), ['mama:mama_refuses_water']);
       expect(s.onPutDownHeld(c), isTrue);
-      expect(c.take(), ['word:item_table']);
+      expect(c.take(), isEmpty);
     });
 
     test('a caught take leaves the bottle in the hand', () {

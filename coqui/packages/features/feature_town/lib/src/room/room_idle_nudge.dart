@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/room_lines.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
-/// The calm nudge after the learner has been idle: a scripted room's own idle
-/// routine, or the A1 companion beckoning to the next thing.
+/// The calm nudge after the learner has been idle: a scripted room's calm
+/// escalating cue, or the A1 companion beckoning to the next thing.
 final class RoomIdleNudge {
   RoomIdleNudge(this.host, this.session);
 
@@ -16,21 +17,46 @@ final class RoomIdleNudge {
   final RoomSession session;
 
   Timer? _timer;
+  bool _waitingForSettle = false;
+  bool _wavedThisStep = false;
 
   RoomPromptController get _prompts => host.prompts;
   TownSnapshot? get _snapshot => host.snapshot;
   TownRoomVisualBundle? get _bundle => host.currentVisualBundle;
 
   /// Stops the pending nudge.
-  void cancel() => _timer?.cancel();
+  void cancel() {
+    _timer?.cancel();
+    _timer = null;
+    _waitingForSettle = false;
+  }
+
+  /// Records a learner tap: clears active escalation and restarts the idle clock.
+  void recordUserTap() {
+    session.hasEverTapped = true;
+    session.companionIdleWaveActive = false;
+    session.idleEscalationStage = 0;
+    _wavedThisStep = false;
+    reset();
+  }
+
+  /// Arms the scripted idle countdown once audio and companion walk settle.
+  void onActivitySettled() {
+    if (!_waitingForSettle || host.roomHost == null || !host.mounted) return;
+    if (host.audio.current != null || host.isCompanionWalking) return;
+    _waitingForSettle = false;
+    _armScriptedStage1();
+  }
 
   void reset() {
     cancel();
     if (host.roomHost != null) {
-      // A scripted room has its own calm routine instead of the A1 nudge.
-      if (host.mounted) {
-        _timer = Timer(host.idleNudgeDelay, _handleRoomIdle);
+      if (!host.mounted) return;
+      if (host.audio.current != null || host.isCompanionWalking) {
+        _waitingForSettle = true;
+        return;
       }
+      _armScriptedStage1();
       return;
     }
     if (!host.mounted || !host.isA1KidMode || host.activeCompanionId == null) {
@@ -44,14 +70,140 @@ final class RoomIdleNudge {
     _timer = Timer(host.idleNudgeDelay, _handleIdleNudge);
   }
 
+  void _armScriptedStage1() {
+    if (!host.mounted || host.roomHost == null) return;
+    final half = host.idleNudgeDelay ~/ 2;
+    _timer = Timer(half, _handleScriptedStage1);
+  }
+
+  void _handleScriptedStage1() {
+    if (!host.mounted || host.roomHost == null) return;
+    if (host.audio.current != null || host.isCompanionWalking) {
+      _waitingForSettle = true;
+      return;
+    }
+    session.idleEscalationStage = 1;
+    host.update(() => host.render());
+    final delay = host.idleNudgeDelay;
+    final remaining = delay - (delay ~/ 2);
+    _timer = Timer(remaining, _handleScriptedStage2);
+  }
+
+  void _handleScriptedStage2() {
+    final roomHost = host.roomHost;
+    final bundle = _bundle;
+    if (!host.mounted || roomHost == null || bundle == null) return;
+    if (host.audio.current != null || host.isCompanionWalking) {
+      _waitingForSettle = true;
+      return;
+    }
+    session.idleEscalationStage = 2;
+    final script = roomHost.script;
+    if (script.highlightTargetId != null && !_wavedThisStep) {
+      _wavedThisStep = true;
+      session.companionIdleWaveActive = true;
+      _speakScriptedBeckon(bundle);
+      host.update(() => host.render());
+      if (!session.hasEverTapped) {
+        final finalWait = (host.idleNudgeDelay * 3) ~/ 5;
+        _timer = Timer(finalWait, _handleScriptedStage3);
+      } else {
+        _timer = Timer(host.idleNudgeDelay, _handleRoomIdle);
+      }
+      return;
+    }
+    _handleRoomIdle();
+  }
+
+  void _handleScriptedStage3() {
+    if (!host.mounted || host.roomHost == null || session.hasEverTapped) return;
+    session.idleEscalationStage = 3;
+    host.update(() => host.render());
+  }
+
+  void _speakScriptedBeckon(TownRoomVisualBundle bundle) {
+    final pack = host.services.townPack;
+    final companionId = host.activeCompanionId;
+    final companion = (pack != null && companionId != null)
+        ? pack.npcs[companionId]
+        : null;
+    if (pack == null || companion == null) return;
+    final stageOrder = TownA1Teacher.activeA1StageOrder(
+      pack: pack,
+      progress: host.services.progress,
+    );
+    TownDialogueRule? rule;
+    final questBeckon = <({TownDialogueRule rule, int score, bool hasClip})>[];
+    final directCome = <({TownDialogueRule rule, int score, bool hasClip})>[];
+    for (final r in pack.dialogueRules) {
+      if (r.dueWordSlot != null || r.template.contains('{')) continue;
+      final c = r.criteria;
+      if (!RoomLines.matchesSpeakerOrRole(c, companion)) continue;
+      final clipRecorded =
+          RoomLines.nonEmpty(r.clipId) != null &&
+          RoomLines.isClipRecorded(
+            pack,
+            r.clipId,
+            unrecordedClipIds: _prompts.unrecordedClipIds,
+          );
+      if (!clipRecorded) continue;
+      if (c['event'] == 'quest' &&
+          (c['beat'] == 'idle_beckon' || c['quest'] == 'idle_beckon') &&
+          (c['room'] == null || c['room'] == bundle.layout.id)) {
+        questBeckon.add((rule: r, score: 20, hasClip: true));
+      } else if (c['event'] == 'come_here' || c['event'] == 'idle_nudge') {
+        directCome.add((rule: r, score: 10, hasClip: true));
+      }
+    }
+    if (questBeckon.isNotEmpty) {
+      rule = RoomLines.pickScored(
+        questBeckon,
+        poolKey: 'scripted_idle_beckon:${bundle.layout.id}:${companion.id}',
+        lineDeck: _prompts.lineDeck,
+        activeStageOrder: stageOrder,
+      );
+    }
+    rule ??= TownA1Teacher.selectBeckonOrMoveRule(
+      pack: pack,
+      speaker: companion,
+      room: bundle.layout,
+      unrecordedClipIds: _prompts.unrecordedClipIds,
+      lineDeck: _prompts.lineDeck,
+      activeStageOrder: stageOrder,
+    );
+    if (rule == null && directCome.isNotEmpty) {
+      rule = RoomLines.pickScored(
+        directCome,
+        poolKey: 'scripted_come_here:${bundle.layout.id}:${companion.id}',
+        lineDeck: _prompts.lineDeck,
+        activeStageOrder: stageOrder,
+      );
+    }
+    if (rule == null) return;
+    final text = rule.template.trim();
+    final clipId = rule.clipId;
+    if (text.isNotEmpty) {
+      session.companionWarmActive = true;
+      session.companionPokeText = text;
+      session.lastDialogueSpeakerId = companion.id;
+      host.showCaption();
+    }
+    if (clipId != null && clipId.trim().isNotEmpty) {
+      host.sayClip(clipId, fallbackText: text.isNotEmpty ? text : null);
+    }
+  }
+
   void _handleRoomIdle() {
     final roomHost = host.roomHost;
     final bundle = _bundle;
     if (!host.mounted || roomHost == null || bundle == null) return;
+    session.companionIdleWaveActive = false;
     roomHost.idle();
     host.syncCompanionToRoomPlay(bundle);
     host.update(() => host.render());
-    reset();
+    if (_wavedThisStep && session.hasEverTapped) {
+      _timer = Timer(host.idleNudgeDelay, _handleRoomIdle);
+    }
   }
 
   void _handleIdleNudge() {

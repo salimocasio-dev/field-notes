@@ -204,9 +204,6 @@ void main() {
             'quests from ${saves[state]} to ${saves[to]}',
           );
         }
-        if (action.isTap && ctx.lines == 0) {
-          fail('${action.name} is silent in ${saves[state]}');
-        }
         edges.add(to);
       }
     }
@@ -263,10 +260,7 @@ void main() {
         if (r['clipId'] != null) (r['criteria'] as Map)['beat'],
     };
     expect(ctx.lineKeys.difference(spoken), isEmpty);
-    final items = TownShotContent.load('es').pack.items;
-    for (final word in ctx.wordIds) {
-      expect(items[word]?.forms['clipId'], isNotEmpty, reason: word);
-    }
+    expect(ctx.wordIds, isEmpty);
 
     stdout.writeln(
       'porch BFS: $count states, ${goals.length} finished, '

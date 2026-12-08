@@ -38,6 +38,8 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   @override
   String get roomId => spec.roomId;
   @override
+  bool get supportsCornerTurn => spec.supportsCornerTurn;
+  @override
   int get width => spec.width;
   @override
   int get height => spec.height;

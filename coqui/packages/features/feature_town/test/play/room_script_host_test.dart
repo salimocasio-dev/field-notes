@@ -322,7 +322,7 @@ void main() {
     for (var i = 0; i < 3; i++) {
       rig.host.tapDoor(_P.livingDoorwayId);
       expect(rig.batches, hasLength(i + 1));
-      expect(rig.batches.last.single.lineKey, 'knock_unheard');
+      expect(rig.batches.last.map((l) => l.lineKey), contains('knock_unheard'));
     }
   });
 

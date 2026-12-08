@@ -207,6 +207,14 @@ final class RoomVisitSync {
       prompts.comeCueIntroduced = false;
       prompts.metPropsSinceLastAsk = 0;
       prompts.guidedFaceItemId = null;
+      session.idleEscalationStage = 0;
+      session.hasEverTapped = false;
+      session.companionIdleWaveActive = false;
+      session.tapRingPicPos = null;
+      session.tapRingIsInteractive = false;
+      session.tapRingTicks = 0;
+      session.tappedTargetHighlightId = null;
+      session.tapAckPlayedOnDown = false;
       idleNudge.cancel();
       if (session.activeArrivalPlan?.buildingId != next.currentBuildingId) {
         session.activeArrivalPlan = null;

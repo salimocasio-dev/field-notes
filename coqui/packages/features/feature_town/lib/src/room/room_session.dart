@@ -94,4 +94,28 @@ final class RoomSession {
 
   /// Whether the sleep transition is on screen.
   bool sleepTransitionActive = false;
+
+  /// Current calm idle escalation stage (`0`..`3`).
+  int idleEscalationStage = 0;
+
+  /// Whether the learner has tapped anywhere in this room visit.
+  bool hasEverTapped = false;
+
+  /// Whether the companion is waving for an idle beckon.
+  bool companionIdleWaveActive = false;
+
+  /// Picture-space position of the active touch-down ring, if any.
+  TownPoint? tapRingPicPos;
+
+  /// Whether the active touch-down ring is for an interactive target vs floor.
+  bool tapRingIsInteractive = false;
+
+  /// Remaining ticks for the touch-down ring.
+  int tapRingTicks = 0;
+
+  /// Target key kept highlighted while walking toward an interactive tap.
+  String? tappedTargetHighlightId;
+
+  /// Whether touch-down ack tone already played on pointer down.
+  bool tapAckPlayedOnDown = false;
 }

@@ -2257,13 +2257,19 @@ void main() {
         await tester.pump();
         await tester.pump();
 
+        final screenRect = tester.getRect(find.byType(TownRoomScreen));
+        expect(screenRect.left, lessThanOrEqualTo(0.0));
+        expect(screenRect.top, lessThanOrEqualTo(0.0));
+        expect(screenRect.right, greaterThanOrEqualTo(390.0));
+        expect(screenRect.bottom, greaterThanOrEqualTo(844.0));
+
         final roomStageRect = tester.getRect(
           find.byKey(TownRoomKeys.stagePixelViewKey),
         );
         expect(roomStageRect.left, lessThanOrEqualTo(0.0));
-        expect(roomStageRect.top, lessThanOrEqualTo(0.0));
         expect(roomStageRect.right, greaterThanOrEqualTo(390.0));
-        expect(roomStageRect.bottom, greaterThanOrEqualTo(844.0));
+        expect(roomStageRect.height, greaterThanOrEqualTo(844.0 * 0.60));
+        expect(roomStageRect.height, lessThanOrEqualTo(844.0 * 0.68));
 
         final visibleKeys = [
           TownRoomKeys.mapButtonKey,

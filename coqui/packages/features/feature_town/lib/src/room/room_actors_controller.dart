@@ -3,78 +3,13 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/room/room_actors_host.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_walk_step.dart';
-import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
-void _noop() {}
-void _noopDoor(TownRoomDoorway d) {}
-void _noopReached(TownRoomDoorway d, {required bool react}) {}
-
-/// What the screen does for [RoomActorsController]. Everything that is not
-/// the kid's own walking stays on the screen side of this line.
-final class RoomActorsHost {
-  const RoomActorsHost({
-    required this.reduceMotion,
-    required this.canOpenMap,
-    required this.timeBlock,
-    this.isScriptDoorway = _never,
-    this.spotById = _nullSpot,
-    this.turnCorner = _noopCorner,
-    this.requestRender = _noop,
-    this.onTapAck = _noop,
-    this.onPlayerMoved = _noopPoint,
-    this.onPropTap = _noopProp,
-    this.onNpcTap = _noopNpc,
-    this.onScriptAct = _noopAct,
-    this.onDrinkHeld = _noop,
-    this.onFloorTap = _noopFloor,
-    this.onDoorwayActivated = _noop,
-    this.onScriptDoorReached = _noopReached,
-    this.onEnterDoorway = _noopDoor,
-  });
-
-  static bool _never(String id) => false;
-  static TownPoint? _nullSpot(String id) => null;
-  static void _noopCorner(TownRoomCorner c) {}
-  static void _noopPoint(TownPoint p) {}
-  static void _noopProp(String touchAreaId, String? itemId) {}
-  static void _noopNpc(String npcId) {}
-  static void _noopAct(RoomTapBound tap) {}
-  static void _noopFloor({required bool is3d, required VoidCallback walk}) =>
-      walk();
-
-  final bool Function() reduceMotion;
-  final bool Function() canOpenMap;
-  final TownTimeBlock Function() timeBlock;
-
-  /// Whether the room script decides what [doorwayId] does.
-  final bool Function(String doorwayId) isScriptDoorway;
-
-  final TownPoint? Function(String spotId) spotById;
-  final void Function(TownRoomCorner corner) turnCorner;
-  final VoidCallback requestRender;
-
-  /// A soft tone: the tap was heard and its action waits for the kid.
-  final VoidCallback onTapAck;
-
-  final void Function(TownPoint dest) onPlayerMoved;
-  final void Function(String touchAreaId, String? itemId) onPropTap;
-  final void Function(String npcId) onNpcTap;
-  final void Function(RoomTapBound tap) onScriptAct;
-  final VoidCallback onDrinkHeld;
-
-  final void Function({required bool is3d, required VoidCallback walk})
-  onFloorTap;
-  final VoidCallback onDoorwayActivated;
-
-  /// The kid is at a script doorway; the script may then send them through.
-  final void Function(TownRoomDoorway door, {required bool react})
-  onScriptDoorReached;
-  final void Function(TownRoomDoorway door) onEnterDoorway;
-}
+export 'package:feature_town/src/room/room_actors_host.dart';
 
 /// Owns the kid: where they stand, their walk, the doorways, and what a tap
 /// on the room does. Immediate taps act while the kid walks; seat, script,
@@ -275,6 +210,9 @@ class RoomActorsController {
       }
       return;
     }
+    if (_pendingAction != null || (walkTarget != null && facePropKey != null)) {
+      return;
+    }
     if (!moved) return;
     for (final d in bundle.layout.doorways) {
       if (disarmedDoorwayIds.contains(d.id) || walkSuppressDoorwayId == d.id) {
@@ -340,8 +278,14 @@ class RoomActorsController {
       case RoomTapNpc(:final npcId, :final rect):
         _forgetDoorwayWalk();
         facePropKey = null;
-        movePlayerTo(_npcWalkDestination(bundle, rect), bundle);
-        host.onNpcTap(npcId);
+        final dest =
+            host.npcStandSpot(npcId) ?? _npcWalkDestination(bundle, rect);
+        if (host.walkBeforeNpcAct()) {
+          _walkThenAct(dest, bundle, () => host.onNpcTap(npcId));
+        } else {
+          movePlayerTo(dest, bundle);
+          host.onNpcTap(npcId);
+        }
       case RoomTapSelf():
         host.onDrinkHeld();
       case RoomTapFloor(:final point):
@@ -360,9 +304,12 @@ class RoomActorsController {
         final spotId = bound.target.standSpotId;
         final spot = spotId == null ? null : host.spotById(spotId);
         final area = bound.area;
-        final dest = area != null
-            ? bundle.standSpotForTouchArea(area, from: playerPos)
-            : (spot ?? bound.floorPoint);
+        final dest =
+            spot ??
+            bound.standPoint ??
+            (area != null
+                ? bundle.standSpotForTouchArea(area, from: playerPos)
+                : bound.floorPoint);
         _walkThenAct(dest, bundle, () => host.onScriptAct(bound));
     }
   }

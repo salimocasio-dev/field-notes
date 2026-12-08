@@ -382,7 +382,7 @@ void main() {
       final state = await pumpPorch(tester, clips: clips, reduceMotion: false);
       final host = state.roomHost!;
       expect(host.heldId, isNull);
-      bool isAck(FakeTone t) => t.hz == 392.0;
+      bool isAck(FakeTone t) => t.hz == 392.0 || t.hz == 523.25;
       final acksBefore = clips.tones.where(isAck).length;
 
       await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');

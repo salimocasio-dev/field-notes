@@ -110,17 +110,11 @@ final class RoomPropTaps {
     final event = engine.dispatch(TapObject(touchAreaId, itemId: itemId));
     host.services.clips.tone(587.33, dur: 0.09, wave: 'sine', vol: 0.04);
 
-    String? echo;
     String? eventClipId;
-    if (event is TownObjectReactedEvent) {
-      echo =
-          event.label ??
-          (event.itemId != null ? pack.items[event.itemId!]?.lemma : null);
-      if (event.clipId != null && event.clipId!.isNotEmpty) {
-        eventClipId = event.clipId;
-      }
-    } else if (itemId != null) {
-      echo = pack.items[itemId]?.lemma;
+    if (event is TownObjectReactedEvent &&
+        event.clipId != null &&
+        event.clipId!.isNotEmpty) {
+      eventClipId = event.clipId;
     }
 
     final companionId = host.activeCompanionId;
@@ -414,13 +408,6 @@ final class RoomPropTaps {
       host.leadCompanionToTarget(bundle: bundle, targetItemId: item.id);
     }
 
-    final clipId = TownA1Teacher.preferredClipId(
-      pack,
-      ruleClipId: eventClipId,
-      item: item,
-      unrecordedClipIds: _prompts.unrecordedClipIds,
-    );
-
     TownA1GuidanceBeat? introBeat;
     if (canTeacherGuide && isAskableProp) {
       _prompts.introducedItemIds.add(item.id);
@@ -436,8 +423,7 @@ final class RoomPropTaps {
     } else if (item != null &&
         host.isA1KidMode &&
         TownA1Layer.isItemMetInProgress(host.services.progress, item)) {
-      echo = TownA1Teacher.spokenItemLabel(item);
-      _prompts.lineDeck.recordSpoken(echo);
+      _prompts.lineDeck.recordSpoken(TownA1Teacher.spokenItemLabel(item));
     }
 
     final itemLabel = item != null ? TownA1Teacher.spokenItemLabel(item) : null;
@@ -448,17 +434,11 @@ final class RoomPropTaps {
         introBeat.clipId != null &&
         introBeat.clipId!.isNotEmpty;
     if (hasIntroClip) {
-      host.sayClip(
-        introBeat.clipId,
-        fallbackClipId: clipId ?? item?.forms['clipId'],
-        fallbackText: itemLabel,
-      );
-    } else {
-      host.sayClip(
-        introBeat?.clipId ?? clipId,
-        fallbackClipId: item?.forms['clipId'],
-        fallbackText: itemLabel,
-      );
+      host.sayClip(introBeat.clipId);
+    } else if (eventClipId != null &&
+        eventClipId.isNotEmpty &&
+        eventClipId != item?.forms['clipId']) {
+      host.sayClip(eventClipId);
     }
 
     host.update(() {
@@ -468,19 +448,18 @@ final class RoomPropTaps {
       if (openShopFromRegister) {
         session.itemsDrawerOpen = true;
       }
+      session.freeTapLabel = null;
       if (introBeat != null) {
         _prompts.guidanceBeat = introBeat;
         if (introBeat.text != itemLabel &&
             introBeat.text != item?.lemma &&
             introBeat.text.isNotEmpty) {
-          session.freeTapLabel = null;
           session.dialogueText = null;
           session.speechFeedbackText = null;
           session.companionWarmActive = true;
           session.companionPokeText = introBeat.text;
           session.lastDialogueSpeakerId = companion!.id;
         } else {
-          session.freeTapLabel = echo ?? itemLabel;
           session.dialogueText = null;
           session.speechFeedbackText = null;
           session.companionWarmActive = false;
@@ -488,7 +467,6 @@ final class RoomPropTaps {
           session.lastDialogueSpeakerId = null;
         }
       } else {
-        session.freeTapLabel = echo;
         if (prompt == null) {
           session.dialogueText = null;
           session.speechFeedbackText = null;

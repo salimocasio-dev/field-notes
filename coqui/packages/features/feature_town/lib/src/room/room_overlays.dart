@@ -365,12 +365,12 @@ class Town3dCameraControls extends StatelessWidget {
   const Town3dCameraControls({
     super.key,
     required this.cameraZoom,
-    required this.onOrbitCorner,
+    this.onOrbitCorner,
     required this.onToggleZoom,
   });
 
   final int cameraZoom;
-  final VoidCallback onOrbitCorner;
+  final VoidCallback? onOrbitCorner;
   final VoidCallback onToggleZoom;
 
   @override
@@ -381,36 +381,39 @@ class Town3dCameraControls extends StatelessWidget {
         : NocheColors.panel.withValues(alpha: 0.88);
     final zoomBorder = isZoomed ? NocheColors.next : NocheColors.line;
     final zoomFg = isZoomed ? NocheColors.next : NocheColors.text;
+    final orbitCorner = onOrbitCorner;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Semantics(
-          button: true,
-          label: TownWording.cameraOrbitSemantic,
-          excludeSemantics: true,
-          onTap: onOrbitCorner,
-          child: GestureDetector(
-            key: TownRoomKeys.cameraOrbitButtonKey,
-            behavior: HitTestBehavior.opaque,
-            onTap: onOrbitCorner,
-            child: Container(
-              height: 32,
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: NocheColors.panel.withValues(alpha: 0.88),
-                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                border: Border.all(color: NocheColors.line, width: 1),
-              ),
-              alignment: AlignmentDirectional.center,
-              child: const NocheIcon(
-                NocheIcons.replay,
-                size: 16,
-                color: NocheColors.text,
+        if (orbitCorner != null) ...[
+          Semantics(
+            button: true,
+            label: TownWording.cameraOrbitSemantic,
+            excludeSemantics: true,
+            onTap: orbitCorner,
+            child: GestureDetector(
+              key: TownRoomKeys.cameraOrbitButtonKey,
+              behavior: HitTestBehavior.opaque,
+              onTap: orbitCorner,
+              child: Container(
+                height: 32,
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: NocheColors.panel.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                  border: Border.all(color: NocheColors.line, width: 1),
+                ),
+                alignment: AlignmentDirectional.center,
+                child: const NocheIcon(
+                  NocheIcons.replay,
+                  size: 16,
+                  color: NocheColors.text,
+                ),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 6),
+          const SizedBox(width: 6),
+        ],
         Semantics(
           button: true,
           toggled: isZoomed,

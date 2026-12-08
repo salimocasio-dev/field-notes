@@ -467,6 +467,7 @@ final class Town3dRoomSpec {
     this.scale = 138.0,
     this.originX = 0.0,
     this.originY = 150.0,
+    this.supportsCornerTurn = true,
     this.customGeometry,
     this.customPreActors,
     this.customPostActors,
@@ -487,6 +488,7 @@ final class Town3dRoomSpec {
   final Map<String, String> targetAliases;
   final int width, height;
   final double scale, originX, originY;
+  final bool supportsCornerTurn;
   final Town3dGeometryHook? customGeometry;
   final Town3dDynamicHook? customPreActors;
   final Town3dDynamicHook? customPostActors;

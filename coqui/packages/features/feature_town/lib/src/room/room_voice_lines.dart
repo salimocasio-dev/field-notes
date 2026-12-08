@@ -55,7 +55,10 @@ final class RoomVoiceLines {
         }
       },
       onSequenceEnd: () {
-        if (host.mounted) host.scheduleCaptionAutoFade();
+        if (host.mounted) {
+          host.scheduleCaptionAutoFade();
+          host.notifyActivitySettled();
+        }
       },
     );
   }

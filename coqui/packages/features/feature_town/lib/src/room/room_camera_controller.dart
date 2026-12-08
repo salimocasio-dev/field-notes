@@ -95,7 +95,9 @@ class RoomCameraController {
     double lx,
     double ly,
   ) {
-    if (!bundle.is3dRoom || _cornerPinnedByUser) return null;
+    if (!bundle.is3dRoom || !bundle.supportsCornerTurn || _cornerPinnedByUser) {
+      return null;
+    }
     final suggested = bundle.scene3d!.suggestCornerForPlayer(lx, ly, _corner);
     return suggested == _corner ? null : suggested;
   }
@@ -131,10 +133,16 @@ class RoomCameraController {
     required TownTimeBlock block,
     required bool reduceMotion,
     required bool walking,
+    int? viewW,
+    int? viewH,
+    TownPoint? focusTargetPic,
   }) {
     if (!bundle.is3dRoom) {
       return bundle.runtime.cameraAt(playerX, playerY, zoom: 1, frame: frame);
     }
+
+    final effW = viewW ?? frame.w;
+    final effH = viewH ?? frame.h;
 
     List<int> camAt(double focusX, double focusY, {required bool overview}) =>
         bundle.cameraAt(
@@ -147,6 +155,8 @@ class RoomCameraController {
           focusPicY: focusY,
           block: block,
           overview: overview,
+          viewW: effW,
+          viewH: effH,
         );
 
     if (_zoom <= 1) {
@@ -165,9 +175,18 @@ class RoomCameraController {
     );
     final aimX = proj.x;
     final aimY = proj.y - _followLift;
-    // Lean toward the picture centre so more of the room stays in view.
-    final targetX = aimX * 0.65 + (bundle.pictureW * 0.5) * 0.35;
-    final targetY = aimY * 0.65 + (bundle.pictureH * 0.5) * 0.35;
+    final double targetX;
+    final double targetY;
+    if (focusTargetPic != null) {
+      targetX = ((aimX + focusTargetPic.x) * 0.5)
+          .clamp(aimX - effW * 0.36, aimX + effW * 0.36)
+          .toDouble();
+      targetY = (aimY + focusTargetPic.y) * 0.5;
+    } else {
+      // Lean toward the picture centre so more of the room stays in view.
+      targetX = aimX * 0.55 + (bundle.pictureW * 0.5) * 0.45;
+      targetY = aimY * 0.65 + (bundle.pictureH * 0.5) * 0.35;
+    }
     _easeFocus(targetX, targetY, snap: reduceMotion);
     final focusX = _focusX!;
     final focusY = _focusY!;

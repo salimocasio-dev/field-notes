@@ -600,11 +600,12 @@ void main() {
         );
         await tester.pump();
 
-        // Full-bleed stage (> 70% of 844px viewport height).
+        // Portrait framing (~60-68% of 844px viewport height).
         final stageSize = tester.getSize(
           find.byKey(TownRoomKeys.stagePixelViewKey),
         );
-        expect(stageSize.height, greaterThan(844 * 0.70));
+        expect(stageSize.height, greaterThan(844 * 0.60));
+        expect(stageSize.height, lessThanOrEqualTo(844 * 0.68));
 
         // Zero building tabs, zero LessonSpeechBubble, zero uninvited NPCs.
         expect(
@@ -640,7 +641,7 @@ void main() {
         await tester.pump();
         expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
 
-        // Tap house facade -> free-tap word echo & word lookup works cleanly too.
+        // Tap house facade -> no bare-noun free-tap word echo.
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
@@ -648,15 +649,7 @@ void main() {
         await tester.pump();
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_house');
         await tester.pump();
-        final casaFinder = find.text('casa');
-        expect(casaFinder, findsOneWidget);
-        await tester.tap(casaFinder);
-        await tester.pump();
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(find.text('casa — house'), findsOneWidget);
-        await tester.tap(casaFinder);
-        await tester.pump();
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
 
         // Porch chair does NOT trigger SleepAtHome (#792 preserved).
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');

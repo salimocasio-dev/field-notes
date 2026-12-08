@@ -12,6 +12,7 @@ import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_pan.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
+import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -298,6 +299,9 @@ class RoomScreenView extends StatelessWidget {
                         host.update(() => host.render());
                       }
                     : null,
+                onTurn3d: bundle.is3dRoom && bundle.supportsCornerTurn
+                    ? (step) => parts.corner.cycleRoomCorner(step: step)
+                    : null,
                 stage: stageWidget,
               ),
               RoomHudLayer(
@@ -340,7 +344,9 @@ class RoomScreenView extends StatelessWidget {
                 RoomCameraControlsLayer(
                   top: pad.top + cues.cameraControlsTop,
                   cameraZoom: camera.zoom,
-                  onOrbitCorner: parts.corner.cycleRoomCorner,
+                  onOrbitCorner: bundle.supportsCornerTurn
+                      ? parts.corner.cycleRoomCorner
+                      : null,
                   onToggleZoom: parts.corner.toggleCameraZoom,
                 ),
               if (session.itemsDrawerOpen)
@@ -451,16 +457,21 @@ class RoomScreenView extends StatelessWidget {
         hiddenDoorwayIds: () =>
             parts.session.roomHost?.script.hiddenDoorwayIds ?? const <String>{},
         guidedDoorwayId: () => parts.companion.guidedDoorwayId,
+        excludedTouchAreaIds: () =>
+            RoomTouchFeedback.excludedTouchAreaIdsForScript(
+              parts.session.roomHost?.script,
+            ),
       ),
       taps: RoomStageTaps(
         onTapPixel: parts.stageTaps.handleTapPixel,
+        onPointerDownPixel: parts.stageTaps.handlePointerDownPixel,
         onNpcTapDown: (at) => renderer.pendingNpcOverlayTap = at,
         takeNpcTapDown: () {
           final at = renderer.pendingNpcOverlayTap;
           renderer.pendingNpcOverlayTap = null;
           return at;
         },
-        onRoomTap: (tap) => parts.actors.dispatch(tap, scene.bundle),
+        onRoomTap: (tap) => parts.stageTaps.handleRoomTap(tap, scene.bundle),
       ),
       canOpenMap: onOpenMap != null,
       sleepTransitionActive: parts.session.sleepTransitionActive,

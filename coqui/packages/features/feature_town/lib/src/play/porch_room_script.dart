@@ -36,6 +36,7 @@ class PorchRoomScript extends RoomScript {
   static const String cosmeticJuiceMoustache = 'juice_moustache';
   static const String windowChatBusySpotId = 'window_chat';
   static const String mamaSpotId = 'mama_spot';
+  static const String mamaDoorSpotId = 'mama_door_spot';
   static const String mamaWindowChatSpotId = 'mama_window_chat_spot';
   static const String mamaRailSpotId = 'mama_rail_spot';
   static const String mamaFlowersSpotId = 'mama_flowers_spot';
@@ -75,8 +76,8 @@ class PorchRoomScript extends RoomScript {
 
   bool _isDone(String quest) => _s.done.contains(quest);
   bool get _thirstDone => _isDone(questEveryoneThirstyId);
-  bool get _mamaWatching =>
-      _s.mamaSpot == mamaSpotId || _s.mamaSpot == chairMamaSpotId;
+  bool get _mamaBusy => _thirstDone && _busySpots.contains(_s.mamaSpot);
+  bool get _mamaWatching => !_mamaBusy;
   bool get _abuelaVisible =>
       _s.abuelaAt == 'porch' ||
       _s.abuelaAt == 'holding_door' ||
@@ -89,9 +90,14 @@ class PorchRoomScript extends RoomScript {
     if (_s.done.add(quest)) c.done(quest);
   }
 
+  void _syncHighlight() {
+    _highlight = _nextStep()?.$1;
+  }
+
   /// Ends every handler: Mamá notices the juice moustache once she looks.
   bool _end(RoomCtx c, [bool changed = false]) {
     _discover(c);
+    _syncHighlight();
     return changed;
   }
 
@@ -105,17 +111,15 @@ class PorchRoomScript extends RoomScript {
     return true;
   }
 
-  void _putDown(RoomCtx c, {bool sayTable = true}) {
+  void _putDown(RoomCtx c) {
     _s.held = null;
-    if (!_discover(c) && sayTable) c.sayWord('item_table');
+    _discover(c);
   }
 
-  void _pickUp(RoomCtx c, String thing, String lineKey, String word) {
+  void _pickUp(RoomCtx c, String thing, String lineKey) {
     _s.held = thing;
     if (_s.pickedUp.add(thing)) {
       _mama(c, lineKey);
-    } else {
-      c.sayWord(word);
     }
   }
 
@@ -141,9 +145,19 @@ class PorchRoomScript extends RoomScript {
   /// Where Mamá's calm routine puts her. She never follows the kid here.
   void _placeMama(RoomCtx c, {required bool advance}) {
     final inHerChair = _s.kidSeat == mamaChairFixtureId;
-    if (!_thirstDone) {
-      final sits = _isDone(questCallAbuelaId) && _s.mamaGotJuice && !inHerChair;
-      _s.mamaSpot = sits ? chairMamaSpotId : mamaSpotId;
+    if (!_isDone(questCallAbuelaId)) {
+      if (!_s.knocked && !_s.shuttersOpen) {
+        _s.mamaSpot = mamaDoorSpotId;
+        _pose = 'kneeling_point';
+      } else if (!_s.shuttersOpen && !_s.doorUnlocked) {
+        _s.mamaSpot = mamaWindowChatSpotId;
+        _pose = 'kneeling_point';
+      } else {
+        _s.mamaSpot = mamaDoorSpotId;
+        _pose = 'kneeling_point';
+      }
+    } else if (!_thirstDone) {
+      _s.mamaSpot = inHerChair ? mamaDoorSpotId : chairMamaSpotId;
     } else if (_s.shuttersOpen) {
       _s.mamaSpot = mamaWindowChatSpotId;
       if (!_s.windowChatSaid) {
@@ -169,6 +183,7 @@ class PorchRoomScript extends RoomScript {
       _s.abuelaAt = 'at_window';
     }
     _placeMama(c, advance: false);
+    _syncHighlight();
     _end(c);
   }
 
@@ -201,15 +216,13 @@ class PorchRoomScript extends RoomScript {
 
   bool _tapBottle(RoomCtx c) {
     if (_s.held == waterBottleId) {
-      c.sayWord('item_water');
       return false;
     }
     if (_s.held == null) {
-      _pickUp(c, waterBottleId, 'pickup_water', 'item_water');
+      _pickUp(c, waterBottleId, 'pickup_water');
     } else {
       _s.held = waterBottleId;
       _s.pickedUp.add(waterBottleId);
-      c.sayWord('item_water');
     }
     return true;
   }
@@ -217,7 +230,6 @@ class PorchRoomScript extends RoomScript {
   bool _tapGlass(RoomCtx c) {
     switch (_s.held) {
       case waterGlassId:
-        c.sayWord('item_drinking_glass');
         return false;
       case waterBottleId when !_s.glassWater:
         if (_s.bottlePours == 0) {
@@ -226,25 +238,17 @@ class PorchRoomScript extends RoomScript {
         }
         _s.glassWater = true;
         _s.bottlePours--;
-        c.sayWord('item_water');
       case null:
-        _pickUp(
-          c,
-          waterGlassId,
-          'pickup_drinking_glass',
-          'item_drinking_glass',
-        );
+        _pickUp(c, waterGlassId, 'pickup_drinking_glass');
       default:
         _s.held = waterGlassId;
         _s.pickedUp.add(waterGlassId);
-        c.sayWord('item_drinking_glass');
     }
     return true;
   }
 
   bool _tapJuice(RoomCtx c) {
     if (_s.held == mamaJuiceId) {
-      c.sayWord('item_juice');
       return false;
     }
     if (_s.held == waterBottleId) {
@@ -252,7 +256,6 @@ class PorchRoomScript extends RoomScript {
         _s.juice = 'water';
         _s.bottlePours--;
         _s.waterSwapped = true;
-        c.sayWord('item_water');
         return true;
       }
     }
@@ -263,7 +266,7 @@ class PorchRoomScript extends RoomScript {
       return false;
     }
     if (stealing) _s.stoleJuice = true;
-    _pickUp(c, mamaJuiceId, 'pickup_juice', 'item_juice');
+    _pickUp(c, mamaJuiceId, 'pickup_juice');
     return true;
   }
 
@@ -275,6 +278,7 @@ class PorchRoomScript extends RoomScript {
         _s.abuelaAt = 'at_window';
         _s.doorUnlocked = true;
         _abuela(c, 'abuela_at_door');
+        _placeMama(c, advance: false);
       } else if (_thirstDone) {
         _openOnChat(c);
       } else {
@@ -321,7 +325,6 @@ class PorchRoomScript extends RoomScript {
       return false;
     }
     if (_s.held != waterBottleId || _s.plantsBlooming.contains(plant)) {
-      c.sayWord('item_plant');
       return false;
     }
     _s.plantsBlooming.add(plant);
@@ -333,7 +336,6 @@ class PorchRoomScript extends RoomScript {
 
   bool _tapTable(RoomCtx c) {
     if (_s.held == null) {
-      c.sayWord('item_table');
       return false;
     }
     _putDown(c);
@@ -347,17 +349,14 @@ class PorchRoomScript extends RoomScript {
       return _end(c);
     }
     if (chairId == mamaChairFixtureId && _s.mamaSpot == chairMamaSpotId) {
-      c.sayWord('item_chair');
       return _end(c);
     }
-    if (_s.held != null) _putDown(c, sayTable: false);
+    if (_s.held != null) _putDown(c);
     _s.kidSeat = chairId;
     if (!_s.kidSat) {
       _s.kidSat = true;
       _mama(c, 'mama_cheers_chair');
       _checkThirst(c);
-    } else {
-      c.sayWord('item_chair');
     }
     return _end(c, true);
   }
@@ -397,10 +396,8 @@ class PorchRoomScript extends RoomScript {
 
   /// Mamá points at the first unmet step, or laughs when only pranks are left.
   void _hint(RoomCtx c) {
-    if (_busySpots.contains(_s.mamaSpot)) {
-      _s.mamaSpot = _s.mamaGotJuice && !_thirstDone
-          ? chairMamaSpotId
-          : mamaSpotId;
+    if (_mamaBusy) {
+      _s.mamaSpot = mamaSpotId;
     }
     final step = _nextStep();
     if (step == null) {
@@ -408,50 +405,47 @@ class PorchRoomScript extends RoomScript {
       _mama(c, 'prank_tap_mama_laugh');
       return;
     }
-    final (target, line, word) = step;
+    final (target, line) = step;
     _highlight = target;
     _pose = 'kneeling_point';
-    if (line != null) _mama(c, line);
-    if (word != null) c.sayWord(word);
+    _mama(c, line);
   }
 
-  /// (target, line key, word) for the first unmet step.
-  (String, String?, String?)? _nextStep() {
+  /// (target, line key) for the first unmet step.
+  (String, String)? _nextStep() {
     final noGlass = !_s.glassWater && _s.held != waterGlassId;
-    const fetchWater = (waterBottleId, 'pickup_water', null);
+    const fetchWater = (waterBottleId, 'pickup_water');
     if (!_isDone(questCallAbuelaId)) {
       if (!_s.knocked && !_s.shuttersOpen) {
-        return (livingDoorwayId, 'enter_porch', null);
+        return (livingDoorwayId, 'enter_porch');
       }
       if (!_s.shuttersOpen && !_s.doorUnlocked) {
-        return (shuttersFixtureId, 'window_hint', null);
+        return (shuttersFixtureId, 'window_hint');
       }
-      return (livingDoorwayId, 'cheer_door', null);
+      return (livingDoorwayId, 'cheer_door');
     }
     if (!_thirstDone) {
       if (!_s.kidDrank) {
-        return noGlass
-            ? fetchWater
-            : (waterGlassId, 'pickup_drinking_glass', null);
+        return noGlass ? fetchWater : (waterGlassId, 'pickup_drinking_glass');
       }
-      if (!_s.mamaGotJuice) return (mamaJuiceId, 'mama_asks_juice', null);
+      if (!_s.mamaGotJuice) return (mamaJuiceId, 'mama_asks_juice');
       if (!_s.abuelaGotWater) {
-        return noGlass ? fetchWater : (guestAbuelaId, null, 'item_water');
+        return noGlass ? fetchWater : (guestAbuelaId, 'pickup_water');
       }
-      return (kidChairFixtureId, 'mama_cheers_chair', null);
+      return (kidChairFixtureId, 'mama_cheers_chair');
     }
     if (!_isDone(questThirstyPlantsId)) {
       if (_s.bottlePours == 0) {
         return _s.shuttersOpen
-            ? (guestAbuelaId, null, 'item_water')
-            : (shuttersFixtureId, 'window_hint', null);
+            ? (guestAbuelaId, 'pickup_water')
+            : (shuttersFixtureId, 'window_hint');
       }
       if (_s.held != waterBottleId) return fetchWater;
       final dry = plantIds.firstWhere((p) => !_s.plantsBlooming.contains(p));
-      return (dry, null, 'item_plant');
+      return (dry, 'pickup_water');
     }
     if (_isDone(questEnterHouseId)) return null;
-    return (livingDoorwayId, 'mama_walk_inside', null);
+    return (livingDoorwayId, 'mama_walk_inside');
   }
 
   bool _tapAbuela(RoomCtx c) {
@@ -513,14 +507,19 @@ class PorchRoomScript extends RoomScript {
       return _end(c);
     }
     if (!_s.doorUnlocked) {
+      final firstKnock = !_s.knocked;
       _s.knocked = true;
       _abuela(c, 'knock_unheard');
-      return _end(c);
+      _s.mamaSpot = mamaWindowChatSpotId;
+      _pose = 'kneeling_point';
+      _mama(c, 'window_hint');
+      return _end(c, firstKnock);
     }
     _s.doorOpen = true;
     _s.abuelaAt = 'porch';
     _complete(c, questCallAbuelaId);
     _abuela(c, 'water_offer');
+    _placeMama(c, advance: false);
     return _end(c, true);
   }
 
@@ -547,8 +546,6 @@ class PorchRoomScript extends RoomScript {
       _s.kidDrank = true;
       _abuela(c, 'drink_cheer');
       _checkThirst(c);
-    } else {
-      c.sayWord('verb_drink_take');
     }
     return true;
   }
@@ -568,7 +565,6 @@ class PorchRoomScript extends RoomScript {
       _s.moustache = true;
     }
     _s.juice = 'empty';
-    c.sayWord('verb_drink_take');
     return true;
   }
 
@@ -604,11 +600,11 @@ class PorchRoomScript extends RoomScript {
       questCallAbuelaId,
       'quest_fh_front_call_abuela',
       icons: const ['item_door', 'item_window'],
-      steps: [_s.doorUnlocked, _s.doorOpen],
-      proves: const [
+      steps: [_s.knocked || _s.doorUnlocked, _s.doorUnlocked, _s.doorOpen],
+      proves: [
         'item_house',
         'adj_big',
-        'verb_knock',
+        if (_s.knocked) 'verb_knock',
         'item_door',
         'item_window',
         'phrase_hello',
@@ -693,14 +689,16 @@ class PorchRoomScript extends RoomScript {
 
   @override
   Map<String, NpcStageView> get npcs {
-    final busy = _busySpots.contains(_s.mamaSpot);
+    final busy = _mamaBusy;
     final wantsRefill =
         _thirstDone && !_isDone(questThirstyPlantsId) && _s.bottlePours == 0;
+    final mamaSeated =
+        _s.mamaSpot == chairMamaSpotId && (_s.mamaGotJuice || _thirstDone);
     return {
       companionMamaId: NpcStageView(
         npcId: companionMamaId,
         spotId: _s.mamaSpot,
-        seatId: _s.mamaSpot == chairMamaSpotId ? mamaChairFixtureId : null,
+        seatId: mamaSeated ? mamaChairFixtureId : null,
         pose: _pose,
         backTurned: busy,
         showsMusicNote: busy,
@@ -785,7 +783,11 @@ class PorchRoomScript extends RoomScript {
     'ta_fh_front_juice': RoomTarget(RoomTargetKind.prop, mamaJuiceId),
     'ta_fh_front_window': RoomTarget(RoomTargetKind.prop, shuttersFixtureId),
     'ta_fh_front_door': RoomTarget(RoomTargetKind.door, livingDoorwayId),
-    'ta_fh_front_chair': RoomTarget(RoomTargetKind.chair, kidChairFixtureId),
+    'ta_fh_front_chair': RoomTarget(
+      RoomTargetKind.chair,
+      kidChairFixtureId,
+      standSpotId: chairKidSpotId,
+    ),
     'ta_fh_front_chair_2': RoomTarget(
       RoomTargetKind.chair,
       mamaChairFixtureId,
@@ -811,6 +813,6 @@ class PorchRoomScript extends RoomScript {
   void restore(Map<String, Object?> data) {
     _s = PorchState.fromSave(data);
     _pose = 'idle';
-    _highlight = null;
+    _syncHighlight();
   }
 }

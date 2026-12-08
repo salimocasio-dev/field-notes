@@ -289,6 +289,12 @@ abstract final class Town3dStagePainter {
     Map<String, String> actorWantItemIds = const {},
     Sprite? windowGuestSprite,
     TownPicRect? musicNoteRect,
+    bool reduceMotion = false,
+    int idleEscalationStage = 0,
+    TownPoint? tapRingPicPos,
+    bool tapRingIsInteractive = false,
+    int tapRingTicks = 0,
+    String? tappedTargetHighlightId,
   }) {
     final e = bake.engine;
     final pw = e.W, ph = e.H;
@@ -422,46 +428,121 @@ abstract final class Town3dStagePainter {
       }
     }
 
-    final bounce = animTick == 0
+    final bounce = (animTick == 0 || reduceMotion)
         ? 0
         : const [0, -1, -2, -1][(animTick ~/ 3) % 4] * 3;
+    final breath = reduceMotion
+        ? 0.72
+        : 0.50 + 0.50 * (0.5 + 0.5 * math.sin(animTick * (2 * math.pi / 22.4)));
     final guidedColor = blink ? TownRoomArt.amber : TownRoomArt.amberSoft;
 
-    if (guidedTargetItemId != null &&
-        !listeningOptionItemIds.contains(guidedTargetItemId)) {
-      final r = rect3d(guidedTargetItemId);
+    final activeTargetKey =
+        (guidedTargetItemId != null &&
+            !listeningOptionItemIds.contains(guidedTargetItemId))
+        ? guidedTargetItemId
+        : guidedDoorwayId;
+
+    if (activeTargetKey != null) {
+      final r = rect3d(activeTargetKey);
       if (r != null) {
-        rim(r, guidedColor);
-        final pip = s3(_pip(guidedColor));
-        blitC(pip, r.x + r.w / 2 - pip.w / 2, r.y - 21.0 + bounce, p: 3.0);
+        final mappedKey =
+            scene3d.highlightTargetAliases[activeTargetKey] ?? activeTargetKey;
+        Town3dHitTarget? hitTarget;
+        for (final t in bake.hitTargets) {
+          if (t.touchAreaId == mappedKey ||
+              t.itemId == mappedKey ||
+              t.doorwayId == mappedKey ||
+              t.id == mappedKey) {
+            hitTarget = t;
+            break;
+          }
+        }
+        final poolPos = hitTarget != null
+            ? bake.projectWorld(
+                hitTarget.worldCenter.x,
+                hitTarget.worldCenter.y,
+                0.0,
+              )
+            : (x: r.x + r.w * 0.5, y: r.y + r.h, d: 0.0);
+        TownRoomFx.floorGlowPool(
+          e,
+          poolPos.x,
+          poolPos.y,
+          math.max(36.0, r.w * 0.65),
+          breath: breath,
+        );
+        final microDy = (idleEscalationStage >= 1 && !reduceMotion)
+            ? -3.0 * (0.5 + 0.5 * math.sin(animTick * 0.45))
+            : 0.0;
+        TownRoomFx.glowRim(
+          e,
+          r.x,
+          r.y + microDy,
+          r.w,
+          r.h,
+          breath: breath,
+          thickness: 4,
+        );
+        if (guidedTargetItemId != null &&
+            !listeningOptionItemIds.contains(guidedTargetItemId)) {
+          final pip = s3(_pip(guidedColor));
+          blitC(
+            pip,
+            r.x + r.w / 2 - pip.w / 2,
+            r.y - 21.0 + microDy + bounce,
+            p: 3.0,
+          );
+        } else if (guidedDoorwayId != null) {
+          final arrow = s3(_arrow(guidedColor));
+          final ay = r.y + r.h + 6.0 <= ph - arrow.h - 3.0
+              ? r.y + r.h + 6.0 + microDy + bounce
+              : math.max(6.0, r.y - arrow.h - 6.0 + microDy + bounce);
+          blitC(arrow, r.x + r.w / 2 - arrow.w / 2, ay, p: 3.0);
+          for (final d in layout.doorways) {
+            if (d.id != guidedDoorwayId) continue;
+            final tp = doorwayThresholdPoint(d);
+            final tProj = bake.projectFloor(tp.x, tp.y);
+            TownRoomFx.chevronPulse(e, tProj.x, tProj.y, 2, animTick, scale: 3);
+            break;
+          }
+        }
+        if (idleEscalationStage >= 3) {
+          TownRoomFx.tapHintRing(
+            e,
+            r.x + r.w * 0.5,
+            r.y + r.h * 0.5,
+            animTick,
+            scale: 2.2,
+          );
+        }
       }
     }
 
-    if (guidedDoorwayId != null) {
-      final dr = bake.doorwayRects[guidedDoorwayId];
-      if (dr != null) {
-        blitC(
-          brk(
-            math.max(24, dr.w.round() + 6),
-            math.max(24, dr.h.round() + 6),
-            guidedColor,
-          ),
-          dr.x - 3,
-          dr.y - 3,
+    if (tappedTargetHighlightId != null) {
+      final tr = rect3d(tappedTargetHighlightId);
+      if (tr != null) {
+        TownRoomFx.glowRim(
+          e,
+          tr.x,
+          tr.y,
+          tr.w,
+          tr.h,
+          breath: 1.0,
+          thickness: 4,
         );
-        final arrow = s3(_arrow(guidedColor));
-        final ay = dr.y + dr.h + 6.0 <= ph - arrow.h - 3.0
-            ? dr.y + dr.h + 6.0 + bounce
-            : math.max(6.0, dr.y - arrow.h - 6.0 + bounce);
-        blitC(arrow, dr.x + dr.w / 2 - arrow.w / 2, ay, p: 3.0);
-        for (final d in layout.doorways) {
-          if (d.id != guidedDoorwayId) continue;
-          final tp = doorwayThresholdPoint(d);
-          final tProj = bake.projectFloor(tp.x, tp.y);
-          TownRoomFx.chevronPulse(e, tProj.x, tProj.y, 2, animTick, scale: 3);
-          break;
-        }
       }
+    }
+
+    if (tapRingPicPos != null && tapRingTicks > 0) {
+      TownRoomFx.tapRing(
+        e,
+        tapRingPicPos.x,
+        tapRingPicPos.y,
+        tapRingTicks,
+        8,
+        isInteractive: tapRingIsInteractive,
+        scale: 2.2,
+      );
     }
 
     if (heldCorrectionItemId != null) {

@@ -1127,7 +1127,7 @@ void main() {
         // Tapping an A2 item inside an open room reacts cleanly with zero locked hint and zero progress writes.
         await tapScenePixel(tester, 168, 276, area: 'ta_family_a2_bills');
         expect(find.byKey(TownRoomKeys.lockedInteractionHintKey), findsNothing);
-        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
         expect(progress.saves, 0);
 
         // Zero dead Learn more button wall; tapping Mamá directly advances A1 program.

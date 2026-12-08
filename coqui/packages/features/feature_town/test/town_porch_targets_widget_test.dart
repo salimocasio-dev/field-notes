@@ -211,6 +211,7 @@ void main() {
           // Every tap starts from the same saved porch.
           state = await pumpPorch(tester, saved, clips: clips);
           clips.played.clear();
+          clips.tones.clear();
           if (target.startsWith('npc:')) {
             await tapScenePixel(tester, 0, 0, npc: target.substring(4));
           } else {
@@ -218,7 +219,12 @@ void main() {
             await tapScenePixel(tester, p.x, p.y);
           }
           await _settleLines(tester);
-          expect(clips.played, isNotEmpty, reason: '$target was silent');
+          expect(
+            clips.played.isNotEmpty || clips.tones.isNotEmpty,
+            isTrue,
+            reason: '$target gave no feedback',
+          );
+          expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
         }
         await tearDownScreen(tester);
       });

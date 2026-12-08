@@ -93,8 +93,7 @@ void main() {
         expect(clips.played, contains('clip_pan'));
         expect(clips.noises, isEmpty);
         expect(progress.saves, 0);
-        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsOneWidget);
-        expect(find.text('pan'), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
       },
     );
 
@@ -1180,8 +1179,7 @@ void main() {
           contains(const TapObject('ta_fh_front_chair', itemId: 'item_chair')),
         );
         expect(frontEngine.commands.whereType<SleepAtHome>(), isEmpty);
-        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsOneWidget);
-        expect(find.text(pack.items['item_chair']!.lemma), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
 
         // Now test family_house_bedroom with stages up to a1_9 unlocked.
         final bedroomProgress = FakeProgressStore();
@@ -1260,7 +1258,7 @@ void main() {
           ),
         );
         expect(bedroomEngine.commands.whereType<SleepAtHome>(), isEmpty);
-        expect(find.text(pack.items['item_clothes']!.lemma), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
 
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_pillow');
         expect(
@@ -1270,7 +1268,7 @@ void main() {
           ),
         );
         expect(bedroomEngine.commands.whereType<SleepAtHome>(), isEmpty);
-        expect(find.text(pack.items['item_pillow']!.lemma), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
 
         // First tap on explicit bed (not tired) names it without sleeping; second tap sleeps.
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_bedroom_bed');

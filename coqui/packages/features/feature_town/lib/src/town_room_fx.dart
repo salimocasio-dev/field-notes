@@ -268,6 +268,181 @@ abstract final class TownRoomFx {
     }
   }
 
+  /// Warm golden floor light pool under an active target.
+  static void floorGlowPool(
+    PpEngine e,
+    double cx,
+    double cy,
+    double radius, {
+    required double breath,
+  }) {
+    final r = math.max(8.0, radius);
+    final ry = r * 0.56;
+    final minY = math.max(0, (cy - ry).floor());
+    final maxY = math.min(e.H - 1, (cy + ry).ceil());
+    final minX = math.max(0, (cx - r).floor());
+    final maxX = math.min(e.W - 1, (cx + r).ceil());
+    final strength = 0.28 + 0.22 * breath.clamp(0.0, 1.0);
+    for (var iy = minY; iy <= maxY; iy++) {
+      final ny = (iy + 0.5 - cy) / ry;
+      final ny2 = ny * ny;
+      if (ny2 >= 1.0) continue;
+      final row = iy * e.W;
+      for (var ix = minX; ix <= maxX; ix++) {
+        final i = row + ix;
+        if (e.zb[i] < -50.0) continue;
+        final nx = (ix + 0.5 - cx) / r;
+        final q = nx * nx + ny2;
+        if (q >= 1.0) continue;
+        final f = (1.0 - q) * strength;
+        final c = e.pix[i];
+        e.pix[i] = e.rgb(
+          (c & 255) * (1.0 - f) + 255.0 * f,
+          ((c >> 8) & 255) * (1.0 - f) + 214.0 * f,
+          ((c >> 16) & 255) * (1.0 - f) + 108.0 * f,
+        );
+      }
+    }
+  }
+
+  /// Smooth warm golden outer halo and glowing inner rim around a target box.
+  static void glowRim(
+    PpEngine e,
+    double x,
+    double y,
+    double w,
+    double h, {
+    required double breath,
+    int thickness = 4,
+  }) {
+    final b = breath.clamp(0.0, 1.0);
+    final x0 = x.round();
+    final y0 = y.round();
+    final x1 = (x + w).round() - 1;
+    final y1 = (y + h).round() - 1;
+    if (x1 < x0 || y1 < y0) return;
+
+    void blend(int ix, int iy, double alpha, int r, int g, int bl) {
+      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) return;
+      final i = iy * e.W + ix;
+      final c = e.pix[i];
+      final inv = 1.0 - alpha;
+      e.pix[i] = e.rgb(
+        (c & 255) * inv + r * alpha,
+        ((c >> 8) & 255) * inv + g * alpha,
+        ((c >> 16) & 255) * inv + bl * alpha,
+      );
+    }
+
+    for (var d = 1; d <= 3; d++) {
+      final haloA = (0.42 - d * 0.10) * (0.65 + 0.35 * b);
+      for (var ix = x0 - d; ix <= x1 + d; ix++) {
+        blend(ix, y0 - d, haloA, 255, 198, 86);
+        blend(ix, y1 + d, haloA, 255, 198, 86);
+      }
+      for (var iy = y0 - d + 1; iy <= y1 + d - 1; iy++) {
+        blend(x0 - d, iy, haloA, 255, 198, 86);
+        blend(x1 + d, iy, haloA, 255, 198, 86);
+      }
+    }
+
+    final t = math.max(1, thickness);
+    final rimA = 0.72 + 0.28 * b;
+    for (var d = 0; d < t; d++) {
+      if (x0 + d > x1 - d || y0 + d > y1 - d) break;
+      final fade = rimA * (1.0 - d * 0.14);
+      final g = (212 + (24 * b)).round().clamp(0, 255);
+      final bl = (102 + (46 * b)).round().clamp(0, 255);
+      for (var ix = x0 + d; ix <= x1 - d; ix++) {
+        blend(ix, y0 + d, fade, 255, g, bl);
+        blend(ix, y1 - d, fade, 255, g, bl);
+      }
+      for (var iy = y0 + d + 1; iy <= y1 - d - 1; iy++) {
+        blend(x0 + d, iy, fade, 255, g, bl);
+        blend(x1 - d, iy, fade, 255, g, bl);
+      }
+    }
+  }
+
+  /// Instant touch-down ring at `([cx], [cy])`: warm gold for interactive
+  /// targets, soft cream-sky ground ellipse for floor taps.
+  static void tapRing(
+    PpEngine e,
+    double cx,
+    double cy,
+    int ticksLeft,
+    int maxTicks, {
+    required bool isInteractive,
+    double scale = 1.0,
+  }) {
+    if (ticksLeft <= 0) return;
+    final progress = 1.0 - (ticksLeft / math.max(1, maxTicks)).clamp(0.0, 1.0);
+    final alpha = (0.85 * (1.0 - progress * 0.7)).clamp(0.15, 0.9);
+    final rx = (10.0 + progress * 20.0) * scale;
+    final ry = isInteractive ? rx : rx * 0.55;
+    final r = isInteractive ? 255 : 228;
+    final g = isInteractive ? 214 : 242;
+    final b = isInteractive ? 102 : 255;
+    final band = math.max(1.5, 2.2 * scale);
+    final minY = math.max(0, (cy - ry - band).floor());
+    final maxY = math.min(e.H - 1, (cy + ry + band).ceil());
+    final minX = math.max(0, (cx - rx - band).floor());
+    final maxX = math.min(e.W - 1, (cx + rx + band).ceil());
+    for (var iy = minY; iy <= maxY; iy++) {
+      final dy = (iy + 0.5 - cy) / ry;
+      final row = iy * e.W;
+      for (var ix = minX; ix <= maxX; ix++) {
+        final dx = (ix + 0.5 - cx) / rx;
+        final dist = math.sqrt(dx * dx + dy * dy);
+        final err = (dist - 1.0).abs() * rx;
+        if (err > band) continue;
+        final a = alpha * (1.0 - err / band);
+        final i = row + ix;
+        final c = e.pix[i];
+        e.pix[i] = e.rgb(
+          (c & 255) * (1.0 - a) + r * a,
+          ((c >> 8) & 255) * (1.0 - a) + g * a,
+          ((c >> 16) & 255) * (1.0 - a) + b * a,
+        );
+      }
+    }
+  }
+
+  /// Subtle concentric tap-hint ring centered on an idle target at stage 3.
+  static void tapHintRing(
+    PpEngine e,
+    double cx,
+    double cy,
+    int animTick, {
+    double scale = 1.0,
+  }) {
+    final phase = (animTick % 20) / 20.0;
+    final r = (12.0 + phase * 16.0) * scale;
+    final alpha = 0.65 * (1.0 - phase * 0.6);
+    final band = math.max(1.4, 2.0 * scale);
+    final minY = math.max(0, (cy - r - band).floor());
+    final maxY = math.min(e.H - 1, (cy + r + band).ceil());
+    final minX = math.max(0, (cx - r - band).floor());
+    final maxX = math.min(e.W - 1, (cx + r + band).ceil());
+    for (var iy = minY; iy <= maxY; iy++) {
+      final dy = iy + 0.5 - cy;
+      final row = iy * e.W;
+      for (var ix = minX; ix <= maxX; ix++) {
+        final dx = ix + 0.5 - cx;
+        final err = (math.sqrt(dx * dx + dy * dy) - r).abs();
+        if (err > band) continue;
+        final a = alpha * (1.0 - err / band);
+        final i = row + ix;
+        final c = e.pix[i];
+        e.pix[i] = e.rgb(
+          (c & 255) * (1.0 - a) + 255.0 * a,
+          ((c >> 8) & 255) * (1.0 - a) + 224.0 * a,
+          ((c >> 16) & 255) * (1.0 - a) + 128.0 * a,
+        );
+      }
+    }
+  }
+
   /// Steam rising from ([cx], [topY]): three puffs on a loop of [tick].
   static void steam(
     PpEngine e,
