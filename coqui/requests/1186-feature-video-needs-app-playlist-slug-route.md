@@ -1,14 +1,14 @@
 ## What I need
 
-Allow registry playlist slugs (`_id.hasMatch(id) || isYouTubePlaylistId(id)`) in `coqui/app/lib/src/addresses.dart` (`routeOf` `case 'playlist':`), so short registry playlist ids without a verified `youTubePlaylistId` (specifically `videoele-a1`, 11 chars) resolve to `PlaylistRoute(id)` instead of `null` (which redirects to Town).
+Allow registry playlist slugs (`_id.hasMatch(id) || isYouTubePlaylistId(id)`) in `coqui/app/lib/src/addresses.dart` (`routeOf` `case 'playlist':`), so future short registry playlist ids without a verified `youTubePlaylistId` resolve to `PlaylistRoute(id)` instead of `null` (which redirects to Town).
 
 ## Why
 
-`VideosScreen` now navigates all playlists via `nav.go(PlaylistRoute(playlistId))`. Six of the seven playlists in `kPlaylists` satisfy `isYouTubePlaylistId` (length 15-34), but `videoele-a1` is 11 chars and currently fails `routeOf('/playlist/videoele-a1')` in `app/`.
+`VideosScreen` navigates all playlists via `nav.go(PlaylistRoute(playlistId))`. All seven currently shipped playlists in `kPlaylists` satisfy `isYouTubePlaylistId` (after renaming `videoele-a1` to `videoele-spanish-a1`, 19 chars, with a legacy alias in `playlistFor`/`playlistById`), so they route cleanly through `addresses.dart` today; however, any future short (<13-char) registry slug without a verified `youTubePlaylistId` would still hit the 13-char floor in `isYouTubePlaylistId`.
 
 ## What I am using meanwhile
 
-`VideoModule.screenFor(PlaylistRoute(id), s)` already accepts any enabled registry playlist via `playlistFor(id) != null || isYouTubePlaylistId(id)`, so `videoele-a1` renders `PlaylistScreen` once `app/lib/src/addresses.dart` accepts registry slugs.
+`videoele-a1` was renamed to `videoele-spanish-a1` (19 chars, with a legacy alias in `playlistFor`/`playlistById`) so every currently shipped playlist in `kPlaylists` satisfies `isYouTubePlaylistId` and routes cleanly through `addresses.dart` today, and `VideoModule.screenFor(PlaylistRoute(id), s)` already accepts any enabled registry playlist via `playlistFor(id) != null || isYouTubePlaylistId(id)`.
 
 ## Order and branch
 

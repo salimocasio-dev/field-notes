@@ -414,6 +414,82 @@ void main() {
     );
 
     testWidgets(
+      'curated playlist with >=13-char slug and null youTubePlaylistId opens YouTube search and unsaves legacy saved id',
+      (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+
+        const curatedPlaylist = Playlist(
+          id: 'videoele-spanish-a1',
+          title: 'VideoEle A1',
+          creator: 'VideoEle (Agustín Iruela)',
+          language: 'es',
+          cefrLevel: 'A1',
+          accent: 'Spain',
+          licenseStatus: LicenseStatus.ccBy,
+          creatorContact: 'https://videoele.com/Contacto.html',
+          attribution: 'VideoEle',
+          enabled: true,
+        );
+        expect(isYouTubePlaylistId(curatedPlaylist.id), isTrue);
+
+        await VideoShelf(store).save(SavedKind.playlist, 'videoele-a1', 1);
+
+        final openedUrls = <Uri>[];
+        Future<bool> fakeOpener(Uri url) async {
+          openedUrls.add(url);
+          return true;
+        }
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: PlaylistScreen(
+              services: s,
+              playlistId: 'videoele-spanish-a1',
+              playlists: const [curatedPlaylist],
+              openExternalUrl: fakeOpener,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+
+        // Empty curated playlist with >=13-char slug opens YouTube search, not ?list=<slug>.
+        await t.tap(find.byKey(const Key('playlist-open-youtube')));
+        await t.pumpAndSettle();
+        expect(openedUrls, [youTubePlaylistUrl(title: 'VideoEle A1')]);
+        expect(openedUrls.single.path, '/results');
+        expect(
+          openedUrls.single.queryParameters['search_query'],
+          'VideoEle A1',
+        );
+
+        // Legacy saved 'videoele-a1' item displays as Saved and removes cleanly.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('playlist-save')),
+            matching: find.text(VideoWording.savedLabel),
+          ),
+          findsOneWidget,
+        );
+
+        await t.tap(find.byKey(const Key('playlist-save')));
+        await t.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('playlist-save')),
+            matching: find.text(VideoWording.save),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          VideoShelf(store).read().where((i) => i.kind == SavedKind.playlist),
+          isEmpty,
+        );
+      },
+    );
+
+    testWidgets(
       'saved known playlist shows current place on VideosScreen, saved unknown playlist opens PlaylistRoute, and default Open in YouTube copies URL',
       (t) async {
         t.view.physicalSize = const Size(390, 844);

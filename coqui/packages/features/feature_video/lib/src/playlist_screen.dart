@@ -102,15 +102,26 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     enablePending: widget.enablePending,
   );
 
+  bool _matchesCurrentPlaylist(SavedItem i) {
+    if (i.kind != SavedKind.playlist) return false;
+    if (i.id == _canonicalId ||
+        i.id == _playlist?.id ||
+        i.id == widget.playlistId) {
+      return true;
+    }
+    final p = _playlist;
+    if (p == null) return false;
+    return playlistFor(
+          i.id,
+          all: widget.playlists ?? kPlaylists,
+          enablePending: widget.enablePending,
+        )?.id ==
+        p.id;
+  }
+
   void _syncSaved() {
     final items = _shelf.read();
-    _saved = items.any(
-      (i) =>
-          i.kind == SavedKind.playlist &&
-          (i.id == _canonicalId ||
-              i.id == _playlist?.id ||
-              i.id == widget.playlistId),
-    );
+    _saved = items.any(_matchesCurrentPlaylist);
   }
 
   Future<void> _toggleSave() async {
@@ -120,19 +131,16 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     final pId = _playlist?.id;
     final rawId = widget.playlistId;
     try {
-      final already = _shelf.read().any(
-        (i) =>
-            i.kind == SavedKind.playlist &&
-            (i.id == canonical || i.id == pId || i.id == rawId),
-      );
+      final matchingIds = <String>{
+        for (final i in _shelf.read())
+          if (_matchesCurrentPlaylist(i)) i.id,
+      };
+      final already = matchingIds.isNotEmpty;
       final String feedback;
       if (already) {
-        await _shelf.remove(SavedKind.playlist, canonical);
-        if (pId != null && pId != canonical) {
-          await _shelf.remove(SavedKind.playlist, pId);
-        }
-        if (rawId != canonical && rawId != pId) {
-          await _shelf.remove(SavedKind.playlist, rawId);
+        final idsToRemove = <String>{...matchingIds, canonical, ?pId, rawId};
+        for (final id in idsToRemove) {
+          await _shelf.remove(SavedKind.playlist, id);
         }
         feedback = VideoWording.removed;
       } else {
@@ -159,7 +167,9 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
 
   Future<void> _openInYouTube() async {
     final url = youTubePlaylistUrl(
-      playlistId: _canonicalId,
+      playlistId: _playlist != null
+          ? _playlist!.youTubePlaylistId
+          : widget.playlistId,
       title: _playlist?.title,
     );
     final copied = await openExternalUrlWithFallback(

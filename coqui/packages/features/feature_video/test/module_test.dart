@@ -73,10 +73,15 @@ void main() {
     expect(knownYouTube, isA<PlaylistScreen>());
     expect((knownYouTube! as PlaylistScreen).playlistId, knownYouTubeId);
 
-    const shortSlug = 'videoele-a1';
-    final knownSlug = module.screenFor(const PlaylistRoute(shortSlug), s);
+    const routeSafeSlug = 'videoele-spanish-a1';
+    final knownSlug = module.screenFor(const PlaylistRoute(routeSafeSlug), s);
     expect(knownSlug, isA<PlaylistScreen>());
-    expect((knownSlug! as PlaylistScreen).playlistId, shortSlug);
+    expect((knownSlug! as PlaylistScreen).playlistId, routeSafeSlug);
+
+    const legacySlug = 'videoele-a1';
+    final legacyScreen = module.screenFor(const PlaylistRoute(legacySlug), s);
+    expect(legacyScreen, isA<PlaylistScreen>());
+    expect((legacyScreen! as PlaylistScreen).playlistId, legacySlug);
 
     const unknownYouTubeId = 'PLunknownunknown123';
     final unknownYouTube = module.screenFor(
