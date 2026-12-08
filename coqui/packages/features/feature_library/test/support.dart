@@ -293,6 +293,7 @@ class Rig {
     FakeNavigator? nav,
     FakeHaptics? haptics,
     Map<String, FakeKeyValueStore>? spaces,
+    this.videoShelf,
   }) : course = course ?? TestCourse(),
        clips = clips ?? TimedClips(),
        nav = nav ?? FakeNavigator(),
@@ -306,18 +307,51 @@ class Rig {
   final FakeNavigator nav;
   final FakeHaptics haptics;
   final Map<String, FakeKeyValueStore> spaces;
+  final VideoShelfSource? videoShelf;
   late final ProgressStore progress;
 
   FakeProgressStore get store => progress as FakeProgressStore;
 
-  Services get services => fakeServices(
-    progress: progress,
-    course: course,
-    clips: clips,
-    nav: nav,
-    haptics: haptics,
-    storage: (space) => spaces.putIfAbsent(space, FakeKeyValueStore.new),
-  );
+  Services get services {
+    final base = fakeServices(
+      progress: progress,
+      course: course,
+      clips: clips,
+      nav: nav,
+      haptics: haptics,
+      storage: (space) => spaces.putIfAbsent(space, FakeKeyValueStore.new),
+    );
+    if (videoShelf == null) return base;
+    return Services(
+      progress: base.progress,
+      course: base.course,
+      clips: base.clips,
+      speech: base.speech,
+      call: base.call,
+      nav: base.nav,
+      clock: base.clock,
+      rng: base.rng,
+      haptics: base.haptics,
+      info: base.info,
+      pictures: base.pictures,
+      storage: base.storage,
+      reduceMotion: base.reduceMotion,
+      entitlements: base.entitlements,
+      progressStores: base.progressStores,
+      availableCourses: base.availableCourses,
+      filePicker: base.filePicker,
+      bookFiles: base.bookFiles,
+      scannedPages: base.scannedPages,
+      webPages: base.webPages,
+      shareInbox: base.shareInbox,
+      phoneVoice: base.phoneVoice,
+      dictionary: base.dictionary,
+      townEngine: base.townEngine,
+      townPack: base.townPack,
+      videoShelf: videoShelf,
+      openExternalUrl: base.openExternalUrl,
+    );
+  }
 
   /// The progress of a player who has played [ids] (each once) and read [read].
   void played(List<String> ids, {List<String> read = const []}) {

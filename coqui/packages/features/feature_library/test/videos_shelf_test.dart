@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_library/feature_library.dart';
 import 'package:feature_library/src/reading_home.dart';
 import 'package:feature_library/src/story_generator.dart';
 import 'package:feature_library/src/video_shelf.dart';
@@ -184,6 +185,54 @@ class _FakeHttpClientResponse extends Stream<List<int>>
 class _FakeHttpHeaders implements HttpHeaders {
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeVideoShelfSource implements VideoShelfSource {
+  _FakeVideoShelfSource({
+    VideoShelfData initial = VideoShelfData.empty,
+    this.throwOnRead = false,
+  }) : _shelf = initial {
+    _controller = StreamController<void>.broadcast(
+      onCancel: () {
+        cancelCount++;
+      },
+    );
+  }
+
+  VideoShelfData _shelf;
+  bool throwOnRead;
+  int shelfReads = 0;
+  int cancelCount = 0;
+  late final StreamController<void> _controller;
+
+  bool get hasListener => _controller.hasListener;
+
+  @override
+  VideoShelfData get shelf {
+    shelfReads++;
+    if (throwOnRead) {
+      throw StateError('simulated video shelf failure');
+    }
+    return _shelf;
+  }
+
+  @override
+  Stream<void> get changes => _controller.stream;
+
+  void update(VideoShelfData next) {
+    _shelf = next;
+    if (!_controller.isClosed) {
+      _controller.add(null);
+    }
+  }
+
+  void emitError(Object error) {
+    if (!_controller.isClosed) {
+      _controller.addError(error);
+    }
+  }
+
+  Future<void> dispose() => _controller.close();
 }
 
 class _RtlCatalog extends TestCourse implements LanguageCatalog {
@@ -1003,5 +1052,778 @@ void main() {
         },
       );
     }
+  });
+
+  group('Services.videoShelf contract mapping unit tests', () {
+    test(
+      'LibraryVideoKind.fromContract maps both video and playlist kinds',
+      () {
+        expect(
+          LibraryVideoKind.fromContract(VideoShelfKind.video),
+          LibraryVideoKind.video,
+        );
+        expect(
+          LibraryVideoKind.fromContract(VideoShelfKind.playlist),
+          LibraryVideoKind.playlist,
+        );
+      },
+    );
+
+    test('LibraryVideoCard.fromContract maps all 15 fields for video and playlist cards', () {
+      const videoContract = VideoShelfCard(
+        id: 'LtCorVH5ukU',
+        kind: VideoShelfKind.video,
+        title: 'Video title',
+        thumbnailVideoId: 'LtCorVH5ukU',
+        openVideoId: 'LtCorVH5ukU',
+        playlistId: 'PLvideo123',
+        durationSeconds: 552,
+        watchedSeconds: 184,
+        totalMinutes: 9,
+        watchedMinutes: 3,
+        videoCount: 1,
+        watchedCount: 0,
+        cefrLevel: 'A2',
+        accent: 'Puerto Rico',
+        suggested: false,
+      );
+      final videoCard = LibraryVideoCard.fromContract(videoContract);
+      expect(videoCard.id, 'LtCorVH5ukU');
+      expect(videoCard.kind, LibraryVideoKind.video);
+      expect(videoCard.title, 'Video title');
+      expect(videoCard.thumbnailVideoId, 'LtCorVH5ukU');
+      expect(videoCard.openVideoId, 'LtCorVH5ukU');
+      expect(videoCard.playlistId, 'PLvideo123');
+      expect(videoCard.durationSeconds, 552);
+      expect(videoCard.watchedSeconds, 184);
+      expect(videoCard.totalMinutes, 9);
+      expect(videoCard.watchedMinutes, 3);
+      expect(videoCard.videoCount, 1);
+      expect(videoCard.watchedCount, 0);
+      expect(videoCard.cefrLevel, 'A2');
+      expect(videoCard.accent, 'Puerto Rico');
+      expect(videoCard.suggested, isFalse);
+
+      const playlistContract = VideoShelfCard(
+        id: 'pl-suggested-1',
+        kind: VideoShelfKind.playlist,
+        title: 'Playlist title',
+        thumbnailVideoId: 'lTDFYd8OhS8',
+        openVideoId: 'lTDFYd8OhS8',
+        playlistId: 'PLplaylist456',
+        durationSeconds: 1200,
+        watchedSeconds: 600,
+        totalMinutes: 20,
+        watchedMinutes: 10,
+        videoCount: 8,
+        watchedCount: 4,
+        cefrLevel: 'B1',
+        accent: 'Mexico',
+        suggested: true,
+      );
+      final playlistCard = LibraryVideoCard.fromContract(playlistContract);
+      expect(playlistCard.id, 'pl-suggested-1');
+      expect(playlistCard.kind, LibraryVideoKind.playlist);
+      expect(playlistCard.title, 'Playlist title');
+      expect(playlistCard.thumbnailVideoId, 'lTDFYd8OhS8');
+      expect(playlistCard.openVideoId, 'lTDFYd8OhS8');
+      expect(playlistCard.playlistId, 'PLplaylist456');
+      expect(playlistCard.durationSeconds, 1200);
+      expect(playlistCard.watchedSeconds, 600);
+      expect(playlistCard.totalMinutes, 20);
+      expect(playlistCard.watchedMinutes, 10);
+      expect(playlistCard.videoCount, 8);
+      expect(playlistCard.watchedCount, 4);
+      expect(playlistCard.cefrLevel, 'B1');
+      expect(playlistCard.accent, 'Mexico');
+      expect(playlistCard.suggested, isTrue);
+    });
+
+    test('LibraryVideoShelfData.fromContract returns empty singleton and preserves saved/suggested order', () {
+      expect(
+        LibraryVideoShelfData.fromContract(VideoShelfData.empty),
+        same(LibraryVideoShelfData.empty),
+      );
+      expect(
+        LibraryVideoShelfData.fromContract(
+          const VideoShelfData(cards: [], hasSaved: false),
+        ),
+        same(LibraryVideoShelfData.empty),
+      );
+
+      const saved = VideoShelfData(
+        hasSaved: true,
+        cards: [
+          VideoShelfCard(id: 'v1', kind: VideoShelfKind.video, title: 'First'),
+          VideoShelfCard(
+            id: 'p1',
+            kind: VideoShelfKind.playlist,
+            title: 'Second',
+          ),
+        ],
+      );
+      final mappedSaved = LibraryVideoShelfData.fromContract(saved);
+      expect(mappedSaved.hasSaved, isTrue);
+      expect(mappedSaved.cards.map((c) => c.id).toList(), ['v1', 'p1']);
+      expect(
+        () => mappedSaved.cards.add(
+          const LibraryVideoCard(id: 'x', kind: LibraryVideoKind.video),
+        ),
+        throwsUnsupportedError,
+      );
+
+      const suggested = VideoShelfData(
+        hasSaved: false,
+        cards: [
+          VideoShelfCard(
+            id: 's1',
+            kind: VideoShelfKind.playlist,
+            title: 'Suggested 1',
+            suggested: true,
+          ),
+          VideoShelfCard(
+            id: 's2',
+            kind: VideoShelfKind.playlist,
+            title: 'Suggested 2',
+            suggested: true,
+          ),
+        ],
+      );
+      final mappedSuggested = LibraryVideoShelfData.fromContract(suggested);
+      expect(mappedSuggested.hasSaved, isFalse);
+      expect(mappedSuggested.cards.map((c) => c.id).toList(), ['s1', 's2']);
+      expect(mappedSuggested.cards.every((c) => c.suggested), isTrue);
+    });
+  });
+
+  group('ReadingHome Videos shelf — Services.videoShelf integration', () {
+    testWidgets(
+      'null services.videoShelf renders empty state, makes zero i.ytimg.com requests, and navigates to VideosRoute via ReadingHome and LibraryModule.tab',
+      (tester) async {
+        final requestedUrls = <Uri>[];
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(requestedUrls);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        final rig = Rig();
+        expect(rig.services.videoShelf, isNull);
+        await _pumpHome(tester, services: rig.services);
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(LibraryWording.videosEmptyNoSuggestions),
+          findsOneWidget,
+        );
+        expect(requestedUrls, isEmpty);
+
+        final entry = find.byKey(const Key('library-videos-entry'));
+        await tester.ensureVisible(entry);
+        await tester.tap(entry);
+        await settle(tester);
+        expect(rig.nav.routes.last, const VideosRoute());
+
+        // Also verify via LibraryModule().tab(services).
+        final tabRig = Rig();
+        final tab = const LibraryModule().tab(tabRig.services);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: Builder(builder: tab.builder),
+          ),
+        );
+        await settle(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(LibraryWording.videosEmptyNoSuggestions),
+          findsOneWidget,
+        );
+        expect(requestedUrls, isEmpty);
+
+        final tabEntry = find.byKey(const Key('library-videos-entry'));
+        await tester.ensureVisible(tabEntry);
+        await tester.tap(tabEntry);
+        await settle(tester);
+        expect(tabRig.nav.routes.last, const VideosRoute());
+      },
+    );
+
+    testWidgets(
+      'saved cards via services.videoShelf render thumbnails, duration badge, progress bar, playlist count overlay, metadata, and route on tap',
+      (tester) async {
+        final requestedUrls = <Uri>[];
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(requestedUrls);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        const watchedId = 'LtCorVH5ukU';
+        const playlistId = 'saved-playlist-contract';
+        const playlistYtId = 'PLsamplePlaylistId123456';
+        const playlistNoVideoId = 'saved-playlist-no-video';
+
+        final source = _FakeVideoShelfSource(
+          initial: const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: watchedId,
+                kind: VideoShelfKind.video,
+                title: 'Contract saved video',
+                thumbnailVideoId: watchedId,
+                openVideoId: watchedId,
+                durationSeconds: 552,
+                watchedSeconds: 184,
+                totalMinutes: 9,
+                watchedMinutes: 3,
+              ),
+              VideoShelfCard(
+                id: playlistId,
+                kind: VideoShelfKind.playlist,
+                title: 'Contract saved playlist',
+                thumbnailVideoId: watchedId,
+                openVideoId: watchedId,
+                playlistId: playlistYtId,
+                videoCount: 9,
+                watchedCount: 3,
+              ),
+              VideoShelfCard(
+                id: playlistNoVideoId,
+                kind: VideoShelfKind.playlist,
+                title: 'Contract playlist without video',
+              ),
+            ],
+          ),
+        );
+        addTearDown(source.dispose);
+
+        final rig = Rig(videoShelf: source);
+        await _pumpHome(tester, services: rig.services);
+
+        expect(tester.takeException(), isNull);
+        expect(
+          requestedUrls.map((u) => u.toString()),
+          contains('https://i.ytimg.com/vi/$watchedId/mqdefault.jpg'),
+        );
+        expect(find.text('Contract saved video'), findsOneWidget);
+        expect(find.text('Contract saved playlist'), findsOneWidget);
+        expect(find.text('Contract playlist without video'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('library-video-duration:$watchedId')),
+            matching: find.text('9:12'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('library-video-progress:$watchedId')),
+          findsOneWidget,
+        );
+        expect(find.text('YouTube · 3 of 9 min'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey('library-video-playlist-count:$playlistId'),
+            ),
+            matching: find.text('9'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Playlist · 3 of 9'), findsOneWidget);
+
+        final videoCard = find.byKey(
+          const ValueKey('library-video:$watchedId'),
+        );
+        await tester.ensureVisible(videoCard);
+        await tester.tap(videoCard);
+        await settle(tester);
+        expect(rig.nav.routes.last, const VideoRoute(watchedId));
+
+        final playlistCard = find.byKey(
+          const ValueKey('library-video:$playlistId'),
+        );
+        await tester.ensureVisible(playlistCard);
+        await tester.tap(playlistCard);
+        await settle(tester);
+        expect(
+          rig.nav.routes.last,
+          const VideoRoute(watchedId, playlistId: playlistYtId),
+        );
+
+        final noVideoCard = find.byKey(
+          const ValueKey('library-video:$playlistNoVideoId'),
+        );
+        await tester.ensureVisible(noVideoCard);
+        await tester.tap(noVideoCard);
+        await settle(tester);
+        expect(rig.nav.routes.last, const VideosRoute());
+      },
+    );
+
+    testWidgets(
+      'suggested cards via services.videoShelf render prompt, CEFR/accent metadata, and open expected routes',
+      (tester) async {
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(<Uri>[]);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        final source = _FakeVideoShelfSource(
+          initial: const VideoShelfData(
+            hasSaved: false,
+            cards: [
+              VideoShelfCard(
+                id: 'suggested-pr',
+                kind: VideoShelfKind.playlist,
+                title: 'Boricua starter',
+                thumbnailVideoId: 'LtCorVH5ukU',
+                openVideoId: 'LtCorVH5ukU',
+                playlistId: 'PLboricua123',
+                videoCount: 6,
+                cefrLevel: 'A1',
+                accent: 'Puerto Rico',
+                suggested: true,
+              ),
+              VideoShelfCard(
+                id: 'suggested-no-video',
+                kind: VideoShelfKind.playlist,
+                title: 'Spain starter',
+                cefrLevel: 'A2',
+                accent: 'Spain',
+                suggested: true,
+              ),
+            ],
+          ),
+        );
+        addTearDown(source.dispose);
+
+        final rig = Rig(videoShelf: source);
+        await _pumpHome(tester, services: rig.services);
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
+        expect(find.text('Boricua starter'), findsOneWidget);
+        expect(find.text('Playlist · Level A1 · Puerto Rico'), findsOneWidget);
+        expect(find.text('Spain starter'), findsOneWidget);
+        expect(find.text('Playlist · Level A2 · Spain'), findsOneWidget);
+
+        final prCard = find.byKey(const ValueKey('library-video:suggested-pr'));
+        await tester.ensureVisible(prCard);
+        await tester.tap(prCard);
+        await settle(tester);
+        expect(
+          rig.nav.routes.last,
+          const VideoRoute('LtCorVH5ukU', playlistId: 'PLboricua123'),
+        );
+
+        final spainCard = find.byKey(
+          const ValueKey('library-video:suggested-no-video'),
+        );
+        await tester.ensureVisible(spainCard);
+        await tester.tap(spainCard);
+        await settle(tester);
+        expect(rig.nav.routes.last, const VideosRoute());
+      },
+    );
+
+    testWidgets(
+      'live updates on services.videoShelf.changes refresh ReadingHome immediately without progress.changes or unrelated parent rebuild reads',
+      (tester) async {
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(<Uri>[]);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        final source = _FakeVideoShelfSource();
+        addTearDown(source.dispose);
+
+        final rig = Rig(videoShelf: source);
+        final services = rig.services;
+        final generator = _simpleGenerator();
+        var hostCounter = 0;
+        late StateSetter hostSetState;
+
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              hostSetState = setState;
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                home: Column(
+                  children: [
+                    Text('host-$hostCounter'),
+                    Expanded(
+                      child: ReadingHome(
+                        services: services,
+                        generator: generator,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+        await settle(tester);
+
+        expect(source.shelfReads, 1);
+        expect(
+          find.text(LibraryWording.videosEmptyNoSuggestions),
+          findsOneWidget,
+        );
+
+        // Unrelated parent rebuild must NOT re-read source.shelf.
+        hostSetState(() => hostCounter = 1);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('host-1'), findsOneWidget);
+        expect(source.shelfReads, 1);
+
+        // 1) empty -> suggested
+        source.update(
+          const VideoShelfData(
+            hasSaved: false,
+            cards: [
+              VideoShelfCard(
+                id: 'suggested-1',
+                kind: VideoShelfKind.playlist,
+                title: 'Live suggested playlist',
+                cefrLevel: 'A1',
+                accent: 'Mexico',
+                suggested: true,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(source.shelfReads, 2);
+        expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
+        expect(find.text('Live suggested playlist'), findsOneWidget);
+
+        // 2) suggested -> saved
+        source.update(
+          const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'LtCorVH5ukU',
+                kind: VideoShelfKind.video,
+                title: 'Live saved video',
+                thumbnailVideoId: 'LtCorVH5ukU',
+                openVideoId: 'LtCorVH5ukU',
+                durationSeconds: 600,
+                watchedSeconds: 120,
+                totalMinutes: 10,
+                watchedMinutes: 2,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(source.shelfReads, 3);
+        expect(find.text(LibraryWording.videosEmptyPrompt), findsNothing);
+        expect(find.text('Live saved video'), findsOneWidget);
+        expect(find.text('YouTube · 2 of 10 min'), findsOneWidget);
+
+        // 3) updated watch progress
+        source.update(
+          const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'LtCorVH5ukU',
+                kind: VideoShelfKind.video,
+                title: 'Live saved video',
+                thumbnailVideoId: 'LtCorVH5ukU',
+                openVideoId: 'LtCorVH5ukU',
+                durationSeconds: 600,
+                watchedSeconds: 360,
+                totalMinutes: 10,
+                watchedMinutes: 6,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(source.shelfReads, 4);
+        expect(find.text('YouTube · 6 of 10 min'), findsOneWidget);
+
+        // 4) cleared back to empty
+        source.update(VideoShelfData.empty);
+        await tester.pump();
+        await tester.pump();
+        expect(source.shelfReads, 5);
+        expect(
+          find.text(LibraryWording.videosEmptyNoSuggestions),
+          findsOneWidget,
+        );
+        expect(find.text('Live saved video'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'subscription disposes on unmount and swaps cleanly between sources and null',
+      (tester) async {
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(<Uri>[]);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        final sourceA = _FakeVideoShelfSource(
+          initial: const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'LtCorVH5ukU',
+                kind: VideoShelfKind.video,
+                title: 'Source A video',
+                totalMinutes: 5,
+              ),
+            ],
+          ),
+        );
+        final sourceB = _FakeVideoShelfSource(
+          initial: const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'lTDFYd8OhS8',
+                kind: VideoShelfKind.video,
+                title: 'Source B video',
+                totalMinutes: 8,
+              ),
+            ],
+          ),
+        );
+        addTearDown(sourceA.dispose);
+        addTearDown(sourceB.dispose);
+
+        final generator = _simpleGenerator();
+        var activeServices = Rig(videoShelf: sourceA).services;
+        late StateSetter hostSetState;
+
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              hostSetState = setState;
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                home: ReadingHome(
+                  services: activeServices,
+                  generator: generator,
+                ),
+              );
+            },
+          ),
+        );
+        await settle(tester);
+
+        expect(sourceA.hasListener, isTrue);
+        expect(sourceB.hasListener, isFalse);
+        expect(find.text('Source A video'), findsOneWidget);
+
+        // Swap to sourceB: cancels sourceA subscription and subscribes to sourceB.
+        hostSetState(() {
+          activeServices = Rig(videoShelf: sourceB).services;
+        });
+        await tester.pump();
+        await settle(tester);
+
+        expect(sourceA.hasListener, isFalse);
+        expect(sourceA.cancelCount, 1);
+        expect(sourceB.hasListener, isTrue);
+        expect(find.text('Source B video'), findsOneWidget);
+
+        // Live event on sourceB updates UI; event on sourceA does nothing.
+        sourceA.update(
+          const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'LtCorVH5ukU',
+                kind: VideoShelfKind.video,
+                title: 'Stale source A video',
+              ),
+            ],
+          ),
+        );
+        sourceB.update(
+          const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'lTDFYd8OhS8',
+                kind: VideoShelfKind.video,
+                title: 'Source B video updated',
+                totalMinutes: 8,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Stale source A video'), findsNothing);
+        expect(find.text('Source B video updated'), findsOneWidget);
+
+        // Swap to videoShelf: null -> cancels sourceB and shows empty state with zero new reads.
+        final readsBeforeNull = sourceB.shelfReads;
+        hostSetState(() {
+          activeServices = Rig().services;
+        });
+        await tester.pump();
+        await settle(tester);
+
+        expect(sourceB.hasListener, isFalse);
+        expect(sourceB.cancelCount, 1);
+        expect(sourceB.shelfReads, readsBeforeNull);
+        expect(
+          find.text(LibraryWording.videosEmptyNoSuggestions),
+          findsOneWidget,
+        );
+
+        // Verify disposal cancels an active subscription on unmount.
+        final sourceC = _FakeVideoShelfSource();
+        addTearDown(sourceC.dispose);
+        hostSetState(() {
+          activeServices = Rig(videoShelf: sourceC).services;
+        });
+        await tester.pump();
+        await settle(tester);
+        expect(sourceC.hasListener, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(sourceC.hasListener, isFalse);
+        expect(sourceC.cancelCount, 1);
+      },
+    );
+
+    testWidgets(
+      'defensive fallback when source.shelf throws or source.changes emits an error',
+      (tester) async {
+        final source = _FakeVideoShelfSource(throwOnRead: true);
+        addTearDown(source.dispose);
+
+        final rig = Rig(videoShelf: source);
+        await _pumpHome(tester, services: rig.services);
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(LibraryWording.videosEmptyNoSuggestions),
+          findsOneWidget,
+        );
+
+        // Stream errors must not crash or trigger unhandled exceptions.
+        source.emitError(StateError('stream error'));
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(LibraryWording.videosEmptyNoSuggestions),
+          findsOneWidget,
+        );
+
+        // Recover once source stops throwing and emits a change.
+        source.throwOnRead = false;
+        source.update(
+          const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'LtCorVH5ukU',
+                kind: VideoShelfKind.video,
+                title: 'Recovered video',
+                totalMinutes: 4,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Recovered video'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'LibraryModule.tab connects ReadingHome to services.videoShelf and refreshes live on changes',
+      (tester) async {
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(<Uri>[]);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        final source = _FakeVideoShelfSource(
+          initial: const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'LtCorVH5ukU',
+                kind: VideoShelfKind.video,
+                title: 'Module initial video',
+                totalMinutes: 5,
+              ),
+            ],
+          ),
+        );
+        addTearDown(source.dispose);
+
+        final rig = Rig(videoShelf: source);
+        final tab = const LibraryModule().tab(rig.services);
+
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: Builder(builder: tab.builder),
+          ),
+        );
+        await settle(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(source.hasListener, isTrue);
+        expect(find.text('Module initial video'), findsOneWidget);
+
+        source.update(
+          const VideoShelfData(
+            hasSaved: true,
+            cards: [
+              VideoShelfCard(
+                id: 'lTDFYd8OhS8',
+                kind: VideoShelfKind.video,
+                title: 'Module live updated video',
+                totalMinutes: 7,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Module live updated video'), findsOneWidget);
+        expect(find.text('Module initial video'), findsNothing);
+      },
+    );
   });
 }
