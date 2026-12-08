@@ -17,8 +17,6 @@ workspace:
   - packages/core/coqui_ui
   - packages/core/coqui_testing
   - packages/core/coqui_world
-  - packages/features/feature_map
-  - packages/features/feature_story
   - packages/features/feature_review
   - packages/features/feature_words
   - packages/features/feature_library
@@ -27,7 +25,6 @@ workspace:
   - packages/features/feature_video
   - packages/features/feature_town
   - packages/features/feature_check
-  - packages/coqui_story_checks
 
 dev_dependencies:
   lints: ^6.0.0

@@ -276,8 +276,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
         )
         skipped_names = {p.name for p in plan.skipped_packages}
         self.assertIn("coqui_scenes", skipped_names)
-        self.assertIn("coqui_story_checks", skipped_names)
-        self.assertIn("feature_story", skipped_names)
         self.assertNotIn("feature_words", skipped_names)
         self.assertNotIn("app", skipped_names)
         for sp in plan.skipped_packages:
@@ -303,10 +301,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {
                 "coqui_pixel",
                 "coqui_scenes",
-                "feature_map",
-                "feature_story",
                 "feature_town",
-                "coqui_story_checks",
                 "app",
             },
         )
@@ -325,8 +320,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "coqui_wiring",
                 "coqui_scenes",
                 "coqui_testing",
-                "feature_map",
-                "feature_story",
                 "feature_review",
                 "feature_words",
                 "feature_library",
@@ -335,7 +328,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "feature_video",
                 "feature_town",
                 "feature_check",
-                "coqui_story_checks",
                 "app",
             },
         )
@@ -352,8 +344,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "coqui_wiring",
                 "coqui_testing",
                 "coqui_scenes",
-                "feature_map",
-                "feature_story",
                 "feature_review",
                 "feature_words",
                 "feature_library",
@@ -362,7 +352,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 "feature_video",
                 "feature_town",
                 "feature_check",
-                "coqui_story_checks",
                 "app",
             },
         )
@@ -377,10 +366,8 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertIn("coqui_testing", selected)
         self.assertIn("coqui_scenes", selected)
         self.assertIn("feature_words", selected)
-        self.assertIn("feature_story", selected)
         self.assertIn("feature_town", selected)
         self.assertIn("feature_check", selected)
-        self.assertIn("coqui_story_checks", selected)
         self.assertIn("app", selected)
         self.assertNotIn("coqui_pixel", selected)
         self.assertNotIn("coqui_progress", selected)
@@ -397,17 +384,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {"coqui_progress", "coqui_world", "app"},
         )
 
-    def test_feature_story_dependents(self) -> None:
-        plan = plan_tests.plan_from_paths(
-            COQUI_DIR,
-            ["coqui/packages/features/feature_story/lib/feature_story.dart"],
-        )
-        self.assertEqual(plan.mode, "selective")
-        self.assertEqual(
-            {p.name for p in plan.packages_to_test},
-            {"feature_story", "coqui_story_checks", "app"},
-        )
-
     def test_ref_pp_maps_to_coqui_pixel_and_coqui_scenes(self) -> None:
         for ref_path in ("coqui/ref/pp/unit/unit.json", "coqui/ref/pp/frente/set.json"):
             with self.subTest(ref_path=ref_path):
@@ -418,10 +394,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                     {
                         "coqui_pixel",
                         "coqui_scenes",
-                        "feature_map",
-                        "feature_story",
                         "feature_town",
-                        "coqui_story_checks",
                         "app",
                     },
                 )
@@ -757,15 +730,15 @@ class TestAllShIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             rel_file = Path(tmp) / "changed.txt"
             rel_file.write_text(
-                "coqui/packages/features/feature_story/lib/feature_story.dart\n",
+                "coqui/packages/features/feature_profile/lib/feature_profile.dart\n",
                 encoding="utf-8",
             )
             rel_arg = os.path.relpath(rel_file, REPO_ROOT)
             res_file = self._run_test_all(["--dry-run", "--changed-file", rel_arg])
             self.assertEqual(res_file.returncode, 0, res_file.stderr)
             self.assertIn("Mode: selective", res_file.stdout)
-            self.assertIn("Packages to test (3):", res_file.stdout)
-            self.assertIn("coqui_story_checks", res_file.stdout)
+            self.assertIn("Packages to test (2):", res_file.stdout)
+            self.assertIn("feature_profile", res_file.stdout)
 
             # 3. COQUI_CHANGED_PATHS_FILE env var
             res_env = self._run_test_all(
@@ -774,7 +747,7 @@ class TestAllShIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(res_env.returncode, 0, res_env.stderr)
             self.assertIn("Mode: selective", res_env.stdout)
-            self.assertIn("Packages to test (3):", res_env.stdout)
+            self.assertIn("Packages to test (2):", res_env.stdout)
 
             # 4. COQUI_FULL_SUITE=1 overrides COQUI_CHANGED_PATHS_FILE
             res_env_full = self._run_test_all(
