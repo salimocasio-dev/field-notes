@@ -153,6 +153,32 @@ final class RoomFrameRenderer {
       );
       sync3dFrameForZoom(camera.zoom);
     }
+    final view = bundle.is3dRoom
+        ? Town3dRoomScene.cameraViewForViewport(
+            availW: _lastAvailW,
+            availH: _lastAvailH,
+            pictureW: bundle.pictureW,
+            pictureH: bundle.pictureH,
+            cameraZoom: camera.zoom,
+          )
+        : null;
+    TownPoint? focusTargetPic;
+    if (bundle.is3dRoom && camera.zoom > 1) {
+      final rawTarget =
+          companion.guidedTargetItemId ?? companion.guidedDoorwayId;
+      if (rawTarget != null) {
+        final key =
+            bundle.scene3d!.highlightTargetAliases[rawTarget] ?? rawTarget;
+        final rect = bundle.projectedRectForItemOrTouchArea(
+          key,
+          corner: camera.corner,
+          block: snapshot.timeBlock,
+        );
+        if (rect != null) {
+          focusTargetPic = (x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5);
+        }
+      }
+    }
     cam = camera.computeCam(
       bundle: bundle,
       frame: frame,
@@ -161,6 +187,9 @@ final class RoomFrameRenderer {
       block: snapshot.timeBlock,
       reduceMotion: host.services.reduceMotion,
       walking: actors.walkTarget != null,
+      viewW: view?.w,
+      viewH: view?.h,
+      focusTargetPic: focusTargetPic,
     );
 
     final angled = angledSpritePack();
@@ -221,6 +250,12 @@ final class RoomFrameRenderer {
       worldFlags: host.worldFlags,
       corner: camera.corner,
       roomScript: session.roomHost?.script,
+      reduceMotion: host.services.reduceMotion,
+      idleEscalationStage: session.idleEscalationStage,
+      tapRingPicPos: session.tapRingPicPos,
+      tapRingIsInteractive: session.tapRingIsInteractive,
+      tapRingTicks: session.tapRingTicks,
+      tappedTargetHighlightId: session.tappedTargetHighlightId,
     );
 
     if (notifyPaint) {
@@ -251,9 +286,13 @@ final class RoomFrameRenderer {
     _animTick = bucket;
 
     final bundle = host.currentVisualBundle;
+    final wasNpcWalking = npc.target != null;
     if (bundle != null) {
       actors.tick(bundle);
       npc.step(bundle, faceItemId: host.prompts.guidedFaceItemId);
+    }
+    if (wasNpcWalking && npc.target == null) {
+      host.notifyActivitySettled();
     }
 
     if (session.sparkleTicks > 0) {
@@ -261,6 +300,14 @@ final class RoomFrameRenderer {
     }
     if (session.companionWarmTicks > 0) {
       session.companionWarmTicks--;
+    }
+    if (session.tapRingTicks > 0) {
+      session.tapRingTicks--;
+    }
+    if (actors.walkTarget == null &&
+        !actors.hasPendingAction &&
+        session.tapRingTicks == 0) {
+      session.tappedTargetHighlightId = null;
     }
 
     render(notifyPaint: true);

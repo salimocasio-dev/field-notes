@@ -27,6 +27,7 @@ import 'package:feature_town/src/room/room_title_caption.dart';
 import 'package:feature_town/src/room/room_visit_sync.dart';
 import 'package:feature_town/src/room/room_voice_lines.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
+import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 
 /// Everything one room screen is made of, built once and wired together here.
@@ -189,16 +190,60 @@ final class RoomScreenParts {
     loader: loader,
   );
 
+  TownPoint? _npcStandSpot(String npcId) {
+    final bundle = loader.bundle;
+    if (bundle == null || !bundle.is3dRoom) return null;
+    final scene3d = bundle.scene3d!;
+    final script = session.roomHost?.script;
+    final guest = script?.npcs[npcId];
+    if (guest?.location == 'at_window' && scene3d.windowOpening != null) {
+      final sw = scene3d.windowOpening!.standWorld;
+      final pt = scene3d.roomFloorSpace.toLayout(sw.x, sw.y);
+      return bundle.runtime.clampToWalkable(pt.x, pt.y);
+    }
+    if (guest?.seatId != null) {
+      final seat = scene3d.seatById(guest!.seatId!);
+      if (seat != null) {
+        return bundle.runtime.clampToWalkable(
+          seat.standPoint.x,
+          seat.standPoint.y,
+        );
+      }
+    }
+    if (npcId == host.activeCompanionId && npc.position != null) {
+      return bundle.runtime.clampToWalkable(npc.position!.x, npc.position!.y);
+    }
+    final npcData = host.services.townPack?.npcs[npcId];
+    if (npcData != null) {
+      final spot = Town3dStagePainter.resolveNpcSpot(
+        npc: npcData,
+        layout: bundle.layout,
+        scene3d: scene3d,
+        guest: guest,
+        effectiveCompanionId: host.activeCompanionId,
+      );
+      if (spot != null) {
+        return bundle.runtime.clampToWalkable(spot.x, spot.y);
+      }
+    }
+    return null;
+  }
+
   RoomActorsHost _actorsHost() => RoomActorsHost(
     reduceMotion: () => host.services.reduceMotion,
     canOpenMap: () => host.onOpenMap != null,
     timeBlock: () => host.snapshot?.timeBlock ?? TownTimeBlock.morning,
     isScriptDoorway: (id) => bridge.doorTargetTouchId(id) != null,
     spotById: (id) => loader.bundle?.scene3d?.roomSafeSpots[id],
+    npcStandSpot: _npcStandSpot,
+    walkBeforeNpcAct: () => session.roomHost != null,
     turnCorner: (next) => corner.triggerCornerSwitch(next),
     requestRender: () => host.update(() => host.render()),
-    onTapAck: () =>
-        host.services.clips.tone(392.0, dur: 0.05, wave: 'sine', vol: 0.02),
+    onTapAck: () {
+      if (!session.tapAckPlayedOnDown) {
+        host.services.clips.tone(392.0, dur: 0.05, wave: 'sine', vol: 0.02);
+      }
+    },
     onPlayerMoved: (dest) => stageTaps.onPlayerMoved(dest),
     onPropTap: (id, itemId) =>
         propTaps.handleTouchAreaOrItemTap(touchAreaId: id, itemId: itemId),

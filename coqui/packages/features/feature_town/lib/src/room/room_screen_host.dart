@@ -128,4 +128,10 @@ abstract interface class RoomScreenHost {
 
   /// Where the people can be tapped, in picture px.
   Map<String, TownPicRect> get npcHitRects;
+
+  /// Whether the companion NPC is currently walking to a spot.
+  bool get isCompanionWalking;
+
+  /// Called when spoken audio or companion movement finishes so idle timers arm.
+  void notifyActivitySettled();
 }

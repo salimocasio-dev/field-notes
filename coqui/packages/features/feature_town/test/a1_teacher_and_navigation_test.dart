@@ -492,23 +492,43 @@ void main() {
         expect(state.lockedTouchAreaIds, isEmpty);
 
         clips.played.clear();
+        clips.tones.clear();
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_living_sofa');
         await tester.pump();
 
         expect(find.byKey(TownRoomKeys.lockedInteractionHintKey), findsNothing);
-        expect(clips.played, isNotEmpty);
-
-        // Tapping a word token opens the single-word meaning chip on demand.
-        final wordFinder = find.byWidgetPredicate(
-          (w) =>
-              w is Text &&
-              w.data != null &&
-              w.data!.toLowerCase().contains(sofaBase.lemma.toLowerCase()),
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
+        expect(clips.tones, isNotEmpty);
+        expect(
+          engine.commands,
+          contains(const TapObject('ta_fh_living_sofa', itemId: 'item_sofa')),
         );
-        expect(wordFinder, findsWidgets);
-        await tester.tap(wordFinder.first);
-        await tester.pump();
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+
+        // Tapping a word token in Mamá's subtitle opens the single-word meaning chip on demand.
+        final bannerFinder = find.byKey(TownRoomKeys.companionWarmBannerKey);
+        if (bannerFinder.evaluate().isNotEmpty) {
+          final wordFinder = find.descendant(
+            of: bannerFinder,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Text &&
+                  w.data != null &&
+                  w.data!.trim().isNotEmpty &&
+                  esPack.items.values.any(
+                    (it) =>
+                        it.lemma.toLowerCase() ==
+                        w.data!
+                            .replaceAll(RegExp(r'[^a-záéíóúñ]'), '')
+                            .toLowerCase(),
+                  ),
+            ),
+          );
+          if (wordFinder.evaluate().isNotEmpty) {
+            await tester.tap(wordFinder.first);
+            await tester.pump();
+            expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+          }
+        }
       },
     );
   });

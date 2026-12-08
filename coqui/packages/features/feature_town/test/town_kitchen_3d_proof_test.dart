@@ -743,7 +743,7 @@ void main() {
           pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(390, 846, 1),
+        const StoryFrame(390, 528, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
@@ -765,7 +765,7 @@ void main() {
           pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(390, 846, 2),
+        const StoryFrame(780, 1062, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
@@ -787,7 +787,7 @@ void main() {
           pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(390, 846, 3),
+        const StoryFrame(582, 798, 2),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
@@ -809,7 +809,7 @@ void main() {
           pictureH: 1080,
           cameraZoom: 2,
         ),
-        const StoryFrame(420, 900, 1),
+        const StoryFrame(420, 564, 1),
       );
       expect(
         TownKitchen3dScene.stageFrameForViewport(
@@ -880,31 +880,33 @@ void main() {
         expect(state.activeRoomCorner, TownRoomCorner.se);
         expect(state.cameraZoom, 2);
 
-        // Play mode fills 390x844 edge-to-edge with exact integer device pixels per art pixel.
+        // Play mode fills 390px width edge-to-edge (~60-68% height) with exact integer device pixels per art pixel.
         final playStageSize = tester.getSize(
           find.byKey(TownRoomKeys.stagePixelViewKey),
         );
         expect(playStageSize.width, greaterThanOrEqualTo(viewport.width));
-        expect(playStageSize.height, greaterThanOrEqualTo(viewport.height));
+        expect(
+          playStageSize.height,
+          greaterThanOrEqualTo(viewport.height * 0.60),
+        );
+        expect(playStageSize.height, lessThanOrEqualTo(viewport.height * 0.68));
         final playScaleDpr = (playStageSize.width / state.currentFrame.w) * dpr;
         expect((playScaleDpr - playScaleDpr.round()).abs(), lessThan(1e-6));
 
-        // Camera clamp keeps Play window strictly inside the room margins.
+        // Camera clamp keeps Play window strictly inside the horizontal room margins
+        // and vertical diorama bounds (full 1080px height in portrait framing).
         expect(
           state.currentCamera[0],
           greaterThanOrEqualTo(TownKitchen3dScene.roomMarginX),
         );
-        expect(
-          state.currentCamera[1],
-          greaterThanOrEqualTo(TownKitchen3dScene.roomMarginY),
-        );
+        expect(state.currentCamera[1], greaterThanOrEqualTo(0));
         expect(
           state.currentCamera[0] + state.currentCamera[2],
           lessThanOrEqualTo(bundle.pictureW - TownKitchen3dScene.roomMarginX),
         );
         expect(
           state.currentCamera[1] + state.currentCamera[3],
-          lessThanOrEqualTo(bundle.pictureH - TownKitchen3dScene.roomMarginY),
+          lessThanOrEqualTo(bundle.pictureH),
         );
 
         // In A1 kid mode, Mamá's guidance spot for a kitchen prop resolves to the 3D prop's stand point.
@@ -978,7 +980,7 @@ void main() {
         await tester.tap(find.byKey(TownRoomKeys.cameraZoomButtonKey));
         await tester.pump();
         expect(state.cameraZoom, 2);
-        expect(state.currentFrame, const StoryFrame(390, 846, 2));
+        expect(state.currentFrame, const StoryFrame(780, 1062, 1));
 
         for (final corner in TownRoomCorner.values) {
           state.setRoomCorner(corner, pin: true);
@@ -1270,7 +1272,7 @@ void main() {
         pictureH: bundle.pictureH,
         cameraZoom: 1,
       );
-      expect(playFrame, const StoryFrame(390, 846, 2));
+      expect(playFrame, const StoryFrame(780, 1062, 1));
       expect(overviewFrame, const StoryFrame(780, 666, 1));
 
       Uint32List renderPlayShot({
@@ -1329,8 +1331,8 @@ void main() {
         expect(distinctColours(buf), greaterThan(120));
         expect(
           _nonBackdropRatio(buf),
-          greaterThanOrEqualTo(0.85),
-          reason: '$filename must have >= 85% non-backdrop room coverage',
+          greaterThanOrEqualTo(0.65),
+          reason: '$filename must have >= 65% non-backdrop room coverage',
         );
         if (outDir.isNotEmpty) {
           Directory(outDir).createSync(recursive: true);

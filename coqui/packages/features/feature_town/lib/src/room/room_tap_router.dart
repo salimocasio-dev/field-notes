@@ -26,7 +26,13 @@ final class RoomTapHomeItem extends RoomTap {
 
 /// A touch area the room script has a target for.
 sealed class RoomTapBound extends RoomTap {
-  const RoomTapBound(this.touchAreaId, this.target, this.area, this.floorPoint);
+  const RoomTapBound(
+    this.touchAreaId,
+    this.target,
+    this.area,
+    this.floorPoint, {
+    this.standPoint,
+  });
   final String touchAreaId;
   final RoomTarget target;
 
@@ -35,6 +41,9 @@ sealed class RoomTapBound extends RoomTap {
 
   /// The tapped point on the floor, a walk target when nothing else is.
   final TownPoint floorPoint;
+
+  /// Authored stand point for this target, when available.
+  final TownPoint? standPoint;
 }
 
 /// A target that is a chair: a seat.
@@ -43,8 +52,9 @@ final class RoomTapSeat extends RoomTapBound {
     super.touchAreaId,
     super.target,
     super.area,
-    super.floorPoint,
-  );
+    super.floorPoint, {
+    super.standPoint,
+  });
 }
 
 /// A target that is a prop.
@@ -53,8 +63,9 @@ final class RoomTapScript extends RoomTapBound {
     super.touchAreaId,
     super.target,
     super.area,
-    super.floorPoint,
-  );
+    super.floorPoint, {
+    super.standPoint,
+  });
 }
 
 /// A person, by their drawn pixels or their hit box.
@@ -113,9 +124,15 @@ abstract final class RoomTapRouter {
     TownRoomVisualBundle bundle,
     Town3dHitTarget hit,
   ) {
-    for (final a in bundle.layout.touchAreas) {
-      if (hit.touchAreaId != null && a.id == hit.touchAreaId) return a;
-      if (hit.itemId != null && a.itemId == hit.itemId) return a;
+    if (hit.touchAreaId != null) {
+      for (final a in bundle.layout.touchAreas) {
+        if (a.id == hit.touchAreaId) return a;
+      }
+    }
+    if (hit.itemId != null) {
+      for (final a in bundle.layout.touchAreas) {
+        if (a.itemId == hit.itemId) return a;
+      }
     }
     return null;
   }
@@ -164,6 +181,7 @@ abstract final class RoomTapRouter {
     required TownPoint kidPos,
     required bool isHome,
     required Map<String, bool> homeItemStates,
+    Set<String> excludedTouchAreaIds = const {},
   }) {
     final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
     final is3d = bundle.is3dRoom;
@@ -197,6 +215,7 @@ abstract final class RoomTapRouter {
           corner: corner,
           block: block,
           allowedItemIds: listeningOptionIds,
+          excludedTouchAreaIds: excludedTouchAreaIds,
           includeDoorways: false,
         );
         final pick = hit != null ? touchAreaForHit(bundle, hit) : null;
@@ -205,12 +224,27 @@ abstract final class RoomTapRouter {
       // 2. People, by their drawn pixels.
       final drawn = npcDrawnAt();
       if (drawn != null) return drawn;
+      // 2b. The kid's own sprite while holding something beats overlapping props/chairs.
+      if (holdingThing) {
+        final kid = bundle.projectFloorPoint(
+          kidPos.x,
+          kidPos.y,
+          corner: corner,
+          block: block,
+        );
+        if ((p.x - kid.x).abs() <= 38 &&
+            p.y >= kid.y - 120 &&
+            p.y <= kid.y + 8) {
+          return const RoomTapSelf();
+        }
+      }
       // 3. Projected props and doorways, front to back.
       final hit = bundle.hitTest3d(
         p.x,
         p.y,
         corner: corner,
         block: block,
+        excludedTouchAreaIds: excludedTouchAreaIds,
         includeDoorways: true,
       );
       if (hit != null) {
@@ -226,6 +260,7 @@ abstract final class RoomTapRouter {
             target,
             area,
             bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
+            standPoint: hit.standPoint,
           );
           if (bound != null) return bound;
         }
@@ -234,20 +269,6 @@ abstract final class RoomTapRouter {
       // 4. A person, anywhere in their box.
       final box = npcBoxAt();
       if (box != null) return box;
-      // 4b. The kid's own sprite, while holding something.
-      if (holdingThing) {
-        final kid = bundle.projectFloorPoint(
-          kidPos.x,
-          kidPos.y,
-          corner: corner,
-          block: block,
-        );
-        if ((p.x - kid.x).abs() <= 38 &&
-            p.y >= kid.y - 120 &&
-            p.y <= kid.y + 8) {
-          return const RoomTapSelf();
-        }
-      }
       // 5. Empty floor.
       return RoomTapFloor(
         bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
@@ -305,16 +326,29 @@ abstract final class RoomTapRouter {
     String touchId,
     RoomTarget target,
     TownTouchArea? area,
-    TownPoint floor,
-  ) {
+    TownPoint floor, {
+    TownPoint? standPoint,
+  }) {
     switch (target.kind) {
       case RoomTargetKind.door:
         final door = doorwayById(bundle, target.id);
         return door == null ? null : RoomTapDoor(door, facePropKey: touchId);
       case RoomTargetKind.chair:
-        return RoomTapSeat(touchId, target, area, floor);
+        return RoomTapSeat(
+          touchId,
+          target,
+          area,
+          floor,
+          standPoint: standPoint,
+        );
       case RoomTargetKind.prop:
-        return RoomTapScript(touchId, target, area, floor);
+        return RoomTapScript(
+          touchId,
+          target,
+          area,
+          floor,
+          standPoint: standPoint,
+        );
     }
   }
 }

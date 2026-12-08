@@ -88,6 +88,7 @@ final class RoomCompanionSync {
     final companionId = host.activeCompanionId;
     if (companionId == null) return TownNpcPose.idle;
     if (npc.target != null) return TownNpcPose.walk;
+    if (session.companionIdleWaveActive) return TownNpcPose.waving;
     if (session.roomHost != null) {
       return switch (bridge.companionView?.pose) {
         'kneeling_point' => TownNpcPose.kneeling,
@@ -152,7 +153,10 @@ final class RoomCompanionSync {
     );
   }
 
-  void syncCompanionInRoom({bool preserveExisting = false}) {
+  void syncCompanionInRoom({
+    bool preserveExisting = false,
+    bool initialEntry = false,
+  }) {
     final pack = host.services.townPack;
     final bundle = host.currentVisualBundle;
     final companion = (pack == null || bundle == null)
@@ -166,6 +170,7 @@ final class RoomCompanionSync {
       bridge.syncCompanionToRoomPlay(
         bundle,
         snap: !preserveExisting || host.services.reduceMotion,
+        initialEntry: initialEntry,
       );
       return;
     }

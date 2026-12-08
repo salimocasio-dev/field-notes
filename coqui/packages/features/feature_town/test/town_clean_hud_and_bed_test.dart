@@ -574,15 +574,11 @@ void main() {
         state.setCameraZoom(1, pin: true);
         await tester.pump();
 
-        // Tap first room prop to get a compact 1-line free-tap echo caption.
+        // Tap first room prop: no bare-noun free-tap echo caption is shown.
         await tapScenePixel(tester, 0, 0, area: firstTa.id);
         await tester.pump();
 
-        final echoFinder = find.byKey(TownRoomKeys.freeTapEchoKey);
-        expect(echoFinder, findsOneWidget);
-        final echoSize = tester.getSize(echoFinder);
-        expect(echoSize.width, lessThan(336.0));
-        expect(echoSize.height, inInclusiveRange(30.0, 44.0));
+        expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
 
         // 1-speaker room omits speaker prefix in greeting/warm banner.
         await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));

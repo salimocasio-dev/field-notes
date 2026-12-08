@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Places the stage in the screen and takes the drags that slide it.
-class RoomStagePan extends StatelessWidget {
+class RoomStagePan extends StatefulWidget {
   const RoomStagePan({
     super.key,
     required this.availW,
@@ -12,6 +12,7 @@ class RoomStagePan extends StatelessWidget {
     required this.panX,
     required this.onDragSideways,
     required this.onPan3d,
+    this.onTurn3d,
     required this.stage,
   });
 
@@ -29,36 +30,75 @@ class RoomStagePan extends StatelessWidget {
 
   /// Null where the camera cannot be dragged.
   final ValueChanged<Offset>? onPan3d;
+
+  /// Null where 2-finger corner turning is unavailable.
+  final ValueChanged<int>? onTurn3d;
   final Widget stage;
 
   @override
+  State<RoomStagePan> createState() => _RoomStagePanState();
+}
+
+class _RoomStagePanState extends State<RoomStagePan> {
+  bool _turnTriggered = false;
+  double _twoFingerAccumDx = 0.0;
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _turnTriggered = false;
+    _twoFingerAccumDx = 0.0;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (details.pointerCount == 1) {
+      widget.onPan3d?.call(details.focalPointDelta);
+      return;
+    }
+    final onTurn3d = widget.onTurn3d;
+    if (details.pointerCount >= 2 && onTurn3d != null && !_turnTriggered) {
+      _twoFingerAccumDx += details.focalPointDelta.dx;
+      if (details.rotation.abs() >= 0.45) {
+        _turnTriggered = true;
+        onTurn3d(details.rotation > 0 ? 1 : -1);
+      } else if (_twoFingerAccumDx.abs() >= 56.0) {
+        _turnTriggered = true;
+        onTurn3d(_twoFingerAccumDx < 0 ? 1 : -1);
+      }
+    }
+  }
+
+  void _onScaleEnd(ScaleEndDetails details) {
+    _turnTriggered = false;
+    _twoFingerAccumDx = 0.0;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final onDragSideways = this.onDragSideways;
-    final onPan3d = this.onPan3d;
+    final onDragSideways = widget.onDragSideways;
+    final useScale = widget.onPan3d != null || widget.onTurn3d != null;
     return Positioned.fill(
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onHorizontalDragUpdate: onDragSideways != null
+        onHorizontalDragUpdate: !useScale && onDragSideways != null
             ? (details) => onDragSideways(details.delta.dx)
             : null,
-        onPanUpdate: onPan3d != null
-            ? (details) => onPan3d(details.delta)
-            : null,
+        onScaleStart: useScale ? _onScaleStart : null,
+        onScaleUpdate: useScale ? _onScaleUpdate : null,
+        onScaleEnd: useScale ? _onScaleEnd : null,
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: AnimatedBuilder(
-            animation: repaint,
-            child: stage,
+            animation: widget.repaint,
+            child: widget.stage,
             builder: (context, child) {
-              final x = panX();
+              final x = widget.panX();
               return Stack(
                 clipBehavior: Clip.hardEdge,
                 children: [
                   PositionedDirectional(
-                    start: (availW - displayW) * 0.5 + x,
-                    top: (availH - displayH) * 0.5,
-                    width: displayW,
-                    height: displayH,
+                    start: (widget.availW - widget.displayW) * 0.5 + x,
+                    top: (widget.availH - widget.displayH) * 0.5,
+                    width: widget.displayW,
+                    height: widget.displayH,
                     child: child!,
                   ),
                 ],

@@ -27,171 +27,12 @@ import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_walkable.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_visual_flags.dart';
 
 export 'package:feature_town/src/town_room_art.dart' show TownPicRect;
+export 'package:feature_town/src/town_visual_flags.dart' show TownVisualFlags;
 
 part 'town_room_life.dart';
-
-/// State flag keys and computation helpers for Town room overlays.
-abstract final class TownVisualFlags {
-  static const String needHungry = 'need_hungry';
-  static const String needTired = 'need_tired';
-  static const String needMessyHome = 'need_messy_home';
-  static const String needBills = 'need_bills';
-  static const String needLonely = 'need_lonely';
-
-  /// Dynamic overlay flag for a placed functional home item.
-  static String homeItemPlacedFlag(String itemId) => 'home_item_placed_$itemId';
-
-  /// Dynamic overlay flag for an interactively toggled placed home item.
-  static String homeItemActiveFlag(String itemId) => 'home_item_active_$itemId';
-
-  /// Dynamic overlay flag for the active [TownTimeBlock].
-  static String timeBlockFlag(TownTimeBlock block) => 'time_${block.name}';
-
-  /// Returns the single highest-severity active need (tie-broken by
-  /// [NeedArea.values] order), or `null` when all needs are [NeedSeverity.none].
-  static NeedArea? topNeedFor(
-    Map<NeedArea, NeedSeverity> areaNeeds, {
-    bool suppressBillsNeed = false,
-  }) {
-    NeedArea? bestArea;
-    var bestRank = 0;
-    for (final area in NeedArea.values) {
-      if (suppressBillsNeed && area == NeedArea.bills) continue;
-      final severity = areaNeeds[area] ?? NeedSeverity.none;
-      final rank = switch (severity) {
-        NeedSeverity.none => 0,
-        NeedSeverity.low => 1,
-        NeedSeverity.medium => 2,
-        NeedSeverity.high => 3,
-      };
-      if (rank > bestRank) {
-        bestRank = rank;
-        bestArea = area;
-      }
-    }
-    return bestArea;
-  }
-
-  /// Whether [item] represents a functional or furniture home item.
-  static bool isFunctionalHomeItem(TownItem item) {
-    const specificHomeTags = {
-      'bed',
-      'table',
-      'fridge',
-      'lamp',
-      'fan',
-      'radio',
-      'furniture',
-      'home_item',
-    };
-    if (item.tags.any(
-      (t) => specificHomeTags.contains(t) || t.startsWith('enables:'),
-    )) {
-      return true;
-    }
-    if (item.tags.contains('home') && !item.tags.contains('bills')) {
-      return true;
-    }
-    return item.id == 'table' || item.id == 'radio' || item.id == 'fan';
-  }
-
-  /// Computes the active [DynamicOverlaySet] flags for the current room state.
-  static Set<String> computeFlags({
-    required TownRoomLayout layout,
-    required TownSnapshot snapshot,
-    required bool isHomeBuilding,
-    required Set<String> activeHomeItemToggles,
-    bool suppressBillsNeed = false,
-  }) {
-    final flags = <String>{timeBlockFlag(snapshot.timeBlock)};
-    final isEveningOrNight =
-        snapshot.timeBlock == TownTimeBlock.evening ||
-        snapshot.timeBlock == TownTimeBlock.night;
-
-    final lonelyActive =
-        isHomeBuilding &&
-        (snapshot.areaNeeds[NeedArea.lonely] ?? NeedSeverity.none) !=
-            NeedSeverity.none;
-
-    if (isHomeBuilding) {
-      for (final area in NeedArea.values) {
-        if (suppressBillsNeed && area == NeedArea.bills) continue;
-        final sev = snapshot.areaNeeds[area] ?? NeedSeverity.none;
-        if (sev == NeedSeverity.none) continue;
-        flags.add(switch (area) {
-          NeedArea.hungry => needHungry,
-          NeedArea.tired => needTired,
-          NeedArea.messyHome => needMessyHome,
-          NeedArea.bills => needBills,
-          NeedArea.lonely => needLonely,
-        });
-      }
-    }
-
-    if (isHomeBuilding) {
-      for (final entry in snapshot.homeItemStates.entries) {
-        if (entry.value) {
-          flags.add(homeItemPlacedFlag(entry.key));
-        }
-      }
-
-      for (final id in activeHomeItemToggles) {
-        if (snapshot.homeItemStates[id] == true ||
-            layout.touchAreas.any((a) => a.itemId == id)) {
-          flags.add(homeItemActiveFlag(id));
-        }
-      }
-    }
-
-    for (final spec in layout.dynamicOverlays) {
-      final explicit = isHomeBuilding
-          ? snapshot.homeItemStates[spec.stateFlag]
-          : null;
-      final toggled = activeHomeItemToggles.contains(spec.stateFlag);
-      var active = explicit == true || toggled;
-      if (!active) {
-        if (spec.kind == 'light') {
-          active = isEveningOrNight
-              ? explicit != false
-              : (explicit != false &&
-                    (!lonelyActive ||
-                        (isHomeBuilding &&
-                            activeHomeItemToggles.any(_looksLikeLampId))));
-        } else if (spec.kind == 'fan') {
-          active =
-              isHomeBuilding &&
-              activeHomeItemToggles.any(
-                (id) =>
-                    _looksLikeFanId(id) &&
-                    (snapshot.homeItemStates[id] ?? false),
-              );
-        } else if (spec.kind == 'door') {
-          active = isHomeBuilding && activeHomeItemToggles.contains('door');
-        } else if (spec.kind == 'umbrella') {
-          active =
-              explicit != false && snapshot.timeBlock != TownTimeBlock.night;
-        }
-      }
-      if (active) {
-        flags.add(spec.stateFlag);
-      }
-    }
-
-    return flags;
-  }
-
-  static bool _looksLikeLampId(String id) {
-    final lower = id.toLowerCase();
-    return lower.contains('lamp') || lower.contains('light');
-  }
-
-  static bool _looksLikeFanId(String id) {
-    final lower = id.toLowerCase();
-    return lower.contains('fan') || lower.contains('cool');
-  }
-}
 
 /// A person as drawn: the sprite, with its bottom centre at ([x], [y]) in picture px.
 typedef TownDrawnFigure = ({Sprite sprite, double x, double y});
@@ -267,6 +108,9 @@ class TownRoomVisualBundle {
 
   /// Whether this room renders via the true 3D 4-corner diorama pipeline.
   bool get is3dRoom => scene3d != null;
+
+  /// Whether this room supports turning to other isometric corners.
+  bool get supportsCornerTurn => scene3d?.supportsCornerTurn ?? false;
 
   /// Active picture width (1260 for 3D rooms, layout width for 2D rooms).
   int get pictureW => scene3d?.width ?? layout.sizeW;
@@ -664,9 +508,13 @@ class TownRoomVisualBundle {
           .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
           .hitTargets;
       for (final t in targets) {
-        if (t.touchAreaId == area.id ||
-            (area.itemId != null && t.itemId == area.itemId)) {
-          if (t.standPoint != null) {
+        if (t.touchAreaId == area.id && t.standPoint != null) {
+          return runtime.clampToWalkable(t.standPoint!.x, t.standPoint!.y);
+        }
+      }
+      if (area.itemId != null) {
+        for (final t in targets) {
+          if (t.itemId == area.itemId && t.standPoint != null) {
             return runtime.clampToWalkable(t.standPoint!.x, t.standPoint!.y);
           }
         }
@@ -725,6 +573,8 @@ class TownRoomVisualBundle {
     double? focusPicY,
     TownTimeBlock block = TownTimeBlock.morning,
     bool overview = false,
+    int? viewW,
+    int? viewH,
   }) {
     if (scene3d == null) {
       return runtime.cameraAt(lx, ly, zoom: zoom, frame: frame);
@@ -742,33 +592,36 @@ class TownRoomVisualBundle {
       fx = proj.x;
       fy = proj.y - 48.0;
     }
+    int roundDown6(int v) => math.max(6, (v ~/ 6) * 6);
+    final reqW = viewW != null ? roundDown6(viewW) : frame.w;
+    final reqH = viewH != null ? roundDown6(viewH) : frame.h;
     final cam = viewAt(
       fx,
       fy,
       zoom,
       picW: pictureW,
       picH: pictureH,
-      frameW: frame.w,
-      frameH: frame.h,
+      frameW: reqW,
+      frameH: reqH,
     );
-    final viewW = cam[2];
-    final viewH = cam[3];
+    final camW = cam[2];
+    final camH = cam[3];
     final marginX = scene3d!.marginX;
     final marginY = scene3d!.marginY;
-    if (viewW < pictureW) {
-      final hasMargins = pictureW - 2 * marginX >= viewW;
+    if (camW < pictureW) {
+      final hasMargins = pictureW - 2 * marginX >= camW;
       final minCamX = hasMargins ? marginX : 0;
       final maxCamX = hasMargins
-          ? pictureW - marginX - viewW
-          : math.max(0, pictureW - viewW);
+          ? pictureW - marginX - camW
+          : math.max(0, pictureW - camW);
       cam[0] = cam[0].clamp(minCamX, maxCamX);
     }
-    if (viewH < pictureH) {
-      final hasMargins = pictureH - 2 * marginY >= viewH;
+    if (camH < pictureH) {
+      final hasMargins = pictureH - 2 * marginY >= camH;
       final minCamY = hasMargins ? marginY : 0;
       final maxCamY = hasMargins
-          ? pictureH - marginY - viewH
-          : math.max(0, pictureH - viewH);
+          ? pictureH - marginY - camH
+          : math.max(0, pictureH - camH);
       cam[1] = cam[1].clamp(minCamY, maxCamY);
     }
     return cam;
@@ -781,6 +634,7 @@ class TownRoomVisualBundle {
     TownRoomCorner corner = TownRoomCorner.se,
     TownTimeBlock block = TownTimeBlock.morning,
     Set<String>? allowedItemIds,
+    Set<String>? excludedTouchAreaIds,
     bool includeDoorways = true,
   }) => scene3d
       ?.bakeFor(block, corner)
@@ -788,6 +642,7 @@ class TownRoomVisualBundle {
         picX,
         picY,
         allowedItemIds: allowedItemIds,
+        excludedTouchAreaIds: excludedTouchAreaIds,
         includeDoorways: includeDoorways,
       );
 
@@ -1071,6 +926,12 @@ class TownRoomVisualBundle {
     String? playerSeatId,
     Map<String, String> npcSeatIds = const {},
     Map<String, String> actorWantItemIds = const {},
+    bool reduceMotion = false,
+    int idleEscalationStage = 0,
+    TownPoint? tapRingPicPos,
+    bool tapRingIsInteractive = false,
+    int tapRingTicks = 0,
+    String? tappedTargetHighlightId,
   }) {
     final effectiveFlags = <String>{...activeFlags};
     Town3dStagePainter.applyRoomPlayFlags(effectiveFlags, roomScript);
@@ -1727,6 +1588,12 @@ class TownRoomVisualBundle {
         actorWantItemIds: actorWantItemIds,
         windowGuestSprite: windowGuestSprite,
         musicNoteRect: showMamaMusicNote ? companionHitRect : null,
+        reduceMotion: reduceMotion,
+        idleEscalationStage: idleEscalationStage,
+        tapRingPicPos: tapRingPicPos,
+        tapRingIsInteractive: tapRingIsInteractive,
+        tapRingTicks: tapRingTicks,
+        tappedTargetHighlightId: tappedTargetHighlightId,
       );
       return npcHitRects;
     }
@@ -2103,6 +1970,37 @@ class TownRoomVisualBundle {
           sprite: TownRoomArt.buildMusicNoteSprite(),
           x: companionHitRect.x + companionHitRect.w * 0.72,
           y: math.max(12.0, companionHitRect.y - 2.0 + bob),
+        ),
+      );
+    }
+
+    if (tappedTargetHighlightId != null) {
+      final rect =
+          _rectForTouchAreaId(tappedTargetHighlightId) ??
+          _rectForItemOrTouchArea(tappedTargetHighlightId);
+      if (rect != null) {
+        post.add(
+          () => TownRoomFx.glowRim(
+            engine,
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            breath: 1.0,
+            thickness: 2,
+          ),
+        );
+      }
+    }
+    if (tapRingPicPos != null && tapRingTicks > 0) {
+      post.add(
+        () => TownRoomFx.tapRing(
+          engine,
+          tapRingPicPos.x,
+          tapRingPicPos.y,
+          tapRingTicks,
+          8,
+          isInteractive: tapRingIsInteractive,
         ),
       );
     }

@@ -7,6 +7,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
+import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
@@ -90,6 +91,10 @@ extension TownRoomScreenProbe on TownRoomScreenState {
 
   /// Active A1 companion NPC ID when [isA1KidMode] is true, else `null`.
   String? get activeCompanionId => parts.host.activeCompanionId;
+
+  /// Active per-visit session state, for tests.
+  @visibleForTesting
+  RoomSession get activeSession => parts.session;
 
   /// Current picture-space position of the active A1 companion, if present.
   TownPoint? get companionPosition => parts.npc.position;

@@ -5,7 +5,7 @@ import 'package:feature_town/src/rooms/specs/front_parts.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 
 const double _sideTableTopZ = 0.76;
-const TownPoint _drinkStand = (x: 1.22, y: -0.45);
+const TownPoint _drinkStand = (x: 1.78, y: -0.20);
 
 /// Canonical-floor <-> 3D-world coordinate mapping for `family_house_front`.
 const Town3dFloorSpace familyHouseFrontFloorSpace = Town3dFloorSpace(
@@ -28,6 +28,7 @@ TownPoint _toLayout(double wx, double wy) {
 final Map<String, TownPoint> familyHouseFrontSafeSpots = Map.unmodifiable({
   'spawn': (x: 108.0, y: 332.0),
   'mama_spot': (x: 68.0, y: 318.0),
+  'mama_door_spot': _toLayout(-0.82, -1.70),
   'balcony_chair': (x: 68.0, y: 248.0),
   'guest_abuela_spot': _toLayout(-0.34, -1.66),
   'abuela_door_spot': _toLayout(-0.56, -1.96),
@@ -42,6 +43,7 @@ final Map<String, TownPoint> familyHouseFrontSafeSpots = Map.unmodifiable({
 /// Declarative 3D room specification for `family_house_front`.
 final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
   roomId: 'family_house_front',
+  supportsCornerTurn: false,
   floorSpace: familyHouseFrontFloorSpace,
   safeSpots: familyHouseFrontSafeSpots,
   obstacles: const [
@@ -107,6 +109,48 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
       minWy: 1.38,
       maxWx: 2.68,
       maxWy: 1.92,
+    ),
+    Town3dObstacleSpec(
+      id: 'perimeter_north_wall_west',
+      minWx: -3.00,
+      minWy: -2.60,
+      maxWx: -2.38,
+      maxWy: -2.38,
+    ),
+    Town3dObstacleSpec(
+      id: 'perimeter_north_wall_east',
+      minWx: 0.96,
+      minWy: -2.60,
+      maxWx: 2.18,
+      maxWy: -2.38,
+    ),
+    Town3dObstacleSpec(
+      id: 'perimeter_west_balustrade',
+      minWx: -3.00,
+      minWy: -1.70,
+      maxWx: -2.72,
+      maxWy: 0.30,
+    ),
+    Town3dObstacleSpec(
+      id: 'perimeter_east_balustrade',
+      minWx: 2.72,
+      minWy: -1.86,
+      maxWx: 3.00,
+      maxWy: 2.28,
+    ),
+    Town3dObstacleSpec(
+      id: 'perimeter_front_fence_west',
+      minWx: -3.00,
+      minWy: 2.30,
+      maxWx: -0.92,
+      maxWy: 2.60,
+    ),
+    Town3dObstacleSpec(
+      id: 'perimeter_front_fence_east',
+      minWx: 0.92,
+      minWy: 2.30,
+      maxWx: 3.00,
+      maxWy: 2.60,
     ),
   ],
   doorways: const [

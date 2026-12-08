@@ -12,6 +12,7 @@ import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_teacher_guidance.dart';
+import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
@@ -304,15 +305,16 @@ final class RoomStageTapHandler {
     }
   }
 
-  void handleTapPixel(int dx, int dy) {
-    final snapshot = _snapshot;
-    final pack = host.services.townPack;
-    final bundle = _bundle;
-    if (snapshot == null || pack == null || bundle == null) return;
-    idleNudge.reset();
+  RoomTap _classifyPixel(
+    int dx,
+    int dy,
+    TownSnapshot snapshot,
+    TownPack pack,
+    TownRoomVisualBundle bundle,
+  ) {
     final prompt = host.effectiveActivePrompt;
     final script = session.roomHost?.script;
-    final tap = RoomTapRouter.classify(
+    return RoomTapRouter.classify(
       bundle: bundle,
       dx: dx,
       dy: dy,
@@ -332,8 +334,55 @@ final class RoomStageTapHandler {
       kidPos: actors.playerPos,
       isHome: host.isHomeBuilding(snapshot, pack),
       homeItemStates: snapshot.homeItemStates,
+      excludedTouchAreaIds: RoomTouchFeedback.excludedTouchAreaIdsForScript(
+        script,
+      ),
     );
-    actors.dispatch(tap, bundle);
+  }
+
+  /// Immediate (<100ms) visual + audio + haptic feedback on finger-down.
+  void handlePointerDownPixel(int dx, int dy) {
+    final snapshot = _snapshot;
+    final pack = host.services.townPack;
+    final bundle = _bundle;
+    if (snapshot == null || pack == null || bundle == null) return;
+    final tap = _classifyPixel(dx, dy, snapshot, pack, bundle);
+    RoomTouchFeedback.applyTouchDownFeedback(
+      host: host,
+      session: session,
+      tap: tap,
+      dx: dx,
+      dy: dy,
+      bundle: bundle,
+    );
+  }
+
+  void handleTapPixel(int dx, int dy) {
+    final snapshot = _snapshot;
+    final pack = host.services.townPack;
+    final bundle = _bundle;
+    if (snapshot == null || pack == null || bundle == null) return;
+    final tap = _classifyPixel(dx, dy, snapshot, pack, bundle);
+    if (!session.tapAckPlayedOnDown) {
+      RoomTouchFeedback.applyTouchDownFeedback(
+        host: host,
+        session: session,
+        tap: tap,
+        dx: dx,
+        dy: dy,
+        bundle: bundle,
+      );
+    }
+    handleRoomTap(tap, bundle);
+  }
+
+  void handleRoomTap(RoomTap tap, TownRoomVisualBundle bundle) {
+    idleNudge.recordUserTap();
+    try {
+      actors.dispatch(tap, bundle);
+    } finally {
+      session.tapAckPlayedOnDown = false;
+    }
   }
 
   void handleFloorTap({required bool is3d, required VoidCallback walk}) {

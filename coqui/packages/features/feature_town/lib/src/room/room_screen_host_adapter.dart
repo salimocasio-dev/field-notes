@@ -146,4 +146,8 @@ final class RoomScreenHostAdapter implements RoomScreenHost {
   Map<String, TownDrawnFigure> get npcDrawn => parts.renderer.npcDrawn;
   @override
   Map<String, TownPicRect> get npcHitRects => parts.renderer.npcHitRects;
+  @override
+  bool get isCompanionWalking => parts.npc.target != null;
+  @override
+  void notifyActivitySettled() => parts.idleNudge.onActivitySettled();
 }

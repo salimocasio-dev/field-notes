@@ -143,17 +143,26 @@ void main() {
           expect(cam, [0, 0, bundle.pictureW, bundle.pictureH], reason: reason);
         } else {
           expect(cam[0], greaterThanOrEqualTo(marginX), reason: reason);
-          expect(cam[1], greaterThanOrEqualTo(marginY), reason: reason);
           expect(
             cam[0] + cam[2],
             lessThanOrEqualTo(bundle.pictureW - marginX),
             reason: reason,
           );
-          expect(
-            cam[1] + cam[3],
-            lessThanOrEqualTo(bundle.pictureH - marginY),
-            reason: reason,
-          );
+          if (cam[3] <= bundle.pictureH - 2 * marginY) {
+            expect(cam[1], greaterThanOrEqualTo(marginY), reason: reason);
+            expect(
+              cam[1] + cam[3],
+              lessThanOrEqualTo(bundle.pictureH - marginY),
+              reason: reason,
+            );
+          } else {
+            expect(cam[1], greaterThanOrEqualTo(0), reason: reason);
+            expect(
+              cam[1] + cam[3],
+              lessThanOrEqualTo(bundle.pictureH),
+              reason: reason,
+            );
+          }
         }
         expect(identical(state.currentVisualBundle, bundle), isTrue);
         expect(engine.commands.whereType<TravelTo>(), isEmpty, reason: reason);

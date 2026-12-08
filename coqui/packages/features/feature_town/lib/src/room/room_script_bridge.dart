@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/motion.dart';
@@ -140,14 +141,31 @@ final class RoomScriptBridge {
   void syncCompanionToRoomPlay(
     TownRoomVisualBundle bundle, {
     bool snap = false,
+    bool initialEntry = false,
   }) {
-    if (session.roomHost == null) return;
+    final roomHost = session.roomHost;
+    if (roomHost == null) return;
+    final targetSpotId = companionView?.spotId;
+    var effectiveSnap = snap;
+    if (initialEntry && !host.services.reduceMotion) {
+      final entrySpotKey = '${roomHost.script.companionId}_spot';
+      final entrySpot =
+          bundle.scene3d?.roomSafeSpots[entrySpotKey] ??
+          bundle.layout.spots[entrySpotKey];
+      if (entrySpot != null &&
+          targetSpotId != null &&
+          targetSpotId != entrySpotKey) {
+        npc.placeAt(bundle.runtime.clampToWalkable(entrySpot.x, entrySpot.y));
+        npc.lastSpotId = entrySpotKey;
+        effectiveSnap = false;
+      }
+    }
     final placed = npc.syncToSpot(
       bundle,
-      companionView?.spotId,
+      targetSpotId,
       (spotId) =>
           bundle.scene3d?.roomSafeSpots[spotId] ?? bundle.layout.spots[spotId],
-      snap: snap,
+      snap: effectiveSnap,
       reduceMotion: host.services.reduceMotion,
     );
     if (placed || (!snap && npc.position != null)) return;
@@ -179,6 +197,7 @@ final class RoomScriptBridge {
     bool sparkle = false,
     String? sparkleAt,
     bool canSetState = true,
+    VoidCallback? onUnchanged,
   }) {
     final roomHost = session.roomHost;
     final bundle = _bundle;
@@ -192,6 +211,8 @@ final class RoomScriptBridge {
       if (changed && sparkle) {
         if (sparkleAt != null) session.lastReactedTouchAreaId = sparkleAt;
         session.sparkleTicks = host.services.reduceMotion ? 0 : 10;
+      } else if (!changed) {
+        onUnchanged?.call();
       }
       host.refreshA1UnlockCache();
       host.render(notifyPaint: canSetState);
@@ -211,6 +232,21 @@ final class RoomScriptBridge {
         : h.tapProp(tap.target.id),
     sparkle: true,
     sparkleAt: tap.touchAreaId,
+    onUnchanged: () {
+      host.services.clips.tone(440.0, dur: 0.05, wave: 'sine', vol: 0.025);
+      final rect = _bundle?.projectedRectForItemOrTouchArea(
+        tap.touchAreaId,
+        corner: host.activeRoomCorner,
+      );
+      if (session.tapRingPicPos == null && rect != null) {
+        session.tapRingPicPos = (
+          x: rect.x + rect.w * 0.5,
+          y: rect.y + rect.h * 0.5,
+        );
+      }
+      session.tapRingIsInteractive = true;
+      session.tapRingTicks = host.services.reduceMotion ? 0 : 6;
+    },
   );
 
   void enterDoorway(TownRoomDoorway doorway) {

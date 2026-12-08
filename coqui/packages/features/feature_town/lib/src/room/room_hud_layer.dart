@@ -282,13 +282,13 @@ class RoomCameraControlsLayer extends StatelessWidget {
     super.key,
     required this.top,
     required this.cameraZoom,
-    required this.onOrbitCorner,
+    this.onOrbitCorner,
     required this.onToggleZoom,
   });
 
   final double top;
   final int cameraZoom;
-  final VoidCallback onOrbitCorner;
+  final VoidCallback? onOrbitCorner;
   final VoidCallback onToggleZoom;
 
   @override

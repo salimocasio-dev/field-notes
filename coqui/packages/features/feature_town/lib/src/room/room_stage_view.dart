@@ -133,7 +133,10 @@ class RoomStageLive {
     required this.npcDrawn,
     required this.hiddenDoorwayIds,
     required this.guidedDoorwayId,
+    this.excludedTouchAreaIds = _emptySet,
   });
+
+  static Set<String> _emptySet() => const <String>{};
 
   final StoryFrame Function() frame;
   final List<int> Function() cam;
@@ -144,6 +147,7 @@ class RoomStageLive {
   final TownDrawnFigure? Function(String npcId) npcDrawn;
   final Set<String> Function() hiddenDoorwayIds;
   final String? Function() guidedDoorwayId;
+  final Set<String> Function() excludedTouchAreaIds;
 }
 
 /// What a tap on the stage does.
@@ -151,12 +155,14 @@ class RoomStageLive {
 class RoomStageTaps {
   const RoomStageTaps({
     required this.onTapPixel,
+    this.onPointerDownPixel,
     required this.onNpcTapDown,
     required this.takeNpcTapDown,
     required this.onRoomTap,
   });
 
   final void Function(int dx, int dy) onTapPixel;
+  final void Function(int dx, int dy)? onPointerDownPixel;
 
   /// Remembers where on a person the finger went down.
   final ValueChanged<Offset> onNpcTapDown;
@@ -192,20 +198,6 @@ class RoomStageView extends StatelessWidget {
   Widget build(BuildContext context) {
     final RoomStageScene(:snapshot, :pack, :bundle, :locale, :topNeed) = scene;
     final RoomStageGeometry(:displayW, :displayH) = geometry;
-    final frame = picture.frame;
-    final signPlacements = placeRoomSigns(
-      visibleSigns: visibleRoomSigns(
-        bundle: bundle,
-        cam: picture.cam,
-        frameW: frame.w,
-        frameH: frame.h,
-      ),
-      anchors: bundle.layout.signAnchors,
-      signs: pack.signs,
-      topHudClearPicY: geometry.topHudClearPicY,
-      frameH: frame.h,
-    );
-
     final building = pack.layout.buildingById(snapshot.currentBuildingId);
     final buildingLabel = building != null
         ? TownRoomTopBar.buildingLabel(building, pack)
@@ -217,6 +209,7 @@ class RoomStageView extends StatelessWidget {
       if (topNeed != null) TownWording.needVisualSemantic(topNeed),
     ].join('. ');
 
+    final frame = picture.frame;
     return Semantics(
       container: true,
       label: statusSemantic,
@@ -228,14 +221,33 @@ class RoomStageView extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              TownSignOverlay(
-                key: TownRoomKeys.signOverlayKey,
-                sceneWidth: frame.w,
-                sceneHeight: frame.h,
-                signs: signPlacements,
-                textDirection: pack.language.uiTextDirection,
-                script: pack.language.script,
-                locale: locale,
+              AnimatedBuilder(
+                animation: picture.repaint,
+                builder: (context, child) {
+                  final liveFrame = live.frame();
+                  final signPlacements = placeRoomSigns(
+                    visibleSigns: visibleRoomSigns(
+                      bundle: bundle,
+                      cam: live.cam(),
+                      frameW: liveFrame.w,
+                      frameH: liveFrame.h,
+                    ),
+                    anchors: bundle.layout.signAnchors,
+                    signs: pack.signs,
+                    topHudClearPicY: geometry.topHudClearPicY,
+                    frameH: liveFrame.h,
+                  );
+                  return TownSignOverlay(
+                    key: TownRoomKeys.signOverlayKey,
+                    sceneWidth: liveFrame.w,
+                    sceneHeight: liveFrame.h,
+                    signs: signPlacements,
+                    textDirection: pack.language.uiTextDirection,
+                    script: pack.language.script,
+                    locale: locale,
+                    child: child!,
+                  );
+                },
                 child: SizedBox(
                   key: TownRoomKeys.stagePixelViewKey,
                   width: displayW,
@@ -245,16 +257,34 @@ class RoomStageView extends StatelessWidget {
                     duration: (picture.reduceMotion || !bundle.is3dRoom)
                         ? Duration.zero
                         : TownMotion.cornerSwitchFade,
-                    child: FittedBox(
-                      fit: BoxFit.fill,
-                      child: PixelView(
-                        pixels: picture.pixels,
-                        width: frame.w,
-                        height: frame.h,
-                        repaint: picture.repaint,
-                        onTapPixel: taps.onTapPixel,
-                        semanticLabel: TownWording.roomSceneSemantic(
-                          buildingLabel,
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: taps.onPointerDownPixel == null
+                          ? null
+                          : (event) {
+                              final dx =
+                                  (event.localPosition.dx * frame.w / displayW)
+                                      .floor()
+                                      .clamp(0, math.max(0, frame.w - 1))
+                                      .toInt();
+                              final dy =
+                                  (event.localPosition.dy * frame.h / displayH)
+                                      .floor()
+                                      .clamp(0, math.max(0, frame.h - 1))
+                                      .toInt();
+                              taps.onPointerDownPixel!(dx, dy);
+                            },
+                      child: FittedBox(
+                        fit: BoxFit.fill,
+                        child: PixelView(
+                          pixels: picture.pixels,
+                          width: frame.w,
+                          height: frame.h,
+                          repaint: picture.repaint,
+                          onTapPixel: taps.onTapPixel,
+                          semanticLabel: TownWording.roomSceneSemantic(
+                            buildingLabel,
+                          ),
                         ),
                       ),
                     ),
@@ -348,6 +378,7 @@ class RoomStageView extends StatelessWidget {
                 py,
                 corner: live.corner(),
                 block: scene.snapshot.timeBlock,
+                excludedTouchAreaIds: live.excludedTouchAreaIds(),
               ) !=
               null) {
         final cam = live.cam();
