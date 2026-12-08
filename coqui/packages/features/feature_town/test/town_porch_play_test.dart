@@ -500,7 +500,13 @@ void main() {
         for (var i = 0; i < 4; i++) {
           await tester.pump(const Duration(milliseconds: 600));
         }
-        expect(state.companionPokeText, '¡Oye! Por aquí.');
+        final catchAlert = esPack.dialogueRules.singleWhere(
+          (r) =>
+              r.criteria['event'] == 'quest' &&
+              r.criteria['room'] == 'family_house_front' &&
+              r.criteria['beat'] == 'mama_catches_alert',
+        );
+        expect(state.companionPokeText, catchAlert.template);
         expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
 
         // 2. The screen offers no way to drink it: no drink pill, and a tap
