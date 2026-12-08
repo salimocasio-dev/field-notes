@@ -214,6 +214,9 @@ class TestApp {
   /// The dictionary passed to [AppPlatform.dictionary]. Null by default (tests and fakes carry none).
   WordDictionary? dictionary;
 
+  /// The opener passed to [AppPlatform.openExternalUrl]. Null by default.
+  ExternalUrlOpener? openExternalUrl;
+
   /// The stored progress for the active language, read back (falling back to
   /// the legacy key when no per-language record has been written yet).
   String? get stored {
@@ -346,6 +349,7 @@ class TestApp {
     webPages: webPages,
     phoneVoice: phoneVoice,
     dictionary: dictionary,
+    openExternalUrl: openExternalUrl,
   );
 
   /// Opens the app at [location] with the stored progress [stored] (a seed's text, or nothing) and optional extra

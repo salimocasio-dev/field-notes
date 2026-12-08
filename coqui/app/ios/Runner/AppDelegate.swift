@@ -90,9 +90,38 @@ final class PhoneVoiceChannel: NSObject, AVSpeechSynthesizerDelegate {
   }
 }
 
+/// Opens an http or https link outside Coquí, in the phone's browser, behind the method channel `coqui/external_url`.
+/// The protocol is owned by coqui_platform's channel_external_url_opener.dart: `openUrl` with `{"url": String}`,
+/// answered with a bool. Anything that is not http or https with a host answers false.
+final class ExternalUrlChannel: NSObject {
+  private let channel: FlutterMethodChannel
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "coqui/external_url", binaryMessenger: messenger)
+    super.init()
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "openUrl" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let args = call.arguments as? [String: Any],
+        let text = args["url"] as? String,
+        let url = URL(string: text),
+        let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+        let host = url.host, !host.isEmpty
+      else {
+        result(false)
+        return
+      }
+      UIApplication.shared.open(url, options: [:]) { ok in result(ok) }
+    }
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var phoneVoice: PhoneVoiceChannel?
+  private var externalUrl: ExternalUrlChannel?
 
   override func application(
     _ application: UIApplication,
@@ -105,6 +134,9 @@ final class PhoneVoiceChannel: NSObject, AVSpeechSynthesizerDelegate {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CoquiPhoneVoice") {
       phoneVoice = PhoneVoiceChannel(messenger: registrar.messenger())
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "CoquiExternalUrl") {
+      externalUrl = ExternalUrlChannel(messenger: registrar.messenger())
     }
   }
 }
