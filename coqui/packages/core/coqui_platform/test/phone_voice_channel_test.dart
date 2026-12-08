@@ -247,4 +247,52 @@ void main() {
       await p.stop();
     });
   });
+
+  group('loading', () {
+    test(
+      'an empty list is asked for once; voicesChanged loads again',
+      () async {
+        final (_, p) = await make();
+        for (var i = 0; i < 10; i++) {
+          expect(p.canSpeak('es-US'), isFalse);
+          await _tick();
+        }
+        expect(calls('voices'), hasLength(1));
+        voices = [_v('mex', 'es-MX', true)];
+        await native('voicesChanged', null);
+        await _tick();
+        expect(calls('voices'), hasLength(2));
+        expect(p.canSpeak('es-US'), isTrue);
+      },
+    );
+
+    test('a reload with the same list does not call listeners', () async {
+      voices = [_v('mex', 'es-MX', true)];
+      final s = ChannelSynthesizer(_channel);
+      var calledCount = 0;
+      s.onVoicesChanged(() => calledCount++);
+      await _tick();
+      await _tick();
+      expect(calledCount, 1);
+      await native('voicesChanged', null);
+      await _tick();
+      expect(calls('voices'), hasLength(2));
+      expect(calledCount, 1);
+      voices = [_v('mex', 'es-MX', true), _v('spain', 'es-ES', true)];
+      await native('voicesChanged', null);
+      await _tick();
+      expect(calledCount, 2);
+    });
+
+    test('a failed load is retried by the next voices() call', () async {
+      mock(voicesThrow: true);
+      final s = ChannelSynthesizer(_channel);
+      await _tick();
+      await _tick();
+      expect(calls('voices'), hasLength(1));
+      expect(s.voices(), isEmpty);
+      await _tick();
+      expect(calls('voices'), hasLength(2));
+    });
+  });
 }

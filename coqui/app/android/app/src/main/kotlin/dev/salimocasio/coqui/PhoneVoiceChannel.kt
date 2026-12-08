@@ -21,12 +21,16 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
 
     @Volatile
     private var ready = false
+
+    @Volatile
+    private var disposed = false
     private var tts: TextToSpeech? = null
 
     init {
         channel.setMethodCallHandler { call, result -> handle(call, result) }
         try {
             tts = TextToSpeech(context.applicationContext) { status ->
+                if (disposed) return@TextToSpeech
                 if (status == TextToSpeech.SUCCESS) {
                     ready = true
                     send("voicesChanged", null)
@@ -50,7 +54,9 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
     }
 
     private fun send(method: String, args: Any?) {
+        if (disposed) return
         main.post {
+            if (disposed) return@post
             try {
                 channel.invokeMethod(method, args)
             } catch (e: Exception) {
@@ -154,6 +160,7 @@ class PhoneVoiceChannel(context: Context, messenger: BinaryMessenger) {
     }
 
     fun dispose() {
+        disposed = true
         try {
             channel.setMethodCallHandler(null)
             tts?.stop()

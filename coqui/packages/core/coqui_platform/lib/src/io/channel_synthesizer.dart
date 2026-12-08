@@ -42,9 +42,20 @@ class ChannelSynthesizer implements Synthesizer {
       {};
   List<SynthesisVoice> _voices = const [];
   bool _attached = false;
+  bool _loaded = false;
   bool _loading = false;
   bool _loadAgain = false;
   int _nextId = 0;
+
+  static bool _same(List<SynthesisVoice> a, List<SynthesisVoice> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i] as ChannelVoice;
+      final y = b[i] as ChannelVoice;
+      if (x.id != y.id || x.lang != y.lang || x.local != y.local) return false;
+    }
+    return true;
+  }
 
   void _attach() {
     if (_attached) return;
@@ -95,11 +106,15 @@ class ChannelSynthesizer implements Synthesizer {
             list.add(ChannelVoice(id: id, lang: lang, local: local));
           }
         }
+        _loaded = true;
+        final changed = !_same(_voices, list);
         _voices = List.unmodifiable(list);
-        for (final f in List.of(_listeners)) {
-          try {
-            f();
-          } catch (_) {}
+        if (changed) {
+          for (final f in List.of(_listeners)) {
+            try {
+              f();
+            } catch (_) {}
+          }
         }
       }
     } catch (_) {
@@ -116,8 +131,8 @@ class ChannelSynthesizer implements Synthesizer {
   @override
   List<SynthesisVoice> voices() {
     _attach();
-    // A load in flight already answers this ask; a listener asking from inside it must not start another.
-    if (_voices.isEmpty && !_loading) _requestLoad();
+    // One good load answers every later ask, also an empty one; only `voicesChanged` loads again.
+    if (!_loaded && !_loading) _requestLoad();
     return _voices;
   }
 
