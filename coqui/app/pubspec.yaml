@@ -46,3 +46,5 @@ flutter:
     - assets/shell/names.json
     - assets/previa/
     - assets/previa/cuentos/
+    # The offline Spanish dictionary (lib/src/dictionary.dart), made by coqui/tool/make_dictionary.py: never edited by hand. NOTICE.md beside it holds its licence and credits.
+    - assets/dictionary/
