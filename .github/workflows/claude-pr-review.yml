@@ -1,7 +1,12 @@
+# Runs on `pull_request_target`, so GitHub always uses main's copy of this file and of the review
+# script, whatever a branch changes. The job reads its API key from the `ai-review` environment,
+# which only `main` may use, so a workflow on a branch cannot read the key.
+# Safe only because the pull request's code is never checked out, installed or run: the trusted base
+# commit is checked out, and the head is fetched as data for `git diff`. Keep it that way.
 name: Claude API Independent PR Review
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
@@ -28,6 +33,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft)
     runs-on: ubuntu-latest
+    environment: ai-review
     steps:
       - name: Checkout trusted base commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -36,7 +42,7 @@ jobs:
           fetch-depth: 0
 
       - name: Fetch PR head without checking it out
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request_target'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: git fetch --no-tags --force origin "pull/${PR_NUMBER}/head:pr_head"
