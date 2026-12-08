@@ -938,9 +938,8 @@ void main() {
         expect(state.activeRoomCorner, TownRoomCorner.se);
 
         // Toggling zoom switches cleanly between 2 (Close Play Follow) and 1 (Overview) and back.
-        expect(find.byKey(TownRoomKeys.cameraZoomButtonKey), findsOneWidget);
-        expect(find.byKey(TownRoomKeys.cameraOrbitButtonKey), findsOneWidget);
-        await tester.tap(find.byKey(TownRoomKeys.cameraZoomButtonKey));
+        expectNoRemovedHud();
+        state.toggleCameraZoom();
         await tester.pump();
         expect(state.cameraZoom, 1);
         expect(state.currentFrame, const StoryFrame(780, 666, 1));
@@ -977,7 +976,7 @@ void main() {
         }
 
         // Toggle back to Play (2) and verify hit-testing in Play across all 4 corners.
-        await tester.tap(find.byKey(TownRoomKeys.cameraZoomButtonKey));
+        state.toggleCameraZoom();
         await tester.pump();
         expect(state.cameraZoom, 2);
         expect(state.currentFrame, const StoryFrame(780, 1062, 1));
@@ -1018,7 +1017,7 @@ void main() {
           TownRoomCorner.ne,
           TownRoomCorner.se,
         ]) {
-          await tester.tap(find.byKey(TownRoomKeys.cameraOrbitButtonKey));
+          state.cycleRoomCorner();
           await tester.pump();
           expect(state.activeRoomCorner, expected);
           await tester.pump(const Duration(milliseconds: 300));

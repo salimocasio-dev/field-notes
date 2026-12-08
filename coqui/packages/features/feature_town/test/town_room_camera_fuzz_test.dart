@@ -401,7 +401,7 @@ void main() {
         'pump=$pumps idlePans=$idlePans cornerTurns=$cornerTurns',
       );
 
-      await tester.tap(find.byKey(TownRoomKeys.cameraZoomButtonKey));
+      state.toggleCameraZoom();
       await tester.pump();
       expect(state.cameraZoom, 1);
       for (final corner in TownRoomCorner.values) {

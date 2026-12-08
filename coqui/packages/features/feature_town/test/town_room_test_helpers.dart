@@ -14,6 +14,24 @@ import 'package:material_ui/material_ui.dart';
 const int kTown3dBakeCiCeilingMs = 1500;
 const int kTown3dBakeStrictBudgetMs = 500;
 
+/// Keys of the HUD pieces the minimal room HUD took away.
+const List<String> removedHudKeyNames = [
+  'town_room_camera_orbit_button',
+  'town_room_camera_zoom_button',
+  'town_room_active_quest_pill',
+  'town_room_quest_done_toast',
+  'town_room_quiet_toggle',
+  'town_room_held_put_down_action',
+];
+
+/// Nothing of the removed HUD is on screen: no camera buttons, quest pill,
+/// quest toast, HUD quiet toggle or put-down pill.
+void expectNoRemovedHud() {
+  for (final name in removedHudKeyNames) {
+    expect(find.byKey(ValueKey<String>(name)), findsNothing, reason: name);
+  }
+}
+
 bool isStrictTown3dBakeBudgetEnabled() =>
     const bool.fromEnvironment('COQUI_STRICT_BAKE_BUDGET') ||
     Platform.environment['COQUI_STRICT_BAKE_BUDGET'] == '1' ||
@@ -102,6 +120,7 @@ Services makeRoomServices({
   FakeProgressStore? progress,
   FakeKeyValueStore? townStore,
   bool reduceMotion = false,
+  void Function(bool inRoom)? onTownRoomModeChanged,
 }) {
   final base = fakeServices(
     clips: clips,
@@ -130,6 +149,7 @@ Services makeRoomServices({
     availableCourses: base.availableCourses,
     townEngine: engine,
     townPack: pack ?? FakeTownPack(),
+    onTownRoomModeChanged: onTownRoomModeChanged,
   );
 }
 

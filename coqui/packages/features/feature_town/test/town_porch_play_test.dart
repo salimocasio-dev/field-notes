@@ -296,8 +296,8 @@ void main() {
           'at_window',
         );
 
-        // Open TownQuestSheet from the quest pill while Abuela is in the window.
-        await tester.tap(find.byKey(TownRoomKeys.activeQuestPillKey));
+        // Open TownQuestSheet from the goal ring while Abuela is in the window.
+        await tester.tap(find.byKey(TownRoomKeys.goalRingKey));
         await tester.pumpAndSettle();
         expect(find.byKey(TownQuestKeys.questSheetKey), findsOneWidget);
 
@@ -358,9 +358,11 @@ void main() {
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
         await tester.pump();
         expect(host.heldId, PorchRoomScript.waterGlassId);
-        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsOneWidget);
-
-        await tester.tap(find.byKey(TownRoomKeys.heldDrinkActionKey));
+        // No held-drink pill on the HUD any more; the hand badge comes later,
+        // so the drink goes through the room script.
+        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsNothing);
+        expect(state.roomHost!.script.heldItem?.canDrink, isTrue);
+        state.parts.bridge.actInRoom((h) => h.drinkHeld(), sparkle: true);
         await tester.pump();
         expect(host.script.save()['kidDrank'], isTrue);
         await tapScenePixel(tester, 0, 0, area: 'porch_side_table');
@@ -474,10 +476,11 @@ void main() {
         expect(state.companionPokeText, '¡Oye! Por aquí.');
         expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
 
-        // 2. The screen offers no way to drink it: no drink pill, only
-        // put-down, and a tap on the kid does nothing.
+        // 2. The screen offers no way to drink it: no drink pill, and a tap
+        // on the kid does nothing.
         expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsNothing);
-        expect(find.byKey(TownRoomKeys.heldPutDownActionKey), findsOneWidget);
+        expect(state.roomHost!.script.heldItem?.canDrink, isFalse);
+        expectNoRemovedHud();
         final clearPorch = state.currentVisualBundle!.projectFloorPoint(
           108,
           260,
@@ -611,7 +614,7 @@ void main() {
         await tester.pump();
 
         // Check QuestSheet displays completed checkmarks & strikethroughs cleanly.
-        await tester.tap(find.byKey(TownRoomKeys.activeQuestPillKey));
+        await tester.tap(find.byKey(TownRoomKeys.goalRingKey));
         await tester.pumpAndSettle();
         expect(
           find.byKey(
@@ -694,8 +697,9 @@ void main() {
         await tester.pump();
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
         await tester.pump();
-        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsOneWidget);
-        await tester.tap(find.byKey(TownRoomKeys.heldDrinkActionKey));
+        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsNothing);
+        expect(state.roomHost!.script.heldItem?.canDrink, isTrue);
+        state.parts.bridge.actInRoom((h) => h.drinkHeld(), sparkle: true);
         await tester.pump();
         expect(
           host.script.playerCosmetics,

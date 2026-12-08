@@ -1,13 +1,12 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Minimal translucent floating top HUD over the full-bleed room scene.
+/// The top row of the room HUD: the Map button at the start, and at the end
+/// either [goalRing] (a scripted room) or the needs and the items gear.
 class TownRoomHudOverlay extends StatelessWidget {
   const TownRoomHudOverlay({
     super.key,
@@ -19,9 +18,12 @@ class TownRoomHudOverlay extends StatelessWidget {
     this.actionableNeeds = const [],
     this.selectedNeed,
     this.onTapNeedBadge,
-    this.showActiveQuietToggle = false,
-    this.onToggleQuietMode,
+    this.goalRing,
+    this.scripted = false,
   });
+
+  /// The most need badges the row shows.
+  static const int maxNeedBadges = 2;
 
   final TownSnapshot snapshot;
   final bool isHome;
@@ -31,8 +33,12 @@ class TownRoomHudOverlay extends StatelessWidget {
   final List<({NeedArea area, NeedSeverity severity})> actionableNeeds;
   final NeedArea? selectedNeed;
   final ValueChanged<NeedArea>? onTapNeedBadge;
-  final bool showActiveQuietToggle;
-  final VoidCallback? onToggleQuietMode;
+
+  /// The goal ring button of a scripted room, or null when nothing is open.
+  final Widget? goalRing;
+
+  /// Whether the room is scripted: it then shows only [goalRing] at the end.
+  final bool scripted;
 
   static String buildingLabel(TownBuilding b, TownPack pack) {
     final signKey = 'sign_${b.id}';
@@ -47,73 +53,62 @@ class TownRoomHudOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The gear has a job in a shop, and at home once something is owned.
     final showItemsToggle = !isHome || snapshot.ownedHomeItems.isNotEmpty;
-    final showQuietHudToggle =
-        showActiveQuietToggle && onToggleQuietMode != null;
+    final needs = actionableNeeds.take(maxNeedBadges).toList();
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         if (onOpenMap != null)
-          TownHudIconButton(
-            buttonKey: TownRoomKeys.mapButtonKey,
+          TownRoomRoundButton(
+            key: TownRoomKeys.mapButtonKey,
             icon: NocheIcons.map,
             semanticLabel: TownWording.townMapButton,
-            onPressed: onOpenMap!,
+            onPressed: onOpenMap,
           )
         else
-          const SizedBox.shrink(),
+          const SizedBox(height: NocheSize.touch),
         const SizedBox(width: 8),
         Flexible(
           child: Align(
             alignment: AlignmentDirectional.centerEnd,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerEnd,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < actionableNeeds.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 4),
-                    TownNeedBadge.forKind(
-                      key: TownRoomKeys.needBadgeKey(actionableNeeds[i].area),
-                      kind: actionableNeeds[i].area.uiNeedKind,
-                      level: actionableNeeds[i].severity.uiNeedLevel,
-                      selected: selectedNeed == actionableNeeds[i].area,
-                      semanticLabel: TownWording.needVisualSemantic(
-                        actionableNeeds[i].area,
-                      ),
-                      onPressed: onTapNeedBadge != null
-                          ? () => onTapNeedBadge!(actionableNeeds[i].area)
-                          : null,
+            child: scripted
+                ? (goalRing ?? const SizedBox.shrink())
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < needs.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 4),
+                          TownNeedBadge.forKind(
+                            key: TownRoomKeys.needBadgeKey(needs[i].area),
+                            kind: needs[i].area.uiNeedKind,
+                            level: needs[i].severity.uiNeedLevel,
+                            selected: selectedNeed == needs[i].area,
+                            semanticLabel: TownWording.needVisualSemantic(
+                              needs[i].area,
+                            ),
+                            onPressed: onTapNeedBadge != null
+                                ? () => onTapNeedBadge!(needs[i].area)
+                                : null,
+                          ),
+                        ],
+                        if (showItemsToggle) ...[
+                          if (needs.isNotEmpty) const SizedBox(width: 4),
+                          TownRoomRoundButton(
+                            key: TownRoomKeys.itemsDrawerToggleKey,
+                            icon: TownIcons.gear,
+                            semanticLabel: isHome
+                                ? TownWording.homeItemsButton
+                                : TownWording.shopItemsButton,
+                            onPressed: onToggleItemsDrawer,
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                  if (showQuietHudToggle) ...[
-                    if (actionableNeeds.isNotEmpty) const SizedBox(width: 4),
-                    TownHudIconButton(
-                      buttonKey: TownRoomKeys.quietToggleKey,
-                      icon: NocheIcons.headphones,
-                      semanticLabel: TownWording.quietModeOnSemantic,
-                      active: true,
-                      toggled: true,
-                      onPressed: onToggleQuietMode!,
-                    ),
-                  ],
-                  if (showItemsToggle) ...[
-                    if (actionableNeeds.isNotEmpty || showQuietHudToggle)
-                      const SizedBox(width: 4),
-                    TownHudIconButton(
-                      buttonKey: TownRoomKeys.itemsDrawerToggleKey,
-                      icon: TownIcons.gear,
-                      semanticLabel: isHome
-                          ? TownWording.homeItemsButton
-                          : TownWording.shopItemsButton,
-                      active: itemsDrawerOpen,
-                      onPressed: onToggleItemsDrawer,
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                  ),
           ),
         ),
       ],
@@ -358,274 +353,4 @@ class TownHudIconButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Compact floating Noche camera controls for 3D rooms (corner orbit + 1×/2× zoom).
-class Town3dCameraControls extends StatelessWidget {
-  const Town3dCameraControls({
-    super.key,
-    required this.cameraZoom,
-    this.onOrbitCorner,
-    required this.onToggleZoom,
-  });
-
-  final int cameraZoom;
-  final VoidCallback? onOrbitCorner;
-  final VoidCallback onToggleZoom;
-
-  @override
-  Widget build(BuildContext context) {
-    final isZoomed = cameraZoom > 1;
-    final zoomBg = isZoomed
-        ? NocheColors.chip.withValues(alpha: 0.94)
-        : NocheColors.panel.withValues(alpha: 0.88);
-    final zoomBorder = isZoomed ? NocheColors.next : NocheColors.line;
-    final zoomFg = isZoomed ? NocheColors.next : NocheColors.text;
-    final orbitCorner = onOrbitCorner;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (orbitCorner != null) ...[
-          Semantics(
-            button: true,
-            label: TownWording.cameraOrbitSemantic,
-            excludeSemantics: true,
-            onTap: orbitCorner,
-            child: GestureDetector(
-              key: TownRoomKeys.cameraOrbitButtonKey,
-              behavior: HitTestBehavior.opaque,
-              onTap: orbitCorner,
-              child: Container(
-                height: 32,
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: NocheColors.panel.withValues(alpha: 0.88),
-                  borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                  border: Border.all(color: NocheColors.line, width: 1),
-                ),
-                alignment: AlignmentDirectional.center,
-                child: const NocheIcon(
-                  NocheIcons.replay,
-                  size: 16,
-                  color: NocheColors.text,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-        ],
-        Semantics(
-          button: true,
-          toggled: isZoomed,
-          label: isZoomed
-              ? TownWording.cameraZoomOutSemantic
-              : TownWording.cameraZoomInSemantic,
-          excludeSemantics: true,
-          onTap: onToggleZoom,
-          child: GestureDetector(
-            key: TownRoomKeys.cameraZoomButtonKey,
-            behavior: HitTestBehavior.opaque,
-            onTap: onToggleZoom,
-            child: Container(
-              height: 32,
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: zoomBg,
-                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                border: Border.all(color: zoomBorder, width: 1),
-              ),
-              alignment: AlignmentDirectional.center,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  NocheIcon(NocheIcons.search, size: 14, color: zoomFg),
-                  const SizedBox(width: 4),
-                  Text(
-                    TownWording.cameraZoomLabel(cameraZoom),
-                    style: NocheType.labelStrong.copyWith(color: zoomFg),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The one open quest, always on screen in a scripted room: its sentence and
-/// how many of its steps are met. A tap opens the quest sheet.
-class TownActiveQuestPill extends StatelessWidget {
-  const TownActiveQuestPill({
-    super.key,
-    required this.card,
-    required this.pack,
-    required this.onPressed,
-  });
-
-  /// A card [primaryOf] chose.
-  final QuestCard card;
-  final TownPack pack;
-  final VoidCallback onPressed;
-
-  /// The first open quest that is no prank, else the first open one. A quest
-  /// without a sentence in [pack] cannot be shown, so it is passed over.
-  static QuestCard? primaryOf(List<QuestCard> cards, TownPack pack) {
-    final open = [
-      for (final c in cards)
-        if (!c.isDone && (pack.signs[c.labelKey]?.trim() ?? '').isNotEmpty) c,
-    ];
-    for (final c in open) {
-      if (!c.isCheeky) return c;
-    }
-    return open.isEmpty ? null : open.first;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final label = TownWording.questPillLabel(
-      pack.signs[card.labelKey]!.trim(),
-      card.stepsDone,
-      card.stepsTotal,
-    );
-    return Semantics(
-      button: true,
-      label: TownWording.questPillSemantic(label),
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: GestureDetector(
-        key: TownRoomKeys.activeQuestPillKey,
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: _TownQuestPlate(
-          icon: NocheIcons.clipboard,
-          color: NocheColors.next,
-          label: label,
-          pack: pack,
-        ),
-      ),
-    );
-  }
-}
-
-/// A short, non-interactive "quest done" plate: a check and the sentence.
-class TownQuestDoneToast extends StatelessWidget {
-  const TownQuestDoneToast({
-    super.key,
-    required this.sentence,
-    required this.pack,
-    required this.reduceMotion,
-  });
-
-  final String sentence;
-  final TownPack pack;
-  final bool reduceMotion;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: Semantics(
-      liveRegion: true,
-      label: TownWording.questCardDoneSemantic(sentence),
-      excludeSemantics: true,
-      child: TweenAnimationBuilder<double>(
-        key: TownRoomKeys.questDoneToastKey,
-        tween: Tween<double>(begin: reduceMotion ? 1.0 : 0.0, end: 1.0),
-        duration: reduceMotion ? Duration.zero : TownMotion.questToastFade,
-        builder: (context, opacity, child) =>
-            Opacity(opacity: opacity, child: child),
-        child: _TownQuestPlate(
-          icon: NocheIcons.check,
-          color: NocheColors.right,
-          label: sentence,
-          pack: pack,
-        ),
-      ),
-    ),
-  );
-}
-
-class _TownQuestPlate extends StatelessWidget {
-  const _TownQuestPlate({
-    required this.icon,
-    required this.color,
-    required this.label,
-    required this.pack,
-  });
-
-  final NocheIconData icon;
-  final Color color;
-  final String label;
-  final TownPack pack;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 44),
-    padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(
-      color: NocheColors.panel.withValues(alpha: 0.92),
-      borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-      border: Border.all(color: color, width: 1),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        NocheIcon(icon, size: 14, color: color),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textDirection: pack.language.uiTextDirection,
-            locale: Locale(pack.language.code),
-            style: NocheType.forScript(
-              NocheType.label,
-              pack.language.script,
-            ).copyWith(color: NocheColors.text),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-/// What the kid can do with the thing in their hand: drink it when it can be
-/// drunk, and always put it down.
-class TownHeldActionPills extends StatelessWidget {
-  const TownHeldActionPills({
-    super.key,
-    required this.pack,
-    required this.canDrink,
-    required this.onDrink,
-    required this.onPutDown,
-  });
-
-  final TownPack pack;
-  final bool canDrink;
-  final VoidCallback onDrink;
-  final VoidCallback onPutDown;
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.end,
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      if (canDrink)
-        NochePill.outline(
-          key: TownRoomKeys.heldDrinkActionKey,
-          label: pack.signs['town_held_drink'] ?? TownWording.drinkActionButton,
-          semanticLabel: TownWording.drinkActionSemantic,
-          onPressed: onDrink,
-        ),
-      NochePill.outline(
-        key: TownRoomKeys.heldPutDownActionKey,
-        label:
-            pack.signs['town_held_put_down'] ?? TownWording.putDownActionButton,
-        semanticLabel: TownWording.putDownActionSemantic,
-        onPressed: onPutDown,
-      ),
-    ],
-  );
 }

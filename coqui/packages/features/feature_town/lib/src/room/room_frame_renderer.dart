@@ -63,6 +63,9 @@ final class RoomFrameRenderer {
   /// Where the people of the room can be tapped, in picture px.
   Map<String, TownPicRect> npcHitRects = const {};
 
+  /// Where the kid is drawn in a 3D room, in picture px.
+  TownPicRect? playerHitRect;
+
   /// The people as drawn last frame.
   final Map<String, TownDrawnFigure> npcDrawn = {};
 
@@ -212,7 +215,9 @@ final class RoomFrameRenderer {
 
     final roomScript = session.roomHost?.script;
     npcDrawn.clear();
+    playerHitRect = null;
     npcHitRects = bundle.renderFrame(
+      playerRectOut: (r) => playerHitRect = r,
       npcDrawnOut: npcDrawn,
       engine: engine,
       display: displayPixels,

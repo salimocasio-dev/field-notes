@@ -122,19 +122,17 @@ final class RoomScriptBridge {
     );
   }
 
-  /// A finished quest: two rising notes, and its sentence for a moment. The
-  /// screen redraws after the script call that reported it.
+  /// A finished quest: two rising notes, and the goal ring flashes for it for
+  /// a moment. The screen redraws after the script call that reported it.
   void _showQuestDone(QuestCard card) {
     host.services.clips
       ..tone(523.25, dur: 0.09, wave: 'sine', vol: 0.04)
       ..tone(659.25, at: 0.1, dur: 0.12, wave: 'sine', vol: 0.04);
-    final sentence = host.services.townPack?.signs[card.labelKey]?.trim();
-    if (sentence == null || sentence.isEmpty) return;
-    session.questToastText = sentence;
+    session.questJustDone = card;
     _questToastTimer?.cancel();
     _questToastTimer = Timer(TownMotion.questToastDisplay, () {
       if (!host.mounted) return;
-      host.update(() => session.questToastText = null);
+      host.update(() => session.questJustDone = null);
     });
   }
 
