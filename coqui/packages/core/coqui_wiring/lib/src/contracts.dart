@@ -205,6 +205,8 @@ class Services {
     required this.entitlements,
     this.progressStores,
     this.availableCourses = const [],
+    this.progressBackup,
+    this.backupFileSaver,
     this.filePicker,
     this.bookFiles,
     this.scannedPages,
@@ -235,6 +237,13 @@ class Services {
   final Entitlements entitlements;
   final ProgressStoreCollection? progressStores;
   final List<CourseCatalog> availableCourses;
+
+  /// Creates and restores progress backups and erases progress. Null when the
+  /// shell provides no backup service.
+  final ProgressBackup? progressBackup;
+
+  /// Saves a backup file on the platform. Null when the shell provides no saver.
+  final BackupFileSaver? backupFileSaver;
 
   /// The platform's file picker for importing a book into the library. Null when the
   /// shell provides none; a feature then hides or disables its import.
