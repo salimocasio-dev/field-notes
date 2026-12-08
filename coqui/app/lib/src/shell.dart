@@ -15,8 +15,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// Stable shell-owned keys for mounted tabs, route screens, and shell chrome.
 abstract final class ShellKeys {
-  /// Mounted tab wrapper for [tabId] (inside `Offstage` and the tab's own
-  /// `KeyedSubtree`, so `find.byKey(ShellKeys.tab(id))` matches the visible
+  /// Mounted tab wrapper for [tabId] (inside the `NocheFollowDeck` slot, so
+  /// inside its `Offstage`, and inside the tab's own `KeyedSubtree`, so `find.byKey(ShellKeys.tab(id))` matches the visible
   /// tab across language switches without affecting epoch-based state reset).
   static ValueKey<String> tab(String tabId) => ValueKey('shell-tab:$tabId');
 
@@ -37,13 +37,13 @@ abstract final class ShellKeys {
   /// `Transform.translate` wrapping the floating [NocheTabBar].
   static const ValueKey<String> tabBarMotion = ValueKey('shell-tab-bar-motion');
 
-  /// `Transform.translate` wrapping the kept-alive tab [tabId].
-  static ValueKey<String> tabMotion(String tabId) =>
-      ValueKey('shell-tab-motion:$tabId');
+  /// The `NocheFollowDeck` translation of the kept-alive tab [tabId].
+  static ValueKey<Object> tabMotion(String tabId) =>
+      NocheFollowDeck.motionKey(tabId);
 
-  /// `Opacity` wrapping the kept-alive tab [tabId].
-  static ValueKey<String> tabOpacity(String tabId) =>
-      ValueKey('shell-tab-opacity:$tabId');
+  /// The `NocheFollowDeck` opacity of the kept-alive tab [tabId].
+  static ValueKey<Object> tabOpacity(String tabId) =>
+      NocheFollowDeck.opacityKey(tabId);
 }
 
 enum _TabBarPhase { hidden, loadArrival, shown, sinking, rising }
@@ -115,7 +115,8 @@ String _slotOf(String tabId) => tabId == homeTab ? NocheTabs.map : tabId;
 ///
 /// A tab is built the first time it is shown, so that nothing a tab does at its start happens before it is opened
 /// (Hablar's open call card loads the call's voice library, as the old page's `precarga` does when Hablar shows it).
-/// The tabs that are not shown are offstage, their tickers stopped. New [services] or [modules] drop the parts' tabs
+/// The tabs that are not shown are offstage, their tickers stopped; they are kept, and followed when the tab changes, by
+/// coqui_ui's `NocheFollowDeck`. New [services] or [modules] drop the parts' tabs
 /// and screens; home stays as it is.
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -202,20 +203,10 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   late AppRoute _resolvedRoute;
   List<AppRoute> _navStack = const [];
   AppRoute? _overlayRoute;
-  late String _activeTab;
-  String? _outgoingTab;
   bool _homeMade = false;
   // whether a screen in the navigator below answers the phone's back itself
   bool _innerHandlesPop = false;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
-  NocheFollowSide _tabFollowSide = NocheFollowSide.end;
-  NocheMotionData _tabFollowMotion = NocheMotion.normal;
-
-  late final AnimationController _tabFollowController = AnimationController(
-    vsync: this,
-    value: 1.0,
-    animationBehavior: AnimationBehavior.preserve,
-  )..addStatusListener(_handleTabFollowStatus);
 
   late final AnimationController _tabBarController = AnimationController(
     vsync: this,
@@ -249,14 +240,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   NocheMotionData _loadArrivalMotion = NocheMotion.normal;
 
   bool _initialized = false;
-  bool _lastHasScreen = false;
   bool _lastShowsTabBar = true;
 
   @override
   void initState() {
     super.initState();
     _resolvedRoute = widget.nav.arrive(widget.route);
-    _activeTab = _slot;
   }
 
   // The tab shown, or the one under the screen shown.
@@ -294,7 +283,6 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final motion = _motionOf(context);
     _syncRouteLayout();
     final showsTabBar = _showsTabBar;
-    _lastHasScreen = _hasScreen;
     _lastShowsTabBar = showsTabBar;
 
     _fromGround = _toGround = isLessonRoute(_resolvedRoute)
@@ -345,41 +333,16 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     }
     _syncRouteLayout();
 
-    final oldHasScreen = _lastHasScreen;
     final oldShowsTabBar = _lastShowsTabBar;
-    final oldTab = _activeTab;
 
-    final newHasScreen = _hasScreen;
     final newShowsTabBar = _showsTabBar;
-    final newTab = _slot;
 
-    _lastHasScreen = newHasScreen;
     _lastShowsTabBar = newShowsTabBar;
 
     final motion = _motionOf(context);
     final nextGround = isLessonRoute(_resolvedRoute)
         ? NocheColors.lessonGround
         : NocheColors.ground;
-
-    if (!oldHasScreen && !newHasScreen && newTab != oldTab) {
-      final oldIdx = tabIds.indexOf(oldTab);
-      final newIdx = tabIds.indexOf(newTab);
-      _outgoingTab = oldTab;
-      _tabFollowSide = newIdx > oldIdx
-          ? NocheFollowSide.end
-          : NocheFollowSide.start;
-      _tabFollowMotion = motion;
-      _tabFollowController.duration = motion.followAfter + motion.move;
-      _tabFollowController.forward(from: 0.0);
-      _activeTab = newTab;
-    } else if (newTab != oldTab) {
-      _outgoingTab = null;
-      _tabFollowController.value = 1.0;
-      _activeTab = newTab;
-    } else if (newHasScreen && !keepsTabBehind(_resolvedRoute)) {
-      _outgoingTab = null;
-      _tabFollowController.value = 1.0;
-    }
 
     if (nextGround != _toGround) {
       _fromGround = _currentGroundColor();
@@ -417,16 +380,6 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     }
   }
 
-  void _handleTabFollowStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed &&
-        _outgoingTab != null &&
-        mounted) {
-      setState(() {
-        _outgoingTab = null;
-      });
-    }
-  }
-
   void _handleTabBarStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
     if (_tabBarPhase == _TabBarPhase.sinking) {
@@ -443,9 +396,6 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    _tabFollowController
-      ..removeStatusListener(_handleTabFollowStatus)
-      ..dispose();
     _tabBarController
       ..removeStatusListener(_handleTabBarStatus)
       ..dispose();
@@ -649,7 +599,6 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final route = _resolvedRoute;
     final navStack = _navStack;
     final overlayRoute = _overlayRoute;
-    final hasScreen = _hasScreen;
     final tab = _slot;
     final isSheet = overlayRoute is LanguagesRoute;
     final selectedTab = route is PlaceRoute && overlayRoute == null
@@ -660,12 +609,32 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final tabs = widget.tabs;
     final lessonDirection =
         widget.services?.course.language.uiTextDirection ?? tabs.direction;
-    final baseSign = _tabFollowSide == NocheFollowSide.end ? 1.0 : -1.0;
-    final sign = tabs.direction == TextDirection.rtl ? -baseSign : baseSign;
     final isSinkingTabBar = _tabBarPhase == _TabBarPhase.sinking;
     final cover = _homeSeen ? null : widget.cover;
     // home has nothing to show under a screen whose parts are not there
     final waiting = widget.services == null && !_homeSeen;
+
+    // the tabs built so far, in tab order; the current slot is always there
+    // (a placeholder while nothing of it is made: the cover shows instead)
+    final deckChildren = <String, Widget>{
+      for (final id in tabIds)
+        if (id == NocheTabs.map ? _homeMade : _tabs[id] != null)
+          id: KeyedSubtree(
+            // home's key keeps no epoch: new parts do not remount it
+            key: ValueKey(id == NocheTabs.map ? 'tab:home' : 'tab:$_epoch:$id'),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: KeyedSubtree(
+                key: ShellKeys.tab(id),
+                child: id == NocheTabs.map
+                    ? widget.home
+                    : Builder(builder: _tabs[id]!),
+              ),
+            ),
+          )
+        else if (id == tab)
+          id: const SizedBox.shrink(),
+    };
 
     final tabsLayer = AnimatedBuilder(
       animation: _loadArrivalController,
@@ -677,133 +646,19 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                   .clamp(0.0, 1.0),
         child: child,
       ),
-      child: AnimatedBuilder(
-        animation: _tabFollowController,
-        builder: (context, _) {
-          final totalUs = (_tabFollowMotion.followAfter + _tabFollowMotion.move)
-              .inMicroseconds
-              .toDouble();
-          final elapsedUs = _tabFollowController.value * totalUs;
-          final isFollowing =
-              _outgoingTab != null &&
-              _tabFollowController.value < 1.0 &&
-              !hasScreen;
-
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              for (final id in tabIds)
-                if (id == NocheTabs.map ? _homeMade : _tabs[id] != null)
-                  () {
-                    final bool isOffstage;
-                    final bool isPassive;
-                    final bool isTicking;
-                    final double dx;
-                    final double opacity;
-
-                    if (isFollowing && id == _outgoingTab) {
-                      final pressUs = _tabFollowMotion.press.inMicroseconds
-                          .toDouble();
-                      final tOut = pressUs <= 0
-                          ? 1.0
-                          : (elapsedUs / pressUs).clamp(0.0, 1.0);
-                      if (tOut < 1.0) {
-                        isOffstage = false;
-                        isPassive = true;
-                        isTicking = false;
-                        dx = 0.0;
-                        opacity = (1.0 - _tabFollowMotion.exit.transform(tOut))
-                            .clamp(0.0, 1.0);
-                      } else {
-                        isOffstage = true;
-                        isPassive = true;
-                        isTicking = false;
-                        dx = 0.0;
-                        opacity = 0.0;
-                      }
-                    } else if (id == tab) {
-                      isOffstage =
-                          waiting ||
-                          (overlayRoute != null &&
-                              !keepsTabBehind(overlayRoute));
-                      isPassive = false;
-                      isTicking = !waiting && overlayRoute == null;
-                      if (!isFollowing) {
-                        dx = 0.0;
-                        opacity = 1.0;
-                      } else {
-                        final followAfterUs = _tabFollowMotion
-                            .followAfter
-                            .inMicroseconds
-                            .toDouble();
-                        final moveUs = _tabFollowMotion.move.inMicroseconds
-                            .toDouble();
-                        final double pIn;
-                        if (elapsedUs <= followAfterUs) {
-                          pIn = 0.0;
-                        } else if (moveUs <= 0) {
-                          pIn = 1.0;
-                        } else {
-                          final rawIn = ((elapsedUs - followAfterUs) / moveUs)
-                              .clamp(0.0, 1.0);
-                          pIn = _tabFollowMotion.enter.transform(rawIn);
-                        }
-                        final effectiveDist = _tabFollowMotion.reduced
-                            ? 0.0
-                            : _tabFollowMotion.tab;
-                        dx = sign * effectiveDist * (1.0 - pIn);
-                        opacity = pIn.clamp(0.0, 1.0);
-                      }
-                    } else {
-                      isOffstage = true;
-                      isPassive = true;
-                      isTicking = false;
-                      dx = 0.0;
-                      opacity = 1.0;
-                    }
-
-                    return KeyedSubtree(
-                      // home's key keeps no epoch: new parts do not remount it
-                      key: ValueKey(
-                        id == NocheTabs.map ? 'tab:home' : 'tab:$_epoch:$id',
-                      ),
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Offstage(
-                          offstage: isOffstage,
-                          child: IgnorePointer(
-                            ignoring: isPassive,
-                            child: ExcludeSemantics(
-                              excluding: isPassive,
-                              child: ExcludeFocus(
-                                excluding: isPassive || isOffstage,
-                                child: TickerMode(
-                                  enabled: isTicking,
-                                  child: Transform.translate(
-                                    key: ShellKeys.tabMotion(id),
-                                    offset: Offset(dx, 0),
-                                    child: Opacity(
-                                      key: ShellKeys.tabOpacity(id),
-                                      opacity: opacity,
-                                      child: KeyedSubtree(
-                                        key: ShellKeys.tab(id),
-                                        child: id == NocheTabs.map
-                                            ? widget.home
-                                            : Builder(builder: _tabs[id]!),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }(),
-            ],
-          );
-        },
+      child: Directionality(
+        // the deck mirrors its slide by the ambient direction
+        textDirection: tabs.direction,
+        child: NocheFollowDeck<String>(
+          current: tab,
+          children: deckChildren,
+          distance: _motionOf(context).reduced ? 0.0 : NocheMotion.tab,
+          fit: StackFit.expand,
+          offstage:
+              waiting ||
+              (overlayRoute != null && !keepsTabBehind(overlayRoute)),
+          tickerEnabled: !waiting && overlayRoute == null,
+        ),
       ),
     );
 

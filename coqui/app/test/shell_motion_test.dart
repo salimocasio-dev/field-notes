@@ -281,6 +281,75 @@ void main() {
     }
 
     testWidgets(
+      'kept tabs stay mounted with state under an overlay and the waiting screen, via NocheFollowDeck',
+      (tester) async {
+        final course = FakeCourseCatalog();
+        await course.load();
+        final nav = ShellNavigator();
+        final router = _shellRouter();
+        addTearDown(router.dispose);
+        addTearDown(nav.dispose);
+        nav.router = router;
+
+        final initCounts = <String, int>{};
+        void count(String id) => initCounts[id] = (initCounts[id] ?? 0) + 1;
+        final modules = _stubModules(onTabInit: count);
+        final services = fakeServices(course: course, nav: nav);
+        final currentRoute = ValueNotifier<AppRoute>(const TabRoute('map'));
+        addTearDown(currentRoute.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: ValueListenableBuilder<AppRoute>(
+                valueListenable: currentRoute,
+                builder: (_, route, _) => testShell(
+                  services: services,
+                  modules: modules,
+                  nav: nav,
+                  route: route,
+                  home: _TabProbe(id: 'map', onInit: count),
+                  languages: const SizedBox(key: ValueKey('languages-sheet')),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        for (final id in const ['words', 'speak']) {
+          currentRoute.value = TabRoute(id);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+
+        expect(find.byType(NocheFollowDeck<String>), findsOneWidget);
+        for (final id in const ['map', 'words', 'speak']) {
+          expect(findShellTab(id, skipOffstage: false), findsOneWidget);
+          expect(initCounts[id], 1);
+        }
+
+        // The languages sheet over the tab: every kept tab stays mounted.
+        currentRoute.value = const LanguagesRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const ValueKey('languages-sheet')), findsOneWidget);
+        for (final id in const ['map', 'words', 'speak']) {
+          expect(findShellTab(id, skipOffstage: false), findsOneWidget);
+          expect(initCounts[id], 1);
+        }
+
+        currentRoute.value = const TabRoute('map');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        for (final id in const ['map', 'words', 'speak']) {
+          expect(findShellTab(id, skipOffstage: false), findsOneWidget);
+          expect(initCounts[id], 1);
+        }
+      },
+    );
+
+    testWidgets(
       'reduced motion cross-fades tabs in place with zero travel in followAfter + quick',
       (tester) async {
         tester.platformDispatcher.accessibilityFeaturesTestValue =
