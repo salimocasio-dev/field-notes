@@ -55,59 +55,39 @@ CefrLevel resolveLearnerLevel(
   return derived.index >= minLevel.index ? derived : minLevel;
 }
 
-/// Returns the distinct progress keys associated with [item] (`id` and, when
-/// different, `lemma`).
-List<String> itemWordKeys(TownItem item) =>
-    item.lemma == item.id ? [item.id] : [item.id, item.lemma];
+/// Returns the one saved key associated with [item].
+List<String> itemWordKeys(TownItem item) => [item.progressKey];
 
 /// Whether the learner has actively met [item] in [progress].
-bool isItemMet(ProgressStore progress, TownItem item) {
-  for (final key in itemWordKeys(item)) {
-    if (progress.isMet(key)) return true;
-  }
-  return false;
-}
+bool isItemMet(ProgressStore progress, TownItem item) =>
+    progress.isMet(item.progressKey);
 
 /// Whether [wordKey] counts as known for unlocking buildings and situations.
 bool isWordKnown(ProgressStore progress, String wordKey, {TownPack? pack}) {
-  final item = pack?.items[wordKey];
-  final keys = item == null ? [wordKey] : itemWordKeys(item);
-  final isTownStore = progress is TownProgressStore;
-  for (final k in keys) {
-    if (isTownStore) {
-      if (progress.isFullyLearned(k)) return true;
-      if (progress.isMet(k) && !progress.needsSessionRecheck(k)) {
-        final record = progress.word(k);
-        if (record == null) return true;
-        final hasSignal =
-            record.ear.bien > 0 ||
-            record.ear.presunta != null ||
-            record.ear.etapa > 0 ||
-            record.mouth.bien > 0 ||
-            (record.read != null &&
-                (record.read!.bien > 0 || record.read!.etapa > 0));
-        if (hasSignal) return true;
-      }
-      if (!progress.needsSessionRecheck(k) &&
-          progress.word(k)?.ear.presunta != null) {
-        return true;
-      }
-    } else {
-      final record = progress.word(k);
-      // PalabrasStore.heard() sets ear.etapa = 1 passively (with n = 0, bien = 0),
-      // so without isMet() we require ear.etapa >= 2 for ear stage progression.
-      if (record != null &&
-          (record.ear.bien > 0 ||
-              record.ear.presunta != null ||
-              record.ear.etapa >= 2 ||
-              record.mouth.bien > 0 ||
-              (record.read != null &&
-                  (record.read!.bien > 0 || record.read!.etapa > 0)))) {
-        return true;
-      }
-    }
+  final key = pack?.items[wordKey]?.progressKey ?? wordKey;
+  if (progress is TownProgressStore) {
+    if (progress.isFullyLearned(key)) return true;
+    if (progress.needsSessionRecheck(key)) return false;
+    final record = progress.word(key);
+    if (!progress.isMet(key)) return record?.ear.presunta != null;
+    return record == null ||
+        record.ear.bien > 0 ||
+        record.ear.presunta != null ||
+        record.ear.etapa > 0 ||
+        record.mouth.bien > 0 ||
+        (record.read != null &&
+            (record.read!.bien > 0 || record.read!.etapa > 0));
   }
-  return false;
+  final record = progress.word(key);
+  // PalabrasStore.heard() sets ear.etapa = 1 passively (with n = 0, bien = 0),
+  // so without isMet() we require ear.etapa >= 2 for ear stage progression.
+  return record != null &&
+      (record.ear.bien > 0 ||
+          record.ear.presunta != null ||
+          record.ear.etapa >= 2 ||
+          record.mouth.bien > 0 ||
+          (record.read != null &&
+              (record.read!.bien > 0 || record.read!.etapa > 0)));
 }
 
 /// Whether [item] is eligible for spoken production prompts.
@@ -117,12 +97,13 @@ bool isItemEligibleForSpeaking(
   int receptiveFirstMinPasses = 2,
 }) {
   if (!isItemMet(progress, item)) return false;
-  final k = progress.isMet(item.id) ? item.id : item.lemma;
+  final key = item.progressKey;
   if (item.speakingTier == SpeakingTier.active) {
-    return progress.openForSpeaking(k) || (progress.word(k)?.mouth.n ?? 0) > 0;
+    return progress.openForSpeaking(key) ||
+        (progress.word(key)?.mouth.n ?? 0) > 0;
   }
-  if (!progress.openForSpeaking(k)) return false;
-  final record = progress.word(k);
+  if (!progress.openForSpeaking(key)) return false;
+  final record = progress.word(key);
   if (record == null) return false;
   if (record.mouth.bien > 0) return true;
   final receptivePasses = record.ear.bien + (record.read?.bien ?? 0);

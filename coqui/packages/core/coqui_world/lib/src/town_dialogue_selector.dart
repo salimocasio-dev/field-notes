@@ -19,6 +19,7 @@ final class DialogueContext {
     this.promptKind,
     this.count,
     Set<String> dueWordIds = const {},
+    Set<String> dueProgressKeys = const {},
     this.graded,
   }) : worldFlags = worldFlags.isEmpty
            ? const {}
@@ -26,7 +27,10 @@ final class DialogueContext {
        itemTags = itemTags.isEmpty ? const {} : Set.unmodifiable(itemTags),
        dueWordIds = dueWordIds.isEmpty
            ? const {}
-           : Set.unmodifiable(dueWordIds);
+           : Set.unmodifiable(dueWordIds),
+       dueProgressKeys = dueProgressKeys.isEmpty
+           ? const {}
+           : Set.unmodifiable(dueProgressKeys);
 
   final String? event;
   final String? speaker;
@@ -42,6 +46,9 @@ final class DialogueContext {
   final TownPromptKind? promptKind;
   final int? count;
   final Set<String> dueWordIds;
+
+  /// Exact saved keys returned by the progress store.
+  final Set<String> dueProgressKeys;
   final bool? graded;
 }
 
@@ -190,7 +197,7 @@ final class DialogueSelector {
     required Map<String, int>? cooldownsOverride,
   }) {
     final activeCooldowns = cooldownsOverride ?? _cooldowns;
-    Set<String>? canonicalDueWords;
+    Set<String>? dueKeys;
 
     var bestScore = -1;
     var tied = <TownDialogueRule>[];
@@ -205,14 +212,16 @@ final class DialogueSelector {
         final violatesStructure = _structuralViolationCache[rule] ??=
             ruleViolatesMaxOneDueWord(rule);
         if (violatesStructure) continue;
-        if (context.dueWordIds.isNotEmpty &&
+        if ((context.dueWordIds.isNotEmpty ||
+                context.dueProgressKeys.isNotEmpty) &&
             (rule.criteria.containsKey('wordIds') ||
                 rule.criteria.containsKey('lineWordIds'))) {
-          canonicalDueWords ??= <String>{
+          dueKeys ??= <String>{
+            ...context.dueProgressKeys,
             for (final id in context.dueWordIds)
-              if (id.trim().isNotEmpty) _canonicalizeId(id),
+              if (id.trim().isNotEmpty) _progressKeyForWordId(id),
           };
-          if (_violatesRuntimeDueWordBudget(rule, context, canonicalDueWords)) {
+          if (_violatesRuntimeDueWordBudget(rule, context, dueKeys)) {
             continue;
           }
         }
@@ -451,22 +460,25 @@ final class DialogueSelector {
         context.promptKind == TownPromptKind.speaking;
   }
 
-  String _canonicalizeId(String rawWordId) => canonicalItemId(pack, rawWordId);
+  String _progressKeyForWordId(String rawWordId) {
+    final id = canonicalItemId(pack, rawWordId);
+    return pack.items[id]?.progressKey ?? id;
+  }
 
   bool _violatesRuntimeDueWordBudget(
     TownDialogueRule rule,
     DialogueContext context,
-    Set<String> canonicalDueWords,
+    Set<String> dueKeys,
   ) {
     final lineWords = <String>{};
 
     void addWordList(Object? raw) {
       if (raw is String && raw.trim().isNotEmpty) {
-        lineWords.add(_canonicalizeId(raw));
+        lineWords.add(_progressKeyForWordId(raw));
       } else if (raw is List) {
         for (final entry in raw) {
           if (entry is String && entry.trim().isNotEmpty) {
-            lineWords.add(_canonicalizeId(entry));
+            lineWords.add(_progressKeyForWordId(entry));
           }
         }
       }
@@ -481,10 +493,10 @@ final class DialogueSelector {
               rule.template,
               dueWordSlot: rule.dueWordSlot,
             ))) {
-      lineWords.add(_canonicalizeId(context.item!.id));
+      lineWords.add(context.item!.progressKey);
     }
 
-    final overlap = lineWords.intersection(canonicalDueWords);
+    final overlap = lineWords.intersection(dueKeys);
     return overlap.length > 1;
   }
 

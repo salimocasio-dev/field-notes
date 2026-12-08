@@ -1,7 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/town_calendar.dart';
 import 'package:coqui_world/src/town_interactions.dart';
-import 'package:coqui_world/src/town_unlocks.dart';
 
 /// Compares two Town schedule points `(day, timeBlock)`.
 int compareTownSchedule(
@@ -84,8 +83,7 @@ bool canGradePlanWordOnRealClock({
   final key = canonicalProgressKey(progress, pack, wordId);
   final today = calendar.dayKey(nowMs);
 
-  if (gradedPlanWordsToday.contains(key) ||
-      gradedPlanWordsToday.contains(wordId)) {
+  if (gradedPlanWordsToday.contains(key)) {
     return false;
   }
   final record = progress.word(key);
@@ -95,8 +93,5 @@ bool canGradePlanWordOnRealClock({
     return false;
   }
 
-  final earDue = progress.due(Skill.ear, at: nowMs);
-  final item = pack.items[wordId];
-  final keys = item == null ? [wordId] : itemWordKeys(item);
-  return keys.any(earDue.contains);
+  return progress.due(Skill.ear, at: nowMs).contains(key);
 }

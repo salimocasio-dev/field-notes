@@ -4,6 +4,7 @@ import 'package:coqui_world/src/engine/town_navigation_handler.dart';
 import 'package:coqui_world/src/town_a1.dart' as a1;
 import 'package:coqui_world/src/town_calendar.dart';
 import 'package:coqui_world/src/town_economy.dart';
+import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_slump.dart';
 
 /// Exports and restores engine data using the TownSave schema.
@@ -222,7 +223,9 @@ final class TownSaveCodec {
     if (rawGraded is List) {
       for (final v in rawGraded) {
         if (v is String && v.isNotEmpty) {
-          _world.gradedPlanWordsToday.add(v);
+          _world.gradedPlanWordsToday.add(
+            canonicalProgressKey(_world.progress, _world.pack, v),
+          );
         }
       }
     }

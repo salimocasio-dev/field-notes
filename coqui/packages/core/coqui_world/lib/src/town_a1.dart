@@ -191,28 +191,18 @@ List<TownA1Stage> extractA1Stages(TownPack pack) {
 ///
 /// Passive [ProgressStore.heard] encounters never count as met.
 bool isA1ItemMet(ProgressStore progress, TownItem item) {
-  final keys = itemWordKeys(item);
+  final key = item.progressKey;
   if (progress is TownProgressStore) {
-    for (final k in keys) {
-      if (progress.isMet(k) || progress.word(k)?.ear.presunta != null) {
-        return true;
-      }
-    }
-    return false;
+    return progress.isMet(key) || progress.word(key)?.ear.presunta != null;
   }
 
-  for (final k in keys) {
-    final r = progress.word(k);
-    if (r != null &&
-        (r.ear.bien > 0 ||
-            r.ear.etapa >= 2 ||
-            r.ear.presunta != null ||
-            r.mouth.bien > 0 ||
-            (r.read != null && r.read!.bien > 0))) {
-      return true;
-    }
-  }
-  return false;
+  final record = progress.word(key);
+  return record != null &&
+      (record.ear.bien > 0 ||
+          record.ear.etapa >= 2 ||
+          record.ear.presunta != null ||
+          record.mouth.bien > 0 ||
+          (record.read != null && record.read!.bien > 0));
 }
 
 double _clampThreshold(double threshold) =>
@@ -590,14 +580,8 @@ bool _isA1CandidateUnlocked({
       continue;
     }
 
-    String? progressKey;
-    if (progress.needsSessionRecheck(item.id)) {
-      progressKey = item.id;
-    } else if (item.lemma != item.id &&
-        progress.needsSessionRecheck(item.lemma)) {
-      progressKey = item.lemma;
-    }
-    if (progressKey == null) continue;
+    final progressKey = item.progressKey;
+    if (!progress.needsSessionRecheck(progressKey)) continue;
 
     final candidate = (item: item, progressKey: progressKey);
     if (roomItemIds.contains(item.id)) {
@@ -639,47 +623,40 @@ bool _isA1CandidateUnlocked({
             )
           : const <String>{});
   final roomItemIds = _roomTouchItemIds(pack, currentRoomId);
-  final sortedItems = pack.items.values.toList()
-    ..sort((a, b) => a.id.compareTo(b.id));
-
-  TownItem? resolveItem(String key) {
-    final direct = pack.items[key];
-    if (direct != null) return direct;
-    for (final item in sortedItems) {
-      if (item.lemma == key) return item;
-    }
-    return null;
-  }
 
   ({TownItem item, Skill skill, String progressKey})? pickForSkill(
     Skill skill,
   ) {
     ({TownItem item, Skill skill, String progressKey})? fallback;
     for (final key in progress.due(skill, at: nowMs)) {
-      final item = resolveItem(key);
-      if (item == null) continue;
-      if (item.level.index > learnerLevel.index) continue;
-      if (!_isA1CandidateUnlocked(
-        item: item,
-        learnerLevel: learnerLevel,
-        unlockedA1Stages: stages,
-        unlockedSituations: effectiveSituations,
-      )) {
-        continue;
+      for (final item in pack.itemsForProgressKey(key)) {
+        if (item.level.index > learnerLevel.index) continue;
+        if (!_isA1CandidateUnlocked(
+          item: item,
+          learnerLevel: learnerLevel,
+          unlockedA1Stages: stages,
+          unlockedSituations: effectiveSituations,
+        )) {
+          continue;
+        }
+        if (skill == Skill.mouth &&
+            !isItemEligibleForSpeaking(
+              progress,
+              item,
+              receptiveFirstMinPasses: receptiveFirstMinPasses,
+            )) {
+          continue;
+        }
+        final candidate = (
+          item: item,
+          skill: skill,
+          progressKey: item.progressKey,
+        );
+        if (roomItemIds.contains(item.id)) {
+          return candidate;
+        }
+        fallback ??= candidate;
       }
-      if (skill == Skill.mouth &&
-          !isItemEligibleForSpeaking(
-            progress,
-            item,
-            receptiveFirstMinPasses: receptiveFirstMinPasses,
-          )) {
-        continue;
-      }
-      final candidate = (item: item, skill: skill, progressKey: key);
-      if (roomItemIds.contains(item.id)) {
-        return candidate;
-      }
-      fallback ??= candidate;
     }
     return fallback;
   }

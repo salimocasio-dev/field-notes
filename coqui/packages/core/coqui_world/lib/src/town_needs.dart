@@ -61,9 +61,9 @@ TownNeedReport evaluateNeeds({
 
     metCoreCounts[area] = metCoreCounts[area]! + 1;
 
-    final keys = itemWordKeys(item);
-    var isDue = keys.any((k) => earDue.contains(k) || readDue.contains(k));
-    if (!isDue && keys.any(mouthDue.contains)) {
+    final key = item.progressKey;
+    var isDue = earDue.contains(key) || readDue.contains(key);
+    if (!isDue && mouthDue.contains(key)) {
       isDue = isItemEligibleForSpeaking(
         progress,
         item,

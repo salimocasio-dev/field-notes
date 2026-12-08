@@ -64,7 +64,7 @@ final class TownEngineDialogue {
         count: count,
         item: item,
         worldFlags: worldFlags,
-        dueWordIds: _collectActiveDueWordIds(),
+        dueProgressKeys: _collectActiveDueProgressKeys(),
       ),
       rng: _world.rng,
       applyCooldown: false,
@@ -77,14 +77,14 @@ final class TownEngineDialogue {
     }
   }
 
-  Set<String> _collectActiveDueWordIds() {
+  Set<String> _collectActiveDueProgressKeys() {
     if (!_hasWordListCriteriaRules) return const {};
     final atMs = _world.clock.nowMs();
-    final earDue = _world.progress.due(Skill.ear, at: atMs).toSet();
-    final mouthDue = _world.progress.due(Skill.mouth, at: atMs).toSet();
-    final readDue = _world.progress is TownProgressStore
-        ? _world.progress.due(Skill.read, at: atMs).toSet()
-        : const <String>{};
-    return <String>{...earDue, ...mouthDue, ...readDue};
+    final progress = _world.progress;
+    return {
+      ...progress.due(Skill.ear, at: atMs),
+      ...progress.due(Skill.mouth, at: atMs),
+      if (progress is TownProgressStore) ...progress.due(Skill.read, at: atMs),
+    };
   }
 }

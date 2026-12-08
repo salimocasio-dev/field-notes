@@ -2,7 +2,6 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/town_dialogue_selector.dart';
 import 'package:coqui_world/src/town_slot_renderer.dart';
 import 'package:coqui_world/src/town_speech_matcher.dart';
-import 'package:coqui_world/src/town_unlocks.dart';
 
 /// Option ID recorded when the learner confirms a wrong spoken valid item.
 const String kWrongItemConfirmOptionId = 'confirm_wrong';
@@ -166,22 +165,12 @@ void assertRuleMaxOneDueWord(TownDialogueRule rule) {
   }
 }
 
-/// Resolves the canonical key under which [wordId] is tracked in [progress].
+/// Resolves an item ID in [pack] to its saved key, or keeps a raw word as is.
 String canonicalProgressKey(
   ProgressStore progress,
   TownPack pack,
   String wordId,
-) {
-  final item = pack.items[wordId];
-  if (item == null) return wordId;
-  if (progress.isMet(item.id) || progress.word(item.id) != null) {
-    return item.id;
-  }
-  if (progress.isMet(item.lemma) || progress.word(item.lemma) != null) {
-    return item.lemma;
-  }
-  return item.id;
-}
+) => pack.items[wordId]?.progressKey ?? wordId;
 
 /// Returns whether [wordId] is currently due in [progress] at [atMs] for
 /// [skill] (or across `ear`, `mouth`, and `read` when [skill] is `null`).
@@ -192,25 +181,14 @@ bool isWordDueInProgress(
   required int atMs,
   Skill? skill,
 }) {
-  final item = pack.items[wordId];
-  final keys = item == null ? [wordId] : itemWordKeys(item);
+  final key = canonicalProgressKey(progress, pack, wordId);
 
-  if (skill != null) {
-    final dueSet = progress.due(skill, at: atMs).toSet();
-    return keys.any(dueSet.contains);
-  }
+  if (skill != null) return progress.due(skill, at: atMs).contains(key);
 
-  final earDue = progress.due(Skill.ear, at: atMs).toSet();
-  if (keys.any(earDue.contains)) return true;
-
-  final mouthDue = progress.due(Skill.mouth, at: atMs).toSet();
-  if (keys.any(mouthDue.contains)) return true;
-
-  if (progress is TownProgressStore) {
-    final readDue = progress.due(Skill.read, at: atMs).toSet();
-    if (keys.any(readDue.contains)) return true;
-  }
-  return false;
+  return progress.due(Skill.ear, at: atMs).contains(key) ||
+      progress.due(Skill.mouth, at: atMs).contains(key) ||
+      (progress is TownProgressStore &&
+          progress.due(Skill.read, at: atMs).contains(key));
 }
 
 /// Resolves [rawWordId] to its canonical [TownItem.id] in [pack] if known.
@@ -248,13 +226,18 @@ void assertGradedLineMaxOneDueWord({
     assertRuleMaxOneDueWord(rule);
   }
 
-  final conflicting = <String>{
-    for (final id in dueWordIds)
-      if (id.trim().isNotEmpty) canonicalItemId(pack, id),
-  };
+  final conflicting = <String, String>{};
+  void addWord(String id) {
+    final canonicalId = canonicalItemId(pack, id);
+    final key = canonicalProgressKey(progress, pack, canonicalId);
+    conflicting.putIfAbsent(key, () => canonicalId);
+  }
 
+  for (final id in dueWordIds) {
+    if (id.trim().isNotEmpty) addWord(id);
+  }
   if (targetWordId != null && targetWordId.trim().isNotEmpty) {
-    conflicting.add(canonicalItemId(pack, targetWordId));
+    addWord(targetWordId);
   }
 
   if (lineWordIds.any((w) => w.trim().isNotEmpty)) {
@@ -267,19 +250,16 @@ void assertGradedLineMaxOneDueWord({
     for (final rawWordId in lineWordIds) {
       if (rawWordId.trim().isEmpty) continue;
       final canonicalId = canonicalItemId(pack, rawWordId);
-      final item = pack.items[canonicalId];
-      final keys = item == null ? [canonicalId] : itemWordKeys(item);
-      final isDue = keys.any(
-        (k) =>
-            earDue.contains(k) || mouthDue.contains(k) || readDue.contains(k),
-      );
-      if (isDue) {
-        conflicting.add(canonicalId);
+      final key = canonicalProgressKey(progress, pack, canonicalId);
+      if (earDue.contains(key) ||
+          mouthDue.contains(key) ||
+          readDue.contains(key)) {
+        conflicting.putIfAbsent(key, () => canonicalId);
       }
     }
   }
 
-  assertMaxOneDueWord(conflicting, context: rule?.id ?? targetWordId);
+  assertMaxOneDueWord(conflicting.values, context: rule?.id ?? targetWordId);
 }
 
 void _shuffleDeterministic(List<String> items, Rng rng) {
