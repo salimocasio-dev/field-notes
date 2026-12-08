@@ -9,10 +9,18 @@ import 'package:feature_town/src/wording.dart';
 /// The speaking turn: Quiet mode, the listen lifecycle, grading a spoken reply
 /// and the quiet reply bubbles.
 final class RoomSpeechTurn {
-  RoomSpeechTurn(this.host, this.session);
+  RoomSpeechTurn(this.host, this.session, {required this.onLocalA1Outcome});
 
   final RoomScreenHost host;
   final RoomSession session;
+
+  /// The teacher's answer to a spoken reply to a local A1 prompt.
+  final void Function({
+    required TownPack pack,
+    required String targetId,
+    required RoomSpeechOutcome outcome,
+  })
+  onLocalA1Outcome;
 
   void toggleQuietMode() {
     final next = !session.quietMode;
@@ -115,11 +123,7 @@ final class RoomSpeechTurn {
         lockedTouchAreaIds: host.lockedTouchAreaIds,
         homeItemIds: host.snapshot?.homeItemStates.keys ?? const <String>[],
       );
-      host.applyLocalA1SpeechOutcome(
-        pack: pack,
-        targetId: targetId,
-        outcome: outcome,
-      );
+      onLocalA1Outcome(pack: pack, targetId: targetId, outcome: outcome);
       return;
     }
 

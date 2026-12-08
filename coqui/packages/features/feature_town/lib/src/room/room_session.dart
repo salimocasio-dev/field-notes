@@ -27,4 +27,31 @@ final class RoomSession {
 
   /// Remaining ticks of the sparkle reaction.
   int sparkleTicks = 0;
+
+  /// Whether the companion is showing a warm reaction.
+  bool companionWarmActive = false;
+
+  /// Remaining ticks of the companion's warm reaction.
+  int companionWarmTicks = 0;
+
+  /// The companion's warm line.
+  String? companionPokeText;
+
+  /// Who spoke the last line.
+  String? lastDialogueSpeakerId;
+
+  /// Item the NPC holds up after a wrong listening tap.
+  String? heldCorrectionItemId;
+
+  /// Hint shown after a tap on something locked.
+  String? lockedInteractionHint;
+
+  /// Line of the NPC being talked to.
+  String? dialogueText;
+
+  /// Word echoed by a free tap.
+  String? freeTapLabel;
+
+  /// Touch area or item last reacted to.
+  String? lastReactedTouchAreaId;
 }
