@@ -347,41 +347,68 @@ void main() {
         );
 
         // Pour water for kid, verify held-drink pill renders & drink via HUD pill tap.
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');
+        await tapSurfaceArea(
+          tester,
+          'ta_fh_front_water',
+          pick: PorchRoomScript.waterBottleId,
+        );
         await tester.pump();
         expect(host.heldId, PorchRoomScript.waterBottleId);
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
+        await tapSurfaceArea(
+          tester,
+          'porch_side_table',
+          pick: PorchRoomScript.waterGlassId,
+        );
         await tester.pump();
         expect(host.script.propStates[PorchRoomScript.waterGlassId], 'water');
-        await tapScenePixel(tester, 0, 0, area: 'porch_side_table');
+        await tapSurfaceArea(tester, 'porch_side_table', putDown: true);
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
+        await tapSurfaceArea(
+          tester,
+          'porch_side_table',
+          pick: PorchRoomScript.waterGlassId,
+        );
         await tester.pump();
         expect(host.heldId, PorchRoomScript.waterGlassId);
-        // No held-drink pill on the HUD any more; the hand badge comes later,
-        // so the drink goes through the room script.
-        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsNothing);
+        // A glass in hand brings the Tomar pill beside the hand badge.
+        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsOneWidget);
         expect(state.roomHost!.script.heldItem?.canDrink, isTrue);
-        state.parts.bridge.actInRoom((h) => h.drinkHeld(), sparkle: true);
+        await tester.tap(find.byKey(TownRoomKeys.heldDrinkActionKey));
         await tester.pump();
         expect(host.script.save()['kidDrank'], isTrue);
-        await tapScenePixel(tester, 0, 0, area: 'porch_side_table');
+        await tapSurfaceArea(tester, 'porch_side_table', putDown: true);
         await tester.pump();
 
         // Pour water for Abuela and serve to Abuela; give juice to Mamá.
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');
+        await tapSurfaceArea(
+          tester,
+          'ta_fh_front_water',
+          pick: PorchRoomScript.waterBottleId,
+        );
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
+        await tapSurfaceArea(
+          tester,
+          'porch_side_table',
+          pick: PorchRoomScript.waterGlassId,
+        );
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'porch_side_table');
+        await tapSurfaceArea(tester, 'porch_side_table', putDown: true);
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
+        await tapSurfaceArea(
+          tester,
+          'porch_side_table',
+          pick: PorchRoomScript.waterGlassId,
+        );
         await tester.pump();
         await tester.tap(find.byKey(TownRoomKeys.npcKey('abuela')));
         await tester.pump();
         expect(host.script.save()['abuelaGotWater'], isTrue);
 
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
+        await tapSurfaceArea(
+          tester,
+          'ta_fh_front_juice',
+          pick: PorchRoomScript.mamaJuiceId,
+        );
         await tester.pump();
         await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
         await tester.pump();
@@ -695,9 +722,12 @@ void main() {
         // Steal Mamá's orange juice, drink via held pill, put glass back -> orange moustache!
         state.setCameraZoom(1, pin: true);
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
-        await tester.pump();
-        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsNothing);
+        await tapSurfaceArea(
+          tester,
+          'ta_fh_front_juice',
+          pick: PorchRoomScript.mamaJuiceId,
+        );
+        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsOneWidget);
         expect(state.roomHost!.script.heldItem?.canDrink, isTrue);
         state.parts.bridge.actInRoom((h) => h.drinkHeld(), sparkle: true);
         await tester.pump();
@@ -706,7 +736,7 @@ void main() {
           contains(PorchRoomScript.cosmeticJuiceMoustache),
         );
 
-        await tapScenePixel(tester, 0, 0, area: 'porch_side_table');
+        await tapSurfaceArea(tester, 'porch_side_table', putDown: true);
         await tester.pump();
         // Step forward onto open porch tiles so the kid's orange moustache is unobstructed in close-up.
         final clearPorch = state.currentVisualBundle!.projectFloorPoint(

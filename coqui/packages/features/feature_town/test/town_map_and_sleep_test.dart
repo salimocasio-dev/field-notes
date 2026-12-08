@@ -2523,7 +2523,12 @@ void main() {
                             quietMode: false,
                             micState: NocheMicState.ready,
                             previewedQuietOptionId: null,
-                            onTapWord: (_, {fullSubtitle, wordIndex}) {},
+                            onTapWord: (
+                              _, {
+                              required fullSubtitle,
+                              required wordIndex,
+                              required anchor,
+                            }) {},
                             onWalkAway: () {},
                             onListeningPick: (_) {},
                             onPreviewQuietOption: (_) {},

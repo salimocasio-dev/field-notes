@@ -586,16 +586,18 @@ void main() {
         final bubbleOrWarm = find.byKey(TownRoomKeys.companionWarmBannerKey);
         expect(bubbleOrWarm, findsOneWidget);
         final mamaName = esPack.npcs['mama']!.name;
-        expect(find.text('$mamaName:'), findsNothing);
-        // Compact A1 caption stays <= 2 rows at 360px (<= 60pt height).
-        expect(tester.getSize(bubbleOrWarm).height, lessThanOrEqualTo(62.0));
+        // The card names who speaks, whoever else is in the room.
+        expect(find.text(mamaName), findsOneWidget);
+        // The card is a name row and at most three lines of 44 px words.
+        expect(tester.getSize(bubbleOrWarm).height, lessThanOrEqualTo(190.0));
 
-        // Wait for caption auto-fade (~2.5s after clip playback + fade).
+        // A line that asks for nothing folds into its replay chip.
         await tester.pump();
-        await tester.pump(TownMotion.captionAutoFadeDelay);
+        await tester.pump(TownMotion.captionHold(8));
         await tester.pump(TownMotion.captionFade);
         await tester.pump(const Duration(milliseconds: 50));
         expect(bubbleOrWarm, findsNothing);
+        expect(find.byKey(TownRoomKeys.captionChipKey), findsOneWidget);
 
         // Tapping Mamá again advances/replays and brings caption back (listening prompt).
         await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
@@ -604,7 +606,7 @@ void main() {
         // Quiet toggle stays absent during listening prompts too.
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Tapping a word in the caption opens wordMeaningChipKey (#434).
+        // Tapping a word in the caption opens the meaning bubble (#434).
         final activeText = tester
             .state<TownRoomScreenState>(find.byType(TownRoomScreen))
             .effectiveActivePrompt!
@@ -613,7 +615,7 @@ void main() {
         if (activeText.contains(targetLemma)) {
           await tester.tap(find.text(targetLemma).first);
           await tester.pump();
-          expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+          expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
         }
 
         // Verify speaking-turn quiet toggle sits beside mic during speaking prompt
@@ -643,7 +645,7 @@ void main() {
         await tester.pump();
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Verify 2-speaker room shows tiny inline speaker label on TownSubtitleBar.
+        // Verify a 2-speaker room.
         final colmadoNpcs = TownA1Layer.npcsForRoom(
           pack: esPack,
           snapshot: _a1Snapshot(
@@ -679,7 +681,8 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text('$mamaName:'), findsOneWidget);
+        // The inline "Name:" label is gone: the caption card has a name row.
+        expect(find.text('$mamaName:'), findsNothing);
       },
     );
   });
@@ -954,7 +957,9 @@ void main() {
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(roomState.effectiveActivePrompt, isNull);
         expect(roomState.isQuietMode, isTrue);
-        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
+        // No mic is shown now, so the quiet dock takes the toggle's place.
+        await tester.pump();
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
 
         // The screen's own toggle still turns Quiet mode OFF.
         roomState.parts.speech.toggleQuietMode();
@@ -963,7 +968,7 @@ void main() {
         expect(roomState.isQuietMode, isFalse);
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Reopening a room with saved quietMode: true shows no toggle in the top HUD.
+        // Reopening a room with saved quietMode: true shows the quiet dock, not a top-HUD toggle.
         await tester.pumpWidget(
           _phoneHarness(
             screen: TownRoomScreen(
@@ -987,7 +992,8 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
+        // The quiet dock stands where the toggle would be while quiet is on.
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
       },
     );
 
@@ -1156,15 +1162,13 @@ void main() {
         expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
 
-        // Advance past caption auto-fade delay + fade animation.
+        // A prompt keeps the card open: it does not fold by itself.
         await tester.pump();
-        await tester.pump(TownMotion.captionAutoFadeDelay);
-        // Mid-fade: caption ignores taps while walkAwayButtonKey is already clickable outside the fading caption.
-        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
+        await tester.pump(TownMotion.captionHold(40));
         await tester.pump(TownMotion.captionFade);
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
 
         // Tapping the surviving walkAwayButtonKey dismisses the active prompt cleanly.
@@ -1173,8 +1177,8 @@ void main() {
         expect(engine.commands, contains(const WalkAway()));
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsNothing);
 
-        // Direct TownSubtitleBar check: fading caption (captionVisible: false, captionMounted: true)
-        // ignores word taps while keeping exactly one clickable walkAwayButtonKey beside controls.
+        // Direct TownSubtitleBar check: a folded caption (captionVisible: false, captionMounted: true)
+        // shows its chip, no words, and exactly one clickable walkAwayButtonKey beside controls.
         var tappedWords = 0;
         var walkedAway = 0;
         await tester.pumpWidget(
@@ -1197,7 +1201,12 @@ void main() {
                   text: 'mesa',
                   dueWordId: 'item_table',
                 ),
-                onTapWord: (_, {fullSubtitle, wordIndex}) => tappedWords++,
+                onTapWord: (
+                  _, {
+                  required fullSubtitle,
+                  required wordIndex,
+                  required anchor,
+                }) => tappedWords++,
                 onWalkAway: () => walkedAway++,
                 onListeningPick: (_) {},
                 onPreviewQuietOption: (_) {},
@@ -1208,8 +1217,8 @@ void main() {
           ),
         );
         await tester.pump();
-        await tester.tap(find.text('mesa'), warnIfMissed: false);
-        await tester.pump();
+        expect(find.text('mesa'), findsNothing);
+        expect(find.byKey(TownRoomKeys.captionChipKey), findsOneWidget);
         expect(tappedWords, 0);
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
         await tester.tap(find.byKey(TownRoomKeys.walkAwayButtonKey));
