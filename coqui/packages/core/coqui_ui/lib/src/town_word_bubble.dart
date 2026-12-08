@@ -43,8 +43,14 @@ class TownPopoverPlacement {
       'TownPopoverPlacement($topLeft, above: $above, tailX: $tailX)';
 }
 
-/// Places a [popover] over [anchor] inside [area]: centred on it, kept [margin]
-/// from the sides, above with a [gap], below when there is no room above.
+/// Places a [popover] by [anchor] inside [area]: centred on it and kept
+/// [margin] from the sides, a [gap] from the anchor.
+///
+/// Above when it fits there, [margin] from the top; else below when it fits
+/// there, [margin] from the bottom. When neither side fits, it takes the side
+/// with more room (above on a tie) and is moved to stay [margin] from the top
+/// and bottom, which may lay it over the anchor: staying whole and tappable
+/// comes first. One taller than the area less both margins starts at [margin].
 ///
 /// Physical coordinates, never mirrored: the anchor is where the thing really
 /// is on screen, left to right or right to left.
@@ -59,9 +65,23 @@ TownPopoverPlacement townPopoverPlacementFor({
   final x = maxX < margin
       ? margin
       : (anchor.center.dx - popover.width / 2).clamp(margin, maxX);
-  var y = anchor.top - gap - popover.height;
-  final above = y >= margin;
-  if (!above) y = anchor.bottom + gap;
+  final yAbove = anchor.top - gap - popover.height;
+  final yBelow = anchor.bottom + gap;
+  final maxY = area.height - margin - popover.height;
+  final bool above;
+  final double y;
+  if (yAbove >= margin) {
+    above = true;
+    y = yAbove;
+  } else if (yBelow <= maxY) {
+    above = false;
+    y = yBelow;
+  } else {
+    final roomAbove = anchor.top - gap - margin;
+    final roomBelow = area.height - margin - anchor.bottom - gap;
+    above = roomAbove >= roomBelow;
+    y = maxY < margin ? margin : (above ? yAbove : yBelow).clamp(margin, maxY);
+  }
   final tailX = popover.width < 32
       ? popover.width / 2
       : (anchor.center.dx - x).clamp(16.0, popover.width - 16);

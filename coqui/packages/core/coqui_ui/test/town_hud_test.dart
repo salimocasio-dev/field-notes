@@ -508,6 +508,40 @@ void main() {
       expect(p.topLeft.dy, 20 + 44 + 8);
     });
 
+    /// Places a 200 wide popover and checks it stays inside the margins: at
+    /// the top always, at the bottom whenever it can fit at all.
+    TownPopoverPlacement inside(Rect anchor, {double height = 100}) {
+      final p = place(anchor, size: Size(200, height));
+      expect(p.topLeft.dy, greaterThanOrEqualTo(12));
+      if (height <= area.height - 2 * 12) {
+        expect(p.topLeft.dy + height, lessThanOrEqualTo(area.height - 12));
+      }
+      return p;
+    }
+
+    test('neither side fits, more room above: stays inside the area', () {
+      final p = inside(const Rect.fromLTRB(100, 95, 160, 139));
+      expect(p.above, isTrue);
+      expect(p.topLeft.dy, 12);
+    });
+
+    test('below when it fits there exactly', () {
+      final p = inside(const Rect.fromLTRB(100, 48, 160, 92));
+      expect(p.above, isFalse);
+      expect(p.topLeft.dy, 100);
+    });
+
+    test('neither side fits, more room below: clamped to the bottom', () {
+      final p = inside(const Rect.fromLTRB(100, 75, 160, 119));
+      expect(p.above, isFalse);
+      expect(p.topLeft.dy, 220 - 12 - 100);
+    });
+
+    test('a popover taller than the area starts at the margin', () {
+      final p = inside(const Rect.fromLTRB(100, 95, 160, 139), height: 250);
+      expect(p.topLeft.dy, 12);
+    });
+
     test('the tail clamps to 16 from either corner', () {
       expect(place(const Rect.fromLTWH(0, 144, 10, 44)).tailX, 16);
       expect(place(const Rect.fromLTWH(380, 144, 10, 44)).tailX, 160 - 16);
