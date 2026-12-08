@@ -59,5 +59,6 @@ AppPlatform realPlatform(AppSwitches sw) {
     phoneVoice: createPhoneVoice(),
     dictionary: bundledDictionary(rootBundle),
     openExternalUrl: createExternalUrlOpener(),
+    backupFileSaver: createBackupFileSaver(),
   );
 }
