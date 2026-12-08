@@ -236,8 +236,14 @@ Future<void> _drop(TestApp app) async {
 NocheTabBar _bar(WidgetTester tester) =>
     tester.widget<NocheTabBar>(find.byType(NocheTabBar));
 
-/// The Town is on the stage: the one bar under it, its centre lit.
+/// The Town is on the stage: in a room, with no bar and no language pill; else the one bar under it, its centre lit.
 void _expectTownShown(TestApp app, String reason) {
+  if (app.townInRoom) {
+    expect(find.byKey(TownHostKeys.screen), findsOneWidget, reason: reason);
+    expect(find.byType(NocheTabBar), findsNothing, reason: reason);
+    expect(find.byKey(HomeChipKeys.language), findsNothing, reason: reason);
+    return;
+  }
   expect(find.byType(NocheTabBar), findsOneWidget, reason: reason);
   expect(app.selectedTab, NocheTabs.map, reason: reason);
   expect(find.byKey(HomeChipKeys.language), findsOneWidget, reason: reason);
@@ -336,6 +342,13 @@ void main() {
 
       await _makeCharacter(app);
       expect(find.byKey(_room), findsOneWidget);
+      if (app.townInRoom) {
+        expect(find.byType(NocheTabBar), findsNothing);
+        expect(find.byKey(HomeChipKeys.language), findsNothing);
+      }
+      await app.leaveTownRoom();
+      expect(find.byType(NocheTabBar), findsOneWidget);
+      expect(find.byKey(HomeChipKeys.language), findsOneWidget);
       expect(app.fetched, isEmpty);
       expect(find.byType(AppShell, skipOffstage: false), findsOneWidget);
       _expectTownShown(app, 'the room');
@@ -631,6 +644,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
       await _openTab(app, 'words');
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _land(app);
@@ -645,6 +659,7 @@ void main() {
       await _open(offline, stored: seed('curso'));
       await _townReady(offline);
       await _makeCharacter(offline);
+      await offline.leaveTownRoom();
       await offline.openTab('library');
       await offline.until(
         () => _on(find.byKey(LoadFailed.screenKey)),
@@ -698,6 +713,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
       await _openTab(app, 'words');
       await _land(app);
 
@@ -1002,6 +1018,7 @@ void main() {
       await _townReady(app);
       await _finishWelcome(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
       expect(
         find.bySemanticsLabel(languagePillLabel('Spanish', 'A1')),
         findsOneWidget,
@@ -1034,6 +1051,7 @@ void main() {
           reason: code,
         );
         _expectTownShown(app, code);
+        await app.leaveTownRoom();
         _expectBarOf(tester, code, reason: code);
         expect(
           find.descendant(

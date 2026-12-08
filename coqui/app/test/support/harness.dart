@@ -399,6 +399,27 @@ class TestApp {
     await settle(rounds: 10);
   }
 
+  /// A Town room fills home, as the shell was last told ([AppShell.townInRoom]): the bar and the home chips are hidden.
+  bool get townInRoom =>
+      tester.widget<AppShell>(find.byType(AppShell)).townInRoom;
+
+  /// Leaves a Town room for the Town Map by the room's Map button, and waits for the bar. Does nothing when no such
+  /// button can be tapped. The button decides, not [townInRoom], so a test takes the same path whether or not the Town
+  /// reports its rooms.
+  Future<void> leaveTownRoom() async {
+    // feature_town exports only its module, so the room's key is written here.
+    const mapButton = ValueKey<String>('town_room_map_button');
+    final button = find.byKey(mapButton).hitTestable();
+    if (button.evaluate().isEmpty) return;
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tap(button);
+    await settle(rounds: 10);
+    await advance(1000);
+    await settle(rounds: 5);
+    await until(() => tabBarShown && !townInRoom, what: 'the Town Map');
+  }
+
   /// The tab bar is on screen.
   bool get tabBarShown => find.byType(NocheTabBar).evaluate().isNotEmpty;
 
