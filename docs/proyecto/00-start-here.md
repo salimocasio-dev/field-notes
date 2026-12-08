@@ -181,6 +181,7 @@ In short: his voice test number and his next La casa call; A comer (picture roun
 | 08-build-log-a1 | Everything built since 07 |
 | 09-ui-plan | His UI spec (his doc), his words on the look, where the build follows or differs, what is left |
 | 10-leer-y-repaso | Reading (Leer), Palabras and Repaso: the redesign and the decisions after each fresh read |
+| 39-classic-reference | Classic (the old A1 map and story course): what it was, where each part lives at the tag `classic-final`, how to read it again |
 
 ## Links
 
