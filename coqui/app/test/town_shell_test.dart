@@ -32,6 +32,7 @@ const _creatorBack = ValueKey<String>('town_character_creator_back');
 const _room = ValueKey<String>('town_home_entry_screen');
 const _roomReview = ValueKey<String>('town_a1_due_review_button');
 const _roomMic = ValueKey<String>('town_room_mic_button');
+const _townMap = ValueKey<String>('town_map_screen');
 
 /// A Spanish save whose welcome is done and with one word of the Town (`item_chair`) due to be said.
 Map<String, String> _chairToSay() {
@@ -160,6 +161,7 @@ Future<void> _openCreatorFromBedroomClothes(
   final zoomButton = find.byKey(
     const ValueKey<String>('town_room_camera_zoom_button'),
   );
+  final views = find.descendant(of: stage, matching: find.byType(PixelView));
   if (_on(zoomButton)) {
     // 3D bedroom (#994): switch to Overview (1260x1080 SE) and tap the projected
     // clothes rack (`ta_fh_bedroom_clothes`, world (2.28, -0.42, 0.74)).
@@ -173,12 +175,11 @@ Future<void> _openCreatorFromBedroomClothes(
         Offset(size.width * (893.5 / 1260.0), size.height * (692.3 / 1080.0));
     await tester.tapAt(point);
     await app.settle(rounds: 5);
-  } else {
+  } else if (_on(views) &&
+      tester.widget<PixelView>(views).width == room.sizeW) {
     await tester.ensureVisible(stage);
     await tester.pump();
-    final view = tester.widget<PixelView>(
-      find.descendant(of: stage, matching: find.byType(PixelView)),
-    );
+    final view = tester.widget<PixelView>(views);
     expect(view.width, room.sizeW);
     expect(view.height, room.sizeH);
     final size = tester.getSize(stage);
@@ -189,6 +190,12 @@ Future<void> _openCreatorFromBedroomClothes(
           (area.y + area.h / 2) * size.height / view.height,
         );
     await tester.tapAt(point);
+    await app.settle(rounds: 5);
+  } else {
+    // a 3D bedroom whose HUD has no camera zoom button: the rack's own command
+    town.townEngine!.dispatch(
+      const TapObject('ta_fh_bedroom_clothes', itemId: 'item_clothes'),
+    );
     await app.settle(rounds: 5);
   }
 
@@ -392,10 +399,11 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
       expect(history.stack, ['/town']);
       expect(app.fetched, isEmpty);
 
-      final room = tester.element(find.byKey(_room));
+      final map = tester.element(find.byKey(_townMap));
       final packFetches = app.townFetched
           .where((p) => p == 'es/manifest.json')
           .length;
@@ -403,7 +411,7 @@ void main() {
       void expectTown(String reason) {
         _expectTownShown(app, reason);
         expect(history.stack, ['/town'], reason: reason);
-        expect(tester.element(find.byKey(_room)), same(room), reason: reason);
+        expect(tester.element(find.byKey(_townMap)), same(map), reason: reason);
         expect(tester.takeException(), isNull, reason: reason);
       }
 
@@ -449,7 +457,8 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
-      final room = tester.element(find.byKey(_room));
+      await app.leaveTownRoom();
+      final map = tester.element(find.byKey(_townMap));
 
       for (final (tab, entry, route, address) in [
         ('words', const Key('words-due-card'), const ReviewRoute(), '/repaso'),
@@ -476,7 +485,7 @@ void main() {
         await _land(app);
         expect(history.stack, ['/town']);
         _expectTownShown(app, address);
-        expect(tester.element(find.byKey(_room)), same(room));
+        expect(tester.element(find.byKey(_townMap)), same(map));
         expect(tester.takeException(), isNull);
       }
     },
@@ -491,6 +500,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
 
       await _openTab(app, 'words');
       await app.openTab('me');
@@ -499,7 +509,7 @@ void main() {
       history.back();
       await _land(app);
       expect(history.stack, ['/town']);
-      expect(find.byKey(_room), findsOneWidget);
+      expect(find.byKey(_townMap), findsOneWidget);
     },
   );
 
@@ -512,6 +522,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
 
       // a lesson from a tab opened from the Town, then home
       await _openTab(app, 'words');
@@ -520,7 +531,7 @@ void main() {
       app.services.nav.go(const TabRoute('map'));
       await _land(app);
       expect(history.stack, ['/town']);
-      expect(find.byKey(_room), findsOneWidget);
+      expect(find.byKey(_townMap), findsOneWidget);
 
       // a lesson from the Town, left for Palabras
       await app.go(const ReviewRoute());
@@ -533,7 +544,7 @@ void main() {
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _land(app);
       expect(history.stack, ['/town']);
-      expect(find.byKey(_room), findsOneWidget);
+      expect(find.byKey(_townMap), findsOneWidget);
       expect(findShellRoute(const ReviewRoute()), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -548,6 +559,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
       final field = find.byType(TextField, skipOffstage: false);
       expect(field, findsNothing);
 
@@ -562,7 +574,7 @@ void main() {
       await _land(app);
       expect(history.stack, ['/town']);
       expect(field, findsNothing);
-      expect(find.byKey(_room), findsOneWidget);
+      expect(find.byKey(_townMap), findsOneWidget);
       expect(
         find.byKey(NocheTabBar.itemKey('words')).hitTestable(),
         findsOneWidget,
@@ -609,7 +621,10 @@ void main() {
 
       final saved = app.storedFor('es');
       final played = players.single.played.length;
-      await _openTab(app, 'words');
+      // a room has no bar: Palabras is opened by the shell's own navigator
+      app.services.nav.go(const TabRoute('words'));
+      await app.until(() => _on(findShellTab('words')), what: 'the tab words');
+      await app.settle(rounds: 5);
       expect(speech.turns.single.cancelled, 1);
 
       // the word he said arrives now, under Palabras
@@ -778,6 +793,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
 
       // a book is a page of the shell's own navigator: with the motion on it
       // would slide out, under a layer whose tickers are stopped
@@ -793,13 +809,13 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.byKey(_room), findsOneWidget);
+      expect(find.byKey(_townMap), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'on the first run nothing leaves the app by back; the creator opened from the room goes back to it, and the room\'s back leaves the app',
+    'on the first run nothing leaves the app by back; the creator opened from the room goes back to it, and the room\'s back goes to the map when the Town reports its rooms, else leaves the app',
     (tester) async {
       final app = TestApp(tester);
       await _open(app);
@@ -827,7 +843,16 @@ void main() {
       expect(find.byKey(_creator), findsNothing);
       expect(pops, isEmpty);
 
-      expect(await tester.binding.handlePopRoute(), isFalse);
+      if (app.townInRoom) {
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await _land(app);
+        expect(find.byKey(_townMap), findsOneWidget);
+        expect(find.byKey(_room), findsNothing);
+        expect(pops, isEmpty);
+        expect(await tester.binding.handlePopRoute(), isFalse);
+      } else {
+        expect(await tester.binding.handlePopRoute(), isFalse);
+      }
     },
   );
 
@@ -956,6 +981,7 @@ void main() {
       await _open(app, stored: seed('curso'));
       await _townReady(app);
       await _makeCharacter(app);
+      await app.leaveTownRoom();
 
       Future<void> openFailed() async {
         await app.openTab('library');
@@ -979,7 +1005,7 @@ void main() {
         await _land(app);
         expect(history.stack, ['/town'], reason: reason);
         _expectTownShown(app, reason);
-        expect(find.byKey(_room), findsOneWidget, reason: reason);
+        expect(find.byKey(_townMap), findsOneWidget, reason: reason);
         expect(find.byKey(LoadFailed.screenKey), findsNothing, reason: reason);
       }
 
@@ -1397,11 +1423,35 @@ void main() {
             expect(others, isEmpty, reason: '$code room');
             expect(tester.takeException(), isNull, reason: '$code room');
             // the room's highest control, the way to the town map
-            expect(
-              tester.getRect(find.byKey(_roomMap)).top,
-              greaterThanOrEqualTo(chipsBottom),
-              reason: code,
-            );
+            if (app.townInRoom) {
+              // the room fills the screen: no bar and no chips over it
+              expect(find.byType(NocheTabBar), findsNothing, reason: code);
+              expect(
+                find.byKey(HomeChipKeys.language),
+                findsNothing,
+                reason: code,
+              );
+              expect(
+                find.byKey(HomeChipKeys.streak),
+                findsNothing,
+                reason: code,
+              );
+              final map = tester.getRect(find.byKey(_roomMap));
+              expect(map.top, greaterThanOrEqualTo(0), reason: code);
+              expect(map.left, greaterThanOrEqualTo(0), reason: code);
+              expect(map.right, lessThanOrEqualTo(width + 0.01), reason: code);
+              expect(
+                find.byKey(_roomMap).hitTestable(),
+                findsOneWidget,
+                reason: code,
+              );
+            } else {
+              expect(
+                tester.getRect(find.byKey(_roomMap)).top,
+                greaterThanOrEqualTo(chipsBottom),
+                reason: code,
+              );
+            }
             await _drop(app);
           }
         });
