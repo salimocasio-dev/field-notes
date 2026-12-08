@@ -2338,6 +2338,13 @@ class SpanishTownPackTest(unittest.TestCase):
     for key, text in expected_quest_signs.items():
       self.assertEqual(self.signs.get(key), text, f"Sign mismatch for {key}")
 
+    expected_held_signs = {
+      "town_held_drink": "Tomar",
+      "town_held_put_down": "Soltar",
+    }
+    for key, text in expected_held_signs.items():
+      self.assertEqual(self.signs.get(key), text, f"Sign mismatch for {key}")
+
     def fold_accents(t: str) -> str:
       return "".join(
         ch for ch in unicodedata.normalize("NFD", t.lower())
