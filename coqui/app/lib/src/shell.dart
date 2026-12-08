@@ -16,8 +16,9 @@ import 'package:material_ui/material_ui.dart';
 /// Stable shell-owned keys for mounted tabs, route screens, and shell chrome.
 abstract final class ShellKeys {
   /// Mounted tab wrapper for [tabId] (inside the `NocheFollowDeck` slot, so
-  /// inside its `Offstage`, and inside the tab's own `KeyedSubtree`, so `find.byKey(ShellKeys.tab(id))` matches the visible
-  /// tab across language switches without affecting epoch-based state reset).
+  /// inside its `Offstage`, and inside the tab's own `KeyedSubtree`, so
+  /// `find.byKey(ShellKeys.tab(id))` matches the visible tab across language
+  /// switches without affecting epoch-based state reset).
   static ValueKey<String> tab(String tabId) => ValueKey('shell-tab:$tabId');
 
   /// Mounted non-tab route wrapper for [route] (inside `Directionality` and
@@ -115,9 +116,10 @@ String _slotOf(String tabId) => tabId == homeTab ? NocheTabs.map : tabId;
 ///
 /// A tab is built the first time it is shown, so that nothing a tab does at its start happens before it is opened
 /// (Hablar's open call card loads the call's voice library, as the old page's `precarga` does when Hablar shows it).
-/// The tabs that are not shown are offstage, their tickers stopped; they are kept, and followed when the tab changes, by
-/// coqui_ui's `NocheFollowDeck`. New [services] or [modules] drop the parts' tabs
-/// and screens; home stays as it is.
+/// The tabs that are not shown are offstage, their tickers stopped; they are
+/// kept, and followed when the tab changes, by coqui_ui's `NocheFollowDeck`.
+/// New [services] or [modules] drop the parts' tabs and screens; home stays as
+/// it is.
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
