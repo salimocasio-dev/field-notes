@@ -62,7 +62,8 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   hidden. `Directionality` sets the course language's direction on lesson routes (`isLessonRoute`) while the tabs, the
   bar and the other routes stay LTR. Its `PopScope` is the shell's only back handler: away from home the system back is
   `nav.back()`; at home it goes to a screen of home's that takes it, else it leaves the app. Nothing here calls
-  `SystemNavigator.pop`.
+  `SystemNavigator.pop`. While a Town room fills home (`Services.onTownRoomModeChanged` reported true, passed as
+  `AppShell.townInRoom`), home drops the chips and their clearance, the shell hides the bar and drops its clearance, and the phone's back never leaves the app from a room.
 - `lib/src/orientation.dart`: the phone stays upright everywhere except a YouTube video (`VideoRoute`), where it may also turn sideways (portrait up, landscape left and right) for feature_video's sideways layout; `RouteOrientation` in the shell applies it on every route change and puts the phone upright again when the video is left; `main.dart` sets upright before the first frame; the web build makes no orientation call (the browser and `web/manifest.json` decide).
 - `lib/src/place_gate.dart`: a story opens behind the place gate (`PlaceCodeGate` around the story module in `modules.dart`): on the web its place's scenes download first, with the shell's loading surface (`lib/src/loading.dart`) and the course-load failed surface (Try again) if the download fails; phones load nothing. The gate finds a story's place from the course (`Place.stories`), while `loadSheet` loads the scene's place from `scenePlaces`; `place_scenes_course_test.dart` keeps the two the same.
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
