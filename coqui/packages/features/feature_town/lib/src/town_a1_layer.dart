@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
+import 'package:feature_town/src/town_a1_prompt_lines.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 
 /// One curriculum stage extracted from A1 [TownItem]s in a [TownPack].
@@ -747,15 +748,11 @@ abstract final class TownA1Layer {
 
   /// Whether [item] has been actively met (or presumed via level check) in
   /// [progress]. Passive [ProgressStore.heard] never counts as met.
-  static bool isItemMetInProgress(ProgressStore progress, TownItem item) {
-    final keys = <String>[item.id, if (item.lemma != item.id) item.lemma];
-    for (final k in keys) {
-      if (_isSingleKeyMetInProgress(progress, k)) return true;
-    }
-    return false;
-  }
+  static bool isItemMetInProgress(ProgressStore progress, TownItem item) =>
+      _isSingleKeyMetInProgress(progress, item.progressKey);
 
   static bool _isSingleKeyMetInProgress(ProgressStore progress, String key) {
+    if (key.isEmpty) return false;
     if (progress is TownProgressStore) {
       if ((progress as TownProgressStore).isMet(key)) return true;
       return progress.word(key)?.ear.presunta != null;
@@ -769,8 +766,8 @@ abstract final class TownA1Layer {
             (r.read != null && r.read!.bien > 0));
   }
 
-  /// Whether [key] (referencing a [TownItem] ID or word key) is met in
-  /// [progress].
+  /// Whether [key] (referencing a [TownItem] ID or canonical word key) is met
+  /// in [progress].
   static bool isWordKeyKnownInProgress(
     ProgressStore progress,
     String key,
@@ -778,16 +775,77 @@ abstract final class TownA1Layer {
   ) {
     final item = pack.items[key];
     if (item != null) return isItemMetInProgress(progress, item);
-    return _isSingleKeyMetInProgress(progress, key);
+    final canonical = wordProgressKey(key);
+    if (canonical.isEmpty) return false;
+    return _isSingleKeyMetInProgress(progress, canonical);
   }
 
-  /// Records that [wordKey] was actively met in [progress].
-  static void recordWordMetInProgress(ProgressStore progress, String wordKey) {
+  /// Returns the canonical [TownItem.progressKey] for [itemId] in [pack], or
+  /// `null` when [itemId] is not in [pack] or has an empty key.
+  static String? progressKeyForItemId(TownPack pack, String itemId) {
+    final item = pack.items[itemId];
+    if (item == null) return null;
+    final key = item.progressKey;
+    return key.isEmpty ? null : key;
+  }
+
+  /// Resolves the canonical progress key to grade for a teacher prompt,
+  /// preferring [targetId] and otherwise normalizing [progressKey] against
+  /// [pack].
+  static String? resolveGradeProgressKey(
+    TownPack pack, {
+    String? progressKey,
+    String? targetId,
+  }) {
+    if (targetId != null && targetId.isNotEmpty) {
+      return progressKeyForItemId(pack, targetId);
+    }
+    if (progressKey != null && progressKey.isNotEmpty) {
+      final fromId = progressKeyForItemId(pack, progressKey);
+      if (fromId != null) return fromId;
+      final canonical = wordProgressKey(progressKey);
+      if (canonical.isNotEmpty &&
+          pack.itemsForProgressKey(canonical).isNotEmpty) {
+        return canonical;
+      }
+    }
+    return null;
+  }
+
+  /// Records that [item] was actively met in [progress] under its canonical
+  /// [TownItem.progressKey], returning that key or `null` if empty.
+  static String? recordItemMetInProgress(
+    ProgressStore progress,
+    TownItem item,
+  ) {
+    final key = item.progressKey;
+    if (key.isEmpty) return null;
+    _recordCanonicalKeyMetInProgress(progress, key);
+    return key;
+  }
+
+  /// Resolves [itemId] in [pack] and records its canonical
+  /// [TownItem.progressKey] as actively met in [progress], returning that key
+  /// or `null` when [itemId] is not in [pack].
+  static String? recordWordMetInProgress(
+    ProgressStore progress,
+    TownPack pack,
+    String itemId,
+  ) {
+    final item = pack.items[itemId];
+    if (item == null) return null;
+    return recordItemMetInProgress(progress, item);
+  }
+
+  static void _recordCanonicalKeyMetInProgress(
+    ProgressStore progress,
+    String progressKey,
+  ) {
     if (progress is TownProgressStore) {
-      (progress as TownProgressStore).markMet(wordKey);
+      (progress as TownProgressStore).markMet(progressKey);
       return;
     }
-    progress.answer(wordKey, Skill.ear, ok: true, intro: true);
+    progress.answer(progressKey, Skill.ear, ok: true, intro: true);
   }
 
   /// Returns `true` when [wordKey] needs a same-session re-check before
@@ -1000,17 +1058,12 @@ abstract final class TownA1Layer {
         )) {
           continue;
         }
+        final key = item.progressKey;
         final isDue =
-            earDue.contains(item.id) ||
-            earDue.contains(item.lemma) ||
-            mouthDue.contains(item.id) ||
-            mouthDue.contains(item.lemma) ||
-            needsSessionRecheckInProgress(progress, item.id, localRecheckIds) ||
-            needsSessionRecheckInProgress(
-              progress,
-              item.lemma,
-              localRecheckIds,
-            );
+            key.isNotEmpty &&
+            (earDue.contains(key) ||
+                mouthDue.contains(key) ||
+                needsSessionRecheckInProgress(progress, key, localRecheckIds));
         if (!isDue) continue;
         final roomsForItem = itemToRooms[item.id];
         if (roomsForItem == null || roomsForItem.isEmpty) continue;
@@ -1056,15 +1109,6 @@ abstract final class TownA1Layer {
         ? computeUnlockedA1Stages(pack: pack, progress: progress)
         : null;
 
-    TownItem? resolveItem(String key) {
-      final direct = pack.items[key];
-      if (direct != null) return direct;
-      for (final item in pack.items.values) {
-        if (item.lemma == key) return item;
-      }
-      return null;
-    }
-
     ({
       ({TownItem item, Skill skill, String progressKey})? inRoomPreferred,
       ({TownItem item, Skill skill, String progressKey})? inRoomOther,
@@ -1075,42 +1119,55 @@ abstract final class TownA1Layer {
       required Skill skill,
       required bool requireSpeaking,
     }) {
-      ({TownItem item, Skill skill, String progressKey})? inRoomPreferred;
       ({TownItem item, Skill skill, String progressKey})? inRoomOther;
       ({TownItem item, Skill skill, String progressKey})? outOfRoom;
       for (final key in keys) {
         if (requireSpeaking && !progress.openForSpeaking(key)) continue;
-        final item = resolveItem(key);
-        if (item == null || item.tags.contains('quest_lookup')) continue;
-        if (allowedItemIds != null && !allowedItemIds.contains(item.id)) {
-          continue;
-        }
-        if (item.level.index > learnerLevel.index) continue;
-        if (!isItemUnlockedForLevel(
-          item: item,
-          snapshot: snapshot,
-          pack: pack,
-          progress: progress,
-          unlockedStages: unlockedStages,
-        )) {
-          continue;
-        }
-        final candidate = (item: item, skill: skill, progressKey: key);
-        if (roomItemIds.contains(item.id)) {
-          if (preferredArea != null && item.area == preferredArea) {
-            inRoomPreferred ??= candidate;
-            break;
+        for (final item in pack.itemsForProgressKey(key)) {
+          if (item.tags.contains('quest_lookup')) continue;
+          if (allowedItemIds != null && !allowedItemIds.contains(item.id)) {
+            continue;
           }
-          inRoomOther ??= candidate;
-          if (preferredArea == null) break;
-          continue;
-        }
-        if (!inRoomOnly) {
-          outOfRoom ??= candidate;
+          if (item.level.index > learnerLevel.index) continue;
+          if (!isItemUnlockedForLevel(
+            item: item,
+            snapshot: snapshot,
+            pack: pack,
+            progress: progress,
+            unlockedStages: unlockedStages,
+          )) {
+            continue;
+          }
+          final candidate = (
+            item: item,
+            skill: skill,
+            progressKey: item.progressKey,
+          );
+          if (roomItemIds.contains(item.id)) {
+            if (preferredArea != null && item.area == preferredArea) {
+              return (
+                inRoomPreferred: candidate,
+                inRoomOther: inRoomOther,
+                outOfRoom: outOfRoom,
+              );
+            }
+            inRoomOther ??= candidate;
+            if (preferredArea == null) {
+              return (
+                inRoomPreferred: null,
+                inRoomOther: inRoomOther,
+                outOfRoom: outOfRoom,
+              );
+            }
+            continue;
+          }
+          if (!inRoomOnly) {
+            outOfRoom ??= candidate;
+          }
         }
       }
       return (
-        inRoomPreferred: inRoomPreferred,
+        inRoomPreferred: null,
         inRoomOther: inRoomOther,
         outOfRoom: outOfRoom,
       );
@@ -1159,7 +1216,9 @@ abstract final class TownA1Layer {
         : null;
     ({TownItem item, String progressKey})? inRoomOther;
     ({TownItem item, String progressKey})? fallback;
-    for (final item in pack.items.values) {
+    final items = pack.items.values.toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    for (final item in items) {
       if (item.level != CefrLevel.a1 || item.tags.contains('quest_lookup')) {
         continue;
       }
@@ -1175,27 +1234,20 @@ abstract final class TownA1Layer {
       )) {
         continue;
       }
-      String? matchedKey;
-      if (needsSessionRecheckInProgress(progress, item.id, localRecheckIds)) {
-        matchedKey = item.id;
-      } else if (item.lemma != item.id &&
-          needsSessionRecheckInProgress(
-            progress,
-            item.lemma,
-            localRecheckIds,
-          )) {
-        matchedKey = item.lemma;
+      final key = item.progressKey;
+      if (key.isEmpty ||
+          !needsSessionRecheckInProgress(progress, key, localRecheckIds)) {
+        continue;
       }
-      if (matchedKey == null) continue;
       if (roomItemIds.contains(item.id)) {
         if (preferredArea == null || item.area == preferredArea) {
-          return (item: item, progressKey: matchedKey);
+          return (item: item, progressKey: key);
         }
-        inRoomOther ??= (item: item, progressKey: matchedKey);
+        inRoomOther ??= (item: item, progressKey: key);
         continue;
       }
       if (!inRoomOnly) {
-        fallback ??= (item: item, progressKey: matchedKey);
+        fallback ??= (item: item, progressKey: key);
       }
     }
     return inRoomOther ?? fallback;
@@ -1266,9 +1318,10 @@ abstract final class TownA1Layer {
     };
   }
 
-  static final RegExp _slotPattern = RegExp(
+  static final RegExp slotPattern = RegExp(
     r'\{([A-Za-z_][A-Za-z0-9_]*)(?:[:.]([A-Za-z_][A-Za-z0-9_]*))?\}',
   );
+  static RegExp get _slotPattern => slotPattern;
 
   static const Set<String> _implicitItemForms = {
     'singular',
@@ -1304,36 +1357,6 @@ abstract final class TownA1Layer {
     'measureGender',
   ];
 
-  static const Set<String> _excludedPromptEvents = {
-    'warm_poke',
-    'poke',
-    'grow_up_sendoff',
-    'unrecognized',
-    'greet',
-    'offer',
-    'resolve',
-    'plan',
-    'weather',
-    'power_outage',
-    'intro',
-    'speech_accepted',
-    'speech_missed',
-    'wrong_item',
-    'cheer',
-    'retry',
-    'correction',
-    'need_cue',
-    'room_move',
-    'come_here',
-    'idle_nudge',
-    'tap_object',
-    'repeat_tap',
-    'bedtime',
-    'scene_beat',
-    'context_cue',
-    'quietChoice',
-  };
-
   /// Builds a language-agnostic A1 listening or speaking prompt for
   /// [targetItem], strictly disabling quiet bubbles (`allowQuietBubbles: false`).
   static TownActivePrompt buildA1InteractionPrompt({
@@ -1352,7 +1375,7 @@ abstract final class TownA1Layer {
     final promptKind = (quietMode || skill != Skill.mouth)
         ? TownPromptKind.listening
         : TownPromptKind.speaking;
-    final resolved = _resolvePromptLine(
+    final resolved = TownA1PromptLines.resolvePromptLine(
       pack: pack,
       targetItem: targetItem,
       skill: skill,
@@ -1818,266 +1841,9 @@ abstract final class TownA1Layer {
     return _nonEmpty(map['$key.$tag']) ?? _nonEmpty(map['${key}_$tag']);
   }
 
-  static String? _nonEmpty(String? value) =>
+  /// Returns [value] when non-empty after trimming, otherwise `null`.
+  static String? nonEmpty(String? value) =>
       value != null && value.trim().isNotEmpty ? value : null;
 
-  static String _usableTargetWordPrompt(TownItem item) =>
-      _nonEmpty(item.forms['singular']) ?? item.lemma;
-
-  static CefrLevel? _parseCefrLevel(Object? raw) {
-    if (raw is! String) return null;
-    final normalized = raw.trim().toLowerCase();
-    for (final level in CefrLevel.values) {
-      if (level.name == normalized) return level;
-    }
-    return null;
-  }
-
-  static ({String text, String? clipId}) _resolvePromptLine({
-    required TownPack pack,
-    required TownItem targetItem,
-    required Skill skill,
-    required TownPromptKind promptKind,
-    TownNpc? speaker,
-    TownRoomLayout? room,
-    Set<String>? unrecordedClipIds,
-    TownA1LineDeck? lineDeck,
-  }) {
-    final targetEvent = skill == Skill.mouth ? 'speak_prompt' : 'listen_prompt';
-    final candidates =
-        <
-          ({TownDialogueRule rule, String rendered, int score, bool recorded})
-        >[];
-
-    void scan({required bool allowSlotlessSpeakingFallback}) {
-      for (final rule in pack.dialogueRules) {
-        final criteria = rule.criteria;
-        final event = criteria['event'];
-        final kind = criteria['kind'];
-        if ((event is String && _excludedPromptEvents.contains(event)) ||
-            kind == 'warm_poke') {
-          continue;
-        }
-
-        final ruleSpeaker = criteria['speaker'];
-        final ruleRole = criteria['role'];
-        if (ruleSpeaker is String && ruleSpeaker.isNotEmpty) {
-          if (speaker == null || ruleSpeaker != speaker.id) continue;
-        } else if (ruleRole is String && ruleRole.isNotEmpty) {
-          if (speaker == null || ruleRole != speaker.role) continue;
-        }
-
-        final ruleBuilding = criteria['building'];
-        if (ruleBuilding is String && ruleBuilding.isNotEmpty) {
-          if (room == null || ruleBuilding != room.buildingId) continue;
-        }
-
-        final rulePromptKind = criteria['promptKind'];
-        if (rulePromptKind is String && rulePromptKind.isNotEmpty) {
-          if (rulePromptKind != promptKind.name) continue;
-        }
-
-        final ruleItemId = criteria['itemId'];
-        if (ruleItemId is String && ruleItemId.isNotEmpty) {
-          if (ruleItemId != targetItem.id) continue;
-        }
-
-        if (allowSlotlessSpeakingFallback) {
-          if (rulePromptKind != TownPromptKind.speaking.name ||
-              _slotPattern.hasMatch(rule.template)) {
-            continue;
-          }
-        } else {
-          final ruleItemTags = criteria['itemTags'];
-          if (ruleItemTags is List) {
-            if (!ruleItemTags.every(
-              (t) => t is String && targetItem.tags.contains(t),
-            )) {
-              continue;
-            }
-          } else if (ruleItemTags is String && ruleItemTags.isNotEmpty) {
-            if (!targetItem.tags.contains(ruleItemTags)) continue;
-          }
-          final ruleItemTag = criteria['itemTag'];
-          if (ruleItemTag is String && ruleItemTag.isNotEmpty) {
-            if (!targetItem.tags.contains(ruleItemTag)) continue;
-          }
-        }
-
-        final rawLevel = criteria['level'];
-        if (rawLevel is String && rawLevel.trim().isNotEmpty) {
-          final ruleLevel = _parseCefrLevel(rawLevel);
-          if (ruleLevel == null || ruleLevel.index > targetItem.level.index) {
-            continue;
-          }
-        }
-
-        final ruleSkill = criteria['skill'];
-        if (ruleSkill is String && ruleSkill.isNotEmpty) {
-          if (ruleSkill != skill.name) continue;
-        }
-        if ((event == 'listen_prompt' || event == 'speak_prompt') &&
-            event != targetEvent) {
-          continue;
-        }
-
-        final hasPlaceholder =
-            rule.dueWordSlot != null || _slotPattern.hasMatch(rule.template);
-        final matchesSkill =
-            ruleSkill == skill.name ||
-            event == targetEvent ||
-            rulePromptKind == promptKind.name;
-        if (!hasPlaceholder && !matchesSkill) continue;
-
-        final ruleCount = criteria['count'] is num
-            ? (criteria['count'] as num).toInt()
-            : null;
-
-        final rendered = renderDialogueTemplate(
-          pack: pack,
-          template: rule.template,
-          targetItem: targetItem,
-          dueWordSlot: rule.dueWordSlot,
-          count: ruleCount,
-          speaker: speaker,
-          room: room,
-        );
-        if (rendered == null) continue;
-
-        final isRecorded = TownA1Teacher.isClipRecorded(
-          pack,
-          rule.clipId,
-          unrecordedClipIds: unrecordedClipIds,
-        );
-        var score = 0;
-        if (isRecorded) score += 6;
-        if (ruleItemId is String && ruleItemId == targetItem.id) score += 4;
-        if (speaker != null &&
-            ruleSpeaker is String &&
-            ruleSpeaker == speaker.id) {
-          score += 8;
-        }
-        if (room != null &&
-            ruleBuilding is String &&
-            ruleBuilding == room.buildingId) {
-          score += 4;
-        }
-        if (_nonEmpty(rule.clipId) != null) score += 4;
-        if (rulePromptKind is String && rulePromptKind == promptKind.name) {
-          score += 2;
-        }
-        if (matchesSkill) score += 1;
-
-        candidates.add((
-          rule: rule,
-          rendered: rendered,
-          score: score,
-          recorded: isRecorded,
-        ));
-      }
-    }
-
-    scan(allowSlotlessSpeakingFallback: false);
-    if (candidates.isEmpty && promptKind == TownPromptKind.speaking) {
-      scan(allowSlotlessSpeakingFallback: true);
-    }
-
-    final recordedCandidates = [
-      for (final c in candidates)
-        if (c.recorded) c,
-    ];
-    final activePool = recordedCandidates.isNotEmpty
-        ? recordedCandidates
-        : candidates;
-
-    TownDialogueRule? bestRule;
-    String? bestRendered;
-    if (activePool.isNotEmpty) {
-      var topScore = activePool.first.score;
-      for (final c in activePool.skip(1)) {
-        if (c.score > topScore) topScore = c.score;
-      }
-      final topMatches = [
-        for (final c in activePool)
-          if (c.score == topScore) c,
-      ];
-      if (lineDeck != null && topMatches.length > 1) {
-        final renderedById = {
-          for (final c in topMatches) c.rule.id: c.rendered,
-        };
-        final picked = lineDeck.pickRule(
-          poolKey: 'ask:${targetItem.id}',
-          candidates: [for (final c in topMatches) c.rule],
-          isTeachingLine: true,
-          renderText: (rule) => renderedById[rule.id] ?? rule.template,
-          recordSelection: false,
-        );
-        if (picked != null) {
-          bestRule = picked;
-          bestRendered = renderedById[picked.id];
-        }
-      }
-      if (bestRule == null) {
-        bestRule = topMatches.first.rule;
-        bestRendered = topMatches.first.rendered;
-      }
-    }
-
-    late final String finalText;
-    late final String? finalClipId;
-    var usedRule = false;
-
-    if (promptKind == TownPromptKind.speaking) {
-      finalClipId = TownA1Teacher.preferredClipId(
-        pack,
-        ruleClipId: bestRule?.clipId,
-        item: null,
-        unrecordedClipIds: unrecordedClipIds,
-      );
-      if (bestRule == null || bestRendered == null) {
-        finalText = _usableTargetWordPrompt(targetItem);
-      } else {
-        finalText = bestRendered;
-        usedRule = true;
-      }
-    } else {
-      final ruleClipRecorded =
-          bestRule != null &&
-          TownA1Teacher.isClipRecorded(
-            pack,
-            bestRule.clipId,
-            unrecordedClipIds: unrecordedClipIds,
-          );
-      if (ruleClipRecorded && bestRendered != null) {
-        finalText = bestRendered;
-        finalClipId = bestRule.clipId!.trim();
-        usedRule = true;
-      } else {
-        final itemClipId = _nonEmpty(targetItem.forms['clipId']);
-        if (itemClipId != null &&
-            TownA1Teacher.isClipRecorded(
-              pack,
-              itemClipId,
-              unrecordedClipIds: unrecordedClipIds,
-            )) {
-          finalText = TownA1Teacher.spokenItemLabel(targetItem);
-          finalClipId = itemClipId.trim();
-        } else if (bestRule != null &&
-            _nonEmpty(bestRule.clipId) == null &&
-            bestRendered != null) {
-          finalText = bestRendered;
-          finalClipId = null;
-          usedRule = true;
-        } else {
-          finalText = TownA1Teacher.spokenItemLabel(targetItem);
-          finalClipId = null;
-        }
-      }
-    }
-
-    if (lineDeck != null && finalText.isNotEmpty) {
-      lineDeck.recordSpoken(finalText, ruleId: usedRule ? bestRule!.id : null);
-    }
-    return (text: finalText, clipId: finalClipId);
-  }
+  static String? _nonEmpty(String? value) => nonEmpty(value);
 }

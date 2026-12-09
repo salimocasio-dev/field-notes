@@ -341,7 +341,7 @@ void main() {
       final progress = FakeProgressStore();
       for (final stage in TownA1Layer.extractStages(signedEsPack)) {
         for (final item in stage.items) {
-          TownA1Layer.recordWordMetInProgress(progress, item.id);
+          TownA1Layer.recordItemMetInProgress(progress, item);
         }
       }
 

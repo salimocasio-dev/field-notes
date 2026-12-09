@@ -205,7 +205,7 @@ void main() {
         final now = mamaServices.clock.nowMs();
         progress.put(
           WordRecord(
-            w: frontItem.id,
+            w: frontItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -313,10 +313,12 @@ void main() {
         // Unlock colmado_interior's stage by marking earlier A1 items met, then mark item due.
         final now = services.clock.nowMs();
         for (final other in esPack.items.values) {
-          if (other.level == CefrLevel.a1 && other.id != item.id) {
+          if (other.level == CefrLevel.a1 &&
+              other.progressKey.isNotEmpty &&
+              other.progressKey != item.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -325,7 +327,7 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: item.id,
+            w: item.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -445,11 +447,12 @@ void main() {
         // Make frontItem due, kitchenItem due (and stage-unlocked), leave lonely/bills with zero due targets.
         for (final other in esPack.items.values) {
           if (other.level == CefrLevel.a1 &&
-              other.id != kitchenItem.id &&
-              other.id != frontItem.id) {
+              other.progressKey.isNotEmpty &&
+              other.progressKey != kitchenItem.progressKey &&
+              other.progressKey != frontItem.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -458,14 +461,14 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: kitchenItem.id,
+            w: kitchenItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
         );
         progress.put(
           WordRecord(
-            w: frontItem.id,
+            w: frontItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -550,7 +553,12 @@ void main() {
             );
         final firstItem = esPack.items[firstTa.itemId!]!;
         // Mark firstItem already met so tapping it displays a 1-line free-tap echo.
-        progress.answer(firstItem.id, Skill.ear, ok: true, intro: true);
+        progress.answer(
+          firstItem.progressKey,
+          Skill.ear,
+          ok: true,
+          intro: true,
+        );
 
         await tester.pumpWidget(
           _phoneHarness(
@@ -724,8 +732,10 @@ void main() {
         );
         final progress = FakeProgressStore();
         for (final item in esPack.items.values) {
-          if (item.level == CefrLevel.a1 && !item.tags.contains('stage:a1_9')) {
-            progress.answer(item.id, Skill.ear, ok: true, intro: true);
+          if (item.level == CefrLevel.a1 &&
+              !item.tags.contains('stage:a1_9') &&
+              item.progressKey.isNotEmpty) {
+            progress.answer(item.progressKey, Skill.ear, ok: true, intro: true);
           }
         }
         final services = makeRoomServices(
@@ -830,11 +840,12 @@ void main() {
 
       for (final item in esPack.items.values) {
         if (item.level == CefrLevel.a1 &&
-            item.id != kitchenItem.id &&
-            item.id != livingItem.id) {
+            item.progressKey.isNotEmpty &&
+            item.progressKey != kitchenItem.progressKey &&
+            item.progressKey != livingItem.progressKey) {
           progress.put(
             WordRecord(
-              w: item.id,
+              w: item.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -843,14 +854,14 @@ void main() {
       }
       progress.put(
         WordRecord(
-          w: kitchenItem.id,
+          w: kitchenItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
       );
       progress.put(
         WordRecord(
-          w: livingItem.id,
+          w: livingItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -1011,10 +1022,12 @@ void main() {
         final clock = FakeClock();
         final now = clock.nowMs();
         for (final other in esPack.items.values) {
-          if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+          if (other.level == CefrLevel.a1 &&
+              other.progressKey.isNotEmpty &&
+              other.progressKey != frontItem.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -1023,7 +1036,7 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: frontItem.id,
+            w: frontItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -1360,7 +1373,7 @@ void main() {
           .firstWhere((i) => i.area == NeedArea.hungry);
       progress.put(
         WordRecord(
-          w: kitchenItem.id,
+          w: kitchenItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -1392,10 +1405,12 @@ void main() {
       final now = clock.nowMs();
       final earProgress = FakeProgressStore(clock: clock);
       for (final other in esPack.items.values) {
-        if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+        if (other.level == CefrLevel.a1 &&
+            other.progressKey.isNotEmpty &&
+            other.progressKey != frontItem.progressKey) {
           earProgress.put(
             WordRecord(
-              w: other.id,
+              w: other.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -1404,7 +1419,7 @@ void main() {
       }
       earProgress.put(
         WordRecord(
-          w: frontItem.id,
+          w: frontItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -1426,10 +1441,12 @@ void main() {
       // Mouth-due item open for speaking uses sayItBack (not introduce).
       final mouthProgress = FakeProgressStore(clock: clock);
       for (final other in esPack.items.values) {
-        if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+        if (other.level == CefrLevel.a1 &&
+            other.progressKey.isNotEmpty &&
+            other.progressKey != frontItem.progressKey) {
           mouthProgress.put(
             WordRecord(
-              w: other.id,
+              w: other.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -1438,7 +1455,7 @@ void main() {
       }
       mouthProgress.put(
         WordRecord(
-          w: frontItem.id,
+          w: frontItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
           mouth: SkillRecord(etapa: 1, n: 1, due: now - 1000),
@@ -1504,12 +1521,13 @@ void main() {
         final now = services.clock.nowMs();
         for (final other in esPack.items.values) {
           if (other.level == CefrLevel.a1 &&
-              other.id != messyItem.id &&
-              other.id != tiredItem.id &&
-              other.id != kitchenItem.id) {
+              other.progressKey.isNotEmpty &&
+              other.progressKey != messyItem.progressKey &&
+              other.progressKey != tiredItem.progressKey &&
+              other.progressKey != kitchenItem.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -1519,7 +1537,7 @@ void main() {
         for (final speakingItem in [messyItem, tiredItem]) {
           progress.put(
             WordRecord(
-              w: speakingItem.id,
+              w: speakingItem.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               mouth: SkillRecord(etapa: 1, n: 1, due: now - 1000),
@@ -1528,7 +1546,7 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: kitchenItem.id,
+            w: kitchenItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -1574,8 +1592,8 @@ void main() {
         expect(roomState.activeGuidanceBeat?.targetDoorwayId, isNotNull);
 
         await tester.pump(const Duration(milliseconds: 500));
-        expect(progress.word(messyItem.id)!.mouth.bien, 0);
-        expect(progress.word(messyItem.id)!.mouth.n, 1);
+        expect(progress.word(messyItem.progressKey)!.mouth.bien, 0);
+        expect(progress.word(messyItem.progressKey)!.mouth.n, 1);
 
         // 2. In-room Need badge tap during a live SpeechTurn cancels the prior
         // turn so its stale result (tiredItem.lemma) never grades the new review.
@@ -1610,8 +1628,8 @@ void main() {
         expect(roomState.micState, NocheMicState.ready);
 
         await tester.pump(const Duration(milliseconds: 500));
-        expect(progress.word(tiredItem.id)!.mouth.bien, 0);
-        expect(progress.word(tiredItem.id)!.mouth.n, 1);
+        expect(progress.word(tiredItem.progressKey)!.mouth.bien, 0);
+        expect(progress.word(tiredItem.progressKey)!.mouth.n, 1);
         expect(roomState.effectiveActivePrompt?.dueWordId, tiredItem.id);
         expect(roomState.micState, NocheMicState.ready);
       },
@@ -1651,10 +1669,12 @@ void main() {
       final now = clock.nowMs();
       final progress = FakeProgressStore(clock: clock);
       for (final item in esPack.items.values) {
-        if (item.level == CefrLevel.a1 && item.id != hungryItem.id) {
+        if (item.level == CefrLevel.a1 &&
+            item.progressKey.isNotEmpty &&
+            item.progressKey != hungryItem.progressKey) {
           progress.put(
             WordRecord(
-              w: item.id,
+              w: item.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -1663,7 +1683,7 @@ void main() {
       }
       progress.put(
         WordRecord(
-          w: hungryItem.id,
+          w: hungryItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -1697,7 +1717,7 @@ void main() {
         companion: mama,
         progress: progress,
         introducedItemIds: const {},
-        localRecheckIds: {hungryItem.id},
+        localRecheckIds: {hungryItem.progressKey},
       );
       expect(recheckBeat, isNotNull);
       expect(recheckBeat!.activeNeed, NeedArea.tired);

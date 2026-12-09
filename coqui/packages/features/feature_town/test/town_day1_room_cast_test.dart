@@ -770,7 +770,11 @@ void main() {
         await tapScenePixel(tester, 0, 0, area: targetArea.id);
         await tester.pump();
 
-        expect(progress.word(targetId)?.ear.bien, greaterThanOrEqualTo(1));
+        expect(
+          progress.word(esPack.items[targetId]!.progressKey)?.ear.bien,
+          greaterThanOrEqualTo(1),
+        );
+        expect(progress.word(targetId), isNull);
         expect(
           TownA1Layer.isItemMetInProgress(progress, esPack.items[targetId]!),
           isTrue,

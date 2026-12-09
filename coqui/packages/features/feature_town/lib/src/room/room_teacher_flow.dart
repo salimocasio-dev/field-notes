@@ -159,9 +159,16 @@ final class RoomTeacherFlow {
         fallbackText: TownA1Teacher.spokenItemLabel(targetItem),
       );
     }
+    final resolvedProgressKey =
+        TownA1Layer.resolveGradeProgressKey(
+          pack,
+          progressKey: progressKey,
+          targetId: targetItem.id,
+        ) ??
+        targetItem.progressKey;
     _showTeacherPrompt(
       prompt,
-      progressKey: progressKey ?? targetItem.id,
+      progressKey: resolvedProgressKey,
       isIntro: isIntro,
       canSetState: canSetState,
     );
@@ -191,9 +198,16 @@ final class RoomTeacherFlow {
     if (playClip) {
       host.sayClip(prompt.clipId);
     }
+    final resolvedProgressKey =
+        TownA1Layer.resolveGradeProgressKey(
+          pack,
+          progressKey: progressKey,
+          targetId: targetItem.id,
+        ) ??
+        targetItem.progressKey;
     _showTeacherPrompt(
       prompt,
-      progressKey: progressKey,
+      progressKey: resolvedProgressKey,
       isIntro: false,
       canSetState: canSetState,
     );

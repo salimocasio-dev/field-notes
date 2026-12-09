@@ -81,8 +81,11 @@ final class RoomScriptBridge {
         worldFlags: host.worldFlags,
         onLines: voice.sayRoomLines,
         onPersist: _persistRoomWorldFlags,
-        markWordMet: (id) =>
-            TownA1Layer.recordWordMetInProgress(host.services.progress, id),
+        markWordMet: (id) => TownA1Layer.recordWordMetInProgress(
+          host.services.progress,
+          pack,
+          id,
+        ),
         onQuestDone: _showQuestDone,
         onEnterDoor: (id) {
           final bundle = _bundle;

@@ -89,11 +89,13 @@ final class RoomTeacherGuidance {
               host.services.progress,
               helloItem,
             )) {
-          TownA1Layer.recordWordMetInProgress(
+          final metKey = TownA1Layer.recordItemMetInProgress(
             host.services.progress,
-            'phrase_hello',
+            helloItem,
           );
-          _prompts.sessionRecheckIds.add('phrase_hello');
+          if (metKey != null) {
+            _prompts.sessionRecheckIds.add(metKey);
+          }
         }
       }
     }
