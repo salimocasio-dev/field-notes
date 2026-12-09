@@ -236,6 +236,8 @@ final class FamilyHouseState {
   bool helpShown = false;
   bool bubblesForced = false;
   bool q14ChairHelped = false;
+  bool q12SiMissed = false;
+  bool q12FirstBallMissed = false;
   bool eveningLight = false;
   bool dimmed = false;
   bool introSpokenForStep = false;
@@ -315,6 +317,8 @@ final class FamilyHouseState {
     'helpShown': helpShown,
     'bubblesForced': bubblesForced,
     'q14ChairHelped': q14ChairHelped,
+    'q12SiMissed': q12SiMissed,
+    'q12FirstBallMissed': q12FirstBallMissed,
     'eveningLight': eveningLight,
     'dimmed': dimmed,
     'introSpokenForStep': introSpokenForStep,
@@ -396,6 +400,8 @@ final class FamilyHouseState {
     helpShown = data['helpShown'] == true;
     bubblesForced = data['bubblesForced'] == true;
     q14ChairHelped = data['q14ChairHelped'] == true;
+    q12SiMissed = data['q12SiMissed'] == true;
+    q12FirstBallMissed = data['q12FirstBallMissed'] == true;
     eveningLight = data['eveningLight'] == true;
     dimmed = data['dimmed'] == true;
     introSpokenForStep = data['introSpokenForStep'] == true;

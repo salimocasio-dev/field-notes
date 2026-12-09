@@ -4,7 +4,6 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/play/room_views.dart' show QuestCard;
 import 'package:feature_town/src/room/room_bottom_overlay.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_controls_layer.dart';
@@ -58,14 +57,6 @@ class RoomScreenView extends StatelessWidget {
 
   /// Height of the top HUD: one row of 48 px hit areas.
   static const double topHudHeight = NocheSize.touch;
-
-  /// The quest the goal ring shows, in a scripted room with an open quest.
-  QuestCard? get _activeQuestCard {
-    final roomHost = parts.session.roomHost;
-    return roomHost == null
-        ? null
-        : RoomGoalRing.primaryOf(roomHost.script.quests, roomHost.pack);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -323,10 +314,9 @@ class RoomScreenView extends StatelessWidget {
                     selectedNeed: prompts.guidanceBeat?.activeNeed,
                     goalRing: roomHost == null
                         ? null
-                        : RoomGoalRing.button(
-                            card: _activeQuestCard,
+                        : RoomGoalRing.buttonForHost(
+                            roomHost: roomHost,
                             justDone: session.questJustDone,
-                            pack: pack,
                             icons: bundle.itemSprites,
                             onPressed: parts.bridge.handleOpenQuestSheet,
                           ),

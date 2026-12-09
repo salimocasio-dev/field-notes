@@ -205,6 +205,10 @@ abstract final class FamilyHouseQuestsHouse {
               transcript,
               'phrase_youre_welcome',
             )) {
+          if (c.wordPhase('phrase_youre_welcome') == WordPhase.check) {
+            c.checked('phrase_youre_welcome', passed: false);
+          }
+          s.helpShown = true;
           s.bubblesForced = true;
           FamilyHouseQuestHelpers.say(
             c,
@@ -239,8 +243,10 @@ abstract final class FamilyHouseQuestsHouse {
         doorwayId == 'door_to_living') {
       switch (s.step) {
         case FamilyHouseStep.q8CheckPuertaToca:
-          c.checked('item_door', passed: true);
-          c.checked('verb_knock', passed: true);
+          if (!s.helpShown) {
+            c.checked('item_door', passed: true);
+            c.checked('verb_knock', passed: true);
+          }
           s.porchShutters = 'open';
           s.papaAt = 'at_window';
           FamilyHouseQuestHelpers.advanceStep(
@@ -301,6 +307,7 @@ abstract final class FamilyHouseQuestsHouse {
       case FamilyHouseStep.q8CheckPuertaToca:
         if (propId == 'porch_shutters') {
           c.checked('item_door', passed: false);
+          c.cancelCheckForQuest('verb_knock');
           s.helpShown = true;
           FamilyHouseQuestHelpers.say(
             c,
@@ -586,21 +593,11 @@ abstract final class FamilyHouseQuestsHouse {
       case FamilyHouseStep.q8CheckAbre:
         c.checked('verb_open', passed: false);
         s.helpShown = true;
-        FamilyHouseQuestHelpers.say(
-          c,
-          'q08_8_5_if_taps_the_window',
-          _mama,
-          asks: true,
-        );
+        FamilyHouseQuestHelpers.say(c, 'q08_8_5_u1', _papa, asks: true);
       case FamilyHouseStep.q9CheckAbuela:
         c.checked('item_grandmother', passed: false);
         s.helpShown = true;
-        FamilyHouseQuestHelpers.say(
-          c,
-          'q09_9_3_if_taps_mami',
-          _mama,
-          asks: true,
-        );
+        FamilyHouseQuestHelpers.say(c, 'q09_9_3_u1', _mama, asks: true);
       case FamilyHouseStep.q9CheckPorFavor:
         c.checked('phrase_please', passed: false);
         s.helpShown = true;
@@ -652,6 +649,18 @@ abstract final class FamilyHouseQuestsHouse {
           _mama,
           asks: true,
         );
+      case FamilyHouseStep.q10SayDeNadaFinal:
+        if (c.wordPhase('phrase_youre_welcome') == WordPhase.check) {
+          c.checked('phrase_youre_welcome', passed: false);
+        }
+        s.helpShown = true;
+        s.bubblesForced = true;
+        FamilyHouseQuestHelpers.say(
+          c,
+          'q10_10_4_if_silent_5_s',
+          _mama,
+          asks: true,
+        );
       case FamilyHouseStep.q10GoFrontJuice:
         if (roomId == FamilyHouseBeats.frontRoomId) {
           c.checked('item_juice', passed: false);
@@ -664,6 +673,14 @@ abstract final class FamilyHouseQuestsHouse {
             asks: true,
           );
         }
+      case FamilyHouseStep.q11NeedMessy:
+        s.helpShown = true;
+        FamilyHouseQuestHelpers.say(
+          c,
+          'q11_11_1_if_nothing_for_5_s',
+          _papa,
+          asks: true,
+        );
       default:
         break;
     }

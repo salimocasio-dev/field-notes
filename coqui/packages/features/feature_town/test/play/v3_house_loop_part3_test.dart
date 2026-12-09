@@ -875,26 +875,27 @@ void main() {
     );
   });
 
+  RoomScriptHost makeDirectHost({
+    required String roomId,
+    required _StrictV3ProgressStore progress,
+    required FakeClock clock,
+    required List<RoomLine> lines,
+    Map<String, Object?> worldFlags = const {},
+    void Function(Map<String, Object?>)? onPersist,
+  }) => RoomScriptHost(
+    script: FamilyHouseScript(roomId: roomId, pack: v3Pack),
+    pack: v3Pack,
+    lineDeck: TownA1LineDeck(rng: FakeRng(0)),
+    worldFlags: worldFlags,
+    onLines: lines.addAll,
+    onPersist: onPersist ?? (_) {},
+    progress: progress,
+    clock: clock,
+  );
+
+  String keyOf(String itemId) => v3Pack.items[itemId]!.progressKey;
+
   group('3. Wrong-tap SRS retry, pair-cancel rules, and patio ball swap', () {
-    RoomScriptHost makeDirectHost({
-      required String roomId,
-      required _StrictV3ProgressStore progress,
-      required FakeClock clock,
-      required List<RoomLine> lines,
-      Map<String, Object?> worldFlags = const {},
-    }) => RoomScriptHost(
-      script: FamilyHouseScript(roomId: roomId, pack: v3Pack),
-      pack: v3Pack,
-      lineDeck: TownA1LineDeck(rng: FakeRng(0)),
-      worldFlags: worldFlags,
-      onLines: lines.addAll,
-      onPersist: (_) {},
-      progress: progress,
-      clock: clock,
-    );
-
-    String keyOf(String itemId) => v3Pack.items[itemId]!.progressKey;
-
     test('wrong-tap on CHECK keeps word on 10-min SRS retry (never 7-day park) and plays natural redirect', () {
       final clock = FakeClock(100000);
       final progress = _StrictV3ProgressStore(clock: clock);
@@ -1341,6 +1342,445 @@ void main() {
         expect(h14.script.quests.last.stepsTotal, 9);
       },
     );
+  });
+
+  group('5. Review polish regressions', () {
+    RoomScriptHost hostAt(
+      FamilyHouseState init,
+      String roomId,
+      _StrictV3ProgressStore progress,
+      FakeClock clock,
+      List<RoomLine> lines, {
+      void Function(Map<String, Object?>)? onPersist,
+    }) {
+      final save = HouseLoopSave(questNumber: init.quest)
+        ..scriptState.addAll(init.toJson());
+      return makeDirectHost(
+        roomId: roomId,
+        progress: progress,
+        clock: clock,
+        lines: lines,
+        worldFlags: {HouseLoopSave.worldFlagKey: save.toJson()},
+        onPersist: onPersist,
+      )..enter();
+    }
+
+    test('Q11.1 5s timeout plays help line, glows+points glass then table, and leaves messyThing unproven', () {
+      final clock = FakeClock(100000);
+      final progress = _StrictV3ProgressStore(clock: clock);
+      final lines = <RoomLine>[];
+      final host = hostAt(
+        FamilyHouseState()
+          ..quest = 11
+          ..step = FamilyHouseStep.q11NeedMessy
+          ..livingEmptyGlass = 'on_sofa',
+        FamilyHouseBeats.livingRoomId,
+        progress,
+        clock,
+        lines,
+      );
+      addTearDown(host.dispose);
+
+      expect(host.script.checkTimeout, const Duration(seconds: 5));
+      expect(host.script.highlightTargetId, isNull);
+      expect(host.script.npcs['papa']!.pose, 'idle');
+
+      host.checkTimeout();
+      expect(lines.last.lineKey, 'q11_11_1_if_nothing_for_5_s');
+      expect(host.script.highlightTargetId, 'ta_fh_living_empty_glass');
+      expect(host.script.npcs['papa']!.pose, 'pointing');
+      expect(
+        host.script.npcs['papa']!.pointTargetId,
+        'ta_fh_living_empty_glass',
+      );
+      expect(host.script.checkTimeout, isNull);
+
+      expect(host.tapProp('living_empty_glass'), isTrue);
+      expect(host.script.highlightTargetId, 'ta_fh_living_table');
+      expect(host.script.npcs['papa']!.pose, 'pointing');
+      expect(host.script.npcs['papa']!.pointTargetId, 'ta_fh_living_table');
+
+      expect(host.tapProp('ta_fh_living_table'), isTrue);
+      expect(
+        host.houseSave.provenNeeds,
+        isNot(contains(HouseNeedFlag.messyThing.key)),
+      );
+    });
+
+    test('Q8.3 window tap misses item_door and cancels verb_knock so helped door tap does not pass verb_knock', () {
+      final clock = FakeClock(100000);
+      final progress = _StrictV3ProgressStore(clock: clock);
+      progress.markMet(keyOf('item_door'));
+      progress.markMet(keyOf('verb_knock'));
+      final lines = <RoomLine>[];
+      final host = hostAt(
+        FamilyHouseState()
+          ..quest = 8
+          ..step = FamilyHouseStep.q8CheckPuertaToca,
+        FamilyHouseBeats.frontRoomId,
+        progress,
+        clock,
+        lines,
+      );
+      addTearDown(host.dispose);
+
+      expect(host.tapProp('porch_shutters'), isFalse);
+      expect(lines.last.lineKey, 'q08_8_3_if_taps_the_window');
+      expect(progress.word(keyOf('item_door'))!.ear.fallos, 1);
+
+      expect(host.tapProp('door_to_living'), isTrue);
+      expect(progress.word(keyOf('verb_knock'))!.ear.bien, 0);
+      expect(progress.word(keyOf('verb_knock'))!.ear.fallos, 0);
+    });
+
+    test('girl learner quest titles for Quests 0, 2, and 14 resolve to mamá form without papá', () {
+      final allCards = FamilyHouseBeats.buildQuests(
+        quest: FamilyHouseBeats.questDefs.length - 1,
+        stepIndex: 0,
+        completedQuests: const {},
+      );
+      final girlCards = TownQuestCardItem.fromCards(
+        allCards,
+        v3Pack,
+        learnerSex: CharacterSex.female,
+      );
+      final byId = {for (final c in girlCards) c.id: c.sentence};
+      for (final id in const [
+        'quest_house_00',
+        'quest_house_02',
+        'quest_house_14',
+      ]) {
+        final text = byId[id]!.toLowerCase();
+        expect(text, contains('mamá'), reason: '$id -> $text');
+        expect(text, isNot(contains('papá')), reason: '$id -> $text');
+      }
+    });
+
+    testWidgets(
+      'pickScriptBubble cancels in-flight mic recognition so delayed q9SaySi transcript does not fail q9CheckPorFavor',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final clock = FakeClock(1000000);
+        final progress = _StrictV3ProgressStore(clock: clock);
+        final pleaseKey = keyOf('phrase_please');
+        progress.markMet(pleaseKey);
+
+        final q9State = FamilyHouseState()
+          ..quest = 9
+          ..step = FamilyHouseStep.q9SaySi
+          ..bubblesForced = true;
+        final q9Save = HouseLoopSave(questNumber: 9)
+          ..scriptState.addAll(q9State.toJson());
+        final store = FakeKeyValueStore();
+        await store.write(
+          TownSaveStore.saveKey,
+          jsonEncode(
+            TownSave(
+              townDay: 1,
+              timeBlock: TownTimeBlock.morning,
+              currentBuildingId: 'family_house',
+              currentRoomId: FamilyHouseBeats.kitchenRoomId,
+              money: 25,
+              slumpLevel: 0,
+              appearance: CreatorCatalog.defaultKidAppearance,
+              worldFlags: {HouseLoopSave.worldFlagKey: q9Save.toJson()},
+              normalDailyNeedTarget: 3,
+              lastRealDayUtc: '2026-12-09',
+            ).toJson(),
+          ),
+        );
+
+        final clips = ControlledClipPlayer();
+        final speech = _HoldableSpeechListener();
+        final engine = _makeHouseEngine(roomId: FamilyHouseBeats.kitchenRoomId);
+        final base = fakeServices(
+          clips: clips,
+          speech: speech,
+          progress: progress,
+          clock: clock,
+          reduceMotion: true,
+        );
+        final services = Services(
+          progress: progress,
+          course: base.course,
+          clips: clips,
+          speech: speech,
+          call: base.call,
+          nav: base.nav,
+          clock: clock,
+          rng: base.rng,
+          haptics: base.haptics,
+          info: base.info,
+          pictures: base.pictures,
+          storage: (space) =>
+              space == TownSaveStore.storageSpace ? store : base.storage(space),
+          reduceMotion: true,
+          entitlements: base.entitlements,
+          progressStores: base.progressStores,
+          availableCourses: base.availableCourses,
+          townEngine: engine,
+          townPack: v3Pack,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledPack,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+            surfaceSize: const Size(390, 844),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(
+          state.parts.session.roomHost!.script.speechPrompt?.id,
+          FamilyHouseStep.q9SaySi.name,
+        );
+
+        await tester.tap(find.byKey(TownRoomKeys.micButtonKey));
+        await tester.pump();
+        await tester.pump();
+        final staleTurn = speech.activeTurn!;
+        expect(state.parts.session.micState, NocheMicState.listening);
+
+        await tester.tap(
+          find.byKey(TownRoomKeys.scriptSpeechBubbleKey('adv_yes')),
+        );
+        await tester.pump();
+        expect(
+          state.parts.session.roomHost!.script.speechPrompt?.id,
+          FamilyHouseStep.q9CheckPorFavor.name,
+        );
+        expect(state.parts.session.micState, NocheMicState.ready);
+
+        // Even if the cancelled turn later resolves with the old transcript,
+        // it must be ignored and must not grade q9CheckPorFavor as missed.
+        staleTurn.complete(
+          SpeechResult(alternatives: const ['sí'], confidence: 0.95),
+        );
+        await tester.pump();
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+
+        expect(progress.answerLog, isEmpty);
+        expect(
+          state.parts.session.roomHost!.script.speechPrompt?.id,
+          FamilyHouseStep.q9CheckPorFavor.name,
+        );
+        expect(state.parts.session.micState, NocheMicState.ready);
+
+        // Confirm idle check timer resumed cleanly for q9CheckPorFavor (5s).
+        for (var i = 0; i < 4; i++) {
+          clips.finishAll();
+          await tester.runAsync(() => settle(2));
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pump();
+        expect(progress.word(pleaseKey)!.ear.fallos, 1);
+      },
+    );
+
+    test('silence timeout at Q8.5, Q9.3, Q12.7, Q14.3, Q14.6, Q14.7 replays calm prompts and Q14.6 planter tap does not say table', () {
+      final clock = FakeClock(100000);
+      final progress = _StrictV3ProgressStore(clock: clock);
+      for (final w in [
+        'verb_open',
+        'item_grandmother',
+        'adj_big',
+        'verb_close',
+        'item_chair',
+        'item_drinking_glass',
+        'phrase_youre_welcome',
+        'phrase_hello',
+      ]) {
+        progress.markMet(keyOf(w));
+      }
+
+      final cases =
+          <(FamilyHouseState state, String roomId, String expectedKey)>[
+            (
+              FamilyHouseState()
+                ..quest = 8
+                ..step = FamilyHouseStep.q8CheckAbre
+                ..porchShutters = 'open',
+              FamilyHouseBeats.frontRoomId,
+              'q08_8_5_u1',
+            ),
+            (
+              FamilyHouseState()
+                ..quest = 9
+                ..step = FamilyHouseStep.q9CheckAbuela,
+              FamilyHouseBeats.kitchenRoomId,
+              'q09_9_3_u1',
+            ),
+            (
+              FamilyHouseState()
+                ..quest = 12
+                ..step = FamilyHouseStep.q12CheckBall1,
+              FamilyHouseBeats.patioRoomId,
+              'q12_12_7_u1',
+            ),
+            (
+              FamilyHouseState()
+                ..quest = 14
+                ..step = FamilyHouseStep.q14CheckCierra
+                ..porchDoor = 'open',
+              FamilyHouseBeats.frontRoomId,
+              'q14_14_3_u1',
+            ),
+            (
+              FamilyHouseState()
+                ..quest = 14
+                ..step = FamilyHouseStep.q14CheckSilla
+                ..porchDoor = 'closed'
+                ..porchShutters = 'open'
+                ..abuelaAt = 'at_window',
+              FamilyHouseBeats.frontRoomId,
+              'q14_14_6_u1',
+            ),
+            (
+              FamilyHouseState()
+                ..quest = 14
+                ..step = FamilyHouseStep.q14CheckVaso
+                ..porchDoor = 'closed'
+                ..porchChairEmptyGlass = 'on_chair',
+              FamilyHouseBeats.frontRoomId,
+              'q14_14_7_u1',
+            ),
+            (
+              FamilyHouseState()
+                ..quest = 10
+                ..step = FamilyHouseStep.q10SayDeNadaFinal,
+              FamilyHouseBeats.livingRoomId,
+              'q10_10_4_if_silent_5_s',
+            ),
+            (
+              FamilyHouseState()
+                ..quest = 12
+                ..step = FamilyHouseStep.q12SayHolaSofia,
+              FamilyHouseBeats.patioRoomId,
+              'q01_1_5_if_silent_5_s',
+            ),
+          ];
+
+      for (final c in cases) {
+        final lines = <RoomLine>[];
+        final host = hostAt(c.$1, c.$2, progress, clock, lines);
+        expect(
+          host.script.checkTimeout,
+          const Duration(seconds: 5),
+          reason: 'Missing 5s timeout for ${c.$1.step}',
+        );
+        host.checkTimeout();
+        expect(
+          lines.last.lineKey,
+          c.$3,
+          reason: 'Wrong timeout line for ${c.$1.step}',
+        );
+        host.dispose();
+      }
+
+      // Q14.6 planter tap replays q14_14_6_u1; unrelated prop is silent; table plays table line.
+      final q14Lines = <RoomLine>[];
+      final hSilla = hostAt(
+        FamilyHouseState()
+          ..quest = 14
+          ..step = FamilyHouseStep.q14CheckSilla
+          ..porchDoor = 'closed',
+        FamilyHouseBeats.frontRoomId,
+        progress,
+        clock,
+        q14Lines,
+      );
+      addTearDown(hSilla.dispose);
+
+      expect(hSilla.tapProp('plant_big_planter'), isFalse);
+      expect(q14Lines.last.lineKey, 'q14_14_6_u1');
+      q14Lines.clear();
+
+      expect(hSilla.tapProp('porch_umbrella'), isFalse);
+      expect(q14Lines, isEmpty);
+
+      expect(hSilla.tapProp('porch_side_table'), isFalse);
+      expect(q14Lines.last.lineKey, 'q14_14_6_if_taps_the_table');
+    });
+
+    test('rebuilding RoomScriptHost after Q14.2 timeout keeps item_chair and verb_sit_down ungraded at Q14.6 and Q14.8', () {
+      final clock = FakeClock(100000);
+      final progress = _StrictV3ProgressStore(clock: clock);
+      progress.markMet(keyOf('item_chair'));
+      progress.markMet(keyOf('verb_sit_down'));
+
+      final lines = <RoomLine>[];
+      Map<String, Object?> persisted = {
+        HouseLoopSave.worldFlagKey:
+            (HouseLoopSave(questNumber: 14)
+                  ..scriptState.addAll(
+                    (FamilyHouseState()
+                          ..quest = 14
+                          ..step = FamilyHouseStep.q14NeedTired
+                          ..porchDoor = 'open'
+                          ..porchUmbrella = 'on_chair'
+                          ..porchChairEmptyGlass = 'on_chair')
+                        .toJson(),
+                  ))
+                .toJson(),
+      };
+
+      final h1 = makeDirectHost(
+        roomId: FamilyHouseBeats.frontRoomId,
+        progress: progress,
+        clock: clock,
+        lines: lines,
+        worldFlags: persisted,
+        onPersist: (flags) => persisted = Map<String, Object?>.from(flags),
+      )..enter();
+      h1.checkTimeout();
+      h1.dispose();
+
+      final h2 = makeDirectHost(
+        roomId: FamilyHouseBeats.frontRoomId,
+        progress: progress,
+        clock: clock,
+        lines: lines,
+        worldFlags: persisted,
+      )..enter();
+      addTearDown(h2.dispose);
+
+      expect(h2.wordPhase('item_chair'), isNot(WordPhase.check));
+      expect(h2.wordPhase('verb_sit_down'), isNot(WordPhase.check));
+
+      expect(h2.tapChair('porch_chair_kid'), isTrue); // 14.2 -> 14.3
+      expect(h2.tapProp('door_to_living'), isTrue); // 14.3 -> 14.4
+      expect(h2.tapProp('ta_fh_front_house'), isTrue); // 14.4 -> 14.5
+      expect(h2.tapProp('porch_juice_glass_full'), isTrue);
+      expect(h2.tapNpc('abuela'), isTrue); // 14.5 -> 14.6
+      expect(h2.tapChair('porch_chair_kid'), isTrue); // 14.6
+      expect(h2.tapProp('porch_chair_empty_glass'), isTrue);
+      expect(h2.tapProp('porch_side_table'), isTrue); // 14.7 -> 14.8
+      expect(h2.tapChair('porch_chair_kid'), isTrue); // 14.8
+
+      expect(progress.word(keyOf('item_chair'))!.ear.bien, 0);
+      expect(progress.word(keyOf('item_chair'))!.ear.fallos, 0);
+      expect(progress.word(keyOf('verb_sit_down'))!.ear.bien, 0);
+      expect(progress.word(keyOf('verb_sit_down'))!.ear.fallos, 0);
+    });
   });
 }
 

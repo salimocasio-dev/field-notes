@@ -43,6 +43,8 @@ final class RoomSpeechTurn {
   void pickScriptBubble(String optionId) {
     final roomHost = session.roomHost;
     if (roomHost == null) return;
+    cancel();
+    session.micState = NocheMicState.ready;
     host.recordPlayActivity();
     if (onActInRoom != null) {
       onActInRoom!((h) => h.pickQuietBubble(optionId), sparkle: false);
@@ -89,7 +91,8 @@ final class RoomSpeechTurn {
 
   Future<void> handleMicPressed() async {
     if (session.quietMode) return;
-    final hasScriptSpeech = session.roomHost?.script.speechPrompt != null;
+    final startPromptId = session.roomHost?.script.speechPrompt?.id;
+    final hasScriptSpeech = startPromptId != null;
     if (session.micState != NocheMicState.ready &&
         session.micState != NocheMicState.notYet &&
         !(hasScriptSpeech && session.micState == NocheMicState.right)) {
@@ -99,17 +102,37 @@ final class RoomSpeechTurn {
     final pack = host.services.townPack;
     if (engine == null || pack == null) return;
     host.recordPlayActivity();
-    onSuspendIdle?.call();
+    if (hasScriptSpeech) onSuspendIdle?.call();
+    try {
+      await _runMicTurn(engine, pack, startPromptId);
+    } finally {
+      if (hasScriptSpeech &&
+          host.mounted &&
+          session.activeSpeechTurn == null &&
+          session.micState != NocheMicState.listening &&
+          session.micState != NocheMicState.thinking) {
+        onResumeIdle?.call();
+      }
+    }
+  }
 
+  bool _isStale(int gen) =>
+      !host.mounted || gen != session.speechGeneration || session.quietMode;
+
+  Future<void> _runMicTurn(
+    TownEngine engine,
+    TownPack pack,
+    String? startPromptId,
+  ) async {
+    final startGen = session.speechGeneration;
     final available = await host.services.speech.available();
-    if (!host.mounted || session.quietMode) return;
+    if (_isStale(startGen)) return;
     if (!available) {
       host.showCaption(scheduleFadeNow: true);
       host.update(() {
         session.micState = NocheMicState.notYet;
         session.speechFeedbackText = TownWording.micUnavailable;
       });
-      onResumeIdle?.call();
       return;
     }
 
@@ -128,45 +151,32 @@ final class RoomSpeechTurn {
 
     unawaited(
       turn.speechEnd.then((_) {
-        if (!host.mounted ||
-            gen != session.speechGeneration ||
-            session.quietMode) {
-          return;
-        }
-        if (session.micState == NocheMicState.listening) {
+        if (!_isStale(gen) && session.micState == NocheMicState.listening) {
           host.update(() => session.micState = NocheMicState.thinking);
         }
       }),
     );
 
     final result = await turn.result;
-    if (!host.mounted || gen != session.speechGeneration || session.quietMode) {
-      return;
-    }
+    if (_isStale(gen)) return;
     session.activeSpeechTurn = null;
 
     if (result.error == 'aborted') {
       host.update(() => session.micState = NocheMicState.ready);
-      onResumeIdle?.call();
       return;
     }
     host.recordPlayActivity();
 
-    if (session.roomHost?.script.speechPrompt != null) {
-      final hasUsable =
-          (result.error == null || result.error!.trim().isEmpty) &&
-          (result.confidence == null ||
-              (result.confidence!.isFinite && result.confidence! >= 0.5)) &&
-          (result.topGuess?.trim().isNotEmpty ?? false);
-      var accepted = false;
-      bool act(RoomScriptHost h) {
-        accepted = h.submitSpeechReply(
-          transcript: result.topGuess ?? '',
-          recognized: hasUsable,
-        );
-        return accepted;
+    if (startPromptId != null) {
+      if (session.roomHost?.script.speechPrompt?.id != startPromptId) {
+        host.update(() => session.micState = NocheMicState.ready);
+        return;
       }
-
+      var accepted = false;
+      bool act(RoomScriptHost h) => accepted = h.submitSpeechReply(
+        transcript: result.topGuess ?? '',
+        recognized: _isUsableResult(result),
+      );
       if (onActInRoom != null) {
         onActInRoom!(act, sparkle: false);
       } else {
@@ -178,38 +188,35 @@ final class RoomSpeechTurn {
         session.micState = accepted
             ? (stillHasPrompt ? NocheMicState.ready : NocheMicState.right)
             : NocheMicState.notYet;
+        session.speechFeedbackText = accepted ? null : _notYetText(pack);
         if (accepted) {
-          session.speechFeedbackText = null;
           session.sparkleTicks = host.services.reduceMotion ? 0 : 12;
-        } else {
-          session.speechFeedbackText =
-              pack.signs['prompt_unrecognized'] ??
-              pack.language.micWords['notYet'];
         }
         host.render();
       });
-      onResumeIdle?.call();
       return;
     }
 
     if (host.snapshot?.activePrompt == null &&
         host.prompts.localPrompt != null) {
       final targetId = host.prompts.localPrompt!.dueWordId ?? '';
-      final outcome = evaluateLocalA1Speech(
+      onLocalA1Outcome(
         pack: pack,
-        result: result,
         targetId: targetId,
-        touchAreas: host.roomTouchAreas,
-        lockedTouchAreaIds: host.lockedTouchAreaIds,
-        homeItemIds: host.snapshot?.homeItemStates.keys ?? const <String>[],
+        outcome: evaluateLocalA1Speech(
+          pack: pack,
+          result: result,
+          targetId: targetId,
+          touchAreas: host.roomTouchAreas,
+          lockedTouchAreaIds: host.lockedTouchAreaIds,
+          homeItemIds: host.snapshot?.homeItemStates.keys ?? const <String>[],
+        ),
       );
-      onLocalA1Outcome(pack: pack, targetId: targetId, outcome: outcome);
       return;
     }
 
     final event = engine.dispatch(SubmitSpeech(result));
     if (!host.mounted) return;
-
     if (event is TownSpeechOutcomeEvent) {
       host.sayClip(event.clipId);
       host.update(() {
@@ -227,9 +234,7 @@ final class RoomSpeechTurn {
           case TownSpeechOutcomeKind.missed:
             session.micState = NocheMicState.notYet;
             session.speechFeedbackText =
-                event.responseText ??
-                pack.signs['prompt_unrecognized'] ??
-                pack.language.micWords['notYet'];
+                event.responseText ?? _notYetText(pack);
         }
         host.render();
       });
@@ -242,6 +247,15 @@ final class RoomSpeechTurn {
     });
   }
 
+  static String? _notYetText(TownPack pack) =>
+      pack.signs['prompt_unrecognized'] ?? pack.language.micWords['notYet'];
+
+  static bool _isUsableResult(SpeechResult r) =>
+      (r.error == null || r.error!.trim().isEmpty) &&
+      (r.confidence == null ||
+          (r.confidence!.isFinite && r.confidence! >= 0.5)) &&
+      (r.topGuess?.trim().isNotEmpty ?? false);
+
   /// Grades [result] against [targetId]: the target, another item that can be
   /// said in this room, a miss, or nothing usable heard.
   static RoomSpeechOutcome evaluateLocalA1Speech({
@@ -252,18 +266,10 @@ final class RoomSpeechTurn {
     required Set<String> lockedTouchAreaIds,
     required Iterable<String> homeItemIds,
   }) {
-    if (result.error != null && result.error!.trim().isNotEmpty) {
+    if (!_isUsableResult(result)) {
       return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
     }
-    final confidence = result.confidence;
-    if (confidence != null && (!confidence.isFinite || confidence < 0.5)) {
-      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
-    }
-    final topGuess = result.topGuess;
-    if (topGuess == null) {
-      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
-    }
-    final spokenNorm = pack.language.normalize(topGuess).trim();
+    final spokenNorm = pack.language.normalize(result.topGuess!).trim();
     if (spokenNorm.isEmpty) {
       return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
     }
@@ -276,15 +282,11 @@ final class RoomSpeechTurn {
 
     final roomItems = <String>{
       for (final ta in touchAreas)
-        if (!lockedTouchAreaIds.contains(ta.id) &&
-            ta.itemId != null &&
-            ta.itemId != targetId)
+        if (!lockedTouchAreaIds.contains(ta.id) && ta.itemId != null)
           ta.itemId!,
-      for (final id in homeItemIds)
-        if (id != targetId) id,
-    };
-    final sortedRoomItems = roomItems.toList()..sort();
-    for (final id in sortedRoomItems) {
+      ...homeItemIds,
+    }..remove(targetId);
+    for (final id in roomItems.toList()..sort()) {
       final item = pack.items[id];
       if (item != null && matchesSpokenItem(pack.language, spokenNorm, item)) {
         return (kind: TownSpeechOutcomeKind.wrongValidItem, matchedItemId: id);

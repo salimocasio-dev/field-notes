@@ -124,8 +124,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
 
   Future<void> _showQuestSheet(RoomScriptHost roomHost, TownPack pack) {
     _playTime.recordActivity();
-    List<TownQuestCardItem> items() =>
-        TownQuestCardItem.fromCards(roomHost.script.quests, pack);
+    List<TownQuestCardItem> items() => TownQuestCardItem.fromCards(
+      roomHost.script.quests,
+      pack,
+      learnerSex: roomHost.learnerSex,
+    );
     return showTownQuestSheet(
       context,
       items: items(),

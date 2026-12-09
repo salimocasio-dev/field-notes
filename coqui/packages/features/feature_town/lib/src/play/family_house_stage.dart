@@ -78,7 +78,11 @@ abstract final class FamilyHouseStage {
   static const Duration _inRoomCheckDelay = Duration(seconds: 5); // non-motion
 
   /// Wait clock for checks (5s in-room, 8s cross-room) and 5s speech tutorials.
-  static Duration? checkTimeout(FamilyHouseState s, String roomId) {
+  static Duration? checkTimeout(
+    FamilyHouseState s,
+    String roomId, {
+    WordPhase Function(String itemId)? phaseLookup,
+  }) {
     if (s.doorMode == HouseDoorMode.unhelped &&
         s.doorTargetRoomId != null &&
         roomId != s.doorTargetRoomId) {
@@ -98,6 +102,20 @@ abstract final class FamilyHouseStage {
       case FamilyHouseStep.q6SayGracias1:
       case FamilyHouseStep.q7SayAdios:
         return !s.bubblesForced ? _inRoomCheckDelay : null;
+      case FamilyHouseStep.q10SayDeNadaFinal:
+        if (roomId == FamilyHouseBeats.livingRoomId &&
+            phaseLookup?.call('phrase_youre_welcome') == WordPhase.check &&
+            !s.helpShown) {
+          return _inRoomCheckDelay;
+        }
+        return null;
+      case FamilyHouseStep.q12SayHolaSofia:
+        if (roomId == FamilyHouseBeats.patioRoomId &&
+            phaseLookup?.call('phrase_hello') == WordPhase.check &&
+            !s.helpShown) {
+          return _inRoomCheckDelay;
+        }
+        return null;
       default:
         return null;
     }

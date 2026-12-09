@@ -193,6 +193,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
         if (!recognized ||
             !FamilyHouseSpeech.matchesTranscript(pack, transcript, 'adv_yes')) {
           c.checked('adv_yes', passed: false);
+          s.q12SiMissed = true;
           c.cancelCheckForQuest('adv_no');
           s.helpShown = true;
           s.bubblesForced = true;
@@ -212,7 +213,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
       case FamilyHouseStep.q12CheckNo:
         if (!recognized ||
             !FamilyHouseSpeech.matchesTranscript(pack, transcript, 'adv_no')) {
-          c.checked('adv_no', passed: false);
+          if (!s.q12SiMissed) c.checked('adv_no', passed: false);
           s.helpShown = true;
           s.bubblesForced = true;
           FamilyHouseQuestHelpers.say(
@@ -223,7 +224,9 @@ abstract final class FamilyHouseQuestsHouseEnd {
           );
           return false;
         }
-        c.checked('adv_no', passed: true, spoken: spokenByMic);
+        if (!s.q12SiMissed) {
+          c.checked('adv_no', passed: true, spoken: spokenByMic);
+        }
         FamilyHouseQuestHelpers.say(c, 'q12_12_6_u2', _hermana);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q12CheckBall1);
         FamilyHouseQuestHelpers.say(
@@ -370,14 +373,26 @@ abstract final class FamilyHouseQuestsHouseEnd {
 
     if (s.step == FamilyHouseStep.q14CheckSilla &&
         roomId == FamilyHouseBeats.frontRoomId) {
-      c.checked('item_chair', passed: false);
-      s.helpShown = true;
-      FamilyHouseQuestHelpers.say(
-        c,
-        'q14_14_6_if_taps_the_table',
-        _mama,
-        asks: true,
-      );
+      if (propId == 'porch_side_table') {
+        if (!s.q14ChairHelped) c.checked('item_chair', passed: false);
+        s.helpShown = true;
+        FamilyHouseQuestHelpers.say(
+          c,
+          'q14_14_6_if_taps_the_table',
+          _mama,
+          asks: true,
+        );
+        return false;
+      }
+      if (propId == 'plant_big_planter' ||
+          propId == 'plant_small_pot_1' ||
+          propId == 'plant_small_pot_2' ||
+          propId == 'plant_window_box') {
+        if (!s.q14ChairHelped) c.checked('item_chair', passed: false);
+        s.helpShown = true;
+        FamilyHouseQuestHelpers.say(c, 'q14_14_6_u1', _mama, asks: true);
+        return false;
+      }
       return false;
     }
 
@@ -552,7 +567,9 @@ abstract final class FamilyHouseQuestsHouseEnd {
       } else {
         s.patioBallSmall = 'bouncing';
       }
-      c.checked(expectedWord, passed: true);
+      if (isFirst || !s.q12FirstBallMissed) {
+        c.checked(expectedWord, passed: true);
+      }
       final confirmLine = askBig ? 'q12_12_7_u2' : 'q12_12_8_u2';
       FamilyHouseQuestHelpers.say(c, confirmLine, _hermana);
       if (isFirst) {
@@ -567,8 +584,13 @@ abstract final class FamilyHouseQuestsHouseEnd {
       return true;
     }
     if (propId == 'patio_ball_big' || propId == 'patio_ball_small') {
-      c.checked(expectedWord, passed: false);
-      if (isFirst) c.cancelCheckForQuest(otherWord);
+      if (isFirst || !s.q12FirstBallMissed) {
+        c.checked(expectedWord, passed: false);
+      }
+      if (isFirst) {
+        s.q12FirstBallMissed = true;
+        c.cancelCheckForQuest(otherWord);
+      }
       s.helpShown = true;
       final redirect = askBig
           ? 'q12_12_7_if_taps_the_small_ball'
@@ -616,7 +638,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
 
       case FamilyHouseStep.q14CheckSilla:
         if (chairId == 'porch_chair_kid' || chairId == 'porch_chair_mama') {
-          c.checked('item_chair', passed: true);
+          if (!s.q14ChairHelped) c.checked('item_chair', passed: true);
           FamilyHouseQuestHelpers.say(c, 'q14_14_6_u2', _mama);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q14CheckVaso);
           FamilyHouseQuestHelpers.say(c, 'q14_14_7_u1', _mama, asks: true);
@@ -627,7 +649,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
         if (chairId == 'porch_chair_kid') {
           s.playerSeatId = chairId;
           s.playerSeatRoomId = roomId;
-          c.checked('verb_sit_down', passed: true);
+          if (!s.q14ChairHelped) c.checked('verb_sit_down', passed: true);
           FamilyHouseQuestHelpers.say(c, 'q14_14_8_u2', _mama);
           FamilyHouseQuestHelpers.completeQuest(
             c,
@@ -752,7 +774,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
   }
 
   static bool _missSeSienta(RoomCtx c, FamilyHouseState s) {
-    c.checked('verb_sit_down', passed: false);
+    if (!s.q14ChairHelped) c.checked('verb_sit_down', passed: false);
     s.helpShown = true;
     s.mamaSeatId = null;
     s.mamaSeatRoomId = null;
@@ -808,8 +830,21 @@ abstract final class FamilyHouseQuestsHouseEnd {
             asks: true,
           );
         }
+      case FamilyHouseStep.q12SayHolaSofia:
+        if (c.wordPhase('phrase_hello') == WordPhase.check) {
+          c.checked('phrase_hello', passed: false);
+        }
+        s.helpShown = true;
+        s.bubblesForced = true;
+        FamilyHouseQuestHelpers.say(
+          c,
+          'q01_1_5_if_silent_5_s',
+          _mama,
+          asks: true,
+        );
       case FamilyHouseStep.q12CheckSi:
         c.checked('adv_yes', passed: false);
+        s.q12SiMissed = true;
         c.cancelCheckForQuest('adv_no');
         s.helpShown = true;
         s.bubblesForced = true;
@@ -820,7 +855,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q12CheckNo:
-        c.checked('adv_no', passed: false);
+        if (!s.q12SiMissed) c.checked('adv_no', passed: false);
         s.helpShown = true;
         s.bubblesForced = true;
         FamilyHouseQuestHelpers.say(
@@ -835,14 +870,17 @@ abstract final class FamilyHouseQuestsHouseEnd {
         final askBig = isFirst ? !s.q12SwapSmallFirst : s.q12SwapSmallFirst;
         final expectedWord = askBig ? 'adj_big' : 'adj_small';
         final otherWord = askBig ? 'adj_small' : 'adj_big';
-        c.checked(expectedWord, passed: false);
-        if (isFirst) c.cancelCheckForQuest(otherWord);
+        if (isFirst || !s.q12FirstBallMissed) {
+          c.checked(expectedWord, passed: false);
+        }
+        if (isFirst) {
+          s.q12FirstBallMissed = true;
+          c.cancelCheckForQuest(otherWord);
+        }
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(
           c,
-          askBig
-              ? 'q12_12_7_if_taps_the_small_ball'
-              : 'q12_12_8_if_taps_the_big_ball',
+          askBig ? 'q12_12_7_u1' : 'q12_12_8_u1',
           _hermana,
           asks: true,
         );
@@ -870,12 +908,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
       case FamilyHouseStep.q14CheckCierra:
         c.checked('verb_close', passed: false);
         s.helpShown = true;
-        FamilyHouseQuestHelpers.say(
-          c,
-          'q14_14_3_if_taps_the_window',
-          _mama,
-          asks: true,
-        );
+        FamilyHouseQuestHelpers.say(c, 'q14_14_3_u1', _mama, asks: true);
       case FamilyHouseStep.q14CheckCasa:
         c.checked('item_house', passed: false);
         s.helpShown = true;
@@ -894,23 +927,13 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q14CheckSilla:
-        c.checked('item_chair', passed: false);
+        if (!s.q14ChairHelped) c.checked('item_chair', passed: false);
         s.helpShown = true;
-        FamilyHouseQuestHelpers.say(
-          c,
-          'q14_14_6_if_taps_the_table',
-          _mama,
-          asks: true,
-        );
+        FamilyHouseQuestHelpers.say(c, 'q14_14_6_u1', _mama, asks: true);
       case FamilyHouseStep.q14CheckVaso:
         c.checked('item_drinking_glass', passed: false);
         s.helpShown = true;
-        FamilyHouseQuestHelpers.say(
-          c,
-          'q14_14_7_if_taps_the_umbrella',
-          _mama,
-          asks: true,
-        );
+        FamilyHouseQuestHelpers.say(c, 'q14_14_7_u1', _mama, asks: true);
       case FamilyHouseStep.q14CheckSeSienta:
         _missSeSienta(c, s);
       default:

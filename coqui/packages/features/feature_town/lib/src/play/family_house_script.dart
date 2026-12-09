@@ -103,7 +103,8 @@ class FamilyHouseScript extends RoomScript {
   RoomNeedCue? get activeNeedCue => FamilyHouseStage.activeNeedCue(_s, roomId);
 
   @override
-  Duration? get checkTimeout => FamilyHouseStage.checkTimeout(_s, roomId);
+  Duration? get checkTimeout =>
+      FamilyHouseStage.checkTimeout(_s, roomId, phaseLookup: _phaseLookup);
 
   @override
   bool get isCheckStepActive => FamilyHouseStage.isCheckStepActive(_s, roomId);
@@ -148,6 +149,16 @@ class FamilyHouseScript extends RoomScript {
     _phaseLookup = c.wordPhase;
     if (c.houseSave.scriptState.isNotEmpty) {
       _s.restoreFrom(c.houseSave.scriptState);
+    }
+    if (_s.quest == 14 && _s.q14ChairHelped) {
+      c.cancelCheckForQuest('item_chair');
+      c.cancelCheckForQuest('verb_sit_down');
+    }
+    if (_s.quest == 12) {
+      if (_s.q12SiMissed) c.cancelCheckForQuest('adv_no');
+      if (_s.q12FirstBallMissed) {
+        c.cancelCheckForQuest(_s.q12SwapSmallFirst ? 'adj_big' : 'adj_small');
+      }
     }
     FamilyHouseQuestsHouseEnd.prepareRoomEntry(c, _s, roomId);
     if (roomId == FamilyHouseBeats.frontRoomId && _s.quest == 0) {

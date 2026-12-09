@@ -52,10 +52,12 @@ final class TownQuestCardItem {
   /// out.
   static List<TownQuestCardItem> fromCards(
     List<QuestCard> cards,
-    TownPack pack,
-  ) => List.unmodifiable([
+    TownPack pack, {
+    CharacterSex learnerSex = CharacterSex.male,
+  }) => List.unmodifiable([
     for (final card in cards)
-      if (resolveCardTitle(card.labelKey, pack) case final sentence?)
+      if (resolveCardTitle(card.labelKey, pack, learnerSex: learnerSex)
+          case final sentence?)
         TownQuestCardItem(
           id: card.id,
           sentence: sentence,
@@ -66,12 +68,34 @@ final class TownQuestCardItem {
   ]);
 
   /// Resolves [key] from [pack.signs] or falls back to matching dialogue rules.
-  static String? resolveCardTitle(String key, TownPack pack) {
+  static String? resolveCardTitle(
+    String key,
+    TownPack pack, {
+    CharacterSex learnerSex = CharacterSex.male,
+  }) {
     final direct = pack.signs[key]?.trim();
     if (direct != null && direct.isNotEmpty) return direct;
+    final genderTag = learnerSex == CharacterSex.female ? 'girl' : 'boy';
     for (final rule in pack.dialogueRules) {
       final beat = rule.criteria['beat'];
-      if (beat == key || beat == '${key}_boy' || rule.id == key) {
+      final ruleGender = rule.criteria['learnerGender'];
+      if (beat == key && (ruleGender == null || ruleGender == genderTag)) {
+        final trimmed = rule.template.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+    }
+    final genderedKey = '${key}_$genderTag';
+    for (final rule in pack.dialogueRules) {
+      final beat = rule.criteria['beat'];
+      final ruleGender = rule.criteria['learnerGender'];
+      if (beat == genderedKey &&
+          (ruleGender == null || ruleGender == genderTag)) {
+        final trimmed = rule.template.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+    }
+    for (final rule in pack.dialogueRules) {
+      if (rule.id == key) {
         final trimmed = rule.template.trim();
         if (trimmed.isNotEmpty) return trimmed;
       }
