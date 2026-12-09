@@ -26,7 +26,7 @@ final class HouseDoorGuide {
   });
 
   /// Canonical cross-room timeout before unhelped recall flips to guided (8s).
-  static const Duration unhelpedTimeout = Duration(seconds: 8);
+  static const Duration unhelpedTimeout = Duration(seconds: 8); // non-motion
 
   /// Distance in world meters within which Quiet house door plates reach full strength.
   static const double quietFullStrengthMeters = 1.5;

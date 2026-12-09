@@ -11,7 +11,9 @@ import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_save_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Bridges `HouseLoopSave.heldItemId` across all house rooms and computes
@@ -72,11 +74,65 @@ abstract final class RoomHeldItemBridge {
       sprite: bundle.itemSprites[held.itemId],
       glowing: script?.highlightTargetId == RoomHighlight.heldItem,
       onDrink: () {
-        if (script != null) {
+        if (bridge.session.roomHost != null || script != null) {
           bridge.actInRoom((h) => h.drinkHeld(), sparkle: true);
+          return;
         }
+        drinkHeldWithoutScript(
+          bridge: bridge,
+          pack: pack,
+          roomId: bundle.layout.id,
+        );
       },
     );
+  }
+
+  /// Drinks and clears a carried drinkable item from [HouseLoopSave] when the
+  /// current house room has no active [RoomScript].
+  static void drinkHeldWithoutScript({
+    required RoomScriptBridge bridge,
+    required TownPack pack,
+    required String roomId,
+  }) {
+    final host = bridge.host;
+    final session = bridge.session;
+    final store = host.services.storage(TownSaveStore.storageSpace);
+    final currentSave =
+        TownSaveStore.read(store) ??
+        session.cachedSave ??
+        host.services.townEngine?.exportSave();
+    final currentHeld = resolveHeldView(
+      script: null,
+      save: currentSave,
+      pack: pack,
+      roomId: roomId,
+    );
+    if (currentSave == null || currentHeld == null || !currentHeld.canDrink) {
+      return;
+    }
+    final rawHouse = currentSave.worldFlags[HouseLoopSave.worldFlagKey];
+    if (rawHouse is! Map) return;
+    final houseSave = HouseLoopSave.fromJson(
+      Map<String, Object?>.from(rawHouse),
+    );
+    if (houseSave.heldItemId == null) return;
+    houseSave.heldItemId = null;
+    final nextFlags = <String, Object?>{
+      ...currentSave.worldFlags,
+      HouseLoopSave.worldFlagKey: houseSave.toJson(),
+    };
+    session.cachedSave = currentSave;
+    bridge.persistWorldFlags(nextFlags);
+    RoomTouchFeedback.playPropSoundEffect(
+      host.services.clips,
+      touchAreaId: currentHeld.id,
+      itemId: currentHeld.itemId,
+      item: pack.items[currentHeld.itemId],
+    );
+    host.update(() {
+      session.sparkleTicks = host.services.reduceMotion ? 0 : 10;
+      host.render();
+    });
   }
 
   /// Keeps [houseSave.heldItemId] aligned with [script.heldItem] when the

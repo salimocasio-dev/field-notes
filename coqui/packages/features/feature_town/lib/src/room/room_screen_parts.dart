@@ -390,7 +390,21 @@ final class RoomScreenParts {
         propTaps.handleTouchAreaOrItemTap(touchAreaId: id, itemId: itemId),
     onNpcTap: (id) => stageTaps.handleTapNpc(id),
     onScriptAct: (tap) => bridge.handleRoomPlayAct(tap),
-    onDrinkHeld: () => bridge.actInRoom((h) => h.tapSelf(), sparkle: true),
+    onDrinkHeld: () {
+      if (session.roomHost != null) {
+        bridge.actInRoom((h) => h.tapSelf(), sparkle: true);
+        return;
+      }
+      final pack = host.services.townPack;
+      final roomId = loader.bundle?.layout.id;
+      if (pack != null && roomId != null) {
+        RoomHeldItemBridge.drinkHeldWithoutScript(
+          bridge: bridge,
+          pack: pack,
+          roomId: roomId,
+        );
+      }
+    },
     onFloorTap: ({required is3d, required walk}) =>
         stageTaps.handleFloorTap(is3d: is3d, walk: walk),
     onDoorwayActivated: () {

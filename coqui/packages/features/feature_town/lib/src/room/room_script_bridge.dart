@@ -84,7 +84,7 @@ final class RoomScriptBridge {
         lineDeck: _prompts.lineDeck,
         worldFlags: host.worldFlags,
         onLines: voice.sayRoomLines,
-        onPersist: _persistRoomWorldFlags,
+        onPersist: persistWorldFlags,
         progress: host.services.progress,
         clock: host.services.clock,
         onQuestDone: _showQuestDone,
@@ -96,10 +96,14 @@ final class RoomScriptBridge {
         },
       );
 
-  void _persistRoomWorldFlags(Map<String, Object?> nextFlags) {
+  /// Updates `session.cachedSave` synchronously and persists [nextFlags]
+  /// into `TownSaveStore`.
+  void persistWorldFlags(Map<String, Object?> nextFlags) {
     final store = host.services.storage(TownSaveStore.storageSpace);
     final baseSave =
-        session.cachedSave ?? host.services.townEngine?.exportSave();
+        session.cachedSave ??
+        host.services.townEngine?.exportSave() ??
+        TownSaveStore.read(store);
     if (baseSave != null) {
       session.cachedSave = TownSave(
         schemaVersion: baseSave.schemaVersion,

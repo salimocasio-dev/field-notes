@@ -115,13 +115,15 @@ final class HousePropMechanics {
     return next;
   }
 
+  static const Duration _resetDelay = Duration(milliseconds: 550); // non-motion
+
   /// Handles tapping `porch_door` or `porch_shutters` as a wrong fixture during
   /// a comprehension check: toggles the fixture briefly, then auto-resets it
   /// back to `'closed'` after [resetAfter] and invokes [onReset].
   void tapFixtureDuringCheck(
     String fixtureId, {
     HousePropResetCallback? onReset,
-    Duration resetAfter = const Duration(milliseconds: 550),
+    Duration resetAfter = _resetDelay,
   }) {
     _resetTimers.remove(fixtureId)?.cancel();
     if (fixtureId == 'porch_door') {

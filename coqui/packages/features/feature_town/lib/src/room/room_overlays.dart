@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -312,7 +313,7 @@ class _GuidedPlatePulseState extends State<_GuidedPlatePulse>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: TownMotion.guidedDoorPulse,
   )..repeat(reverse: true);
 
   @override

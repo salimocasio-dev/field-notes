@@ -978,5 +978,74 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'drinking carried item_juice in family_house_living (no script) clears HouseLoopSave and removes hand badge',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = FakeKeyValueStore();
+        await TownSaveStore.persistWorldFlags(
+          store: store,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(heldItemId: 'item_juice')
+                .toJson(),
+          },
+          clock: FakeClock(),
+        );
+
+        final engine = _makeHouseEngine(
+          roomId: 'family_house_living',
+          level: CefrLevel.a2,
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                townStore: store,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledPack,
+              lifeStage: TownSaveStore.lifeStageAdult,
+              onOpenMap: () {},
+            ),
+            surfaceSize: const Size(390, 844),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.parts.session.roomHost, isNull);
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsOneWidget);
+
+        await tester.tap(find.byKey(TownRoomKeys.heldDrinkActionKey));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.heldDrinkActionKey), findsNothing);
+
+        final persisted = TownSaveStore.read(store)!;
+        final rawHouse = persisted.worldFlags[HouseLoopSave.worldFlagKey];
+        expect(rawHouse, isA<Map>());
+        final houseSave = HouseLoopSave.fromJson(
+          Map<String, Object?>.from(rawHouse as Map),
+        );
+        expect(houseSave.heldItemId, isNull);
+      },
+    );
   });
 }
