@@ -12,6 +12,10 @@
 # No approval gate on purpose: Salim already approved this wave and asked not to be asked again. The
 # `town-audio` environment has no reviewers; it only keeps the key where a branch cannot read it.
 # Dry runs use no environment, so they still work on any branch.
+# Voice Design mode (design_speaker set): designs a stored Gemini voice for that speaker and uploads
+# MP3 audition takes as a workflow artifact (town-voice-auditions-<speaker>, kept 14 days). It records
+# no clips, restores and pushes nothing. The same main-only rule and the same gated key apply.
+# voice_override (recording mode only): passes speaker=voice_... to the recorder, e.g. after an audition.
 name: Town audio
 on:
   workflow_dispatch:
@@ -37,6 +41,18 @@ on:
         description: "Use Gemini Batch prices."
         type: boolean
         default: true
+      design_speaker:
+        description: "Optional: design a custom stored Gemini voice (e.g. abuela) and upload MP3 audition takes as an artifact instead of recording clips."
+        type: string
+        default: ""
+      design_takes:
+        description: "Number of Voice Design audition takes (1-5, default 3)."
+        type: string
+        default: "3"
+      voice_override:
+        description: "Optional: override a speaker voice id during recording (e.g. abuela=voice_xxx)."
+        type: string
+        default: ""
 permissions:
   contents: write
   pull-requests: write
@@ -60,9 +76,11 @@ jobs:
       - name: ffmpeg, to encode the clips
         run: command -v ffmpeg ffprobe >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
       - name: Restore the unmerged audio and the recorder journal
+        if: inputs.design_speaker == ''
         run: python3 .github/scripts/town_audio_publish_pr.py prepare
       - name: Record the clips
         id: record
+        if: inputs.design_speaker == ''
         timeout-minutes: 300
         env:
           GEMINI_API_KEY: ${{ !inputs.dry_run && secrets.GEMINI_API_KEY || '' }}
@@ -71,17 +89,44 @@ jobs:
           SPEAKERS: ${{ inputs.speakers }}
           LIMIT: ${{ inputs.limit }}
           BATCH: ${{ inputs.batch }}
+          VOICE_OVERRIDE: ${{ inputs.voice_override }}
         run: |
           args=(--pack es --wave "$WAVE")
           if [ -n "$SPEAKERS" ]; then args+=("--speakers=$SPEAKERS"); fi
           if [ -n "$LIMIT" ]; then args+=("--limit=$LIMIT"); fi
+          if [ -n "$VOICE_OVERRIDE" ]; then args+=("--voice-override=$VOICE_OVERRIDE"); fi
           if [ "$BATCH" = "true" ]; then args+=(--batch); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           python3 coqui/tool/town_audio/record_town_audio.py "${args[@]}"
       # always(): clips already paid for are saved even when the recorder fails, times out or is cancelled.
+      # In Voice Design mode the record step is skipped, so this step is skipped too.
       - name: Save the audio into a PR branch
         if: always() && !inputs.dry_run && steps.record.outcome != 'skipped'
         env:
           GH_TOKEN: ${{ secrets.VOZ_PR_TOKEN || github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python3 .github/scripts/town_audio_publish_pr.py publish
+      - name: Design the voice and record audition takes
+        id: design
+        if: inputs.design_speaker != ''
+        timeout-minutes: 30
+        env:
+          GEMINI_API_KEY: ${{ !inputs.dry_run && secrets.GEMINI_API_KEY || '' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DESIGN_SPEAKER: ${{ inputs.design_speaker }}
+          DESIGN_TAKES: ${{ inputs.design_takes }}
+        run: |
+          if ! [[ "$DESIGN_SPEAKER" =~ ^[a-z][a-z0-9_]*$ ]]; then echo "design_speaker must be a manifest speaker id like abuela" >&2; exit 1; fi
+          if ! [[ "$DESIGN_TAKES" =~ ^[1-5]$ ]]; then echo "design_takes must be a number from 1 to 5" >&2; exit 1; fi
+          args=(--speaker "$DESIGN_SPEAKER" --takes "$DESIGN_TAKES" --out-dir town-voice-auditions)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python3 coqui/tool/town_audio/design_town_voice.py "${args[@]}"
+      # always(): takes already paid for are kept even when a later take fails.
+      - name: Upload the audition takes
+        if: always() && !inputs.dry_run && inputs.design_speaker != '' && steps.design.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: town-voice-auditions-${{ inputs.design_speaker }}
+          path: town-voice-auditions/
+          retention-days: 14
+          if-no-files-found: error
