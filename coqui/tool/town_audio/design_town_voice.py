@@ -39,6 +39,11 @@ FEMALE_SPEAKERS = {
     "mama", "abuela", "hermana", "duena", "fonda_mesera", "vecina", "tienda_clerk",
     "bank_clerk", "friend_f", "doctor", "coworker", "spouse_f",
 }
+# Page 31, section 1: Spanish Wave 1 A1 cast.
+WAVE1_SPEAKERS = {
+    "mama", "papa", "abuela", "abuelo", "hermana", "coqui_mascota", "colmado_clerk",
+    "fonda_cook", "fonda_mesera", "guagua_driver", "doctor", "police_civic", "vendor_plaza",
+}
 # Page 31 also lists these cast members, which do not yet have recorder slots.
 DESIGN_ONLY_PROFILES = {
     "friend_m": ("Energetic youthful high tenor with bright warmth.", "Contemporary Caracas Venezuelan Spanish"),
@@ -76,6 +81,8 @@ def parse_args(argv):
     parser.add_argument("--dry-run", action="store_true", help="show requests and estimated cost offline")
     parser.add_argument("--approved-usd", type=approved_amount,
                         help="maximum total USD explicitly approved for this audition run")
+    parser.add_argument("--allow-wave2", action="store_true",
+                        help="confirm explicit approval to audition a Wave 2 speaker")
     args = parser.parse_args(argv)
     if not args.dry_run and args.out_dir is None:
         parser.error("--out-dir is required for a real audition")
@@ -213,6 +220,9 @@ def run(argv=None, *, out=None, err=None, now=utc_now):
     try:
         if not key:
             raise RecorderError("GEMINI_API_KEY is required for Voice Design")
+        if args.speaker not in WAVE1_SPEAKERS and not args.allow_wave2:
+            raise RecorderError(f"{args.speaker} is outside Wave 1. Pass --allow-wave2 only "
+                                "with explicit approval for this speaker.")
         if args.approved_usd is None or args.approved_usd < ceiling:
             raise RecorderError(f"This run requires explicit approval of ${ceiling:.6f} USD. "
                                 "Pass the approved limit with --approved-usd.")

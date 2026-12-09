@@ -234,6 +234,21 @@ class TownAudioTest(unittest.TestCase):
                 ffmpeg.assert_not_called()
                 self.assertFalse(directory.exists())
 
+    def test_wave2_design_requires_explicit_opt_in_in_addition_to_budget(self):
+        directory = self.root / "wave2"
+        with self.offline() as (http, _):
+            status, _, err = self.run_design("--takes", "1", "--out-dir", str(directory), speaker="mechanic")
+            self.assertEqual(status, 1)
+            self.assertIn("--allow-wave2", err)
+            self.assertFalse(http.requests)
+            self.assertFalse(directory.exists())
+        with self.offline((400, {"error": {"message": "Invalid gender"}})) as (http, _):
+            status, _, err = self.run_design("--takes", "1", "--out-dir", str(directory),
+                                             "--allow-wave2", speaker="mechanic")
+            self.assertEqual(status, 1)
+            self.assertIn("HTTP 400", err)
+            self.assertEqual(len(http.requests), 1)
+
     def test_voice_design_validates_spanish_cast_and_cli_options(self):
         status, out, err = self.run_design("--dry-run", speaker="mechanic")
         self.assertEqual((status, err), (0, ""))
