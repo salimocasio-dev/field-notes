@@ -1405,6 +1405,132 @@ Future<void> main() async {
     'accent-aware tómate vs tomate lookup mismatch',
   );
 
+  // V3 house_v3 staged clips & dialogue rules assertions.
+  _assert(
+    wave1Count == 2344 && wave2Count == 370,
+    'expected 2344 Wave 1 and 370 Wave 2 clips, got $wave1Count/$wave2Count',
+  );
+  final v3Clips = [
+    for (final e in pack.audioManifest.entries)
+      if (e.key.startsWith('a1_house_v3_')) e,
+  ];
+  _assert(
+    v3Clips.length == 187,
+    'expected 187 a1_house_v3 clips, got ${v3Clips.length}',
+  );
+  final v3SpeakerCounts = <String, int>{};
+  final elderRx = RegExp(
+    r'(?:70-year-old|elder\s+grandmother)',
+    caseSensitive: false,
+  );
+  final contrastRx = RegExp(
+    r'(?:deeper|lower-pitched|weathered|raspy\s+elder\s+alto)',
+    caseSensitive: false,
+  );
+  for (final e in v3Clips) {
+    final cid = e.key;
+    final clip = e.value;
+    final rawClip = rawClips[cid] as Map<String, dynamic>?;
+    _assert(
+      rawClip != null && !rawClip.containsKey('recordedVoice'),
+      '$cid must not have recordedVoice',
+    );
+    _assert(
+      clip.metadata['wave'] == 1 && clip.metadata['cat'] == 'a1_house_v3',
+      '$cid metadata mismatch',
+    );
+    final clipText = clip.text ?? '';
+    _assert(
+      clipText.isNotEmpty && !clipText.contains('{') && !clipText.contains('}'),
+      '$cid invalid or unexpanded text in ${clip.text}',
+    );
+    final style = clip.style ?? '';
+    _assert(
+      style.startsWith('A1 Gentle Slow. ') &&
+          style.substring('A1 Gentle Slow. '.length).trim().length >= 45,
+      '$cid missing bespoke style direction',
+    );
+    final sp = clip.speakerId!;
+    v3SpeakerCounts[sp] = (v3SpeakerCounts[sp] ?? 0) + 1;
+    if (sp == 'abuela') {
+      _assert(
+        elderRx.hasMatch(style) && contrastRx.hasMatch(style),
+        '$cid abuela missing elder vocal contrast cue',
+      );
+    }
+  }
+  _assert(
+    v3SpeakerCounts['mama'] == 106 &&
+        v3SpeakerCounts['abuela'] == 50 &&
+        v3SpeakerCounts['papa'] == 15 &&
+        v3SpeakerCounts['hermana'] == 16,
+    'unexpected V3 speaker counts: $v3SpeakerCounts',
+  );
+
+  final houseV3Rules = [
+    for (final r in pack.dialogueRules)
+      if (r.criteria['quest'] == 'house_v3') r,
+  ];
+  _assert(
+    houseV3Rules.length == 200,
+    'expected 200 house_v3 rules, got ${houseV3Rules.length}',
+  );
+  final v3RuleSpeakers = <String>{};
+  final v3BoyClips = <String>{};
+  final v3GirlClips = <String>{};
+  var v3BoyCount = 0;
+  var v3GirlCount = 0;
+  for (final r in houseV3Rules) {
+    _assert(
+      r.criteria['event'] == 'quest' &&
+          r.criteria['level'] == 'a1' &&
+          r.criteria['building'] == 'family_house' &&
+          r.criteria['room'] == 'family_house_v3',
+      '${r.id} criteria mismatch',
+    );
+    final sp = r.criteria['speaker'] as String?;
+    _assert(
+      sp != null && {'mama', 'abuela', 'papa', 'hermana'}.contains(sp),
+      '${r.id} invalid speaker $sp',
+    );
+    v3RuleSpeakers.add(sp!);
+    final cid = r.clipId;
+    _assert(
+      cid != null &&
+          cid.startsWith('a1_house_v3_') &&
+          pack.audioManifest.containsKey(cid),
+      '${r.id} missing V3 clipId $cid',
+    );
+    _assert(
+      !r.template.contains('{') && !r.template.contains('}'),
+      '${r.id} unexpanded placeholder',
+    );
+    _assert(
+      r.template == pack.audioManifest[cid]!.text,
+      '${r.id} template != clip text',
+    );
+    final lg = r.criteria['learnerGender'];
+    if (lg == 'boy') {
+      _assert(cid!.endsWith('_boy'), '${r.id} boy rule must use _boy clip');
+      v3BoyClips.add(cid);
+      v3BoyCount++;
+    } else if (lg == 'girl') {
+      _assert(cid!.endsWith('_girl'), '${r.id} girl rule must use _girl clip');
+      v3GirlClips.add(cid);
+      v3GirlCount++;
+    } else {
+      _assert(lg == null, '${r.id} unexpected learnerGender $lg');
+    }
+  }
+  _assert(
+    v3RuleSpeakers.length == 4 &&
+        v3BoyCount == 15 &&
+        v3GirlCount == 15 &&
+        v3BoyClips.length == 14 &&
+        v3GirlClips.length == 14,
+    'V3 speakers=$v3RuleSpeakers, boy=$v3BoyCount (${v3BoyClips.length} clips), girl=$v3GirlCount (${v3GirlClips.length} clips)',
+  );
+
   stdout.writeln(
     'VERIFIED TownPackLoader(es): ${pack.items.length} items '
     '(${a1Items.length} A1, ${a2Items.length} A2: $a2Active active / $a2Receptive receptiveFirst), '
