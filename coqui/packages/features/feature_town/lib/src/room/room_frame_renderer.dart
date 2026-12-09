@@ -261,7 +261,10 @@ final class RoomFrameRenderer {
         for (final npc in roomScript?.npcs.values ?? const <NpcStageView>[])
           if (npc.visible && npc.wants != null) npc.npcId: npc.wants!,
       },
-      heldItemId: roomScript?.heldItem?.itemId,
+      goldActorIds: {
+        for (final npc in roomScript?.npcs.values ?? const <NpcStageView>[])
+          if (npc.visible && npc.wantMet) npc.npcId,
+      },
       reduceMotion: host.services.reduceMotion,
       idleEscalationStage: session.idleEscalationStage,
       tapRingPicPos: session.tapRingPicPos,

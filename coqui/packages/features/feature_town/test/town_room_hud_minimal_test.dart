@@ -200,7 +200,10 @@ void main() {
       expect(find.byKey(TownRoomKeys.mapButtonKey), findsOneWidget);
       expect(find.byKey(TownRoomKeys.goalRingKey), findsOneWidget);
       expectNoRemovedHud();
-      expect(find.byType(TownRoomRoundButton), findsOneWidget);
+      expect(
+        find.byType(TownRoomRoundButton),
+        findsNWidgets(2),
+      ); // map + caption replay
       expect(find.byType(TownGoalRingButton), findsOneWidget);
       expect(find.byType(TownNeedBadge), findsNothing);
       expect(find.byKey(TownRoomKeys.itemsDrawerToggleKey), findsNothing);

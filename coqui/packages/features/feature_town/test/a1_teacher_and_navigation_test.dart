@@ -526,7 +526,7 @@ void main() {
           if (wordFinder.evaluate().isNotEmpty) {
             await tester.tap(wordFinder.first);
             await tester.pump();
-            expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+            expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
           }
         }
       },

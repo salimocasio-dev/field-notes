@@ -4,6 +4,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
@@ -42,25 +43,32 @@ abstract final class RoomGoalRing {
         : shown.stepsDone.clamp(0, total).toInt();
     final first = shown.iconItemIds.isEmpty ? null : shown.iconItemIds.first;
     final sprite = first == null ? null : icons?[first];
-    return TownGoalRingButton(
-      key: TownRoomKeys.goalRingKey,
-      completedSteps: done,
-      totalSteps: total,
-      completed: justDone != null,
-      semanticLabel: justDone != null
-          ? TownWording.goalRingDoneSemantic(sentence)
-          : TownWording.goalRingSemantic(sentence),
-      onPressed: onPressed,
-      child: sprite != null
-          ? SizedBox.square(
-              dimension: 24,
-              child: PixelView(
-                pixels: sprite.px,
-                width: sprite.w,
-                height: sprite.h,
+    return RoomHudFocus(
+      onActivate: onPressed,
+      child: TownGoalRingButton(
+        key: TownRoomKeys.goalRingKey,
+        completedSteps: done,
+        totalSteps: total,
+        completed: justDone != null,
+        semanticLabel: justDone != null
+            ? TownWording.goalRingDoneSemantic(sentence)
+            : TownWording.goalRingSemantic(sentence),
+        onPressed: onPressed,
+        child: sprite != null
+            ? SizedBox.square(
+                dimension: 24,
+                child: PixelView(
+                  pixels: sprite.px,
+                  width: sprite.w,
+                  height: sprite.h,
+                ),
+              )
+            : NocheIcon(
+                NocheIcons.clipboard,
+                size: 20,
+                color: NocheColors.next,
               ),
-            )
-          : NocheIcon(NocheIcons.clipboard, size: 20, color: NocheColors.next),
+      ),
     );
   }
 }

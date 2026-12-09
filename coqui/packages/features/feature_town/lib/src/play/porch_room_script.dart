@@ -781,6 +781,7 @@ class PorchRoomScript extends RoomScript {
     final busy = _mamaBusy;
     final wantsRefill =
         _thirstDone && !_isDone(questThirstyPlantsId) && _s.bottlePours == 0;
+    final wantsJuice = _isDone(questCallAbuelaId) && !_s.mamaGotJuice;
     final mamaSeated =
         _s.mamaSpot == chairMamaSpotId && (_s.mamaGotJuice || _thirstDone);
     return {
@@ -791,9 +792,8 @@ class PorchRoomScript extends RoomScript {
         pose: _pose,
         backTurned: busy && _pointSpotId == null,
         showsMusicNote: busy && _pointSpotId == null,
-        wants: _isDone(questCallAbuelaId) && !_s.mamaGotJuice
-            ? itemJuice
-            : null,
+        wants: wantsJuice ? itemJuice : null,
+        wantMet: wantsJuice && _s.held == mamaJuiceId && _s.juice == 'juice',
       ),
       guestAbuelaId: NpcStageView(
         npcId: guestAbuelaId,
@@ -808,8 +808,16 @@ class PorchRoomScript extends RoomScript {
         wants: _s.abuelaAt == 'porch' && !_s.abuelaGotWater
             ? itemDrinkingGlass
             : (wantsRefill ? itemWater : null),
+        wantMet: _abuelaWantMet(wantsRefill),
       ),
     };
+  }
+
+  /// Abuela takes a glass with water in it, or the bottle to refill.
+  bool _abuelaWantMet(bool wantsRefill) {
+    final wantsGlass = _s.abuelaAt == 'porch' && !_s.abuelaGotWater;
+    if (wantsGlass) return _s.held == waterGlassId && _s.glassWater;
+    return wantsRefill && _s.held == waterBottleId;
   }
 
   @override

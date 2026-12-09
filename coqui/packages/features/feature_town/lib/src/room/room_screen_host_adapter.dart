@@ -64,12 +64,17 @@ final class RoomScreenHostAdapter implements RoomScreenHost {
   void showCaption({bool scheduleFadeNow = false}) =>
       parts.titles.showCaption(scheduleFadeNow: scheduleFadeNow);
   @override
-  void sayClip(String? id, {String? fallbackClipId, String? fallbackText}) =>
-      parts.voice.sayClip(
-        id,
-        fallbackClipId: fallbackClipId,
-        fallbackText: fallbackText,
-      );
+  void sayClip(
+    String? id, {
+    String? fallbackClipId,
+    String? fallbackText,
+    bool replay = false,
+  }) => parts.voice.sayClip(
+    id,
+    fallbackClipId: fallbackClipId,
+    fallbackText: fallbackText,
+    replay: replay,
+  );
   @override
   Duration get idleNudgeDelay => idleNudgeDelayOf();
   @override

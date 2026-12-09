@@ -1337,12 +1337,12 @@ void main() {
         await tester.pump();
 
         final banner = find.byKey(TownRoomKeys.companionWarmBannerKey);
-        // A first line plays; its caption then fades out completely.
+        // A first line plays and its card folds into the chip.
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pump(const Duration(seconds: 1));
-        expect(banner, findsNothing);
+        await tester.pump(TownMotion.captionHold(8));
+        await tester.pump(TownMotion.captionFade);
+        await tester.pump(const Duration(milliseconds: 50));
 
         clips.hold = true;
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');

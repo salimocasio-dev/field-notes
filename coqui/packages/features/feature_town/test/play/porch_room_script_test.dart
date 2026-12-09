@@ -694,6 +694,43 @@ void main() {
     );
   });
 
+  group('a want is met only by the thing in the state the NPC accepts', () {
+    ({_P s, _Ctx c}) fresh() {
+      final s = _P();
+      final c = _Ctx();
+      s.onEnter(c);
+      _callAbuela(s, c);
+      return (s: s, c: c);
+    }
+
+    bool met(_P s, String npc) => s.npcs[npc]!.wantMet;
+
+    test('nothing in hand meets nothing', () {
+      final (:s, :c) = fresh();
+      expect(met(s, _P.guestAbuelaId), isFalse);
+      expect(met(s, _P.companionMamaId), isFalse);
+    });
+
+    test('an empty glass is not what Abuela wants, a full one is', () {
+      final (:s, :c) = fresh();
+      s.onTapProp(c, _P.waterGlassId);
+      expect(s.heldItem!.itemId, 'item_drinking_glass');
+      expect(met(s, _P.guestAbuelaId), isFalse);
+      final (s: s2, c: c2) = fresh();
+      _fillAndTakeGlass(s2, c2);
+      expect(s2.heldItem!.canDrink, isTrue);
+      expect(met(s2, _P.guestAbuelaId), isTrue);
+      expect(met(s2, _P.companionMamaId), isFalse);
+    });
+
+    test('Mamá takes her juice, not a glass of water', () {
+      final (:s, :c) = fresh();
+      s.onTapProp(c, _P.mamaJuiceId);
+      expect(met(s, _P.companionMamaId), isTrue);
+      expect(met(s, _P.guestAbuelaId), isFalse);
+    });
+  });
+
   group('pointing from the quest sheet', () {
     final targets = <String, (String, String)>{
       'item_door': (_P.livingDoorwayId, _P.mamaDoorSpotId),

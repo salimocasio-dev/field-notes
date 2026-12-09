@@ -337,6 +337,7 @@ final class RoomStageTapHandler {
       excludedTouchAreaIds: RoomTouchFeedback.excludedTouchAreaIdsForScript(
         script,
       ),
+      surfacePropIds: script?.surfacePropIds ?? const {},
     );
   }
 

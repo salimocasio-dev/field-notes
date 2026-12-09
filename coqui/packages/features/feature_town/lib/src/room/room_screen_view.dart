@@ -4,18 +4,22 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/play/room_script.dart' show RoomHighlight;
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_bottom_overlay.dart';
+import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_controls_layer.dart';
 import 'package:feature_town/src/room/room_goal_ring.dart';
+import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/room/room_hud_layer.dart';
 import 'package:feature_town/src/room/room_keyboard.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
+import 'package:feature_town/src/room/room_stage_builder.dart';
 import 'package:feature_town/src/room/room_stage_pan.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
-import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The room on screen: the stage, the HUD over it, and what sits at its foot.
@@ -167,28 +171,6 @@ class RoomScreenView extends StatelessWidget {
               onRequestGrowUp != null;
 
           final roomHost = session.roomHost;
-          final presentNpcs = TownA1Layer.npcsForRoom(
-            pack: pack,
-            snapshot: snapshot,
-            layout: bundle.layout,
-            isA1KidMode: kidMode,
-            lifeStage: host.resolvedLifeStage(),
-            worldFlags: host.worldFlags,
-          );
-          final presentIds = {for (final n in presentNpcs) n.id};
-          final extraGuests = companion.scriptGuestIds
-              .where((id) => !presentIds.contains(id))
-              .length;
-          final speakingNpcCount =
-              presentNpcs
-                  .where(
-                    (n) =>
-                        n.role != 'mascot' &&
-                        !n.appearance.bodyId.startsWith('ani_'),
-                  )
-                  .length +
-              extraGuests;
-
           final speakerId =
               prompt?.speakerId ??
               (companion.isWarmReactionActive
@@ -202,6 +184,23 @@ class RoomScreenView extends StatelessWidget {
               : rawSpeakerName;
 
           final held = roomHost?.script.heldItem;
+          final handBadge = held == null
+              ? null
+              : RoomHandBadge(
+                  held: held,
+                  pack: pack,
+                  sprite: bundle.itemSprites[held.itemId],
+                  glowing:
+                      roomHost!.script.highlightTargetId ==
+                      RoomHighlight.heldItem,
+                  onDrink: () => parts.bridge.actInRoom(
+                    (h) => h.drinkHeld(),
+                    sparkle: true,
+                  ),
+                );
+          final wordSelection = parts.wordMeaning.selection;
+          void closeWordBubble() =>
+              host.update(parts.wordMeaning.clearSelectedWordMeaning);
 
           final foot = RoomBottomOverlay.measure(
             bundle: bundle,
@@ -242,7 +241,11 @@ class RoomScreenView extends StatelessWidget {
             manualPanX: session.manualPanX,
           );
 
-          final stageWidget = _buildStage(
+          final stageWidget = buildRoomStage(
+            parts: parts,
+            topHudHeight: topHudHeight,
+            reduceMotion: services.reduceMotion,
+            canOpenMap: onOpenMap != null,
             scene: RoomStageScene(
               snapshot: snapshot,
               pack: pack,
@@ -276,10 +279,12 @@ class RoomScreenView extends StatelessWidget {
                 ? (step) => parts.corner.cycleRoomCorner(step: step)
                 : null,
             onEscape: () {
-              if (session.itemsDrawerOpen) {
+              if (parts.wordMeaning.selectedWordMeaning != null) {
+                closeWordBubble();
+              } else if (parts.tray.openSurfaceId != null) {
+                parts.tray.close();
+              } else if (session.itemsDrawerOpen) {
                 parts.homeActions.closeItemsDrawer();
-              } else if (parts.wordMeaning.selectedWordMeaning != null) {
-                host.update(parts.wordMeaning.clearSelectedWordMeaning);
               }
             },
             child: Stack(
@@ -321,6 +326,14 @@ class RoomScreenView extends StatelessWidget {
                       : null,
                   stage: stageWidget,
                 ),
+                if (wordSelection?.anchor != null)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTap: closeWordBubble,
+                    ),
+                  ),
                 RoomHudLayer(
                   padTop: pad.top,
                   reduceMotion: services.reduceMotion,
@@ -385,7 +398,10 @@ class RoomScreenView extends StatelessWidget {
                     pack: pack,
                     dir: dir,
                     locale: locale,
-                    maxWidth: maxW >= desktopWidth ? desktopCaptionWidth : null,
+                    captionMaxWidth: maxW >= desktopWidth
+                        ? desktopCaptionWidth
+                        : null,
+                    handBadge: handBadge,
                     status: RoomSubtitleStatus(
                       learnerLevel: snapshot.learnerLevel,
                       quietMode: session.quietMode,
@@ -402,20 +418,34 @@ class RoomScreenView extends StatelessWidget {
                     lines: RoomSubtitleLines(
                       prompt: prompt,
                       speakerName: speakerName,
-                      showInlineSpeaker: speakingNpcCount >= 2,
                       freeTapLabel: session.freeTapLabel,
                       dialogueText: session.dialogueText,
                       speechFeedbackText: session.speechFeedbackText,
                       companionWarmReaction: companion.isWarmReactionActive,
                       companionWarmText: session.companionPokeText,
                       lockedInteractionHint: session.lockedInteractionHint,
-                      selectedWordMeaning:
-                          parts.wordMeaning.selectedWordMeaning,
+                      captionTargetWordIds: session.captionTargetWordIds,
+                      selectedWordIndex: wordSelection?.index,
                       fallbackListeningOptions: foot.fallbackListeningOptions,
                     ),
                     actions: RoomSubtitleActions(
-                      onCaptionFadeEnd: titles.handleCaptionFadeEnd,
-                      onTapWord: parts.wordMeaning.handleTapSubtitleWord,
+                      onReplay: parts.homeActions.handleRepeat,
+                      onCaptionChipTap: () {
+                        titles.reopen();
+                        parts.homeActions.handleRepeat();
+                      },
+                      onTapWord:
+                          (
+                            word, {
+                            required fullSubtitle,
+                            required wordIndex,
+                            required anchor,
+                          }) => parts.wordMeaning.handleTapSubtitleWord(
+                            word,
+                            fullSubtitle: fullSubtitle,
+                            wordIndex: wordIndex,
+                            anchor: RoomCaptionCard.localRect(context, anchor),
+                          ),
                       onWalkAway: parts.homeActions.handleWalkAway,
                       onListeningPick: parts.answers.handleListeningPick,
                       onMicPressed:
@@ -429,65 +459,39 @@ class RoomScreenView extends StatelessWidget {
                       onOpenCloset: onOpenCloset,
                     ),
                   ),
+                ?parts.tray.layer(
+                  pack: pack,
+                  bundle: bundle,
+                  anchor: parts.tray.anchorRect(
+                    bundle: bundle,
+                    corner: camera.corner,
+                    block: snapshot.timeBlock,
+                    cam: renderer.cam,
+                    availW: availW,
+                    availH: availH,
+                    displayW: displayW,
+                    displayH: displayH,
+                    panX: panXFor(maxPanX),
+                  ),
+                ),
+                if (wordSelection?.anchor case final anchor?)
+                  Positioned.fill(
+                    child: TownWordMeaningBubble(
+                      anchor: anchor,
+                      word: wordSelection!.word,
+                      meaning: wordSelection.meaning,
+                      onReplay: parts.wordMeaning.replaySelectedWord,
+                      replaySemanticLabel: TownWording.wordBubbleReplaySemantic,
+                      textDirection: dir,
+                      script: pack.language.script,
+                      locale: locale,
+                    ),
+                  ),
               ],
             ),
           );
         },
       ),
-    );
-  }
-
-  Widget _buildStage({
-    required RoomStageScene scene,
-    required RoomStageGeometry geometry,
-    required double Function(double maxPanX) panXFor,
-  }) {
-    final renderer = parts.renderer;
-    return RoomStageView(
-      scene: scene,
-      geometry: geometry,
-      picture: RoomStagePicture(
-        pixels: renderer.displayPixels,
-        frame: renderer.frame,
-        cam: renderer.cam,
-        repaint: renderer.repaint,
-        cornerFadeOpacity: parts.corner.fadeOpacity,
-        reduceMotion: services.reduceMotion,
-      ),
-      live: RoomStageLive(
-        frame: () => renderer.frame,
-        cam: () => renderer.cam,
-        corner: () => parts.camera.corner,
-        panX: panXFor,
-        topHudHeight: () => topHudHeight,
-        npcHitRects: () => renderer.npcHitRects,
-        npcDrawn: (id) => renderer.npcDrawn[id],
-        playerRect: () => renderer.playerHitRect,
-        hideTownMapDoorways: () {
-          final quests = parts.session.roomHost?.script.quests;
-          return quests != null && quests.isNotEmpty && !quests.first.isDone;
-        },
-        hiddenDoorwayIds: () =>
-            parts.session.roomHost?.script.hiddenDoorwayIds ?? const <String>{},
-        guidedDoorwayId: () => parts.companion.guidedDoorwayId,
-        excludedTouchAreaIds: () =>
-            RoomTouchFeedback.excludedTouchAreaIdsForScript(
-              parts.session.roomHost?.script,
-            ),
-      ),
-      taps: RoomStageTaps(
-        onTapPixel: parts.stageTaps.handleTapPixel,
-        onPointerDownPixel: parts.stageTaps.handlePointerDownPixel,
-        onNpcTapDown: (at) => renderer.pendingNpcOverlayTap = at,
-        takeNpcTapDown: () {
-          final at = renderer.pendingNpcOverlayTap;
-          renderer.pendingNpcOverlayTap = null;
-          return at;
-        },
-        onRoomTap: (tap) => parts.stageTaps.handleRoomTap(tap, scene.bundle),
-      ),
-      canOpenMap: onOpenMap != null,
-      sleepTransitionActive: parts.session.sleepTransitionActive,
     );
   }
 }

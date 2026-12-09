@@ -8,8 +8,30 @@ abstract final class TownMotion {
   static const Duration sleepTransitionReduced = NocheMotion.quick;
   static final Duration roomTitleDisplay = NocheMotion.ms(2000);
   static const Duration roomTitleFade = NocheMotion.quick;
-  static final Duration captionAutoFadeDelay = NocheMotion.ms(2500);
   static const Duration captionFade = NocheMotion.quick;
+
+  /// The least a line that asks for nothing stays open.
+  static final Duration captionHoldFloor = NocheMotion.ms(5500);
+
+  /// What a line stays open for before its words are counted.
+  static final Duration captionHoldBase = NocheMotion.ms(3000);
+
+  /// What each word adds to the time a line stays open.
+  static final Duration captionHoldPerWord = NocheMotion.ms(550);
+
+  /// How long the replay chip stays after the card folds.
+  static final Duration captionChipDisplay = NocheMotion.ms(8000);
+
+  /// The time a closed word bubble gives the card before it folds.
+  static final Duration captionResumeExtra = NocheMotion.ms(6000);
+
+  /// How long a line of [words] words stays open before it folds:
+  /// `max(5.5 s, 3 s + 0.55 s * words)`.
+  static Duration captionHold(int words) {
+    final counted = captionHoldBase + captionHoldPerWord * words;
+    return counted > captionHoldFloor ? counted : captionHoldFloor;
+  }
+
   static const Duration cornerSwitchFade = NocheMotion.quick;
   static final Duration questToastDisplay = NocheMotion.ms(2500);
   static const Duration idleNudgeDelay = Duration(seconds: 10);

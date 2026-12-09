@@ -37,6 +37,7 @@ final class NpcStageView {
     this.backTurned = false,
     this.showsMusicNote = false,
     this.wants,
+    this.wantMet = false,
   });
 
   final String npcId;
@@ -59,6 +60,10 @@ final class NpcStageView {
 
   /// Prop id the NPC is waiting for.
   final String? wants;
+
+  /// Whether what the kid holds is in a state this NPC accepts right now
+  /// (the bubble turns gold).
+  final bool wantMet;
 }
 
 /// The thing in the kid's hand.

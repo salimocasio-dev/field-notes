@@ -47,12 +47,17 @@ extension TownRoomScreenProbe on TownRoomScreenState {
       parts.host.render(notifyPaint: notifyPaint);
   void showCaption({bool scheduleFadeNow = false}) =>
       parts.host.showCaption(scheduleFadeNow: scheduleFadeNow);
-  void sayClip(String? id, {String? fallbackClipId, String? fallbackText}) =>
-      parts.host.sayClip(
-        id,
-        fallbackClipId: fallbackClipId,
-        fallbackText: fallbackText,
-      );
+  void sayClip(
+    String? id, {
+    String? fallbackClipId,
+    String? fallbackText,
+    bool replay = false,
+  }) => parts.host.sayClip(
+    id,
+    fallbackClipId: fallbackClipId,
+    fallbackText: fallbackText,
+    replay: replay,
+  );
   Duration get idleNudgeDelay => parts.host.idleNudgeDelay;
   bool get isItemsDrawerOpen => parts.host.isItemsDrawerOpen;
   String? get loadedRoomKey => parts.host.loadedRoomKey;

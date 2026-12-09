@@ -1,5 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/room/room_caption_card.dart';
+import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -68,27 +70,31 @@ class RoomSubtitleLines {
   const RoomSubtitleLines({
     required this.prompt,
     required this.speakerName,
-    required this.showInlineSpeaker,
     required this.freeTapLabel,
     required this.dialogueText,
     required this.speechFeedbackText,
     required this.companionWarmReaction,
     required this.companionWarmText,
     required this.lockedInteractionHint,
-    required this.selectedWordMeaning,
+    required this.captionTargetWordIds,
+    required this.selectedWordIndex,
     required this.fallbackListeningOptions,
   });
 
   final TownActivePrompt? prompt;
   final String? speakerName;
-  final bool showInlineSpeaker;
   final String? freeTapLabel;
   final String? dialogueText;
   final String? speechFeedbackText;
   final bool companionWarmReaction;
   final String? companionWarmText;
   final String? lockedInteractionHint;
-  final String? selectedWordMeaning;
+
+  /// The pack words the line on screen is about.
+  final Set<String> captionTargetWordIds;
+
+  /// The caption word whose meaning is open.
+  final int? selectedWordIndex;
   final List<TownPromptOption> fallbackListeningOptions;
 }
 
@@ -122,7 +128,8 @@ class RoomSubtitleStatus {
 @immutable
 class RoomSubtitleActions {
   const RoomSubtitleActions({
-    required this.onCaptionFadeEnd,
+    required this.onReplay,
+    required this.onCaptionChipTap,
     required this.onTapWord,
     required this.onWalkAway,
     required this.onListeningPick,
@@ -133,9 +140,12 @@ class RoomSubtitleActions {
     required this.onOpenCloset,
   });
 
-  final VoidCallback onCaptionFadeEnd;
-  final void Function(String word, {String? fullSubtitle, int? wordIndex})
-  onTapWord;
+  /// Says the last line again.
+  final VoidCallback onReplay;
+
+  /// The chip was tapped: says the line again and opens the card.
+  final VoidCallback onCaptionChipTap;
+  final RoomCaptionWordTap onTapWord;
   final VoidCallback onWalkAway;
   final ValueChanged<String> onListeningPick;
 
@@ -155,7 +165,8 @@ class RoomSubtitleLayer extends StatelessWidget {
     required this.pack,
     required this.dir,
     required this.locale,
-    this.maxWidth,
+    this.captionMaxWidth,
+    this.handBadge,
     required this.status,
     required this.lines,
     required this.actions,
@@ -166,68 +177,76 @@ class RoomSubtitleLayer extends StatelessWidget {
   final TextDirection dir;
   final Locale locale;
 
-  /// The widest the bar gets, centred; null for the full width.
-  final double? maxWidth;
+  /// The widest the caption card gets, centred; null for the full width.
+  final double? captionMaxWidth;
+
+  /// What the kid holds, above the caption at the end; null for nothing.
+  final Widget? handBadge;
   final RoomSubtitleStatus status;
   final RoomSubtitleLines lines;
   final RoomSubtitleActions actions;
 
+  /// Whether the quiet-mode dock shows: quiet mode is on and the toggle beside
+  /// the mic (a speaking turn) is not the one on screen.
+  static bool showsQuietDock({
+    required bool quietMode,
+    required TownActivePrompt? prompt,
+  }) => quietMode && !TownSubtitleBar.isSpeakingTurnPrompt(prompt);
+
   @override
   Widget build(BuildContext context) {
-    final bar = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TownSubtitleBar(
-          pack: pack,
-          dir: dir,
-          locale: locale,
-          learnerLevel: status.learnerLevel,
-          quietMode: status.quietMode,
-          micState: status.micState,
-          previewedQuietOptionId: status.previewedQuietOptionId,
-          prompt: lines.prompt,
-          speakerName: lines.speakerName,
-          showInlineSpeaker: lines.showInlineSpeaker,
-          freeTapLabel: lines.freeTapLabel,
-          dialogueText: lines.dialogueText,
-          speechFeedbackText: lines.speechFeedbackText,
-          companionWarmReaction: lines.companionWarmReaction,
-          companionWarmText: lines.companionWarmText,
-          lockedInteractionHint: lines.lockedInteractionHint,
-          selectedWordMeaning: lines.selectedWordMeaning,
-          captionVisible: status.captionVisible,
-          captionMounted: status.captionMounted,
-          captionFadeDuration: status.captionFadeDuration,
-          onCaptionFadeEnd: actions.onCaptionFadeEnd,
-          showClosetAction: status.showClosetAction,
-          closetActionOuterKey: status.closetActionOuterKey,
-          fallbackListeningOptions: lines.fallbackListeningOptions,
-          onTapWord: actions.onTapWord,
-          onWalkAway: actions.onWalkAway,
-          onListeningPick: actions.onListeningPick,
-          onMicPressed: actions.onMicPressed,
-          onToggleQuietMode: actions.onToggleQuietMode,
-          onPreviewQuietOption: actions.onPreviewQuietOption,
-          onConfirmQuietOption: actions.onConfirmQuietOption,
-          onOpenCloset: actions.onOpenCloset,
-        ),
-      ],
+    final dock = showsQuietDock(
+      quietMode: status.quietMode,
+      prompt: lines.prompt,
     );
-    final maxWidth = this.maxWidth;
     return PositionedDirectional(
       start: 12,
       end: 12,
       bottom: bottom,
-      child: maxWidth == null
-          ? bar
-          : Align(
-              alignment: AlignmentDirectional.bottomCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxWidth),
-                child: bar,
-              ),
-            ),
+      child: TownSubtitleBar(
+        pack: pack,
+        dir: dir,
+        locale: locale,
+        learnerLevel: status.learnerLevel,
+        quietMode: status.quietMode,
+        micState: status.micState,
+        previewedQuietOptionId: status.previewedQuietOptionId,
+        prompt: lines.prompt,
+        speakerName: lines.speakerName,
+        freeTapLabel: lines.freeTapLabel,
+        dialogueText: lines.dialogueText,
+        speechFeedbackText: lines.speechFeedbackText,
+        companionWarmReaction: lines.companionWarmReaction,
+        companionWarmText: lines.companionWarmText,
+        lockedInteractionHint: lines.lockedInteractionHint,
+        captionTargetWordIds: lines.captionTargetWordIds,
+        selectedWordIndex: lines.selectedWordIndex,
+        captionVisible: status.captionVisible,
+        captionMounted: status.captionMounted,
+        captionFadeDuration: status.captionFadeDuration,
+        captionMaxWidth: captionMaxWidth,
+        onReplay: actions.onReplay,
+        onCaptionChipTap: actions.onCaptionChipTap,
+        aboveCaption: dock || handBadge != null
+            ? RoomCaptionAccessories(
+                quietDock: dock
+                    ? RoomQuietDock(onToggle: actions.onToggleQuietMode)
+                    : null,
+                handBadge: handBadge,
+              )
+            : null,
+        showClosetAction: status.showClosetAction,
+        closetActionOuterKey: status.closetActionOuterKey,
+        fallbackListeningOptions: lines.fallbackListeningOptions,
+        onTapWord: actions.onTapWord,
+        onWalkAway: actions.onWalkAway,
+        onListeningPick: actions.onListeningPick,
+        onMicPressed: actions.onMicPressed,
+        onToggleQuietMode: actions.onToggleQuietMode,
+        onPreviewQuietOption: actions.onPreviewQuietOption,
+        onConfirmQuietOption: actions.onConfirmQuietOption,
+        onOpenCloset: actions.onOpenCloset,
+      ),
     );
   }
 }

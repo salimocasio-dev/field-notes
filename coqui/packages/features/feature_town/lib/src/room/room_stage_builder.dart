@@ -1,0 +1,70 @@
+import 'package:feature_town/src/room/room_screen_parts.dart';
+import 'package:feature_town/src/room/room_stage_view.dart';
+import 'package:feature_town/src/room/room_touch_feedback.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The stage of the room screen: the picture, what is live on it, and where
+/// its taps go.
+Widget buildRoomStage({
+  required RoomScreenParts parts,
+  required RoomStageScene scene,
+  required RoomStageGeometry geometry,
+  required double Function(double maxPanX) panXFor,
+  required double topHudHeight,
+  required bool reduceMotion,
+  required bool canOpenMap,
+}) {
+  final renderer = parts.renderer;
+  return RoomStageView(
+    scene: scene,
+    geometry: geometry,
+    picture: RoomStagePicture(
+      pixels: renderer.displayPixels,
+      frame: renderer.frame,
+      cam: renderer.cam,
+      repaint: renderer.repaint,
+      cornerFadeOpacity: parts.corner.fadeOpacity,
+      reduceMotion: reduceMotion,
+    ),
+    live: RoomStageLive(
+      frame: () => renderer.frame,
+      cam: () => renderer.cam,
+      corner: () => parts.camera.corner,
+      panX: panXFor,
+      topHudHeight: () => topHudHeight,
+      npcHitRects: () => renderer.npcHitRects,
+      npcDrawn: (id) => renderer.npcDrawn[id],
+      playerRect: () => renderer.playerHitRect,
+      hideTownMapDoorways: () {
+        final quests = parts.session.roomHost?.script.quests;
+        return quests != null && quests.isNotEmpty && !quests.first.isDone;
+      },
+      hiddenDoorwayIds: () =>
+          parts.session.roomHost?.script.hiddenDoorwayIds ?? const <String>{},
+      guidedDoorwayId: () => parts.companion.guidedDoorwayId,
+      excludedTouchAreaIds: () =>
+          RoomTouchFeedback.excludedTouchAreaIdsForScript(
+            parts.session.roomHost?.script,
+          ),
+    ),
+    taps: RoomStageTaps(
+      onTapPixel: (dx, dy) {
+        parts.titles.noteStageTap();
+        parts.stageTaps.handleTapPixel(dx, dy);
+      },
+      onPointerDownPixel: parts.stageTaps.handlePointerDownPixel,
+      onNpcTapDown: (at) => renderer.pendingNpcOverlayTap = at,
+      takeNpcTapDown: () {
+        final at = renderer.pendingNpcOverlayTap;
+        renderer.pendingNpcOverlayTap = null;
+        return at;
+      },
+      onRoomTap: (tap) {
+        parts.titles.noteStageTap();
+        parts.stageTaps.handleRoomTap(tap, scene.bundle);
+      },
+    ),
+    canOpenMap: canOpenMap,
+    sleepTransitionActive: parts.session.sleepTransitionActive,
+  );
+}

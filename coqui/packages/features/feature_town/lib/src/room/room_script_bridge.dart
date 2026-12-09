@@ -13,6 +13,7 @@ import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
+import 'package:feature_town/src/room/room_title_caption.dart';
 import 'package:feature_town/src/room/room_voice_lines.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -30,7 +31,11 @@ final class RoomScriptBridge {
     required this.idleNudge,
     required this.npc,
     required this.actors,
+    this.titles,
   });
+
+  /// The room's caption, when it needs to know a call changed the room.
+  final RoomTitleCaption Function()? titles;
 
   final RoomScreenHost host;
   final RoomSession session;
@@ -201,7 +206,10 @@ final class RoomScriptBridge {
     final bundle = _bundle;
     if (roomHost == null || bundle == null) return;
     idleNudge.reset();
+    final caption = titles?.call();
+    final serialBefore = caption?.lineSerial ?? 0;
     final changed = act(roomHost);
+    if (changed && canSetState) caption?.noteStateChange(serialBefore);
     // A script door may have taken the kid out of this room.
     if (!identical(session.roomHost, roomHost)) return;
     syncCompanionToRoomPlay(bundle);

@@ -69,6 +69,13 @@ final class RoomSession {
   /// Last clip the room began to say.
   String? lastSpokenClipId;
 
+  /// Whether the line on screen asks the learner to do something, so its card
+  /// stays open until the learner acts.
+  bool captionAsksForAction = false;
+
+  /// The words the line on screen is about; the caption colours them.
+  Set<String> captionTargetWordIds = const <String>{};
+
   /// The quest just finished, while the goal ring flashes for it.
   QuestCard? questJustDone;
 
