@@ -55,7 +55,10 @@ class FamilyHouseScript extends RoomScript {
   @override
   List<QuestCard> get quests => FamilyHouseBeats.buildQuests(
     quest: _s.quest,
-    stepIndex: 0,
+    stepIndex: FamilyHouseBeats.stepsDoneFor(
+      quest: _s.quest,
+      step: _s.step.name,
+    ),
     completedQuests: _s.completedQuests,
   );
 

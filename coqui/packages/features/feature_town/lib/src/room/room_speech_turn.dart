@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -15,6 +16,8 @@ final class RoomSpeechTurn {
     this.session, {
     required this.onLocalA1Outcome,
     this.onActInRoom,
+    this.onSuspendIdle,
+    this.onResumeIdle,
   });
 
   final RoomScreenHost host;
@@ -23,6 +26,10 @@ final class RoomSpeechTurn {
   /// Runs a turn on the active [RoomScriptHost] and redraws the stage.
   final void Function(bool Function(RoomScriptHost host) act, {bool sparkle})?
   onActInRoom;
+
+  /// Suspends and resumes idle/check-timeout timers around microphone turns.
+  final VoidCallback? onSuspendIdle;
+  final VoidCallback? onResumeIdle;
 
   /// The teacher's answer to a spoken reply to a local A1 prompt.
   final void Function({
@@ -47,9 +54,11 @@ final class RoomSpeechTurn {
 
   void toggleQuietMode() {
     final next = !session.quietMode;
-    if (next) {
-      cancel();
-    }
+    final hadActiveSpeech =
+        session.activeSpeechTurn != null ||
+        session.micState == NocheMicState.listening ||
+        session.micState == NocheMicState.thinking;
+    if (next) cancel();
     host.services.townEngine?.dispatch(SetQuietMode(next));
     host.update(() {
       session.quietMode = next;
@@ -67,6 +76,7 @@ final class RoomSpeechTurn {
         }
       }
     });
+    if (next && hadActiveSpeech) onResumeIdle?.call();
   }
 
   /// Stops listening and drops whatever the turn would still report.
@@ -89,6 +99,7 @@ final class RoomSpeechTurn {
     final pack = host.services.townPack;
     if (engine == null || pack == null) return;
     host.recordPlayActivity();
+    onSuspendIdle?.call();
 
     final available = await host.services.speech.available();
     if (!host.mounted || session.quietMode) return;
@@ -98,6 +109,7 @@ final class RoomSpeechTurn {
         session.micState = NocheMicState.notYet;
         session.speechFeedbackText = TownWording.micUnavailable;
       });
+      onResumeIdle?.call();
       return;
     }
 
@@ -135,6 +147,7 @@ final class RoomSpeechTurn {
 
     if (result.error == 'aborted') {
       host.update(() => session.micState = NocheMicState.ready);
+      onResumeIdle?.call();
       return;
     }
     host.recordPlayActivity();
@@ -175,6 +188,7 @@ final class RoomSpeechTurn {
         }
         host.render();
       });
+      onResumeIdle?.call();
       return;
     }
 

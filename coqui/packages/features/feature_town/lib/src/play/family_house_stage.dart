@@ -75,6 +75,8 @@ abstract final class FamilyHouseStage {
     };
   }
 
+  static const Duration _inRoomCheckDelay = Duration(seconds: 5); // non-motion
+
   /// Wait clock for checks (5s in-room, 8s cross-room) and 5s speech tutorials.
   static Duration? checkTimeout(FamilyHouseState s, String roomId) {
     if (s.doorMode == HouseDoorMode.unhelped &&
@@ -84,18 +86,18 @@ abstract final class FamilyHouseStage {
     }
     if (s.step == FamilyHouseStep.q14PutGlassTable) return null;
     if (isCheckStepActive(s, roomId)) {
-      return const Duration(seconds: 5);
+      return _inRoomCheckDelay;
     }
     switch (s.step) {
       case FamilyHouseStep.q0SayMami:
       case FamilyHouseStep.q0SayHola:
-        return s.silentCount < 2 ? const Duration(seconds: 5) : null;
+        return s.silentCount < 2 ? _inRoomCheckDelay : null;
       case FamilyHouseStep.q1SayHolaAbuela:
       case FamilyHouseStep.q2SayBien:
       case FamilyHouseStep.q6SayPorFavor1:
       case FamilyHouseStep.q6SayGracias1:
       case FamilyHouseStep.q7SayAdios:
-        return !s.bubblesForced ? const Duration(seconds: 5) : null;
+        return !s.bubblesForced ? _inRoomCheckDelay : null;
       default:
         return null;
     }

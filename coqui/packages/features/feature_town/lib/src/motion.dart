@@ -38,4 +38,5 @@ abstract final class TownMotion {
   static const Duration inRoomCheckDelay = Duration(seconds: 5);
   static const Duration crossRoomCheckDelay = Duration(seconds: 8);
   static const Duration guidedDoorPulse = Duration(milliseconds: 900);
+  static const Duration syllableHighlightStep = Duration(milliseconds: 450);
 }

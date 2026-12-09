@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
@@ -359,7 +360,7 @@ class _SyllableWordListState extends State<_SyllableWordList> {
       return;
     }
     _step = 0;
-    _timer = Timer.periodic(const Duration(milliseconds: 450), (timer) {
+    _timer = Timer.periodic(TownMotion.syllableHighlightStep, (timer) {
       if (!mounted) {
         timer.cancel();
         return;

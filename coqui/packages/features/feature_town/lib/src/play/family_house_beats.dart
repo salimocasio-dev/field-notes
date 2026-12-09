@@ -59,7 +59,7 @@ abstract final class FamilyHouseBeats {
       id: 'quest_house_00',
       labelKey: 'q00_0_1_u1',
       icons: ['phrase_hello'],
-      stepsTotal: 4,
+      stepsTotal: 2,
     ),
     (
       id: 'quest_house_01',
@@ -113,13 +113,13 @@ abstract final class FamilyHouseBeats {
       id: 'quest_house_09',
       labelKey: 'q09_9_1_u1',
       icons: ['adv_yes', 'adv_no'],
-      stepsTotal: 9,
+      stepsTotal: 8,
     ),
     (
       id: 'quest_house_10',
       labelKey: 'q10_10_1_u1',
       icons: ['item_juice', 'phrase_youre_welcome'],
-      stepsTotal: 7,
+      stepsTotal: 6,
     ),
     (
       id: 'quest_house_11',
@@ -137,7 +137,7 @@ abstract final class FamilyHouseBeats {
       id: 'quest_house_13',
       labelKey: 'q13_13_1_u1',
       icons: ['item_water'],
-      stepsTotal: 4,
+      stepsTotal: 3,
     ),
     (
       id: 'quest_house_14',
@@ -341,6 +341,115 @@ abstract final class FamilyHouseBeats {
     'q15_15_3_u2',
     'q15_15_1_if_8_s_with_no_step_toward_a_door_on_the_way',
   ];
+
+  static const List<List<String>> _questSteps = [
+    ['q0SayMami', 'q0SayHola'],
+    ['q1TapDoor', 'q1TapWindow', 'q1SayHolaAbuela', 'q1TapWindowAgain'],
+    ['q2SayBien', 'q2OpenDoor'],
+    [
+      'q3PickWater1',
+      'q3GiveAbuela1',
+      'q3SayDeNada1',
+      'q3PickWater2',
+      'q3GiveAbuela2',
+      'q3SayDeNada2',
+    ],
+    [
+      'q4CheckBien',
+      'q4PickJuice',
+      'q4GiveAbuela',
+      'q4SayDeNada',
+      'q4PickWaterMama',
+      'q4GiveMamaWater',
+      'q4PickJuiceMama',
+      'q4GiveMamaJuice',
+    ],
+    [
+      'q5PickWater1',
+      'q5WaterBig',
+      'q5TapSmall',
+      'q5PickWater2',
+      'q5WaterSmall',
+    ],
+    [
+      'q6NeedThirstWater',
+      'q6SayPorFavor1',
+      'q6TakeJuice1',
+      'q6SayGracias1',
+      'q6SayPorFavor2',
+      'q6TakeJuice2',
+      'q6SayGracias2',
+    ],
+    [
+      'q7PickGlass',
+      'q7PutGlass',
+      'q7CheckVentana',
+      'q7CloseWindow1',
+      'q7OpenWindow1',
+      'q7CloseWindow2',
+      'q7OpenWindow2',
+      'q7SayAdios',
+      'q7CloseWindowFinal',
+    ],
+    [
+      'q8TapHouse',
+      'q8CheckPuertaToca',
+      'q8CheckHolaPapi',
+      'q8CheckAbre',
+      'q8EnterLiving',
+    ],
+    [
+      'q9EnterKitchen',
+      'q9CheckAbuela',
+      'q9SaySi',
+      'q9CheckPorFavor',
+      'q9CheckToma',
+      'q9CheckGracias',
+      'q9EatGuineo',
+      'q9SayNo',
+    ],
+    [
+      'q10PickGuineo',
+      'q10GivePapaGuineo',
+      'q10CheckDeNada',
+      'q10GoFrontJuice',
+      'q10GivePapaJuice',
+      'q10SayDeNadaFinal',
+    ],
+    ['q11NeedMessy', 'q11SitKidChair', 'q11MamaChair', 'q11KidSofa'],
+    [
+      'q12GoFrontWater',
+      'q12GoPatio',
+      'q12SayHolaSofia',
+      'q12CheckSi',
+      'q12WaterFlowers',
+      'q12CheckNo',
+      'q12CheckBall1',
+      'q12CheckBall2',
+      'q12CheckAdios',
+    ],
+    ['q13GoBath', 'q13WashHands', 'q13NeedHungry'],
+    [
+      'q14GoFront',
+      'q14NeedTired',
+      'q14CheckCierra',
+      'q14CheckCasa',
+      'q14NeedThirstJuice',
+      'q14CheckSilla',
+      'q14CheckVaso',
+      'q14PutGlassTable',
+      'q14CheckSeSienta',
+    ],
+    ['q15NeedMessySelf', 'q15GoBedroom', 'q15SleepBed', 'q15Done'],
+  ];
+
+  /// Number of steps completed so far inside [quest] at [step].
+  static int stepsDoneFor({required int quest, required String step}) {
+    if (quest < 0 || quest >= _questSteps.length) return 0;
+    final idx = _questSteps[quest].indexOf(step);
+    if (idx < 0) return 0;
+    return idx.clamp(0, questDefs[quest].stepsTotal);
+  }
 
   /// Builds the live [QuestCard] list for [quest] and [completedQuests].
   static List<QuestCard> buildQuests({

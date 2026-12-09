@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -1038,6 +1040,350 @@ void main() {
       expect(host.tapProp('patio_ball_big'), isTrue);
     });
   });
+
+  group('4. Mic listening check-timeout suspension & quest stepsDone', () {
+    testWidgets(
+      'suspends 5s speech-check timeout while mic is listening and passes once recognition finishes',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final clock = FakeClock(1000000);
+        final progress = _StrictV3ProgressStore(clock: clock);
+        final wellKey = v3Pack.items['adv_well']!.progressKey;
+        final howAreYouKey = v3Pack.items['phrase_how_are_you']!.progressKey;
+        progress.markMet(wellKey);
+        progress.markMet(howAreYouKey);
+
+        final q4State = FamilyHouseState()
+          ..quest = 4
+          ..step = FamilyHouseStep.q4CheckBien
+          ..porchDoor = 'open'
+          ..abuelaAt = 'inside';
+        final q4Save = HouseLoopSave(questNumber: 4)
+          ..scriptState.addAll(q4State.toJson());
+        final store = FakeKeyValueStore();
+        await store.write(
+          TownSaveStore.saveKey,
+          jsonEncode(
+            TownSave(
+              townDay: 1,
+              timeBlock: TownTimeBlock.morning,
+              currentBuildingId: 'family_house',
+              currentRoomId: 'family_house_front',
+              money: 25,
+              slumpLevel: 0,
+              appearance: CreatorCatalog.defaultKidAppearance,
+              worldFlags: {HouseLoopSave.worldFlagKey: q4Save.toJson()},
+              normalDailyNeedTarget: 3,
+              lastRealDayUtc: '2026-12-09',
+            ).toJson(),
+          ),
+        );
+
+        final clips = ControlledClipPlayer();
+        final speech = _HoldableSpeechListener();
+        final engine = _makeHouseEngine(roomId: 'family_house_front');
+        final base = fakeServices(
+          clips: clips,
+          speech: speech,
+          progress: progress,
+          clock: clock,
+          reduceMotion: true,
+        );
+        final services = Services(
+          progress: progress,
+          course: base.course,
+          clips: clips,
+          speech: speech,
+          call: base.call,
+          nav: base.nav,
+          clock: clock,
+          rng: base.rng,
+          haptics: base.haptics,
+          info: base.info,
+          pictures: base.pictures,
+          storage: (space) =>
+              space == TownSaveStore.storageSpace ? store : base.storage(space),
+          reduceMotion: true,
+          entitlements: base.entitlements,
+          progressStores: base.progressStores,
+          availableCourses: base.availableCourses,
+          townEngine: engine,
+          townPack: v3Pack,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledPack,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+            surfaceSize: const Size(390, 844),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        for (var i = 0; i < 6; i++) {
+          clips.finishAll();
+          await tester.runAsync(() => settle(4));
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(
+          state.parts.session.roomHost!.script.speechPrompt?.id,
+          FamilyHouseStep.q4CheckBien.name,
+        );
+        expect(state.parts.session.roomHost!.script.isCheckStepActive, isTrue);
+
+        // Advance to t = 4s after audio settles (1.5s flush + 2.5s wait),
+        // before the 5s check deadline, then tap the mic.
+        await tester.pump(const Duration(milliseconds: 2500));
+        expect(progress.answerLog, isEmpty);
+
+        await tester.tap(find.byKey(TownRoomKeys.micButtonKey));
+        await tester.pump();
+        await tester.pump();
+        expect(speech.activeTurn, isNotNull);
+        expect(state.parts.session.micState, NocheMicState.listening);
+
+        // Hold recognition open past the 5s deadline (t = 7s total).
+        await tester.pump(const Duration(seconds: 3));
+        expect(
+          progress.answerLog,
+          isEmpty,
+          reason: 'Check timeout must stay suspended while mic is listening',
+        );
+        expect(
+          state.parts.session.roomHost!.script.speechPrompt?.id,
+          FamilyHouseStep.q4CheckBien.name,
+        );
+
+        // Complete recognition with the valid spoken answer after the deadline.
+        speech.activeTurn!.complete(
+          SpeechResult(alternatives: const ['bien'], confidence: 0.95),
+        );
+        await tester.pump();
+        await tester.runAsync(() => settle(6));
+        await tester.pump();
+
+        expect(progress.word(wellKey)!.ear.etapa, greaterThanOrEqualTo(2));
+        expect(progress.word(wellKey)!.mouth.bien, greaterThan(0));
+        expect(state.parts.session.roomHost!.script.speechPrompt, isNull);
+        expect(
+          progress.answerLog.where((e) => !e.ok),
+          isEmpty,
+          reason: 'No timeout failure should be recorded',
+        );
+      },
+    );
+
+    test(
+      'quest stepsDone tracks intermediate progress across multi-step quests',
+      () {
+        final clock = FakeClock(100000);
+        final progress = _StrictV3ProgressStore(clock: clock);
+
+        RoomScriptHost makeHost(FamilyHouseState init, String roomId) {
+          final save = HouseLoopSave(questNumber: init.quest)
+            ..scriptState.addAll(init.toJson());
+          return RoomScriptHost(
+            script: FamilyHouseScript(roomId: roomId, pack: v3Pack),
+            pack: v3Pack,
+            lineDeck: TownA1LineDeck(rng: FakeRng(0)),
+            worldFlags: {HouseLoopSave.worldFlagKey: save.toJson()},
+            onLines: (_) {},
+            onPersist: (_) {},
+            progress: progress,
+            clock: clock,
+          )..enter();
+        }
+
+        // Quest 0: 0.2 -> 0.4 -> done
+        final h0 = makeHost(
+          FamilyHouseState()
+            ..quest = 0
+            ..step = FamilyHouseStep.q0SayMami,
+          FamilyHouseBeats.frontRoomId,
+        );
+        addTearDown(h0.dispose);
+        expect(h0.script.quests.last.stepsDone, 0);
+        expect(h0.script.quests.last.stepsTotal, 2);
+        expect(
+          h0.submitSpeechReply(transcript: 'Mami', recognized: true),
+          isTrue,
+        );
+        expect(h0.script.quests.last.stepsDone, 1);
+        expect(h0.script.quests.last.isDone, isFalse);
+        expect(
+          h0.submitSpeechReply(transcript: 'hola', recognized: true),
+          isTrue,
+        );
+        expect(h0.script.quests.first.isDone, isTrue);
+        expect(h0.script.quests.first.stepsDone, 2);
+
+        // Quest 1: 1.1 -> 1.3 -> 1.5 -> 1.7
+        final h1 = makeHost(
+          FamilyHouseState()
+            ..quest = 1
+            ..step = FamilyHouseStep.q1TapDoor,
+          FamilyHouseBeats.frontRoomId,
+        );
+        addTearDown(h1.dispose);
+        expect(h1.script.quests.last.stepsDone, 0);
+        expect(h1.tapProp('door_to_living'), isTrue);
+        expect(h1.script.quests.last.stepsDone, 1);
+        expect(h1.tapProp('porch_shutters'), isTrue);
+        expect(h1.script.quests.last.stepsDone, 2);
+        expect(
+          h1.submitSpeechReply(transcript: 'hola', recognized: true),
+          isTrue,
+        );
+        expect(h1.script.quests.last.stepsDone, 3);
+        expect(h1.script.quests.last.stepsTotal, 4);
+
+        // Quest 3: 3.1 -> 3.3 -> 3.6 -> 3.7 -> 3.8
+        final h3 = makeHost(
+          FamilyHouseState()
+            ..quest = 3
+            ..step = FamilyHouseStep.q3PickWater1
+            ..porchDoor = 'open',
+          FamilyHouseBeats.frontRoomId,
+        );
+        addTearDown(h3.dispose);
+        expect(h3.script.quests.last.stepsDone, 0);
+        expect(h3.tapProp('porch_water_glass_full'), isTrue);
+        expect(h3.script.quests.last.stepsDone, 1);
+        expect(h3.tapNpc('abuela'), isTrue);
+        expect(h3.script.quests.last.stepsDone, 2);
+        expect(
+          h3.submitSpeechReply(transcript: 'de nada', recognized: true),
+          isTrue,
+        );
+        expect(h3.script.quests.last.stepsDone, 3);
+        expect(h3.tapProp('porch_water_glass_full'), isTrue);
+        expect(h3.script.quests.last.stepsDone, 4);
+        expect(h3.tapNpc('abuela'), isTrue);
+        expect(h3.script.quests.last.stepsDone, 5);
+        expect(h3.script.quests.last.stepsTotal, 6);
+
+        // Quest 9: 9.3 -> 9.5 -> 9.6 -> 9.7 -> 9.8 -> 9.9 -> 9.11
+        final h9 = makeHost(
+          FamilyHouseState()
+            ..quest = 9
+            ..step = FamilyHouseStep.q9CheckAbuela,
+          FamilyHouseBeats.kitchenRoomId,
+        );
+        addTearDown(h9.dispose);
+        expect(h9.script.quests.last.stepsDone, 1);
+        expect(h9.tapNpc('abuela'), isTrue);
+        expect(h9.script.quests.last.stepsDone, 2);
+        expect(
+          h9.submitSpeechReply(transcript: 'sí', recognized: true),
+          isTrue,
+        );
+        expect(h9.script.quests.last.stepsDone, 3);
+        expect(
+          h9.submitSpeechReply(transcript: 'por favor', recognized: true),
+          isTrue,
+        );
+        expect(h9.script.quests.last.stepsDone, 4);
+        expect(h9.tapProp('kitchen_guineo'), isTrue);
+        expect(h9.script.quests.last.stepsDone, 5);
+        expect(
+          h9.submitSpeechReply(transcript: 'gracias', recognized: true),
+          isTrue,
+        );
+        expect(h9.script.quests.last.stepsDone, 6);
+        expect(h9.tapSelf(), isTrue);
+        expect(h9.script.quests.last.stepsDone, 7);
+        expect(h9.script.quests.last.stepsTotal, 8);
+
+        // Quest 14: 14.2 -> 14.3 -> 14.4 -> 14.5 -> 14.6 -> 14.7 -> 14.8
+        final h14 = makeHost(
+          FamilyHouseState()
+            ..quest = 14
+            ..step = FamilyHouseStep.q14NeedTired
+            ..porchDoor = 'open'
+            ..porchUmbrella = 'on_chair'
+            ..porchChairEmptyGlass = 'on_chair',
+          FamilyHouseBeats.frontRoomId,
+        );
+        addTearDown(h14.dispose);
+        expect(h14.script.quests.last.stepsDone, 1);
+        expect(h14.tapChair('porch_chair_kid'), isTrue);
+        expect(h14.script.quests.last.stepsDone, 2);
+        expect(h14.tapProp('door_to_living'), isTrue);
+        expect(h14.script.quests.last.stepsDone, 3);
+        expect(h14.tapProp('ta_fh_front_house'), isTrue);
+        expect(h14.script.quests.last.stepsDone, 4);
+        expect(h14.tapProp('porch_juice_glass_full'), isTrue);
+        expect(h14.tapNpc('abuela'), isTrue);
+        expect(h14.script.quests.last.stepsDone, 5);
+        expect(h14.tapChair('porch_chair_kid'), isTrue);
+        expect(h14.script.quests.last.stepsDone, 6);
+        expect(h14.tapProp('porch_chair_empty_glass'), isTrue);
+        expect(h14.script.quests.last.stepsDone, 7);
+        expect(h14.tapProp('porch_side_table'), isTrue);
+        expect(h14.script.quests.last.stepsDone, 8);
+        expect(h14.script.quests.last.stepsTotal, 9);
+      },
+    );
+  });
+}
+
+final class _HoldableSpeechListener implements SpeechListener {
+  _HoldableSpeechTurn? activeTurn;
+
+  @override
+  Future<bool> available() async => true;
+
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) {
+    final turn = _HoldableSpeechTurn();
+    activeTurn = turn;
+    return turn;
+  }
+}
+
+final class _HoldableSpeechTurn implements SpeechTurn {
+  final Completer<SpeechResult> _result = Completer<SpeechResult>();
+  final Completer<void> _speechEnd = Completer<void>();
+
+  @override
+  Future<SpeechResult> get result => _result.future;
+
+  @override
+  Future<void> get speechEnd => _speechEnd.future;
+
+  void complete(SpeechResult value) {
+    if (!_speechEnd.isCompleted) _speechEnd.complete();
+    if (!_result.isCompleted) _result.complete(value);
+  }
+
+  @override
+  void cancel() {
+    if (!_speechEnd.isCompleted) _speechEnd.complete();
+    if (!_result.isCompleted) {
+      _result.complete(SpeechResult(error: 'aborted'));
+    }
+  }
 }
 
 extension on RoomScriptHost {
