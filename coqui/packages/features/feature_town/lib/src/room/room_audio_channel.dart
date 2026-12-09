@@ -284,7 +284,6 @@ final class RoomAudioChannel extends ChangeNotifier {
         if (_stale(gen)) return;
         await clips.play(id);
         if (_activeGlossGen == gen) _activeGlossGen = null;
-        if (!_stale(gen)) onSequenceEnd?.call();
         return;
       }
       unrecordedClipIds.add(id);
@@ -292,7 +291,6 @@ final class RoomAudioChannel extends ChangeNotifier {
       final trimmed = fallbackText.trim();
       if (!_canSpeakPhoneVoice(trimmed, locale)) {
         if (_activeGlossGen == gen) _activeGlossGen = null;
-        if (!_stale(gen)) onSequenceEnd?.call();
         return;
       }
       await _speakAtGeneration(gen, trimmed, locale);
@@ -308,14 +306,12 @@ final class RoomAudioChannel extends ChangeNotifier {
     final id = clipId.trim();
     if (id.isEmpty || unrecordedClipIds.contains(id)) {
       if (_activeGlossGen == gen) _activeGlossGen = null;
-      onSequenceEnd?.call();
       return;
     }
     final failed = await clips.preload(<String>[id]);
     if (failed.contains(id)) {
       unrecordedClipIds.add(id);
       if (_activeGlossGen == gen) _activeGlossGen = null;
-      if (!_stale(gen)) onSequenceEnd?.call();
       return;
     }
     if (_stale(gen)) return;
@@ -323,7 +319,6 @@ final class RoomAudioChannel extends ChangeNotifier {
     if (_stale(gen)) return;
     await clips.play(id);
     if (_activeGlossGen == gen) _activeGlossGen = null;
-    if (!_stale(gen)) onSequenceEnd?.call();
   }
 
   /// Plays one clip over nothing else, leaving [current] untouched.
@@ -438,7 +433,6 @@ final class RoomAudioChannel extends ChangeNotifier {
     }
     await _speakPhoneVoiceOnly(gen, trimmedText, locale);
     if (_activeGlossGen == gen) _activeGlossGen = null;
-    if (!_stale(gen)) onSequenceEnd?.call();
   }
 
   void _clearCurrent() {

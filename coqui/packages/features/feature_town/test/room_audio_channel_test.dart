@@ -317,16 +317,29 @@ void main() {
     expect(clips.maxActive, 1);
   });
 
-  test('sayWordGloss on an unrecorded or failing clip ends once', () async {
+  test('sayWordGloss on an unrecorded or failing clip fires zero onSequenceEnd events', () async {
     unrecorded.add('u1');
     unawaited(channel.sayWordGloss('u1'));
     await settle();
-    expect(events.where((e) => e == 'end').length, 1);
+    expect(events, isEmpty);
     clips.failing.add('g1');
     unawaited(channel.sayWordGloss('g1'));
     await settle();
-    expect(events.where((e) => e == 'end').length, 2);
+    expect(events, isEmpty);
     expect(clips.played, isEmpty);
+  });
+
+  test('standalone sayWordGloss with no active dialogue plays clip and fires zero onSequenceEnd events', () async {
+    unawaited(channel.sayWordGloss('g1'));
+    await settle();
+    expect(clips.played, ['g1']);
+    expect(clips.activeIds, ['g1']);
+    expect(events, isEmpty);
+
+    clips.finish('g1');
+    await settle();
+    expect(clips.active, 0);
+    expect(events, isEmpty);
   });
 
   test('after dispose every call is a no-op', () async {

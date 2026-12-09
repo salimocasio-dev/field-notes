@@ -40,11 +40,12 @@ import '../town_room_test_helpers.dart';
 /// spoken mastery.
 final class _SrsTownProgressStore extends FakeProgressStore
     implements TownProgressStore {
-  _SrsTownProgressStore({required super.clock});
+  _SrsTownProgressStore({required super.clock, this.enableRecheck = true});
 
   static const int _dayMs = 24 * 60 * 60 * 1000;
   static const int _tenMinMs = 10 * 60 * 1000;
 
+  final bool enableRecheck;
   final Set<String> metWords = <String>{};
   final Set<String> recheckWords = <String>{};
   final List<({String word, Skill skill, bool ok, bool intro})> answerLog = [];
@@ -59,7 +60,7 @@ final class _SrsTownProgressStore extends FakeProgressStore
   void markMet(String w) {
     if (metWords.contains(w)) return;
     metWords.add(w);
-    recheckWords.add(w);
+    if (enableRecheck) recheckWords.add(w);
     if (word(w) == null) {
       put(WordRecord(w: w, primera: clock.nowMs()));
     }
@@ -340,8 +341,54 @@ void main() {
         (word: 'agua', skill: Skill.ear, ok: true, intro: false),
       ]);
       expect(progress.word('agua')!.ear.etapa, 2);
+      expect(progress.needsSessionRecheck('agua'), isFalse);
       expect(progress.isFullyLearned('agua'), isFalse);
       expect(host.wordPhase('item_water'), WordPhase.known);
+    });
+
+    test('isMet with ear.etapa == 0 and needsSessionRecheck == false stays taught then checks without prematurely returning known', () {
+      final noRecheckProgress = _SrsTownProgressStore(
+        clock: clock,
+        enableRecheck: false,
+      );
+      final noRecheckHost = RoomScriptHost(
+        script: script,
+        pack: esPack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(1)),
+        worldFlags: const {},
+        onLines: (_) {},
+        onPersist: (_) {},
+        progress: noRecheckProgress,
+        clock: clock,
+      );
+      addTearDown(noRecheckHost.dispose);
+
+      expect(noRecheckHost.wordPhase('item_water'), WordPhase.fresh);
+
+      noRecheckHost.taught('item_water');
+      expect(noRecheckProgress.isMet('agua'), isTrue);
+      expect(noRecheckProgress.needsSessionRecheck('agua'), isFalse);
+      expect(noRecheckProgress.word('agua')!.ear.etapa, 0);
+      expect(noRecheckHost.wordPhase('item_water'), WordPhase.taught);
+
+      // After 1 quest and < 10 min, still taught (never known).
+      noRecheckHost.houseSave.setQuestNumber(1);
+      clock.advance(const Duration(minutes: 5));
+      expect(noRecheckHost.wordPhase('item_water'), WordPhase.taught);
+
+      // After 2 quests -> check.
+      noRecheckHost.houseSave.setQuestNumber(2);
+      expect(noRecheckHost.wordPhase('item_water'), WordPhase.check);
+
+      // Or after >= 10 min with < 2 quests -> check.
+      noRecheckHost.houseSave.setQuestNumber(0);
+      clock.advance(const Duration(minutes: 6));
+      expect(noRecheckHost.wordPhase('item_water'), WordPhase.check);
+
+      // Only becomes known once proven (ear.etapa >= 2).
+      noRecheckHost.checked('item_water', passed: true);
+      expect(noRecheckProgress.word('agua')!.ear.etapa, 2);
+      expect(noRecheckHost.wordPhase('item_water'), WordPhase.known);
     });
 
     test(
@@ -671,6 +718,100 @@ void main() {
         await tester.runAsync(() => settle(4));
         await tester.pump();
         expect(clips.played, contains(aguaClip));
+
+        await _tearDownRoom(tester);
+      },
+    );
+
+    testWidgets(
+      'standalone sayWordGloss with no active dialogue fires zero onSequenceEnd and keeps caption intact',
+      (tester) async {
+        setPhoneViewport(tester);
+        final clips = ControlledClipPlayer();
+        final engine = FakeTownEngine(initialState: porchSnapshot());
+        final base = fakeServices(clips: clips, reduceMotion: true);
+        final services = Services(
+          progress: base.progress,
+          course: base.course,
+          clips: base.clips,
+          speech: base.speech,
+          call: base.call,
+          nav: base.nav,
+          clock: base.clock,
+          rng: base.rng,
+          haptics: base.haptics,
+          info: base.info,
+          pictures: base.pictures,
+          storage: base.storage,
+          reduceMotion: base.reduceMotion,
+          entitlements: base.entitlements,
+          progressStores: base.progressStores,
+          availableCourses: base.availableCourses,
+          townEngine: engine,
+          townPack: esPack,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledProps,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+        clips.finishAll();
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.audio.current, isNull);
+        state.parts.idleNudge.cancel();
+        state.parts.session
+          ..companionWarmActive = true
+          ..companionPokeText = '¿Quieres agua?'
+          ..dialogueText = null;
+        state.parts.titles.showCaption();
+        // Cancel the initial fade so only an unexpected onSequenceEnd could re-arm it.
+        state.parts.titles.cancelCaptionFade();
+        await tester.pump();
+
+        // Also verify standalone sayWordGloss fires zero onSequenceEnd callbacks directly.
+        var standaloneSequenceEnds = 0;
+        final standaloneChannel = RoomAudioChannel(
+          clips: clips,
+          unrecordedClipIds: <String>{},
+          gap: const Duration(milliseconds: 1),
+          onSequenceEnd: () => standaloneSequenceEnds++,
+        );
+        addTearDown(standaloneChannel.dispose);
+        unawaited(standaloneChannel.sayWordGloss('standalone_gloss'));
+        await tester.runAsync(() => settle(4));
+        clips.finish('standalone_gloss');
+        await tester.runAsync(() => settle(4));
+        expect(standaloneSequenceEnds, 0);
+
+        final aguaClip = esPack.items['item_water']!.forms['clipId']!;
+        unawaited(state.audio.sayWordGloss(aguaClip));
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+        expect(clips.played, contains(aguaClip));
+
+        clips.finish(aguaClip);
+        await tester.runAsync(() => settle(4));
+        await tester.pump(TownMotion.captionHold(3) * 2);
+
+        expect(state.parts.titles.captionVisible, isTrue);
+        expect(state.parts.session.companionPokeText, '¿Quieres agua?');
 
         await _tearDownRoom(tester);
       },
@@ -1047,6 +1188,99 @@ void main() {
         expect(probe.checkTimeoutsFired, 1);
         await tester.pump(const Duration(milliseconds: 200));
         expect(probe.checkTimeoutsFired, 2);
+
+        await _tearDownRoom(tester);
+      },
+    );
+
+    testWidgets(
+      '_handleScriptedCheckTimeout defers while audio or walking is active and fires onCheckTimeout upon onActivitySettled without idle stages',
+      (tester) async {
+        setPhoneViewport(tester);
+        final clips = ControlledClipPlayer();
+        final engine = FakeTownEngine(initialState: porchSnapshot());
+        final base = fakeServices(clips: clips, reduceMotion: true);
+        final services = Services(
+          progress: base.progress,
+          course: base.course,
+          clips: base.clips,
+          speech: base.speech,
+          call: base.call,
+          nav: base.nav,
+          clock: base.clock,
+          rng: base.rng,
+          haptics: base.haptics,
+          info: base.info,
+          pictures: base.pictures,
+          storage: base.storage,
+          reduceMotion: base.reduceMotion,
+          entitlements: base.entitlements,
+          progressStores: base.progressStores,
+          availableCourses: base.availableCourses,
+          townEngine: engine,
+          townPack: esPack,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledProps,
+              lifeStage: TownSaveStore.lifeStageKid,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+        clips.finishAll();
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(state.audio.current, isNull);
+        final probe = _ProbeLoopScript(timeout: TownMotion.inRoomCheckDelay);
+        final probeHost = state.parts.bridge.createRoomHost(probe, esPack);
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = probeHost;
+        state.parts.idleNudge.reset();
+
+        // Case 1: audio becomes active before checkTimeout fires.
+        unawaited(state.audio.say(const [RoomBeat(clipId: 'hold_clip')]));
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+        expect(state.audio.current, isNotNull);
+
+        await tester.pump(TownMotion.inRoomCheckDelay);
+        expect(probe.checkTimeoutsFired, 0);
+        expect(state.parts.session.idleEscalationStage, 0);
+        expect(state.parts.session.companionIdleWaveActive, isFalse);
+
+        // Finishing audio triggers onActivitySettled() -> immediately fires checkTimeout.
+        clips.finish('hold_clip');
+        await tester.runAsync(() => settle(4));
+        await tester.pump();
+        expect(probe.checkTimeoutsFired, 1);
+        expect(state.parts.session.idleEscalationStage, 0);
+        expect(state.parts.session.companionIdleWaveActive, isFalse);
+
+        // Case 2: companion walking is active when checkTimeout fires.
+        state.parts.npc.target = (x: 100.0, y: 100.0);
+        await tester.pump(TownMotion.inRoomCheckDelay);
+        expect(probe.checkTimeoutsFired, 1);
+        expect(state.parts.session.idleEscalationStage, 0);
+
+        state.parts.npc.target = null;
+        state.parts.idleNudge.onActivitySettled();
+        expect(probe.checkTimeoutsFired, 2);
+        expect(state.parts.session.idleEscalationStage, 0);
+        expect(state.parts.session.companionIdleWaveActive, isFalse);
 
         await _tearDownRoom(tester);
       },

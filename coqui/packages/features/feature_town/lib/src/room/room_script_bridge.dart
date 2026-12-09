@@ -244,6 +244,7 @@ final class RoomScriptBridge {
       session: session,
       touchAreaId: tap.touchAreaId,
       itemId: tap.target.id,
+      item: host.services.townPack?.items[tap.target.id],
       bundle: _bundle,
     ),
   );

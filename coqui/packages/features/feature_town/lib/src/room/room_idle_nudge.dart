@@ -18,6 +18,7 @@ final class RoomIdleNudge {
 
   Timer? _timer;
   bool _waitingForSettle = false;
+  bool _pendingCheckTimeoutOnSettle = false;
   bool _wavedThisStep = false;
 
   RoomPromptController get _prompts => host.prompts;
@@ -29,6 +30,7 @@ final class RoomIdleNudge {
     _timer?.cancel();
     _timer = null;
     _waitingForSettle = false;
+    _pendingCheckTimeoutOnSettle = false;
   }
 
   /// Records a learner tap: clears active escalation and restarts the idle clock.
@@ -37,6 +39,7 @@ final class RoomIdleNudge {
     session.companionIdleWaveActive = false;
     session.idleEscalationStage = 0;
     _wavedThisStep = false;
+    _pendingCheckTimeoutOnSettle = false;
     reset();
   }
 
@@ -45,6 +48,13 @@ final class RoomIdleNudge {
     if (!_waitingForSettle || host.roomHost == null || !host.mounted) return;
     if (host.audio.current != null || host.isCompanionWalking) return;
     _waitingForSettle = false;
+    if (_pendingCheckTimeoutOnSettle) {
+      _pendingCheckTimeoutOnSettle = false;
+      if (host.roomHost?.script.checkTimeout != null) {
+        _handleScriptedCheckTimeout();
+        return;
+      }
+    }
     _armScriptedStage1();
   }
 
@@ -88,6 +98,7 @@ final class RoomIdleNudge {
     if (!host.mounted || roomHost == null || bundle == null) return;
     if (host.audio.current != null || host.isCompanionWalking) {
       _waitingForSettle = true;
+      _pendingCheckTimeoutOnSettle = true;
       return;
     }
     roomHost.checkTimeout();

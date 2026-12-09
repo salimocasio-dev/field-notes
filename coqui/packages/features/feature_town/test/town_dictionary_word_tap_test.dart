@@ -282,38 +282,47 @@ void main() {
       expect(events, isEmpty);
     });
 
-    test(
-      'sayWordGlossWithFallback plays clip or falls back to phoneVoice',
-      () async {
-        unawaited(
-          channel.sayWordGlossWithFallback(
-            'g1',
-            fallbackText: 'guagua',
-            locale: 'es-US',
-          ),
-        );
-        await settle();
-        expect(clips.played, ['g1']);
-        expect(voice.spoken, isEmpty);
-        clips.finish('g1');
-        await settle();
-        expect(events, ['end']);
+    test('sayWordGlossWithFallback plays clip or falls back to phoneVoice with zero onSequenceEnd events', () async {
+      unawaited(
+        channel.sayWordGlossWithFallback(
+          'g1',
+          fallbackText: 'guagua',
+          locale: 'es-US',
+        ),
+      );
+      await settle();
+      expect(clips.played, ['g1']);
+      expect(voice.spoken, isEmpty);
+      clips.finish('g1');
+      await settle();
+      expect(events, isEmpty);
 
-        clips.failing.add('g2');
-        unawaited(
-          channel.sayWordGlossWithFallback(
-            'g2',
-            fallbackText: 'guagua',
-            locale: 'es-US',
-          ),
-        );
+      clips.failing.add('g2');
+      unawaited(
+        channel.sayWordGlossWithFallback(
+          'g2',
+          fallbackText: 'guagua',
+          locale: 'es-US',
+        ),
+      );
+      await settle();
+      expect(unrecorded, contains('g2'));
+      expect(clips.played, ['g1']);
+      expect(voice.spoken, [(text: 'guagua', locale: 'es-US')]);
+      voice.finish();
+      await settle();
+      expect(events, isEmpty);
+    });
+
+    test(
+      'standalone sayWordWithPhoneVoice fires zero onSequenceEnd events',
+      () async {
+        unawaited(channel.sayWordWithPhoneVoice('guagua', locale: 'es-US'));
         await settle();
-        expect(unrecorded, contains('g2'));
-        expect(clips.played, ['g1']);
         expect(voice.spoken, [(text: 'guagua', locale: 'es-US')]);
         voice.finish();
         await settle();
-        expect(events, ['end', 'end']);
+        expect(events, isEmpty);
       },
     );
 

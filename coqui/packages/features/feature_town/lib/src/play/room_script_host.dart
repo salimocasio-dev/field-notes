@@ -222,7 +222,10 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
         entry.quest == _houseSave.questNumber &&
         (nowMs - entry.atMs) < checkTimeGapMs;
 
-    if (recheck) {
+    final isStageKnown = (ear?.etapa ?? 0) >= 2;
+    final isPresumed = ear?.presunta != null && ear!.presunta != 0;
+
+    if (recheck || (progress.isMet(key) && !isStageKnown && !isPresumed)) {
       if (ear != null && ear.due > nowMs) return WordPhase.taught;
       if (blockedThisQuest || helpedJustNowInQuest) return WordPhase.taught;
       if (entry == null) return WordPhase.check;
@@ -239,9 +242,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
       return WordPhase.check;
     }
 
-    final isPresumed = ear?.presunta != null && ear!.presunta != 0;
-    final isStageKnown = (ear?.etapa ?? 0) >= 2;
-    if (isStageKnown || isPresumed || progress.isMet(key)) {
+    if (isStageKnown || isPresumed) {
       return WordPhase.known;
     }
     return WordPhase.fresh;
