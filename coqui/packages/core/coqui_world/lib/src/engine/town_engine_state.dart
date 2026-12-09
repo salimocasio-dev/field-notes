@@ -19,7 +19,6 @@ final class TownActiveChallenge {
     this.speakerId,
     this.correctionClipId,
     this.ruleId,
-    this.progressKey,
     this.isIntroOnly = false,
   });
 
@@ -30,7 +29,6 @@ final class TownActiveChallenge {
   final String? speakerId;
   final String? correctionClipId;
   final String? ruleId;
-  final String? progressKey;
   final bool isIntroOnly;
   bool firstPickGraded = false;
   String? pendingWrongItemId;
@@ -400,11 +398,11 @@ final class TownEngineState {
       for (final item in pack.items.values) {
         if (!item.isCore || item.area != area) continue;
         if (!unlocks.isItemMet(progress, item)) continue;
-        final keys = unlocks.itemWordKeys(item);
-        if (keys.any((k) => earDue.contains(k) || readDue.contains(k))) {
+        final key = cachedItemProgressKey(item);
+        if (earDue.contains(key) || readDue.contains(key)) {
           return true;
         }
-        if (keys.any(mouthDue.contains) &&
+        if (mouthDue.contains(key) &&
             unlocks.isItemEligibleForSpeaking(
               progress,
               item,

@@ -225,8 +225,8 @@ void main() {
       final clock = TestClock();
       final progress = TestProgress(clock);
       dueWord(progress, clock, 'pan');
-      dueWord(progress, clock, 'item_table');
-      dueWord(progress, clock, 'non_core_hungry');
+      dueWord(progress, clock, 'taburete');
+      dueWord(progress, clock, 'aperitivo');
       clock.advanceDays(1);
       progress.clearLogs();
 

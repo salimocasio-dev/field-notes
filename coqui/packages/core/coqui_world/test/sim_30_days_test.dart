@@ -269,14 +269,14 @@ final class _SimHarness {
     final earDue = progress.due(Skill.ear, at: cutoff).toSet();
     final mouthDue = progress.due(Skill.mouth, at: cutoff).toSet();
     final readDue = progress.due(Skill.read, at: cutoff).toSet();
-    final dueUnion = <String>{...earDue, ...mouthDue, ...readDue};
     var count = 0;
-    for (final id in dueUnion) {
-      final item = fixture.items[id];
-      if (item == null || !item.isCore || !progress.isMet(id)) continue;
-      if (earDue.contains(id) ||
-          readDue.contains(id) ||
-          (mouthDue.contains(id) && engine.isItemEligibleForSpeaking(id))) {
+    for (final item in fixture.items.values) {
+      final key = cachedItemProgressKey(item);
+      if (!item.isCore || !progress.isMet(key)) continue;
+      if (earDue.contains(key) ||
+          readDue.contains(key) ||
+          (mouthDue.contains(key) &&
+              engine.isItemEligibleForSpeaking(item.id))) {
         count += 1;
       }
     }
@@ -316,7 +316,7 @@ final class _SimHarness {
     }
     final speakerId = fixture.npcForBuilding(engine.state.currentBuildingId);
     if (skill == Skill.read) {
-      progress.answer(wordId, Skill.read, ok: true);
+      progress.answer(cachedItemProgressKey(item), Skill.read, ok: true);
       return;
     }
     if (skill == Skill.mouth && engine.isItemEligibleForSpeaking(wordId)) {
@@ -372,18 +372,17 @@ final class _SimHarness {
     final mouthDue = progress.due(Skill.mouth, at: now).toSet();
     final readDue = progress.due(Skill.read, at: now).toSet();
 
-    final dueUnion = <String>{...earDue, ...mouthDue, ...readDue}.toList()
-      ..sort();
     final candidates = <({String id, Skill skill, bool isCore})>[];
-    for (final id in dueUnion) {
-      final item = fixture.items[id];
-      if (item == null || (coreOnly && !item.isCore)) continue;
-      if (earDue.contains(id)) {
+    for (final item in fixture.items.values) {
+      if (coreOnly && !item.isCore) continue;
+      final key = cachedItemProgressKey(item);
+      final id = item.id;
+      if (earDue.contains(key)) {
         candidates.add((id: id, skill: Skill.ear, isCore: item.isCore));
-      } else if (mouthDue.contains(id) &&
+      } else if (mouthDue.contains(key) &&
           engine.isItemEligibleForSpeaking(id)) {
         candidates.add((id: id, skill: Skill.mouth, isCore: item.isCore));
-      } else if (readDue.contains(id)) {
+      } else if (readDue.contains(key)) {
         candidates.add((id: id, skill: Skill.read, isCore: item.isCore));
       }
     }
@@ -420,9 +419,11 @@ final class _SimHarness {
 
     var wordsMet = 0;
     var wordsLearned = 0;
-    for (final id in fixture.items.keys) {
-      if (progress.isMet(id)) wordsMet += 1;
-      if (progress.isFullyLearned(id)) wordsLearned += 1;
+    for (final item in fixture.items.values) {
+      if (progress.isMet(cachedItemProgressKey(item))) wordsMet += 1;
+      if (progress.isFullyLearned(cachedItemProgressKey(item))) {
+        wordsLearned += 1;
+      }
     }
 
     final situations = engine.unlockedSituations.toList()..sort();
@@ -526,7 +527,8 @@ SimDiary runDailyPlayerBot(
     final unmetUnlocked =
         <String>[
           for (final id in unlockedCore)
-            if (!h.progress.isMet(id)) id,
+            if (!h.progress.isMet(cachedItemProgressKey(fixture.items[id]!)))
+              id,
         ]..sort((a, b) {
           final itemA = fixture.items[a]!;
           final itemB = fixture.items[b]!;
@@ -552,8 +554,10 @@ SimDiary runDailyPlayerBot(
     // speaking and isn't yet fully learned, and touch Skill.read every 6 days.
     if (day % 3 == 0) {
       for (final id in unlockedAll) {
-        if (h.progress.isMet(id) &&
-            !h.progress.isFullyLearned(id) &&
+        if (h.progress.isMet(cachedItemProgressKey(fixture.items[id]!)) &&
+            !h.progress.isFullyLearned(
+              cachedItemProgressKey(fixture.items[id]!),
+            ) &&
             h.engine.isItemEligibleForSpeaking(id)) {
           h.reviewDueWord(
             id,
@@ -566,8 +570,13 @@ SimDiary runDailyPlayerBot(
     }
     if (day % 6 == 0) {
       for (final id in unlockedAll) {
-        if (h.progress.isMet(id) && !readTouched.contains(id)) {
-          h.progress.answer(id, Skill.read, ok: true);
+        if (h.progress.isMet(cachedItemProgressKey(fixture.items[id]!)) &&
+            !readTouched.contains(id)) {
+          h.progress.answer(
+            cachedItemProgressKey(fixture.items[id]!),
+            Skill.read,
+            ok: true,
+          );
           readTouched.add(id);
           break;
         }
@@ -654,12 +663,13 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
 
   List<String> currentMetIds() => [
     for (final id in fixture.items.keys)
-      if (h.progress.isMet(id)) id,
+      if (h.progress.isMet(cachedItemProgressKey(fixture.items[id]!))) id,
   ]..sort();
 
   List<String> currentLearnedIds() => [
     for (final id in fixture.items.keys)
-      if (h.progress.isFullyLearned(id)) id,
+      if (h.progress.isFullyLearned(cachedItemProgressKey(fixture.items[id]!)))
+        id,
   ]..sort();
 
   // Days 1-5: build met/learned words, earn money, buy & place item_table.
@@ -673,7 +683,7 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
 
     final unmetCore = <String>[
       for (final id in h.sortedUnlockedItemIds(coreOnly: true))
-        if (!h.progress.isMet(id)) id,
+        if (!h.progress.isMet(cachedItemProgressKey(fixture.items[id]!))) id,
     ];
     for (final id in unmetCore.take(4)) {
       h.meetAndRecheckWord(id);
@@ -681,8 +691,10 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
 
     // Learn via speaking on Day 3+ once eligible.
     for (final id in h.sortedUnlockedItemIds(coreOnly: true)) {
-      if (h.progress.isMet(id) &&
-          !h.progress.isFullyLearned(id) &&
+      if (h.progress.isMet(cachedItemProgressKey(fixture.items[id]!)) &&
+          !h.progress.isFullyLearned(
+            cachedItemProgressKey(fixture.items[id]!),
+          ) &&
           h.engine.isItemEligibleForSpeaking(id)) {
         h.reviewDueWord(id, skill: Skill.mouth);
         break;
@@ -778,8 +790,12 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
   final rng = Mulberry32(seed);
   final progress = PalabrasStore(_MemoryKeyValueStore(), clock);
 
+  final a1ProgressKeys = [
+    for (final id in fixture.a1WordIds)
+      cachedItemProgressKey(fixture.items[id]!),
+  ];
   progress.presumeSpread(
-    fixture.a1WordIds,
+    a1ProgressKeys,
     fixture.a1StoryIds,
     const [],
     rng: rng,
@@ -790,8 +806,8 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
 
   // Inspect exact initial due-date histogram on Day 0 before advancing to Day 1.
   final histogram = <int, int>{};
-  for (final id in fixture.a1WordIds) {
-    final rec = progress.word(id)!;
+  for (final key in a1ProgressKeys) {
+    final rec = progress.word(key)!;
     final offsetDays = ((rec.ear.due - day0Ms) / kUtcDayMs).round();
     histogram[offsetDays] = (histogram[offsetDays] ?? 0) + 1;
   }
@@ -862,16 +878,15 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
     final now = clock.nowMs();
     final earDue = progress.due(Skill.ear, at: now).toSet();
     final mouthDue = progress.due(Skill.mouth, at: now).toSet();
-    final dueUnion = <String>{...earDue, ...mouthDue}.toList()..sort();
     final dueQueue =
         <({String id, Skill skill})>[
-          for (final id in dueUnion)
-            if (fixture.items[id]?.isCore == true)
-              if (earDue.contains(id))
-                (id: id, skill: Skill.ear)
-              else if (mouthDue.contains(id) &&
-                  engine.isItemEligibleForSpeaking(id))
-                (id: id, skill: Skill.mouth),
+          for (final item in fixture.items.values)
+            if (item.isCore)
+              if (earDue.contains(cachedItemProgressKey(item)))
+                (id: item.id, skill: Skill.ear)
+              else if (mouthDue.contains(cachedItemProgressKey(item)) &&
+                  engine.isItemEligibleForSpeaking(item.id))
+                (id: item.id, skill: Skill.mouth),
         ]..sort((a, b) {
           final areaA = fixture.items[a.id]!.area?.index ?? 99;
           final areaB = fixture.items[b.id]!.area?.index ?? 99;
@@ -931,7 +946,7 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
       final unmetA2Core = <String>[
         for (final id in fixture.a2WordIds)
           if (fixture.items[id]!.isCore &&
-              !progress.isMet(id) &&
+              !progress.isMet(cachedItemProgressKey(fixture.items[id]!)) &&
               isItemUnlocked(
                 item: fixture.items[id]!,
                 learnerLevel: learnerLevel,
@@ -969,9 +984,11 @@ runSkipAWeekBot(SimFixturePack fixture, {required int seed, int? startMs}) {
     final endNow = clock.nowMs();
     var wordsMet = 0;
     var wordsLearned = 0;
-    for (final id in fixture.items.keys) {
-      if (progress.isMet(id)) wordsMet += 1;
-      if (progress.isFullyLearned(id)) wordsLearned += 1;
+    for (final item in fixture.items.values) {
+      if (progress.isMet(cachedItemProgressKey(item))) wordsMet += 1;
+      if (progress.isFullyLearned(cachedItemProgressKey(item))) {
+        wordsLearned += 1;
+      }
     }
     days.add(
       SimDayEntry(
@@ -1063,7 +1080,8 @@ runLongSessionBingeBot(
       h.clearDueWords(maxReviews: 6, coreOnly: true, dayNumber: day);
       final unmetS1Core = <String>[
         for (final id in h.sortedUnlockedItemIds(coreOnly: true))
-          if (!h.progress.isMet(id) && fixture.items[id]!.situationId == 's1')
+          if (!h.progress.isMet(cachedItemProgressKey(fixture.items[id]!)) &&
+              fixture.items[id]!.situationId == 's1')
             id,
       ];
       for (final id in unmetS1Core.take(6)) {
@@ -1075,7 +1093,8 @@ runLongSessionBingeBot(
       final unmetCore =
           <String>[
             for (final id in h.sortedUnlockedItemIds(coreOnly: true))
-              if (!h.progress.isMet(id)) id,
+              if (!h.progress.isMet(cachedItemProgressKey(fixture.items[id]!)))
+                id,
           ].take(30).toList()..sort((a, b) {
             final areaA = fixture.items[a]!.area?.index ?? 99;
             final areaB = fixture.items[b]!.area?.index ?? 99;
@@ -1348,7 +1367,8 @@ void main() {
         h.clearDueWords(maxReviews: 6, coreOnly: true, dayNumber: day);
         final unmet = <String>[
           for (final id in h.sortedUnlockedItemIds(coreOnly: true))
-            if (!h.progress.isMet(id)) id,
+            if (!h.progress.isMet(cachedItemProgressKey(fixture.items[id]!)))
+              id,
         ];
         for (final id in unmet.take(4)) {
           h.meetAndRecheckWord(id);

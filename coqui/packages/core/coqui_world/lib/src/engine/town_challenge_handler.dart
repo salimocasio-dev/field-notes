@@ -43,7 +43,6 @@ final class TownChallengeHandler {
     TownDialogueRule? rule,
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
-    String? progressKey,
     bool isIntroOnly = false,
   }) {
     _navigation.syncClock(emit: true, deferSameTimestampRefresh: true);
@@ -90,7 +89,6 @@ final class TownChallengeHandler {
       clipId: clipId,
       correctionClipId: correctionClipId,
       rule: rule,
-      progressKey: progressKey,
       isIntroOnly: isIntroOnly,
     );
   }
@@ -104,7 +102,6 @@ final class TownChallengeHandler {
     TownDialogueRule? rule,
     Iterable<String> lineWordIds = const [],
     Iterable<String> dueWordIds = const [],
-    String? progressKey,
   }) {
     _navigation.syncClock(emit: true, deferSameTimestampRefresh: true);
     assertGradedLineMaxOneDueWord(
@@ -125,7 +122,6 @@ final class TownChallengeHandler {
         rule: rule,
         lineWordIds: lineWordIds,
         dueWordIds: dueWordIds,
-        progressKey: progressKey,
       );
     }
     return _activateChallenge(
@@ -139,7 +135,6 @@ final class TownChallengeHandler {
       promptText: promptText,
       clipId: clipId,
       rule: rule,
-      progressKey: progressKey,
     );
   }
 
@@ -188,7 +183,6 @@ final class TownChallengeHandler {
     required String? clipId,
     String? correctionClipId,
     TownDialogueRule? rule,
-    String? progressKey,
     bool isIntroOnly = false,
   }) {
     final targetItem = _world.pack.items[targetWordId];
@@ -254,7 +248,6 @@ final class TownChallengeHandler {
       correctionClipId:
           correctionClipId ?? clipIdForItem(_world.pack, targetWordId),
       ruleId: effectiveRule?.id,
-      progressKey: progressKey,
       isIntroOnly: isIntroOnly,
     );
     _world.refreshSnapshotAndEmit(forceEmit: true);
@@ -313,11 +306,12 @@ final class TownChallengeHandler {
     required String? speakerId,
     required String? wrongId,
     required String? spokenText,
-    String? progressKey,
   }) {
-    final key =
-        progressKey ??
-        canonicalProgressKey(_world.progress, _world.pack, targetWordId);
+    final key = canonicalProgressKey(
+      _world.progress,
+      _world.pack,
+      targetWordId,
+    );
     _world.ensureWordMet(key);
     _world.progress.answer(key, Skill.mouth, ok: false);
     _world.recordStreakDayIfMet();
@@ -397,7 +391,6 @@ final class TownChallengeHandler {
           speakerId: prompt.speakerId,
           wrongId: challenge.pendingWrongItemId,
           spokenText: challenge.pendingWrongSpokenText,
-          progressKey: challenge.progressKey,
         );
         _world.refreshSnapshotAndEmit(forceEmit: true);
         return outcome;
@@ -423,9 +416,11 @@ final class TownChallengeHandler {
 
     if (challenge.isIntroOnly) {
       if (correct) {
-        final key =
-            challenge.progressKey ??
-            canonicalProgressKey(_world.progress, _world.pack, targetWordId);
+        final key = canonicalProgressKey(
+          _world.progress,
+          _world.pack,
+          targetWordId,
+        );
         if (_world.progress is TownProgressStore) {
           _world.ensureWordMet(key);
           _world.syncA1StageProgress();
@@ -460,7 +455,6 @@ final class TownChallengeHandler {
         skill: Skill.ear,
         ok: correct,
         atMs: _world.clock.nowMs(),
-        progressKey: challenge.progressKey,
       );
     }
 
@@ -513,7 +507,6 @@ final class TownChallengeHandler {
           ok: true,
           atMs: _world.clock.nowMs(),
           checkSpeakingEligibility: true,
-          progressKey: challenge.progressKey,
         );
         _world.clearPromptState(emitSnapshot: true);
         return _speechOutcome(
@@ -648,23 +641,12 @@ final class TownChallengeHandler {
     required bool ok,
     required int atMs,
     bool checkSpeakingEligibility = false,
-    String? progressKey,
   }) {
-    final key =
-        progressKey ??
-        canonicalProgressKey(_world.progress, _world.pack, wordId);
+    final key = canonicalProgressKey(_world.progress, _world.pack, wordId);
     final item = _world.itemByWordOrLemma(wordId);
     final area = item?.area;
     final contributesToNeed = item != null && item.isCore && area != null;
-    bool isSelectedDue() => progressKey != null
-        ? _world.progress.due(skill, at: atMs).contains(key)
-        : isWordDueInProgress(
-            _world.progress,
-            _world.pack,
-            wordId,
-            atMs: atMs,
-            skill: skill,
-          );
+    bool isSelectedDue() => _world.progress.due(skill, at: atMs).contains(key);
     final wasDue =
         (!checkSpeakingEligibility ||
             _world.isItemEligibleForSpeaking(wordId)) &&
@@ -692,7 +674,6 @@ final class TownChallengeHandler {
           speakerId: _world.activePrompt!.speakerId,
           wrongId: itemId,
           spokenText: _world.activeChallenge!.pendingWrongSpokenText,
-          progressKey: _world.activeChallenge?.progressKey,
         ),
       );
     }
