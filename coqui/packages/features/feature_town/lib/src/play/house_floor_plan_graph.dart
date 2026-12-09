@@ -225,13 +225,13 @@ abstract final class HouseFloorPlanGraph {
     required String? heldItemId,
     required String roomId,
     Set<String> presentNpcIds = const {},
+    String? heldLiquidId,
   }) {
     final item = canonicalItemId(heldItemId);
     if (item == null || !isHouseRoom(roomId)) return const {};
     return switch ((item, roomId)) {
-      ('item_drinking_glass', 'family_house_living') => const {
-        'ta_fh_living_table',
-      },
+      ('item_drinking_glass', 'family_house_living') =>
+        heldLiquidId == null ? const {'ta_fh_living_table'} : const {},
       ('item_drinking_glass', 'family_house_front') => const {
         'porch_side_table',
       },
@@ -244,6 +244,7 @@ abstract final class HouseFloorPlanGraph {
         'ta_fh_front_juice',
         if (presentNpcIds.contains('mama')) 'mama',
       },
+      ('item_banana', 'family_house_front') => const {},
       ('item_banana', 'family_house_kitchen') => {
         'ta_fh_kitchen_table',
         if (presentNpcIds.contains('abuela')) 'abuela',

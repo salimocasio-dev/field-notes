@@ -19,6 +19,7 @@ final class HousePropMechanics {
 
   final Map<String, String> _props;
   final Map<String, Timer> _resetTimers = {};
+  final Map<String, Timer> _settleTimers = {};
   final Map<String, String> _pendingResetPreviousStates = {};
 
   /// Currently held canonical item id (for example `'item_water'`).
@@ -117,6 +118,9 @@ final class HousePropMechanics {
   }
 
   static const Duration _resetDelay = Duration(milliseconds: 550); // non-motion
+  static const Duration _actionSettleDelay = Duration(
+    milliseconds: 1200,
+  ); // non-motion
 
   /// Handles tapping `porch_door` or `porch_shutters` as a wrong fixture during
   /// a comprehension check: toggles the fixture briefly, then auto-resets it
@@ -162,10 +166,27 @@ final class HousePropMechanics {
 
   /// Picks up the dining-table guineo in `family_house_kitchen`.
   bool takeKitchenGuineo() {
+    if (heldItemId != null) return false;
     final cur = _props['kitchen_guineo'];
     if (cur != null && cur != 'on_table') return false;
     _props['kitchen_guineo'] = 'held';
     heldItemId = 'item_banana';
+    return true;
+  }
+
+  /// Places the held guineo back onto the kitchen dining table.
+  bool putKitchenGuineoOnTable() {
+    if (heldItemId != 'item_banana') return false;
+    _props['kitchen_guineo'] = 'on_table';
+    heldItemId = null;
+    return true;
+  }
+
+  /// Gives the held guineo to a present family NPC in the house.
+  bool giveKitchenGuineo() {
+    if (heldItemId != 'item_banana') return false;
+    _props['kitchen_guineo'] = 'given';
+    heldItemId = null;
     return true;
   }
 
@@ -182,6 +203,7 @@ final class HousePropMechanics {
 
   /// Picks up the living room empty glass from the sofa.
   bool pickUpLivingEmptyGlass() {
+    if (heldItemId != null) return false;
     final cur = _props['living_empty_glass'];
     if (cur == 'held' || cur == 'on_table' || cur == 'hidden') return false;
     _props['living_empty_glass'] = 'held';
@@ -203,24 +225,45 @@ final class HousePropMechanics {
   /// Waters the patio flowers so they perk up cleanly.
   void waterPatioFlowers() => _props['patio_flowers'] = 'watered';
 
-  /// Triggers a bounce reaction on the big or small patio ball.
-  void tapPatioBall(String targetId) {
+  String? _patioBallPropKey(String targetId) {
     if (targetId == 'ta_fh_patio_ball' || targetId == 'patio_ball_big') {
-      _props['patio_ball_big'] = 'bouncing';
-    } else if (targetId == 'ta_fh_patio_ball_small' ||
-        targetId == 'patio_ball_small') {
-      _props['patio_ball_small'] = 'bouncing';
+      return 'patio_ball_big';
     }
+    if (targetId == 'ta_fh_patio_ball_small' ||
+        targetId == 'patio_ball_small') {
+      return 'patio_ball_small';
+    }
+    return null;
+  }
+
+  void _scheduleActionSettle(
+    String propKey, {
+    HousePropResetCallback? onSettled,
+  }) {
+    _settleTimers.remove(propKey)?.cancel();
+    _settleTimers[propKey] = Timer(_actionSettleDelay, () {
+      _settleTimers.remove(propKey);
+      if (_props[propKey] == 'bouncing' || _props[propKey] == 'washing') {
+        _props[propKey] = 'idle';
+        onSettled?.call();
+      }
+    });
+  }
+
+  /// Triggers a bounce reaction on the big or small patio ball and auto-settles.
+  void tapPatioBall(String targetId, {HousePropResetCallback? onSettled}) {
+    final propKey = _patioBallPropKey(targetId);
+    if (propKey == null) return;
+    _props[propKey] = 'bouncing';
+    _scheduleActionSettle(propKey, onSettled: onSettled);
   }
 
   /// Stops a patio ball bounce reaction.
   void settlePatioBall(String targetId) {
-    if (targetId == 'ta_fh_patio_ball' || targetId == 'patio_ball_big') {
-      _props['patio_ball_big'] = 'idle';
-    } else if (targetId == 'ta_fh_patio_ball_small' ||
-        targetId == 'patio_ball_small') {
-      _props['patio_ball_small'] = 'idle';
-    }
+    final propKey = _patioBallPropKey(targetId);
+    if (propKey == null) return;
+    _settleTimers.remove(propKey)?.cancel();
+    _props[propKey] = 'idle';
   }
 
   /// Swaps the world positions of the big and small patio balls.
@@ -229,11 +272,17 @@ final class HousePropMechanics {
     _props['patio_balls_swapped'] = swapped ? 'false' : 'true';
   }
 
-  /// Activates running water & soap suds at the bathroom sink.
-  void washHandsAtSink() => _props['bathroom_sink'] = 'washing';
+  /// Activates running water & soap suds at the bathroom sink and auto-settles.
+  void washHandsAtSink({HousePropResetCallback? onSettled}) {
+    _props['bathroom_sink'] = 'washing';
+    _scheduleActionSettle('bathroom_sink', onSettled: onSettled);
+  }
 
   /// Stops running water at the bathroom sink.
-  void stopSinkWashing() => _props['bathroom_sink'] = 'idle';
+  void stopSinkWashing() {
+    _settleTimers.remove('bathroom_sink')?.cancel();
+    _props['bathroom_sink'] = 'idle';
+  }
 
   /// Tucks the kid into bed in `family_house_bedroom`.
   void lieOnBedroomBed() => _props['bedroom_bed'] = 'tucked_in';
@@ -244,9 +293,11 @@ final class HousePropMechanics {
   /// Aligns held-item state when entering a room with a persisted item.
   void syncFromHeld({String? itemId, String? propId}) {
     heldItemId = itemId;
+    final guineo = _props['kitchen_guineo'];
     if (propId == 'kitchen_guineo' &&
         itemId == 'item_banana' &&
-        _props['kitchen_guineo'] != 'eaten') {
+        guineo != 'eaten' &&
+        guineo != 'given') {
       _props['kitchen_guineo'] = 'held';
     }
     if (propId == 'living_empty_glass' &&
@@ -259,6 +310,9 @@ final class HousePropMechanics {
   /// Clears transient animation states when leaving a room while keeping
   /// persistent prop states (`kitchen_guineo`, `living_empty_glass`, `patio_flowers`).
   void settleRoomVisitTransientStates() {
+    _settleTimers.remove('patio_ball_big')?.cancel();
+    _settleTimers.remove('patio_ball_small')?.cancel();
+    _settleTimers.remove('bathroom_sink')?.cancel();
     if (_props['patio_ball_big'] == 'bouncing') {
       _props['patio_ball_big'] = 'idle';
     }
@@ -273,13 +327,17 @@ final class HousePropMechanics {
     }
   }
 
-  /// Cancels any pending async fixture reset timers (call on dispose/teardown).
+  /// Cancels any pending async fixture reset or settle timers (call on dispose/teardown).
   void dispose() {
     for (final timer in _resetTimers.values) {
       timer.cancel();
     }
     _resetTimers.clear();
     _pendingResetPreviousStates.clear();
+    for (final timer in _settleTimers.values) {
+      timer.cancel();
+    }
+    _settleTimers.clear();
   }
 
   /// Outcome of applying an inside-house V3 prop tap without an active script.
@@ -296,6 +354,8 @@ final class HousePropMechanics {
     String touchAreaId, {
     String? currentHeldPropId,
     String? currentHeldItemId,
+    String? heldLiquidId,
+    HousePropResetCallback? onSettled,
   }) {
     syncFromHeld(itemId: currentHeldItemId, propId: currentHeldPropId);
     switch (touchAreaId) {
@@ -308,6 +368,18 @@ final class HousePropMechanics {
             heldCanDrink: false,
             clearedPropId: null,
             clearedItemId: null,
+            seatId: null,
+          );
+        }
+      case 'ta_fh_kitchen_table':
+        if (heldItemId == 'item_banana' && putKitchenGuineoOnTable()) {
+          return (
+            persistHeld: true,
+            heldItemId: null,
+            heldPropId: null,
+            heldCanDrink: false,
+            clearedPropId: currentHeldPropId,
+            clearedItemId: currentHeldItemId,
             seatId: null,
           );
         }
@@ -325,6 +397,7 @@ final class HousePropMechanics {
         }
       case 'ta_fh_living_table':
         if (heldItemId == 'item_drinking_glass' &&
+            heldLiquidId == null &&
             putLivingEmptyGlassOnTable()) {
           return (
             persistHeld: true,
@@ -372,9 +445,9 @@ final class HousePropMechanics {
         }
       case 'ta_fh_patio_ball':
       case 'ta_fh_patio_ball_small':
-        tapPatioBall(touchAreaId);
+        tapPatioBall(touchAreaId, onSettled: onSettled);
       case 'ta_fh_bathroom_sink':
-        washHandsAtSink();
+        washHandsAtSink(onSettled: onSettled);
       case 'ta_fh_bedroom_bed':
         lieOnBedroomBed();
         return (

@@ -449,7 +449,7 @@ final class RoomScreenParts {
     speech.cancel();
     visit.cancelSubscriptions();
     softOutlines.dispose();
-    session.houseProps.dispose();
+    session.dispose();
     session.roomHost?.dispose();
     wordMeaning.selectedWordMeaningNotifier.dispose();
     disposeTicker();

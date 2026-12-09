@@ -155,4 +155,7 @@ final class RoomSession {
 
   /// Active 3D seat ID when the kid sits or lies down outside a room script.
   String? activePlayerSeatId;
+
+  /// Releases timers held by session-owned prop controllers.
+  void dispose() => houseProps.dispose();
 }

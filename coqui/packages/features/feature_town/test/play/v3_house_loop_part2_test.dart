@@ -9,6 +9,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/house_prop_mechanics.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
@@ -455,8 +456,14 @@ void main() {
           mech.tapFixtureDuringCheck('porch_door', resetAfter: Duration.zero);
           expect(mech.propStates['porch_door'], 'closed');
 
+          expect(mech.takeKitchenGuineo(), isFalse);
+          expect(mech.heldItemId, 'item_drinking_glass');
+          mech.heldItemId = null;
+
           expect(mech.takeKitchenGuineo(), isTrue);
           expect(mech.heldItemId, 'item_banana');
+          expect(mech.pickUpLivingEmptyGlass(), isFalse);
+          expect(mech.propStates['living_empty_glass'], isNull);
           expect(mech.eatKitchenGuineo(), isTrue);
           expect(mech.propStates['kitchen_guineo'], 'eaten');
           expect(mech.heldItemId, isNull);
@@ -475,6 +482,7 @@ void main() {
           expect(mech.propStates['bathroom_sink'], 'washing');
           mech.lieOnBedroomBed();
           expect(mech.propStates['bedroom_bed'], 'tucked_in');
+          mech.dispose();
         },
       );
 
@@ -1795,6 +1803,381 @@ void main() {
         await tester.pump();
         expect(offPathProbe.wrongRoomsLogged, ['family_house_patio']);
         expect(offPathProbe.doorMode, HouseDoorMode.guided);
+      },
+    );
+
+    testWidgets(
+      'tapping sofa with reduceMotion: false walks normally mid-walk and only seats on arrival',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = FakeKeyValueStore();
+        await TownSaveStore.persistWorldFlags(
+          store: store,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(questNumber: 8).toJson(),
+          },
+          clock: FakeClock(),
+        );
+        final engine = _makeHouseEngine(
+          roomId: 'family_house_living',
+          level: CefrLevel.a1,
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                townStore: store,
+                reduceMotion: false,
+              ),
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledPack,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+            surfaceSize: const Size(390, 844),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final bundle = state.currentVisualBundle!;
+        final scene = bundle.scene3d!;
+        final sofaTarget = scene
+            .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
+            .hitTargets
+            .firstWhere((t) => t.touchAreaId == 'ta_fh_living_sofa');
+        final sofaArea = RoomTapRouter.touchAreaForHit(bundle, sofaTarget)!;
+
+        state.parts.actors.dispatch(
+          RoomTapProp(sofaArea, standPoint: sofaTarget.standPoint),
+          bundle,
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(state.parts.actors.playerPose, CreatorPose.walk);
+        expect(
+          Town3dStagePainter.resolvePlayerSeat(
+            scene3d: scene,
+            playerPose: state.parts.actors.playerPose,
+            explicitSeatId: state.parts.session.activePlayerSeatId,
+            playerPos: state.parts.actors.playerPos,
+          ),
+          isNull,
+        );
+
+        for (var i = 0; i < 60 && state.parts.actors.walkTarget != null; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        expect(state.parts.actors.walkTarget, isNull);
+        expect(state.parts.actors.playerPose, CreatorPose.idle);
+        expect(
+          Town3dStagePainter.resolvePlayerSeat(
+            scene3d: scene,
+            playerPose: state.parts.actors.playerPose,
+            explicitSeatId: state.parts.session.activePlayerSeatId,
+            playerPos: state.parts.actors.playerPos,
+          )?.id,
+          'living_sofa_seat',
+        );
+      },
+    );
+
+    testWidgets(
+      'tapping Papá-occupied living chair refuses seating kid on top of Papá',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = FakeKeyValueStore();
+        await TownSaveStore.persistWorldFlags(
+          store: store,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(questNumber: 8).toJson(),
+          },
+          clock: FakeClock(),
+        );
+        final engine = _makeHouseEngine(
+          roomId: 'family_house_living',
+          level: CefrLevel.a1,
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                townStore: store,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledPack,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+            surfaceSize: const Size(390, 844),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final bundle = state.currentVisualBundle!;
+        final scene = bundle.scene3d!;
+        final chairTarget = scene
+            .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
+            .hitTargets
+            .firstWhere((t) => t.touchAreaId == 'ta_fh_living_chair');
+        final chairArea = RoomTapRouter.touchAreaForHit(bundle, chairTarget)!;
+
+        state.parts.actors.dispatch(
+          RoomTapProp(chairArea, standPoint: chairTarget.standPoint),
+          bundle,
+        );
+        await tester.pump();
+
+        expect(
+          state.parts.session.activePlayerSeatId,
+          isNot('living_chair_seat'),
+        );
+        expect(
+          Town3dStagePainter.resolvePlayerSeat(
+            scene3d: scene,
+            playerPose: state.parts.actors.playerPose,
+            explicitSeatId: state.parts.session.activePlayerSeatId,
+            playerPos: state.parts.actors.playerPos,
+          ),
+          isNull,
+        );
+        final papaRect = state.npcHitRects['papa'];
+        final playerRect = state.parts.renderer.playerHitRect;
+        expect(papaRect, isNotNull);
+        expect(playerRect, isNotNull);
+        // Kid stands in front of the chair rather than sitting inside Papá's seat.
+        final chairSeatWorld = scene.seatById('living_chair_seat')!;
+        final papaFloor = scene.roomFloorSpace.toLayout(
+          chairSeatWorld.wx,
+          chairSeatWorld.wy,
+        );
+        final distSq =
+            (state.parts.actors.playerX - papaFloor.x) *
+                (state.parts.actors.playerX - papaFloor.x) +
+            (state.parts.actors.playerY - papaFloor.y) *
+                (state.parts.actors.playerY - papaFloor.y);
+        expect(distSq, greaterThan(100.0));
+      },
+    );
+
+    test('HousePropMechanics guards heldItemId overwrite, rejects filled glass on living table, and puts guineo back on kitchen table', () {
+      final mech = HousePropMechanics();
+
+      // Holding water glass blocks picking up guineo or living empty glass.
+      mech.tapPorchDrinkGlass('ta_fh_front_water');
+      expect(mech.heldItemId, 'item_water');
+      expect(mech.takeKitchenGuineo(), isFalse);
+      expect(mech.propStates['kitchen_guineo'], isNull);
+      expect(mech.pickUpLivingEmptyGlass(), isFalse);
+      expect(mech.propStates['living_empty_glass'], isNull);
+      expect(mech.heldItemId, 'item_water');
+
+      // Filled glass with item_drinking_glass + liquidId != null is NOT discarded on living table.
+      expect(
+        mech.applyInsideRoomTap(
+          'ta_fh_living_table',
+          currentHeldItemId: 'item_drinking_glass',
+          currentHeldPropId: 'porch_water_glass',
+          heldLiquidId: 'water',
+        ),
+        isNull,
+      );
+      expect(mech.propStates['living_empty_glass'], isNull);
+      expect(
+        HouseFloorPlanGraph.validDropTargets(
+          heldItemId: 'item_drinking_glass',
+          roomId: 'family_house_living',
+          heldLiquidId: 'water',
+        ),
+        isEmpty,
+      );
+      expect(
+        HouseFloorPlanGraph.validDropTargets(
+          heldItemId: 'item_drinking_glass',
+          roomId: 'family_house_living',
+        ),
+        const {'ta_fh_living_table'},
+      );
+
+      // Kitchen guineo can be picked up and placed back on ta_fh_kitchen_table.
+      mech.heldItemId = null;
+      final picked = mech.applyInsideRoomTap('ta_fh_kitchen_banana');
+      expect(picked?.heldItemId, 'item_banana');
+      expect(mech.propStates['kitchen_guineo'], 'held');
+      final putBack = mech.applyInsideRoomTap(
+        'ta_fh_kitchen_table',
+        currentHeldItemId: 'item_banana',
+        currentHeldPropId: 'kitchen_guineo',
+      );
+      expect(putBack?.persistHeld, isTrue);
+      expect(putBack?.heldItemId, isNull);
+      expect(mech.propStates['kitchen_guineo'], 'on_table');
+      expect(mech.heldItemId, isNull);
+
+      // Porch does not outline NPCs for item_banana.
+      expect(
+        HouseFloorPlanGraph.validDropTargets(
+          heldItemId: 'item_banana',
+          roomId: 'family_house_front',
+          presentNpcIds: const {'mama', 'abuela'},
+        ),
+        isEmpty,
+      );
+      mech.dispose();
+    });
+
+    testWidgets(
+      'HousePropMechanics auto-settles bathroom_sink and patio_ball_* to idle and cancels timers on dispose',
+      (tester) async {
+        final mech = HousePropMechanics();
+        var settledCount = 0;
+
+        mech.washHandsAtSink(onSettled: () => settledCount++);
+        expect(mech.propStates['bathroom_sink'], 'washing');
+        await tester.pump(const Duration(milliseconds: 1210));
+        expect(mech.propStates['bathroom_sink'], 'idle');
+        expect(settledCount, 1);
+
+        mech.tapPatioBall('ta_fh_patio_ball', onSettled: () => settledCount++);
+        expect(mech.propStates['patio_ball_big'], 'bouncing');
+        await tester.pump(const Duration(milliseconds: 1210));
+        expect(mech.propStates['patio_ball_big'], 'idle');
+        expect(settledCount, 2);
+
+        // Dispose cancels pending settle timers before they fire.
+        mech.washHandsAtSink(onSettled: () => settledCount++);
+        mech.dispose();
+        await tester.pump(const Duration(milliseconds: 1500));
+        expect(settledCount, 2);
+      },
+    );
+
+    testWidgets(
+      'RoomRenderStateCache outlines carried save item in scripted room & giving banana to Papá clears held item',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = FakeKeyValueStore();
+        await TownSaveStore.persistWorldFlags(
+          store: store,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(
+              questNumber: 8,
+              heldItemId: 'item_water',
+              heldPropId: 'porch_water_glass',
+              heldLiquidId: 'water',
+              heldCanDrink: true,
+            ).toJson(),
+          },
+          clock: FakeClock(),
+        );
+        final engine = _makeHouseEngine(
+          roomId: 'family_house_front',
+          level: CefrLevel.a1,
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: esPack,
+                townStore: store,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledPack,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+            surfaceSize: const Size(390, 844),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        // Scripted room with script.heldItem == null still resolves HouseLoopSave.heldItemId.
+        final scriptWithNoHeld = _CheckTimeoutProbeScript();
+        state.parts.session.roomHost = state.parts.bridge.createRoomHost(
+          scriptWithNoHeld,
+          esPack,
+        );
+        final cache = RoomRenderStateCache();
+        final resolved = cache.resolve(
+          session: state.parts.session,
+          layout: state.currentVisualBundle!.layout,
+          snapshot: engine.state,
+          pack: esPack,
+          isA1KidMode: true,
+          lifeStage: TownLifeStage.a1Kid,
+          worldFlags: state.parts.session.cachedSave!.worldFlags,
+        );
+        expect(resolved.softOutlineTargetIds, contains('ta_fh_front_water'));
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
+
+        // Giving carried item_banana to Papá in unscripted living room clears held item.
+        await TownSaveStore.persistWorldFlags(
+          store: store,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(
+              questNumber: 8,
+              heldItemId: 'item_banana',
+              heldPropId: 'kitchen_guineo',
+            ).toJson(),
+          },
+          clock: FakeClock(),
+        );
+        state.parts.visit.refreshCachedSave();
+        engine.dispatch(
+          const TravelTo('family_house', roomId: 'family_house_living'),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
+
+        state.parts.stageTaps.dispatchTapNpc('papa', canSetState: true);
+        await tester.pump();
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsNothing);
+        expect(
+          state.parts.session.houseProps.propStates['kitchen_guineo'],
+          'given',
+        );
       },
     );
   });

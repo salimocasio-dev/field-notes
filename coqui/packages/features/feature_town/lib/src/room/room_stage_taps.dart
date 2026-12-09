@@ -49,9 +49,7 @@ final class RoomStageTapHandler {
   TownSnapshot? get _snapshot => host.snapshot;
   TownRoomVisualBundle? get _bundle => host.currentVisualBundle;
 
-  void handleTapNpc(String npcId) {
-    dispatchTapNpc(npcId, canSetState: true);
-  }
+  void handleTapNpc(String npcId) => dispatchTapNpc(npcId, canSetState: true);
 
   static const Map<String, String> _familyNpcItemIds = {
     'papa': 'item_dad',
@@ -77,6 +75,13 @@ final class RoomStageTapHandler {
     session.lastTappedBedTouchAreaId = null;
     session.freeTapLabel = null;
     session.lastDialogueSpeakerId = npcId;
+    if (RoomHeldItemBridge.tryGiveHeldBananaToNpcWithoutScript(
+      bridge: bridge,
+      npcId: npcId,
+      canSetState: canSetState,
+    )) {
+      return;
+    }
 
     final companionId = host.activeCompanionId;
     if (companionId != null && npcId == companionId && pack != null) {
@@ -96,11 +101,7 @@ final class RoomStageTapHandler {
           ),
         );
         session.lockedInteractionHint = null;
-        if (canSetState) {
-          host.update(() => host.render());
-        } else {
-          host.render(notifyPaint: false);
-        }
+        _render(canSetState);
         return;
       }
 
@@ -124,11 +125,7 @@ final class RoomStageTapHandler {
         session.heldCorrectionItemId = null;
         session.companionWarmActive = false;
         session.companionPokeText = null;
-        if (canSetState) {
-          host.update(() => host.render());
-        } else {
-          host.render(notifyPaint: false);
-        }
+        _render(canSetState);
         return;
       }
 
@@ -150,11 +147,7 @@ final class RoomStageTapHandler {
             existingEnginePrompt.speakerId == npcId)) {
       session.lockedInteractionHint = null;
       homeActions.handleRepeat();
-      if (canSetState) {
-        host.update(() => host.render());
-      } else {
-        host.render(notifyPaint: false);
-      }
+      _render(canSetState);
       return;
     }
 
@@ -227,10 +220,12 @@ final class RoomStageTapHandler {
     session.companionWarmActive = false;
     session.companionPokeText = null;
     session.lockedInteractionHint = null;
+    _render(canSetState);
+  }
+
+  void _render(bool canSetState) {
     if (canSetState) {
-      host.update(() {
-        host.render();
-      });
+      host.update(host.render);
     } else {
       host.render(notifyPaint: false);
     }

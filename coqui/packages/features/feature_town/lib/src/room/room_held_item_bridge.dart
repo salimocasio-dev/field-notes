@@ -253,10 +253,12 @@ abstract final class RoomHeldItemBridge {
     required String? heldItemId,
     required String roomId,
     Set<String> presentNpcIds = const {},
+    String? heldLiquidId,
   }) => HouseFloorPlanGraph.validDropTargets(
     heldItemId: heldItemId,
     roomId: roomId,
     presentNpcIds: presentNpcIds,
+    heldLiquidId: heldLiquidId,
   );
 
   /// Computes which destination targets should display a calm soft outline
@@ -270,12 +272,14 @@ abstract final class RoomHeldItemBridge {
     required String roomId,
     Set<String> presentNpcIds = const {},
     required bool checkDelayElapsed,
+    String? heldLiquidId,
   }) {
     final scriptTargets = script?.softOutlineTargetIds ?? const <String>{};
     final dropTargets = validDropTargets(
       heldItemId: heldItemId,
       roomId: roomId,
       presentNpcIds: presentNpcIds,
+      heldLiquidId: heldLiquidId,
     );
     final candidates = <String>{...scriptTargets, ...dropTargets};
     if (candidates.isEmpty) return const <String>{};
@@ -285,12 +289,45 @@ abstract final class RoomHeldItemBridge {
     return Set<String>.unmodifiable(candidates);
   }
 
-  /// Eats a carried banana/guineo outside a room script, clearing save state
-  /// and triggering bite sound + sparkles.
-  static bool eatHeldBananaWithoutScript({
+  /// Resolves the set of NPC IDs currently present in [layout].
+  static Set<String> resolvePresentNpcIds({
+    required TownPack pack,
+    required TownSnapshot? snapshot,
+    required TownRoomLayout? layout,
+    required bool isA1KidMode,
+    required TownLifeStage lifeStage,
+    required Map<String, Object?> worldFlags,
+    required RoomScript? roomScript,
+  }) {
+    final scriptNpcs = {
+      for (final g in roomScript?.npcs.values ?? const <NpcStageView>[])
+        if (g.visible) g.npcId,
+    };
+    if (snapshot == null || layout == null) return scriptNpcs;
+    final houseLoopActive =
+        roomScript != null ||
+        worldFlags.containsKey(HouseLoopSave.worldFlagKey);
+    return {
+      for (final item in TownA1Layer.npcsForRoom(
+        pack: pack,
+        snapshot: snapshot,
+        layout: layout,
+        isA1KidMode: isA1KidMode,
+        lifeStage: lifeStage,
+        worldFlags: worldFlags,
+        houseLoopActive: houseLoopActive,
+      ))
+        item.id,
+      ...scriptNpcs,
+    };
+  }
+
+  static bool _consumeHeldBananaWithoutScript({
     required RoomScriptBridge bridge,
     required TownPack pack,
     required String roomId,
+    required bool Function() applyPropAction,
+    bool canSetState = true,
   }) {
     final host = bridge.host;
     final session = bridge.session;
@@ -303,7 +340,7 @@ abstract final class RoomHeldItemBridge {
     );
     if (held == null || held.itemId != 'item_banana') return false;
     session.houseProps.heldItemId = 'item_banana';
-    if (!session.houseProps.eatKitchenGuineo()) return false;
+    if (!applyPropAction()) return false;
     persistHouseHeldState(
       bridge: bridge,
       itemId: null,
@@ -316,11 +353,73 @@ abstract final class RoomHeldItemBridge {
       itemId: held.itemId,
       item: pack.items[held.itemId],
     );
-    host.update(() {
-      session.sparkleTicks = host.services.reduceMotion ? 0 : 10;
-      host.render();
-    });
+    session.sparkleTicks = host.services.reduceMotion ? 0 : 10;
+    if (canSetState) {
+      host.update(() => host.render());
+    } else {
+      host.render(notifyPaint: false);
+    }
     return true;
+  }
+
+  /// Eats a carried banana/guineo outside a room script, clearing save state
+  /// and triggering bite sound + sparkles.
+  static bool eatHeldBananaWithoutScript({
+    required RoomScriptBridge bridge,
+    required TownPack pack,
+    required String roomId,
+  }) => _consumeHeldBananaWithoutScript(
+    bridge: bridge,
+    pack: pack,
+    roomId: roomId,
+    applyPropAction: () => bridge.session.houseProps.eatKitchenGuineo(),
+  );
+
+  /// Gives a carried banana/guineo to a valid present family NPC outside a
+  /// room script, clearing save state and triggering sound + sparkles.
+  static bool giveHeldBananaToNpcWithoutScript({
+    required RoomScriptBridge bridge,
+    required TownPack pack,
+    required String roomId,
+    required String npcId,
+    bool canSetState = true,
+  }) {
+    if (!validDropTargets(
+      heldItemId: 'item_banana',
+      roomId: roomId,
+      presentNpcIds: {npcId},
+    ).contains(npcId)) {
+      return false;
+    }
+    return _consumeHeldBananaWithoutScript(
+      bridge: bridge,
+      pack: pack,
+      roomId: roomId,
+      applyPropAction: () => bridge.session.houseProps.giveKitchenGuineo(),
+      canSetState: canSetState,
+    );
+  }
+
+  /// Checks active prompt/pack/room state and gives a carried banana/guineo to
+  /// [npcId] when tapping them outside a room script.
+  static bool tryGiveHeldBananaToNpcWithoutScript({
+    required RoomScriptBridge bridge,
+    required String npcId,
+    bool canSetState = true,
+  }) {
+    final host = bridge.host;
+    final pack = host.services.townPack;
+    final roomId = host.currentVisualBundle?.layout.id;
+    if (host.effectiveActivePrompt != null || pack == null || roomId == null) {
+      return false;
+    }
+    return giveHeldBananaToNpcWithoutScript(
+      bridge: bridge,
+      pack: pack,
+      roomId: roomId,
+      npcId: npcId,
+      canSetState: canSetState,
+    );
   }
 
   /// Applies V3 house prop/seat interactions outside a room script and
@@ -331,6 +430,7 @@ abstract final class RoomHeldItemBridge {
     required String roomId,
     required TownPack pack,
   }) {
+    final host = bridge.host;
     final session = bridge.session;
     if (!HouseFloorPlanGraph.isHouseRoom(roomId)) return;
     final held = resolveHeldView(
@@ -343,9 +443,34 @@ abstract final class RoomHeldItemBridge {
       touchAreaId,
       currentHeldPropId: held?.id,
       currentHeldItemId: held?.itemId,
+      heldLiquidId: held?.liquidId,
+      onSettled: () {
+        if (!host.mounted) return;
+        host.update(() => host.render());
+      },
     );
     if (outcome == null) return;
     if (outcome.seatId != null) {
+      final bundle = host.currentVisualBundle;
+      final occupant = bundle?.scene3d
+          ?.seatById(outcome.seatId!)
+          ?.occupantActorId;
+      if (occupant != null) {
+        final worldFlags = session.cachedSave?.worldFlags ?? host.worldFlags;
+        final presentNpcIds = resolvePresentNpcIds(
+          pack: pack,
+          snapshot: host.snapshot,
+          layout: bundle?.layout,
+          isA1KidMode: host.isA1KidMode,
+          lifeStage: host.resolvedLifeStage(),
+          worldFlags: worldFlags,
+          roomScript: session.roomHost?.script,
+        );
+        if (presentNpcIds.contains(occupant)) {
+          host.services.clips.tone(330.0, dur: 0.06, wave: 'sine', vol: 0.03);
+          return;
+        }
+      }
       session.activePlayerSeatId = outcome.seatId;
     }
     if (outcome.persistHeld) {
@@ -456,8 +581,8 @@ final class RoomRenderStateCache {
         if (g.visible) g.npcId,
     };
     final HeldItemView? effectiveHeld;
-    if (roomScript != null) {
-      effectiveHeld = roomScript.heldItem;
+    if (roomScript?.heldItem != null) {
+      effectiveHeld = roomScript!.heldItem;
     } else if (identical(session.cachedSave, _heldSaveRef) &&
         _heldRoomId == layout.id) {
       effectiveHeld = _heldView;
@@ -465,7 +590,7 @@ final class RoomRenderStateCache {
       _heldSaveRef = session.cachedSave;
       _heldRoomId = layout.id;
       _heldView = RoomHeldItemBridge.resolveHeldView(
-        script: null,
+        script: roomScript,
         save: session.cachedSave,
         pack: pack,
         roomId: layout.id,
@@ -480,6 +605,7 @@ final class RoomRenderStateCache {
             roomId: layout.id,
             presentNpcIds: presentNpcIds,
             checkDelayElapsed: session.checkSoftOutlineVisible,
+            heldLiquidId: effectiveHeld?.liquidId,
           ),
       propStates: roomScript != null
           ? roomScript.propStates
