@@ -620,7 +620,10 @@ void main() {
       expect(speech.turns, hasLength(1));
       expect(micState(), NocheMicState.listening);
 
-      final saved = app.storedFor('es');
+      Map<String, Object?> storedMap() =>
+          jsonDecode(app.storedFor('es')!) as Map<String, Object?>;
+      final savedWords = storedMap()['palabras'];
+      final savedDays = storedMap()['dias'];
       final played = players.single.played.length;
       // a room has no bar: Palabras is opened by the shell's own navigator
       app.services.nav.go(const TabRoute('words'));
@@ -632,7 +635,8 @@ void main() {
       speech.turns.single.heard(['silla']);
       await app.advance(2000);
       await app.settle(rounds: 5);
-      expect(app.storedFor('es'), saved);
+      expect(storedMap()['palabras'], savedWords);
+      expect(storedMap()['dias'], savedDays);
       expect(players.single.played, hasLength(played));
 
       expect(await tester.binding.handlePopRoute(), isTrue);
@@ -640,7 +644,8 @@ void main() {
       await tester.ensureVisible(find.byKey(_roomMic));
       await app.settle(rounds: 5);
       expect(micState(), NocheMicState.ready);
-      expect(app.storedFor('es'), saved);
+      expect(storedMap()['palabras'], savedWords);
+      expect(storedMap()['dias'], savedDays);
 
       // and it listens again, graded as before
       await app.tap(find.byKey(_roomMic));
@@ -648,7 +653,7 @@ void main() {
       speech.turns.last.heard(['silla']);
       await app.advance(1000);
       await app.settle(rounds: 5);
-      expect(app.storedFor('es'), isNot(saved));
+      expect(storedMap()['palabras'], isNot(savedWords));
       expect(tester.takeException(), isNull);
     },
   );
