@@ -122,6 +122,39 @@ class NoOpClipPlayer implements ClipPlayer {
   Future<void> stop() => Future<void>.value();
 }
 
+/// Moves every record [progress] keeps under an item id of [pack] onto that
+/// item's saved name (`item.progressKey`): old Town progress saved as
+/// `item_bed` becomes `cama` (docs/proyecto/40-word-names-and-backup.md,
+/// part 1). Runs on every Town start with no flag; once no id records are left
+/// it does nothing. A store that does not implement [WordKeyMergeStore] is left
+/// alone. Returns how many records were moved.
+int mergeTownItemIdWords(TownPack pack, ProgressStore progress) {
+  if (!progress.supportsWordKeyMerge) return 0;
+  final items = pack.items.values.toList()
+    ..sort((a, b) => a.id.compareTo(b.id));
+  var moved = 0;
+  for (final item in items) {
+    final key = item.progressKey;
+    if (key.isEmpty || key == item.id) continue;
+    if (progress.word(item.id) == null) continue;
+    try {
+      if (progress.mergeWordKey(item.id, key)) moved++;
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'app',
+          context: ErrorDescription(
+            'while merging Town word ${item.id} into $key',
+          ),
+        ),
+      );
+    }
+  }
+  return moved;
+}
+
 /// Normalizes [raw] to a supported Town pack code, defaulting to `'es'`.
 String normalizeTownPackCode(String? raw) =>
     tryNormalizeTownPackCode(raw) ?? 'es';

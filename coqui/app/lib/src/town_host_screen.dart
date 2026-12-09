@@ -256,6 +256,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
 
       final storeLang = storeLanguageForPack(packCode, pack.language);
       final progress = stores.forLanguage(storeLang);
+      // old Town records saved under item ids become the word itself, before
+      // the engine, the welcome or any tab reads this store
+      mergeTownItemIdWords(pack, progress);
       final townStore = storage.space(townPackStorageSpace(packCode));
       final engine = AppTownEngine(
         pack: pack,
