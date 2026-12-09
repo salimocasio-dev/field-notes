@@ -66,6 +66,10 @@ final class RoomScreenParts {
   late final RoomSpeechTurn speech = RoomSpeechTurn(
     host,
     session,
+    onActInRoom: (act, {bool sparkle = false}) =>
+        bridge.actInRoom(act, sparkle: sparkle),
+    onSuspendIdle: () => idleNudge.cancel(),
+    onResumeIdle: () => idleNudge.reset(),
     onLocalA1Outcome: ({required pack, required targetId, required outcome}) =>
         answers.applyLocalA1SpeechOutcome(
           pack: pack,

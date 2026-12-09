@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/room_lines.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
@@ -26,6 +27,11 @@ final class RoomIdleNudge {
   TownSnapshot? get _snapshot => host.snapshot;
   TownRoomVisualBundle? get _bundle => host.currentVisualBundle;
 
+  bool get _isMicActive =>
+      session.activeSpeechTurn != null ||
+      session.micState == NocheMicState.listening ||
+      session.micState == NocheMicState.thinking;
+
   /// Stops the pending nudge.
   void cancel() {
     _timer?.cancel();
@@ -47,7 +53,9 @@ final class RoomIdleNudge {
   /// Arms the scripted idle countdown once audio and companion walk settle.
   void onActivitySettled() {
     if (!_waitingForSettle || host.roomHost == null || !host.mounted) return;
-    if (host.audio.current != null || host.isCompanionWalking) return;
+    if (host.audio.current != null || host.isCompanionWalking || _isMicActive) {
+      return;
+    }
     _waitingForSettle = false;
     if (_pendingCheckTimeoutOnSettle) {
       _pendingCheckTimeoutOnSettle = false;
@@ -63,7 +71,9 @@ final class RoomIdleNudge {
     cancel();
     if (host.roomHost != null) {
       if (!host.mounted) return;
-      if (host.audio.current != null || host.isCompanionWalking) {
+      if (host.audio.current != null ||
+          host.isCompanionWalking ||
+          _isMicActive) {
         _waitingForSettle = true;
         return;
       }
@@ -101,6 +111,11 @@ final class RoomIdleNudge {
     final roomHost = host.roomHost;
     final bundle = _bundle;
     if (!host.mounted || roomHost == null || bundle == null) return;
+    if (_isMicActive) {
+      cancel();
+      _waitingForSettle = true;
+      return;
+    }
     if (host.audio.current != null || host.isCompanionWalking) {
       _waitingForSettle = true;
       _pendingCheckTimeoutOnSettle = true;
@@ -115,7 +130,7 @@ final class RoomIdleNudge {
 
   void _handleScriptedStage1() {
     if (!host.mounted || host.roomHost == null) return;
-    if (host.audio.current != null || host.isCompanionWalking) {
+    if (host.audio.current != null || host.isCompanionWalking || _isMicActive) {
       _waitingForSettle = true;
       return;
     }

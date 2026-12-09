@@ -75,6 +75,9 @@ abstract interface class RoomCtx {
   /// House-wide loop save persisted under `quest.family_house`.
   HouseLoopSave get houseSave;
 
+  /// Learner character sex used for gendered Spanish address (`papá`/`mamá`).
+  CharacterSex get learnerSex;
+
   RoomWorld get world;
 }
 
@@ -160,6 +163,29 @@ abstract class RoomScript {
   /// Whether an active comprehension check step is running (controls 5s delay
   /// before revealing [softOutlineTargetIds]).
   bool get isCheckStepActive => checkTimeout != null;
+
+  /// Shared dialogue room tag when multiple rooms share one quest rule pool,
+  /// or `null` to match [roomId] only.
+  String? get dialogueRoomId => null;
+
+  /// Active scripted speech prompt state, or `null` when no speech turn runs.
+  RoomSpeechPromptView? get speechPrompt => null;
+
+  /// Handles a spoken transcript delivered during an active [speechPrompt].
+  bool onSpeechReply(
+    RoomCtx c, {
+    required String transcript,
+    required bool recognized,
+  }) => false;
+
+  /// Handles picking a quiet-mode reply bubble during [speechPrompt].
+  bool onQuietBubblePick(RoomCtx c, String optionId) => false;
+
+  /// Whether the stage should render in warm evening lighting (e.g. Quest 15).
+  bool get isEveningLight => false;
+
+  /// Whether the room screen should apply the calm bedtime dim overlay.
+  bool get isDimmed => false;
 
   /// Seat id while the kid sits.
   String? get playerSeatId;

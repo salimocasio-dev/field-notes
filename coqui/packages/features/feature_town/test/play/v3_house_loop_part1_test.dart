@@ -767,9 +767,11 @@ void main() {
         await tester.pump();
         await tester.runAsync(() => settle(4));
         await tester.pump();
-        clips.finishAll();
-        await tester.runAsync(() => settle(4));
-        await tester.pump();
+        for (var i = 0; i < 4; i++) {
+          clips.finishAll();
+          await tester.runAsync(() => settle(4));
+          await tester.pump(const Duration(milliseconds: 400));
+        }
 
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
@@ -1237,9 +1239,11 @@ void main() {
         await tester.pump();
         await tester.runAsync(() => settle(4));
         await tester.pump();
-        clips.finishAll();
-        await tester.runAsync(() => settle(4));
-        await tester.pump();
+        for (var i = 0; i < 4; i++) {
+          clips.finishAll();
+          await tester.runAsync(() => settle(4));
+          await tester.pump(const Duration(milliseconds: 400));
+        }
 
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),

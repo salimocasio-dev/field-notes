@@ -31,7 +31,7 @@ final Map<String, TownPoint> familyHouseLivingSafeSpots = Map.unmodifiable({
   'chair_living_spot': _toLayout(0.62, 0.92),
   'sofa_living_spot': _toLayout(-1.85, -1.24),
   'mama_guide_patio': _toLayout(0.95, -1.96),
-  'mama_guide_kitchen': _toLayout(-2.12, 0.52),
+  'mama_guide_kitchen': _toLayout(-2.45, -0.95),
   'mama_guide_bedroom': _toLayout(2.12, -1.82),
   'mama_guide_bathroom': _toLayout(2.12, 1.38),
   'mama_guide_front': _toLayout(-1.05, 1.92),

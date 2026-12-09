@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:coqui_contracts/coqui_contracts.dart' show CharacterSex;
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
@@ -47,6 +48,8 @@ class _Ctx implements RoomCtx {
   void cancelCheckForQuest(String itemId) {}
   @override
   HouseLoopSave get houseSave => _houseSave;
+  @override
+  CharacterSex get learnerSex => CharacterSex.male;
 
   @override
   void done(String questId) => finished.add(questId);

@@ -55,13 +55,17 @@ final class HouseLoopSave {
     this.heldPropId,
     this.heldLiquidId,
     this.heldCanDrink = false,
+    Map<String, Object?>? scriptState,
   }) : questNumber = questNumber.clamp(minQuest, maxQuest),
        taughtLedger = taughtLedger != null
            ? Map<String, TaughtWordEntry>.of(taughtLedger)
            : <String, TaughtWordEntry>{},
        provenNeeds = provenNeeds != null
            ? Set<String>.of(provenNeeds)
-           : <String>{};
+           : <String>{},
+       scriptState = scriptState != null
+           ? Map<String, Object?>.of(scriptState)
+           : <String, Object?>{};
 
   factory HouseLoopSave.fromJson(Map<String, Object?> data) {
     final rawQuest = data['questNumber'];
@@ -111,6 +115,10 @@ final class HouseLoopSave {
       // Legacy JSON only stored `heldItemId` without `heldCanDrink`.
       heldCanDrink = held == 'item_water' || held == 'item_juice';
     }
+    final rawScriptState = data['scriptState'];
+    final scriptState = rawScriptState is Map
+        ? Map<String, Object?>.from(rawScriptState)
+        : null;
     return HouseLoopSave(
       questNumber: quest,
       taughtLedger: ledger,
@@ -119,6 +127,7 @@ final class HouseLoopSave {
       heldPropId: heldPropId,
       heldLiquidId: heldLiquidId,
       heldCanDrink: heldCanDrink,
+      scriptState: scriptState,
     );
   }
 
@@ -133,6 +142,7 @@ final class HouseLoopSave {
   String? heldPropId;
   String? heldLiquidId;
   bool heldCanDrink;
+  final Map<String, Object?> scriptState;
 
   bool get isEmpty =>
       questNumber == 0 &&
@@ -141,7 +151,8 @@ final class HouseLoopSave {
       heldItemId == null &&
       heldPropId == null &&
       heldLiquidId == null &&
-      !heldCanDrink;
+      !heldCanDrink &&
+      scriptState.isEmpty;
 
   /// Records the carried item and its liquid/drinkable metadata.
   void setHeld({
@@ -196,6 +207,7 @@ final class HouseLoopSave {
       'heldPropId': heldPropId,
       'heldLiquidId': heldLiquidId,
       'heldCanDrink': heldCanDrink,
+      if (scriptState.isNotEmpty) 'scriptState': scriptState,
     };
   }
 }

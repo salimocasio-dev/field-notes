@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -100,6 +101,17 @@ abstract final class TownRoomKeys {
 
   static Key doorwaySignKey(String doorwayId) =>
       ValueKey<String>('town_doorway_sign_$doorwayId');
+
+  static const Key scriptSpeechBubblesKey = ValueKey<String>(
+    'town_room_script_speech_bubbles',
+  );
+
+  static Key scriptSpeechBubbleKey(String id) =>
+      ValueKey<String>('town_room_script_speech_bubble_$id');
+
+  static const Key bedtimeDimOverlayKey = ValueKey<String>(
+    'town_room_bedtime_dim_overlay',
+  );
 }
 
 /// Shared building-label helper preserved for [TownMapScreen] and stage semantics.
@@ -150,6 +162,9 @@ class TownSubtitleBar extends StatelessWidget {
     this.showClosetAction = false,
     this.closetActionOuterKey,
     this.fallbackListeningOptions = const [],
+    this.scriptSpeechPrompt,
+    this.onPickScriptBubble,
+    this.reduceMotion = false,
     this.onMicPressed,
     this.onToggleQuietMode,
     this.onOpenCloset,
@@ -197,6 +212,9 @@ class TownSubtitleBar extends StatelessWidget {
   final bool showClosetAction;
   final Key? closetActionOuterKey;
   final List<TownPromptOption> fallbackListeningOptions;
+  final RoomSpeechPromptView? scriptSpeechPrompt;
+  final ValueChanged<String>? onPickScriptBubble;
+  final bool reduceMotion;
   final VoidCallback? onMicPressed;
   final VoidCallback? onToggleQuietMode;
   final VoidCallback? onOpenCloset;
@@ -215,6 +233,7 @@ class TownSubtitleBar extends StatelessWidget {
     required CefrLevel learnerLevel,
     required bool quietMode,
     TownActivePrompt? prompt,
+    RoomSpeechPromptView? scriptSpeechPrompt,
     String? freeTapLabel,
     String? dialogueText,
     String? speechFeedbackText,
@@ -243,7 +262,8 @@ class TownSubtitleBar extends StatelessWidget {
     final showDismissInCaption =
         prompt != null && showCaptionPlate && captionVisible;
     final showFallbackDismiss = prompt != null && !showDismissInCaption;
-    final isSpeakingTurn = isSpeakingTurnPrompt(prompt);
+    final hasScriptPrompt = scriptSpeechPrompt != null;
+    final isSpeakingTurn = isSpeakingTurnPrompt(prompt) || hasScriptPrompt;
     final showQuietToggle = isSpeakingTurn && hasQuietToggleHandler;
     final showQuietBubbles =
         quietMode &&
@@ -254,11 +274,16 @@ class TownSubtitleBar extends StatelessWidget {
         prompt.allowQuietBubbles &&
         prompt.options.length >= 2 &&
         prompt.options.length <= 3;
+    final showScriptBubbles =
+        scriptSpeechPrompt != null &&
+        (quietMode || scriptSpeechPrompt.showBubblesNow) &&
+        scriptSpeechPrompt.bubbleChoices.isNotEmpty;
     final showMic =
         !quietMode &&
-        prompt != null &&
-        (prompt.kind == TownPromptKind.speaking ||
-            prompt.kind == TownPromptKind.wrongItemConfirm);
+        (hasScriptPrompt ||
+            (prompt != null &&
+                (prompt.kind == TownPromptKind.speaking ||
+                    prompt.kind == TownPromptKind.wrongItemConfirm)));
     final showWrongItemOptions =
         prompt != null &&
         prompt.kind == TownPromptKind.wrongItemConfirm &&
@@ -276,6 +301,7 @@ class TownSubtitleBar extends StatelessWidget {
         showMic ||
         showQuietToggle ||
         showQuietBubbles ||
+        showScriptBubbles ||
         showFallbackDismiss ||
         hasAboveCaption;
   }
@@ -292,7 +318,8 @@ class TownSubtitleBar extends StatelessWidget {
     final hasLocked =
         lockedInteractionHint != null && lockedInteractionHint!.isNotEmpty;
 
-    final isSpeakingTurn = isSpeakingTurnPrompt(prompt);
+    final hasScriptPrompt = scriptSpeechPrompt != null;
+    final isSpeakingTurn = isSpeakingTurnPrompt(prompt) || hasScriptPrompt;
     final showQuietToggle = isSpeakingTurn && onToggleQuietMode != null;
 
     final showQuietBubbles =
@@ -305,11 +332,17 @@ class TownSubtitleBar extends StatelessWidget {
         prompt!.options.length >= 2 &&
         prompt!.options.length <= 3;
 
+    final showScriptBubbles =
+        scriptSpeechPrompt != null &&
+        (quietMode || scriptSpeechPrompt!.showBubblesNow) &&
+        scriptSpeechPrompt!.bubbleChoices.isNotEmpty;
+
     final showMic =
         !quietMode &&
-        prompt != null &&
-        (prompt!.kind == TownPromptKind.speaking ||
-            prompt!.kind == TownPromptKind.wrongItemConfirm);
+        (hasScriptPrompt ||
+            (prompt != null &&
+                (prompt!.kind == TownPromptKind.speaking ||
+                    prompt!.kind == TownPromptKind.wrongItemConfirm)));
 
     final showWrongItemOptions =
         prompt != null &&
@@ -337,6 +370,7 @@ class TownSubtitleBar extends StatelessWidget {
         !showMic &&
         !showQuietToggle &&
         !showQuietBubbles &&
+        !showScriptBubbles &&
         !showFallbackDismiss &&
         aboveCaption == null) {
       return const SizedBox.shrink();
@@ -388,7 +422,11 @@ class TownSubtitleBar extends StatelessWidget {
       onPressed: onWalkAway,
     );
 
-    final hasLowerRow = showQuietBubbles || showCaptionPlate || hasActionPills;
+    final hasLowerRow =
+        showQuietBubbles ||
+        showScriptBubbles ||
+        showCaptionPlate ||
+        hasActionPills;
 
     Widget? caption;
     if (showCard && displayText != null) {
@@ -407,9 +445,41 @@ class TownSubtitleBar extends StatelessWidget {
         onWalkAway: showDismissInCaption ? onWalkAway : null,
         maxWidth: captionMaxWidth,
         locked: hasLocked && !hasBubble && !hasWarm && !hasEcho,
+        highlightSyllables: scriptSpeechPrompt?.highlightSyllables ?? false,
+        reduceMotion: reduceMotion,
       );
     } else if (showChip) {
       caption = RoomCaptionChip(onTap: onCaptionChipTap ?? () {});
+    }
+
+    Widget micWidget = NocheMic.custom(
+      key: TownRoomKeys.micButtonKey,
+      state: micState,
+      micWords: pack.language.micWords,
+      script: pack.language.script,
+      textDirection: dir,
+      locale: locale,
+      a11yWords: pack.language.a11yWords,
+      onPressed: onMicPressed,
+    );
+    if (!reduceMotion &&
+        scriptSpeechPrompt != null &&
+        (scriptSpeechPrompt!.pulseMicLarger ||
+            scriptSpeechPrompt!.isMicRevealTutorial)) {
+      micWidget = AnimatedScale(
+        scale: scriptSpeechPrompt!.pulseMicLarger ? 1.12 : 1.04,
+        duration: NocheMotion.move,
+        child: micWidget,
+      );
+    }
+
+    String scriptBubbleLabel(RoomSpeechBubbleOption opt) {
+      if (opt.npcId != null) {
+        final full = pack.npcs[opt.npcId!]?.name ?? '';
+        final first = full.split(RegExp(r'\s+')).first;
+        if (first.isNotEmpty) return first;
+      }
+      return pack.items[opt.itemId]?.lemma ?? opt.itemId;
     }
 
     return Column(
@@ -419,43 +489,34 @@ class TownSubtitleBar extends StatelessWidget {
         if (showMic)
           Padding(
             padding: EdgeInsetsDirectional.only(bottom: hasLowerRow ? 8 : 0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                NocheMic.custom(
-                  key: TownRoomKeys.micButtonKey,
-                  state: micState,
-                  micWords: pack.language.micWords,
-                  script: pack.language.script,
-                  textDirection: dir,
-                  locale: locale,
-                  a11yWords: pack.language.a11yWords,
-                  onPressed: onMicPressed,
-                ),
-                if (showQuietToggle) ...[
-                  const SizedBox(width: 12),
-                  buildQuietToggle(),
+            child: Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  micWidget,
+                  if (showQuietToggle) buildQuietToggle(),
+                  if (showFallbackDismiss) buildFallbackDismiss(),
                 ],
-                if (showFallbackDismiss) ...[
-                  const SizedBox(width: 12),
-                  buildFallbackDismiss(),
-                ],
-              ],
+              ),
             ),
           )
         else if (showQuietToggle || showFallbackDismiss)
           Padding(
             padding: EdgeInsetsDirectional.only(bottom: hasLowerRow ? 8 : 0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (showQuietToggle) buildQuietToggle(),
-                if (showQuietToggle && showFallbackDismiss)
-                  const SizedBox(width: 12),
-                if (showFallbackDismiss) buildFallbackDismiss(),
-              ],
+            child: Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  if (showQuietToggle) buildQuietToggle(),
+                  if (showFallbackDismiss) buildFallbackDismiss(),
+                ],
+              ),
             ),
           ),
         if (showQuietBubbles)
@@ -477,6 +538,32 @@ class TownSubtitleBar extends StatelessWidget {
               textDirection: pack.language.uiTextDirection,
               script: pack.language.script,
               locale: locale,
+            ),
+          ),
+        if (showScriptBubbles)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 8),
+            child: Center(
+              child: Wrap(
+                key: TownRoomKeys.scriptSpeechBubblesKey,
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final opt in scriptSpeechPrompt!.bubbleChoices)
+                    _fitPill(
+                      script: pack.language.script,
+                      alignment: AlignmentDirectional.center,
+                      child: NochePill.outline(
+                        key: TownRoomKeys.scriptSpeechBubbleKey(opt.id),
+                        label: scriptBubbleLabel(opt),
+                        script: pack.language.script,
+                        locale: locale,
+                        onPressed: () => onPickScriptBubble?.call(opt.id),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ?aboveCaption,

@@ -59,7 +59,10 @@ FakeTownPack _loadPorchEsPack() {
     npcs: base.npcs,
     dialogueRules: [
       for (final r in rawRules)
-        TownDialogueRule.fromJson(r as Map<String, dynamic>),
+        if (((r as Map<String, dynamic>)['criteria']
+                as Map<String, dynamic>?)?['quest'] !=
+            'house_v3')
+          TownDialogueRule.fromJson(r),
     ],
     signs: {
       for (final e in rawSigns.entries)

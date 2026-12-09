@@ -113,9 +113,11 @@ final class RoomCompanionSync {
   }
 
   /// Currently active prompt (engine-owned or local A1 rhythm prompt).
-  TownActivePrompt? get effectiveActivePrompt => session.roomHost != null
-      ? null
-      : (host.snapshot?.activePrompt ?? host.prompts.localPrompt);
+  TownActivePrompt? get effectiveActivePrompt =>
+      host.snapshot?.activePrompt ??
+      (session.roomHost != null && activeCompanionId != null
+          ? null
+          : host.prompts.localPrompt);
 
   String? get guidedTargetItemId {
     if (session.roomHost != null) {

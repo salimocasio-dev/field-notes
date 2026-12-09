@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -111,6 +112,8 @@ class RoomSubtitleStatus {
     required this.captionFadeDuration,
     required this.showClosetAction,
     required this.closetActionOuterKey,
+    this.scriptSpeechPrompt,
+    this.reduceMotion = false,
   });
 
   final CefrLevel learnerLevel;
@@ -122,6 +125,8 @@ class RoomSubtitleStatus {
   final Duration captionFadeDuration;
   final bool showClosetAction;
   final Key closetActionOuterKey;
+  final RoomSpeechPromptView? scriptSpeechPrompt;
+  final bool reduceMotion;
 }
 
 /// What the bottom of the screen can be asked to do.
@@ -138,6 +143,7 @@ class RoomSubtitleActions {
     required this.onPreviewQuietOption,
     required this.onConfirmQuietOption,
     required this.onOpenCloset,
+    this.onPickScriptBubble,
   });
 
   /// Says the last line again.
@@ -155,6 +161,7 @@ class RoomSubtitleActions {
   final ValueChanged<TownQuietReplyChoice> onPreviewQuietOption;
   final ValueChanged<TownQuietReplyChoice> onConfirmQuietOption;
   final VoidCallback? onOpenCloset;
+  final ValueChanged<String>? onPickScriptBubble;
 }
 
 /// The bottom of the room screen: the subtitle bar.
@@ -191,13 +198,18 @@ class RoomSubtitleLayer extends StatelessWidget {
   static bool showsQuietDock({
     required bool quietMode,
     required TownActivePrompt? prompt,
-  }) => quietMode && !TownSubtitleBar.isSpeakingTurnPrompt(prompt);
+    RoomSpeechPromptView? scriptSpeechPrompt,
+  }) =>
+      quietMode &&
+      scriptSpeechPrompt == null &&
+      !TownSubtitleBar.isSpeakingTurnPrompt(prompt);
 
   @override
   Widget build(BuildContext context) {
     final dock = showsQuietDock(
       quietMode: status.quietMode,
       prompt: lines.prompt,
+      scriptSpeechPrompt: status.scriptSpeechPrompt,
     );
     return PositionedDirectional(
       start: 12,
@@ -238,6 +250,9 @@ class RoomSubtitleLayer extends StatelessWidget {
         showClosetAction: status.showClosetAction,
         closetActionOuterKey: status.closetActionOuterKey,
         fallbackListeningOptions: lines.fallbackListeningOptions,
+        scriptSpeechPrompt: status.scriptSpeechPrompt,
+        onPickScriptBubble: actions.onPickScriptBubble,
+        reduceMotion: status.reduceMotion,
         onTapWord: actions.onTapWord,
         onWalkAway: actions.onWalkAway,
         onListeningPick: actions.onListeningPick,
@@ -249,4 +264,19 @@ class RoomSubtitleLayer extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Calm non-blocking dim overlay rendered when the bedtime quest ends.
+class RoomBedtimeDimOverlay extends StatelessWidget {
+  const RoomBedtimeDimOverlay({super.key});
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    child: IgnorePointer(
+      child: ColoredBox(
+        key: TownRoomKeys.bedtimeDimOverlayKey,
+        color: NocheColors.ground.withValues(alpha: 0.45),
+      ),
+    ),
+  );
 }

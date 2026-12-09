@@ -142,6 +142,30 @@ final class RoomFrameRenderer {
       return;
     }
 
+    final roomScript = session.roomHost?.script;
+    final effectiveSnapshot =
+        (roomScript?.isEveningLight == true &&
+            snapshot.timeBlock != TownTimeBlock.evening)
+        ? TownSnapshot(
+            currentBuildingId: snapshot.currentBuildingId,
+            currentRoomId: snapshot.currentRoomId,
+            timeBlock: TownTimeBlock.evening,
+            townDay: snapshot.townDay,
+            learnerLevel: snapshot.learnerLevel,
+            areaNeeds: snapshot.areaNeeds,
+            buildingNeeds: snapshot.buildingNeeds,
+            slumpTier: snapshot.slumpTier,
+            activePrompt: snapshot.activePrompt,
+            homeItemStates: snapshot.homeItemStates,
+            ownedHomeItems: snapshot.ownedHomeItems,
+            activePlans: snapshot.activePlans,
+            money: snapshot.money,
+            appearance: snapshot.appearance,
+            unlockedBuildingIds: snapshot.unlockedBuildingIds,
+            quietMode: snapshot.quietMode,
+          )
+        : snapshot;
+
     final isHome = host.isHomeBuilding(snapshot, pack);
     final kidMode = host.isA1KidMode;
     final flags = TownVisualFlags.computeFlags(
@@ -182,7 +206,7 @@ final class RoomFrameRenderer {
         final rect = bundle.projectedRectForItemOrTouchArea(
           key,
           corner: camera.corner,
-          block: snapshot.timeBlock,
+          block: effectiveSnapshot.timeBlock,
         );
         if (rect != null) {
           focusTargetPic = (x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5);
@@ -194,7 +218,7 @@ final class RoomFrameRenderer {
       frame: frame,
       playerX: actors.playerX,
       playerY: actors.playerY,
-      block: snapshot.timeBlock,
+      block: effectiveSnapshot.timeBlock,
       reduceMotion: host.services.reduceMotion,
       walking: actors.walkTarget != null,
       viewW: view?.w,
@@ -219,7 +243,6 @@ final class RoomFrameRenderer {
           ]
         : const <String>[];
 
-    final roomScript = session.roomHost?.script;
     final lifeStage = host.resolvedLifeStage();
     final worldFlags = host.worldFlags;
     final cachedState = _stateCache.resolve(
@@ -242,7 +265,7 @@ final class RoomFrameRenderer {
       display: displayPixels,
       frame: frame,
       cam: cam,
-      snapshot: snapshot,
+      snapshot: effectiveSnapshot,
       pack: pack,
       isHomeBuilding: isHome,
       activeFlags: flags,

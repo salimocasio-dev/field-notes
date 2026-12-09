@@ -64,15 +64,27 @@ final class RoomPropTaps {
 
     if (session.roomHost != null) {
       wordMeaning.clearSelectedWordMeaning();
+      final tappedItem = itemId != null ? pack.items[itemId] : null;
+      final isCloset =
+          host.isHomeBuilding(snapshot, pack) &&
+          host.onOpenCloset != null &&
+          TownRoomArt.isClosetInteractionProp(
+            id: touchAreaId,
+            itemId: itemId,
+            item: tappedItem,
+          );
       RoomTouchFeedback.applyFreeTapPropFeedback(
         host: host,
         session: session,
         touchAreaId: touchAreaId,
         itemId: itemId,
-        item: itemId != null ? pack.items[itemId] : null,
+        item: tappedItem,
         bundle: _bundle,
       );
-      host.update(() => host.render());
+      host.update(() {
+        session.lastTappedClosetProp = isCloset;
+        host.render();
+      });
       return;
     }
 
