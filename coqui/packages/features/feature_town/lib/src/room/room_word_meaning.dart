@@ -77,10 +77,16 @@ final class RoomWordMeaning {
 
   /// Plays the clip of the word the bubble is over again.
   void replaySelectedWord() {
-    final clipId = _selection?.clipId;
-    if (clipId != null && clipId.isNotEmpty) {
-      unawaited(_audio.sayWordGloss(clipId));
-    }
+    final selection = _selection;
+    final pack = host.services.townPack;
+    if (selection == null || pack == null) return;
+    unawaited(
+      _audio.sayWordGlossWithFallback(
+        selection.clipId,
+        fallbackText: selection.word,
+        locale: pack.language.recognitionLocale,
+      ),
+    );
   }
 
   String? toggleSelectedWordMeaning(

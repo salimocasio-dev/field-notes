@@ -72,10 +72,15 @@ final class RoomVoiceLines {
     String? fallbackClipId,
     String? fallbackText,
     String? speakerId,
+    bool replay = false,
   }) {
-    session
-      ..captionAsksForAction = false
-      ..captionTargetWordIds = const <String>{};
+    // A replay of the line already on the caption keeps what that line asked
+    // for, so its beat start re-opens the card under the same fold rule.
+    if (!replay) {
+      session
+        ..captionAsksForAction = false
+        ..captionTargetWordIds = const <String>{};
+    }
     unawaited(
       audio.say([
         RoomBeat(

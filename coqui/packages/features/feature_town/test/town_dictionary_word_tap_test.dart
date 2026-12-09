@@ -453,6 +453,44 @@ void main() {
     );
 
     testWidgets(
+      'bubble replay of a dictionary-only word goes through the phone-voice '
+      'fallback again',
+      (tester) async {
+        final dict = _FakeWordDictionary(
+          entries: const {
+            'esquina': [
+              DictionaryMeaning(headword: 'esquina', meaning: 'corner'),
+            ],
+          },
+        );
+        final voice = FakePhoneVoice(supportedLocales: const {'es-US'});
+
+        await pumpPromptRoom(
+          tester,
+          promptText: 'esquina',
+          dictionary: dict,
+          phoneVoice: voice,
+        );
+
+        await tester.tap(find.text('esquina'));
+        await tester.pump();
+        await tester.pump();
+        expect(voice.spoken, [(text: 'esquina', locale: 'es-US')]);
+        voice.finish();
+        await tester.pump();
+
+        await tester.tap(find.byKey(TownWordMeaningBubble.replayKey));
+        await tester.pump();
+        await tester.pump();
+
+        expect(voice.spoken, [
+          (text: 'esquina', locale: 'es-US'),
+          (text: 'esquina', locale: 'es-US'),
+        ]);
+      },
+    );
+
+    testWidgets(
       'word not in pack with 1 headword strips punctuation, speaks, and second tap toggles off and stops voice',
       (tester) async {
         final dict = _FakeWordDictionary(

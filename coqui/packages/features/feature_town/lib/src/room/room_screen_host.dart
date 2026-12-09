@@ -44,7 +44,12 @@ abstract interface class RoomScreenHost {
 
   void showCaption({bool scheduleFadeNow});
 
-  void sayClip(String? id, {String? fallbackClipId, String? fallbackText});
+  void sayClip(
+    String? id, {
+    String? fallbackClipId,
+    String? fallbackText,
+    bool replay = false,
+  });
 
   set snapshot(TownSnapshot? next);
 
