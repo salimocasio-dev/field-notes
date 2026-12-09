@@ -55,7 +55,7 @@ int _pixelDiff(Uint32List a, Uint32List b) {
   return n;
 }
 
-final class _ProbeRoomScript implements RoomScript {
+final class _ProbeRoomScript extends RoomScript {
   _ProbeRoomScript({this.npcs = const {}, this.propStates = const {}});
 
   @override

@@ -1,7 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_town/src/play/room_views.dart';
-import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -124,8 +122,6 @@ class RoomSubtitleStatus {
 @immutable
 class RoomSubtitleActions {
   const RoomSubtitleActions({
-    required this.onDrinkHeld,
-    required this.onPutDownHeld,
     required this.onCaptionFadeEnd,
     required this.onTapWord,
     required this.onWalkAway,
@@ -137,8 +133,6 @@ class RoomSubtitleActions {
     required this.onOpenCloset,
   });
 
-  final VoidCallback onDrinkHeld;
-  final VoidCallback onPutDownHeld;
   final VoidCallback onCaptionFadeEnd;
   final void Function(String word, {String? fullSubtitle, int? wordIndex})
   onTapWord;
@@ -153,7 +147,7 @@ class RoomSubtitleActions {
   final VoidCallback? onOpenCloset;
 }
 
-/// The bottom of the room screen: the held item's buttons over the subtitle bar.
+/// The bottom of the room screen: the subtitle bar.
 class RoomSubtitleLayer extends StatelessWidget {
   const RoomSubtitleLayer({
     super.key,
@@ -161,7 +155,7 @@ class RoomSubtitleLayer extends StatelessWidget {
     required this.pack,
     required this.dir,
     required this.locale,
-    required this.held,
+    this.maxWidth,
     required this.status,
     required this.lines,
     required this.actions,
@@ -171,70 +165,69 @@ class RoomSubtitleLayer extends StatelessWidget {
   final TownPack pack;
   final TextDirection dir;
   final Locale locale;
-  final HeldItemView? held;
+
+  /// The widest the bar gets, centred; null for the full width.
+  final double? maxWidth;
   final RoomSubtitleStatus status;
   final RoomSubtitleLines lines;
   final RoomSubtitleActions actions;
 
   @override
   Widget build(BuildContext context) {
-    final held = this.held;
+    final bar = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TownSubtitleBar(
+          pack: pack,
+          dir: dir,
+          locale: locale,
+          learnerLevel: status.learnerLevel,
+          quietMode: status.quietMode,
+          micState: status.micState,
+          previewedQuietOptionId: status.previewedQuietOptionId,
+          prompt: lines.prompt,
+          speakerName: lines.speakerName,
+          showInlineSpeaker: lines.showInlineSpeaker,
+          freeTapLabel: lines.freeTapLabel,
+          dialogueText: lines.dialogueText,
+          speechFeedbackText: lines.speechFeedbackText,
+          companionWarmReaction: lines.companionWarmReaction,
+          companionWarmText: lines.companionWarmText,
+          lockedInteractionHint: lines.lockedInteractionHint,
+          selectedWordMeaning: lines.selectedWordMeaning,
+          captionVisible: status.captionVisible,
+          captionMounted: status.captionMounted,
+          captionFadeDuration: status.captionFadeDuration,
+          onCaptionFadeEnd: actions.onCaptionFadeEnd,
+          showClosetAction: status.showClosetAction,
+          closetActionOuterKey: status.closetActionOuterKey,
+          fallbackListeningOptions: lines.fallbackListeningOptions,
+          onTapWord: actions.onTapWord,
+          onWalkAway: actions.onWalkAway,
+          onListeningPick: actions.onListeningPick,
+          onMicPressed: actions.onMicPressed,
+          onToggleQuietMode: actions.onToggleQuietMode,
+          onPreviewQuietOption: actions.onPreviewQuietOption,
+          onConfirmQuietOption: actions.onConfirmQuietOption,
+          onOpenCloset: actions.onOpenCloset,
+        ),
+      ],
+    );
+    final maxWidth = this.maxWidth;
     return PositionedDirectional(
       start: 12,
       end: 12,
       bottom: bottom,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (held != null) ...[
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TownHeldActionPills(
-                pack: pack,
-                canDrink: held.canDrink,
-                onDrink: actions.onDrinkHeld,
-                onPutDown: actions.onPutDownHeld,
+      child: maxWidth == null
+          ? bar
+          : Align(
+              alignment: AlignmentDirectional.bottomCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxWidth),
+                child: bar,
               ),
             ),
-            const SizedBox(height: 8),
-          ],
-          TownSubtitleBar(
-            pack: pack,
-            dir: dir,
-            locale: locale,
-            learnerLevel: status.learnerLevel,
-            quietMode: status.quietMode,
-            micState: status.micState,
-            previewedQuietOptionId: status.previewedQuietOptionId,
-            prompt: lines.prompt,
-            speakerName: lines.speakerName,
-            showInlineSpeaker: lines.showInlineSpeaker,
-            freeTapLabel: lines.freeTapLabel,
-            dialogueText: lines.dialogueText,
-            speechFeedbackText: lines.speechFeedbackText,
-            companionWarmReaction: lines.companionWarmReaction,
-            companionWarmText: lines.companionWarmText,
-            lockedInteractionHint: lines.lockedInteractionHint,
-            selectedWordMeaning: lines.selectedWordMeaning,
-            captionVisible: status.captionVisible,
-            captionMounted: status.captionMounted,
-            captionFadeDuration: status.captionFadeDuration,
-            onCaptionFadeEnd: actions.onCaptionFadeEnd,
-            showClosetAction: status.showClosetAction,
-            closetActionOuterKey: status.closetActionOuterKey,
-            fallbackListeningOptions: lines.fallbackListeningOptions,
-            onTapWord: actions.onTapWord,
-            onWalkAway: actions.onWalkAway,
-            onListeningPick: actions.onListeningPick,
-            onMicPressed: actions.onMicPressed,
-            onToggleQuietMode: actions.onToggleQuietMode,
-            onPreviewQuietOption: actions.onPreviewQuietOption,
-            onConfirmQuietOption: actions.onConfirmQuietOption,
-            onOpenCloset: actions.onOpenCloset,
-          ),
-        ],
-      ),
     );
   }
 }

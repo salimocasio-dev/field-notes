@@ -238,6 +238,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     required Map<String, Sprite> itemSprites,
     required int animTick,
     int scale = 3,
+    Set<String> goldActorIds = const {},
   }) => Town3dBubbles.paintThoughtBubbles(
     engine,
     wantItemByActor: wantItemByActor,
@@ -245,6 +246,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     itemSprites: itemSprites,
     animTick: animTick,
     scale: scale,
+    goldActorIds: goldActorIds,
   );
 
   @override

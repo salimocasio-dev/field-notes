@@ -7,14 +7,14 @@ import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_bottom_overlay.dart';
 import 'package:feature_town/src/room/room_controls_layer.dart';
+import 'package:feature_town/src/room/room_goal_ring.dart';
 import 'package:feature_town/src/room/room_hud_layer.dart';
-import 'package:feature_town/src/room/room_overlays.dart';
+import 'package:feature_town/src/room/room_keyboard.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_pan.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
-import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -46,16 +46,22 @@ class RoomScreenView extends StatelessWidget {
   final VoidCallback? onRequestGrowUp;
   final Key closetActionOuterKey;
 
-  /// The quest the top pill shows, in a scripted room with an open quest.
+  /// The screen width from which the HUD sits in a centred column.
+  static const double desktopWidth = 840;
+
+  /// The caption's widest on a desktop screen.
+  static const double desktopCaptionWidth = 560;
+
+  /// Height of the top HUD: one row of 48 px hit areas.
+  static const double topHudHeight = NocheSize.touch;
+
+  /// The quest the goal ring shows, in a scripted room with an open quest.
   QuestCard? get _activeQuestCard {
     final roomHost = parts.session.roomHost;
     return roomHost == null
         ? null
-        : TownActiveQuestPill.primaryOf(roomHost.script.quests, roomHost.pack);
+        : RoomGoalRing.primaryOf(roomHost.script.quests, roomHost.pack);
   }
-
-  /// Height of the top HUD: the icon row, and the quest pill under it.
-  double get _topHudHeight => _activeQuestCard == null ? 44 : 44 + 6 + 44;
 
   @override
   Widget build(BuildContext context) {
@@ -105,12 +111,11 @@ class RoomScreenView extends StatelessWidget {
           final displayW = renderer.frame.w * stageScale;
           final displayH = renderer.frame.h * stageScale;
           final topHudClearPicY = pad.top > 0
-              ? (pad.top + 8 + _topHudHeight + 4 + (displayH - availH) * 0.5) /
+              ? (pad.top + 8 + topHudHeight + 4 + (displayH - availH) * 0.5) /
                     stageScale
               : 0.0;
 
           final prompt = host.effectiveActivePrompt;
-          final isSpeakingTurn = TownSubtitleBar.isSpeakingTurnPrompt(prompt);
           final kidMode = host.isA1KidMode;
           final nowMs = services.clock.nowMs();
           final actionableNeedBadges = TownA1Layer.actionableNeedBadges(
@@ -162,7 +167,6 @@ class RoomScreenView extends StatelessWidget {
               onRequestGrowUp != null;
 
           final roomHost = session.roomHost;
-          final questCard = _activeQuestCard;
           final presentNpcs = TownA1Layer.npcsForRoom(
             pack: pack,
             snapshot: snapshot,
@@ -265,164 +269,168 @@ class RoomScreenView extends StatelessWidget {
             showGrowUpCue: showGrowUpCue,
           );
 
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              RoomStagePan(
-                availW: availW,
-                availH: availH,
-                displayW: displayW,
-                displayH: displayH,
-                repaint: renderer.repaint,
-                panX: () => panXFor(maxPanX),
-                onDragSideways: maxPanX > 0.5 && !bundle.is3dRoom
-                    ? (dx) {
-                        final currentPanX = panXFor(maxPanX);
-                        host.update(() {
-                          session.manualPanX = (currentPanX + dx).clamp(
-                            -maxPanX,
-                            maxPanX,
-                          );
-                          session.hasManualPan = true;
-                        });
-                      }
-                    : null,
-                onPan3d: bundle.is3dRoom && camera.zoom == 2
-                    ? (delta) {
-                        camera.dragBy(
-                          screenDx: delta.dx,
-                          screenDy: delta.dy,
-                          displayW: displayW,
-                          cam: renderer.cam,
-                        );
-                        // The sign overlay is placed at build time.
-                        host.update(() => host.render());
-                      }
-                    : null,
-                onTurn3d: bundle.is3dRoom && bundle.supportsCornerTurn
-                    ? (step) => parts.corner.cycleRoomCorner(step: step)
-                    : null,
-                stage: stageWidget,
-              ),
-              RoomHudLayer(
-                padTop: pad.top,
-                reduceMotion: services.reduceMotion,
-                status: RoomHudStatus(
-                  snapshot: snapshot,
-                  isHome: isHome,
-                  itemsDrawerOpen: session.itemsDrawerOpen,
-                  actionableNeeds: [
-                    for (final b in actionableNeedBadges)
-                      (area: b.area, severity: b.severity),
-                  ],
-                  selectedNeed: prompts.guidanceBeat?.activeNeed,
-                  showActiveQuietToggle: session.quietMode && !isSpeakingTurn,
-                ),
-                cues: cues,
-                text: RoomHudText(
-                  pack: pack,
-                  dir: dir,
-                  locale: locale,
-                  questCard: questCard,
-                  questToastText: session.questToastText,
-                  roomTitleText: titles.roomTitleText,
-                  roomTitleVisible: titles.roomTitleVisible,
-                  roomTitleMounted: titles.roomTitleMounted,
-                ),
-                actions: RoomHudActions(
-                  onTapNeedBadge: parts.guidance.handleTapNeedBadge,
-                  onToggleQuietMode: parts.speech.toggleQuietMode,
-                  onToggleItemsDrawer: parts.homeActions.toggleItemsDrawer,
-                  onOpenMap: onOpenMap,
-                  onOpenQuestSheet: parts.bridge.handleOpenQuestSheet,
-                  onStartDueReview: parts.teacher.handleStartA1DueReview,
-                  onGrowUp: onRequestGrowUp,
-                  onRoomTitleFadeEnd: titles.handleRoomTitleFadeEnd,
-                ),
-              ),
-              if (bundle.is3dRoom)
-                RoomCameraControlsLayer(
-                  top: pad.top + cues.cameraControlsTop,
-                  cameraZoom: camera.zoom,
-                  onOrbitCorner: bundle.supportsCornerTurn
-                      ? parts.corner.cycleRoomCorner
+          return RoomKeyboard(
+            onReplay: parts.homeActions.handleRepeat,
+            onOpenMap: onOpenMap,
+            onTurn: bundle.is3dRoom && bundle.supportsCornerTurn
+                ? (step) => parts.corner.cycleRoomCorner(step: step)
+                : null,
+            onEscape: () {
+              if (session.itemsDrawerOpen) {
+                parts.homeActions.closeItemsDrawer();
+              } else if (parts.wordMeaning.selectedWordMeaning != null) {
+                host.update(parts.wordMeaning.clearSelectedWordMeaning);
+              }
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RoomStagePan(
+                  availW: availW,
+                  availH: availH,
+                  displayW: displayW,
+                  displayH: displayH,
+                  repaint: renderer.repaint,
+                  panX: () => panXFor(maxPanX),
+                  onDragSideways: maxPanX > 0.5 && !bundle.is3dRoom
+                      ? (dx) {
+                          final currentPanX = panXFor(maxPanX);
+                          host.update(() {
+                            session.manualPanX = (currentPanX + dx).clamp(
+                              -maxPanX,
+                              maxPanX,
+                            );
+                            session.hasManualPan = true;
+                          });
+                        }
                       : null,
-                  onToggleZoom: parts.corner.toggleCameraZoom,
+                  onPan3d: bundle.is3dRoom && camera.zoom == 2
+                      ? (delta) {
+                          camera.dragBy(
+                            screenDx: delta.dx,
+                            screenDy: delta.dy,
+                            displayW: displayW,
+                            cam: renderer.cam,
+                          );
+                          // The sign overlay is placed at build time.
+                          host.update(() => host.render());
+                        }
+                      : null,
+                  onTurn3d: bundle.is3dRoom && bundle.supportsCornerTurn
+                      ? (step) => parts.corner.cycleRoomCorner(step: step)
+                      : null,
+                  stage: stageWidget,
                 ),
-              if (session.itemsDrawerOpen)
-                RoomItemsDrawerLayer(
-                  bottom: pad.bottom + 12,
-                  maxHeight: maxH * 0.42,
-                  snapshot: snapshot,
-                  pack: pack,
-                  isHome: isHome,
-                  dir: dir,
-                  locale: locale,
-                  activeHomeItemToggles: session.activeHomeItemToggles,
-                  shopFeedbackText: session.shopFeedbackText,
-                  onBuyItem: parts.homeActions.handleBuyItem,
-                  onPlaceHomeItem: parts.homeActions.handlePlaceHomeItem,
-                  onUseHomeItem: parts.homeActions.handleUseHomeItem,
-                  onClose: parts.homeActions.closeItemsDrawer,
-                )
-              else
-                RoomSubtitleLayer(
-                  bottom: foot.subtitleBottom,
-                  pack: pack,
-                  dir: dir,
-                  locale: locale,
-                  held: held,
-                  status: RoomSubtitleStatus(
-                    learnerLevel: snapshot.learnerLevel,
-                    quietMode: session.quietMode,
-                    micState: session.micState,
-                    previewedQuietOptionId: session.previewedQuietOptionId,
-                    captionVisible: titles.captionVisible,
-                    captionMounted: titles.captionMounted,
-                    captionFadeDuration: services.reduceMotion
-                        ? Duration.zero
-                        : TownMotion.captionFade,
-                    showClosetAction: foot.showClosetAction,
-                    closetActionOuterKey: closetActionOuterKey,
+                RoomHudLayer(
+                  padTop: pad.top,
+                  reduceMotion: services.reduceMotion,
+                  scripted: roomHost != null,
+                  desktop: maxW >= desktopWidth,
+                  status: RoomHudStatus(
+                    snapshot: snapshot,
+                    isHome: isHome,
+                    itemsDrawerOpen: session.itemsDrawerOpen,
+                    actionableNeeds: [
+                      for (final b in actionableNeedBadges)
+                        (area: b.area, severity: b.severity),
+                    ],
+                    selectedNeed: prompts.guidanceBeat?.activeNeed,
+                    goalRing: roomHost == null
+                        ? null
+                        : RoomGoalRing.button(
+                            card: _activeQuestCard,
+                            justDone: session.questJustDone,
+                            pack: pack,
+                            icons: bundle.itemSprites,
+                            onPressed: parts.bridge.handleOpenQuestSheet,
+                          ),
                   ),
-                  lines: RoomSubtitleLines(
-                    prompt: prompt,
-                    speakerName: speakerName,
-                    showInlineSpeaker: speakingNpcCount >= 2,
-                    freeTapLabel: session.freeTapLabel,
-                    dialogueText: session.dialogueText,
-                    speechFeedbackText: session.speechFeedbackText,
-                    companionWarmReaction: companion.isWarmReactionActive,
-                    companionWarmText: session.companionPokeText,
-                    lockedInteractionHint: session.lockedInteractionHint,
-                    selectedWordMeaning: parts.wordMeaning.selectedWordMeaning,
-                    fallbackListeningOptions: foot.fallbackListeningOptions,
+                  cues: cues,
+                  text: RoomHudText(
+                    pack: pack,
+                    dir: dir,
+                    locale: locale,
+                    roomTitleText: titles.roomTitleText,
+                    roomTitleVisible: titles.roomTitleVisible,
+                    roomTitleMounted: titles.roomTitleMounted,
                   ),
-                  actions: RoomSubtitleActions(
-                    onDrinkHeld: () => parts.bridge.actInRoom(
-                      (h) => h.drinkHeld(),
-                      sparkle: true,
-                    ),
-                    onPutDownHeld: () => parts.bridge.actInRoom(
-                      (h) => h.putDownHeld(),
-                      sparkle: true,
-                    ),
-                    onCaptionFadeEnd: titles.handleCaptionFadeEnd,
-                    onTapWord: parts.wordMeaning.handleTapSubtitleWord,
-                    onWalkAway: parts.homeActions.handleWalkAway,
-                    onListeningPick: parts.answers.handleListeningPick,
-                    onMicPressed:
-                        (session.micState == NocheMicState.ready ||
-                            session.micState == NocheMicState.notYet)
-                        ? parts.speech.handleMicPressed
-                        : null,
-                    onToggleQuietMode: parts.speech.toggleQuietMode,
-                    onPreviewQuietOption: parts.speech.previewQuietOption,
-                    onConfirmQuietOption: parts.speech.confirmQuietOption,
-                    onOpenCloset: onOpenCloset,
+                  actions: RoomHudActions(
+                    onTapNeedBadge: parts.guidance.handleTapNeedBadge,
+                    onToggleItemsDrawer: parts.homeActions.toggleItemsDrawer,
+                    onOpenMap: onOpenMap,
+                    onStartDueReview: parts.teacher.handleStartA1DueReview,
+                    onGrowUp: onRequestGrowUp,
+                    onRoomTitleFadeEnd: titles.handleRoomTitleFadeEnd,
                   ),
                 ),
-            ],
+                if (session.itemsDrawerOpen)
+                  RoomItemsDrawerLayer(
+                    bottom: pad.bottom + 12,
+                    maxHeight: maxH * 0.42,
+                    snapshot: snapshot,
+                    pack: pack,
+                    isHome: isHome,
+                    dir: dir,
+                    locale: locale,
+                    activeHomeItemToggles: session.activeHomeItemToggles,
+                    shopFeedbackText: session.shopFeedbackText,
+                    onBuyItem: parts.homeActions.handleBuyItem,
+                    onPlaceHomeItem: parts.homeActions.handlePlaceHomeItem,
+                    onUseHomeItem: parts.homeActions.handleUseHomeItem,
+                    onClose: parts.homeActions.closeItemsDrawer,
+                  )
+                else
+                  RoomSubtitleLayer(
+                    bottom: foot.subtitleBottom,
+                    pack: pack,
+                    dir: dir,
+                    locale: locale,
+                    maxWidth: maxW >= desktopWidth ? desktopCaptionWidth : null,
+                    status: RoomSubtitleStatus(
+                      learnerLevel: snapshot.learnerLevel,
+                      quietMode: session.quietMode,
+                      micState: session.micState,
+                      previewedQuietOptionId: session.previewedQuietOptionId,
+                      captionVisible: titles.captionVisible,
+                      captionMounted: titles.captionMounted,
+                      captionFadeDuration: services.reduceMotion
+                          ? Duration.zero
+                          : TownMotion.captionFade,
+                      showClosetAction: foot.showClosetAction,
+                      closetActionOuterKey: closetActionOuterKey,
+                    ),
+                    lines: RoomSubtitleLines(
+                      prompt: prompt,
+                      speakerName: speakerName,
+                      showInlineSpeaker: speakingNpcCount >= 2,
+                      freeTapLabel: session.freeTapLabel,
+                      dialogueText: session.dialogueText,
+                      speechFeedbackText: session.speechFeedbackText,
+                      companionWarmReaction: companion.isWarmReactionActive,
+                      companionWarmText: session.companionPokeText,
+                      lockedInteractionHint: session.lockedInteractionHint,
+                      selectedWordMeaning:
+                          parts.wordMeaning.selectedWordMeaning,
+                      fallbackListeningOptions: foot.fallbackListeningOptions,
+                    ),
+                    actions: RoomSubtitleActions(
+                      onCaptionFadeEnd: titles.handleCaptionFadeEnd,
+                      onTapWord: parts.wordMeaning.handleTapSubtitleWord,
+                      onWalkAway: parts.homeActions.handleWalkAway,
+                      onListeningPick: parts.answers.handleListeningPick,
+                      onMicPressed:
+                          (session.micState == NocheMicState.ready ||
+                              session.micState == NocheMicState.notYet)
+                          ? parts.speech.handleMicPressed
+                          : null,
+                      onToggleQuietMode: parts.speech.toggleQuietMode,
+                      onPreviewQuietOption: parts.speech.previewQuietOption,
+                      onConfirmQuietOption: parts.speech.confirmQuietOption,
+                      onOpenCloset: onOpenCloset,
+                    ),
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -451,9 +459,14 @@ class RoomScreenView extends StatelessWidget {
         cam: () => renderer.cam,
         corner: () => parts.camera.corner,
         panX: panXFor,
-        topHudHeight: () => _topHudHeight,
+        topHudHeight: () => topHudHeight,
         npcHitRects: () => renderer.npcHitRects,
         npcDrawn: (id) => renderer.npcDrawn[id],
+        playerRect: () => renderer.playerHitRect,
+        hideTownMapDoorways: () {
+          final quests = parts.session.roomHost?.script.quests;
+          return quests != null && quests.isNotEmpty && !quests.first.isDone;
+        },
         hiddenDoorwayIds: () =>
             parts.session.roomHost?.script.hiddenDoorwayIds ?? const <String>{},
         guidedDoorwayId: () => parts.companion.guidedDoorwayId,

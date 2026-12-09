@@ -618,7 +618,7 @@ void main() {
         expect(find.byKey(TownRoomKeys.npcKey('papa')), findsNothing);
         expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
         expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
-        expect(find.byKey(TownRoomKeys.activeQuestPillKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.goalRingKey), findsOneWidget);
         expect(clips.played, isNotEmpty);
 
         // Tap Mamá -> in Room 1 Porch she gives the active quest hint cleanly.
@@ -1399,7 +1399,8 @@ void main() {
     testWidgets(
       'itemsDrawerToggleKey is hidden at home when ownedHomeItems is empty and appears once an item is owned',
       (tester) async {
-        final room = esPack.rooms['family_house_front']!;
+        // The porch is scripted and has no gear, so the living room is used.
+        final room = esPack.rooms['family_house_living']!;
         final initial = TownSnapshot(
           currentBuildingId: room.buildingId,
           currentRoomId: room.id,

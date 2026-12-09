@@ -69,17 +69,9 @@ abstract final class TownRoomKeys {
   static const Key roomTitlePlateKey = ValueKey<String>(
     'town_room_title_plate',
   );
-  static const Key cameraOrbitButtonKey = ValueKey<String>(
-    'town_room_camera_orbit_button',
-  );
-  static const Key cameraZoomButtonKey = ValueKey<String>(
-    'town_room_camera_zoom_button',
-  );
+  static const Key goalRingKey = ValueKey<String>('town_room_goal_ring');
   static const Key heldDrinkActionKey = ValueKey<String>(
     'town_room_held_drink_action',
-  );
-  static const Key heldPutDownActionKey = ValueKey<String>(
-    'town_room_held_put_down_action',
   );
 
   static Key needBadgeKey(NeedArea area) =>
@@ -94,12 +86,6 @@ abstract final class TownRoomKeys {
   static Key placeItemKey(String id) => ValueKey<String>('town_place_item_$id');
   static Key useHomeItemKey(String id) =>
       ValueKey<String>('town_use_home_item_$id');
-  static const Key activeQuestPillKey = ValueKey<String>(
-    'town_room_active_quest_pill',
-  );
-  static const Key questDoneToastKey = ValueKey<String>(
-    'town_room_quest_done_toast',
-  );
 
   static Key doorwaySignKey(String doorwayId) =>
       ValueKey<String>('town_doorway_sign_$doorwayId');

@@ -188,8 +188,7 @@ void main() {
         final bundle = state.currentVisualBundle!;
         final cam = state.currentCamera;
         expect(bundle.supportsCornerTurn, isFalse);
-        expect(find.byKey(TownRoomKeys.cameraOrbitButtonKey), findsNothing);
-        expect(find.byKey(TownRoomKeys.cameraZoomButtonKey), findsOneWidget);
+        expectNoRemovedHud();
 
         // Attempting corner turn on Porch is a no-op.
         state.setRoomCorner(TownRoomCorner.nw, pin: true);
@@ -241,7 +240,7 @@ void main() {
           reduceMotion: true,
         );
         expect(state.currentVisualBundle!.supportsCornerTurn, isTrue);
-        expect(find.byKey(TownRoomKeys.cameraOrbitButtonKey), findsOneWidget);
+        expectNoRemovedHud();
 
         final stage = find.byKey(TownRoomKeys.stagePixelViewKey);
         final center = tester.getCenter(stage);

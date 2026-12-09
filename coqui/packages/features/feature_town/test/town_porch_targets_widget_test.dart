@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
@@ -259,28 +260,34 @@ void main() {
     await tearDownScreen(tester);
   });
 
-  testWidgets('the quest pill opens the sheet and a done toast shows', (
-    tester,
-  ) async {
-    final state = await pumpPorch(tester, null, clips: FakeClipPlayer());
-    expect(find.byKey(TownRoomKeys.activeQuestPillKey), findsOneWidget);
-    await tester.tap(find.byKey(TownRoomKeys.activeQuestPillKey));
-    await tester.pumpAndSettle();
-    expect(find.byKey(TownQuestKeys.questSheetKey), findsOneWidget);
-    await tester.tap(find.byKey(TownQuestKeys.questCloseButtonKey));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'the goal ring opens the sheet and flashes when a quest is done',
+    (tester) async {
+      final state = await pumpPorch(tester, null, clips: FakeClipPlayer());
+      TownGoalRingButton ring() => tester.widget<TownGoalRingButton>(
+        find.byKey(TownRoomKeys.goalRingKey),
+      );
+      expect(find.byKey(TownRoomKeys.goalRingKey), findsOneWidget);
+      expectNoRemovedHud();
+      await tester.tap(find.byKey(TownRoomKeys.goalRingKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(TownQuestKeys.questSheetKey), findsOneWidget);
+      await tester.tap(find.byKey(TownQuestKeys.questCloseButtonKey));
+      await tester.pumpAndSettle();
 
-    for (final id in [_window, 'ta_fh_front_door']) {
-      expect(find.byKey(TownRoomKeys.questDoneToastKey), findsNothing);
-      final p = _freePixel(state, id);
-      await tapScenePixel(tester, p.x, p.y);
-    }
-    expect(find.byKey(TownRoomKeys.questDoneToastKey), findsOneWidget);
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    expect(find.byKey(TownRoomKeys.questDoneToastKey), findsNothing);
-    await tearDownScreen(tester);
-  });
+      for (final id in [_window, 'ta_fh_front_door']) {
+        expect(ring().completed, isFalse);
+        final p = _freePixel(state, id);
+        await tapScenePixel(tester, p.x, p.y);
+      }
+      expect(ring().completed, isTrue);
+      expect(ring().completedSteps, ring().totalSteps);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(ring().completed, isFalse);
+      await tearDownScreen(tester);
+    },
+  );
 
   testWidgets('a refused tap starts no sparkles and a success does', (
     tester,

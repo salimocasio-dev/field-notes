@@ -918,6 +918,7 @@ class TownRoomVisualBundle {
     String? guidedTargetItemId,
     String? guidedDoorwayId,
     Map<String, TownDrawnFigure>? npcDrawnOut,
+    void Function(TownPicRect rect)? playerRectOut,
     bool? isA1KidMode,
     TownLifeStage? lifeStage,
     Map<String, Object?> worldFlags = const {},
@@ -926,6 +927,7 @@ class TownRoomVisualBundle {
     String? playerSeatId,
     Map<String, String> npcSeatIds = const {},
     Map<String, String> actorWantItemIds = const {},
+    String? heldItemId,
     bool reduceMotion = false,
     int idleEscalationStage = 0,
     TownPoint? tapRingPicPos,
@@ -1276,6 +1278,8 @@ class TownRoomVisualBundle {
             anchorY: playerAnchorY?.toDouble(),
           )
         : null;
+
+    if (playerRect3d != null) playerRectOut?.call(playerRect3d);
 
     bool rectsOverlap(TownPicRect a, TownPicRect b) =>
         a.x < b.x + b.w &&
@@ -1663,6 +1667,7 @@ class TownRoomVisualBundle {
         npcHitRects: npcHitRects,
         playerRect: playerRect3d,
         actorWantItemIds: actorWantItemIds,
+        heldItemId: heldItemId,
         windowGuestSprite: windowGuestSprite,
         musicNoteRect: showMamaMusicNote ? companionHitRect : null,
         reduceMotion: reduceMotion,

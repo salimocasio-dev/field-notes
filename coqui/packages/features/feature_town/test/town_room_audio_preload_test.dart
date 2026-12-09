@@ -155,6 +155,15 @@ void main() {
     'a1_sc_1_1_01',
   ];
 
+  const scriptedDropped = <String>{
+    'a1_speech_accepted',
+    'a1_wrong_item',
+    'a1_speech_missed',
+    'a1_asr_mama',
+    'a1_mama_intro_door',
+    'a1_mama_where_window',
+  };
+
   const excludedFrontClips = <String>[
     'a1_g_grocery_clerk_morning',
     'a1_asr_grocery_clerk',
@@ -257,14 +266,119 @@ void main() {
           preloaded.length,
           lessThanOrEqualTo(TownRoomAudioPreload.defaultMaxClips),
         );
+        // The porch is a scripted room here: it preloads its quest lines, not
+        // the teacher and feedback lines.
         for (final clip in expectedFrontClips) {
-          expect(preloaded, contains(clip), reason: 'Expected $clip');
+          if (scriptedDropped.contains(clip)) {
+            expect(preloaded, isNot(contains(clip)), reason: 'Dropped $clip');
+          } else {
+            expect(preloaded, contains(clip), reason: 'Expected $clip');
+          }
         }
+        for (final clip in const ['a1_mama_greet_abuela_01', 'a1_sc_1_2_01']) {
+          expect(preloaded, contains(clip), reason: 'Quest $clip');
+        }
+        // Abuela's scene beat fits now that the teacher's lines are dropped.
         for (final clip in excludedFrontClips) {
+          if (clip == 'a1_sc_1_1_02') continue;
           expect(preloaded, isNot(contains(clip)), reason: 'Excluded $clip');
         }
       },
     );
+  });
+
+  group('Scripted rooms', () {
+    List<String> select(TownPack pack, {required bool scripted, int? max}) {
+      final room = pack.rooms['family_house_front']!;
+      final snapshot = _snapshotFor(room: room);
+      return TownRoomAudioPreload.selectRoomClipIds(
+        pack: pack,
+        layout: room,
+        snapshot: snapshot,
+        presentNpcs: TownA1Layer.npcsForRoom(
+          pack: pack,
+          snapshot: snapshot,
+          layout: room,
+          isA1KidMode: true,
+          lifeStage: TownLifeStage.a1Kid,
+        ),
+        activeCompanion: TownA1Layer.activeCompanionForRoom(
+          pack: pack,
+          snapshot: snapshot,
+          layout: room,
+          isA1KidMode: true,
+          lifeStage: TownLifeStage.a1Kid,
+        ),
+        scriptedRoom: scripted,
+        maxClips: max ?? TownRoomAudioPreload.defaultMaxClips,
+      );
+    }
+
+    test('a scripted porch keeps its quest lines and drops the teacher', () {
+      final questClips = {
+        for (final r in esPack.dialogueRules)
+          if (r.criteria['event'] == 'quest' &&
+              (r.criteria['room'] == null ||
+                  r.criteria['room'] == 'family_house_front') &&
+              r.clipId != null)
+            r.clipId!,
+      };
+      expect(questClips, isNotEmpty);
+      final scripted = select(esPack, scripted: true);
+      expect(scripted.length, lessThanOrEqualTo(64));
+      expect(scripted.toSet().length, scripted.length);
+      expect(scripted.toSet().containsAll(questClips), isTrue);
+      for (final dropped in scriptedDropped) {
+        expect(scripted, isNot(contains(dropped)), reason: dropped);
+      }
+      // The same room, unscripted, still preloads the teacher and feedback.
+      final plain = select(esPack, scripted: false);
+      expect(plain, contains('a1_speech_accepted'));
+      expect(plain, contains('a1_mama_intro_door'));
+    });
+
+    test('quest rules of another room are never preloaded', () {
+      final pack = FakeTownPack(
+        language: Language.spanish,
+        layout: esPack.layout,
+        items: esPack.items,
+        rooms: esPack.rooms,
+        npcs: esPack.npcs,
+        signs: esPack.signs,
+        dialogueRules: [
+          TownDialogueRule(
+            id: 'q_here',
+            criteria: {'event': 'quest', 'room': 'family_house_front'},
+            template: 'x',
+            clipId: 'clip_here',
+          ),
+          TownDialogueRule(
+            id: 'q_any',
+            criteria: {'event': 'quest', 'speaker': 'abuela'},
+            template: 'x',
+            clipId: 'clip_any_room',
+          ),
+          TownDialogueRule(
+            id: 'q_other',
+            criteria: {'event': 'quest', 'room': 'family_house_living'},
+            template: 'x',
+            clipId: 'clip_other',
+          ),
+          TownDialogueRule(
+            id: 'speech',
+            criteria: {'event': 'speech_accepted', 'speaker': 'mama'},
+            template: 'x',
+            clipId: 'clip_feedback',
+          ),
+        ],
+      );
+      final scripted = select(pack, scripted: true);
+      expect(scripted, containsAll(['clip_here', 'clip_any_room']));
+      expect(scripted, isNot(contains('clip_other')));
+      expect(scripted, isNot(contains('clip_feedback')));
+      // Unscripted, the feedback line is still wanted.
+      expect(select(pack, scripted: false), contains('clip_feedback'));
+    });
   });
 
   group('Bounded cap & prioritization', () {

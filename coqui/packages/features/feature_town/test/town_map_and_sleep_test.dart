@@ -2273,7 +2273,7 @@ void main() {
 
         final visibleKeys = [
           TownRoomKeys.mapButtonKey,
-          TownRoomKeys.needBadgeKey(dueArea),
+          TownRoomKeys.goalRingKey,
           TownRoomKeys.planEncounterBannerKey,
         ];
         final rects = <Key, Rect>{};
@@ -2300,6 +2300,8 @@ void main() {
             );
           }
         }
+        // The porch is scripted: its top end is the goal ring, not need badges.
+        expect(find.byKey(TownRoomKeys.needBadgeKey(dueArea)), findsNothing);
         for (final absentKey in const [
           TownRoomKeys.quietToggleKey,
           TownRoomKeys.a1DueReviewButtonKey,

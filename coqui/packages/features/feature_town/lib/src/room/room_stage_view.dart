@@ -134,7 +134,12 @@ class RoomStageLive {
     required this.hiddenDoorwayIds,
     required this.guidedDoorwayId,
     this.excludedTouchAreaIds = _emptySet,
+    this.playerRect = _noRect,
+    this.hideTownMapDoorways = _no,
   });
+
+  static TownPicRect? _noRect() => null;
+  static bool _no() => false;
 
   static Set<String> _emptySet() => const <String>{};
 
@@ -148,6 +153,12 @@ class RoomStageLive {
   final Set<String> Function() hiddenDoorwayIds;
   final String? Function() guidedDoorwayId;
   final Set<String> Function() excludedTouchAreaIds;
+
+  /// Where the kid stands, in picture px, when the room can tell.
+  final TownPicRect? Function() playerRect;
+
+  /// Whether the doorway pills that go to the Town Map are left out.
+  final bool Function() hideTownMapDoorways;
 }
 
 /// What a tap on the stage does.
@@ -333,6 +344,16 @@ class RoomStageView extends StatelessWidget {
       hiddenDoorwayIds: live.hiddenDoorwayIds(),
       guidedDoorwayId: live.guidedDoorwayId(),
       ignoreTaps: scene.isListeningPrompt,
+      hideTownMapDoorways: live.hideTownMapDoorways(),
+      characterRects: [
+        for (final r in [...live.npcHitRects().values, ?live.playerRect()])
+          Rect.fromLTWH(
+            (r.x - cam[0]) * displayW / camW,
+            (r.y - cam[1]) * displayH / camH,
+            r.w * displayW / camW,
+            r.h * displayH / camH,
+          ),
+      ],
       onTapDoorway: (doorway) => taps.onRoomTap(RoomTapDoor(doorway)),
       under: [
         for (final entry in live.npcHitRects().entries)

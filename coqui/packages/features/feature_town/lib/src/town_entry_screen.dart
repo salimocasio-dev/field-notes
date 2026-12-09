@@ -75,6 +75,9 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   late final TownRoomVisualCache _ownedRoomCache = TownRoomVisualCache();
   TownPlan? _pendingArrivalPlan;
 
+  /// Whether the shell was last told the Town is in a room.
+  bool _reportedInRoom = false;
+
   TownRoomVisualCache get _effectiveRoomCache =>
       widget.roomCache ?? _ownedRoomCache;
 
@@ -168,8 +171,27 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     }
   }
 
+  /// Tells the shell, once per change, whether a room is on screen. Sent after
+  /// the frame, as the build is no time to ask the shell to rebuild.
+  void _syncRoomMode() {
+    final inRoom =
+        _mode == _TownEntryMode.room &&
+        widget.services.townEngine != null &&
+        widget.services.townPack != null;
+    if (inRoom == _reportedInRoom) return;
+    _reportedInRoom = inRoom;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _reportedInRoom != inRoom) return;
+      widget.services.onTownRoomModeChanged?.call(inRoom);
+    });
+  }
+
   @override
   void dispose() {
+    if (_reportedInRoom) {
+      widget.services.onTownRoomModeChanged?.call(false);
+      _reportedInRoom = false;
+    }
     _engineSub?.cancel();
     _progressSub?.cancel();
     super.dispose();
@@ -457,6 +479,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _syncRoomMode();
     final engine = widget.services.townEngine;
     switch (_mode) {
       case _TownEntryMode.firstCreator:
@@ -523,19 +546,25 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
         );
       case _TownEntryMode.room:
         if (engine != null && widget.services.townPack != null) {
-          return TownRoomScreen(
-            key: TownEntryScreen.homeScreenKey,
-            services: widget.services,
-            spritePack: _spritePack,
-            worldSprites: _worldSprites,
-            roomCache: _effectiveRoomCache,
-            lifeStage: _lifeStage,
-            onOpenCloset: () =>
-                setState(() => _mode = _TownEntryMode.editCreator),
-            onOpenMap: () => setState(() => _mode = _TownEntryMode.map),
-            initialArrivalPlan: _pendingArrivalPlan,
-            onArrivalPlanHandled: () => _pendingArrivalPlan = null,
-            onFrameRendered: widget.onFrameRendered,
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) setState(() => _mode = _TownEntryMode.map);
+            },
+            child: TownRoomScreen(
+              key: TownEntryScreen.homeScreenKey,
+              services: widget.services,
+              spritePack: _spritePack,
+              worldSprites: _worldSprites,
+              roomCache: _effectiveRoomCache,
+              lifeStage: _lifeStage,
+              onOpenCloset: () =>
+                  setState(() => _mode = _TownEntryMode.editCreator),
+              onOpenMap: () => setState(() => _mode = _TownEntryMode.map),
+              initialArrivalPlan: _pendingArrivalPlan,
+              onArrivalPlanHandled: () => _pendingArrivalPlan = null,
+              onFrameRendered: widget.onFrameRendered,
+            ),
           );
         }
         return ColoredBox(

@@ -225,8 +225,8 @@ void main() {
 
         expect(find.byKey(TownRoomKeys.mapButtonKey), findsOneWidget);
         final mapSize = tester.getSize(find.byKey(TownRoomKeys.mapButtonKey));
-        expect(mapSize.width, 44);
-        expect(mapSize.height, 44);
+        expect(mapSize.width, 48);
+        expect(mapSize.height, 48);
         expect(find.text(TownWording.townMapButton), findsNothing);
         expect(
           find.bySemanticsLabel(TownWording.townMapButton),
@@ -895,7 +895,7 @@ void main() {
 
   group('PR Review Fixes: Quiet Mode, Need Guards, Fade Dismiss & BFS', () {
     testWidgets(
-      'Quiet toggle stays reachable in top HUD after A1 speaking toggle and on saved quietMode, and hides once turned off',
+      'Quiet toggle lives with the mic: the HUD never shows one, in or after quiet mode',
       (tester) async {
         _setPhoneView(tester);
         final progress = FakeProgressStore();
@@ -948,28 +948,22 @@ void main() {
         expect(find.byKey(TownRoomKeys.micButtonKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
 
-        // Toggle Quiet mode ON -> A1 speaking prompt clears, and quietToggleKey stays reachable in top HUD.
+        // Toggle Quiet mode ON -> A1 speaking prompt clears, and the HUD has no
+        // quiet toggle of its own: it lives with the mic.
         await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(roomState.effectiveActivePrompt, isNull);
         expect(roomState.isQuietMode, isTrue);
-        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
-        expect(
-          tester.getRect(find.byKey(TownRoomKeys.quietToggleKey)).top,
-          lessThan(140.0),
-        );
-        expect(
-          find.bySemanticsLabel(TownWording.quietModeOnSemantic),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Tapping the active HUD toggle turns Quiet mode OFF and immediately hides it.
-        await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
+        // The screen's own toggle still turns Quiet mode OFF.
+        roomState.parts.speech.toggleQuietMode();
+        await tester.pump();
         expect(engine.commands, contains(const SetQuietMode(false)));
         expect(roomState.isQuietMode, isFalse);
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Reopening a room with saved quietMode: true shows quietToggleKey in the top HUD.
+        // Reopening a room with saved quietMode: true shows no toggle in the top HUD.
         await tester.pumpWidget(
           _phoneHarness(
             screen: TownRoomScreen(
@@ -993,7 +987,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
       },
     );
 
@@ -1483,9 +1477,10 @@ void main() {
         final engine = FakeTownEngine(
           initialState: _a1Snapshot(
             roomId: 'family_house_front',
+            // The HUD shows two need badges at most, so the second needs
+            // come later in the test.
             areaNeeds: {
               NeedArea.messyHome: NeedSeverity.high,
-              NeedArea.tired: NeedSeverity.high,
               NeedArea.hungry: NeedSeverity.medium,
             },
           ),
@@ -1575,6 +1570,16 @@ void main() {
 
         // 2. In-room Need badge tap during a live SpeechTurn cancels the prior
         // turn so its stale result (tiredItem.lemma) never grades the new review.
+        engine.emitSnapshot(
+          copyTownSnapshot(
+            engine.state,
+            areaNeeds: {
+              NeedArea.messyHome: NeedSeverity.high,
+              NeedArea.tired: NeedSeverity.high,
+            },
+          ),
+        );
+        await tester.pump();
         await tapWidget(
           tester,
           find.byKey(TownRoomKeys.needBadgeKey(NeedArea.messyHome)),
