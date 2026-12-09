@@ -336,7 +336,9 @@ class TownWorldEngine implements TownEngine {
   /// daily volume for binge-day immunity, and refreshes [state].
   void recordWordMet(String wordId) {
     _navigation.syncClock(emit: true, deferSameTimestampRefresh: true);
-    _world.ensureWordMet(wordId);
+    _world.ensureWordMet(
+      canonicalProgressKey(_world.progress, _world.pack, wordId),
+    );
     _world.syncA1StageProgress();
     _world.recordStreakDayIfMet();
     _world.refreshSnapshotAndEmit();

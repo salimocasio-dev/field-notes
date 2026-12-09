@@ -235,7 +235,6 @@ final class TownEncounterHandler {
     return _challenges.startListeningChallenge(
       targetWordId: candidate.item.id,
       speakerId: resolvedSpeakerId,
-      progressKey: candidate.progressKey,
     );
   }
 
@@ -268,13 +267,11 @@ final class TownEncounterHandler {
       return _challenges.startSpeakingChallenge(
         targetWordId: due.item.id,
         speakerId: resolvedSpeakerId,
-        progressKey: due.progressKey,
       );
     }
     return _challenges.startListeningChallenge(
       targetWordId: due.item.id,
       speakerId: resolvedSpeakerId,
-      progressKey: due.progressKey,
     );
   }
 

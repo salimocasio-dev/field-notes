@@ -444,7 +444,290 @@ TestPack _buildA1KidPack({
   );
 }
 
+TestPack _buildWordKeyPack({List<TownDialogueRule> rules = const []}) {
+  TownRoomLayout room(String building, String item) => TownRoomLayout(
+    id: '${building}_room',
+    buildingId: building,
+    level: CefrLevel.a1,
+    sizeW: 200,
+    sizeH: 200,
+    touchAreas: [
+      TownTouchArea(id: 'prop', itemId: item, x: 0, y: 0, w: 20, h: 20),
+    ],
+  );
+
+  return TestPack(
+    language: Language.spanish,
+    layout: esPack().layout,
+    dialogueRules: rules,
+    items: {
+      'item_bed': tItem(
+        'item_bed',
+        lemma: 'cama',
+        area: NeedArea.tired,
+        core: true,
+      ),
+      'item_table': tItem('item_table', lemma: 'mesa'),
+      'item_chair': tItem('item_chair', lemma: 'silla'),
+      'item_park_bench': tItem('item_park_bench', lemma: 'banco'),
+      'item_bank': tItem('item_bank', lemma: 'banco'),
+    },
+    rooms: {
+      'home_room': room('home', 'item_bed'),
+      'colmado_room': room('colmado', 'item_park_bench'),
+    },
+  );
+}
+
 void main() {
+  group('Canonical word progress', () {
+    late TestPack pack;
+    late TestClock clock;
+    late PalabrasStore progress;
+    late TownWorldEngine engine;
+
+    TownWorldEngine makeEngine(ProgressStore store) {
+      final engine = TownWorldEngine(
+        pack: pack,
+        progress: store,
+        clock: clock,
+        rng: Mulberry32(1),
+      );
+      addTearDown(engine.dispose);
+      return engine;
+    }
+
+    setUp(() {
+      pack = _buildWordKeyPack();
+      clock = TestClock();
+      progress = PalabrasStore(_MemKv(), clock);
+      engine = makeEngine(progress);
+    });
+
+    void expectOnlyCama() {
+      expect(progress.words.map((word) => word.w), ['cama']);
+      expect(progress.word('item_bed'), isNull);
+    }
+
+    test('an A1 intro and ear recheck save cama through a full Town day', () {
+      final intro = engine.startA1ExtraIntroPrompt();
+      expect(intro?.dueWordId, 'item_bed');
+      final introPick = engine.dispatch(const SubmitListeningPick('item_bed'));
+      expect(
+        introPick,
+        const TownListeningOutcomeEvent(
+          targetWordId: 'item_bed',
+          pickedItemId: 'item_bed',
+          correct: true,
+        ),
+      );
+      expectOnlyCama();
+      expect(progress.isMet('cama'), isTrue);
+      expect(progress.needsSessionRecheck('cama'), isTrue);
+      expect(progress.word('cama')!.ear.n, 0);
+
+      final recheck = engine.startA1SessionRecheckPrompt();
+      expect(recheck?.dueWordId, 'item_bed');
+      final recheckPick = engine.dispatch(
+        const SubmitListeningPick('item_bed'),
+      );
+      expect((recheckPick as TownListeningOutcomeEvent).correct, isTrue);
+      expectOnlyCama();
+      expect(progress.needsSessionRecheck('cama'), isFalse);
+      expect(progress.word('cama')!.ear.bien, 1);
+      expect(progress.word('cama')!.mouth.n, 0);
+
+      engine.dispatch(const CompleteStop(countsAsNeed: false));
+      engine.dispatch(const TravelTo('colmado'));
+      final benchIntro = engine.startA1ExtraIntroPrompt();
+      expect(benchIntro?.dueWordId, 'item_park_bench');
+      final benchPick = engine.dispatch(
+        const SubmitListeningPick('item_park_bench'),
+      );
+      expect((benchPick as TownListeningOutcomeEvent).correct, isTrue);
+      engine.dispatch(const CompleteStop(countsAsNeed: false));
+      engine.dispatch(const TravelTo('home'));
+      engine.recordWordMet('item_table');
+      engine.dispatch(const CompleteStop(countsAsNeed: false));
+      engine.dispatch(const CompleteStop(countsAsNeed: false));
+      expect(engine.state.timeBlock, TownTimeBlock.night);
+      expect(engine.dispatch(const SleepAtHome()), isA<TownDayAdvancedEvent>());
+      expect(engine.state.townDay, 2);
+      expect(engine.state.timeBlock, TownTimeBlock.morning);
+      final saved = (progress.raw['palabras'] as Map).keys.toSet();
+      expect(saved, {'cama', 'banco', 'mesa'});
+      expect(saved.intersection(pack.items.keys.toSet()), isEmpty);
+    });
+
+    test('legacy ProgressStore intro answers also grade cama', () {
+      final legacy = _LevelStore(clock);
+      final legacyEngine = makeEngine(legacy);
+      expect(legacyEngine.startA1ExtraIntroPrompt()?.dueWordId, 'item_bed');
+      final pick = legacyEngine.dispatch(const SubmitListeningPick('item_bed'));
+      expect((pick as TownListeningOutcomeEvent).correct, isTrue);
+      expect(legacy.words.map((word) => word.w), ['cama']);
+      expect(legacy.word('item_bed'), isNull);
+      expect(legacy.word('cama')!.ear.bien, 1);
+      expect(isA1ItemMet(legacy, pack.items['item_bed']!), isTrue);
+    });
+
+    test('Town mouth grade shares the Classic cama record and preserves its ear grade', () {
+      progress.answer('cama', Skill.ear, ok: true);
+      final before = progress.word('cama')!.ear.toJson();
+
+      final prompt = engine.startSpeakingChallenge(targetWordId: 'item_bed');
+      expect(prompt.dueWordId, 'item_bed');
+      final outcome = say(engine, ['cama']);
+      expect(outcome.kind, TownSpeechOutcomeKind.accepted);
+      expect(outcome.targetWordId, 'item_bed');
+      expectOnlyCama();
+      expect(progress.word('cama')!.mouth.bien, 1);
+      expect(progress.word('cama')!.ear.toJson(), before);
+    });
+
+    test(
+      'confirming a wrong item grades only the intended cama mouth skill',
+      () {
+        engine.startSpeakingChallenge(
+          targetWordId: 'item_bed',
+          sceneItemIds: ['item_bed', 'item_table'],
+        );
+        final wrong = say(engine, ['mesa']);
+        expect(wrong.kind, TownSpeechOutcomeKind.wrongValidItem);
+        expect(wrong.matchedItemId, 'item_table');
+        expect(progress.words, isEmpty);
+        final outcome = engine.dispatch(
+          const SubmitListeningPick(kWrongItemConfirmOptionId),
+        ) as TownSpeechOutcomeEvent;
+        expect(outcome.kind, TownSpeechOutcomeKind.missed);
+        expect(outcome.targetWordId, 'item_bed');
+        expect(outcome.matchedItemId, 'item_table');
+        expectOnlyCama();
+        expect(progress.word('cama')!.mouth.n, 1);
+        expect(progress.word('cama')!.mouth.bien, 0);
+        expect(progress.word('cama')!.ear.n, 0);
+        expect(progress.word('mesa'), isNull);
+      },
+    );
+
+    for (final remembered in [true, false]) {
+      test('${remembered ? 'remembered' : 'missed'} plan grades cama ear', () {
+        progress.answer('cama', Skill.ear, ok: false, intro: true);
+        clock.advanceDays(1);
+        expect(progress.due(Skill.ear, at: clock.nowMs()), ['cama']);
+        final before = progress.word('cama')!.ear.n;
+
+        final scheduled = engine.dispatch(
+          const SchedulePlan(
+            wordId: 'item_bed',
+            buildingId: 'colmado',
+            kind: TownPlanKind.laterToday,
+          ),
+        ) as TownPlanScheduledEvent;
+        expect(scheduled.plan.wordId, 'item_bed');
+        engine.dispatch(const CompleteStop(countsAsNeed: false));
+        if (remembered) {
+          engine.dispatch(const TravelTo('colmado'));
+        } else {
+          engine.dispatch(const CompleteStop(countsAsNeed: false));
+        }
+        final resolved = engine.lastResolvedPlans.single;
+        expect(resolved.plan.wordId, 'item_bed');
+        expect(resolved.remembered, remembered);
+        expect(resolved.gradedOnRealClock, isTrue);
+        expectOnlyCama();
+        expect(progress.word('cama')!.ear.n, before + 1);
+        expect(progress.word('cama')!.ear.bien, remembered ? 1 : 0);
+        expect(progress.word('cama')!.mouth.n, 0);
+        expect(engine.exportSave().worldFlags['world.gradedPlanWordsToday'], [
+          'cama',
+        ]);
+      });
+    }
+
+    test('banco due review prefers the room item, then the lowest ID', () {
+      // Both the pack order and the preferred room item put the bench first.
+      expect(
+        pack.items.keys.where((id) => pack.items[id]!.progressKey == 'banco'),
+        ['item_park_bench', 'item_bank'],
+      );
+      progress.answer('banco', Skill.ear, ok: false, intro: true);
+      clock.advanceMs(15 * 60000);
+      final fallback = engine.startA1DuePrompt(includeSessionRecheck: false);
+      expect(fallback?.dueWordId, 'item_bank');
+
+      engine.dispatch(const TravelTo('colmado'));
+      final local = engine.startA1DuePrompt(includeSessionRecheck: false);
+      expect(local?.dueWordId, 'item_park_bench');
+      final pick = engine.dispatch(
+        const SubmitListeningPick('item_park_bench'),
+      );
+      expect((pick as TownListeningOutcomeEvent).correct, isTrue);
+      expect(progress.words.map((word) => word.w), ['banco']);
+      expect(progress.word('banco')!.ear.bien, 1);
+    });
+
+    test('dialogue counts shared saved words once and ignores stale IDs', () {
+      pack = _buildWordKeyPack(
+        rules: [
+          tRule(
+            'bench_line',
+            'Preferred line about {item}.',
+            criteria: const {
+              'event': 'prompt',
+              'itemId': 'item_park_bench',
+              'lineWordIds': ['item_bank', 'item_bed'],
+            },
+            dueWordSlot: 'item',
+          ),
+          tRule(
+            'fallback',
+            'Short line about {item}.',
+            criteria: const {'event': 'prompt'},
+            dueWordSlot: 'item',
+          ),
+        ],
+      );
+      engine = makeEngine(progress);
+      progress.answer('banco', Skill.ear, ok: false, intro: true);
+      progress.answer('item_bed', Skill.ear, ok: false, intro: true);
+      clock.advanceMs(15 * 60000);
+
+      void startBench() {
+        engine.startListeningChallenge(
+          targetWordId: 'item_park_bench',
+          lineWordIds: const ['item_bank'],
+        );
+      }
+
+      startBench();
+      expect(
+        (engine.dispatch(const RepeatPrompt()) as TownDialogueEvent).ruleId,
+        'bench_line',
+      );
+      progress.answer('cama', Skill.ear, ok: false, intro: true);
+      clock.advanceMs(15 * 60000);
+      startBench();
+      expect(
+        (engine.dispatch(const RepeatPrompt()) as TownDialogueEvent).ruleId,
+        'fallback',
+      );
+    });
+
+    test(
+      'public recordWordMet resolves item IDs and leaves raw words as supplied',
+      () {
+        engine.recordWordMet('item_bed');
+        expectOnlyCama();
+        expect(progress.isMet('cama'), isTrue);
+        expect(itemWordKeys(pack.items['item_bed']!), ['cama']);
+        engine.recordWordMet('Raw word');
+        expect(progress.isMet('Raw word'), isTrue);
+        expect(progress.words.map((word) => word.w), ['cama', 'Raw word']);
+      },
+    );
+  });
+
   group('1. Life stage, persistence, A1 Kid -> A2 Adult move-out', () {
     test('starts at family_house in a1_kid, locks adult home at A1, persists flags, and moves out to home at A2', () {
       final pack = _buildA1KidPack();
@@ -632,7 +915,7 @@ void main() {
 
       // Passive heard on all a1_1 items does NOT unlock a1_2 or diner.
       for (final id in ['puerta', 'mesa', 'silla', 'agua']) {
-        progress.heard(id);
+        progress.heard(pack.items[id]!.progressKey);
       }
       engine.syncClock();
       expect(engine.unlockedA1Stages, {'a1_1'});
@@ -1263,7 +1546,7 @@ void main() {
       final clock = TestClock();
       final progress = TestProgress(clock);
 
-      progress.markMet('hola_s1');
+      progress.markMet('hola');
       final recheck = nextA1SessionRecheckItem(
         pack: pack,
         progress: progress,
@@ -1271,9 +1554,9 @@ void main() {
         currentRoomId: 'home_room',
       );
       expect(recheck?.item.id, 'hola_s1');
-      expect(recheck?.progressKey, 'hola_s1');
+      expect(recheck?.progressKey, 'hola');
 
-      dueWord(progress, clock, 'hola_s1', skill: Skill.ear);
+      dueWord(progress, clock, 'hola', skill: Skill.ear);
       final due = nextA1DueReview(
         pack: pack,
         progress: progress,
@@ -1283,7 +1566,7 @@ void main() {
       );
       expect(due?.item.id, 'hola_s1');
       expect(due?.skill, Skill.ear);
-      expect(due?.progressKey, 'hola_s1');
+      expect(due?.progressKey, 'hola');
     });
 
     test('A2+ learner reviewing A1 item with A1 stage situationId is unlocked and returned by A1 selectors', () {
@@ -1355,7 +1638,7 @@ void main() {
         isTrue,
       );
 
-      progress.markMet('puerta_stage');
+      progress.markMet('puerta');
       final recheck = nextA1SessionRecheckItem(
         pack: pack,
         progress: progress,
@@ -1363,9 +1646,9 @@ void main() {
         currentRoomId: 'home_room',
       );
       expect(recheck?.item.id, 'puerta_stage');
-      expect(recheck?.progressKey, 'puerta_stage');
+      expect(recheck?.progressKey, 'puerta');
 
-      dueWord(progress, clock, 'puerta_stage', skill: Skill.ear);
+      dueWord(progress, clock, 'puerta', skill: Skill.ear);
       final due = nextA1DueReview(
         pack: pack,
         progress: progress,
@@ -1375,7 +1658,7 @@ void main() {
       );
       expect(due?.item.id, 'puerta_stage');
       expect(due?.skill, Skill.ear);
-      expect(due?.progressKey, 'puerta_stage');
+      expect(due?.progressKey, 'puerta');
     });
 
     test('extra-intro listening marks item met and preserves needsSessionRecheck until recheck is answered', () {
@@ -1385,6 +1668,7 @@ void main() {
       final intro = engine.startA1ExtraIntroPrompt();
       expect(intro, isNotNull);
       final targetId = intro!.dueWordId!;
+      final targetKey = pack.items[targetId]!.progressKey;
       final distractorId = intro.options
           .firstWhere((o) => o.itemId != targetId)
           .itemId!;
@@ -1396,7 +1680,7 @@ void main() {
       expect(wrongPick, isA<TownListeningOutcomeEvent>());
       expect((wrongPick as TownListeningOutcomeEvent).correct, isFalse);
       expectNoProgress(progress);
-      expect(progress.isMet(targetId), isFalse);
+      expect(progress.isMet(targetKey), isFalse);
       expect(engine.state.activePrompt?.dueWordId, targetId);
 
       // Right pick during extra-intro marks met WITHOUT calling answer,
@@ -1410,8 +1694,8 @@ void main() {
           correct: true,
         ),
       );
-      expect(progress.isMet(targetId), isTrue);
-      expect(progress.needsSessionRecheck(targetId), isTrue);
+      expect(progress.isMet(targetKey), isTrue);
+      expect(progress.needsSessionRecheck(targetKey), isTrue);
       expect(progress.answerCalls, isEmpty);
       expect(engine.state.activePrompt, isNull);
 
@@ -1420,15 +1704,15 @@ void main() {
       expect(recheck?.dueWordId, targetId);
       final recheckPick = engine.dispatch(SubmitListeningPick(targetId));
       expect((recheckPick as TownListeningOutcomeEvent).correct, isTrue);
-      expect(progress.needsSessionRecheck(targetId), isFalse);
+      expect(progress.needsSessionRecheck(targetKey), isFalse);
       expect(progress.answerCalls.length, 1);
-      expect(progress.answerCalls.single.word, targetId);
+      expect(progress.answerCalls.single.word, targetKey);
     });
 
-    test('startA1SessionRecheckPrompt and startA1DuePrompt carry item.lemma progressKey into grading when both item.id and item.lemma exist', () {
+    test('A1 prompts grade the saved key and ignore a stale item ID', () {
       final aliasedItem = TownItem(
         id: 'ventana_a1',
-        lemma: 'ventana',
+        lemma: '  Ventana  ',
         kind: ItemKind.word,
         level: CefrLevel.a1,
         area: NeedArea.tired,
@@ -1439,13 +1723,19 @@ void main() {
       final pack = _buildA1KidPack(extraItems: {'ventana_a1': aliasedItem});
       final (:clock, :progress, :engine) = mkEnv(pack: pack);
 
-      // Both item.id and item.lemma records exist; item.id is already answered
-      // and not recheck/due, while ONLY item.lemma needs recheck.
-      progress.markMet('ventana_a1');
-      progress.answer('ventana_a1', Skill.ear, ok: true);
-      progress.markMet('ventana');
+      // An old ID record must neither unlock a recheck nor become a due prompt.
+      dueWord(progress, clock, 'ventana_a1');
+      final item = pack.items['ventana_a1']!;
+      expect(isItemMet(progress, item), isFalse);
+      expect(isA1ItemMet(progress, item), isFalse);
+      expect(
+        isWordDueInProgress(progress, pack, item.id, atMs: clock.nowMs()),
+        isFalse,
+      );
+      expect(engine.startA1SessionRecheckPrompt(), isNull);
+      expect(engine.startA1DuePrompt(includeSessionRecheck: false), isNull);
 
-      expect(progress.needsSessionRecheck('ventana_a1'), isFalse);
+      progress.markMet('ventana');
       expect(progress.needsSessionRecheck('ventana'), isTrue);
 
       final recheck = engine.startA1SessionRecheckPrompt();
@@ -1459,10 +1749,13 @@ void main() {
       expect(progress.needsSessionRecheck('ventana'), isFalse);
       expect(progress.answerCalls.single.word, 'ventana');
 
-      // Now make ONLY item.lemma ('ventana') due for ear while item.id is not due.
+      // Both records are due, but the prompt may grade only the saved key.
       progress.answer('ventana', Skill.ear, ok: false, intro: true);
       clock.advanceMs(15 * 60000);
-      expect(progress.due(Skill.ear, at: clock.nowMs()), ['ventana']);
+      expect(
+        progress.due(Skill.ear, at: clock.nowMs()),
+        unorderedEquals(['ventana', 'ventana_a1']),
+      );
 
       final duePrompt = engine.startA1DuePrompt(includeSessionRecheck: false);
       expect(duePrompt?.dueWordId, 'ventana_a1');
@@ -1471,10 +1764,7 @@ void main() {
       final duePick = engine.dispatch(const SubmitListeningPick('ventana_a1'));
       expect((duePick as TownListeningOutcomeEvent).correct, isTrue);
       expect(progress.answerCalls.single.word, 'ventana');
-      expect(
-        progress.due(Skill.ear, at: clock.nowMs()),
-        isNot(contains('ventana')),
-      );
+      expect(progress.due(Skill.ear, at: clock.nowMs()), ['ventana_a1']);
     });
 
     test('legacy save standing in adult home without lifeStage/movedOut migrates to a2_adult without stranding', () {
