@@ -152,7 +152,9 @@ int _replay(
   );
   final clock = SettableClock(((steps.first['now']) as num).toInt());
   // The recordings are palabras.js, which sends a missed intro word to the next morning,
-  // leaves db.nivel absent until presume() is called, and uses the legacy local-time scheduler.
+  // leaves db.nivel absent until presume() is called, and parks a skill after three misses.
+  // Salim's Dec 9 ruling (#1290) keeps the 10-minute retry in the app. Replay retains the
+  // seven-day park and the other legacy local-time scheduler rules for fixture parity.
   final store = PalabrasStore(
     kv,
     clock,

@@ -91,7 +91,8 @@ final class RoomCompanionSync {
     if (session.companionIdleWaveActive) return TownNpcPose.waving;
     if (session.roomHost != null) {
       return switch (bridge.companionView?.pose) {
-        'kneeling_point' => TownNpcPose.kneeling,
+        'pointing' => TownNpcPose.pointing,
+        'kneeling_point' => TownNpcPose.kneelingPoint,
         'laughing' => TownNpcPose.waving,
         'scolding_warm' => TownNpcPose.scoldingWarm,
         _ => TownNpcPose.idle,
@@ -129,7 +130,7 @@ final class RoomCompanionSync {
   }
 
   String? get guidedDoorwayId => session.roomHost != null
-      ? null
+      ? session.roomHost!.script.guidedDoorwayId
       : (effectiveActivePrompt == null
             ? host.prompts.guidanceBeat?.targetDoorwayId
             : null);

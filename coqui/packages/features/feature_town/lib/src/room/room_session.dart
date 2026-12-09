@@ -121,6 +121,12 @@ final class RoomSession {
   /// Remaining ticks for the touch-down ring.
   int tapRingTicks = 0;
 
+  /// Touch-area or prop id currently bouncing from a free tap.
+  String? tapBounceTargetId;
+
+  /// Remaining ticks for the free-tap bounce animation.
+  int tapBounceTicks = 0;
+
   /// Target key kept highlighted while walking toward an interactive tap.
   String? tappedTargetHighlightId;
 

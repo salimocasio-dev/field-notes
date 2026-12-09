@@ -384,10 +384,10 @@ void main() {
           reason: 'miss n=$n',
         );
       }
-      // the third miss parks it and clears fallos: still a miss
+      // The legacy third miss parks it and clears fallos.
       final parked = learner(
         withEar(everything, 'bola', (e) {
-          e['n'] = 3;
+          e['n'] = 4;
           e['ultima'] = 1000;
           e['aparcada'] = 1000 + 7 * 86400000;
         }),
@@ -395,6 +395,41 @@ void main() {
       expect(
         planner(parked, wordAssets: dedicatedBola).scoredKind(w),
         GameKind.cual,
+      );
+    });
+
+    test('a third miss still prefers ¿Cuál? and a later correct answer resumes rotation', () {
+      final retryAt = curseNow;
+      final missedAt = retryAt - const Duration(minutes: 10).inMilliseconds;
+
+      // The fake does not run the scheduler. Load the saved Ear state after
+      // one correct answer and three misses, then after a correct retry.
+      final afterMiss = withEar(everything, 'bola', (e) {
+        e['n'] = 4;
+        e['bien'] = 1;
+        e['etapa'] = 2;
+        e['marca'] = 1;
+        e['ultima'] = missedAt;
+        e['due'] = retryAt;
+      });
+      final miss = learner(afterMiss);
+      expect(
+        planner(miss, wordAssets: dedicatedBola).scoredKind(w),
+        GameKind.cual,
+      );
+      expect(planner(miss).scoredKind(w), GameKind.meaning);
+
+      final correct = learner(
+        withEar(afterMiss, 'bola', (e) {
+          e['n'] = 5;
+          e['bien'] = 2;
+          e['ultima'] = retryAt;
+          e['due'] = retryAt + const Duration(days: 1).inMilliseconds;
+        }),
+      );
+      expect(
+        planner(correct, wordAssets: dedicatedBola).scoredKind(w),
+        GameKind.meaning,
       );
     });
 

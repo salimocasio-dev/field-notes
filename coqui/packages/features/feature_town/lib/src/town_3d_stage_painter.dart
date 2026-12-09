@@ -11,6 +11,8 @@ import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_3d_bubbles.dart';
 import 'package:feature_town/src/town_item_icons.dart';
+import 'package:feature_town/src/town_need_icons.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -189,72 +191,21 @@ abstract final class Town3dStagePainter {
     required CreatorSpritePack? angledSpritePack,
     required Map<String, TownPicRect> npcHitRects,
     Map<String, TownDrawnFigure>? npcDrawnOut,
-  }) {
-    final w = scene3d.windowOpening;
-    final script = roomScript;
-    if (w == null || script == null) return null;
-    final winRect = scene3d.windowOpeningScreenRect(bake);
-    if (winRect == null) return null;
-
-    final shutters = w.shuttersFixtureId != null
-        ? script.propStates[w.shuttersFixtureId!]
-        : null;
-    final shuttersOpen = shutters != null
-        ? shutters == 'open'
-        : (w.shuttersFlag == null || !activeFlags.contains(w.shuttersFlag!));
-    if (!shuttersOpen) return null;
-
-    final guests = script.npcs;
-    var guest = w.guestNpcId != null ? guests[w.guestNpcId!] : null;
-    if (guest == null && w.guestNpcId == null) {
-      for (final g in guests.values) {
-        if (g.visible && g.location == 'at_window') {
-          guest = g;
-          break;
-        }
-      }
-    }
-    if (guest == null || !guest.visible || guest.location != 'at_window') {
-      return null;
-    }
-    final guestNpc = pack.npcs[guest.npcId];
-    if (guestNpc == null) return null;
-
-    final frame = (animTick ~/ 5) % 2;
-    final raw = useAngled3d
-        ? TownRoomArt.composeNpcSprite8(
-            spritePack: angledSpritePack,
-            appearance: guestNpc.appearance,
-            frameIndex: frame,
-            direction: CharacterDirection8.fromWorldYaw(
-              characterFacingYaw: math.pi / 2,
-              cameraCornerYaw: corner.yaw,
-            ),
-            pose: TownNpcPose.idle,
-          )
-        : TownRoomArt.composeNpcSprite(
-            spritePack: spritePack,
-            appearance: guestNpc.appearance,
-            frameIndex: frame,
-            direction: CreatorDirection.front,
-            pose: TownNpcPose.idle,
-          );
-    final lit = TownRoomFx.lit(
-      TownRoomFx.cropAndSmoothScale(
-        raw,
-        'win|${guest.npcId}|${corner.name}|$frame',
-        factor: 1.0,
-      ),
-      light,
-    );
-    npcHitRects[guest.npcId] = winRect;
-    npcDrawnOut?[guest.npcId] = (
-      sprite: lit,
-      x: winRect.x + winRect.w * 0.5,
-      y: winRect.y + winRect.h,
-    );
-    return lit;
-  }
+  }) => TownNpcPoses.composeWindowGuest(
+    scene3d: scene3d,
+    bake: bake,
+    pack: pack,
+    roomScript: roomScript,
+    activeFlags: activeFlags,
+    corner: corner,
+    animTick: animTick,
+    light: light,
+    useAngled3d: useAngled3d,
+    spritePack: spritePack,
+    angledSpritePack: angledSpritePack,
+    npcHitRects: npcHitRects,
+    npcDrawnOut: npcDrawnOut,
+  );
 
   /// Renders a full 3D frame: pre-actors, shadows, depth-sorted actors, post-actors,
   /// bubbles, needs, highlights, and copy/scale to [display].
@@ -297,7 +248,10 @@ abstract final class Town3dStagePainter {
     TownPoint? tapRingPicPos,
     bool tapRingIsInteractive = false,
     int tapRingTicks = 0,
+    String? tapBounceTargetId,
+    int tapBounceTicks = 0,
     String? tappedTargetHighlightId,
+    RoomNeedCue? activeNeedCue,
   }) {
     final e = bake.engine;
     final pw = e.W, ph = e.H;
@@ -344,6 +298,30 @@ abstract final class Town3dStagePainter {
       propStates: propStates,
     );
 
+    TownPicRect? rect3d(String key) => TownNpcPoses.rect3d(
+      scene3d,
+      bake,
+      key,
+      npcHitRects: npcHitRects,
+      playerRect: playerRect,
+    );
+
+    if (tapBounceTargetId != null && tapBounceTicks > 0) {
+      final bounceRect = rect3d(tapBounceTargetId);
+      if (bounceRect != null) {
+        TownRoomFx.tapBounce(
+          e,
+          bounceRect.x,
+          bounceRect.y,
+          bounceRect.w,
+          bounceRect.h,
+          tapBounceTicks,
+          6,
+          scale: 3,
+        );
+      }
+    }
+
     if (activeFlags.contains(TownVisualFlags.needLonely)) {
       for (var i = 0; i < e.pix.length; i++) {
         if (e.zb[i] <= -50.0) continue;
@@ -354,14 +332,6 @@ abstract final class Town3dStagePainter {
           ((c >> 16) & 255) * 0.88,
         );
       }
-    }
-
-    TownPicRect? rect3d(String key) {
-      final mapped = scene3d.highlightTargetAliases[key] ?? key;
-      return bake.touchRects[mapped] ??
-          bake.itemRects[mapped] ??
-          bake.doorwayRects[mapped] ??
-          npcHitRects[mapped];
     }
 
     Sprite s3(Sprite s) => TownRoomFx.scaleNearest(s, 3);
@@ -409,7 +379,15 @@ abstract final class Town3dStagePainter {
       );
     }
 
-    if (topNeed != null && needSprites[topNeed] != null) {
+    if (activeNeedCue != null) {
+      TownNeedIcons.paintActiveNeedCue(
+        e,
+        cue: activeNeedCue,
+        targetRect: rect3d(activeNeedCue.targetId),
+        animTick: animTick,
+        scale: 3,
+      );
+    } else if (topNeed != null && needSprites[topNeed] != null) {
       final icon = s3(needSprites[topNeed]!);
       blit(
         icon,

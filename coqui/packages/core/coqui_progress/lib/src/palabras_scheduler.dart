@@ -20,12 +20,33 @@ class PalabrasScheduler {
   static const int maxStage = 4;
   static const double _day = 864e5; // DAY
   static const int _slow = 2000; // SLOW
+  static const int _retryDelay = 10 * 60000;
+  static const int _legacyParkDuration = 7 * 86400000;
 
   final PalabrasWordRecords _records;
   final Clock _clock;
   final StudyCalendar _calendar;
   final bool _palabrasJsIntroMiss;
   final bool _palabrasJsScheduler;
+
+  /// Restores retry dates overwritten by the legacy seven-day park.
+  static void clearLegacyParks(Object? words) {
+    if (words is! Map<String, dynamic>) return;
+    for (final word in words.values) {
+      if (word is! Map<String, dynamic>) continue;
+      for (final skill in Skill.values) {
+        final record = word[skill.name];
+        if (record is! Map<String, dynamic>) continue;
+        final park = record['aparcada'];
+        if (park is! num || !park.isFinite || park <= 0) continue;
+        record['aparcada'] = 0;
+        final retryDue = park - _legacyParkDuration + _retryDelay;
+        if (record['due'] == park && retryDue > 0) {
+          record['due'] = retryDue;
+        }
+      }
+    }
+  }
 
   int _nextMorning(int t) {
     if (_palabrasJsScheduler) {
@@ -199,10 +220,9 @@ class PalabrasScheduler {
       e['due'] = _nextMorning(t);
       e['gap'] = 1;
     }
-    // Coquí, not palabras.js: a missed word comes back sooner than a right one (back later in
-    // this session), unless parked.
+    // Coquí brings a missed intro word back later in the session. Replay can retain a park.
     if (!ok && !_palabrasJsIntroMiss && !(jsNumberAt(e, 'aparcada') > t)) {
-      e['due'] = t + 10 * 60000;
+      e['due'] = t + _retryDelay;
     }
   }
 
@@ -274,11 +294,14 @@ class PalabrasScheduler {
     final gap = prevGap > 0 ? prevGap : 1.0;
     e['gap'] = jsNumberOut(math.max(1.0, gap / 3));
     // back later in this session, and sooner after it
-    e['due'] = t + 10 * 60000;
+    e['due'] = t + _retryDelay;
     if (jsNumberAt(e, 'fallos') >= 3) {
-      // parked for a week; flagged
-      e['aparcada'] = t + (7 * _day).toInt();
-      e['due'] = e['aparcada'];
+      if (_palabrasJsScheduler) {
+        e['aparcada'] = t + _legacyParkDuration;
+        e['due'] = e['aparcada'];
+      } else {
+        e['aparcada'] = 0;
+      }
       e['marca'] = 1;
       e['fallos'] = 0;
       e['etapa'] = jsNumberOut(math.min(jsNumberAt(e, 'etapa'), 2.0));

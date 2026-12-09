@@ -35,7 +35,7 @@ void main() {
 
   group('TownRoomScreen — Free tapping & Tap-to-talk', () {
     testWidgets(
-      'free tapping object dispatches TapObject, plays chime & clip, shows word echo, zero progress tracking',
+      'free tapping object dispatches TapObject, plays soft prop tone, bounces & rings, zero bare-noun voice or progress tracking',
       (tester) async {
         setPhoneViewport(tester);
         final pack = FakeTownPack();
@@ -90,7 +90,7 @@ void main() {
         expect(state.lastReactedTouchAreaId, 'colmado_pan');
         expect(buffersEqual(beforeTapPixels, state.currentPixels), isFalse);
         expect(clips.tones, isNotEmpty);
-        expect(clips.played, contains('clip_pan'));
+        expect(clips.played, isEmpty);
         expect(clips.noises, isEmpty);
         expect(progress.saves, 0);
         expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);

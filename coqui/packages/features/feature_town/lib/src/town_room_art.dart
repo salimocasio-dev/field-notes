@@ -6,6 +6,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 
 /// Picture-space bounding rectangle (`x`, `y`, `w`, `h`).
 typedef TownPicRect = ({double x, double y, double w, double h});
@@ -14,7 +15,15 @@ typedef TownPicRect = ({double x, double y, double w, double h});
 enum TownRoomArchetype { home, shop, plaza }
 
 /// Pose for NPC sprite composition in room scenes.
-enum TownNpcPose { idle, walk, kneeling, waving, scoldingWarm }
+enum TownNpcPose {
+  idle,
+  walk,
+  kneeling,
+  pointing,
+  kneelingPoint,
+  waving,
+  scoldingWarm,
+}
 
 /// Prop visual category for room touch areas and placed home furniture.
 enum TownPropKind {
@@ -538,6 +547,7 @@ abstract final class TownRoomArt {
     CreatorDirection direction = CreatorDirection.front,
     TownNpcPose pose = TownNpcPose.idle,
     bool warmReaction = false,
+    double? pointAngleRad,
   }) {
     final Uint32List basePx;
     if (spritePack != null && spritePack.bodies.isNotEmpty) {
@@ -560,6 +570,17 @@ abstract final class TownRoomArt {
       return applyKneelingPoseToSpriteCopy(basePx, warmReaction: warmReaction);
     }
 
+    if (pose == TownNpcPose.pointing || pose == TownNpcPose.kneelingPoint) {
+      return TownNpcPoses.applyPointingPoseToSpriteCopy(
+        basePx,
+        appearance: appearance,
+        kneeling: pose == TownNpcPose.kneelingPoint,
+        pointAngleRad: pointAngleRad,
+        facingLeft: direction == CreatorDirection.left,
+        warmReaction: warmReaction,
+      );
+    }
+
     if (pose == TownNpcPose.scoldingWarm) {
       return applyScoldingWarmPoseToSpriteCopy(
         basePx,
@@ -568,9 +589,7 @@ abstract final class TownRoomArt {
     }
 
     if (pose == TownNpcPose.waving || warmReaction) {
-      final copy = Uint32List.fromList(basePx);
-      _paintWarmSparkleAccent(copy, 48, 64);
-      return Sprite(48, 64, copy);
+      return composeWarmAccentCopy(basePx);
     }
 
     return Sprite(48, 64, basePx);
@@ -611,6 +630,7 @@ abstract final class TownRoomArt {
     CharacterDirection8 direction = CharacterDirection8.front,
     TownNpcPose pose = TownNpcPose.idle,
     bool warmReaction = false,
+    double? pointAngleRad,
   }) {
     final w = spritePack?.cellWidth ?? 48;
     final h = spritePack?.cellHeight ?? 64;
@@ -640,6 +660,22 @@ abstract final class TownRoomArt {
       );
     }
 
+    if (pose == TownNpcPose.pointing || pose == TownNpcPose.kneelingPoint) {
+      return TownNpcPoses.applyPointingPoseToSpriteCopy(
+        basePx,
+        appearance: appearance,
+        w: w,
+        h: h,
+        kneeling: pose == TownNpcPose.kneelingPoint,
+        pointAngleRad: pointAngleRad,
+        facingLeft:
+            direction == CharacterDirection8.left ||
+            direction == CharacterDirection8.frontLeft ||
+            direction == CharacterDirection8.backLeft,
+        warmReaction: warmReaction,
+      );
+    }
+
     if (pose == TownNpcPose.scoldingWarm) {
       return applyScoldingWarmPoseToSpriteCopy(
         basePx,
@@ -650,12 +686,17 @@ abstract final class TownRoomArt {
     }
 
     if (pose == TownNpcPose.waving || warmReaction) {
-      final copy = Uint32List.fromList(basePx);
-      _paintWarmSparkleAccent(copy, w, h);
-      return Sprite(w, h, copy);
+      return composeWarmAccentCopy(basePx, w: w, h: h);
     }
 
     return Sprite(w, h, basePx);
+  }
+
+  /// Returns a copy of [px] with the warm sparkle accent painted on top.
+  static Sprite composeWarmAccentCopy(Uint32List px, {int w = 48, int h = 64}) {
+    final copy = Uint32List.fromList(px);
+    _paintWarmSparkleAccent(copy, w, h);
+    return Sprite(w, h, copy);
   }
 
   static ({int minX, int maxX, int minY, int maxY})? _opaqueBounds(

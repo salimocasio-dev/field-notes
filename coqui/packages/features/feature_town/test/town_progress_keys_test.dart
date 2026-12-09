@@ -244,7 +244,7 @@ void main() {
     );
 
     testWidgets(
-      'RoomVoiceLines / RoomAudioChannel provesWordIds writes casa for item_house and ignores unknown ids',
+      'RoomAudioChannel and QuestCard no longer auto-mark words; RoomScriptHost.taught writes casa for item_house and ignores unknown ids',
       (tester) async {
         _setPhoneView(tester);
         final progress = FakeProgressStore();
@@ -274,49 +274,10 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        await state.audio.say([
-          const RoomBeat(
-            text: 'casa',
-            provesWordIds: ['item_house', 'item_not_in_pack'],
-          ),
-        ]);
+        await state.audio.say([const RoomBeat(text: 'casa')]);
         await tester.pump();
+        expect(progress.word('casa'), isNull);
 
-        expect(progress.word('casa'), isNotNull);
-        expect(progress.word('item_house'), isNull);
-        expect(progress.word('item_not_in_pack'), isNull);
-      },
-    );
-
-    testWidgets(
-      'QuestCard provesWordIds through RoomScriptBridge/RoomScriptHost writes canonical progressKey and ignores unknown ids',
-      (tester) async {
-        _setPhoneView(tester);
-        final progress = FakeProgressStore();
-        final engine = FakeTownEngine(
-          initialState: _a1Snapshot(roomId: 'family_house_front'),
-        );
-
-        await tester.pumpWidget(
-          _phoneHarness(
-            screen: TownRoomScreen(
-              services: makeRoomServices(
-                engine: engine,
-                pack: esPack,
-                progress: progress,
-                reduceMotion: true,
-              ),
-              spritePack: creators,
-              worldSprites: world,
-              lifeStage: TownSaveStore.lifeStageKid,
-            ),
-          ),
-        );
-        await tester.pump();
-
-        final state = tester.state<TownRoomScreenState>(
-          find.byType(TownRoomScreen),
-        );
         final script = _ProbeQuestScript(const [
           QuestCard(
             id: 'q_test',
@@ -324,7 +285,6 @@ void main() {
             isDone: false,
             stepsDone: 0,
             stepsTotal: 1,
-            provesWordIds: ['item_house', 'item_not_in_pack'],
           ),
         ]);
         final host = state.parts.bridge.createRoomHost(script, esPack);
@@ -332,6 +292,10 @@ void main() {
 
         host.tapProp('any_prop');
         await tester.pump();
+        expect(progress.word('casa'), isNull);
+
+        host.taught('item_house');
+        host.taught('item_not_in_pack');
 
         expect(progress.word('casa'), isNotNull);
         expect(progress.word('item_house'), isNull);

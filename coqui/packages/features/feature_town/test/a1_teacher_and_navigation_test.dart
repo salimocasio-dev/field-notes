@@ -421,9 +421,16 @@ void main() {
           ),
           isTrue,
         );
+        final lockedStageItem = esPack.items.values.firstWhere(
+          (i) =>
+              i.level == CefrLevel.a1 &&
+              i.tags.contains('stage:a1_4') &&
+              i.id != 'item_water' &&
+              i.id != 'item_juice',
+        );
         expect(
           TownA1Layer.isItemUnlockedForLevel(
-            item: esPack.items['item_water']!,
+            item: lockedStageItem,
             snapshot: snapshot,
             pack: esPack,
             progress: progress,

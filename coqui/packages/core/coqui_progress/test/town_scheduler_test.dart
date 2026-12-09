@@ -453,8 +453,8 @@ void main() {
       },
     );
 
-    test('parked word whose park expires later today stays untouched on early same-day right answer', () {
-      final parkUntil = _t0 + _tenMinMs;
+    test('a loaded park returns to its short retry and accepts a same-day right answer', () {
+      final parkUntil = _t0 + 7 * _dayMs;
       final stored = jsonEncode({
         'palabras': {
           'freno': {
@@ -496,15 +496,24 @@ void main() {
         stored: stored,
         key: PalabrasStore.storageKey,
       );
-      final clock = SettableClock(_t0 + 2 * 60000);
+      final clock = SettableClock(_t0 + _tenMinMs - 1);
       final s = _store(kv: kv, clock: clock);
-      final writesBefore = kv.writes;
+      expect(kv.writes, 0);
+      expect(kv.read(PalabrasStore.storageKey), stored);
+      expect(s.word('freno')!.ear.due, _t0 + _tenMinMs);
+      expect(s.word('freno')!.ear.aparcada, 0);
+      expect(s.word('freno')!.ear.marca, 1);
+      expect(s.due(Skill.ear), isEmpty);
+      clock.now++;
+      expect(s.due(Skill.ear), ['freno']);
 
       final res = s.answer('freno', Skill.ear, ok: true, ms: 400, intro: false);
-      expect(kv.writes, writesBefore);
-      expect(res.due, parkUntil);
-      expect(res.aparcada, parkUntil);
-      expect(res.n, 1);
+      expect(kv.writes, 1);
+      expect(res.due, clock.now + _dayMs);
+      expect(res.aparcada, 0);
+      expect(res.marca, 1);
+      expect(res.n, 2);
+      expect(res.bien, 1);
     });
 
     test('explicit utcOffset (-5h) scopes dueLaterToday to local calendar day across UTC midnight', () {
@@ -583,7 +592,65 @@ void main() {
     });
   });
 
-  group('same-day and early misses & parking', () {
+  test('import clears legacy parks while preserving partial records and independent due dates', () {
+    final oldPark = _t0 + 7 * _dayMs;
+    final recovery = {'etapa': 2, 'due': oldPark, 'aparcada': oldPark};
+    final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+    final s = _store(kv: kv);
+
+    s.import(
+      jsonEncode({
+        'palabras': {
+          'casa': {
+            'w': 'casa',
+            'ear': {...recovery, 'marca': 1, 'extraSkillField': 'keep'},
+            'mouth': {...recovery},
+            'read': {...recovery, 'due': _t0 + _dayMs},
+            'extraWordField': true,
+          },
+          'agua': {
+            'w': 'agua',
+            'ear': {'due': 5, 'aparcada': 5},
+            'mouth': {'aparcada': oldPark},
+          },
+          'pan': {
+            'w': 'pan',
+            'ear': {'aparcada': 'invalid'},
+            'read': false,
+          },
+        },
+      }),
+    );
+
+    final casa = _rawWord(s, 'casa');
+    expect(casa, {
+      'w': 'casa',
+      'ear': {
+        'etapa': 2,
+        'due': _t0 + _tenMinMs,
+        'aparcada': 0,
+        'marca': 1,
+        'extraSkillField': 'keep',
+      },
+      'mouth': {'etapa': 2, 'due': _t0 + _tenMinMs, 'aparcada': 0},
+      'read': {'etapa': 2, 'due': _t0 + _dayMs, 'aparcada': 0},
+      'extraWordField': true,
+    });
+    expect(_rawWord(s, 'agua'), {
+      'w': 'agua',
+      'ear': {'due': 5, 'aparcada': 0},
+      'mouth': {'aparcada': 0},
+    });
+    expect(_rawWord(s, 'pan'), {
+      'w': 'pan',
+      'ear': {'aparcada': 'invalid'},
+      'read': false,
+    });
+    expect(kv.writes, 1);
+    expect(kv.read(PalabrasStore.storageKey), s.export());
+  });
+
+  group('same-day and early misses', () {
     test(
       'early miss and same-day miss apply full gap/3 penalty floored at 1.0',
       () {
@@ -611,49 +678,53 @@ void main() {
         expect(m2.gap, 1.0);
         expect(m2.fallos, 2);
 
-        // Third miss parks for 7 days.
+        // Third miss flags the word and schedules the same 10-minute retry.
         clock.now += _tenMinMs;
-        final parkTime = clock.now;
         final m3 = s.answer('casa', Skill.ear, ok: false);
-        final parkUntil = parkTime + 7 * _dayMs;
-        expect(m3.aparcada, parkUntil);
-        expect(m3.due, parkUntil);
+        final retryDue = clock.now + _tenMinMs;
+        expect(m3.aparcada, 0);
+        expect(m3.due, retryDue);
+        expect(m3.gap, 1.0);
+        expect(m3.paso, 1);
+        expect(m3.seguidas, 0);
         expect(m3.marca, 1);
         expect(m3.fallos, 0);
-        expect(m3.etapa, lessThanOrEqualTo(2));
+        expect(m3.etapa, 2);
         expect(m3.aciertos, isEmpty);
 
-        expect(s.due(Skill.ear, at: parkUntil - 1), isEmpty);
-        expect(s.due(Skill.ear, at: parkUntil), ['casa']);
+        // Town reads this exact-time due list.
+        expect(s.due(Skill.ear, at: retryDue - 1), isEmpty);
+        expect(s.due(Skill.ear, at: retryDue), ['casa']);
       },
     );
   });
 
   group('skill isolation (mouth vs ear vs read)', () {
-    test(
-      'speaking misses including 3-miss park leave ear and read untouched',
-      () {
-        final clock = SettableClock(_t0);
-        final s = _store(clock: clock);
-        s.answer('casa', Skill.ear, ok: true, ms: 400);
-        clock.now = _t0 + 3 * _dayMs;
-        s.answer('casa', Skill.read, ok: true, ms: 400);
+    test('three speaking misses leave ear and read untouched', () {
+      final clock = SettableClock(_t0);
+      final s = _store(clock: clock);
+      s.answer('casa', Skill.ear, ok: true, ms: 400);
+      s.answer('casa', Skill.mouth, ok: true, ms: 400);
+      clock.now = _t0 + 3 * _dayMs;
+      s.answer('casa', Skill.read, ok: true, ms: 400);
 
-        final earBefore = jsonEncode(s.word('casa')!.ear.toJson());
-        final readBefore = jsonEncode(s.word('casa')!.read!.toJson());
+      final earBefore = jsonEncode(s.word('casa')!.ear.toJson());
+      final readBefore = jsonEncode(s.word('casa')!.read!.toJson());
 
-        for (var i = 0; i < 3; i++) {
-          clock.now += _tenMinMs;
-          s.answer('casa', Skill.mouth, ok: false);
-        }
+      for (var i = 0; i < 3; i++) {
+        clock.now += _tenMinMs;
+        s.answer('casa', Skill.mouth, ok: false);
+      }
 
-        final after = s.word('casa')!;
-        expect(after.mouth.aparcada, clock.now + 7 * _dayMs);
-        expect(after.mouth.marca, 1);
-        expect(jsonEncode(after.ear.toJson()), earBefore);
-        expect(jsonEncode(after.read!.toJson()), readBefore);
-      },
-    );
+      final after = s.word('casa')!;
+      expect(after.mouth.aparcada, 0);
+      expect(after.mouth.due, clock.now + _tenMinMs);
+      expect(after.mouth.marca, 1);
+      expect(s.due(Skill.mouth, at: clock.now + _tenMinMs - 1), isEmpty);
+      expect(s.due(Skill.mouth, at: clock.now + _tenMinMs), ['casa']);
+      expect(jsonEncode(after.ear.toJson()), earBefore);
+      expect(jsonEncode(after.read!.toJson()), readBefore);
+    });
   });
 
   group('lazy Skill.read support', () {

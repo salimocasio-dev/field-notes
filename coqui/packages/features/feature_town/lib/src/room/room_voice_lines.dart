@@ -7,7 +7,6 @@ import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
-import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_audio_preload.dart';
 
@@ -33,19 +32,6 @@ final class RoomVoiceLines {
       clips: host.services.clips,
       phoneVoice: host.services.phoneVoice,
       unrecordedClipIds: _prompts.unrecordedClipIds,
-      onWordsProven: (ids) {
-        final pack = host.services.townPack;
-        if (pack == null) return;
-        for (final id in ids) {
-          if (id.isNotEmpty) {
-            TownA1Layer.recordWordMetInProgress(
-              host.services.progress,
-              pack,
-              id,
-            );
-          }
-        }
-      },
       onBeatStart: (beat, clipId, usingFallback) {
         if (!host.mounted) return;
         host.update(() {
@@ -109,7 +95,6 @@ final class RoomVoiceLines {
             text: line.text,
             clipId: line.clipId,
             fallbackText: line.text,
-            provesWordIds: line.provesWordIds,
             onStart: () => _showRoomLine(line),
           ),
       ]),
@@ -125,10 +110,7 @@ final class RoomVoiceLines {
       session.lockedInteractionHint = null;
       session.lastDialogueSpeakerId = line.speakerId;
       session.captionAsksForAction = line.asksForAction;
-      session.captionTargetWordIds = {
-        ...line.provesWordIds,
-        if (line.wordId != null) line.wordId!,
-      };
+      session.captionTargetWordIds = {...line.highlightWordIds};
       final spokenText = line.text;
       if (spokenText != null && spokenText.isNotEmpty) {
         if (line.speakerId == host.activeCompanionId) {

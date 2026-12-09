@@ -19,7 +19,6 @@ void main() {
       clips: clips,
       unrecordedClipIds: unrecorded,
       gap: const Duration(milliseconds: 1),
-      onWordsProven: (ids) => events.add('words:${ids.join(",")}'),
       onBeatStart: (beat, clipId, fallback) =>
           events.add('start:${beat.text}:$clipId:$fallback'),
       onSequenceEnd: () => events.add('end'),
@@ -27,11 +26,6 @@ void main() {
   });
 
   tearDown(() => channel.dispose());
-
-  List<String> wordEvents() => [
-    for (final e in events)
-      if (e.startsWith('words')) e,
-  ];
 
   test('plays a three-beat sequence strictly in order with gaps', () async {
     unawaited(
@@ -118,39 +112,7 @@ void main() {
     expect(clips.played, ['f1']);
   });
 
-  test('words are reported when the beat starts, not before', () async {
-    clips.slowPreload.add('c2');
-    unawaited(
-      channel.say(const [
-        RoomBeat(clipId: 'c1', provesWordIds: ['w1']),
-        RoomBeat(clipId: 'c2', provesWordIds: ['w2']),
-      ]),
-    );
-    await settle();
-    expect(wordEvents(), ['words:w1']);
-    clips.finish('c1');
-    await settle();
-    expect(wordEvents(), ['words:w1']);
-    channel.cancel();
-    clips.releaseAllPreloads();
-    await settle();
-    expect(wordEvents(), ['words:w1']);
-    expect(clips.played, ['c1']);
-  });
-
-  test('a silent beat reports words and ends the sequence', () async {
-    unawaited(
-      channel.say(const [
-        RoomBeat(text: 'hi', provesWordIds: ['w1']),
-      ]),
-    );
-    await settle();
-    expect(events, ['start:hi:null:false', 'words:w1', 'end']);
-    expect(channel.current, isNull);
-    expect(clips.played, isEmpty);
-  });
-
-  test('sayWordGloss keeps the current beat and plays one clip', () async {
+  test('sayWordGloss queues behind active multi-beat dialogue without interrupting it', () async {
     unawaited(
       channel.say(const [
         RoomBeat(text: 'a', clipId: 'c1'),
@@ -161,13 +123,95 @@ void main() {
     unawaited(channel.sayWordGloss('g1'));
     await settle();
     expect(channel.current?.text, 'a');
-    expect(clips.played, ['c1', 'g1']);
+    expect(clips.played, ['c1']);
     expect(clips.active, 1);
+
+    clips.finish('c1');
+    await settle();
+    expect(channel.current?.text, 'b');
+    expect(clips.played, ['c1', 'c2']);
+
+    clips.finish('c2');
+    await settle();
+    expect(channel.current, isNull);
+    expect(clips.played, ['c1', 'c2', 'g1']);
+    expect(clips.active, 1);
+
     clips.finish('g1');
     await settle();
-    expect(clips.played, ['c1', 'g1']);
-    expect(channel.current?.text, 'a');
+    expect(events.last, 'end');
     expect(unrecorded, isEmpty);
+  });
+
+  test('stopWordGloss during post-dialogue gap cancels queued word gloss and fires onSequenceEnd', () async {
+    final gapChannel = RoomAudioChannel(
+      clips: clips,
+      unrecordedClipIds: unrecorded,
+      gap: const Duration(milliseconds: 50),
+      onSequenceEnd: () => events.add('end'),
+    );
+    addTearDown(gapChannel.dispose);
+
+    unawaited(gapChannel.say(const [RoomBeat(text: 'a', clipId: 'c1')]));
+    await settle(2);
+    expect(clips.played, ['c1']);
+
+    var glossDone = false;
+    unawaited(gapChannel.sayWordGloss('g1').then((_) => glossDone = true));
+    await settle(2);
+    expect(glossDone, isFalse);
+
+    clips.finish('c1');
+    await settle(2);
+    expect(clips.played, ['c1']);
+
+    gapChannel.stopWordGloss();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+
+    expect(clips.played, ['c1']);
+    expect(glossDone, isTrue);
+    expect(events.where((e) => e == 'end').length, 1);
+  });
+
+  test('stopWordGloss during active trailing gloss stops clip and fires onSequenceEnd, while cancel suppresses it', () async {
+    // Case 1: stopWordGloss while trailing gloss clip is actively playing.
+    unawaited(channel.say(const [RoomBeat(text: 'a', clipId: 'c1')]));
+    await settle();
+    var glossDone = false;
+    unawaited(channel.sayWordGloss('g1').then((_) => glossDone = true));
+    await settle();
+
+    clips.finish('c1');
+    await settle();
+    expect(clips.played, ['c1', 'g1']);
+    expect(clips.activeIds, ['g1']);
+    expect(events.where((e) => e == 'end'), isEmpty);
+
+    channel.stopWordGloss();
+    await settle();
+    expect(clips.active, 0);
+    expect(glossDone, isTrue);
+    expect(events.where((e) => e == 'end').length, 1);
+
+    // Case 2: cancel while trailing gloss clip is actively playing.
+    events.clear();
+    clips.played.clear();
+    unawaited(channel.say(const [RoomBeat(text: 'b', clipId: 'c2')]));
+    await settle();
+    var canceledGlossDone = false;
+    unawaited(channel.sayWordGloss('g2').then((_) => canceledGlossDone = true));
+    await settle();
+
+    clips.finish('c2');
+    await settle();
+    expect(clips.played, ['c2', 'g2']);
+    expect(clips.activeIds, ['g2']);
+
+    channel.cancel();
+    await settle();
+    expect(clips.active, 0);
+    expect(canceledGlossDone, isTrue);
+    expect(events.contains('end'), isFalse);
   });
 
   test('a one-shot with a failed preload is blacklisted, not played', () async {
@@ -206,19 +250,14 @@ void main() {
       unrecordedClipIds: unrecorded,
       gap: const Duration(milliseconds: 1),
       onBeatStart: (beat, clipId, fallback) => order.add('beat-start'),
-      onWordsProven: (ids) => order.add('words'),
     );
     unawaited(
       ordered.say([
-        RoomBeat(
-          clipId: 'c1',
-          provesWordIds: const ['w1'],
-          onStart: () => order.add('on-start'),
-        ),
+        RoomBeat(clipId: 'c1', onStart: () => order.add('on-start')),
       ]),
     );
     await settle();
-    expect(order, ['on-start', 'beat-start', 'words']);
+    expect(order, ['on-start', 'beat-start']);
     ordered.dispose();
   });
 
@@ -278,16 +317,29 @@ void main() {
     expect(clips.maxActive, 1);
   });
 
-  test('sayWordGloss on an unrecorded or failing clip ends once', () async {
+  test('sayWordGloss on an unrecorded or failing clip fires zero onSequenceEnd events', () async {
     unrecorded.add('u1');
     unawaited(channel.sayWordGloss('u1'));
     await settle();
-    expect(events.where((e) => e == 'end').length, 1);
+    expect(events, isEmpty);
     clips.failing.add('g1');
     unawaited(channel.sayWordGloss('g1'));
     await settle();
-    expect(events.where((e) => e == 'end').length, 2);
+    expect(events, isEmpty);
     expect(clips.played, isEmpty);
+  });
+
+  test('standalone sayWordGloss with no active dialogue plays clip and fires zero onSequenceEnd events', () async {
+    unawaited(channel.sayWordGloss('g1'));
+    await settle();
+    expect(clips.played, ['g1']);
+    expect(clips.activeIds, ['g1']);
+    expect(events, isEmpty);
+
+    clips.finish('g1');
+    await settle();
+    expect(clips.active, 0);
+    expect(events, isEmpty);
   });
 
   test('after dispose every call is a no-op', () async {
