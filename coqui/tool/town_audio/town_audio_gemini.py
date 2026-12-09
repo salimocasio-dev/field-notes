@@ -19,6 +19,7 @@ BATCH_NAME = re.compile(r"batches/[A-Za-z0-9_-]+")
 TRANSIENT = {429, 503}
 GET_TRANSIENT = TRANSIENT | {500, 502, 504}
 BACKOFF = (2, 5)
+RATE_LIMIT_BACKOFF = (5, 15, 30, 60)
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 
@@ -62,16 +63,38 @@ class AmbiguousRequest(RecorderError):
 
 
 class HttpFailure(RecorderError):
-    def __init__(self, status, retry_after):
+    def __init__(self, status, retry_after, detail=""):
         super().__init__(f"Gemini returned HTTP {status}")
         self.status = status
         self.retry_after = retry_after
+        self.detail = detail
+
+
+def rejection_detail(data):
+    try:
+        decoded = json.loads(data)
+    except ValueError:
+        return data.decode("utf-8", errors="replace").strip()
+    error = decoded.get("error", decoded) if isinstance(decoded, dict) else decoded
+    if isinstance(error, dict):
+        return " ".join(str(error[key]) for key in ("message", "details") if error.get(key)).strip()
+    return str(error).strip() if error else ""
+
+
+def retry_after_seconds(header, maximum):
+    header = (header or "").strip()
+    if not re.fullmatch(r"[0-9]+", header):
+        return 0
+    digits = header.lstrip("0")
+    if len(digits) > len(str(maximum)):
+        return maximum
+    return min(int(digits or "0"), maximum)
 
 
 class Throttle:
     """Space all request starts, including retries, across shared workers."""
 
-    def __init__(self, interval=0.25, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, interval=4.0, clock=time.monotonic, sleep=time.sleep):
         self.interval = interval
         self.clock = clock
         self.sleep = sleep
@@ -89,7 +112,7 @@ class Throttle:
 class Gemini:
     def __init__(self, key, throttle=None, sleep=time.sleep):
         self.key = key
-        self.throttle = throttle or Throttle()
+        self.throttle = throttle or Throttle(sleep=sleep)
         self.sleep = sleep
 
     def request(self, method, resource, payload=None):
@@ -100,8 +123,12 @@ class Gemini:
             body = json_bytes(payload) if payload is not None else None
             connection.request(method, f"/v1beta/{resource}", body=body, headers=headers)
             response = connection.getresponse()
-            if response.status != 200:
-                raise HttpFailure(response.status, response.getheader("Retry-After"))
+            voice_creation = method == "POST" and resource == "voices"
+            if response.status != 200 and not (voice_creation and response.status == 201):
+                detail = ""
+                if voice_creation and response.status == 400:
+                    detail = rejection_detail(response.read(8192))
+                raise HttpFailure(response.status, response.getheader("Retry-After"), detail)
             data = response.read(MAX_RESPONSE_BYTES + 1)
             if len(data) > MAX_RESPONSE_BYTES or (
                 response.length is not None and response.length != 0
@@ -117,21 +144,26 @@ class Gemini:
             connection.close()
 
     def with_retries(self, method, resource, payload=None):
-        for attempt in range(len(BACKOFF) + 1):
-            after = None
+        short_delays = iter(BACKOFF)
+        rate_limit_delays = iter(RATE_LIMIT_BACKOFF)
+        transient = GET_TRANSIENT if method == "GET" else TRANSIENT
+        while True:
             try:
                 return self.request(method, resource, payload)
             except AmbiguousRequest:
-                if method != "GET" or attempt == len(BACKOFF):
+                if method != "GET":
+                    raise
+                delay = next(short_delays, None)
+                if delay is None:
                     raise
             except HttpFailure as exc:
-                transient = GET_TRANSIENT if method == "GET" else TRANSIENT
-                if exc.status not in transient or attempt == len(BACKOFF):
+                if exc.status not in transient:
                     raise
-                after = exc.retry_after
-            delay = BACKOFF[attempt]
-            if after and re.fullmatch(r"[0-9]{1,3}", after):
-                delay = max(delay, min(int(after), 30))
+                rate_limited = exc.status == 429
+                delay = next(rate_limit_delays if rate_limited else short_delays, None)
+                if delay is None:
+                    raise
+                delay = max(delay, retry_after_seconds(exc.retry_after, 120 if rate_limited else 30))
             self.sleep(delay)
 
     def generate(self, clip):
@@ -202,9 +234,13 @@ def decode_audio(response):
         chunks = [base64.b64decode(part["data"], validate=True) for part in inline]
     except (KeyError, IndexError, TypeError, AttributeError, ValueError, binascii.Error) as exc:
         raise RecorderError("Gemini returned invalid or missing inline audio") from exc
-    if not all(chunks):
-        raise RecorderError("Gemini returned empty inline audio")
+    return decode_audio_chunks(chunks, mime)
 
+
+def decode_audio_chunks(chunks, mime):
+    if not chunks or not all(chunks):
+        raise RecorderError("Gemini returned empty inline audio")
+    mime = mime.lower().replace(" ", "")
     kind = mime.split(";", 1)[0]
     if kind in {"audio/l16", "audio/pcm"}:
         attributes = dict(re.findall(r";([^;=]+)=([^;]+)", mime))

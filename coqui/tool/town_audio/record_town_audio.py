@@ -2,6 +2,7 @@
 """Record approved Town audio with Gemini 3.8 Flash TTS."""
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -20,7 +21,7 @@ from town_audio_gemini import (
 from town_audio_journal import Journal, other_spend, recording_lock
 from town_audio_plan import (
     CAP, MAX_OUTPUT_TOKENS, PACK_DIALECTS, RecorderError, WAVE1, checked_path, estimate,
-    load_pack, number, read_json,
+    is_stored_voice, load_pack, number, read_json, recorded,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -43,6 +44,10 @@ def parse_args(argv):
     parser.add_argument("--wave", choices=(WAVE1, "all"), default=WAVE1)
     parser.add_argument("--speakers", help="comma-separated manifest speaker IDs")
     parser.add_argument("--voices", type=Path, help="Dart-compatible JSON map of stored cast voices")
+    parser.add_argument(
+        "--voice-override", action="append", default=[], metavar="SPEAKER=VOICE_ID",
+        help="override one or more cast slots with stored Gemini voices (comma-separated or repeated)",
+    )
     parser.add_argument("--limit", type=positive, help="maximum newly requested clips")
     parser.add_argument("--dry-run", action="store_true", help="show the plan without recording")
     parser.add_argument("--batch", action="store_true", help="use the Gemini Batch API")
@@ -52,6 +57,15 @@ def parse_args(argv):
     args.speakers = set() if args.speakers is None else set(args.speakers.split(","))
     if "" in args.speakers:
         parser.error("--speakers needs comma-separated nonempty speaker IDs")
+    overrides = {}
+    for group in args.voice_override:
+        for assignment in group.split(","):
+            speaker, _, voice = assignment.partition("=")
+            if not speaker or not is_stored_voice(voice):
+                parser.error("--voice-override needs speaker=voice_... or voiceSlot=voice_...")
+            if overrides.setdefault(speaker, voice) != voice:
+                parser.error(f"Conflicting --voice-override for {speaker}")
+    args.voice_override = overrides
     return args
 
 
@@ -67,14 +81,35 @@ def select(pack, args, recovered=()):
     return clips, skipped
 
 
+def report_voice_changes(pack, args, clips, out):
+    """Compare the planned cast with the recorded voice on existing MP3s."""
+    scheduled = {clip.id for clip in clips}
+    existing = Counter()
+    retakes = Counter()
+    for clip in pack.matching_clips(args.wave, args.speakers):
+        previous = pack.data["clips"][clip.id].get("recordedVoice")
+        if previous and previous != clip.voice and recorded(clip.path):
+            change = (clip.speaker, previous, clip.voice)
+            existing[change] += 1
+            if clip.id in scheduled:
+                retakes[change] += 1
+    for change, count in sorted(existing.items()):
+        speaker, previous, assigned = change
+        scheduled_count = retakes[change]
+        print(f"  {speaker} recordings with {previous}: {count} existing, "
+              f"{scheduled_count} scheduled for retake with {assigned}, "
+              f"{count - scheduled_count} kept with {previous}.", file=out)
+
+
 def report(root, pack, args, clips, skipped, out):
     route = "batch" if args.batch else "standard"
     seconds = sum((clip.seconds for clip in clips), Decimal(0))
     voices = dict.fromkeys((clip.speaker, clip.voice_id, clip.voice) for clip in clips)
     print(f"{pack.name} {args.wave} ({route}): {len(clips)} pending clips, {skipped} skipped", file=out)
-    print(f"Duration: {seconds:.2f} seconds. Distinct voices: {len(voices)}", file=out)
+    print(f"Duration: {seconds:.2f} seconds. Distinct voices: {len(voices)} (pending clips only)", file=out)
     for speaker, voice_id, voice in voices:
         print(f"  {speaker} ({voice_id}): {voice}", file=out)
+    report_voice_changes(pack, args, clips, out)
     buffer = number(pack.data["costEstimate"]["retakeBufferMultiplier"], "retake buffer")
     for year in (2026, 2027):
         usd = estimate(route, year, clips)
@@ -278,7 +313,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
     root = root.resolve()
     key = ""
     try:
-        pack = load_pack(root, args.pack, args.voices)
+        pack = load_pack(root, args.pack, args.voices, args.voice_override)
         clips, skipped = select(pack, args)
         if args.dry_run:
             report(root, pack, args, clips, skipped, out)
@@ -293,7 +328,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
         town = checked_path(root, "content", "town", directory=True)
         with recording_lock(town):
             # Recheck manifest and outputs after acquiring the shared lock.
-            pack = load_pack(root, args.pack, args.voices)
+            pack = load_pack(root, args.pack, args.voices, args.voice_override)
             clips, _ = select(pack, args)
             if any(not clip.wave1 for clip in clips):
                 raise RecorderError("Recording is approved for Wave 1 A1 clips only")
@@ -308,6 +343,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
             recovered.update(recover_standard(journal, ffmpeg, out))
             clips, skipped = select(pack, args, recovered)
             print(f"{len(clips)} pending clips, {skipped} skipped", file=out)
+            report_voice_changes(pack, args, clips, out)
             route = "batch" if args.batch else "standard"
             retakes = number(pack.data["costEstimate"]["retakeBufferMultiplier"], "retake buffer")
             projected = estimate(route, year_at(now()), clips) * retakes

@@ -1,5 +1,7 @@
 """Manifest validation, cast assignments and pricing for the Town recorder."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from decimal import Decimal
 import json
@@ -13,6 +15,7 @@ CAP = Decimal("1.00")  # Salim's Dec 5, 2026 approval for all of Wave 1.
 MAX_OUTPUT_TOKENS = 1024
 AUDIO_TOKENS_PER_SECOND = 25
 PACK_DIALECTS = {"es": "es-PR", "fr": "fr-FR", "ar": "ar-XA"}
+STORED_VOICE = re.compile(r"voice_[a-z0-9]+")
 
 # Match plan.dart and page 31 section 6.1, in USD per million tokens.
 PRICES = {
@@ -22,12 +25,18 @@ PRICES = {
     ("standard", 2027): (Decimal("1.00"), Decimal("18.00")),
 }
 
-# Page 31 cast personas paired with Gemini's named prebuilt voices.
+# Page 31 cast personas paired with their original Gemini voices. Keep the
+# original prebuilt names here for validation when a default is upgraded.
 # https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices
-VOICES = {
+VOICE_PROFILES = {
     "mama": ("voice_thlgpp3y3u7y", "Warm, patient motherly mezzo with steady encouragement."),
     "papa": ("Algieba", "Grounded baritone with calm, practical warmth."),
-    "abuela": ("Gacrux", "Comforting elder alto with gentle melodic phrasing."),
+    "abuela": (
+        "Gacrux",
+        "Warm, doting 70-year-old elderly grandmother with a noticeably deeper, softly "
+        "weathered raspy contralto, unhurried melodic phrasing, clearly older and lower-pitched "
+        "than a 30s mother.",
+    ),
     "abuelo": ("Algenib", "Slightly gravelly elder bass-baritone with warm storyteller cadence."),
     "hermana": ("Leda", "Bright youthful soprano, lively and clearly articulated."),
     "duena": ("Kore", "Brisk, practical neighborly alto with warmth beneath her directness."),
@@ -53,6 +62,7 @@ VOICES = {
     "baqqal": ("Enceladus", "Warm, patient Arabic merchant with distinct noun and number endings."),
     "jara": ("voice_8sux89qs7ga5", "Calm Arabic neighbor, with clear vowel lengths and unhurried diction."),
 }
+VOICES = {**VOICE_PROFILES}
 PACK_SPEAKERS = {
     "fr": {"epicier", "voisine"},
     "ar": {"baqqal", "jara"},
@@ -84,6 +94,14 @@ PROOF_ACCENTS = {
 
 class RecorderError(Exception):
     """An actionable recording or manifest error."""
+
+
+def is_stored_voice(voice):
+    return isinstance(voice, str) and STORED_VOICE.fullmatch(voice) is not None
+
+
+def cast_conflict(slot):
+    return RecorderError(f"Cast assignment conflicts with the recorded voice for {slot}")
 
 
 def json_bytes(value):
@@ -165,11 +183,14 @@ class Pack:
     def wave1(self):
         return self.data["costEstimate"].get("waves", {}).get(WAVE1)
 
-    def selection(self, wave, speakers, limit, resume, recovered=()):
-        eligible = [
+    def matching_clips(self, wave, speakers):
+        return [
             clip for clip in self.clips.values()
             if (wave == "all" or clip.wave1) and (not speakers or clip.speaker in speakers)
         ]
+
+    def selection(self, wave, speakers, limit, resume, recovered=()):
+        eligible = self.matching_clips(wave, speakers)
         pending = [
             clip for clip in eligible
             if clip.id not in recovered and (not resume or not recorded(clip.path))
@@ -203,20 +224,36 @@ def clip_path(directory, dialect, value):
     return checked_path(directory, *parts)
 
 
-def stored_assignments(directory, dialect, manifest_clips, voices_file):
-    """Keep the voice of published Day 1 clips and honor the Dart voice map."""
-    assigned = {}
+def stored_assignments(
+    directory, dialect, manifest_clips, voices_file, voice_overrides: dict[str, str] | None = None,
+):
+    """Resolve custom assignments ahead of individually validated legacy voices."""
+    prebuilt = {}
+    custom = {}
+    aliases = {}
 
-    def remember(slot, voice):
+    def remember(slot, voice, *, recorded=True):
         if not isinstance(slot, str) or not isinstance(voice, str):
             raise RecorderError("Invalid recorded voice assignment")
-        if assigned.setdefault(slot, voice) != voice:
-            raise RecorderError(f"Cast assignment conflicts with the recorded voice for {slot}")
+        if is_stored_voice(voice):
+            if custom.setdefault(slot, voice) != voice:
+                raise cast_conflict(slot)
+        elif not recorded:
+            raise RecorderError(f"Invalid stored Gemini voice for {slot}")
+        else:
+            speaker = slot.split("__", 1)[0]
+            named = {profiles[speaker][0] for profiles in (VOICES, VOICE_PROFILES) if speaker in profiles}
+            if voice not in named:
+                raise RecorderError(f"Invalid recorded Gemini voice for {slot}")
+            prebuilt.setdefault(slot, set()).add(voice)
 
     for raw in manifest_clips.values():
         clip = require_object(raw, "manifest clip")
         if "recordedVoice" in clip:
             remember(clip["voiceId"], clip["recordedVoice"])
+        speaker, slot = clip.get("speakerId"), clip.get("voiceId")
+        if isinstance(speaker, str) and isinstance(slot, str):
+            aliases[speaker] = aliases[slot] = slot
 
     ledger = checked_path(directory, "audio", dialect, "recordings.json")
     if ledger.exists():
@@ -227,17 +264,29 @@ def stored_assignments(directory, dialect, manifest_clips, voices_file):
                 remember(entry["voiceId"], entry["storedVoice"])
     if voices_file is not None:
         for slot, voice in require_object(read_json(voices_file), "voice map").items():
-            if not isinstance(voice, str) or not re.fullmatch(r"voice_[a-z0-9]+", voice):
-                raise RecorderError(f"Invalid stored Gemini voice for {slot}")
-            remember(slot, voice)
-    for slot, voice in assigned.items():
-        default = VOICES.get(slot.split("__")[0])
-        if not (default and voice == default[0]) and not re.fullmatch(r"voice_[a-z0-9]+", voice):
-            raise RecorderError(f"Invalid recorded Gemini voice for {slot}")
+            remember(slot, voice, recorded=False)
+    if voice_overrides is not None:
+        for alias, voice in require_object(voice_overrides, "voice overrides").items():
+            if alias not in aliases:
+                raise RecorderError(f"Unknown speaker or voice slot override {alias!r} in {directory.name}")
+            remember(aliases[alias], voice, recorded=False)
+
+    # An explicit cast can fill an unrecorded slot ahead of its default. A slot
+    # with recorded prebuilt audio also considers a newly stored default.
+    for slot in prebuilt:
+        default = VOICES[slot.split("__", 1)[0]][0]
+        if is_stored_voice(default):
+            remember(slot, default)
+    assigned = dict(custom)
+    for slot, voices in prebuilt.items():
+        if slot not in assigned:
+            if len(voices) != 1:
+                raise cast_conflict(slot)
+            assigned[slot] = next(iter(voices))
     return assigned
 
 
-def load_pack(root, name, voices_file=None):
+def load_pack(root, name, voices_file=None, voice_overrides: dict[str, str] | None = None):
     if name not in PACK_DIALECTS:
         raise RecorderError(f"Unknown Town pack {name!r}")
     directory = checked_path(root, "content", "town", name, directory=True)
@@ -260,7 +309,7 @@ def load_pack(root, name, voices_file=None):
                 raise RecorderError(f"Missing {WAVE1}.{field}")
 
     manifest_clips = require_object(data.get("clips"), "clips")
-    stored = stored_assignments(directory, dialect, manifest_clips, voices_file)
+    stored = stored_assignments(directory, dialect, manifest_clips, voices_file, voice_overrides)
     clips = {}
     paths = set()
     assigned = {}
@@ -277,7 +326,9 @@ def load_pack(root, name, voices_file=None):
     return Pack(name, directory, manifest, data, clips)
 
 
-def parse_clip(clip_id, raw, directory, name, dialect, wave1, stored):
+def parse_clip(
+    clip_id, raw, directory, name, dialect, wave1, stored, voice_overrides: dict[str, str] | None = None,
+):
     raw = require_object(raw, f"clip {clip_id}")
     for field in ("speakerId", "voiceId", "text", "style"):
         if not isinstance(raw.get(field), str) or not raw[field].strip():
@@ -288,7 +339,18 @@ def parse_clip(clip_id, raw, directory, name, dialect, wave1, stored):
     if speaker not in allowed or raw["voiceId"] != f"{speaker}__{expected_dialect}":
         raise RecorderError(f"Unknown or aliased voice for {clip_id}: {raw['voiceId']}")
     voice, persona = VOICES[speaker]
-    voice = stored.get(raw["voiceId"], voice)
+    slot = raw["voiceId"]
+    assigned = stored.get(slot)
+    if voice_overrides is not None:
+        for alias in (speaker, slot):
+            if alias in voice_overrides:
+                candidate = voice_overrides[alias]
+                if not is_stored_voice(candidate):
+                    raise RecorderError(f"Invalid stored Gemini voice for {slot}")
+                if is_stored_voice(assigned) and assigned != candidate:
+                    raise cast_conflict(slot)
+                assigned = candidate
+    voice = assigned or voice
     meta = require_object(raw.get("metadata"), f"metadata of {clip_id}")
     wave = meta.get("wave")
     if wave is not None and (type(wave) is not int or wave not in (1, 2)):
