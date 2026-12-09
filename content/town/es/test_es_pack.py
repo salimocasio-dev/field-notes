@@ -1023,9 +1023,9 @@ class SpanishTownPackTest(unittest.TestCase):
     w1_entries = [(cid, c) for cid, c in clips.items() if c["metadata"].get("wave", 2) == 1]
     recorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" in c]
     unrecorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" not in c]
-    self.assertEqual(len(w1_entries), 2157)
+    self.assertEqual(len(w1_entries), 2344)
     self.assertGreaterEqual(len(recorded), 860)
-    self.assertEqual(len(recorded) + len(unrecorded), 2157)
+    self.assertEqual(len(recorded) + len(unrecorded), 2344)
     self.assertEqual(self.audio["ttsCallsExecuted"], len(recorded))
     spent = self.audio["costEstimate"]["amountSpentUsd"]
     self.assertGreaterEqual(spent, 0.2962225)
@@ -2590,6 +2590,134 @@ class SpanishTownPackTest(unittest.TestCase):
       unwired_recorded,
       [],
       f"Items lacking forms.clipId have recorded on-disk tap clips: {unwired_recorded}",
+    )
+
+  def test_house_v3_staged_clips_and_rules(self) -> None:
+    clips = self.audio["clips"]
+    w1_entries = [(cid, c) for cid, c in clips.items() if c["metadata"].get("wave", 2) == 1]
+    recorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" in c]
+    unrecorded = [(cid, c) for cid, c in w1_entries if "recordedVoice" not in c]
+    v3_clips = [(cid, c) for cid, c in clips.items() if cid.startswith("a1_house_v3_")]
+
+    self.assertEqual(len(w1_entries), 2344)
+    self.assertEqual(len(recorded), 2157)
+    self.assertEqual(len(unrecorded), 187)
+    self.assertEqual(len(v3_clips), 187)
+    self.assertEqual(self.audio["ttsCallsExecuted"], 2157)
+    self.assertEqual(self.audio["costEstimate"]["amountSpentUsd"], 0.7441415)
+    self.assertEqual(self.audio["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"], 0.7441415)
+    self.assertLessEqual(self.audio["costEstimate"]["waves"]["wave1_a1"]["allInWithAuditionsAndBufferUsd2026"], 0.95)
+
+    speaker_counts: dict[str, int] = {}
+    elder_rx = re.compile(r"(?:70-year-old|elder\s+grandmother)", re.I)
+    contrast_rx = re.compile(r"(?:deeper|lower-pitched|weathered|raspy\s+elder\s+alto)", re.I)
+    syllable_dir_rx = re.compile(r"(?:syllable|slowly)", re.I)
+    banned_pet_rx = re.compile(r"\b(?:mi amor|nen[ea]|mi vida|cariño|corazón|bebé)\b", re.I)
+
+    syllable_clips = 0
+    for cid, clip in v3_clips:
+      self.assertNotIn("recordedVoice", clip, f"{cid} must stay unrecorded pending Wave 1")
+      self.assertEqual(clip["metadata"].get("wave"), 1, cid)
+      self.assertEqual(clip["metadata"].get("cat"), "a1_house_v3", cid)
+      self.assertEqual(clip["path"], f"audio/es-PR/{cid}.mp3", cid)
+      sp = clip["speakerId"]
+      self.assertIn(sp, {"mama", "abuela", "papa", "hermana"}, cid)
+      self.assertEqual(clip["voiceId"], f"{sp}__es-PR", cid)
+      speaker_counts[sp] = speaker_counts.get(sp, 0) + 1
+
+      text = clip["text"]
+      self.assertNotIn("{", text, cid)
+      self.assertNotIn("}", text, cid)
+      self.assertIsNone(banned_pet_rx.search(text), f"{cid} has banned pet name: {text!r}")
+
+      style = clip["style"]
+      self.assertTrue(style.startswith("A1 Gentle Slow. "), f"{cid} must start with 'A1 Gentle Slow. '")
+      self.assertNotEqual(style.strip(), "A1 Gentle Slow.", cid)
+      after_prefix = style[len("A1 Gentle Slow. "):].strip()
+      self.assertGreaterEqual(len(after_prefix), 45, f"{cid} style direction too short: {style!r}")
+
+      if sp == "abuela":
+        self.assertRegex(style, elder_rx, f"{cid} abuela style missing elder cue")
+        self.assertRegex(style, contrast_rx, f"{cid} abuela style missing vocal contrast cue")
+      if "—" in text:
+        syllable_clips += 1
+        self.assertRegex(style, syllable_dir_rx, f"{cid} slow syllable clip missing syllable direction")
+
+    self.assertEqual(speaker_counts, {"mama": 106, "abuela": 50, "papa": 15, "hermana": 16})
+    self.assertEqual(syllable_clips, 14)
+
+    punct_rx = re.compile(r"[¿¡?!.,;:\"'()«»…—–-]")
+    norm_seen: dict[tuple[str, str], list[str]] = {}
+    for cid, clip in unrecorded:
+      norm = punct_rx.sub("", INLINE_TAG_RX.sub("", clip["text"]))
+      norm = WHITESPACE_RX.sub(" ", norm).strip().lower()
+      norm_seen.setdefault((clip["speakerId"], norm), []).append(cid)
+    self.assertEqual({k: v for k, v in norm_seen.items() if len(v) > 1}, {})
+
+    legacy_front_rules = [
+      r for r in self.rules
+      if r.get("criteria", {}).get("event") == "quest"
+      and r.get("criteria", {}).get("room") == "family_house_front"
+    ]
+    self.assertEqual(len(legacy_front_rules), 49)
+
+    v3_rules = [
+      r for r in self.rules
+      if r.get("criteria", {}).get("quest") == "house_v3"
+    ]
+    self.assertEqual(len(v3_rules), 200)
+
+    seen_rule_ids: set[str] = set()
+    quests_covered: set[str] = set()
+    rule_speakers: set[str] = set()
+    boy_rules: list[dict] = []
+    girl_rules: list[dict] = []
+    for r in v3_rules:
+      rid = r["id"]
+      self.assertTrue(rid.startswith("rule_quest_house_v3_"), rid)
+      self.assertNotIn(rid, seen_rule_ids, f"Duplicate V3 rule {rid}")
+      seen_rule_ids.add(rid)
+      crit = r["criteria"]
+      self.assertEqual(crit.get("event"), "quest", rid)
+      self.assertEqual(crit.get("level"), "a1", rid)
+      self.assertEqual(crit.get("building"), "family_house", rid)
+      self.assertEqual(crit.get("quest"), "house_v3", rid)
+      self.assertNotIn("room", crit, rid)
+      beat = crit.get("beat", "")
+      self.assertRegex(beat, r"^q(?:0\d|1[0-5])_", rid)
+      quests_covered.add(beat[:3])
+      sp = crit.get("speaker")
+      self.assertIn(sp, {"mama", "abuela", "papa", "hermana"}, rid)
+      rule_speakers.add(sp)
+
+      cid = r.get("clipId")
+      self.assertIn(cid, clips, rid)
+      self.assertTrue(cid.startswith("a1_house_v3_"), rid)
+      self.assertEqual(r["template"], clips[cid]["text"], rid)
+      self.assertNotIn("{", r["template"], rid)
+      self.assertNotIn("}", r["template"], rid)
+      self.assertIsNone(banned_pet_rx.search(r["template"]), rid)
+
+      lg = crit.get("learnerGender")
+      if lg == "boy":
+        self.assertTrue(cid.endswith("_boy"), rid)
+        boy_rules.append(r)
+      elif lg == "girl":
+        self.assertTrue(cid.endswith("_girl"), rid)
+        girl_rules.append(r)
+      else:
+        self.assertIsNone(lg, rid)
+        self.assertFalse(cid.endswith(("_boy", "_girl")), rid)
+
+    self.assertEqual(quests_covered, {f"q{i:02d}" for i in range(16)})
+    self.assertEqual(rule_speakers, {"mama", "abuela", "papa", "hermana"})
+    self.assertEqual(len(boy_rules), 15)
+    self.assertEqual(len(girl_rules), 15)
+    self.assertEqual(len({r["clipId"] for r in boy_rules}), 14)
+    self.assertEqual(len({r["clipId"] for r in girl_rules}), 14)
+    self.assertEqual(
+      {r["id"][:-4] for r in boy_rules},
+      {r["id"][:-5] for r in girl_rules},
     )
 
   def test_sign_town_map(self) -> None:
