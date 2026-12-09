@@ -44,7 +44,11 @@ final class RoomTeacherAnswers {
         pack != null) {
       final prompt = _prompts.localPrompt!;
       final targetId = prompt.dueWordId ?? '';
-      final gradeKey = _prompts.progressKey ?? targetId;
+      final gradeKey = TownA1Layer.resolveGradeProgressKey(
+        pack,
+        progressKey: _prompts.progressKey,
+        targetId: targetId,
+      );
       final speaker = host.activeCompanionNpc(pack);
       if (prompt.kind == TownPromptKind.wrongItemConfirm) {
         if (itemId == 'retry') {
@@ -67,7 +71,7 @@ final class RoomTeacherAnswers {
           if (!_prompts.firstPickGraded) {
             _prompts.firstPickGraded = true;
             _prompts.firstPickMissed = true;
-            if (gradeKey.isNotEmpty) {
+            if (gradeKey != null) {
               host.services.progress.answer(gradeKey, Skill.mouth, ok: false);
             }
           }
@@ -93,16 +97,19 @@ final class RoomTeacherAnswers {
         if (!_prompts.firstPickMissed) {
           _prompts.firstPickGraded = true;
           if (_prompts.isIntro) {
-            TownA1Layer.recordWordMetInProgress(
-              host.services.progress,
-              gradeKey,
-            );
-            _prompts.sessionRecheckIds.add(gradeKey);
+            if (gradeKey != null) {
+              final metItem =
+                  targetItem ?? pack.itemsForProgressKey(gradeKey).first;
+              TownA1Layer.recordItemMetInProgress(
+                host.services.progress,
+                metItem,
+              );
+              _prompts.sessionRecheckIds.add(gradeKey);
+            }
           } else {
-            host.services.progress.answer(gradeKey, Skill.ear, ok: true);
-            _prompts.sessionRecheckIds.remove(gradeKey);
-            if (targetId.isNotEmpty) {
-              _prompts.sessionRecheckIds.remove(targetId);
+            if (gradeKey != null) {
+              host.services.progress.answer(gradeKey, Skill.ear, ok: true);
+              _prompts.sessionRecheckIds.remove(gradeKey);
             }
           }
         }
@@ -144,7 +151,7 @@ final class RoomTeacherAnswers {
             flow.startTeacherSpeakingPrompt(
               pack: pack,
               targetItem: targetItem,
-              progressKey: gradeKey,
+              progressKey: gradeKey ?? targetItem.progressKey,
               playClip: false,
             );
             final speakingClip = _prompts.localPrompt?.clipId;
@@ -159,7 +166,7 @@ final class RoomTeacherAnswers {
             flow.startTeacherSpeakingPrompt(
               pack: pack,
               targetItem: targetItem,
-              progressKey: gradeKey,
+              progressKey: gradeKey ?? targetItem.progressKey,
             );
           }
         } else {
@@ -194,7 +201,7 @@ final class RoomTeacherAnswers {
         if (!_prompts.firstPickGraded) {
           _prompts.firstPickGraded = true;
           _prompts.firstPickMissed = true;
-          if (gradeKey.isNotEmpty) {
+          if (gradeKey != null) {
             host.services.progress.answer(gradeKey, Skill.ear, ok: false);
           }
         }
@@ -295,7 +302,11 @@ final class RoomTeacherAnswers {
     required String targetId,
     required RoomSpeechOutcome outcome,
   }) {
-    final gradeKey = _prompts.progressKey ?? targetId;
+    final gradeKey = TownA1Layer.resolveGradeProgressKey(
+      pack,
+      progressKey: _prompts.progressKey,
+      targetId: targetId,
+    );
     final speaker = host.activeCompanionNpc(pack);
     final wasFromTeacher = _prompts.fromTeacher;
     final stageOrder = TownA1Teacher.activeA1StageOrder(
@@ -369,7 +380,7 @@ final class RoomTeacherAnswers {
         if (!_prompts.firstPickGraded) {
           _prompts.firstPickGraded = true;
           _prompts.firstPickMissed = true;
-          if (gradeKey.isNotEmpty) {
+          if (gradeKey != null) {
             host.services.progress.answer(gradeKey, Skill.mouth, ok: false);
           }
         }
@@ -411,12 +422,9 @@ final class RoomTeacherAnswers {
       case TownSpeechOutcomeKind.accepted:
         if (!_prompts.firstPickGraded) {
           _prompts.firstPickGraded = true;
-          if (gradeKey.isNotEmpty) {
+          if (gradeKey != null) {
             host.services.progress.answer(gradeKey, Skill.mouth, ok: true);
             _prompts.sessionRecheckIds.remove(gradeKey);
-          }
-          if (targetId.isNotEmpty) {
-            _prompts.sessionRecheckIds.remove(targetId);
           }
         }
         final acceptedRule = speaker != null

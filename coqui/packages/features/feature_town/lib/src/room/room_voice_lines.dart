@@ -34,9 +34,15 @@ final class RoomVoiceLines {
       phoneVoice: host.services.phoneVoice,
       unrecordedClipIds: _prompts.unrecordedClipIds,
       onWordsProven: (ids) {
+        final pack = host.services.townPack;
+        if (pack == null) return;
         for (final id in ids) {
           if (id.isNotEmpty) {
-            TownA1Layer.recordWordMetInProgress(host.services.progress, id);
+            TownA1Layer.recordWordMetInProgress(
+              host.services.progress,
+              pack,
+              id,
+            );
           }
         }
       },
