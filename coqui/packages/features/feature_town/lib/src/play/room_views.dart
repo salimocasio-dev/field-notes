@@ -8,7 +8,6 @@ final class QuestCard {
     this.isCheeky = false,
     required this.stepsDone,
     required this.stepsTotal,
-    this.provesWordIds = const [],
   });
 
   final String id;
@@ -20,9 +19,26 @@ final class QuestCard {
   final bool isCheeky;
   final int stepsDone;
   final int stepsTotal;
+}
 
-  /// Words marked as met when the quest is done.
-  final List<String> provesWordIds;
+/// The single active wordless need icon floating above a stage target.
+enum RoomNeedIcon {
+  talk,
+  thirstWater,
+  thirstJuice,
+  thirstGrey,
+  hungry,
+  tired,
+  messy,
+}
+
+/// Which stage actor/prop shows [icon] right now (`'player'`, NPC id, plant id,
+/// or prop id).
+final class RoomNeedCue {
+  const RoomNeedCue({required this.targetId, required this.icon});
+
+  final String targetId;
+  final RoomNeedIcon icon;
 }
 
 /// How one NPC stands on the stage right now.
@@ -34,6 +50,7 @@ final class NpcStageView {
     this.spotId,
     this.seatId,
     this.pose = 'idle',
+    this.pointTargetId,
     this.backTurned = false,
     this.showsMusicNote = false,
     this.wants,
@@ -53,8 +70,12 @@ final class NpcStageView {
   /// 3D seat id while the NPC sits.
   final String? seatId;
 
-  /// `idle`, `kneeling_point`, `laughing` or `scolding_warm`.
+  /// `idle`, `pointing`, `kneeling_point`, `laughing`, or `scolding_warm`.
   final String pose;
+
+  /// Prop, doorway, or actor id this NPC points toward when [pose] is
+  /// `pointing` or `kneeling_point`.
+  final String? pointTargetId;
   final bool backTurned;
   final bool showsMusicNote;
 
@@ -90,10 +111,9 @@ final class RoomLine {
   const RoomLine({
     this.speakerId,
     this.lineKey,
-    this.wordId,
     this.text,
     this.clipId,
-    this.provesWordIds = const [],
+    this.highlightWordIds = const [],
     this.asksForAction = false,
   });
 
@@ -101,14 +121,11 @@ final class RoomLine {
 
   /// Set when the line is a dialogue rule.
   final String? lineKey;
-
-  /// Set when the line is a single word.
-  final String? wordId;
   final String? text;
   final String? clipId;
 
-  /// Words the audio channel marks as met when the line starts.
-  final List<String> provesWordIds;
+  /// Words visually highlighted in the caption (never marks SRS progress).
+  final List<String> highlightWordIds;
 
   /// The line asks the learner to do something.
   final bool asksForAction;

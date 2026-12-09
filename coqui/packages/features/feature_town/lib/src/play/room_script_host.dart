@@ -1,13 +1,15 @@
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:flutter/foundation.dart';
 
-/// Runs one [RoomScript]: turns its line keys and words into [RoomLine]s,
-/// marks quest words, persists after every call, and tells listeners.
+/// Runs one [RoomScript]: turns its line keys into [RoomLine]s, tracks SRS
+/// word phases, persists room & house-wide saves after every call, and tells
+/// listeners.
 class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   RoomScriptHost({
     required this.script,
@@ -16,18 +18,30 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     required Map<String, Object?> worldFlags,
     required this.onLines,
     required this.onPersist,
-    required this.markWordMet,
+    required this.progress,
+    required this.clock,
     this.onQuestDone,
     this.onEnterDoor,
     this.onAsk,
   }) : _worldFlags = Map.of(worldFlags) {
     final saved = _worldFlags[worldFlagKey(script.roomId)];
     if (saved is Map) script.restore(Map<String, Object?>.from(saved));
-    _lastPersisted = jsonEncode(script.save());
+    final rawHouse = _worldFlags[HouseLoopSave.worldFlagKey];
+    if (rawHouse is Map) {
+      _houseSave = HouseLoopSave.fromJson(Map<String, Object?>.from(rawHouse));
+      _hasHouseSave = true;
+    } else {
+      _houseSave = HouseLoopSave();
+    }
+    _trackedQuestNumber = _houseSave.questNumber;
+    _lastPersisted = _encodePersistedState();
   }
 
   /// Key used inside `TownSave.worldFlags` for room [roomId].
   static String worldFlagKey(String roomId) => 'quest.$roomId';
+
+  static const int checkQuestGap = 2;
+  static const int checkTimeGapMs = 10 * 60 * 1000;
 
   final RoomScript script;
   final TownPack pack;
@@ -38,20 +52,42 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
 
   /// Receives the world flags to store after a call.
   final void Function(Map<String, Object?> nextWorldFlags) onPersist;
-  final void Function(String wordId) markWordMet;
+  final ProgressStore progress;
+  final Clock clock;
   final void Function(QuestCard card)? onQuestDone;
   final void Function(String doorwayId)? onEnterDoor;
   final Future<bool?> Function(String promptKey)? onAsk;
 
   Map<String, Object?> _worldFlags;
+  late final HouseLoopSave _houseSave;
+  bool _hasHouseSave = false;
   final List<RoomLine> _lines = [];
   final Set<String> _reported = {};
   final List<String> _justDone = [];
+  late int _trackedQuestNumber;
+  final Set<String> _gradedInQuest = {};
+  final Set<String> _cancelledInQuest = {};
   String? _enteringDoor;
 
-  /// The encoding of the room's memory the last time it was persisted or
+  /// The encoding of the room & house memory the last time it was persisted or
   /// restored. A call persists only when the memory now differs from it.
   late String _lastPersisted;
+
+  @override
+  HouseLoopSave get houseSave => _houseSave;
+
+  String _encodePersistedState() => jsonEncode({
+    'room': script.save(),
+    if (_hasHouseSave || !_houseSave.isEmpty) 'house': _houseSave.toJson(),
+  });
+
+  void _syncQuestTracking() {
+    if (_trackedQuestNumber != _houseSave.questNumber) {
+      _trackedQuestNumber = _houseSave.questNumber;
+      _gradedInQuest.clear();
+      _cancelledInQuest.clear();
+    }
+  }
 
   void enter() => _run(() => script.onEnter(this));
   bool tapProp(String id) => _run(() => script.onTapProp(this, id));
@@ -62,6 +98,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   bool drinkHeld() => _run(() => script.onDrinkHeld(this));
   bool putDownHeld() => _run(() => script.onPutDownHeld(this));
   bool pointAt(String itemId) => _run(() => script.onPointAt(this, itemId));
+  void checkTimeout() => _run(() => script.onCheckTimeout(this));
 
   /// The idle routine is cosmetic, so it never writes to storage.
   void idle() => _run(() => script.onIdle(this), persist: false);
@@ -77,11 +114,15 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     _justDone.clear();
     for (final card in script.quests) {
       if (!finished.contains(card.id)) continue;
-      card.provesWordIds.forEach(markWordMet);
       onQuestDone?.call(card);
     }
-    _worldFlags = {..._worldFlags, worldFlagKey(script.roomId): script.save()};
-    final encoded = jsonEncode(script.save());
+    if (!_houseSave.isEmpty) _hasHouseSave = true;
+    _worldFlags = {
+      ..._worldFlags,
+      worldFlagKey(script.roomId): script.save(),
+      if (_hasHouseSave) HouseLoopSave.worldFlagKey: _houseSave.toJson(),
+    };
+    final encoded = _encodePersistedState();
     if (persist && encoded != _lastPersisted) {
       _lastPersisted = encoded;
       onPersist(_worldFlags);
@@ -132,7 +173,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
           isTeachingLine: false,
         ) ??
         candidates.first;
-    // An arrival line is only heard in passing: it marks no words.
+    // An arrival line is only heard in passing: it highlights no words.
     final proves = rule.criteria['quest'] == 'arrival'
         ? null
         : rule.criteria['provesWords'];
@@ -145,44 +186,113 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
         lineKey: lineKey,
         text: rule.template,
         clipId: rule.clipId,
-        provesWordIds: [if (proves is List) ...proves.whereType<String>()],
+        highlightWordIds: [if (proves is List) ...proves.whereType<String>()],
         asksForAction: asksForAction,
       ),
     );
+  }
+
+  String? _progressKey(String itemId) {
+    final item = pack.items[itemId];
+    if (item != null && item.progressKey.isNotEmpty) return item.progressKey;
+    final lower = itemId.trim().toLowerCase();
+    if (lower.isEmpty) return null;
+    final matches = pack.itemsForProgressKey(lower);
+    if (matches.isNotEmpty) return matches.first.progressKey;
+    return null;
   }
 
   @override
-  void sayWord(String wordId, {String? speakerId, bool asksForAction = false}) {
-    final item = pack.items[wordId];
-    final clipId = item?.forms['clipId'];
-    if (item == null || clipId == null || clipId.isEmpty) return;
-    _lines.add(
-      RoomLine(
-        speakerId: speakerId,
-        wordId: wordId,
-        text: _wordLabel(item),
-        clipId: clipId,
-        provesWordIds: [wordId],
-        asksForAction: asksForAction,
-      ),
-    );
-  }
+  WordPhase wordPhase(String itemId) {
+    _syncQuestTracking();
+    final key = _progressKey(itemId);
+    if (key == null) return WordPhase.fresh;
+    final nowMs = clock.nowMs();
+    final rec = progress.word(key);
+    final ear = rec?.ear;
+    if (ear != null && ear.aparcada > nowMs) return WordPhase.parked;
 
-  /// The label a free tap on [item] shows: article and singular form. The same
-  /// rule as the room screen's teacher, which `play/` may not import.
-  static String _wordLabel(TownItem item) {
-    String? form(String key) {
-      final value = item.forms[key]?.trim();
-      return value == null || value.isEmpty ? null : value;
+    final recheck = progress.needsSessionRecheck(key);
+    final isDue = progress.due(Skill.ear, at: nowMs).contains(key);
+    final blockedThisQuest =
+        _gradedInQuest.contains(key) || _cancelledInQuest.contains(key);
+    final entry = _houseSave.taughtLedger[key];
+    final helpedJustNowInQuest =
+        entry != null &&
+        entry.quest == _houseSave.questNumber &&
+        (nowMs - entry.atMs) < checkTimeGapMs;
+
+    if (recheck) {
+      if (ear != null && ear.due > nowMs) return WordPhase.taught;
+      if (blockedThisQuest || helpedJustNowInQuest) return WordPhase.taught;
+      if (entry == null) return WordPhase.check;
+      final questGap = _houseSave.questNumber - entry.quest;
+      final timeGapMs = nowMs - entry.atMs;
+      if (questGap >= checkQuestGap || timeGapMs >= checkTimeGapMs) {
+        return WordPhase.check;
+      }
+      return WordPhase.taught;
     }
 
-    final article = form('article');
-    final singular = form('singular');
-    if (article == null || singular == null) return singular ?? item.lemma;
-    final prefixed = singular.toLowerCase().startsWith(
-      '${article.toLowerCase()} ',
+    if (isDue) {
+      if (blockedThisQuest || helpedJustNowInQuest) return WordPhase.taught;
+      return WordPhase.check;
+    }
+
+    final isPresumed = ear?.presunta != null && ear!.presunta != 0;
+    final isStageKnown = (ear?.etapa ?? 0) >= 2;
+    if (isStageKnown || isPresumed || progress.isMet(key)) {
+      return WordPhase.known;
+    }
+    return WordPhase.fresh;
+  }
+
+  @override
+  void taught(String itemId) {
+    _syncQuestTracking();
+    final key = _progressKey(itemId);
+    if (key == null) return;
+    if (progress is TownProgressStore) {
+      (progress as TownProgressStore).markMet(key);
+    } else {
+      progress.answer(key, Skill.ear, ok: true, intro: true);
+    }
+    _houseSave.stampTaught(
+      key,
+      quest: _houseSave.questNumber,
+      atMs: clock.nowMs(),
     );
-    return prefixed ? singular : '$article $singular';
+    _hasHouseSave = true;
+  }
+
+  @override
+  void cancelCheckForQuest(String itemId) {
+    _syncQuestTracking();
+    final key = _progressKey(itemId);
+    if (key == null) return;
+    _cancelledInQuest.add(key);
+  }
+
+  @override
+  void checked(String itemId, {required bool passed, bool spoken = false}) {
+    _syncQuestTracking();
+    final key = _progressKey(itemId);
+    if (key == null) return;
+    if (_gradedInQuest.contains(key) || _cancelledInQuest.contains(key)) return;
+    if (wordPhase(itemId) != WordPhase.check) return;
+    _gradedInQuest.add(key);
+    progress.answer(key, Skill.ear, ok: passed);
+    if (passed && spoken) {
+      progress.answer(key, Skill.mouth, ok: true);
+    }
+    if (!passed) {
+      _houseSave.stampTaught(
+        key,
+        quest: _houseSave.questNumber,
+        atMs: clock.nowMs(),
+      );
+      _hasHouseSave = true;
+    }
   }
 
   @override

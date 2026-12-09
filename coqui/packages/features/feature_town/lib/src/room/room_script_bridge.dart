@@ -14,6 +14,7 @@ import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_title_caption.dart';
+import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/room/room_voice_lines.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -81,11 +82,8 @@ final class RoomScriptBridge {
         worldFlags: host.worldFlags,
         onLines: voice.sayRoomLines,
         onPersist: _persistRoomWorldFlags,
-        markWordMet: (id) => TownA1Layer.recordWordMetInProgress(
-          host.services.progress,
-          pack,
-          id,
-        ),
+        progress: host.services.progress,
+        clock: host.services.clock,
         onQuestDone: _showQuestDone,
         onEnterDoor: (id) {
           final bundle = _bundle;
@@ -93,7 +91,11 @@ final class RoomScriptBridge {
           final door = RoomTapRouter.doorwayById(bundle, id);
           if (door != null) enterDoorway(door);
         },
-      );
+      )..addListener(() {
+        if (host.mounted && identical(session.roomHost?.script, script)) {
+          host.render();
+        }
+      });
 
   void _persistRoomWorldFlags(Map<String, Object?> nextFlags) {
     final store = host.services.storage(TownSaveStore.storageSpace);
@@ -241,21 +243,13 @@ final class RoomScriptBridge {
         : h.tapProp(tap.target.id),
     sparkle: true,
     sparkleAt: tap.touchAreaId,
-    onUnchanged: () {
-      host.services.clips.tone(440.0, dur: 0.05, wave: 'sine', vol: 0.025);
-      final rect = _bundle?.projectedRectForItemOrTouchArea(
-        tap.touchAreaId,
-        corner: host.activeRoomCorner,
-      );
-      if (session.tapRingPicPos == null && rect != null) {
-        session.tapRingPicPos = (
-          x: rect.x + rect.w * 0.5,
-          y: rect.y + rect.h * 0.5,
-        );
-      }
-      session.tapRingIsInteractive = true;
-      session.tapRingTicks = host.services.reduceMotion ? 0 : 6;
-    },
+    onUnchanged: () => RoomTouchFeedback.applyFreeTapPropFeedback(
+      host: host,
+      session: session,
+      touchAreaId: tap.touchAreaId,
+      itemId: tap.target.id,
+      bundle: _bundle,
+    ),
   );
 
   void enterDoorway(TownRoomDoorway doorway) {

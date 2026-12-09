@@ -1,0 +1,122 @@
+import 'dart:math' as math;
+
+import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/town_3d_bubbles.dart';
+import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_fx.dart';
+
+/// Pixel-art sprites and floating thought-bubble painter for the 7 wordless
+/// house-loop need icons ([RoomNeedIcon]).
+abstract final class TownNeedIcons {
+  static final Map<RoomNeedIcon, Sprite> _iconCache = {};
+
+  /// Builds (and caches) an 18×18 pixel-art icon for [icon].
+  static Sprite buildNeedIconSprite(RoomNeedIcon icon) {
+    final hit = _iconCache[icon];
+    if (hit != null) return hit;
+
+    final b = Buf(18, 18);
+    switch (icon) {
+      case RoomNeedIcon.talk:
+        b.ell(9, 7.5, 6.8, 5.2, [TownRoomArt.creamShade, TownRoomArt.cream]);
+        b.rect(4, 12, 3, 2, TownRoomArt.cream);
+        b.px(3, 14, TownRoomArt.creamShade);
+        // Rose heart inside the speech bubble.
+        b.rect(6, 6, 2, 2, TownRoomArt.rose);
+        b.rect(10, 6, 2, 2, TownRoomArt.rose);
+        b.rect(6, 7, 6, 2, TownRoomArt.rose);
+        b.rect(7, 9, 4, 1, TownRoomArt.rose);
+        b.rect(8, 10, 2, 1, TownRoomArt.rose);
+      case RoomNeedIcon.thirstWater:
+        _drawGlass(
+          b,
+          fill: TownRoomArt.waterBlue,
+          glint: TownRoomArt.waterLight,
+        );
+      case RoomNeedIcon.thirstJuice:
+        _drawGlass(
+          b,
+          fill: TownRoomArt.juiceOrange,
+          glint: TownRoomArt.juiceOrangeLight,
+        );
+      case RoomNeedIcon.thirstGrey:
+        _drawGlass(
+          b,
+          fill: TownRoomArt.ceramicShade,
+          glint: TownRoomArt.ceramic,
+        );
+      case RoomNeedIcon.hungry:
+        // Fork on the left.
+        b.rect(2, 4, 1, 3, TownRoomArt.ceramicShade);
+        b.rect(4, 4, 1, 3, TownRoomArt.ceramicShade);
+        b.rect(2, 7, 3, 2, TownRoomArt.creamShade);
+        b.rect(3, 9, 1, 6, TownRoomArt.ceramicShade);
+        // Ceramic plate on the right.
+        b.ell(11, 9, 5.2, 5.2, [TownRoomArt.ceramicShade, TownRoomArt.cream]);
+        b.ell(11, 9, 3.0, 3.0, [TownRoomArt.ceramic, TownRoomArt.creamShade]);
+      case RoomNeedIcon.tired:
+        // Warm sleepy face with closed eyes and an open yawning mouth.
+        b.ell(9, 9, 6.4, 6.4, [TownRoomArt.amber, TownRoomArt.amberSoft]);
+        b.rect(5, 7, 3, 1, TownRoomArt.woodDark);
+        b.rect(10, 7, 3, 1, TownRoomArt.woodDark);
+        b.px(5, 6, TownRoomArt.woodDark);
+        b.px(12, 6, TownRoomArt.woodDark);
+        b.ell(9, 12, 2.2, 2.2, [TownRoomArt.woodDark, TownRoomArt.rose]);
+      case RoomNeedIcon.messy:
+        // Wavy dust squiggles + floating dust specks.
+        for (var x = 3; x <= 14; x++) {
+          final dy = ((x - 3) % 4 < 2) ? 0 : 1;
+          b.px(x, 6 + dy, TownRoomArt.woodLight);
+          b.px(x, 11 + dy, TownRoomArt.ceramicShade);
+        }
+        b.rect(4, 3, 2, 2, TownRoomArt.creamShade);
+        b.rect(12, 3, 2, 2, TownRoomArt.creamShade);
+        b.rect(8, 14, 2, 2, TownRoomArt.creamShade);
+    }
+    final sprite = b.outline(TownRoomArt.outline).done();
+    _iconCache[icon] = sprite;
+    return sprite;
+  }
+
+  static void _drawGlass(Buf b, {required int fill, required int glint}) {
+    b.rect(5, 3, 8, 12, TownRoomArt.creamShade);
+    b.rect(6, 4, 6, 10, TownRoomArt.cream);
+    b.rect(6, 7, 6, 7, fill);
+    b.rect(6, 7, 6, 1, glint);
+    b.px(7, 8, glint);
+  }
+
+  /// Wraps [icon] in a floating thought-cloud badge scaled by [scale].
+  static Sprite buildFloatingNeedBadge(RoomNeedIcon icon, {int scale = 3}) =>
+      Town3dBubbles.buildThoughtBubbleSprite(
+        itemIcon: buildNeedIconSprite(icon),
+        scale: scale,
+      );
+
+  /// Paints the single active [cue] centered directly above [targetRect].
+  static void paintActiveNeedCue(
+    PpEngine engine, {
+    required RoomNeedCue cue,
+    required TownPicRect? targetRect,
+    required int animTick,
+    int scale = 3,
+  }) {
+    if (targetRect == null) return;
+    final badge = buildFloatingNeedBadge(cue.icon, scale: scale);
+    final bob = animTick == 0
+        ? 0.0
+        : const [0, -1, -2, -1][(animTick ~/ 3) % 4] * scale.toDouble();
+    final bx = TownRoomArt.clampDouble(
+      targetRect.x + targetRect.w * 0.5 - badge.w * 0.5,
+      2.0,
+      math.max(2.0, (engine.W - badge.w - 2).toDouble()),
+    );
+    final by = TownRoomArt.clampDouble(
+      targetRect.y - badge.h - 3.0 + bob,
+      2.0,
+      math.max(2.0, (engine.H - badge.h - 2).toDouble()),
+    );
+    TownRoomFx.blit(engine, badge, bx.round(), by.round());
+  }
+}

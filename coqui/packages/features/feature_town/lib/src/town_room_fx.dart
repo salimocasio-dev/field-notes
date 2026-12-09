@@ -657,4 +657,64 @@ abstract final class TownRoomFx {
     }
     return Sprite(9, 9, px);
   }
+
+  /// Subtle upward bounce on the rendered pixels inside [x, y, w, h] while
+  /// [ticksLeft] counts down from [maxTicks].
+  static void tapBounce(
+    PpEngine e,
+    double x,
+    double y,
+    double w,
+    double h,
+    int ticksLeft,
+    int maxTicks, {
+    int scale = 1,
+  }) {
+    if (ticksLeft <= 0 || maxTicks <= 0 || w <= 0 || h <= 0) return;
+    final progress = (maxTicks - ticksLeft + 1) / (maxTicks + 1);
+    final dy = (math.sin(progress * math.pi) * 2.5 * scale).round();
+    if (dy <= 0) return;
+    final x0 = x.floor().clamp(0, e.W - 1);
+    final y0 = y.floor().clamp(0, e.H - 1);
+    final x1 = (x + w).ceil().clamp(0, e.W);
+    final y1 = (y + h).ceil().clamp(0, e.H);
+    final rw = x1 - x0;
+    final rh = y1 - y0;
+    if (rw <= 0 || rh <= 0) return;
+
+    final copy = Uint32List(rw * rh);
+    for (var row = 0; row < rh; row++) {
+      final srcOffset = (y0 + row) * e.W + x0;
+      copy.setRange(row * rw, (row + 1) * rw, e.pix, srcOffset);
+    }
+    for (var row = 0; row < rh; row++) {
+      final srcRow = row + dy;
+      final dstOffset = (y0 + row) * e.W + x0;
+      if (srcRow < rh) {
+        final copyOffset = srcRow * rw;
+        for (var col = 0; col < rw; col++) {
+          e.pix[dstOffset + col] = copy[copyOffset + col];
+        }
+      } else {
+        final edgeOffset = (rh - 1) * rw;
+        for (var col = 0; col < rw; col++) {
+          final c = copy[edgeOffset + col];
+          e.pix[dstOffset + col] = e.rgb(
+            (c & 255) * 0.85,
+            ((c >> 8) & 255) * 0.85,
+            ((c >> 16) & 255) * 0.85,
+          );
+        }
+      }
+    }
+    for (var col = 0; col < rw; col++) {
+      final idx = y0 * e.W + x0 + col;
+      final c = e.pix[idx];
+      e.pix[idx] = e.rgb(
+        (c & 255) * 0.72 + 255 * 0.28,
+        ((c >> 8) & 255) * 0.72 + 248 * 0.28,
+        ((c >> 16) & 255) * 0.72 + 225 * 0.28,
+      );
+    }
+  }
 }

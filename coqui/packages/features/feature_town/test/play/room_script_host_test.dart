@@ -8,7 +8,6 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
-import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../repo_root.dart';
@@ -57,16 +56,6 @@ const _abuelaKeys = [
   'abuela_sees_you',
   'abuela_invites_inside',
   'drink_cheer',
-];
-
-const _words = [
-  'item_water',
-  'item_drinking_glass',
-  'item_juice',
-  'item_table',
-  'item_chair',
-  'item_plant',
-  'verb_drink_take',
 ];
 
 FakeTownPack _loadPack() {
@@ -135,7 +124,6 @@ class _Probe extends RoomScript {
       isDone: true,
       stepsDone: 1,
       stepsTotal: 1,
-      provesWordIds: ['word_a', 'word_b'],
     ),
   ];
   @override
@@ -167,7 +155,10 @@ class _Rig {
     TownPack pack, {
     Map<String, Object?> worldFlags = const {},
     Future<bool?> Function(String)? onAsk,
-  }) {
+    FakeProgressStore? progress,
+    FakeClock? clock,
+  }) : progress = progress ?? FakeProgressStore(),
+       clock = clock ?? FakeClock() {
     host = RoomScriptHost(
       script: script,
       pack: pack,
@@ -175,7 +166,8 @@ class _Rig {
       worldFlags: worldFlags,
       onLines: batches.add,
       onPersist: persisted.add,
-      markWordMet: met.add,
+      progress: this.progress,
+      clock: this.clock,
       onQuestDone: cards.add,
       onEnterDoor: doors.add,
       onAsk: onAsk,
@@ -183,10 +175,11 @@ class _Rig {
   }
 
   final RoomScript script;
+  final FakeProgressStore progress;
+  final FakeClock clock;
   late final RoomScriptHost host;
   final List<List<RoomLine>> batches = [];
   final List<Map<String, Object?>> persisted = [];
-  final List<String> met = [];
   final List<QuestCard> cards = [];
   final List<String> doors = [];
 
@@ -216,7 +209,7 @@ void main() {
   late FakeTownPack pack;
   setUpAll(() => pack = _loadPack());
 
-  test('every porch line and word resolves to text and a clip', () {
+  test('every porch line resolves to text and a clip', () {
     final porch = _Rig(_PorchProbe(), pack);
     final elsewhere = _Rig(_Probe(), pack);
     for (final (speaker, keys) in [
@@ -234,34 +227,11 @@ void main() {
         expect(elsewhere.run((c) => c.say(key)), isEmpty, reason: key);
       }
     }
-    for (final word in _words) {
-      final line = porch.run((c) => c.sayWord(word)).single;
-      expect(line.wordId, word);
-      expect(line.provesWordIds, [word]);
-      expect(line.text, isNotEmpty, reason: word);
-      expect(line.clipId, isNotEmpty, reason: word);
-    }
   });
 
-  test('a word is labelled the way a free tap labels it', () {
+  test('a missing line queues nothing and sends no batch', () {
     final rig = _Rig(_Probe(), pack);
-    var checked = 0;
-    for (final item in pack.items.values) {
-      if ((item.forms['clipId'] ?? '').isEmpty) continue;
-      final line = rig.run((c) => c.sayWord(item.id, speakerId: 'mama'));
-      expect(line.single.text, TownA1Teacher.spokenItemLabel(item));
-      expect(line.single.speakerId, 'mama');
-      checked++;
-    }
-    expect(checked, greaterThan(50));
-  });
-
-  test('a missing line or word queues nothing and sends no batch', () {
-    final rig = _Rig(_Probe(), pack);
-    rig.run((c) {
-      c.say('no_such_line');
-      c.sayWord('no_such_word');
-    });
+    rig.run((c) => c.say('no_such_line'));
     expect(rig.batches, isEmpty);
     expect(rig.persisted, hasLength(1));
   });
@@ -292,13 +262,13 @@ void main() {
     expect(open.speakerId, 'mama');
     final any = rig.run((c) => c.say('only_abuela', speakerId: 'mama')).single;
     expect(any.speakerId, 'abuela');
-    expect(any.provesWordIds, ['word_a']);
+    expect(any.highlightWordIds, ['word_a']);
     expect(rig.run((c) => c.say('open')).single.speakerId, 'mama');
-    // The host leaves spoken words to the audio channel.
-    expect(rig.met, isEmpty);
+    // say() only populates visual highlightWordIds and never auto-marks words.
+    expect(rig.progress.words, isEmpty);
   });
 
-  test('an arrival line marks no words, a quest line keeps its own', () {
+  test('an arrival line highlights no words, a quest line keeps visual highlights without marking progress', () {
     final rig = _Rig(
       _Probe(),
       FakeTownPack(
@@ -316,8 +286,9 @@ void main() {
     );
     final hello = rig.run((c) => c.say('hello')).single;
     expect(hello.clipId, 'clip_hello');
-    expect(hello.provesWordIds, isEmpty);
-    expect(rig.run((c) => c.say('task')).single.provesWordIds, ['word_b']);
+    expect(hello.highlightWordIds, isEmpty);
+    expect(rig.run((c) => c.say('task')).single.highlightWordIds, ['word_b']);
+    expect(rig.progress.words, isEmpty);
   });
 
   test('a direct tap is never silent, however often it is repeated', () {
@@ -401,14 +372,14 @@ void main() {
     expect(again.persisted, isEmpty);
   });
 
-  test('done marks the quest words once and reports the card once', () {
+  test('done reports the card once and does not auto-mark words', () {
     final rig = _Rig(_Probe(), pack);
     rig.run((c) {
       c.done('probe_quest');
       c.done('probe_quest');
     });
     rig.run((c) => c.done('probe_quest'));
-    expect(rig.met, ['word_a', 'word_b']);
+    expect(rig.progress.words, isEmpty);
     expect(rig.cards.map((q) => q.id), ['probe_quest']);
   });
 
@@ -422,25 +393,18 @@ void main() {
       worldFlags: const {},
       onLines: (_) => order.add('lines'),
       onPersist: (_) => order.add('persist'),
-      markWordMet: (_) => order.add('word'),
+      progress: FakeProgressStore(),
+      clock: FakeClock(),
       onQuestDone: (_) => order.add('quest'),
       onEnterDoor: (id) => order.add('door:$id'),
     )..addListener(() => order.add('notify'));
     script.act = (c) {
       c.enterDoor('some_door');
-      c.sayWord('item_water');
+      c.say('enter_porch');
       c.done('probe_quest');
     };
     host.tapDoor('some_door');
-    expect(order, [
-      'lines',
-      'word',
-      'word',
-      'quest',
-      'persist',
-      'notify',
-      'door:some_door',
-    ]);
+    expect(order, ['quest', 'persist', 'notify', 'door:some_door']);
     // The door is not remembered for the next call.
     order.clear();
     script.act = null;

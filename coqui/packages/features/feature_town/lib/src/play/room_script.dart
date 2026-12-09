@@ -1,5 +1,9 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_views.dart';
+
+/// What the SRS engine knows about one word right now.
+enum WordPhase { fresh, taught, check, known, parked }
 
 /// What kind of thing a touch area stands for.
 enum RoomTargetKind { prop, chair, door }
@@ -39,9 +43,6 @@ abstract interface class RoomCtx {
   /// that asks the learner to do something, so the caption stays open.
   void say(String lineKey, {String? speakerId, bool asksForAction = false});
 
-  /// Queues the single word [wordId].
-  void sayWord(String wordId, {String? speakerId, bool asksForAction = false});
-
   /// Whether the pack has a quest line for [lineKey] in this room.
   bool hasLine(String lineKey);
 
@@ -54,6 +55,23 @@ abstract interface class RoomCtx {
   /// Asks a prompt through the room's prompt controller. Until that controller
   /// exists the host answers null.
   Future<bool?> ask(String promptKey);
+
+  /// What the engine knows about this word right now.
+  WordPhase wordPhase(String itemId);
+
+  /// The kid just did the helped step for this word.
+  void taught(String itemId);
+
+  /// The kid answered a check. [spoken] is true when the mic heard it.
+  void checked(String itemId, {required bool passed, bool spoken = false});
+
+  /// Cancels grading for [itemId] for the remainder of the current quest
+  /// (used for opposite pairs like grande/pequeña or sí/no after a miss,
+  /// or when a help beat reveals a word).
+  void cancelCheckForQuest(String itemId);
+
+  /// House-wide loop save persisted under `quest.family_house`.
+  HouseLoopSave get houseSave;
 
   RoomWorld get world;
 }
@@ -103,6 +121,21 @@ abstract class RoomScript {
 
   /// The target the companion is pointing at.
   String? get highlightTargetId;
+
+  /// Doorway id to glow/guide when the script explicitly guides a door,
+  /// or `null` when doors stay quiet (e.g. during unhelped checks).
+  String? get guidedDoorwayId => null;
+
+  /// The single active need icon shown above an adult, `'player'`, a plant,
+  /// or a prop (strictly one icon at a time), or `null`.
+  RoomNeedCue? get activeNeedCue => null;
+
+  /// Script-driven check wait duration (e.g. 5 s in-room or 8 s cross-room),
+  /// or `null` when no check timer is active.
+  Duration? get checkTimeout => null;
+
+  /// Called when [checkTimeout] elapses without a learner answer.
+  void onCheckTimeout(RoomCtx c) {}
 
   /// Seat id while the kid sits.
   String? get playerSeatId;

@@ -1,3 +1,4 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
@@ -52,5 +53,87 @@ abstract final class RoomTouchFeedback {
     }
     session.tapAckPlayedOnDown = true;
     host.render();
+  }
+
+  /// Plays a soft, prop-appropriate synthesized sound effect via [clips.tone].
+  /// Never plays speech clips.
+  static void playPropSoundEffect(
+    ClipPlayer clips, {
+    required String touchAreaId,
+    String? itemId,
+    TownItem? item,
+  }) {
+    final probe =
+        '${touchAreaId.toLowerCase()} ${(itemId ?? '').toLowerCase()} ${(item?.tags.join(' ') ?? '').toLowerCase()}';
+    if (_hasAny(probe, const [
+      'door',
+      'chair',
+      'table',
+      'bed',
+      'bench',
+      'shutters',
+      'wood',
+    ])) {
+      clips.tone(240.0, dur: 0.045, wave: 'triangle', vol: 0.03);
+      return;
+    }
+    if (_hasAny(probe, const [
+      'glass',
+      'water',
+      'juice',
+      'drink',
+      'bottle',
+      'vaso',
+      'dishes',
+    ])) {
+      clips.tone(880.0, dur: 0.045, wave: 'sine', vol: 0.025);
+      return;
+    }
+    if (_hasAny(probe, const ['plant', 'flower', 'tree', 'mata'])) {
+      clips.tone(392.0, dur: 0.05, wave: 'sine', vol: 0.022);
+      return;
+    }
+    clips.tone(440.0, dur: 0.05, wave: 'sine', vol: 0.025);
+  }
+
+  static bool _hasAny(String haystack, List<String> needles) {
+    for (final needle in needles) {
+      if (haystack.contains(needle)) return true;
+    }
+    return false;
+  }
+
+  /// Tactile free-tap prop feedback: ring, subtle bounce, and soft prop sound.
+  /// Never plays voice or touches caption text.
+  static void applyFreeTapPropFeedback({
+    required RoomScreenHost host,
+    required RoomSession session,
+    required String touchAreaId,
+    String? itemId,
+    TownItem? item,
+    TownRoomVisualBundle? bundle,
+  }) {
+    playPropSoundEffect(
+      host.services.clips,
+      touchAreaId: touchAreaId,
+      itemId: itemId,
+      item: item,
+    );
+    final rect = bundle?.projectedRectForItemOrTouchArea(
+      touchAreaId,
+      corner: host.activeRoomCorner,
+    );
+    if (session.tapRingPicPos == null && rect != null) {
+      session.tapRingPicPos = (
+        x: rect.x + rect.w * 0.5,
+        y: rect.y + rect.h * 0.5,
+      );
+    }
+    session.tapRingIsInteractive = true;
+    final ticks = host.services.reduceMotion ? 0 : 6;
+    session.tapRingTicks = ticks;
+    session.tapBounceTargetId = touchAreaId;
+    session.tapBounceTicks = ticks;
+    host.services.haptics.tick();
   }
 }

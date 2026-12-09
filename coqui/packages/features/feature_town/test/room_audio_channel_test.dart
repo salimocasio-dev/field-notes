@@ -19,7 +19,6 @@ void main() {
       clips: clips,
       unrecordedClipIds: unrecorded,
       gap: const Duration(milliseconds: 1),
-      onWordsProven: (ids) => events.add('words:${ids.join(",")}'),
       onBeatStart: (beat, clipId, fallback) =>
           events.add('start:${beat.text}:$clipId:$fallback'),
       onSequenceEnd: () => events.add('end'),
@@ -27,11 +26,6 @@ void main() {
   });
 
   tearDown(() => channel.dispose());
-
-  List<String> wordEvents() => [
-    for (final e in events)
-      if (e.startsWith('words')) e,
-  ];
 
   test('plays a three-beat sequence strictly in order with gaps', () async {
     unawaited(
@@ -118,39 +112,7 @@ void main() {
     expect(clips.played, ['f1']);
   });
 
-  test('words are reported when the beat starts, not before', () async {
-    clips.slowPreload.add('c2');
-    unawaited(
-      channel.say(const [
-        RoomBeat(clipId: 'c1', provesWordIds: ['w1']),
-        RoomBeat(clipId: 'c2', provesWordIds: ['w2']),
-      ]),
-    );
-    await settle();
-    expect(wordEvents(), ['words:w1']);
-    clips.finish('c1');
-    await settle();
-    expect(wordEvents(), ['words:w1']);
-    channel.cancel();
-    clips.releaseAllPreloads();
-    await settle();
-    expect(wordEvents(), ['words:w1']);
-    expect(clips.played, ['c1']);
-  });
-
-  test('a silent beat reports words and ends the sequence', () async {
-    unawaited(
-      channel.say(const [
-        RoomBeat(text: 'hi', provesWordIds: ['w1']),
-      ]),
-    );
-    await settle();
-    expect(events, ['start:hi:null:false', 'words:w1', 'end']);
-    expect(channel.current, isNull);
-    expect(clips.played, isEmpty);
-  });
-
-  test('sayWordGloss keeps the current beat and plays one clip', () async {
+  test('sayWordGloss queues behind active multi-beat dialogue without interrupting it', () async {
     unawaited(
       channel.say(const [
         RoomBeat(text: 'a', clipId: 'c1'),
@@ -161,12 +123,23 @@ void main() {
     unawaited(channel.sayWordGloss('g1'));
     await settle();
     expect(channel.current?.text, 'a');
-    expect(clips.played, ['c1', 'g1']);
+    expect(clips.played, ['c1']);
     expect(clips.active, 1);
+
+    clips.finish('c1');
+    await settle();
+    expect(channel.current?.text, 'b');
+    expect(clips.played, ['c1', 'c2']);
+
+    clips.finish('c2');
+    await settle();
+    expect(channel.current, isNull);
+    expect(clips.played, ['c1', 'c2', 'g1']);
+    expect(clips.active, 1);
+
     clips.finish('g1');
     await settle();
-    expect(clips.played, ['c1', 'g1']);
-    expect(channel.current?.text, 'a');
+    expect(events.last, 'end');
     expect(unrecorded, isEmpty);
   });
 
@@ -206,19 +179,14 @@ void main() {
       unrecordedClipIds: unrecorded,
       gap: const Duration(milliseconds: 1),
       onBeatStart: (beat, clipId, fallback) => order.add('beat-start'),
-      onWordsProven: (ids) => order.add('words'),
     );
     unawaited(
       ordered.say([
-        RoomBeat(
-          clipId: 'c1',
-          provesWordIds: const ['w1'],
-          onStart: () => order.add('on-start'),
-        ),
+        RoomBeat(clipId: 'c1', onStart: () => order.add('on-start')),
       ]),
     );
     await settle();
-    expect(order, ['on-start', 'beat-start', 'words']);
+    expect(order, ['on-start', 'beat-start']);
     ordered.dispose();
   });
 

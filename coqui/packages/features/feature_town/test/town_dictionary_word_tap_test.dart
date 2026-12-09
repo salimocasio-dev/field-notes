@@ -204,7 +204,7 @@ void main() {
     tearDown(() => channel.dispose());
 
     test(
-      'speaks when canSpeak is true and unmuted, interrupting running clip',
+      'speaks when canSpeak is true and unmuted, queuing behind running clip',
       () async {
         unawaited(channel.say(const [RoomBeat(clipId: 'c1')]));
         await settle();
@@ -213,10 +213,13 @@ void main() {
         unawaited(channel.sayWordWithPhoneVoice(' guagua ', locale: 'es-US'));
         await settle();
 
-        expect(clips.active, 0);
-        expect(clips.stopCalls, greaterThanOrEqualTo(1));
-        expect(voice.spoken, [(text: 'guagua', locale: 'es-US')]);
+        expect(clips.active, 1);
+        expect(voice.spoken, isEmpty);
         expect(channel.current?.clipId, 'c1');
+
+        clips.finish('c1');
+        await settle();
+        expect(voice.spoken, [(text: 'guagua', locale: 'es-US')]);
 
         voice.finish();
         await settle();

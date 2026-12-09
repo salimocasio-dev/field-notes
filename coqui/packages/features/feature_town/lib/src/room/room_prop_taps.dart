@@ -8,6 +8,7 @@ import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_teacher_answers.dart';
 import 'package:feature_town/src/room/room_teacher_flow.dart';
+import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
@@ -46,6 +47,20 @@ final class RoomPropTaps {
     final snapshot = _snapshot;
     final pack = host.services.townPack;
     if (engine == null || snapshot == null || pack == null) return;
+
+    if (session.roomHost != null) {
+      wordMeaning.clearSelectedWordMeaning();
+      RoomTouchFeedback.applyFreeTapPropFeedback(
+        host: host,
+        session: session,
+        touchAreaId: touchAreaId,
+        itemId: itemId,
+        item: itemId != null ? pack.items[itemId] : null,
+        bundle: _bundle,
+      );
+      host.update(() => host.render());
+      return;
+    }
 
     wordMeaning.clearSelectedWordMeaning();
 
@@ -107,15 +122,7 @@ final class RoomPropTaps {
       }
     }
 
-    final event = engine.dispatch(TapObject(touchAreaId, itemId: itemId));
-    host.services.clips.tone(587.33, dur: 0.09, wave: 'sine', vol: 0.04);
-
-    String? eventClipId;
-    if (event is TownObjectReactedEvent &&
-        event.clipId != null &&
-        event.clipId!.isNotEmpty) {
-      eventClipId = event.clipId;
-    }
+    engine.dispatch(TapObject(touchAreaId, itemId: itemId));
 
     final companionId = host.activeCompanionId;
     final companion = companionId != null ? pack.npcs[companionId] : null;
@@ -439,11 +446,8 @@ final class RoomPropTaps {
         introBeat.clipId != null &&
         introBeat.clipId!.isNotEmpty;
     if (hasIntroClip) {
+      host.services.clips.tone(587.33, dur: 0.09, wave: 'sine', vol: 0.04);
       host.sayClip(introBeat.clipId);
-    } else if (eventClipId != null &&
-        eventClipId.isNotEmpty &&
-        eventClipId != item?.forms['clipId']) {
-      host.sayClip(eventClipId);
     }
 
     host.update(() {
@@ -472,13 +476,14 @@ final class RoomPropTaps {
           session.lastDialogueSpeakerId = null;
         }
       } else {
-        if (prompt == null) {
-          session.dialogueText = null;
-          session.speechFeedbackText = null;
-          session.companionWarmActive = false;
-          session.companionPokeText = null;
-          session.lastDialogueSpeakerId = null;
-        }
+        RoomTouchFeedback.applyFreeTapPropFeedback(
+          host: host,
+          session: session,
+          touchAreaId: touchAreaId,
+          itemId: itemId,
+          item: item,
+          bundle: _bundle,
+        );
       }
       host.render();
     });

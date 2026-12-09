@@ -71,9 +71,30 @@ final class RoomIdleNudge {
   }
 
   void _armScriptedStage1() {
-    if (!host.mounted || host.roomHost == null) return;
+    final roomHost = host.roomHost;
+    if (!host.mounted || roomHost == null) return;
+    final checkDelay = roomHost.script.checkTimeout;
+    if (checkDelay != null) {
+      _timer = Timer(checkDelay, _handleScriptedCheckTimeout);
+      return;
+    }
     final half = host.idleNudgeDelay ~/ 2;
     _timer = Timer(half, _handleScriptedStage1);
+  }
+
+  void _handleScriptedCheckTimeout() {
+    final roomHost = host.roomHost;
+    final bundle = _bundle;
+    if (!host.mounted || roomHost == null || bundle == null) return;
+    if (host.audio.current != null || host.isCompanionWalking) {
+      _waitingForSettle = true;
+      return;
+    }
+    roomHost.checkTimeout();
+    if (!identical(host.roomHost, roomHost)) return;
+    host.syncCompanionToRoomPlay(bundle);
+    host.update(() => host.render());
+    reset();
   }
 
   void _handleScriptedStage1() {

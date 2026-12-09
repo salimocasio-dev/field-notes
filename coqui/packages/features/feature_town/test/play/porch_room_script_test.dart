@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,8 @@ class _Ctx implements RoomCtx {
   /// `speaker:key` of every line said with `asksForAction`.
   final List<String> asked = [];
 
+  final HouseLoopSave _houseSave = HouseLoopSave();
+
   @override
   bool hasLine(String lineKey) => have.contains(lineKey);
   @override
@@ -35,10 +38,15 @@ class _Ctx implements RoomCtx {
   }
 
   @override
-  void sayWord(String wordId, {String? speakerId, bool asksForAction = false}) {
-    said.add('word:$wordId');
-    if (asksForAction) asked.add('word:$wordId');
-  }
+  WordPhase wordPhase(String itemId) => WordPhase.fresh;
+  @override
+  void taught(String itemId) {}
+  @override
+  void checked(String itemId, {required bool passed, bool spoken = false}) {}
+  @override
+  void cancelCheckForQuest(String itemId) {}
+  @override
+  HouseLoopSave get houseSave => _houseSave;
 
   @override
   void done(String questId) => finished.add(questId);
@@ -113,7 +121,6 @@ void main() {
       expect(c.take(), ['abuela:abuela_at_door']);
       expect(s.quests.single.stepsDone, 2);
       expect(s.quests.single.stepsTotal, 3);
-      expect(s.quests.single.provesWordIds, isNot(contains('verb_knock')));
       expect(s.npcs[_P.guestAbuelaId]!.spotId, _P.abuelaWindowSpotId);
       expect(s.npcs[_P.guestAbuelaId]!.visible, isTrue);
 
@@ -748,7 +755,7 @@ void main() {
       test('${e.key} makes Mamá point at ${e.value.$1}', () {
         final before = jsonEncode(s.save());
         expect(s.onPointAt(c, e.key), isTrue);
-        expect(c.take(), ['word:${e.key}']);
+        expect(c.take(), isEmpty);
         expect(s.highlightTargetId, e.value.$1);
         final mama = s.npcs[_P.companionMamaId]!;
         expect(mama.pose, 'kneeling_point');

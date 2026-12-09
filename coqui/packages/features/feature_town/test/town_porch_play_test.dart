@@ -769,12 +769,13 @@ void main() {
           host.doneQuestIds,
           contains(PorchRoomScript.questMamaJuicePrankId),
         );
+        // QuestCard no longer auto-marks words on quest completion.
         expect(
           TownA1Layer.isItemMetInProgress(
             progress,
             esPack.items['item_juice']!,
           ),
-          isTrue,
+          isFalse,
         );
         expect(
           host.script.npcs[PorchRoomScript.companionMamaId]?.pose,
