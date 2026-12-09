@@ -21,7 +21,7 @@ import record_town_audio as cli
 import town_audio_gemini as rest
 from town_audio_journal import Journal, manifest_bytes, recording_lock
 from town_audio_plan import (
-    CAP, MAX_OUTPUT_TOKENS, PACK_DIALECTS, PRICES, VOICES, RecorderError, load_pack,
+    CAP, MAX_OUTPUT_TOKENS, PACK_DIALECTS, PRICES, VOICE_PROFILES, VOICES, RecorderError, load_pack,
     stored_assignments,
 )
 
@@ -489,25 +489,35 @@ class TownAudioTest(unittest.TestCase):
         with self.offline():
             self.assertIn("conflicts with the recorded voice", self.run_cli("--voices", str(voices))[2])
 
-    def test_legacy_prebuilt_upgrades_from_default_map_override_or_recording(self):
+    def test_abuela_default_upgrades_legacy_recordings_to_approved_voice(self):
         slot = "abuela__es-PR"
+        take_two = "voice_470806xpb2y3"
+        self.assertEqual(VOICES["abuela"], (take_two, VOICE_PROFILES["abuela"][1]))
         legacy = {"voiceId": slot, "speakerId": "abuela", "recordedVoice": "Gacrux"}
-        custom = {**legacy, "recordedVoice": "voice_abuela"}
+        approved = {**legacy, "recordedVoice": take_two}
+        for entries in ({"old": legacy}, {"old": legacy, "new": approved}, {"new": approved, "old": legacy}):
+            with self.subTest(order=tuple(entries)):
+                self.assertEqual(stored_assignments(self.pack_dir, "es-PR", entries, None), {slot: take_two})
+
+    def test_legacy_prebuilt_upgrades_from_default_map_override_or_recording(self):
+        slot = "papa__es-PR"
+        legacy = {"voiceId": slot, "speakerId": "papa", "recordedVoice": "Algieba"}
+        custom = {**legacy, "recordedVoice": "voice_papa"}
         self.assertEqual(stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, None),
-                         {slot: "Gacrux"})
+                         {slot: "Algieba"})
         for entries in ({"old": legacy, "new": custom}, {"new": custom, "old": legacy}):
             self.assertEqual(stored_assignments(self.pack_dir, "es-PR", entries, None),
-                             {slot: "voice_abuela"})
+                             {slot: "voice_papa"})
         self.assertEqual(stored_assignments(
-            self.pack_dir, "es-PR", {"old": legacy}, None, {"abuela": "voice_abuela"},
-        ), {slot: "voice_abuela"})
+            self.pack_dir, "es-PR", {"old": legacy}, None, {"papa": "voice_papa"},
+        ), {slot: "voice_papa"})
         voices = self.root / "voices.json"
-        voices.write_text(json.dumps({slot: "voice_abuela"}))
+        voices.write_text(json.dumps({slot: "voice_papa"}))
         self.assertEqual(stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, voices),
-                         {slot: "voice_abuela"})
-        with patch.dict(VOICES, {"abuela": ("voice_abuela", VOICES["abuela"][1])}):
+                         {slot: "voice_papa"})
+        with patch.dict(VOICES, {"papa": ("voice_papa", VOICES["papa"][1])}):
             self.assertEqual(stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, None),
-                             {slot: "voice_abuela"})
+                             {slot: "voice_papa"})
             with self.assertRaisesRegex(RecorderError, "conflicts with the recorded voice"):
                 stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, None,
                                    {slot: "voice_conflict"})
@@ -537,13 +547,17 @@ class TownAudioTest(unittest.TestCase):
         with self.assertRaisesRegex(RecorderError, "conflicts with the recorded voice"):
             stored_assignments(self.pack_dir, "es-PR", {"clip": legacy}, voices, {slot: "voice_override"})
 
-    def test_real_spanish_pack_accepts_single_slot_override(self):
+    def test_real_spanish_wave1_dry_run_keeps_legacy_abuela_recordings(self):
         status, out, err = self.run_cli(
-            "--voice-override", "abuela=voice_abc123", "--dry-run", root=cli.REPO,
+            "--pack", "es", "--wave", "wave1_a1", "--dry-run", root=cli.REPO,
         )
         self.assertEqual((status, err), (0, ""))
-        self.assertIn("abuela (abuela__es-PR): voice_abc123", out)
-        self.assertIn("mama (mama__es-PR): voice_thlgpp3y3u7y", out)
+        self.assertIn("es wave1_a1 (standard): 0 pending clips,", out)
+        self.assertIn(
+            "abuela recordings with Gacrux: 291 existing, "
+            "0 scheduled for retake with voice_470806xpb2y3, 291 kept with Gacrux.",
+            out,
+        )
 
     def test_override_validates_aliases_pack_membership_and_cross_speaker_uniqueness(self):
         for value in ("papa=Algieba", "papa=", "papa=voice_1,", "papa=voice_1,papa=voice_2"):
@@ -589,8 +603,10 @@ class TownAudioTest(unittest.TestCase):
         self.assertEqual(self.output("first").read_bytes(), MP3)
 
     def test_dry_run_discloses_old_voice_after_new_lines_have_been_recorded(self):
+        take_two = "voice_470806xpb2y3"
+
         def set_cast(data):
-            for clip_id, voice in (("third", "Gacrux"), ("first", "voice_upgrade"), ("second", "Gacrux")):
+            for clip_id, voice in (("third", "Gacrux"), ("first", take_two), ("second", "Gacrux")):
                 data["clips"][clip_id].update(speakerId="abuela", voiceId="abuela__es-PR", recordedVoice=voice)
 
         self.edit_manifest(set_cast)
@@ -601,10 +617,10 @@ class TownAudioTest(unittest.TestCase):
         status, out, err = self.run_cli(*args)
         self.assertEqual((status, err), (0, ""))
         self.assertIn("0 pending clips, 3 skipped", out)
-        self.assertIn("2 existing, 0 scheduled for retake with voice_upgrade, 2 kept with Gacrux", out)
+        self.assertIn(f"2 existing, 0 scheduled for retake with {take_two}, 2 kept with Gacrux", out)
         status, out, err = self.run_cli(*args, "--no-resume", "--limit", "1")
         self.assertEqual((status, err), (0, ""))
-        self.assertIn("2 existing, 1 scheduled for retake with voice_upgrade, 1 kept with Gacrux", out)
+        self.assertIn(f"2 existing, 1 scheduled for retake with {take_two}, 1 kept with Gacrux", out)
 
     def test_unaffordable_full_wave_makes_zero_calls(self):
         self.make_pack("es", amount=0.2962, count=860)

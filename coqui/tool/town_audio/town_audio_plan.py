@@ -62,7 +62,10 @@ VOICE_PROFILES = {
     "baqqal": ("Enceladus", "Warm, patient Arabic merchant with distinct noun and number endings."),
     "jara": ("voice_8sux89qs7ga5", "Calm Arabic neighbor, with clear vowel lengths and unhurried diction."),
 }
-VOICES = {**VOICE_PROFILES}
+VOICES = {
+    **VOICE_PROFILES,
+    "abuela": ("voice_470806xpb2y3", VOICE_PROFILES["abuela"][1]),
+}
 PACK_SPEAKERS = {
     "fr": {"epicier", "voisine"},
     "ar": {"baqqal", "jara"},
