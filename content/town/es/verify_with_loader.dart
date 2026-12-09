@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -360,8 +361,8 @@ Future<void> main() async {
   }
   const expectedBuildingIdx = {
     'family_house': 0,
-    'town_park': 1,
-    'grocery_store': 3,
+    'town_park': 0,
+    'grocery_store': 0,
     'bus_stop': 4,
     'town_square': 5,
     'town_beach': 6,
@@ -1427,13 +1428,27 @@ Future<void> main() async {
     r'(?:deeper|lower-pitched|weathered|raspy\s+elder\s+alto)',
     caseSensitive: false,
   );
+  const expectedV3Voices = <String, String>{
+    'mama': 'voice_thlgpp3y3u7y',
+    'abuela': 'voice_470806xpb2y3',
+    'papa': 'Algieba',
+    'hermana': 'Leda',
+  };
   for (final e in v3Clips) {
     final cid = e.key;
     final clip = e.value;
     final rawClip = rawClips[cid] as Map<String, dynamic>?;
+    final sp = clip.speakerId!;
+    final expectedVoice = expectedV3Voices[sp];
+    _assert(expectedVoice != null, '$cid unexpected V3 speakerId: $sp');
     _assert(
-      rawClip != null && !rawClip.containsKey('recordedVoice'),
-      '$cid must not have recordedVoice',
+      rawClip != null && rawClip['recordedVoice'] == expectedVoice,
+      '$cid recordedVoice mismatch for $sp: expected $expectedVoice, got ${rawClip?['recordedVoice']}',
+    );
+    final mp3File = File('${repoRoot.path}/content/town/es/${clip.path}');
+    _assert(
+      mp3File.existsSync() && mp3File.lengthSync() > 0,
+      '$cid missing non-empty mp3 at ${mp3File.path}',
     );
     _assert(
       clip.metadata['wave'] == 1 && clip.metadata['cat'] == 'a1_house_v3',
@@ -1450,7 +1465,6 @@ Future<void> main() async {
           style.substring('A1 Gentle Slow. '.length).trim().length >= 45,
       '$cid missing bespoke style direction',
     );
-    final sp = clip.speakerId!;
     v3SpeakerCounts[sp] = (v3SpeakerCounts[sp] ?? 0) + 1;
     if (sp == 'abuela') {
       _assert(
@@ -1529,6 +1543,146 @@ Future<void> main() async {
         v3BoyClips.length == 14 &&
         v3GirlClips.length == 14,
     'V3 speakers=$v3RuleSpeakers, boy=$v3BoyCount (${v3BoyClips.length} clips), girl=$v3GirlCount (${v3GirlClips.length} clips)',
+  );
+
+  for (final drinkId in const ['item_water', 'item_juice']) {
+    final drink = pack.items[drinkId];
+    _assert(
+      drink != null &&
+          drink.tags.contains('stage:a1_1') &&
+          !drink.tags.contains('stage:a1_4'),
+      '$drinkId must have stage:a1_1 and not stage:a1_4: ${drink?.tags}',
+    );
+  }
+  const v3PorchWords = <String>[
+    'phrase_hello',
+    'verb_knock',
+    'item_door',
+    'item_window',
+    'item_grandmother',
+    'phrase_how_are_you',
+    'adv_well',
+    'verb_open',
+    'item_water',
+    'item_drinking_glass',
+    'phrase_youre_welcome',
+    'item_juice',
+    'verb_want_1sg',
+    'adj_big',
+    'adj_small',
+    'verb_drink_take',
+    'phrase_please',
+    'phrase_thank_you',
+    'verb_close',
+    'phrase_goodbye',
+    'item_house',
+    'adv_yes',
+    'adv_no',
+    'item_chair',
+    'verb_sit_down',
+  ];
+  for (final wordId in v3PorchWords) {
+    final w = pack.items[wordId];
+    _assert(
+      w != null && w.tags.contains('stage:a1_1'),
+      '$wordId missing stage:a1_1 tag: ${w?.tags}',
+    );
+  }
+
+  final mamaNpc = pack.npcs['mama'];
+  _assert(
+    mamaNpc != null &&
+        mamaNpc.name == 'Mami (Elena)' &&
+        mamaNpc.voiceId == 'mama__es-PR',
+    'mama NPC polish mismatch: ${mamaNpc?.name} / ${mamaNpc?.voiceId}',
+  );
+  final papaNpc = pack.npcs['papa'];
+  _assert(
+    papaNpc != null &&
+        papaNpc.name == 'Papi (Carlos)' &&
+        papaNpc.voiceId == 'papa__es-PR',
+    'papa NPC polish mismatch: ${papaNpc?.name} / ${papaNpc?.voiceId}',
+  );
+
+  const abuelaV3Spots = <String>[
+    'abuela_window_a1',
+    'abuela_door_a2',
+    'abuela_planter_a3',
+  ];
+  const mamaRightV3Spots = <String>[
+    'mama_steps_m0',
+    'mama_door_m1',
+    'mama_table_m2',
+  ];
+  const allFrontV3Spots = <String>[
+    ...abuelaV3Spots,
+    ...mamaRightV3Spots,
+    'mama_window_mw',
+  ];
+  _assert(
+    frontRoom.spots['spawn']?.x == 108 &&
+        frontRoom.spots['spawn']?.y == 332 &&
+        frontRoom.spots['mama_spot']?.x == 68 &&
+        frontRoom.spots['mama_spot']?.y == 326 &&
+        frontRoom.spots['balcony_chair']?.x == 54 &&
+        frontRoom.spots['balcony_chair']?.y == 250,
+    'family_house_front baseline spots changed unexpectedly: ${frontRoom.spots}',
+  );
+  for (final k in allFrontV3Spots) {
+    final pt = frontRoom.spots[k];
+    _assert(pt != null, 'family_house_front missing V3 spot $k');
+    _assert(
+      _pointInPolygon(pt!.x, pt.y, frontPoly),
+      'family_house_front.spots.$k (${pt.x}, ${pt.y}) outside walkablePolygon',
+    );
+  }
+  for (final k in abuelaV3Spots) {
+    _assert(
+      frontRoom.spots[k]!.x < 88,
+      'family_house_front.spots.$k must be left of door (x < 88)',
+    );
+  }
+  for (final k in mamaRightV3Spots) {
+    _assert(
+      frontRoom.spots[k]!.x > 128,
+      'family_house_front.spots.$k must be right of door (x > 128)',
+    );
+  }
+  (double, double) frontToWorld(TownPoint pt) {
+    const minLx = 20.0;
+    const maxLx = 196.0;
+    const minLy = 196.0;
+    const maxLy = 372.0;
+    const minWx = -3.0;
+    const maxWx = 3.0;
+    const minWy = -2.6;
+    const maxWy = 2.6;
+    final wx = minWx + (pt.x - minLx) / (maxLx - minLx) * (maxWx - minWx);
+    final wy = minWy + (pt.y - minLy) / (maxLy - minLy) * (maxWy - minWy);
+    return (wx, wy);
+  }
+
+  for (final ak in abuelaV3Spots) {
+    final (ax, ay) = frontToWorld(frontRoom.spots[ak]!);
+    for (final mk in mamaRightV3Spots) {
+      final (mx, my) = frontToWorld(frontRoom.spots[mk]!);
+      final dist = math.sqrt((ax - mx) * (ax - mx) + (ay - my) * (ay - my));
+      _assert(
+        dist >= 2.2,
+        'family_house_front $ak vs $mk too close: ${dist.toStringAsFixed(3)}m < 2.2m',
+      );
+    }
+  }
+
+  final livingRoom = pack.rooms['family_house_living']!;
+  final papaSpot = livingRoom.spots['papa'];
+  _assert(
+    papaSpot != null &&
+        papaSpot.x == 144 &&
+        papaSpot.y == 268 &&
+        papaSpot.x <= 158 &&
+        _pointInPolygon(papaSpot.x, papaSpot.y, livingRoom.walkablePolygon),
+    'family_house_living.spots.papa invalid: $papaSpot',
   );
 
   stdout.writeln(
