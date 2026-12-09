@@ -307,8 +307,8 @@ class AppTownEngine implements TownEngine {
   /// stick when read back). Turns `false` again as soon as a write succeeds.
   ValueListenable<bool> get saveFailed => _saveFailed;
 
-  /// Waits for all queued Town save and backup writes to finish.
-  @visibleForTesting
+  /// Waits for every queued Town save write to finish. The app's backup awaits
+  /// it, so no queued write lands after a backup is made or progress erased.
   Future<void> flushWrites() => _writeQueue;
 
   /// Whether the saved Town says the character has been made.

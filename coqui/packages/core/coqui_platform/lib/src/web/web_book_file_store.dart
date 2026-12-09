@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:coqui_contracts/coqui_contracts.dart'
-    show BookFileStore, BookStorageFullException;
+    show BookFileStore, BookStorageFullException, ListableBookFileStore;
 import 'package:coqui_platform/src/books/book_ids.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:web/web.dart' as web;
@@ -22,7 +22,7 @@ Object bookWriteError(String id, String? name, String? message) {
 /// The [BookFileStore] of the web: one IndexedDB database, one object store
 /// (`books`, key = book id, value = the body). IndexedDB transactions are
 /// atomic, so a failed or aborted put leaves the earlier body.
-class WebBookFileStore implements BookFileStore {
+class WebBookFileStore implements BookFileStore, ListableBookFileStore {
   WebBookFileStore({
     this.databaseName = 'coqui_books',
     @visibleForTesting this.debugOnWrite,
@@ -204,6 +204,31 @@ class WebBookFileStore implements BookFileStore {
       result: () {},
       onError: (name, message) =>
           StateError('IndexedDB delete of book "$id" failed: $name: $message'),
+    );
+  }
+
+  @override
+  Future<List<String>> bookIds() {
+    JSAny? keys;
+    return _run<List<String>>(
+      mode: 'readonly',
+      action: (store, tx) {
+        final get = store.getAllKeys();
+        get.onsuccess = ((web.Event _) => keys = get.result).toJS;
+        return get;
+      },
+      result: () {
+        final k = keys;
+        if (k == null || !k.isA<JSArray>()) {
+          throw StateError('IndexedDB did not list the book ids');
+        }
+        return [
+          for (final key in (k as JSArray<JSAny?>).toDart)
+            if (key != null && key.isA<JSString>()) (key as JSString).toDart,
+        ];
+      },
+      onError: (name, message) =>
+          StateError('IndexedDB listing of books failed: $name: $message'),
     );
   }
 }

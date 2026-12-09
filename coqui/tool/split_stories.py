@@ -88,7 +88,7 @@ LINES_ALLOWED_KEYS: frozenset[str] = frozenset(
     ("format", "id", "lang", "title", "clips", "item_words") + LINES_OPTIONAL_SOURCE_KEYS
 )
 
-# Matches coqui/packages/features/feature_story/lib/src/runner/steps.dart:35
+# Matched feature_story's runner steps.dart:35 (package removed)
 VAR_RE = re.compile(r"\$([a-z]+)")
 SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 RESERVED_STORY_IDS: frozenset[str] = frozenset({"words"})

@@ -41,6 +41,7 @@ class AppPlatform {
     this.phoneVoice,
     this.dictionary,
     this.openExternalUrl,
+    this.backupFileSaver,
   });
 
   /// A file under `historia/`, by its path, with the old pages' cache rules (`content.dart`).
@@ -124,6 +125,10 @@ class AppPlatform {
   /// Opens an http/https link outside Coquí (`createExternalUrlOpener()` in the real app; null in tests and on the
   /// fakes). The shell passes it as `Services.openExternalUrl`.
   final ExternalUrlOpener? openExternalUrl;
+
+  /// Saves the backup file the learner keeps (`createBackupFileSaver()` in the real app; null in tests). The shell
+  /// passes it as `Services.backupFileSaver`.
+  final BackupFileSaver? backupFileSaver;
 }
 
 /// The time now, from the system.

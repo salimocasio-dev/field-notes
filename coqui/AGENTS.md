@@ -28,10 +28,9 @@ coqui/
   app/                the shell
   packages/core/      coqui_contracts, coqui_progress, coqui_content, coqui_platform,
                       coqui_pixel, coqui_scenes, coqui_ui, coqui_testing, coqui_world
-  packages/features/  feature_map, feature_story, feature_review, feature_words,
+  packages/features/  feature_review, feature_words,
                       feature_library, feature_speaking, feature_profile, feature_town,
                       feature_check
-  packages/coqui_story_checks/  every scene's play-every-path and sheet-rules checks
 ```
 
 ## Lanes
@@ -45,7 +44,7 @@ coqui/
 
 ### The packages and what each may depend on
 
-This is the plan's table "Packages: what each replaces and what it may depend on", without its "Replaces" column, with the changes noted under it. `app` may depend on everything except `coqui_story_checks` (and lists `coqui_testing` as dev only).
+This is the plan's table "Packages: what each replaces and what it may depend on", without its "Replaces" column, with the changes noted under it. `app` may depend on everything (and lists `coqui_testing` as dev only).
 
 | Package | Kind | May depend on | Dev only |
 | --- | --- | --- | --- |
@@ -59,8 +58,6 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | coqui_wiring | Flutter | contracts, ui | - |
 | coqui_testing | Flutter | contracts, ui | - |
 | coqui_world | pure Dart | contracts | coqui_progress |
-| feature_map | Flutter | contracts, ui, pixel | coqui_testing |
-| feature_story | Flutter | contracts, ui, pixel, scenes | coqui_testing |
 | feature_review | Flutter | contracts, ui | coqui_testing |
 | feature_words | Flutter | contracts, ui | coqui_testing |
 | feature_library | Flutter | contracts, ui | coqui_testing |
@@ -68,14 +65,13 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | feature_profile | Flutter | contracts, ui | coqui_testing |
 | feature_town | Flutter | contracts, wiring, ui, pixel | coqui_testing |
 | feature_check | Flutter | contracts, wiring, ui | coqui_testing |
-| coqui_story_checks | Flutter | contracts, pixel, scenes, feature_story | - |
-| app | Flutter | everything (except coqui_story_checks) | coqui_testing |
+| app | Flutter | everything | coqui_testing |
 
 "Flutter" means the Flutter SDK. "plugins" means the third-party packages below. "Dev only" is a `dev_dependencies` entry: tests and `tool/` use it, nothing under `lib/` does.
 
 `coqui_progress` is a dev-only dependency of `coqui_world` (tests and `tool/` only, never `lib/`), matching `coqui_testing`'s dev-only rule.
 
-The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only", then "contracts, Flutter" for page 12, section 3; it is "Flutter only" again: coqui_ui depends on no Coquí package, and `coqui_wiring` (contracts, ui) depends on `coqui_ui`. `coqui_testing` is a dev dependency of the seven features, coqui_scenes and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`. `coqui_story_checks` was added in #65 to hold every scene's play-every-path and sheet-rules checks so scene ports do not hold `lane:feature_story`; no other package (including `app`) may depend on it.
+The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only", then "contracts, Flutter" for page 12, section 3; it is "Flutter only" again: coqui_ui depends on no Coquí package, and `coqui_wiring` (contracts, ui) depends on `coqui_ui`. `coqui_testing` is a dev dependency of the seven features, coqui_scenes and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`.
 
 ## The boundary rules
 

@@ -289,7 +289,7 @@ void main() {
             'a1_4',
             'a1_5',
           }.any((stage) => item.tags.contains('stage:$stage'))) {
-        progress.markMet(item.id);
+        progress.markMet(item.progressKey);
       }
     }
 
@@ -469,6 +469,10 @@ void main() {
         () => find.byKey(homeEntryScreenKey).evaluate().isNotEmpty,
         what: 'A1 home entry room',
       );
+      if (app.townInRoom) {
+        expect(find.byType(NocheTabBar), findsNothing);
+        expect(find.byKey(HomeChipKeys.language), findsNothing);
+      }
 
       expect(find.byKey(mamaNpcKey), findsOneWidget);
       final beforePokeWords = Map<String, dynamic>.from(
@@ -496,6 +500,8 @@ void main() {
         () => find.byKey(townMapScreenKey).evaluate().isNotEmpty,
         what: 'TownMapScreen open',
       );
+      expect(find.byType(NocheTabBar), findsOneWidget);
+      expect(find.byKey(HomeChipKeys.language), findsOneWidget);
       expect(find.byKey(clothingShopLockKey), findsOneWidget);
 
       // Mark A1-1..A1-5 core items met in real PalabrasStore.
@@ -506,7 +512,7 @@ void main() {
       for (final item in pack.items.values) {
         if (item.level == CefrLevel.a1 &&
             unlockStages.contains(stageTagOf(item))) {
-          progress.markMet(item.id);
+          progress.markMet(item.progressKey);
         }
       }
       await app.settle(rounds: 5);
@@ -540,7 +546,7 @@ void main() {
           if (item.level == CefrLevel.a1 && item.isCore) item,
       ];
       for (final item in a1Core) {
-        progress.markMet(item.id);
+        progress.markMet(item.progressKey);
       }
       await app.settle(rounds: 5);
       expect(find.byKey(growUpSendOffKey), findsNothing);
@@ -594,6 +600,7 @@ void main() {
       expect(esSaveBefore.townDay, 1);
 
       // Switch to French (FR).
+      await app.leaveTownRoom();
       await app.chooseLanguage('fr');
       await app.until(
         () => find.byKey(creatorScreenKey).evaluate().isNotEmpty,
@@ -619,6 +626,7 @@ void main() {
       expect(readTownSave(app, 'es').townDay, 1);
 
       // Switch to Arabic (AR) and verify RTL room + LTR outer tab bar.
+      await app.leaveTownRoom();
       await app.chooseLanguage('ar');
       await app.until(
         () => find.byKey(creatorScreenKey).evaluate().isNotEmpty,
@@ -632,10 +640,6 @@ void main() {
         what: 'Arabic home room',
       );
 
-      final barDir = Directionality.of(
-        tester.element(find.byType(NocheTabBar)),
-      );
-      expect(barDir, TextDirection.ltr);
       final arServices = activeServices(tester);
       expect(arServices.townPack!.language.direction, LanguageDirection.rtl);
       // the room's own writing goes right to left: read the rendered Text
@@ -681,6 +685,12 @@ void main() {
       expect(readTownSave(app, 'ar').townDay, 2);
 
       // Switch back to Spanish (ES): skips Character Creator, restores saved ES room.
+      // The bar is read first, on the Arabic Town Map: a room may hide it.
+      await app.leaveTownRoom();
+      final barDir = Directionality.of(
+        tester.element(find.byType(NocheTabBar)),
+      );
+      expect(barDir, TextDirection.ltr);
       await app.chooseLanguage('es');
       await app.until(
         () => find.byKey(homeEntryScreenKey).evaluate().isNotEmpty,
