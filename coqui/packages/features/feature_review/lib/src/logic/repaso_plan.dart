@@ -1,15 +1,9 @@
-/// Repaso as games (docs/proyecto/15-repaso-juegos.md): which words a session asks, the scored item of each word,
-/// the play items around them, and what each item shows. Plain Dart: the data, the store, the course's pairs and a
-/// random source are handed in, so a plan can be made and checked without a screen.
+/// Repaso's game planner (docs/proyecto/15-repaso-juegos.md). It takes the
+/// course data, progress, picture pairs and a random source.
 ///
-/// The rules, as page 15 gives them:
-/// - Words: as today (up to 10; due first, most overdue first). A word that no game can serve is dropped before the
-///   cap. Nothing due: practice, the words he has heard in a mixed order, as today's practice.
-/// - One scored item per word. ¿Cuál? and ¿Qué oyes? in turn by the word's count of Ear answers (`n`: even ¿Cuál?,
-///   odd ¿Qué oyes?); after a miss (the record's last answer was wrong) ¿Cuál?; a word with only one of the two gets
-///   that one. The sentence in turn by that same count, among the sentences of stories he has finished.
-/// - After every third scored item, one play item; the kinds in turn (Arma la frase, Parejas, ¿Dónde?, Dilo),
-///   skipping a kind that has no material among the session's words; never a sentence of a scored item of the session.
+/// Due words come first. The Ear answer count rotates scored games and
+/// sentences, with ¿Cuál? preferred after a miss. A play item follows
+/// every third scored item.
 ///
 /// Words the learner added:
 /// - One the course knows plays as any course word does (its picture, meaning and recordings).
@@ -337,10 +331,16 @@ class QueueEntry {
 /// Whether he has finished the story [id] (the rule lives in coqui_contracts, where every count asks it too).
 bool storyFinished(ProgressStore p, String id) => repasoStoryFinished(p, id);
 
-/// Whether the Ear record's last answer was a miss: a miss since the last right one, or the miss that parked it
-/// (palabras.js: a third miss sets `aparcada` a week after that answer and clears `fallos`).
+/// Whether the Ear record's last answer was a miss. A third miss clears
+/// `fallos` and schedules a ten-minute retry where legacy records had a
+/// seven-day park. The tricky mark persists after a correct answer, so a
+/// modern marked record also needs the exact retry deadline.
 bool lastWasMiss(SkillRecord e) =>
-    e.fallos > 0 || (e.aparcada != 0 && e.aparcada == e.ultima + 7 * _day);
+    e.fallos > 0 ||
+    (e.aparcada != 0 && e.aparcada == e.ultima + 7 * _day) ||
+    (e.aparcada == 0 &&
+        e.marca == 1 &&
+        e.due == e.ultima + 10 * Duration.millisecondsPerMinute);
 
 /// A Fisher-Yates shuffle with [rng], from the end.
 List<T> shuffled<T>(List<T> list, Rng rng) {
