@@ -183,11 +183,14 @@ class Pack:
     def wave1(self):
         return self.data["costEstimate"].get("waves", {}).get(WAVE1)
 
-    def selection(self, wave, speakers, limit, resume, recovered=()):
-        eligible = [
+    def matching_clips(self, wave, speakers):
+        return [
             clip for clip in self.clips.values()
             if (wave == "all" or clip.wave1) and (not speakers or clip.speaker in speakers)
         ]
+
+    def selection(self, wave, speakers, limit, resume, recovered=()):
+        eligible = self.matching_clips(wave, speakers)
         pending = [
             clip for clip in eligible
             if clip.id not in recovered and (not resume or not recorded(clip.path))

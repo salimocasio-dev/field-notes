@@ -577,6 +577,7 @@ class TownAudioTest(unittest.TestCase):
             status, out, err = self.run_cli(*args)
         self.assertEqual((status, err), (0, ""))
         self.assertIn("0 pending clips, 1 skipped", out)
+        self.assertIn("1 existing, 0 scheduled for retake with voice_upgrade, 1 kept with Algieba", out)
         self.assertFalse(http.requests)
         self.assertEqual(self.output("first").read_bytes(), b"old audio")
         with self.offline((200, reply())) as (http, _):
@@ -586,6 +587,24 @@ class TownAudioTest(unittest.TestCase):
         self.assertEqual(payload["generationConfig"]["speechConfig"]["voiceConfig"], {"voice": "voice_upgrade"})
         self.assertEqual(self.data()["clips"]["first"]["recordedVoice"], "voice_upgrade")
         self.assertEqual(self.output("first").read_bytes(), MP3)
+
+    def test_dry_run_discloses_old_voice_after_new_lines_have_been_recorded(self):
+        def set_cast(data):
+            for clip_id, voice in (("third", "Gacrux"), ("first", "voice_upgrade"), ("second", "Gacrux")):
+                data["clips"][clip_id].update(speakerId="abuela", voiceId="abuela__es-PR", recordedVoice=voice)
+
+        self.edit_manifest(set_cast)
+        self.output("third").parent.mkdir(parents=True)
+        for clip_id in ("third", "first", "second"):
+            self.output(clip_id).write_bytes(b"recorded audio")
+        args = ("--speakers", "abuela", "--dry-run")
+        status, out, err = self.run_cli(*args)
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("0 pending clips, 3 skipped", out)
+        self.assertIn("2 existing, 0 scheduled for retake with voice_upgrade, 2 kept with Gacrux", out)
+        status, out, err = self.run_cli(*args, "--no-resume", "--limit", "1")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("2 existing, 1 scheduled for retake with voice_upgrade, 1 kept with Gacrux", out)
 
     def test_unaffordable_full_wave_makes_zero_calls(self):
         self.make_pack("es", amount=0.2962, count=860)
