@@ -55,8 +55,8 @@ Map<String, String> _chairToSay() {
     PalabrasStore.sharedStorageKey: jsonEncode({'v': 1, 'idioma': 'es'}),
     PalabrasStore.storageKeyFor('es'): jsonEncode({
       'palabras': {
-        'item_chair': {
-          'w': 'item_chair',
+        'silla': {
+          'w': 'silla',
           'primera': seedNow - 86400000,
           'oida': 3,
           'ear': skill(etapa: 3, due: seedNow + 86400000),
