@@ -699,7 +699,7 @@ void main() {
   });
 
   group('already-known words keep existing progress', () {
-    test('preserves progress for heard, answered, presumed, spread-presumed, and parked words (same and different case)', () {
+    test('preserves progress for heard, answered, presumed, spread-presumed, and tricky words (same and different case)', () {
       final clock = SettableClock(_t0);
       final store = PalabrasStore(MemoryKeyValueStore(), clock);
 
@@ -748,15 +748,17 @@ void main() {
       expect(store.removeAddedWord('pan'), isTrue);
       expect(store.word('pan')!.toJson(), panBefore);
 
-      // 5. Parked word ('sol' missed 3 times).
+      // 5. Tricky word ('sol' missed 3 times).
+      store.heard('sol');
       for (var i = 0; i < 3; i++) {
         store.answer('sol', Skill.ear, ok: false);
       }
       final solBefore = store.word('sol')!.toJson();
-      expect(solBefore['ear']['aparcada'], isPositive);
+      expect(solBefore['ear']['marca'], 1);
       store.addAddedWord(AddedWord(word: 'sol', addedAt: _t0 + 50));
       expect(store.word('sol')!.toJson(), solBefore);
       expect(store.due(Skill.ear), isNot(contains('sol')));
+      expect(store.due(Skill.ear, at: _t0 + 10 * 60000), contains('sol'));
       expect(store.removeAddedWord('sol'), isTrue);
       expect(store.word('sol')!.toJson(), solBefore);
     });

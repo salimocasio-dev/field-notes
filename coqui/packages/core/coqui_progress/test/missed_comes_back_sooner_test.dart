@@ -95,23 +95,63 @@ void main() {
     _expectMissedFirst(s, clock, _t0);
   });
 
-  test('a parked word stays parked after a wrong intro answer', () {
+  test('a wrong intro answer keeps a tricky word on the short retry', () {
     final clock = SettableClock(_t0);
     final s = _store(clock: clock);
+    s.heard('agua');
     for (var i = 0; i < 3; i++) {
       s.answer('agua', Skill.ear, ok: false);
     }
-    final parkedUntil = _t0 + const Duration(days: 7).inMilliseconds;
-    expect(_ear(s, 'agua')['aparcada'], parkedUntil);
-    expect(_due(s, 'agua'), parkedUntil);
+    expect(_due(s, 'agua'), _t0 + _tenMinutes);
+    expect(_ear(s, 'agua')['marca'], 1);
 
     clock.now = _t0 + 60000;
     s.answer('agua', Skill.ear, ok: false, intro: true);
 
-    expect(_ear(s, 'agua')['aparcada'], parkedUntil);
-    expect(_due(s, 'agua'), parkedUntil);
-    clock.now += _tenMinutes;
-    expect(s.due(Skill.ear), isEmpty);
+    expect(_ear(s, 'agua')['aparcada'], 0);
+    expect(_ear(s, 'agua')['fallos'], 0);
+    expect(_ear(s, 'agua')['marca'], 1);
+    expect(_due(s, 'agua'), clock.now + _tenMinutes);
+  });
+
+  test('a servable word returns to Repaso after the third miss', () {
+    final clock = SettableClock(_t0);
+    final s = _store(clock: clock)..heard('casa');
+    final repaso = RepasoServing(
+      progress: s,
+      data: RepasoData(
+        sentences: [],
+        words: [
+          RepasoWord(
+            word: 'casa',
+            place: 'frente',
+            scoring: RepasoScoring.cual,
+            pairLines: [RepasoPairLine(clip: 'cual-casa', text: 'la casa')],
+          ),
+        ],
+      ),
+      pairs: [
+        ReviewPair(
+          word: 'casa',
+          say: 'cual-casa',
+          scene: 'frente',
+          yes: PictureSpec(cam: [0, 0, 1]),
+          no: PictureSpec(cam: [1, 0, 1]),
+        ),
+      ],
+    );
+    for (var i = 0; i < 3; i++) {
+      s.answer('casa', Skill.ear, ok: false);
+      if (i < 2) clock.now += _tenMinutes;
+    }
+
+    expect(repaso.canServe('casa'), isTrue);
+    clock.now += _tenMinutes - 1;
+    expect(repaso.dueToday(), isEmpty);
+    // A session with an explicit clock also includes reviews due later that day.
+    expect(repaso.dueToday(atMs: clock.now), ['casa']);
+    clock.now++;
+    expect(repaso.dueToday(), ['casa']);
   });
 
   test(
