@@ -1635,6 +1635,17 @@ Future<void> main() async {
       _pointInPolygon(pt!.x, pt.y, frontPoly),
       'family_house_front.spots.$k (${pt.x}, ${pt.y}) outside walkablePolygon',
     );
+    for (final ta in frontRoom.touchAreas) {
+      final insideTa =
+          pt.x >= ta.x &&
+          pt.x <= ta.x + ta.w &&
+          pt.y >= ta.y &&
+          pt.y <= ta.y + ta.h;
+      _assert(
+        !insideTa,
+        'family_house_front.spots.$k (${pt.x}, ${pt.y}) overlaps touchArea ${ta.id}',
+      );
+    }
   }
   for (final k in abuelaV3Spots) {
     _assert(
@@ -1662,6 +1673,8 @@ Future<void> main() async {
     return (wx, wy);
   }
 
+  // mama_window_mw is used exclusively while shutters hide Abuela (per V3 Section 3),
+  // which is why simultaneous Abuela-vs-Mami >= 2.2m checks compare abuelaV3Spots against mamaRightV3Spots.
   for (final ak in abuelaV3Spots) {
     final (ax, ay) = frontToWorld(frontRoom.spots[ak]!);
     for (final mk in mamaRightV3Spots) {
@@ -1684,6 +1697,17 @@ Future<void> main() async {
         _pointInPolygon(papaSpot.x, papaSpot.y, livingRoom.walkablePolygon),
     'family_house_living.spots.papa invalid: $papaSpot',
   );
+  for (final ta in livingRoom.touchAreas) {
+    final insideTa =
+        papaSpot!.x >= ta.x &&
+        papaSpot.x <= ta.x + ta.w &&
+        papaSpot.y >= ta.y &&
+        papaSpot.y <= ta.y + ta.h;
+    _assert(
+      !insideTa,
+      'family_house_living.spots.papa (${papaSpot.x}, ${papaSpot.y}) overlaps touchArea ${ta.id}',
+    );
+  }
 
   stdout.writeln(
     'VERIFIED TownPackLoader(es): ${pack.items.length} items '

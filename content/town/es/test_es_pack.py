@@ -2803,6 +2803,18 @@ class SpanishTownPackTest(unittest.TestCase):
     for k in mama_right_spots:
       self.assertGreater(front_spots[k]["x"], 128, f"{k} must be right of door (x > 128)")
 
+    for k in all_v3_spots:
+      pt = front_spots[k]
+      for ta in front["touchAreas"]:
+        inside_ta = (
+          ta["x"] <= pt["x"] <= ta["x"] + ta["w"]
+          and ta["y"] <= pt["y"] <= ta["y"] + ta["h"]
+        )
+        self.assertFalse(
+          inside_ta,
+          f"family_house_front spot {k} ({pt['x']}, {pt['y']}) overlaps touchArea {ta['id']}",
+        )
+
     def to_world(pt: dict) -> tuple[float, float]:
       min_lx, max_lx = 20.0, 196.0
       min_ly, max_ly = 196.0, 372.0
@@ -2812,6 +2824,8 @@ class SpanishTownPackTest(unittest.TestCase):
       wy = min_wy + (pt["y"] - min_ly) / (max_ly - min_ly) * (max_wy - min_wy)
       return wx, wy
 
+    # mama_window_mw is used exclusively while shutters hide Abuela (per V3 Section 3),
+    # which is why simultaneous Abuela-vs-Mami >= 2.2m checks compare abuela_spots against mama_right_spots.
     for ak in abuela_spots:
       ax, ay = to_world(front_spots[ak])
       for mk in mama_right_spots:
@@ -2829,6 +2843,15 @@ class SpanishTownPackTest(unittest.TestCase):
       _point_in_polygon(papa_pt["x"], papa_pt["y"], living_poly),
       f"family_house_living.spots.papa {papa_pt} outside walkablePolygon",
     )
+    for ta in living["touchAreas"]:
+      inside_ta = (
+        ta["x"] <= papa_pt["x"] <= ta["x"] + ta["w"]
+        and ta["y"] <= papa_pt["y"] <= ta["y"] + ta["h"]
+      )
+      self.assertFalse(
+        inside_ta,
+        f"family_house_living spot papa ({papa_pt['x']}, {papa_pt['y']}) overlaps touchArea {ta['id']}",
+      )
     for d in living["doorways"]:
       inside_door = (
         d["x"] <= papa_pt["x"] <= d["x"] + d["w"]
