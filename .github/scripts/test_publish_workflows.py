@@ -2704,7 +2704,7 @@ class TownAudioWorkflowTests(unittest.TestCase):
             self.assertIn(old, names)
         self.assertLessEqual(len(names), 10)
         for name, default in (("design_speaker", '""'), ("design_takes", '"3"'),
-                              ("voice_override", '""')):
+                              ("design_approved_usd", '""'), ("voice_override", '""')):
             with self.subTest(input=name):
                 m = re.search(rf"^      {name}:\n((?:        .*\n)+)", block, re.M)
                 self.assertIsNotNone(m)
@@ -2726,7 +2726,13 @@ class TownAudioWorkflowTests(unittest.TestCase):
                 "--out-dir", "town-voice-auditions"]
         env = {"DRY_RUN": "true", "DESIGN_SPEAKER": "abuela", "DESIGN_TAKES": "3"}
         self.assertEqual(self._design_argv(**env), [*base, "--dry-run"])
-        self.assertEqual(self._design_argv(**{**env, "DRY_RUN": "false"}), base)
+        self.assertEqual(self._design_argv(**{**env, "DESIGN_APPROVED_USD": ""}),
+                         [*base, "--dry-run"])
+        self.assertEqual(self._design_argv(**{**env, "DESIGN_APPROVED_USD": "1"}),
+                         [*base, "--approved-usd", "1", "--dry-run"])
+        self.assertEqual(
+            self._design_argv(**{**env, "DRY_RUN": "false", "DESIGN_APPROVED_USD": "0.50"}),
+            [*base, "--approved-usd", "0.50"])
         self.assertEqual(self._design_argv(**{**env, "DESIGN_TAKES": "5"}),
                          [*base[:4], "5", *base[5:], "--dry-run"])
         for speaker in ("Abuela", "abuela;rm -rf /", ""):
@@ -2739,6 +2745,22 @@ class TownAudioWorkflowTests(unittest.TestCase):
                 res = self._run(self._designer_script(), **{**env, "DESIGN_TAKES": takes})
                 self.assertNotEqual(res.returncode, 0)
                 self.assertEqual(res.stdout, "")
+
+    def test_live_design_needs_approved_usd(self) -> None:
+        env = {"DRY_RUN": "false", "DESIGN_SPEAKER": "abuela", "DESIGN_TAKES": "3"}
+        for extra in ({}, {"DESIGN_APPROVED_USD": ""}):
+            with self.subTest(extra=extra):
+                res = self._run(self._designer_script(), **{**env, **extra})
+                self.assertNotEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "")
+                self.assertIn("design_approved_usd", res.stderr)
+        for dry in ("true", "false"):
+            for bad in ("abc", "-1", "1e3", "$1", "0.5.0", " 1", ".5"):
+                with self.subTest(dry_run=dry, value=bad):
+                    res = self._run(self._designer_script(),
+                                    **{**env, "DRY_RUN": dry, "DESIGN_APPROVED_USD": bad})
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertEqual(res.stdout, "")
 
     def test_audition_upload_only_on_real_runs(self) -> None:
         block = self._step_block("Upload the audition takes")

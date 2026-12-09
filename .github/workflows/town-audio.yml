@@ -15,6 +15,7 @@
 # Voice Design mode (design_speaker set): designs a stored Gemini voice for that speaker and uploads
 # MP3 audition takes as a workflow artifact (town-voice-auditions-<speaker>, kept 14 days). It records
 # no clips, restores and pushes nothing. The same main-only rule and the same gated key apply.
+# A real Voice Design run refuses to start without design_approved_usd (Salim's approved dollar ceiling); there is no default budget.
 # voice_override (recording mode only): passes speaker=voice_... to the recorder, e.g. after an audition.
 name: Town audio
 on:
@@ -49,6 +50,10 @@ on:
         description: "Number of Voice Design audition takes (1-5, default 3)."
         type: string
         default: "3"
+      design_approved_usd:
+        description: "Needed for a real Voice Design run: the most US dollars Salim approved for it, e.g. 0.50. Do a dry run first to see the expected cost. Leave blank on dry runs."
+        type: string
+        default: ""
       voice_override:
         description: "Optional: override a speaker voice id during recording (e.g. abuela=voice_xxx)."
         type: string
@@ -115,10 +120,14 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           DESIGN_SPEAKER: ${{ inputs.design_speaker }}
           DESIGN_TAKES: ${{ inputs.design_takes }}
+          DESIGN_APPROVED_USD: ${{ inputs.design_approved_usd }}
         run: |
           if ! [[ "$DESIGN_SPEAKER" =~ ^[a-z][a-z0-9_]*$ ]]; then echo "design_speaker must be a manifest speaker id like abuela" >&2; exit 1; fi
           if ! [[ "$DESIGN_TAKES" =~ ^[1-5]$ ]]; then echo "design_takes must be a number from 1 to 5" >&2; exit 1; fi
+          if [ -n "$DESIGN_APPROVED_USD" ] && ! [[ "$DESIGN_APPROVED_USD" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then echo "design_approved_usd must be a dollar amount like 0.50" >&2; exit 1; fi
+          if [ "$DRY_RUN" != "true" ] && [ -z "$DESIGN_APPROVED_USD" ]; then echo "A real Voice Design run needs design_approved_usd: do a dry run first, then enter the amount Salim approved" >&2; exit 1; fi
           args=(--speaker "$DESIGN_SPEAKER" --takes "$DESIGN_TAKES" --out-dir town-voice-auditions)
+          if [ -n "$DESIGN_APPROVED_USD" ]; then args+=(--approved-usd "$DESIGN_APPROVED_USD"); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           python3 coqui/tool/town_audio/design_town_voice.py "${args[@]}"
       # always(): takes already paid for are kept even when a later take fails.
