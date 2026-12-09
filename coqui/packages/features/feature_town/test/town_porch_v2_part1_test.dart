@@ -329,7 +329,6 @@ void main() {
         }
 
         expect(script.quests.single.stepsDone, 1);
-        expect(script.quests.single.provesWordIds, contains('verb_knock'));
         expect(
           script.npcs[PorchRoomScript.companionMamaId]!.spotId,
           PorchRoomScript.mamaWindowChatSpotId,
@@ -338,15 +337,12 @@ void main() {
         expect(state.activeSession.companionPokeText, 'Ven, mira la ventana.');
         await tearDownRoom(tester);
 
-        // Skipping knock: open shutters directly -> verb_knock is not credited.
+        // Skipping knock: open shutters directly -> jumps straight to 2 steps.
         final skipScript = PorchRoomScript();
         final skipCtx = porchHost(esPack);
         skipScript.onEnter(skipCtx);
         skipScript.onTapProp(skipCtx, PorchRoomScript.shuttersFixtureId);
-        expect(
-          skipScript.quests.single.provesWordIds,
-          isNot(contains('verb_knock')),
-        );
+        expect(skipScript.quests.single.stepsDone, 2);
       },
     );
 

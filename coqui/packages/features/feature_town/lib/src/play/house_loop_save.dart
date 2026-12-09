@@ -1,0 +1,141 @@
+/// Canonical need flags proven across the 15-quest family-house loop.
+enum HouseNeedFlag {
+  talk('talk'),
+  thirstWater('thirst_water'),
+  thirstJuice('thirst_juice'),
+  messyThing('messy_thing'),
+  messySelf('messy_self'),
+  hungry('hungry'),
+  tired('tired');
+
+  const HouseNeedFlag(this.key);
+
+  final String key;
+
+  static HouseNeedFlag? fromKey(String raw) {
+    for (final value in values) {
+      if (value.key == raw) return value;
+    }
+    return null;
+  }
+}
+
+/// When a word's helped step was last stamped for SRS same-session checks.
+final class TaughtWordEntry {
+  const TaughtWordEntry({required this.quest, required this.atMs});
+
+  final int quest;
+  final int atMs;
+
+  Map<String, Object?> toJson() => {'quest': quest, 'atMs': atMs};
+
+  static TaughtWordEntry? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final rawQuest = raw['quest'];
+    final rawAt = raw['atMs'] ?? raw['at'];
+    if (rawQuest is! num || rawAt is! num) return null;
+    return TaughtWordEntry(quest: rawQuest.toInt(), atMs: rawAt.toInt());
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaughtWordEntry && other.quest == quest && other.atMs == atMs;
+
+  @override
+  int get hashCode => Object.hash(quest, atMs);
+}
+
+/// House-wide loop progress persisted under `worldFlags['quest.family_house']`.
+final class HouseLoopSave {
+  HouseLoopSave({
+    int questNumber = 0,
+    Map<String, TaughtWordEntry>? taughtLedger,
+    Set<String>? provenNeeds,
+    this.heldItemId,
+  }) : questNumber = questNumber.clamp(minQuest, maxQuest),
+       taughtLedger = taughtLedger != null
+           ? Map<String, TaughtWordEntry>.of(taughtLedger)
+           : <String, TaughtWordEntry>{},
+       provenNeeds = provenNeeds != null
+           ? Set<String>.of(provenNeeds)
+           : <String>{};
+
+  factory HouseLoopSave.fromJson(Map<String, Object?> data) {
+    final rawQuest = data['questNumber'];
+    final quest = rawQuest is num ? rawQuest.toInt() : minQuest;
+    final ledger = <String, TaughtWordEntry>{};
+    final rawLedger = data['taughtLedger'];
+    if (rawLedger is Map) {
+      for (final entry in rawLedger.entries) {
+        final key = entry.key;
+        if (key is! String || key.isEmpty) continue;
+        final parsed = TaughtWordEntry.fromJson(entry.value);
+        if (parsed != null) ledger[key] = parsed;
+      }
+    }
+    final needs = <String>{};
+    final rawNeeds = data['provenNeeds'];
+    if (rawNeeds is List) {
+      for (final item in rawNeeds) {
+        if (item is! String) continue;
+        final flag = HouseNeedFlag.fromKey(item);
+        if (flag != null) needs.add(flag.key);
+      }
+    }
+    final rawHeld = data['heldItemId'];
+    final held = rawHeld is String && rawHeld.isNotEmpty ? rawHeld : null;
+    return HouseLoopSave(
+      questNumber: quest,
+      taughtLedger: ledger,
+      provenNeeds: needs,
+      heldItemId: held,
+    );
+  }
+
+  static const String worldFlagKey = 'quest.family_house';
+  static const int minQuest = 0;
+  static const int maxQuest = 15;
+
+  int questNumber;
+  final Map<String, TaughtWordEntry> taughtLedger;
+  final Set<String> provenNeeds;
+  String? heldItemId;
+
+  bool get isEmpty =>
+      questNumber == 0 &&
+      taughtLedger.isEmpty &&
+      provenNeeds.isEmpty &&
+      heldItemId == null;
+
+  bool isNeedProven(HouseNeedFlag flag) => provenNeeds.contains(flag.key);
+
+  void markNeedProven(HouseNeedFlag flag) => provenNeeds.add(flag.key);
+
+  void setQuestNumber(int value) =>
+      questNumber = value.clamp(minQuest, maxQuest);
+
+  void stampTaught(
+    String progressKey, {
+    required int quest,
+    required int atMs,
+  }) {
+    taughtLedger[progressKey] = TaughtWordEntry(
+      quest: quest.clamp(minQuest, maxQuest),
+      atMs: atMs,
+    );
+  }
+
+  Map<String, Object?> toJson() {
+    final sortedLedgerKeys = taughtLedger.keys.toList()..sort();
+    final sortedNeeds = provenNeeds.toList()..sort();
+    return {
+      'v': 1,
+      'questNumber': questNumber,
+      'taughtLedger': {
+        for (final key in sortedLedgerKeys) key: taughtLedger[key]!.toJson(),
+      },
+      'provenNeeds': sortedNeeds,
+      'heldItemId': heldItemId,
+    };
+  }
+}

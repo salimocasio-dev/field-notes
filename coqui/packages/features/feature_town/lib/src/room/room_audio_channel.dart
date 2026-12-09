@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:flutter/foundation.dart';
 
-/// One spoken line in a room: the caption, the clip(s) that voice it and the
-/// words it proves.
+/// One spoken line in a room: the caption and the clip(s) that voice it.
 final class RoomBeat {
   const RoomBeat({
     this.speakerId,
@@ -12,7 +11,6 @@ final class RoomBeat {
     this.clipId,
     this.fallbackClipId,
     this.fallbackText,
-    this.provesWordIds = const <String>[],
     this.onStart,
     this.guard,
   });
@@ -27,9 +25,6 @@ final class RoomBeat {
   /// The caption to show when the fallback clip is the one that plays.
   final String? fallbackText;
 
-  /// Words proven when this beat starts, not before.
-  final List<String> provesWordIds;
-
   /// Runs exactly when this beat becomes current (the UI swap).
   final VoidCallback? onStart;
 
@@ -38,9 +33,24 @@ final class RoomBeat {
   final bool Function()? guard;
 }
 
+final class _PendingWordGloss {
+  _PendingWordGloss({
+    this.clipId,
+    this.fallbackText,
+    this.locale,
+    required this.done,
+  });
+
+  final String? clipId;
+  final String? fallbackText;
+  final String? locale;
+  final Completer<void> done;
+}
+
 /// The only place in feature_town that plays or stops voice for a room. One
 /// voice at a time: every [say], one-shot or [cancel] bumps a generation,
-/// stops the player at once and drops whatever was queued.
+/// stops the player at once and drops whatever was queued. Word-gloss taps
+/// while dialogue is playing queue cleanly behind the active dialogue.
 ///
 /// Only a failed `preload` marks a clip unrecorded. A `play` that returns
 /// false (stopped by the next line, or by a cancel) never blacklists a clip.
@@ -49,7 +59,6 @@ final class RoomAudioChannel extends ChangeNotifier {
     required this.clips,
     required this.unrecordedClipIds,
     this.phoneVoice,
-    this.onWordsProven,
     this.onBeatStart,
     this.onSequenceEnd,
     this.gap = const Duration(milliseconds: 250), // non-motion
@@ -60,7 +69,6 @@ final class RoomAudioChannel extends ChangeNotifier {
 
   /// Shared with the screen. The channel only ever adds to it.
   final Set<String> unrecordedClipIds;
-  final void Function(List<String> wordIds)? onWordsProven;
   final void Function(RoomBeat beat, String? clipId, bool usingFallback)?
   onBeatStart;
   final VoidCallback? onSequenceEnd;
@@ -68,6 +76,9 @@ final class RoomAudioChannel extends ChangeNotifier {
 
   int _generation = 0;
   int? _activeGlossGen;
+  bool _sayActive = false;
+  bool _trailingGlossCancelled = false;
+  _PendingWordGloss? _queuedGloss;
   Timer? _gapTimer;
   Completer<void>? _gapCompleter;
   Future<void>? _pendingVoiceStop;
@@ -85,57 +96,141 @@ final class RoomAudioChannel extends ChangeNotifier {
   Future<void> say(List<RoomBeat> beats) async {
     if (_disposed) return;
     final gen = _interrupt();
+    _sayActive = true;
     _clearCurrent();
-    for (var i = 0; i < beats.length; i++) {
-      final beat = beats[i];
-      var usingFallback = false;
-      var clipId = await _usable(beat.clipId);
-      if (clipId == null) {
+    try {
+      for (var i = 0; i < beats.length; i++) {
+        final beat = beats[i];
+        var usingFallback = false;
+        var clipId = await _usable(beat.clipId);
+        if (clipId == null) {
+          if (_stale(gen)) return;
+          clipId = await _usable(beat.fallbackClipId);
+          usingFallback = clipId != null;
+        }
         if (_stale(gen)) return;
-        clipId = await _usable(beat.fallbackClipId);
-        usingFallback = clipId != null;
-      }
-      if (_stale(gen)) return;
-      await clips.stop();
-      if (_stale(gen)) return;
-      final guard = beat.guard;
-      if (guard != null && !guard()) {
-        _clearCurrent();
-        return;
-      }
-      _current = beat;
-      _currentClipId = clipId;
-      notifyListeners();
-      // The beat's own UI swap first, so a fallback caption set from
-      // onBeatStart is never overwritten by it.
-      beat.onStart?.call();
-      onBeatStart?.call(beat, clipId, usingFallback);
-      if (beat.provesWordIds.isNotEmpty) {
-        onWordsProven?.call(beat.provesWordIds);
-      }
-      if (_stale(gen)) return;
-      if (clipId != null) {
-        // Never blacklist from play: false only means it was stopped.
-        await clips.play(clipId);
-      }
-      if (_stale(gen)) return;
-      if (i < beats.length - 1) {
-        await _wait();
+        await clips.stop();
         if (_stale(gen)) return;
+        final guard = beat.guard;
+        if (guard != null && !guard()) {
+          _clearCurrent();
+          return;
+        }
+        _current = beat;
+        _currentClipId = clipId;
+        notifyListeners();
+        // The beat's own UI swap first, so a fallback caption set from
+        // onBeatStart is never overwritten by it.
+        beat.onStart?.call();
+        onBeatStart?.call(beat, clipId, usingFallback);
+        if (_stale(gen)) return;
+        if (clipId != null) {
+          // Never blacklist from play: false only means it was stopped.
+          await clips.play(clipId);
+        }
+        if (_stale(gen)) return;
+        if (i < beats.length - 1) {
+          await _wait();
+          if (_stale(gen)) return;
+        }
+      }
+      _clearCurrent();
+      while (_queuedGloss != null && !_stale(gen)) {
+        final gloss = _queuedGloss!;
+        _queuedGloss = null;
+        _activeGlossGen = gen;
+        _trailingGlossCancelled = false;
+        try {
+          await _wait();
+          if (_stale(gen)) return;
+          if (_trailingGlossCancelled) break;
+          await _playQueuedGloss(gen, gloss);
+        } finally {
+          if (_activeGlossGen == gen) _activeGlossGen = null;
+          _trailingGlossCancelled = false;
+          if (!gloss.done.isCompleted) gloss.done.complete();
+        }
+      }
+      if (!_stale(gen)) onSequenceEnd?.call();
+    } finally {
+      if (_generation == gen) {
+        _sayActive = false;
+        final leftover = _queuedGloss;
+        _queuedGloss = null;
+        if (leftover != null && !leftover.done.isCompleted) {
+          leftover.done.complete();
+        }
       }
     }
-    _clearCurrent();
-    onSequenceEnd?.call();
   }
 
-  /// A tapped word's gloss: interrupts the voice but keeps the caption.
-  Future<void> sayWordGloss(String clipId) => playOneShotEffectClip(clipId);
+  Future<void> _enqueueGloss({
+    String? clipId,
+    String? fallbackText,
+    String? locale,
+  }) {
+    final prev = _queuedGloss;
+    if (prev != null && !prev.done.isCompleted) prev.done.complete();
+    final pending = _PendingWordGloss(
+      clipId: clipId,
+      fallbackText: fallbackText,
+      locale: locale,
+      done: Completer<void>(),
+    );
+    _queuedGloss = pending;
+    return pending.done.future;
+  }
+
+  Future<void> _playQueuedGloss(int gen, _PendingWordGloss gloss) async {
+    _activeGlossGen = gen;
+    try {
+      final id = gloss.clipId?.trim();
+      if (id != null && id.isNotEmpty && !unrecordedClipIds.contains(id)) {
+        final failed = await clips.preload(<String>[id]);
+        if (!failed.contains(id)) {
+          if (_stale(gen) || _trailingGlossCancelled) return;
+          await clips.stop();
+          if (_stale(gen) || _trailingGlossCancelled) return;
+          await clips.play(id);
+          return;
+        }
+        unrecordedClipIds.add(id);
+        if (_stale(gen) || _trailingGlossCancelled) return;
+      }
+      if (_stale(gen) || _trailingGlossCancelled) return;
+      final text = gloss.fallbackText?.trim();
+      final locale = gloss.locale;
+      if (text != null && locale != null && _canSpeakPhoneVoice(text, locale)) {
+        await _speakPhoneVoiceOnly(gen, text, locale);
+      }
+    } finally {
+      if (_activeGlossGen == gen) _activeGlossGen = null;
+      if (!gloss.done.isCompleted) gloss.done.complete();
+    }
+  }
+
+  /// A tapped word's gloss: queues behind active dialogue without interrupting
+  /// it, or plays immediately when no dialogue is running.
+  Future<void> sayWordGloss(String clipId) {
+    if (_disposed) return Future<void>.value();
+    if (_sayActive) return _enqueueGloss(clipId: clipId);
+    return _playStandaloneClipGloss(clipId);
+  }
 
   /// Stops any active or pending word-gloss clip or phone-voice playback
   /// without interrupting unrelated room dialogue.
   void stopWordGloss() {
     if (_disposed) return;
+    final queued = _queuedGloss;
+    _queuedGloss = null;
+    if (queued != null && !queued.done.isCompleted) queued.done.complete();
     if (_activeGlossGen == _generation) {
+      if (_sayActive) {
+        _trailingGlossCancelled = true;
+        _activeGlossGen = null;
+        _stopGapAndPlayback();
+        return;
+      }
       _interrupt();
       return;
     }
@@ -144,7 +239,8 @@ final class RoomAudioChannel extends ChangeNotifier {
     unawaited(voiceStop);
   }
 
-  /// Speaks [text] using the offline [phoneVoice] when available and unmuted.
+  /// Speaks [text] using the offline [phoneVoice] when available and unmuted,
+  /// queueing behind active dialogue rather than interrupting it.
   Future<void> sayWordWithPhoneVoice(
     String text, {
     required String locale,
@@ -152,19 +248,31 @@ final class RoomAudioChannel extends ChangeNotifier {
     if (_disposed) return;
     final trimmed = text.trim();
     if (!_canSpeakPhoneVoice(trimmed, locale)) return;
+    if (_sayActive) {
+      await _enqueueGloss(fallbackText: trimmed, locale: locale);
+      return;
+    }
     final gen = _interrupt();
     _activeGlossGen = gen;
     await _speakAtGeneration(gen, trimmed, locale);
   }
 
   /// Plays [clipId] if recorded, otherwise falls back to speaking
-  /// [fallbackText] with [phoneVoice].
+  /// [fallbackText] with [phoneVoice], queueing behind active dialogue.
   Future<void> sayWordGlossWithFallback(
     String? clipId, {
     required String fallbackText,
     required String locale,
   }) async {
     if (_disposed) return;
+    if (_sayActive) {
+      await _enqueueGloss(
+        clipId: clipId,
+        fallbackText: fallbackText,
+        locale: locale,
+      );
+      return;
+    }
     final id = clipId?.trim();
     if (id != null && id.isNotEmpty && !unrecordedClipIds.contains(id)) {
       final gen = _interrupt();
@@ -176,7 +284,6 @@ final class RoomAudioChannel extends ChangeNotifier {
         if (_stale(gen)) return;
         await clips.play(id);
         if (_activeGlossGen == gen) _activeGlossGen = null;
-        if (!_stale(gen)) onSequenceEnd?.call();
         return;
       }
       unrecordedClipIds.add(id);
@@ -184,13 +291,34 @@ final class RoomAudioChannel extends ChangeNotifier {
       final trimmed = fallbackText.trim();
       if (!_canSpeakPhoneVoice(trimmed, locale)) {
         if (_activeGlossGen == gen) _activeGlossGen = null;
-        if (!_stale(gen)) onSequenceEnd?.call();
         return;
       }
       await _speakAtGeneration(gen, trimmed, locale);
       return;
     }
     await sayWordWithPhoneVoice(fallbackText, locale: locale);
+  }
+
+  Future<void> _playStandaloneClipGloss(String clipId) async {
+    if (_disposed) return;
+    final gen = _interrupt();
+    _activeGlossGen = gen;
+    final id = clipId.trim();
+    if (id.isEmpty || unrecordedClipIds.contains(id)) {
+      if (_activeGlossGen == gen) _activeGlossGen = null;
+      return;
+    }
+    final failed = await clips.preload(<String>[id]);
+    if (failed.contains(id)) {
+      unrecordedClipIds.add(id);
+      if (_activeGlossGen == gen) _activeGlossGen = null;
+      return;
+    }
+    if (_stale(gen)) return;
+    await clips.stop();
+    if (_stale(gen)) return;
+    await clips.play(id);
+    if (_activeGlossGen == gen) _activeGlossGen = null;
   }
 
   /// Plays one clip over nothing else, leaving [current] untouched.
@@ -236,6 +364,16 @@ final class RoomAudioChannel extends ChangeNotifier {
   int _interrupt() {
     _generation++;
     _activeGlossGen = null;
+    _sayActive = false;
+    _trailingGlossCancelled = false;
+    final queued = _queuedGloss;
+    _queuedGloss = null;
+    if (queued != null && !queued.done.isCompleted) queued.done.complete();
+    _stopGapAndPlayback();
+    return _generation;
+  }
+
+  void _stopGapAndPlayback() {
     _gapTimer?.cancel();
     _gapTimer = null;
     final waiting = _gapCompleter;
@@ -245,7 +383,6 @@ final class RoomAudioChannel extends ChangeNotifier {
     final voiceStop = _stopPhoneVoice();
     _pendingVoiceStop = voiceStop;
     unawaited(voiceStop);
-    return _generation;
   }
 
   Future<void> _stopPhoneVoice() async {
@@ -268,30 +405,34 @@ final class RoomAudioChannel extends ChangeNotifier {
     }
   }
 
-  Future<void> _speakAtGeneration(
+  Future<void> _speakPhoneVoiceOnly(
     int gen,
     String trimmedText,
     String locale,
   ) async {
     final voice = phoneVoice;
-    if (voice == null) {
-      if (_activeGlossGen == gen) _activeGlossGen = null;
-      return;
-    }
+    if (voice == null) return;
     await clips.stop();
     await _pendingVoiceStop;
-    if (_stale(gen)) return;
-    if (clips.muted) {
-      if (_activeGlossGen == gen) _activeGlossGen = null;
-      return;
-    }
+    if (_stale(gen) || _trailingGlossCancelled || clips.muted) return;
     try {
       await voice.speak(trimmedText, locale: locale);
     } on Object {
       // Best-effort offline voice playback.
     }
+  }
+
+  Future<void> _speakAtGeneration(
+    int gen,
+    String trimmedText,
+    String locale,
+  ) async {
+    if (phoneVoice == null) {
+      if (_activeGlossGen == gen) _activeGlossGen = null;
+      return;
+    }
+    await _speakPhoneVoiceOnly(gen, trimmedText, locale);
     if (_activeGlossGen == gen) _activeGlossGen = null;
-    if (!_stale(gen)) onSequenceEnd?.call();
   }
 
   void _clearCurrent() {

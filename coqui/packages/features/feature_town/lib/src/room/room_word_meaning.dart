@@ -111,6 +111,14 @@ final class RoomWordMeaning {
     return nextGloss;
   }
 
+  void _syncGlossAudio(String? nextGloss, String? clipId) {
+    if (nextGloss != null && clipId != null && clipId.isNotEmpty) {
+      unawaited(_audio.sayWordGloss(clipId));
+    } else if (nextGloss == null) {
+      _audio.stopWordGloss();
+    }
+  }
+
   void handleTapSubtitleWord(
     String rawWord, {
     String? fullSubtitle,
@@ -128,10 +136,7 @@ final class RoomWordMeaning {
     final clipId = item?.forms['clipId']?.trim();
 
     if (item != null && packMeaning != null && packMeaning.isNotEmpty) {
-      if (clipId != null && clipId.isNotEmpty) {
-        unawaited(_audio.sayWordGloss(clipId));
-      }
-      toggleSelectedWordMeaning(
+      final nextGloss = toggleSelectedWordMeaning(
         TownWording.wordMeaningGloss(item.lemma, packMeaning),
         selection: RoomWordSelection(
           word: item.lemma,
@@ -141,6 +146,7 @@ final class RoomWordMeaning {
           clipId: clipId,
         ),
       );
+      _syncGlossAudio(nextGloss, clipId);
       return;
     }
 
@@ -156,10 +162,7 @@ final class RoomWordMeaning {
       host.services.dictionary,
     );
     if (dict == null) {
-      if (clipId != null && clipId.isNotEmpty) {
-        unawaited(_audio.sayWordGloss(clipId));
-      }
-      toggleSelectedWordMeaning(
+      final nextGloss = toggleSelectedWordMeaning(
         TownWording.wordNotInDictionaryGloss(displayWord),
         selection: RoomWordSelection(
           word: displayWord,
@@ -169,6 +172,7 @@ final class RoomWordMeaning {
           clipId: clipId,
         ),
       );
+      _syncGlossAudio(nextGloss, clipId);
       return;
     }
 
@@ -228,10 +232,7 @@ final class RoomWordMeaning {
       return;
     }
 
-    if (clipId != null && clipId.isNotEmpty) {
-      unawaited(_audio.sayWordGloss(clipId));
-    }
-    toggleSelectedWordMeaning(
+    final nextGloss = toggleSelectedWordMeaning(
       TownWording.wordNotInDictionaryGloss(displayWord),
       selection: RoomWordSelection(
         word: displayWord,
@@ -241,5 +242,6 @@ final class RoomWordMeaning {
         clipId: clipId,
       ),
     );
+    _syncGlossAudio(nextGloss, clipId);
   }
 }

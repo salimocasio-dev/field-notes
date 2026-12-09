@@ -270,6 +270,8 @@ final class RoomFrameRenderer {
       tapRingPicPos: session.tapRingPicPos,
       tapRingIsInteractive: session.tapRingIsInteractive,
       tapRingTicks: session.tapRingTicks,
+      tapBounceTargetId: session.tapBounceTargetId,
+      tapBounceTicks: session.tapBounceTicks,
       tappedTargetHighlightId: session.tappedTargetHighlightId,
     );
 
@@ -318,6 +320,12 @@ final class RoomFrameRenderer {
     }
     if (session.tapRingTicks > 0) {
       session.tapRingTicks--;
+    }
+    if (session.tapBounceTicks > 0) {
+      session.tapBounceTicks--;
+      if (session.tapBounceTicks == 0) {
+        session.tapBounceTargetId = null;
+      }
     }
     if (actors.walkTarget == null &&
         !actors.hasPendingAction &&

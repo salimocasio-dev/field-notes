@@ -213,6 +213,8 @@ final class RoomVisitSync {
       session.tapRingPicPos = null;
       session.tapRingIsInteractive = false;
       session.tapRingTicks = 0;
+      session.tapBounceTargetId = null;
+      session.tapBounceTicks = 0;
       session.tappedTargetHighlightId = null;
       session.tapAckPlayedOnDown = false;
       idleNudge.cancel();

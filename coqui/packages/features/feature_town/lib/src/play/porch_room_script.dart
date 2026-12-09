@@ -525,7 +525,6 @@ class PorchRoomScript extends RoomScript {
     _highlight = place.$1;
     _pose = 'kneeling_point';
     _pointSpotId = place.$2;
-    c.sayWord(itemId, speakerId: companionMamaId);
     return true;
   }
 
@@ -670,7 +669,6 @@ class PorchRoomScript extends RoomScript {
     String labelKey, {
     required List<String> icons,
     required List<bool> steps,
-    required List<String> proves,
     bool cheeky = false,
   }) => QuestCard(
     id: id,
@@ -680,7 +678,6 @@ class PorchRoomScript extends RoomScript {
     isCheeky: cheeky,
     stepsDone: steps.where((met) => met).length,
     stepsTotal: steps.length,
-    provesWordIds: proves,
   );
 
   @override
@@ -690,19 +687,6 @@ class PorchRoomScript extends RoomScript {
       'quest_fh_front_call_abuela',
       icons: const ['item_door', 'item_window'],
       steps: [_s.knocked || _s.doorUnlocked, _s.doorUnlocked, _s.doorOpen],
-      proves: [
-        'item_house',
-        'adj_big',
-        if (_s.knocked) 'verb_knock',
-        'item_door',
-        'item_window',
-        'phrase_hello',
-        'adv_yes',
-        'verb_open',
-        'item_grandmother',
-        'item_grandparent',
-        'phrase_how_are_you',
-      ],
     ),
     if (_isDone(questCallAbuelaId))
       _card(
@@ -710,23 +694,6 @@ class PorchRoomScript extends RoomScript {
         'quest_fh_front_thirsty',
         icons: const [itemDrinkingGlass, itemJuice],
         steps: [_s.kidDrank, _s.abuelaGotWater, _s.mamaGotJuice, _s.kidSat],
-        proves: const [
-          'item_water',
-          'item_juice',
-          'item_drinking_glass',
-          'verb_drink_take',
-          'verb_want_1sg',
-          'phrase_thank_you',
-          'phrase_please',
-          'phrase_youre_welcome',
-          'adv_well',
-          'item_chair',
-          'verb_sit_down',
-          'item_thirst',
-          'adv_yes',
-          'adv_no',
-          'phrase_how_are_you',
-        ],
       ),
     if (_thirstDone) ...[
       _card(
@@ -734,14 +701,6 @@ class PorchRoomScript extends RoomScript {
         'quest_fh_front_plants',
         icons: const ['item_water', 'item_plant'],
         steps: [for (final p in plantIds) _s.plantsBlooming.contains(p)],
-        proves: const [
-          'item_plant',
-          'adj_big',
-          'adj_small',
-          'item_water',
-          'phrase_thank_you',
-          'adv_well',
-        ],
       ),
       _card(
         questMamaJuicePrankId,
@@ -749,7 +708,6 @@ class PorchRoomScript extends RoomScript {
         icons: const ['item_juice', 'item_window'],
         cheeky: true,
         steps: [_s.stoleJuice, _s.moustache, _s.mamaDiscovered],
-        proves: const ['verb_drink_take', 'item_juice', 'item_window'],
       ),
       _card(
         questShutterPrankId,
@@ -757,21 +715,12 @@ class PorchRoomScript extends RoomScript {
         icons: const ['item_window', 'item_grandmother'],
         cheeky: true,
         steps: [_s.slams >= 1, _s.slams == 2, _s.reopened],
-        proves: const [
-          'verb_close',
-          'verb_open',
-          'item_window',
-          'phrase_goodbye',
-          'item_grandmother',
-          'adv_no',
-        ],
       ),
       _card(
         questEnterHouseId,
         'quest_fh_front_enter',
         icons: const ['item_door', 'item_house'],
         steps: [_s.enteredLiving],
-        proves: const ['item_house', 'item_door'],
       ),
     ],
   ];

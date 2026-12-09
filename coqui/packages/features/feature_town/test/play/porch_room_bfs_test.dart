@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
@@ -31,7 +32,7 @@ class _Ctx implements RoomCtx {
   int lines = 0;
   final List<String> finished = [];
   final Set<String> lineKeys = {};
-  final Set<String> wordIds = {};
+  final HouseLoopSave _houseSave = HouseLoopSave();
 
   void reset() {
     lines = 0;
@@ -51,10 +52,15 @@ class _Ctx implements RoomCtx {
   }
 
   @override
-  void sayWord(String wordId, {String? speakerId, bool asksForAction = false}) {
-    lines++;
-    wordIds.add(wordId);
-  }
+  WordPhase wordPhase(String itemId) => WordPhase.fresh;
+  @override
+  void taught(String itemId) {}
+  @override
+  void checked(String itemId, {required bool passed, bool spoken = false}) {}
+  @override
+  void cancelCheckForQuest(String itemId) {}
+  @override
+  HouseLoopSave get houseSave => _houseSave;
 
   @override
   void done(String questId) => finished.add(questId);
@@ -284,7 +290,6 @@ void main() {
     // Every thing an NPC waits for is one the kid can hold.
     expect(wanted, isNotEmpty);
     expect(wanted.difference(heldItemIds), isEmpty);
-    expect(ctx.wordIds, isEmpty);
 
     stdout.writeln(
       'porch BFS: $count states, ${goals.length} finished, '

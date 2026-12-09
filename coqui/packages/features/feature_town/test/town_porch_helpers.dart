@@ -69,7 +69,8 @@ RoomScriptHost porchHost(TownPack pack) => RoomScriptHost(
   worldFlags: const {},
   onLines: (_) {},
   onPersist: (_) {},
-  markWordMet: (_) {},
+  progress: FakeProgressStore(),
+  clock: FakeClock(),
 );
 
 /// Fills the glass from the bottle, puts the bottle down and takes the glass.
