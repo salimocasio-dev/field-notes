@@ -63,6 +63,7 @@ final class RoomSpeechTurn {
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null || pack == null) return;
+    host.recordPlayActivity();
 
     final available = await host.services.speech.available();
     if (!host.mounted || session.quietMode) return;
@@ -111,6 +112,7 @@ final class RoomSpeechTurn {
       host.update(() => session.micState = NocheMicState.ready);
       return;
     }
+    host.recordPlayActivity();
 
     if (host.snapshot?.activePrompt == null &&
         host.prompts.localPrompt != null) {
@@ -243,6 +245,7 @@ final class RoomSpeechTurn {
   // ProgressStore.answer). Verified by town_room_test.dart two-tap test.
   void previewQuietOption(TownQuietReplyChoice choice) {
     if (host.snapshot?.learnerLevel == CefrLevel.a1) return;
+    host.recordPlayActivity();
     host.update(() => session.previewedQuietOptionId = choice.id);
     final event = host.services.townEngine?.dispatch(
       SubmitQuietBubble(choice.id),
@@ -257,6 +260,7 @@ final class RoomSpeechTurn {
 
   void confirmQuietOption(TownQuietReplyChoice choice) {
     if (host.snapshot?.learnerLevel == CefrLevel.a1) return;
+    host.recordPlayActivity();
     host.update(() => session.previewedQuietOptionId = null);
     host.services.townEngine?.dispatch(SubmitQuietBubble(choice.id));
   }

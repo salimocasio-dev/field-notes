@@ -119,6 +119,7 @@ Services makeRoomServices({
   FakeClipPlayer? clips,
   FakeSpeechListener? speech,
   FakeProgressStore? progress,
+  FakeClock? clock,
   FakeKeyValueStore? townStore,
   bool reduceMotion = false,
   void Function(bool inRoom)? onTownRoomModeChanged,
@@ -127,6 +128,7 @@ Services makeRoomServices({
     clips: clips,
     speech: speech,
     progress: progress,
+    clock: clock,
     reduceMotion: reduceMotion,
   );
   final store = townStore ?? FakeKeyValueStore();

@@ -38,6 +38,7 @@ final class RoomTeacherAnswers {
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null) return;
+    host.recordPlayActivity();
 
     if (_snapshot?.activePrompt == null &&
         _prompts.localPrompt != null &&
@@ -302,6 +303,7 @@ final class RoomTeacherAnswers {
     required String targetId,
     required RoomSpeechOutcome outcome,
   }) {
+    host.recordPlayActivity();
     final gradeKey = TownA1Layer.resolveGradeProgressKey(
       pack,
       progressKey: _prompts.progressKey,

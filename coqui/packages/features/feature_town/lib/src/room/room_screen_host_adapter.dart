@@ -21,6 +21,9 @@ final class RoomScreenHostAdapter implements RoomScreenHost {
     required this.onOpenMapOf,
     required this.onOpenClosetOf,
     required this.openQuestSheet,
+    required this.onRecordPlayActivity,
+    required this.onFlushPlayTime,
+    required this.onSyncPlayTimeVisibility,
   });
 
   final Services Function() servicesOf;
@@ -32,6 +35,9 @@ final class RoomScreenHostAdapter implements RoomScreenHost {
   final void Function()? Function() onOpenClosetOf;
   final Future<void> Function(RoomScriptHost roomHost, TownPack pack)
   openQuestSheet;
+  final void Function() onRecordPlayActivity;
+  final void Function() onFlushPlayTime;
+  final void Function() onSyncPlayTimeVisibility;
 
   /// Set by the screen as soon as the parts exist.
   late final RoomScreenParts parts;
@@ -155,4 +161,10 @@ final class RoomScreenHostAdapter implements RoomScreenHost {
   bool get isCompanionWalking => parts.npc.target != null;
   @override
   void notifyActivitySettled() => parts.idleNudge.onActivitySettled();
+  @override
+  void recordPlayActivity() => onRecordPlayActivity();
+  @override
+  void flushPlayTime() => onFlushPlayTime();
+  @override
+  void syncPlayTimeVisibility() => onSyncPlayTimeVisibility();
 }
