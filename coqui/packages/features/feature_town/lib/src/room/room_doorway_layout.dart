@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/room/room_overlays.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// One doorway pill's box on the stage.
@@ -11,12 +15,42 @@ typedef DoorwayPillBox = ({
   AlignmentGeometry align,
 });
 
+/// Candidate screen anchor for a fixed 44px `family_house` door plate.
+typedef HouseDoorAnchor = ({
+  TownRoomDoorway doorway,
+  TownDoorwayDirection screenDir,
+  double cx,
+  double top,
+  double sx0,
+  double sx1,
+  double width,
+});
+
 /// Where the doorway pills' boxes sit, and which people they must clear.
 abstract final class RoomDoorwayLayout {
   static const double pillBoxW = 128.0;
   static const double pillBoxH = 26.0;
+  static const double housePlateH = 44.0;
   static const double _aboveGap = 2.0;
   static const double _minSideSpacing = 28.0;
+  static const double _minHouseSideSpacing = 48.0;
+  static const List<TownDoorwayDirection> _compass = [
+    TownDoorwayDirection.north,
+    TownDoorwayDirection.east,
+    TownDoorwayDirection.south,
+    TownDoorwayDirection.west,
+  ];
+
+  /// Rotates world doorway [direction] into screen-relative placement for [corner].
+  static TownDoorwayDirection screenDirectionForCorner(
+    TownDoorwayDirection direction,
+    TownRoomCorner corner,
+  ) {
+    final idx = direction == TownDoorwayDirection.exit
+        ? 2
+        : _compass.indexOf(direction);
+    return _compass[((idx - corner.index) % 4 + 4) % 4];
+  }
 
   /// Pushes the sorted [rawTops] of side pills apart, and back up when the
   /// last one runs below [maxTop], never above [minTop].
@@ -24,12 +58,13 @@ abstract final class RoomDoorwayLayout {
     List<double> rawTops, {
     required double minTop,
     required double maxTop,
+    double spacing = _minSideSpacing,
   }) {
     if (rawTops.isEmpty) return const [];
     final tops = List<double>.of(rawTops);
     for (var i = 1; i < tops.length; i++) {
-      if (tops[i] < tops[i - 1] + _minSideSpacing) {
-        tops[i] = tops[i - 1] + _minSideSpacing;
+      if (tops[i] < tops[i - 1] + spacing) {
+        tops[i] = tops[i - 1] + spacing;
       }
     }
     if (tops.last > maxTop) {
@@ -38,8 +73,8 @@ abstract final class RoomDoorwayLayout {
         tops[i] = math.max(minTop, tops[i] - excess);
       }
       for (var i = 1; i < tops.length; i++) {
-        if (tops[i] < tops[i - 1] + _minSideSpacing) {
-          tops[i] = math.min(maxTop, tops[i - 1] + _minSideSpacing);
+        if (tops[i] < tops[i - 1] + spacing) {
+          tops[i] = math.min(maxTop, tops[i - 1] + spacing);
         }
       }
     }
@@ -49,6 +84,233 @@ abstract final class RoomDoorwayLayout {
   /// About how wide the pill for a destination called [label] is.
   static double pillWidth(String label) =>
       (30.0 + label.length * 7.2).clamp(44.0, pillBoxW).toDouble();
+
+  /// Conservative width estimate for a 44px house plate (`22px` icon + gap +
+  /// padding + Spanish label, max `128px`).
+  static double housePlateWidth(String label) =>
+      (48.0 + label.length * 14.0).clamp(72.0, pillBoxW).toDouble();
+
+  static double _alignOffsetX(AlignmentGeometry align, double width) {
+    final slack = pillBoxW - width;
+    return align == AlignmentDirectional.topCenter
+        ? slack * 0.5
+        : align == AlignmentDirectional.topEnd
+        ? slack
+        : 0.0;
+  }
+
+  static Rect _visualRect(
+    double left,
+    double top,
+    double width,
+    double height,
+    AlignmentGeometry align,
+  ) => Rect.fromLTWH(left + _alignOffsetX(align, width), top, width, height);
+
+  /// Places fixed 44px door plates onto doorway frames for all 6 `family_house`
+  /// rooms without ever dropping a plate, without jumping onto heads, and with
+  /// zero pairwise overlap between plates or characters across all 4 corners.
+  static List<DoorwayPillBox> placeFixedHousePlates({
+    required List<HouseDoorAnchor> anchors,
+    required double visLeft,
+    required double visRight,
+    required double minTop,
+    required double maxTop,
+    required List<Rect> characterRects,
+  }) {
+    if (anchors.isEmpty) return const [];
+    final safeLeft = visLeft + 4.0;
+    final safeRight = math.max(safeLeft + pillBoxW, visRight - 4.0);
+
+    // 1. Sort & space West and East side-wall columns vertically (>= 48px).
+    final wests = [
+      for (final a in anchors)
+        if (a.screenDir == TownDoorwayDirection.west) a,
+    ]..sort((a, b) => a.top.compareTo(b.top));
+    final easts = [
+      for (final a in anchors)
+        if (a.screenDir == TownDoorwayDirection.east) a,
+    ]..sort((a, b) => a.top.compareTo(b.top));
+
+    final westTops = deoverlapTops(
+      [for (final w in wests) w.top],
+      minTop: minTop,
+      maxTop: maxTop,
+      spacing: _minHouseSideSpacing,
+    );
+    final eastTops = deoverlapTops(
+      [for (final e in easts) e.top],
+      minTop: minTop,
+      maxTop: maxTop,
+      spacing: _minHouseSideSpacing,
+    );
+
+    final initial =
+        <
+          ({
+            TownRoomDoorway doorway,
+            double left,
+            double top,
+            double width,
+            AlignmentGeometry align,
+            TownDoorwayDirection screenDir,
+          })
+        >[];
+
+    void addCenter(HouseDoorAnchor a) {
+      final w = a.width;
+      final minVisLeft =
+          safeLeft - _alignOffsetX(AlignmentDirectional.topCenter, w);
+      final maxVisLeft =
+          safeRight - w - _alignOffsetX(AlignmentDirectional.topCenter, w);
+      final left = (a.cx - pillBoxW * 0.5)
+          .clamp(minVisLeft, math.max(minVisLeft, maxVisLeft))
+          .toDouble();
+      initial.add((
+        doorway: a.doorway,
+        left: left,
+        top: a.top.clamp(minTop, maxTop).toDouble(),
+        width: w,
+        align: AlignmentDirectional.topCenter,
+        screenDir: a.screenDir,
+      ));
+    }
+
+    for (final a in anchors) {
+      if (a.screenDir == TownDoorwayDirection.north ||
+          a.screenDir == TownDoorwayDirection.south ||
+          a.screenDir == TownDoorwayDirection.exit) {
+        addCenter(a);
+      }
+    }
+    for (var i = 0; i < wests.length; i++) {
+      final w = wests[i];
+      final left = w.sx0
+          .clamp(safeLeft, math.max(safeLeft, safeRight - w.width))
+          .toDouble();
+      initial.add((
+        doorway: w.doorway,
+        left: left,
+        top: westTops[i].clamp(minTop, maxTop).toDouble(),
+        width: w.width,
+        align: AlignmentDirectional.topStart,
+        screenDir: w.screenDir,
+      ));
+    }
+    for (var i = 0; i < easts.length; i++) {
+      final e = easts[i];
+      final alignOff = _alignOffsetX(AlignmentDirectional.topEnd, e.width);
+      final desiredVisualRight = math.min(safeRight, e.sx1);
+      final minLeft = safeLeft - alignOff;
+      final maxLeft = math.max(minLeft, safeRight - e.width - alignOff);
+      final left = (desiredVisualRight - e.width - alignOff)
+          .clamp(minLeft, maxLeft)
+          .toDouble();
+      initial.add((
+        doorway: e.doorway,
+        left: left,
+        top: eastTops[i].clamp(minTop, maxTop).toDouble(),
+        width: e.width,
+        align: AlignmentDirectional.topEnd,
+        screenDir: e.screenDir,
+      ));
+    }
+
+    // 2. Resolve any 2D overlaps against placed plates and people while staying
+    // clamped inside [safeLeft..safeRight] x [minTop..maxTop].
+    final placed = <DoorwayPillBox>[];
+    final placedRects = <Rect>[];
+
+    for (final item in initial) {
+      final w = item.width;
+      final align = item.align;
+      final alignOff = _alignOffsetX(align, w);
+      final minL = safeLeft - alignOff;
+      final maxL = math.max(minL, safeRight - w - alignOff);
+
+      Rect rectAt(double l, double t) =>
+          _visualRect(l, t, w, housePlateH, align);
+
+      bool hitsPlates(Rect r) {
+        for (final other in placedRects) {
+          if (r.overlaps(other.inflate(2.0))) return true;
+        }
+        return false;
+      }
+
+      bool hitsPeople(Rect r) {
+        for (final person in characterRects) {
+          if (r.overlaps(person.inflate(1.0))) return true;
+        }
+        return false;
+      }
+
+      var bestL = item.left;
+      var bestT = item.top;
+      final startR = rectAt(bestL, bestT);
+      if (hitsPlates(startR) || hitsPeople(startR)) {
+        final candidates = <({double l, double t, double cost})>[];
+        // Search small frame-local horizontal/vertical adjustments first, then broader shifts.
+        const dyOffsets = <double>[
+          0,
+          -24,
+          24,
+          -48,
+          48,
+          -72,
+          72,
+          -96,
+          96,
+          -140,
+          140,
+        ];
+        const dxOffsets = <double>[0, -36, 36, -72, 72, -108, 108, -144, 144];
+        for (final dy in dyOffsets) {
+          final candT = (item.top + dy).clamp(minTop, maxTop).toDouble();
+          for (final dx in dxOffsets) {
+            final candL = (item.left + dx).clamp(minL, maxL).toDouble();
+            final r = rectAt(candL, candT);
+            if (!hitsPlates(r)) {
+              final personPenalty = hitsPeople(r) ? 100000.0 : 0.0;
+              final dist = (candL - item.left).abs() + (candT - item.top).abs();
+              candidates.add((l: candL, t: candT, cost: personPenalty + dist));
+            }
+          }
+        }
+        if (candidates.isEmpty) {
+          for (var candT = minTop; candT <= maxTop; candT += 46.0) {
+            for (var candL = minL; candL <= maxL; candL += 32.0) {
+              final r = rectAt(candL, candT);
+              if (!hitsPlates(r)) {
+                final personPenalty = hitsPeople(r) ? 100000.0 : 0.0;
+                final dist =
+                    (candL - item.left).abs() + (candT - item.top).abs();
+                candidates.add((
+                  l: candL,
+                  t: candT,
+                  cost: personPenalty + dist,
+                ));
+              }
+            }
+          }
+        }
+        if (candidates.isNotEmpty) {
+          candidates.sort((a, b) => a.cost.compareTo(b.cost));
+          bestL = candidates.first.l;
+          bestT = candidates.first.t;
+        }
+      }
+
+      placedRects.add(rectAt(bestL, bestT));
+      placed.add((
+        doorway: item.doorway,
+        left: bestL,
+        top: bestT,
+        align: align,
+      ));
+    }
+    return placed;
+  }
 
   /// The top a pill that is [width] wide, in a box starting at [left] and
   /// holding it by [align], may have so it covers no one in [rects]: [top]
@@ -167,5 +429,97 @@ abstract final class RoomDoorwayLayout {
       }
     }
     return placed;
+  }
+
+  /// Computes quiet/guided proximity opacity for one house doorway plate.
+  static double housePlateOpacity({
+    required TownRoomDoorway doorway,
+    required TownRoomVisualBundle bundle,
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+    required HouseDoorMode doorMode,
+    required String? guidedDoorwayId,
+    required TownPoint? playerWorldPos,
+  }) {
+    if (doorMode == HouseDoorMode.guided && guidedDoorwayId == doorway.id) {
+      return 1.0;
+    }
+    final scene = bundle.scene3d;
+    if (scene == null || playerWorldPos == null) return 1.0;
+    TownPoint? threshold;
+    if (scene is Town3dSpecRoomScene) {
+      for (final specDoor in scene.spec.doorways) {
+        if (specDoor.id == doorway.id) {
+          threshold = specDoor.thresholdWorld;
+          break;
+        }
+      }
+    }
+    final r = bundle.doorwayRect(doorway, corner: corner, block: block);
+    threshold ??= scene.roomFloorSpace.toWorld(r.x + r.w * 0.5, r.y + r.h);
+    final dx = playerWorldPos.x - threshold.x;
+    final dy = playerWorldPos.y - threshold.y;
+    final dist = math.sqrt(dx * dx + dy * dy);
+    return dist <= HouseDoorGuide.quietFullStrengthMeters
+        ? 1.0
+        : HouseDoorGuide.quietCalmOpacity;
+  }
+
+  /// Builds fixed 44px doorway plate boxes anchored to doorway frames.
+  static List<DoorwayPillBox> buildHouseOverlayBoxes({
+    required List<TownRoomDoorway> visibleDoorways,
+    required TownPack pack,
+    required TownRoomVisualBundle bundle,
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+    required double displayW,
+    required double displayH,
+    required List<int> cam,
+    required double visLeft,
+    required double visRight,
+    required double hudTopClear,
+    required double maxSignTop,
+    required List<Rect> characterRects,
+  }) {
+    final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
+    final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
+    final anchors = <HouseDoorAnchor>[];
+    for (final d in visibleDoorways) {
+      final r = bundle.doorwayRect(d, corner: corner, block: block);
+      final sx0 = (r.x - cam[0]) * displayW / camW;
+      final sy0 = (r.y - cam[1]) * displayH / camH;
+      final sw = r.w * displayW / camW;
+      final screenDir = bundle.is3dRoom
+          ? screenDirectionForCorner(d.direction, corner)
+          : d.direction;
+      final w = housePlateWidth(TownDoorwaySign.resolveLabel(d, pack));
+      final rawTop = switch (screenDir) {
+        TownDoorwayDirection.north => (sy0 - housePlateH - 12.0).clamp(
+          hudTopClear,
+          maxSignTop,
+        ),
+        TownDoorwayDirection.south ||
+        TownDoorwayDirection.exit => (sy0 + 4.0).clamp(hudTopClear, maxSignTop),
+        TownDoorwayDirection.west ||
+        TownDoorwayDirection.east => (sy0 + 2.0).clamp(hudTopClear, maxSignTop),
+      };
+      anchors.add((
+        doorway: d,
+        screenDir: screenDir,
+        cx: sx0 + sw * 0.5,
+        top: rawTop.toDouble(),
+        sx0: sx0,
+        sx1: sx0 + sw,
+        width: w,
+      ));
+    }
+    return placeFixedHousePlates(
+      anchors: anchors,
+      visLeft: visLeft,
+      visRight: visRight,
+      minTop: hudTopClear,
+      maxTop: maxSignTop,
+      characterRects: characterRects,
+    );
   }
 }

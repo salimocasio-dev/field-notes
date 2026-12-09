@@ -184,6 +184,7 @@ abstract final class RoomTapRouter {
     required Map<String, bool> homeItemStates,
     Set<String> excludedTouchAreaIds = const {},
     Set<String> surfacePropIds = const {},
+    Map<String, String> propStates = const {},
   }) {
     final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
     final is3d = bundle.is3dRoom;
@@ -219,6 +220,7 @@ abstract final class RoomTapRouter {
           allowedItemIds: listeningOptionIds,
           excludedTouchAreaIds: excludedTouchAreaIds,
           includeDoorways: false,
+          propStates: propStates,
         );
         final pick = hit != null ? touchAreaForHit(bundle, hit) : null;
         if (pick != null) return RoomTapProp(pick, listeningPick: true);
@@ -234,6 +236,7 @@ abstract final class RoomTapRouter {
         block: block,
         excludedTouchAreaIds: excludedTouchAreaIds,
         includeDoorways: true,
+        propStates: propStates,
       );
       if (hit != null) {
         final hitDoor = doorwayById(bundle, hit.doorwayId);

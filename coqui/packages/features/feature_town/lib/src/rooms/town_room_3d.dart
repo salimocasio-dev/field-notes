@@ -50,11 +50,13 @@ final class Town3dCornerBake {
     Set<String>? allowedItemIds,
     Set<String>? excludedTouchAreaIds,
     bool includeDoorways = true,
+    List<Town3dHitTarget>? overrideHitTargets,
   }) {
+    final targets = overrideHitTargets ?? hitTargets;
     Town3dHitTarget? bestExact;
     var bestDepth = double.negativeInfinity;
 
-    for (final t in hitTargets) {
+    for (final t in targets) {
       if (!includeDoorways && t.doorwayId != null) continue;
       if (excludedTouchAreaIds != null &&
           t.touchAreaId != null &&
@@ -79,7 +81,7 @@ final class Town3dCornerBake {
     Town3dHitTarget? bestSmall;
     var bestSmallDepth = double.negativeInfinity;
     var bestDistSq = double.infinity;
-    for (final t in hitTargets) {
+    for (final t in targets) {
       if (!t.isSmall) continue;
       if (!includeDoorways && t.doorwayId != null) continue;
       if (excludedTouchAreaIds != null &&
@@ -201,6 +203,15 @@ abstract class Town3dRoomScene {
 
   /// Optional 3D-aligned threshold override in canonical floor coordinates for [doorwayId].
   TownPoint? doorwayThresholdPoint(String doorwayId) => null;
+
+  /// Optional 1-step-inside arrival spot in canonical floor coordinates for [doorwayId].
+  TownPoint? doorwayArrivalPoint(String doorwayId) => null;
+
+  /// Resolves effective hit targets for [bake], applying dynamic [propStates] when supported.
+  List<Town3dHitTarget> resolveHitTargets(
+    Town3dCornerBake bake, {
+    Map<String, String> propStates = const {},
+  }) => bake.hitTargets;
 
   /// Dynamic pre-actor overlays rendered before shadows & character sprites.
   void drawDynamicPreActors(

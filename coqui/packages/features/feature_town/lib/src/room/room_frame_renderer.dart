@@ -9,9 +9,12 @@ import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,6 +47,9 @@ final class RoomFrameRenderer {
   final RoomActorsController actors;
   final RoomNpcRoutine npc;
   final RoomCompanionSync companion;
+
+  /// Target IDs currently showing the calm soft destination outline.
+  Set<String> activeSoftOutlineTargetIds = const <String>{};
 
   /// What the room is drawn with. The parts wire these to the bundle loader.
   final PpEngine? Function() ppEngine;
@@ -214,6 +220,40 @@ final class RoomFrameRenderer {
         : const <String>[];
 
     final roomScript = session.roomHost?.script;
+    final houseLoopActive =
+        roomScript != null ||
+        (session.cachedSave?.worldFlags.containsKey(
+              HouseLoopSave.worldFlagKey,
+            ) ??
+            false);
+    final presentNpcIds = {
+      for (final item in TownA1Layer.npcsForRoom(
+        pack: pack,
+        snapshot: snapshot,
+        layout: bundle.layout,
+        isA1KidMode: kidMode,
+        lifeStage: host.resolvedLifeStage(),
+        worldFlags: host.worldFlags,
+        houseLoopActive: houseLoopActive,
+      ))
+        item.id,
+      for (final g in roomScript?.npcs.values ?? const <NpcStageView>[])
+        if (g.visible) g.npcId,
+    };
+    final effectiveHeld = RoomHeldItemBridge.resolveHeldView(
+      script: roomScript,
+      save: session.cachedSave,
+      pack: pack,
+      roomId: bundle.layout.id,
+    );
+    activeSoftOutlineTargetIds =
+        RoomHeldItemBridge.resolveActiveSoftOutlineTargetIds(
+          script: roomScript,
+          heldItemId: effectiveHeld?.itemId,
+          roomId: bundle.layout.id,
+          presentNpcIds: presentNpcIds,
+          checkDelayElapsed: session.checkSoftOutlineVisible,
+        );
     npcDrawn.clear();
     playerHitRect = null;
     npcHitRects = bundle.renderFrame(
@@ -273,6 +313,7 @@ final class RoomFrameRenderer {
       tapBounceTargetId: session.tapBounceTargetId,
       tapBounceTicks: session.tapBounceTicks,
       tappedTargetHighlightId: session.tappedTargetHighlightId,
+      softOutlineTargetIds: activeSoftOutlineTargetIds,
     );
 
     if (notifyPaint) {

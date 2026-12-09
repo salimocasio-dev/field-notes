@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
@@ -130,6 +131,9 @@ class TownDoorwaySign extends StatelessWidget {
     required this.locale,
     required this.onTap,
     this.isGuided = false,
+    this.isHousePlate = false,
+    this.opacity = 1.0,
+    this.reduceMotion = false,
   });
 
   final TownRoomDoorway doorway;
@@ -138,6 +142,9 @@ class TownDoorwaySign extends StatelessWidget {
   final Locale locale;
   final VoidCallback onTap;
   final bool isGuided;
+  final bool isHousePlate;
+  final double opacity;
+  final bool reduceMotion;
 
   static String? _cleanSign(String? raw) {
     final trimmed = raw?.trim();
@@ -176,6 +183,16 @@ class TownDoorwaySign extends StatelessWidget {
   }
 
   Widget _buildIcon(Color color) {
+    if (isHousePlate) {
+      return NocheIcon(
+        HouseDoorIcons.forDoorwayId(
+          doorway.id,
+          targetRoomId: doorway.targetRoomId,
+        ),
+        size: 22.0,
+        color: color,
+      );
+    }
     if (doorway.targetKind == TownDoorwayTargetKind.townMap) {
       return NocheIcon(NocheIcons.map, size: 12, color: color);
     }
@@ -216,52 +233,107 @@ class TownDoorwaySign extends StatelessWidget {
     final label = resolveLabel(doorway, pack);
     final borderColor = isGuided ? NocheColors.next : NocheColors.line;
     final fgColor = isGuided ? NocheColors.next : NocheColors.text;
+    final plate = Container(
+      constraints: isHousePlate
+          ? const BoxConstraints(minHeight: 44.0, maxWidth: 128.0)
+          : null,
+      padding: EdgeInsetsDirectional.symmetric(
+        horizontal: isHousePlate ? 10.0 : 6.0,
+        vertical: isHousePlate ? 8.0 : 3.0,
+      ),
+      decoration: BoxDecoration(
+        color: NocheColors.panel.withValues(alpha: isHousePlate ? 0.92 : 0.88),
+        borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+        border: Border.all(
+          color: borderColor,
+          width: isHousePlate && isGuided ? 2.0 : 1.0,
+        ),
+        boxShadow: isHousePlate && isGuided
+            ? [
+                BoxShadow(
+                  color: NocheColors.next.withValues(alpha: 0.42),
+                  blurRadius: 8.0,
+                  spreadRadius: 1.0,
+                ),
+              ]
+            : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildIcon(fgColor),
+          SizedBox(width: isHousePlate ? 6.0 : 4.0),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              textDirection: dir,
+              locale: locale,
+              style: NocheType.forScript(
+                NocheType.label,
+                pack.language.script,
+              ).copyWith(color: fgColor),
+            ),
+          ),
+        ],
+      ),
+    );
+    final body = isHousePlate && isGuided && !reduceMotion
+        ? _GuidedPlatePulse(child: plate)
+        : plate;
     return Semantics(
       button: true,
       label: TownWording.returnDoorwaySemantic(label),
       excludeSemantics: true,
       onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 6,
-            vertical: 3,
-          ),
-          decoration: BoxDecoration(
-            color: NocheColors.panel.withValues(alpha: 0.88),
-            borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-            border: Border.all(color: borderColor, width: 1),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildIcon(fgColor),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  textDirection: dir,
-                  locale: locale,
-                  style: NocheType.forScript(
-                    NocheType.label,
-                    pack.language.script,
-                  ).copyWith(color: fgColor),
-                ),
-              ),
-            ],
-          ),
+      child: Opacity(
+        opacity: opacity.clamp(0.0, 1.0),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: body,
         ),
       ),
     );
   }
 }
 
-/// Small, non-interactive room title plate shown briefly upon entering a room.
+class _GuidedPlatePulse extends StatefulWidget {
+  const _GuidedPlatePulse({required this.child});
+  final Widget child;
+
+  @override
+  State<_GuidedPlatePulse> createState() => _GuidedPlatePulseState();
+}
+
+class _GuidedPlatePulseState extends State<_GuidedPlatePulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, child) =>
+          Transform.scale(scale: 1.0 + 0.03 * _controller.value, child: child),
+      child: widget.child,
+    );
+  }
+}
+
+/// Room title plate shown upon entering a room (tappable floor-plan trigger
+/// inside `family_house_*` rooms).
 class TownRoomTitlePlate extends StatelessWidget {
   const TownRoomTitlePlate({
     super.key,
@@ -269,39 +341,76 @@ class TownRoomTitlePlate extends StatelessWidget {
     required this.script,
     required this.dir,
     required this.locale,
+    this.onTap,
+    this.showFloorPlanToggle = false,
+    this.floorPlanOpen = false,
   });
 
   final String title;
   final String script;
   final TextDirection dir;
   final Locale locale;
+  final VoidCallback? onTap;
+  final bool showFloorPlanToggle;
+  final bool floorPlanOpen;
 
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Container(
-        key: TownRoomKeys.roomTitlePlateKey,
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 12,
-          vertical: 6,
+    final pill = Container(
+      key: TownRoomKeys.roomTitlePlateKey,
+      constraints: showFloorPlanToggle
+          ? const BoxConstraints(minHeight: 44.0)
+          : null,
+      padding: EdgeInsetsDirectional.symmetric(
+        horizontal: 12.0,
+        vertical: showFloorPlanToggle ? 8.0 : 6.0,
+      ),
+      decoration: BoxDecoration(
+        color: NocheColors.panel.withValues(alpha: 0.90),
+        borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+        border: Border.all(
+          color: floorPlanOpen ? NocheColors.next : NocheColors.line,
+          width: floorPlanOpen ? 1.5 : 1.0,
         ),
-        decoration: BoxDecoration(
-          color: NocheColors.panel.withValues(alpha: 0.88),
-          borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-          border: Border.all(color: NocheColors.line, width: 1),
-        ),
-        child: Text(
-          title,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          textDirection: dir,
-          locale: locale,
-          style: NocheType.forScript(
-            NocheType.labelStrong,
-            script,
-          ).copyWith(color: NocheColors.text),
-        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            textDirection: dir,
+            locale: locale,
+            style: NocheType.forScript(
+              NocheType.labelStrong,
+              script,
+            ).copyWith(color: NocheColors.text),
+          ),
+          if (showFloorPlanToggle) ...[
+            const SizedBox(width: 4.0),
+            NocheIcon(
+              floorPlanOpen ? NocheIcons.chevronUp : NocheIcons.chevronDown,
+              size: 16.0,
+              color: NocheColors.text,
+            ),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) {
+      return IgnorePointer(child: pill);
+    }
+    return Semantics(
+      button: true,
+      label: TownWording.housePlanToggleSemantic(title),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: pill,
       ),
     );
   }

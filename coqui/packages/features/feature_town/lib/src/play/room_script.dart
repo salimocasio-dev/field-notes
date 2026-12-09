@@ -1,4 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_views.dart';
 
@@ -136,6 +137,22 @@ abstract class RoomScript {
 
   /// Called when [checkTimeout] elapses without a learner answer.
   void onCheckTimeout(RoomCtx c) {}
+
+  /// Current doorway guidance mode (`quiet`, `guided`, or `unhelped`).
+  HouseDoorMode get doorMode => HouseDoorMode.quiet;
+
+  /// Expected destination room id during cross-room travel, or `null`.
+  String? get expectedTargetRoomId => null;
+
+  /// Called when the learner enters [enteredRoomId] while this script is active.
+  void onWrongRoomEntered(RoomCtx c, String enteredRoomId) {}
+
+  /// Canonical target or NPC IDs that should show a calm soft destination outline.
+  Set<String> get softOutlineTargetIds => const {};
+
+  /// Whether an active comprehension check step is running (controls 5s delay
+  /// before revealing [softOutlineTargetIds]).
+  bool get isCheckStepActive => false;
 
   /// Seat id while the kid sits.
   String? get playerSeatId;

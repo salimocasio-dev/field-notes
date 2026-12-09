@@ -6,6 +6,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/room/room_doorway_signs.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
@@ -136,10 +137,14 @@ class RoomStageLive {
     this.excludedTouchAreaIds = _emptySet,
     this.playerRect = _noRect,
     this.hideTownMapDoorways = _no,
+    this.doorMode = _quietDoorMode,
+    this.playerWorldPos = _noWorldPos,
   });
 
   static TownPicRect? _noRect() => null;
+  static TownPoint? _noWorldPos() => null;
   static bool _no() => false;
+  static HouseDoorMode _quietDoorMode() => HouseDoorMode.quiet;
 
   static Set<String> _emptySet() => const <String>{};
 
@@ -159,6 +164,12 @@ class RoomStageLive {
 
   /// Whether the doorway pills that go to the Town Map are left out.
   final bool Function() hideTownMapDoorways;
+
+  /// Current `family_house` doorway guidance mode.
+  final HouseDoorMode Function() doorMode;
+
+  /// Current kid world position in meters, used for proximity door strength.
+  final TownPoint? Function() playerWorldPos;
 }
 
 /// What a tap on the stage does.
@@ -345,6 +356,9 @@ class RoomStageView extends StatelessWidget {
       guidedDoorwayId: live.guidedDoorwayId(),
       ignoreTaps: scene.isListeningPrompt,
       hideTownMapDoorways: live.hideTownMapDoorways(),
+      doorMode: live.doorMode(),
+      playerWorldPos: live.playerWorldPos(),
+      reduceMotion: picture.reduceMotion,
       characterRects: [
         for (final r in [...live.npcHitRects().values, ?live.playerRect()])
           Rect.fromLTWH(

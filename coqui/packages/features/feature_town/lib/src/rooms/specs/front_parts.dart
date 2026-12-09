@@ -122,8 +122,9 @@ void drawFrontPorchPreActors(
   }
 
   if (northVisible) {
-    final shuttersClosed = propStates.containsKey('porch_shutters')
-        ? propStates['porch_shutters'] == 'closed'
+    final shutterState = propStates['porch_shutters'];
+    final shuttersClosed = shutterState != null
+        ? (shutterState == 'closed' || shutterState == 'wrong_reset')
         : activeFlags.contains('porch_shutters_closed');
     _drawDynamicWindowAndShutters(
       e,
@@ -153,81 +154,152 @@ void drawFrontPorchPreActors(
     drooping: isDrooping('plant_small_pot_2'),
   );
 
-  final glassState = propStates['porch_water_glass'];
-  final glassHeld = glassState != null
-      ? glassState == 'held'
-      : activeFlags.contains('porch_thing_held_porch_water_glass');
-  if (!glassHeld) {
-    final hasWater = glassState != null
-        ? glassState == 'water'
-        : activeFlags.contains('porch_water_glass_water');
+  final v3Drinks =
+      propStates['porch_v3_drinks'] == 'true' ||
+      propStates['porch_water_bottle'] == 'hidden';
+  if (v3Drinks) {
+    // V3 side table always holds a full blue water glass and a full orange juice glass (zero bottle).
     _drawDynamicGlass(
       e,
       b,
-      wx: 1.56,
-      wy: -1.12,
+      wx: 2.06,
+      wy: -1.18,
       z0: _sideTableTopZ,
-      liquidRgb: hasWater ? const [46, 158, 242] : null,
+      liquidRgb: const [46, 158, 242],
     );
-  }
-
-  final juiceState = propStates['porch_mama_juice'];
-  final juiceHeld = juiceState != null
-      ? juiceState == 'held'
-      : activeFlags.contains('porch_thing_held_porch_mama_juice');
-  if (!juiceHeld) {
-    final List<int>? juiceRgb;
-    if (juiceState != null) {
-      juiceRgb = switch (juiceState) {
-        'water' => const [46, 158, 242],
-        'empty' => null,
-        _ => const [255, 148, 18],
-      };
-    } else if (activeFlags.contains('porch_mama_juice_water')) {
-      juiceRgb = const [46, 158, 242];
-    } else if (activeFlags.contains('porch_mama_juice_empty')) {
-      juiceRgb = null;
-    } else {
-      juiceRgb = const [255, 148, 18];
-    }
-    final isOrangeJuice = juiceRgb != null && juiceRgb[0] == 255;
     _drawDynamicGlass(
       e,
       b,
       wx: 1.80,
       wy: -0.60,
       z0: _sideTableTopZ,
-      liquidRgb: juiceRgb,
-      meniscusRgb: isOrangeJuice ? const [255, 206, 86] : null,
+      liquidRgb: const [255, 148, 18],
+      meniscusRgb: const [255, 206, 86],
     );
+  } else {
+    final glassState = propStates['porch_water_glass'];
+    final glassHeld = glassState != null
+        ? glassState == 'held'
+        : activeFlags.contains('porch_thing_held_porch_water_glass');
+    if (!glassHeld) {
+      final hasWater = glassState != null
+          ? glassState == 'water'
+          : activeFlags.contains('porch_water_glass_water');
+      _drawDynamicGlass(
+        e,
+        b,
+        wx: 1.56,
+        wy: -1.12,
+        z0: _sideTableTopZ,
+        liquidRgb: hasWater ? const [46, 158, 242] : null,
+      );
+    }
+
+    final juiceState = propStates['porch_mama_juice'];
+    final juiceHeld = juiceState != null
+        ? juiceState == 'held'
+        : activeFlags.contains('porch_thing_held_porch_mama_juice');
+    if (!juiceHeld) {
+      final List<int>? juiceRgb;
+      if (juiceState != null) {
+        juiceRgb = switch (juiceState) {
+          'water' => const [46, 158, 242],
+          'empty' => null,
+          _ => const [255, 148, 18],
+        };
+      } else if (activeFlags.contains('porch_mama_juice_water')) {
+        juiceRgb = const [46, 158, 242];
+      } else if (activeFlags.contains('porch_mama_juice_empty')) {
+        juiceRgb = null;
+      } else {
+        juiceRgb = const [255, 148, 18];
+      }
+      final isOrangeJuice = juiceRgb != null && juiceRgb[0] == 255;
+      _drawDynamicGlass(
+        e,
+        b,
+        wx: 1.80,
+        wy: -0.60,
+        z0: _sideTableTopZ,
+        liquidRgb: juiceRgb,
+        meniscusRgb: isOrangeJuice ? const [255, 206, 86] : null,
+      );
+    }
+
+    final bottleState = propStates['porch_water_bottle'];
+    final bottleHeld = bottleState != null
+        ? bottleState == 'held'
+        : activeFlags.contains('porch_thing_held_porch_water_bottle');
+    if (!bottleHeld) {
+      final int poursLeft;
+      if (bottleState != null && bottleState.startsWith('pours:')) {
+        poursLeft = (int.tryParse(bottleState.substring(6)) ?? 3).clamp(0, 3);
+      } else if (activeFlags.contains('porch_water_pours_0')) {
+        poursLeft = 0;
+      } else if (activeFlags.contains('porch_water_pours_1')) {
+        poursLeft = 1;
+      } else if (activeFlags.contains('porch_water_pours_2')) {
+        poursLeft = 2;
+      } else {
+        poursLeft = 3;
+      }
+      _drawDynamicWaterBottle(
+        e,
+        b,
+        wx: 2.06,
+        wy: -1.18,
+        z0: _sideTableTopZ,
+        poursLeft: poursLeft,
+      );
+    }
   }
 
-  final bottleState = propStates['porch_water_bottle'];
-  final bottleHeld = bottleState != null
-      ? bottleState == 'held'
-      : activeFlags.contains('porch_thing_held_porch_water_bottle');
-  if (!bottleHeld) {
-    final int poursLeft;
-    if (bottleState != null && bottleState.startsWith('pours:')) {
-      poursLeft = (int.tryParse(bottleState.substring(6)) ?? 3).clamp(0, 3);
-    } else if (activeFlags.contains('porch_water_pours_0')) {
-      poursLeft = 0;
-    } else if (activeFlags.contains('porch_water_pours_1')) {
-      poursLeft = 1;
-    } else if (activeFlags.contains('porch_water_pours_2')) {
-      poursLeft = 2;
-    } else {
-      poursLeft = 3;
-    }
-    _drawDynamicWaterBottle(
-      e,
-      b,
-      wx: 2.06,
-      wy: -1.18,
-      z0: _sideTableTopZ,
-      poursLeft: poursLeft,
-    );
+  // Quest 14 chair props on Mami's chair (umbrella / empty glass).
+  if (propStates['porch_umbrella'] == 'on_chair') {
+    _drawChairUmbrella(e, b, wx: 0.90, wy: -0.96, z0: 0.44);
   }
+  if (propStates['porch_chair_empty_glass'] == 'on_chair') {
+    _drawDynamicGlass(e, b, wx: 0.90, wy: -0.74, z0: 0.44, liquidRgb: null);
+  }
+}
+
+void _drawChairUmbrella(
+  PpEngine e,
+  PpBuild b, {
+  required double wx,
+  required double wy,
+  required double z0,
+}) {
+  const canopy = [214, 78, 76];
+  const canopyStripe = [244, 230, 198];
+  const handle = [126, 82, 48];
+  b.fastBlock(
+    wx - 0.14,
+    wy - 0.06,
+    z0,
+    wx + 0.10,
+    wy + 0.06,
+    z0 + 0.08,
+    canopy,
+  );
+  b.fastBlock(
+    wx - 0.08,
+    wy - 0.05,
+    z0 + 0.04,
+    wx + 0.04,
+    wy + 0.05,
+    z0 + 0.10,
+    canopyStripe,
+  );
+  b.fastBlock(
+    wx + 0.10,
+    wy - 0.03,
+    z0 + 0.02,
+    wx + 0.18,
+    wy + 0.03,
+    z0 + 0.08,
+    handle,
+  );
 }
 
 void _drawDynamicWindowAndShutters(

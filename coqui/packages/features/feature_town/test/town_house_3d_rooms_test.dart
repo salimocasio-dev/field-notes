@@ -8,11 +8,6 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/rooms/town_bathroom_3d.dart';
-import 'package:feature_town/src/rooms/town_bedroom_3d.dart';
-import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
-import 'package:feature_town/src/rooms/town_living_3d.dart';
-import 'package:feature_town/src/rooms/town_patio_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
@@ -148,7 +143,7 @@ void main() {
           pointPack: pointPack,
           angledPropPack: angledProps,
         ),
-        isA<TownKitchen3dScene>(),
+        isA<Town3dSpecRoomScene>(),
       );
       expect(
         createTown3dRoomScene(
@@ -164,7 +159,7 @@ void main() {
           pointPack: pointPack,
           angledPropPack: angledProps,
         ),
-        isA<TownLiving3dScene>(),
+        isA<Town3dSpecRoomScene>(),
       );
       expect(
         createTown3dRoomScene(
@@ -172,7 +167,7 @@ void main() {
           pointPack: pointPack,
           angledPropPack: angledProps,
         ),
-        isA<TownPatio3dScene>(),
+        isA<Town3dSpecRoomScene>(),
       );
       expect(
         createTown3dRoomScene(
@@ -180,7 +175,7 @@ void main() {
           pointPack: pointPack,
           angledPropPack: angledProps,
         ),
-        isA<TownBedroom3dScene>(),
+        isA<Town3dSpecRoomScene>(),
       );
       expect(
         createTown3dRoomScene(
@@ -188,7 +183,7 @@ void main() {
           pointPack: pointPack,
           angledPropPack: angledProps,
         ),
-        isA<TownBathroom3dScene>(),
+        isA<Town3dSpecRoomScene>(),
       );
       expect(createTown3dRoomScene('corner_shop_interior'), isNull);
     });

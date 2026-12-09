@@ -319,6 +319,7 @@ final class RoomStageTapHandler {
         script,
       ),
       surfacePropIds: script?.surfacePropIds ?? const {},
+      propStates: script?.propStates ?? const {},
     );
   }
 
@@ -359,6 +360,8 @@ final class RoomStageTapHandler {
   }
 
   void handleRoomTap(RoomTap tap, TownRoomVisualBundle bundle) {
+    session.plannedRoomQueue.clear();
+    session.floorPlanOpen = false;
     idleNudge.recordUserTap();
     try {
       actors.dispatch(tap, bundle);

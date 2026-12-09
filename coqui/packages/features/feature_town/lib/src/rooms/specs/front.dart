@@ -40,6 +40,55 @@ final Map<String, TownPoint> familyHouseFrontSafeSpots = Map.unmodifiable({
   'chair_kid_spot': _toLayout(1.36, -2.04),
 });
 
+List<Town3dHitTarget> _resolveFrontTargets(
+  Town3dCornerBake bake,
+  Map<String, String> propStates,
+  List<Town3dHitTarget> staticTargets,
+) {
+  final v3Drinks =
+      propStates['porch_v3_drinks'] == 'true' ||
+      propStates['porch_water_bottle'] == 'hidden';
+  final showUmbrella = propStates['porch_umbrella'] == 'on_chair';
+  final showChairGlass = propStates['porch_chair_empty_glass'] == 'on_chair';
+  if (!v3Drinks && !showUmbrella && !showChairGlass) return staticTargets;
+  final smallThreshold = 22.0 * (bake.engine.S / 46.0);
+  const standChair = (x: 0.46, y: -0.91);
+  final standPoint = familyHouseFrontFloorSpace.toLayout(
+    standChair.x,
+    standChair.y,
+  );
+  return [
+    for (final t in staticTargets)
+      if (!(v3Drinks && t.touchAreaId == 'ta_fh_front_drinking_glass')) t,
+    if (showUmbrella)
+      Town3dHitTarget(
+        id: 'ta_fh_front_umbrella',
+        touchAreaId: 'ta_fh_front_umbrella',
+        itemId: 'item_umbrella',
+        box: bake.engine.projectBox(
+          const (x: 0.72, y: -1.16, z: 0.42),
+          const (x: 1.08, y: -0.78, z: 0.78),
+        ),
+        worldCenter: const (x: 0.90, y: -0.96, z: 0.58),
+        standPoint: (x: standPoint.x, y: standPoint.y),
+        smallThreshold: smallThreshold,
+      ),
+    if (showChairGlass)
+      Town3dHitTarget(
+        id: 'ta_fh_front_chair_empty_glass',
+        touchAreaId: 'ta_fh_front_chair_empty_glass',
+        itemId: 'item_drinking_glass',
+        box: bake.engine.projectBox(
+          const (x: 0.78, y: -0.84, z: 0.42),
+          const (x: 1.02, y: -0.62, z: 0.76),
+        ),
+        worldCenter: const (x: 0.90, y: -0.74, z: 0.56),
+        standPoint: (x: standPoint.x, y: standPoint.y),
+        smallThreshold: smallThreshold,
+      ),
+  ];
+}
+
 /// Declarative 3D room specification for `family_house_front`.
 final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
   roomId: 'family_house_front',
@@ -158,6 +207,7 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
       id: 'door_to_living',
       thresholdWorld: (x: 0.0, y: -2.36),
       standWorld: (x: 0.0, y: -2.18),
+      arrivalWorld: (x: 0.0, y: -1.60),
       hitBox: Town3dWorldBox(
         minX: -0.64,
         minY: -2.64,
@@ -478,6 +528,10 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
     'porch_water_bottle': 'ta_fh_front_water',
     'porch_water_glass': 'ta_fh_front_drinking_glass',
     'porch_mama_juice': 'ta_fh_front_juice',
+    'porch_water_glass_full': 'ta_fh_front_water',
+    'porch_juice_glass_full': 'ta_fh_front_juice',
+    'porch_umbrella': 'ta_fh_front_umbrella',
+    'porch_chair_empty_glass': 'ta_fh_front_chair_empty_glass',
     'porch_chair_kid': 'ta_fh_front_chair',
   },
   floorSunPatch: const (
@@ -489,4 +543,5 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
   ceilingLampPool: const (wx: 0.0, wy: -1.4),
   customGeometry: drawFrontPorchGeometry,
   customPreActors: drawFrontPorchPreActors,
+  customDynamicTargets: _resolveFrontTargets,
 );

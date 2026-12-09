@@ -191,6 +191,7 @@ abstract final class TownA1Layer {
     required bool isA1KidMode,
     TownLifeStage? lifeStage,
     Map<String, Object?> worldFlags = const {},
+    bool? houseLoopActive,
   }) {
     final TownLifeStage effectiveLifeStage;
     if (lifeStage != null) {
@@ -213,6 +214,34 @@ abstract final class TownA1Layer {
       effectiveLifeStage: effectiveLifeStage,
       worldFlags: worldFlags,
     );
+
+    final effectiveHouseLoop =
+        houseLoopActive ?? worldFlags.containsKey('quest.family_house');
+    if (effectiveHouseLoop &&
+        isA1KidMode &&
+        layout.buildingId == 'family_house') {
+      final companion = findCompanionNpc(pack, room: layout);
+      final fixedResidentId = switch (layout.id) {
+        'family_house_living' => 'papa',
+        'family_house_patio' => 'hermana',
+        'family_house_kitchen' => 'abuela',
+        _ => null,
+      };
+      final resident = fixedResidentId != null
+          ? pack.npcs[fixedResidentId]
+          : null;
+      final houseResult = <TownNpc>[
+        ?companion,
+        if (resident != null && resident.id != companion?.id) resident,
+      ];
+      for (final npc in scheduled) {
+        if (houseResult.length >= 2) break;
+        if (!houseResult.any((existing) => existing.id == npc.id)) {
+          houseResult.add(npc);
+        }
+      }
+      return houseResult;
+    }
 
     var result = scheduled;
     if (isA1KidMode) {
@@ -253,6 +282,7 @@ abstract final class TownA1Layer {
     required bool isA1KidMode,
     TownLifeStage? lifeStage,
     Map<String, Object?> worldFlags = const {},
+    bool? houseLoopActive,
   }) {
     if (!isA1KidMode) return null;
     final companion = findCompanionNpc(pack, room: layout);
@@ -264,6 +294,7 @@ abstract final class TownA1Layer {
       isA1KidMode: isA1KidMode,
       lifeStage: lifeStage,
       worldFlags: worldFlags,
+      houseLoopActive: houseLoopActive,
     );
     for (final npc in npcs) {
       if (npc.id == companion.id) return npc;

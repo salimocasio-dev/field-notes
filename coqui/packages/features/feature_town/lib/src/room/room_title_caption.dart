@@ -46,12 +46,12 @@ final class RoomTitleCaption {
   /// Keeps the caption from folding on its own.
   void cancelCaptionFade() => _foldTimer?.cancel();
 
-  void showRoomTitle(String title) {
+  void showRoomTitle(String title, {bool persistent = false}) {
     _roomTitleTimer?.cancel();
     roomTitleText = title;
     roomTitleVisible = title.isNotEmpty;
     roomTitleMounted = title.isNotEmpty;
-    if (!roomTitleMounted) return;
+    if (!roomTitleMounted || persistent) return;
     _roomTitleTimer = Timer(TownMotion.roomTitleDisplay, () {
       if (!host.mounted) return;
       host.update(() {

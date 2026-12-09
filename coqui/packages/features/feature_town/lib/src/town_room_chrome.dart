@@ -56,6 +56,13 @@ abstract final class TownRoomKeys {
   static const Key lockedInteractionHintKey = ValueKey<String>(
     'town_locked_interaction_hint',
   );
+  static const Key housePlanOverlayKey = ValueKey<String>(
+    'town_house_floor_plan_overlay',
+  );
+  static Key housePlanTileKey(String roomId) =>
+      ValueKey<String>('town_house_plan_tile_$roomId');
+  static Key housePlanCurrentDotKey(String roomId) =>
+      ValueKey<String>('town_house_plan_current_dot_$roomId');
   static const Key shopFeedbackKey = ValueKey<String>(
     'town_room_shop_feedback',
   );

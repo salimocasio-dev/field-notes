@@ -2,6 +2,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
+import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,55 @@ class RoomHudCues {
   final bool hasArrivalPlan;
   final bool showDueCue;
   final bool showGrowUpCue;
+
+  static RoomHudCues resolve({
+    required bool hasArrivalPlan,
+    required bool kidMode,
+    required String? activeCompanionId,
+    required bool hasActivePrompt,
+    required TownPack pack,
+    required TownSnapshot snapshot,
+    required ProgressStore progress,
+    required int nowMs,
+    required Set<String> localRecheckIds,
+    required VoidCallback? onRequestGrowUp,
+  }) {
+    final hasRecheckDue =
+        kidMode &&
+        TownA1Layer.nextSessionRecheckItem(
+              pack: pack,
+              progress: progress,
+              localRecheckIds: localRecheckIds,
+              snapshot: snapshot,
+              currentRoomId: snapshot.currentRoomId,
+            ) !=
+            null;
+    final hasDueReview =
+        kidMode &&
+        TownA1Layer.nextDueReview(
+              pack: pack,
+              progress: progress,
+              nowMs: nowMs,
+              learnerLevel: snapshot.learnerLevel,
+              snapshot: snapshot,
+              currentRoomId: snapshot.currentRoomId,
+            ) !=
+            null;
+    final gradReady =
+        kidMode &&
+        progress.a1Done &&
+        TownA1Layer.isA1GraduationReady(pack: pack, progress: progress);
+    return RoomHudCues(
+      hasArrivalPlan: hasArrivalPlan,
+      showDueCue:
+          kidMode &&
+          activeCompanionId == null &&
+          !hasActivePrompt &&
+          (hasDueReview || hasRecheckDue),
+      showGrowUpCue:
+          kidMode && !hasActivePrompt && gradReady && onRequestGrowUp != null,
+    );
+  }
 }
 
 /// The sentences the top of the screen shows.
@@ -53,6 +103,8 @@ class RoomHudText {
     required this.roomTitleText,
     required this.roomTitleVisible,
     required this.roomTitleMounted,
+    this.showFloorPlanToggle = false,
+    this.floorPlanOpen = false,
   });
 
   final TownPack pack;
@@ -61,6 +113,8 @@ class RoomHudText {
   final String? roomTitleText;
   final bool roomTitleVisible;
   final bool roomTitleMounted;
+  final bool showFloorPlanToggle;
+  final bool floorPlanOpen;
 }
 
 /// What the top of the screen can be asked to do.
@@ -73,6 +127,7 @@ class RoomHudActions {
     required this.onStartDueReview,
     required this.onGrowUp,
     required this.onRoomTitleFadeEnd,
+    this.onToggleFloorPlan,
   });
 
   final ValueChanged<NeedArea> onTapNeedBadge;
@@ -81,6 +136,7 @@ class RoomHudActions {
   final VoidCallback onStartDueReview;
   final VoidCallback? onGrowUp;
   final VoidCallback onRoomTitleFadeEnd;
+  final VoidCallback? onToggleFloorPlan;
 }
 
 /// The floating top of the room screen: the button row, banners and title.
@@ -166,6 +222,9 @@ class RoomHudLayer extends StatelessWidget {
                 script: pack.language.script,
                 dir: dir,
                 locale: locale,
+                onTap: actions.onToggleFloorPlan,
+                showFloorPlanToggle: text.showFloorPlanToggle,
+                floorPlanOpen: text.floorPlanOpen,
               ),
             ),
           ),

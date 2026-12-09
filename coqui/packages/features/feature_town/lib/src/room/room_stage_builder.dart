@@ -1,3 +1,4 @@
+import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
@@ -42,6 +43,13 @@ Widget buildRoomStage({
       hiddenDoorwayIds: () =>
           parts.session.roomHost?.script.hiddenDoorwayIds ?? const <String>{},
       guidedDoorwayId: () => parts.companion.guidedDoorwayId,
+      doorMode: () =>
+          parts.session.roomHost?.script.doorMode ?? HouseDoorMode.quiet,
+      playerWorldPos: () {
+        final space = scene.bundle.scene3d?.roomFloorSpace;
+        if (space == null) return null;
+        return space.toWorld(parts.actors.playerX, parts.actors.playerY);
+      },
       excludedTouchAreaIds: () =>
           RoomTouchFeedback.excludedTouchAreaIdsForScript(
             parts.session.roomHost?.script,

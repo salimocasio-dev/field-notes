@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/town_3d_shell.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_3d_bubbles.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -82,6 +83,26 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   }
 
   @override
+  TownPoint? doorwayArrivalPoint(String doorwayId) {
+    for (final d in spec.doorways) {
+      if (d.id == doorwayId && d.arrivalWorld != null) {
+        return standAtWorld(d.arrivalWorld!.x, d.arrivalWorld!.y);
+      }
+    }
+    return null;
+  }
+
+  @override
+  List<Town3dHitTarget> resolveHitTargets(
+    Town3dCornerBake bake, {
+    Map<String, String> propStates = const {},
+  }) {
+    final hook = spec.customDynamicTargets;
+    if (hook == null) return bake.hitTargets;
+    return hook(bake, propStates, bake.hitTargets);
+  }
+
+  @override
   void setWindowGuestSprite(Sprite? sprite) => _windowGuestSprite = sprite;
 
   @override
@@ -110,73 +131,15 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     required double y,
     required double minZ,
     required double maxZ,
-  }) {
-    final s0 = e.project(minX, y, minZ);
-    final s1 = e.project(maxX, y, minZ);
-    final s2 = e.project(minX, y, maxZ);
-    final dsxU = s1.sx - s0.sx;
-    final dsyU = s1.sy - s0.sy;
-    final ddU = s1.d - s0.d;
-    final dsxV = s2.sx - s0.sx;
-    final dsyV = s2.sy - s0.sy;
-    final ddV = s2.d - s0.d;
-    final det = dsxU * dsyV - dsyU * dsxV;
-    if (det.abs() < 1e-9) return;
-    final invDet = 1.0 / det;
-    final dudx = dsyV * invDet;
-    final dudy = -dsxV * invDet;
-    final dvdx = -dsyU * invDet;
-    final dvdy = dsxU * invDet;
-
-    final cx = (minX + maxX) * 0.5;
-    final pBot = e.project(cx, y, minZ);
-    final pTop = e.project(cx, y, maxZ);
-    final winScreenW = (s1.sx - s0.sx).abs();
-    final winScreenH = (pBot.sy - pTop.sy).abs();
-    final cropH = math.max(1, (guest.h * 0.52).round());
-    final scale = math.min(
-      (winScreenW * 0.78) / math.max(1, guest.w),
-      (winScreenH * 0.90) / cropH,
-    );
-    final dstW = math.max(1, (guest.w * scale).round());
-    final dstH = math.max(1, (cropH * scale).round());
-    final left = (pBot.sx - dstW * 0.5).round();
-    final top = (pBot.sy - dstH + winScreenH * 0.06).round();
-
-    for (var dy = 0; dy < dstH; dy++) {
-      final iy = top + dy;
-      if (iy < 0 || iy >= e.H) continue;
-      final srcRow = math.min(cropH - 1, (dy / scale).floor()) * guest.w;
-      final dstRow = iy * e.W;
-      for (var dx = 0; dx < dstW; dx++) {
-        final ix = left + dx;
-        if (ix < 0 || ix >= e.W) continue;
-        final rx = ix + 0.5 - s0.sx;
-        final ry = iy + 0.5 - s0.sy;
-        final u = rx * dudx + ry * dudy;
-        final v = rx * dvdx + ry * dvdy;
-        if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) continue;
-        final pixelD = s0.d + u * ddU + v * ddV;
-        final idx = dstRow + ix;
-        if (pixelD < e.zb[idx]) continue;
-        final srcX = math.min(guest.w - 1, (dx / scale).floor());
-        final px = guest.px[srcRow + srcX];
-        final a = (px >>> 24) & 0xFF;
-        if (a == 0) continue;
-        if (a >= 250) {
-          e.pix[idx] = (0xFF000000 | (px & 0xFFFFFF)) & 0xFFFFFFFF;
-        } else {
-          final bg = e.pix[idx];
-          e.pix[idx] = e.rgb(
-            (px & 255) * a / 255 + (bg & 255) * (255 - a) / 255,
-            ((px >> 8) & 255) * a / 255 + ((bg >> 8) & 255) * (255 - a) / 255,
-            ((px >> 16) & 255) * a / 255 + ((bg >> 16) & 255) * (255 - a) / 255,
-          );
-        }
-        if (a >= 128) e.zb[idx] = pixelD;
-      }
-    }
-  }
+  }) => blitWindowGuestInQuad3d(
+    e,
+    guest,
+    minX: minX,
+    maxX: maxX,
+    y: y,
+    minZ: minZ,
+    maxZ: maxZ,
+  );
 
   /// Blits [guest] inside the glass opening of [w].
   static void blitWindowGuestInOpening(
@@ -385,6 +348,10 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   ) {
     for (final p in spec.props) {
       if (p.propId != null) {
+        if (p.visibleNormal != null &&
+            e.cameraFacing(p.visibleNormal!.x, p.visibleNormal!.y) <= 0) {
+          continue;
+        }
         placeProp(
           e,
           b,

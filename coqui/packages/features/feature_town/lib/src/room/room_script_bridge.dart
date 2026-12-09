@@ -7,6 +7,7 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
@@ -33,10 +34,12 @@ final class RoomScriptBridge {
     required this.npc,
     required this.actors,
     this.titles,
+    this.softOutlines,
   });
 
   /// The room's caption, when it needs to know a call changed the room.
   final RoomTitleCaption Function()? titles;
+  final RoomSoftOutlineTracker Function()? softOutlines;
 
   final RoomScreenHost host;
   final RoomSession session;
@@ -149,7 +152,14 @@ final class RoomScriptBridge {
   }) {
     final roomHost = session.roomHost;
     if (roomHost == null) return;
-    final targetSpotId = companionView?.spotId;
+    final seatId = companionView?.seatId;
+    final targetSpotId =
+        companionView?.spotId ??
+        (seatId != null
+            ? (bundle.scene3d?.seatById(seatId)?.standPoint != null
+                  ? 'seat:$seatId'
+                  : null)
+            : null);
     var effectiveSnap = snap;
     if (initialEntry && !host.services.reduceMotion) {
       final entrySpotKey = '${roomHost.script.companionId}_spot';
@@ -167,8 +177,13 @@ final class RoomScriptBridge {
     final placed = npc.syncToSpot(
       bundle,
       targetSpotId,
-      (spotId) =>
-          bundle.scene3d?.roomSafeSpots[spotId] ?? bundle.layout.spots[spotId],
+      (spotId) {
+        if (spotId.startsWith('seat:')) {
+          return bundle.scene3d?.seatById(spotId.substring(5))?.standPoint;
+        }
+        return bundle.scene3d?.roomSafeSpots[spotId] ??
+            bundle.layout.spots[spotId];
+      },
       snap: effectiveSnap,
       reduceMotion: host.services.reduceMotion,
     );
@@ -213,6 +228,7 @@ final class RoomScriptBridge {
     if (changed && canSetState) caption?.noteStateChange(serialBefore);
     // A script door may have taken the kid out of this room.
     if (!identical(session.roomHost, roomHost)) return;
+    softOutlines?.call().syncWithScript(roomHost.script);
     syncCompanionToRoomPlay(bundle);
     void apply() {
       if (changed && sparkle) {

@@ -8,6 +8,7 @@ import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_corner_switch.dart';
 import 'package:feature_town/src/room/room_frame_renderer.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_home_actions.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_mama_beats.dart';
@@ -109,6 +110,7 @@ final class RoomScreenParts {
     npc: npc,
     actors: actors,
     titles: () => titles,
+    softOutlines: () => softOutlines,
   );
   late final RoomSurfaceTray tray = RoomSurfaceTray(host, session, bridge);
   late final RoomPropTaps propTaps = RoomPropTaps(
@@ -180,6 +182,10 @@ final class RoomScreenParts {
     roomCache: roomCache,
     onPacksArrived: () => visit.reloadBundleKeepingPlayer(),
   );
+  late final RoomSoftOutlineTracker softOutlines = RoomSoftOutlineTracker(
+    host,
+    session,
+  );
   late final RoomVisitSync visit = RoomVisitSync(
     host,
     session,
@@ -197,6 +203,7 @@ final class RoomScreenParts {
     titles: titles,
     renderer: renderer,
     loader: loader,
+    softOutlines: softOutlines,
   );
 
   TownPoint? _npcStandSpot(String npcId) {
@@ -411,6 +418,7 @@ final class RoomScreenParts {
     corner.cancel();
     speech.cancel();
     visit.cancelSubscriptions();
+    softOutlines.dispose();
     session.roomHost?.dispose();
     wordMeaning.selectedWordMeaningNotifier.dispose();
     disposeTicker();

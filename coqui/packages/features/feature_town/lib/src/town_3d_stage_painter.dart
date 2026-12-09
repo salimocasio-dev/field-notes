@@ -252,6 +252,7 @@ abstract final class Town3dStagePainter {
     int tapBounceTicks = 0,
     String? tappedTargetHighlightId,
     RoomNeedCue? activeNeedCue,
+    Set<String> softOutlineTargetIds = const {},
   }) {
     final e = bake.engine;
     final pw = e.W, ph = e.H;
@@ -304,6 +305,7 @@ abstract final class Town3dStagePainter {
       key,
       npcHitRects: npcHitRects,
       playerRect: playerRect,
+      propStates: propStates,
     );
 
     if (tapBounceTargetId != null && tapBounceTicks > 0) {
@@ -567,6 +569,13 @@ abstract final class Town3dStagePainter {
           cy = ph * 0.55 - badge.h - 48.0;
         }
         blitC(badge, cx, cy, p: 12.0);
+      }
+    }
+
+    for (final softId in softOutlineTargetIds) {
+      final sr = rect3d(softId) ?? npcHitRects[softId];
+      if (sr != null) {
+        TownRoomFx.softOutline(e, sr.x, sr.y, sr.w, sr.h);
       }
     }
 

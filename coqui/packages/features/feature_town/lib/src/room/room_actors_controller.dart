@@ -254,6 +254,13 @@ class RoomActorsController {
     walkSuppressDoorwayId = null;
   }
 
+  /// Programmatically starts walking the kid through [doorway] (used by the
+  /// 1-tap multi-hop house floor plan router without clearing the queued route).
+  void walkAlongDoorway(TownRoomDoorway doorway, TownRoomVisualBundle bundle) {
+    facePropKey = null;
+    _tapDoor(doorway, bundle);
+  }
+
   /// Acts on a classified tap: starts the walk, then either acts at once or
   /// holds the action until the kid arrives.
   void dispatch(RoomTap tap, TownRoomVisualBundle bundle) {

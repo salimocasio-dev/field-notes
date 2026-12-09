@@ -59,18 +59,15 @@ final class RoomCompanionSync {
     if (lifeStage() == TownSaveStore.lifeStageAdult) {
       return TownLifeStage.a2Adult;
     }
-    if (lifeStage() == TownSaveStore.lifeStageKid) {
-      return TownLifeStage.a1Kid;
-    }
+    if (lifeStage() == TownSaveStore.lifeStageKid) return TownLifeStage.a1Kid;
     final snapshot = host.snapshot;
     final flags = session.cachedSave?.worldFlags ?? const <String, Object?>{};
-    if ((snapshot != null &&
+    final adult =
+        (snapshot != null &&
             snapshot.learnerLevel.index >= CefrLevel.a2.index) ||
         flags[TownA1Layer.lifeStageFlag] == TownA1Layer.lifeStageAdult ||
-        flags[TownA1Layer.movedOutFlag] == true) {
-      return TownLifeStage.a2Adult;
-    }
-    return TownLifeStage.a1Kid;
+        flags[TownA1Layer.movedOutFlag] == true;
+    return adult ? TownLifeStage.a2Adult : TownLifeStage.a1Kid;
   }
 
   /// The visible people the room script brings, besides the companion.
@@ -152,6 +149,10 @@ final class RoomCompanionSync {
       isA1KidMode: true,
       lifeStage: resolvedLifeStage(),
       worldFlags: session.cachedSave?.worldFlags ?? const {},
+      houseLoopActive:
+          session.roomHost != null ||
+          (session.cachedSave?.worldFlags.containsKey('quest.family_house') ??
+              false),
     );
   }
 

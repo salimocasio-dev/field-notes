@@ -132,4 +132,13 @@ final class RoomSession {
 
   /// Whether touch-down ack tone already played on pointer down.
   bool tapAckPlayedOnDown = false;
+
+  /// Multi-hop destination room queue queued from the 1-tap house floor plan.
+  List<String> plannedRoomQueue = <String>[];
+
+  /// Whether the 6-tile `family_house` floor plan overlay is open.
+  bool floorPlanOpen = false;
+
+  /// Whether the 5s in-room check delay has elapsed for soft destination outlines.
+  bool checkSoftOutlineVisible = false;
 }

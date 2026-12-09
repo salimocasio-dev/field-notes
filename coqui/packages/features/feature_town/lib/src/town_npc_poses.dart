@@ -84,16 +84,27 @@ abstract final class TownNpcPoses {
   }
 
   /// Resolves the screen rect of [key] in a 3D bake (props, doorways, NPCs,
-  /// or `'player'`).
+  /// or `'player'`), honoring dynamic [propStates] when provided.
   static TownPicRect? rect3d(
     Town3dRoomScene scene3d,
     Town3dCornerBake bake,
     String key, {
     Map<String, TownPicRect> npcHitRects = const {},
     TownPicRect? playerRect,
+    Map<String, String> propStates = const {},
   }) {
     if (key == 'player' && playerRect != null) return playerRect;
     final mapped = scene3d.highlightTargetAliases[key] ?? key;
+    if (propStates.isNotEmpty) {
+      for (final t in scene3d.resolveHitTargets(bake, propStates: propStates)) {
+        if (t.touchAreaId == mapped ||
+            t.itemId == mapped ||
+            t.doorwayId == mapped ||
+            t.id == mapped) {
+          return t.screenRect(bake.engine.W, bake.engine.H);
+        }
+      }
+    }
     return bake.touchRects[mapped] ??
         bake.itemRects[mapped] ??
         bake.doorwayRects[mapped] ??
@@ -305,7 +316,11 @@ abstract final class TownNpcPoses {
           )
         : null;
     final bodyId = npc.appearance.bodyId;
-    final seatSuffix = npcSeat != null ? '|seat' : '';
+    final seatSuffix = npcSeat != null
+        ? (npcSeat.isLying ? '|lie' : '|seat')
+        : '';
+    final heldItemId = npcStageView?.heldItemId;
+    final heldSuffix = heldItemId != null ? '|held:$heldItemId' : '';
     final warm = isCompanion && companionWarmReaction;
 
     if (useAngled3d && scene3d != null && bake3d != null) {
@@ -376,15 +391,30 @@ abstract final class TownNpcPoses {
         pointAngleRad: pointAngle,
       );
       if (npcSeat != null) {
-        sprite = TownRoomArt.applySeatedPoseToSpriteCopy(
+        sprite = npcSeat.isLying
+            ? TownRoomArt.applyLyingPoseToSpriteCopy(
+                sprite.px,
+                w: sprite.w,
+                h: sprite.h,
+              )
+            : TownRoomArt.applySeatedPoseToSpriteCopy(
+                sprite.px,
+                w: sprite.w,
+                h: sprite.h,
+              );
+      }
+      if (heldItemId != null) {
+        sprite = applyOfferedItemToSpriteCopy(
           sprite.px,
+          itemId: heldItemId,
           w: sprite.w,
           h: sprite.h,
+          facingLeft: npcDir8.isLeftFacing,
         );
       }
       return TownRoomFx.cropAndSmoothScale(
         sprite,
-        'n3d|${npc.id}|${npcDir8.id}|${npcPose.name}|${angleCacheKey(pointAngle)}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix',
+        'n3d|${npc.id}|${npcDir8.id}|${npcPose.name}|${angleCacheKey(pointAngle)}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix$heldSuffix',
         factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
       );
     }
@@ -410,19 +440,88 @@ abstract final class TownNpcPoses {
       pointAngleRad: pointAngle,
     );
     if (npcSeat != null) {
-      sprite = TownRoomArt.applySeatedPoseToSpriteCopy(
+      sprite = npcSeat.isLying
+          ? TownRoomArt.applyLyingPoseToSpriteCopy(
+              sprite.px,
+              w: sprite.w,
+              h: sprite.h,
+            )
+          : TownRoomArt.applySeatedPoseToSpriteCopy(
+              sprite.px,
+              w: sprite.w,
+              h: sprite.h,
+            );
+    }
+    if (heldItemId != null) {
+      sprite = applyOfferedItemToSpriteCopy(
         sprite.px,
+        itemId: heldItemId,
         w: sprite.w,
         h: sprite.h,
+        facingLeft: npcDir2d == CreatorDirection.left,
       );
     }
     if (TownRoomFx.isKidBody(bodyId)) {
       sprite = TownRoomFx.kidSprite(
         sprite,
-        'n|${npc.id}|${npcDir2d.id}|${npcPose.name}|${angleCacheKey(pointAngle)}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix',
+        'n|${npc.id}|${npcDir2d.id}|${npcPose.name}|${angleCacheKey(pointAngle)}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix$heldSuffix',
       );
     }
     return sprite;
+  }
+
+  /// Composites an offered/held item into the NPC's outstretched hand inside `[w] x [h]`.
+  static Sprite applyOfferedItemToSpriteCopy(
+    Uint32List src, {
+    required String itemId,
+    int w = 48,
+    int h = 64,
+    bool facingLeft = false,
+  }) {
+    final copy = Uint32List.fromList(src);
+    final raw = TownRoomArt.buildPorchHeldThingSprite(
+      itemId: itemId,
+      maxPours: null,
+      liquidId: itemId == 'item_juice'
+          ? 'juice'
+          : (itemId == 'item_water' ? 'water' : null),
+    );
+    final itemScale = math.max(1, (h / 48.0).round());
+    final itemSprite = TownRoomFx.scaleNearest(raw, itemScale);
+    var minX = w, maxX = -1, minY = h, maxY = -1;
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        if ((copy[row + x] >>> 24) == 0) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    final cx = maxX >= minX ? ((minX + maxX) >> 1) : (w >> 1);
+    final bodyH = maxY >= minY ? (maxY - minY + 1) : (h >> 1);
+    final handY =
+        (minY < h ? minY : 0) + (bodyH * 0.48).round() - (itemSprite.h >> 1);
+    final handX = facingLeft
+        ? math.max(0, (minX < w ? minX : cx) - (itemSprite.w ~/ 3))
+        : math.min(
+            w - itemSprite.w,
+            (maxX >= 0 ? maxX : cx) - (itemSprite.w * 2 ~/ 3),
+          );
+    final ox = handX.clamp(0, math.max(0, w - itemSprite.w)).toInt();
+    final oy = handY.clamp(0, math.max(0, h - itemSprite.h)).toInt();
+    for (var y = 0; y < itemSprite.h; y++) {
+      final dstY = oy + y;
+      if (dstY < 0 || dstY >= h) continue;
+      for (var x = 0; x < itemSprite.w; x++) {
+        final dstX = ox + x;
+        if (dstX < 0 || dstX >= w) continue;
+        final c = itemSprite.px[y * itemSprite.w + x];
+        if ((c >>> 24) != 0) copy[dstY * w + dstX] = c;
+      }
+    }
+    return Sprite(w, h, copy);
   }
 
   /// Composes the guest sprite inside [scene3d.windowOpening] when visible

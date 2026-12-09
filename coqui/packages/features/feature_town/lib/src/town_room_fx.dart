@@ -717,4 +717,48 @@ abstract final class TownRoomFx {
       );
     }
   }
+
+  /// Calm neutral-teal soft outline drawn around valid drop/give targets
+  /// (distinct from the golden teaching `glowRim`).
+  static void softOutline(
+    PpEngine e,
+    double x,
+    double y,
+    double w,
+    double h, {
+    int thickness = 2,
+    double alpha = 0.56,
+  }) {
+    final x0 = x.round();
+    final y0 = y.round();
+    final x1 = (x + w).round() - 1;
+    final y1 = (y + h).round() - 1;
+    if (x1 < x0 || y1 < y0) return;
+
+    void blend(int ix, int iy, double a) {
+      if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) return;
+      final i = iy * e.W + ix;
+      final c = e.pix[i];
+      final inv = 1.0 - a;
+      e.pix[i] = e.rgb(
+        (c & 255) * inv + 164.0 * a,
+        ((c >> 8) & 255) * inv + 224.0 * a,
+        ((c >> 16) & 255) * inv + 214.0 * a,
+      );
+    }
+
+    final t = math.max(1, thickness);
+    for (var d = 0; d < t; d++) {
+      if (x0 + d > x1 - d || y0 + d > y1 - d) break;
+      final a = alpha * (1.0 - d * 0.25);
+      for (var ix = x0 + d; ix <= x1 - d; ix++) {
+        blend(ix, y0 + d, a);
+        blend(ix, y1 - d, a);
+      }
+      for (var iy = y0 + d + 1; iy <= y1 - d - 1; iy++) {
+        blend(x0 + d, iy, a);
+        blend(x1 - d, iy, a);
+      }
+    }
+  }
 }
