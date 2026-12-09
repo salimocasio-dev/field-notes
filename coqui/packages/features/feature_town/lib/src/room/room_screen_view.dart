@@ -188,6 +188,7 @@ class RoomScreenView extends StatelessWidget {
             onOpenCloset: onOpenCloset,
             itemsDrawerOpen: session.itemsDrawerOpen,
             holdingItem: held != null,
+            scriptSpeechPrompt: roomHost?.script.speechPrompt,
             quietMode: session.quietMode,
             freeTapLabel: session.freeTapLabel,
             dialogueText: session.dialogueText,
@@ -398,6 +399,8 @@ class RoomScreenView extends StatelessWidget {
                           : TownMotion.captionFade,
                       showClosetAction: foot.showClosetAction,
                       closetActionOuterKey: closetActionOuterKey,
+                      scriptSpeechPrompt: roomHost?.script.speechPrompt,
+                      reduceMotion: services.reduceMotion,
                     ),
                     lines: RoomSubtitleLines(
                       prompt: prompt,
@@ -434,12 +437,15 @@ class RoomScreenView extends StatelessWidget {
                       onListeningPick: parts.answers.handleListeningPick,
                       onMicPressed:
                           (session.micState == NocheMicState.ready ||
-                              session.micState == NocheMicState.notYet)
+                              session.micState == NocheMicState.notYet ||
+                              (session.micState == NocheMicState.right &&
+                                  roomHost?.script.speechPrompt != null))
                           ? parts.speech.handleMicPressed
                           : null,
                       onToggleQuietMode: parts.speech.toggleQuietMode,
                       onPreviewQuietOption: parts.speech.previewQuietOption,
                       onConfirmQuietOption: parts.speech.confirmQuietOption,
+                      onPickScriptBubble: parts.speech.pickScriptBubble,
                       onOpenCloset: onOpenCloset,
                     ),
                   ),
@@ -481,6 +487,8 @@ class RoomScreenView extends StatelessWidget {
                     bundle: bundle,
                     pack: pack,
                   ),
+                if (roomHost?.script.isDimmed == true)
+                  const RoomBedtimeDimOverlay(),
               ],
             ),
           );

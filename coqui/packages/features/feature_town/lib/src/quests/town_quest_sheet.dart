@@ -55,15 +55,29 @@ final class TownQuestCardItem {
     TownPack pack,
   ) => List.unmodifiable([
     for (final card in cards)
-      if ((pack.signs[card.labelKey]?.trim() ?? '').isNotEmpty)
+      if (resolveCardTitle(card.labelKey, pack) case final sentence?)
         TownQuestCardItem(
           id: card.id,
-          sentence: pack.signs[card.labelKey]!.trim(),
+          sentence: sentence,
           iconItemIds: card.iconItemIds,
           isDone: card.isDone,
           isCheeky: card.isCheeky,
         ),
   ]);
+
+  /// Resolves [key] from [pack.signs] or falls back to matching dialogue rules.
+  static String? resolveCardTitle(String key, TownPack pack) {
+    final direct = pack.signs[key]?.trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    for (final rule in pack.dialogueRules) {
+      final beat = rule.criteria['beat'];
+      if (beat == key || beat == '${key}_boy' || rule.id == key) {
+        final trimmed = rule.template.trim();
+        if (trimmed.isNotEmpty) return trimmed;
+      }
+    }
+    return null;
+  }
 }
 
 /// Minimal Noche Quest Cards bottom sheet with word-tappable target-language

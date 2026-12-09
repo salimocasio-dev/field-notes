@@ -85,6 +85,10 @@ final class RoomScriptBridge {
         pack: pack,
         lineDeck: _prompts.lineDeck,
         worldFlags: host.worldFlags,
+        learnerSex:
+            host.snapshot?.appearance.sex ??
+            session.cachedSave?.appearance.sex ??
+            CharacterSex.male,
         onLines: voice.sayRoomLines,
         onPersist: persistWorldFlags,
         progress: host.services.progress,

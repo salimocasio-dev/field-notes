@@ -44,7 +44,11 @@ FakeTownPack _loadFullEsPack({bool includeQuestSigns = false}) {
   };
   final dialogueRules = [
     for (final raw in readJson('dialogue_rules.json')['rules'] as List<dynamic>)
-      TownDialogueRule.fromJson(raw as Map<String, dynamic>),
+      if (includeQuestSigns ||
+          ((raw as Map<String, dynamic>)['criteria']
+                  as Map<String, dynamic>?)?['quest'] !=
+              'house_v3')
+        TownDialogueRule.fromJson(raw as Map<String, dynamic>),
   ];
   final signs = <String, String>{
     for (final e in readJson('signs.json').entries)

@@ -216,11 +216,19 @@ abstract final class TownA1Layer {
       worldFlags: worldFlags,
     );
 
-    final effectiveHouseLoop =
-        houseLoopActive ?? worldFlags.containsKey(HouseLoopSave.worldFlagKey);
+    final hasHouseSave = worldFlags.containsKey(HouseLoopSave.worldFlagKey);
+    final effectiveHouseLoop = houseLoopActive ?? hasHouseSave;
+    final rawHouseSave = worldFlags[HouseLoopSave.worldFlagKey];
+    final saveQuest = rawHouseSave is Map
+        ? HouseLoopSave.fromJson(Map<String, Object?>.from(rawHouseSave))
+              .questNumber
+        : 0;
+    final bedroomBeforeBedtime =
+        hasHouseSave && layout.id == 'family_house_bedroom' && saveQuest < 15;
     if (effectiveHouseLoop &&
         isA1KidMode &&
-        layout.buildingId == 'family_house') {
+        layout.buildingId == 'family_house' &&
+        !bedroomBeforeBedtime) {
       final companion = findCompanionNpc(pack, room: layout);
       final fixedResidentId = switch (layout.id) {
         'family_house_living' => 'papa',

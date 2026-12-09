@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -34,6 +36,8 @@ class RoomCaptionCard extends StatelessWidget {
     this.onWalkAway,
     this.maxWidth,
     this.locked = false,
+    this.highlightSyllables = false,
+    this.reduceMotion = false,
   });
 
   /// The most lines of words the card shows.
@@ -67,6 +71,12 @@ class RoomCaptionCard extends StatelessWidget {
   /// A hint about something locked: a lock and plain text, no tappable words.
   final bool locked;
 
+  /// Progressively highlights em-dash syllable chunks on modeling beats.
+  final bool highlightSyllables;
+
+  /// Disables progressive timers when reduced motion is preferred.
+  final bool reduceMotion;
+
   @override
   Widget build(BuildContext context) {
     final name = speakerName;
@@ -87,7 +97,15 @@ class RoomCaptionCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (showName || onWalkAway != null) _nameRow(name),
-                locked ? _lockedText() : _words(),
+                locked
+                    ? _lockedText()
+                    : (highlightSyllables && text.contains('—')
+                          ? _SyllableWordList(
+                              text: text,
+                              reduceMotion: reduceMotion,
+                              builder: _words,
+                            )
+                          : _words(const <int>{})),
               ],
             ),
           ),
@@ -192,7 +210,7 @@ class RoomCaptionCard extends StatelessWidget {
     ],
   );
 
-  Widget _words() {
+  Widget _words([Set<int> syllableHighlightIndices = const <int>{}]) {
     final words = text
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty)
@@ -216,7 +234,8 @@ class RoomCaptionCard extends StatelessWidget {
                     wordIndex: i,
                   );
                   final target =
-                      item != null && targetWordIds.contains(item.id);
+                      syllableHighlightIndices.contains(i) ||
+                      (item != null && targetWordIds.contains(item.id));
                   return TownCaptionWord(
                     text: words[i],
                     selected: selectedWordIndex == i,
@@ -275,4 +294,93 @@ class RoomCaptionChip extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _SyllableWordList extends StatefulWidget {
+  const _SyllableWordList({
+    required this.text,
+    required this.reduceMotion,
+    required this.builder,
+  });
+
+  final String text;
+  final bool reduceMotion;
+  final Widget Function(Set<int> highlightedIndices) builder;
+
+  @override
+  State<_SyllableWordList> createState() => _SyllableWordListState();
+}
+
+class _SyllableWordListState extends State<_SyllableWordList> {
+  late List<int> _syllableIndices;
+  int _step = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSyllables();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SyllableWordList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text ||
+        oldWidget.reduceMotion != widget.reduceMotion) {
+      _timer?.cancel();
+      _timer = null;
+      _syncSyllables();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _syncSyllables() {
+    final words = widget.text
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final indices = <int>{};
+    for (var i = 0; i < words.length; i++) {
+      if (words[i] == '—') {
+        if (i > 0) indices.add(i - 1);
+        if (i + 1 < words.length) indices.add(i + 1);
+      } else if (words[i].contains('—')) {
+        indices.add(i);
+      }
+    }
+    _syllableIndices = indices.toList()..sort();
+    if (_syllableIndices.isEmpty || widget.reduceMotion) {
+      _step = _syllableIndices.length;
+      return;
+    }
+    _step = 0;
+    _timer = Timer.periodic(const Duration(milliseconds: 450), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_step + 1 >= _syllableIndices.length) {
+        timer.cancel();
+        setState(() => _step = _syllableIndices.length);
+        return;
+      }
+      setState(() => _step++);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_syllableIndices.isEmpty) {
+      return widget.builder(const <int>{});
+    }
+    final active = _step >= _syllableIndices.length
+        ? _syllableIndices.toSet()
+        : <int>{_syllableIndices[_step]};
+    return widget.builder(active);
+  }
 }

@@ -20,18 +20,28 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     required this.onPersist,
     required this.progress,
     required this.clock,
+    this.learnerSex = CharacterSex.male,
     this.onQuestDone,
     this.onEnterDoor,
     this.onAsk,
   }) : _worldFlags = Map.of(worldFlags) {
-    final saved = _worldFlags[worldFlagKey(script.roomId)];
-    if (saved is Map) script.restore(Map<String, Object?>.from(saved));
     final rawHouse = _worldFlags[HouseLoopSave.worldFlagKey];
     if (rawHouse is Map) {
       _houseSave = HouseLoopSave.fromJson(Map<String, Object?>.from(rawHouse));
       _hasHouseSave = true;
     } else {
       _houseSave = HouseLoopSave();
+    }
+    final saved = _worldFlags[worldFlagKey(script.roomId)];
+    if (script.dialogueRoomId != null && _houseSave.scriptState.isNotEmpty) {
+      script.restore(Map<String, Object?>.from(_houseSave.scriptState));
+    } else if (script.dialogueRoomId != null && _houseSave.questNumber > 0) {
+      script.restore({
+        'quest': _houseSave.questNumber,
+        'fromExternalSave': true,
+      });
+    } else if (saved is Map) {
+      script.restore(Map<String, Object?>.from(saved));
     }
     _trackedQuestNumber = _houseSave.questNumber;
     if (_houseSave.heldItemId != null && script.heldItem != null) {
@@ -57,6 +67,8 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   final void Function(Map<String, Object?> nextWorldFlags) onPersist;
   final ProgressStore progress;
   final Clock clock;
+  @override
+  final CharacterSex learnerSex;
   final void Function(QuestCard card)? onQuestDone;
   final void Function(String doorwayId)? onEnterDoor;
   final Future<bool?> Function(String promptKey)? onAsk;
@@ -105,6 +117,18 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   void checkTimeout() => _run(() => script.onCheckTimeout(this));
   void wrongRoomEntered(String enteredRoomId) =>
       _run(() => script.onWrongRoomEntered(this, enteredRoomId));
+  bool submitSpeechReply({
+    required String transcript,
+    required bool recognized,
+  }) => _run(
+    () => script.onSpeechReply(
+      this,
+      transcript: transcript,
+      recognized: recognized,
+    ),
+  );
+  bool pickQuietBubble(String optionId) =>
+      _run(() => script.onQuietBubblePick(this, optionId));
 
   /// The idle routine is cosmetic, so it never writes to storage.
   void idle() => _run(() => script.onIdle(this), persist: false);
@@ -121,6 +145,12 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     for (final card in script.quests) {
       if (!finished.contains(card.id)) continue;
       onQuestDone?.call(card);
+    }
+    if (script.dialogueRoomId != null) {
+      final savedScript = script.save();
+      _houseSave.scriptState
+        ..clear()
+        ..addAll(savedScript);
     }
     if (!_houseSave.isEmpty) _hasHouseSave = true;
     final heldItem = script.heldItem;
@@ -155,16 +185,38 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     return result;
   }
 
-  List<TownDialogueRule> _matching(String lineKey) => [
-    for (final rule in pack.dialogueRules)
-      if (rule.criteria['event'] == 'quest' &&
-          (rule.criteria['room'] == null ||
-              rule.criteria['room'] == script.roomId) &&
-          (rule.criteria['beat'] == lineKey ||
-              rule.criteria['lineKey'] == lineKey ||
-              rule.id == lineKey))
-        rule,
-  ];
+  List<TownDialogueRule> _matching(String lineKey) {
+    final genderTag = learnerSex == CharacterSex.female ? 'girl' : 'boy';
+    bool matchesRoom(TownDialogueRule rule) =>
+        rule.criteria['room'] == null ||
+        rule.criteria['room'] == script.roomId ||
+        (script.dialogueRoomId != null &&
+            rule.criteria['room'] == script.dialogueRoomId);
+    bool matchesKey(TownDialogueRule rule, String key) =>
+        rule.criteria['beat'] == key ||
+        rule.criteria['lineKey'] == key ||
+        rule.id == key;
+    final exact = <TownDialogueRule>[
+      for (final rule in pack.dialogueRules)
+        if (rule.criteria['event'] == 'quest' &&
+            matchesRoom(rule) &&
+            matchesKey(rule, lineKey) &&
+            (rule.criteria['learnerGender'] == null ||
+                rule.criteria['learnerGender'] == genderTag))
+          rule,
+    ];
+    if (exact.isNotEmpty) return exact;
+    final genderedKey = '${lineKey}_$genderTag';
+    return [
+      for (final rule in pack.dialogueRules)
+        if (rule.criteria['event'] == 'quest' &&
+            matchesRoom(rule) &&
+            matchesKey(rule, genderedKey) &&
+            (rule.criteria['learnerGender'] == null ||
+                rule.criteria['learnerGender'] == genderTag))
+          rule,
+    ];
+  }
 
   @override
   bool hasLine(String lineKey) => _matching(lineKey).isNotEmpty;

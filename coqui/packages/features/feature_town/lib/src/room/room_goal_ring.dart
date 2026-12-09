@@ -4,6 +4,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/quests/town_quest_sheet.dart';
 import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -17,7 +18,9 @@ abstract final class RoomGoalRing {
   static QuestCard? primaryOf(List<QuestCard> cards, TownPack pack) {
     final open = [
       for (final c in cards)
-        if (!c.isDone && (pack.signs[c.labelKey]?.trim() ?? '').isNotEmpty) c,
+        if (!c.isDone &&
+            TownQuestCardItem.resolveCardTitle(c.labelKey, pack) != null)
+          c,
     ];
     for (final c in open) {
       if (!c.isCheeky) return c;
@@ -36,7 +39,8 @@ abstract final class RoomGoalRing {
   }) {
     final shown = justDone ?? card;
     if (shown == null) return null;
-    final sentence = pack.signs[shown.labelKey]?.trim() ?? '';
+    final sentence =
+        TownQuestCardItem.resolveCardTitle(shown.labelKey, pack) ?? '';
     final total = math.max(1, shown.stepsTotal);
     final done = justDone != null
         ? total

@@ -27,7 +27,7 @@ TownPoint _toLayout(double wx, double wy) {
 /// Safe actor & guide spots for `family_house_kitchen`.
 final Map<String, TownPoint> familyHouseKitchenSafeSpots = Map.unmodifiable({
   'spawn': (x: 112.0, y: 314.0),
-  'mama_spot': _toLayout(-1.10, -0.95),
+  'mama_spot': _toLayout(-2.25, 0.20),
   'abuela': _toLayout(2.24, 1.30),
   'abuela_spot': _toLayout(2.24, 1.30),
   'papa': (x: 68.0, y: 274.0),

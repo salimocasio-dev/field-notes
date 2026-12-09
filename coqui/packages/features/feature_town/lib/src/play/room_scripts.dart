@@ -1,4 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_script.dart';
 
@@ -9,5 +10,7 @@ abstract final class RoomScripts {
     String roomId,
     TownPack pack, {
     required bool isA1KidMode,
-  }) => PorchRoomScript.forRoom(roomId, pack, isA1KidMode: isA1KidMode);
+  }) =>
+      FamilyHouseScript.forRoom(roomId, pack, isA1KidMode: isA1KidMode) ??
+      PorchRoomScript.forRoom(roomId, pack, isA1KidMode: isA1KidMode);
 }

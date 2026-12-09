@@ -522,7 +522,9 @@ void main() {
         await TownSaveStore.persistWorldFlags(
           store: store,
           worldFlags: {
-            HouseLoopSave.worldFlagKey: HouseLoopSave(questNumber: 8).toJson(),
+            HouseLoopSave.worldFlagKey: HouseLoopSave(
+              questNumber: roomId == 'family_house_bedroom' ? 15 : 8,
+            ).toJson(),
             if (roomId == 'family_house_front')
               'quest.family_house_front': {
                 'v': 2,
@@ -564,11 +566,15 @@ void main() {
         );
         final layout = esPack.rooms[roomId]!;
         final bundle = state.currentVisualBundle!;
+        final hidden =
+            state.parts.session.roomHost?.script.hiddenDoorwayIds ??
+            const <String>{};
         final activeDoorIds = [
           for (final d in layout.doorways)
-            if (d.targetRoomId != null ||
-                d.targetKind != TownDoorwayTargetKind.townMap ||
-                roomId == 'family_house_front')
+            if (!hidden.contains(d.id) &&
+                (d.targetRoomId != null ||
+                    d.targetKind != TownDoorwayTargetKind.townMap ||
+                    roomId == 'family_house_front'))
               d.id,
         ];
 
@@ -1081,7 +1087,7 @@ void main() {
 
         final engine = _makeHouseEngine(
           roomId: 'family_house_living',
-          level: CefrLevel.a1,
+          level: CefrLevel.a2,
         );
         await tester.pumpWidget(
           wrapRoom(
@@ -1440,6 +1446,8 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         final kitchenScene = state.currentVisualBundle!.scene3d!;
         expect(
           Town3dStagePainter.resolveNpcSeat(
@@ -1496,6 +1504,8 @@ void main() {
         );
         await tester.pump();
         await tester.pump();
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         final livingScene = state.currentVisualBundle!.scene3d!;
         expect(
           Town3dStagePainter.resolveNpcSeat(
@@ -1529,6 +1539,8 @@ void main() {
         );
         await tester.pump();
         await tester.pump();
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         final bathBundle = state.currentVisualBundle!;
         final bathScene = bathBundle.scene3d!;
         for (final corner in TownRoomCorner.values) {
@@ -1562,6 +1574,8 @@ void main() {
         );
         await tester.pump();
         await tester.pump();
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         final bedBundle = state.currentVisualBundle!;
         final bedTarget = bedBundle.scene3d!
             .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
@@ -1616,6 +1630,8 @@ void main() {
         );
         await tester.pump();
         await tester.pump();
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         state.parts.propTaps.handleTouchAreaOrItemTap(
           touchAreaId: 'ta_fh_patio_ball',
           itemId: 'item_ball',
@@ -1852,6 +1868,8 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         final bundle = state.currentVisualBundle!;
         final scene = bundle.scene3d!;
         final sofaTarget = scene
@@ -2201,6 +2219,8 @@ void main() {
         );
         await tester.pump();
         await tester.pump();
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
 
         state.parts.stageTaps.dispatchTapNpc('papa', canSetState: true);

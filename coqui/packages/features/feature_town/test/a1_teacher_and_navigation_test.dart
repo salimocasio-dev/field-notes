@@ -57,7 +57,10 @@ FakeTownPack _loadFullEsPack({List<TownDialogueRule>? extraRules}) {
           as List<dynamic>;
   final rules = [
     for (final r in rawRules)
-      TownDialogueRule.fromJson(r as Map<String, dynamic>),
+      if (((r as Map<String, dynamic>)['criteria']
+              as Map<String, dynamic>?)?['quest'] !=
+          'house_v3')
+        TownDialogueRule.fromJson(r),
     ...?extraRules,
   ];
   return FakeTownPack(

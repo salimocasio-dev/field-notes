@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/wording.dart';
@@ -9,10 +10,19 @@ import 'package:feature_town/src/wording.dart';
 /// The speaking turn: Quiet mode, the listen lifecycle, grading a spoken reply
 /// and the quiet reply bubbles.
 final class RoomSpeechTurn {
-  RoomSpeechTurn(this.host, this.session, {required this.onLocalA1Outcome});
+  RoomSpeechTurn(
+    this.host,
+    this.session, {
+    required this.onLocalA1Outcome,
+    this.onActInRoom,
+  });
 
   final RoomScreenHost host;
   final RoomSession session;
+
+  /// Runs a turn on the active [RoomScriptHost] and redraws the stage.
+  final void Function(bool Function(RoomScriptHost host) act, {bool sparkle})?
+  onActInRoom;
 
   /// The teacher's answer to a spoken reply to a local A1 prompt.
   final void Function({
@@ -21,6 +31,19 @@ final class RoomSpeechTurn {
     required RoomSpeechOutcome outcome,
   })
   onLocalA1Outcome;
+
+  /// Picks one scripted quiet/fallback bubble option for the active room script.
+  void pickScriptBubble(String optionId) {
+    final roomHost = session.roomHost;
+    if (roomHost == null) return;
+    host.recordPlayActivity();
+    if (onActInRoom != null) {
+      onActInRoom!((h) => h.pickQuietBubble(optionId), sparkle: false);
+    } else {
+      roomHost.pickQuietBubble(optionId);
+      host.render();
+    }
+  }
 
   void toggleQuietMode() {
     final next = !session.quietMode;
@@ -56,8 +79,10 @@ final class RoomSpeechTurn {
 
   Future<void> handleMicPressed() async {
     if (session.quietMode) return;
+    final hasScriptSpeech = session.roomHost?.script.speechPrompt != null;
     if (session.micState != NocheMicState.ready &&
-        session.micState != NocheMicState.notYet) {
+        session.micState != NocheMicState.notYet &&
+        !(hasScriptSpeech && session.micState == NocheMicState.right)) {
       return;
     }
     final engine = host.services.townEngine;
@@ -113,6 +138,45 @@ final class RoomSpeechTurn {
       return;
     }
     host.recordPlayActivity();
+
+    if (session.roomHost?.script.speechPrompt != null) {
+      final hasUsable =
+          (result.error == null || result.error!.trim().isEmpty) &&
+          (result.confidence == null ||
+              (result.confidence!.isFinite && result.confidence! >= 0.5)) &&
+          (result.topGuess?.trim().isNotEmpty ?? false);
+      var accepted = false;
+      bool act(RoomScriptHost h) {
+        accepted = h.submitSpeechReply(
+          transcript: result.topGuess ?? '',
+          recognized: hasUsable,
+        );
+        return accepted;
+      }
+
+      if (onActInRoom != null) {
+        onActInRoom!(act, sparkle: false);
+      } else {
+        act(session.roomHost!);
+      }
+      if (!host.mounted) return;
+      final stillHasPrompt = session.roomHost?.script.speechPrompt != null;
+      host.update(() {
+        session.micState = accepted
+            ? (stillHasPrompt ? NocheMicState.ready : NocheMicState.right)
+            : NocheMicState.notYet;
+        if (accepted) {
+          session.speechFeedbackText = null;
+          session.sparkleTicks = host.services.reduceMotion ? 0 : 12;
+        } else {
+          session.speechFeedbackText =
+              pack.signs['prompt_unrecognized'] ??
+              pack.language.micWords['notYet'];
+        }
+        host.render();
+      });
+      return;
+    }
 
     if (host.snapshot?.activePrompt == null &&
         host.prompts.localPrompt != null) {

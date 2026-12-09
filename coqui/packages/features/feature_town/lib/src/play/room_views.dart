@@ -110,6 +110,46 @@ final class HeldItemView {
   final bool canDrink;
 }
 
+/// One bubble option shown during a scripted speech turn or quiet mode check.
+final class RoomSpeechBubbleOption {
+  const RoomSpeechBubbleOption({
+    required this.id,
+    required this.itemId,
+    this.npcId,
+    required this.isCorrect,
+  });
+
+  final String id;
+  final String itemId;
+
+  /// Optional NPC id when the bubble represents a person (e.g. `'mama'`).
+  final String? npcId;
+  final bool isCorrect;
+}
+
+/// Scripted speech turn prompt state exposed to the room subtitle bar.
+final class RoomSpeechPromptView {
+  const RoomSpeechPromptView({
+    required this.id,
+    required this.targetWordId,
+    required this.isCheck,
+    required this.bubbleChoices,
+    this.showBubblesNow = false,
+    this.pulseMicLarger = false,
+    this.isMicRevealTutorial = false,
+    this.highlightSyllables = false,
+  });
+
+  final String id;
+  final String targetWordId;
+  final bool isCheck;
+  final List<RoomSpeechBubbleOption> bubbleChoices;
+  final bool showBubblesNow;
+  final bool pulseMicLarger;
+  final bool isMicRevealTutorial;
+  final bool highlightSyllables;
+}
+
 /// One line for the audio channel.
 final class RoomLine {
   const RoomLine({

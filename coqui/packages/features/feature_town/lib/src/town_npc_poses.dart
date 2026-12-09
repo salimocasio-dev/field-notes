@@ -563,7 +563,8 @@ abstract final class TownNpcPoses {
 
     final guests = script.npcs;
     var guest = w.guestNpcId != null ? guests[w.guestNpcId!] : null;
-    if (guest == null && w.guestNpcId == null) {
+    if (guest == null || !guest.visible || guest.location != 'at_window') {
+      guest = null;
       for (final g in guests.values) {
         if (g.visible && g.location == 'at_window') {
           guest = g;
