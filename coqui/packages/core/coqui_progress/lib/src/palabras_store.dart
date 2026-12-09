@@ -228,6 +228,9 @@ class PalabrasStore
     if (!_palabrasJsLevel) {
       _checks.ensureNivelCefr();
     }
+    if (!_palabrasJsScheduler) {
+      PalabrasScheduler.clearLegacyParks(_db['palabras']);
+    }
   }
 
   // palabras.js: save. A store that cannot be written is ignored: the data stays in memory.
