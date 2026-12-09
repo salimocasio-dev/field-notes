@@ -1,5 +1,7 @@
 """Manifest validation, cast assignments and pricing for the Town recorder."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from decimal import Decimal
 import json
