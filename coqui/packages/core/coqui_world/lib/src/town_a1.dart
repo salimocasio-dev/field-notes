@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/town_slot_renderer.dart';
 import 'package:coqui_world/src/town_unlocks.dart';
+import 'package:coqui_world/src/town_interactions.dart';
 
 /// World flag key storing the learner's active Town life stage
 /// (`'a1_kid'` or `'a2_adult'`).
@@ -191,7 +192,7 @@ List<TownA1Stage> extractA1Stages(TownPack pack) {
 ///
 /// Passive [ProgressStore.heard] encounters never count as met.
 bool isA1ItemMet(ProgressStore progress, TownItem item) {
-  final key = item.progressKey;
+  final key = cachedItemProgressKey(item);
   if (progress is TownProgressStore) {
     return progress.isMet(key) || progress.word(key)?.ear.presunta != null;
   }
@@ -580,7 +581,7 @@ bool _isA1CandidateUnlocked({
       continue;
     }
 
-    final progressKey = item.progressKey;
+    final progressKey = cachedItemProgressKey(item);
     if (!progress.needsSessionRecheck(progressKey)) continue;
 
     final candidate = (item: item, progressKey: progressKey);
@@ -650,7 +651,7 @@ bool _isA1CandidateUnlocked({
         final candidate = (
           item: item,
           skill: skill,
-          progressKey: item.progressKey,
+          progressKey: cachedItemProgressKey(item),
         );
         if (roomItemIds.contains(item.id)) {
           return candidate;

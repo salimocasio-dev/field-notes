@@ -398,7 +398,7 @@ final class TownEngineState {
       for (final item in pack.items.values) {
         if (!item.isCore || item.area != area) continue;
         if (!unlocks.isItemMet(progress, item)) continue;
-        final key = item.progressKey;
+        final key = cachedItemProgressKey(item);
         if (earDue.contains(key) || readDue.contains(key)) {
           return true;
         }

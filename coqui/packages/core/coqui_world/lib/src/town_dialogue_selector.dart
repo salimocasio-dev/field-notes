@@ -462,7 +462,8 @@ final class DialogueSelector {
 
   String _progressKeyForWordId(String rawWordId) {
     final id = canonicalItemId(pack, rawWordId);
-    return pack.items[id]?.progressKey ?? id;
+    final item = pack.items[id];
+    return item != null ? cachedItemProgressKey(item) : id;
   }
 
   bool _violatesRuntimeDueWordBudget(
@@ -493,7 +494,7 @@ final class DialogueSelector {
               rule.template,
               dueWordSlot: rule.dueWordSlot,
             ))) {
-      lineWords.add(context.item!.progressKey);
+      lineWords.add(cachedItemProgressKey(context.item!));
     }
 
     final overlap = lineWords.intersection(dueKeys);

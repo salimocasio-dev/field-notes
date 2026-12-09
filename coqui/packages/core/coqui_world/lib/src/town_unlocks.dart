@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/town_a1.dart';
 import 'package:coqui_world/src/town_economy.dart';
+import 'package:coqui_world/src/town_interactions.dart';
 
 /// Canonical ordering of the ten Town everyday situations (`S1`–`S10`).
 const List<String> kTownSituationOrder = [
@@ -56,15 +57,16 @@ CefrLevel resolveLearnerLevel(
 }
 
 /// Returns the one saved key associated with [item].
-List<String> itemWordKeys(TownItem item) => [item.progressKey];
+List<String> itemWordKeys(TownItem item) => [cachedItemProgressKey(item)];
 
 /// Whether the learner has actively met [item] in [progress].
 bool isItemMet(ProgressStore progress, TownItem item) =>
-    progress.isMet(item.progressKey);
+    progress.isMet(cachedItemProgressKey(item));
 
 /// Whether [wordKey] counts as known for unlocking buildings and situations.
 bool isWordKnown(ProgressStore progress, String wordKey, {TownPack? pack}) {
-  final key = pack?.items[wordKey]?.progressKey ?? wordKey;
+  final item = pack?.items[wordKey];
+  final key = item != null ? cachedItemProgressKey(item) : wordKey;
   if (progress is TownProgressStore) {
     if (progress.isFullyLearned(key)) return true;
     if (progress.needsSessionRecheck(key)) return false;
@@ -97,7 +99,7 @@ bool isItemEligibleForSpeaking(
   int receptiveFirstMinPasses = 2,
 }) {
   if (!isItemMet(progress, item)) return false;
-  final key = item.progressKey;
+  final key = cachedItemProgressKey(item);
   if (item.speakingTier == SpeakingTier.active) {
     return progress.openForSpeaking(key) ||
         (progress.word(key)?.mouth.n ?? 0) > 0;

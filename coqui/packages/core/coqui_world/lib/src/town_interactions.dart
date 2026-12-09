@@ -166,11 +166,29 @@ void assertRuleMaxOneDueWord(TownDialogueRule rule) {
 }
 
 /// Resolves an item ID in [pack] to its saved key, or keeps a raw word as is.
+final Map<String, String> _cachedProgressKeysByLemma = <String, String>{};
+
+/// Returns the canonical saved progress key for [item], cached by lemma so
+/// tight per-item loops avoid re-running whitespace regexes and lowercasing.
+String cachedItemProgressKey(TownItem item) {
+  final lemma = item.lemma;
+  final cached = _cachedProgressKeysByLemma[lemma];
+  if (cached != null) return cached;
+  final computed = item.progressKey;
+  if (_cachedProgressKeysByLemma.length < 4096) {
+    _cachedProgressKeysByLemma[lemma] = computed;
+  }
+  return computed;
+}
+
 String canonicalProgressKey(
   ProgressStore progress,
   TownPack pack,
   String wordId,
-) => pack.items[wordId]?.progressKey ?? wordId;
+) {
+  final item = pack.items[wordId];
+  return item != null ? cachedItemProgressKey(item) : wordId;
+}
 
 /// Returns whether [wordId] is currently due in [progress] at [atMs] for
 /// [skill] (or across `ear`, `mouth`, and `read` when [skill] is `null`).

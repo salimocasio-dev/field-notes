@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/town_unlocks.dart';
+import 'package:coqui_world/src/town_interactions.dart';
 
 /// Evaluation of all five [NeedArea]s and per-building active need flags.
 final class TownNeedReport {
@@ -61,7 +62,7 @@ TownNeedReport evaluateNeeds({
 
     metCoreCounts[area] = metCoreCounts[area]! + 1;
 
-    final key = item.progressKey;
+    final key = cachedItemProgressKey(item);
     var isDue = earDue.contains(key) || readDue.contains(key);
     if (!isDue && mouthDue.contains(key)) {
       isDue = isItemEligibleForSpeaking(
