@@ -120,6 +120,17 @@ bool _progressHasSavedChecks(ProgressStore progress) {
   return progress.stageExamResults.isNotEmpty;
 }
 
+/// Whether [word] has progressed past initial exposure (`etapa > 0` on any
+/// skill), matching `Palabras` (`feature_words/lib/src/words_view.dart`) and
+/// `Biblioteca` (`feature_library/lib/src/book_coverage.dart`).
+///
+/// Excludes unverified `markMet` records whose skills are all still at
+/// `etapa == 0` until a delayed check passes (advancing `etapa` from `0` to
+/// `2`), while still counting `etapa >= 1` words from classic stories
+/// (`heard`) and learner-added words (`addAddedWord`).
+bool isCountedWord(WordRecord word) =>
+    word.ear.etapa > 0 || word.mouth.etapa > 0 || (word.read?.etapa ?? 0) > 0;
+
 /// Whether [progress] has at least one recorded word, story, or valid saved
 /// check record (completed level-check results, resumable checkpoints, and
 /// completed/failed stage exams), matching `ProgressStores.hasProgress` in
@@ -194,7 +205,7 @@ LanguageEntry languageEntryFrom({
   return LanguageEntry(
     language: course.language,
     hasProgress: hasProgress,
-    wordCount: progress.words.length,
+    wordCount: progress.words.where(isCountedWord).length,
     placeNumber: placeNumber,
     placeTotal: placeTotal,
     level: resolvedLevel,

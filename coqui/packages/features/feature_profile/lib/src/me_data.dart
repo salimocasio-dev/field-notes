@@ -253,7 +253,7 @@ MeViewData buildMeViewData({
         )
       : mePlaceDashesSummaryLabel(done: doneCount, toGo: toGoCount);
 
-  final words = progress.words.toList(growable: false);
+  final words = progress.words.where(isCountedWord).toList(growable: false);
   final listeningGood = words
       .where((w) => w.ear.etapa >= resolvedStageMax)
       .length;

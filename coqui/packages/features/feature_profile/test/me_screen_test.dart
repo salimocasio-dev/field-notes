@@ -9,6 +9,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_profile/src/languages_data.dart';
 import 'package:feature_profile/src/me_data.dart';
 import 'package:feature_profile/src/motion.dart';
 import 'package:feature_profile/src/texts.dart';
@@ -768,6 +769,135 @@ void main() {
       expect(readMinutesOn(fallbackProgress, localEvening), 24.5);
       expect(readMinutesOn(fallbackProgress, utcLabel), 24.5);
     });
+
+    test('isCountedWord excludes unverified markMet (etapa 0) records and counts etapa >= 1', () {
+      expect(
+        isCountedWord(
+          WordRecord(
+            w: 'puerta',
+            primera: _boardMondayUtcMs,
+            ear: SkillRecord(etapa: 0),
+            mouth: SkillRecord(etapa: 0),
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isCountedWord(
+          WordRecord(
+            w: 'puerta',
+            primera: _boardMondayUtcMs,
+            ear: SkillRecord(etapa: 0),
+            mouth: SkillRecord(etapa: 0),
+            read: SkillRecord(etapa: 0),
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isCountedWord(
+          WordRecord.fromJson({
+            'w': 'puerta',
+            'primera': _boardMondayUtcMs,
+            'oida': 0,
+            'ear': {'etapa': 0},
+            'mouth': {'etapa': 0},
+            'met': true,
+            'recheck': true,
+          }),
+        ),
+        isFalse,
+      );
+
+      expect(
+        isCountedWord(
+          WordRecord(
+            w: 'hola',
+            primera: _boardMondayUtcMs,
+            oida: 1,
+            ear: SkillRecord(etapa: 1),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isCountedWord(
+          WordRecord(
+            w: 'casa',
+            primera: _boardMondayUtcMs,
+            ear: SkillRecord(etapa: 2),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isCountedWord(
+          WordRecord(
+            w: 'mesa',
+            primera: _boardMondayUtcMs,
+            mouth: SkillRecord(etapa: 2),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isCountedWord(
+          WordRecord(
+            w: 'libro',
+            primera: _boardMondayUtcMs,
+            read: SkillRecord(etapa: 2),
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    test('buildMeViewData excludes markMet-only words from totalWords and fractions until delayed check passes', () {
+      final clock = FakeClock(_boardMondayUtcMs);
+      final progress = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'palabras': {
+            'puerta': {
+              'w': 'puerta',
+              'primera': _boardMondayUtcMs,
+              'oida': 0,
+              'ear': {'etapa': 0},
+              'mouth': {'etapa': 0},
+              'met': true,
+              'recheck': true,
+            },
+          },
+        }),
+      );
+      progress.put(
+        WordRecord(
+          w: 'casa',
+          primera: _boardMondayUtcMs,
+          oida: 3,
+          ear: SkillRecord(etapa: 4),
+          mouth: SkillRecord(etapa: 4),
+        ),
+      );
+
+      final services = fakeServices(progress: progress, clock: clock);
+      final before = buildMeViewData(services: services);
+      expect(before.totalWords, 1);
+      expect(before.listeningGood, 1);
+      expect(before.speakingGood, 1);
+      expect(before.listeningFraction, 1.0);
+      expect(before.speakingFraction, 1.0);
+
+      final earAfter = progress.answer('puerta', Skill.ear, ok: true);
+      expect(earAfter.etapa, 2);
+
+      final after = buildMeViewData(services: services);
+      expect(after.totalWords, 2);
+      expect(after.listeningGood, 1);
+      expect(after.speakingGood, 1);
+      expect(after.listeningFraction, 0.5);
+      expect(after.speakingFraction, 0.5);
+    });
   });
 
   group('N4.7 Me screen widget behaviour', () {
@@ -1035,6 +1165,63 @@ void main() {
         expect(find.byKey(const Key('me-streak-freezes')), findsNothing);
         expect(find.textContaining('freeze'), findsNothing);
         expect(find.text('1 of 3 good'), findsNWidgets(2));
+      },
+    );
+
+    testWidgets(
+      'YoScreen excludes markMet-only words from skill counts and live-updates when delayed check passes',
+      (tester) async {
+        final f = fixture(
+          nowMs: _boardMondayUtcMs,
+          json: jsonEncode({
+            'palabras': {
+              'puerta': {
+                'w': 'puerta',
+                'primera': _boardMondayUtcMs,
+                'oida': 0,
+                'ear': {'etapa': 0},
+                'mouth': {'etapa': 0},
+                'met': true,
+                'recheck': true,
+              },
+            },
+          }),
+        );
+        await _pumpMeWithChrome(tester, services: f.services);
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('me-skill-listening')),
+            matching: find.text('0 of 0 good'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('me-skill-speaking')),
+            matching: find.text('0 of 0 good'),
+          ),
+          findsOneWidget,
+        );
+
+        final earAfter = f.progress.answer('puerta', Skill.ear, ok: true);
+        expect(earAfter.etapa, 2);
+        await settle(tester);
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('me-skill-listening')),
+            matching: find.text('0 of 1 good'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('me-skill-speaking')),
+            matching: find.text('0 of 1 good'),
+          ),
+          findsOneWidget,
+        );
       },
     );
   });

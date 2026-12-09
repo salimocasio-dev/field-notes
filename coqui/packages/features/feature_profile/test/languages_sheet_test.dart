@@ -518,6 +518,38 @@ void main() {
       expect(esEntry.hasProgress, isFalse);
     });
 
+    test('languageEntryFrom excludes markMet-only (etapa 0) words from wordCount while keeping hasProgress true', () {
+      final clock = FakeClock(referenceNowMs);
+      final course = DevCourse();
+      final store = FakeProgressStore(
+        clock: clock,
+        json: jsonEncode({
+          'palabras': {
+            'puerta': {
+              'w': 'puerta',
+              'primera': referenceNowMs,
+              'oida': 0,
+              'ear': {'etapa': 0},
+              'mouth': {'etapa': 0},
+              'met': true,
+              'recheck': true,
+            },
+          },
+        }),
+      );
+
+      final before = languageEntryFrom(course: course, progress: store);
+      expect(before.hasProgress, isTrue);
+      expect(before.wordCount, 0);
+
+      final earAfter = store.answer('puerta', Skill.ear, ok: true);
+      expect(earAfter.etapa, 2);
+
+      final after = languageEntryFrom(course: course, progress: store);
+      expect(after.hasProgress, isTrue);
+      expect(after.wordCount, 1);
+    });
+
     test('ServicesLanguagesSource uses services.progressStores and services.availableCourses when provided', () async {
       final clock = FakeClock(referenceNowMs);
       final esCourse = DevCourse();
