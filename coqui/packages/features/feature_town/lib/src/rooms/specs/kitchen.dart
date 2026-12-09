@@ -19,24 +19,26 @@ const Town3dFloorSpace familyHouseKitchenFloorSpace = Town3dFloorSpace(
   maxWy: kitchenHalfD,
 );
 
+TownPoint _toLayout(double wx, double wy) {
+  final l = familyHouseKitchenFloorSpace.toLayout(wx, wy);
+  return (x: l.x, y: l.y);
+}
+
 /// Safe actor & guide spots for `family_house_kitchen`.
-const Map<String, TownPoint> familyHouseKitchenSafeSpots = {
+final Map<String, TownPoint> familyHouseKitchenSafeSpots = Map.unmodifiable({
   'spawn': (x: 112.0, y: 314.0),
-  'mama_spot': (x: 68.0, y: 304.0),
-  'abuela': (x: 142.0, y: 264.0),
-  'abuela_spot': (x: 142.0, y: 264.0),
+  'mama_spot': _toLayout(-1.10, -0.95),
+  'abuela': _toLayout(2.24, 1.30),
+  'abuela_spot': _toLayout(2.24, 1.30),
   'papa': (x: 68.0, y: 274.0),
-};
+});
 
 List<Town3dHitTarget> _resolveKitchenTargets(
   Town3dCornerBake bake,
   Map<String, String> propStates,
   List<Town3dHitTarget> staticTargets,
 ) {
-  final guineo = propStates['kitchen_guineo'];
-  final hideGuineo =
-      guineo == 'held' || guineo == 'eaten' || guineo == 'hidden';
-  if (!hideGuineo) return staticTargets;
+  if (isKitchenGuineoVisible(propStates)) return staticTargets;
   return [
     for (final t in staticTargets)
       if (t.touchAreaId != 'ta_fh_kitchen_banana') t,
@@ -132,6 +134,19 @@ final Town3dRoomSpec familyHouseKitchen3dSpec = Town3dRoomSpec(
       worldCenter: (x: 0.0, y: 2.42, z: 0.0),
     ),
   ],
+  seats: List.unmodifiable([
+    Town3dSeatSpec.fromWorld(
+      id: 'kitchen_abuela_seat',
+      wx: 2.24,
+      wy: 0.68,
+      seatZ: 0.52,
+      facingYaw: math.pi,
+      standWx: 2.24,
+      standWy: 1.30,
+      floorSpace: familyHouseKitchenFloorSpace,
+      occupantActorId: 'abuela',
+    ),
+  ]),
   props: const [
     Town3dPropSpec(
       id: 'ta_fh_kitchen_pot',

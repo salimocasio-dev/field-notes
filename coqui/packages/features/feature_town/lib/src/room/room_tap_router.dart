@@ -12,9 +12,10 @@ sealed class RoomTap {
 
 /// A touch area (a prop); [listeningPick] when it picks a prompt option.
 final class RoomTapProp extends RoomTap {
-  const RoomTapProp(this.area, {this.listeningPick = false});
+  const RoomTapProp(this.area, {this.listeningPick = false, this.standPoint});
   final TownTouchArea area;
   final bool listeningPick;
+  final TownPoint? standPoint;
 }
 
 /// A placed home item outside the touch areas (2D rooms only).
@@ -119,7 +120,8 @@ abstract final class RoomTapRouter {
     return null;
   }
 
-  /// The touch area a 3D hit belongs to.
+  /// The touch area a 3D hit belongs to (synthesizing a transient area for
+  /// 3D-only V3 targets not authored in `layout.touchAreas`).
   static TownTouchArea? touchAreaForHit(
     TownRoomVisualBundle bundle,
     Town3dHitTarget hit,
@@ -129,12 +131,24 @@ abstract final class RoomTapRouter {
         if (a.id == hit.touchAreaId) return a;
       }
     }
-    if (hit.itemId != null) {
+    if (hit.itemId != null && hit.touchAreaId == null) {
       for (final a in bundle.layout.touchAreas) {
         if (a.itemId == hit.itemId) return a;
       }
     }
-    return null;
+    final id = hit.touchAreaId ?? hit.id;
+    if (id.isEmpty) return null;
+    final stand = hit.standPoint;
+    final x = stand != null ? stand.x - 12.0 : bundle.layout.sizeW * 0.5 - 12.0;
+    final y = stand != null ? stand.y - 24.0 : bundle.layout.sizeH * 0.5 - 24.0;
+    return TownTouchArea(
+      id: id,
+      itemId: hit.itemId ?? id,
+      x: x,
+      y: y,
+      w: 24.0,
+      h: 24.0,
+    );
   }
 
   /// The doorway whose sign rectangle holds ([px], [py]), nearest centre.
@@ -264,7 +278,9 @@ abstract final class RoomTapRouter {
           );
           if (bound != null) return bound;
         }
-        if (area != null) return RoomTapProp(area);
+        if (area != null) {
+          return RoomTapProp(area, standPoint: hit.standPoint);
+        }
       }
       // 4. A person, anywhere in their box.
       final box = npcBoxAt();

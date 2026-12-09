@@ -39,6 +39,12 @@ void drawLivingRoomGeometry(
   _drawTvConsoleAndScreen(e, b);
 }
 
+/// Whether the living-room empty glass should currently be rendered and clickable.
+bool isLivingEmptyGlassVisible(Map<String, String> propStates) {
+  final state = propStates['living_empty_glass'];
+  return state != 'held' && state != 'hidden';
+}
+
 /// Dynamic pre-actor hook for `family_house_living` (movable empty glass).
 void drawLivingRoomPreActors(
   PpEngine e,
@@ -49,9 +55,8 @@ void drawLivingRoomPreActors(
   int animTick,
   Sprite? windowGuestSprite,
 ) {
-  final glassState = propStates['living_empty_glass'];
-  if (glassState == 'held' || glassState == 'hidden') return;
-  final onTable = glassState == 'on_table';
+  if (!isLivingEmptyGlassVisible(propStates)) return;
+  final onTable = propStates['living_empty_glass'] == 'on_table';
   final wx = onTable ? -0.36 : -1.62;
   final wy = onTable ? 0.06 : -1.90;
   final z0 = onTable ? livingCoffeeTableTopZ : 0.46;

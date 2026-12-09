@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_prompt_lines.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
@@ -216,7 +217,7 @@ abstract final class TownA1Layer {
     );
 
     final effectiveHouseLoop =
-        houseLoopActive ?? worldFlags.containsKey('quest.family_house');
+        houseLoopActive ?? worldFlags.containsKey(HouseLoopSave.worldFlagKey);
     if (effectiveHouseLoop &&
         isA1KidMode &&
         layout.buildingId == 'family_house') {

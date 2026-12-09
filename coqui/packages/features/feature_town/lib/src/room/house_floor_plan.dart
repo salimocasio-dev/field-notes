@@ -59,32 +59,45 @@ abstract final class HouseFloorPlan {
     required RoomActorsController actors,
     required TownRoomVisualBundle bundle,
     required TownPack pack,
-  }) => HouseFloorPlanOverlay(
-    currentRoomId: bundle.layout.id,
-    pack: pack,
-    onDismiss: () => host.update(() => session.floorPlanOpen = false),
-    onSelectRoom: (targetRoomId) {
-      host.update(() {
-        session.floorPlanOpen = false;
-        if (targetRoomId == bundle.layout.id) {
-          session.plannedRoomQueue.clear();
-          return;
-        }
-        final path = shortestPath(bundle.layout.id, targetRoomId);
-        if (path.isEmpty) return;
-        session.plannedRoomQueue = List<String>.of(path);
-        final doorId = nextDoorwayId(bundle.layout, path.first);
-        final doorway = doorId == null
-            ? null
-            : bundle.layout.doorways.where((d) => d.id == doorId).firstOrNull;
-        if (doorway != null) {
-          actors.walkAlongDoorway(doorway, bundle);
-        } else {
-          session.plannedRoomQueue.clear();
-        }
-      });
-    },
-  );
+  }) {
+    final hiddenDoors =
+        session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+    return HouseFloorPlanOverlay(
+      currentRoomId: bundle.layout.id,
+      layout: bundle.layout,
+      hiddenDoorwayIds: hiddenDoors,
+      pack: pack,
+      onDismiss: () => host.update(() => session.floorPlanOpen = false),
+      onSelectRoom: (targetRoomId) {
+        host.update(() {
+          session.floorPlanOpen = false;
+          if (targetRoomId == bundle.layout.id) {
+            session.plannedRoomQueue.clear();
+            return;
+          }
+          final path = shortestPath(bundle.layout.id, targetRoomId);
+          if (path.isEmpty) return;
+          final doorId = nextDoorwayId(bundle.layout, path.first);
+          final activeHidden =
+              session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+          if (doorId == null || activeHidden.contains(doorId)) {
+            session.plannedRoomQueue.clear();
+            return;
+          }
+          final doorway = bundle.layout.doorways
+              .where((d) => d.id == doorId)
+              .firstOrNull;
+          if (doorway != null) {
+            session.plannedRoomQueue = List<String>.of(path);
+            session.lastPlannedQueueRoomId = bundle.layout.id;
+            actors.walkAlongDoorway(doorway, bundle);
+          } else {
+            session.plannedRoomQueue.clear();
+          }
+        });
+      },
+    );
+  }
 }
 
 /// Compact 6-tile floor plan overlay anchored beneath the top house title plate.
@@ -99,15 +112,40 @@ class HouseFloorPlanOverlay extends StatelessWidget {
     required this.pack,
     required this.onSelectRoom,
     required this.onDismiss,
+    this.layout,
+    this.hiddenDoorwayIds = const <String>{},
   });
 
   final String currentRoomId;
   final TownPack pack;
   final ValueChanged<String> onSelectRoom;
   final VoidCallback onDismiss;
+  final TownRoomLayout? layout;
+  final Set<String> hiddenDoorwayIds;
+
+  bool _isRoomDisabled(String roomId) {
+    if (roomId == currentRoomId) return false;
+    final String? firstDoorId;
+    if (layout != null) {
+      firstDoorId = HouseFloorPlanGraph.nextDoorwayId(layout!, roomId);
+    } else {
+      final path = HouseFloorPlanGraph.shortestPath(currentRoomId, roomId);
+      firstDoorId = path.isEmpty
+          ? null
+          : HouseFloorPlanGraph.doorwayBetween(currentRoomId, path.first);
+    }
+    return firstDoorId == null || hiddenDoorwayIds.contains(firstDoorId);
+  }
 
   @override
   Widget build(BuildContext context) {
+    Widget tileFor(String roomId) => _HousePlanTile(
+      roomId: roomId,
+      currentRoomId: currentRoomId,
+      disabled: _isRoomDisabled(roomId),
+      pack: pack,
+      onTap: onSelectRoom,
+    );
     return Stack(
       children: [
         Positioned.fill(
@@ -153,11 +191,8 @@ class HouseFloorPlanOverlay extends StatelessWidget {
                               child: Center(
                                 child: SizedBox(
                                   width: 112.0,
-                                  child: _HousePlanTile(
-                                    roomId: HouseFloorPlanGraph.patioRoomId,
-                                    currentRoomId: currentRoomId,
-                                    pack: pack,
-                                    onTap: onSelectRoom,
+                                  child: tileFor(
+                                    HouseFloorPlanGraph.patioRoomId,
                                   ),
                                 ),
                               ),
@@ -169,40 +204,20 @@ class HouseFloorPlanOverlay extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Expanded(
-                              child: _HousePlanTile(
-                                roomId: HouseFloorPlanGraph.kitchenRoomId,
-                                currentRoomId: currentRoomId,
-                                pack: pack,
-                                onTap: onSelectRoom,
-                              ),
+                              child: tileFor(HouseFloorPlanGraph.kitchenRoomId),
                             ),
                             const SizedBox(width: 6.0),
                             Expanded(
-                              child: _HousePlanTile(
-                                roomId: HouseFloorPlanGraph.livingRoomId,
-                                currentRoomId: currentRoomId,
-                                pack: pack,
-                                onTap: onSelectRoom,
-                              ),
+                              child: tileFor(HouseFloorPlanGraph.livingRoomId),
                             ),
                             const SizedBox(width: 6.0),
                             Expanded(
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  _HousePlanTile(
-                                    roomId: HouseFloorPlanGraph.bedroomRoomId,
-                                    currentRoomId: currentRoomId,
-                                    pack: pack,
-                                    onTap: onSelectRoom,
-                                  ),
+                                  tileFor(HouseFloorPlanGraph.bedroomRoomId),
                                   const SizedBox(height: 6.0),
-                                  _HousePlanTile(
-                                    roomId: HouseFloorPlanGraph.bathroomRoomId,
-                                    currentRoomId: currentRoomId,
-                                    pack: pack,
-                                    onTap: onSelectRoom,
-                                  ),
+                                  tileFor(HouseFloorPlanGraph.bathroomRoomId),
                                 ],
                               ),
                             ),
@@ -216,11 +231,8 @@ class HouseFloorPlanOverlay extends StatelessWidget {
                               child: Center(
                                 child: SizedBox(
                                   width: 112.0,
-                                  child: _HousePlanTile(
-                                    roomId: HouseFloorPlanGraph.frontRoomId,
-                                    currentRoomId: currentRoomId,
-                                    pack: pack,
-                                    onTap: onSelectRoom,
+                                  child: tileFor(
+                                    HouseFloorPlanGraph.frontRoomId,
                                   ),
                                 ),
                               ),
@@ -244,12 +256,14 @@ class _HousePlanTile extends StatelessWidget {
   const _HousePlanTile({
     required this.roomId,
     required this.currentRoomId,
+    required this.disabled,
     required this.pack,
     required this.onTap,
   });
 
   final String roomId;
   final String currentRoomId;
+  final bool disabled;
   final TownPack pack;
   final ValueChanged<String> onTap;
 
@@ -257,13 +271,20 @@ class _HousePlanTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = HouseFloorPlan.labelForRoom(roomId, pack);
     final isCurrent = roomId == currentRoomId;
-    final fg = NocheColors.text;
+    final fg = disabled
+        ? NocheColors.text.withValues(alpha: 0.38)
+        : NocheColors.text;
     final bg = isCurrent
         ? NocheColors.chip.withValues(alpha: 0.96)
-        : NocheColors.chip.withValues(alpha: 0.72);
-    final borderColor = isCurrent ? NocheColors.text : NocheColors.line;
+        : NocheColors.chip.withValues(alpha: disabled ? 0.36 : 0.72);
+    final borderColor = isCurrent
+        ? NocheColors.text
+        : (disabled
+              ? NocheColors.line.withValues(alpha: 0.45)
+              : NocheColors.line);
     return Semantics(
       button: true,
+      enabled: !disabled,
       selected: isCurrent,
       label: TownWording.housePlanRoomSemantic(label, isCurrent: isCurrent),
       child: Material(
@@ -274,7 +295,7 @@ class _HousePlanTile extends StatelessWidget {
           side: BorderSide(color: borderColor, width: isCurrent ? 1.5 : 1.0),
         ),
         child: InkWell(
-          onTap: () => onTap(roomId),
+          onTap: disabled ? null : () => onTap(roomId),
           borderRadius: BorderRadius.circular(NocheSize.chipRadius),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44.0),

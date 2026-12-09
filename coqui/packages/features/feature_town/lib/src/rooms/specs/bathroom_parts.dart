@@ -37,7 +37,62 @@ void drawBathroomRoomGeometry(
   _drawFixturesAndTargets(e, b, corner, spec, hitTargets);
 }
 
-/// Dynamic post-actor hook for `family_house_bathroom` (mirror shimmer, shower drops, sink washing).
+/// Dynamic pre-actor hook for `family_house_bathroom` (sink water & soap suds).
+void drawBathroomRoomPreActors(
+  PpEngine e,
+  PpBuild b,
+  Town3dCornerBake bake,
+  Set<String> activeFlags,
+  Map<String, String> propStates,
+  int animTick,
+  Sprite? windowGuestSprite,
+) {
+  // Animated water stream & soap suds when washing hands at sink (drawn before
+  // actors so the kid in SE/SW always sorts in front of the basin).
+  if (propStates['bathroom_sink'] == 'washing') {
+    for (var i = 0; i < 6; i++) {
+      final t = (i / 5.0 + ((animTick % 4) * 0.08)).clamp(0.0, 1.0);
+      final p = e.project(0.32, -2.08 + t * 0.06, 1.04 - t * 0.17);
+      final px = p.sx.round();
+      final py = p.sy.round();
+      if (px >= 2 && px < e.W - 2 && py >= 2 && py < e.H - 2) {
+        for (var dx = -1; dx <= 1; dx++) {
+          final idx = py * e.W + px + dx;
+          if (p.d >= e.zb[idx] - 0.04) {
+            e.pix[idx] = dx == 0 ? e.rgb(214, 246, 255) : e.rgb(122, 206, 242);
+          }
+        }
+      }
+    }
+    const suds = [
+      (dx: -0.10, dy: -0.04, dz: 0.04),
+      (dx: 0.02, dy: 0.04, dz: 0.05),
+      (dx: 0.10, dy: -0.02, dz: 0.04),
+      (dx: -0.04, dy: 0.02, dz: 0.07),
+    ];
+    for (var i = 0; i < suds.length; i++) {
+      final s = suds[i];
+      final bob = 0.03 * math.sin((animTick + i) * 0.8);
+      final p = e.project(
+        0.32 + s.dx,
+        -2.00 + s.dy,
+        bathroomVanityTopZ + s.dz + bob,
+      );
+      final px = p.sx.round();
+      final py = p.sy.round();
+      if (px >= 2 && px < e.W - 2 && py >= 2 && py < e.H - 2) {
+        final idx = py * e.W + px;
+        if (p.d >= e.zb[idx] - 0.04) {
+          e.pix[idx] = e.rgb(250, 254, 255);
+          e.pix[idx + 1] = e.rgb(220, 244, 252);
+          e.pix[idx - e.W] = e.rgb(232, 248, 255);
+        }
+      }
+    }
+  }
+}
+
+/// Dynamic post-actor hook for `family_house_bathroom` (mirror shimmer, shower drops).
 void drawBathroomRoomPostActors(
   PpEngine e,
   PpBuild b,
@@ -79,45 +134,6 @@ void drawBathroomRoomPostActors(
       if (p.d >= e.zb[idx] - 0.12) {
         e.pix[idx] = e.rgb(228, 248, 255);
         e.pix[idx + e.W] = e.rgb(174, 228, 246);
-      }
-    }
-  }
-
-  // Animated water stream & soap suds when washing hands at sink.
-  if (propStates['bathroom_sink'] == 'washing') {
-    for (var i = 0; i < 6; i++) {
-      final t = (i / 5.0 + ((animTick % 4) * 0.08)).clamp(0.0, 1.0);
-      final p = e.project(0.32, -2.08 + t * 0.06, 1.04 - t * 0.17);
-      final px = p.sx.round();
-      final py = p.sy.round();
-      if (px >= 2 && px < e.W - 2 && py >= 2 && py < e.H - 2) {
-        for (var dx = -1; dx <= 1; dx++) {
-          final idx = py * e.W + px + dx;
-          e.pix[idx] = dx == 0 ? e.rgb(214, 246, 255) : e.rgb(122, 206, 242);
-        }
-      }
-    }
-    const suds = [
-      (dx: -0.10, dy: -0.04, dz: 0.04),
-      (dx: 0.02, dy: 0.04, dz: 0.05),
-      (dx: 0.10, dy: -0.02, dz: 0.04),
-      (dx: -0.04, dy: 0.02, dz: 0.07),
-    ];
-    for (var i = 0; i < suds.length; i++) {
-      final s = suds[i];
-      final bob = 0.03 * math.sin((animTick + i) * 0.8);
-      final p = e.project(
-        0.32 + s.dx,
-        -2.00 + s.dy,
-        bathroomVanityTopZ + s.dz + bob,
-      );
-      final px = p.sx.round();
-      final py = p.sy.round();
-      if (px >= 2 && px < e.W - 2 && py >= 2 && py < e.H - 2) {
-        final idx = py * e.W + px;
-        e.pix[idx] = e.rgb(250, 254, 255);
-        e.pix[idx + 1] = e.rgb(220, 244, 252);
-        e.pix[idx - e.W] = e.rgb(232, 248, 255);
       }
     }
   }
@@ -616,10 +632,10 @@ void _drawVanityAndAccessories(
       touchAreaId: 'ta_fh_bathroom_sink',
       itemId: 'item_sink',
       box: e.projectBox(
-        const (x: 0.12, y: -2.18, z: bathroomVanityTopZ),
-        const (x: 0.54, y: -1.80, z: 1.00),
+        const (x: 0.08, y: -2.20, z: bathroomVanityTopZ),
+        const (x: 0.56, y: -1.78, z: 1.04),
       ),
-      worldCenter: const (x: 0.33, y: -1.99, z: 0.91),
+      worldCenter: const (x: 0.32, y: -1.99, z: 0.92),
       standPoint: spec.floorSpace.toLayout(0.32, -1.16),
       smallThreshold: smallThreshold,
     ),
@@ -796,16 +812,18 @@ void _drawVanityAndAccessories(
       ),
     );
   } else {
+    // Keep table-mirror hit box above the sink basin so NW/NE taps on the
+    // sink never resolve to the mirror behind/in front of it.
     out.add(
       Town3dHitTarget(
         id: 'ta_fh_bathroom_mirror',
         touchAreaId: 'ta_fh_bathroom_mirror',
         itemId: 'item_mirror',
         box: e.projectBox(
-          const (x: 0.16, y: -2.38, z: bathroomVanityTopZ),
+          const (x: 0.16, y: -2.38, z: 1.12),
           const (x: 0.44, y: -2.24, z: 1.54),
         ),
-        worldCenter: const (x: 0.30, y: -2.31, z: 1.20),
+        worldCenter: const (x: 0.30, y: -2.31, z: 1.32),
         standPoint: mirrorStand,
         smallThreshold: smallThreshold,
       ),

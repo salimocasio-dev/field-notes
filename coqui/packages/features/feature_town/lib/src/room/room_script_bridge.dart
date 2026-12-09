@@ -3,6 +3,8 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
@@ -156,8 +158,25 @@ final class RoomScriptBridge {
   }) {
     final roomHost = session.roomHost;
     if (roomHost == null) return;
-    final seatId = companionView?.seatId;
+    final script = roomHost.script;
+    final guidedDoorId = script.guidedDoorwayId;
+    final hasMamaSpot =
+        bundle.layout.spots.containsKey('mama_spot') ||
+        (bundle.scene3d?.roomSafeSpots.containsKey('mama_spot') ?? false);
+    final guideSpotId =
+        (guidedDoorId != null &&
+            (companionView?.spotId == null ||
+                script.doorMode == HouseDoorMode.guided) &&
+            HouseFloorPlanGraph.isHouseRoom(bundle.layout.id))
+        ? (HouseDoorGuide.mamaStandSpotIdForDoorway(
+                roomId: bundle.layout.id,
+                doorwayId: guidedDoorId,
+              ) ??
+              (hasMamaSpot ? 'mama_spot' : null))
+        : null;
+    final seatId = guideSpotId != null ? null : companionView?.seatId;
     final targetSpotId =
+        guideSpotId ??
         companionView?.spotId ??
         (seatId != null
             ? (bundle.scene3d?.seatById(seatId)?.standPoint != null
@@ -278,6 +297,7 @@ final class RoomScriptBridge {
         host.onOpenMap?.call();
       case TownDoorwayTargetKind.room:
         if (doorway.targetRoomId != null && doorway.targetRoomId!.isNotEmpty) {
+          session.didTriggerRoomTransition = true;
           host.services.clips.tone(523.25, dur: 0.07, wave: 'sine', vol: 0.03);
           host.services.townEngine?.dispatch(
             TravelTo(snapshot.currentBuildingId, roomId: doorway.targetRoomId),

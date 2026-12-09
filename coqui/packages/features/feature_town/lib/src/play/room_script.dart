@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_views.dart';
 
@@ -141,6 +142,12 @@ abstract class RoomScript {
   /// Current doorway guidance mode (`quiet`, `guided`, or `unhelped`).
   HouseDoorMode get doorMode => HouseDoorMode.quiet;
 
+  /// Whether the companion is actively guiding a house doorway this step.
+  bool get isGuidingHouseDoor =>
+      guidedDoorwayId != null &&
+      doorMode == HouseDoorMode.guided &&
+      HouseFloorPlanGraph.isHouseRoom(roomId);
+
   /// Expected destination room id during cross-room travel, or `null`.
   String? get expectedTargetRoomId => null;
 
@@ -152,7 +159,7 @@ abstract class RoomScript {
 
   /// Whether an active comprehension check step is running (controls 5s delay
   /// before revealing [softOutlineTargetIds]).
-  bool get isCheckStepActive => false;
+  bool get isCheckStepActive => checkTimeout != null;
 
   /// Seat id while the kid sits.
   String? get playerSeatId;

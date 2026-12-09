@@ -377,17 +377,19 @@ class TownRoomTitlePlate extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            title,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-            textDirection: dir,
-            locale: locale,
-            style: NocheType.forScript(
-              NocheType.labelStrong,
-              script,
-            ).copyWith(color: NocheColors.text),
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              textDirection: dir,
+              locale: locale,
+              style: NocheType.forScript(
+                NocheType.labelStrong,
+                script,
+              ).copyWith(color: NocheColors.text),
+            ),
           ),
           if (showFloorPlanToggle) ...[
             const SizedBox(width: 4.0),

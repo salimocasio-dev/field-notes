@@ -23,10 +23,10 @@ TownPoint _toLayout(double wx, double wy) {
 
 /// Safe actor & guide spots for `family_house_living`.
 final Map<String, TownPoint> familyHouseLivingSafeSpots = Map.unmodifiable({
-  'spawn': (x: 108.0, y: 316.0),
-  'mama_spot': (x: 72.0, y: 312.0),
-  'papa': (x: 130.0, y: 262.0),
-  'papa_spot': (x: 130.0, y: 262.0),
+  'spawn': _toLayout(-0.75, 1.10),
+  'mama_spot': _toLayout(-1.50, -1.25),
+  'papa': _toLayout(0.62, 0.92),
+  'papa_spot': _toLayout(0.62, 0.92),
   'papa_sofa_spot': _toLayout(-1.85, -1.24),
   'chair_living_spot': _toLayout(0.62, 0.92),
   'sofa_living_spot': _toLayout(-1.85, -1.24),
@@ -42,14 +42,15 @@ List<Town3dHitTarget> _resolveLivingTargets(
   Map<String, String> propStates,
   List<Town3dHitTarget> staticTargets,
 ) {
+  final visible = isLivingEmptyGlassVisible(propStates);
   final state = propStates['living_empty_glass'];
-  if (state == null || state == 'on_sofa') return staticTargets;
+  if (visible && (state == null || state == 'on_sofa')) return staticTargets;
   final smallThreshold = 22.0 * (bake.engine.S / 46.0);
   return [
     for (final t in staticTargets)
       if (t.touchAreaId != 'ta_fh_living_empty_glass')
         t
-      else if (state == 'on_table')
+      else if (visible && state == 'on_table')
         Town3dHitTarget(
           id: t.id,
           touchAreaId: t.touchAreaId,
@@ -247,7 +248,7 @@ final Town3dRoomSpec familyHouseLiving3dSpec = Town3dRoomSpec(
       worldCenter: (x: 0.0, y: 2.45, z: 0.0),
     ),
   ],
-  seats: [
+  seats: List.unmodifiable([
     Town3dSeatSpec(
       id: 'living_sofa_seat',
       touchAreaId: 'ta_fh_living_sofa',
@@ -265,8 +266,9 @@ final Town3dRoomSpec familyHouseLiving3dSpec = Town3dRoomSpec(
       seatZ: 0.46,
       facingYaw: math.pi,
       standPoint: familyHouseLivingSafeSpots['chair_living_spot']!,
+      occupantActorId: 'papa',
     ),
-  ],
+  ]),
   props: const [
     Town3dPropSpec(
       id: 'ta_fh_living_sofa',

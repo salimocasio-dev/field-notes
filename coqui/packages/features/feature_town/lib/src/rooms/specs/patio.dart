@@ -16,16 +16,20 @@ const Town3dFloorSpace familyHousePatioFloorSpace = Town3dFloorSpace(
   maxWy: patioHalfD,
 );
 
+TownPoint _toLayout(double wx, double wy) {
+  final l = familyHousePatioFloorSpace.toLayout(wx, wy);
+  return (x: l.x, y: l.y);
+}
+
 /// Safe actor & guide spots for `family_house_patio`.
-const Map<String, TownPoint> familyHousePatioSafeSpots = {
+final Map<String, TownPoint> familyHousePatioSafeSpots = Map.unmodifiable({
   'spawn': (x: 108.0, y: 314.0),
-  'mama_spot': (x: 148.0, y: 312.0),
+  'mama_spot': _toLayout(0.20, -1.45),
   'hermana': (x: 54.0, y: 224.0),
-  'sofia_spot': (x: 54.0, y: 224.0),
-  'spouse_f': (x: 148.0, y: 312.0),
-  'spouse_m': (x: 148.0, y: 312.0),
+  'spouse_f': (x: 108.0, y: 228.0),
+  'spouse_m': (x: 108.0, y: 228.0),
   'coqui_mascota': (x: 78.0, y: 256.0),
-};
+});
 
 List<Town3dHitTarget> _resolvePatioTargets(
   Town3dCornerBake bake,

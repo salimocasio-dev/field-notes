@@ -34,6 +34,9 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
       _houseSave = HouseLoopSave();
     }
     _trackedQuestNumber = _houseSave.questNumber;
+    if (_houseSave.heldItemId != null && script.heldItem != null) {
+      _lastSyncedScriptHeldId = script.heldItem!.itemId;
+    }
     _lastPersisted = _encodePersistedState();
   }
 
@@ -123,11 +126,16 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     final heldItem = script.heldItem;
     if (heldItem != null) {
       _lastSyncedScriptHeldId = heldItem.itemId;
-      _houseSave.heldItemId = heldItem.itemId;
+      _houseSave.setHeld(
+        itemId: heldItem.itemId,
+        propId: heldItem.id,
+        liquidId: heldItem.liquidId,
+        canDrink: heldItem.canDrink,
+      );
       _hasHouseSave = true;
     } else if (_lastSyncedScriptHeldId != null) {
       _lastSyncedScriptHeldId = null;
-      _houseSave.heldItemId = null;
+      _houseSave.clearHeld();
     }
     _worldFlags = {
       ..._worldFlags,

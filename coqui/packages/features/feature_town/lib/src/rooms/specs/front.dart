@@ -45,11 +45,9 @@ List<Town3dHitTarget> _resolveFrontTargets(
   Map<String, String> propStates,
   List<Town3dHitTarget> staticTargets,
 ) {
-  final v3Drinks =
-      propStates['porch_v3_drinks'] == 'true' ||
-      propStates['porch_water_bottle'] == 'hidden';
-  final showUmbrella = propStates['porch_umbrella'] == 'on_chair';
-  final showChairGlass = propStates['porch_chair_empty_glass'] == 'on_chair';
+  final v3Drinks = isFrontV3DrinksActive(propStates);
+  final showUmbrella = isFrontChairUmbrellaVisible(propStates);
+  final showChairGlass = isFrontChairEmptyGlassVisible(propStates);
   if (!v3Drinks && !showUmbrella && !showChairGlass) return staticTargets;
   final smallThreshold = 22.0 * (bake.engine.S / 46.0);
   const standChair = (x: 0.46, y: -0.91);

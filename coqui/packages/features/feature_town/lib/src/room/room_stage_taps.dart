@@ -1,7 +1,9 @@
 import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_home_actions.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_mama_beats.dart';
@@ -250,6 +252,8 @@ final class RoomStageTapHandler {
 
   /// The kid has been sent to [dest]: the companion reacts.
   void onPlayerMoved(TownPoint dest) {
+    session.activePlayerSeatId = null;
+    session.houseProps.standUpFromBedroomBed();
     session.manualPanX = 0.0;
     session.hasManualPan = false;
     final bundle = _bundle;
@@ -295,6 +299,17 @@ final class RoomStageTapHandler {
   ) {
     final prompt = host.effectiveActivePrompt;
     final script = session.roomHost?.script;
+    final effectiveHeld = RoomHeldItemBridge.resolveHeldView(
+      script: script,
+      save: session.cachedSave,
+      pack: pack,
+      roomId: bundle.layout.id,
+    );
+    final activePropStates = script != null
+        ? script.propStates
+        : (HouseFloorPlanGraph.isHouseRoom(bundle.layout.id)
+              ? session.houseProps.propStates
+              : const <String, String>{});
     return RoomTapRouter.classify(
       bundle: bundle,
       dx: dx,
@@ -311,7 +326,7 @@ final class RoomStageTapHandler {
           ? {for (final opt in prompt.options) (opt.itemId ?? opt.id)}
           : null,
       targets: script?.targets,
-      holdingThing: script?.heldItem != null,
+      holdingThing: effectiveHeld != null,
       kidPos: actors.playerPos,
       isHome: host.isHomeBuilding(snapshot, pack),
       homeItemStates: snapshot.homeItemStates,
@@ -319,7 +334,7 @@ final class RoomStageTapHandler {
         script,
       ),
       surfacePropIds: script?.surfacePropIds ?? const {},
-      propStates: script?.propStates ?? const {},
+      propStates: activePropStates,
     );
   }
 

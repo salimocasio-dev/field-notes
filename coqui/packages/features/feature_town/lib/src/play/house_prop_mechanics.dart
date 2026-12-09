@@ -19,6 +19,7 @@ final class HousePropMechanics {
 
   final Map<String, String> _props;
   final Map<String, Timer> _resetTimers = {};
+  final Map<String, String> _pendingResetPreviousStates = {};
 
   /// Currently held canonical item id (for example `'item_water'`).
   String? heldItemId;
@@ -119,36 +120,43 @@ final class HousePropMechanics {
 
   /// Handles tapping `porch_door` or `porch_shutters` as a wrong fixture during
   /// a comprehension check: toggles the fixture briefly, then auto-resets it
-  /// back to `'closed'` after [resetAfter] and invokes [onReset].
+  /// back to its prior state after [resetAfter] and invokes [onReset].
   void tapFixtureDuringCheck(
     String fixtureId, {
     HousePropResetCallback? onReset,
     Duration resetAfter = _resetDelay,
   }) {
-    _resetTimers.remove(fixtureId)?.cancel();
-    if (fixtureId == 'porch_door') {
-      _props[fixtureId] = 'open';
-    } else if (fixtureId == 'porch_shutters') {
-      _props[fixtureId] = _props[fixtureId] == 'closed' ? 'open' : 'closed';
-    } else {
+    if (fixtureId != 'porch_door' && fixtureId != 'porch_shutters') {
       return;
     }
+    _resetTimers.remove(fixtureId)?.cancel();
+    final previousState = _pendingResetPreviousStates.putIfAbsent(
+      fixtureId,
+      () => _props[fixtureId] ?? 'closed',
+    );
+    _props[fixtureId] = previousState == 'open' ? 'closed' : 'open';
     if (resetAfter == Duration.zero) {
-      resetFixtureAfterWrongCheck(fixtureId);
+      _pendingResetPreviousStates.remove(fixtureId);
+      resetFixtureAfterWrongCheck(fixtureId, previousState: previousState);
       onReset?.call();
       return;
     }
     _resetTimers[fixtureId] = Timer(resetAfter, () {
       _resetTimers.remove(fixtureId);
-      resetFixtureAfterWrongCheck(fixtureId);
+      final restoreState =
+          _pendingResetPreviousStates.remove(fixtureId) ?? previousState;
+      resetFixtureAfterWrongCheck(fixtureId, previousState: restoreState);
       onReset?.call();
     });
   }
 
-  /// Immediately resets [fixtureId] back to its resting `'closed'` state.
-  void resetFixtureAfterWrongCheck(String fixtureId) {
+  /// Immediately resets [fixtureId] back to [previousState] (`'closed'` by default).
+  void resetFixtureAfterWrongCheck(
+    String fixtureId, {
+    String previousState = 'closed',
+  }) {
     if (fixtureId == 'porch_door' || fixtureId == 'porch_shutters') {
-      _props[fixtureId] = 'closed';
+      _props[fixtureId] = previousState;
     }
   }
 
@@ -233,11 +241,152 @@ final class HousePropMechanics {
   /// Stands back up from the bed in `family_house_bedroom`.
   void standUpFromBedroomBed() => _props['bedroom_bed'] = 'idle';
 
+  /// Aligns held-item state when entering a room with a persisted item.
+  void syncFromHeld({String? itemId, String? propId}) {
+    heldItemId = itemId;
+    if (propId == 'kitchen_guineo' &&
+        itemId == 'item_banana' &&
+        _props['kitchen_guineo'] != 'eaten') {
+      _props['kitchen_guineo'] = 'held';
+    }
+    if (propId == 'living_empty_glass' &&
+        itemId == 'item_drinking_glass' &&
+        _props['living_empty_glass'] != 'on_table') {
+      _props['living_empty_glass'] = 'held';
+    }
+  }
+
+  /// Clears transient animation states when leaving a room while keeping
+  /// persistent prop states (`kitchen_guineo`, `living_empty_glass`, `patio_flowers`).
+  void settleRoomVisitTransientStates() {
+    if (_props['patio_ball_big'] == 'bouncing') {
+      _props['patio_ball_big'] = 'idle';
+    }
+    if (_props['patio_ball_small'] == 'bouncing') {
+      _props['patio_ball_small'] = 'idle';
+    }
+    if (_props['bathroom_sink'] == 'washing') {
+      _props['bathroom_sink'] = 'idle';
+    }
+    if (_props['bedroom_bed'] == 'tucked_in') {
+      _props['bedroom_bed'] = 'idle';
+    }
+  }
+
   /// Cancels any pending async fixture reset timers (call on dispose/teardown).
   void dispose() {
     for (final timer in _resetTimers.values) {
       timer.cancel();
     }
     _resetTimers.clear();
+    _pendingResetPreviousStates.clear();
+  }
+
+  /// Outcome of applying an inside-house V3 prop tap without an active script.
+  ({
+    bool persistHeld,
+    String? heldItemId,
+    String? heldPropId,
+    bool heldCanDrink,
+    String? clearedPropId,
+    String? clearedItemId,
+    String? seatId,
+  })?
+  applyInsideRoomTap(
+    String touchAreaId, {
+    String? currentHeldPropId,
+    String? currentHeldItemId,
+  }) {
+    syncFromHeld(itemId: currentHeldItemId, propId: currentHeldPropId);
+    switch (touchAreaId) {
+      case 'ta_fh_kitchen_banana':
+        if (takeKitchenGuineo()) {
+          return (
+            persistHeld: true,
+            heldItemId: 'item_banana',
+            heldPropId: 'kitchen_guineo',
+            heldCanDrink: false,
+            clearedPropId: null,
+            clearedItemId: null,
+            seatId: null,
+          );
+        }
+      case 'ta_fh_living_empty_glass':
+        if (pickUpLivingEmptyGlass()) {
+          return (
+            persistHeld: true,
+            heldItemId: 'item_drinking_glass',
+            heldPropId: 'living_empty_glass',
+            heldCanDrink: false,
+            clearedPropId: null,
+            clearedItemId: null,
+            seatId: null,
+          );
+        }
+      case 'ta_fh_living_table':
+        if (heldItemId == 'item_drinking_glass' &&
+            putLivingEmptyGlassOnTable()) {
+          return (
+            persistHeld: true,
+            heldItemId: null,
+            heldPropId: null,
+            heldCanDrink: false,
+            clearedPropId: currentHeldPropId,
+            clearedItemId: currentHeldItemId,
+            seatId: null,
+          );
+        }
+      case 'ta_fh_living_sofa':
+        return (
+          persistHeld: false,
+          heldItemId: null,
+          heldPropId: null,
+          heldCanDrink: false,
+          clearedPropId: null,
+          clearedItemId: null,
+          seatId: 'living_sofa_seat',
+        );
+      case 'ta_fh_living_chair':
+        return (
+          persistHeld: false,
+          heldItemId: null,
+          heldPropId: null,
+          heldCanDrink: false,
+          clearedPropId: null,
+          clearedItemId: null,
+          seatId: 'living_chair_seat',
+        );
+      case 'ta_fh_patio_flower':
+        if (heldItemId == 'item_water') {
+          waterPatioFlowers();
+          heldItemId = null;
+          return (
+            persistHeld: true,
+            heldItemId: null,
+            heldPropId: null,
+            heldCanDrink: false,
+            clearedPropId: currentHeldPropId,
+            clearedItemId: currentHeldItemId,
+            seatId: null,
+          );
+        }
+      case 'ta_fh_patio_ball':
+      case 'ta_fh_patio_ball_small':
+        tapPatioBall(touchAreaId);
+      case 'ta_fh_bathroom_sink':
+        washHandsAtSink();
+      case 'ta_fh_bedroom_bed':
+        lieOnBedroomBed();
+        return (
+          persistHeld: false,
+          heldItemId: null,
+          heldPropId: null,
+          heldCanDrink: false,
+          clearedPropId: null,
+          clearedItemId: null,
+          seatId: 'bedroom_bed_seat',
+        );
+    }
+    return null;
   }
 }

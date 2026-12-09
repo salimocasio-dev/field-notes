@@ -16,12 +16,17 @@ const Town3dFloorSpace familyHouseBathroomFloorSpace = Town3dFloorSpace(
   maxWy: bathroomHalfD,
 );
 
+TownPoint _toLayout(double wx, double wy) {
+  final l = familyHouseBathroomFloorSpace.toLayout(wx, wy);
+  return (x: l.x, y: l.y);
+}
+
 /// Safe actor & guide spots for `family_house_bathroom`.
-const Map<String, TownPoint> familyHouseBathroomSafeSpots = {
+final Map<String, TownPoint> familyHouseBathroomSafeSpots = Map.unmodifiable({
   'spawn': (x: 108.0, y: 314.0),
-  'mama_spot': (x: 62.0, y: 296.0),
+  'mama_spot': _toLayout(1.15, -0.95),
   'sink': (x: 118.0, y: 245.0),
-};
+});
 
 /// Declarative 3D room specification for `family_house_bathroom`.
 final Town3dRoomSpec familyHouseBathroom3dSpec = Town3dRoomSpec(
@@ -193,5 +198,6 @@ final Town3dRoomSpec familyHouseBathroom3dSpec = Town3dRoomSpec(
   ),
   ceilingLampPool: const (wx: 0.20, wy: -0.40),
   customGeometry: drawBathroomRoomGeometry,
+  customPreActors: drawBathroomRoomPreActors,
   customPostActors: drawBathroomRoomPostActors,
 );

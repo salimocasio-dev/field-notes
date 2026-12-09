@@ -13,6 +13,19 @@ const double _wx1 = -1.24;
 const double _wz0 = 1.05;
 const double _wz1 = 2.20;
 
+/// Whether V3 side-table full drinks replace the water bottle & empty glass.
+bool isFrontV3DrinksActive(Map<String, String> propStates) =>
+    propStates['porch_v3_drinks'] == 'true' ||
+    propStates['porch_water_bottle'] == 'hidden';
+
+/// Whether the umbrella resting on Mami's chair should be visible & clickable.
+bool isFrontChairUmbrellaVisible(Map<String, String> propStates) =>
+    propStates['porch_umbrella'] == 'on_chair';
+
+/// Whether the empty glass resting on Mami's chair should be visible & clickable.
+bool isFrontChairEmptyGlassVisible(Map<String, String> propStates) =>
+    propStates['porch_chair_empty_glass'] == 'on_chair';
+
 /// Static geometry hook for `family_house_front` (floor, facade, porch rails, table, pots).
 void drawFrontPorchGeometry(
   PpEngine e,
@@ -154,9 +167,7 @@ void drawFrontPorchPreActors(
     drooping: isDrooping('plant_small_pot_2'),
   );
 
-  final v3Drinks =
-      propStates['porch_v3_drinks'] == 'true' ||
-      propStates['porch_water_bottle'] == 'hidden';
+  final v3Drinks = isFrontV3DrinksActive(propStates);
   if (v3Drinks) {
     // V3 side table always holds a full blue water glass and a full orange juice glass (zero bottle).
     _drawDynamicGlass(
@@ -255,10 +266,10 @@ void drawFrontPorchPreActors(
   }
 
   // Quest 14 chair props on Mami's chair (umbrella / empty glass).
-  if (propStates['porch_umbrella'] == 'on_chair') {
+  if (isFrontChairUmbrellaVisible(propStates)) {
     _drawChairUmbrella(e, b, wx: 0.90, wy: -0.96, z0: 0.44);
   }
-  if (propStates['porch_chair_empty_glass'] == 'on_chair') {
+  if (isFrontChairEmptyGlassVisible(propStates)) {
     _drawDynamicGlass(e, b, wx: 0.90, wy: -0.74, z0: 0.44, liquidRgb: null);
   }
 }

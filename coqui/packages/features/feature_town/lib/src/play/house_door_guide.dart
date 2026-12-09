@@ -101,6 +101,16 @@ final class HouseDoorGuide {
   String? mamaPointTargetId(TownRoomLayout layout) =>
       guidedDoorwayIdFor(layout);
 
+  /// Resolves Mamá's frame-side stand spot ID away from other adults for
+  /// [roomId] and [doorwayId], or `null` if [roomId] has no dedicated guide spot.
+  static String? mamaStandSpotIdForDoorway({
+    required String roomId,
+    required String doorwayId,
+  }) => HouseFloorPlanGraph.mamaGuideSpotIdFor(
+    roomId: roomId,
+    doorwayId: doorwayId,
+  );
+
   /// Stand spot ID for Mamá on the doorway frame side away from any other
   /// adult (such as Papá in `family_house_living`).
   String mamaStandSpotIdFor(
@@ -113,9 +123,9 @@ final class HouseDoorGuide {
     if (doorwayId == null) {
       return layout.spots.containsKey('mama_spot') ? 'mama_spot' : 'spawn';
     }
-    final candidate = HouseFloorPlanGraph.mamaGuideSpotForDoorway(
-      layout,
-      doorwayId,
+    final candidate = mamaStandSpotIdForDoorway(
+      roomId: layout.id,
+      doorwayId: doorwayId,
     );
     if (candidate != null && hasSpot(candidate)) return candidate;
     return layout.spots.containsKey('mama_spot') ? 'mama_spot' : 'spawn';

@@ -950,10 +950,10 @@ class TownRoomVisualBundle {
     int tapBounceTicks = 0,
     String? tappedTargetHighlightId,
     Set<String> softOutlineTargetIds = const {},
+    Map<String, String> propStates = const {},
   }) {
     final effectiveFlags = <String>{...activeFlags};
     Town3dStagePainter.applyRoomPlayFlags(effectiveFlags, roomScript);
-
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
     final feedback = <TownSpriteActor>[];
@@ -1612,9 +1612,7 @@ class TownRoomVisualBundle {
     final showMamaMusicNote =
         effectiveCompanionId != null &&
         (roomScript?.npcs[roomScript.companionId]?.showsMusicNote ?? false);
-    final companionHitRect = effectiveCompanionId != null
-        ? npcHitRects[effectiveCompanionId]
-        : null;
+    final companionHitRect = npcHitRects[effectiveCompanionId];
 
     if (bake3d != null) {
       Town3dStagePainter.render3dFrame(
@@ -1628,7 +1626,9 @@ class TownRoomVisualBundle {
         frame: frame,
         cam: cam,
         activeFlags: effectiveFlags,
-        propStates: Town3dStagePainter.buildPropStates(roomScript),
+        propStates: roomScript != null
+            ? Town3dStagePainter.buildPropStates(roomScript)
+            : propStates,
         animTick: animTick,
         actors3d: actors3d,
         playerProjX: playerPlace!.sx,

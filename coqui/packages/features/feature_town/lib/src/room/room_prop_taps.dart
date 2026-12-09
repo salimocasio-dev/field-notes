@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
+import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_teacher_answers.dart';
 import 'package:feature_town/src/room/room_teacher_flow.dart';
@@ -20,6 +22,7 @@ final class RoomPropTaps {
   RoomPropTaps(
     this.host,
     this.session, {
+    required this.bridge,
     required this.wordMeaning,
     required this.answers,
     required this.teacher,
@@ -29,6 +32,7 @@ final class RoomPropTaps {
 
   final RoomScreenHost host;
   final RoomSession session;
+  final RoomScriptBridge bridge;
   final RoomWordMeaning wordMeaning;
   final RoomTeacherAnswers answers;
   final RoomTeacherFlow teacher;
@@ -41,6 +45,16 @@ final class RoomPropTaps {
   TownSnapshot? get _snapshot => host.snapshot;
   TownRoomVisualBundle? get _bundle => host.currentVisualBundle;
   RoomAudioChannel get _audio => host.audio;
+
+  /// Eats a carried banana/guineo when tapping the kid outside a room script.
+  bool handleSelfTapWithoutScript({
+    required TownPack pack,
+    required String roomId,
+  }) => RoomHeldItemBridge.eatHeldBananaWithoutScript(
+    bridge: bridge,
+    pack: pack,
+    roomId: roomId,
+  );
 
   void handleTouchAreaOrItemTap({required String touchAreaId, String? itemId}) {
     final engine = host.services.townEngine;
@@ -105,6 +119,16 @@ final class RoomPropTaps {
           itemId: itemId,
           item: item,
         );
+
+    final roomId = _bundle?.layout.id;
+    if (roomId != null) {
+      RoomHeldItemBridge.applyInsideHouseTap(
+        bridge: bridge,
+        touchAreaId: touchAreaId,
+        roomId: roomId,
+        pack: pack,
+      );
+    }
 
     final openShopFromRegister =
         !isHome &&

@@ -16,13 +16,18 @@ const Town3dFloorSpace familyHouseBedroomFloorSpace = Town3dFloorSpace(
   maxWy: bedroomHalfD,
 );
 
+TownPoint _toLayout(double wx, double wy) {
+  final l = familyHouseBedroomFloorSpace.toLayout(wx, wy);
+  return (x: l.x, y: l.y);
+}
+
 /// Safe actor & guide spots for `family_house_bedroom`.
-const Map<String, TownPoint> familyHouseBedroomSafeSpots = {
+final Map<String, TownPoint> familyHouseBedroomSafeSpots = Map.unmodifiable({
   'spawn': (x: 108.0, y: 314.0),
-  'mama_spot': (x: 72.0, y: 310.0),
-  'bed': (x: 86.0, y: 290.0),
+  'mama_spot': _toLayout(0.90, -1.10),
+  'bed': _toLayout(-0.46, -0.45),
   'closet': (x: 162.0, y: 299.0),
-};
+});
 
 /// Declarative 3D room specification for `family_house_bedroom`.
 final Town3dRoomSpec familyHouseBedroom3dSpec = Town3dRoomSpec(
@@ -120,7 +125,7 @@ final Town3dRoomSpec familyHouseBedroom3dSpec = Town3dRoomSpec(
       worldCenter: (x: 0.0, y: 2.39, z: 0.0),
     ),
   ],
-  seats: [
+  seats: List.unmodifiable([
     Town3dSeatSpec(
       id: 'bedroom_bed_seat',
       touchAreaId: 'ta_fh_bedroom_bed',
@@ -131,7 +136,7 @@ final Town3dRoomSpec familyHouseBedroom3dSpec = Town3dRoomSpec(
       standPoint: familyHouseBedroomSafeSpots['bed']!,
       isLying: true,
     ),
-  ],
+  ]),
   props: const [
     Town3dPropSpec(
       id: 'decor_blanket_folded',

@@ -39,6 +39,12 @@ void drawKitchenRoomGeometry(
   _drawAppliancesAndFurniture(e, b, spec, hitTargets);
 }
 
+/// Whether the dining-table guineo should currently be rendered and clickable.
+bool isKitchenGuineoVisible(Map<String, String> propStates) {
+  final guineo = propStates['kitchen_guineo'];
+  return guineo == null || guineo == 'on_table';
+}
+
 /// Dynamic pre-actor hook for `family_house_kitchen` (dirty dishes & guineo).
 void drawKitchenRoomPreActors(
   PpEngine e,
@@ -52,8 +58,7 @@ void drawKitchenRoomPreActors(
   if (activeFlags.contains('need_messy_home')) {
     _drawDirtyDishes(e, b);
   }
-  final guineoState = propStates['kitchen_guineo'];
-  if (guineoState == null || guineoState == 'on_table') {
+  if (isKitchenGuineoVisible(propStates)) {
     _drawTableGuineo(e, b);
   }
 }

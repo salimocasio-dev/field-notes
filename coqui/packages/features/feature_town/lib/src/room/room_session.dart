@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/play/house_prop_mechanics.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart' show QuestCard;
 
@@ -136,9 +137,22 @@ final class RoomSession {
   /// Multi-hop destination room queue queued from the 1-tap house floor plan.
   List<String> plannedRoomQueue = <String>[];
 
+  /// Last room ID processed for [plannedRoomQueue] so repeated renders in the
+  /// same room never re-advance or re-trigger doorway walks.
+  String? lastPlannedQueueRoomId;
+
+  /// Set synchronously when `enterDoorway` dispatches a room transition.
+  bool didTriggerRoomTransition = false;
+
   /// Whether the 6-tile `family_house` floor plan overlay is open.
   bool floorPlanOpen = false;
 
   /// Whether the 5s in-room check delay has elapsed for soft destination outlines.
   bool checkSoftOutlineVisible = false;
+
+  /// Live V3 interactive prop state for house rooms without a dedicated script.
+  final HousePropMechanics houseProps = HousePropMechanics();
+
+  /// Active 3D seat ID when the kid sits or lies down outside a room script.
+  String? activePlayerSeatId;
 }

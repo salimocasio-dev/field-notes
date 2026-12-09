@@ -199,16 +199,38 @@ void main() {
             y < cam[1] + cam[3] - 3;
       }
 
-      bool onPerson(double x, double y) => state.npcHitRects.values.any(
-        (r) =>
-            x >= r.x - 12 &&
-            x <= r.x + r.w + 12 &&
-            y >= r.y - 12 &&
-            y <= r.y + r.h + 12,
-      );
+      bool onPerson(double x, double y) {
+        if (state.npcHitRects.values.any(
+          (r) =>
+              x >= r.x - 12 &&
+              x <= r.x + r.w + 12 &&
+              y >= r.y - 12 &&
+              y <= r.y + r.h + 12,
+        )) {
+          return true;
+        }
+        // Tapping over the kid while holding an item (e.g. kitchen guineo)
+        // triggers RoomTapSelf instead of a floor walk.
+        final kid = bundle.projectFloorPoint(
+          state.playerPosition.x,
+          state.playerPosition.y,
+          corner: state.activeRoomCorner,
+          block: block,
+        );
+        return (x - kid.x).abs() <= 40 && y >= kid.y - 122 && y <= kid.y + 10;
+      }
 
       bool nearDoorway(TownPoint p, double margin) => bundle.layout.doorways
           .any((d) => bundle.isInDoorwayTriggerZone(p, d, margin: margin));
+
+      bool pathCrossesDoorway(TownPoint a, TownPoint b) {
+        for (var i = 1; i <= 8; i++) {
+          final t = i / 8.0;
+          final sample = (x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t);
+          if (nearDoorway(sample, 8)) return true;
+        }
+        return false;
+      }
 
       Town3dHitTarget? hitAt(double x, double y) =>
           bundle.hitTest3d(x, y, corner: state.activeRoomCorner, block: block);
@@ -243,7 +265,9 @@ void main() {
             x: rng.nextDouble() * bundle.layout.sizeW,
             y: rng.nextDouble() * bundle.layout.sizeH,
           );
-          if (!bundle.runtime.isWalkable(p.x, p.y) || nearDoorway(p, 40)) {
+          if (!bundle.runtime.isWalkable(p.x, p.y) ||
+              nearDoorway(p, 40) ||
+              pathCrossesDoorway(from, p)) {
             continue;
           }
           final at = bundle.projectFloorPoint(

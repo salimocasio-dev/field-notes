@@ -104,6 +104,12 @@ abstract final class TownNpcPoses {
           return t.screenRect(bake.engine.W, bake.engine.H);
         }
       }
+      final wasStaticProp =
+          bake.touchRects.containsKey(mapped) ||
+          bake.itemRects.containsKey(mapped);
+      if (wasStaticProp) {
+        return null;
+      }
     }
     return bake.touchRects[mapped] ??
         bake.itemRects[mapped] ??

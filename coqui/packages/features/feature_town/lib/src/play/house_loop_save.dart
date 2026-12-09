@@ -52,6 +52,9 @@ final class HouseLoopSave {
     Map<String, TaughtWordEntry>? taughtLedger,
     Set<String>? provenNeeds,
     this.heldItemId,
+    this.heldPropId,
+    this.heldLiquidId,
+    this.heldCanDrink = false,
   }) : questNumber = questNumber.clamp(minQuest, maxQuest),
        taughtLedger = taughtLedger != null
            ? Map<String, TaughtWordEntry>.of(taughtLedger)
@@ -84,11 +87,38 @@ final class HouseLoopSave {
     }
     final rawHeld = data['heldItemId'];
     final held = rawHeld is String && rawHeld.isNotEmpty ? rawHeld : null;
+    final rawPropId = data['heldPropId'];
+    final heldPropId = rawPropId is String && rawPropId.isNotEmpty
+        ? rawPropId
+        : null;
+    final String? heldLiquidId;
+    if (data.containsKey('heldLiquidId')) {
+      final rawLiquid = data['heldLiquidId'];
+      heldLiquidId = rawLiquid is String && rawLiquid.isNotEmpty
+          ? rawLiquid
+          : null;
+    } else if (held == 'item_water') {
+      heldLiquidId = 'water';
+    } else if (held == 'item_juice') {
+      heldLiquidId = 'juice';
+    } else {
+      heldLiquidId = null;
+    }
+    final bool heldCanDrink;
+    if (data['heldCanDrink'] is bool) {
+      heldCanDrink = data['heldCanDrink'] == true;
+    } else {
+      // Legacy JSON only stored `heldItemId` without `heldCanDrink`.
+      heldCanDrink = held == 'item_water' || held == 'item_juice';
+    }
     return HouseLoopSave(
       questNumber: quest,
       taughtLedger: ledger,
       provenNeeds: needs,
       heldItemId: held,
+      heldPropId: heldPropId,
+      heldLiquidId: heldLiquidId,
+      heldCanDrink: heldCanDrink,
     );
   }
 
@@ -100,12 +130,39 @@ final class HouseLoopSave {
   final Map<String, TaughtWordEntry> taughtLedger;
   final Set<String> provenNeeds;
   String? heldItemId;
+  String? heldPropId;
+  String? heldLiquidId;
+  bool heldCanDrink;
 
   bool get isEmpty =>
       questNumber == 0 &&
       taughtLedger.isEmpty &&
       provenNeeds.isEmpty &&
-      heldItemId == null;
+      heldItemId == null &&
+      heldPropId == null &&
+      heldLiquidId == null &&
+      !heldCanDrink;
+
+  /// Records the carried item and its liquid/drinkable metadata.
+  void setHeld({
+    required String itemId,
+    String? propId,
+    String? liquidId,
+    bool canDrink = false,
+  }) {
+    heldItemId = itemId;
+    heldPropId = propId;
+    heldLiquidId = liquidId;
+    heldCanDrink = canDrink;
+  }
+
+  /// Clears the carried item and all associated held metadata.
+  void clearHeld() {
+    heldItemId = null;
+    heldPropId = null;
+    heldLiquidId = null;
+    heldCanDrink = false;
+  }
 
   bool isNeedProven(HouseNeedFlag flag) => provenNeeds.contains(flag.key);
 
@@ -136,6 +193,9 @@ final class HouseLoopSave {
       },
       'provenNeeds': sortedNeeds,
       'heldItemId': heldItemId,
+      'heldPropId': heldPropId,
+      'heldLiquidId': heldLiquidId,
+      'heldCanDrink': heldCanDrink,
     };
   }
 }

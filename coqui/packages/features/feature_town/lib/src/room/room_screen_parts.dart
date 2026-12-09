@@ -116,6 +116,7 @@ final class RoomScreenParts {
   late final RoomPropTaps propTaps = RoomPropTaps(
     host,
     session,
+    bridge: bridge,
     wordMeaning: wordMeaning,
     answers: answers,
     teacher: teacher,
@@ -398,6 +399,9 @@ final class RoomScreenParts {
       final pack = host.services.townPack;
       final roomId = loader.bundle?.layout.id;
       if (pack != null && roomId != null) {
+        if (propTaps.handleSelfTapWithoutScript(pack: pack, roomId: roomId)) {
+          return;
+        }
         RoomHeldItemBridge.drinkHeldWithoutScript(
           bridge: bridge,
           pack: pack,
@@ -412,11 +416,23 @@ final class RoomScreenParts {
       session.lastTappedClosetProp = false;
       session.lastTappedBedTouchAreaId = null;
     },
-    onScriptDoorReached: (door, {required react}) => bridge.actInRoom(
-      (h) => h.tapDoor(door.id),
-      sparkle: react,
-      sparkleAt: bridge.doorTargetTouchId(door.id),
-    ),
+    onScriptDoorReached: (door, {required react}) {
+      final roomBefore = loader.currentRoomId;
+      session.didTriggerRoomTransition = false;
+      bridge.actInRoom(
+        (h) => h.tapDoor(door.id),
+        sparkle: react,
+        sparkleAt: bridge.doorTargetTouchId(door.id),
+      );
+      final engineRoom = host.services.townEngine?.state.currentRoomId;
+      final enteredRoom =
+          session.didTriggerRoomTransition ||
+          (engineRoom != null && engineRoom != roomBefore);
+      session.didTriggerRoomTransition = false;
+      if (!enteredRoom) {
+        session.plannedRoomQueue.clear();
+      }
+    },
     onEnterDoorway: (door) => bridge.enterDoorway(door),
     openTrayFor: (tap) => tray.openFor(tap),
   );
@@ -433,6 +449,7 @@ final class RoomScreenParts {
     speech.cancel();
     visit.cancelSubscriptions();
     softOutlines.dispose();
+    session.houseProps.dispose();
     session.roomHost?.dispose();
     wordMeaning.selectedWordMeaningNotifier.dispose();
     disposeTicker();

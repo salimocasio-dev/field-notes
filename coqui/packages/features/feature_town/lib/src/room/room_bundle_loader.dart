@@ -170,7 +170,7 @@ final class RoomBundleLoader {
             initialBlock: snapshot.timeBlock,
           );
     ppEngine = PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
-    final spawn = layout.spots['spawn'];
+    final spawn = bundle!.layout.spots['spawn'];
     // the same room built again (the sprites arrived): the player and the companion stay where they were, before
     // the first picture of the new bundle is drawn
     if (!keepScene) {

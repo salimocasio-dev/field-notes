@@ -338,10 +338,10 @@ class RoomScreenView extends StatelessWidget {
                     roomTitleText: titles.roomTitleText,
                     roomTitleVisible: titles.roomTitleVisible,
                     roomTitleMounted: titles.roomTitleMounted,
-                    showFloorPlanToggle: HouseFloorPlan.isHouseRoom(
-                      bundle.layout.id,
-                    ),
-                    floorPlanOpen: session.floorPlanOpen,
+                    showFloorPlanToggle:
+                        HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
+                        !isListeningPrompt,
+                    floorPlanOpen: session.floorPlanOpen && !isListeningPrompt,
                   ),
                   actions: RoomHudActions(
                     onTapNeedBadge: parts.guidance.handleTapNeedBadge,
@@ -351,7 +351,8 @@ class RoomScreenView extends StatelessWidget {
                     onGrowUp: onRequestGrowUp,
                     onRoomTitleFadeEnd: titles.handleRoomTitleFadeEnd,
                     onToggleFloorPlan:
-                        HouseFloorPlan.isHouseRoom(bundle.layout.id)
+                        HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
+                            !isListeningPrompt
                         ? () => host.update(
                             () =>
                                 session.floorPlanOpen = !session.floorPlanOpen,
@@ -471,6 +472,7 @@ class RoomScreenView extends StatelessWidget {
                     ),
                   ),
                 if (session.floorPlanOpen &&
+                    !isListeningPrompt &&
                     HouseFloorPlan.isHouseRoom(bundle.layout.id))
                   HouseFloorPlan.buildOverlay(
                     host: host,

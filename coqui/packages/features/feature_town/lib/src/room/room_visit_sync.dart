@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_scripts.dart';
 import 'package:feature_town/src/room/house_floor_plan.dart';
@@ -223,8 +225,19 @@ final class RoomVisitSync {
       session.tappedTargetHighlightId = null;
       session.tapAckPlayedOnDown = false;
       session.floorPlanOpen = false;
+      session.activePlayerSeatId = null;
+      session.houseProps.settleRoomVisitTransientStates();
+      final pack = host.services.townPack;
+      if (pack != null) {
+        final held = RoomHeldItemBridge.heldViewFromSave(
+          session.cachedSave,
+          pack,
+        );
+        session.houseProps.syncFromHeld(itemId: held?.itemId, propId: held?.id);
+      }
       if (!HouseFloorPlan.isHouseRoom(next.currentRoomId ?? '')) {
         session.plannedRoomQueue.clear();
+        session.lastPlannedQueueRoomId = null;
       }
       softOutlines.reset();
       idleNudge.cancel();
@@ -340,6 +353,7 @@ final class RoomVisitSync {
     if (snapshot == null || pack == null || layout == null) {
       session.roomHost?.dispose();
       session.roomHost = null;
+      session.lastPlannedQueueRoomId = null;
       loader.clear();
       actors.clearDoorwayState();
       voice.lastPreloadedAudioKey = null;
@@ -351,7 +365,19 @@ final class RoomVisitSync {
     final nextRoomId = layout.id;
     if (prevRoomId != null && nextRoomId != prevRoomId) {
       host.flushPlayTime();
-      session.roomHost?.wrongRoomEntered(nextRoomId);
+      final leavingHost = session.roomHost;
+      final leavingScript = leavingHost?.script;
+      if (leavingHost != null &&
+          leavingScript != null &&
+          leavingScript.doorMode == HouseDoorMode.unhelped &&
+          leavingScript.expectedTargetRoomId != null &&
+          !HouseFloorPlanGraph.isOnShortestPath(
+            prevRoomId,
+            nextRoomId,
+            leavingScript.expectedTargetRoomId!,
+          )) {
+        leavingHost.wrongRoomEntered(nextRoomId);
+      }
     }
 
     final nextScript = RoomScripts.forRoom(
@@ -390,23 +416,36 @@ final class RoomVisitSync {
       companion.syncCompanionInRoom(preserveExisting: true);
     }
 
-    if (session.plannedRoomQueue.isNotEmpty) {
-      if (session.plannedRoomQueue.first == layout.id) {
-        session.plannedRoomQueue.removeAt(0);
-      }
+    if (nextRoomId != session.lastPlannedQueueRoomId) {
+      session.lastPlannedQueueRoomId = nextRoomId;
       if (session.plannedRoomQueue.isNotEmpty) {
-        final nextTargetId = session.plannedRoomQueue.first;
-        final doorId = HouseFloorPlan.nextDoorwayId(layout, nextTargetId);
-        final loadedBundle = host.currentVisualBundle;
-        if (doorId != null && loadedBundle != null) {
-          for (final d in layout.doorways) {
-            if (d.id == doorId) {
-              actors.walkAlongDoorway(d, loadedBundle);
-              break;
+        if (session.plannedRoomQueue.first == layout.id) {
+          session.plannedRoomQueue.removeAt(0);
+        }
+        if (session.plannedRoomQueue.isNotEmpty) {
+          final nextTargetId = session.plannedRoomQueue.first;
+          final doorId = HouseFloorPlan.nextDoorwayId(layout, nextTargetId);
+          final hiddenDoors =
+              session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+          final loadedBundle = host.currentVisualBundle;
+          if (doorId != null &&
+              !hiddenDoors.contains(doorId) &&
+              loadedBundle != null) {
+            TownRoomDoorway? matched;
+            for (final d in layout.doorways) {
+              if (d.id == doorId) {
+                matched = d;
+                break;
+              }
             }
+            if (matched != null) {
+              actors.walkAlongDoorway(matched, loadedBundle);
+            } else {
+              session.plannedRoomQueue.clear();
+            }
+          } else {
+            session.plannedRoomQueue.clear();
           }
-        } else {
-          session.plannedRoomQueue.clear();
         }
       }
     }

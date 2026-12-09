@@ -181,12 +181,12 @@ abstract final class HouseFloorPlanGraph {
   }
 
   /// Guide spot ID for Mamá on the doorway frame side away from any other
-  /// adult in [layout.id].
-  static String? mamaGuideSpotForDoorway(
-    TownRoomLayout layout,
-    String doorwayId,
-  ) {
-    if (layout.id == 'family_house_living') {
+  /// adult in [roomId].
+  static String? mamaGuideSpotIdFor({
+    required String roomId,
+    required String doorwayId,
+  }) {
+    if (roomId == 'family_house_living') {
       return switch (doorwayId) {
         'door_to_patio' => 'mama_guide_patio',
         'door_to_kitchen' => 'mama_guide_kitchen',
@@ -196,9 +196,16 @@ abstract final class HouseFloorPlanGraph {
         _ => null,
       };
     }
-    if (layout.id == 'family_house_front') return 'mama_door_spot';
+    if (roomId == 'family_house_front') return 'mama_door_spot';
     return null;
   }
+
+  /// Guide spot ID for Mamá on the doorway frame side away from any other
+  /// adult in [layout.id].
+  static String? mamaGuideSpotForDoorway(
+    TownRoomLayout layout,
+    String doorwayId,
+  ) => mamaGuideSpotIdFor(roomId: layout.id, doorwayId: doorwayId);
 
   /// Canonical item ID mapping between house V3 props and pack items.
   static String? canonicalItemId(String? raw) {

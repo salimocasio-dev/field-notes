@@ -92,7 +92,8 @@ abstract final class Town3dStagePainter {
   }
 
   /// The seat [actorId] takes: [explicitSeatId], else the one the room script
-  /// names, while they stand still next to it.
+  /// names while standing near it, else an assigned `occupantActorId` seat
+  /// for NPCs when no script overrides it.
   static Town3dSeatSpec? _resolveSeat({
     required Town3dRoomScene scene3d,
     required String actorId,
@@ -102,11 +103,24 @@ abstract final class Town3dStagePainter {
     TownPoint? actorPos,
   }) {
     if (explicitSeatId != null) return scene3d.seatById(explicitSeatId);
-    if (isWalking || scriptSeatId == null) return null;
-    final seat = scene3d.seatById(scriptSeatId);
-    if (seat == null) return null;
-    if (actorPos != null && !_isNearSeat(scene3d, seat, actorPos)) return null;
-    return seat;
+    if (isWalking) return null;
+    if (scriptSeatId != null) {
+      final seat = scene3d.seatById(scriptSeatId);
+      if (seat == null) return null;
+      if (actorPos != null && !_isNearSeat(scene3d, seat, actorPos)) {
+        return null;
+      }
+      return seat;
+    }
+    if (actorId != 'player') {
+      for (final seat in scene3d.seats) {
+        if (seat.occupantActorId == actorId &&
+            (actorPos == null || _isNearSeat(scene3d, seat, actorPos))) {
+          return seat;
+        }
+      }
+    }
+    return null;
   }
 
   /// Resolves the player's active [Town3dSeatSpec], if seated.

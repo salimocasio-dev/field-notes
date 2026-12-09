@@ -267,11 +267,11 @@ class RoomActorsController {
     _pendingAction = null;
     final is3d = bundle.is3dRoom;
     switch (tap) {
-      case RoomTapProp(:final area):
+      case RoomTapProp(:final area, :final standPoint):
         _forgetDoorwayWalk();
         facePropKey = area.id;
         movePlayerTo(
-          bundle.standSpotForTouchArea(area, from: playerPos),
+          standPoint ?? bundle.standSpotForTouchArea(area, from: playerPos),
           bundle,
         );
         host.onPropTap(area.id, area.itemId);
