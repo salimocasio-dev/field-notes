@@ -3,10 +3,13 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
@@ -33,10 +36,12 @@ final class RoomScriptBridge {
     required this.npc,
     required this.actors,
     this.titles,
+    this.softOutlines,
   });
 
   /// The room's caption, when it needs to know a call changed the room.
   final RoomTitleCaption Function()? titles;
+  final RoomSoftOutlineTracker Function()? softOutlines;
 
   final RoomScreenHost host;
   final RoomSession session;
@@ -81,7 +86,7 @@ final class RoomScriptBridge {
         lineDeck: _prompts.lineDeck,
         worldFlags: host.worldFlags,
         onLines: voice.sayRoomLines,
-        onPersist: _persistRoomWorldFlags,
+        onPersist: persistWorldFlags,
         progress: host.services.progress,
         clock: host.services.clock,
         onQuestDone: _showQuestDone,
@@ -93,10 +98,14 @@ final class RoomScriptBridge {
         },
       );
 
-  void _persistRoomWorldFlags(Map<String, Object?> nextFlags) {
+  /// Updates `session.cachedSave` synchronously and persists [nextFlags]
+  /// into `TownSaveStore`.
+  void persistWorldFlags(Map<String, Object?> nextFlags) {
     final store = host.services.storage(TownSaveStore.storageSpace);
     final baseSave =
-        session.cachedSave ?? host.services.townEngine?.exportSave();
+        session.cachedSave ??
+        host.services.townEngine?.exportSave() ??
+        TownSaveStore.read(store);
     if (baseSave != null) {
       session.cachedSave = TownSave(
         schemaVersion: baseSave.schemaVersion,
@@ -149,7 +158,31 @@ final class RoomScriptBridge {
   }) {
     final roomHost = session.roomHost;
     if (roomHost == null) return;
-    final targetSpotId = companionView?.spotId;
+    final script = roomHost.script;
+    final guidedDoorId = script.guidedDoorwayId;
+    final hasMamaSpot =
+        bundle.layout.spots.containsKey('mama_spot') ||
+        (bundle.scene3d?.roomSafeSpots.containsKey('mama_spot') ?? false);
+    final guideSpotId =
+        (guidedDoorId != null &&
+            (companionView?.spotId == null ||
+                script.doorMode == HouseDoorMode.guided) &&
+            HouseFloorPlanGraph.isHouseRoom(bundle.layout.id))
+        ? (HouseDoorGuide.mamaStandSpotIdForDoorway(
+                roomId: bundle.layout.id,
+                doorwayId: guidedDoorId,
+              ) ??
+              (hasMamaSpot ? 'mama_spot' : null))
+        : null;
+    final seatId = guideSpotId != null ? null : companionView?.seatId;
+    final targetSpotId =
+        guideSpotId ??
+        companionView?.spotId ??
+        (seatId != null
+            ? (bundle.scene3d?.seatById(seatId)?.standPoint != null
+                  ? 'seat:$seatId'
+                  : null)
+            : null);
     var effectiveSnap = snap;
     if (initialEntry && !host.services.reduceMotion) {
       final entrySpotKey = '${roomHost.script.companionId}_spot';
@@ -167,8 +200,13 @@ final class RoomScriptBridge {
     final placed = npc.syncToSpot(
       bundle,
       targetSpotId,
-      (spotId) =>
-          bundle.scene3d?.roomSafeSpots[spotId] ?? bundle.layout.spots[spotId],
+      (spotId) {
+        if (spotId.startsWith('seat:')) {
+          return bundle.scene3d?.seatById(spotId.substring(5))?.standPoint;
+        }
+        return bundle.scene3d?.roomSafeSpots[spotId] ??
+            bundle.layout.spots[spotId];
+      },
       snap: effectiveSnap,
       reduceMotion: host.services.reduceMotion,
     );
@@ -213,6 +251,7 @@ final class RoomScriptBridge {
     if (changed && canSetState) caption?.noteStateChange(serialBefore);
     // A script door may have taken the kid out of this room.
     if (!identical(session.roomHost, roomHost)) return;
+    softOutlines?.call().syncWithScript(roomHost.script);
     syncCompanionToRoomPlay(bundle);
     void apply() {
       if (changed && sparkle) {
@@ -258,6 +297,7 @@ final class RoomScriptBridge {
         host.onOpenMap?.call();
       case TownDoorwayTargetKind.room:
         if (doorway.targetRoomId != null && doorway.targetRoomId!.isNotEmpty) {
+          session.didTriggerRoomTransition = true;
           host.services.clips.tone(523.25, dur: 0.07, wave: 'sine', vol: 0.03);
           host.services.townEngine?.dispatch(
             TravelTo(snapshot.currentBuildingId, roomId: doorway.targetRoomId),

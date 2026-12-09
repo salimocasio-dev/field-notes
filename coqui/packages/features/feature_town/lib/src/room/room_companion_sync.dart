@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -59,18 +60,15 @@ final class RoomCompanionSync {
     if (lifeStage() == TownSaveStore.lifeStageAdult) {
       return TownLifeStage.a2Adult;
     }
-    if (lifeStage() == TownSaveStore.lifeStageKid) {
-      return TownLifeStage.a1Kid;
-    }
+    if (lifeStage() == TownSaveStore.lifeStageKid) return TownLifeStage.a1Kid;
     final snapshot = host.snapshot;
     final flags = session.cachedSave?.worldFlags ?? const <String, Object?>{};
-    if ((snapshot != null &&
+    final adult =
+        (snapshot != null &&
             snapshot.learnerLevel.index >= CefrLevel.a2.index) ||
         flags[TownA1Layer.lifeStageFlag] == TownA1Layer.lifeStageAdult ||
-        flags[TownA1Layer.movedOutFlag] == true) {
-      return TownLifeStage.a2Adult;
-    }
-    return TownLifeStage.a1Kid;
+        flags[TownA1Layer.movedOutFlag] == true;
+    return adult ? TownLifeStage.a2Adult : TownLifeStage.a1Kid;
   }
 
   /// The visible people the room script brings, besides the companion.
@@ -90,6 +88,9 @@ final class RoomCompanionSync {
     if (npc.target != null) return TownNpcPose.walk;
     if (session.companionIdleWaveActive) return TownNpcPose.waving;
     if (session.roomHost != null) {
+      if (session.roomHost!.script.isGuidingHouseDoor) {
+        return TownNpcPose.pointing;
+      }
       return switch (bridge.companionView?.pose) {
         'pointing' => TownNpcPose.pointing,
         'kneeling_point' => TownNpcPose.kneelingPoint,
@@ -99,12 +100,13 @@ final class RoomCompanionSync {
       };
     }
     if (session.heldCorrectionItemId != null) return TownNpcPose.kneeling;
-    final prompt = effectiveActivePrompt;
-    if (prompt != null &&
-        (prompt.speakerId == companionId || host.prompts.localPrompt != null)) {
-      return TownNpcPose.kneeling;
-    }
-    if (session.companionWarmActive || host.prompts.guidanceBeat != null) {
+    final p = effectiveActivePrompt;
+    final speaking =
+        p != null &&
+        (p.speakerId == companionId || host.prompts.localPrompt != null);
+    if (speaking ||
+        session.companionWarmActive ||
+        host.prompts.guidanceBeat != null) {
       return TownNpcPose.kneeling;
     }
     return TownNpcPose.idle;
@@ -152,6 +154,12 @@ final class RoomCompanionSync {
       isA1KidMode: true,
       lifeStage: resolvedLifeStage(),
       worldFlags: session.cachedSave?.worldFlags ?? const {},
+      houseLoopActive:
+          session.roomHost != null ||
+          (session.cachedSave?.worldFlags.containsKey(
+                HouseLoopSave.worldFlagKey,
+              ) ??
+              false),
     );
   }
 
@@ -199,42 +207,33 @@ final class RoomCompanionSync {
       return;
     }
     TownPoint? spot;
+    final npcPos = (x: npc.x!, y: npc.y!);
     if (targetItemId != null) {
-      if (bundle.is3dRoom) {
-        spot = bundle.standSpotFor3dItem(
-          targetItemId,
-          from: (x: npc.x!, y: npc.y!),
-        );
-      }
-      spot ??= TownA1Teacher.companionStandSpotForProp(
-        layout: bundle.layout,
-        itemId: targetItemId,
-        referencePos: (x: npc.x!, y: npc.y!),
-      );
-      if (spot == null) {
-        final obs = bundle.obstacleForTouchOrItem(itemId: targetItemId);
-        if (obs != null) {
-          spot = bundle.runtime.standSpotForObstacle(
-            obs,
-            from: (x: npc.x!, y: npc.y!),
+      spot =
+          (bundle.is3dRoom
+              ? bundle.standSpotFor3dItem(targetItemId, from: npcPos)
+              : null) ??
+          TownA1Teacher.companionStandSpotForProp(
+            layout: bundle.layout,
+            itemId: targetItemId,
+            referencePos: npcPos,
           );
-        }
-      }
+      final obs = spot == null
+          ? bundle.obstacleForTouchOrItem(itemId: targetItemId)
+          : null;
+      spot ??= obs == null
+          ? null
+          : bundle.runtime.standSpotForObstacle(obs, from: npcPos);
     } else if (targetDoorwayId != null) {
-      TownRoomDoorway? targetDoor;
-      for (final d in bundle.layout.doorways) {
-        if (d.id == targetDoorwayId) {
-          targetDoor = d;
-          break;
-        }
-      }
-      spot = TownA1Teacher.companionStandSpotForDoorway(
-        layout: bundle.layout,
-        doorwayId: targetDoorwayId,
-      );
-      if (spot == null && targetDoor != null) {
-        spot = bundle.doorwayArrivalSpot(targetDoor);
-      }
+      final targetDoor = bundle.layout.doorways
+          .where((d) => d.id == targetDoorwayId)
+          .firstOrNull;
+      spot =
+          TownA1Teacher.companionStandSpotForDoorway(
+            layout: bundle.layout,
+            doorwayId: targetDoorwayId,
+          ) ??
+          (targetDoor == null ? null : bundle.doorwayArrivalSpot(targetDoor));
     }
     if (spot == null) return;
     final clamped = bundle.runtime.clampToWalkable(spot.x, spot.y);

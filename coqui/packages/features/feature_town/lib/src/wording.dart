@@ -270,6 +270,15 @@ abstract final class TownWording {
   static const String putDownActionButton = 'Put down';
   static const String putDownActionSemantic = 'Put down';
 
+  // 1-tap family house floor plan
+  static String housePlanToggleSemantic(String roomName) =>
+      'House map, currently in $roomName';
+  static const String housePlanCloseSemantic = 'Close house map';
+  static String housePlanRoomSemantic(
+    String roomName, {
+    required bool isCurrent,
+  }) => isCurrent ? '$roomName, current room' : 'Walk to $roomName';
+
   // Subtitle word glosses & offline dictionary fallback
   static const String wordNotInDictionary = 'Not in the dictionary yet.';
   static String wordMeaningGloss(String headword, String meaning) =>

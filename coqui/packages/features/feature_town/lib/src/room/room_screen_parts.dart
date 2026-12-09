@@ -8,6 +8,7 @@ import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_corner_switch.dart';
 import 'package:feature_town/src/room/room_frame_renderer.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_home_actions.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_mama_beats.dart';
@@ -109,11 +110,13 @@ final class RoomScreenParts {
     npc: npc,
     actors: actors,
     titles: () => titles,
+    softOutlines: () => softOutlines,
   );
   late final RoomSurfaceTray tray = RoomSurfaceTray(host, session, bridge);
   late final RoomPropTaps propTaps = RoomPropTaps(
     host,
     session,
+    bridge: bridge,
     wordMeaning: wordMeaning,
     answers: answers,
     teacher: teacher,
@@ -180,6 +183,10 @@ final class RoomScreenParts {
     roomCache: roomCache,
     onPacksArrived: () => visit.reloadBundleKeepingPlayer(),
   );
+  late final RoomSoftOutlineTracker softOutlines = RoomSoftOutlineTracker(
+    host,
+    session,
+  );
   late final RoomVisitSync visit = RoomVisitSync(
     host,
     session,
@@ -197,6 +204,7 @@ final class RoomScreenParts {
     titles: titles,
     renderer: renderer,
     loader: loader,
+    softOutlines: softOutlines,
   );
 
   TownPoint? _npcStandSpot(String npcId) {
@@ -383,7 +391,24 @@ final class RoomScreenParts {
         propTaps.handleTouchAreaOrItemTap(touchAreaId: id, itemId: itemId),
     onNpcTap: (id) => stageTaps.handleTapNpc(id),
     onScriptAct: (tap) => bridge.handleRoomPlayAct(tap),
-    onDrinkHeld: () => bridge.actInRoom((h) => h.tapSelf(), sparkle: true),
+    onDrinkHeld: () {
+      if (session.roomHost != null) {
+        bridge.actInRoom((h) => h.tapSelf(), sparkle: true);
+        return;
+      }
+      final pack = host.services.townPack;
+      final roomId = loader.bundle?.layout.id;
+      if (pack != null && roomId != null) {
+        if (propTaps.handleSelfTapWithoutScript(pack: pack, roomId: roomId)) {
+          return;
+        }
+        RoomHeldItemBridge.drinkHeldWithoutScript(
+          bridge: bridge,
+          pack: pack,
+          roomId: roomId,
+        );
+      }
+    },
     onFloorTap: ({required is3d, required walk}) =>
         stageTaps.handleFloorTap(is3d: is3d, walk: walk),
     onDoorwayActivated: () {
@@ -391,11 +416,23 @@ final class RoomScreenParts {
       session.lastTappedClosetProp = false;
       session.lastTappedBedTouchAreaId = null;
     },
-    onScriptDoorReached: (door, {required react}) => bridge.actInRoom(
-      (h) => h.tapDoor(door.id),
-      sparkle: react,
-      sparkleAt: bridge.doorTargetTouchId(door.id),
-    ),
+    onScriptDoorReached: (door, {required react}) {
+      final roomBefore = loader.currentRoomId;
+      session.didTriggerRoomTransition = false;
+      bridge.actInRoom(
+        (h) => h.tapDoor(door.id),
+        sparkle: react,
+        sparkleAt: bridge.doorTargetTouchId(door.id),
+      );
+      final engineRoom = host.services.townEngine?.state.currentRoomId;
+      final enteredRoom =
+          session.didTriggerRoomTransition ||
+          (engineRoom != null && engineRoom != roomBefore);
+      session.didTriggerRoomTransition = false;
+      if (!enteredRoom) {
+        session.plannedRoomQueue.clear();
+      }
+    },
     onEnterDoorway: (door) => bridge.enterDoorway(door),
     openTrayFor: (tap) => tray.openFor(tap),
   );
@@ -411,6 +448,8 @@ final class RoomScreenParts {
     corner.cancel();
     speech.cancel();
     visit.cancelSubscriptions();
+    softOutlines.dispose();
+    session.dispose();
     session.roomHost?.dispose();
     wordMeaning.selectedWordMeaningNotifier.dispose();
     disposeTicker();

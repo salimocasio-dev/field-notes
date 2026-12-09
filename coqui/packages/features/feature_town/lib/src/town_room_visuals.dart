@@ -638,15 +638,22 @@ class TownRoomVisualBundle {
     Set<String>? allowedItemIds,
     Set<String>? excludedTouchAreaIds,
     bool includeDoorways = true,
-  }) => scene3d
-      ?.bakeFor(block, corner)
-      .hitTest(
-        picX,
-        picY,
-        allowedItemIds: allowedItemIds,
-        excludedTouchAreaIds: excludedTouchAreaIds,
-        includeDoorways: includeDoorways,
-      );
+    Map<String, String> propStates = const {},
+  }) {
+    final s = scene3d;
+    if (s == null) return null;
+    final bake = s.bakeFor(block, corner);
+    return bake.hitTest(
+      picX,
+      picY,
+      allowedItemIds: allowedItemIds,
+      excludedTouchAreaIds: excludedTouchAreaIds,
+      includeDoorways: includeDoorways,
+      overrideHitTargets: propStates.isEmpty
+          ? null
+          : s.resolveHitTargets(bake, propStates: propStates),
+    );
+  }
 
   /// Unprojects a 3D picture point onto `z = 0` and maps back to canonical floor coordinates.
   TownPoint unprojectFloor(
@@ -746,6 +753,10 @@ class TownRoomVisualBundle {
   /// Walkable arrival spot inside the room when entering through [d], clear of
   /// [d]'s trigger zone so arrival never bounces immediately back.
   TownPoint doorwayArrivalSpot(TownRoomDoorway d) {
+    final override = scene3d?.doorwayArrivalPoint(d.id);
+    if (override != null) {
+      return runtime.clampToWalkable(override.x, override.y);
+    }
     final t = doorwayThresholdPoint(d);
     return switch (d.direction) {
       TownDoorwayDirection.north => runtime.clampToWalkable(t.x, t.y + 18.0),
@@ -938,10 +949,11 @@ class TownRoomVisualBundle {
     String? tapBounceTargetId,
     int tapBounceTicks = 0,
     String? tappedTargetHighlightId,
+    Set<String> softOutlineTargetIds = const {},
+    Map<String, String> propStates = const {},
   }) {
     final effectiveFlags = <String>{...activeFlags};
     Town3dStagePainter.applyRoomPlayFlags(effectiveFlags, roomScript);
-
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
     final feedback = <TownSpriteActor>[];
@@ -1067,14 +1079,22 @@ class TownRoomVisualBundle {
       h: useAngled3d ? angledSpritePack.cellHeight : 64,
     );
     if (playerSeat != null) {
-      playerRoomSprite = TownRoomArt.applySeatedPoseToSpriteCopy(
-        playerRoomSprite.px,
-        w: playerRoomSprite.w,
-        h: playerRoomSprite.h,
-      );
+      playerRoomSprite = playerSeat.isLying
+          ? TownRoomArt.applyLyingPoseToSpriteCopy(
+              playerRoomSprite.px,
+              w: playerRoomSprite.w,
+              h: playerRoomSprite.h,
+            )
+          : TownRoomArt.applySeatedPoseToSpriteCopy(
+              playerRoomSprite.px,
+              w: playerRoomSprite.w,
+              h: playerRoomSprite.h,
+            );
     }
     final jmSuffix = canDrawMoustache ? '|jm' : '';
-    final seatSuffix = playerSeat != null ? '|seat' : '';
+    final seatSuffix = playerSeat != null
+        ? (playerSeat.isLying ? '|lie' : '|seat')
+        : '';
     if (useAngled3d) {
       playerRoomSprite = TownRoomFx.cropAndSmoothScale(
         playerRoomSprite,
@@ -1089,7 +1109,11 @@ class TownRoomVisualBundle {
     }
     playerRoomSprite = TownRoomFx.lit(playerRoomSprite, light);
     final playerAnchorY = playerSeat != null
-        ? (playerRoomSprite.h * TownRoomArt.seatedHipAnchorRatio).round()
+        ? (playerRoomSprite.h *
+                  (playerSeat.isLying
+                      ? 0.55
+                      : TownRoomArt.seatedHipAnchorRatio))
+              .round()
         : null;
     final clampedPlayer = playerSeat != null
         ? (x: playerX, y: playerY)
@@ -1128,7 +1152,7 @@ class TownRoomVisualBundle {
       }
     }
 
-    // 2. NPCs strictly present in this room (filtered by room, time block, level, lifeStage, flags).
+    // 2. NPCs strictly present in this room (filtered by room, time, level, lifeStage, flags).
     final resolvedKidMode = isA1KidMode ?? (companionNpcId != null);
     final npcs = TownA1Layer.npcsForRoom(
       pack: pack,
@@ -1137,6 +1161,7 @@ class TownRoomVisualBundle {
       isA1KidMode: resolvedKidMode,
       lifeStage: lifeStage,
       worldFlags: worldFlags,
+      houseLoopActive: roomScript != null ? true : null,
     ).toList();
     final roomPlayGuestById = <String, NpcStageView>{};
     if (roomScript != null) {
@@ -1495,7 +1520,9 @@ class TownRoomVisualBundle {
 
       npcSprite = TownRoomFx.lit(npcSprite, light);
       final npcAnchorY = npcSeat != null
-          ? (npcSprite.h * TownRoomArt.seatedHipAnchorRatio).round()
+          ? (npcSprite.h *
+                    (npcSeat.isLying ? 0.55 : TownRoomArt.seatedHipAnchorRatio))
+                .round()
           : null;
       if (bake3d != null) {
         final npcPlace = Town3dSpecRoomScene.resolveActorPlacement(
@@ -1585,9 +1612,7 @@ class TownRoomVisualBundle {
     final showMamaMusicNote =
         effectiveCompanionId != null &&
         (roomScript?.npcs[roomScript.companionId]?.showsMusicNote ?? false);
-    final companionHitRect = effectiveCompanionId != null
-        ? npcHitRects[effectiveCompanionId]
-        : null;
+    final companionHitRect = npcHitRects[effectiveCompanionId];
 
     if (bake3d != null) {
       Town3dStagePainter.render3dFrame(
@@ -1601,7 +1626,9 @@ class TownRoomVisualBundle {
         frame: frame,
         cam: cam,
         activeFlags: effectiveFlags,
-        propStates: Town3dStagePainter.buildPropStates(roomScript),
+        propStates: roomScript != null
+            ? Town3dStagePainter.buildPropStates(roomScript)
+            : propStates,
         animTick: animTick,
         actors3d: actors3d,
         playerProjX: playerPlace!.sx,
@@ -1633,6 +1660,7 @@ class TownRoomVisualBundle {
         tapBounceTicks: tapBounceTicks,
         tappedTargetHighlightId: tappedTargetHighlightId,
         activeNeedCue: roomScript?.activeNeedCue,
+        softOutlineTargetIds: softOutlineTargetIds,
       );
       return npcHitRects;
     }
@@ -2164,23 +2192,17 @@ class TownRoomVisualBundle {
 
   final Map<TownBakeItem, Sprite> _openFridges = {};
 
-  TownPicRect? _rectForTouchAreaId(String touchAreaId) {
-    for (final ta in layout.touchAreas) {
-      if (ta.id == touchAreaId) {
-        return (x: ta.x, y: ta.y, w: ta.w, h: ta.h);
-      }
-    }
-    return null;
-  }
+  TownPicRect? _rectForTouchAreaId(String touchAreaId) => layout.touchAreas
+      .where((ta) => ta.id == touchAreaId)
+      .map<TownPicRect>((ta) => (x: ta.x, y: ta.y, w: ta.w, h: ta.h))
+      .firstOrNull;
 
-  TownPicRect? _rectForItemOrTouchArea(String itemId) {
-    for (final ta in layout.touchAreas) {
-      if (ta.itemId == itemId || ta.id == itemId) {
-        return (x: ta.x, y: ta.y, w: ta.w, h: ta.h);
-      }
-    }
-    return placedItemRects[itemId];
-  }
+  TownPicRect? _rectForItemOrTouchArea(String itemId) =>
+      layout.touchAreas
+          .where((ta) => ta.itemId == itemId || ta.id == itemId)
+          .map<TownPicRect>((ta) => (x: ta.x, y: ta.y, w: ta.w, h: ta.h))
+          .firstOrNull ??
+      placedItemRects[itemId];
 
   static Sprite _buildAnimalPlaceholderSprite() {
     final b = Buf(16, 16);

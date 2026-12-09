@@ -199,6 +199,13 @@ class PorchRoomScript extends RoomScript {
   void onEnter(RoomCtx c) {
     _pointSpotId = null;
     _pose = 'idle';
+    if (_s.held != null &&
+        (c.houseSave.heldItemId == null ||
+            (c.houseSave.heldPropId != null &&
+                c.houseSave.heldPropId != _s.held) ||
+            c.houseSave.heldItemId != heldItem?.itemId)) {
+      _s.held = null;
+    }
     if (!_s.entered) {
       _s.entered = true;
       _mama(c, 'enter_porch');

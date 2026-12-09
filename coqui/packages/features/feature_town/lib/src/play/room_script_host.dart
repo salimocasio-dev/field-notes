@@ -34,6 +34,9 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
       _houseSave = HouseLoopSave();
     }
     _trackedQuestNumber = _houseSave.questNumber;
+    if (_houseSave.heldItemId != null && script.heldItem != null) {
+      _lastSyncedScriptHeldId = script.heldItem!.itemId;
+    }
     _lastPersisted = _encodePersistedState();
   }
 
@@ -68,6 +71,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   final Set<String> _gradedInQuest = {};
   final Set<String> _cancelledInQuest = {};
   String? _enteringDoor;
+  String? _lastSyncedScriptHeldId;
 
   /// The encoding of the room & house memory the last time it was persisted or
   /// restored. A call persists only when the memory now differs from it.
@@ -99,6 +103,8 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   bool putDownHeld() => _run(() => script.onPutDownHeld(this));
   bool pointAt(String itemId) => _run(() => script.onPointAt(this, itemId));
   void checkTimeout() => _run(() => script.onCheckTimeout(this));
+  void wrongRoomEntered(String enteredRoomId) =>
+      _run(() => script.onWrongRoomEntered(this, enteredRoomId));
 
   /// The idle routine is cosmetic, so it never writes to storage.
   void idle() => _run(() => script.onIdle(this), persist: false);
@@ -117,6 +123,20 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
       onQuestDone?.call(card);
     }
     if (!_houseSave.isEmpty) _hasHouseSave = true;
+    final heldItem = script.heldItem;
+    if (heldItem != null) {
+      _lastSyncedScriptHeldId = heldItem.itemId;
+      _houseSave.setHeld(
+        itemId: heldItem.itemId,
+        propId: heldItem.id,
+        liquidId: heldItem.liquidId,
+        canDrink: heldItem.canDrink,
+      );
+      _hasHouseSave = true;
+    } else if (_lastSyncedScriptHeldId != null) {
+      _lastSyncedScriptHeldId = null;
+      _houseSave.clearHeld();
+    }
     _worldFlags = {
       ..._worldFlags,
       worldFlagKey(script.roomId): script.save(),

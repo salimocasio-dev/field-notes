@@ -1,0 +1,348 @@
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
+import 'package:feature_town/src/room/house_door_icons.dart';
+import 'package:feature_town/src/room/room_actors_controller.dart';
+import 'package:feature_town/src/room/room_screen_host.dart';
+import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/wording.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Spatial routing helpers and the compact 6-tile house floor plan overlay.
+abstract final class HouseFloorPlan {
+  static List<String> get houseRoomIds => HouseFloorPlanGraph.houseRoomIds;
+
+  /// Whether [roomId] is one of the 6 house rooms.
+  static bool isHouseRoom(String roomId) =>
+      HouseFloorPlanGraph.isHouseRoom(roomId);
+
+  /// Computes shortest room sequence from [fromRoomId] to [toRoomId].
+  static List<String> shortestPath(String fromRoomId, String toRoomId) =>
+      HouseFloorPlanGraph.shortestPath(fromRoomId, toRoomId);
+
+  /// Returns doorway ID connecting [fromRoomId] to [toRoomId].
+  static String? doorwayBetween(String fromRoomId, String toRoomId) =>
+      HouseFloorPlanGraph.doorwayBetween(fromRoomId, toRoomId);
+
+  /// Resolves the next doorway ID from [layout] toward [targetRoomId].
+  static String? nextDoorwayId(TownRoomLayout layout, String targetRoomId) =>
+      HouseFloorPlanGraph.nextDoorwayId(layout, targetRoomId);
+
+  /// Whether stepping from [fromRoomId] into [enteredRoomId] stays on path.
+  static bool isOnShortestPath(
+    String fromRoomId,
+    String enteredRoomId,
+    String targetRoomId,
+  ) => HouseFloorPlanGraph.isOnShortestPath(
+    fromRoomId,
+    enteredRoomId,
+    targetRoomId,
+  );
+
+  /// Resolves short localized room name from [pack.signs], falling back cleanly.
+  static String labelForRoom(String roomId, TownPack pack) {
+    final signKey = HouseFloorPlanGraph.signKeys[roomId];
+    final raw = signKey != null ? pack.signs[signKey]?.trim() : null;
+    if (raw != null && raw.isNotEmpty) {
+      final head = raw.split(' — ').first.trim();
+      if (head.isNotEmpty) return head;
+    }
+    return TownWording.roomFallbackLabel(roomId);
+  }
+
+  /// Mounts the house floor plan overlay and routes room tile taps cleanly.
+  static Widget buildOverlay({
+    required RoomScreenHost host,
+    required RoomSession session,
+    required RoomActorsController actors,
+    required TownRoomVisualBundle bundle,
+    required TownPack pack,
+  }) {
+    final hiddenDoors =
+        session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+    return HouseFloorPlanOverlay(
+      currentRoomId: bundle.layout.id,
+      layout: bundle.layout,
+      hiddenDoorwayIds: hiddenDoors,
+      pack: pack,
+      onDismiss: () => host.update(() => session.floorPlanOpen = false),
+      onSelectRoom: (targetRoomId) {
+        host.update(() {
+          session.floorPlanOpen = false;
+          if (targetRoomId == bundle.layout.id) {
+            session.plannedRoomQueue.clear();
+            return;
+          }
+          final path = shortestPath(bundle.layout.id, targetRoomId);
+          if (path.isEmpty) return;
+          final doorId = nextDoorwayId(bundle.layout, path.first);
+          final activeHidden =
+              session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+          if (doorId == null || activeHidden.contains(doorId)) {
+            session.plannedRoomQueue.clear();
+            return;
+          }
+          final doorway = bundle.layout.doorways
+              .where((d) => d.id == doorId)
+              .firstOrNull;
+          if (doorway != null) {
+            session.plannedRoomQueue = List<String>.of(path);
+            session.lastPlannedQueueRoomId = bundle.layout.id;
+            actors.walkAlongDoorway(doorway, bundle);
+          } else {
+            session.plannedRoomQueue.clear();
+          }
+        });
+      },
+    );
+  }
+}
+
+/// Compact 6-tile floor plan overlay anchored beneath the top house title plate.
+///
+/// Calm neutral surface: shows each room's shared [HouseDoorIcons] 22px icon,
+/// Spanish room name, and a small neutral dot exclusively on [currentRoomId]
+/// (never glows a target or answer tile).
+class HouseFloorPlanOverlay extends StatelessWidget {
+  const HouseFloorPlanOverlay({
+    super.key,
+    required this.currentRoomId,
+    required this.pack,
+    required this.onSelectRoom,
+    required this.onDismiss,
+    this.layout,
+    this.hiddenDoorwayIds = const <String>{},
+  });
+
+  final String currentRoomId;
+  final TownPack pack;
+  final ValueChanged<String> onSelectRoom;
+  final VoidCallback onDismiss;
+  final TownRoomLayout? layout;
+  final Set<String> hiddenDoorwayIds;
+
+  bool _isRoomDisabled(String roomId) {
+    if (roomId == currentRoomId) return false;
+    final String? firstDoorId;
+    if (layout != null) {
+      firstDoorId = HouseFloorPlanGraph.nextDoorwayId(layout!, roomId);
+    } else {
+      final path = HouseFloorPlanGraph.shortestPath(currentRoomId, roomId);
+      firstDoorId = path.isEmpty
+          ? null
+          : HouseFloorPlanGraph.doorwayBetween(currentRoomId, path.first);
+    }
+    return firstDoorId == null || hiddenDoorwayIds.contains(firstDoorId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tileFor(String roomId) => _HousePlanTile(
+      roomId: roomId,
+      currentRoomId: currentRoomId,
+      disabled: _isRoomDisabled(roomId),
+      pack: pack,
+      onTap: onSelectRoom,
+    );
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Semantics(
+            label: TownWording.housePlanCloseSemantic,
+            button: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onDismiss,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Align(
+            alignment: AlignmentDirectional.topCenter,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                16.0,
+                58.0,
+                16.0,
+                16.0,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 344.0),
+                child: Material(
+                  key: TownRoomKeys.housePlanOverlayKey,
+                  color: NocheColors.panel.withValues(alpha: 0.96),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(NocheSize.cardRadius),
+                    side: BorderSide(color: NocheColors.line, width: 1.5),
+                  ),
+                  elevation: 4.0,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.all(10.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Center(
+                                child: SizedBox(
+                                  width: 112.0,
+                                  child: tileFor(
+                                    HouseFloorPlanGraph.patioRoomId,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6.0),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: tileFor(HouseFloorPlanGraph.kitchenRoomId),
+                            ),
+                            const SizedBox(width: 6.0),
+                            Expanded(
+                              child: tileFor(HouseFloorPlanGraph.livingRoomId),
+                            ),
+                            const SizedBox(width: 6.0),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  tileFor(HouseFloorPlanGraph.bedroomRoomId),
+                                  const SizedBox(height: 6.0),
+                                  tileFor(HouseFloorPlanGraph.bathroomRoomId),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6.0),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Center(
+                                child: SizedBox(
+                                  width: 112.0,
+                                  child: tileFor(
+                                    HouseFloorPlanGraph.frontRoomId,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HousePlanTile extends StatelessWidget {
+  const _HousePlanTile({
+    required this.roomId,
+    required this.currentRoomId,
+    required this.disabled,
+    required this.pack,
+    required this.onTap,
+  });
+
+  final String roomId;
+  final String currentRoomId;
+  final bool disabled;
+  final TownPack pack;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = HouseFloorPlan.labelForRoom(roomId, pack);
+    final isCurrent = roomId == currentRoomId;
+    final fg = disabled
+        ? NocheColors.text.withValues(alpha: 0.38)
+        : NocheColors.text;
+    final bg = isCurrent
+        ? NocheColors.chip.withValues(alpha: 0.96)
+        : NocheColors.chip.withValues(alpha: disabled ? 0.36 : 0.72);
+    final borderColor = isCurrent
+        ? NocheColors.text
+        : (disabled
+              ? NocheColors.line.withValues(alpha: 0.45)
+              : NocheColors.line);
+    return Semantics(
+      button: true,
+      enabled: !disabled,
+      selected: isCurrent,
+      label: TownWording.housePlanRoomSemantic(label, isCurrent: isCurrent),
+      child: Material(
+        key: TownRoomKeys.housePlanTileKey(roomId),
+        color: bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+          side: BorderSide(color: borderColor, width: isCurrent ? 1.5 : 1.0),
+        ),
+        child: InkWell(
+          onTap: disabled ? null : () => onTap(roomId),
+          borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44.0),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 8.0,
+                vertical: 6.0,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  NocheIcon(
+                    HouseDoorIcons.forRoomId(roomId),
+                    size: 22.0,
+                    color: fg,
+                  ),
+                  const SizedBox(width: 5.0),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NocheType.forScript(
+                        NocheType.label,
+                        pack.language.script,
+                      ).copyWith(color: fg),
+                    ),
+                  ),
+                  if (isCurrent) ...[
+                    const SizedBox(width: 4.0),
+                    Container(
+                      key: TownRoomKeys.housePlanCurrentDotKey(roomId),
+                      width: 6.0,
+                      height: 6.0,
+                      decoration: BoxDecoration(
+                        color: fg,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

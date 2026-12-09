@@ -86,6 +86,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
   /// What the screen is made of. For the probe in `room_screen_probe.dart`.
   RoomScreenParts get parts => _parts;
 
+  /// Target IDs currently showing the calm soft destination outline.
+  Set<String> get activeSoftOutlineTargetIds =>
+      _parts.renderer.activeSoftOutlineTargetIds;
+
   void _syncPlayTimeVisibility() {
     final playable =
         _parts.visit.snapshot != null &&

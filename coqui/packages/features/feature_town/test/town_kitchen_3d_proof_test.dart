@@ -9,7 +9,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
+import 'package:feature_town/src/rooms/specs/kitchen.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
@@ -327,7 +327,8 @@ void main() {
     });
 
     test('all 4 corner views render 1260x1080 at scale 138 within bake budget with deterministic bake counts, zero clipping, non-empty prop rects, and disjoint solid obstacles', () {
-      final scene = TownKitchen3dScene(
+      final scene = Town3dSpecRoomScene(
+        spec: familyHouseKitchen3dSpec,
         pointPack: pointPack,
         angledPropPack: angledProps,
       );
@@ -453,7 +454,7 @@ void main() {
         (t) => t.itemId == 'item_pot',
       );
       expect(
-        (potTarget.worldCenter.z - TownKitchen3dScene.stoveTopZ).abs(),
+        (potTarget.worldCenter.z - kitchenStoveTopZ).abs(),
         lessThan(0.03),
       );
 
@@ -469,7 +470,7 @@ void main() {
       for (final id in tableItemIds) {
         final t = seBake.hitTargets.firstWhere((e) => e.itemId == id);
         expect(
-          (t.worldCenter.z - TownKitchen3dScene.tableTopZ).abs(),
+          (t.worldCenter.z - kitchenTableTopZ).abs(),
           lessThan(0.03),
           reason: '$id not flush on tableTopZ',
         );
@@ -495,8 +496,9 @@ void main() {
       }
     });
 
-    test('TownKitchen3dScene bounds LRU bake cache to maxCachedCorners (4) and reuses engines across time blocks', () {
-      final scene = TownKitchen3dScene(
+    test('family_house_kitchen Town3dSpecRoomScene bounds LRU bake cache to maxCachedCorners (4) and reuses engines across time blocks', () {
+      final scene = Town3dSpecRoomScene(
+        spec: familyHouseKitchen3dSpec,
         pointPack: pointPack,
         angledPropPack: angledProps,
       );
@@ -547,12 +549,12 @@ void main() {
           scene.bakeFor(block, corner);
           expect(
             scene.cachedBakeCount,
-            lessThanOrEqualTo(TownKitchen3dScene.maxCachedCorners),
+            lessThanOrEqualTo(Town3dRoomScene.maxCachedCorners),
           );
         }
       }
       expect(scene.debugBakeCount, 18);
-      expect(scene.cachedBakeCount, TownKitchen3dScene.maxCachedCorners);
+      expect(scene.cachedBakeCount, Town3dRoomScene.maxCachedCorners);
 
       // Reusing a corner across time blocks reuses the same PpEngine.
       final afternoonSe = scene.bakeFor(
@@ -566,7 +568,8 @@ void main() {
 
   group('2. 3D Box Hit-Testing, Floor Unprojection & 8-Direction Character Compositing', () {
     test('front-to-back hitTest resolves tall props & tabletop props over table, and unprojectFloor recovers walkable spots in all 4 yaws', () {
-      final scene = TownKitchen3dScene(
+      final scene = Town3dSpecRoomScene(
+        spec: familyHouseKitchen3dSpec,
         pointPack: pointPack,
         angledPropPack: angledProps,
       );
@@ -735,7 +738,7 @@ void main() {
   group('3. TownRoomScreen 3D Camera Follow, Play/Overview Zoom, Orbit, Hysteresis & Collision', () {
     test('stageFrameForViewport yields exact integer scaling for 390x844 @1x/@2x/@3x and 420x900 @1x', () {
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 1.0,
@@ -746,7 +749,7 @@ void main() {
         const StoryFrame(390, 528, 1),
       );
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 1.0,
@@ -757,7 +760,7 @@ void main() {
         const StoryFrame(390, 330, 1),
       );
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 2.0,
@@ -768,7 +771,7 @@ void main() {
         const StoryFrame(780, 1062, 1),
       );
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 2.0,
@@ -779,7 +782,7 @@ void main() {
         const StoryFrame(780, 666, 1),
       );
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 3.0,
@@ -790,7 +793,7 @@ void main() {
         const StoryFrame(582, 798, 2),
       );
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 390,
           availH: 844,
           dpr: 3.0,
@@ -801,7 +804,7 @@ void main() {
         const StoryFrame(1170, 1002, 1),
       );
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 420,
           availH: 900,
           dpr: 1.0,
@@ -812,7 +815,7 @@ void main() {
         const StoryFrame(420, 564, 1),
       );
       expect(
-        TownKitchen3dScene.stageFrameForViewport(
+        Town3dRoomScene.stageFrameForViewport(
           availW: 420,
           availH: 900,
           dpr: 1.0,
@@ -897,12 +900,14 @@ void main() {
         // and vertical diorama bounds (full 1080px height in portrait framing).
         expect(
           state.currentCamera[0],
-          greaterThanOrEqualTo(TownKitchen3dScene.roomMarginX),
+          greaterThanOrEqualTo(Town3dRoomScene.defaultRoomMarginX),
         );
         expect(state.currentCamera[1], greaterThanOrEqualTo(0));
         expect(
           state.currentCamera[0] + state.currentCamera[2],
-          lessThanOrEqualTo(bundle.pictureW - TownKitchen3dScene.roomMarginX),
+          lessThanOrEqualTo(
+            bundle.pictureW - Town3dRoomScene.defaultRoomMarginX,
+          ),
         );
         expect(
           state.currentCamera[1] + state.currentCamera[3],
@@ -1048,7 +1053,7 @@ void main() {
         );
 
         // Solid furniture footprint blocks walking through the dining table center.
-        final tableCenter = TownKitchen3dScene.floorSpace.toLayout(1.18, 0.68);
+        final tableCenter = familyHouseKitchenFloorSpace.toLayout(1.18, 0.68);
         expect(
           bundle.runtime.isWalkable(tableCenter.x, tableCenter.y),
           isFalse,
@@ -1255,7 +1260,7 @@ void main() {
         s: bundle.scene3d!.scale,
       );
       final spawn = bundle.layout.spots['spawn']!;
-      final playFrame = TownKitchen3dScene.stageFrameForViewport(
+      final playFrame = Town3dRoomScene.stageFrameForViewport(
         availW: 390,
         availH: 844,
         dpr: 2.0,
@@ -1263,7 +1268,7 @@ void main() {
         pictureH: bundle.pictureH,
         cameraZoom: 2,
       );
-      final overviewFrame = TownKitchen3dScene.stageFrameForViewport(
+      final overviewFrame = Town3dRoomScene.stageFrameForViewport(
         availW: 390,
         availH: 844,
         dpr: 2.0,
@@ -1374,11 +1379,8 @@ void main() {
       );
 
       // 4. Play walked up near Abuela & stove/fridge/counters
-      final nearStove = TownKitchen3dScene.floorSpace.toLayout(-0.92, -0.50);
-      final mamaNearStove = TownKitchen3dScene.floorSpace.toLayout(
-        -1.62,
-        -0.35,
-      );
+      final nearStove = familyHouseKitchenFloorSpace.toLayout(-0.92, -0.50);
+      final mamaNearStove = familyHouseKitchenFloorSpace.toLayout(-1.62, -0.35);
       renderPlayShot(
         filename: 'kitchen_v3_play_stove_abuela.png',
         corner: TownRoomCorner.se,

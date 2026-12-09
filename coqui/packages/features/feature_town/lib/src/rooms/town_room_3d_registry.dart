@@ -1,17 +1,17 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
+import 'package:feature_town/src/rooms/specs/bathroom.dart';
+import 'package:feature_town/src/rooms/specs/bedroom.dart';
 import 'package:feature_town/src/rooms/specs/colmado_interior.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/rooms/specs/home_doorstep.dart';
 import 'package:feature_town/src/rooms/specs/home_kitchen.dart';
 import 'package:feature_town/src/rooms/specs/home_living.dart';
+import 'package:feature_town/src/rooms/specs/kitchen.dart';
+import 'package:feature_town/src/rooms/specs/living.dart';
+import 'package:feature_town/src/rooms/specs/patio.dart';
 import 'package:feature_town/src/rooms/specs/plaza_square.dart';
-import 'package:feature_town/src/rooms/town_bathroom_3d.dart';
-import 'package:feature_town/src/rooms/town_bedroom_3d.dart';
-import 'package:feature_town/src/rooms/town_kitchen_3d.dart';
-import 'package:feature_town/src/rooms/town_living_3d.dart';
-import 'package:feature_town/src/rooms/town_patio_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -28,7 +28,8 @@ Town3dRoomScene? createTown3dRoomScene(
 }) {
   switch (roomId) {
     case 'family_house_kitchen':
-      return TownKitchen3dScene(
+      return Town3dSpecRoomScene(
+        spec: familyHouseKitchen3dSpec,
         pointPack: pointPack,
         angledPropPack: angledPropPack,
       );
@@ -39,22 +40,26 @@ Town3dRoomScene? createTown3dRoomScene(
         angledPropPack: angledPropPack,
       );
     case 'family_house_living':
-      return TownLiving3dScene(
+      return Town3dSpecRoomScene(
+        spec: familyHouseLiving3dSpec,
         pointPack: pointPack,
         angledPropPack: angledPropPack,
       );
     case 'family_house_patio':
-      return TownPatio3dScene(
+      return Town3dSpecRoomScene(
+        spec: familyHousePatio3dSpec,
         pointPack: pointPack,
         angledPropPack: angledPropPack,
       );
     case 'family_house_bedroom':
-      return TownBedroom3dScene(
+      return Town3dSpecRoomScene(
+        spec: familyHouseBedroom3dSpec,
         pointPack: pointPack,
         angledPropPack: angledPropPack,
       );
     case 'family_house_bathroom':
-      return TownBathroom3dScene(
+      return Town3dSpecRoomScene(
+        spec: familyHouseBathroom3dSpec,
         pointPack: pointPack,
         angledPropPack: angledPropPack,
       );

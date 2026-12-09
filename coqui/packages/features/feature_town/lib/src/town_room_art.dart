@@ -774,6 +774,41 @@ abstract final class TownRoomArt {
     return Sprite(w, h, out);
   }
 
+  /// Transforms a standing sprite buffer into a horizontal lying pose (used on beds).
+  static Sprite applyLyingPoseToSpriteCopy(
+    Uint32List src, {
+    int w = 48,
+    int h = 64,
+    bool headLeft = true,
+  }) {
+    assert(
+      src.length == w * h,
+      'Expected ${w}x$h (${w * h}) pixels, got ${src.length}',
+    );
+    final b = _opaqueBounds(src, w, h);
+    if (b == null) return Sprite(w, h, Uint32List.fromList(src));
+    final figW = b.maxX - b.minX + 1;
+    final figH = b.maxY - b.minY + 1;
+    final out = Uint32List(w * h);
+    final targetLen = math.min(w - 2, math.max(12, figH));
+    final targetThick = math.min(h - 2, math.max(8, figW));
+    final startX = ((w - targetLen) / 2).floor();
+    final startY = math.max(0, h - targetThick - 2);
+    for (var lx = 0; lx < targetLen; lx++) {
+      final sy = b.minY + (lx * figH) ~/ targetLen;
+      final dstX = headLeft ? startX + lx : startX + targetLen - 1 - lx;
+      for (var ly = 0; ly < targetThick; ly++) {
+        final sx = b.minX + (ly * figW) ~/ targetThick;
+        final dstY = startY + ly;
+        final px = src[sy * w + sx];
+        if ((px >>> 24) != 0) {
+          out[dstY * w + dstX] = px;
+        }
+      }
+    }
+    return Sprite(w, h, out);
+  }
+
   /// Transforms a standing sprite buffer into a visibly distinct kneeling
   /// pose (upper body shifted down to kid eye level, lower legs tucked),
   /// optionally adding a warm rose/amber heart sparkle when [warmReaction] is
@@ -1129,6 +1164,14 @@ abstract final class TownRoomArt {
     int? maxPours,
     String? liquidId,
   }) {
+    if (itemId == 'item_water' && maxPours == null && liquidId == 'water') {
+      final b = Buf(10, 12);
+      b.rect(2, 2, 6, 8, creamShade);
+      b.rect(3, 3, 4, 6, cream);
+      b.rect(3, 4, 4, 5, waterBlue);
+      b.rect(3, 4, 4, 1, waterLight);
+      return b.outline(outline).done();
+    }
     if (itemId == 'item_water') {
       final b = Buf(12, 16);
       // Cap & neck
@@ -1145,6 +1188,23 @@ abstract final class TownRoomArt {
         b.rect(3, top, 6, fillH, waterBlue);
         b.rect(3, top, 6, 1, waterLight);
       }
+      return b.outline(outline).done();
+    }
+    if (itemId == 'item_banana' || itemId == 'kitchen_guineo') {
+      final b = Buf(12, 12);
+      b.rect(3, 7, 6, 2, amberSoft);
+      b.rect(2, 5, 2, 3, amberSoft);
+      b.rect(8, 5, 2, 3, amberSoft);
+      b.rect(4, 6, 4, 2, amber);
+      b.px(9, 4, woodMid);
+      return b.outline(outline).done();
+    }
+    if (itemId == 'item_umbrella' || itemId == 'porch_umbrella') {
+      final b = Buf(12, 14);
+      b.rect(2, 3, 8, 3, teal);
+      b.rect(3, 2, 6, 2, tealLight);
+      b.rect(5, 6, 2, 6, woodMid);
+      b.rect(5, 11, 3, 2, woodDark);
       return b.outline(outline).done();
     }
 

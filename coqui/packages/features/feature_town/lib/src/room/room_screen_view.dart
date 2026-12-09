@@ -4,19 +4,19 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/play/room_script.dart' show RoomHighlight;
-import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/play/room_views.dart' show QuestCard;
 import 'package:feature_town/src/room/room_bottom_overlay.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_controls_layer.dart';
 import 'package:feature_town/src/room/room_goal_ring.dart';
-import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/room/room_hud_layer.dart';
 import 'package:feature_town/src/room/room_keyboard.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_builder.dart';
 import 'package:feature_town/src/room/room_stage_pan.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
+import 'package:feature_town/src/room/house_floor_plan.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
@@ -129,44 +129,18 @@ class RoomScreenView extends StatelessWidget {
             unlockedStages: host.unlockedStages,
             suppressBillsNeed: kidMode,
           );
-          final hasRecheckDue =
-              kidMode &&
-              TownA1Layer.nextSessionRecheckItem(
-                    pack: pack,
-                    progress: services.progress,
-                    localRecheckIds: prompts.sessionRecheckIds,
-                    snapshot: snapshot,
-                    currentRoomId: snapshot.currentRoomId,
-                  ) !=
-                  null;
-          final hasDueReview =
-              kidMode &&
-              TownA1Layer.nextDueReview(
-                    pack: pack,
-                    progress: services.progress,
-                    nowMs: nowMs,
-                    learnerLevel: snapshot.learnerLevel,
-                    snapshot: snapshot,
-                    currentRoomId: snapshot.currentRoomId,
-                  ) !=
-                  null;
-          final isA1GraduationReady =
-              kidMode &&
-              services.progress.a1Done &&
-              TownA1Layer.isA1GraduationReady(
-                pack: pack,
-                progress: services.progress,
-              );
-          final showDueCue =
-              kidMode &&
-              host.activeCompanionId == null &&
-              prompt == null &&
-              (hasDueReview || hasRecheckDue);
-          final showGrowUpCue =
-              kidMode &&
-              prompt == null &&
-              isA1GraduationReady &&
-              onRequestGrowUp != null;
+          final hudCues = RoomHudCues.resolve(
+            hasArrivalPlan: session.activeArrivalPlan != null,
+            kidMode: kidMode,
+            activeCompanionId: host.activeCompanionId,
+            hasActivePrompt: prompt != null,
+            pack: pack,
+            snapshot: snapshot,
+            progress: services.progress,
+            nowMs: nowMs,
+            localRecheckIds: prompts.sessionRecheckIds,
+            onRequestGrowUp: onRequestGrowUp,
+          );
 
           final roomHost = session.roomHost;
           final speakerId =
@@ -181,21 +155,19 @@ class RoomScreenView extends StatelessWidget {
               ? rawSpeakerName.split(' (').first.trim()
               : rawSpeakerName;
 
-          final held = roomHost?.script.heldItem;
-          final handBadge = held == null
-              ? null
-              : RoomHandBadge(
-                  held: held,
-                  pack: pack,
-                  sprite: bundle.itemSprites[held.itemId],
-                  glowing:
-                      roomHost!.script.highlightTargetId ==
-                      RoomHighlight.heldItem,
-                  onDrink: () => parts.bridge.actInRoom(
-                    (h) => h.drinkHeld(),
-                    sparkle: true,
-                  ),
-                );
+          final held = RoomHeldItemBridge.resolveHeldView(
+            script: roomHost?.script,
+            save: session.cachedSave,
+            pack: pack,
+            roomId: bundle.layout.id,
+          );
+          final handBadge = RoomHeldItemBridge.buildHandBadge(
+            held: held,
+            script: roomHost?.script,
+            bridge: parts.bridge,
+            bundle: bundle,
+            pack: pack,
+          );
           final wordSelection = parts.wordMeaning.selection;
           void closeWordBubble() =>
               host.update(parts.wordMeaning.clearSelectedWordMeaning);
@@ -281,6 +253,8 @@ class RoomScreenView extends StatelessWidget {
                 closeWordBubble();
               } else if (parts.tray.openSurfaceId != null) {
                 parts.tray.close();
+              } else if (session.floorPlanOpen) {
+                host.update(() => session.floorPlanOpen = false);
               } else if (session.itemsDrawerOpen) {
                 parts.homeActions.closeItemsDrawer();
               }
@@ -356,11 +330,7 @@ class RoomScreenView extends StatelessWidget {
                             onPressed: parts.bridge.handleOpenQuestSheet,
                           ),
                   ),
-                  cues: RoomHudCues(
-                    hasArrivalPlan: session.activeArrivalPlan != null,
-                    showDueCue: showDueCue,
-                    showGrowUpCue: showGrowUpCue,
-                  ),
+                  cues: hudCues,
                   text: RoomHudText(
                     pack: pack,
                     dir: dir,
@@ -368,6 +338,10 @@ class RoomScreenView extends StatelessWidget {
                     roomTitleText: titles.roomTitleText,
                     roomTitleVisible: titles.roomTitleVisible,
                     roomTitleMounted: titles.roomTitleMounted,
+                    showFloorPlanToggle:
+                        HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
+                        !isListeningPrompt,
+                    floorPlanOpen: session.floorPlanOpen && !isListeningPrompt,
                   ),
                   actions: RoomHudActions(
                     onTapNeedBadge: parts.guidance.handleTapNeedBadge,
@@ -376,6 +350,14 @@ class RoomScreenView extends StatelessWidget {
                     onStartDueReview: parts.teacher.handleStartA1DueReview,
                     onGrowUp: onRequestGrowUp,
                     onRoomTitleFadeEnd: titles.handleRoomTitleFadeEnd,
+                    onToggleFloorPlan:
+                        HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
+                            !isListeningPrompt
+                        ? () => host.update(
+                            () =>
+                                session.floorPlanOpen = !session.floorPlanOpen,
+                          )
+                        : null,
                   ),
                 ),
                 if (session.itemsDrawerOpen)
@@ -488,6 +470,16 @@ class RoomScreenView extends StatelessWidget {
                       script: pack.language.script,
                       locale: locale,
                     ),
+                  ),
+                if (session.floorPlanOpen &&
+                    !isListeningPrompt &&
+                    HouseFloorPlan.isHouseRoom(bundle.layout.id))
+                  HouseFloorPlan.buildOverlay(
+                    host: host,
+                    session: session,
+                    actors: parts.actors,
+                    bundle: bundle,
+                    pack: pack,
                   ),
               ],
             ),

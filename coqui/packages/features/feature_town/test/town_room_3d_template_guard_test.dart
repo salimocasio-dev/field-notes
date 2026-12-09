@@ -13,13 +13,7 @@ import 'town_shots_support.dart';
 ///
 /// This map may only shrink as rooms migrate to [Town3dSpecRoomScene]; it may
 /// never grow or accept new room IDs.
-const Map<String, String> _legacyHandWrittenRooms = {
-  'family_house_kitchen': 'TownKitchen3dScene',
-  'family_house_living': 'TownLiving3dScene',
-  'family_house_bathroom': 'TownBathroom3dScene',
-  'family_house_patio': 'TownPatio3dScene',
-  'family_house_bedroom': 'TownBedroom3dScene',
-};
+const Map<String, String> _legacyHandWrittenRooms = <String, String>{};
 
 /// Immutable ceiling of the original five legacy family-house room IDs so no
 /// other room can ever be swapped into [_legacyHandWrittenRooms].

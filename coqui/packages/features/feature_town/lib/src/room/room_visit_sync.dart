@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_scripts.dart';
+import 'package:feature_town/src/room/house_floor_plan.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_bundle_loader.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_frame_renderer.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_home_actions.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
@@ -46,6 +51,7 @@ final class RoomVisitSync {
     required this.titles,
     required this.renderer,
     required this.loader,
+    required this.softOutlines,
   });
 
   final RoomScreenHost host;
@@ -64,6 +70,7 @@ final class RoomVisitSync {
   final RoomTitleCaption titles;
   final RoomFrameRenderer renderer;
   final RoomBundleLoader loader;
+  final RoomSoftOutlineTracker softOutlines;
 
   StreamSubscription<TownSnapshot>? _snapshotSub;
   StreamSubscription<void>? _progressSub;
@@ -217,6 +224,22 @@ final class RoomVisitSync {
       session.tapBounceTicks = 0;
       session.tappedTargetHighlightId = null;
       session.tapAckPlayedOnDown = false;
+      session.floorPlanOpen = false;
+      session.activePlayerSeatId = null;
+      session.houseProps.settleRoomVisitTransientStates();
+      final pack = host.services.townPack;
+      if (pack != null) {
+        final held = RoomHeldItemBridge.heldViewFromSave(
+          session.cachedSave,
+          pack,
+        );
+        session.houseProps.syncFromHeld(itemId: held?.itemId, propId: held?.id);
+      }
+      if (!HouseFloorPlan.isHouseRoom(next.currentRoomId ?? '')) {
+        session.plannedRoomQueue.clear();
+        session.lastPlannedQueueRoomId = null;
+      }
+      softOutlines.reset();
       idleNudge.cancel();
       if (session.activeArrivalPlan?.buildingId != next.currentBuildingId) {
         session.activeArrivalPlan = null;
@@ -330,6 +353,7 @@ final class RoomVisitSync {
     if (snapshot == null || pack == null || layout == null) {
       session.roomHost?.dispose();
       session.roomHost = null;
+      session.lastPlannedQueueRoomId = null;
       loader.clear();
       actors.clearDoorwayState();
       voice.lastPreloadedAudioKey = null;
@@ -341,6 +365,19 @@ final class RoomVisitSync {
     final nextRoomId = layout.id;
     if (prevRoomId != null && nextRoomId != prevRoomId) {
       host.flushPlayTime();
+      final leavingHost = session.roomHost;
+      final leavingScript = leavingHost?.script;
+      if (leavingHost != null &&
+          leavingScript != null &&
+          leavingScript.doorMode == HouseDoorMode.unhelped &&
+          leavingScript.expectedTargetRoomId != null &&
+          !HouseFloorPlanGraph.isOnShortestPath(
+            prevRoomId,
+            nextRoomId,
+            leavingScript.expectedTargetRoomId!,
+          )) {
+        leavingHost.wrongRoomEntered(nextRoomId);
+      }
     }
 
     final nextScript = RoomScripts.forRoom(
@@ -358,6 +395,7 @@ final class RoomVisitSync {
       session.roomHost = bridge.createRoomHost(nextScript, pack);
       enteredRoomPlay = true;
     }
+    softOutlines.syncWithScript(session.roomHost?.script);
 
     final roomKey = '${snapshot.currentBuildingId}:${layout.id}';
     if (loader.loadedRoomKey != roomKey) {
@@ -368,14 +406,56 @@ final class RoomVisitSync {
         snapshot: snapshot,
         keepScene: keepScene,
         enteredRoomPlay: enteredRoomPlay,
-        showTitle: () =>
-            titles.showRoomTitle(_resolveRoomTitle(layout, pack, snapshot)),
+        showTitle: () => titles.showRoomTitle(
+          _resolveRoomTitle(layout, pack, snapshot),
+          persistent: HouseFloorPlan.isHouseRoom(layout.id),
+        ),
       );
     } else {
       if (enteredRoomPlay) session.roomHost?.enter();
       companion.syncCompanionInRoom(preserveExisting: true);
     }
 
+    if (nextRoomId != session.lastPlannedQueueRoomId) {
+      session.lastPlannedQueueRoomId = nextRoomId;
+      if (session.plannedRoomQueue.isNotEmpty) {
+        if (session.plannedRoomQueue.first == layout.id) {
+          session.plannedRoomQueue.removeAt(0);
+        }
+        if (session.plannedRoomQueue.isNotEmpty) {
+          final nextTargetId = session.plannedRoomQueue.first;
+          final doorId = HouseFloorPlan.nextDoorwayId(layout, nextTargetId);
+          final hiddenDoors =
+              session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+          final loadedBundle = host.currentVisualBundle;
+          if (doorId != null &&
+              !hiddenDoors.contains(doorId) &&
+              loadedBundle != null) {
+            TownRoomDoorway? matched;
+            for (final d in layout.doorways) {
+              if (d.id == doorId) {
+                matched = d;
+                break;
+              }
+            }
+            if (matched != null) {
+              actors.walkAlongDoorway(matched, loadedBundle);
+            } else {
+              session.plannedRoomQueue.clear();
+            }
+          } else {
+            session.plannedRoomQueue.clear();
+          }
+        }
+      }
+    }
+
+    final houseLoopActive =
+        session.roomHost != null ||
+        (session.cachedSave?.worldFlags.containsKey(
+              HouseLoopSave.worldFlagKey,
+            ) ??
+            false);
     final presentNpcs = TownA1Layer.npcsForRoom(
       pack: pack,
       snapshot: snapshot,
@@ -383,6 +463,7 @@ final class RoomVisitSync {
       isA1KidMode: host.isA1KidMode,
       lifeStage: host.resolvedLifeStage(),
       worldFlags: host.worldFlags,
+      houseLoopActive: houseLoopActive,
     );
     final guestIds = companion.scriptGuestIds;
     final activeCompanion = host.activeCompanionNpc(pack);

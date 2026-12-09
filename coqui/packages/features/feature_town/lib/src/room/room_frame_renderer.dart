@@ -10,6 +10,7 @@ import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -44,6 +45,9 @@ final class RoomFrameRenderer {
   final RoomActorsController actors;
   final RoomNpcRoutine npc;
   final RoomCompanionSync companion;
+
+  /// Target IDs currently showing the calm soft destination outline.
+  Set<String> activeSoftOutlineTargetIds = const <String>{};
 
   /// What the room is drawn with. The parts wire these to the bundle loader.
   final PpEngine? Function() ppEngine;
@@ -84,6 +88,8 @@ final class RoomFrameRenderer {
   double _lastAvailW = 390.0;
   double _lastAvailH = 844.0;
   double _lastDpr = 1.0;
+
+  final RoomRenderStateCache _stateCache = RoomRenderStateCache();
 
   /// Repaints the picture when it changes.
   Listenable get repaint => _repaint;
@@ -214,6 +220,19 @@ final class RoomFrameRenderer {
         : const <String>[];
 
     final roomScript = session.roomHost?.script;
+    final lifeStage = host.resolvedLifeStage();
+    final worldFlags = host.worldFlags;
+    final cachedState = _stateCache.resolve(
+      session: session,
+      layout: bundle.layout,
+      snapshot: snapshot,
+      pack: pack,
+      isA1KidMode: kidMode,
+      lifeStage: lifeStage,
+      worldFlags: worldFlags,
+    );
+    activeSoftOutlineTargetIds = cachedState.softOutlineTargetIds;
+    final activePropStates = cachedState.propStates;
     npcDrawn.clear();
     playerHitRect = null;
     npcHitRects = bundle.renderFrame(
@@ -253,10 +272,11 @@ final class RoomFrameRenderer {
       guidedTargetItemId: companion.guidedTargetItemId,
       guidedDoorwayId: companion.guidedDoorwayId,
       isA1KidMode: kidMode,
-      lifeStage: host.resolvedLifeStage(),
-      worldFlags: host.worldFlags,
+      lifeStage: lifeStage,
+      worldFlags: worldFlags,
       corner: camera.corner,
       roomScript: roomScript,
+      playerSeatId: session.activePlayerSeatId,
       actorWantItemIds: {
         for (final npc in roomScript?.npcs.values ?? const <NpcStageView>[])
           if (npc.visible && npc.wants != null) npc.npcId: npc.wants!,
@@ -273,6 +293,8 @@ final class RoomFrameRenderer {
       tapBounceTargetId: session.tapBounceTargetId,
       tapBounceTicks: session.tapBounceTicks,
       tappedTargetHighlightId: session.tappedTargetHighlightId,
+      softOutlineTargetIds: activeSoftOutlineTargetIds,
+      propStates: activePropStates,
     );
 
     if (notifyPaint) {

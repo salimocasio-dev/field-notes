@@ -51,6 +51,7 @@ final class NpcStageView {
     this.seatId,
     this.pose = 'idle',
     this.pointTargetId,
+    this.heldItemId,
     this.backTurned = false,
     this.showsMusicNote = false,
     this.wants,
@@ -76,6 +77,9 @@ final class NpcStageView {
   /// Prop, doorway, or actor id this NPC points toward when [pose] is
   /// `pointing` or `kneeling_point`.
   final String? pointTargetId;
+
+  /// Optional item id currently held/offered in this NPC's outstretched hand.
+  final String? heldItemId;
   final bool backTurned;
   final bool showsMusicNote;
 

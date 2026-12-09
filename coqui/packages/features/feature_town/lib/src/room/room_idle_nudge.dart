@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/room_lines.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -83,7 +84,11 @@ final class RoomIdleNudge {
   void _armScriptedStage1() {
     final roomHost = host.roomHost;
     if (!host.mounted || roomHost == null) return;
-    final checkDelay = roomHost.script.checkTimeout;
+    final checkDelay =
+        roomHost.script.checkTimeout ??
+        (roomHost.script.doorMode == HouseDoorMode.unhelped
+            ? HouseDoorGuide.unhelpedTimeout
+            : null);
     if (checkDelay != null) {
       _timer = Timer(checkDelay, _handleScriptedCheckTimeout);
       return;

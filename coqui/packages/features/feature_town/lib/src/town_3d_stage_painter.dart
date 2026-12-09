@@ -91,8 +91,10 @@ abstract final class Town3dStagePainter {
     return cdx * cdx + cdy * cdy <= maxDistSq;
   }
 
-  /// The seat [actorId] takes: [explicitSeatId], else the one the room script
-  /// names, while they stand still next to it.
+  /// The seat [actorId] takes: [explicitSeatId] once stopped and standing near
+  /// it (for the player), else the one the room script names while standing near
+  /// it, else an assigned `occupantActorId` seat for NPCs when no script
+  /// overrides it.
   static Town3dSeatSpec? _resolveSeat({
     required Town3dRoomScene scene3d,
     required String actorId,
@@ -101,12 +103,34 @@ abstract final class Town3dStagePainter {
     String? scriptSeatId,
     TownPoint? actorPos,
   }) {
-    if (explicitSeatId != null) return scene3d.seatById(explicitSeatId);
-    if (isWalking || scriptSeatId == null) return null;
-    final seat = scene3d.seatById(scriptSeatId);
-    if (seat == null) return null;
-    if (actorPos != null && !_isNearSeat(scene3d, seat, actorPos)) return null;
-    return seat;
+    if (isWalking) return null;
+    if (explicitSeatId != null) {
+      final seat = scene3d.seatById(explicitSeatId);
+      if (seat == null) return null;
+      if (actorId == 'player' &&
+          actorPos != null &&
+          !_isNearSeat(scene3d, seat, actorPos)) {
+        return null;
+      }
+      return seat;
+    }
+    if (scriptSeatId != null) {
+      final seat = scene3d.seatById(scriptSeatId);
+      if (seat == null) return null;
+      if (actorPos != null && !_isNearSeat(scene3d, seat, actorPos)) {
+        return null;
+      }
+      return seat;
+    }
+    if (actorId != 'player') {
+      for (final seat in scene3d.seats) {
+        if (seat.occupantActorId == actorId &&
+            (actorPos == null || _isNearSeat(scene3d, seat, actorPos))) {
+          return seat;
+        }
+      }
+    }
+    return null;
   }
 
   /// Resolves the player's active [Town3dSeatSpec], if seated.
@@ -252,6 +276,7 @@ abstract final class Town3dStagePainter {
     int tapBounceTicks = 0,
     String? tappedTargetHighlightId,
     RoomNeedCue? activeNeedCue,
+    Set<String> softOutlineTargetIds = const {},
   }) {
     final e = bake.engine;
     final pw = e.W, ph = e.H;
@@ -304,6 +329,7 @@ abstract final class Town3dStagePainter {
       key,
       npcHitRects: npcHitRects,
       playerRect: playerRect,
+      propStates: propStates,
     );
 
     if (tapBounceTargetId != null && tapBounceTicks > 0) {
@@ -567,6 +593,13 @@ abstract final class Town3dStagePainter {
           cy = ph * 0.55 - badge.h - 48.0;
         }
         blitC(badge, cx, cy, p: 12.0);
+      }
+    }
+
+    for (final softId in softOutlineTargetIds) {
+      final sr = rect3d(softId) ?? npcHitRects[softId];
+      if (sr != null) {
+        TownRoomFx.softOutline(e, sr.x, sr.y, sr.w, sr.h);
       }
     }
 
