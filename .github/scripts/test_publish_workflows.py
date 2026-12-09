@@ -2593,7 +2593,12 @@ class TownAudioWorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("paid-audio", code)
 
-        self.assertEqual(code.count("secrets.GEMINI_API_KEY"), 1)
+        key_lines = [ln for ln in code.splitlines() if "secrets.GEMINI_API_KEY" in ln]
+        self.assertEqual(len(re.findall(r"secrets\.GEMINI_API_KEY", code)), 2)
+        self.assertEqual(len(key_lines), 2)
+        for ln in key_lines:
+            self.assertEqual(
+                ln.strip(), "GEMINI_API_KEY: ${{ !inputs.dry_run && secrets.GEMINI_API_KEY || '' }}")
         self.assertIn("GEMINI_API_KEY: ${{ !inputs.dry_run && secrets.GEMINI_API_KEY || '' }}", code)
 
         self.assertIn("if: inputs.dry_run || github.ref == 'refs/heads/main'", code)
@@ -2604,6 +2609,7 @@ class TownAudioWorkflowTests(unittest.TestCase):
         self.assertIn("python3 .github/scripts/town_audio_publish_pr.py prepare", code)
         self.assertIn("python3 .github/scripts/town_audio_publish_pr.py publish", code)
         self.assertNotIn("${{", self._recorder_script())
+        self.assertNotIn("${{", self._designer_script())
 
     def test_branch_is_the_content_lane(self) -> None:
         sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -2616,35 +2622,70 @@ class TownAudioWorkflowTests(unittest.TestCase):
         self.assertEqual(res.lane_ids, ("content",))
         self.assertTrue(res.restricted)
 
-    def _recorder_script(self) -> str:
+    def _step_script(self, name: str) -> str:
         m = re.search(
-            r"- name: Record the clips\n(?:.*\n)*?        run: \|\n((?:          .*\n)+)",
+            rf"- name: {re.escape(name)}\n(?:.*\n)*?        run: \|\n((?:          .*\n)+)",
             self._text(),
         )
-        self.assertIsNotNone(m, "recorder step run script not found")
+        self.assertIsNotNone(m, f"{name} step run script not found")
         return "".join(line[10:] + "\n" for line in m.group(1).splitlines())
 
-    def _argv(self, **env: str) -> list[str]:
+    def _recorder_script(self) -> str:
+        return self._step_script("Record the clips")
+
+    def _designer_script(self) -> str:
+        return self._step_script("Design the voice and record audition takes")
+
+    def _step_block(self, name: str) -> str:
+        lines = self._text().splitlines()
+        start = lines.index(f"      - name: {name}")
+        out = [lines[start]]
+        for line in lines[start + 1:]:
+            if line.startswith("      - ") or line.startswith("      # "):
+                break
+            out.append(line)
+        return "\n".join(out) + "\n"
+
+    def _inputs_block(self) -> str:
+        m = re.search(r"^    inputs:\n((?:      .*\n|\n)+)", self._text(), re.M)
+        self.assertIsNotNone(m, "inputs block not found")
+        return m.group(1)
+
+    def _run(self, script: str, **env: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = Path(tmp) / "bin"
             bin_dir.mkdir()
             fake = bin_dir / "python3"
             fake.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n', encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-            script = Path(tmp) / "step.sh"
-            script.write_text(self._recorder_script(), encoding="utf-8")
+            path = Path(tmp) / "step.sh"
+            path.write_text(script, encoding="utf-8")
             full_env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", **env}
-            res = subprocess.run(["bash", "-e", str(script)], capture_output=True, text=True,
-                                 env=full_env, check=False)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            return res.stdout.splitlines()
+            return subprocess.run(["bash", "-e", str(path)], capture_output=True, text=True,
+                                  env=full_env, check=False)
+
+    def _argv(self, **env: str) -> list[str]:
+        res = self._run(self._recorder_script(), **env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout.splitlines()
+
+    def _design_argv(self, **env: str) -> list[str]:
+        res = self._run(self._designer_script(), **env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return res.stdout.splitlines()
 
     def test_recorder_step_arguments(self) -> None:
         defaults = {"DRY_RUN": "true", "WAVE": "wave1_a1", "SPEAKERS": "", "LIMIT": "500",
-                    "BATCH": "true"}
+                    "BATCH": "true", "VOICE_OVERRIDE": ""}
+        expected_default = [*self.FIXED_ARGV, "--wave", "wave1_a1", "--limit=500", "--batch",
+                            "--dry-run"]
+        self.assertEqual(self._argv(**defaults), expected_default)
+        no_override = {k: v for k, v in defaults.items() if k != "VOICE_OVERRIDE"}
+        self.assertEqual(self._argv(**no_override), expected_default)
         self.assertEqual(
-            self._argv(**defaults),
-            [*self.FIXED_ARGV, "--wave", "wave1_a1", "--limit=500", "--batch", "--dry-run"],
+            self._argv(**{**defaults, "VOICE_OVERRIDE": "abuela=voice_abc123"}),
+            [*self.FIXED_ARGV, "--wave", "wave1_a1", "--limit=500",
+             "--voice-override=abuela=voice_abc123", "--batch", "--dry-run"],
         )
         self.assertEqual(
             self._argv(**{**defaults, "SPEAKERS": "mama,abuela", "LIMIT": "20", "WAVE": "all"}),
@@ -2655,6 +2696,85 @@ class TownAudioWorkflowTests(unittest.TestCase):
             self._argv(**{**defaults, "DRY_RUN": "false", "BATCH": "false", "LIMIT": ""}),
             [*self.FIXED_ARGV, "--wave", "wave1_a1"],
         )
+
+    def test_dispatch_inputs(self) -> None:
+        block = self._inputs_block()
+        names = re.findall(r"^      (\w+):\n", block, re.M)
+        for old in ("dry_run", "wave", "speakers", "limit", "batch"):
+            self.assertIn(old, names)
+        self.assertLessEqual(len(names), 10)
+        for name, default in (("design_speaker", '""'), ("design_takes", '"3"'),
+                              ("design_approved_usd", '""'), ("voice_override", '""')):
+            with self.subTest(input=name):
+                m = re.search(rf"^      {name}:\n((?:        .*\n)+)", block, re.M)
+                self.assertIsNotNone(m)
+                self.assertIn("        type: string\n", m.group(1))
+                self.assertIn(f"        default: {default}\n", m.group(1))
+
+    def test_design_mode_skips_recording_steps(self) -> None:
+        skip = "if: inputs.design_speaker == ''"
+        self.assertIn(skip, self._step_block("Restore the unmerged audio and the recorder journal"))
+        self.assertIn(skip, self._step_block("Record the clips"))
+        self.assertIn("if: always() && !inputs.dry_run && steps.record.outcome != 'skipped'",
+                      self._step_block("Save the audio into a PR branch"))
+        design = self._step_block("Design the voice and record audition takes")
+        self.assertIn("if: inputs.design_speaker != ''", design)
+        self.assertIn("id: design", design)
+
+    def test_designer_step_arguments(self) -> None:
+        base = ["coqui/tool/town_audio/design_town_voice.py", "--speaker", "abuela", "--takes", "3",
+                "--out-dir", "town-voice-auditions"]
+        env = {"DRY_RUN": "true", "DESIGN_SPEAKER": "abuela", "DESIGN_TAKES": "3"}
+        self.assertEqual(self._design_argv(**env), [*base, "--dry-run"])
+        self.assertEqual(self._design_argv(**{**env, "DESIGN_APPROVED_USD": ""}),
+                         [*base, "--dry-run"])
+        self.assertEqual(self._design_argv(**{**env, "DESIGN_APPROVED_USD": "1"}),
+                         [*base, "--approved-usd", "1", "--dry-run"])
+        self.assertEqual(
+            self._design_argv(**{**env, "DRY_RUN": "false", "DESIGN_APPROVED_USD": "0.50"}),
+            [*base, "--approved-usd", "0.50"])
+        self.assertEqual(self._design_argv(**{**env, "DESIGN_TAKES": "5"}),
+                         [*base[:4], "5", *base[5:], "--dry-run"])
+        for speaker in ("Abuela", "abuela;rm -rf /", ""):
+            with self.subTest(speaker=speaker):
+                res = self._run(self._designer_script(), **{**env, "DESIGN_SPEAKER": speaker})
+                self.assertNotEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "")
+        for takes in ("0", "6", "3x", ""):
+            with self.subTest(takes=takes):
+                res = self._run(self._designer_script(), **{**env, "DESIGN_TAKES": takes})
+                self.assertNotEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "")
+
+    def test_live_design_needs_approved_usd(self) -> None:
+        env = {"DRY_RUN": "false", "DESIGN_SPEAKER": "abuela", "DESIGN_TAKES": "3"}
+        for extra in ({}, {"DESIGN_APPROVED_USD": ""}):
+            with self.subTest(extra=extra):
+                res = self._run(self._designer_script(), **{**env, **extra})
+                self.assertNotEqual(res.returncode, 0)
+                self.assertEqual(res.stdout, "")
+                self.assertIn("design_approved_usd", res.stderr)
+        for dry in ("true", "false"):
+            for bad in ("abc", "-1", "1e3", "$1", "0.5.0", " 1", ".5"):
+                with self.subTest(dry_run=dry, value=bad):
+                    res = self._run(self._designer_script(),
+                                    **{**env, "DRY_RUN": dry, "DESIGN_APPROVED_USD": bad})
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertEqual(res.stdout, "")
+
+    def test_audition_upload_only_on_real_runs(self) -> None:
+        block = self._step_block("Upload the audition takes")
+        for line in (
+            "if: always() && !inputs.dry_run && inputs.design_speaker != '' && steps.design.outcome != 'skipped'",
+            "uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+            "name: town-voice-auditions-${{ inputs.design_speaker }}",
+            "path: town-voice-auditions/",
+            "retention-days: 14",
+            "if-no-files-found: error",
+        ):
+            with self.subTest(line=line):
+                self.assertIn(line + "\n", block)
+        self.assertEqual(self._text().count("upload-artifact"), 1)
 
 
 if __name__ == "__main__":
