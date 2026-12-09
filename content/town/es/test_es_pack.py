@@ -503,8 +503,8 @@ class SpanishTownPackTest(unittest.TestCase):
       earliest_idx,
       {
         "family_house": 0,
-        "town_park": 1,
-        "grocery_store": 3,
+        "town_park": 0,
+        "grocery_store": 0,
         "bus_stop": 4,
         "town_square": 5,
         "town_beach": 6,
@@ -1147,7 +1147,10 @@ class SpanishTownPackTest(unittest.TestCase):
         item = self.items_by_id[ta["itemId"]]
         if "stage:a1_1" in item.get("tags", []):
           wanted.add(item["id"])
-    self.assertEqual(wanted, {f"item_{c}" for c in DAY1_MAMA_CONCEPTS})
+    wanted_countable = {f"item_{c}" for c in DAY1_MAMA_CONCEPTS}
+    # item_water and item_juice are measurable drinks promoted to stage:a1_1 for the V3 Porch loop;
+    # their dedicated v1..v4 intro/ask/cheer rules are verified in test_batch1_porch_and_mama_toddler_pools.
+    self.assertEqual(wanted, wanted_countable | {"item_water", "item_juice"})
     self.assertNotIn("item_grandparent", wanted)
     covered: set[str] = set()
     for c in (*DAY1_MAMA_CONCEPTS, "grandparent"):
@@ -1174,7 +1177,7 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertEqual(clip["metadata"]["tok"], 27 + words, clip_id)
         if c in DAY1_MAMA_CONCEPTS:
           covered.add(item["id"])
-    self.assertEqual(covered, wanted)
+    self.assertEqual(covered, wanted_countable)
     own = {r["id"] for r in self.rules if r["id"].startswith(("rule_a1_mama_intro_", "rule_a1_mama_listen_")) and r["criteria"].get("itemId")}
     self.assertGreaterEqual(len(own), 24)
     intro_listen_clips = {cid for cid, c in clips.items() if c["metadata"].get("cat") in ("a1_intro", "a1_listen")}
@@ -2600,14 +2603,20 @@ class SpanishTownPackTest(unittest.TestCase):
     v3_clips = [(cid, c) for cid, c in clips.items() if cid.startswith("a1_house_v3_")]
 
     self.assertEqual(len(w1_entries), 2344)
-    self.assertEqual(len(recorded), 2157)
-    self.assertEqual(len(unrecorded), 187)
+    self.assertEqual(len(recorded), 2344)
+    self.assertEqual(len(unrecorded), 0)
     self.assertEqual(len(v3_clips), 187)
-    self.assertEqual(self.audio["ttsCallsExecuted"], 2157)
-    self.assertEqual(self.audio["costEstimate"]["amountSpentUsd"], 0.7441415)
-    self.assertEqual(self.audio["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"], 0.7441415)
+    self.assertEqual(self.audio["ttsCallsExecuted"], 2344)
+    self.assertEqual(self.audio["costEstimate"]["amountSpentUsd"], 0.8641795)
+    self.assertEqual(self.audio["costEstimate"]["waves"]["wave1_a1"]["amountSpentUsd"], 0.8641795)
     self.assertLessEqual(self.audio["costEstimate"]["waves"]["wave1_a1"]["allInWithAuditionsAndBufferUsd2026"], 0.95)
 
+    expected_v3_voices = {
+      "mama": "voice_thlgpp3y3u7y",
+      "abuela": "voice_470806xpb2y3",
+      "papa": "Algieba",
+      "hermana": "Leda",
+    }
     speaker_counts: dict[str, int] = {}
     elder_rx = re.compile(r"(?:70-year-old|elder\s+grandmother)", re.I)
     contrast_rx = re.compile(r"(?:deeper|lower-pitched|weathered|raspy\s+elder\s+alto)", re.I)
@@ -2616,12 +2625,21 @@ class SpanishTownPackTest(unittest.TestCase):
 
     syllable_clips = 0
     for cid, clip in v3_clips:
-      self.assertNotIn("recordedVoice", clip, f"{cid} must stay unrecorded pending Wave 1")
       self.assertEqual(clip["metadata"].get("wave"), 1, cid)
       self.assertEqual(clip["metadata"].get("cat"), "a1_house_v3", cid)
       self.assertEqual(clip["path"], f"audio/es-PR/{cid}.mp3", cid)
       sp = clip["speakerId"]
-      self.assertIn(sp, {"mama", "abuela", "papa", "hermana"}, cid)
+      self.assertIn(sp, expected_v3_voices, cid)
+      self.assertEqual(
+        clip.get("recordedVoice"),
+        expected_v3_voices[sp],
+        f"{cid} recordedVoice mismatch for {sp}: {clip.get('recordedVoice')!r}",
+      )
+      mp3_path = PACK_DIR / clip["path"]
+      self.assertTrue(
+        mp3_path.is_file() and mp3_path.stat().st_size > 0,
+        f"{cid} missing non-empty mp3 at {mp3_path}",
+      )
       self.assertEqual(clip["voiceId"], f"{sp}__es-PR", cid)
       speaker_counts[sp] = speaker_counts.get(sp, 0) + 1
 
@@ -2719,6 +2737,131 @@ class SpanishTownPackTest(unittest.TestCase):
       {r["id"][:-4] for r in boy_rules},
       {r["id"][:-5] for r in girl_rules},
     )
+
+  def test_v3_house_loop_pack_polish(self) -> None:
+    for iid in ("item_water", "item_juice"):
+      tags = self.items_by_id[iid].get("tags", [])
+      self.assertIn("stage:a1_1", tags, iid)
+      self.assertNotIn("stage:a1_4", tags, iid)
+
+    v3_porch_words = (
+      "phrase_hello",
+      "verb_knock",
+      "item_door",
+      "item_window",
+      "item_grandmother",
+      "phrase_how_are_you",
+      "adv_well",
+      "verb_open",
+      "item_water",
+      "item_drinking_glass",
+      "phrase_youre_welcome",
+      "item_juice",
+      "verb_want_1sg",
+      "adj_big",
+      "adj_small",
+      "verb_drink_take",
+      "phrase_please",
+      "phrase_thank_you",
+      "verb_close",
+      "phrase_goodbye",
+      "item_house",
+      "adv_yes",
+      "adv_no",
+      "item_chair",
+      "verb_sit_down",
+    )
+    self.assertEqual(len(v3_porch_words), 25)
+    for wid in v3_porch_words:
+      self.assertIn("stage:a1_1", self.items_by_id[wid].get("tags", []), wid)
+
+    npcs_by_id = {n["id"]: n for n in self.npcs}
+    self.assertEqual(npcs_by_id["mama"]["name"], "Mami (Elena)")
+    self.assertEqual(npcs_by_id["mama"]["voiceId"], "mama__es-PR")
+    self.assertEqual(npcs_by_id["papa"]["name"], "Papi (Carlos)")
+    self.assertEqual(npcs_by_id["papa"]["voiceId"], "papa__es-PR")
+
+    front = self.rooms["family_house_front"]
+    front_spots = front["spots"]
+    front_poly = front["walkablePolygon"]
+    self.assertEqual(front_spots["spawn"], {"x": 108, "y": 332})
+    self.assertEqual(front_spots["mama_spot"], {"x": 68, "y": 326})
+    self.assertEqual(front_spots["balcony_chair"], {"x": 54, "y": 250})
+
+    abuela_spots = ("abuela_window_a1", "abuela_door_a2", "abuela_planter_a3")
+    mama_right_spots = ("mama_steps_m0", "mama_door_m1", "mama_table_m2")
+    all_v3_spots = (*abuela_spots, *mama_right_spots, "mama_window_mw")
+    for k in all_v3_spots:
+      self.assertIn(k, front_spots, f"missing family_house_front spot {k}")
+    for k, pt in front_spots.items():
+      self.assertTrue(
+        _point_in_polygon(pt["x"], pt["y"], front_poly),
+        f"family_house_front.spots.{k} ({pt['x']}, {pt['y']}) outside walkablePolygon",
+      )
+    for k in abuela_spots:
+      self.assertLess(front_spots[k]["x"], 88, f"{k} must be left of door (x < 88)")
+    for k in mama_right_spots:
+      self.assertGreater(front_spots[k]["x"], 128, f"{k} must be right of door (x > 128)")
+
+    for k in all_v3_spots:
+      pt = front_spots[k]
+      for ta in front["touchAreas"]:
+        inside_ta = (
+          ta["x"] <= pt["x"] <= ta["x"] + ta["w"]
+          and ta["y"] <= pt["y"] <= ta["y"] + ta["h"]
+        )
+        self.assertFalse(
+          inside_ta,
+          f"family_house_front spot {k} ({pt['x']}, {pt['y']}) overlaps touchArea {ta['id']}",
+        )
+
+    def to_world(pt: dict) -> tuple[float, float]:
+      min_lx, max_lx = 20.0, 196.0
+      min_ly, max_ly = 196.0, 372.0
+      min_wx, max_wx = -3.0, 3.0
+      min_wy, max_wy = -2.6, 2.6
+      wx = min_wx + (pt["x"] - min_lx) / (max_lx - min_lx) * (max_wx - min_wx)
+      wy = min_wy + (pt["y"] - min_ly) / (max_ly - min_ly) * (max_wy - min_wy)
+      return wx, wy
+
+    # mama_window_mw is used exclusively while shutters hide Abuela (per V3 Section 3),
+    # which is why simultaneous Abuela-vs-Mami >= 2.2m checks compare abuela_spots against mama_right_spots.
+    for ak in abuela_spots:
+      ax, ay = to_world(front_spots[ak])
+      for mk in mama_right_spots:
+        mx, my = to_world(front_spots[mk])
+        dist = math.hypot(ax - mx, ay - my)
+        self.assertGreaterEqual(dist, 2.2, f"{ak} vs {mk} too close: {dist:.3f}m < 2.2m")
+
+    living = self.rooms["family_house_living"]
+    living_spots = living["spots"]
+    living_poly = living["walkablePolygon"]
+    papa_pt = living_spots["papa"]
+    self.assertEqual(papa_pt, {"x": 144, "y": 268})
+    self.assertLessEqual(papa_pt["x"], 158)
+    self.assertTrue(
+      _point_in_polygon(papa_pt["x"], papa_pt["y"], living_poly),
+      f"family_house_living.spots.papa {papa_pt} outside walkablePolygon",
+    )
+    for ta in living["touchAreas"]:
+      inside_ta = (
+        ta["x"] <= papa_pt["x"] <= ta["x"] + ta["w"]
+        and ta["y"] <= papa_pt["y"] <= ta["y"] + ta["h"]
+      )
+      self.assertFalse(
+        inside_ta,
+        f"family_house_living spot papa ({papa_pt['x']}, {papa_pt['y']}) overlaps touchArea {ta['id']}",
+      )
+    for d in living["doorways"]:
+      inside_door = (
+        d["x"] <= papa_pt["x"] <= d["x"] + d["w"]
+        and d["y"] <= papa_pt["y"] <= d["y"] + d["h"]
+      )
+      self.assertFalse(inside_door, f"papa spot inside doorway {d['id']}")
+    for other_key in ("spawn", "mama_spot"):
+      other = living_spots[other_key]
+      px_dist = math.hypot(papa_pt["x"] - other["x"], papa_pt["y"] - other["y"])
+      self.assertGreaterEqual(px_dist, 28.0, f"papa too close to {other_key}: {px_dist:.2f}px")
 
   def test_sign_town_map(self) -> None:
     self.assertEqual(self.signs.get("sign_town_map"), "El pueblo")
