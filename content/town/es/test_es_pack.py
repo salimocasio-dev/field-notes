@@ -2682,7 +2682,7 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(crit.get("level"), "a1", rid)
       self.assertEqual(crit.get("building"), "family_house", rid)
       self.assertEqual(crit.get("quest"), "house_v3", rid)
-      self.assertNotIn("room", crit, rid)
+      self.assertEqual(crit.get("room"), "family_house_v3", rid)
       beat = crit.get("beat", "")
       self.assertRegex(beat, r"^q(?:0\d|1[0-5])_", rid)
       quests_covered.add(beat[:3])

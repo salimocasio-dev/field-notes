@@ -1441,9 +1441,7 @@ Future<void> main() async {
     );
     final clipText = clip.text ?? '';
     _assert(
-      clipText.isNotEmpty &&
-          !clipText.contains('{') &&
-          !clipText.contains('}'),
+      clipText.isNotEmpty && !clipText.contains('{') && !clipText.contains('}'),
       '$cid invalid or unexpanded text in ${clip.text}',
     );
     final style = clip.style ?? '';
@@ -1487,7 +1485,7 @@ Future<void> main() async {
       r.criteria['event'] == 'quest' &&
           r.criteria['level'] == 'a1' &&
           r.criteria['building'] == 'family_house' &&
-          !r.criteria.containsKey('room'),
+          r.criteria['room'] == 'family_house_v3',
       '${r.id} criteria mismatch',
     );
     final sp = r.criteria['speaker'] as String?;
