@@ -93,12 +93,10 @@ class RoomScreenView extends StatelessWidget {
           final maxH = constraints.maxHeight.isFinite
               ? constraints.maxHeight
               : 844.0;
-          final availW = maxW;
-          final availH = maxH;
 
           renderer.ensureFrameForStage(
-            availW: availW,
-            availH: availH,
+            availW: maxW,
+            availH: maxH,
             dpr: dpr,
             bundle: bundle,
           );
@@ -115,7 +113,7 @@ class RoomScreenView extends StatelessWidget {
           final displayW = renderer.frame.w * stageScale;
           final displayH = renderer.frame.h * stageScale;
           final topHudClearPicY = pad.top > 0
-              ? (pad.top + 8 + topHudHeight + 4 + (displayH - availH) * 0.5) /
+              ? (pad.top + 8 + topHudHeight + 4 + (displayH - maxH) * 0.5) /
                     stageScale
               : 0.0;
 
@@ -209,7 +207,7 @@ class RoomScreenView extends StatelessWidget {
             cam: renderer.cam,
             frame: renderer.frame,
             corner: camera.corner,
-            availH: availH,
+            availH: maxH,
             displayH: displayH,
             maxH: maxH,
             padBottom: pad.bottom,
@@ -229,7 +227,7 @@ class RoomScreenView extends StatelessWidget {
             captionMounted: titles.captionMounted,
           );
 
-          final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
+          final maxPanX = math.max(0.0, (displayW - maxW) * 0.5);
           final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
 
           double panXFor(double maxPanX) => computeRoomPanX(
@@ -255,8 +253,8 @@ class RoomScreenView extends StatelessWidget {
               topNeed: renderer.displayedTopNeed,
             ),
             geometry: RoomStageGeometry(
-              availW: availW,
-              availH: availH,
+              availW: maxW,
+              availH: maxH,
               displayW: displayW,
               displayH: displayH,
               padTop: pad.top,
@@ -266,19 +264,19 @@ class RoomScreenView extends StatelessWidget {
             panXFor: panXFor,
           );
 
-          final cues = RoomHudCues(
-            hasArrivalPlan: session.activeArrivalPlan != null,
-            showDueCue: showDueCue,
-            showGrowUpCue: showGrowUpCue,
-          );
+          void track(VoidCallback fn) {
+            host.recordPlayActivity();
+            fn();
+          }
 
           return RoomKeyboard(
-            onReplay: parts.homeActions.handleRepeat,
-            onOpenMap: onOpenMap,
+            onReplay: () => track(parts.homeActions.handleRepeat),
+            onOpenMap: onOpenMap == null ? null : () => track(onOpenMap!),
             onTurn: bundle.is3dRoom && bundle.supportsCornerTurn
-                ? (step) => parts.corner.cycleRoomCorner(step: step)
+                ? (step) =>
+                      track(() => parts.corner.cycleRoomCorner(step: step))
                 : null,
-            onEscape: () {
+            onEscape: () => track(() {
               if (parts.wordMeaning.selectedWordMeaning != null) {
                 closeWordBubble();
               } else if (parts.tray.openSurfaceId != null) {
@@ -286,13 +284,13 @@ class RoomScreenView extends StatelessWidget {
               } else if (session.itemsDrawerOpen) {
                 parts.homeActions.closeItemsDrawer();
               }
-            },
+            }),
             child: Stack(
               fit: StackFit.expand,
               children: [
                 RoomStagePan(
-                  availW: availW,
-                  availH: availH,
+                  availW: maxW,
+                  availH: maxH,
                   displayW: displayW,
                   displayH: displayH,
                   repaint: renderer.repaint,
@@ -358,7 +356,11 @@ class RoomScreenView extends StatelessWidget {
                             onPressed: parts.bridge.handleOpenQuestSheet,
                           ),
                   ),
-                  cues: cues,
+                  cues: RoomHudCues(
+                    hasArrivalPlan: session.activeArrivalPlan != null,
+                    showDueCue: showDueCue,
+                    showGrowUpCue: showGrowUpCue,
+                  ),
                   text: RoomHudText(
                     pack: pack,
                     dir: dir,
@@ -467,8 +469,8 @@ class RoomScreenView extends StatelessWidget {
                     corner: camera.corner,
                     block: snapshot.timeBlock,
                     cam: renderer.cam,
-                    availW: availW,
-                    availH: availH,
+                    availW: maxW,
+                    availH: maxH,
                     displayW: displayW,
                     displayH: displayH,
                     panX: panXFor(maxPanX),

@@ -10,6 +10,7 @@ import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_map_art.dart';
+import 'package:feature_town/src/town_play_time.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -79,6 +80,8 @@ class TownMapScreenState extends State<TownMapScreen>
 
   final _MapFrameNotifier _repaint = _MapFrameNotifier();
   late final Ticker _ticker;
+  late final TownPlayTimeTracker _playTime;
+  bool _tickerEnabled = true;
   late final AnimationController _travelController;
   late TownRoomVisualCache _roomCache;
   StreamSubscription<TownSnapshot>? _snapshotSub;
@@ -129,9 +132,19 @@ class TownMapScreenState extends State<TownMapScreen>
   /// Visual cache shared between the Town Map and [TownRoomScreen].
   TownRoomVisualCache get roomCache => _roomCache;
 
+  void _syncPlayTimeVisibility() {
+    _playTime.setScreenVisible(
+      _snapshot != null && widget.services.townPack != null && _tickerEnabled,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    _playTime = TownPlayTimeTracker(
+      progress: widget.services.progress,
+      clock: widget.services.clock,
+    );
     _roomCache = widget.roomCache ?? TownRoomVisualCache();
     _worldSprites = widget.worldSprites ?? TownWorldSpritePack.loadedOrNull;
     if (_worldSprites == null) {
@@ -168,14 +181,26 @@ class TownMapScreenState extends State<TownMapScreen>
     _refreshEffectiveMapState();
     _rebuildEngineForFrame();
     _renderCurrentFrame(notifyPaint: false, deferFrameCallback: true);
+    _syncPlayTimeVisibility();
     if (!widget.services.reduceMotion) {
       _ticker.start();
     }
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncPlayTimeVisibility();
+  }
+
+  @override
   void didUpdateWidget(TownMapScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _playTime.updateServices(
+      progress: widget.services.progress,
+      clock: widget.services.clock,
+    );
     if (!identical(oldWidget.roomCache, widget.roomCache) &&
         widget.roomCache != null) {
       _roomCache = widget.roomCache!;
@@ -216,12 +241,14 @@ class TownMapScreenState extends State<TownMapScreen>
         if (!_ticker.isActive) _ticker.start();
       }
     }
+    _syncPlayTimeVisibility();
   }
 
   @override
   void dispose() {
     _snapshotSub?.cancel();
     _progressSub?.cancel();
+    _playTime.dispose();
     _travelController
       ..removeListener(_onTravelTick)
       ..removeStatusListener(_onTravelStatus)
@@ -263,6 +290,7 @@ class TownMapScreenState extends State<TownMapScreen>
       _refreshEffectiveMapState();
       _renderCurrentFrame(notifyPaint: true);
     });
+    _syncPlayTimeVisibility();
   }
 
   void _refreshEffectiveMapState() {
@@ -515,6 +543,7 @@ class TownMapScreenState extends State<TownMapScreen>
     if (snapshot == null || pack == null) return;
     final building = pack.layout.buildingById(buildingId);
     if (building == null) return;
+    _playTime.recordActivity();
 
     if (!_isBuildingOpen(building, snapshot)) {
       setState(() {
@@ -629,169 +658,175 @@ class TownMapScreenState extends State<TownMapScreen>
     return ColoredBox(
       key: TownMapKeys.screenKey,
       color: NocheColors.ground,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final maxW = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
-              : 390.0;
-          final maxH = constraints.maxHeight.isFinite
-              ? constraints.maxHeight
-              : 844.0;
-          final isPortrait = maxH >= maxW;
-          final stageScale = isPortrait
-              ? math.max(maxW / _frame.w, maxH / _frame.h)
-              : math.min(maxW / _frame.w, maxH / _frame.h);
-          final stageW = _frame.w * stageScale;
-          final stageH = _frame.h * stageScale;
-          final stageOffsetX = (maxW - stageW) * 0.5;
-          final stageOffsetY = (maxH - stageH) * 0.5;
-          final maxPanX = math.max(0.0, (stageW - maxW) * 0.5);
-          final panX = _panX.clamp(-maxPanX, maxPanX);
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _playTime.recordActivity(),
+        onPointerMove: (_) => _playTime.recordActivity(),
+        onPointerUp: (_) => _playTime.recordActivity(),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxW = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : 390.0;
+            final maxH = constraints.maxHeight.isFinite
+                ? constraints.maxHeight
+                : 844.0;
+            final isPortrait = maxH >= maxW;
+            final stageScale = isPortrait
+                ? math.max(maxW / _frame.w, maxH / _frame.h)
+                : math.min(maxW / _frame.w, maxH / _frame.h);
+            final stageW = _frame.w * stageScale;
+            final stageH = _frame.h * stageScale;
+            final stageOffsetX = (maxW - stageW) * 0.5;
+            final stageOffsetY = (maxH - stageH) * 0.5;
+            final maxPanX = math.max(0.0, (stageW - maxW) * 0.5);
+            final panX = _panX.clamp(-maxPanX, maxPanX);
 
-          final stageWidget = _buildMapStage(
-            snapshot: snapshot,
-            pack: pack,
-            stageW: stageW,
-            stageH: stageH,
-            stageScale: stageScale,
-            stageOffsetX: stageOffsetX,
-            stageOffsetY: stageOffsetY,
-            panX: panX,
-            viewW: maxW,
-            viewH: maxH,
-            pad: pad,
-            locale: locale,
-            dir: dir,
-          );
+            final stageWidget = _buildMapStage(
+              snapshot: snapshot,
+              pack: pack,
+              stageW: stageW,
+              stageH: stageH,
+              stageScale: stageScale,
+              stageOffsetX: stageOffsetX,
+              stageOffsetY: stageOffsetY,
+              panX: panX,
+              viewW: maxW,
+              viewH: maxH,
+              pad: pad,
+              locale: locale,
+              dir: dir,
+            );
 
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onHorizontalDragUpdate: maxPanX > 0.5
-                      ? (details) {
-                          setState(() {
-                            _panX = (panX + details.delta.dx).clamp(
-                              -maxPanX,
-                              maxPanX,
-                            );
-                          });
-                        }
-                      : null,
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        PositionedDirectional(
-                          start: stageOffsetX + panX,
-                          top: stageOffsetY,
-                          width: stageW,
-                          height: stageH,
-                          child: stageWidget,
-                        ),
-                      ],
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onHorizontalDragUpdate: maxPanX > 0.5
+                        ? (details) {
+                            setState(() {
+                              _panX = (panX + details.delta.dx).clamp(
+                                -maxPanX,
+                                maxPanX,
+                              );
+                            });
+                          }
+                        : null,
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Stack(
+                        clipBehavior: Clip.hardEdge,
+                        children: [
+                          PositionedDirectional(
+                            start: stageOffsetX + panX,
+                            top: stageOffsetY,
+                            width: stageW,
+                            height: stageH,
+                            child: stageWidget,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              PositionedDirectional(
-                top: pad.top + 8,
-                start: 12,
-                end: 12,
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: _buildTopBar(snapshot),
-                  ),
-                ),
-              ),
-              if (_mapHint != null || _isTravelling)
                 PositionedDirectional(
-                  bottom: pad.bottom + 12,
+                  top: pad.top + 8,
                   start: 12,
                   end: 12,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_mapHint != null)
-                        Container(
-                          key: TownMapKeys.lockedHintKey,
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: NocheColors.panel.withValues(alpha: 0.92),
-                            borderRadius: BorderRadius.circular(
-                              NocheSize.tileRadius,
-                            ),
-                            border: Border.all(
-                              color: NocheColors.line,
-                              width: 1,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              NocheIcon(
-                                NocheIcons.lock,
-                                size: 16,
-                                color: NocheColors.label,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _mapHint!,
-                                  style: NocheType.bodySmall.copyWith(
-                                    color: NocheColors.text,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (_mapHint != null && _isTravelling)
-                        const SizedBox(height: 8),
-                      if (_isTravelling)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Container(
-                            key: TownMapKeys.travelBannerKey,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: _buildTopBar(snapshot),
+                    ),
+                  ),
+                ),
+                if (_mapHint != null || _isTravelling)
+                  PositionedDirectional(
+                    bottom: pad.bottom + 12,
+                    start: 12,
+                    end: 12,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_mapHint != null)
+                          Container(
+                            key: TownMapKeys.lockedHintKey,
                             padding: const EdgeInsetsDirectional.symmetric(
                               horizontal: 14,
-                              vertical: 8,
+                              vertical: 10,
                             ),
                             decoration: BoxDecoration(
-                              color: NocheColors.listeningSoft.withValues(
-                                alpha: 0.94,
-                              ),
+                              color: NocheColors.panel.withValues(alpha: 0.92),
                               borderRadius: BorderRadius.circular(
-                                NocheSize.chipRadius,
+                                NocheSize.tileRadius,
                               ),
                               border: Border.all(
-                                color: NocheColors.listening,
+                                color: NocheColors.line,
                                 width: 1,
                               ),
                             ),
-                            child: Text(
-                              TownWording.travellingMessage,
-                              style: NocheType.button.copyWith(
-                                color: NocheColors.text,
+                            child: Row(
+                              children: [
+                                NocheIcon(
+                                  NocheIcons.lock,
+                                  size: 16,
+                                  color: NocheColors.label,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _mapHint!,
+                                    style: NocheType.bodySmall.copyWith(
+                                      color: NocheColors.text,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (_mapHint != null && _isTravelling)
+                          const SizedBox(height: 8),
+                        if (_isTravelling)
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Container(
+                              key: TownMapKeys.travelBannerKey,
+                              padding: const EdgeInsetsDirectional.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: NocheColors.listeningSoft.withValues(
+                                  alpha: 0.94,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  NocheSize.chipRadius,
+                                ),
+                                border: Border.all(
+                                  color: NocheColors.listening,
+                                  width: 1,
+                                ),
+                              ),
+                              child: Text(
+                                TownWording.travellingMessage,
+                                style: NocheType.button.copyWith(
+                                  color: NocheColors.text,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }

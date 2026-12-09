@@ -15,6 +15,7 @@ import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
+import 'package:feature_town/src/town_play_time.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/wording.dart';
@@ -78,10 +79,20 @@ class TownRoomScreen extends StatefulWidget {
 class TownRoomScreenState extends State<TownRoomScreen>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
+  late final TownPlayTimeTracker _playTime;
+  bool _tickerEnabled = true;
   late final RoomScreenParts _parts = _createParts();
 
   /// What the screen is made of. For the probe in `room_screen_probe.dart`.
   RoomScreenParts get parts => _parts;
+
+  void _syncPlayTimeVisibility() {
+    final playable =
+        _parts.visit.snapshot != null &&
+        widget.services.townPack != null &&
+        _parts.loader.bundle != null;
+    _playTime.setScreenVisible(playable && _tickerEnabled);
+  }
 
   RoomScreenParts _createParts() {
     final host = RoomScreenHostAdapter(
@@ -93,6 +104,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       onOpenMapOf: () => widget.onOpenMap,
       onOpenClosetOf: () => widget.onOpenCloset,
       openQuestSheet: _showQuestSheet,
+      onRecordPlayActivity: () => _playTime.recordActivity(),
+      onFlushPlayTime: () => _playTime.flush(),
+      onSyncPlayTimeVisibility: _syncPlayTimeVisibility,
     );
     final parts = RoomScreenParts(
       host: host,
@@ -105,6 +119,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
   }
 
   Future<void> _showQuestSheet(RoomScriptHost roomHost, TownPack pack) {
+    _playTime.recordActivity();
     List<TownQuestCardItem> items() =>
         TownQuestCardItem.fromCards(roomHost.script.quests, pack);
     return showTownQuestSheet(
@@ -113,11 +128,20 @@ class TownRoomScreenState extends State<TownRoomScreen>
       script: pack.language.script,
       dir: pack.language.uiTextDirection,
       locale: Locale(pack.language.code),
-      onTapWord: _parts.wordMeaning.handleTapSubtitleWord,
+      onTapWord: (word, {String? fullSubtitle, int? wordIndex}) {
+        _playTime.recordActivity();
+        _parts.wordMeaning.handleTapSubtitleWord(
+          word,
+          fullSubtitle: fullSubtitle,
+          wordIndex: wordIndex,
+        );
+      },
       itemIcons: _parts.loader.bundle?.itemSprites,
       itemLabel: (id) => pack.items[id]?.lemma ?? id,
-      onTapPicture: (id) =>
-          _parts.bridge.actInRoom((h) => h.pointAt(id), sparkle: true),
+      onTapPicture: (id) {
+        _playTime.recordActivity();
+        _parts.bridge.actInRoom((h) => h.pointAt(id), sparkle: true);
+      },
       selectedWordMeaningListenable:
           _parts.wordMeaning.selectedWordMeaningNotifier,
       itemsListenable: roomHost,
@@ -128,6 +152,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
   @override
   void initState() {
     super.initState();
+    _playTime = TownPlayTimeTracker(
+      progress: widget.services.progress,
+      clock: widget.services.clock,
+    );
     final p = _parts;
     p.voice.audio = p.voice.createAudioChannel();
     p.loader.loadPacks(
@@ -151,6 +179,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     }
     p.session.quietMode = p.visit.snapshot?.quietMode ?? false;
     p.visit.syncRoomAndRender(notifyPaint: false, deferFrameCallback: true);
+    _syncPlayTimeVisibility();
     p.visit.applyArrivalPlan(
       widget.initialArrivalPlan,
       widget.onArrivalPlanHandled,
@@ -163,8 +192,19 @@ class TownRoomScreenState extends State<TownRoomScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncPlayTimeVisibility();
+  }
+
+  @override
   void didUpdateWidget(TownRoomScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _playTime.updateServices(
+      progress: widget.services.progress,
+      clock: widget.services.clock,
+    );
     final p = _parts;
     if (!identical(oldWidget.services.clips, widget.services.clips) ||
         !identical(oldWidget.services.phoneVoice, widget.services.phoneVoice)) {
@@ -264,11 +304,13 @@ class TownRoomScreenState extends State<TownRoomScreen>
         if (!_ticker.isActive) _ticker.start();
       }
     }
+    _syncPlayTimeVisibility();
   }
 
   @override
   void dispose() {
     _parts.dispose(disposeTicker: _ticker.dispose);
+    _playTime.dispose();
     super.dispose();
   }
 
@@ -292,16 +334,22 @@ class TownRoomScreenState extends State<TownRoomScreen>
       );
     }
 
-    return RoomScreenView(
-      parts: _parts,
-      services: widget.services,
-      snapshot: snapshot,
-      pack: pack,
-      bundle: bundle,
-      onOpenMap: widget.onOpenMap,
-      onOpenCloset: widget.onOpenCloset,
-      onRequestGrowUp: widget.onRequestGrowUp,
-      closetActionOuterKey: TownEntryScreen.closetButtonKey,
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _playTime.recordActivity(),
+      onPointerMove: (_) => _playTime.recordActivity(),
+      onPointerUp: (_) => _playTime.recordActivity(),
+      child: RoomScreenView(
+        parts: _parts,
+        services: widget.services,
+        snapshot: snapshot,
+        pack: pack,
+        bundle: bundle,
+        onOpenMap: widget.onOpenMap,
+        onOpenCloset: widget.onOpenCloset,
+        onRequestGrowUp: widget.onRequestGrowUp,
+        closetActionOuterKey: TownEntryScreen.closetButtonKey,
+      ),
     );
   }
 }

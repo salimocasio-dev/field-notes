@@ -139,4 +139,13 @@ abstract interface class RoomScreenHost {
 
   /// Called when spoken audio or companion movement finishes so idle timers arm.
   void notifyActivitySettled();
+
+  /// Records learner play activity for the screen's learning-minutes tracker.
+  void recordPlayActivity();
+
+  /// Flushes any accrued active Town learning minutes immediately.
+  void flushPlayTime();
+
+  /// Re-evaluates whether the room screen is playable and visible for play-time tracking.
+  void syncPlayTimeVisibility();
 }

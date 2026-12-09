@@ -321,6 +321,7 @@ final class RoomVisitSync {
     bool deferFrameCallback = false,
     bool keepScene = false,
   }) {
+    final prevRoomId = loader.currentRoomId;
     final snapshot = this.snapshot;
     final pack = host.services.townPack;
     final layout = resolveRoomLayout(snapshot, pack);
@@ -332,7 +333,12 @@ final class RoomVisitSync {
       voice.lastPreloadedAudioKey = null;
       unlockedStages = const <String>{};
       lockedTouchAreaIds = const <String>{};
+      host.syncPlayTimeVisibility();
       return;
+    }
+    final nextRoomId = layout.id;
+    if (prevRoomId != null && nextRoomId != prevRoomId) {
+      host.flushPlayTime();
     }
 
     final nextScript = RoomScripts.forRoom(
@@ -396,5 +402,6 @@ final class RoomVisitSync {
       notifyPaint: notifyPaint,
       deferFrameCallback: deferFrameCallback,
     );
+    host.syncPlayTimeVisibility();
   }
 }
