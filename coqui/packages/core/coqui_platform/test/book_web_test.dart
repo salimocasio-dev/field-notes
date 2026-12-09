@@ -6,6 +6,8 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_platform/coqui_platform.dart';
+import 'package:coqui_platform/src/web/web_backup_file_saver.dart';
 import 'package:coqui_platform/src/web/web_book_file_store.dart';
 import 'package:coqui_platform/src/web/web_import_file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -166,6 +168,54 @@ void main() {
       _chooseFile(_input()!, Uint8List(1), 'a.txt');
       await expectLater(f, throwsStateError);
       expect(_input(), isNull);
+    });
+  });
+
+  group('listing and backup (browser)', () {
+    test('localStorage progress keys list coqui. keys only', () async {
+      final storage = await openStorage();
+      const mine = 'coqui.listtest.key';
+      const foreign = 'other.listtest';
+      web.window.localStorage.setItem(foreign, '1');
+      try {
+        await storage.space('listtest').write('key', '1');
+        final keys = storage.progress.keys();
+        expect(keys, contains(mine));
+        expect(keys, isNot(contains(foreign)));
+        expect(storage.space('listtest').keys(), ['key']);
+        await storage.space('listtest').delete('key');
+        expect(storage.progress.keys(), isNot(contains(mine)));
+      } finally {
+        web.window.localStorage.removeItem(mine);
+        web.window.localStorage.removeItem(foreign);
+      }
+    });
+
+    test('WebBookFileStore lists ids after write and delete', () async {
+      final store = WebBookFileStore(databaseName: _dbName());
+      expect(await store.bookIds(), isEmpty);
+      await store.writeBook('a', 'x');
+      await store.writeBook('canción 📚', 'y');
+      expect(await store.bookIds(), unorderedEquals(['a', 'canción 📚']));
+      await store.deleteBook('a');
+      expect(await store.bookIds(), ['canción 📚']);
+    });
+
+    test('WebBackupFileSaver offers a download of the exact text', () async {
+      const text = '{"n":"Niño ñ á 📚"}';
+      String? name;
+      String? href;
+      final saver = WebBackupFileSaver(
+        debugOnDownload: (a) {
+          name = a.download;
+          href = a.href;
+        },
+      );
+      expect(await saver.save('coqui.json', text), 'your downloads');
+      expect(name, 'coqui.json');
+      final response = await web.window.fetch(href!.toJS).toDart;
+      expect((await response.text().toDart).toDart, text);
+      await expectLater(saver.save('a/b', text), throwsArgumentError);
     });
   });
 }

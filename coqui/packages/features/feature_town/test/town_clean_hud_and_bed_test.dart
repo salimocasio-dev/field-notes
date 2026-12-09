@@ -205,7 +205,7 @@ void main() {
         final now = mamaServices.clock.nowMs();
         progress.put(
           WordRecord(
-            w: frontItem.id,
+            w: frontItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -225,8 +225,8 @@ void main() {
 
         expect(find.byKey(TownRoomKeys.mapButtonKey), findsOneWidget);
         final mapSize = tester.getSize(find.byKey(TownRoomKeys.mapButtonKey));
-        expect(mapSize.width, 44);
-        expect(mapSize.height, 44);
+        expect(mapSize.width, 48);
+        expect(mapSize.height, 48);
         expect(find.text(TownWording.townMapButton), findsNothing);
         expect(
           find.bySemanticsLabel(TownWording.townMapButton),
@@ -313,10 +313,12 @@ void main() {
         // Unlock colmado_interior's stage by marking earlier A1 items met, then mark item due.
         final now = services.clock.nowMs();
         for (final other in esPack.items.values) {
-          if (other.level == CefrLevel.a1 && other.id != item.id) {
+          if (other.level == CefrLevel.a1 &&
+              other.progressKey.isNotEmpty &&
+              other.progressKey != item.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -325,7 +327,7 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: item.id,
+            w: item.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -445,11 +447,12 @@ void main() {
         // Make frontItem due, kitchenItem due (and stage-unlocked), leave lonely/bills with zero due targets.
         for (final other in esPack.items.values) {
           if (other.level == CefrLevel.a1 &&
-              other.id != kitchenItem.id &&
-              other.id != frontItem.id) {
+              other.progressKey.isNotEmpty &&
+              other.progressKey != kitchenItem.progressKey &&
+              other.progressKey != frontItem.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -458,14 +461,14 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: kitchenItem.id,
+            w: kitchenItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
         );
         progress.put(
           WordRecord(
-            w: frontItem.id,
+            w: frontItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -550,7 +553,12 @@ void main() {
             );
         final firstItem = esPack.items[firstTa.itemId!]!;
         // Mark firstItem already met so tapping it displays a 1-line free-tap echo.
-        progress.answer(firstItem.id, Skill.ear, ok: true, intro: true);
+        progress.answer(
+          firstItem.progressKey,
+          Skill.ear,
+          ok: true,
+          intro: true,
+        );
 
         await tester.pumpWidget(
           _phoneHarness(
@@ -586,16 +594,18 @@ void main() {
         final bubbleOrWarm = find.byKey(TownRoomKeys.companionWarmBannerKey);
         expect(bubbleOrWarm, findsOneWidget);
         final mamaName = esPack.npcs['mama']!.name;
-        expect(find.text('$mamaName:'), findsNothing);
-        // Compact A1 caption stays <= 2 rows at 360px (<= 60pt height).
-        expect(tester.getSize(bubbleOrWarm).height, lessThanOrEqualTo(62.0));
+        // The card names who speaks, whoever else is in the room.
+        expect(find.text(mamaName), findsOneWidget);
+        // The card is a name row and at most three lines of 44 px words.
+        expect(tester.getSize(bubbleOrWarm).height, lessThanOrEqualTo(190.0));
 
-        // Wait for caption auto-fade (~2.5s after clip playback + fade).
+        // A line that asks for nothing folds into its replay chip.
         await tester.pump();
-        await tester.pump(TownMotion.captionAutoFadeDelay);
+        await tester.pump(TownMotion.captionHold(8));
         await tester.pump(TownMotion.captionFade);
         await tester.pump(const Duration(milliseconds: 50));
         expect(bubbleOrWarm, findsNothing);
+        expect(find.byKey(TownRoomKeys.captionChipKey), findsOneWidget);
 
         // Tapping Mamá again advances/replays and brings caption back (listening prompt).
         await tester.tap(find.byKey(TownRoomKeys.npcKey('mama')));
@@ -604,7 +614,7 @@ void main() {
         // Quiet toggle stays absent during listening prompts too.
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Tapping a word in the caption opens wordMeaningChipKey (#434).
+        // Tapping a word in the caption opens the meaning bubble (#434).
         final activeText = tester
             .state<TownRoomScreenState>(find.byType(TownRoomScreen))
             .effectiveActivePrompt!
@@ -613,7 +623,7 @@ void main() {
         if (activeText.contains(targetLemma)) {
           await tester.tap(find.text(targetLemma).first);
           await tester.pump();
-          expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+          expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
         }
 
         // Verify speaking-turn quiet toggle sits beside mic during speaking prompt
@@ -643,7 +653,7 @@ void main() {
         await tester.pump();
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Verify 2-speaker room shows tiny inline speaker label on TownSubtitleBar.
+        // Verify a 2-speaker room.
         final colmadoNpcs = TownA1Layer.npcsForRoom(
           pack: esPack,
           snapshot: _a1Snapshot(
@@ -679,7 +689,8 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text('$mamaName:'), findsOneWidget);
+        // The inline "Name:" label is gone: the caption card has a name row.
+        expect(find.text('$mamaName:'), findsNothing);
       },
     );
   });
@@ -721,8 +732,10 @@ void main() {
         );
         final progress = FakeProgressStore();
         for (final item in esPack.items.values) {
-          if (item.level == CefrLevel.a1 && !item.tags.contains('stage:a1_9')) {
-            progress.answer(item.id, Skill.ear, ok: true, intro: true);
+          if (item.level == CefrLevel.a1 &&
+              !item.tags.contains('stage:a1_9') &&
+              item.progressKey.isNotEmpty) {
+            progress.answer(item.progressKey, Skill.ear, ok: true, intro: true);
           }
         }
         final services = makeRoomServices(
@@ -827,11 +840,12 @@ void main() {
 
       for (final item in esPack.items.values) {
         if (item.level == CefrLevel.a1 &&
-            item.id != kitchenItem.id &&
-            item.id != livingItem.id) {
+            item.progressKey.isNotEmpty &&
+            item.progressKey != kitchenItem.progressKey &&
+            item.progressKey != livingItem.progressKey) {
           progress.put(
             WordRecord(
-              w: item.id,
+              w: item.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -840,14 +854,14 @@ void main() {
       }
       progress.put(
         WordRecord(
-          w: kitchenItem.id,
+          w: kitchenItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
       );
       progress.put(
         WordRecord(
-          w: livingItem.id,
+          w: livingItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -895,7 +909,7 @@ void main() {
 
   group('PR Review Fixes: Quiet Mode, Need Guards, Fade Dismiss & BFS', () {
     testWidgets(
-      'Quiet toggle stays reachable in top HUD after A1 speaking toggle and on saved quietMode, and hides once turned off',
+      'Quiet toggle lives with the mic: the HUD never shows one, in or after quiet mode',
       (tester) async {
         _setPhoneView(tester);
         final progress = FakeProgressStore();
@@ -948,28 +962,24 @@ void main() {
         expect(find.byKey(TownRoomKeys.micButtonKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
 
-        // Toggle Quiet mode ON -> A1 speaking prompt clears, and quietToggleKey stays reachable in top HUD.
+        // Toggle Quiet mode ON -> A1 speaking prompt clears, and the HUD has no
+        // quiet toggle of its own: it lives with the mic.
         await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
         expect(engine.commands, contains(const SetQuietMode(true)));
         expect(roomState.effectiveActivePrompt, isNull);
         expect(roomState.isQuietMode, isTrue);
+        // No mic is shown now, so the quiet dock takes the toggle's place.
+        await tester.pump();
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
-        expect(
-          tester.getRect(find.byKey(TownRoomKeys.quietToggleKey)).top,
-          lessThan(140.0),
-        );
-        expect(
-          find.bySemanticsLabel(TownWording.quietModeOnSemantic),
-          findsOneWidget,
-        );
 
-        // Tapping the active HUD toggle turns Quiet mode OFF and immediately hides it.
-        await tapWidget(tester, find.byKey(TownRoomKeys.quietToggleKey));
+        // The screen's own toggle still turns Quiet mode OFF.
+        roomState.parts.speech.toggleQuietMode();
+        await tester.pump();
         expect(engine.commands, contains(const SetQuietMode(false)));
         expect(roomState.isQuietMode, isFalse);
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
 
-        // Reopening a room with saved quietMode: true shows quietToggleKey in the top HUD.
+        // Reopening a room with saved quietMode: true shows the quiet dock, not a top-HUD toggle.
         await tester.pumpWidget(
           _phoneHarness(
             screen: TownRoomScreen(
@@ -993,6 +1003,7 @@ void main() {
           ),
         );
         await tester.pump();
+        // The quiet dock stands where the toggle would be while quiet is on.
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsOneWidget);
       },
     );
@@ -1011,10 +1022,12 @@ void main() {
         final clock = FakeClock();
         final now = clock.nowMs();
         for (final other in esPack.items.values) {
-          if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+          if (other.level == CefrLevel.a1 &&
+              other.progressKey.isNotEmpty &&
+              other.progressKey != frontItem.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -1023,7 +1036,7 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: frontItem.id,
+            w: frontItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -1162,15 +1175,13 @@ void main() {
         expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
 
-        // Advance past caption auto-fade delay + fade animation.
+        // A prompt keeps the card open: it does not fold by itself.
         await tester.pump();
-        await tester.pump(TownMotion.captionAutoFadeDelay);
-        // Mid-fade: caption ignores taps while walkAwayButtonKey is already clickable outside the fading caption.
-        expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
+        await tester.pump(TownMotion.captionHold(40));
         await tester.pump(TownMotion.captionFade);
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsNothing);
+        expect(find.byKey(TownRoomKeys.dialogueBubbleKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
 
         // Tapping the surviving walkAwayButtonKey dismisses the active prompt cleanly.
@@ -1179,8 +1190,8 @@ void main() {
         expect(engine.commands, contains(const WalkAway()));
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsNothing);
 
-        // Direct TownSubtitleBar check: fading caption (captionVisible: false, captionMounted: true)
-        // ignores word taps while keeping exactly one clickable walkAwayButtonKey beside controls.
+        // Direct TownSubtitleBar check: a folded caption (captionVisible: false, captionMounted: true)
+        // shows its chip, no words, and exactly one clickable walkAwayButtonKey beside controls.
         var tappedWords = 0;
         var walkedAway = 0;
         await tester.pumpWidget(
@@ -1203,7 +1214,12 @@ void main() {
                   text: 'mesa',
                   dueWordId: 'item_table',
                 ),
-                onTapWord: (_, {fullSubtitle, wordIndex}) => tappedWords++,
+                onTapWord: (
+                  _, {
+                  required fullSubtitle,
+                  required wordIndex,
+                  required anchor,
+                }) => tappedWords++,
                 onWalkAway: () => walkedAway++,
                 onListeningPick: (_) {},
                 onPreviewQuietOption: (_) {},
@@ -1214,8 +1230,8 @@ void main() {
           ),
         );
         await tester.pump();
-        await tester.tap(find.text('mesa'), warnIfMissed: false);
-        await tester.pump();
+        expect(find.text('mesa'), findsNothing);
+        expect(find.byKey(TownRoomKeys.captionChipKey), findsOneWidget);
         expect(tappedWords, 0);
         expect(find.byKey(TownRoomKeys.walkAwayButtonKey), findsOneWidget);
         await tester.tap(find.byKey(TownRoomKeys.walkAwayButtonKey));
@@ -1357,7 +1373,7 @@ void main() {
           .firstWhere((i) => i.area == NeedArea.hungry);
       progress.put(
         WordRecord(
-          w: kitchenItem.id,
+          w: kitchenItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -1389,10 +1405,12 @@ void main() {
       final now = clock.nowMs();
       final earProgress = FakeProgressStore(clock: clock);
       for (final other in esPack.items.values) {
-        if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+        if (other.level == CefrLevel.a1 &&
+            other.progressKey.isNotEmpty &&
+            other.progressKey != frontItem.progressKey) {
           earProgress.put(
             WordRecord(
-              w: other.id,
+              w: other.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -1401,7 +1419,7 @@ void main() {
       }
       earProgress.put(
         WordRecord(
-          w: frontItem.id,
+          w: frontItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -1423,10 +1441,12 @@ void main() {
       // Mouth-due item open for speaking uses sayItBack (not introduce).
       final mouthProgress = FakeProgressStore(clock: clock);
       for (final other in esPack.items.values) {
-        if (other.level == CefrLevel.a1 && other.id != frontItem.id) {
+        if (other.level == CefrLevel.a1 &&
+            other.progressKey.isNotEmpty &&
+            other.progressKey != frontItem.progressKey) {
           mouthProgress.put(
             WordRecord(
-              w: other.id,
+              w: other.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -1435,7 +1455,7 @@ void main() {
       }
       mouthProgress.put(
         WordRecord(
-          w: frontItem.id,
+          w: frontItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
           mouth: SkillRecord(etapa: 1, n: 1, due: now - 1000),
@@ -1483,9 +1503,10 @@ void main() {
         final engine = FakeTownEngine(
           initialState: _a1Snapshot(
             roomId: 'family_house_front',
+            // The HUD shows two need badges at most, so the second needs
+            // come later in the test.
             areaNeeds: {
               NeedArea.messyHome: NeedSeverity.high,
-              NeedArea.tired: NeedSeverity.high,
               NeedArea.hungry: NeedSeverity.medium,
             },
           ),
@@ -1500,12 +1521,13 @@ void main() {
         final now = services.clock.nowMs();
         for (final other in esPack.items.values) {
           if (other.level == CefrLevel.a1 &&
-              other.id != messyItem.id &&
-              other.id != tiredItem.id &&
-              other.id != kitchenItem.id) {
+              other.progressKey.isNotEmpty &&
+              other.progressKey != messyItem.progressKey &&
+              other.progressKey != tiredItem.progressKey &&
+              other.progressKey != kitchenItem.progressKey) {
             progress.put(
               WordRecord(
-                w: other.id,
+                w: other.progressKey,
                 primera: now - 100000,
                 ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               ),
@@ -1515,7 +1537,7 @@ void main() {
         for (final speakingItem in [messyItem, tiredItem]) {
           progress.put(
             WordRecord(
-              w: speakingItem.id,
+              w: speakingItem.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
               mouth: SkillRecord(etapa: 1, n: 1, due: now - 1000),
@@ -1524,7 +1546,7 @@ void main() {
         }
         progress.put(
           WordRecord(
-            w: kitchenItem.id,
+            w: kitchenItem.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -1570,11 +1592,21 @@ void main() {
         expect(roomState.activeGuidanceBeat?.targetDoorwayId, isNotNull);
 
         await tester.pump(const Duration(milliseconds: 500));
-        expect(progress.word(messyItem.id)!.mouth.bien, 0);
-        expect(progress.word(messyItem.id)!.mouth.n, 1);
+        expect(progress.word(messyItem.progressKey)!.mouth.bien, 0);
+        expect(progress.word(messyItem.progressKey)!.mouth.n, 1);
 
         // 2. In-room Need badge tap during a live SpeechTurn cancels the prior
         // turn so its stale result (tiredItem.lemma) never grades the new review.
+        engine.emitSnapshot(
+          copyTownSnapshot(
+            engine.state,
+            areaNeeds: {
+              NeedArea.messyHome: NeedSeverity.high,
+              NeedArea.tired: NeedSeverity.high,
+            },
+          ),
+        );
+        await tester.pump();
         await tapWidget(
           tester,
           find.byKey(TownRoomKeys.needBadgeKey(NeedArea.messyHome)),
@@ -1596,8 +1628,8 @@ void main() {
         expect(roomState.micState, NocheMicState.ready);
 
         await tester.pump(const Duration(milliseconds: 500));
-        expect(progress.word(tiredItem.id)!.mouth.bien, 0);
-        expect(progress.word(tiredItem.id)!.mouth.n, 1);
+        expect(progress.word(tiredItem.progressKey)!.mouth.bien, 0);
+        expect(progress.word(tiredItem.progressKey)!.mouth.n, 1);
         expect(roomState.effectiveActivePrompt?.dueWordId, tiredItem.id);
         expect(roomState.micState, NocheMicState.ready);
       },
@@ -1637,10 +1669,12 @@ void main() {
       final now = clock.nowMs();
       final progress = FakeProgressStore(clock: clock);
       for (final item in esPack.items.values) {
-        if (item.level == CefrLevel.a1 && item.id != hungryItem.id) {
+        if (item.level == CefrLevel.a1 &&
+            item.progressKey.isNotEmpty &&
+            item.progressKey != hungryItem.progressKey) {
           progress.put(
             WordRecord(
-              w: item.id,
+              w: item.progressKey,
               primera: now - 100000,
               ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             ),
@@ -1649,7 +1683,7 @@ void main() {
       }
       progress.put(
         WordRecord(
-          w: hungryItem.id,
+          w: hungryItem.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 1, due: now - 1000),
         ),
@@ -1683,7 +1717,7 @@ void main() {
         companion: mama,
         progress: progress,
         introducedItemIds: const {},
-        localRecheckIds: {hungryItem.id},
+        localRecheckIds: {hungryItem.progressKey},
       );
       expect(recheckBeat, isNotNull);
       expect(recheckBeat!.activeNeed, NeedArea.tired);

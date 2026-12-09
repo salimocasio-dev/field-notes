@@ -141,7 +141,7 @@ void main() {
     ).forLanguage(Language.spanish);
     for (final item in esPack.items.values) {
       if (item.level == CefrLevel.a1) {
-        progress.markMet(item.id);
+        progress.markMet(item.progressKey);
       }
     }
     return AppTownEngine(

@@ -2,6 +2,7 @@
 // precedence changes), and every address, `/video/<id>` included, resolves through go_router's `addressPatterns`.
 // The real screen builds YouTube's player (a webview), so no test here pumps it.
 import 'package:app/src/addresses.dart';
+import 'package:app/src/deferred_modules.dart';
 import 'package:app/src/modules.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -47,12 +48,14 @@ void main() {
         if (m.screenFor(_video, s) != null) m,
     ];
     expect(answering, hasLength(1));
-    expect(answering.first, isA<VideoModule>());
+    expect(answering.first, isA<DeferredModule>());
+    expect(answering.first.id, 'video');
   });
 
   test('the video module is last and answers no other route', () async {
     final s = await services();
-    expect(_modules().last, isA<VideoModule>());
+    expect(_modules().last, isA<DeferredModule>());
+    expect(_modules().last.id, 'video');
     for (final r in _otherRoutes) {
       expect(const VideoModule().screenFor(r, s), isNull, reason: '$r');
     }

@@ -25,6 +25,7 @@ abstract final class TownRoomAudioPreload {
     'need_cue',
     'poke',
     'quietChoice',
+    'quest',
     ..._feedbackEvents,
     ..._teachingEvents,
   };
@@ -37,6 +38,7 @@ abstract final class TownRoomAudioPreload {
     TownNpc? activeCompanion,
     Set<String> unrecordedClipIds = const {},
     int maxClips = defaultMaxClips,
+    bool scriptedRoom = false,
   }) {
     if (maxClips <= 0) return const <String>[];
 
@@ -117,6 +119,7 @@ abstract final class TownRoomAudioPreload {
     final activeNeedPools = <String, List<String>>{};
     final roomItemTeachingPools = <String, Map<String, List<String>>>{};
     final sceneBeatClips = <String>[];
+    final questClips = <String>[];
     final genericTeachingClips = <String>[];
     final otherNeedByName = <String, List<String>>{};
     final secondaryRoomClips = <String>[];
@@ -130,6 +133,13 @@ abstract final class TownRoomAudioPreload {
 
       final event = c['event'] is String ? (c['event'] as String).trim() : null;
       if (event == 'grow_up_sendoff') continue;
+      // A scripted room speaks its own lines: no teacher, feedback or prompt.
+      if (scriptedRoom &&
+          (event == 'quietChoice' ||
+              _teachingEvents.contains(event) ||
+              _feedbackEvents.contains(event))) {
+        continue;
+      }
 
       final ruleRoom = c['room'] ?? c['roomId'];
       final hasRoom = _hasSpecifiedValue(ruleRoom);
@@ -156,6 +166,12 @@ abstract final class TownRoomAudioPreload {
         continue;
       }
 
+      // The script decides who speaks, so a quest line needs no one present.
+      if (scriptedRoom && event == 'quest') {
+        questClips.add(clipId);
+        continue;
+      }
+
       final ruleSpeaker = c['speaker'];
       final ruleRole = c['role'];
       final hasSpeaker = _hasSpecifiedValue(ruleSpeaker);
@@ -176,11 +192,14 @@ abstract final class TownRoomAudioPreload {
         if (!hasRoomScope && !hasPresentSpeakerEvent) continue;
       }
 
-      final hasPromptKind = _hasSpecifiedValue(c['promptKind']);
+      final hasPromptKind =
+          !scriptedRoom && _hasSpecifiedValue(c['promptKind']);
       final isEligible =
           (event != null && _eligibleEvents.contains(event)) ||
           hasPromptKind ||
-          (ruleLevel == CefrLevel.a1 && (event == null || event.isEmpty));
+          (!scriptedRoom &&
+              ruleLevel == CefrLevel.a1 &&
+              (event == null || event.isEmpty));
       if (!isEligible) continue;
 
       if (event == 'greet') {
@@ -333,6 +352,14 @@ abstract final class TownRoomAudioPreload {
       }
     }
     for (final clipId in roomPropClips) {
+      if (seen.add(clipId)) {
+        result.add(clipId);
+        if (result.length >= maxClips) return result;
+      }
+    }
+
+    // The room's own quest lines come before every other bucket.
+    for (final clipId in _dedupeList(questClips)) {
       if (seen.add(clipId)) {
         result.add(clipId);
         if (result.length >= maxClips) return result;

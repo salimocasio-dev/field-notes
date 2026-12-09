@@ -38,14 +38,20 @@ class _Ctx implements RoomCtx {
     finished.clear();
   }
 
+  /// The beats the Spanish pack really has; `hasLine` answers from it.
+  Set<String> packBeats = const {};
+
   @override
-  void say(String lineKey, {String? speakerId}) {
+  bool hasLine(String lineKey) => packBeats.contains(lineKey);
+
+  @override
+  void say(String lineKey, {String? speakerId, bool asksForAction = false}) {
     lines++;
     lineKeys.add(lineKey);
   }
 
   @override
-  void sayWord(String wordId, {String? speakerId}) {
+  void sayWord(String wordId, {String? speakerId, bool asksForAction = false}) {
     lines++;
     wordIds.add(wordId);
   }
@@ -123,12 +129,26 @@ void main() {
     final watch = Stopwatch()..start();
     final walkable = _porchWalkable();
     final seatIds = {for (final s in familyHouseFront3dSpec.seats) s.id};
-    final propIds = {
-      for (final t in _P().targets.values)
-        if (t.kind == RoomTargetKind.prop) t.id,
-    };
     final actions = _actions();
     final ctx = _Ctx();
+    final dir = '${repoRoot().path}/content/town/es';
+    final rules =
+        (jsonDecode(File('$dir/dialogue_rules.json').readAsStringSync())
+                as Map<String, dynamic>)['rules']
+            as List<dynamic>;
+    final packItemIds = {
+      for (final i
+          in (jsonDecode(File('$dir/items.json').readAsStringSync())
+                  as Map<String, dynamic>)['items']
+              as List<dynamic>)
+        (i as Map<String, dynamic>)['id'] as String,
+    };
+    ctx.packBeats = {
+      for (final r in rules.cast<Map<String, dynamic>>())
+        if (r['clipId'] != null) (r['criteria'] as Map)['beat'] as String?,
+    }.whereType<String>().toSet();
+    final wanted = <String>{};
+    final heldItemIds = <String>{};
 
     final ids = <String, int>{};
     final saves = <String>[];
@@ -153,10 +173,16 @@ void main() {
         if (npc.seatId != null && !seatIds.contains(npc.seatId)) {
           fail('${npc.npcId} sits on no seat: ${npc.seatId}');
         }
-        if (npc.wants != null && !propIds.contains(npc.wants)) {
-          fail('${npc.npcId} wants no prop: ${npc.wants}');
+        final wants = npc.wants;
+        if (wants != null) {
+          if (!packItemIds.contains(wants)) {
+            fail('${npc.npcId} wants no pack item: $wants');
+          }
+          wanted.add(wants);
         }
       }
+      final held = s.heldItem?.itemId;
+      if (held != null) heldItemIds.add(held);
       if (s.playerSeatId != null && !seatIds.contains(s.playerSeatId)) {
         fail('the kid sits on no seat: ${s.playerSeatId}');
       }
@@ -250,16 +276,14 @@ void main() {
     );
 
     // Every line and word the search heard exists in the Spanish pack.
-    final dir = '${repoRoot().path}/content/town/es';
-    final rules =
-        (jsonDecode(File('$dir/dialogue_rules.json').readAsStringSync())
-                as Map<String, dynamic>)['rules']
-            as List<dynamic>;
     final spoken = {
       for (final r in rules.cast<Map<String, dynamic>>())
         if (r['clipId'] != null) (r['criteria'] as Map)['beat'],
     };
     expect(ctx.lineKeys.difference(spoken), isEmpty);
+    // Every thing an NPC waits for is one the kid can hold.
+    expect(wanted, isNotEmpty);
+    expect(wanted.difference(heldItemIds), isEmpty);
     expect(ctx.wordIds, isEmpty);
 
     stdout.writeln(

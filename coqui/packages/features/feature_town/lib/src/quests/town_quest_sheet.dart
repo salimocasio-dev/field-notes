@@ -26,6 +26,10 @@ abstract final class TownQuestKeys {
       ValueKey<String>('town_quest_strike_$id');
   static Key questIconKey(String questId, String itemId) =>
       ValueKey<String>('town_quest_icon_${questId}_$itemId');
+
+  /// The tappable box round a card's picture.
+  static Key questPictureKey(String questId, String itemId) =>
+      ValueKey<String>('town_quest_picture_${questId}_$itemId');
 }
 
 /// Display model for one Noche Quest Card inside [TownQuestSheet].
@@ -73,6 +77,8 @@ class TownQuestSheet extends StatelessWidget {
     required this.locale,
     required this.onTapWord,
     this.resolveItemSprite,
+    this.itemLabel,
+    this.onTapPicture,
     this.selectedWordMeaning,
     this.onClose,
     this.wrapInNocheSheet = true,
@@ -85,6 +91,12 @@ class TownQuestSheet extends StatelessWidget {
   final void Function(String word, {String? fullSubtitle, int? wordIndex})
   onTapWord;
   final Sprite? Function(String itemId)? resolveItemSprite;
+
+  /// The spoken name of an item, for the picture's label.
+  final String Function(String itemId)? itemLabel;
+
+  /// A tap on a card's picture; null leaves the pictures plain.
+  final void Function(String itemId)? onTapPicture;
   final String? selectedWordMeaning;
   final VoidCallback? onClose;
   final bool wrapInNocheSheet;
@@ -140,6 +152,8 @@ class TownQuestSheet extends StatelessWidget {
               locale: locale,
               onTapWord: onTapWord,
               resolveItemSprite: resolveItemSprite,
+              itemLabel: itemLabel,
+              onTapPicture: onTapPicture,
             ),
           ],
       ],
@@ -167,6 +181,8 @@ Future<void> showTownQuestSheet(
   onTapWord,
   Sprite? Function(String itemId)? resolveItemSprite,
   TownItemIcons? itemIcons,
+  String Function(String itemId)? itemLabel,
+  void Function(String itemId)? onTapPicture,
   String? selectedWordMeaning,
   ValueListenable<String?>? selectedWordMeaningListenable,
   Listenable? itemsListenable,
@@ -185,6 +201,13 @@ Future<void> showTownQuestSheet(
         locale: locale,
         onTapWord: onTapWord,
         resolveItemSprite: resolver,
+        itemLabel: itemLabel,
+        onTapPicture: onTapPicture == null
+            ? null
+            : (itemId) {
+                close();
+                onTapPicture(itemId);
+              },
         selectedWordMeaning: meaning,
         onClose: close,
         wrapInNocheSheet: false,
@@ -222,14 +245,7 @@ class _QuestSheetHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Expanded(
-            child: Text(
-              TownWording.questSheetTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NocheType.pageTitle.copyWith(color: NocheColors.text),
-            ),
-          ),
+          const Spacer(),
           if (onClose != null)
             Semantics(
               button: true,
@@ -267,6 +283,8 @@ class _TownQuestCard extends StatelessWidget {
     required this.locale,
     required this.onTapWord,
     this.resolveItemSprite,
+    this.itemLabel,
+    this.onTapPicture,
   });
 
   final TownQuestCardItem item;
@@ -276,6 +294,8 @@ class _TownQuestCard extends StatelessWidget {
   final void Function(String word, {String? fullSubtitle, int? wordIndex})
   onTapWord;
   final Sprite? Function(String itemId)? resolveItemSprite;
+  final String Function(String itemId)? itemLabel;
+  final void Function(String itemId)? onTapPicture;
 
   @override
   Widget build(BuildContext context) {
@@ -361,6 +381,10 @@ class _TownQuestCard extends StatelessWidget {
                 questId: item.id,
                 itemId: itemId,
                 sprite: resolveItemSprite?.call(itemId),
+                label: itemLabel?.call(itemId) ?? itemId,
+                onTap: onTapPicture == null
+                    ? null
+                    : () => onTapPicture!(itemId),
               ),
             ],
           ],
@@ -426,15 +450,19 @@ class _QuestPropThumbnail extends StatelessWidget {
     required this.questId,
     required this.itemId,
     required this.sprite,
+    required this.label,
+    this.onTap,
   });
 
   final String questId;
   final String itemId;
   final Sprite? sprite;
+  final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final picture = Container(
       key: TownQuestKeys.questIconKey(questId, itemId),
       width: 24,
       height: 24,
@@ -455,6 +483,23 @@ class _QuestPropThumbnail extends StatelessWidget {
               ),
             )
           : NocheIcon(TownIcons.gear, size: 14, color: NocheColors.label),
+    );
+    if (onTap == null) return picture;
+    // The 24 px picture sits in a 48 px hit area.
+    return Semantics(
+      button: true,
+      label: TownWording.questPictureSemantic(label),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        key: TownQuestKeys.questPictureKey(questId, itemId),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox.square(
+          dimension: NocheSize.touch,
+          child: Center(child: picture),
+        ),
+      ),
     );
   }
 }

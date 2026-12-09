@@ -10,6 +10,8 @@ const _dayMs = 86400000;
 final _day1Utc = DateTime.utc(2026, 3, 2, 12); // 2026-03-02T12:00:00Z
 final _t0 = _day1Utc.millisecondsSinceEpoch;
 
+const _invalidJsonObjects = ['', 'null', '[]', '42', 'true', '"text"', '{bad'];
+
 Language _arabicLanguage() => Language(
   code: 'ar',
   englishName: 'Arabic',
@@ -222,16 +224,24 @@ void main() {
     final stores = ProgressStores(kv, clock);
     addTearDown(stores.dispose);
     final es = stores.forLanguage(Language.spanish);
-    final ar = stores.forLanguage(_arabicLanguage());
+    final ar = PalabrasStore(
+      kv,
+      clock,
+      language: arabic,
+      courseWords: ['word'],
+    );
+    addTearDown(ar.dispose);
     stores.currentLanguageCode = 'ar';
     es.heard('casa', save: true);
-    ar.storyFinished(StoryResult(id: 'opening', focusWords: ['word']));
+    ar.storyFinished(StoryResult(id: 'opening', focusWords: ['heard-word']));
     ar.setSetting('min', 45);
     ar.addMinutes(8);
     ar.heard('unsaved-word');
 
     final export = ar.export();
+    final spanishExport = es.export();
     final persisted = Map<String, String>.of(kv.data);
+    expect(persisted[PalabrasStore.storageKeyFor('ar')], isNot(export));
     final writes = kv.writes;
     final notifications = [
       for (final stream in [ar.changes, es.changes, stores.changes])
@@ -241,17 +251,183 @@ void main() {
       addTearDown(subscription.cancel);
     }
 
-    for (final input in ['null', '[]', '42', 'true', '"text"', '{bad json']) {
-      expect(() => ar.import(input), throwsFormatException, reason: input);
+    final invalid = {
+      for (final input in _invalidJsonObjects) input: 'Progress file',
+      for (final key in [
+        'palabras',
+        'cuentos',
+        'ajustes',
+        'nivel',
+        'checks',
+        'llamadas',
+        'leidos',
+        'oidos',
+        'dias',
+      ])
+        for (final value in ['null', '[]']) '{"$key":$value}': key,
+      for (final key in ['addedWords', 'extra'])
+        for (final value in ['null', '{}']) '{"$key":$value}': key,
+      for (final key in ['minutos', 'v'])
+        for (final value in ['null', '"1"', '1e999']) '{"$key":$value}': key,
+      for (final word in [
+        'null',
+        '"word"',
+        '[]',
+        '{}',
+        '{"w":null}',
+        '{"w":1}',
+      ])
+        '{"palabras":{"word":$word}}': 'palabras',
+      '{"extra":["word"],"cuentos":null}': 'cuentos',
+    };
+    for (final MapEntry(key: input, value: field) in invalid.entries) {
+      final error = PalabrasStore.checkFile(input);
+      expect(error, contains(field), reason: input);
+      expect(
+        () => ar.import(input),
+        throwsA(
+          isA<FormatException>().having((e) => e.message, 'message', error),
+        ),
+        reason: input,
+      );
       expect(ar.export(), export, reason: input);
+      expect(es.export(), spanishExport, reason: input);
       expect(kv.data, persisted, reason: input);
       expect(kv.writes, writes, reason: input);
       expect(stores.currentLanguageCode, 'ar');
       expect(stores.languagesWithProgress, ['es', 'ar']);
       expect(stores.minutes, 8);
+      expect(stores.minutesOn(_day1Utc), 8);
+      expect(stores.streak, 1);
     }
     await pumpEventQueue();
   });
+
+  test(
+    'legacy language files keep defaults, partial records and unknown fields',
+    () {
+      const text = '''{
+      "palabras":{"old-key":{"w":"word","future":true}},
+      "ajustes":{"min":10},
+      "addedWords":["malformed legacy entry"],
+      "extra":["a goal"],
+      "futureKey":{"keep":null}
+    }''';
+      final kv = MemoryKeyValueStore();
+      final clock = SettableClock(_t0);
+      final store = PalabrasStore(kv, clock, language: french);
+      addTearDown(store.dispose);
+      expect(PalabrasStore.checkFile('{}'), isNull);
+      expect(PalabrasStore.checkFile(text), isNull);
+      store.import(text);
+      expect(store.word('old-key')?.w, 'word');
+      expect(store.raw['palabras'], {
+        'old-key': {'w': 'word', 'future': true},
+      });
+      expect(store.raw['cuentos'], isEmpty);
+      expect(store.setting('min'), 10);
+      expect(store.setting('habla'), 1);
+      expect(store.cefrLevel, 'A1');
+      expect(store.addedWords, isEmpty);
+      expect(store.added, ['a goal']);
+      expect(store.raw['addedWords'], ['malformed legacy entry']);
+      expect(store.raw['futureKey'], {'keep': null});
+      final reloaded = PalabrasStore(kv, clock, language: french);
+      addTearDown(reloaded.dispose);
+      expect(reloaded.export(), store.export());
+    },
+  );
+
+  test(
+    'shared file checks leave saved progress and listeners untouched',
+    () async {
+      final kv = MemoryKeyValueStore();
+      final clock = SettableClock(_t0);
+      final stores = ProgressStores(kv, clock, utcOffset: Duration.zero);
+      addTearDown(stores.dispose);
+      final ar = stores.forLanguage(arabic);
+      ar.heard('word', save: true);
+      ar.addMinutes(4.5);
+      stores.currentLanguageCode = 'ar';
+
+      final writes = kv.writes;
+      final persisted = Map<String, String>.of(kv.data);
+      final shared = SharedProgress.forStorage(kv);
+      void failOnChange(Object? _) =>
+          fail('Shared file check emitted a change');
+      shared.addListener(failOnChange);
+      addTearDown(() => shared.removeListener(failOnChange));
+      final subscription = stores.changes.listen((_) => failOnChange(null));
+      addTearDown(subscription.cancel);
+
+      final invalid = {
+        for (final input in _invalidJsonObjects) input: 'Progress file',
+        for (final key in ['dias', 'minutosDia'])
+          for (final value in ['null', '[]']) '{"$key":$value}': key,
+        for (final key in ['minutos', 'v'])
+          for (final value in ['null', '"1"', '1e999']) '{"$key":$value}': key,
+        for (final value in ['null', '"2"', '{}', '1e999'])
+          '{"minutosDia":{"2026-03-02":$value}}': 'minutosDia',
+        for (final value in [
+          'null',
+          '{}',
+          '["ar",2]',
+          '[null]',
+          '[""]',
+          '["a.r"]',
+        ])
+          '{"idiomas":$value}': 'idiomas',
+        for (final value in ['null', '2', '""', '"a.r"', '"a r"'])
+          '{"idioma":$value}': 'idioma',
+      };
+      for (final MapEntry(key: input, value: field) in invalid.entries) {
+        expect(SharedProgress.checkFile(input), contains(field), reason: input);
+      }
+      final saved = persisted[PalabrasStore.sharedStorageKey]!;
+      expect(SharedProgress.checkFile(saved), isNull);
+      expect(kv.writes, writes);
+      expect(kv.data, persisted);
+      expect(shared.streak(_day1Utc), 1);
+      expect(shared.minutes, 4.5);
+      expect(shared.minutesOn('2026-03-02'), 4.5);
+      expect(shared.recordedLanguages, ['ar']);
+      expect(shared.currentLanguageCode, 'ar');
+
+      final restoredKv = MemoryKeyValueStore(
+        stored: saved,
+        key: PalabrasStore.sharedStorageKey,
+      );
+      final restored = SharedProgress.forStorage(restoredKv);
+      expect(restored.streak(_day1Utc), 1);
+      expect(restored.minutes, 4.5);
+      expect(restored.minutesOn('2026-03-02'), 4.5);
+      expect(restored.recordedLanguages, ['ar']);
+      expect(restored.currentLanguageCode, 'ar');
+      expect(restoredKv.writes, 0);
+      expect(restoredKv.data[PalabrasStore.sharedStorageKey], saved);
+      await pumpEventQueue();
+    },
+  );
+
+  test(
+    'legacy shared files accept omitted fields and truthy streak day markers',
+    () {
+      const text = '{"dias":{"2026-03-01":true,"2026-03-02":1},"future":null}';
+      expect(SharedProgress.checkFile('{}'), isNull);
+      expect(SharedProgress.checkFile(text), isNull);
+      final kv = MemoryKeyValueStore(
+        stored: text,
+        key: PalabrasStore.sharedStorageKey,
+      );
+      final shared = SharedProgress.forStorage(kv);
+      expect(shared.streak(_day1Utc), 2);
+      expect(shared.currentLanguageCode, 'es');
+      expect(shared.recordedLanguages, isEmpty);
+      expect(shared.minutes, 0);
+      expect(shared.minutesOn('2026-03-02'), 0);
+      expect(kv.writes, 0);
+    },
+  );
 
   group('minutesOn and 35-day rolling window', () {
     test('tracks 3-day sequence plus missed day, accumulates multiple calls, matches UTC and local date labels, and persists', () {
@@ -975,13 +1151,17 @@ void main() {
         es.markCallDone('casa');
         ar.markCallDone('casa');
         ar.markCallDone('mercado');
+        ar.heard('word', save: true);
 
         es.reset();
         expect(es.callDone('casa'), isFalse);
         expect(ar.callDone('casa'), isTrue);
         expect(ar.callDone('mercado'), isTrue);
 
-        fr.import(ar.export());
+        final exported = ar.export();
+        expect(PalabrasStore.checkFile(exported), isNull);
+        fr.import(exported);
+        expect(fr.export(), exported);
         expect(fr.callDone('casa'), isTrue);
         expect(fr.callDone('mercado'), isTrue);
         expect(es.callDone('casa'), isFalse);
@@ -995,6 +1175,7 @@ void main() {
         expect(restarted.forLanguage(arabic).callDone('mercado'), isTrue);
         expect(restarted.forLanguage(french).callDone('casa'), isTrue);
         expect(restarted.forLanguage(french).callDone('mercado'), isTrue);
+        expect(restarted.forLanguage(french).export(), exported);
 
         stores.dispose();
         restarted.dispose();

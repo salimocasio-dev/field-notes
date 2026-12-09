@@ -88,7 +88,7 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertEqual(lanes.validate_lane_map(self.lane_map), [])
         pkgs = [l for l in self.lane_map.lanes.values() if l.kind == "package"]
         scenes = [l for l in self.lane_map.lanes.values() if l.kind == "scene"]
-        self.assertEqual(len(pkgs), 22)
+        self.assertEqual(len(pkgs), 19)
         self.assertEqual(len(scenes), 40)
         self.assertIn("coqui_wiring", self.lane_map.lanes)
         self.assertIn("wiring_move", self.lane_map.lanes)
@@ -197,16 +197,14 @@ class LaneMapCoreTests(unittest.TestCase):
         lm = self.lane_map
         # Concurrent sub-lanes
         self.assertFalse(lanes.lanes_conflict(lm, "scene.entrada", "scene.pedido"))
-        self.assertFalse(lanes.lanes_conflict(lm, "scene.entrada", "feature_story"))
+        self.assertFalse(lanes.lanes_conflict(lm, "scene.entrada", "feature_review"))
         self.assertFalse(lanes.lanes_conflict(lm, "feature_library.reader", "feature_library.shelf"))
         self.assertFalse(lanes.lanes_conflict(lm, "content.lines.es", "content.lines.fr"))
         self.assertFalse(lanes.lanes_conflict(lm, "content.lines.es", "content.games"))
 
         # Mutually exclusive parent/child and spans
         self.assertTrue(lanes.lanes_conflict(lm, "scene.entrada", "coqui_scenes"))
-        self.assertTrue(lanes.lanes_conflict(lm, "scene.entrada", "coqui_story_checks"))
         self.assertTrue(lanes.lanes_conflict(lm, "scene.entrada", "scene_port"))
-        self.assertTrue(lanes.lanes_conflict(lm, "feature_story", "scene_port"))
         self.assertTrue(lanes.lanes_conflict(lm, "feature_library.reader", "feature_library"))
         self.assertTrue(lanes.lanes_conflict(lm, "feature_library.shelf", "feature_library"))
         self.assertTrue(lanes.lanes_conflict(lm, "content.lines.ar", "content"))
@@ -221,7 +219,6 @@ class LaneMapCoreTests(unittest.TestCase):
             "coqui_content",
             "coqui_platform",
             "coqui_pixel",
-            "coqui_story_checks",
         ):
             self.assertFalse(lanes.lanes_conflict(lm, "wiring_move", untouched), untouched)
         for other in ("coqui_world", "feature_town", "tool", "docs", "github", "wiring_move"):
@@ -232,19 +229,18 @@ class LaneMapCoreTests(unittest.TestCase):
             "coqui_content",
             "coqui_platform",
             "coqui_pixel",
-            "feature_map",
+            "feature_review",
         ):
             self.assertFalse(lanes.lanes_conflict(lm, "town_scaffold", untouched), untouched)
 
     def test_touched_packages_and_branch_for_lanes(self) -> None:
         lm = self.lane_map
-        self.assertEqual(lanes.touched_packages(lm, "scene.entrada"), {"coqui_scenes", "coqui_story_checks"})
+        self.assertEqual(lanes.touched_packages(lm, "scene.entrada"), {"coqui_scenes"})
         self.assertEqual(lanes.touched_packages(lm, "feature_library.reader"), {"feature_library"})
         self.assertEqual(lanes.touched_packages(lm, "design"), {"coqui_ui"})
         self.assertEqual(lanes.touched_packages(lm, "tool"), set())
 
         self.assertEqual(lanes.branch_for_lanes(lm, 99, ["feature_words"]), "lane/feature_words/99")
-        self.assertEqual(lanes.branch_for_lanes(lm, 42, ["coqui_scenes", "feature_story"]), "story/42")
         self.assertEqual(lanes.branch_for_lanes(lm, 72, ["coqui_platform", "app"]), "lane/app+coqui_platform/72")
         self.assertEqual(lanes.branch_for_lanes(lm, 263, ["tool", "github"]), "lane/github+tool/263")
 
@@ -470,14 +466,6 @@ class BoardTests(unittest.TestCase):
         self.assertIsNone(err)
         self.assertEqual(branch, "lane/app+coqui_platform/72")
 
-        # scene_port combination works without multi-package-ok -> story/<n>
-        sp_issue = _make_issue(
-            42, "Scene port", ["type:story", "status:ready", "agent:gemini", "lane:coqui_scenes", "lane:feature_story"]
-        )
-        branch, err = board.evaluate_claim(self.lane_map, sp_issue, "gemini", [])
-        self.assertIsNone(err)
-        self.assertEqual(branch, "story/42")
-
     def test_cmd_claim_cross_sublane_race_resolution(self) -> None:
         # #102 (scene.entrada) is claimed by gemini while #101 (coqui_scenes) wins the race simultaneously.
         issue_102 = _make_issue(102, "Entrada", ["type:story", "status:ready", "agent:gemini", "lane:scene.entrada"])
@@ -586,8 +574,6 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
             repo = TempGitRepo(Path(tmp))
             repo.branch("story/42")
             repo.write("coqui/packages/core/coqui_scenes/lib/src/plaza/a.dart", "// a\n")
-            repo.write("coqui/packages/features/feature_story/lib/src/b.dart", "// b\n")
-            repo.write("coqui/packages/coqui_story_checks/test/plaza_stories_test.dart", "// c\n")
             repo.write("coqui/ref/pp/plaza/sheet.json", "{}\n")
             repo.write("coqui/requests/42.md", "req\n")
             repo.commit("valid story")
@@ -612,7 +598,7 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
             # Unsanctioned multi-package rejected
-            res_bad = self._run_check_lanes(repo, "lane/feature_words+feature_map/99")
+            res_bad = self._run_check_lanes(repo, "lane/feature_words+feature_review/99")
             self.assertNotEqual(res_bad.returncode, 0)
             self.assertIn("unsanctioned", res_bad.stdout)
 
@@ -877,7 +863,7 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
         )
         self.assertTrue(lanes.lanes_conflict(lm, "design", "coqui_ui"))
         self.assertTrue(lanes.lanes_conflict(lm, "design", "docs"))
-        self.assertFalse(lanes.lanes_conflict(lm, "design", "feature_map"))
+        self.assertFalse(lanes.lanes_conflict(lm, "design", "feature_review"))
         self.assertFalse(lanes.lanes_conflict(lm, "design", "feature_words"))
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -892,7 +878,7 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
             self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
             disallowed = (
-                "coqui/packages/features/feature_map/lib/src/map_screen.dart",
+                "coqui/packages/features/feature_review/lib/src/review_screen.dart",
                 "coqui/packages/core/coqui_platform/lib/coqui_platform.dart",
                 "docs/proyecto/22-noche-epics.md",
             )

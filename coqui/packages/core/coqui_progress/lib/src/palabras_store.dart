@@ -8,6 +8,7 @@ import 'package:coqui_progress/src/palabras_added_words.dart';
 import 'package:coqui_progress/src/palabras_checks.dart';
 import 'package:coqui_progress/src/palabras_scheduler.dart';
 import 'package:coqui_progress/src/palabras_word_records.dart';
+import 'package:coqui_progress/src/progress_file.dart';
 import 'package:coqui_progress/src/shared_progress.dart' as shared_store;
 import 'package:coqui_progress/src/study_calendar.dart';
 
@@ -33,7 +34,8 @@ class PalabrasStore
         TownProgressStore,
         LevelProgressStore,
         CheckProgressStore,
-        AddedWordsProgressStore {
+        AddedWordsProgressStore,
+        WordKeyMergeStore {
   /// Loads what is under [storageKey] in [kv] (palabras.js lines 17 to 19), as the old file
   /// does when it starts. [clock] is the old `now()`: `Date.now()` and the `__PAL_NOW` hook.
   ///
@@ -588,6 +590,13 @@ class PalabrasStore
   WordRecord? word(String w) => _wordRecords.word(w);
 
   @override
+  bool mergeWordKey(String from, String into) {
+    if (!_wordRecords.mergeWordKey(from, into)) return false;
+    _save();
+    return true;
+  }
+
+  @override
   StoryRecord? story(String id) {
     final c = _cuentos[id];
     return jsTruthy(c) ? StoryRecord.fromJson(c as Map<String, dynamic>) : null;
@@ -818,16 +827,16 @@ class PalabrasStore
   @override
   String export() => jsonStringify(_db);
 
-  /// Replaces the store with [json], read as palabras.js reads its stored text when it starts
-  /// (the defaults, then every key of [json] over them; `cuentos` and `ajustes` made whole),
-  /// and saves. Input that is not a JSON object throws a [FormatException] before changing
-  /// the store.
+  /// Checks a language progress file without changing or saving progress.
+  /// Returns null for a valid file or a short reason if it is invalid.
+  static String? checkFile(String text) =>
+      checkProgressFile(() => decodeLanguageProgressFile(text));
+
+  /// Validates [json], replaces the store over the usual defaults, and saves.
+  /// Invalid input throws a [FormatException] before changing the store.
   @override
   void import(String json) {
-    final parsed = jsonDecode(json);
-    if (parsed is! Map<String, dynamic>) {
-      throw const FormatException('Progress import requires a JSON object.');
-    }
+    final parsed = decodeLanguageProgressFile(json);
     _db = _emptyDb();
     jsAssign(_db, parsed);
     _fixLoaded();

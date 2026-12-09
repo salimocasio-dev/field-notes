@@ -328,7 +328,7 @@ void main() {
   });
 
   group('Services optional feature fields', () {
-    test('Town and video services default to null', () {
+    test('Town, video, and backup services default to null', () {
       final direct = Services(
         progress: _StubProgressStore(),
         course: _StubCourseCatalog(),
@@ -349,6 +349,8 @@ void main() {
       expect(direct.onTownRoomModeChanged, isNull);
       expect(direct.videoShelf, isNull);
       expect(direct.openExternalUrl, isNull);
+      expect(direct.progressBackup, isNull);
+      expect(direct.backupFileSaver, isNull);
 
       final s = _stubServices(entitlements: _StubEntitlements());
       expect(s.townEngine, isNull);
@@ -391,6 +393,25 @@ void main() {
       expect(s.videoShelf, same(shelf));
       expect(s.openExternalUrl, same(open));
     });
+
+    test('progressBackup and backupFileSaver pass through independently', () {
+      final entitlements = _StubEntitlements();
+      final backup = _StubProgressBackup();
+      final saver = _StubBackupFileSaver();
+      final withBackup = _stubServices(
+        entitlements: entitlements,
+        progressBackup: backup,
+      );
+      final withSaver = _stubServices(
+        entitlements: entitlements,
+        backupFileSaver: saver,
+      );
+
+      expect(withBackup.progressBackup, same(backup));
+      expect(withBackup.backupFileSaver, isNull);
+      expect(withSaver.progressBackup, isNull);
+      expect(withSaver.backupFileSaver, same(saver));
+    });
   });
 
   group('FeatureTab and FeatureModule', () {
@@ -417,6 +438,8 @@ Services _stubServices({
   required Entitlements entitlements,
   ProgressStoreCollection? progressStores,
   List<CourseCatalog> availableCourses = const [],
+  ProgressBackup? progressBackup,
+  BackupFileSaver? backupFileSaver,
   ImportFilePicker? filePicker,
   BookFileStore? bookFiles,
   ScannedPageReader? scannedPages,
@@ -444,6 +467,8 @@ Services _stubServices({
   entitlements: entitlements,
   progressStores: progressStores,
   availableCourses: availableCourses,
+  progressBackup: progressBackup,
+  backupFileSaver: backupFileSaver,
   filePicker: filePicker,
   bookFiles: bookFiles,
   scannedPages: scannedPages,
@@ -589,6 +614,10 @@ class _StubPhoneVoice extends Fake implements PhoneVoice {}
 class _StubWordDictionary extends Fake implements WordDictionary {}
 
 class _StubVideoShelfSource extends Fake implements VideoShelfSource {}
+
+class _StubProgressBackup extends Fake implements ProgressBackup {}
+
+class _StubBackupFileSaver extends Fake implements BackupFileSaver {}
 
 class _StubTownEngine implements TownEngine {
   @override

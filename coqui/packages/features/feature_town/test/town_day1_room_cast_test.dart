@@ -618,7 +618,7 @@ void main() {
         expect(find.byKey(TownRoomKeys.npcKey('papa')), findsNothing);
         expect(find.byKey(TownRoomKeys.a1ExtraIntroButtonKey), findsNothing);
         expect(find.byKey(TownRoomKeys.companionWarmBannerKey), findsOneWidget);
-        expect(find.byKey(TownRoomKeys.activeQuestPillKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.goalRingKey), findsOneWidget);
         expect(clips.played, isNotEmpty);
 
         // Tap Mamá -> in Room 1 Porch she gives the active quest hint cleanly.
@@ -630,16 +630,16 @@ void main() {
 
         // Tap a real Spanish word in Mamá's subtitle -> shows English gloss,
         // and tapping again clears it.
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsNothing);
         final puertaFinder = find.text('puerta.');
         expect(puertaFinder, findsOneWidget);
         await tester.tap(puertaFinder);
         await tester.pump();
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(find.text('puerta — door'), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+        expect(find.text('door'), findsOneWidget);
         await tester.tap(puertaFinder);
         await tester.pump();
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsNothing);
 
         // Tap house facade -> no bare-noun free-tap word echo.
         final state = tester.state<TownRoomScreenState>(
@@ -770,7 +770,11 @@ void main() {
         await tapScenePixel(tester, 0, 0, area: targetArea.id);
         await tester.pump();
 
-        expect(progress.word(targetId)?.ear.bien, greaterThanOrEqualTo(1));
+        expect(
+          progress.word(esPack.items[targetId]!.progressKey)?.ear.bien,
+          greaterThanOrEqualTo(1),
+        );
+        expect(progress.word(targetId), isNull);
         expect(
           TownA1Layer.isItemMetInProgress(progress, esPack.items[targetId]!),
           isTrue,
@@ -855,15 +859,15 @@ void main() {
         // On entry, Mamá greets with "¡Buenos días! ..." -> tapping "¡Buenos" resolves phrase_good_morning.
         await tester.tap(find.text('¡Buenos'));
         await tester.pump();
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(find.text('buenos días — good morning'), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+        expect(find.text('good morning'), findsOneWidget);
 
         // Explicit TownItem.meaning takes precedence over ID fallback.
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_house');
         await tester.pump();
         await tester.tap(find.text('casa.'));
         await tester.pump();
-        expect(find.text('casa — family home'), findsOneWidget);
+        expect(find.text('family home'), findsOneWidget);
       },
     );
 
@@ -1399,7 +1403,8 @@ void main() {
     testWidgets(
       'itemsDrawerToggleKey is hidden at home when ownedHomeItems is empty and appears once an item is owned',
       (tester) async {
-        final room = esPack.rooms['family_house_front']!;
+        // The porch is scripted and has no gear, so the living room is used.
+        final room = esPack.rooms['family_house_living']!;
         final initial = TownSnapshot(
           currentBuildingId: room.buildingId,
           currentRoomId: room.id,

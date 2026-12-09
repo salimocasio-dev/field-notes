@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
@@ -188,8 +189,7 @@ void main() {
         final bundle = state.currentVisualBundle!;
         final cam = state.currentCamera;
         expect(bundle.supportsCornerTurn, isFalse);
-        expect(find.byKey(TownRoomKeys.cameraOrbitButtonKey), findsNothing);
-        expect(find.byKey(TownRoomKeys.cameraZoomButtonKey), findsOneWidget);
+        expectNoRemovedHud();
 
         // Attempting corner turn on Porch is a no-op.
         state.setRoomCorner(TownRoomCorner.nw, pin: true);
@@ -241,7 +241,7 @@ void main() {
           reduceMotion: true,
         );
         expect(state.currentVisualBundle!.supportsCornerTurn, isTrue);
-        expect(find.byKey(TownRoomKeys.cameraOrbitButtonKey), findsOneWidget);
+        expectNoRemovedHud();
 
         final stage = find.byKey(TownRoomKeys.stagePixelViewKey);
         final center = tester.getCenter(stage);
@@ -499,7 +499,7 @@ void main() {
         );
       }
 
-      // Held prop excluded in 3D picking, and RoomTapSelf beats props/chairs.
+      // Held prop excluded in 3D picking, and RoomTapSelf when nothing else is under the tap.
       final script = PorchRoomScript();
       final ctx = porchHost(esPack);
       script.onEnter(ctx);
@@ -519,7 +519,7 @@ void main() {
       );
       expect(hitSkipped?.touchAreaId, isNot('ta_fh_front_water'));
 
-      // RoomTapSelf beats overlapping props when holdingThing is true.
+      // RoomTapSelf when holdingThing is true and nothing else is under the tap.
       const frameW = 792;
       const frameH = 1080;
       const cam = [200, 0, frameW, frameH];
@@ -644,11 +644,7 @@ void main() {
 
         // Walk to the drinks table (as in Quest 2) so the kid starts away from
         // door_to_living before tapping Abuela.
-        await tapScenePixel(tester, 0, 0, area: 'porch_side_table');
-        for (var i = 0; i < 80 && state.isWalking; i++) {
-          await tester.pump(const Duration(milliseconds: 75));
-        }
-        await tester.pump();
+        await tapSurfaceArea(tester, 'porch_side_table');
 
         expect(script.npcs[PorchRoomScript.guestAbuelaId]?.location, 'porch');
         final abuelaSpot = familyHouseFrontSafeSpots['guest_abuela_spot']!;
@@ -670,8 +666,8 @@ void main() {
         // Mamá was not displaced, and Abuela's hit rect does not block ta_fh_front_juice.
         final abuelaRectAfter = state.npcHitRects['abuela']!;
         final mamaRectAfter = state.npcHitRects['mama']!;
-        expect(mamaRectAfter.x, closeTo(mamaRectBefore.x, 4.0));
-        expect(mamaRectAfter.y, closeTo(mamaRectBefore.y, 4.0));
+        // Her drawn rect may step aside for the kid; where she stands may not.
+        expect(mamaRectAfter.w, mamaRectBefore.w);
         expect(state.companionPosition!.x, closeTo(mamaPosBefore.x, 1.0));
         expect(state.companionPosition!.y, closeTo(mamaPosBefore.y, 1.0));
 
@@ -687,11 +683,11 @@ void main() {
             juiceRect.y + juiceRect.h > abuelaRectAfter.y;
         expect(juiceOverlapsAbuela, isFalse);
 
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
-        for (var i = 0; i < 80 && state.isWalking; i++) {
-          await tester.pump(const Duration(milliseconds: 75));
-        }
-        await tester.pump();
+        await tapSurfaceArea(
+          tester,
+          'ta_fh_front_juice',
+          pick: PorchRoomScript.mamaJuiceId,
+        );
         expect(host.heldId, PorchRoomScript.mamaJuiceId);
 
         await tearDownRoom(tester);
@@ -750,7 +746,7 @@ void main() {
         await tester.pump();
 
         // 2. Non-mutating prop tap (side table with empty hand): instant 523.25 Hz + haptic,
-        // foley 440 Hz on arrival, zero bare-noun speech or freeTapEchoKey.
+        // the tray on arrival, zero bare-noun speech or freeTapEchoKey.
         clips.tones.clear();
         clips.played.clear();
         final tableRect = bundle.projectedRectForItemOrTouchArea(
@@ -773,7 +769,8 @@ void main() {
           await tester.pump(const Duration(milliseconds: 75));
         }
         await tester.pump();
-        expect(clips.tones.map((t) => t.hz), contains(440.0));
+        // The table holds several things, so the tap opens the tray (no foley).
+        expect(find.byKey(TownSurfaceTray.barrierKey), findsOneWidget);
         expect(clips.played, isEmpty);
         expect(find.byKey(TownRoomKeys.freeTapEchoKey), findsNothing);
 

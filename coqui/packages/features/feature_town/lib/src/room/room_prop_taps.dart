@@ -147,8 +147,13 @@ final class RoomPropTaps {
       session.lastReactedTouchAreaId = touchAreaId;
       session.sparkleTicks = host.services.reduceMotion ? 0 : 12;
       session.lastTappedClosetProp = false;
-      TownA1Layer.recordWordMetInProgress(host.services.progress, item.id);
-      _prompts.sessionRecheckIds.add(item.id);
+      final metKey = TownA1Layer.recordItemMetInProgress(
+        host.services.progress,
+        item,
+      );
+      if (metKey != null) {
+        _prompts.sessionRecheckIds.add(metKey);
+      }
       _prompts.metPropsSinceLastAsk++;
       host.services.clips.tone(659.25, dur: 0.1, wave: 'sine', vol: 0.05);
 

@@ -115,6 +115,9 @@ class TownRoomScreenState extends State<TownRoomScreen>
       locale: Locale(pack.language.code),
       onTapWord: _parts.wordMeaning.handleTapSubtitleWord,
       itemIcons: _parts.loader.bundle?.itemSprites,
+      itemLabel: (id) => pack.items[id]?.lemma ?? id,
+      onTapPicture: (id) =>
+          _parts.bridge.actInRoom((h) => h.pointAt(id), sparkle: true),
       selectedWordMeaningListenable:
           _parts.wordMeaning.selectedWordMeaningNotifier,
       itemsListenable: roomHost,

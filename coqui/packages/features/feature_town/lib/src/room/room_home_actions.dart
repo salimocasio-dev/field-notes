@@ -85,6 +85,7 @@ final class RoomHomeActions {
           prompt,
           targetItem,
         ),
+        replay: true,
       );
       return;
     }
@@ -98,6 +99,7 @@ final class RoomHomeActions {
       host.sayClip(
         session.lastSpokenClipId,
         fallbackClipId: targetItem?.forms['clipId'],
+        replay: true,
       );
       return;
     }
@@ -117,6 +119,7 @@ final class RoomHomeActions {
         prompt,
         targetItem,
       ),
+      replay: true,
     );
   }
 

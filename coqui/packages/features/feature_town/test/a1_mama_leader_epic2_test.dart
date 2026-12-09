@@ -242,11 +242,14 @@ void main() {
         expect(state.companionPosition != startPos, isTrue);
         expect(state.companionPose, TownNpcPose.kneeling);
 
-        // Tap 1 on an unmet askable prop (window): Mamá walks there and shows it.
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        // Tap 1 on an unmet askable prop (chair): Mamá walks there and shows it.
+        // Zoom out to overview so across-porch props stay in view.
+        state.setCameraZoom(1, pin: true);
+        await tester.pump();
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
         await tester.pump();
         expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
-        expect(state.activeGuidanceBeat?.targetItemId, 'item_window');
+        expect(state.activeGuidanceBeat?.targetItemId, 'item_chair');
         expect(state.activeGuidanceBeat?.isRoomGreeting, isFalse);
 
         for (var i = 0; i < 60; i++) {
@@ -255,38 +258,35 @@ void main() {
         }
         expect(state.companionPose, TownNpcPose.kneeling);
 
-        // Tap 2 on the shown prop (window): celebrates warmly & credits progress
+        // Tap 2 on the shown prop (chair): celebrates warmly & credits progress
         // right away (no quiz popup after 1 prop), then leads to next unmet prop.
         clips.played.clear();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
         await tester.pump();
         expect(
           TownA1Layer.isItemMetInProgress(
             progress,
-            esPack.items['item_window']!,
+            esPack.items['item_chair']!,
           ),
           isTrue,
         );
         expect(state.effectiveActivePrompt, isNull);
         expect(clips.played, isNotEmpty);
 
-        // Show & tap chair (far from window; zoom out to overview so across-porch props stay in view) ->
-        // transitions smoothly to Ask / Find (listening prompt)!
-        state.setCameraZoom(1, pin: true);
-        await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
+        // Show & tap window (far from chair) -> transitions smoothly to Ask / Find (listening prompt)!
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
         for (var i = 0; i < 60; i++) {
           await tester.pump(const Duration(milliseconds: 80));
           if (state.companionTarget == null) break;
         }
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_chair');
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
 
         expect(
           TownA1Layer.isItemMetInProgress(
             progress,
-            esPack.items['item_chair']!,
+            esPack.items['item_window']!,
           ),
           isTrue,
         );
@@ -327,7 +327,7 @@ void main() {
           layout: esPack.rooms['family_house_front']!,
         )) {
           if (prop.id == 'item_drinking_glass') continue;
-          TownA1Layer.recordWordMetInProgress(progress, prop.id);
+          TownA1Layer.recordItemMetInProgress(progress, prop);
         }
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
         await tester.pump();
@@ -745,7 +745,7 @@ void main() {
         // Mark item_house met and due for review under NeedArea.messyHome.
         progress.put(
           WordRecord(
-            w: 'item_house',
+            w: esPack.items['item_house']!.progressKey,
             primera: now - 50000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
             mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
@@ -1337,12 +1337,12 @@ void main() {
         await tester.pump();
 
         final banner = find.byKey(TownRoomKeys.companionWarmBannerKey);
-        // A first line plays; its caption then fades out completely.
+        // A first line plays and its card folds into the chip.
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pump(const Duration(seconds: 1));
-        expect(banner, findsNothing);
+        await tester.pump(TownMotion.captionHold(8));
+        await tester.pump(TownMotion.captionFade);
+        await tester.pump(const Duration(milliseconds: 50));
 
         clips.hold = true;
         await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
@@ -1511,7 +1511,7 @@ void main() {
         );
         if (nonProp == null) break;
         surfacedNonPropIds.add(nonProp.id);
-        TownA1Layer.recordWordMetInProgress(nonPropProgress, nonProp.id);
+        TownA1Layer.recordItemMetInProgress(nonPropProgress, nonProp);
       }
       expect(
         surfacedNonPropIds,
@@ -1668,7 +1668,7 @@ void main() {
       for (final item in esPack.items.values) {
         if (item.level != CefrLevel.a1) continue;
         if (item.id == 'item_bedroom' || item.id == 'item_bathroom') continue;
-        TownA1Layer.recordWordMetInProgress(progress, item.id);
+        TownA1Layer.recordItemMetInProgress(progress, item);
       }
 
       final unlocked = TownA1Layer.computeUnlockedA1Stages(
@@ -1685,7 +1685,7 @@ void main() {
       );
       expect(bedroomItem?.id, 'item_bedroom');
 
-      TownA1Layer.recordWordMetInProgress(progress, 'item_bedroom');
+      TownA1Layer.recordWordMetInProgress(progress, esPack, 'item_bedroom');
       final bathroomItem = TownA1Teacher.nextUnmetNonPropA1Item(
         pack: esPack,
         layout: esPack.rooms['family_house_bathroom']!,
@@ -1710,10 +1710,12 @@ void main() {
       expect(askableItemIds.contains('item_house'), isTrue);
 
       const now = 1000000;
+      final doorKey = esPack.items['item_door']!.progressKey;
+      final houseKey = esPack.items['item_house']!.progressKey;
       final recheckProgress = FakeProgressStore()
         ..put(
           WordRecord(
-            w: 'item_door',
+            w: doorKey,
             primera: now - 50000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
             mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
@@ -1721,13 +1723,13 @@ void main() {
         )
         ..put(
           WordRecord(
-            w: 'item_house',
+            w: houseKey,
             primera: now - 50000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
             mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
           ),
         );
-      const recheckIds = {'item_door', 'item_house'};
+      final recheckIds = {doorKey, houseKey};
 
       final recheck = TownA1Layer.nextSessionRecheckItem(
         pack: esPack,
@@ -1755,7 +1757,7 @@ void main() {
       final dueProgress = FakeProgressStore()
         ..put(
           WordRecord(
-            w: 'item_door',
+            w: doorKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now - 5000),
             mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
@@ -1763,7 +1765,7 @@ void main() {
         )
         ..put(
           WordRecord(
-            w: 'item_house',
+            w: houseKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
             mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),

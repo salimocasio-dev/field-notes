@@ -22,7 +22,8 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 
 - None. This is the app, not a library.
 - `lib/main.dart` starts it: the address switches, read once, and the real platform (`lib/src/real_platform.dart`).
-- `lib/src/modules.dart` is the one list of feature modules: Biblioteca, Palabras, Hablar, Yo, Repaso / the level check, the Town (`TownModule`), then the YouTube video module (`VideoModule`, feature_video), opened by `VideoRoute`. A route opens the first module whose `screenFor` answers it. Removing YouTube from the app is removing that one line and the dependency.
+- `lib/src/modules.dart` is the one list of feature modules: Biblioteca, Palabras, Hablar, Yo, Repaso / the level check, the Town (`TownModule`), then the YouTube video module (`VideoModule`, feature_video), opened by `VideoRoute`. Biblioteca, Palabras, Repaso / the level check and the video module are deferred (`lib/src/deferred_modules.dart`). A route opens the first module whose `screenFor` answers it. Removing YouTube from the app is removing that one line and the dependency.
+- Startup JavaScript (web): only what the Town needs at startup is imported eagerly. Every other feature module goes through `deferred as` in `lib/src/modules.dart`, wrapped by `DeferredModule`. A new eager import of a feature must fit under the 5,000,000-byte first-download cap that `tool/check_sitio.mjs` checks.
 - `coqui_scenes` is a dependency only for `ScenePictures`, the pictures of the old level check and of the course books in Biblioteca. `#/cuento/...` and `#/lugar/...` open the Town like any unknown address.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
   player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the split content's
@@ -202,6 +203,13 @@ books' pictures: `?v=39`. Clips: `audio/<id>.mp3?v=<ready.json's v>` (the catalo
 ## The offline dictionary
 
 - `lib/src/dictionary.dart`: the offline Spanish dictionary, `assets/dictionary/es-en.tsv`, read once with the root bundle through `OfflineDictionary.load`; the shell starts loading it after the first frame and passes it as `Services.dictionary` to the parts, the shell's own screens and the Town. No network call or language model on a lookup.
+
+## The backup file and start over
+
+- `lib/src/progress_backup.dart`: `AppProgressBackup`, the app's `ProgressBackup` and the one backup file. `makeFile` flushes every store and the Town save queue, then writes every `coqui.` key (but the excluded ones) and every book body. `inspect` checks a file and writes nothing. `restore` is all or nothing: it checks first, keeps the current keys and books in memory, deletes them, writes the file's keys (each read back) and books, and on any failure deletes what it wrote, puts the kept copy back and throws `writeFailed`. `eraseAll` (start over) deletes every `coqui.` key and every book. The app makes it only when the progress space and the book store can list what they hold (`Services.progressBackup` is null otherwise, and Yo hides its rows).
+- A successful restore and start over restart the app as a cold start: `CoquiApp` holds a run counter and builds one run of the whole app state keyed by it, so the stores, router and Town are made again from storage and the first address is the Town. On an empty storage the welcome shows over the Town by itself.
+- `AppPlatform.backupFileSaver` is `Services.backupFileSaver` (`createBackupFileSaver()` in the real app, null in tests). `TownHostScreen.onActiveEngineChanged` tells the app which Town engine is loaded, so the backup can wait for its queued save writes (`AppTownEngine.flushWrites`).
+- Android: the `coqui/backup_file` method channel is `android/app/src/main/kotlin/dev/salimocasio/coqui/BackupFileChannel.kt`; coqui_platform's `backup_file_saver.dart` owns the protocol. iOS: `Info.plist` turns Files sharing on so the saved file shows in the Files app.
 
 ## Run and test it alone
 

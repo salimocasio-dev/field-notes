@@ -75,8 +75,6 @@ const _everything = {
   'coqui_wiring',
   'coqui_ui',
   'coqui_world',
-  'feature_map',
-  'feature_story',
   'feature_review',
   'feature_words',
   'feature_library',
@@ -145,24 +143,6 @@ const packageRules = <String, PackageRule>{
     workspace: {'coqui_contracts'},
     devWorkspace: {'coqui_progress'},
   ),
-  'feature_map': PackageRule(
-    'packages/features/feature_map',
-    flutter: true,
-    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui', 'coqui_pixel'},
-    devWorkspace: _testingDev,
-  ),
-  'feature_story': PackageRule(
-    'packages/features/feature_story',
-    flutter: true,
-    workspace: {
-      'coqui_contracts',
-      'coqui_wiring',
-      'coqui_ui',
-      'coqui_pixel',
-      'coqui_scenes',
-    },
-    devWorkspace: _testingDev,
-  ),
   'feature_review': PackageRule(
     'packages/features/feature_review',
     flutter: true,
@@ -213,18 +193,6 @@ const packageRules = <String, PackageRule>{
     workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
-  // Scene play-every-path and sheet-rules checks (#65). Depends on coqui_scenes
-  // and feature_story; never depended on by app or any other package.
-  'coqui_story_checks': PackageRule(
-    'packages/coqui_story_checks',
-    flutter: true,
-    workspace: {
-      'coqui_contracts',
-      'coqui_pixel',
-      'coqui_scenes',
-      'feature_story',
-    },
-  ),
   'app': PackageRule(
     'app',
     flutter: true,
@@ -260,8 +228,6 @@ const thirdPartyOnly = <String, Set<String>>{
     'coqui_ui',
     'coqui_testing',
     'coqui_scenes',
-    'feature_map',
-    'feature_story',
     'feature_review',
     'feature_words',
     'feature_library',

@@ -496,11 +496,43 @@ void main() {
 
           // Walk away into the middle of the kitchen -> re-arms door_to_living.
           final kitchenBundle = state.currentVisualBundle!;
-          final midPic = kitchenBundle.projectFloorPoint(
+          // A doorway pill rests on the kid's head, so the floor point to walk
+          // to is one that no pill covers.
+          final stageBox = tester.getRect(
+            find.byKey(TownRoomKeys.stagePixelViewKey),
+          );
+          final signRects = [
+            for (final d in kitchenBundle.layout.doorways)
+              if (find
+                  .byKey(TownRoomKeys.doorwaySignKey(d.id))
+                  .evaluate()
+                  .isNotEmpty)
+                tester.getRect(find.byKey(TownRoomKeys.doorwaySignKey(d.id))),
+          ];
+          var midPic = kitchenBundle.projectFloorPoint(
             68,
             320,
             corner: state.activeRoomCorner,
           );
+          for (final spot in const [
+            (68.0, 320.0),
+            (60.0, 300.0),
+            (90.0, 300.0),
+          ]) {
+            midPic = kitchenBundle.projectFloorPoint(
+              spot.$1,
+              spot.$2,
+              corner: state.activeRoomCorner,
+            );
+            final cam = state.currentCamera;
+            final at =
+                stageBox.topLeft +
+                Offset(
+                  (midPic.x - cam[0]) * stageBox.width / cam[2],
+                  (midPic.y - cam[1]) * stageBox.height / cam[3],
+                );
+            if (!signRects.any((r) => r.contains(at))) break;
+          }
           await tapScenePixel(tester, midPic.x, midPic.y);
           await tester.pump();
           await _pumpWalkingTicks(tester, maxTicks: 40);
@@ -697,12 +729,21 @@ void main() {
         await _pumpWalkingTicks(tester, maxTicks: 30);
         expect(mapOpened, 0);
 
-        // Tapping the front gate sign walks down and opens Town map.
-        await tester.tap(
+        // While the first quest is open the porch has no El pueblo pill.
+        expect(
           find.byKey(TownRoomKeys.doorwaySignKey('exit_to_town_map')),
+          findsNothing,
         );
+
+        // Walking down to the gate opens Town map.
+        final exitThreshold = bundle.doorwayThresholdPoint(exitDoor);
+        final exitPic = bundle.projectFloorPoint(
+          exitThreshold.x,
+          exitThreshold.y,
+          corner: state.activeRoomCorner,
+        );
+        await tapScenePixel(tester, exitPic.x, exitPic.y);
         await tester.pump();
-        expect(state.pendingDoorway?.id, 'exit_to_town_map');
         await _pumpWalkingTicks(tester, stopWhen: () => mapOpened > 0);
         expect(mapOpened, 1);
 
@@ -717,12 +758,6 @@ void main() {
         await _pumpWalkingTicks(tester, maxTicks: 40);
         expect(state.disarmedDoorwayIds, isNot(contains('exit_to_town_map')));
 
-        final exitThreshold = bundle.doorwayThresholdPoint(exitDoor);
-        final exitPic = bundle.projectFloorPoint(
-          exitThreshold.x,
-          exitThreshold.y,
-          corner: state.activeRoomCorner,
-        );
         await tapScenePixel(tester, exitPic.x, exitPic.y);
         await tester.pump();
         await _pumpWalkingTicks(tester, stopWhen: () => mapOpened > 1);

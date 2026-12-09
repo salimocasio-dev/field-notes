@@ -13,6 +13,7 @@ import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
+import 'package:feature_town/src/room/room_title_caption.dart';
 import 'package:feature_town/src/room/room_voice_lines.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -30,7 +31,11 @@ final class RoomScriptBridge {
     required this.idleNudge,
     required this.npc,
     required this.actors,
+    this.titles,
   });
+
+  /// The room's caption, when it needs to know a call changed the room.
+  final RoomTitleCaption Function()? titles;
 
   final RoomScreenHost host;
   final RoomSession session;
@@ -76,8 +81,11 @@ final class RoomScriptBridge {
         worldFlags: host.worldFlags,
         onLines: voice.sayRoomLines,
         onPersist: _persistRoomWorldFlags,
-        markWordMet: (id) =>
-            TownA1Layer.recordWordMetInProgress(host.services.progress, id),
+        markWordMet: (id) => TownA1Layer.recordWordMetInProgress(
+          host.services.progress,
+          pack,
+          id,
+        ),
         onQuestDone: _showQuestDone,
         onEnterDoor: (id) {
           final bundle = _bundle;
@@ -122,19 +130,17 @@ final class RoomScriptBridge {
     );
   }
 
-  /// A finished quest: two rising notes, and its sentence for a moment. The
-  /// screen redraws after the script call that reported it.
+  /// A finished quest: two rising notes, and the goal ring flashes for it for
+  /// a moment. The screen redraws after the script call that reported it.
   void _showQuestDone(QuestCard card) {
     host.services.clips
       ..tone(523.25, dur: 0.09, wave: 'sine', vol: 0.04)
       ..tone(659.25, at: 0.1, dur: 0.12, wave: 'sine', vol: 0.04);
-    final sentence = host.services.townPack?.signs[card.labelKey]?.trim();
-    if (sentence == null || sentence.isEmpty) return;
-    session.questToastText = sentence;
+    session.questJustDone = card;
     _questToastTimer?.cancel();
     _questToastTimer = Timer(TownMotion.questToastDisplay, () {
       if (!host.mounted) return;
-      host.update(() => session.questToastText = null);
+      host.update(() => session.questJustDone = null);
     });
   }
 
@@ -203,7 +209,10 @@ final class RoomScriptBridge {
     final bundle = _bundle;
     if (roomHost == null || bundle == null) return;
     idleNudge.reset();
+    final caption = titles?.call();
+    final serialBefore = caption?.lineSerial ?? 0;
     final changed = act(roomHost);
+    if (changed && canSetState) caption?.noteStateChange(serialBefore);
     // A script door may have taken the kid out of this room.
     if (!identical(session.roomHost, roomHost)) return;
     syncCompanionToRoomPlay(bundle);

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -13,6 +14,24 @@ import 'package:material_ui/material_ui.dart';
 
 const int kTown3dBakeCiCeilingMs = 1500;
 const int kTown3dBakeStrictBudgetMs = 500;
+
+/// Keys of the HUD pieces the minimal room HUD took away.
+const List<String> removedHudKeyNames = [
+  'town_room_camera_orbit_button',
+  'town_room_camera_zoom_button',
+  'town_room_active_quest_pill',
+  'town_room_quest_done_toast',
+  'town_room_quiet_toggle',
+  'town_room_held_put_down_action',
+];
+
+/// Nothing of the removed HUD is on screen: no camera buttons, quest pill,
+/// quest toast, HUD quiet toggle or put-down pill.
+void expectNoRemovedHud() {
+  for (final name in removedHudKeyNames) {
+    expect(find.byKey(ValueKey<String>(name)), findsNothing, reason: name);
+  }
+}
 
 bool isStrictTown3dBakeBudgetEnabled() =>
     const bool.fromEnvironment('COQUI_STRICT_BAKE_BUDGET') ||
@@ -102,6 +121,7 @@ Services makeRoomServices({
   FakeProgressStore? progress,
   FakeKeyValueStore? townStore,
   bool reduceMotion = false,
+  void Function(bool inRoom)? onTownRoomModeChanged,
 }) {
   final base = fakeServices(
     clips: clips,
@@ -130,6 +150,7 @@ Services makeRoomServices({
     availableCourses: base.availableCourses,
     townEngine: engine,
     townPack: pack ?? FakeTownPack(),
+    onTownRoomModeChanged: onTownRoomModeChanged,
   );
 }
 
@@ -230,4 +251,43 @@ void setPhoneViewport(WidgetTester tester) {
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// Taps the scene [area], then finishes the surface tray the tap may have
+/// opened: [pick] taps that item's tile, [putDown] taps the put-down button,
+/// and with neither the tray is dismissed so the next tap reaches the stage.
+Future<void> tapSurfaceArea(
+  WidgetTester tester,
+  String area, {
+  String? pick,
+  bool putDown = false,
+}) async {
+  await tapScenePixel(tester, 0, 0, area: area);
+  await tester.pump();
+  await tester.pump();
+  final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
+  Future<void> arrive() async {
+    for (
+      var i = 0;
+      i < 80 && (state.isWalking || state.companionTarget != null);
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 75));
+    }
+    await tester.pump();
+  }
+
+  final barrier = find.byKey(TownSurfaceTray.barrierKey);
+  if (barrier.evaluate().isEmpty) return arrive();
+  if (pick != null &&
+      find.byKey(TownSurfaceTray.tileKey(pick)).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(TownSurfaceTray.tileKey(pick)));
+  } else if (putDown &&
+      find.byKey(TownSurfaceTray.putDownKey).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(TownSurfaceTray.putDownKey));
+  } else {
+    await tester.tapAt(const Offset(2, 2));
+  }
+  await tester.pump();
+  await arrive();
 }

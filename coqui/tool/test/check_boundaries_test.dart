@@ -94,7 +94,12 @@ void main() {
         );
         package(
           'app',
-          deps: ['feature_words', 'feature_map', 'coqui_platform', 'go_router'],
+          deps: [
+            'feature_words',
+            'feature_review',
+            'coqui_platform',
+            'go_router',
+          ],
         );
         expect(await check(), isEmpty);
       },
@@ -136,7 +141,7 @@ void main() {
     });
 
     test('fails: a feature lists go_router', () async {
-      package('feature_map', deps: ['coqui_ui', 'go_router']);
+      package('feature_review', deps: ['coqui_ui', 'go_router']);
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('go_router'));
@@ -342,15 +347,19 @@ import 'package:feature_words/src/b.dart';
 
   group('[e] a feature names another feature', () {
     test('fails: its pubspec lists another feature', () async {
-      package('feature_words', deps: ['coqui_ui', 'feature_story']);
+      package('feature_words', deps: ['coqui_ui', 'feature_profile']);
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('[e]'));
-      expect(problems.single, contains('feature_words lists feature_story'));
+      expect(problems.single, contains('feature_words lists feature_profile'));
     });
 
     test('fails: its dev dependencies list another feature', () async {
-      package('feature_words', deps: ['coqui_ui'], devDeps: ['feature_story']);
+      package(
+        'feature_words',
+        deps: ['coqui_ui'],
+        devDeps: ['feature_profile'],
+      );
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('[e]'));
@@ -361,18 +370,21 @@ import 'package:feature_words/src/b.dart';
       src(
         'feature_words',
         'lib/src/a.dart',
-        "import 'package:feature_story/feature_story.dart';\n",
+        "import 'package:feature_profile/feature_profile.dart';\n",
       );
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('[e]'));
-      expect(problems.single, contains('feature_words imports feature_story'));
+      expect(
+        problems.single,
+        contains('feature_words imports feature_profile'),
+      );
     });
 
     test('passes: the shell lists and imports every feature', () async {
-      package('app', deps: ['feature_words', 'feature_story', 'coqui_ui']);
+      package('app', deps: ['feature_words', 'feature_profile', 'coqui_ui']);
       src('app', 'lib/src/modules.dart', '''
-import 'package:feature_story/feature_story.dart';
+import 'package:feature_profile/feature_profile.dart';
 import 'package:feature_words/feature_words.dart';
 ''');
       expect(await check(), isEmpty);
@@ -595,77 +607,6 @@ import 'package:feature_words/feature_words.dart';
     });
   });
 
-  group('[a] coqui_story_checks (#65)', () {
-    test('passes: coqui_story_checks lists contracts, pixel, scenes and feature_story', () async {
-      package(
-        'coqui_story_checks',
-        deps: [
-          'coqui_contracts',
-          'coqui_pixel',
-          'coqui_scenes',
-          'feature_story',
-        ],
-      );
-      src('coqui_story_checks', 'test/sample_test.dart', '''
-import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
-import 'package:coqui_scenes/coqui_scenes.dart';
-import 'package:feature_story/feature_story.dart';
-''');
-      expect(await check(), isEmpty);
-    });
-
-    test('fails: coqui_story_checks lists another feature, coqui_ui or coqui_testing', () async {
-      package(
-        'coqui_story_checks',
-        deps: ['coqui_scenes', 'feature_story', 'feature_map', 'coqui_ui'],
-        devDeps: ['coqui_testing'],
-      );
-      final problems = await check();
-      expect(problems, hasLength(3));
-      expect(
-        problems.join('\n'),
-        contains('coqui_story_checks lists feature_map'),
-      );
-      expect(
-        problems.join('\n'),
-        contains('coqui_story_checks lists coqui_ui'),
-      );
-      expect(
-        problems.join('\n'),
-        contains('coqui_story_checks lists coqui_testing'),
-      );
-    });
-
-    test('fails: coqui_story_checks imports feature_story src/', () async {
-      package('coqui_story_checks', deps: ['feature_story']);
-      src(
-        'coqui_story_checks',
-        'test/a_test.dart',
-        "import 'package:feature_story/src/play/play.dart';\n",
-      );
-      final problems = await check();
-      expect(problems, hasLength(1));
-      expect(problems.single, contains('[c]'));
-      expect(
-        problems.single,
-        contains('package:feature_story/src/play/play.dart'),
-      );
-    });
-
-    test('fails: app or a feature lists coqui_story_checks', () async {
-      package('app', deps: ['coqui_ui', 'coqui_story_checks']);
-      package('feature_story', deps: ['coqui_ui', 'coqui_story_checks']);
-      final problems = await check();
-      expect(problems, hasLength(2));
-      expect(problems.join('\n'), contains('app lists coqui_story_checks'));
-      expect(
-        problems.join('\n'),
-        contains('feature_story lists coqui_story_checks'),
-      );
-    });
-  });
-
   group('[f] nobody imports package:flutter/material.dart', () {
     test('fails: a file in lib/ imports it', () async {
       package('feature_words', deps: ['coqui_ui']);
@@ -760,9 +701,9 @@ import 'package:material_ui/material_ui.dart';
     setUp(() {
       installRealLaneMap();
       package('feature_words', deps: ['coqui_ui']);
-      package('feature_map', deps: ['coqui_ui']);
+      package('feature_review', deps: ['coqui_ui']);
       src('feature_words', 'lib/src/a.dart', '// a\n');
-      src('feature_map', 'lib/src/m.dart', '// m\n');
+      src('feature_review', 'lib/src/m.dart', '// m\n');
       git = Git(repo)..init();
     });
 
@@ -774,26 +715,17 @@ import 'package:material_ui/material_ui.dart';
       expect(await check(branch: null), isEmpty);
     });
 
-    test('passes: lane/coqui_story_checks changes coqui_story_checks and requests/', () async {
-      git.branch('lane/coqui_story_checks/99');
-      package('coqui_story_checks', deps: ['coqui_scenes', 'feature_story']);
-      src('coqui_story_checks', 'test/a_test.dart', '// test\n');
-      write('requests/checks-needs-a-thing.md', 'please\n');
-      git.commit('work');
-      expect(await check(branch: null), isEmpty);
-    });
-
     test('fails: the lane changes a file of another package', () async {
       git.branch('lane/feature_words/99');
       src('feature_words', 'lib/src/a.dart', '// changed\n');
-      src('feature_map', 'lib/src/m.dart', '// changed\n');
+      src('feature_review', 'lib/src/m.dart', '// changed\n');
       git.commit('work');
       final problems = await check(branch: null);
       expect(problems, hasLength(1));
       expect(problems.single, contains('[d]'));
       expect(
         problems.single,
-        startsWith('coqui/packages/features/feature_map/lib/src/m.dart:'),
+        startsWith('coqui/packages/features/feature_review/lib/src/m.dart:'),
       );
       expect(problems.single, contains('lane/feature_words/99'));
     });
@@ -813,19 +745,19 @@ import 'package:material_ui/material_ui.dart';
       git.branch('lane/feature_words/99');
       git.run([
         'mv',
-        'coqui/packages/features/feature_map/lib/src/m.dart',
+        'coqui/packages/features/feature_review/lib/src/m.dart',
         'coqui/packages/features/feature_words/lib/src/m.dart',
       ]);
       git.commit('move');
       final problems = await check(branch: null);
       expect(problems, hasLength(1));
-      expect(problems.single, contains('feature_map/lib/src/m.dart'));
+      expect(problems.single, contains('feature_review/lib/src/m.dart'));
     });
 
     test('a branch that is not a lane is not checked', () async {
       git.branch('orden/01');
       src('feature_words', 'lib/src/a.dart', '// changed\n');
-      src('feature_map', 'lib/src/m.dart', '// changed\n');
+      src('feature_review', 'lib/src/m.dart', '// changed\n');
       git.commit('work');
       expect(await check(branch: null), isEmpty);
     });
@@ -841,27 +773,27 @@ import 'package:material_ui/material_ui.dart';
 
     test('takes the branch name from the argument (CI variables)', () async {
       git.branch('work-in-progress');
-      src('feature_map', 'lib/src/m.dart', '// changed\n');
+      src('feature_review', 'lib/src/m.dart', '// changed\n');
       git.commit('work');
       final problems = await check(branch: 'lane/feature_words/7');
       expect(problems, hasLength(1));
-      expect(problems.single, contains('feature_map'));
+      expect(problems.single, contains('feature_review'));
       // the same change on a branch the argument does not call a lane
       expect(await check(branch: 'feature/anything'), isEmpty);
     });
 
     test('compares with origin/main when it exists, else main', () async {
-      // main gains a commit in feature_map, then the lane branches from it.
+      // main gains a commit in feature_review, then the lane branches from it.
       git.run(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
-      src('feature_map', 'lib/src/m.dart', '// main moved\n');
+      src('feature_review', 'lib/src/m.dart', '// main moved\n');
       git.commit('main moved');
       git.branch('lane/feature_words/5');
       src('feature_words', 'lib/src/a.dart', '// changed\n');
       git.commit('work');
-      // against origin/main (one commit behind) feature_map's change shows
+      // against origin/main (one commit behind) feature_review's change shows
       final withOrigin = await check(branch: null);
       expect(withOrigin, hasLength(1));
-      expect(withOrigin.single, contains('feature_map'));
+      expect(withOrigin.single, contains('feature_review'));
       // against main only the lane's own change is left
       git.run(['update-ref', '-d', 'refs/remotes/origin/main']);
       expect(await check(branch: null), isEmpty);
@@ -869,7 +801,7 @@ import 'package:material_ui/material_ui.dart';
 
     test('compares with the ref it is given', () async {
       git.branch('lane/feature_words/5');
-      src('feature_map', 'lib/src/m.dart', '// changed\n');
+      src('feature_review', 'lib/src/m.dart', '// changed\n');
       git.commit('work');
       git.branch('lane/feature_words/6');
       src('feature_words', 'lib/src/a.dart', '// changed\n');
@@ -986,20 +918,18 @@ import 'package:material_ui/material_ui.dart';
       expect(problems.join('\n'), contains('docs/note.md'));
     });
 
-    test('passes: story/<n> changes coqui_scenes, feature_story, '
-        'coqui_story_checks, ref/pp, and requests/', () async {
-      git.branch('story/42');
-      package('coqui_scenes', deps: ['coqui_wiring']);
-      package('feature_story', deps: ['coqui_ui', 'coqui_scenes']);
-      package('coqui_story_checks', deps: ['coqui_scenes', 'feature_story']);
-      src('coqui_scenes', 'lib/src/scene.dart', '// scene\n');
-      src('feature_story', 'lib/src/story.dart', '// story\n');
-      src('coqui_story_checks', 'test/scene_test.dart', '// test\n');
-      write('ref/pp/plaza/sheet.json', '{}\n');
-      write('requests/42-story-needs-thing.md', 'please\n');
-      git.commit('scene port');
-      expect(await check(branch: null), isEmpty);
-    });
+    test(
+      'passes: story/<n> changes coqui_scenes, ref/pp, and requests/',
+      () async {
+        git.branch('story/42');
+        package('coqui_scenes', deps: ['coqui_wiring']);
+        src('coqui_scenes', 'lib/src/scene.dart', '// scene\n');
+        write('ref/pp/plaza/sheet.json', '{}\n');
+        write('requests/42-story-needs-thing.md', 'please\n');
+        git.commit('scene port');
+        expect(await check(branch: null), isEmpty);
+      },
+    );
 
     test('fails: story/<n> changes coqui_contracts or app/', () async {
       git.branch('story/42');
@@ -1015,8 +945,6 @@ import 'package:material_ui/material_ui.dart';
       expect(joined, contains('coqui/app/'));
       expect(joined, contains('[d] branch story/42 may change only'));
       expect(joined, contains('coqui/packages/core/coqui_scenes/'));
-      expect(joined, contains('coqui/packages/features/feature_story/'));
-      expect(joined, contains('coqui/packages/coqui_story_checks/'));
       expect(joined, contains('coqui/ref/pp/'));
       expect(joined, contains('coqui/requests/'));
     });
@@ -1061,12 +989,12 @@ import 'package:material_ui/material_ui.dart';
       'fails: story/<n> passed via branch argument rejects disallowed paths',
       () async {
         git.branch('work-in-progress');
-        src('feature_map', 'lib/src/m.dart', '// changed\n');
+        src('feature_review', 'lib/src/m.dart', '// changed\n');
         git.commit('work');
         final problems = await check(branch: 'story/99');
         expect(problems, hasLength(1));
         expect(problems.single, contains('[d] branch story/99'));
-        expect(problems.single, contains('feature_map'));
+        expect(problems.single, contains('feature_review'));
       },
     );
 
@@ -1140,10 +1068,6 @@ import 'package:material_ui/material_ui.dart';
       );
       write(
         'packages/core/coqui_scenes/test/entrada_acts_test.dart',
-        '// ok\n',
-      );
-      write(
-        'packages/coqui_story_checks/test/entrada_stories_test.dart',
         '// ok\n',
       );
       write('ref/pp/entrada/frame.png', 'png\n');
@@ -1357,7 +1281,7 @@ import 'package:material_ui/material_ui.dart';
       expect(await check(branch: null), isEmpty);
 
       final unsanctioned = await check(
-        branch: 'lane/feature_words+feature_map/99',
+        branch: 'lane/feature_words+feature_review/99',
       );
       expect(unsanctioned, hasLength(1));
       expect(unsanctioned.single, contains('[d]'));
@@ -1667,7 +1591,7 @@ import 'package:material_ui/material_ui.dart';
 
     test('contracts/<n> respects CI branch override argument', () async {
       git.branch('work-in-progress');
-      src('feature_map', 'lib/src/m.dart', '// changed without contracts\n');
+      src('feature_review', 'lib/src/m.dart', '// changed without contracts\n');
       git.commit('work');
       final problems = await check(branch: 'contracts/260');
       expect(problems, hasLength(1));
@@ -2055,7 +1979,7 @@ final s = 'value: \${Alignment.centerLeft}';
       installRealLaneMap();
       package('coqui_ui', deps: []);
       package('feature_words', deps: ['coqui_ui']);
-      package('coqui_story_checks', deps: ['coqui_scenes', 'feature_story']);
+      package('feature_review', deps: ['coqui_ui']);
       package('app', deps: ['coqui_ui', 'feature_words']);
       src('feature_words', 'AGENTS.md', '''
 # feature_words
@@ -2065,7 +1989,7 @@ final s = 'value: \${Alignment.centerLeft}';
 - Keep wording in one file.
 ''');
       src('coqui_ui', 'AGENTS.md', '# coqui_ui\n');
-      src('coqui_story_checks', 'AGENTS.md', '# coqui_story_checks\n');
+      src('feature_review', 'AGENTS.md', '# feature_review\n');
       src('app', 'AGENTS.md', '# app\n');
       write('AGENTS.md', '# Coquí runbook\n');
       git = Git(repo)..init();
@@ -2094,15 +2018,15 @@ final s = 'value: \${Alignment.centerLeft}';
       },
     );
 
-    test('fails: adding issue refs to core package, coqui_story_checks, and app AGENTS.md', () async {
+    test('fails: adding issue refs to core package, feature_review, and app AGENTS.md', () async {
       git.branch('orden/257');
       src('coqui_ui', 'AGENTS.md', '''
 # coqui_ui
 - Added gallery test (#257).
 - Backticked `#49` reference.
 ''');
-      src('coqui_story_checks', 'AGENTS.md', '''
-# coqui_story_checks
+      src('feature_review', 'AGENTS.md', '''
+# feature_review
 - Issue #6: check all paths.
 - Scenes #18–#20 ported.
 ''');
@@ -2125,11 +2049,11 @@ final s = 'value: \${Alignment.centerLeft}';
             contains('issue reference #49'),
           ),
           allOf(
-            startsWith('packages/coqui_story_checks/AGENTS.md:2: [i]'),
+            startsWith('packages/features/feature_review/AGENTS.md:2: [i]'),
             contains('issue reference #6'),
           ),
           allOf(
-            startsWith('packages/coqui_story_checks/AGENTS.md:3: [i]'),
+            startsWith('packages/features/feature_review/AGENTS.md:3: [i]'),
             contains('issue reference #18'),
           ),
           allOf(
@@ -2743,19 +2667,22 @@ import 'package:material_ui/material_ui.dart';
     test(
       'feature_town fails [e] when listing or importing another feature',
       () async {
-        package('feature_town', deps: ['coqui_contracts', 'feature_map']);
+        package('feature_town', deps: ['coqui_contracts', 'feature_review']);
         src(
           'feature_town',
           'lib/src/module.dart',
-          "import 'package:feature_map/feature_map.dart';\n",
+          "import 'package:feature_review/feature_review.dart';\n",
         );
         final problems = await check();
         expect(problems, hasLength(2));
         expect(problems.where((p) => p.contains('[e]')), hasLength(2));
-        expect(problems.join('\n'), contains('feature_town lists feature_map'));
         expect(
           problems.join('\n'),
-          contains('feature_town imports feature_map'),
+          contains('feature_town lists feature_review'),
+        );
+        expect(
+          problems.join('\n'),
+          contains('feature_town imports feature_review'),
         );
       },
     );
@@ -2992,7 +2919,7 @@ import 'package:coqui_world/coqui_world.dart';
     });
 
     test('exits 1 with one line per problem', () async {
-      package('feature_words', deps: ['coqui_ui', 'feature_story']);
+      package('feature_words', deps: ['coqui_ui', 'feature_profile']);
       src(
         'feature_words',
         'lib/src/a.dart',

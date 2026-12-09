@@ -16,6 +16,16 @@ class _Map implements StringBackend {
 
   @override
   Future<void> delete(String key) async => m.remove(key);
+
+  @override
+  Iterable<String> keys() => m.keys.toList();
+}
+
+class _ThrowingKeys extends _Map {
+  _ThrowingKeys() : super({});
+
+  @override
+  Iterable<String> keys() => throw StateError('cannot list');
 }
 
 const _ua = {
@@ -78,6 +88,56 @@ void main() {
       expect(s.space('b').read('k'), isNull);
       expect(s.progress.read('k'), isNull);
       expect(identical(s.space('a'), s.space('a')), isTrue);
+    });
+    test('the progress space lists every coqui. key in full, nothing else', () {
+      final s = CoquiStorage(
+        _Map({
+          ...old,
+          'flutter.x': '1',
+          'other.site': '2',
+          'coquiX': '3',
+          'coqui.hablaprueba.run': '4',
+        }),
+      );
+      expect(
+        s.progress.keys(),
+        unorderedEquals([...old.keys, 'coqui.hablaprueba.run']),
+      );
+      expect(s.progress.keys(), contains('coqui.palabras.v1'));
+    });
+    test('a space lists its own keys, prefix stripped', () {
+      final s = CoquiStorage(_Map(Map.of(old)));
+      expect(s.space('juego').keys(), unorderedEquals(['ult', 'mem']));
+      expect(s.space('leer').keys(), ['tam']);
+      expect(s.space('nada').keys(), isEmpty);
+    });
+    test('keys follow writes and deletes', () async {
+      final s = CoquiStorage(_Map({}));
+      final sp = s.space('a');
+      expect(sp.keys(), isEmpty);
+      await sp.write('one', '1');
+      await sp.write('two', '2');
+      expect(sp.keys(), unorderedEquals(['one', 'two']));
+      await sp.delete('one');
+      expect(sp.keys(), ['two']);
+    });
+    test('the listing is a snapshot: deleting while iterating works', () async {
+      final s = CoquiStorage(_Map(Map.of(old)));
+      for (final k in s.progress.keys()) {
+        await s.progress.delete(k);
+      }
+      expect(s.progress.keys(), isEmpty);
+    });
+    test('a KeyValueStore variable lists through the contract extension', () {
+      final KeyValueStore store = CoquiStorage(_Map(Map.of(old)))
+          .space('juego');
+      expect(store.supportsKeyListing, isTrue);
+      expect(store.keys(), unorderedEquals(['ult', 'mem']));
+    });
+    test('a backend that cannot list makes keys() throw', () {
+      final s = CoquiStorage(_ThrowingKeys());
+      expect(() => s.progress.keys(), throwsStateError);
+      expect(() => s.space('a').keys(), throwsStateError);
     });
     test('a space name is letters, digits, _ or -', () {
       final s = CoquiStorage(_Map({}));

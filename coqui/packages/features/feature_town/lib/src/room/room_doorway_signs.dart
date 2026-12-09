@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/room/room_walk_step.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
@@ -54,10 +55,10 @@ class RoomDoorwaySigns extends StatelessWidget {
     required this.guidedDoorwayId,
     required this.ignoreTaps,
     required this.onTapDoorway,
+    this.hideTownMapDoorways = false,
+    this.characterRects = const [],
   });
 
-  static const double _pillBoxW = 128.0;
-  static const double _minSideSpacing = 28.0;
   static const List<TownDoorwayDirection> _compass = [
     TownDoorwayDirection.north,
     TownDoorwayDirection.east,
@@ -88,6 +89,14 @@ class RoomDoorwaySigns extends StatelessWidget {
   final String? guidedDoorwayId;
   final bool ignoreTaps;
   final ValueChanged<TownRoomDoorway> onTapDoorway;
+
+  /// Whether the pills that go to the Town Map are left out.
+  final bool hideTownMapDoorways;
+
+  /// Where the people stand, in the stage's own pixels. A pill never covers
+  /// one: it moves up to rest on the person's head, or is left out when that
+  /// would reach the HUD.
+  final List<Rect> characterRects;
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +130,9 @@ class RoomDoorwaySigns extends StatelessWidget {
 
     for (final d in bundle.layout.doorways) {
       if (!RoomWalkStep.isActionableDoorway(d, canOpenMap: canOpenMap) ||
-          hiddenDoorwayIds.contains(d.id)) {
+          hiddenDoorwayIds.contains(d.id) ||
+          (hideTownMapDoorways &&
+              d.targetKind == TownDoorwayTargetKind.townMap)) {
         continue;
       }
       final r = bundle.doorwayRect(d, corner: corner, block: block);
@@ -148,32 +159,18 @@ class RoomDoorwaySigns extends StatelessWidget {
       }
     }
 
-    List<double> deoverlapTops(List<double> rawTops) {
-      if (rawTops.isEmpty) return const [];
-      final tops = List<double>.of(rawTops);
-      for (var i = 1; i < tops.length; i++) {
-        if (tops[i] < tops[i - 1] + _minSideSpacing) {
-          tops[i] = tops[i - 1] + _minSideSpacing;
-        }
-      }
-      if (tops.last > maxSignTop) {
-        final excess = tops.last - maxSignTop;
-        for (var i = 0; i < tops.length; i++) {
-          tops[i] = math.max(hudTopClear, tops[i] - excess);
-        }
-        for (var i = 1; i < tops.length; i++) {
-          if (tops[i] < tops[i - 1] + _minSideSpacing) {
-            tops[i] = math.min(maxSignTop, tops[i - 1] + _minSideSpacing);
-          }
-        }
-      }
-      return tops;
-    }
-
     westSigns.sort((a, b) => a.top.compareTo(b.top));
     eastSigns.sort((a, b) => a.top.compareTo(b.top));
-    final westTops = deoverlapTops([for (final s in westSigns) s.top]);
-    final eastTops = deoverlapTops([for (final s in eastSigns) s.top]);
+    final westTops = RoomDoorwayLayout.deoverlapTops(
+      [for (final s in westSigns) s.top],
+      minTop: hudTopClear,
+      maxTop: maxSignTop,
+    );
+    final eastTops = RoomDoorwayLayout.deoverlapTops(
+      [for (final s in eastSigns) s.top],
+      minTop: hudTopClear,
+      maxTop: maxSignTop,
+    );
 
     Widget buildSignChild(TownRoomDoorway doorway) => IgnorePointer(
       ignoring: ignoreTaps,
@@ -188,59 +185,32 @@ class RoomDoorwaySigns extends StatelessWidget {
       ),
     );
 
+    final boxes = RoomDoorwayLayout.place(
+      centers: centerSigns,
+      wests: westSigns,
+      easts: eastSigns,
+      westTops: westTops,
+      eastTops: eastTops,
+      visLeft: visLeft,
+      visRight: visRight,
+      displayW: displayW,
+      minTop: hudTopClear,
+      rects: characterRects,
+      widthOf: (d) =>
+          RoomDoorwayLayout.pillWidth(TownDoorwaySign.resolveLabel(d, pack)),
+    );
     return Stack(
       fit: StackFit.expand,
       children: [
         ...under,
-        for (var i = 0; i < centerSigns.length; i++)
+        for (final box in boxes)
           PositionedDirectional(
-            start:
-                centerSigns[i].cx.clamp(
-                  visLeft + _pillBoxW * 0.5 + 6.0,
-                  math.max(
-                    visLeft + _pillBoxW * 0.5 + 6.0,
-                    visRight - _pillBoxW * 0.5 - 6.0,
-                  ),
-                ) -
-                _pillBoxW * 0.5,
-            top: centerSigns[i].top,
-            width: _pillBoxW,
+            start: box.left,
+            top: box.top,
+            width: RoomDoorwayLayout.pillBoxW,
             child: Align(
-              alignment: AlignmentDirectional.topCenter,
-              child: buildSignChild(centerSigns[i].doorway),
-            ),
-          ),
-        for (var i = 0; i < westSigns.length; i++)
-          PositionedDirectional(
-            start: math
-                .max(visLeft + 6.0, westSigns[i].sx0)
-                .clamp(
-                  visLeft + 6.0,
-                  math.max(visLeft + 6.0, visRight - _pillBoxW - 6.0),
-                ),
-            top: westTops[i],
-            width: _pillBoxW,
-            child: Align(
-              alignment: AlignmentDirectional.topStart,
-              child: buildSignChild(westSigns[i].doorway),
-            ),
-          ),
-        for (var i = 0; i < eastSigns.length; i++)
-          PositionedDirectional(
-            end: math
-                .max(displayW - visRight + 6.0, displayW - eastSigns[i].sx1)
-                .clamp(
-                  displayW - visRight + 6.0,
-                  math.max(
-                    displayW - visRight + 6.0,
-                    displayW - visLeft - _pillBoxW - 6.0,
-                  ),
-                ),
-            top: eastTops[i],
-            width: _pillBoxW,
-            child: Align(
-              alignment: AlignmentDirectional.topEnd,
-              child: buildSignChild(eastSigns[i].doorway),
+              alignment: box.align,
+              child: buildSignChild(box.doorway),
             ),
           ),
       ],

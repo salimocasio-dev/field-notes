@@ -176,32 +176,10 @@ final class RoomStageTapHandler {
       if (host.isA1KidMode &&
           npc != null &&
           RoomTeacherGuidance.familyRoles.contains(npc.role)) {
-        final helloItem = pack.items['phrase_hello'];
-        if (helloItem != null &&
-            !TownA1Layer.isItemMetInProgress(
-              host.services.progress,
-              helloItem,
-            )) {
-          TownA1Layer.recordWordMetInProgress(
-            host.services.progress,
-            'phrase_hello',
-          );
-          _prompts.sessionRecheckIds.add('phrase_hello');
-        }
+        _markItemMetForRecheck(pack.items['phrase_hello']);
         final familyItemId = _familyNpcItemIds[npc.id];
         if (familyItemId != null) {
-          final familyItem = pack.items[familyItemId];
-          if (familyItem != null &&
-              !TownA1Layer.isItemMetInProgress(
-                host.services.progress,
-                familyItem,
-              )) {
-            TownA1Layer.recordWordMetInProgress(
-              host.services.progress,
-              familyItemId,
-            );
-            _prompts.sessionRecheckIds.add(familyItemId);
-          }
+          _markItemMetForRecheck(pack.items[familyItemId]);
         }
       }
       if (npc != null &&
@@ -256,6 +234,20 @@ final class RoomStageTapHandler {
     }
   }
 
+  void _markItemMetForRecheck(TownItem? item) {
+    if (item == null ||
+        TownA1Layer.isItemMetInProgress(host.services.progress, item)) {
+      return;
+    }
+    final metKey = TownA1Layer.recordItemMetInProgress(
+      host.services.progress,
+      item,
+    );
+    if (metKey != null) {
+      _prompts.sessionRecheckIds.add(metKey);
+    }
+  }
+
   /// The kid has been sent to [dest]: the companion reacts.
   void onPlayerMoved(TownPoint dest) {
     session.manualPanX = 0.0;
@@ -271,18 +263,7 @@ final class RoomStageTapHandler {
       final cdy = dest.y - npcPos.y;
       if (cdx * cdx + cdy * cdy <= 36.0 * 36.0) {
         final pack = host.services.townPack;
-        final comeItem = pack?.items['verb_come_imp'];
-        if (comeItem != null &&
-            !TownA1Layer.isItemMetInProgress(
-              host.services.progress,
-              comeItem,
-            )) {
-          TownA1Layer.recordWordMetInProgress(
-            host.services.progress,
-            'verb_come_imp',
-          );
-          _prompts.sessionRecheckIds.add('verb_come_imp');
-        }
+        _markItemMetForRecheck(pack?.items['verb_come_imp']);
         _prompts.beckoningActive = false;
         _prompts.comeCueIntroduced = false;
       }
@@ -337,6 +318,7 @@ final class RoomStageTapHandler {
       excludedTouchAreaIds: RoomTouchFeedback.excludedTouchAreaIdsForScript(
         script,
       ),
+      surfacePropIds: script?.surfacePropIds ?? const {},
     );
   }
 

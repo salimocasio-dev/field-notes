@@ -34,9 +34,15 @@ final class RoomVoiceLines {
       phoneVoice: host.services.phoneVoice,
       unrecordedClipIds: _prompts.unrecordedClipIds,
       onWordsProven: (ids) {
+        final pack = host.services.townPack;
+        if (pack == null) return;
         for (final id in ids) {
           if (id.isNotEmpty) {
-            TownA1Layer.recordWordMetInProgress(host.services.progress, id);
+            TownA1Layer.recordWordMetInProgress(
+              host.services.progress,
+              pack,
+              id,
+            );
           }
         }
       },
@@ -72,7 +78,15 @@ final class RoomVoiceLines {
     String? fallbackClipId,
     String? fallbackText,
     String? speakerId,
+    bool replay = false,
   }) {
+    // A replay of the line already on the caption keeps what that line asked
+    // for, so its beat start re-opens the card under the same fold rule.
+    if (!replay) {
+      session
+        ..captionAsksForAction = false
+        ..captionTargetWordIds = const <String>{};
+    }
     unawaited(
       audio.say([
         RoomBeat(
@@ -110,6 +124,11 @@ final class RoomVoiceLines {
       session.speechFeedbackText = null;
       session.lockedInteractionHint = null;
       session.lastDialogueSpeakerId = line.speakerId;
+      session.captionAsksForAction = line.asksForAction;
+      session.captionTargetWordIds = {
+        ...line.provesWordIds,
+        if (line.wordId != null) line.wordId!,
+      };
       final spokenText = line.text;
       if (spokenText != null && spokenText.isNotEmpty) {
         if (line.speakerId == host.activeCompanionId) {
@@ -140,6 +159,7 @@ final class RoomVoiceLines {
       presentNpcs: presentNpcs,
       activeCompanion: activeCompanion,
       unrecordedClipIds: _prompts.unrecordedClipIds,
+      scriptedRoom: session.roomHost != null,
     );
     if (ids.isEmpty) return;
     unawaited(

@@ -395,6 +395,11 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 80));
       expect(state.isWalking, isFalse);
+      // The table holds several things, so the tray opens on arrival.
+      await tester.tap(
+        find.byKey(TownSurfaceTray.tileKey(PorchRoomScript.waterBottleId)),
+      );
+      await tester.pump();
       expect(host.heldId, PorchRoomScript.waterBottleId);
       expect(clips.tones.where(isAck).length, acksBefore + 1);
     });
@@ -406,6 +411,11 @@ void main() {
       final state = await pumpPorch(tester, clips: clips, reduceMotion: true);
       final host = state.roomHost!;
       await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_water');
+      await tester.pump();
+      await tester.tap(
+        find.byKey(TownSurfaceTray.tileKey(PorchRoomScript.waterBottleId)),
+      );
+      await tester.pump();
       expect(host.heldId, PorchRoomScript.waterBottleId);
       expect(clips.tones.where((t) => t.hz == 392.0), isEmpty);
     });

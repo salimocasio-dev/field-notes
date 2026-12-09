@@ -163,6 +163,7 @@ abstract final class RoomTapRouter {
 
   /// Classifies the tap at display pixel ([dx], [dy]).
   ///
+  /// [surfacePropIds] are the ids of the script's surfaces and the things on them.
   /// [listeningOptionIds] is the item ids of a listening prompt, else `null`.
   static RoomTap classify({
     required TownRoomVisualBundle bundle,
@@ -182,6 +183,7 @@ abstract final class RoomTapRouter {
     required bool isHome,
     required Map<String, bool> homeItemStates,
     Set<String> excludedTouchAreaIds = const {},
+    Set<String> surfacePropIds = const {},
   }) {
     final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
     final is3d = bundle.is3dRoom;
@@ -224,20 +226,6 @@ abstract final class RoomTapRouter {
       // 2. People, by their drawn pixels.
       final drawn = npcDrawnAt();
       if (drawn != null) return drawn;
-      // 2b. The kid's own sprite while holding something beats overlapping props/chairs.
-      if (holdingThing) {
-        final kid = bundle.projectFloorPoint(
-          kidPos.x,
-          kidPos.y,
-          corner: corner,
-          block: block,
-        );
-        if ((p.x - kid.x).abs() <= 38 &&
-            p.y >= kid.y - 120 &&
-            p.y <= kid.y + 8) {
-          return const RoomTapSelf();
-        }
-      }
       // 3. Projected props and doorways, front to back.
       final hit = bundle.hitTest3d(
         p.x,
@@ -253,6 +241,15 @@ abstract final class RoomTapRouter {
         final area = touchAreaForHit(bundle, hit);
         final touchId = hit.touchAreaId;
         final target = touchId == null ? null : targets?[touchId];
+        // A person standing in front of a fixture (Abuela in the window) is
+        // tapped, not the fixture under her. Surfaces and the things on them
+        // keep their own taps.
+        if (target != null &&
+            target.kind == RoomTargetKind.prop &&
+            !surfacePropIds.contains(target.id)) {
+          final box = npcBoxAt();
+          if (box != null) return box;
+        }
         if (target != null) {
           final bound = _bound(
             bundle,
@@ -269,7 +266,22 @@ abstract final class RoomTapRouter {
       // 4. A person, anywhere in their box.
       final box = npcBoxAt();
       if (box != null) return box;
-      // 5. Empty floor.
+      // 5. The kid's own sprite while holding something, only when nothing
+      // else is under the tap: a prop, surface or person beats it.
+      if (holdingThing) {
+        final kid = bundle.projectFloorPoint(
+          kidPos.x,
+          kidPos.y,
+          corner: corner,
+          block: block,
+        );
+        if ((p.x - kid.x).abs() <= 38 &&
+            p.y >= kid.y - 120 &&
+            p.y <= kid.y + 8) {
+          return const RoomTapSelf();
+        }
+      }
+      // 6. Empty floor.
       return RoomTapFloor(
         bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
       );

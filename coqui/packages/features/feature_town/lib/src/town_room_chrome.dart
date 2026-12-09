@@ -1,8 +1,10 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -57,9 +59,6 @@ abstract final class TownRoomKeys {
   static const Key shopFeedbackKey = ValueKey<String>(
     'town_room_shop_feedback',
   );
-  static const Key wordMeaningChipKey = ValueKey<String>(
-    'town_room_word_meaning_chip',
-  );
   static const Key closetActionButtonKey = ValueKey<String>(
     'town_room_closet_action_button',
   );
@@ -69,17 +68,14 @@ abstract final class TownRoomKeys {
   static const Key roomTitlePlateKey = ValueKey<String>(
     'town_room_title_plate',
   );
-  static const Key cameraOrbitButtonKey = ValueKey<String>(
-    'town_room_camera_orbit_button',
+  static const Key goalRingKey = ValueKey<String>('town_room_goal_ring');
+  static const Key captionReplayKey = ValueKey<String>(
+    'town_room_caption_replay',
   );
-  static const Key cameraZoomButtonKey = ValueKey<String>(
-    'town_room_camera_zoom_button',
-  );
+  static const Key captionChipKey = ValueKey<String>('town_room_caption_chip');
+  static const Key handBadgeKey = ValueKey<String>('town_room_hand_badge');
   static const Key heldDrinkActionKey = ValueKey<String>(
     'town_room_held_drink_action',
-  );
-  static const Key heldPutDownActionKey = ValueKey<String>(
-    'town_room_held_put_down_action',
   );
 
   static Key needBadgeKey(NeedArea area) =>
@@ -94,12 +90,6 @@ abstract final class TownRoomKeys {
   static Key placeItemKey(String id) => ValueKey<String>('town_place_item_$id');
   static Key useHomeItemKey(String id) =>
       ValueKey<String>('town_use_home_item_$id');
-  static const Key activeQuestPillKey = ValueKey<String>(
-    'town_room_active_quest_pill',
-  );
-  static const Key questDoneToastKey = ValueKey<String>(
-    'town_room_quest_done_toast',
-  );
 
   static Key doorwaySignKey(String doorwayId) =>
       ValueKey<String>('town_doorway_sign_$doorwayId');
@@ -113,10 +103,11 @@ abstract final class TownRoomTopBar {
 
 /// Compact floating bottom subtitle bar over the full-bleed room scene.
 ///
-/// Hidden when idle so the pixel art stays unobstructed. Shows at most 1-2
-/// lines of speech/echo/hint, optional inline speaker label in multi-speaker
-/// rooms, tap-any-word concise meaning gloss on demand, inline dismiss icon,
-/// and docked mic, quiet-mode toggle, or quiet-reply controls when active.
+/// Hidden when idle so the pixel art stays unobstructed. Shows the caption
+/// card (who speaks, the line in tappable words, a replay button) or, once the
+/// card has folded, its replay chip; the hand badge and the quiet-mode dock
+/// above it; and the docked mic, quiet-mode toggle, or quiet-reply controls
+/// when active.
 class TownSubtitleBar extends StatelessWidget {
   const TownSubtitleBar({
     super.key,
@@ -134,18 +125,21 @@ class TownSubtitleBar extends StatelessWidget {
     required this.onConfirmQuietOption,
     this.prompt,
     this.speakerName,
-    this.showInlineSpeaker = false,
     this.freeTapLabel,
     this.dialogueText,
     this.speechFeedbackText,
     this.companionWarmReaction = false,
     this.companionWarmText,
     this.lockedInteractionHint,
-    this.selectedWordMeaning,
+    this.captionTargetWordIds = const <String>{},
+    this.selectedWordIndex,
     this.captionVisible = true,
     this.captionMounted = true,
     this.captionFadeDuration = NocheMotion.quick,
-    this.onCaptionFadeEnd,
+    this.captionMaxWidth,
+    this.onReplay,
+    this.onCaptionChipTap,
+    this.aboveCaption,
     this.showClosetAction = false,
     this.closetActionOuterKey,
     this.fallbackListeningOptions = const [],
@@ -161,26 +155,38 @@ class TownSubtitleBar extends StatelessWidget {
   final bool quietMode;
   final NocheMicState micState;
   final String? previewedQuietOptionId;
-  final void Function(String word, {String? fullSubtitle, int? wordIndex})
-  onTapWord;
+  final RoomCaptionWordTap onTapWord;
   final VoidCallback onWalkAway;
   final ValueChanged<String> onListeningPick;
   final ValueChanged<TownQuietReplyChoice> onPreviewQuietOption;
   final ValueChanged<TownQuietReplyChoice> onConfirmQuietOption;
   final TownActivePrompt? prompt;
   final String? speakerName;
-  final bool showInlineSpeaker;
   final String? freeTapLabel;
   final String? dialogueText;
   final String? speechFeedbackText;
   final bool companionWarmReaction;
   final String? companionWarmText;
   final String? lockedInteractionHint;
-  final String? selectedWordMeaning;
+
+  /// The pack words the line on screen is about.
+  final Set<String> captionTargetWordIds;
+
+  /// The caption word whose meaning is open.
+  final int? selectedWordIndex;
+
+  /// Whether the card is open (else, when [captionMounted], its chip shows).
   final bool captionVisible;
   final bool captionMounted;
   final Duration captionFadeDuration;
-  final VoidCallback? onCaptionFadeEnd;
+
+  /// The widest the card gets; null for the full width.
+  final double? captionMaxWidth;
+  final VoidCallback? onReplay;
+  final VoidCallback? onCaptionChipTap;
+
+  /// Sits directly above the card or chip: the quiet dock and the hand badge.
+  final Widget? aboveCaption;
   final bool showClosetAction;
   final Key? closetActionOuterKey;
   final List<TownPromptOption> fallbackListeningOptions;
@@ -214,6 +220,7 @@ class TownSubtitleBar extends StatelessWidget {
     bool captionVisible = true,
     bool captionMounted = true,
     bool hasQuietToggleHandler = false,
+    bool hasAboveCaption = false,
   }) {
     final bubbleText = speechFeedbackText ?? prompt?.text ?? dialogueText;
     final hasBubble = bubbleText != null && bubbleText.isNotEmpty;
@@ -262,7 +269,8 @@ class TownSubtitleBar extends StatelessWidget {
         showMic ||
         showQuietToggle ||
         showQuietBubbles ||
-        showFallbackDismiss;
+        showFallbackDismiss ||
+        hasAboveCaption;
   }
 
   @override
@@ -308,8 +316,9 @@ class TownSubtitleBar extends StatelessWidget {
 
     final hasCaptionText = hasBubble || hasWarm || hasEcho || hasLocked;
     final showCaptionPlate = captionMounted && hasCaptionText;
-    final showDismissInCaption =
-        prompt != null && showCaptionPlate && captionVisible;
+    final showCard = showCaptionPlate && captionVisible;
+    final showChip = showCaptionPlate && !captionVisible;
+    final showDismissInCaption = prompt != null && showCard;
     final showFallbackDismiss = prompt != null && !showDismissInCaption;
     final hasActionPills =
         (showClosetAction && onOpenCloset != null) ||
@@ -321,35 +330,35 @@ class TownSubtitleBar extends StatelessWidget {
         !showMic &&
         !showQuietToggle &&
         !showQuietBubbles &&
-        !showFallbackDismiss) {
+        !showFallbackDismiss &&
+        aboveCaption == null) {
       return const SizedBox.shrink();
     }
 
     final Key? barKey;
     final String? displayText;
+    final bool named;
     if (hasBubble) {
       barKey = TownRoomKeys.dialogueBubbleKey;
       displayText = bubbleText;
+      named = true;
     } else if (hasWarm) {
       barKey = TownRoomKeys.companionWarmBannerKey;
       displayText = companionWarmText;
+      named = true;
     } else if (hasEcho) {
       barKey = TownRoomKeys.freeTapEchoKey;
       displayText = freeTapLabel;
+      named = false;
     } else if (hasLocked) {
       barKey = TownRoomKeys.lockedInteractionHintKey;
       displayText = lockedInteractionHint;
+      named = false;
     } else {
       barKey = null;
       displayText = null;
+      named = false;
     }
-
-    final showSpeaker =
-        showInlineSpeaker &&
-        (hasBubble || hasWarm) &&
-        speakerName != null &&
-        speakerName!.isNotEmpty;
-    final barBg = NocheColors.panel.withValues(alpha: 0.92);
 
     Widget buildQuietToggle() {
       final semantic = quietMode
@@ -374,9 +383,31 @@ class TownSubtitleBar extends StatelessWidget {
 
     final hasLowerRow = showQuietBubbles || showCaptionPlate || hasActionPills;
 
+    Widget? caption;
+    if (showCard && displayText != null) {
+      caption = RoomCaptionCard(
+        key: barKey,
+        text: displayText,
+        script: pack.language.script,
+        dir: dir,
+        locale: locale,
+        lookup: TownWordLookup.forPack(pack),
+        targetWordIds: captionTargetWordIds,
+        onTapWord: onTapWord,
+        onReplay: onReplay ?? () {},
+        speakerName: named ? speakerName : null,
+        selectedWordIndex: selectedWordIndex,
+        onWalkAway: showDismissInCaption ? onWalkAway : null,
+        maxWidth: captionMaxWidth,
+        locked: hasLocked && !hasBubble && !hasWarm && !hasEcho,
+      );
+    } else if (showChip) {
+      caption = RoomCaptionChip(onTap: onCaptionChipTap ?? () {});
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showMic)
           Padding(
@@ -441,163 +472,12 @@ class TownSubtitleBar extends StatelessWidget {
               locale: locale,
             ),
           ),
-        if (showCaptionPlate)
-          Center(
-            child: IgnorePointer(
-              ignoring: !captionVisible,
-              child: AnimatedOpacity(
-                opacity: captionVisible ? 1.0 : 0.0,
-                duration: captionFadeDuration,
-                onEnd: onCaptionFadeEnd,
-                child: Container(
-                  key: barKey,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 12,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: barBg,
-                    borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-                    border: Border.all(color: NocheColors.line, width: 1),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (selectedWordMeaning != null &&
-                          selectedWordMeaning!.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(bottom: 4),
-                          child: Text(
-                            selectedWordMeaning!,
-                            key: TownRoomKeys.wordMeaningChipKey,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NocheType.bodySmall.copyWith(
-                              color: NocheColors.label,
-                            ),
-                          ),
-                        ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          if (hasLocked &&
-                              !hasBubble &&
-                              !hasWarm &&
-                              !hasEcho) ...[
-                            Padding(
-                              padding: const EdgeInsetsDirectional.only(end: 8),
-                              child: NocheIcon(
-                                NocheIcons.lock,
-                                size: 16,
-                                color: NocheColors.label,
-                              ),
-                            ),
-                          ],
-                          if (displayText != null && displayText.isNotEmpty)
-                            Flexible(
-                              fit: FlexFit.loose,
-                              child:
-                                  (hasLocked &&
-                                      !hasBubble &&
-                                      !hasWarm &&
-                                      !hasEcho)
-                                  ? Text(
-                                      displayText,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: NocheType.bodySmall.copyWith(
-                                        color: NocheColors.text,
-                                      ),
-                                    )
-                                  : Builder(
-                                      builder: (context) {
-                                        final words = displayText!
-                                            .split(RegExp(r'\s+'))
-                                            .where((w) => w.isNotEmpty)
-                                            .toList();
-                                        return Wrap(
-                                          alignment: WrapAlignment.center,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          textDirection: dir,
-                                          spacing: 4,
-                                          runSpacing: 2,
-                                          children: [
-                                            if (showSpeaker)
-                                              Text(
-                                                '$speakerName:',
-                                                textDirection: dir,
-                                                locale: locale,
-                                                style: NocheType.labelStrong
-                                                    .copyWith(
-                                                      color: NocheColors.next,
-                                                    ),
-                                              ),
-                                            for (
-                                              var i = 0;
-                                              i < words.length;
-                                              i++
-                                            )
-                                              GestureDetector(
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: () => onTapWord(
-                                                  words[i],
-                                                  fullSubtitle: displayText,
-                                                  wordIndex: i,
-                                                ),
-                                                child: Text(
-                                                  words[i],
-                                                  textDirection: dir,
-                                                  locale: locale,
-                                                  style:
-                                                      NocheType.forScript(
-                                                        NocheType.body,
-                                                        pack.language.script,
-                                                      ).copyWith(
-                                                        color: NocheColors.text,
-                                                      ),
-                                                ),
-                                              ),
-                                          ],
-                                        );
-                                      },
-                                    ),
-                            ),
-                          if (showDismissInCaption) ...[
-                            const SizedBox(width: 6),
-                            Semantics(
-                              button: true,
-                              label: TownWording.walkAwayButton,
-                              excludeSemantics: true,
-                              onTap: onWalkAway,
-                              child: GestureDetector(
-                                key: TownRoomKeys.walkAwayButtonKey,
-                                behavior: HitTestBehavior.opaque,
-                                onTap: onWalkAway,
-                                child: const SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: Center(
-                                    child: NocheIcon(
-                                      NocheIcons.close,
-                                      size: 16,
-                                      color: NocheColors.label,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+        ?aboveCaption,
+        if (caption != null)
+          _FadeIn(
+            key: ValueKey<bool>(showCard),
+            duration: captionFadeDuration,
+            child: caption,
           ),
         if (hasActionPills)
           Padding(
@@ -665,6 +545,26 @@ class TownSubtitleBar extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Fades [child] in when it first appears; with a zero [duration] it is there
+/// at once.
+class _FadeIn extends StatelessWidget {
+  const _FadeIn({super.key, required this.duration, required this.child});
+
+  final Duration duration;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (duration == Duration.zero) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: duration,
+      builder: (context, value, child) => Opacity(opacity: value, child: child),
+      child: child,
     );
   }
 }

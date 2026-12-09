@@ -9,6 +9,7 @@ import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -61,6 +62,9 @@ final class RoomFrameRenderer {
 
   /// Where the people of the room can be tapped, in picture px.
   Map<String, TownPicRect> npcHitRects = const {};
+
+  /// Where the kid is drawn in a 3D room, in picture px.
+  TownPicRect? playerHitRect;
 
   /// The people as drawn last frame.
   final Map<String, TownDrawnFigure> npcDrawn = {};
@@ -209,8 +213,11 @@ final class RoomFrameRenderer {
           ]
         : const <String>[];
 
+    final roomScript = session.roomHost?.script;
     npcDrawn.clear();
+    playerHitRect = null;
     npcHitRects = bundle.renderFrame(
+      playerRectOut: (r) => playerHitRect = r,
       npcDrawnOut: npcDrawn,
       engine: engine,
       display: displayPixels,
@@ -249,7 +256,15 @@ final class RoomFrameRenderer {
       lifeStage: host.resolvedLifeStage(),
       worldFlags: host.worldFlags,
       corner: camera.corner,
-      roomScript: session.roomHost?.script,
+      roomScript: roomScript,
+      actorWantItemIds: {
+        for (final npc in roomScript?.npcs.values ?? const <NpcStageView>[])
+          if (npc.visible && npc.wants != null) npc.npcId: npc.wants!,
+      },
+      goldActorIds: {
+        for (final npc in roomScript?.npcs.values ?? const <NpcStageView>[])
+          if (npc.visible && npc.wantMet) npc.npcId,
+      },
       reduceMotion: host.services.reduceMotion,
       idleEscalationStage: session.idleEscalationStage,
       tapRingPicPos: session.tapRingPicPos,

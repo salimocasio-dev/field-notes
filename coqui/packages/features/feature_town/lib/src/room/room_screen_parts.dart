@@ -20,6 +20,7 @@ import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_speech_turn.dart';
 import 'package:feature_town/src/room/room_stage_taps.dart';
+import 'package:feature_town/src/room/room_surface_tray.dart';
 import 'package:feature_town/src/room/room_teacher_answers.dart';
 import 'package:feature_town/src/room/room_teacher_flow.dart';
 import 'package:feature_town/src/room/room_teacher_guidance.dart';
@@ -92,7 +93,12 @@ final class RoomScreenParts {
     RoomPostTeacherBeat(host, session),
     idleNudge,
   );
-  late final RoomWordMeaning wordMeaning = RoomWordMeaning(host, session);
+  late final RoomWordMeaning wordMeaning = RoomWordMeaning(
+    host,
+    session,
+    onOpened: () => titles.freezeFold(),
+    onClosed: () => titles.resumeFold(),
+  );
   late final RoomVoiceLines voice = RoomVoiceLines(host, session, wordMeaning);
   late final RoomScriptBridge bridge = RoomScriptBridge(
     host,
@@ -102,7 +108,9 @@ final class RoomScreenParts {
     idleNudge: idleNudge,
     npc: npc,
     actors: actors,
+    titles: () => titles,
   );
+  late final RoomSurfaceTray tray = RoomSurfaceTray(host, session, bridge);
   late final RoomPropTaps propTaps = RoomPropTaps(
     host,
     session,
@@ -142,7 +150,7 @@ final class RoomScreenParts {
     bridge: bridge,
     lifeStage: lifeStage,
   );
-  late final RoomTitleCaption titles = RoomTitleCaption(host);
+  late final RoomTitleCaption titles = RoomTitleCaption(host, session);
   late final RoomFrameRenderer renderer = RoomFrameRenderer(
     host,
     session,
@@ -389,6 +397,7 @@ final class RoomScreenParts {
       sparkleAt: bridge.doorTargetTouchId(door.id),
     ),
     onEnterDoorway: (door) => bridge.enterDoorway(door),
+    openTrayFor: (tap) => tray.openFor(tap),
   );
 
   /// Lets go of everything, in this order. The screen's ticker goes just

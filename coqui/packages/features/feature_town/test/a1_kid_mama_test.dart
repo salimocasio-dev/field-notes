@@ -863,7 +863,12 @@ void main() {
           'item_bench',
           'item_tree',
         ]) {
-          progress.answer(id, Skill.ear, ok: true, intro: true);
+          progress.answer(
+            pack.items[id]!.progressKey,
+            Skill.ear,
+            ok: true,
+            intro: true,
+          );
         }
 
         await tester.pumpWidget(
@@ -1142,15 +1147,17 @@ void main() {
         expect(roomState.companionPose, TownNpcPose.kneeling);
 
         // Wrong pick -> companion holds correction item with zero buzzer and records miss.
+        final waterKey = pack.items['item_water']!.progressKey;
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(roomState.heldCorrectionItemId, 'item_water');
         expect(clips.noises, isEmpty);
-        expect(progress.word('item_water')?.ear.n, 1);
-        expect(progress.word('item_water')?.ear.bien, 0);
+        expect(progress.word(waterKey)?.ear.n, 1);
+        expect(progress.word(waterKey)?.ear.bien, 0);
+        expect(progress.word('item_water'), isNull);
 
         // Confirmation tap clears correction WITHOUT marking item_water met.
         await tapScenePixel(tester, 0, 0, area: 'ta_family_water');
-        expect(progress.word('item_water')?.ear.bien, 0);
+        expect(progress.word(waterKey)?.ear.bien, 0);
         expect(roomState.effectiveActivePrompt, isNull);
 
         // Tap item_table twice (Show -> Cheer, 1/4 met) and item_lamp twice
@@ -1233,7 +1240,7 @@ void main() {
         final now = services.clock.nowMs();
         progress.put(
           WordRecord(
-            w: 'item_table',
+            w: pack.items['item_table']!.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
             mouth: SkillRecord(etapa: 1, due: now - 5000),
@@ -1271,7 +1278,7 @@ void main() {
         final now = clock.nowMs();
         progress.put(
           WordRecord(
-            w: 'item_table',
+            w: pack.items['item_table']!.progressKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 1, due: now - 1000),
           ),
@@ -1609,7 +1616,12 @@ void main() {
           'item_water',
           'item_lamp',
         ]) {
-          progress.answer(id, Skill.ear, ok: true, intro: true);
+          progress.answer(
+            pack.items[id]!.progressKey,
+            Skill.ear,
+            ok: true,
+            intro: true,
+          );
         }
 
         final a1Engine = _makeA1Engine(
@@ -1876,7 +1888,12 @@ void main() {
           'item_bench',
           'item_tree',
         ]) {
-          progress.answer(id, Skill.ear, ok: true, intro: true);
+          progress.answer(
+            pack.items[id]!.progressKey,
+            Skill.ear,
+            ok: true,
+            intro: true,
+          );
         }
 
         await tester.pumpWidget(
@@ -1965,8 +1982,18 @@ void main() {
         );
 
         // Pre-seed 2/4 items in a1_1 (50%). One more met item would hit 75% (3/4) and unlock town_park!
-        progress.answer('item_table', Skill.ear, ok: true, intro: true);
-        progress.answer('item_water', Skill.ear, ok: true, intro: true);
+        progress.answer(
+          pack.items['item_table']!.progressKey,
+          Skill.ear,
+          ok: true,
+          intro: true,
+        );
+        progress.answer(
+          pack.items['item_water']!.progressKey,
+          Skill.ear,
+          ok: true,
+          intro: true,
+        );
 
         await tester.pumpWidget(
           wrapRoom(
@@ -1989,21 +2016,23 @@ void main() {
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_lamp');
 
         // First wrong pick -> records miss once (n == 1, bien == 0) and holds correction.
+        final lampKey = pack.items['item_lamp']!.progressKey;
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
         expect(roomState.heldCorrectionItemId, 'item_lamp');
         expect(clips.noises, isEmpty);
-        expect(progress.word('item_lamp')?.ear.n, 1);
-        expect(progress.word('item_lamp')?.ear.bien, 0);
+        expect(progress.word(lampKey)?.ear.n, 1);
+        expect(progress.word(lampKey)?.ear.bien, 0);
+        expect(progress.word('item_lamp'), isNull);
 
         // Repeat wrong pick -> does NOT double-penalize (n stays 1).
         await tapScenePixel(tester, 0, 0, area: 'ta_family_table');
-        expect(progress.word('item_lamp')?.ear.n, 1);
-        expect(progress.word('item_lamp')?.ear.bien, 0);
+        expect(progress.word(lampKey)?.ear.n, 1);
+        expect(progress.word(lampKey)?.ear.bien, 0);
 
         // Tapping highlighted right answer clears prompt WITHOUT marking met or recording ok: true.
         await tapScenePixel(tester, 0, 0, area: 'ta_family_lamp');
-        expect(progress.word('item_lamp')?.ear.n, 1);
-        expect(progress.word('item_lamp')?.ear.bien, 0);
+        expect(progress.word(lampKey)?.ear.n, 1);
+        expect(progress.word(lampKey)?.ear.bien, 0);
         expect(
           TownA1Layer.isItemMetInProgress(progress, pack.items['item_lamp']!),
           isFalse,
@@ -2287,9 +2316,11 @@ void main() {
         );
 
         final now = services.clock.nowMs();
+        final bedKey = pack.items['item_bed']!.progressKey;
+        final tableKey = pack.items['item_table']!.progressKey;
         progress.put(
           WordRecord(
-            w: 'item_bed',
+            w: bedKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             mouth: SkillRecord(etapa: 1, due: now - 2000),
@@ -2322,8 +2353,8 @@ void main() {
           await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
           await tester.pump(const Duration(milliseconds: 10));
           await tester.pump();
-          expect(progress.word('item_bed')?.mouth.n, 0);
-          expect(progress.word('item_bed')?.mouth.bien, 0);
+          expect(progress.word(bedKey)?.mouth.n, 0);
+          expect(progress.word(bedKey)?.mouth.bien, 0);
           expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
         }
 
@@ -2331,29 +2362,29 @@ void main() {
         await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
-        expect(progress.word('item_bed')?.mouth.n, 1);
-        expect(progress.word('item_bed')?.mouth.bien, 0);
+        expect(progress.word(bedKey)?.mouth.n, 1);
+        expect(progress.word(bedKey)?.mouth.bien, 0);
         expect(roomState.effectiveActivePrompt?.dueWordId, 'item_bed');
 
         // 5. Second missed speech -> does NOT increment n.
         await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
-        expect(progress.word('item_bed')?.mouth.n, 1);
-        expect(progress.word('item_bed')?.mouth.bien, 0);
+        expect(progress.word(bedKey)?.mouth.n, 1);
+        expect(progress.word(bedKey)?.mouth.bien, 0);
 
         // 6. Subsequent accepted retry -> clears prompt WITHOUT logging ok: true.
         await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(roomState.effectiveActivePrompt, isNull);
-        expect(progress.word('item_bed')?.mouth.n, 1);
-        expect(progress.word('item_bed')?.mouth.bien, 0);
+        expect(progress.word(bedKey)?.mouth.n, 1);
+        expect(progress.word(bedKey)?.mouth.bien, 0);
 
         // Now test clean first-attempt accepted speech on item_table.
         progress.put(
           WordRecord(
-            w: 'item_bed',
+            w: bedKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             mouth: SkillRecord(etapa: 1, n: 1, bien: 0, due: now + 86400000),
@@ -2361,7 +2392,7 @@ void main() {
         );
         progress.put(
           WordRecord(
-            w: 'item_table',
+            w: tableKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             mouth: SkillRecord(etapa: 1, due: now - 1000),
@@ -2375,8 +2406,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
         expect(roomState.effectiveActivePrompt, isNull);
-        expect(progress.word('item_table')?.mouth.n, 1);
-        expect(progress.word('item_table')?.mouth.bien, 1);
+        expect(progress.word(tableKey)?.mouth.n, 1);
+        expect(progress.word(tableKey)?.mouth.bien, 1);
+        expect(progress.word('item_table'), isNull);
       },
     );
 
@@ -2401,9 +2433,10 @@ void main() {
         );
 
         final now = services.clock.nowMs();
+        final bedKey = pack.items['item_bed']!.progressKey;
         progress.put(
           WordRecord(
-            w: 'item_bed',
+            w: bedKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 3, bien: 2, due: now + 86400000),
             mouth: SkillRecord(etapa: 1, due: now - 2000),
@@ -2438,7 +2471,7 @@ void main() {
           TownPromptKind.wrongItemConfirm,
         );
         expect(roomState.counterPlacedItemId, 'item_water');
-        expect(progress.word('item_bed')?.mouth.n, 0);
+        expect(progress.word(bedKey)?.mouth.n, 0);
 
         // Tap retry -> returns to speaking without grading.
         await tapWidget(
@@ -2447,7 +2480,7 @@ void main() {
         );
         expect(roomState.effectiveActivePrompt?.kind, TownPromptKind.speaking);
         expect(roomState.counterPlacedItemId, isNull);
-        expect(progress.word('item_bed')?.mouth.n, 0);
+        expect(progress.word(bedKey)?.mouth.n, 0);
 
         // Say 'agua' again, then confirm_wrong -> grades Skill.mouth ok: false once.
         await tapWidget(tester, find.byKey(TownRoomKeys.micButtonKey));
@@ -2459,8 +2492,9 @@ void main() {
         );
         expect(roomState.effectiveActivePrompt, isNull);
         expect(roomState.counterPlacedItemId, isNull);
-        expect(progress.word('item_bed')?.mouth.n, 1);
-        expect(progress.word('item_bed')?.mouth.bien, 0);
+        expect(progress.word(bedKey)?.mouth.n, 1);
+        expect(progress.word(bedKey)?.mouth.bien, 0);
+        expect(progress.word('item_bed'), isNull);
       },
     );
 

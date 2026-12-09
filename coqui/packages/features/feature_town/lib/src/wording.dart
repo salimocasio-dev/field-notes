@@ -229,14 +229,6 @@ abstract final class TownWording {
   static String returnDoorwaySemantic(String destination) =>
       'Go to $destination';
 
-  // 3D room camera controls
-  static const String cameraOrbitSemantic = 'Rotate room view';
-  static const String cameraZoomInSemantic = 'Zoom in';
-  static const String cameraZoomOutSemantic = 'Zoom out';
-
-  /// Concise multiplier label for the 3D room zoom toggle pill.
-  static String cameraZoomLabel(int zoom) => '$zoom×';
-
   /// Humanized fallback label for a room ID when no sign text exists.
   static String roomFallbackLabel(String roomId) {
     var stripped = roomId;
@@ -249,17 +241,28 @@ abstract final class TownWording {
   }
 
   // Room-play quest sheet
-  static const String questSheetButton = 'Quests';
-  static const String questSheetTitle = 'Quests';
   static const String questSheetEmpty = 'Nothing to do right now.';
   static const String questCardDoneLabel = 'Done';
   static const String questCardActiveLabel = 'Active';
   static String questCardDoneSemantic(String label) => '$label, done';
 
-  /// The active quest pill: the quest sentence and the steps met.
-  static String questPillLabel(String sentence, int done, int total) =>
-      '$sentence $done/$total';
-  static String questPillSemantic(String label) => '$questSheetButton: $label';
+  /// The goal ring: the open quest's sentence (the steps met are its value).
+  static String goalRingSemantic(String sentence) => 'Goal: $sentence';
+
+  /// The goal ring while a quest has just been finished.
+  static String goalRingDoneSemantic(String sentence) => 'Goal done: $sentence';
+
+  /// The picture on a quest card that makes Mamá point at the thing.
+  static String questPictureSemantic(String name) => 'Show $name';
+
+  /// The caption card's replay button and the chip it folds into.
+  static const String replayLineSemantic = 'Play the line again';
+
+  /// The replay button on a word's meaning bubble.
+  static const String wordBubbleReplaySemantic = 'Play the word again';
+
+  /// What a screen reader calls the surface tray.
+  static const String surfaceTraySemantic = 'Things on the table';
 
   // Room-play held action pill
   static const String drinkActionButton = 'Drink';

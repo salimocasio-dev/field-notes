@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
-import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
@@ -415,8 +415,8 @@ void main() {
         await tester.tap(find.text('pan'));
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(find.text('pan — bread'), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+        expect(find.text('bread'), findsOneWidget);
         expect(dict.queriedWords, isEmpty);
         expect(voice.spoken, isEmpty);
       },
@@ -445,10 +445,48 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
         expect(find.text('esquina — corner'), findsOneWidget);
         expect(dict.queriedWords, ['esquina']);
         expect(voice.spoken, [(text: 'esquina', locale: 'es-US')]);
+      },
+    );
+
+    testWidgets(
+      'bubble replay of a dictionary-only word goes through the phone-voice '
+      'fallback again',
+      (tester) async {
+        final dict = _FakeWordDictionary(
+          entries: const {
+            'esquina': [
+              DictionaryMeaning(headword: 'esquina', meaning: 'corner'),
+            ],
+          },
+        );
+        final voice = FakePhoneVoice(supportedLocales: const {'es-US'});
+
+        await pumpPromptRoom(
+          tester,
+          promptText: 'esquina',
+          dictionary: dict,
+          phoneVoice: voice,
+        );
+
+        await tester.tap(find.text('esquina'));
+        await tester.pump();
+        await tester.pump();
+        expect(voice.spoken, [(text: 'esquina', locale: 'es-US')]);
+        voice.finish();
+        await tester.pump();
+
+        await tester.tap(find.byKey(TownWordMeaningBubble.replayKey));
+        await tester.pump();
+        await tester.pump();
+
+        expect(voice.spoken, [
+          (text: 'esquina', locale: 'es-US'),
+          (text: 'esquina', locale: 'es-US'),
+        ]);
       },
     );
 
@@ -473,7 +511,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
         expect(find.text('guagua — bus'), findsOneWidget);
         expect(dict.queriedWords, ['guagua']);
         expect(voice.spoken, [(text: 'guagua', locale: 'es-US')]);
@@ -483,7 +521,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsNothing);
         expect(voice.stops, greaterThan(stopsBefore));
         expect(voice.spoken.length, 1);
       },
@@ -513,7 +551,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
         expect(find.text('ir — to go · ser — to be'), findsOneWidget);
         expect(voice.spoken, [(text: 'fue', locale: 'es-US')]);
       },
@@ -590,11 +628,8 @@ void main() {
         await tester.pump();
 
         expect(dict.queriedWords, ['zumbido']);
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(
-          find.text('zumbido — ${TownWording.wordNotInDictionary}'),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+        expect(find.text(TownWording.wordNotInDictionary), findsOneWidget);
         expect(voice.spoken, isEmpty);
       },
     );
@@ -614,11 +649,8 @@ void main() {
         await tester.tap(find.text('zumbido.'));
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(
-          find.text('zumbido — ${TownWording.wordNotInDictionary}'),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+        expect(find.text(TownWording.wordNotInDictionary), findsOneWidget);
         expect(voice.spoken, isEmpty);
       },
     );
@@ -645,11 +677,8 @@ void main() {
         await tester.pump();
 
         expect(frDict.queriedWords, isEmpty);
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(
-          find.text('fue — ${TownWording.wordNotInDictionary}'),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+        expect(find.text(TownWording.wordNotInDictionary), findsOneWidget);
         expect(voice.spoken, isEmpty);
       },
     );
@@ -675,7 +704,7 @@ void main() {
         // Supersede the in-flight dictionary lookup by tapping a pack word.
         await tester.tap(find.text('pan'));
         await tester.pump();
-        expect(find.text('pan — bread'), findsOneWidget);
+        expect(find.text('bread'), findsOneWidget);
 
         // Now resolve the stale lookup; it must be ignored.
         pending.complete(const [
@@ -684,7 +713,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.text('pan — bread'), findsOneWidget);
+        expect(find.text('bread'), findsOneWidget);
         expect(find.text('guagua — bus'), findsNothing);
         expect(voice.spoken, isEmpty);
       },
@@ -708,11 +737,8 @@ void main() {
         await tester.pump();
 
         expect(dict.queriedWords, ['guagua']);
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
-        expect(
-          find.text('guagua — ${TownWording.wordNotInDictionary}'),
-          findsOneWidget,
-        );
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+        expect(find.text(TownWording.wordNotInDictionary), findsOneWidget);
         expect(voice.spoken, isEmpty);
       },
     );
@@ -742,18 +768,18 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
         expect(find.text('alcapurria — fritter'), findsOneWidget);
         expect(clips.played, contains('clip_alcapurria'));
         expect(clips.active, 1);
         expect(voice.spoken, isEmpty);
 
         final stopsBefore = clips.stopCalls;
-        await tester.tap(find.text('alcapurria'));
+        await tester.tap(find.widgetWithText(TownCaptionWord, 'alcapurria'));
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsNothing);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsNothing);
         expect(clips.stopCalls, greaterThan(stopsBefore));
         expect(clips.active, 0);
 
@@ -773,7 +799,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+        expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
         expect(find.text('alcapurria — fritter'), findsOneWidget);
         expect(failingClips.played, isNot(contains('clip_alcapurria')));
         expect(fallbackVoice.spoken, [(text: 'alcapurria', locale: 'es-US')]);

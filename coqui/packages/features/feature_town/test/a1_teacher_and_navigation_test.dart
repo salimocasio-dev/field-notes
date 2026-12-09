@@ -526,7 +526,7 @@ void main() {
           if (wordFinder.evaluate().isNotEmpty) {
             await tester.tap(wordFinder.first);
             await tester.pump();
-            expect(find.byKey(TownRoomKeys.wordMeaningChipKey), findsOneWidget);
+            expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
           }
         }
       },
@@ -572,8 +572,8 @@ void main() {
       expect(first, isNotNull);
 
       // Once all skills for `first` are satisfied cleanly, nextUnmetRoomItem advances.
-      progress.answer(first!.id, Skill.ear, ok: true);
-      progress.answer(first.id, Skill.mouth, ok: true);
+      progress.answer(first!.progressKey, Skill.ear, ok: true);
+      progress.answer(first.progressKey, Skill.mouth, ok: true);
       final second = TownA1Teacher.nextUnmetRoomItem(
         pack: esPack,
         layout: room,
@@ -669,6 +669,7 @@ void main() {
         expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.introduce);
         expect(state.activeGuidanceBeat?.isRoomGreeting, isFalse);
         final introducedId = state.activeGuidanceBeat!.targetItemId!;
+        final introducedKey = esPack.items[introducedId]!.progressKey;
         final introducedLemma = esPack.items[introducedId]!.lemma;
         expect(clips.played, isNotEmpty);
         expect(progress.words, isEmpty);
@@ -703,7 +704,8 @@ void main() {
               .id,
         );
         await tester.pump();
-        expect(progress.word(introducedId)?.ear.bien, greaterThanOrEqualTo(1));
+        expect(progress.word(introducedKey)?.ear.bien, greaterThanOrEqualTo(1));
+        expect(progress.word(introducedId), isNull);
 
         final mouthPrompt = state.effectiveActivePrompt;
         expect(mouthPrompt, isNotNull);
@@ -718,9 +720,10 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
         expect(
-          progress.word(introducedId)?.mouth.bien,
+          progress.word(introducedKey)?.mouth.bien,
           greaterThanOrEqualTo(1),
         );
+        expect(progress.word(introducedId), isNull);
 
         // Quiet toggle is absent on an idle room.
         expect(find.byKey(TownRoomKeys.quietToggleKey), findsNothing);
@@ -780,8 +783,10 @@ void main() {
 
         expect(state.effectiveActivePrompt?.kind, TownPromptKind.listening);
         expect(clips.played, isNotEmpty);
-        expect(progress.word(targetId)?.ear.n, greaterThanOrEqualTo(1));
-        expect(progress.word(targetId)?.ear.bien ?? 0, 0);
+        final targetKey = esPack.items[targetId]!.progressKey;
+        expect(progress.word(targetKey)?.ear.n, greaterThanOrEqualTo(1));
+        expect(progress.word(targetKey)?.ear.bien ?? 0, 0);
+        expect(progress.word(targetId), isNull);
       },
     );
 
@@ -942,7 +947,7 @@ void main() {
           'item_baby',
           'item_family',
         ]) {
-          TownA1Layer.recordWordMetInProgress(progress, id);
+          TownA1Layer.recordWordMetInProgress(progress, esPack, id);
         }
         final firstItem = TownA1Teacher.nextUnmetRoomItem(
           pack: esPack,
@@ -1037,11 +1042,15 @@ void main() {
 
         // Mark all A1 items met and not due so every stage is unlocked and all
         // kitchen items are already met.
+        final plateKey = esPack.items['item_plate']!.progressKey;
+        final breadKey = esPack.items['item_bread']!.progressKey;
         for (final item in esPack.items.values) {
           if (item.level != CefrLevel.a1) continue;
+          final key = item.progressKey;
+          if (key.isEmpty || key == plateKey || key == breadKey) continue;
           progress.put(
             WordRecord(
-              w: item.id,
+              w: key,
               primera: now - 100000,
               ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
               mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
@@ -1055,7 +1064,7 @@ void main() {
         expect(esPack.items['item_plate']?.area, isNull);
         progress.put(
           WordRecord(
-            w: 'item_plate',
+            w: plateKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now - 5000),
             mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
@@ -1063,7 +1072,7 @@ void main() {
         );
         progress.put(
           WordRecord(
-            w: 'item_bread',
+            w: breadKey,
             primera: now - 100000,
             ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
             mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
@@ -1437,7 +1446,7 @@ void main() {
       // In-room item (item_house, in family_house_front): Skill.mouth due.
       progress.put(
         WordRecord(
-          w: 'item_house',
+          w: esPack.items['item_house']!.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 3, bien: 1, due: now + 100000),
           mouth: SkillRecord(etapa: 1, due: now - 5000),
@@ -1446,7 +1455,7 @@ void main() {
       // Out-of-room item (verb_knock, non-prop in stage a1_1): Skill.ear due.
       progress.put(
         WordRecord(
-          w: 'verb_knock',
+          w: esPack.items['verb_knock']!.progressKey,
           primera: now - 100000,
           ear: SkillRecord(etapa: 2, bien: 1, due: now - 1000),
           mouth: SkillRecord(etapa: 1, due: now + 100000),
@@ -1524,7 +1533,7 @@ void main() {
                   progress: progress,
                   unlockedStages: unlocked,
                 )) {
-              TownA1Layer.recordWordMetInProgress(progress, item.id);
+              TownA1Layer.recordItemMetInProgress(progress, item);
               markedProp = true;
             }
           }
@@ -1536,7 +1545,7 @@ void main() {
           progress: progress,
         );
         if (nonProp != null) {
-          TownA1Layer.recordWordMetInProgress(progress, nonProp.id);
+          TownA1Layer.recordItemMetInProgress(progress, nonProp);
         } else if (!markedProp) {
           break;
         }
@@ -1573,9 +1582,11 @@ void main() {
         for (final ta in frontRoom.touchAreas) {
           final id = ta.itemId;
           if (id == null) continue;
+          final key = esPack.items[id]?.progressKey;
+          if (key == null || key.isEmpty) continue;
           progress.put(
             WordRecord(
-              w: id,
+              w: key,
               primera: now - 100000,
               ear: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
               mouth: SkillRecord(etapa: 2, bien: 1, due: now + 100000),
@@ -1651,9 +1662,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
 
         expect(
-          progress.word(firstNonPropId)?.mouth.bien,
+          progress.word(firstNonProp.progressKey)?.mouth.bien,
           greaterThanOrEqualTo(1),
         );
+        expect(progress.word(firstNonPropId), isNull);
         expect(state.effectiveActivePrompt, isNull);
         expect(state.activeGuidanceBeat?.mode, TownA1TeachingMode.needGuidance);
         expect(state.activeGuidanceBeat?.targetDoorwayId, 'door_to_living');

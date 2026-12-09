@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
@@ -21,6 +23,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   }) : _worldFlags = Map.of(worldFlags) {
     final saved = _worldFlags[worldFlagKey(script.roomId)];
     if (saved is Map) script.restore(Map<String, Object?>.from(saved));
+    _lastPersisted = jsonEncode(script.save());
   }
 
   /// Key used inside `TownSave.worldFlags` for room [roomId].
@@ -46,6 +49,10 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   final List<String> _justDone = [];
   String? _enteringDoor;
 
+  /// The encoding of the room's memory the last time it was persisted or
+  /// restored. A call persists only when the memory now differs from it.
+  late String _lastPersisted;
+
   void enter() => _run(() => script.onEnter(this));
   bool tapProp(String id) => _run(() => script.onTapProp(this, id));
   bool tapChair(String id) => _run(() => script.onTapChair(this, id));
@@ -54,9 +61,12 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   bool tapSelf() => _run(() => script.onTapSelf(this));
   bool drinkHeld() => _run(() => script.onDrinkHeld(this));
   bool putDownHeld() => _run(() => script.onPutDownHeld(this));
-  void idle() => _run(() => script.onIdle(this));
+  bool pointAt(String itemId) => _run(() => script.onPointAt(this, itemId));
 
-  T _run<T>(T Function() handler) {
+  /// The idle routine is cosmetic, so it never writes to storage.
+  void idle() => _run(() => script.onIdle(this), persist: false);
+
+  T _run<T>(T Function() handler, {bool persist = true}) {
     final result = handler();
     if (_lines.isNotEmpty) {
       final batch = List<RoomLine>.unmodifiable(_lines);
@@ -71,7 +81,11 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
       onQuestDone?.call(card);
     }
     _worldFlags = {..._worldFlags, worldFlagKey(script.roomId): script.save()};
-    onPersist(_worldFlags);
+    final encoded = jsonEncode(script.save());
+    if (persist && encoded != _lastPersisted) {
+      _lastPersisted = encoded;
+      onPersist(_worldFlags);
+    }
     notifyListeners();
     // Last, because walking through a door may drop this host.
     final door = _enteringDoor;
@@ -80,18 +94,23 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     return result;
   }
 
+  List<TownDialogueRule> _matching(String lineKey) => [
+    for (final rule in pack.dialogueRules)
+      if (rule.criteria['event'] == 'quest' &&
+          (rule.criteria['room'] == null ||
+              rule.criteria['room'] == script.roomId) &&
+          (rule.criteria['beat'] == lineKey ||
+              rule.criteria['lineKey'] == lineKey ||
+              rule.id == lineKey))
+        rule,
+  ];
+
   @override
-  void say(String lineKey, {String? speakerId}) {
-    final matches = [
-      for (final rule in pack.dialogueRules)
-        if (rule.criteria['event'] == 'quest' &&
-            (rule.criteria['room'] == null ||
-                rule.criteria['room'] == script.roomId) &&
-            (rule.criteria['beat'] == lineKey ||
-                rule.criteria['lineKey'] == lineKey ||
-                rule.id == lineKey))
-          rule,
-    ];
+  bool hasLine(String lineKey) => _matching(lineKey).isNotEmpty;
+
+  @override
+  void say(String lineKey, {String? speakerId, bool asksForAction = false}) {
+    final matches = _matching(lineKey);
     if (matches.isEmpty) return;
     var candidates = matches;
     if (speakerId != null) {
@@ -127,12 +146,13 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
         text: rule.template,
         clipId: rule.clipId,
         provesWordIds: [if (proves is List) ...proves.whereType<String>()],
+        asksForAction: asksForAction,
       ),
     );
   }
 
   @override
-  void sayWord(String wordId, {String? speakerId}) {
+  void sayWord(String wordId, {String? speakerId, bool asksForAction = false}) {
     final item = pack.items[wordId];
     final clipId = item?.forms['clipId'];
     if (item == null || clipId == null || clipId.isEmpty) return;
@@ -143,6 +163,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
         text: _wordLabel(item),
         clipId: clipId,
         provesWordIds: [wordId],
+        asksForAction: asksForAction,
       ),
     );
   }
