@@ -2080,7 +2080,7 @@ void main() {
     );
 
     testWidgets(
-      'RoomRenderStateCache outlines carried save item in scripted room & giving banana to Papá clears held item',
+      'RoomRenderStateCache skips drop-target outlines for external save item in scripted room & giving banana to Papá clears held item',
       (tester) async {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1.0;
@@ -2131,7 +2131,8 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        // Scripted room with script.heldItem == null still resolves HouseLoopSave.heldItemId.
+        // Scripted room with script.heldItem == null skips external drop-target
+        // outlines while still preserving RoomHandBadge across doors.
         final scriptWithNoHeld = _CheckTimeoutProbeScript();
         state.parts.session.roomHost = state.parts.bridge.createRoomHost(
           scriptWithNoHeld,
@@ -2147,7 +2148,38 @@ void main() {
           lifeStage: TownLifeStage.a1Kid,
           worldFlags: state.parts.session.cachedSave!.worldFlags,
         );
-        expect(resolved.softOutlineTargetIds, contains('ta_fh_front_water'));
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
+        expect(resolved.softOutlineTargetIds, isEmpty);
+
+        // Carrying living_empty_glass to family_house_front shows RoomHandBadge without outlining porch_side_table.
+        await TownSaveStore.persistWorldFlags(
+          store: store,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(
+              questNumber: 8,
+              heldItemId: 'item_drinking_glass',
+              heldPropId: 'living_empty_glass',
+            ).toJson(),
+          },
+          clock: FakeClock(),
+        );
+        state.parts.visit.refreshCachedSave();
+        await tester.pump();
+        final glassResolved = cache.resolve(
+          session: state.parts.session,
+          layout: state.currentVisualBundle!.layout,
+          snapshot: engine.state,
+          pack: esPack,
+          isA1KidMode: true,
+          lifeStage: TownLifeStage.a1Kid,
+          worldFlags: state.parts.session.cachedSave!.worldFlags,
+        );
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
+        expect(
+          glassResolved.softOutlineTargetIds,
+          isNot(contains('porch_side_table')),
+        );
+        expect(glassResolved.softOutlineTargetIds, isEmpty);
         state.parts.session.roomHost?.dispose();
         state.parts.session.roomHost = null;
 

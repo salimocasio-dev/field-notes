@@ -275,12 +275,17 @@ abstract final class RoomHeldItemBridge {
     String? heldLiquidId,
   }) {
     final scriptTargets = script?.softOutlineTargetIds ?? const <String>{};
-    final dropTargets = validDropTargets(
-      heldItemId: heldItemId,
-      roomId: roomId,
-      presentNpcIds: presentNpcIds,
-      heldLiquidId: heldLiquidId,
-    );
+    // Skip external HouseLoopSave drop-target outlines while a RoomScript is
+    // active and does not hold the item itself (e.g. V2 PorchRoomScript ignores
+    // external carried props until #1295), so non-actionable props aren't outlined.
+    final dropTargets = (script != null && script.heldItem == null)
+        ? const <String>{}
+        : validDropTargets(
+            heldItemId: heldItemId,
+            roomId: roomId,
+            presentNpcIds: presentNpcIds,
+            heldLiquidId: heldLiquidId,
+          );
     final candidates = <String>{...scriptTargets, ...dropTargets};
     if (candidates.isEmpty) return const <String>{};
     if (script?.isCheckStepActive == true && !checkDelayElapsed) {

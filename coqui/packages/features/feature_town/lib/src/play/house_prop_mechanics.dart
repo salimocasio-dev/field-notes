@@ -118,9 +118,7 @@ final class HousePropMechanics {
   }
 
   static const Duration _resetDelay = Duration(milliseconds: 550); // non-motion
-  static const Duration _actionSettleDelay = Duration(
-    milliseconds: 1200,
-  ); // non-motion
+  static const _settleDelay = Duration(milliseconds: 1200); // non-motion
 
   /// Handles tapping `porch_door` or `porch_shutters` as a wrong fixture during
   /// a comprehension check: toggles the fixture briefly, then auto-resets it
@@ -241,7 +239,7 @@ final class HousePropMechanics {
     HousePropResetCallback? onSettled,
   }) {
     _settleTimers.remove(propKey)?.cancel();
-    _settleTimers[propKey] = Timer(_actionSettleDelay, () {
+    _settleTimers[propKey] = Timer(_settleDelay, () {
       _settleTimers.remove(propKey);
       if (_props[propKey] == 'bouncing' || _props[propKey] == 'washing') {
         _props[propKey] = 'idle';
