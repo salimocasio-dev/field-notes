@@ -173,9 +173,10 @@ class TownAudioTest(unittest.TestCase):
         exit_code = cli.run(list(args), root=root or self.root, out=out, err=err, now=lambda: NOW)
         return exit_code, out.getvalue(), err.getvalue()
 
-    def run_design(self, *args, speaker="abuela"):
+    def run_design(self, *args, speaker="abuela", approved_usd="0.50"):
         out, err = io.StringIO(), io.StringIO()
-        status = design.run(["--speaker", speaker, *args], out=out, err=err, now=lambda: NOW)
+        budget = ["--approved-usd", approved_usd] if approved_usd is not None else []
+        status = design.run(["--speaker", speaker, *budget, *args], out=out, err=err, now=lambda: NOW)
         return status, out.getvalue(), err.getvalue()
 
     @contextmanager
@@ -207,7 +208,7 @@ class TownAudioTest(unittest.TestCase):
         directory = self.root / "uncreated" / "auditions"
         with patch.object(design, "os") as os_access, patch.object(design, "find_ffmpeg") as ffmpeg:
             os_access.environ.get.side_effect = AssertionError("Dry run read the key")
-            status, out, err = self.run_design("--out-dir", str(directory), "--dry-run")
+            status, out, err = self.run_design("--out-dir", str(directory), "--dry-run", approved_usd=None)
         self.assertEqual((status, err), (0, ""))
         ffmpeg.assert_not_called()
         self.assertFalse(directory.parent.exists())
@@ -219,6 +220,19 @@ class TownAudioTest(unittest.TestCase):
         self.assertIn(design.DEFAULT_TEXT, out)
         self.assertIn("$0.001840 USD (80 input tokens, 8 s preview)", out)
         self.assertIn("Estimated total for 3 takes", out)
+        self.assertIn("Maximum for this run: $0.494592 USD", out)
+
+    def test_design_requires_approved_ceiling_before_either_paid_request(self):
+        directory = self.root / "unapproved"
+        for approval in (None, "0.494591"):
+            with self.subTest(approval=approval), self.offline() as (http, ffmpeg):
+                status, out, err = self.run_design("--out-dir", str(directory), approved_usd=approval)
+                self.assertEqual(status, 1)
+                self.assertIn("Maximum for this run: $0.494592 USD", out)
+                self.assertIn("--approved-usd", err)
+                self.assertFalse(http.requests)
+                ffmpeg.assert_not_called()
+                self.assertFalse(directory.exists())
 
     def test_voice_design_validates_spanish_cast_and_cli_options(self):
         status, out, err = self.run_design("--dry-run", speaker="mechanic")
@@ -230,6 +244,8 @@ class TownAudioTest(unittest.TestCase):
             ["--speaker", "abuela", "--takes", "0", "--dry-run"],
             ["--speaker", "abuela", "--takes", "6", "--dry-run"],
             ["--speaker", "abuela", "--sample-text", " ", "--dry-run"],
+            ["--speaker", "abuela", "--approved-usd", "NaN", "--dry-run"],
+            ["--speaker", "abuela", "--approved-usd", "Infinity", "--dry-run"],
             ["--speaker", "abuela"],
         ):
             with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -248,7 +264,8 @@ class TownAudioTest(unittest.TestCase):
         spanish = " ¡Ven acá! <short pause> Te guardé un vaso de agua.  "
         responses = [step for voice in voices for step in (voice, (200, reply()))]
         with self.offline(*responses) as (http, ffmpeg):
-            status, out, err = self.run_design("--out-dir", str(directory), "--sample-text", spanish)
+            status, out, err = self.run_design("--out-dir", str(directory), "--sample-text", spanish,
+                                               approved_usd="0.494592")
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(len(http.requests), 6)
         expected = {"speaker": "abuela", "takes": []}

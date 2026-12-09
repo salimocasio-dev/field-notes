@@ -4,7 +4,8 @@
 import argparse
 import base64
 import binascii
-from decimal import Decimal
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ from town_audio_gemini import (
 )
 from town_audio_journal import atomic_json
 from town_audio_plan import (
-    AUDIO_TOKENS_PER_SECOND, MODEL, PROOF_ACCENTS, SPANISH_ACCENTS, VOICES, RecorderError,
+    AUDIO_TOKENS_PER_SECOND, MAX_OUTPUT_TOKENS, MODEL, PROOF_ACCENTS, SPANISH_ACCENTS, VOICES, RecorderError,
     cost, is_stored_voice, json_bytes,
 )
 
@@ -48,6 +49,21 @@ PRIMARY_LANGUAGE = "es-PR"
 FALLBACK_LANGUAGE = "es-US"
 DESIGN_INPUT_TOKENS = 80
 PREVIEW_SECONDS = 8
+# Published Gemini 3.8 Flash TTS serving limits. CreateVoice has no request
+# field for limiting the preview. The Spanish request caps its output separately.
+# https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash-tts
+MODEL_INPUT_LIMIT = 8192
+DESIGN_OUTPUT_LIMIT = 16384
+
+
+def approved_amount(value):
+    try:
+        amount = Decimal(value)
+    except InvalidOperation:
+        amount = None
+    if amount is None or not amount.is_finite() or amount <= 0:
+        raise argparse.ArgumentTypeError("expected a positive, finite USD amount")
+    return amount
 
 
 def parse_args(argv):
@@ -58,6 +74,8 @@ def parse_args(argv):
     parser.add_argument("--out-dir", type=Path, help="directory for the MP3s and auditions.json")
     parser.add_argument("--sample-text", default=DEFAULT_TEXT, help="Spanish dialogue to synthesize verbatim")
     parser.add_argument("--dry-run", action="store_true", help="show requests and estimated cost offline")
+    parser.add_argument("--approved-usd", type=approved_amount,
+                        help="maximum total USD explicitly approved for this audition run")
     args = parser.parse_args(argv)
     if not args.dry_run and args.out_dir is None:
         parser.error("--out-dir is required for a real audition")
@@ -129,7 +147,7 @@ def preview_audio(response):
     return decode_audio_chunks([audio], mime)
 
 
-def quote(args, prompt, style, year, out):
+def quote(args, prompt, style, year, reserve_year, out):
     payload = design_body(args.speaker, prompt, PRIMARY_LANGUAGE)
     print(f"Speaker prompt: {prompt}", file=out)
     print(f"POST https://{GOOGLE_HOST}/v1beta/voices", file=out)
@@ -149,6 +167,13 @@ def quote(args, prompt, style, year, out):
           f"({input_tokens} input tokens, {seconds:.1f} s audio)", file=out)
     print(f"Estimated total for {args.takes} takes: ${args.takes * (design + sample_cost):.6f} USD "
           f"({year} standard pricing)", file=out)
+    # Reserve the worst case for both accepted POSTs in every take up front.
+    # An estimate based on average preview or dialogue length cannot cap a bill.
+    ceiling = args.takes * cost("standard", reserve_year, 2 * MODEL_INPUT_LIMIT,
+                                DESIGN_OUTPUT_LIMIT + MAX_OUTPUT_TOKENS)
+    print(f"Maximum for this run: ${ceiling:.6f} USD "
+          f"({reserve_year} standard pricing, model and request token limits).", file=out)
+    return ceiling
 
 
 def open_auditions(directory, speaker):
@@ -176,15 +201,21 @@ def run(argv=None, *, out=None, err=None, now=utc_now):
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     prompt, style = direction(args.speaker)
-    year = year_at(now())
+    start = now()
+    year = year_at(start)
+    # Use next year's higher price when running close to the tariff change.
+    reserve_year = year_at(start + timedelta(days=1))
+    ceiling = quote(args, prompt, style, year, reserve_year, out)
     if args.dry_run:
-        quote(args, prompt, style, year, out)
         return 0
 
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     try:
         if not key:
             raise RecorderError("GEMINI_API_KEY is required for Voice Design")
+        if args.approved_usd is None or args.approved_usd < ceiling:
+            raise RecorderError(f"This run requires explicit approval of ${ceiling:.6f} USD. "
+                                "Pass the approved limit with --approved-usd.")
         ffmpeg = find_ffmpeg()
         index, auditions = open_auditions(args.out_dir, args.speaker)
         gemini = Gemini(key)
@@ -205,7 +236,7 @@ def run(argv=None, *, out=None, err=None, now=utc_now):
                 args.out_dir / f"take_{take}_es.mp3", ffmpeg, decode_audio(response),
             )
             atomic_json(index, auditions)
-            paid, _ = usage_cost(response, "standard", year)
+            paid, _ = usage_cost(response, "standard", year_at(now()))
             entry["sampleCostUsd"] = float(paid)
             atomic_json(index, auditions)
         print(f"Auditions saved to {index}", file=out)
