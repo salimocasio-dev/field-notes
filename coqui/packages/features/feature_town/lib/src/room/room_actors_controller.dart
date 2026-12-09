@@ -319,6 +319,7 @@ class RoomActorsController {
                     : bound.floorPoint),
             bundle,
           );
+          host.requestRender();
           return;
         }
         final spotId = bound.target.standSpotId;

@@ -91,11 +91,7 @@ final class RoomScriptBridge {
           final door = RoomTapRouter.doorwayById(bundle, id);
           if (door != null) enterDoorway(door);
         },
-      )..addListener(() {
-        if (host.mounted && identical(session.roomHost?.script, script)) {
-          host.render();
-        }
-      });
+      );
 
   void _persistRoomWorldFlags(Map<String, Object?> nextFlags) {
     final store = host.services.storage(TownSaveStore.storageSpace);

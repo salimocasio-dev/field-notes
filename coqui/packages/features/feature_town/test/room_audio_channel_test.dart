@@ -143,6 +143,39 @@ void main() {
     expect(unrecorded, isEmpty);
   });
 
+  test(
+    'stopWordGloss during post-dialogue gap cancels queued word gloss',
+    () async {
+      final gapChannel = RoomAudioChannel(
+        clips: clips,
+        unrecordedClipIds: unrecorded,
+        gap: const Duration(milliseconds: 50),
+        onSequenceEnd: () => events.add('gap-end'),
+      );
+      addTearDown(gapChannel.dispose);
+
+      unawaited(gapChannel.say(const [RoomBeat(text: 'a', clipId: 'c1')]));
+      await settle(2);
+      expect(clips.played, ['c1']);
+
+      var glossDone = false;
+      unawaited(gapChannel.sayWordGloss('g1').then((_) => glossDone = true));
+      await settle(2);
+      expect(glossDone, isFalse);
+
+      clips.finish('c1');
+      await settle(2);
+      expect(clips.played, ['c1']);
+
+      gapChannel.stopWordGloss();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      expect(clips.played, ['c1']);
+      expect(glossDone, isTrue);
+      expect(events.contains('gap-end'), isFalse);
+    },
+  );
+
   test('a one-shot with a failed preload is blacklisted, not played', () async {
     clips.failing.add('g1');
     unawaited(channel.playOneShotEffectClip('g1'));

@@ -137,12 +137,15 @@ final class RoomAudioChannel extends ChangeNotifier {
       while (_queuedGloss != null && !_stale(gen)) {
         final gloss = _queuedGloss!;
         _queuedGloss = null;
-        await _wait();
-        if (_stale(gen)) {
+        _activeGlossGen = gen;
+        try {
+          await _wait();
+          if (_stale(gen)) return;
+          await _playQueuedGloss(gen, gloss);
+        } finally {
+          if (_activeGlossGen == gen) _activeGlossGen = null;
           if (!gloss.done.isCompleted) gloss.done.complete();
-          return;
         }
-        await _playQueuedGloss(gen, gloss);
       }
       if (!_stale(gen)) onSequenceEnd?.call();
     } finally {
