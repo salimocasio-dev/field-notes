@@ -30,6 +30,7 @@ The Town feature screens and character creator.
 - Keep all screen wording in `lib/src/wording.dart` so screens and tests share one source of truth.
 - Zero Spanish text and zero clip IDs in code. They come from content or contracts.
 - No LLM, no honor-system / self-report buttons, and no machine-translated lesson pages in Town.
+- Every new 3D room is a `Town3dRoomSpec` rendered by the shared `Town3dSpecRoomScene` (never a new hand-written `Town3dRoomScene` subclass). When a story changes one of the five legacy hand-written family-house rooms (`family_house_kitchen`, `family_house_living`, `family_house_bathroom`, `family_house_patio`, `family_house_bedroom`) in a large way, migrate that room to a spec in the same story and remove it from the legacy allowlist.
 
 ## Run and test it alone
 
