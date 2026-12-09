@@ -3,7 +3,7 @@
 
 import base64
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from datetime import datetime, timezone
 from decimal import Decimal
 import io
@@ -16,10 +16,14 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
+import design_town_voice as design
 import record_town_audio as cli
 import town_audio_gemini as rest
 from town_audio_journal import Journal, manifest_bytes, recording_lock
-from town_audio_plan import CAP, MAX_OUTPUT_TOKENS, PACK_DIALECTS, PRICES, RecorderError, load_pack
+from town_audio_plan import (
+    CAP, MAX_OUTPUT_TOKENS, PACK_DIALECTS, PRICES, VOICES, RecorderError, load_pack,
+    stored_assignments,
+)
 
 
 NOW = datetime(2026, 12, 4, tzinfo=timezone.utc)
@@ -93,9 +97,9 @@ class FakeHttp:
                 next_response = tester.responses.popleft()
                 if isinstance(next_response, Exception):
                     raise next_response
-                status, value = next_response
+                status, value, *headers = next_response
                 response = Mock(status=status, length=0)
-                response.getheader.return_value = None
+                response.getheader.side_effect = (headers[0] if headers else {}).get
                 response.read.return_value = (
                     value if isinstance(value, bytes) else json.dumps(value).encode()
                 )
@@ -169,8 +173,13 @@ class TownAudioTest(unittest.TestCase):
         exit_code = cli.run(list(args), root=root or self.root, out=out, err=err, now=lambda: NOW)
         return exit_code, out.getvalue(), err.getvalue()
 
+    def run_design(self, *args, speaker="abuela"):
+        out, err = io.StringIO(), io.StringIO()
+        status = design.run(["--speaker", speaker, *args], out=out, err=err, now=lambda: NOW)
+        return status, out.getvalue(), err.getvalue()
+
     @contextmanager
-    def offline(self, *responses, ffmpeg_error=False):
+    def offline(self, *responses, ffmpeg_error=False, gemini_sleep=lambda _: None):
         http = FakeHttp(responses)
 
         def ffmpeg(command, **kwargs):
@@ -181,7 +190,7 @@ class TownAudioTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, MP3, b"")
 
         def gemini(key):
-            return rest.Gemini(key, throttle=rest.Throttle(interval=0), sleep=lambda _: None)
+            return rest.Gemini(key, throttle=rest.Throttle(interval=0), sleep=gemini_sleep)
 
         with (
             patch.dict("os.environ", {"GEMINI_API_KEY": API_KEY}),
@@ -189,9 +198,216 @@ class TownAudioTest(unittest.TestCase):
             patch.object(rest.shutil, "which", return_value="/mock/ffmpeg"),
             patch.object(rest.subprocess, "run", side_effect=ffmpeg) as encode,
             patch.object(cli, "Gemini", side_effect=gemini),
+            patch.object(design, "Gemini", side_effect=gemini),
         ):
             yield http, encode
             self.assertFalse(http.responses, f"Responses left unused: {len(http.responses)}")
+
+    def test_voice_design_dry_run_quotes_exact_payload_without_key_or_side_effects(self):
+        directory = self.root / "uncreated" / "auditions"
+        with patch.object(design, "os") as os_access, patch.object(design, "find_ffmpeg") as ffmpeg:
+            os_access.environ.get.side_effect = AssertionError("Dry run read the key")
+            status, out, err = self.run_design("--out-dir", str(directory), "--dry-run")
+        self.assertEqual((status, err), (0, ""))
+        ffmpeg.assert_not_called()
+        self.assertFalse(directory.parent.exists())
+        payload = json.JSONDecoder().raw_decode(out[out.index("{"):])[0]
+        self.assertEqual(payload, {"store": True, "voice": {
+            "model": "gemini-3.8-flash-tts", "type": "prompted", "display_name": "abuela__es-PR",
+            "gender": "female", "language_code": "es-PR", "prompted": {"input": design.ABUELA_PROMPT},
+        }})
+        self.assertIn(design.DEFAULT_TEXT, out)
+        self.assertIn("$0.001840 USD (80 input tokens, 8 s preview)", out)
+        self.assertIn("Estimated total for 3 takes", out)
+
+    def test_voice_design_validates_spanish_cast_and_cli_options(self):
+        status, out, err = self.run_design("--dry-run", speaker="mechanic")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn('"gender": "male"', out)
+        self.assertIn("Central Mexican Spanish", out)
+        for args in (
+            ["--speaker", "jara", "--dry-run"],
+            ["--speaker", "abuela", "--takes", "0", "--dry-run"],
+            ["--speaker", "abuela", "--takes", "6", "--dry-run"],
+            ["--speaker", "abuela", "--sample-text", " ", "--dry-run"],
+            ["--speaker", "abuela"],
+        ):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                design.run(args)
+
+    def test_voice_design_three_takes_synthesize_and_encode_both_samples(self):
+        directory = self.root / "auditions"
+        wav = wav_bytes()
+        pcm64 = base64.b64encode(PCM).decode()
+        wav64 = base64.b64encode(wav).decode()
+        voices = [
+            (201, {"id": "voice_one", "sample_audio": {"mime_type": "audio/wav", "data": wav64}}),
+            (200, {"voice_id": "voice_two", "sampleAudio": {"mimeType": "audio/pcm", "data": pcm64}}),
+            (200, {"voiceId": "voice_three", "sample_audio": wav64}),
+        ]
+        spanish = " ¡Ven acá! <short pause> Te guardé un vaso de agua.  "
+        responses = [step for voice in voices for step in (voice, (200, reply()))]
+        with self.offline(*responses) as (http, ffmpeg):
+            status, out, err = self.run_design("--out-dir", str(directory), "--sample-text", spanish)
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(len(http.requests), 6)
+        expected = {"speaker": "abuela", "takes": []}
+        for take, voice_id in enumerate(("voice_one", "voice_two", "voice_three"), 1):
+            create, sample = http.requests[(take - 1) * 2:take * 2]
+            self.assertEqual(create[:3], (rest.GOOGLE_HOST, "POST", "/v1beta/voices"))
+            self.assertEqual(create[4]["x-goog-api-key"], API_KEY)
+            self.assertEqual(json.loads(create[3]), design.design_body("abuela", design.ABUELA_PROMPT, "es-PR"))
+            self.assertEqual(sample[:3], (rest.GOOGLE_HOST, "POST", f"{MODEL_PATH}:generateContent"))
+            synthesis = json.loads(sample[3])
+            self.assertEqual(synthesis["generationConfig"]["speechConfig"]["voiceConfig"], {"voice": voice_id})
+            part = synthesis["contents"][0]["parts"][0]
+            self.assertEqual(part["text"], spanish)
+            self.assertIn("young grandchild", part["speechMetadata"]["style"])
+            self.assertIn("weathered raspy contralto", part["speechMetadata"]["style"])
+            self.assertIn("Caguas–Ponce", part["speechMetadata"]["style"])
+            self.assertIn(f"Take {take}: {voice_id}", out)
+            preview, speech = f"take_{take}_preview.mp3", f"take_{take}_es.mp3"
+            for filename in (preview, speech):
+                self.assertEqual((directory / filename).read_bytes(), MP3)
+            expected["takes"].append({
+                "take": take, "voiceId": voice_id, "previewMp3": preview, "spanishMp3": speech,
+                "sampleCostUsd": 0.0005075,
+            })
+        self.assertEqual(json.loads((directory / "auditions.json").read_text()), expected)
+        self.assertEqual(ffmpeg.call_count, 7)  # preflight and six encodes
+        inputs = [call.kwargs["input"] for call in ffmpeg.call_args_list[1:]]
+        self.assertEqual(inputs, [wav, PCM, PCM, PCM, wav, PCM])
+        for call, audio in zip(ffmpeg.call_args_list[1:], inputs):
+            self.assertIn("wav" if audio == wav else "s16le", call.args[0])
+
+    def test_voice_design_falls_back_only_on_locale_400_and_preserves_prompt(self):
+        saved = {"voiceId": "voice_valid", "sampleAudio": base64.b64encode(PCM).decode()}
+        for label, detail in (
+            ("locale", {"error": {"message": "Unsupported language_code es-PR"}}),
+            ("empty", b""),
+        ):
+            with self.subTest(label=label), self.offline(
+                (400, detail), (201, saved), (200, reply()),
+            ) as (http, _):
+                directory = self.root / label
+                self.assertEqual(self.run_design("--takes", "1", "--out-dir", str(directory))[0], 0)
+                first, second = [json.loads(request[3]) for request in http.requests[:2]]
+                self.assertEqual(first["voice"]["language_code"], "es-PR")
+                self.assertEqual(second["voice"].pop("language_code"), "es-US")
+                first["voice"].pop("language_code")
+                self.assertEqual(first, second)
+                self.assertEqual(second["voice"]["display_name"], "abuela__es-PR")
+
+    def test_voice_design_never_replays_unrelated_or_ambiguous_creation_failures(self):
+        failures = (
+            (400, {"error": {"message": "Invalid gender"}}),
+            (500, {"error": {"message": "Internal error"}}),
+            (201, b"{"), TimeoutError("post outcome unknown"),
+        )
+        for position, failure in enumerate(failures):
+            with self.subTest(failure=failure), self.offline(failure) as (http, ffmpeg):
+                directory = self.root / str(position)
+                status, _, err = self.run_design("--out-dir", str(directory))
+                self.assertEqual(status, 1, err)
+                self.assertEqual(len(http.requests), 1)
+                self.assertEqual(ffmpeg.call_count, 1)
+
+    def test_voice_design_rejects_invalid_id_before_encoding_or_synthesis(self):
+        directory = self.root / "invalid"
+        with self.offline((201, {"voiceId": "voice_INVALID"})) as (http, ffmpeg):
+            status, _, err = self.run_design("--out-dir", str(directory))
+        self.assertEqual(status, 1)
+        self.assertIn("invalid voice_id", err)
+        self.assertEqual(len(http.requests), 1)
+        self.assertEqual(ffmpeg.call_count, 1)
+
+    def test_voice_design_rejects_malformed_preview_audio(self):
+        for sample in ("bad!", "AA==", base64.b64encode(wav_bytes()[:-4]).decode()):
+            with self.subTest(sample=sample), self.assertRaises(RecorderError):
+                design.preview_audio({"sample_audio": sample})
+
+    def test_voice_design_retains_paid_ids_and_completed_audio_on_sample_failure(self):
+        directory = self.root / "partial"
+        preview = base64.b64encode(PCM).decode()
+        with self.offline(
+            (200, {"id": "voice_first", "sample_audio": preview}), (200, reply()),
+            (201, {"id": "voice_second", "sample_audio": preview}), (500, {}),
+        ) as (http, ffmpeg):
+            status, out, err = self.run_design("--out-dir", str(directory))
+        self.assertEqual(status, 1)
+        self.assertIn("HTTP 500", err)
+        self.assertIn("Take 2: voice_second", out)
+        self.assertEqual(len(http.requests), 4)
+        self.assertEqual(ffmpeg.call_count, 4)
+        first, second = json.loads((directory / "auditions.json").read_text())["takes"]
+        self.assertEqual(first["spanishMp3"], "take_1_es.mp3")
+        self.assertEqual(second, {"take": 2, "voiceId": "voice_second", "previewMp3": "take_2_preview.mp3"})
+        self.assertFalse((directory / "take_2_es.mp3").exists())
+
+    def test_voice_design_and_synthesis_share_retry_policy(self):
+        directory = self.root / "rate-limited"
+        preview = base64.b64encode(PCM).decode()
+        pauses = []
+        with self.offline(
+            (429, {}, {"Retry-After": "105"}), (201, {"id": "voice_valid", "sample_audio": preview}),
+            (429, {}, {"Retry-After": "9" * 5000}), (503, {}), (503, {}), (200, reply()),
+            gemini_sleep=pauses.append,
+        ) as (http, _):
+            status, _, err = self.run_design("--takes", "1", "--out-dir", str(directory))
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(pauses, [105, 120, 2, 5])
+        paths = [request[2] for request in http.requests]
+        self.assertEqual(paths, ["/v1beta/voices"] * 2 + [f"{MODEL_PATH}:generateContent"] * 4)
+
+    def test_rate_limit_retry_budget_is_bounded(self):
+        pauses = []
+        with self.offline(*([(429, {})] * 5), gemini_sleep=pauses.append) as (http, ffmpeg):
+            status, _, err = self.run_cli("--limit", "1")
+        self.assertEqual(status, 1)
+        self.assertIn("429", err)
+        self.assertEqual(pauses, [5, 15, 30, 60])
+        self.assertEqual(len(http.requests), 5)
+        self.assertEqual(ffmpeg.call_count, 1)
+
+    def test_default_throttle_spaces_all_request_starts_four_seconds_apart(self):
+        elapsed = 0
+        pauses = []
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+            pauses.append(seconds)
+
+        throttle = rest.Throttle(clock=lambda: elapsed, sleep=sleep)
+        client = rest.Gemini(API_KEY, throttle=throttle, sleep=sleep)
+        http = FakeHttp([(201, {}), (200, reply()), (200, reply())])
+        clip = load_pack(self.root, "es").clips["third"]
+        with patch.object(rest.http.client, "HTTPSConnection", side_effect=http.connection):
+            client.with_retries("POST", "voices", {})
+            client.generate(clip)
+            client.generate(clip)
+        self.assertEqual(pauses, [4.0, 4.0])
+        self.assertEqual(elapsed, 8.0)
+        self.assertEqual(len(http.requests), 3)
+
+    def test_voice_design_preflight_refuses_missing_dependencies_and_existing_outputs(self):
+        directory = self.root / "auditions"
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertIn("GEMINI_API_KEY", self.run_design("--out-dir", str(directory))[2])
+        with patch.dict("os.environ", {"GEMINI_API_KEY": API_KEY}), patch.object(
+            rest.shutil, "which", return_value=None,
+        ):
+            self.assertIn("ffmpeg", self.run_design("--out-dir", str(directory))[2])
+        self.assertFalse(directory.exists())
+        directory.mkdir()
+        for name in ("take_5_es.mp3", "auditions.json"):
+            existing = directory / name
+            existing.write_bytes(b"previous audition")
+            with self.offline() as (http, _):
+                self.assertEqual(self.run_design("--out-dir", str(directory), "--takes", "1")[0], 1)
+            self.assertFalse(http.requests)
+            self.assertEqual(existing.read_bytes(), b"previous audition")
+            existing.unlink()
 
     def test_real_manifests_wave_filter_order_and_voice_uniqueness(self):
         pack = load_pack(cli.REPO, "es")
@@ -240,6 +456,104 @@ class TownAudioTest(unittest.TestCase):
         voices.write_text(json.dumps({"papa__es-PR": "voice_different"}))
         with self.offline():
             self.assertIn("conflicts with the recorded voice", self.run_cli("--voices", str(voices))[2])
+
+    def test_legacy_prebuilt_upgrades_from_default_map_override_or_recording(self):
+        slot = "abuela__es-PR"
+        legacy = {"voiceId": slot, "speakerId": "abuela", "recordedVoice": "Gacrux"}
+        custom = {**legacy, "recordedVoice": "voice_abuela"}
+        self.assertEqual(stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, None),
+                         {slot: "Gacrux"})
+        for entries in ({"old": legacy, "new": custom}, {"new": custom, "old": legacy}):
+            self.assertEqual(stored_assignments(self.pack_dir, "es-PR", entries, None),
+                             {slot: "voice_abuela"})
+        self.assertEqual(stored_assignments(
+            self.pack_dir, "es-PR", {"old": legacy}, None, {"abuela": "voice_abuela"},
+        ), {slot: "voice_abuela"})
+        voices = self.root / "voices.json"
+        voices.write_text(json.dumps({slot: "voice_abuela"}))
+        self.assertEqual(stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, voices),
+                         {slot: "voice_abuela"})
+        with patch.dict(VOICES, {"abuela": ("voice_abuela", VOICES["abuela"][1])}):
+            self.assertEqual(stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, None),
+                             {slot: "voice_abuela"})
+            with self.assertRaisesRegex(RecorderError, "conflicts with the recorded voice"):
+                stored_assignments(self.pack_dir, "es-PR", {"old": legacy}, None,
+                                   {slot: "voice_conflict"})
+        for malformed in ("NotAValidPrebuilt", "voice_INVALID"):
+            invalid = {**legacy, "recordedVoice": malformed}
+            with self.subTest(malformed=malformed), self.assertRaisesRegex(
+                RecorderError, "Invalid recorded Gemini voice",
+            ):
+                stored_assignments(self.pack_dir, "es-PR", {"old": invalid, "new": custom}, None)
+
+    def test_cast_rejects_conflicting_custom_assignments_among_all_explicit_sources(self):
+        slot = "abuela__es-PR"
+        clip = {"voiceId": slot, "speakerId": "abuela", "recordedVoice": "voice_manifest"}
+        ledger = self.output("first").with_name("recordings.json")
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text(json.dumps({"clips": {"old": {
+            "finished": True, "voiceId": slot, "storedVoice": "voice_ledger",
+        }}}))
+        with self.assertRaisesRegex(RecorderError, "conflicts with the recorded voice"):
+            stored_assignments(self.pack_dir, "es-PR", {"clip": clip}, None)
+        voices = self.root / "voices.json"
+        voices.write_text(json.dumps({slot: "voice_map"}))
+        legacy = {**clip, "recordedVoice": "Gacrux"}
+        with self.assertRaisesRegex(RecorderError, "conflicts with the recorded voice"):
+            stored_assignments(self.pack_dir, "es-PR", {"clip": legacy}, voices)
+        ledger.unlink()
+        with self.assertRaisesRegex(RecorderError, "conflicts with the recorded voice"):
+            stored_assignments(self.pack_dir, "es-PR", {"clip": legacy}, voices, {slot: "voice_override"})
+
+    def test_real_spanish_pack_accepts_single_slot_override(self):
+        status, out, err = self.run_cli(
+            "--voice-override", "abuela=voice_abc123", "--dry-run", root=cli.REPO,
+        )
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("abuela (abuela__es-PR): voice_abc123", out)
+        self.assertIn("mama (mama__es-PR): voice_thlgpp3y3u7y", out)
+
+    def test_override_validates_aliases_pack_membership_and_cross_speaker_uniqueness(self):
+        for value in ("papa=Algieba", "papa=", "papa=voice_1,", "papa=voice_1,papa=voice_2"):
+            with self.subTest(value=value), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.run_cli("--voice-override", value, "--dry-run")
+        for name in ("unknown", "abuela", "papa__fr-FR"):
+            with self.subTest(name=name):
+                self.assertIn("Unknown speaker or voice slot", self.run_cli(
+                    "--voice-override", f"{name}=voice_1", "--dry-run",
+                )[2])
+        self.assertIn("conflicts with the recorded voice", self.run_cli(
+            "--voice-override", "papa=voice_1,papa__es-PR=voice_2", "--dry-run",
+        )[2])
+        self.assertIn("Duplicate Gemini voice", self.run_cli(
+            "--voice-override", "papa=voice_1,mama=voice_1", "--dry-run",
+        )[2])
+        status, out, err = self.run_cli(
+            "--voice-override", "papa=voice_1,papa__es-PR=voice_1", "--voice-override",
+            "mama=voice_2", "--dry-run",
+        )
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("papa (papa__es-PR): voice_1", out)
+        self.assertIn("mama (mama__es-PR): voice_2", out)
+
+    def test_override_still_resumes_and_is_applied_to_requests_under_lock(self):
+        self.edit_manifest(lambda d: d["clips"]["first"].update(recordedVoice="Algieba"))
+        self.output("first").parent.mkdir(parents=True)
+        self.output("first").write_bytes(b"old audio")
+        args = ("--speakers", "papa", "--voice-override", "papa=voice_upgrade")
+        with self.offline() as (http, _):
+            status, out, err = self.run_cli(*args)
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("0 pending clips, 1 skipped", out)
+        self.assertFalse(http.requests)
+        self.assertEqual(self.output("first").read_bytes(), b"old audio")
+        with self.offline((200, reply())) as (http, _):
+            status, _, err = self.run_cli(*args, "--no-resume")
+        self.assertEqual((status, err), (0, ""))
+        payload = json.loads(http.requests[0][3])
+        self.assertEqual(payload["generationConfig"]["speechConfig"]["voiceConfig"], {"voice": "voice_upgrade"})
+        self.assertEqual(self.data()["clips"]["first"]["recordedVoice"], "voice_upgrade")
+        self.assertEqual(self.output("first").read_bytes(), MP3)
 
     def test_unaffordable_full_wave_makes_zero_calls(self):
         self.make_pack("es", amount=0.2962, count=860)

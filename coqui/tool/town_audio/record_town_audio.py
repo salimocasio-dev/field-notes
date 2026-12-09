@@ -20,7 +20,7 @@ from town_audio_gemini import (
 from town_audio_journal import Journal, other_spend, recording_lock
 from town_audio_plan import (
     CAP, MAX_OUTPUT_TOKENS, PACK_DIALECTS, RecorderError, WAVE1, checked_path, estimate,
-    load_pack, number, read_json,
+    is_stored_voice, load_pack, number, read_json,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -43,6 +43,10 @@ def parse_args(argv):
     parser.add_argument("--wave", choices=(WAVE1, "all"), default=WAVE1)
     parser.add_argument("--speakers", help="comma-separated manifest speaker IDs")
     parser.add_argument("--voices", type=Path, help="Dart-compatible JSON map of stored cast voices")
+    parser.add_argument(
+        "--voice-override", action="append", default=[], metavar="SPEAKER=VOICE_ID",
+        help="override one or more cast slots with stored Gemini voices (comma-separated or repeated)",
+    )
     parser.add_argument("--limit", type=positive, help="maximum newly requested clips")
     parser.add_argument("--dry-run", action="store_true", help="show the plan without recording")
     parser.add_argument("--batch", action="store_true", help="use the Gemini Batch API")
@@ -52,6 +56,15 @@ def parse_args(argv):
     args.speakers = set() if args.speakers is None else set(args.speakers.split(","))
     if "" in args.speakers:
         parser.error("--speakers needs comma-separated nonempty speaker IDs")
+    overrides = {}
+    for group in args.voice_override:
+        for assignment in group.split(","):
+            speaker, _, voice = assignment.partition("=")
+            if not speaker or not is_stored_voice(voice):
+                parser.error("--voice-override needs speaker=voice_... or voiceSlot=voice_...")
+            if overrides.setdefault(speaker, voice) != voice:
+                parser.error(f"Conflicting --voice-override for {speaker}")
+    args.voice_override = overrides
     return args
 
 
@@ -278,7 +291,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
     root = root.resolve()
     key = ""
     try:
-        pack = load_pack(root, args.pack, args.voices)
+        pack = load_pack(root, args.pack, args.voices, args.voice_override)
         clips, skipped = select(pack, args)
         if args.dry_run:
             report(root, pack, args, clips, skipped, out)
@@ -293,7 +306,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
         town = checked_path(root, "content", "town", directory=True)
         with recording_lock(town):
             # Recheck manifest and outputs after acquiring the shared lock.
-            pack = load_pack(root, args.pack, args.voices)
+            pack = load_pack(root, args.pack, args.voices, args.voice_override)
             clips, _ = select(pack, args)
             if any(not clip.wave1 for clip in clips):
                 raise RecorderError("Recording is approved for Wave 1 A1 clips only")
