@@ -293,6 +293,13 @@ class _NewStorySlotState extends State<_NewStorySlot>
     final prev = oldWidget.canWrite;
     final next = widget.canWrite;
     if (prev != null && next != null && prev != next) {
+      if (!TickerMode.valuesOf(context).enabled) {
+        _transitioning = false;
+        _fromOpen = next;
+        _toOpen = next;
+        _controller.value = 1.0;
+        return;
+      }
       _activeMotion = NocheMotion.of(context);
       _fromOpen = prev;
       _toOpen = next;
