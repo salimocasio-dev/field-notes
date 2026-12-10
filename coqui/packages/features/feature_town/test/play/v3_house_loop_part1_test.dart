@@ -1173,13 +1173,13 @@ void main() {
         state.parts.session.roomHost = probeHost;
         state.parts.idleNudge.reset();
 
-        // Just before 5s: timer has not fired and no idle escalation wave happened.
-        await tester.pump(const Duration(seconds: 4, milliseconds: 900));
+        // Just before 10s: timer has not fired and no idle escalation wave happened.
+        await tester.pump(const Duration(seconds: 9, milliseconds: 900));
         expect(probe.checkTimeoutsFired, 0);
         expect(state.parts.session.idleEscalationStage, 0);
         expect(state.parts.session.companionIdleWaveActive, isFalse);
 
-        // At 5s: checkTimeout fires once.
+        // At 10s: checkTimeout fires once.
         await tester.pump(const Duration(milliseconds: 200));
         expect(probe.checkTimeoutsFired, 1);
 

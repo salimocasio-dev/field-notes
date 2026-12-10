@@ -25,7 +25,7 @@ TownPoint _toLayout(double wx, double wy) {
 final Map<String, TownPoint> familyHousePatioSafeSpots = Map.unmodifiable({
   'spawn': (x: 108.0, y: 314.0),
   'mama_spot': _toLayout(0.20, -1.45),
-  'hermana': (x: 54.0, y: 224.0),
+  'hermana': _toLayout(-0.05, -0.35),
   'spouse_f': (x: 108.0, y: 228.0),
   'spouse_m': (x: 108.0, y: 228.0),
   'coqui_mascota': (x: 78.0, y: 256.0),

@@ -201,6 +201,7 @@ abstract final class RoomTapRouter {
     Set<String> surfacePropIds = const {},
     Map<String, String> propStates = const {},
     String? priorityHighlightTargetId,
+    bool preferSelfTap = false,
   }) {
     final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
     final is3d = bundle.is3dRoom;
@@ -302,6 +303,21 @@ abstract final class RoomTapRouter {
       // 2. People, by their drawn pixels.
       final drawn = npcDrawnAt();
       if (drawn != null) return drawn;
+      // 2b. Preferred self-tap (e.g. eating held banana with no drop targets)
+      // beats overlapping props like the kitchen table.
+      if (holdingThing && preferSelfTap) {
+        final kid = bundle.projectFloorPoint(
+          kidPos.x,
+          kidPos.y,
+          corner: corner,
+          block: block,
+        );
+        if ((p.x - kid.x).abs() <= 44 &&
+            p.y >= kid.y - 124 &&
+            p.y <= kid.y + 12) {
+          return const RoomTapSelf();
+        }
+      }
       // 3. Projected props and doorways, front to back.
       final hit = bundle.hitTest3d(
         p.x,

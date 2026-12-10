@@ -112,7 +112,10 @@ abstract final class TownNpcPoses {
     TownPicRect? playerRect,
     Map<String, String> propStates = const {},
   }) {
-    if (key == 'player' && playerRect != null) return playerRect;
+    if ((key == 'player' || key == RoomHighlight.heldItem) &&
+        playerRect != null) {
+      return playerRect;
+    }
     final mapped = scene3d.highlightTargetAliases[key] ?? key;
     if (propStates.isNotEmpty) {
       final resolved = scene3d.resolveHitTargets(bake, propStates: propStates);
@@ -212,12 +215,15 @@ abstract final class TownNpcPoses {
         continue;
       }
       if (t.box.frontDepthAt(px, py) != null) return t;
-      if (t.isSmall) {
+      final matchRect =
+          t.isSmall || priorityHighlightTargetId == 'ta_fh_front_house';
+      if (matchRect) {
         final r = t.screenRect(bake.engine.W, bake.engine.H);
-        if (px >= r.x - pad &&
-            px <= r.x + r.w + pad &&
-            py >= r.y - pad &&
-            py <= r.y + r.h + pad) {
+        final effPad = t.isSmall ? pad : 0.0;
+        if (px >= r.x - effPad &&
+            px <= r.x + r.w + effPad &&
+            py >= r.y - effPad &&
+            py <= r.y + r.h + effPad) {
           return t;
         }
       }
@@ -383,6 +389,7 @@ abstract final class TownNpcPoses {
             warmReaction: false,
           ).px
         : Uint32List.fromList(src);
+    final origCopy = Uint32List.fromList(baseCopy);
 
     var minX = w, maxX = -1, minY = h, maxY = -1;
     for (var y = 0; y < h; y++) {
@@ -405,6 +412,10 @@ abstract final class TownNpcPoses {
       appearance.skinToneId,
       TownCharacterSwatches.skinTones,
     );
+    final hairRamp = _rampForId(
+      appearance.hairColorId,
+      TownCharacterSwatches.hairColors,
+    );
 
     final pxSize = math.max(1, (h / 64.0).round());
     final scale = h / 64.0;
@@ -420,6 +431,132 @@ abstract final class TownNpcPoses {
     final sx = centerX + (pointRight ? 1 : -1) * bodyW * 0.18;
     final sy = minY + bodyH * (kneeling ? 0.44 : 0.38);
 
+    // 1. Suppress the resting arm on the pointing side so the character keeps
+    // strictly 2 arms (1 resting + 1 pointing).
+    final bandTop = math.max(0, (minY + bodyH * 0.36).floor());
+    final bandBot = math.min(h - 1, (minY + bodyH * 0.72).ceil());
+    final handTop = math.max(bandTop, (minY + bodyH * 0.54).floor());
+    final sideMinX = pointRight
+        ? math.max(minX, (centerX + bodyW * 0.16).floor() + 1)
+        : minX;
+    final sideMaxX = pointRight
+        ? maxX
+        : math.min(maxX, (centerX - bodyW * 0.16).ceil() - 1);
+
+    bool matchesRamp(int px, Uint32List ramp) {
+      if ((px >>> 24) == 0) return false;
+      final r = px & 0xFF;
+      final g = (px >> 8) & 0xFF;
+      final b = (px >> 16) & 0xFF;
+      for (final rc in ramp) {
+        if ((r - (rc & 0xFF)).abs() <= 16 &&
+            (g - ((rc >> 8) & 0xFF)).abs() <= 16 &&
+            (b - ((rc >> 16) & 0xFF)).abs() <= 16) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (sideMinX <= sideMaxX && bandTop <= bandBot) {
+      int? armCutX;
+      // Check hip/waist torso edge below the hand band for outer arm clearance.
+      final centerXi = centerX.round().clamp(minX, maxX);
+      for (var y = bandTop; y <= bandBot; y++) {
+        final row = y * w;
+        var seenOpaque = false;
+        var seenGap = false;
+        if (pointRight) {
+          for (var x = centerXi; x <= maxX; x++) {
+            final opaque = (baseCopy[row + x] >>> 24) != 0;
+            if (!seenGap) {
+              if (opaque) {
+                seenOpaque = true;
+              } else if (seenOpaque) {
+                seenGap = true;
+              }
+            } else if (opaque &&
+                x >= sideMinX &&
+                !matchesRamp(baseCopy[row + x], hairRamp)) {
+              armCutX = armCutX == null ? x : math.min(armCutX, x);
+              break;
+            }
+          }
+        } else {
+          for (var x = centerXi; x >= minX; x--) {
+            final opaque = (baseCopy[row + x] >>> 24) != 0;
+            if (!seenGap) {
+              if (opaque) {
+                seenOpaque = true;
+              } else if (seenOpaque) {
+                seenGap = true;
+              }
+            } else if (opaque &&
+                x <= sideMaxX &&
+                !matchesRamp(baseCopy[row + x], hairRamp)) {
+              armCutX = armCutX == null ? x : math.max(armCutX, x);
+              break;
+            }
+          }
+        }
+      }
+      // Also check hand skin pixels in the lower arm band (for 3/4 views where
+      // the hanging arm sits flush against the torso without a transparent gap).
+      for (var y = handTop; y <= bandBot; y++) {
+        final row = y * w;
+        if (pointRight) {
+          for (var x = sideMinX; x <= sideMaxX; x++) {
+            if (matchesRamp(baseCopy[row + x], skinRamp)) {
+              armCutX = armCutX == null ? x : math.min(armCutX, x);
+              break;
+            }
+          }
+        } else {
+          for (var x = sideMaxX; x >= sideMinX; x--) {
+            if (matchesRamp(baseCopy[row + x], skinRamp)) {
+              armCutX = armCutX == null ? x : math.max(armCutX, x);
+              break;
+            }
+          }
+        }
+      }
+      if (armCutX != null) {
+        final cutStart = pointRight ? math.max(sideMinX, armCutX) : sideMinX;
+        final cutEnd = pointRight ? sideMaxX : math.min(sideMaxX, armCutX);
+        final cleared = Uint8List(w * h);
+        for (var y = bandTop; y <= bandBot; y++) {
+          final row = y * w;
+          for (var x = cutStart; x <= cutEnd; x++) {
+            final px = baseCopy[row + x];
+            if ((px >>> 24) == 0 || matchesRamp(px, hairRamp)) continue;
+            baseCopy[row + x] = 0;
+            cleared[row + x] = 1;
+          }
+        }
+        // Seal any exposed torso edge pixel cleanly with 1-px outline.
+        for (var y = bandTop; y <= bandBot; y++) {
+          final row = y * w;
+          for (var x = minX; x <= maxX; x++) {
+            final px = baseCopy[row + x];
+            if ((px >>> 24) == 0) continue;
+            final touchesCleared =
+                (x > 0 && cleared[row + x - 1] != 0) ||
+                (x + 1 < w && cleared[row + x + 1] != 0) ||
+                (y > 0 && cleared[(y - 1) * w + x] != 0) ||
+                (y + 1 < h && cleared[(y + 1) * w + x] != 0);
+            if (!touchesCleared) continue;
+            final r = px & 0xFF;
+            final g = (px >> 8) & 0xFF;
+            final b = (px >> 16) & 0xFF;
+            if (r > 56 || g > 56 || b > 56) {
+              baseCopy[row + x] = TownRoomArt.outline;
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Solid, gap-free distance-to-segment capsule rasterization.
     final armLen = (bodyH * 0.24).clamp(6.0 * scale, 12.5 * scale);
     final gw = (w + pxSize - 1) ~/ pxSize;
     final gh = (h + pxSize - 1) ~/ pxSize;
@@ -428,29 +565,51 @@ abstract final class TownNpcPoses {
     final syG = sy / pxSize;
     final armLenG = math.max(3.0, armLen / pxSize);
     final fingerLenG = (2.0 * scale / pxSize).clamp(1.0, 3.0);
-    final nx = -dy;
-    final ny = dx;
+    final exG = sxG + dx * armLenG;
+    final eyG = syG + dy * armLenG;
+    final fxG = sxG + dx * (armLenG + fingerLenG);
+    final fyG = syG + dy * (armLenG + fingerLenG);
 
     void setTexel(int gx, int gy, int color) {
       if (gx < 0 || gx >= gw || gy < 0 || gy >= gh) return;
       armGrid[gy * gw + gx] = color;
     }
 
-    final armSteps = math.max(16, (armLenG * 4).ceil());
-    for (var i = 0; i <= armSteps; i++) {
-      final t = i / armSteps;
-      final cx = sxG + dx * t * armLenG;
-      final cy = syG + dy * t * armLenG;
-      final lightColor = t <= 0.45 ? sleeveRamp[3] : skinRamp[3];
-      final shadeColor = t <= 0.45 ? sleeveRamp[2] : skinRamp[2];
-      // Slender 2-texel cross-section perpendicular to arm ray.
-      setTexel((cx - nx * 0.45).round(), (cy - ny * 0.45).round(), lightColor);
-      setTexel((cx + nx * 0.45).round(), (cy + ny * 0.45).round(), shadeColor);
-    }
-    final fingerSteps = math.max(4, (fingerLenG * 4).ceil());
-    for (var i = 0; i <= fingerSteps; i++) {
-      final d = armLenG + (i / fingerSteps) * fingerLenG;
-      setTexel((sxG + dx * d).round(), (syG + dy * d).round(), skinRamp[3]);
+    final gMinX = math.max(0, (math.min(sxG, fxG) - 2.0).floor());
+    final gMaxX = math.min(gw - 1, (math.max(sxG, fxG) + 2.0).ceil());
+    final gMinY = math.max(0, (math.min(syG, fyG) - 2.0).floor());
+    final gMaxY = math.min(gh - 1, (math.max(syG, fyG) + 2.0).ceil());
+
+    for (var gy = gMinY; gy <= gMaxY; gy++) {
+      for (var gx = gMinX; gx <= gMaxX; gx++) {
+        final vx = gx - sxG;
+        final vy = gy - syG;
+        final proj = vx * dx + vy * dy;
+        final perp = vx * (-dy) + vy * dx;
+        final upperPerp = pointRight ? perp : -perp;
+
+        final t = (proj / armLenG).clamp(0.0, 1.0);
+        final cx1 = sxG + dx * t * armLenG;
+        final cy1 = syG + dy * t * armLenG;
+        final dx1 = gx - cx1;
+        final dy1 = gy - cy1;
+        if (dx1 * dx1 + dy1 * dy1 <= 1.15 * 1.15) {
+          final color = t <= 0.45
+              ? (upperPerp <= 0 ? sleeveRamp[3] : sleeveRamp[2])
+              : (upperPerp <= 0 ? skinRamp[3] : skinRamp[2]);
+          setTexel(gx, gy, color);
+          continue;
+        }
+
+        final u = ((proj - armLenG) / fingerLenG).clamp(0.0, 1.0);
+        final cx2 = exG + dx * u * fingerLenG;
+        final cy2 = eyG + dy * u * fingerLenG;
+        final dx2 = gx - cx2;
+        final dy2 = gy - cy2;
+        if (dx2 * dx2 + dy2 * dy2 <= 0.70 * 0.70) {
+          setTexel(gx, gy, skinRamp[3]);
+        }
+      }
     }
 
     void paintTexel(int gx, int gy, int color) {
@@ -466,7 +625,21 @@ abstract final class TownNpcPoses {
       }
     }
 
-    // Orthogonal 1-texel pixel-art outline around the arm fill.
+    bool isOrigTransparent(int gx, int gy) {
+      final x0 = gx * pxSize;
+      final y0 = gy * pxSize;
+      final x1 = math.min(w, x0 + pxSize);
+      final y1 = math.min(h, y0 + pxSize);
+      for (var y = y0; y < y1; y++) {
+        final row = y * w;
+        for (var x = x0; x < x1; x++) {
+          if ((origCopy[row + x] >>> 24) != 0) return false;
+        }
+      }
+      return true;
+    }
+
+    // 3. Exterior-only 1-texel pixel-art outline around the arm fill.
     for (var gy = 0; gy < gh; gy++) {
       for (var gx = 0; gx < gw; gx++) {
         if (armGrid[gy * gw + gx] != 0) continue;
@@ -475,7 +648,7 @@ abstract final class TownNpcPoses {
             (gx + 1 < gw && armGrid[gy * gw + gx + 1] != 0) ||
             (gy > 0 && armGrid[(gy - 1) * gw + gx] != 0) ||
             (gy + 1 < gh && armGrid[(gy + 1) * gw + gx] != 0);
-        if (touchesArm) {
+        if (touchesArm && isOrigTransparent(gx, gy)) {
           paintTexel(gx, gy, TownRoomArt.outline);
         }
       }
@@ -597,10 +770,22 @@ abstract final class TownNpcPoses {
                       ? math.atan2(playerW.y - npcW.y, playerW.x - npcW.x)
                       : (math.pi / 2)));
       }
-      final npcDir8 = CharacterDirection8.fromWorldYaw(
+      var npcDir8 = CharacterDirection8.fromWorldYaw(
         characterFacingYaw: npcWorldYaw,
         cameraCornerYaw: corner.yaw,
       );
+      if (!isBackTurned &&
+          npc.appearance.hairId == 'hair_ponytail' &&
+          npcDir8 == CharacterDirection8.front) {
+        final playerProj = bake3d.projectFloor(
+          clampedPlayer.x,
+          clampedPlayer.y,
+        );
+        final npcProjCheck = bake3d.projectFloor(initialSpot.x, initialSpot.y);
+        npcDir8 = playerProj.x > npcProjCheck.x
+            ? CharacterDirection8.frontRight
+            : CharacterDirection8.frontLeft;
+      }
       final npcProj = bake3d.projectFloor(initialSpot.x, initialSpot.y);
       final pointAngle = isPointing
           ? resolvePointAngleRad(
@@ -836,10 +1021,7 @@ abstract final class TownNpcPoses {
             spritePack: angledSpritePack,
             appearance: guestNpc.appearance,
             frameIndex: frame,
-            direction: CharacterDirection8.fromWorldYaw(
-              characterFacingYaw: math.pi / 2,
-              cameraCornerYaw: corner.yaw,
-            ),
+            direction: CharacterDirection8.front,
             pose: guestPose,
             pointAngleRad: pointAngleRad,
           )

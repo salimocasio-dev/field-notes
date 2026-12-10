@@ -920,12 +920,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
         if (roomId != FamilyHouseBeats.frontRoomId) return;
         c.checked('item_house', passed: false);
         s.helpShown = true;
-        FamilyHouseQuestHelpers.say(
-          c,
-          'q14_14_4_if_wrong_prop',
-          _mama,
-          asks: true,
-        );
+        FamilyHouseQuestHelpers.say(c, 'q14_14_4_u1', _mama, asks: true);
       case FamilyHouseStep.q14NeedThirstJuice:
         if (roomId != FamilyHouseBeats.frontRoomId) return;
         s.helpShown = true;

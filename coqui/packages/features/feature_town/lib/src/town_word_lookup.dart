@@ -376,20 +376,52 @@ final class TownWordLookup {
     int? wordIndex,
     TownWordLookup? lookup,
   }) {
-    final trimmedRaw = rawWord.trim();
+    var trimmedRaw = rawWord.trim();
     if (trimmedRaw.isEmpty) return false;
+    final hasSubtitle = fullSubtitle != null && fullSubtitle.trim().isNotEmpty;
+    List<TownCaptionToken>? tokens;
+    int? resolvedTokenIndex = wordIndex;
+    if (hasSubtitle && wordIndex != null) {
+      tokens = lookup != null
+          ? lookup.tokenize(fullSubtitle)
+          : tokenizeCaption(fullSubtitle);
+      final normTarget = normalizeExactLower(trimmedRaw);
+      if (wordIndex >= 0 &&
+          wordIndex < tokens.length &&
+          normalizeExactLower(tokens[wordIndex].displayText) == normTarget) {
+        trimmedRaw = tokens[wordIndex].displayText.trim();
+      } else {
+        final splitWords = fullSubtitle
+            .trim()
+            .split(RegExp(r'\s+'))
+            .where((w) => w.isNotEmpty)
+            .toList();
+        if (wordIndex >= 0 &&
+            wordIndex < splitWords.length &&
+            normalizeExactLower(splitWords[wordIndex]) == normTarget) {
+          trimmedRaw = splitWords[wordIndex].trim();
+          resolvedTokenIndex = null;
+          for (var i = 0; i < tokens.length; i++) {
+            if (tokens[i].displayText.trim() == trimmedRaw) {
+              resolvedTokenIndex = i;
+              break;
+            }
+          }
+        }
+      }
+    }
     final stripped = stripSurroundingPunctuation(trimmedRaw);
     if (stripped.isEmpty) return false;
 
     final isStandaloneExclamation =
         trimmedRaw.startsWith('¡') && trimmedRaw.endsWith('!');
-    if (fullSubtitle == null || fullSubtitle.trim().isEmpty) {
+    if (!hasSubtitle) {
       return isStandaloneExclamation;
     }
 
     if (isStandaloneExclamation) {
-      final isInitial = wordIndex != null
-          ? wordIndex == 0
+      final isInitial = resolvedTokenIndex != null
+          ? resolvedTokenIndex == 0
           : fullSubtitle.trimLeft().startsWith(trimmedRaw);
       if (isInitial) return true;
     }
@@ -404,12 +436,14 @@ final class TownWordLookup {
         trimmedRaw.endsWith('?');
     if (!startsLowercase || !endsSentence) return false;
 
-    if (wordIndex != null) {
-      final tokens = lookup != null
+    if (resolvedTokenIndex != null) {
+      tokens ??= lookup != null
           ? lookup.tokenize(fullSubtitle)
           : tokenizeCaption(fullSubtitle);
-      if (wordIndex > 0 && wordIndex < tokens.length) {
-        return tokens[wordIndex - 1].displayText.trimRight().endsWith(',');
+      if (resolvedTokenIndex > 0 && resolvedTokenIndex < tokens.length) {
+        return tokens[resolvedTokenIndex - 1].displayText.trimRight().endsWith(
+          ',',
+        );
       }
       return false;
     }
@@ -429,7 +463,7 @@ final class TownWordLookup {
     int? wordIndex,
     TownWordLookup? lookup,
   }) {
-    if (pack.language.code != 'es') return null;
+    if (!pack.language.code.toLowerCase().startsWith('es')) return null;
     if (item.id != 'item_dad' && item.id != 'item_mom') return null;
     if (roomId == null || !HouseFloorPlanGraph.isHouseRoom(roomId)) return null;
     if (speakerId == null || !_familySpeakerIds.contains(speakerId)) {

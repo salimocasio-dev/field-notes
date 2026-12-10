@@ -9,6 +9,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/family_house_beats.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
@@ -616,7 +617,7 @@ void main() {
         // ---- Quest 4: 4.1 CHECK bien + 4.2–4.7 ----
         expect(activeScript().isCheckStepActive, isTrue);
         expect(activeScript().highlightTargetId, isNull);
-        expect(activeScript().checkTimeout, const Duration(seconds: 5));
+        expect(activeScript().checkTimeout, TownMotion.inRoomCheckDelay);
         expect(activeScript().speechPrompt?.bubbleChoices, hasLength(2));
         await sayMic(); // 4.1 "bien"
         expect(tapProp('porch_juice_glass_full'), isTrue);
@@ -1381,7 +1382,7 @@ void main() {
       );
       addTearDown(host.dispose);
 
-      expect(host.script.checkTimeout, const Duration(seconds: 5));
+      expect(host.script.checkTimeout, TownMotion.inRoomCheckDelay);
       expect(host.script.highlightTargetId, isNull);
       expect(host.script.npcs['papa']!.pose, 'idle');
 
@@ -1584,13 +1585,15 @@ void main() {
         );
         expect(state.parts.session.micState, NocheMicState.ready);
 
-        // Confirm idle check timer resumed cleanly for q9CheckPorFavor (5s).
+        // Confirm idle check timer resumed cleanly for q9CheckPorFavor (10s).
         for (var i = 0; i < 4; i++) {
           clips.finishAll();
           await tester.runAsync(() => settle(2));
           await tester.pump(const Duration(milliseconds: 250));
         }
-        await tester.pump(const Duration(seconds: 6));
+        await tester.pump(
+          TownMotion.inRoomCheckDelay + const Duration(seconds: 1),
+        );
         await tester.pump();
         expect(progress.word(pleaseKey)!.ear.fallos, 1);
       },
@@ -1684,8 +1687,9 @@ void main() {
         final host = hostAt(c.$1, c.$2, progress, clock, lines);
         expect(
           host.script.checkTimeout,
-          const Duration(seconds: 5),
-          reason: 'Missing 5s timeout for ${c.$1.step}',
+          TownMotion.inRoomCheckDelay,
+          reason:
+              'Missing ${TownMotion.inRoomCheckDelay} timeout for ${c.$1.step}',
         );
         host.checkTimeout();
         expect(

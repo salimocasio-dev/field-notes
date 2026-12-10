@@ -458,6 +458,12 @@ class TownSubtitleBar extends StatelessWidget {
       caption = RoomCaptionChip(onTap: onCaptionChipTap ?? () {});
     }
 
+    final compactMic =
+        compactViewport ||
+        showScriptBubbles ||
+        showQuietBubbles ||
+        scriptSpeechPrompt != null;
+
     Widget micWidget = NocheMic.custom(
       key: TownRoomKeys.micButtonKey,
       state: micState,
@@ -466,24 +472,24 @@ class TownSubtitleBar extends StatelessWidget {
       textDirection: dir,
       locale: locale,
       a11yWords: pack.language.a11yWords,
-      compactLabel: compactViewport,
-      labelGap: compactViewport ? 6 : 10,
+      compactLabel: compactMic,
+      labelGap: compactMic ? 4 : 10,
       onPressed: onMicPressed,
     );
-    if (compactViewport) {
+    if (compactMic) {
       micWidget = Align(
         alignment: AlignmentDirectional.center,
-        widthFactor: 0.75,
-        heightFactor: 0.75,
-        child: Transform.scale(scale: 0.75, child: micWidget),
+        widthFactor: 0.70,
+        heightFactor: 0.70,
+        child: Transform.scale(scale: 0.70, child: micWidget),
       );
     }
     if (!reduceMotion &&
         scriptSpeechPrompt != null &&
         (scriptSpeechPrompt!.pulseMicLarger ||
             scriptSpeechPrompt!.isMicRevealTutorial)) {
-      final pulseScale = compactViewport
-          ? (scriptSpeechPrompt!.pulseMicLarger ? 1.05 : 1.02)
+      final pulseScale = compactMic
+          ? (scriptSpeechPrompt!.pulseMicLarger ? 1.04 : 1.02)
           : (scriptSpeechPrompt!.pulseMicLarger ? 1.12 : 1.04);
       micWidget = AnimatedScale(
         scale: pulseScale,
@@ -493,9 +499,7 @@ class TownSubtitleBar extends StatelessWidget {
     }
     if (showMic) {
       micWidget = Padding(
-        padding: EdgeInsetsDirectional.symmetric(
-          vertical: compactViewport ? 2 : 6,
-        ),
+        padding: EdgeInsetsDirectional.symmetric(vertical: compactMic ? 2 : 6),
         child: micWidget,
       );
     }
@@ -509,13 +513,20 @@ class TownSubtitleBar extends StatelessWidget {
       return pack.items[opt.itemId]?.lemma ?? opt.itemId;
     }
 
+    final micBottomPad = compactMic ? 4.0 : 8.0;
+    final captionMinHeight = showCard
+        ? (compactViewport ? 72.0 : 76.0)
+        : (showChip ? 44.0 : 0.0);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (showMic)
           Padding(
-            padding: EdgeInsetsDirectional.only(bottom: hasLowerRow ? 8 : 0),
+            padding: EdgeInsetsDirectional.only(
+              bottom: hasLowerRow ? micBottomPad : 0,
+            ),
             child: Center(
               child: Wrap(
                 alignment: WrapAlignment.center,
@@ -532,7 +543,9 @@ class TownSubtitleBar extends StatelessWidget {
           )
         else if (showQuietToggle || showFallbackDismiss)
           Padding(
-            padding: EdgeInsetsDirectional.only(bottom: hasLowerRow ? 8 : 0),
+            padding: EdgeInsetsDirectional.only(
+              bottom: hasLowerRow ? micBottomPad : 0,
+            ),
             child: Center(
               child: Wrap(
                 alignment: WrapAlignment.center,
@@ -548,7 +561,7 @@ class TownSubtitleBar extends StatelessWidget {
           ),
         if (showQuietBubbles)
           Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 8),
+            padding: EdgeInsetsDirectional.only(bottom: micBottomPad),
             child: TownQuietReplyBubbles.controlled(
               key: TownRoomKeys.quietBubblesKey,
               choices: [
@@ -569,7 +582,7 @@ class TownSubtitleBar extends StatelessWidget {
           ),
         if (showScriptBubbles)
           Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 8),
+            padding: EdgeInsetsDirectional.only(bottom: micBottomPad),
             child: Center(
               child: Wrap(
                 key: TownRoomKeys.scriptSpeechBubblesKey,
@@ -600,9 +613,7 @@ class TownSubtitleBar extends StatelessWidget {
             showQuietToggle ||
             aboveCaption != null)
           ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: compactViewport ? 86.0 : 88.0,
-            ),
+            constraints: BoxConstraints(minHeight: captionMinHeight),
             child: Align(
               alignment: AlignmentDirectional.bottomStart,
               child: caption != null

@@ -107,8 +107,14 @@ final class RoomScreenParts {
   late final RoomWordMeaning wordMeaning = RoomWordMeaning(
     host,
     session,
-    onOpened: () => titles.freezeFold(),
-    onClosed: () => titles.resumeFold(),
+    onOpened: () {
+      titles.freezeFold();
+      idleNudge.pauseForWordGloss();
+    },
+    onClosed: () {
+      titles.resumeFold();
+      idleNudge.resumeAfterWordGloss();
+    },
   );
   late final RoomVoiceLines voice = RoomVoiceLines(host, session, wordMeaning);
   late final RoomScriptBridge bridge = RoomScriptBridge(

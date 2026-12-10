@@ -242,6 +242,16 @@ abstract final class FamilyHouseQuestsHouse {
     if (roomId == FamilyHouseBeats.frontRoomId &&
         doorwayId == 'door_to_living') {
       switch (s.step) {
+        case FamilyHouseStep.q8TapHouse:
+          c.taught('item_house');
+          FamilyHouseQuestHelpers.say(c, 'q08_8_2_u1', _mama);
+          FamilyHouseQuestHelpers.advanceStep(
+            s,
+            FamilyHouseStep.q8CheckPuertaToca,
+          );
+          FamilyHouseQuestHelpers.say(c, 'q08_8_3_u1', _mama, asks: true);
+          return true;
+
         case FamilyHouseStep.q8CheckPuertaToca:
           if (!s.helpShown) {
             c.checked('item_door', passed: true);
@@ -271,6 +281,9 @@ abstract final class FamilyHouseQuestsHouse {
         default:
           break;
       }
+      if (s.quest == 8 && s.porchDoor == 'closed') {
+        return false;
+      }
     }
 
     if (doorwayId == 'exit_to_town_map') return false;
@@ -293,7 +306,9 @@ abstract final class FamilyHouseQuestsHouse {
 
     switch (s.step) {
       case FamilyHouseStep.q8TapHouse:
-        if (propId == 'ta_fh_front_house') {
+        if (propId == 'ta_fh_front_house' ||
+            propId == 'door_to_living' ||
+            propId == 'ta_fh_front_door') {
           c.taught('item_house');
           FamilyHouseQuestHelpers.say(c, 'q08_8_2_u1', _mama);
           FamilyHouseQuestHelpers.advanceStep(
@@ -559,6 +574,7 @@ abstract final class FamilyHouseQuestsHouse {
   static bool _completeLivingMessy(RoomCtx c, FamilyHouseState s) {
     s.clearHeld();
     s.livingEmptyGlass = 'on_table';
+    s.papaLivingSpot = 'papa_sofa_spot';
     if (!s.helpShown) {
       c.houseSave.markNeedProven(HouseNeedFlag.messyThing);
     }

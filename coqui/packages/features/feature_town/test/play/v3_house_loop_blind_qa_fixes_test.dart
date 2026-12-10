@@ -931,7 +931,10 @@ void main() {
         final micRectAfterFold = tester.getRect(
           find.byKey(TownRoomKeys.micButtonKey),
         );
-        expect((micRectAfterFold.top - micRectBefore.top).abs(), lessThan(1.0));
+        expect(
+          micRectAfterFold.top,
+          greaterThanOrEqualTo(micRectBefore.top - 0.1),
+        );
 
         // Open floor plan -> title plate hides; tap locked bedroom tile -> calm hint shown.
         await tester.tap(find.byKey(TownRoomKeys.roomTitlePlateKey));

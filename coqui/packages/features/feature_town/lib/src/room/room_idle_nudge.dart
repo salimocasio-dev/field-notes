@@ -24,6 +24,7 @@ final class RoomIdleNudge {
   bool _waitingForSettle = false;
   bool _pendingCheckTimeoutOnSettle = false;
   bool _wavedThisStep = false;
+  bool _wordGlossPaused = false;
 
   RoomPromptController get _prompts => host.prompts;
   TownSnapshot? get _snapshot => host.snapshot;
@@ -33,6 +34,20 @@ final class RoomIdleNudge {
       session.activeSpeechTurn != null ||
       session.micState == NocheMicState.listening ||
       session.micState == NocheMicState.thinking;
+
+  /// Pauses the idle/check countdown while a word-meaning popup is open.
+  void pauseForWordGloss() {
+    _wordGlossPaused = true;
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// Resumes and resets the idle/check countdown when a word-meaning popup closes.
+  void resumeAfterWordGloss() {
+    if (!_wordGlossPaused) return;
+    _wordGlossPaused = false;
+    reset();
+  }
 
   /// Stops the pending nudge.
   void cancel() {
@@ -54,7 +69,12 @@ final class RoomIdleNudge {
 
   /// Arms the scripted idle countdown once audio and companion walk settle.
   void onActivitySettled() {
-    if (!_waitingForSettle || host.roomHost == null || !host.mounted) return;
+    if (_wordGlossPaused ||
+        !_waitingForSettle ||
+        host.roomHost == null ||
+        !host.mounted) {
+      return;
+    }
     if (host.audio.isBusy || host.isCompanionWalking || _isMicActive) {
       return;
     }
@@ -71,6 +91,7 @@ final class RoomIdleNudge {
 
   void reset() {
     cancel();
+    if (_wordGlossPaused) return;
     if (host.roomHost != null) {
       if (!host.mounted) return;
       if (host.audio.isBusy || host.isCompanionWalking || _isMicActive) {
@@ -93,7 +114,7 @@ final class RoomIdleNudge {
 
   void _armScriptedStage1() {
     final roomHost = host.roomHost;
-    if (!host.mounted || roomHost == null) return;
+    if (_wordGlossPaused || !host.mounted || roomHost == null) return;
     final checkDelay =
         roomHost.script.checkTimeout ??
         (roomHost.script.doorMode == HouseDoorMode.unhelped
@@ -110,7 +131,12 @@ final class RoomIdleNudge {
   void _handleScriptedCheckTimeout() {
     final roomHost = host.roomHost;
     final bundle = _bundle;
-    if (!host.mounted || roomHost == null || bundle == null) return;
+    if (_wordGlossPaused ||
+        !host.mounted ||
+        roomHost == null ||
+        bundle == null) {
+      return;
+    }
     if (_isMicActive) {
       cancel();
       _waitingForSettle = true;

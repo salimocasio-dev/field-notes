@@ -20,6 +20,7 @@ class RoomHandBadge extends StatelessWidget {
     required this.sprite,
     required this.glowing,
     required this.onDrink,
+    this.onTapBadge,
   });
 
   final HeldItemView held;
@@ -34,40 +35,60 @@ class RoomHandBadge extends StatelessWidget {
   /// Drinks what is held.
   final VoidCallback onDrink;
 
+  /// Runs when the held-item disc itself is tapped (defaults to [onDrink]).
+  final VoidCallback? onTapBadge;
+
   @override
   Widget build(BuildContext context) {
     final label = pack.items[held.itemId]?.lemma ?? held.itemId;
-    final disc = Semantics(
-      label: label,
-      child: ExcludeSemantics(
-        child: Container(
-          key: TownRoomKeys.handBadgeKey,
-          width: TownHud.disc,
-          height: TownHud.disc,
-          alignment: AlignmentDirectional.center,
-          decoration: BoxDecoration(
-            color: TownHud.discFill,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: glowing ? NocheColors.next : NocheColors.line,
-              width: glowing ? 2.5 : 1,
-            ),
-            boxShadow: glowing
-                ? const [
-                    BoxShadow(color: NocheColors.callHalo, spreadRadius: 3),
-                  ]
-                : null,
-          ),
-          child: sprite == null
-              ? null
-              : SizedBox.square(
-                  dimension: 28,
-                  child: PixelView(
-                    pixels: sprite!.px,
-                    width: sprite!.w,
-                    height: sprite!.h,
-                  ),
+    final onTapDisc = onTapBadge ?? onDrink;
+    final disc = RoomHudFocus(
+      onActivate: onTapDisc,
+      circular: true,
+      inset: 0,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTapDisc,
+        child: Semantics(
+          button: true,
+          label: label,
+          onTap: onTapDisc,
+          child: ExcludeSemantics(
+            child: Container(
+              key: TownRoomKeys.handBadgeKey,
+              width: TownHud.disc,
+              height: TownHud.disc,
+              alignment: AlignmentDirectional.center,
+              decoration: BoxDecoration(
+                color: TownHud.discFill,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: glowing ? NocheColors.next : NocheColors.line,
+                  width: glowing ? 2.5 : 1,
                 ),
+                boxShadow: glowing
+                    ? const [
+                        BoxShadow(color: NocheColors.callHalo, spreadRadius: 3),
+                      ]
+                    : null,
+              ),
+              child: sprite == null
+                  ? null
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 28,
+                        maxHeight: 28,
+                      ),
+                      child: Center(
+                        child: PixelView(
+                          pixels: sprite!.px,
+                          width: sprite!.w,
+                          height: sprite!.h,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
         ),
       ),
     );
