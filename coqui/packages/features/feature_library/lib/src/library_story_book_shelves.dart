@@ -66,21 +66,41 @@ class LibraryStoriesShelf extends StatelessWidget {
                   minWidth: double.infinity,
                   minHeight: 132,
                 ),
-                child: SingleChildScrollView(
-                  controller: scrollController,
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsetsDirectional.only(end: 16),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _NewStorySlot(canWrite: canWrite, onPressed: onGenerate),
-                      for (final story in stories)
-                        if (story.id == insertingStoryId)
-                          _InsertingStoryShelfItem(
-                            controller: insertController,
-                            motion: insertMotion,
-                            storyId: story.id,
-                            child: _StoryShelfItem(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
+                  child: SingleChildScrollView(
+                    controller: scrollController,
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsetsDirectional.only(end: 16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _NewStorySlot(
+                          canWrite: canWrite,
+                          onPressed: onGenerate,
+                        ),
+                        for (final story in stories)
+                          if (story.id == insertingStoryId)
+                            _InsertingStoryShelfItem(
+                              controller: insertController,
+                              motion: insertMotion,
+                              storyId: story.id,
+                              child: _StoryShelfItem(
+                                text: story,
+                                lang: lang,
+                                pair: storyPair(story),
+                                pictures: pictures,
+                                isRead: isRead(story.id),
+                                onPressed: onOpen == null
+                                    ? null
+                                    : () => onOpen!(story),
+                                onLongPress: null,
+                              ),
+                            )
+                          else ...[
+                            const SizedBox(width: 12),
+                            _StoryShelfItem(
                               text: story,
                               lang: lang,
                               pair: storyPair(story),
@@ -89,26 +109,13 @@ class LibraryStoriesShelf extends StatelessWidget {
                               onPressed: onOpen == null
                                   ? null
                                   : () => onOpen!(story),
-                              onLongPress: null,
+                              onLongPress: onRemove == null
+                                  ? null
+                                  : () => onRemove!(story),
                             ),
-                          )
-                        else ...[
-                          const SizedBox(width: 12),
-                          _StoryShelfItem(
-                            text: story,
-                            lang: lang,
-                            pair: storyPair(story),
-                            pictures: pictures,
-                            isRead: isRead(story.id),
-                            onPressed: onOpen == null
-                                ? null
-                                : () => onOpen!(story),
-                            onLongPress: onRemove == null
-                                ? null
-                                : () => onRemove!(story),
-                          ),
-                        ],
-                    ],
+                          ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -145,7 +152,7 @@ class LibraryBooksShelf extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const NocheSectionLabel(LibraryWording.booksSection, bottomGap: 12),
-          if (books.isEmpty) ...[
+          if (books.isEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 16, 16),
               child: Align(
@@ -157,32 +164,35 @@ class LibraryBooksShelf extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-            const LibraryShelfPlank(),
-          ] else ...[
+            )
+          else ...[
             SizedBox(
               height: 132,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsetsDirectional.only(end: 16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (var i = 0; i < books.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 12),
-                      _BookShelfItem(
-                        book: books[i],
-                        lang: lang,
-                        isRead: isRead(books[i].id),
-                        onPressed: onOpen == null
-                            ? null
-                            : () => onOpen!(books[i]),
-                        onLongPress: onRemove == null
-                            ? null
-                            : () => onRemove!(books[i]),
-                      ),
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context)
+                    .copyWith(scrollbars: false),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsetsDirectional.only(end: 16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < books.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 12),
+                        _BookShelfItem(
+                          book: books[i],
+                          lang: lang,
+                          isRead: isRead(books[i].id),
+                          onPressed: onOpen == null
+                              ? null
+                              : () => onOpen!(books[i]),
+                          onLongPress: onRemove == null
+                              ? null
+                              : () => onRemove!(books[i]),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
