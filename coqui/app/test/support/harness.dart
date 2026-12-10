@@ -403,6 +403,11 @@ class TestApp {
   bool get townInRoom =>
       tester.widget<AppShell>(find.byType(AppShell)).townInRoom;
 
+  /// The first-run character creator fills home, as the shell was last told ([AppShell.townOnboarding]): the bar is
+  /// hidden.
+  bool get townOnboarding =>
+      tester.widget<AppShell>(find.byType(AppShell)).townOnboarding;
+
   /// Leaves a Town room for the Town Map by the room's Map button, and waits for the bar. Does nothing when no such
   /// button can be tapped. The button decides, not [townInRoom], so a test takes the same path whether or not the Town
   /// reports its rooms.
@@ -442,10 +447,45 @@ class TestApp {
   String get selectedTab =>
       tester.widget<NocheTabBar>(find.byType(NocheTabBar)).selectedId;
 
-  /// Taps the item [id] of the tab bar (`map` is its centre disc, which goes home to the Town).
+  /// Ends the first start's welcome over the Town with "I'm new", when it shows.
+  Future<void> finishWelcomeIfShown() async {
+    await settle(rounds: 5);
+    if (find.byKey(const ValueKey('welcome-step-0')).evaluate().isEmpty) return;
+    await tap(find.byKey(const Key('welcome-next-button')));
+    await tap(find.byKey(const Key('welcome-next-button')));
+    await tap(find.byKey(const Key('welcome-new-button')));
+    await advance(1000);
+  }
+
+  /// Makes the first-run character with the creator's default look and leaves the room for the Town Map, as a learner
+  /// must before the bar shows on home.
+  Future<void> makeCharacter() async {
+    await finishWelcomeIfShown();
+    // feature_town exports only its module, so the creator's key is written here.
+    final confirm = find.byKey(
+      const ValueKey<String>('town_character_creator_confirm'),
+    );
+    await until(
+      () => confirm.evaluate().isNotEmpty,
+      what: 'the character creator',
+    );
+    await tester.ensureVisible(confirm);
+    await tester.pump();
+    await tap(confirm);
+    await settle(rounds: 5);
+    await until(() => !townOnboarding, what: 'the character made');
+    await leaveTownRoom();
+  }
+
+  /// Taps the item [id] of the tab bar (`map` is its centre disc, which goes home to the Town). While the first-run
+  /// creator fills home the bar is hidden: the character is made first ([makeCharacter]), and also after opening home
+  /// (`map`) when it is the creator that shows there.
   Future<void> openTab(String id) async {
+    if (!tabBarShown && townOnboarding) await makeCharacter();
     await tap(find.byKey(NocheTabBar.itemKey(id)));
     await settle(rounds: 5);
+    // home itself shows the creator: the bar is gone again until the character is made
+    if (id == NocheTabs.map && townOnboarding) await makeCharacter();
   }
 
   /// The services the app gave its parts, else (the course not loaded) the Town's.
@@ -476,11 +516,13 @@ class TestApp {
     await settle(rounds: 10);
   }
 
-  /// The Town shows: the home tab is on stage, with the tab bar under it and its centre selected.
+  /// The Town shows: the home tab is on stage, and either the tab bar is shown with its centre selected, or the Town
+  /// fills home (a room or the first-run creator, the bar hidden).
   bool get townShown =>
       find.byType(TownHostScreen).evaluate().isNotEmpty &&
-      tabBarShown &&
-      selectedTab == NocheTabs.map;
+      ((tabBarShown && selectedTab == NocheTabs.map) ||
+          townInRoom ||
+          townOnboarding);
 
   /// A lesson screen is on (the tab bar is hidden).
   bool get lessonShown => !tabBarShown;
@@ -497,6 +539,7 @@ AppShell testShell({
   String? homeName,
   Widget? languages,
   bool townInRoom = false,
+  bool townOnboarding = false,
 }) => AppShell(
   nav: nav,
   route: route,
@@ -511,6 +554,7 @@ AppShell testShell({
   modules: modules,
   languages: languages,
   townInRoom: townInRoom,
+  townOnboarding: townOnboarding,
 );
 
 /// The shell's mounted wrapper for tab [id] (visible when active; pass

@@ -26,6 +26,8 @@ void main() {
         parts: false,
       );
 
+      // the bar shows on home once the character is made
+      await app.makeCharacter();
       expect(findShellTab('map').hitTestable(), findsOneWidget);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
       expect(find.byKey(HomeChipKeys.language).hitTestable(), findsOneWidget);

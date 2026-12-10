@@ -395,10 +395,7 @@ void main() {
       findsOneWidget,
       reason: 'a first start shows the welcome over the Town',
     );
-    await app.tap(find.byKey(const Key('welcome-next-button')));
-    await app.tap(find.byKey(const Key('welcome-next-button')));
-    await app.tap(find.byKey(const Key('welcome-new-button')));
-    await app.advance(1000);
+    await app.finishWelcomeIfShown();
   }
 
   Future<void> openTown(
@@ -451,7 +448,9 @@ void main() {
 
       expect(app.fetched, isEmpty);
       expect(app.townFetched, contains('es/manifest.json'));
-      expect(find.byType(NocheTabBar), findsOneWidget);
+      // the creator fills home: no bar, the chips stay
+      expect(find.byType(NocheTabBar), findsNothing);
+      expect(app.townOnboarding, isTrue);
       expect(find.byKey(HomeChipKeys.language), findsOneWidget);
       expect(find.byKey(creatorScreenKey), findsOneWidget);
 
