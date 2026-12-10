@@ -2983,6 +2983,122 @@ class SpanishTownPackTest(unittest.TestCase):
   def test_sign_town_map(self) -> None:
     self.assertEqual(self.signs.get("sign_town_map"), "El pueblo")
 
+  def test_house_v4_turns_and_speech_synonyms(self) -> None:
+    self.assertIn("buenas", self.items_by_id["phrase_hello"].get("synonyms", []))
+    how_syns = self.items_by_id["phrase_how_are_you"].get("synonyms", [])
+    for expected_syn in ("como estas", "¿cómo está?", "como esta"):
+      self.assertIn(expected_syn, how_syns)
+
+    data = json.loads((PACK_DIR / "house_v4_turns.json").read_text(encoding="utf-8"))
+    self.assertEqual(data.get("schemaVersion"), 1)
+    slots = data.get("slots", [])
+    expected_slots = [
+      ("S01", "q1MeetAbuela"),
+      ("S02", "q2HowAreYou"),
+      ("S03", "q5WaterSmall"),
+      ("S04", "q6AskWater"),
+      ("S05", "q6JuiceOffer"),
+      ("S06", "q7Goodbye"),
+      ("S07", "q8GreetPapi"),
+      ("S08", "q9HungryChoice"),
+      ("S09", "q10GivePapaGuineo"),
+      ("S10", "q12MeetSofia"),
+      ("S11", "q12WantPlay"),
+      ("S12", "q12Goodbye"),
+      ("S13", "q13TakeEat"),
+      ("S14", "q14HelloAbuela"),
+    ]
+    self.assertEqual([(s["id"], s["stepName"]) for s in slots], expected_slots)
+    self.assertEqual(len({s["id"] for s in slots}), 14)
+    self.assertEqual(len({s["stepName"] for s in slots}), 14)
+
+    hv4_beats: dict[str, str] = {}
+    for rule in self.rules:
+      criteria = rule.get("criteria", {})
+      if criteria.get("quest") == "house_v4":
+        beat = criteria.get("beat")
+        clip_id = rule.get("clipId")
+        if beat:
+          self.assertTrue(clip_id and clip_id in self.audio["clips"], f"house_v4 beat {beat} missing valid clipId={clip_id}")
+          hv4_beats[beat] = clip_id
+
+    def assert_phrase_list(phrases: list, ctx: str) -> None:
+      self.assertIsInstance(phrases, list, ctx)
+      seen: set[str] = set()
+      for p in phrases:
+        self.assertIsInstance(p, str, f"{ctx}: non-str {p!r}")
+        self.assertTrue(p and p == p.strip(), f"{ctx}: empty or untrimmed phrase {p!r}")
+        self.assertNotIn(p, seen, f"{ctx}: duplicate phrase {p!r}")
+        seen.add(p)
+
+    elige_clip_ids: list[str] = []
+    for slot in slots:
+      sid = slot["id"]
+      shape = slot["shape"]
+      self.assertIn(shape, ("plain", "elige"), f"{sid} invalid shape {shape}")
+      expected_keys = {"plain"} if shape == "plain" else {"yes", "no"}
+      expected_opt_ids = ["plain"] if shape == "plain" else ["yes", "no"]
+      self.assertEqual(set(slot["modelLineKeys"].keys()), expected_keys, f"{sid} modelLineKeys")
+      self.assertEqual([o["id"] for o in slot["options"]], expected_opt_ids, f"{sid} options ids")
+
+      for opt_key, beat in slot["modelLineKeys"].items():
+        self.assertIn(beat, hv4_beats, f"{sid}.modelLineKeys.{opt_key} beat {beat} not in house_v4 rules")
+        if shape == "elige":
+          elige_clip_ids.append(hv4_beats[beat])
+
+      for opt in slot["options"]:
+        core = opt["coreItemId"]
+        bonuses = opt["bonusItemIds"]
+        self.assertIn(core, self.items_by_id, f"{sid}.{opt['id']} unknown coreItemId {core}")
+        self.assertEqual(len(bonuses), len(set(bonuses)), f"{sid}.{opt['id']} duplicate bonusItemIds")
+        self.assertNotIn(core, bonuses, f"{sid}.{opt['id']} coreItemId in bonusItemIds")
+        for b in bonuses:
+          self.assertIn(b, self.items_by_id, f"{sid}.{opt['id']} unknown bonusItemId {b}")
+        assert_phrase_list(opt["phrases"], f"{sid}.{opt['id']}.phrases")
+
+      for idx, redir in enumerate(slot["redirects"]):
+        assert_phrase_list(redir["phrases"], f"{sid}.redirects[{idx}].phrases")
+        self.assertGreater(len(redir["phrases"]), 0, f"{sid}.redirects[{idx}] empty phrases")
+        r_beat = redir["replayLineKey"]
+        self.assertIn(r_beat, hv4_beats, f"{sid}.redirects[{idx}] beat {r_beat} not in house_v4 rules")
+
+      assert_phrase_list(slot["passPhrases"], f"{sid}.passPhrases")
+
+    self.assertEqual(len(elige_clip_ids), 6)
+    self.assertEqual(len(set(elige_clip_ids)), 6, f"elige model beats share clipIds: {elige_clip_ids}")
+
+    slots_by_id = {s["id"]: s for s in slots}
+    self.assertEqual(
+      slots_by_id["S04"]["redirects"],
+      [{"phrases": ["agua", "quiero agua"], "replayLineKey": "q06_2_u2"}],
+    )
+    self.assertEqual(
+      slots_by_id["S05"]["options"],
+      [
+        {"id": "yes", "coreItemId": "adv_yes", "bonusItemIds": ["phrase_please"], "phrases": ["quiero jugo", "jugo, por favor"]},
+        {"id": "no", "coreItemId": "adv_no", "bonusItemIds": ["phrase_thank_you"], "phrases": ["no quiero"]},
+      ],
+    )
+    self.assertEqual(
+      slots_by_id["S08"]["options"],
+      [
+        {"id": "yes", "coreItemId": "adv_yes", "bonusItemIds": [], "phrases": ["tengo hambre", "quiero un guineo"]},
+        {"id": "no", "coreItemId": "adv_no", "bonusItemIds": [], "phrases": ["ahora no"]},
+      ],
+    )
+    self.assertEqual(
+      slots_by_id["S11"]["options"],
+      [
+        {"id": "yes", "coreItemId": "adv_yes", "bonusItemIds": ["verb_want_1sg"], "phrases": ["quiero jugar", "vamos a jugar"]},
+        {"id": "no", "coreItemId": "adv_no", "bonusItemIds": ["phrase_thank_you"], "phrases": ["ahora no"]},
+      ],
+    )
+    self.assertEqual(slots_by_id["S12"]["passPhrases"], ["nos vemos"])
+    self.assertEqual(
+      slots_by_id["S14"]["redirects"],
+      [{"phrases": ["hola"], "replayLineKey": "q14_5_u3"}],
+    )
+
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

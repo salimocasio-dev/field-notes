@@ -117,6 +117,19 @@ Future<void> main() async {
     'item_night covers la noche',
   );
   _assert(
+    pack.items['phrase_hello']?.synonyms.contains('buenas') ?? false,
+    'phrase_hello includes synonym buenas',
+  );
+  _assert(
+    (pack.items['phrase_how_are_you']?.synonyms.contains('como estas') ??
+            false) &&
+        (pack.items['phrase_how_are_you']?.synonyms.contains('¿cómo está?') ??
+            false) &&
+        (pack.items['phrase_how_are_you']?.synonyms.contains('como esta') ??
+            false),
+    'phrase_how_are_you includes PR speech synonyms',
+  );
+  _assert(
     a1Items.every((i) => i.situationId == null) &&
         a2Items.every((i) => i.situationId != null),
     'situationId check',
