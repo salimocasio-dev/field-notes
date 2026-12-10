@@ -547,8 +547,10 @@ class NocheBarChart extends StatefulWidget {
   /// Shows each column's numeric value above its bar (`Noche-Palabras.dc.html`).
   final bool showValues;
 
-  /// Optional horizontal dashed goal line (`Noche-Yo.dc.html`). Goals outside
-  /// the plotted values' range are omitted without changing the bar scale.
+  /// Optional horizontal dashed goal line (`Noche-Yo.dc.html`). When the goal
+  /// is positive the bar scale is at least the goal, so a bar reaches full
+  /// height only at or above the goal and the line always sits inside the
+  /// plot. Without a goal (`null`) the tallest bar fills the plot.
   final num? goal;
 
   /// Height of the bar plotting area (defaults to 96 when [showValues] is true
@@ -651,6 +653,10 @@ class _NocheBarChartState extends State<NocheBarChart>
     num scaleMax = 0;
     for (final item in widget.items) {
       if (item.value > scaleMax) scaleMax = item.value;
+    }
+    final goal = widget.goal;
+    if (goal != null && goal > 0) {
+      scaleMax = math.max(scaleMax, goal);
     }
 
     double barHeightFor(num v) {

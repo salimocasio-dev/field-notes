@@ -41,6 +41,21 @@ const _arabicTabs = {
   NocheTabs.me: 'أنا',
 };
 
+Finder _barOf(Color color) => find.descendant(
+  of: find.byType(NocheBarChart),
+  matching: find.byWidgetPredicate(
+    (w) =>
+        w is Container &&
+        w.decoration is BoxDecoration &&
+        (w.decoration! as BoxDecoration).color == color,
+  ),
+);
+
+List<NocheBarItem> _sixZerosThen(num today) => [
+  for (var i = 0; i < 6; i++) NocheBarItem(label: 'D$i', value: 0),
+  NocheBarItem(label: 'Today', value: today, highlighted: true),
+];
+
 Widget _wrap(
   Widget child, {
   TextDirection textDirection = TextDirection.ltr,
@@ -1205,7 +1220,7 @@ void main() {
 
   group('NocheBarChart', () {
     testWidgets(
-      'goal never changes the tallest bar or paints outside the plot',
+      'goal sets the scale floor and the line never paints outside the plot',
       (tester) async {
         for (final goal in [30, 120]) {
           await tester.pumpWidget(
@@ -1222,31 +1237,136 @@ void main() {
               ),
             ),
           );
-          final tallest = find.descendant(
-            of: find.byType(NocheBarChart),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is Container &&
-                  w.decoration is BoxDecoration &&
-                  (w.decoration! as BoxDecoration).color == NocheColors.bar,
-            ),
+          await tester.pumpAndSettle();
+          final tallest = _barOf(NocheColors.bar);
+          expect(
+            tester.getSize(tallest).height,
+            goal == 30 ? 64 : closeTo(41 / 120 * 64, 0.001),
           );
-          expect(tester.getSize(tallest).height, 64);
           final lines = find.descendant(
             of: find.byType(NocheBarChart),
             matching: find.byType(CustomPaint),
           );
-          expect(lines, goal > 41 ? findsNothing : findsOneWidget);
-          if (goal <= 41) {
-            final plot = tester.getRect(find.byType(NocheBarChart));
-            expect(
-              plot.bottom - tester.getRect(lines).bottom,
-              closeTo(24 + 30 / 41 * 64, 0.001),
-            );
-          }
+          expect(lines, findsOneWidget);
+          final plot = tester.getRect(find.byType(NocheBarChart));
+          expect(
+            plot.bottom - tester.getRect(lines).bottom,
+            closeTo(goal == 30 ? 24 + 30 / 41 * 64 : 24 + 64, 0.001),
+          );
         }
       },
     );
+
+    testWidgets(
+      'goal 30 with 0.08 today draws a near-zero bar, not a full one',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            Center(
+              child: NocheBarChart(
+                showValues: false,
+                goal: 30,
+                items: _sixZerosThen(0.08),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final h = tester.getSize(_barOf(NocheColors.next)).height;
+        expect(h, closeTo(0.08 / 30 * 64, 0.001));
+        expect(h, lessThan(1));
+        final lines = find.descendant(
+          of: find.byType(NocheBarChart),
+          matching: find.byType(CustomPaint),
+        );
+        expect(lines, findsOneWidget);
+        final plot = tester.getRect(find.byType(NocheBarChart));
+        expect(
+          plot.bottom - tester.getRect(lines).bottom,
+          closeTo(24 + 64, 0.001),
+        );
+      },
+    );
+
+    testWidgets(
+      'goal 30 with 30 today draws a full bar whose top meets the goal line',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            Center(
+              child: NocheBarChart(
+                showValues: false,
+                goal: 30,
+                items: _sixZerosThen(30),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bar = _barOf(NocheColors.next);
+        expect(tester.getSize(bar).height, 64);
+        final lines = find.descendant(
+          of: find.byType(NocheBarChart),
+          matching: find.byType(CustomPaint),
+        );
+        expect(lines, findsOneWidget);
+        expect(
+          tester.getRect(lines).bottom,
+          closeTo(tester.getRect(bar).top, 0.001),
+        );
+      },
+    );
+
+    testWidgets(
+      'no goal keeps the old scale: the tallest value fills the plot',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrap(
+            const Center(
+              child: NocheBarChart(
+                showValues: false,
+                items: [
+                  NocheBarItem(label: 'F', value: 0),
+                  NocheBarItem(label: 'Today', value: 0.08, highlighted: true),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(_barOf(NocheColors.next)).height, 64);
+        expect(
+          find.descendant(
+            of: find.byType(NocheBarChart),
+            matching: find.byType(CustomPaint),
+          ),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('zero or negative goal does not change the scale', (
+      tester,
+    ) async {
+      for (final goal in [0, -5]) {
+        await tester.pumpWidget(
+          _wrap(
+            Center(
+              child: NocheBarChart(
+                showValues: false,
+                goal: goal,
+                items: const [
+                  NocheBarItem(label: 'F', value: 41),
+                  NocheBarItem(label: 'Today', value: 12, highlighted: true),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(_barOf(NocheColors.bar)).height, 64);
+      }
+    });
 
     testWidgets('scales tallest bar to bar area and renders dashed goal line', (
       tester,
