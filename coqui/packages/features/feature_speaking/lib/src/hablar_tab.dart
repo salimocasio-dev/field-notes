@@ -69,6 +69,9 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
   late final AnimationController _lockHintController = AnimationController(
     vsync: this,
   )..addStatusListener(_handleLockHintStatus);
+  final GlobalKey _placeSectionKey = GlobalKey();
+  final GlobalKey _lockedPlacePillKey = GlobalKey();
+  double? _lockHintAnchorX;
   Place? _lockHintPlace;
   String? _lockedCallHint;
   NocheMotionData _lockHintMotion = NocheMotion.normal;
@@ -84,16 +87,35 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
         mounted) {
       setState(() {
         _lockHintPlace = null;
+        _lockHintAnchorX = null;
       });
     }
   }
 
   void _clearLockHint() {
     _lockedCallHint = null;
+    _lockHintAnchorX = null;
     if (_lockHintPlace == null && !_lockHintController.isAnimating) return;
     _lockHintController.stop();
     _lockHintController.value = 0.0;
     _lockHintPlace = null;
+  }
+
+  double? _measureLockedPlaceAnchorX() {
+    final pillObj = _lockedPlacePillKey.currentContext?.findRenderObject();
+    final sectionObj = _placeSectionKey.currentContext?.findRenderObject();
+    if (pillObj is RenderBox &&
+        pillObj.hasSize &&
+        sectionObj is RenderBox &&
+        sectionObj.hasSize) {
+      return pillObj
+          .localToGlobal(
+            Offset(pillObj.size.width / 2, 0),
+            ancestor: sectionObj,
+          )
+          .dx;
+    }
+    return null;
   }
 
   @override
@@ -246,8 +268,10 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       context,
       serviceReduceMotion: widget.services.reduceMotion,
     );
+    final anchorX = _measureLockedPlaceAnchorX();
     setState(() {
       _lockHintPlace = precedingPlace;
+      _lockHintAnchorX = anchorX;
       _lockHintMotion = motion;
     });
     _lockHintController.duration = motion.press + motion.lockHold + motion.move;
@@ -424,22 +448,25 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                 container: true,
                 role: ui.SemanticsRole.tab,
                 selected: false,
-                child: NocheQuietLock(
-                  key: const Key('speak-locked-place-pill'),
-                  borderRadius: NocheSize.pillRadius,
-                  padding: EdgeInsetsDirectional.zero,
-                  semanticLabel: SpeakWording.lockedPlaceLabel(
-                    nextLocked.place.name,
-                  ),
-                  onTap: () => _showLockedPlaceHint(reached.last.place),
-                  builder: (context, reasonColor) => SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: Center(
-                      child: NocheIcon(
-                        NocheIcons.lock,
-                        size: 20,
-                        color: reasonColor,
+                child: KeyedSubtree(
+                  key: _lockedPlacePillKey,
+                  child: NocheQuietLock(
+                    key: const Key('speak-locked-place-pill'),
+                    borderRadius: NocheSize.pillRadius,
+                    padding: EdgeInsetsDirectional.zero,
+                    semanticLabel: SpeakWording.lockedPlaceLabel(
+                      nextLocked.place.name,
+                    ),
+                    onTap: () => _showLockedPlaceHint(reached.last.place),
+                    builder: (context, reasonColor) => SizedBox(
+                      width: 46,
+                      height: 46,
+                      child: Center(
+                        child: NocheIcon(
+                          NocheIcons.lock,
+                          size: 20,
+                          color: reasonColor,
+                        ),
                       ),
                     ),
                   ),
@@ -514,28 +541,31 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
               children: [
                 NocheIcon(NocheIcons.lock, size: 18, color: NocheColors.text),
                 const SizedBox(width: 8),
-                NocheLtr(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: SpeakWording.afterPrefix,
-                          style: NocheType.buttonStrong.copyWith(
-                            color: NocheColors.text,
+                Flexible(
+                  child: NocheLtr(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: SpeakWording.afterPrefix,
+                            style: NocheType.buttonStrong.copyWith(
+                              color: NocheColors.text,
+                            ),
                           ),
-                        ),
-                        TextSpan(
-                          text: place.name,
-                          locale: courseLocale,
-                          style: NocheType.forScript(
-                            NocheType.buttonStrong,
-                            lang.script,
-                          ).copyWith(color: NocheColors.text),
-                        ),
-                      ],
+                          TextSpan(
+                            text: place.name,
+                            locale: courseLocale,
+                            style: NocheType.forScript(
+                              NocheType.buttonStrong,
+                              lang.script,
+                            ).copyWith(color: NocheColors.text),
+                          ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 1,
-                    softWrap: false,
                   ),
                 ),
               ],
@@ -580,6 +610,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     final featured = selectedStop?.featuredCall;
     final others = selectedStop?.otherCalls ?? const <HablarCallItem>[];
     final voiceTest = widget.voiceTestLabel;
+    final compactCta = mq.size.height <= hablarCompactHeightBreakpoint;
     final footer = buildHablarFooter(
       context,
       featured,
@@ -590,6 +621,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
       secondaryAnimation: secondaryAnimation,
       onStartCall: _startCall,
       onOpenPlans: _openPlans,
+      compact: compactCta,
     );
     final footerIsLockedStatus =
         snap.callsEntitled &&
@@ -605,6 +637,7 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
         snap.reachedStops.isNotEmpty &&
         snap.nextLockedStop != null &&
         _lockHintPlace != null;
+    final showFooterBlock = _lockedCallHint != null || footer != null;
 
     final body = MediaQuery(
       data: mq.copyWith(disableAnimations: reduce),
@@ -619,15 +652,15 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                 top: pad.top,
                 bottom: NocheSize.aboveTabBar + pad.bottom,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: HablarRouteFade(
-                      secondaryAnimation: secondaryAnimation,
-                      motion: motion,
-                      opacityKey: const ValueKey('speak-outgoing-opacity'),
-                      child: SingleChildScrollView(
+              child: ClipRect(
+                child: CustomScrollView(
+                  key: const Key('speak-scroll'),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: HablarRouteFade(
+                        secondaryAnimation: secondaryAnimation,
+                        motion: motion,
+                        opacityKey: const ValueKey('speak-outgoing-opacity'),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -637,141 +670,160 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
                               snap.openWords,
                               courseLocale,
                             ),
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (snap.reachedStops.isNotEmpty)
-                                      _placePills(
-                                        context,
-                                        snap,
-                                        selectedStop,
-                                        lang,
-                                        courseLocale,
-                                      ),
-                                    KeyedSubtree(
-                                      key: ValueKey(_followEpoch),
-                                      child: NocheFollow(
-                                        key: const Key('speak-place-follow'),
-                                        contentKey:
-                                            selectedStop?.place.id ?? '',
-                                        side: _placeFollowSide,
-                                        distance: NocheMotion.tab,
-                                        child: ListView(
-                                          shrinkWrap: true,
-                                          primary: false,
-                                          physics:
-                                              const NeverScrollableScrollPhysics(),
-                                          padding: EdgeInsetsDirectional.zero,
-                                          children: [
-                                            if (featured != null)
-                                              HablarNextCallCard(
-                                                featured: featured,
-                                                previewWords: snap
-                                                    .previewWordsFor(
-                                                      _placeWords[selectedStop
-                                                          ?.place
-                                                          .id],
-                                                      language: lang,
-                                                    ),
-                                                lang: lang,
-                                                courseLocale: courseLocale,
-                                                callsEntitled:
-                                                    snap.callsEntitled,
-                                                onShowLockedCallHint:
-                                                    _showLockedCallHint,
-                                              ),
-                                            if (others.isNotEmpty)
-                                              HablarOtherCallsGrid(
-                                                others: others,
-                                                lang: lang,
-                                                courseLocale: courseLocale,
-                                                onStartCall: _startCall,
-                                                onShowLockedCallHint:
-                                                    _showLockedCallHint,
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    if (_note != null)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsetsDirectional.fromSTEB(
-                                              16,
-                                              16,
-                                              16,
-                                              0,
-                                            ),
-                                        child: NocheCard(
-                                          child: Text(
-                                            _note!,
-                                            style: NocheType.body.copyWith(
-                                              color: NocheColors.label,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    if (voiceTest != null)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsetsDirectional.fromSTEB(
-                                              16,
-                                              16,
-                                              16,
-                                              0,
-                                            ),
-                                        child: NocheCard(
-                                          onPressed: () =>
-                                              s.nav.go(const VoiceTestRoute()),
-                                          semanticLabel: voiceTest,
-                                          child: Align(
-                                            alignment: AlignmentDirectional
-                                                .centerStart,
-                                            child: Text(
-                                              voiceTest,
-                                              style: NocheType.rowTitle
-                                                  .copyWith(
-                                                    color: NocheColors.text,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(height: 16),
-                                  ],
-                                ),
-                                if (showLockHint)
-                                  PositionedDirectional(
-                                    end: 16,
-                                    top: NocheSize.touch + NocheSize.grid,
-                                    child: _lockedPlaceHint(
-                                      _lockHintPlace!,
+                            KeyedSubtree(
+                              key: _placeSectionKey,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (snap.reachedStops.isNotEmpty)
+                                    _placePills(
+                                      context,
+                                      snap,
+                                      selectedStop,
                                       lang,
                                       courseLocale,
                                     ),
+                                  if (showLockHint)
+                                    Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                        top: NocheSize.grid,
+                                      ),
+                                      child: CustomSingleChildLayout(
+                                        delegate: _AnchoredHintLayoutDelegate(
+                                          anchorX: _lockHintAnchorX,
+                                          horizontalInset: 16,
+                                          textDirection: textDirection,
+                                        ),
+                                        child: _lockedPlaceHint(
+                                          _lockHintPlace!,
+                                          lang,
+                                          courseLocale,
+                                        ),
+                                      ),
+                                    ),
+                                  KeyedSubtree(
+                                    key: ValueKey(_followEpoch),
+                                    child: NocheFollow(
+                                      key: const Key('speak-place-follow'),
+                                      contentKey: selectedStop?.place.id ?? '',
+                                      side: _placeFollowSide,
+                                      distance: NocheMotion.tab,
+                                      child: ListView(
+                                        shrinkWrap: true,
+                                        primary: false,
+                                        physics:
+                                            const NeverScrollableScrollPhysics(),
+                                        padding: EdgeInsetsDirectional.zero,
+                                        children: [
+                                          if (featured != null)
+                                            HablarNextCallCard(
+                                              featured: featured,
+                                              previewWords: snap
+                                                  .previewWordsFor(
+                                                    _placeWords[selectedStop
+                                                        ?.place
+                                                        .id],
+                                                    language: lang,
+                                                  ),
+                                              lang: lang,
+                                              courseLocale: courseLocale,
+                                              callsEntitled: snap.callsEntitled,
+                                              onShowLockedCallHint:
+                                                  _showLockedCallHint,
+                                            ),
+                                          if (others.isNotEmpty)
+                                            HablarOtherCallsGrid(
+                                              others: others,
+                                              lang: lang,
+                                              courseLocale: courseLocale,
+                                              onStartCall: _startCall,
+                                              onShowLockedCallHint:
+                                                  _showLockedCallHint,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                              ],
+                                  if (_note != null)
+                                    Padding(
+                                      padding:
+                                          const EdgeInsetsDirectional.fromSTEB(
+                                            16,
+                                            16,
+                                            16,
+                                            0,
+                                          ),
+                                      child: NocheCard(
+                                        child: Text(
+                                          _note!,
+                                          style: NocheType.body.copyWith(
+                                            color: NocheColors.label,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (voiceTest != null)
+                                    Padding(
+                                      padding:
+                                          const EdgeInsetsDirectional.fromSTEB(
+                                            16,
+                                            16,
+                                            16,
+                                            0,
+                                          ),
+                                      child: NocheCard(
+                                        onPressed: () =>
+                                            s.nav.go(const VoiceTestRoute()),
+                                        semanticLabel: voiceTest,
+                                        child: Align(
+                                          alignment:
+                                              AlignmentDirectional.centerStart,
+                                          child: Text(
+                                            voiceTest,
+                                            style: NocheType.rowTitle.copyWith(
+                                              color: NocheColors.text,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 16),
+                                ],
+                              ),
                             ),
                           ],
                         ),
                       ),
                     ),
-                  ),
-                  if (_lockedCallHint != null) ...[
-                    HablarLockedCallHintBanner(
-                      hint: _lockedCallHint!,
-                      courseLocale: courseLocale,
-                      secondaryAnimation: secondaryAnimation,
-                      motion: motion,
-                    ),
-                    if (!footerIsLockedStatus) ?footer,
-                  ] else
-                    ?footer,
-                ],
+                    if (showFooterBlock)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Align(
+                          alignment: AlignmentDirectional.bottomCenter,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (_lockedCallHint != null) ...[
+                                HablarLockedCallHintBanner(
+                                  hint: _lockedCallHint!,
+                                  courseLocale: courseLocale,
+                                  secondaryAnimation: secondaryAnimation,
+                                  motion: motion,
+                                  bottomPadding:
+                                      (!footerIsLockedStatus && footer != null)
+                                      ? 0
+                                      : hablarFooterBottomGap,
+                                ),
+                                if (!footerIsLockedStatus) ?footer,
+                              ] else
+                                ?footer,
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -780,4 +832,54 @@ class _HablarTabState extends State<HablarTab> with TickerProviderStateMixin {
     );
     return body;
   }
+}
+
+/// Positions the locked-place popover centered under [anchorX] and clamped
+/// inside [horizontalInset] margins.
+class _AnchoredHintLayoutDelegate extends SingleChildLayoutDelegate {
+  const _AnchoredHintLayoutDelegate({
+    required this.anchorX,
+    required this.horizontalInset,
+    required this.textDirection,
+  });
+
+  final double? anchorX;
+  final double horizontalInset;
+  final TextDirection textDirection;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final maxWidth = (constraints.maxWidth - 2 * horizontalInset).clamp(
+      0.0,
+      double.infinity,
+    );
+    return BoxConstraints(
+      minWidth: 0,
+      maxWidth: maxWidth,
+      minHeight: 0,
+      maxHeight: constraints.maxHeight,
+    );
+  }
+
+  @override
+  Size getSize(BoxConstraints constraints) => Size(constraints.maxWidth, 40.0);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final minX = horizontalInset;
+    final maxX = (size.width - horizontalInset - childSize.width).clamp(
+      minX,
+      double.infinity,
+    );
+    final targetX = anchorX != null
+        ? anchorX! - childSize.width / 2
+        : (textDirection == TextDirection.rtl ? maxX : minX);
+    return Offset(targetX.clamp(minX, maxX), 0);
+  }
+
+  @override
+  bool shouldRelayout(_AnchoredHintLayoutDelegate oldDelegate) =>
+      anchorX != oldDelegate.anchorX ||
+      horizontalInset != oldDelegate.horizontalInset ||
+      textDirection != oldDelegate.textDirection;
 }
