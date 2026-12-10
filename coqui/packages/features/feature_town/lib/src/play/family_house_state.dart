@@ -243,6 +243,8 @@ final class FamilyHouseState {
   bool introSpokenForStep = false;
   String? lastEnteredRoomId;
   String? pointedTargetId;
+  String? lastPromptLineKey;
+  String? lastPromptSpeakerId;
 
   // Cross-room door guide state.
   HouseDoorMode doorMode = HouseDoorMode.quiet;
@@ -257,6 +259,8 @@ final class FamilyHouseState {
     bubblesForced = false;
     introSpokenForStep = false;
     pointedTargetId = null;
+    lastPromptLineKey = null;
+    lastPromptSpeakerId = null;
   }
 
   void setHeld({
@@ -324,6 +328,8 @@ final class FamilyHouseState {
     'introSpokenForStep': introSpokenForStep,
     'lastEnteredRoomId': lastEnteredRoomId,
     'pointedTargetId': pointedTargetId,
+    'lastPromptLineKey': lastPromptLineKey,
+    'lastPromptSpeakerId': lastPromptSpeakerId,
     'doorMode': doorMode.name,
     'doorTargetRoomId': doorTargetRoomId,
     'doorWasHelped': doorWasHelped,
@@ -407,6 +413,8 @@ final class FamilyHouseState {
     introSpokenForStep = data['introSpokenForStep'] == true;
     lastEnteredRoomId = data['lastEnteredRoomId'] as String?;
     pointedTargetId = data['pointedTargetId'] as String?;
+    lastPromptLineKey = data['lastPromptLineKey'] as String?;
+    lastPromptSpeakerId = data['lastPromptSpeakerId'] as String?;
     final rawMode = data['doorMode'] as String?;
     doorMode = HouseDoorMode.values.firstWhere(
       (m) => m.name == rawMode,

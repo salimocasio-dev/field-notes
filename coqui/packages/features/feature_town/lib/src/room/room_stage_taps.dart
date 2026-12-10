@@ -330,6 +330,7 @@ final class RoomStageTapHandler {
       ),
       surfacePropIds: script?.surfacePropIds ?? const {},
       propStates: activePropStates,
+      priorityHighlightTargetId: script?.highlightTargetId,
     );
   }
 

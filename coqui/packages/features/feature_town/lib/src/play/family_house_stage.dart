@@ -30,7 +30,8 @@ abstract final class FamilyHouseStage {
   /// (where glow, pointing, and premature soft outlines must stay OFF).
   static bool isCheckStepActive(FamilyHouseState s, String roomId) {
     if (s.helpShown) {
-      return s.step == FamilyHouseStep.q14PutGlassTable;
+      return s.step == FamilyHouseStep.q14PutGlassTable &&
+          roomId == FamilyHouseBeats.frontRoomId;
     }
     return switch (s.step) {
       FamilyHouseStep.q4CheckBien ||
@@ -39,17 +40,6 @@ abstract final class FamilyHouseStage {
       FamilyHouseStep.q8CheckPuertaToca ||
       FamilyHouseStep.q8CheckHolaPapi ||
       FamilyHouseStep.q8CheckAbre ||
-      FamilyHouseStep.q9CheckAbuela ||
-      FamilyHouseStep.q9CheckPorFavor ||
-      FamilyHouseStep.q9CheckToma ||
-      FamilyHouseStep.q9CheckGracias ||
-      FamilyHouseStep.q10CheckDeNada ||
-      FamilyHouseStep.q11NeedMessy ||
-      FamilyHouseStep.q12CheckSi ||
-      FamilyHouseStep.q12CheckNo ||
-      FamilyHouseStep.q12CheckBall1 ||
-      FamilyHouseStep.q12CheckBall2 ||
-      FamilyHouseStep.q12CheckAdios ||
       FamilyHouseStep.q14NeedTired ||
       FamilyHouseStep.q14CheckCierra ||
       FamilyHouseStep.q14CheckCasa ||
@@ -57,7 +47,20 @@ abstract final class FamilyHouseStage {
       FamilyHouseStep.q14CheckSilla ||
       FamilyHouseStep.q14CheckVaso ||
       FamilyHouseStep.q14PutGlassTable ||
-      FamilyHouseStep.q14CheckSeSienta => true,
+      FamilyHouseStep.q14CheckSeSienta =>
+        roomId == FamilyHouseBeats.frontRoomId,
+      FamilyHouseStep.q9CheckAbuela ||
+      FamilyHouseStep.q9CheckPorFavor ||
+      FamilyHouseStep.q9CheckToma ||
+      FamilyHouseStep.q9CheckGracias =>
+        roomId == FamilyHouseBeats.kitchenRoomId,
+      FamilyHouseStep.q10CheckDeNada ||
+      FamilyHouseStep.q11NeedMessy => roomId == FamilyHouseBeats.livingRoomId,
+      FamilyHouseStep.q12CheckSi ||
+      FamilyHouseStep.q12CheckNo ||
+      FamilyHouseStep.q12CheckBall1 ||
+      FamilyHouseStep.q12CheckBall2 ||
+      FamilyHouseStep.q12CheckAdios => roomId == FamilyHouseBeats.patioRoomId,
       FamilyHouseStep.q10GoFrontJuice =>
         roomId == FamilyHouseBeats.frontRoomId && s.heldItemId != 'item_juice',
       FamilyHouseStep.q12GoFrontWater =>
@@ -95,24 +98,40 @@ abstract final class FamilyHouseStage {
     switch (s.step) {
       case FamilyHouseStep.q0SayMami:
       case FamilyHouseStep.q0SayHola:
-        return s.silentCount < 2 ? _inRoomCheckDelay : null;
+        return (roomId == FamilyHouseBeats.frontRoomId &&
+                s.silentCount < 2 &&
+                !s.bubblesForced)
+            ? _inRoomCheckDelay
+            : null;
       case FamilyHouseStep.q1SayHolaAbuela:
       case FamilyHouseStep.q2SayBien:
+      case FamilyHouseStep.q3SayDeNada1:
+      case FamilyHouseStep.q3SayDeNada2:
+      case FamilyHouseStep.q4SayDeNada:
       case FamilyHouseStep.q6SayPorFavor1:
       case FamilyHouseStep.q6SayGracias1:
+      case FamilyHouseStep.q6SayPorFavor2:
+      case FamilyHouseStep.q6SayGracias2:
       case FamilyHouseStep.q7SayAdios:
-        return !s.bubblesForced ? _inRoomCheckDelay : null;
+        return (roomId == FamilyHouseBeats.frontRoomId && !s.bubblesForced)
+            ? _inRoomCheckDelay
+            : null;
+      case FamilyHouseStep.q9SaySi:
+      case FamilyHouseStep.q9SayNo:
+        return (roomId == FamilyHouseBeats.kitchenRoomId && !s.bubblesForced)
+            ? _inRoomCheckDelay
+            : null;
       case FamilyHouseStep.q10SayDeNadaFinal:
         if (roomId == FamilyHouseBeats.livingRoomId &&
-            phaseLookup?.call('phrase_youre_welcome') == WordPhase.check &&
-            !s.helpShown) {
+            !s.helpShown &&
+            !s.bubblesForced) {
           return _inRoomCheckDelay;
         }
         return null;
       case FamilyHouseStep.q12SayHolaSofia:
         if (roomId == FamilyHouseBeats.patioRoomId &&
-            phaseLookup?.call('phrase_hello') == WordPhase.check &&
-            !s.helpShown) {
+            !s.helpShown &&
+            !s.bubblesForced) {
           return _inRoomCheckDelay;
         }
         return null;

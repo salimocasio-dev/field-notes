@@ -167,11 +167,15 @@ abstract final class Town3dStagePainter {
   );
 
   /// Syncs the legacy porch overlay flags from the room script's views.
-  static void applyRoomPlayFlags(Set<String> flags, RoomScript? script) {
-    if (script == null) return;
+  static void applyRoomPlayFlags(
+    Set<String> flags,
+    RoomScript? script, {
+    Map<String, String> propStates = const {},
+  }) {
+    if (script == null && propStates.isEmpty) return;
     void set(String k, bool on) => on ? flags.add(k) : flags.remove(k);
-    final states = script.propStates;
-    final held = script.heldItem;
+    final states = propStates.isNotEmpty ? propStates : script!.propStates;
+    final held = script?.heldItem;
     set('family_front_door_open', states['porch_door'] == 'open');
     set('porch_shutters_closed', states['porch_shutters'] == 'closed');
     for (final e in states.entries) {
@@ -215,6 +219,8 @@ abstract final class Town3dStagePainter {
     required CreatorSpritePack? angledSpritePack,
     required Map<String, TownPicRect> npcHitRects,
     Map<String, TownDrawnFigure>? npcDrawnOut,
+    Map<String, String> propStates = const {},
+    bool forceWindowGuest = false,
   }) => TownNpcPoses.composeWindowGuest(
     scene3d: scene3d,
     bake: bake,
@@ -229,6 +235,8 @@ abstract final class Town3dStagePainter {
     angledSpritePack: angledSpritePack,
     npcHitRects: npcHitRects,
     npcDrawnOut: npcDrawnOut,
+    propStates: propStates,
+    forceWindowGuest: forceWindowGuest,
   );
 
   /// Renders a full 3D frame: pre-actors, shadows, depth-sorted actors, post-actors,
@@ -460,18 +468,12 @@ abstract final class Town3dStagePainter {
     if (activeTargetKey != null) {
       final r = rect3d(activeTargetKey);
       if (r != null) {
-        final mappedKey =
-            scene3d.highlightTargetAliases[activeTargetKey] ?? activeTargetKey;
-        Town3dHitTarget? hitTarget;
-        for (final t in bake.hitTargets) {
-          if (t.touchAreaId == mappedKey ||
-              t.itemId == mappedKey ||
-              t.doorwayId == mappedKey ||
-              t.id == mappedKey) {
-            hitTarget = t;
-            break;
-          }
-        }
+        final hitTarget = TownNpcPoses.find3dHitTarget(
+          scene3d,
+          bake,
+          activeTargetKey,
+          propStates: propStates,
+        );
         final poolPos = hitTarget != null
             ? bake.projectWorld(
                 hitTarget.worldCenter.x,

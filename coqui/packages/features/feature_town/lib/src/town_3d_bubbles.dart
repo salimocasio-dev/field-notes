@@ -106,7 +106,7 @@ abstract final class Town3dBubbles {
         math.max(3.0, (engine.W - bubble.w - 3).toDouble()),
       );
       final by = TownRoomArt.clampDouble(
-        rect.y - bubble.h - 4.0 + bob,
+        rect.y - bubble.h - 14.0 + bob,
         3.0,
         math.max(3.0, (engine.H - bubble.h - 3).toDouble()),
       );

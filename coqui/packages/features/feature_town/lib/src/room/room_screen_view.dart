@@ -159,10 +159,6 @@ class RoomScreenView extends StatelessWidget {
             bundle: bundle,
             pack: pack,
           );
-          final wordSelection = parts.wordMeaning.selection;
-          void closeWordBubble() =>
-              host.update(parts.wordMeaning.clearSelectedWordMeaning);
-
           final foot = RoomBottomOverlay.measure(
             bundle: bundle,
             snapshot: snapshot,
@@ -189,7 +185,10 @@ class RoomScreenView extends StatelessWidget {
             lockedInteractionHint: session.lockedInteractionHint,
             captionVisible: titles.captionVisible,
             captionMounted: titles.captionMounted,
+            compactViewport: maxH <= 700.0,
+            selection: parts.wordMeaning.selection,
           );
+          final visibleWordSelection = foot.wordSelection;
 
           final maxPanX = math.max(0.0, (displayW - maxW) * 0.5);
           final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
@@ -242,7 +241,7 @@ class RoomScreenView extends StatelessWidget {
                 : null,
             onEscape: () => track(() {
               if (parts.wordMeaning.selectedWordMeaning != null) {
-                closeWordBubble();
+                host.update(parts.wordMeaning.clearSelectedWordMeaning);
               } else if (parts.tray.openSurfaceId != null) {
                 parts.tray.close();
               } else if (session.floorPlanOpen) {
@@ -290,12 +289,14 @@ class RoomScreenView extends StatelessWidget {
                       : null,
                   stage: stageWidget,
                 ),
-                if (wordSelection?.anchor != null)
+                if (visibleWordSelection != null)
                   Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       excludeFromSemantics: true,
-                      onTap: closeWordBubble,
+                      onTap: () => host.update(
+                        parts.wordMeaning.clearSelectedWordMeaning,
+                      ),
                     ),
                   ),
                 RoomHudLayer(
@@ -391,6 +392,7 @@ class RoomScreenView extends StatelessWidget {
                       closetActionOuterKey: closetActionOuterKey,
                       scriptSpeechPrompt: roomHost?.script.speechPrompt,
                       reduceMotion: services.reduceMotion,
+                      compactViewport: maxH <= 700.0,
                     ),
                     lines: RoomSubtitleLines(
                       prompt: prompt,
@@ -402,7 +404,7 @@ class RoomScreenView extends StatelessWidget {
                       companionWarmText: session.companionPokeText,
                       lockedInteractionHint: session.lockedInteractionHint,
                       captionTargetWordIds: session.captionTargetWordIds,
-                      selectedWordIndex: wordSelection?.index,
+                      selectedWordIndex: visibleWordSelection?.index,
                       fallbackListeningOptions: foot.fallbackListeningOptions,
                     ),
                     actions: RoomSubtitleActions(
@@ -454,12 +456,12 @@ class RoomScreenView extends StatelessWidget {
                     panX: panXFor(maxPanX),
                   ),
                 ),
-                if (wordSelection?.anchor case final anchor?)
+                if (visibleWordSelection?.anchor case final anchor?)
                   Positioned.fill(
                     child: TownWordMeaningBubble(
                       anchor: anchor,
-                      word: wordSelection!.word,
-                      meaning: wordSelection.meaning,
+                      word: visibleWordSelection!.word,
+                      meaning: visibleWordSelection.meaning,
                       onReplay: parts.wordMeaning.replaySelectedWord,
                       replaySemanticLabel: TownWording.wordBubbleReplaySemantic,
                       textDirection: dir,

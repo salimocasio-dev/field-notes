@@ -404,7 +404,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
               itemId: 'item_water',
               propId: 'porch_water_glass_full',
               liquidId: 'water',
-              canDrink: true,
+              canDrink: false,
             );
             c.checked('item_water', passed: true);
             s.doorMode = HouseDoorMode.quiet;
@@ -479,7 +479,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
             itemId: 'item_juice',
             propId: 'porch_juice_glass_full',
             liquidId: 'juice',
-            canDrink: true,
+            canDrink: false,
           );
           return true;
         }
@@ -488,7 +488,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
             itemId: 'item_water',
             propId: 'porch_water_glass_full',
             liquidId: 'water',
-            canDrink: true,
+            canDrink: false,
           );
           return true;
         }
@@ -691,7 +691,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
         if (!s.helpShown) {
           c.houseSave.markNeedProven(HouseNeedFlag.thirstJuice);
         }
-        s.mamaFrontSpot = 'chair_mama_spot';
+        s.mamaFrontSpot = 'mama_serving_spot';
         FamilyHouseQuestHelpers.say(c, 'q14_14_5_u1', _abuela);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q14CheckSilla);
         FamilyHouseQuestHelpers.say(c, 'q14_14_6_u1', _mama, asks: true);
@@ -831,6 +831,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
           );
         }
       case FamilyHouseStep.q12SayHolaSofia:
+        if (roomId != FamilyHouseBeats.patioRoomId) return;
         if (c.wordPhase('phrase_hello') == WordPhase.check) {
           c.checked('phrase_hello', passed: false);
         }
@@ -843,6 +844,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q12CheckSi:
+        if (roomId != FamilyHouseBeats.patioRoomId) return;
         c.checked('adv_yes', passed: false);
         s.q12SiMissed = true;
         c.cancelCheckForQuest('adv_no');
@@ -855,6 +857,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q12CheckNo:
+        if (roomId != FamilyHouseBeats.patioRoomId) return;
         if (!s.q12SiMissed) c.checked('adv_no', passed: false);
         s.helpShown = true;
         s.bubblesForced = true;
@@ -866,6 +869,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
         );
       case FamilyHouseStep.q12CheckBall1:
       case FamilyHouseStep.q12CheckBall2:
+        if (roomId != FamilyHouseBeats.patioRoomId) return;
         final isFirst = s.step == FamilyHouseStep.q12CheckBall1;
         final askBig = isFirst ? !s.q12SwapSmallFirst : s.q12SwapSmallFirst;
         final expectedWord = askBig ? 'adj_big' : 'adj_small';
@@ -885,6 +889,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q12CheckAdios:
+        if (roomId != FamilyHouseBeats.patioRoomId) return;
         c.checked('phrase_goodbye', passed: false);
         s.helpShown = true;
         s.bubblesForced = true;
@@ -895,6 +900,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q14NeedTired:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         s.helpShown = true;
         s.q14ChairHelped = true;
         c.cancelCheckForQuest('item_chair');
@@ -906,10 +912,12 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q14CheckCierra:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         c.checked('verb_close', passed: false);
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(c, 'q14_14_3_u1', _mama, asks: true);
       case FamilyHouseStep.q14CheckCasa:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         c.checked('item_house', passed: false);
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(
@@ -919,6 +927,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q14NeedThirstJuice:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(
           c,
@@ -927,14 +936,17 @@ abstract final class FamilyHouseQuestsHouseEnd {
           asks: true,
         );
       case FamilyHouseStep.q14CheckSilla:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         if (!s.q14ChairHelped) c.checked('item_chair', passed: false);
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(c, 'q14_14_6_u1', _mama, asks: true);
       case FamilyHouseStep.q14CheckVaso:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         c.checked('item_drinking_glass', passed: false);
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(c, 'q14_14_7_u1', _mama, asks: true);
       case FamilyHouseStep.q14CheckSeSienta:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         _missSeSienta(c, s);
       default:
         break;

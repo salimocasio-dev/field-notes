@@ -267,6 +267,7 @@ final class Town3dRoomSpec {
     this.customPreActors,
     this.customPostActors,
     this.customDynamicTargets,
+    this.avoidCompanionPocket,
   });
 
   final String roomId;
@@ -289,4 +290,5 @@ final class Town3dRoomSpec {
   final Town3dDynamicHook? customPreActors;
   final Town3dDynamicHook? customPostActors;
   final Town3dDynamicTargetsHook? customDynamicTargets;
+  final bool Function(double wx, double wy)? avoidCompanionPocket;
 }

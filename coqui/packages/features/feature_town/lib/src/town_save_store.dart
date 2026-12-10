@@ -9,12 +9,25 @@ import 'package:feature_town/src/town_a1_layer.dart';
 abstract final class TownSaveStore {
   static const String storageSpace = 'town';
   static const String saveKey = 'town_save';
+  static const String quietModeKey = 'town_quiet_mode';
   static const String characterCreatedFlag = TownA1Layer.characterCreatedFlag;
   static const String lifeStageFlag = TownA1Layer.lifeStageFlag;
   static const String lifeStageKid = TownA1Layer.lifeStageKid;
   static const String lifeStageAdult = TownA1Layer.lifeStageAdult;
   static const String movedOutFlag = TownA1Layer.movedOutFlag;
   static const String a1StageFlag = TownA1Layer.a1StageFlag;
+
+  /// Reads the persisted quiet-mode toggle, or `null` if never stored.
+  static bool? readQuietMode(KeyValueStore store) {
+    final raw = store.read(quietModeKey);
+    if (raw == 'true') return true;
+    if (raw == 'false') return false;
+    return null;
+  }
+
+  /// Persists the quiet-mode toggle across reloads.
+  static Future<void> persistQuietMode(KeyValueStore store, bool value) =>
+      store.write(quietModeKey, value ? 'true' : 'false');
 
   /// Reads and decodes [TownSave] from [store], returning `null` if missing,
   /// empty, or invalid JSON.

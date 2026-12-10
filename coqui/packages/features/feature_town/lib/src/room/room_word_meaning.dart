@@ -5,35 +5,11 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
-import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/foundation.dart';
 
-/// The word the learner tapped in the caption, for the bubble over it.
-@immutable
-final class RoomWordSelection {
-  const RoomWordSelection({
-    required this.word,
-    required this.meaning,
-    required this.index,
-    this.anchor,
-    this.clipId,
-  });
-
-  final String word;
-  final String meaning;
-
-  /// The word's place in the caption line.
-  final int? index;
-
-  /// The word's box in the room's own coordinates; null when the tap came
-  /// from somewhere that has none.
-  final Rect? anchor;
-
-  /// The clip the bubble's replay button plays.
-  final String? clipId;
-}
+export 'package:feature_town/src/town_word_lookup.dart' show RoomWordSelection;
 
 /// The meaning shown for a word the learner tapped.
 final class RoomWordMeaning {
@@ -119,6 +95,52 @@ final class RoomWordMeaning {
     }
   }
 
+  void _showSelection({
+    required String gloss,
+    required String word,
+    required String meaning,
+    required int? wordIndex,
+    required Rect? anchor,
+    required String? clipId,
+    required String? captionText,
+    String? fallbackTtsLocale,
+  }) {
+    final nextGloss = toggleSelectedWordMeaning(
+      gloss,
+      selection: RoomWordSelection(
+        word: word,
+        meaning: meaning,
+        index: wordIndex,
+        anchor: anchor,
+        clipId: clipId,
+        captionText: captionText,
+      ),
+    );
+    if (fallbackTtsLocale != null) {
+      if (nextGloss != null) {
+        unawaited(
+          _audio.sayWordGlossWithFallback(
+            clipId,
+            fallbackText: word,
+            locale: fallbackTtsLocale,
+          ),
+        );
+      } else {
+        _audio.stopWordGloss();
+      }
+      return;
+    }
+    _syncGlossAudio(nextGloss, clipId);
+  }
+
+  String? _activeCaptionText() =>
+      session.speechFeedbackText ??
+      host.effectiveActivePrompt?.text ??
+      session.dialogueText ??
+      (session.companionWarmActive ? session.companionPokeText : null) ??
+      session.freeTapLabel ??
+      session.lockedInteractionHint;
+
   void handleTapSubtitleWord(
     String rawWord, {
     String? fullSubtitle,
@@ -128,51 +150,54 @@ final class RoomWordMeaning {
     final pack = host.services.townPack;
     if (pack == null) return;
     final gen = ++wordLookupGeneration;
-    final item = TownWordLookup.forPack(pack)
-        .lookup(rawWord, fullSubtitle: fullSubtitle, wordIndex: wordIndex);
-    final packMeaning = item != null
-        ? TownA1Layer.meaningForItem(item)?.trim()
-        : null;
-    final clipId = item?.forms['clipId']?.trim();
-
-    if (item != null && packMeaning != null && packMeaning.isNotEmpty) {
-      final nextGloss = toggleSelectedWordMeaning(
-        TownWording.wordMeaningGloss(item.lemma, packMeaning),
-        selection: RoomWordSelection(
-          word: item.lemma,
-          meaning: packMeaning,
-          index: wordIndex,
-          anchor: anchor,
-          clipId: clipId,
-        ),
+    final captionText = fullSubtitle ?? _activeCaptionText();
+    final speakerId =
+        host.effectiveActivePrompt?.speakerId ??
+        (session.companionWarmActive
+            ? host.activeCompanionId
+            : session.lastDialogueSpeakerId) ??
+        session.lastDialogueSpeakerId;
+    final resolved = TownWordLookup.resolvePackWordGloss(
+      pack: pack,
+      rawWord: rawWord,
+      fullSubtitle: fullSubtitle,
+      wordIndex: wordIndex,
+      roomId:
+          host.currentVisualBundle?.layout.id ?? host.snapshot?.currentRoomId,
+      speakerId: speakerId,
+    );
+    if (resolved?.gloss != null && resolved?.meaning != null) {
+      _showSelection(
+        gloss: resolved!.gloss!,
+        word: resolved.word,
+        meaning: resolved.meaning!,
+        wordIndex: wordIndex,
+        anchor: anchor,
+        clipId: resolved.clipId,
+        captionText: captionText,
       );
-      _syncGlossAudio(nextGloss, clipId);
       return;
     }
 
-    final stripped = TownWordLookup.stripSurroundingPunctuation(rawWord);
-    final displayWord = stripped.isNotEmpty ? stripped : rawWord.trim();
+    final displayWord = TownWordLookup.normalizedDisplayWord(rawWord);
     if (displayWord.isEmpty) {
       host.update(clearSelectedWordMeaning);
       return;
     }
-
     final dict = TownWordLookup.dictionaryForPack(
       pack,
       host.services.dictionary,
     );
     if (dict == null) {
-      final nextGloss = toggleSelectedWordMeaning(
-        TownWording.wordNotInDictionaryGloss(displayWord),
-        selection: RoomWordSelection(
-          word: displayWord,
-          meaning: TownWording.wordNotInDictionary,
-          index: wordIndex,
-          anchor: anchor,
-          clipId: clipId,
-        ),
+      _showSelection(
+        gloss: TownWording.wordNotInDictionaryGloss(displayWord),
+        word: displayWord,
+        meaning: TownWording.wordNotInDictionary,
+        wordIndex: wordIndex,
+        anchor: anchor,
+        clipId: null,
+        captionText: captionText,
       );
-      _syncGlossAudio(nextGloss, clipId);
       return;
     }
 
@@ -182,9 +207,10 @@ final class RoomWordMeaning {
         dict: dict,
         pack: pack,
         displayWord: displayWord,
-        clipId: clipId,
         wordIndex: wordIndex,
         anchor: anchor,
+        captionText: captionText,
+        packClipId: resolved?.clipId,
       ),
     );
   }
@@ -194,9 +220,10 @@ final class RoomWordMeaning {
     required WordDictionary dict,
     required TownPack pack,
     required String displayWord,
-    required String? clipId,
     required int? wordIndex,
     required Rect? anchor,
+    required String? captionText,
+    required String? packClipId,
   }) async {
     List<DictionaryMeaning> meanings;
     try {
@@ -207,41 +234,17 @@ final class RoomWordMeaning {
     if (!host.mounted || wordLookupGeneration != gen) return;
 
     final foundGloss = TownWordLookup.formatDictionaryGloss(meanings);
-    if (foundGloss != null) {
-      final nextGloss = toggleSelectedWordMeaning(
-        foundGloss,
-        selection: RoomWordSelection(
-          word: displayWord,
-          meaning: foundGloss,
-          index: wordIndex,
-          anchor: anchor,
-          clipId: clipId,
-        ),
-      );
-      if (nextGloss != null) {
-        unawaited(
-          _audio.sayWordGlossWithFallback(
-            clipId,
-            fallbackText: displayWord,
-            locale: pack.language.recognitionLocale,
-          ),
-        );
-      } else {
-        _audio.stopWordGloss();
-      }
-      return;
-    }
-
-    final nextGloss = toggleSelectedWordMeaning(
-      TownWording.wordNotInDictionaryGloss(displayWord),
-      selection: RoomWordSelection(
-        word: displayWord,
-        meaning: TownWording.wordNotInDictionary,
-        index: wordIndex,
-        anchor: anchor,
-        clipId: clipId,
-      ),
+    _showSelection(
+      gloss: foundGloss ?? TownWording.wordNotInDictionaryGloss(displayWord),
+      word: displayWord,
+      meaning: foundGloss ?? TownWording.wordNotInDictionary,
+      wordIndex: wordIndex,
+      anchor: anchor,
+      clipId: foundGloss != null ? packClipId : null,
+      captionText: captionText,
+      fallbackTtsLocale: foundGloss != null
+          ? pack.language.recognitionLocale
+          : null,
     );
-    _syncGlossAudio(nextGloss, clipId);
   }
 }

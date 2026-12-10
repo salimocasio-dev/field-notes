@@ -68,6 +68,8 @@ abstract final class HouseFloorPlan {
       hiddenDoorwayIds: hiddenDoors,
       pack: pack,
       onDismiss: () => host.update(() => session.floorPlanOpen = false),
+      onLockedTap: () =>
+          host.services.clips.tone(240.0, dur: 0.06, wave: 'sine', vol: 0.03),
       onSelectRoom: (targetRoomId) {
         host.update(() {
           session.floorPlanOpen = false;
@@ -105,13 +107,14 @@ abstract final class HouseFloorPlan {
 /// Calm neutral surface: shows each room's shared [HouseDoorIcons] 22px icon,
 /// Spanish room name, and a small neutral dot exclusively on [currentRoomId]
 /// (never glows a target or answer tile).
-class HouseFloorPlanOverlay extends StatelessWidget {
+class HouseFloorPlanOverlay extends StatefulWidget {
   const HouseFloorPlanOverlay({
     super.key,
     required this.currentRoomId,
     required this.pack,
     required this.onSelectRoom,
     required this.onDismiss,
+    this.onLockedTap,
     this.layout,
     this.hiddenDoorwayIds = const <String>{},
   });
@@ -120,32 +123,65 @@ class HouseFloorPlanOverlay extends StatelessWidget {
   final TownPack pack;
   final ValueChanged<String> onSelectRoom;
   final VoidCallback onDismiss;
+  final VoidCallback? onLockedTap;
   final TownRoomLayout? layout;
   final Set<String> hiddenDoorwayIds;
 
+  @override
+  State<HouseFloorPlanOverlay> createState() => _HouseFloorPlanOverlayState();
+}
+
+class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
+  String? _lockedFeedback;
+
   bool _isRoomDisabled(String roomId) {
-    if (roomId == currentRoomId) return false;
+    if (roomId == widget.currentRoomId) return false;
     final String? firstDoorId;
-    if (layout != null) {
-      firstDoorId = HouseFloorPlanGraph.nextDoorwayId(layout!, roomId);
+    if (widget.layout != null) {
+      firstDoorId = HouseFloorPlanGraph.nextDoorwayId(widget.layout!, roomId);
     } else {
-      final path = HouseFloorPlanGraph.shortestPath(currentRoomId, roomId);
+      final path = HouseFloorPlanGraph.shortestPath(
+        widget.currentRoomId,
+        roomId,
+      );
       firstDoorId = path.isEmpty
           ? null
-          : HouseFloorPlanGraph.doorwayBetween(currentRoomId, path.first);
+          : HouseFloorPlanGraph.doorwayBetween(
+              widget.currentRoomId,
+              path.first,
+            );
     }
-    return firstDoorId == null || hiddenDoorwayIds.contains(firstDoorId);
+    return firstDoorId == null || widget.hiddenDoorwayIds.contains(firstDoorId);
+  }
+
+  void _handleTileTap(String roomId, bool disabled) {
+    if (!disabled) {
+      if (_lockedFeedback != null) {
+        setState(() => _lockedFeedback = null);
+      }
+      widget.onSelectRoom(roomId);
+      return;
+    }
+    widget.onLockedTap?.call();
+    final label = HouseFloorPlan.labelForRoom(roomId, widget.pack);
+    setState(
+      () => _lockedFeedback = TownWording.housePlanRoomLockedHint(label),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget tileFor(String roomId) => _HousePlanTile(
-      roomId: roomId,
-      currentRoomId: currentRoomId,
-      disabled: _isRoomDisabled(roomId),
-      pack: pack,
-      onTap: onSelectRoom,
-    );
+    Widget tileFor(String roomId) {
+      final disabled = _isRoomDisabled(roomId);
+      return _HousePlanTile(
+        roomId: roomId,
+        currentRoomId: widget.currentRoomId,
+        disabled: disabled,
+        pack: widget.pack,
+        onTap: (id) => _handleTileTap(id, disabled),
+      );
+    }
+
     return Stack(
       children: [
         Positioned.fill(
@@ -154,7 +190,7 @@ class HouseFloorPlanOverlay extends StatelessWidget {
             button: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: onDismiss,
+              onTap: widget.onDismiss,
               child: const SizedBox.expand(),
             ),
           ),
@@ -239,6 +275,18 @@ class HouseFloorPlanOverlay extends StatelessWidget {
                             ),
                           ],
                         ),
+                        if (_lockedFeedback case final feedback?) ...[
+                          const SizedBox(height: 8.0),
+                          Text(
+                            feedback,
+                            key: TownRoomKeys.housePlanLockedFeedbackKey,
+                            textAlign: TextAlign.center,
+                            style: NocheType.forScript(
+                              NocheType.label,
+                              widget.pack.language.script,
+                            ).copyWith(color: NocheColors.label),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -295,7 +343,7 @@ class _HousePlanTile extends StatelessWidget {
           side: BorderSide(color: borderColor, width: isCurrent ? 1.5 : 1.0),
         ),
         child: InkWell(
-          onTap: disabled ? null : () => onTap(roomId),
+          onTap: () => onTap(roomId),
           borderRadius: BorderRadius.circular(NocheSize.chipRadius),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44.0),

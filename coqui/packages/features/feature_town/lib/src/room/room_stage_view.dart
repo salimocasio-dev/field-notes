@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show SemanticsHitTestBehavior;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
@@ -7,10 +8,12 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_doorway_signs.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
@@ -139,12 +142,18 @@ class RoomStageLive {
     this.hideTownMapDoorways = _no,
     this.doorMode = _quietDoorMode,
     this.playerWorldPos = _noWorldPos,
+    this.priorityHighlightTargetId = _noString,
+    this.propStates = _emptyMap,
+    this.scriptTargets = _noTargets,
   });
 
   static TownPicRect? _noRect() => null;
   static TownPoint? _noWorldPos() => null;
   static bool _no() => false;
   static HouseDoorMode _quietDoorMode() => HouseDoorMode.quiet;
+  static String? _noString() => null;
+  static Map<String, String> _emptyMap() => const <String, String>{};
+  static Map<String, RoomTarget>? _noTargets() => null;
 
   static Set<String> _emptySet() => const <String>{};
 
@@ -170,6 +179,15 @@ class RoomStageLive {
 
   /// Current kid world position in meters, used for proximity door strength.
   final TownPoint? Function() playerWorldPos;
+
+  /// Active glowing priority target id from the room script, if any.
+  final String? Function() priorityHighlightTargetId;
+
+  /// Active dynamic prop states for 3D hit-testing.
+  final Map<String, String> Function() propStates;
+
+  /// Active room script target map, if any.
+  final Map<String, RoomTarget>? Function() scriptTargets;
 }
 
 /// What a tap on the stage does.
@@ -234,6 +252,7 @@ class RoomStageView extends StatelessWidget {
     final frame = picture.frame;
     return Semantics(
       container: true,
+      hitTestBehavior: SemanticsHitTestBehavior.transparent,
       label: statusSemantic,
       child: SizedBox(
         width: displayW,
@@ -296,16 +315,38 @@ class RoomStageView extends StatelessWidget {
                                       .toInt();
                               taps.onPointerDownPixel!(dx, dy);
                             },
-                      child: FittedBox(
-                        fit: BoxFit.fill,
-                        child: PixelView(
-                          pixels: picture.pixels,
-                          width: frame.w,
-                          height: frame.h,
-                          repaint: picture.repaint,
-                          onTapPixel: taps.onTapPixel,
-                          semanticLabel: TownWording.roomSceneSemantic(
-                            buildingLabel,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTapUp: (details) {
+                          final liveFrame = live.frame();
+                          final dx =
+                              (details.localPosition.dx *
+                                      liveFrame.w /
+                                      displayW)
+                                  .floor()
+                                  .clamp(0, math.max(0, liveFrame.w - 1))
+                                  .toInt();
+                          final dy =
+                              (details.localPosition.dy *
+                                      liveFrame.h /
+                                      displayH)
+                                  .floor()
+                                  .clamp(0, math.max(0, liveFrame.h - 1))
+                                  .toInt();
+                          taps.onTapPixel(dx, dy);
+                        },
+                        child: FittedBox(
+                          fit: BoxFit.fill,
+                          child: ExcludeSemantics(
+                            child: PixelView(
+                              pixels: picture.pixels,
+                              width: frame.w,
+                              height: frame.h,
+                              repaint: picture.repaint,
+                              onTapPixel: null,
+                              semanticLabel: null,
+                            ),
                           ),
                         ),
                       ),
@@ -317,7 +358,8 @@ class RoomStageView extends StatelessWidget {
                 animation: picture.repaint,
                 builder: (context, _) => _tapLayer(),
               ),
-              if (sleepTransitionActive) _sleepTransition(),
+              if (sleepTransitionActive)
+                TownRoomSleepOverlay(townDay: snapshot.townDay),
             ],
           ),
         ),
@@ -405,82 +447,46 @@ class RoomStageView extends StatelessWidget {
     if (bundle.is3dRoom && localTap != null) {
       final px = rect.x + localTap.dx * camW / geometry.displayW;
       final py = rect.y + localTap.dy * camH / geometry.displayH;
+      final cam = live.cam();
+      final frame = live.frame();
+      void forwardPixelTap() => taps.onTapPixel(
+        ((px - cam[0]) * frame.w / camW).round(),
+        ((py - cam[1]) * frame.h / camH).round(),
+      );
+      final propStates = live.propStates();
+      final excluded = live.excludedTouchAreaIds();
+      final priorityHit = TownNpcPoses.hitPriority3dTarget(
+        bundle,
+        px,
+        py,
+        priorityHighlightTargetId: live.priorityHighlightTargetId(),
+        corner: live.corner(),
+        block: scene.snapshot.timeBlock,
+        npcHitRects: live.npcHitRects(),
+        excludedTouchAreaIds: excluded,
+        propStates: propStates,
+        targets: live.scriptTargets(),
+      );
+      if (priorityHit != null) {
+        forwardPixelTap();
+        return;
+      }
       final drawn = live.npcDrawn(npcId);
       if (drawn != null &&
-          !townFigureNear(drawn, px, py, pad: bundle.is3dRoom ? 6 : 2) &&
+          !townFigureNear(drawn, px, py, pad: 6) &&
           bundle.hitTest3d(
                 px,
                 py,
                 corner: live.corner(),
                 block: scene.snapshot.timeBlock,
-                excludedTouchAreaIds: live.excludedTouchAreaIds(),
+                excludedTouchAreaIds: excluded,
+                propStates: propStates,
               ) !=
               null) {
-        final cam = live.cam();
-        final frame = live.frame();
-        taps.onTapPixel(
-          ((px - cam[0]) * frame.w / camW).round(),
-          ((py - cam[1]) * frame.h / camH).round(),
-        );
+        forwardPixelTap();
         return;
       }
     }
     taps.onRoomTap(RoomTapNpc(npcId, rect));
-  }
-
-  Widget _sleepTransition() {
-    final townDay = scene.snapshot.townDay;
-    return PositionedDirectional(
-      start: 0,
-      end: 0,
-      top: 0,
-      bottom: 0,
-      child: Semantics(
-        liveRegion: true,
-        label: TownWording.sleepTransitionSemantic(townDay),
-        child: ColoredBox(
-          key: TownRoomKeys.sleepTransitionKey,
-          color: NocheColors.scrim,
-          child: Center(
-            child: Container(
-              margin: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 16,
-                vertical: 12,
-              ),
-              decoration: BoxDecoration(
-                color: NocheColors.panel,
-                borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-                border: Border.all(color: NocheColors.line, width: 1),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const NocheIcon(
-                    TownIcons.tired,
-                    size: 24,
-                    color: NocheColors.next,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    TownWording.dayLabel(townDay),
-                    textAlign: TextAlign.center,
-                    style: NocheType.rowTitle.copyWith(color: NocheColors.text),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    TownWording.sleepingMessage,
-                    textAlign: TextAlign.center,
-                    style: NocheType.bodySmall.copyWith(
-                      color: NocheColors.label,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

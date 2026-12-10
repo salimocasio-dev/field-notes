@@ -6,6 +6,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
+import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
@@ -787,7 +788,7 @@ void main() {
         expect(voice.spoken, isEmpty);
 
         final stopsBefore = clips.stopCalls;
-        await tester.tap(find.widgetWithText(TownCaptionWord, 'alcapurria'));
+        await tester.tap(find.widgetWithText(RoomCaptionWord, 'alcapurria'));
         await tester.pump();
         await tester.pump();
 

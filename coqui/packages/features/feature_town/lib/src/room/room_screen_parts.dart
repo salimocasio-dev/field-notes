@@ -3,6 +3,7 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/room/room_bundle_loader.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
@@ -70,6 +71,7 @@ final class RoomScreenParts {
         bridge.actInRoom(act, sparkle: sparkle),
     onSuspendIdle: () => idleNudge.cancel(),
     onResumeIdle: () => idleNudge.reset(),
+    onClearWordMeaning: () => wordMeaning.clearSelectedWordMeaning(),
     onLocalA1Outcome: ({required pack, required targetId, required outcome}) =>
         answers.applyLocalA1SpeechOutcome(
           pack: pack,
@@ -77,7 +79,11 @@ final class RoomScreenParts {
           outcome: outcome,
         ),
   );
-  late final RoomIdleNudge idleNudge = RoomIdleNudge(host, session);
+  late final RoomIdleNudge idleNudge = RoomIdleNudge(
+    host,
+    session,
+    onClearWordMeaning: () => wordMeaning.clearSelectedWordMeaning(),
+  );
   late final RoomTeacherFlow teacher = RoomTeacherFlow(
     host,
     session,
@@ -157,7 +163,11 @@ final class RoomScreenParts {
     bridge: bridge,
     lifeStage: lifeStage,
   );
-  late final RoomTitleCaption titles = RoomTitleCaption(host, session);
+  late final RoomTitleCaption titles = RoomTitleCaption(
+    host,
+    session,
+    onFold: () => wordMeaning.clearSelectedWordMeaning(),
+  );
   late final RoomFrameRenderer renderer = RoomFrameRenderer(
     host,
     session,
@@ -306,73 +316,14 @@ final class RoomScreenParts {
       }
     }
 
-    final avoidProj = [
-      for (final p in avoidAnchors)
-        bundle.projectFloorPoint(p.x, p.y, corner: corner, block: block),
-    ];
-
-    const offsets = <(double, double)>[
-      (0, 32),
-      (-36, 16),
-      (36, 16),
-      (-38, 0),
-      (38, 0),
-      (-36, -18),
-      (36, -18),
-      (0, -32),
-      (0, 44),
-      (-48, 20),
-      (48, 20),
-      (-48, 0),
-      (48, 0),
-    ];
-
-    final player = actors.playerPos;
-    TownPoint? bestBoth;
-    var bestBothDistSq = double.infinity;
-    TownPoint? bestFloorOnly;
-    var bestFloorDistSq = double.infinity;
-
-    for (final (ox, oy) in offsets) {
-      final cand = bundle.runtime.clampToWalkable(anchor.x + ox, anchor.y + oy);
-      var floorClear = true;
-      for (final p in avoidAnchors) {
-        final dx = cand.x - p.x;
-        final dy = cand.y - p.y;
-        if (dx * dx + dy * dy < 28.0 * 28.0 ||
-            (dy.abs() < 18.0 && dx.abs() < 34.0)) {
-          floorClear = false;
-          break;
-        }
-      }
-      if (!floorClear) continue;
-
-      final pdx = cand.x - player.x;
-      final pdy = cand.y - player.y;
-      final distSq = pdx * pdx + pdy * pdy;
-
-      final candProj = bundle.projectFloorPoint(
-        cand.x,
-        cand.y,
-        corner: corner,
-        block: block,
-      );
-      final screenClear = avoidProj.every(
-        (ap) =>
-            (candProj.x - ap.x).abs() >= 96.0 ||
-            (candProj.y - ap.y).abs() >= 110.0,
-      );
-      if (screenClear && distSq < bestBothDistSq) {
-        bestBothDistSq = distSq;
-        bestBoth = cand;
-      }
-      if (distSq < bestFloorDistSq) {
-        bestFloorDistSq = distSq;
-        bestFloorOnly = cand;
-      }
-    }
-
-    return bestBoth ?? bestFloorOnly ?? anchor;
+    return TownNpcPoses.pickStandSpotBesideNpc(
+      bundle: bundle,
+      anchor: anchor,
+      player: actors.playerPos,
+      avoidAnchors: avoidAnchors,
+      corner: corner,
+      block: block,
+    );
   }
 
   RoomActorsHost _actorsHost() => RoomActorsHost(

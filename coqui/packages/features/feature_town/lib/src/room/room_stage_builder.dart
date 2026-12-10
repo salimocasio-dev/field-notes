@@ -1,4 +1,5 @@
 import 'package:feature_town/src/play/house_door_guide.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
@@ -54,6 +55,16 @@ Widget buildRoomStage({
           RoomTouchFeedback.excludedTouchAreaIdsForScript(
             parts.session.roomHost?.script,
           ),
+      priorityHighlightTargetId: () =>
+          parts.session.roomHost?.script.highlightTargetId,
+      propStates: () {
+        final script = parts.session.roomHost?.script;
+        if (script != null) return script.propStates;
+        return HouseFloorPlanGraph.isHouseRoom(scene.bundle.layout.id)
+            ? parts.session.houseProps.propStates
+            : const <String, String>{};
+      },
+      scriptTargets: () => parts.session.roomHost?.script.targets,
     ),
     taps: RoomStageTaps(
       onTapPixel: (dx, dy) {

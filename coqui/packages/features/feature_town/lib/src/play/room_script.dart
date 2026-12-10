@@ -181,6 +181,20 @@ abstract class RoomScript {
   /// Handles picking a quiet-mode reply bubble during [speechPrompt].
   bool onQuietBubblePick(RoomCtx c, String optionId) => false;
 
+  /// Called when speech recognition is unavailable or errors on a speech prompt.
+  void onSpeechUnavailable(RoomCtx c) {}
+
+  /// Whether script-level idle beckon lines should stay muted in favor of the
+  /// script's own check/timeout prompts.
+  bool get suppressIdleBeckonSpeech => false;
+
+  /// Transient prop-state overrides while [playingLineKey] is actively speaking.
+  Map<String, String> propStateOverridesForBeat(String? playingLineKey) =>
+      const {};
+
+  /// Whether the window guest should stay rendered while [playingLineKey] plays.
+  bool forceWindowGuestForBeat(String? playingLineKey) => false;
+
   /// Whether the stage should render in warm evening lighting (e.g. Quest 15).
   bool get isEveningLight => false;
 

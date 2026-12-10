@@ -102,11 +102,11 @@ class RoomCaptionCard extends StatelessWidget {
                     ? _lockedText()
                     : (highlightSyllables && text.contains('—')
                           ? _SyllableWordList(
-                              text: text,
+                              tokens: lookup.tokenize(text),
                               reduceMotion: reduceMotion,
                               builder: _words,
                             )
-                          : _words(const <int>{})),
+                          : _words(lookup.tokenize(text), const <int, int>{})),
               ],
             ),
           ),
@@ -211,11 +211,10 @@ class RoomCaptionCard extends StatelessWidget {
     ],
   );
 
-  Widget _words([Set<int> syllableHighlightIndices = const <int>{}]) {
-    final words = text
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
+  Widget _words(
+    List<TownCaptionToken> tokens,
+    Map<int, int> activeSyllableByToken,
+  ) {
     final base = NocheType.forScript(NocheType.lessonPrompt, script);
     return ConstrainedBox(
       constraints: const BoxConstraints(
@@ -226,19 +225,23 @@ class RoomCaptionCard extends StatelessWidget {
           textDirection: dir,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            for (var i = 0; i < words.length; i++)
+            for (var i = 0; i < tokens.length; i++)
               Builder(
                 builder: (wordContext) {
+                  final token = tokens[i];
                   final item = lookup.lookup(
-                    words[i],
+                    token.lookupText,
                     fullSubtitle: text,
                     wordIndex: i,
                   );
+                  final activeSyllable = activeSyllableByToken[i];
                   final target =
-                      syllableHighlightIndices.contains(i) ||
+                      activeSyllable != null ||
                       (item != null && targetWordIds.contains(item.id));
-                  return TownCaptionWord(
-                    text: words[i],
+                  return RoomCaptionWord(
+                    text: token.displayText,
+                    syllableParts: token.syllableParts,
+                    activeSyllableIndex: activeSyllable,
                     selected: selectedWordIndex == i,
                     textDirection: dir,
                     script: script,
@@ -247,7 +250,7 @@ class RoomCaptionCard extends StatelessWidget {
                       color: target ? NocheColors.next : NocheColors.text,
                     ),
                     onTap: () => onTapWord(
-                      words[i],
+                      token.displayText,
                       fullSubtitle: text,
                       wordIndex: i,
                       anchor: _boxOf(wordContext),
@@ -276,6 +279,115 @@ class RoomCaptionCard extends StatelessWidget {
   }
 }
 
+/// A natural-width tappable caption word or syllable-grouped token (`>= 44px`
+/// tall, consistent horizontal spacing, zero horizontal 44px min-width bloat).
+class RoomCaptionWord extends StatelessWidget {
+  const RoomCaptionWord({
+    super.key,
+    required this.text,
+    required this.onTap,
+    this.syllableParts = const [],
+    this.activeSyllableIndex,
+    this.selected = false,
+    this.style,
+    this.textDirection,
+    this.script = 'Latn',
+    this.locale,
+  });
+
+  final String text;
+  final VoidCallback? onTap;
+  final List<String> syllableParts;
+
+  /// `null` for uniform [style], `-2` when all syllables are highlighted,
+  /// or `0..syllableParts.length-1` to highlight one active syllable.
+  final int? activeSyllableIndex;
+  final bool selected;
+  final TextStyle? style;
+  final TextDirection? textDirection;
+  final String script;
+  final Locale? locale;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveStyle =
+        style ??
+        NocheType.forScript(
+          NocheType.lessonPrompt,
+          script,
+        ).copyWith(color: NocheColors.text);
+    final Widget textWidget;
+    if (activeSyllableIndex != null && syllableParts.length > 1) {
+      final activeIdx = activeSyllableIndex!;
+      textWidget = Text.rich(
+        TextSpan(
+          children: [
+            for (var i = 0; i < syllableParts.length; i++) ...[
+              if (i > 0)
+                TextSpan(
+                  text: ' — ',
+                  style: effectiveStyle.copyWith(color: NocheColors.label),
+                ),
+              TextSpan(
+                text: syllableParts[i],
+                style: effectiveStyle.copyWith(
+                  color: (activeIdx == -2 || activeIdx == i)
+                      ? NocheColors.next
+                      : NocheColors.text,
+                ),
+              ),
+            ],
+          ],
+        ),
+        textDirection: textDirection,
+        locale: locale,
+        style: effectiveStyle,
+      );
+    } else {
+      textWidget = Text(
+        text,
+        textDirection: textDirection,
+        locale: locale,
+        style: effectiveStyle,
+      );
+    }
+    final label = Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 3.5),
+      child: textWidget,
+    );
+    return Pressable(
+      onPressed: onTap,
+      scaleOnPress: false,
+      semanticLabel: text,
+      selected: selected ? true : null,
+      builder: (context, _) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: TownHud.captionWordHeight),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: selected
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      color: NocheColors.chip,
+                      border: Border(
+                        bottom: BorderSide(
+                          color: NocheColors.listening,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                    child: label,
+                  ),
+                )
+              : label,
+        ),
+      ),
+    );
+  }
+}
+
 /// The 44 px replay chip the card folds into.
 class RoomCaptionChip extends StatelessWidget {
   const RoomCaptionChip({super.key, required this.onTap});
@@ -299,21 +411,26 @@ class RoomCaptionChip extends StatelessWidget {
 
 class _SyllableWordList extends StatefulWidget {
   const _SyllableWordList({
-    required this.text,
+    required this.tokens,
     required this.reduceMotion,
     required this.builder,
   });
 
-  final String text;
+  final List<TownCaptionToken> tokens;
   final bool reduceMotion;
-  final Widget Function(Set<int> highlightedIndices) builder;
+  final Widget Function(
+    List<TownCaptionToken> tokens,
+    Map<int, int> activeSyllableByToken,
+  )
+  builder;
 
   @override
   State<_SyllableWordList> createState() => _SyllableWordListState();
 }
 
 class _SyllableWordListState extends State<_SyllableWordList> {
-  late List<int> _syllableIndices;
+  late List<({int tokenIdx, int partIdx})> _syllableSteps;
+  late Set<int> _syllableTokenIndices;
   int _step = 0;
   Timer? _timer;
 
@@ -326,8 +443,14 @@ class _SyllableWordListState extends State<_SyllableWordList> {
   @override
   void didUpdateWidget(covariant _SyllableWordList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text ||
-        oldWidget.reduceMotion != widget.reduceMotion) {
+    final changed =
+        oldWidget.reduceMotion != widget.reduceMotion ||
+        oldWidget.tokens.length != widget.tokens.length ||
+        Iterable.generate(widget.tokens.length, (i) => i).any(
+          (i) =>
+              oldWidget.tokens[i].displayText != widget.tokens[i].displayText,
+        );
+    if (changed) {
       _timer?.cancel();
       _timer = null;
       _syncSyllables();
@@ -341,22 +464,20 @@ class _SyllableWordListState extends State<_SyllableWordList> {
   }
 
   void _syncSyllables() {
-    final words = widget.text
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
-    final indices = <int>{};
-    for (var i = 0; i < words.length; i++) {
-      if (words[i] == '—') {
-        if (i > 0) indices.add(i - 1);
-        if (i + 1 < words.length) indices.add(i + 1);
-      } else if (words[i].contains('—')) {
-        indices.add(i);
+    final steps = <({int tokenIdx, int partIdx})>[];
+    final tokenIndices = <int>{};
+    for (var ti = 0; ti < widget.tokens.length; ti++) {
+      final token = widget.tokens[ti];
+      if (!token.hasSyllables) continue;
+      tokenIndices.add(ti);
+      for (var pi = 0; pi < token.syllableParts.length; pi++) {
+        steps.add((tokenIdx: ti, partIdx: pi));
       }
     }
-    _syllableIndices = indices.toList()..sort();
-    if (_syllableIndices.isEmpty || widget.reduceMotion) {
-      _step = _syllableIndices.length;
+    _syllableSteps = steps;
+    _syllableTokenIndices = tokenIndices;
+    if (_syllableSteps.isEmpty || widget.reduceMotion) {
+      _step = _syllableSteps.length;
       return;
     }
     _step = 0;
@@ -365,9 +486,9 @@ class _SyllableWordListState extends State<_SyllableWordList> {
         timer.cancel();
         return;
       }
-      if (_step + 1 >= _syllableIndices.length) {
+      if (_step + 1 >= _syllableSteps.length) {
         timer.cancel();
-        setState(() => _step = _syllableIndices.length);
+        setState(() => _step = _syllableSteps.length);
         return;
       }
       setState(() => _step++);
@@ -376,12 +497,15 @@ class _SyllableWordListState extends State<_SyllableWordList> {
 
   @override
   Widget build(BuildContext context) {
-    if (_syllableIndices.isEmpty) {
-      return widget.builder(const <int>{});
+    if (_syllableSteps.isEmpty) {
+      return widget.builder(widget.tokens, const <int, int>{});
     }
-    final active = _step >= _syllableIndices.length
-        ? _syllableIndices.toSet()
-        : <int>{_syllableIndices[_step]};
-    return widget.builder(active);
+    if (_step >= _syllableSteps.length) {
+      return widget.builder(widget.tokens, {
+        for (final ti in _syllableTokenIndices) ti: -2,
+      });
+    }
+    final current = _syllableSteps[_step];
+    return widget.builder(widget.tokens, {current.tokenIdx: current.partIdx});
   }
 }

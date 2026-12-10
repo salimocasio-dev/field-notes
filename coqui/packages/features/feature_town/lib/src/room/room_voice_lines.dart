@@ -24,6 +24,7 @@ final class RoomVoiceLines {
 
   /// What the clips were last loaded ahead for.
   String? lastPreloadedAudioKey;
+  String? _lastBeatLineKey;
 
   RoomPromptController get _prompts => host.prompts;
 
@@ -34,9 +35,18 @@ final class RoomVoiceLines {
       unrecordedClipIds: _prompts.unrecordedClipIds,
       onBeatStart: (beat, clipId, usingFallback) {
         if (!host.mounted) return;
+        final script = host.roomHost?.script;
+        final wasWindowGuestBeat =
+            script?.forceWindowGuestForBeat(_lastBeatLineKey) ?? false;
+        _lastBeatLineKey = beat.lineKey;
+        final isWindowGuestBeat =
+            script?.forceWindowGuestForBeat(beat.lineKey) ?? false;
         host.update(() {
           if (clipId != null) session.lastSpokenClipId = clipId;
           host.showCaption();
+          if (isWindowGuestBeat || wasWindowGuestBeat) {
+            host.render();
+          }
         });
         final fallbackText = beat.fallbackText?.trim();
         if (usingFallback &&
@@ -48,6 +58,13 @@ final class RoomVoiceLines {
       },
       onSequenceEnd: () {
         if (host.mounted) {
+          final wasWindowGuestBeat =
+              host.roomHost?.script.forceWindowGuestForBeat(_lastBeatLineKey) ??
+              false;
+          _lastBeatLineKey = null;
+          if (wasWindowGuestBeat) {
+            host.update(() => host.render());
+          }
           host.scheduleCaptionAutoFade();
           host.notifyActivitySettled();
         }
@@ -56,6 +73,7 @@ final class RoomVoiceLines {
   }
 
   void cancelRoomAudio() {
+    _lastBeatLineKey = null;
     audio.cancel();
   }
 
@@ -92,6 +110,7 @@ final class RoomVoiceLines {
         for (final line in lines)
           RoomBeat(
             speakerId: line.speakerId,
+            lineKey: line.lineKey,
             text: line.text,
             clipId: line.clipId,
             fallbackText: line.text,
@@ -155,6 +174,7 @@ final class RoomVoiceLines {
   void _applyFallbackSubtitleText(String text, String clipId) {
     if (!host.mounted) return;
     host.update(() {
+      wordMeaning.clearSelectedWordMeaning();
       if (_prompts.localPrompt != null) {
         _prompts.localPrompt = TownActivePrompt(
           kind: _prompts.localPrompt!.kind,

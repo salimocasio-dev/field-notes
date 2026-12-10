@@ -93,6 +93,14 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   }
 
   @override
+  bool isDisfavoredApproachPoint(TownPoint layoutPoint) {
+    final hook = spec.avoidCompanionPocket;
+    if (hook == null) return false;
+    final w = spec.floorSpace.toWorld(layoutPoint.x, layoutPoint.y);
+    return hook(w.x, w.y);
+  }
+
+  @override
   List<Town3dHitTarget> resolveHitTargets(
     Town3dCornerBake bake, {
     Map<String, String> propStates = const {},

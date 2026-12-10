@@ -62,26 +62,41 @@ Future<void> _settleLines(WidgetTester tester) async {
 ({double x, double y}) _freePixel(TownRoomScreenState state, String id) {
   final bundle = state.currentVisualBundle!;
   final corner = state.activeRoomCorner;
-  final rect = bundle.projectedRectForItemOrTouchArea(id, corner: corner)!;
+  final rects = [
+    bundle.projectedRectForItemOrTouchArea(id, corner: corner)!,
+    if (bundle.scene3d != null) ...[
+      for (final t in bundle.scene3d!.resolveHitTargets(
+        bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner),
+        propStates: state.roomHost?.script.propStates ?? const {},
+      ))
+        if (t.touchAreaId == id && t.id != id)
+          t.screenRect(
+            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).engine.W,
+            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).engine.H,
+          ),
+    ],
+  ];
   const steps = [0.5, 0.3, 0.7, 0.1, 0.9];
-  for (final fy in steps) {
-    for (final fx in steps) {
-      final x = rect.x + rect.w * fx;
-      final y = rect.y + rect.h * fy;
-      final hit = bundle.hitTest3d(
-        x,
-        y,
-        corner: corner,
-        block: TownTimeBlock.morning,
-      );
-      final isDoor =
-          id == 'ta_fh_front_door' &&
-          hit?.doorwayId == PorchRoomScript.livingDoorwayId;
-      if (hit?.touchAreaId != id && !isDoor) continue;
-      final onPerson = state.npcHitRects.values.any(
-        (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h,
-      );
-      if (!onPerson) return (x: x, y: y);
+  for (final rect in rects) {
+    for (final fy in steps) {
+      for (final fx in steps) {
+        final x = rect.x + rect.w * fx;
+        final y = rect.y + rect.h * fy;
+        final hit = bundle.hitTest3d(
+          x,
+          y,
+          corner: corner,
+          block: TownTimeBlock.morning,
+        );
+        final isDoor =
+            id == 'ta_fh_front_door' &&
+            hit?.doorwayId == PorchRoomScript.livingDoorwayId;
+        if (hit?.touchAreaId != id && !isDoor) continue;
+        final onPerson = state.npcHitRects.values.any(
+          (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h,
+        );
+        if (!onPerson) return (x: x, y: y);
+      }
     }
   }
   fail('no free pixel for $id');

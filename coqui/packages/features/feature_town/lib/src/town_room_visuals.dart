@@ -951,9 +951,17 @@ class TownRoomVisualBundle {
     String? tappedTargetHighlightId,
     Set<String> softOutlineTargetIds = const {},
     Map<String, String> propStates = const {},
+    bool forceWindowGuest = false,
   }) {
+    final effectivePropStates = propStates.isNotEmpty
+        ? propStates
+        : Town3dStagePainter.buildPropStates(roomScript);
     final effectiveFlags = <String>{...activeFlags};
-    Town3dStagePainter.applyRoomPlayFlags(effectiveFlags, roomScript);
+    Town3dStagePainter.applyRoomPlayFlags(
+      effectiveFlags,
+      roomScript,
+      propStates: effectivePropStates,
+    );
     final actors = <TownSpriteActor>[];
     // feedback (need icon, brackets, badges, sparkle, pulse) is drawn after every world thing
     final feedback = <TownSpriteActor>[];
@@ -1425,7 +1433,7 @@ class TownRoomVisualBundle {
             width: size.width,
           )!;
         } else {
-          npcSprite = _buildAnimalPlaceholderSprite();
+          npcSprite = TownNpcPoses.buildAnimalPlaceholderSprite();
         }
         hop = (animTick % 12) < 2 ? (bake3d != null ? -3.0 : -1.0) : 0.0;
       } else {
@@ -1455,6 +1463,7 @@ class TownRoomVisualBundle {
           playerRect3d: playerRect3d,
           npcHitRects: npcHitRects,
           rect2d: (k) => _rectForItemOrTouchArea(k) ?? _rectForTouchAreaId(k),
+          propStates: effectivePropStates,
         );
       }
 
@@ -1606,6 +1615,8 @@ class TownRoomVisualBundle {
             angledSpritePack: angledSpritePack,
             npcHitRects: npcHitRects,
             npcDrawnOut: npcDrawnOut,
+            propStates: effectivePropStates,
+            forceWindowGuest: forceWindowGuest,
           )
         : null;
 
@@ -1626,9 +1637,7 @@ class TownRoomVisualBundle {
         frame: frame,
         cam: cam,
         activeFlags: effectiveFlags,
-        propStates: roomScript != null
-            ? Town3dStagePainter.buildPropStates(roomScript)
-            : propStates,
+        propStates: effectivePropStates,
         animTick: animTick,
         actors3d: actors3d,
         playerProjX: playerPlace!.sx,
@@ -2203,14 +2212,4 @@ class TownRoomVisualBundle {
           .map<TownPicRect>((ta) => (x: ta.x, y: ta.y, w: ta.w, h: ta.h))
           .firstOrNull ??
       placedItemRects[itemId];
-
-  static Sprite _buildAnimalPlaceholderSprite() {
-    final b = Buf(16, 16);
-    b.ell(8, 10, 5.5, 4, [TownRoomArt.mint, TownRoomArt.tealLight]);
-    b.ell(6, 6, 2, 2, [TownRoomArt.cream]);
-    b.ell(10, 6, 2, 2, [TownRoomArt.cream]);
-    b.px(6, 6, TownRoomArt.outline);
-    b.px(10, 6, TownRoomArt.outline);
-    return b.outline(TownRoomArt.outline).done();
-  }
 }

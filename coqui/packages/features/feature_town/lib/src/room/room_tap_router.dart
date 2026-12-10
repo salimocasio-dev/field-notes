@@ -2,6 +2,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
 /// What a tap on a Town room picture means. Typed, so the screen decides
@@ -199,6 +200,7 @@ abstract final class RoomTapRouter {
     Set<String> excludedTouchAreaIds = const {},
     Set<String> surfacePropIds = const {},
     Map<String, String> propStates = const {},
+    String? priorityHighlightTargetId,
   }) {
     final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
     final is3d = bundle.is3dRoom;
@@ -223,6 +225,47 @@ abstract final class RoomTapRouter {
       return null;
     }
 
+    RoomTap? resolve3dHit(Town3dHitTarget hit, {required bool allowNpcBox}) {
+      final hitDoor = doorwayById(bundle, hit.doorwayId);
+      if (hitDoor != null) return RoomTapDoor(hitDoor);
+      final area = touchAreaForHit(bundle, hit);
+      final touchId = hit.touchAreaId;
+      final target = touchId == null ? null : targets?[touchId];
+      // A person standing in front of a fixture (Abuela in the window) is
+      // tapped, not the fixture under her. Surfaces, chair empty glasses, and
+      // the active glowing priority prop keep their own taps.
+      if (allowNpcBox &&
+          target != null &&
+          target.kind == RoomTargetKind.prop &&
+          !surfacePropIds.contains(target.id) &&
+          !target.id.endsWith('_empty_glass') &&
+          (priorityHighlightTargetId == null ||
+              !TownNpcPoses.hitMatchesTargetId(
+                bundle,
+                hit,
+                priorityHighlightTargetId,
+                targets,
+              ))) {
+        final box = npcBoxAt();
+        if (box != null) return box;
+      }
+      if (target != null) {
+        final bound = _bound(
+          bundle,
+          touchId!,
+          target,
+          area,
+          bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
+          standPoint: hit.standPoint,
+        );
+        if (bound != null) return bound;
+      }
+      if (area != null) {
+        return RoomTapProp(area, standPoint: hit.standPoint);
+      }
+      return null;
+    }
+
     if (is3d) {
       // 1. Listening: front-to-back hit test restricted to prompt options.
       if (targets == null && listeningOptionIds != null) {
@@ -239,6 +282,23 @@ abstract final class RoomTapRouter {
         final pick = hit != null ? touchAreaForHit(bundle, hit) : null;
         if (pick != null) return RoomTapProp(pick, listeningPick: true);
       }
+      // 1b. Active glowing priority prop beats overlapping NPC boxes/sprites.
+      final priorityHit = TownNpcPoses.hitPriority3dTarget(
+        bundle,
+        p.x,
+        p.y,
+        priorityHighlightTargetId: priorityHighlightTargetId,
+        corner: corner,
+        block: block,
+        npcHitRects: npcHitRects,
+        excludedTouchAreaIds: excludedTouchAreaIds,
+        propStates: propStates,
+        targets: targets,
+      );
+      if (priorityHit != null) {
+        final resolved = resolve3dHit(priorityHit, allowNpcBox: false);
+        if (resolved != null) return resolved;
+      }
       // 2. People, by their drawn pixels.
       final drawn = npcDrawnAt();
       if (drawn != null) return drawn;
@@ -253,34 +313,8 @@ abstract final class RoomTapRouter {
         propStates: propStates,
       );
       if (hit != null) {
-        final hitDoor = doorwayById(bundle, hit.doorwayId);
-        if (hitDoor != null) return RoomTapDoor(hitDoor);
-        final area = touchAreaForHit(bundle, hit);
-        final touchId = hit.touchAreaId;
-        final target = touchId == null ? null : targets?[touchId];
-        // A person standing in front of a fixture (Abuela in the window) is
-        // tapped, not the fixture under her. Surfaces and the things on them
-        // keep their own taps.
-        if (target != null &&
-            target.kind == RoomTargetKind.prop &&
-            !surfacePropIds.contains(target.id)) {
-          final box = npcBoxAt();
-          if (box != null) return box;
-        }
-        if (target != null) {
-          final bound = _bound(
-            bundle,
-            touchId!,
-            target,
-            area,
-            bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
-            standPoint: hit.standPoint,
-          );
-          if (bound != null) return bound;
-        }
-        if (area != null) {
-          return RoomTapProp(area, standPoint: hit.standPoint);
-        }
+        final resolved = resolve3dHit(hit, allowNpcBox: true);
+        if (resolved != null) return resolved;
       }
       // 4. A person, anywhere in their box.
       final box = npcBoxAt();

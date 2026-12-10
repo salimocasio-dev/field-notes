@@ -7,7 +7,6 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
-import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -112,7 +111,7 @@ void main() {
       );
       final words = find.descendant(
         of: card(),
-        matching: find.byType(TownCaptionWord),
+        matching: find.byType(RoomCaptionWord),
       );
       expect(words, findsWidgets);
       expect(tester.getSize(words.first).height, greaterThanOrEqualTo(44));
@@ -283,7 +282,7 @@ void main() {
       await tester.pump();
 
       final word = find
-          .descendant(of: card(), matching: find.byType(TownCaptionWord))
+          .descendant(of: card(), matching: find.byType(RoomCaptionWord))
           .first;
       final wordRect = tester.getRect(word);
       await tester.tap(word);
