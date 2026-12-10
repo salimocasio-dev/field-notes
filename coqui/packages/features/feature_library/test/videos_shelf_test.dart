@@ -5,10 +5,12 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/feature_library.dart';
+import 'package:feature_library/src/library_shelf_widgets.dart';
 import 'package:feature_library/src/reading_home.dart';
 import 'package:feature_library/src/story_generator.dart';
 import 'package:feature_library/src/video_shelf.dart';
 import 'package:feature_library/src/wording.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -410,9 +412,70 @@ void main() {
       );
       expect(playlistWithoutVideo.thumbnailUrl, isNull);
       expect(playlistWithoutVideo.route, const VideosRoute());
+      expect(playlistWithoutVideo.isEmptyPlaylist, isTrue);
 
       expect(LibraryVideoShelfData.empty.cards, isEmpty);
       expect(LibraryVideoShelfData.empty.hasSaved, isFalse);
+      expect(LibraryVideoShelfData.empty.visibleCards, isEmpty);
+    });
+
+    test('LibraryVideoCard.isEmptyPlaylist detects 0-video and unpopulated playlists only', () {
+      const zeroCount = LibraryVideoCard(
+        id: 'pl-zero',
+        kind: LibraryVideoKind.playlist,
+        title: 'Zero count',
+        videoCount: 0,
+        openVideoId: 'LtCorVH5ukU',
+      );
+      expect(zeroCount.isEmptyPlaylist, isTrue);
+
+      const nullCountNullOpen = LibraryVideoCard(
+        id: 'pl-null-null',
+        kind: LibraryVideoKind.playlist,
+        title: 'Null count and openVideoId',
+      );
+      expect(nullCountNullOpen.isEmptyPlaylist, isTrue);
+
+      const nullCountInvalidOpen = LibraryVideoCard(
+        id: 'pl-null-invalid',
+        kind: LibraryVideoKind.playlist,
+        title: 'Null count and invalid openVideoId',
+        openVideoId: 'too-short',
+      );
+      expect(nullCountInvalidOpen.isEmptyPlaylist, isTrue);
+
+      const nullCountValidOpen = LibraryVideoCard(
+        id: 'pl-null-valid',
+        kind: LibraryVideoKind.playlist,
+        title: 'Null count and valid openVideoId',
+        openVideoId: 'LtCorVH5ukU',
+      );
+      expect(nullCountValidOpen.isEmptyPlaylist, isFalse);
+
+      const positiveCountNullOpen = LibraryVideoCard(
+        id: 'pl-count-4',
+        kind: LibraryVideoKind.playlist,
+        title: 'Count 4 no openVideoId',
+        videoCount: 4,
+      );
+      expect(positiveCountNullOpen.isEmptyPlaylist, isFalse);
+
+      const populatedWithOpen = LibraryVideoCard(
+        id: 'pl-count-9',
+        kind: LibraryVideoKind.playlist,
+        title: 'Count 9 with openVideoId',
+        videoCount: 9,
+        openVideoId: 'LtCorVH5ukU',
+      );
+      expect(populatedWithOpen.isEmptyPlaylist, isFalse);
+
+      const plainVideo = LibraryVideoCard(
+        id: 'v-1',
+        kind: LibraryVideoKind.video,
+        title: 'Single video',
+        videoCount: 0,
+      );
+      expect(plainVideo.isEmptyPlaylist, isFalse);
     });
 
     test('LibraryWording video formatters produce expected strings', () {
@@ -625,14 +688,12 @@ void main() {
           const VideoRoute(watchedId, playlistId: playlistYtId),
         );
 
-        // Tap playlist without openVideoId -> VideosRoute().
-        final noVideoCard = find.byKey(
-          const ValueKey('library-video:$playlistNoVideoKey'),
+        // Unpopulated 0-video playlist is filtered out of Biblioteca home.
+        expect(
+          find.byKey(const ValueKey('library-video:$playlistNoVideoKey')),
+          findsNothing,
         );
-        await tester.ensureVisible(noVideoCard);
-        await tester.tap(noVideoCard);
-        await settle(tester);
-        expect(rig.nav.routes.last, const VideosRoute());
+        expect(find.text('Saved playlist without video'), findsNothing);
 
         // Tap 'All videos' -> VideosRoute().
         final allVideos = find.byKey(const Key('library-videos-entry'));
@@ -697,8 +758,12 @@ void main() {
             findsOneWidget,
           );
 
-          expect(find.text('Suggested series two'), findsOneWidget);
-          expect(find.text('Playlist · Level A1 · Spain'), findsOneWidget);
+          expect(find.text('Suggested series two'), findsNothing);
+          expect(find.text('Playlist · Level A1 · Spain'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('library-video:suggested-spain')),
+            findsNothing,
+          );
 
           final mexicoCard = find.byKey(
             const ValueKey('library-video:suggested-mexico'),
@@ -713,14 +778,6 @@ void main() {
               playlistId: 'PLsamplePlaylistId123456',
             ),
           );
-
-          final spainCard = find.byKey(
-            const ValueKey('library-video:suggested-spain'),
-          );
-          await tester.ensureVisible(spainCard);
-          await tester.tap(spainCard);
-          await settle(tester);
-          expect(rig.nav.routes.last, const VideosRoute());
         },
       );
 
@@ -1159,6 +1216,7 @@ void main() {
             id: 'p1',
             kind: VideoShelfKind.playlist,
             title: 'Second',
+            videoCount: 4,
           ),
         ],
       );
@@ -1179,12 +1237,16 @@ void main() {
             id: 's1',
             kind: VideoShelfKind.playlist,
             title: 'Suggested 1',
+            openVideoId: 'LtCorVH5ukU',
+            videoCount: 5,
             suggested: true,
           ),
           VideoShelfCard(
             id: 's2',
             kind: VideoShelfKind.playlist,
             title: 'Suggested 2',
+            openVideoId: 'lTDFYd8OhS8',
+            videoCount: 7,
             suggested: true,
           ),
         ],
@@ -1308,7 +1370,11 @@ void main() {
         );
         expect(find.text('Contract saved video'), findsOneWidget);
         expect(find.text('Contract saved playlist'), findsOneWidget);
-        expect(find.text('Contract playlist without video'), findsOneWidget);
+        expect(find.text('Contract playlist without video'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('library-video:$playlistNoVideoId')),
+          findsNothing,
+        );
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('library-video-duration:$watchedId')),
@@ -1350,14 +1416,6 @@ void main() {
           rig.nav.routes.last,
           const VideoRoute(watchedId, playlistId: playlistYtId),
         );
-
-        final noVideoCard = find.byKey(
-          const ValueKey('library-video:$playlistNoVideoId'),
-        );
-        await tester.ensureVisible(noVideoCard);
-        await tester.tap(noVideoCard);
-        await settle(tester);
-        expect(rig.nav.routes.last, const VideosRoute());
       },
     );
 
@@ -1404,8 +1462,12 @@ void main() {
         expect(find.text(LibraryWording.videosEmptyPrompt), findsOneWidget);
         expect(find.text('Boricua starter'), findsOneWidget);
         expect(find.text('Playlist · Level A1 · Puerto Rico'), findsOneWidget);
-        expect(find.text('Spain starter'), findsOneWidget);
-        expect(find.text('Playlist · Level A2 · Spain'), findsOneWidget);
+        expect(find.text('Spain starter'), findsNothing);
+        expect(find.text('Playlist · Level A2 · Spain'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('library-video:suggested-no-video')),
+          findsNothing,
+        );
 
         final prCard = find.byKey(const ValueKey('library-video:suggested-pr'));
         await tester.ensureVisible(prCard);
@@ -1415,14 +1477,6 @@ void main() {
           rig.nav.routes.last,
           const VideoRoute('LtCorVH5ukU', playlistId: 'PLboricua123'),
         );
-
-        final spainCard = find.byKey(
-          const ValueKey('library-video:suggested-no-video'),
-        );
-        await tester.ensureVisible(spainCard);
-        await tester.tap(spainCard);
-        await settle(tester);
-        expect(rig.nav.routes.last, const VideosRoute());
       },
     );
 
@@ -1494,6 +1548,8 @@ void main() {
                 id: 'suggested-1',
                 kind: VideoShelfKind.playlist,
                 title: 'Live suggested playlist',
+                openVideoId: 'LtCorVH5ukU',
+                videoCount: 6,
                 cefrLevel: 'A1',
                 accent: 'Mexico',
                 suggested: true,
@@ -1823,6 +1879,246 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Module live updated video'), findsOneWidget);
         expect(find.text('Module initial video'), findsNothing);
+      },
+    );
+  });
+
+  group('ReadingHome Videos shelf — 0-video playlist filtering and scrollbar suppression', () {
+    testWidgets(
+      'filters out 0-video playlists from VideoShelfData and LibraryVideoShelfData while keeping populated playlists',
+      (tester) async {
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(<Uri>[]);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        // 1) Via services.videoShelf contract (VideoShelfData).
+        final source = _FakeVideoShelfSource(
+          initial: const VideoShelfData(
+            hasSaved: false,
+            cards: [
+              VideoShelfCard(
+                id: 'videoele-a1',
+                kind: VideoShelfKind.playlist,
+                title: 'VideoEle A1',
+                cefrLevel: 'A1',
+                accent: 'Spain',
+                suggested: true,
+              ),
+              VideoShelfCard(
+                id: 'empty-zero-count',
+                kind: VideoShelfKind.playlist,
+                title: 'Zero Count Playlist',
+                thumbnailVideoId: 'LtCorVH5ukU',
+                openVideoId: 'LtCorVH5ukU',
+                videoCount: 0,
+                cefrLevel: 'A1',
+                suggested: true,
+              ),
+              VideoShelfCard(
+                id: 'buena-gente',
+                kind: VideoShelfKind.playlist,
+                title: 'Buena Gente, season 1',
+                thumbnailVideoId: 'LtCorVH5ukU',
+                openVideoId: 'LtCorVH5ukU',
+                playlistId: 'PLbuenaGente1',
+                videoCount: 4,
+                cefrLevel: 'A1',
+                accent: 'Latin America',
+                suggested: true,
+              ),
+              VideoShelfCard(
+                id: 'boricua',
+                kind: VideoShelfKind.playlist,
+                title: 'Learn Spanish a lo Boricua',
+                thumbnailVideoId: 'lTDFYd8OhS8',
+                openVideoId: 'lTDFYd8OhS8',
+                playlistId: 'PLboricua1',
+                videoCount: 6,
+                cefrLevel: 'A1',
+                accent: 'Puerto Rico',
+                suggested: true,
+              ),
+            ],
+          ),
+        );
+        addTearDown(source.dispose);
+
+        final rig = Rig(videoShelf: source);
+        await _pumpHome(tester, services: rig.services);
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('VideoEle A1'), findsNothing);
+        expect(find.text('Zero Count Playlist'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('library-video:videoele-a1')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('library-video:empty-zero-count')),
+          findsNothing,
+        );
+        expect(find.text('Buena Gente, season 1'), findsOneWidget);
+        expect(find.text('Learn Spanish a lo Boricua'), findsOneWidget);
+
+        // 2) Direct LibraryVideoShelfData passed to ReadingHome filters via visibleCards.
+        const directShelf = LibraryVideoShelfData(
+          hasSaved: false,
+          cards: [
+            LibraryVideoCard(
+              id: 'videoele-direct',
+              kind: LibraryVideoKind.playlist,
+              title: 'VideoEle A1',
+              suggested: true,
+            ),
+            LibraryVideoCard(
+              id: 'zero-direct',
+              kind: LibraryVideoKind.playlist,
+              title: 'Zero Count Direct',
+              videoCount: 0,
+              openVideoId: 'LtCorVH5ukU',
+              suggested: true,
+            ),
+            LibraryVideoCard(
+              id: 'buena-gente-direct',
+              kind: LibraryVideoKind.playlist,
+              title: 'Buena Gente, season 1',
+              thumbnailVideoId: 'LtCorVH5ukU',
+              openVideoId: 'LtCorVH5ukU',
+              videoCount: 4,
+              suggested: true,
+            ),
+            LibraryVideoCard(
+              id: 'boricua-direct',
+              kind: LibraryVideoKind.playlist,
+              title: 'Learn Spanish a lo Boricua',
+              thumbnailVideoId: 'lTDFYd8OhS8',
+              openVideoId: 'lTDFYd8OhS8',
+              videoCount: 6,
+              suggested: true,
+            ),
+          ],
+        );
+        expect(directShelf.visibleCards.map((c) => c.id).toList(), [
+          'buena-gente-direct',
+          'boricua-direct',
+        ]);
+
+        await _pumpHome(
+          tester,
+          services: Rig().services,
+          videoShelf: directShelf,
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('VideoEle A1'), findsNothing);
+        expect(find.text('Zero Count Direct'), findsNothing);
+        expect(find.text('Buena Gente, season 1'), findsOneWidget);
+        expect(find.text('Learn Spanish a lo Boricua'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'when all playlists are 0-video, renders videosEmptyNoSuggestions with zero cards, no scroll, no plank, and no Scrollbar',
+      (tester) async {
+        for (final hasSaved in [false, true]) {
+          final source = _FakeVideoShelfSource(
+            initial: VideoShelfData(
+              hasSaved: hasSaved,
+              cards: const [
+                VideoShelfCard(
+                  id: 'videoele-a1',
+                  kind: VideoShelfKind.playlist,
+                  title: 'VideoEle A1',
+                ),
+                VideoShelfCard(
+                  id: 'zero-count',
+                  kind: VideoShelfKind.playlist,
+                  title: 'Empty Playlist',
+                  videoCount: 0,
+                  openVideoId: 'LtCorVH5ukU',
+                ),
+              ],
+            ),
+          );
+          addTearDown(source.dispose);
+
+          final rig = Rig(videoShelf: source);
+          await _pumpHome(tester, services: rig.services);
+
+          expect(tester.takeException(), isNull);
+          final videosShelf = find.byKey(const Key('library-videos-shelf'));
+          expect(videosShelf, findsOneWidget);
+          expect(
+            find.text(LibraryWording.videosEmptyNoSuggestions),
+            findsOneWidget,
+          );
+          expect(find.text(LibraryWording.videosEmptyPrompt), findsNothing);
+          expect(find.text('VideoEle A1'), findsNothing);
+          expect(find.text('Empty Playlist'), findsNothing);
+          expect(find.byKey(const Key('library-videos-scroll')), findsNothing);
+          expect(
+            find.descendant(
+              of: videosShelf,
+              matching: find.byType(LibraryShelfPlank),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: videosShelf, matching: find.byType(Scrollbar)),
+            findsNothing,
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'horizontal Videos shelf paints no Scrollbar even on macOS desktop target platform',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        debugNetworkImageHttpClientProvider = () =>
+            _FakeYouTubeHttpClient(<Uri>[]);
+        addTearDown(() => debugNetworkImageHttpClientProvider = null);
+
+        final rig = Rig();
+        const shelf = LibraryVideoShelfData(
+          hasSaved: true,
+          cards: [
+            LibraryVideoCard(
+              id: 'LtCorVH5ukU',
+              kind: LibraryVideoKind.video,
+              title: 'Sample video one',
+              thumbnailVideoId: 'LtCorVH5ukU',
+              openVideoId: 'LtCorVH5ukU',
+              totalMinutes: 5,
+            ),
+            LibraryVideoCard(
+              id: 'buena-gente',
+              kind: LibraryVideoKind.playlist,
+              title: 'Buena Gente, season 1',
+              thumbnailVideoId: 'lTDFYd8OhS8',
+              openVideoId: 'lTDFYd8OhS8',
+              videoCount: 4,
+            ),
+          ],
+        );
+
+        await _pumpHome(tester, services: rig.services, videoShelf: shelf);
+
+        expect(tester.takeException(), isNull);
+        final videosShelf = find.byKey(const Key('library-videos-shelf'));
+        expect(find.byKey(const Key('library-videos-scroll')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: videosShelf,
+            matching: find.byType(LibraryShelfPlank),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: videosShelf, matching: find.byType(Scrollbar)),
+          findsNothing,
+        );
       },
     );
   });

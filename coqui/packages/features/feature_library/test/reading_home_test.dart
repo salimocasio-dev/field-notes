@@ -8,11 +8,13 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/feature_library.dart';
+import 'package:feature_library/src/library_shelf_widgets.dart';
 import 'package:feature_library/src/motion.dart';
 import 'package:feature_library/src/reading.dart';
 import 'package:feature_library/src/reading_home.dart';
 import 'package:feature_library/src/story_generator.dart';
 import 'package:feature_library/src/wording.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1686,5 +1688,196 @@ void main() {
         expect(find.text('La casa'), findsOneWidget);
       },
     );
+  });
+
+  group('Level Check placement unlocks Biblioteca stories', () {
+    testWidgets(
+      'etapa 3 presunta placement with multi-word phrases unlocks STORIES against StoryGenerator.load while etapa 0/1/2 stays locked',
+      (tester) async {
+        final generator = await StoryGenerator.load();
+        const tengoSedVocab = [
+          'tengo sed',
+          'mamá',
+          'aquí',
+          'hay',
+          'agua',
+          'toma',
+          'no',
+          'gracias',
+          'quiero',
+          'jugo',
+          '¿dónde está?',
+          'papá',
+          'está',
+          'allá',
+          'sí',
+          'de nada',
+          '¿y tú?',
+          'yo',
+          'también',
+        ];
+
+        for (final stage in [0, 1, 2]) {
+          final rig = Rig();
+          final snapshot = rig.store.raw;
+          rig.store.import(
+            jsonEncode({
+              ...snapshot,
+              'palabras': {
+                ...?snapshot['palabras'] as Map?,
+                for (final w in tengoSedVocab)
+                  w: WordRecord(
+                    w: w,
+                    primera: 0,
+                    ear: SkillRecord(etapa: stage),
+                  ).toJson(),
+              },
+            }),
+          );
+          await _pumpHome(
+            tester,
+            services: rig.services,
+            size: _viewports.first,
+            generator: generator,
+          );
+          expect(find.byKey(const Key('library-slot-locked')), findsOneWidget);
+          expect(find.byKey(const Key('library-write-story')), findsNothing);
+        }
+
+        // Level Check placement (etapa: 3, presunta: 1) unlocks Tengo sed.
+        final rig = Rig();
+        final snapshot = rig.store.raw;
+        rig.store.import(
+          jsonEncode({
+            ...snapshot,
+            'palabras': {
+              ...?snapshot['palabras'] as Map?,
+              for (final w in tengoSedVocab)
+                w: WordRecord(
+                  w: w,
+                  primera: 0,
+                  ear: SkillRecord(etapa: 3, presunta: 1),
+                ).toJson(),
+            },
+          }),
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pumpHome(
+          tester,
+          services: rig.services,
+          size: _viewports.first,
+          generator: generator,
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('library-write-story')), findsOneWidget);
+        expect(find.byKey(const Key('library-slot-locked')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('library-write-story')));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextFormField), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('library-write-story-submit')));
+        await tester.pumpAndSettle();
+        await tester.pump(
+          LibraryMotion.shelfInsertAfter +
+              LibraryMotion.shelfInsertFadeDelay +
+              NocheMotion.move,
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Tengo sed'), findsOneWidget);
+      },
+    );
+  });
+
+  group('Books and Stories shelf plank and Scrollbar suppression', () {
+    for (final size in _viewports) {
+      testWidgets(
+        'empty BOOKS shelf renders no LibraryShelfPlank or Scrollbar even on macOS at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+          final rig = Rig();
+          await _pumpHome(
+            tester,
+            services: rig.services,
+            size: size,
+            generator: _simpleGenerator(),
+          );
+
+          expect(tester.takeException(), isNull);
+          final booksShelf = find.byKey(const Key('library-books-shelf'));
+          expect(booksShelf, findsOneWidget);
+          expect(find.text(LibraryWording.emptyShelfBooks), findsOneWidget);
+          expect(
+            find.descendant(
+              of: booksShelf,
+              matching: find.byType(LibraryShelfPlank),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: booksShelf, matching: find.byType(Scrollbar)),
+            findsNothing,
+          );
+
+          final storiesShelf = find.byKey(const Key('library-stories-shelf'));
+          expect(
+            find.descendant(of: storiesShelf, matching: find.byType(Scrollbar)),
+            findsNothing,
+          );
+        },
+      );
+
+      testWidgets(
+        'non-empty BOOKS shelf renders LibraryShelfPlank and suppresses horizontal Scrollbar on macOS at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+          final rig = Rig();
+          final store = ReadingStore(rig.services.storage(ReadingStore.space));
+          await store.add(
+            now: 100,
+            title: 'Cuentos de la isla',
+            body: 'La casa es grande.',
+            generated: false,
+          );
+
+          await _pumpHome(
+            tester,
+            services: rig.services,
+            size: size,
+            generator: _simpleGenerator(),
+          );
+
+          expect(tester.takeException(), isNull);
+          final booksShelf = find.byKey(const Key('library-books-shelf'));
+          expect(booksShelf, findsOneWidget);
+          expect(find.text(LibraryWording.emptyShelfBooks), findsNothing);
+          expect(
+            find.descendant(
+              of: booksShelf,
+              matching: find.byType(LibraryShelfPlank),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: booksShelf, matching: find.byType(Scrollbar)),
+            findsNothing,
+          );
+
+          final storiesShelf = find.byKey(const Key('library-stories-shelf'));
+          expect(
+            find.descendant(of: storiesShelf, matching: find.byType(Scrollbar)),
+            findsNothing,
+          );
+        },
+      );
+    }
   });
 }

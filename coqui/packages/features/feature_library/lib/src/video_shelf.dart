@@ -79,6 +79,14 @@ class LibraryVideoCard {
   /// Whether this card carries a non-empty title rather than needing an English fallback.
   bool get hasTitle => title.trim().isNotEmpty;
 
+  /// Whether this card is an unpopulated (0-video) playlist that should be
+  /// hidden from the Biblioteca home Videos shelf.
+  bool get isEmptyPlaylist {
+    if (kind != LibraryVideoKind.playlist) return false;
+    if (videoCount != null) return videoCount! <= 0;
+    return openVideoId == null || !isYouTubeVideoId(openVideoId!);
+  }
+
   String? get thumbnailUrl => youTubeThumbnailUrl(thumbnailVideoId);
 
   int? get effectiveTotalMinutes {
@@ -135,13 +143,16 @@ class LibraryVideoShelfData {
   const LibraryVideoShelfData({required this.cards, required this.hasSaved});
 
   factory LibraryVideoShelfData.fromContract(VideoShelfData data) {
-    if (data.cards.isEmpty && !data.hasSaved) {
+    final filtered = <LibraryVideoCard>[];
+    for (final raw in data.cards) {
+      final card = LibraryVideoCard.fromContract(raw);
+      if (!card.isEmptyPlaylist) filtered.add(card);
+    }
+    if (filtered.isEmpty && !data.hasSaved) {
       return LibraryVideoShelfData.empty;
     }
     return LibraryVideoShelfData(
-      cards: List<LibraryVideoCard>.unmodifiable(
-        data.cards.map(LibraryVideoCard.fromContract),
-      ),
+      cards: List<LibraryVideoCard>.unmodifiable(filtered),
       hasSaved: data.hasSaved,
     );
   }
@@ -154,6 +165,13 @@ class LibraryVideoShelfData {
 
   final List<LibraryVideoCard> cards;
   final bool hasSaved;
+
+  /// Cards eligible to render on the Biblioteca home Videos shelf (excludes
+  /// unpopulated 0-video playlists).
+  List<LibraryVideoCard> get visibleCards => [
+    for (final card in cards)
+      if (!card.isEmptyPlaylist) card,
+  ];
 }
 
 /// Contract/adapter callback supplying Videos shelf data for [services].

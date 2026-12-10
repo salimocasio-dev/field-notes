@@ -924,8 +924,12 @@ class ReadingStore {
   }
 }
 
-/// Stage four is the same threshold Yo uses for words the learner knows well.
+/// Stage three (`etapa >= 3`) covers Level Check placed words (`presume`),
+/// review-confirmed words, and stage 4 mastered words, while untouched,
+/// heard-only, or missed (`etapa < 3`) words remain unknown.
 class ReadingVocabulary {
+  static const int knownStage = 3;
+
   ReadingVocabulary(Iterable<WordRecord> records, {Language? language})
     : language = language ?? Language.spanish {
     for (final record in records) {
@@ -934,7 +938,7 @@ class ReadingVocabulary {
       final key = words.join(' ');
       final stage = record.ear.etapa;
       if (stage > (_stages[key] ?? 0)) _stages[key] = stage;
-      if (stage >= 4 && words.length > 1) {
+      if (stage >= knownStage && words.length > 1) {
         (_phrases[words.first] ??= []).add(words);
       }
     }
@@ -969,7 +973,7 @@ class ReadingVocabulary {
         i += phrase.length;
         continue;
       }
-      if (stage(word) < 4) {
+      if (stage(word) < knownStage) {
         unknown.update(word, (count) => count + 1, ifAbsent: () => 1);
       }
       i++;

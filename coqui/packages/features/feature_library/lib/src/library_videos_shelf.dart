@@ -21,6 +21,7 @@ class LibraryVideosShelf extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cards = videoShelf.visibleCards;
     return Padding(
       key: const Key('library-videos-shelf'),
       padding: const EdgeInsetsDirectional.only(start: 16, top: 8),
@@ -79,8 +80,21 @@ class LibraryVideosShelf extends StatelessWidget {
               ),
             ],
           ),
-          if (!videoShelf.hasSaved) ...[
-            if (videoShelf.cards.isNotEmpty)
+          if (cards.isEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 16, 16),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: NocheLtr(
+                  child: Text(
+                    LibraryWording.videosEmptyNoSuggestions,
+                    style: NocheType.body.copyWith(color: NocheColors.label),
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            if (!videoShelf.hasSaved)
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 16, bottom: 10),
                 child: Align(
@@ -92,24 +106,7 @@ class LibraryVideosShelf extends StatelessWidget {
                     ),
                   ),
                 ),
-              )
-            else ...[
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 16, 16),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: NocheLtr(
-                    child: Text(
-                      LibraryWording.videosEmptyNoSuggestions,
-                      style: NocheType.body.copyWith(color: NocheColors.label),
-                    ),
-                  ),
-                ),
               ),
-              const LibraryShelfPlank(),
-            ],
-          ],
-          if (videoShelf.cards.isNotEmpty)
             Stack(
               alignment: AlignmentDirectional.topStart,
               children: [
@@ -124,29 +121,34 @@ class LibraryVideosShelf extends StatelessWidget {
                     minWidth: double.infinity,
                     minHeight: 132,
                   ),
-                  child: SingleChildScrollView(
-                    key: const Key('library-videos-scroll'),
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsetsDirectional.only(end: 16),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < videoShelf.cards.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 12),
-                          _VideoShelfCard(
-                            card: videoShelf.cards[i],
-                            lang: lang,
-                            onPressed: onOpenVideo == null
-                                ? null
-                                : () => onOpenVideo!(videoShelf.cards[i]),
-                          ),
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context)
+                        .copyWith(scrollbars: false),
+                    child: SingleChildScrollView(
+                      key: const Key('library-videos-scroll'),
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsetsDirectional.only(end: 16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = 0; i < cards.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 12),
+                            _VideoShelfCard(
+                              card: cards[i],
+                              lang: lang,
+                              onPressed: onOpenVideo == null
+                                  ? null
+                                  : () => onOpenVideo!(cards[i]),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
+          ],
         ],
       ),
     );

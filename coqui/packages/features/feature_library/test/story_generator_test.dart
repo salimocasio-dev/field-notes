@@ -162,4 +162,126 @@ void main() {
       isFalse,
     );
   });
+
+  test('etapa 0, 1, and 2 (single words and multi-word phrases) stay unknown for A1 beginners', () async {
+    final generator = await StoryGenerator.load();
+    const phrasesAndWords = [
+      'tengo sed',
+      'mamá',
+      'aquí',
+      'hay',
+      'agua',
+      'toma',
+      'no',
+      'gracias',
+      'quiero',
+      'jugo',
+      '¿dónde está?',
+      'papá',
+      'está',
+      'allá',
+      'sí',
+      'de nada',
+      '¿y tú?',
+      'yo',
+      'también',
+    ];
+
+    for (final stage in [0, 1, 2]) {
+      final vocabulary = ReadingVocabulary([
+        for (final w in phrasesAndWords)
+          WordRecord(
+            w: w,
+            primera: 0,
+            ear: SkillRecord(etapa: stage),
+          ),
+      ]);
+      expect(vocabulary.unknownCounts(readingWords('Tengo sed mamá')), {
+        'tengo': 1,
+        'sed': 1,
+        'mamá': 1,
+      }, reason: 'stage $stage must remain unknown');
+      expect(
+        generator.canWrite(
+          vocabulary: vocabulary,
+          due: const [],
+          previous: const {},
+        ),
+        isFalse,
+        reason: 'stage $stage must not unlock stories',
+      );
+      expect(
+        generator.generate(
+          vocabulary: vocabulary,
+          focus: const [],
+          due: const [],
+          previous: const {},
+          rng: Mulberry32(7),
+        ),
+        isNull,
+        reason: 'stage $stage must not generate a story',
+      );
+    }
+  });
+
+  test('Level Check placement (etapa: 3, presunta: 1) on single words and multi-word phrases unlocks Tengo sed', () async {
+    final generator = await StoryGenerator.load();
+    const placedItems = [
+      'tengo sed',
+      'mamá',
+      'aquí',
+      'hay',
+      'agua',
+      'toma',
+      'no',
+      'gracias',
+      'quiero',
+      'jugo',
+      '¿dónde está?',
+      'papá',
+      'está',
+      'allá',
+      'sí',
+      'de nada',
+      '¿y tú?',
+      'yo',
+      'también',
+    ];
+    final vocabulary = ReadingVocabulary([
+      for (final item in placedItems)
+        WordRecord(
+          w: item,
+          primera: 0,
+          ear: SkillRecord(etapa: 3, presunta: 1),
+        ),
+    ]);
+
+    expect(
+      vocabulary.unknownCounts(
+        readingWords('Tengo sed, mamá. ¿Dónde está papá? De nada. ¿Y tú?'),
+      ),
+      isEmpty,
+    );
+    expect(
+      generator.canWrite(
+        vocabulary: vocabulary,
+        due: const [],
+        previous: const {},
+      ),
+      isTrue,
+    );
+    final draft = generator.generate(
+      vocabulary: vocabulary,
+      focus: const [],
+      due: const [],
+      previous: const {},
+      rng: Mulberry32(8),
+    );
+    expect(draft, isNotNull);
+    expect(draft!.title, 'Tengo sed');
+    expect(
+      meetsReadingCoverage(readingCoverage(draft.body, vocabulary)),
+      isTrue,
+    );
+  });
 }
