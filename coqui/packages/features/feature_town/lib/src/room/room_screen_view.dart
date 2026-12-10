@@ -139,12 +139,12 @@ class RoomScreenView extends StatelessWidget {
               (companion.isWarmReactionActive
                   ? host.activeCompanionId
                   : session.lastDialogueSpeakerId);
-          final rawSpeakerName = speakerId != null
+          final speakerName = switch (speakerId != null
               ? pack.npcs[speakerId]?.name
-              : null;
-          final speakerName = roomHost != null && rawSpeakerName != null
-              ? rawSpeakerName.split(' (').first.trim()
-              : rawSpeakerName;
+              : null) {
+            final name? when roomHost != null => name.split(' (').first.trim(),
+            final name => name,
+          };
 
           final held = RoomHeldItemBridge.resolveHeldView(
             script: roomHost?.script,
@@ -192,6 +192,13 @@ class RoomScreenView extends StatelessWidget {
 
           final maxPanX = math.max(0.0, (displayW - maxW) * 0.5);
           final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
+          final showFloorPlan =
+              HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
+              !isListeningPrompt;
+          final shiftBubbleAboveChoices =
+              (roomHost?.script.speechPrompt?.bubbleChoices.isNotEmpty ??
+                  false) ||
+              (session.quietMode && (prompt?.options.isNotEmpty ?? false));
 
           double panXFor(double maxPanX) => computeRoomPanX(
             bundle: bundle,
@@ -321,6 +328,7 @@ class RoomScreenView extends StatelessWidget {
                             icons: bundle.itemSprites,
                             onPressed: parts.bridge.handleOpenQuestSheet,
                           ),
+                    handBadge: handBadge,
                   ),
                   cues: hudCues,
                   text: RoomHudText(
@@ -330,9 +338,7 @@ class RoomScreenView extends StatelessWidget {
                     roomTitleText: titles.roomTitleText,
                     roomTitleVisible: titles.roomTitleVisible,
                     roomTitleMounted: titles.roomTitleMounted,
-                    showFloorPlanToggle:
-                        HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
-                        !isListeningPrompt,
+                    showFloorPlanToggle: showFloorPlan,
                     floorPlanOpen: session.floorPlanOpen && !isListeningPrompt,
                   ),
                   actions: RoomHudActions(
@@ -342,9 +348,7 @@ class RoomScreenView extends StatelessWidget {
                     onStartDueReview: parts.teacher.handleStartA1DueReview,
                     onGrowUp: onRequestGrowUp,
                     onRoomTitleFadeEnd: titles.handleRoomTitleFadeEnd,
-                    onToggleFloorPlan:
-                        HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
-                            !isListeningPrompt
+                    onToggleFloorPlan: showFloorPlan
                         ? () => host.update(
                             () =>
                                 session.floorPlanOpen = !session.floorPlanOpen,
@@ -377,7 +381,6 @@ class RoomScreenView extends StatelessWidget {
                     captionMaxWidth: maxW >= desktopWidth
                         ? desktopCaptionWidth
                         : null,
-                    handBadge: handBadge,
                     status: RoomSubtitleStatus(
                       learnerLevel: snapshot.learnerLevel,
                       quietMode: session.quietMode,
@@ -459,7 +462,13 @@ class RoomScreenView extends StatelessWidget {
                 if (visibleWordSelection?.anchor case final anchor?)
                   Positioned.fill(
                     child: TownWordMeaningBubble(
-                      anchor: anchor,
+                      anchor: shiftBubbleAboveChoices
+                          ? anchor.translate(
+                              0,
+                              math.max(pad.top + 64.0, anchor.top - 56.0) -
+                                  anchor.top,
+                            )
+                          : anchor,
                       word: visibleWordSelection!.word,
                       meaning: visibleWordSelection.meaning,
                       onReplay: parts.wordMeaning.replaySelectedWord,
@@ -480,7 +489,7 @@ class RoomScreenView extends StatelessWidget {
                     pack: pack,
                   ),
                 if (roomHost?.script.isDimmed == true)
-                  const RoomBedtimeDimOverlay(),
+                  RoomBedtimeDimOverlay(onReturnToMap: onOpenMap),
               ],
             ),
           );

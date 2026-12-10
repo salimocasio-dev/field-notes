@@ -223,13 +223,8 @@ final class RoomStageTapHandler {
     _render(canSetState);
   }
 
-  void _render(bool canSetState) {
-    if (canSetState) {
-      host.update(host.render);
-    } else {
-      host.render(notifyPaint: false);
-    }
-  }
+  void _render(bool canSetState) =>
+      canSetState ? host.update(host.render) : host.render(notifyPaint: false);
 
   void _markItemMetForRecheck(TownItem? item) {
     if (item == null ||
@@ -300,11 +295,6 @@ final class RoomStageTapHandler {
       pack: pack,
       roomId: bundle.layout.id,
     );
-    final activePropStates = script != null
-        ? script.propStates
-        : (HouseFloorPlanGraph.isHouseRoom(bundle.layout.id)
-              ? session.houseProps.propStates
-              : const <String, String>{});
     return RoomTapRouter.classify(
       bundle: bundle,
       dx: dx,
@@ -316,9 +306,8 @@ final class RoomStageTapHandler {
       block: snapshot.timeBlock,
       npcDrawn: host.npcDrawn,
       npcHitRects: host.npcHitRects,
-      listeningOptionIds:
-          prompt != null && prompt.kind == TownPromptKind.listening
-          ? {for (final opt in prompt.options) (opt.itemId ?? opt.id)}
+      listeningOptionIds: prompt?.kind == TownPromptKind.listening
+          ? {for (final opt in prompt!.options) opt.itemId ?? opt.id}
           : null,
       targets: script?.targets,
       holdingThing: effectiveHeld != null,
@@ -329,8 +318,22 @@ final class RoomStageTapHandler {
         script,
       ),
       surfacePropIds: script?.surfacePropIds ?? const {},
-      propStates: activePropStates,
+      propStates:
+          script?.propStates ??
+          (HouseFloorPlanGraph.isHouseRoom(bundle.layout.id)
+              ? session.houseProps.propStates
+              : const {}),
       priorityHighlightTargetId: script?.highlightTargetId,
+      preferSelfTap: RoomHeldItemBridge.preferSelfTapForHeldItem(
+        script: script,
+        held: effectiveHeld,
+        pack: pack,
+        snapshot: snapshot,
+        layout: bundle.layout,
+        isA1KidMode: host.isA1KidMode,
+        lifeStage: host.resolvedLifeStage(),
+        worldFlags: host.worldFlags,
+      ),
     );
   }
 

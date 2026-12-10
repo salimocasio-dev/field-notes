@@ -200,13 +200,13 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
             alignment: AlignmentDirectional.topCenter,
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(
-                16.0,
+                10.0,
                 58.0,
-                16.0,
+                10.0,
                 16.0,
               ),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 344.0),
+                constraints: const BoxConstraints(maxWidth: 368.0),
                 child: Material(
                   key: TownRoomKeys.housePlanOverlayKey,
                   color: NocheColors.panel.withValues(alpha: 0.96),
@@ -216,7 +216,7 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
                   ),
                   elevation: 4.0,
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.all(10.0),
+                    padding: const EdgeInsetsDirectional.all(8.0),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -349,7 +349,7 @@ class _HousePlanTile extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 44.0),
             child: Padding(
               padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 8.0,
+                horizontal: 6.0,
                 vertical: 6.0,
               ),
               child: Row(
@@ -358,19 +358,23 @@ class _HousePlanTile extends StatelessWidget {
                 children: [
                   NocheIcon(
                     HouseDoorIcons.forRoomId(roomId),
-                    size: 22.0,
+                    size: 18.0,
                     color: fg,
                   ),
-                  const SizedBox(width: 5.0),
+                  const SizedBox(width: 4.0),
                   Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NocheType.forScript(
-                        NocheType.label,
-                        pack.language.script,
-                      ).copyWith(color: fg),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: NocheType.forScript(
+                          NocheType.label,
+                          pack.language.script,
+                        ).copyWith(color: fg),
+                      ),
                     ),
                   ),
                   if (isCurrent) ...[

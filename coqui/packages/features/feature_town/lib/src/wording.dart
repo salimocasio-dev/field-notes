@@ -270,6 +270,11 @@ abstract final class TownWording {
   static const String putDownActionButton = 'Put down';
   static const String putDownActionSemantic = 'Put down';
 
+  // End-of-day bedtime closing cue
+  static const String bedtimeDoneTitle = 'Good night';
+  static const String bedtimeDoneSubtitle = 'See you tomorrow!';
+  static const String returnToMapButton = 'Back to map';
+
   // 1-tap family house floor plan
   static String housePlanToggleSemantic(String roomName) =>
       'House map, currently in $roomName';

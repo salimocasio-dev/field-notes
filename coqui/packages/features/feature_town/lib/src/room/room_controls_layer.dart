@@ -4,6 +4,7 @@ import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The shop and home items drawer, at the bottom of the screen.
@@ -175,7 +176,6 @@ class RoomSubtitleLayer extends StatelessWidget {
     required this.dir,
     required this.locale,
     this.captionMaxWidth,
-    this.handBadge,
     required this.status,
     required this.lines,
     required this.actions,
@@ -188,9 +188,6 @@ class RoomSubtitleLayer extends StatelessWidget {
 
   /// The widest the caption card gets, centred; null for the full width.
   final double? captionMaxWidth;
-
-  /// What the kid holds, above the caption at the end; null for nothing.
-  final Widget? handBadge;
   final RoomSubtitleStatus status;
   final RoomSubtitleLines lines;
   final RoomSubtitleActions actions;
@@ -241,12 +238,9 @@ class RoomSubtitleLayer extends StatelessWidget {
         captionMaxWidth: captionMaxWidth,
         onReplay: actions.onReplay,
         onCaptionChipTap: actions.onCaptionChipTap,
-        aboveCaption: dock || handBadge != null
+        aboveCaption: dock
             ? RoomCaptionAccessories(
-                quietDock: dock
-                    ? RoomQuietDock(onToggle: actions.onToggleQuietMode)
-                    : null,
-                handBadge: handBadge,
+                quietDock: RoomQuietDock(onToggle: actions.onToggleQuietMode),
               )
             : null,
         showClosetAction: status.showClosetAction,
@@ -269,17 +263,69 @@ class RoomSubtitleLayer extends StatelessWidget {
   }
 }
 
-/// Calm non-blocking dim overlay rendered when the bedtime quest ends.
+/// Calm dim overlay and end-of-day closing cue rendered when the bedtime quest ends.
 class RoomBedtimeDimOverlay extends StatelessWidget {
-  const RoomBedtimeDimOverlay({super.key});
+  const RoomBedtimeDimOverlay({super.key, this.onReturnToMap});
+
+  final VoidCallback? onReturnToMap;
 
   @override
   Widget build(BuildContext context) => Positioned.fill(
-    child: IgnorePointer(
-      child: ColoredBox(
-        key: TownRoomKeys.bedtimeDimOverlayKey,
-        color: NocheColors.ground.withValues(alpha: 0.45),
-      ),
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ColoredBox(
+              key: TownRoomKeys.bedtimeDimOverlayKey,
+              color: NocheColors.ground.withValues(alpha: 0.45),
+            ),
+          ),
+        ),
+        Align(
+          alignment: const AlignmentDirectional(0.0, -0.22),
+          child: Container(
+            margin: const EdgeInsetsDirectional.symmetric(horizontal: 24),
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 20,
+              vertical: 16,
+            ),
+            decoration: BoxDecoration(
+              color: NocheColors.panel.withValues(alpha: 0.94),
+              borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+              border: Border.all(color: NocheColors.line, width: 1),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const NocheIcon(
+                  TownIcons.tired,
+                  size: 24,
+                  color: NocheColors.next,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  TownWording.bedtimeDoneTitle,
+                  textAlign: TextAlign.center,
+                  style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  TownWording.bedtimeDoneSubtitle,
+                  textAlign: TextAlign.center,
+                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+                ),
+                if (onReturnToMap != null) ...[
+                  const SizedBox(height: 12),
+                  NochePill.selected(
+                    label: TownWording.returnToMapButton,
+                    onPressed: onReturnToMap,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }

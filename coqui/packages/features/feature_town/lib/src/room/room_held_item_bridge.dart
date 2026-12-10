@@ -81,6 +81,25 @@ abstract final class RoomHeldItemBridge {
       pack: pack,
       sprite: bundle.itemSprites[held.itemId],
       glowing: script?.highlightTargetId == RoomHighlight.heldItem,
+      onTapBadge: () {
+        if (bridge.session.roomHost != null || script != null) {
+          bridge.actInRoom((h) => h.tapSelf(), sparkle: true);
+          return;
+        }
+        if (held.itemId == 'item_banana') {
+          eatHeldBananaWithoutScript(
+            bridge: bridge,
+            pack: pack,
+            roomId: bundle.layout.id,
+          );
+        } else if (held.canDrink) {
+          drinkHeldWithoutScript(
+            bridge: bridge,
+            pack: pack,
+            roomId: bundle.layout.id,
+          );
+        }
+      },
       onDrink: () {
         if (bridge.session.roomHost != null || script != null) {
           bridge.actInRoom((h) => h.drinkHeld(), sparkle: true);
@@ -264,7 +283,7 @@ abstract final class RoomHeldItemBridge {
   /// Computes which destination targets should display a calm soft outline
   /// right now under Section 2.6 rules:
   /// - Outside an active check (`isCheckStepActive == false`): immediate.
-  /// - Inside an active check (`isCheckStepActive == true`): after 5s
+  /// - Inside an active check (`isCheckStepActive == true`): after 10s
   ///   ([TownMotion.inRoomCheckDelay]) via [checkDelayElapsed].
   static Set<String> resolveActiveSoftOutlineTargetIds({
     required RoomScript? script,
@@ -275,10 +294,7 @@ abstract final class RoomHeldItemBridge {
     String? heldLiquidId,
   }) {
     final scriptTargets = script?.softOutlineTargetIds ?? const <String>{};
-    // Skip external HouseLoopSave drop-target outlines while a RoomScript is
-    // active and does not hold the item itself (e.g. V2 PorchRoomScript ignores
-    // external carried props until #1295), so non-actionable props aren't outlined.
-    final dropTargets = (script != null && script.heldItem == null)
+    final dropTargets = script != null
         ? const <String>{}
         : validDropTargets(
             heldItemId: heldItemId,
@@ -292,6 +308,39 @@ abstract final class RoomHeldItemBridge {
       return const <String>{};
     }
     return Set<String>.unmodifiable(candidates);
+  }
+
+  /// Whether tapping the player avatar should consume/eat the held item first
+  /// (before furniture behind the player).
+  static bool preferSelfTapForHeldItem({
+    required RoomScript? script,
+    required HeldItemView? held,
+    required TownPack pack,
+    required TownSnapshot snapshot,
+    required TownRoomLayout layout,
+    required bool isA1KidMode,
+    required TownLifeStage lifeStage,
+    required Map<String, Object?> worldFlags,
+  }) {
+    if (held == null) return false;
+    if (script?.highlightTargetId == RoomHighlight.heldItem) return true;
+    if (held.itemId != 'item_banana') return false;
+    return resolveActiveSoftOutlineTargetIds(
+      script: script,
+      heldItemId: held.itemId,
+      roomId: layout.id,
+      presentNpcIds: resolvePresentNpcIds(
+        pack: pack,
+        snapshot: snapshot,
+        layout: layout,
+        isA1KidMode: isA1KidMode,
+        lifeStage: lifeStage,
+        worldFlags: worldFlags,
+        roomScript: script,
+      ),
+      checkDelayElapsed: true,
+      heldLiquidId: held.liquidId,
+    ).isEmpty;
   }
 
   /// Resolves the set of NPC IDs currently present in [layout].
@@ -491,7 +540,7 @@ abstract final class RoomHeldItemBridge {
   }
 }
 
-/// Arms and resets the 5-second (`TownMotion.inRoomCheckDelay`) check delay
+/// Arms and resets the 10-second (`TownMotion.inRoomCheckDelay`) check delay
 /// gating soft destination outlines when `RoomScript.isCheckStepActive` is on.
 final class RoomSoftOutlineTracker {
   RoomSoftOutlineTracker(this.host, this.session);

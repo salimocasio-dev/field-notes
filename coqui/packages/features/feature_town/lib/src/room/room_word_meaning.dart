@@ -153,14 +153,13 @@ final class RoomWordMeaning {
     final captionText = fullSubtitle ?? _activeCaptionText();
     final speakerId =
         host.effectiveActivePrompt?.speakerId ??
-        (session.companionWarmActive
-            ? host.activeCompanionId
-            : session.lastDialogueSpeakerId) ??
-        session.lastDialogueSpeakerId;
+        (session.companionWarmActive ? host.activeCompanionId : null) ??
+        session.lastDialogueSpeakerId ??
+        session.roomHost?.script.companionId;
     final resolved = TownWordLookup.resolvePackWordGloss(
       pack: pack,
       rawWord: rawWord,
-      fullSubtitle: fullSubtitle,
+      fullSubtitle: captionText,
       wordIndex: wordIndex,
       roomId:
           host.currentVisualBundle?.layout.id ?? host.snapshot?.currentRoomId,

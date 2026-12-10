@@ -152,7 +152,6 @@ final class RoomBottomOverlay {
         isHome && lastTappedClosetProp && onOpenCloset != null;
     final hasBottomOverlay =
         itemsDrawerOpen ||
-        holdingItem ||
         RoomSubtitleLayer.showsQuietDock(
           quietMode: quietMode,
           prompt: prompt,

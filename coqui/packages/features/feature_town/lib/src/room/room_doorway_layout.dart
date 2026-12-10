@@ -493,11 +493,17 @@ abstract final class RoomDoorwayLayout {
           ? screenDirectionForCorner(d.direction, corner)
           : d.direction;
       final w = housePlateWidth(TownDoorwaySign.resolveLabel(d, pack));
+      final cx = sx0 + sw * 0.5;
+      final northClamped =
+          screenDir == TownDoorwayDirection.north &&
+          (cx - w * 0.5 < visLeft ||
+              cx + w * 0.5 > visRight ||
+              d.id == 'door_to_patio');
       final rawTop = switch (screenDir) {
-        TownDoorwayDirection.north => (sy0 - housePlateH - 12.0).clamp(
-          hudTopClear,
-          maxSignTop,
-        ),
+        TownDoorwayDirection.north =>
+          northClamped
+              ? (sy0 + 24.0).clamp(hudTopClear, maxSignTop)
+              : (sy0 - housePlateH - 12.0).clamp(hudTopClear, maxSignTop),
         TownDoorwayDirection.south ||
         TownDoorwayDirection.exit => (sy0 + 4.0).clamp(hudTopClear, maxSignTop),
         TownDoorwayDirection.west ||
@@ -506,7 +512,7 @@ abstract final class RoomDoorwayLayout {
       anchors.add((
         doorway: d,
         screenDir: screenDir,
-        cx: sx0 + sw * 0.5,
+        cx: cx,
         top: rawTop.toDouble(),
         sx0: sx0,
         sx1: sx0 + sw,

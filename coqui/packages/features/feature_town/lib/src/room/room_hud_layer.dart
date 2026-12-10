@@ -17,6 +17,7 @@ class RoomHudStatus {
     required this.actionableNeeds,
     required this.selectedNeed,
     required this.goalRing,
+    this.handBadge,
   });
 
   final TownSnapshot snapshot;
@@ -28,6 +29,9 @@ class RoomHudStatus {
   /// The goal ring button of a scripted room; null while no quest is open.
   /// In a room without a script it is not used.
   final Widget? goalRing;
+
+  /// Held-item badge (44 px disc + optional Drink pill) shown at top-end.
+  final Widget? handBadge;
 }
 
 /// The banner and the buttons under the icon row.
@@ -173,6 +177,27 @@ class RoomHudLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     final RoomHudText(:pack, :dir, :locale, :roomTitleText) = text;
     final RoomHudCues(:hasArrivalPlan, :showDueCue, :showGrowUpCue) = cues;
+    final showTitlePlate =
+        !text.floorPlanOpen &&
+        text.roomTitleMounted &&
+        roomTitleText != null &&
+        roomTitleText.isNotEmpty;
+    final Widget? titlePlateWidget = showTitlePlate
+        ? AnimatedOpacity(
+            opacity: text.roomTitleVisible ? 1.0 : 0.0,
+            duration: reduceMotion ? Duration.zero : TownMotion.roomTitleFade,
+            onEnd: actions.onRoomTitleFadeEnd,
+            child: TownRoomTitlePlate(
+              title: roomTitleText,
+              script: pack.language.script,
+              dir: dir,
+              locale: locale,
+              onTap: actions.onToggleFloorPlan,
+              showFloorPlanToggle: text.showFloorPlanToggle,
+              floorPlanOpen: text.floorPlanOpen,
+            ),
+          )
+        : null;
 
     final column = Column(
       mainAxisSize: MainAxisSize.min,
@@ -208,26 +233,15 @@ class RoomHudLayer extends StatelessWidget {
             ],
           ),
         ],
-        if (!text.floorPlanOpen &&
-            text.roomTitleMounted &&
-            roomTitleText != null &&
-            roomTitleText.isNotEmpty) ...[
+        if (showTitlePlate) ...[
           const SizedBox(height: 6),
-          Center(
-            child: AnimatedOpacity(
-              opacity: text.roomTitleVisible ? 1.0 : 0.0,
-              duration: reduceMotion ? Duration.zero : TownMotion.roomTitleFade,
-              onEnd: actions.onRoomTitleFadeEnd,
-              child: TownRoomTitlePlate(
-                title: roomTitleText,
-                script: pack.language.script,
-                dir: dir,
-                locale: locale,
-                onTap: actions.onToggleFloorPlan,
-                showFloorPlanToggle: text.showFloorPlanToggle,
-                floorPlanOpen: text.floorPlanOpen,
-              ),
-            ),
+          Center(child: titlePlateWidget),
+        ],
+        if (status.handBadge != null) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.topEnd,
+            child: status.handBadge!,
           ),
         ],
       ],

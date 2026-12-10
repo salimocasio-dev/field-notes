@@ -250,7 +250,7 @@ void blitWindowGuestInQuad3d(
   final pBot = e.project(cx, y, minZ), pTop = e.project(cx, y, maxZ);
   final winScreenW = (s1.sx - s0.sx).abs();
   final winScreenH = (pBot.sy - pTop.sy).abs();
-  final cropH = math.max(1, (guest.h * 0.52).round());
+  final cropH = math.max(1, (guest.h * 0.50).round());
   final scale = math.min(
     (winScreenW * 0.78) / math.max(1, guest.w),
     (winScreenH * 0.90) / cropH,
@@ -258,7 +258,7 @@ void blitWindowGuestInQuad3d(
   final dstW = math.max(1, (guest.w * scale).round());
   final dstH = math.max(1, (cropH * scale).round());
   final left = (pBot.sx - dstW * 0.5).round();
-  final top = (pBot.sy - dstH + winScreenH * 0.06).round();
+  final top = (pBot.sy - dstH - winScreenH * 0.04).round();
 
   for (var dy = 0; dy < dstH; dy++) {
     final iy = top + dy;

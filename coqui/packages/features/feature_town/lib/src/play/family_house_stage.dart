@@ -78,9 +78,9 @@ abstract final class FamilyHouseStage {
     };
   }
 
-  static const Duration _inRoomCheckDelay = Duration(seconds: 5); // non-motion
+  static const Duration _inRoomCheckDelay = Duration(seconds: 10); // non-motion
 
-  /// Wait clock for checks (5s in-room, 8s cross-room) and 5s speech tutorials.
+  /// Wait clock for checks (10s in-room, 8s cross-room) and 10s speech tutorials.
   static Duration? checkTimeout(
     FamilyHouseState s,
     String roomId, {
