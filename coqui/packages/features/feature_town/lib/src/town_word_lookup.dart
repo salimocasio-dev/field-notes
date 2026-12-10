@@ -372,23 +372,49 @@ final class TownWordLookup {
   static bool isVocativeUse(
     String rawWord,
     String? fullSubtitle,
-    String lemma,
-  ) {
+    String lemma, {
+    int? wordIndex,
+    TownWordLookup? lookup,
+  }) {
     final trimmedRaw = rawWord.trim();
-    if (trimmedRaw.startsWith('¡') ||
-        trimmedRaw.endsWith('!') ||
-        trimmedRaw.endsWith('?') ||
-        trimmedRaw.endsWith(',')) {
-      return true;
+    if (trimmedRaw.isEmpty) return false;
+    final stripped = stripSurroundingPunctuation(trimmedRaw);
+    if (stripped.isEmpty) return false;
+
+    final isStandaloneExclamation =
+        trimmedRaw.startsWith('¡') && trimmedRaw.endsWith('!');
+    if (fullSubtitle == null || fullSubtitle.trim().isEmpty) {
+      return isStandaloneExclamation;
     }
-    if (fullSubtitle == null || fullSubtitle.isEmpty) return false;
-    final lowerTarget = normalizeExactLower(rawWord);
-    final lowerLemma = normalizeExactLower(lemma);
-    final needle = lowerTarget.isNotEmpty ? lowerTarget : lowerLemma;
-    if (needle.isEmpty) return false;
-    return RegExp(
-      '(?:[,¡]\\s*)${RegExp.escape(needle)}|${RegExp.escape(needle)}(?:\\s*[!?,])',
-    ).hasMatch(fullSubtitle.toLowerCase());
+
+    if (isStandaloneExclamation) {
+      final isInitial = wordIndex != null
+          ? wordIndex == 0
+          : fullSubtitle.trimLeft().startsWith(trimmedRaw);
+      if (isInitial) return true;
+    }
+
+    final firstChar = stripped[0];
+    final startsLowercase =
+        firstChar == firstChar.toLowerCase() &&
+        firstChar != firstChar.toUpperCase();
+    final endsSentence =
+        trimmedRaw.endsWith('.') ||
+        trimmedRaw.endsWith('!') ||
+        trimmedRaw.endsWith('?');
+    if (!startsLowercase || !endsSentence) return false;
+
+    if (wordIndex != null) {
+      final tokens = lookup != null
+          ? lookup.tokenize(fullSubtitle)
+          : tokenizeCaption(fullSubtitle);
+      if (wordIndex > 0 && wordIndex < tokens.length) {
+        return tokens[wordIndex - 1].displayText.trimRight().endsWith(',');
+      }
+      return false;
+    }
+
+    return fullSubtitle.contains(', $trimmedRaw');
   }
 
   /// Resolves Puerto Rican child-address gloss overrides (`papá`/`mamá`) when
@@ -400,6 +426,8 @@ final class TownWordLookup {
     required String? roomId,
     required String? speakerId,
     required String? fullSubtitle,
+    int? wordIndex,
+    TownWordLookup? lookup,
   }) {
     if (pack.language.code != 'es') return null;
     if (item.id != 'item_dad' && item.id != 'item_mom') return null;
@@ -410,7 +438,15 @@ final class TownWordLookup {
     if (normalizeExactLower(rawWord) != normalizeExactLower(item.lemma)) {
       return null;
     }
-    if (!isVocativeUse(rawWord, fullSubtitle, item.lemma)) return null;
+    if (!isVocativeUse(
+      rawWord,
+      fullSubtitle,
+      item.lemma,
+      wordIndex: wordIndex,
+      lookup: lookup ?? forPack(pack),
+    )) {
+      return null;
+    }
     return item.id == 'item_dad'
         ? TownWording.prVocativePapaMeaning
         : TownWording.prVocativeMamaMeaning;
@@ -453,8 +489,12 @@ final class TownWordLookup {
     String? roomId,
     String? speakerId,
   }) {
-    final item = forPack(pack)
-        .lookup(rawWord, fullSubtitle: fullSubtitle, wordIndex: wordIndex);
+    final lookup = forPack(pack);
+    final item = lookup.lookup(
+      rawWord,
+      fullSubtitle: fullSubtitle,
+      wordIndex: wordIndex,
+    );
     if (item == null) return null;
     final clipId = item.forms['clipId']?.trim();
     final packMeaning = TownA1Layer.meaningForItem(item)?.trim();
@@ -469,6 +509,8 @@ final class TownWordLookup {
           roomId: roomId,
           speakerId: speakerId,
           fullSubtitle: fullSubtitle,
+          wordIndex: wordIndex,
+          lookup: lookup,
         ) ??
         packMeaning;
     return (

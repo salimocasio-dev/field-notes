@@ -203,10 +203,14 @@ final class RoomSpeechTurn {
         host.update(() => session.micState = NocheMicState.ready);
         return;
       }
-      final hasError = result.error != null && result.error!.trim().isNotEmpty;
+      final trimmedError = result.error?.trim().toLowerCase() ?? '';
+      final isHardwareOrServiceError =
+          trimmedError.isNotEmpty &&
+          trimmedError != 'no-speech' &&
+          trimmedError != 'no_speech';
       var accepted = false;
       bool act(RoomScriptHost h) {
-        if (hasError) {
+        if (isHardwareOrServiceError) {
           h.notifySpeechUnavailable();
           return false;
         }

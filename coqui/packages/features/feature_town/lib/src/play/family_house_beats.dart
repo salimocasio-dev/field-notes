@@ -717,9 +717,19 @@ abstract final class FamilyHouseBeats {
               )
             : null;
       case FamilyHouseStep.q10GoFrontJuice:
+        if (roomId == frontRoomId && s.heldItemId != 'item_juice') {
+          return s.helpShown
+              ? (
+                  lineKey: 'q10_10_7_if_nothing_for_5_s_at_the_table',
+                  speakerId: companionMamaId,
+                )
+              : null;
+        }
         return (lineKey: 'q10_10_6_u1', speakerId: companionMamaId);
       case FamilyHouseStep.q10GivePapaJuice:
-        return (lineKey: 'q10_10_6_u1', speakerId: companionMamaId);
+        return roomId == livingRoomId
+            ? (lineKey: 'q10_10_5_u1', speakerId: guestPapaId)
+            : (lineKey: 'q10_10_2_u1', speakerId: companionMamaId);
       case FamilyHouseStep.q10SayDeNadaFinal:
         return roomId == livingRoomId
             ? (
@@ -744,6 +754,14 @@ abstract final class FamilyHouseBeats {
             ? (lineKey: 'q11_11_5_u1', speakerId: guestPapaId)
             : null;
       case FamilyHouseStep.q12GoFrontWater:
+        if (roomId == frontRoomId && s.heldItemId != 'item_water') {
+          return s.helpShown
+              ? (
+                  lineKey: 'q12_12_1_if_nothing_for_5_s_at_the_table',
+                  speakerId: companionMamaId,
+                )
+              : null;
+        }
         return (lineKey: 'q12_12_1_u1', speakerId: companionMamaId);
       case FamilyHouseStep.q12GoPatio:
         return (lineKey: 'q12_12_2_u1', speakerId: companionMamaId);

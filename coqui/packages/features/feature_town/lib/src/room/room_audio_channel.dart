@@ -63,6 +63,7 @@ final class RoomAudioChannel extends ChangeNotifier {
     this.phoneVoice,
     this.onBeatStart,
     this.onSequenceEnd,
+    this.onBecameIdle,
     this.gap = const Duration(milliseconds: 250), // non-motion
   });
 
@@ -74,6 +75,10 @@ final class RoomAudioChannel extends ChangeNotifier {
   final void Function(RoomBeat beat, String? clipId, bool usingFallback)?
   onBeatStart;
   final VoidCallback? onSequenceEnd;
+
+  /// Called whenever the channel transitions to idle (normal end, guard drop,
+  /// or [cancel]).
+  final VoidCallback? onBecameIdle;
   final Duration gap;
 
   int _generation = 0;
@@ -163,10 +168,14 @@ final class RoomAudioChannel extends ChangeNotifier {
     } finally {
       if (_generation == gen) {
         _sayActive = false;
+        _clearCurrent();
         final leftover = _queuedGloss;
         _queuedGloss = null;
         if (leftover != null && !leftover.done.isCompleted) {
           leftover.done.complete();
+        }
+        if (!_disposed && !isBusy) {
+          onBecameIdle?.call();
         }
       }
     }
@@ -357,6 +366,9 @@ final class RoomAudioChannel extends ChangeNotifier {
     if (_disposed) return;
     _interrupt();
     _clearCurrent();
+    if (!_disposed && !isBusy) {
+      onBecameIdle?.call();
+    }
   }
 
   @override

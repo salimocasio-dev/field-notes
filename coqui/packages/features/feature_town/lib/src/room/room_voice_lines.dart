@@ -58,18 +58,28 @@ final class RoomVoiceLines {
       },
       onSequenceEnd: () {
         if (host.mounted) {
-          final wasWindowGuestBeat =
-              host.roomHost?.script.forceWindowGuestForBeat(_lastBeatLineKey) ??
-              false;
-          _lastBeatLineKey = null;
-          if (wasWindowGuestBeat) {
-            host.update(() => host.render());
-          }
+          _clearLastBeatKey();
           host.scheduleCaptionAutoFade();
           host.notifyActivitySettled();
         }
       },
+      onBecameIdle: () {
+        if (host.mounted) {
+          _clearLastBeatKey();
+          host.notifyActivitySettled();
+        }
+      },
     );
+  }
+
+  void _clearLastBeatKey() {
+    final wasWindowGuestBeat =
+        host.roomHost?.script.forceWindowGuestForBeat(_lastBeatLineKey) ??
+        false;
+    _lastBeatLineKey = null;
+    if (wasWindowGuestBeat) {
+      host.update(() => host.render());
+    }
   }
 
   void cancelRoomAudio() {

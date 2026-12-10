@@ -22,6 +22,7 @@ import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
@@ -1024,5 +1025,296 @@ void main() {
         expect(find.byKey(TownRoomKeys.captionReplayKey), findsOneWidget);
       },
     );
+  });
+
+  group('PR #1314 cross-model review regressions', () {
+    test('q10GivePapaJuice room transition skips entry replay and Mami tap uses room prompt', () {
+      final clock = FakeClock(200000);
+      final progress = _FakeTownProgressStore(clock: clock);
+      final frontLines = <RoomLine>[];
+      var sharedFlags = <String, Object?>{};
+
+      final hostFront = RoomScriptHost(
+        script: FamilyHouseScript(
+          roomId: FamilyHouseBeats.frontRoomId,
+          pack: v3Pack,
+        ),
+        pack: v3Pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(0)),
+        worldFlags: sharedFlags,
+        onLines: frontLines.addAll,
+        onPersist: (next) => sharedFlags = next,
+        progress: progress,
+        clock: clock,
+      );
+      addTearDown(hostFront.dispose);
+      hostFront.script.restore({
+        'quest': 10,
+        'step': 'q10GoFrontJuice',
+        'lastEnteredRoomId': FamilyHouseBeats.livingRoomId,
+      });
+      hostFront.enter();
+      frontLines.clear();
+
+      // Pick up juice on the porch -> advances to q10GivePapaJuice.
+      expect(hostFront.tapProp('porch_juice_glass_full'), isTrue);
+      expect(hostFront.script.save()['step'], 'q10GivePapaJuice');
+      expect(
+        hostFront.script.save()['lastEnteredRoomId'],
+        FamilyHouseBeats.frontRoomId,
+      );
+
+      // Tapping Mami on porch speaks q10_10_2_u1 ("Papi está en la sala.").
+      frontLines.clear();
+      hostFront.tapNpc('mama');
+      expect(frontLines.map((l) => l.lineKey), ['q10_10_2_u1']);
+
+      // Transition into living room: must NOT speak q10_10_6_u1 on entry.
+      final livingLines = <RoomLine>[];
+      final hostLiving = RoomScriptHost(
+        script: FamilyHouseScript(
+          roomId: FamilyHouseBeats.livingRoomId,
+          pack: v3Pack,
+        ),
+        pack: v3Pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(0)),
+        worldFlags: sharedFlags,
+        onLines: livingLines.addAll,
+        onPersist: (next) => sharedFlags = next,
+        progress: progress,
+        clock: clock,
+      );
+      addTearDown(hostLiving.dispose);
+      hostLiving.enter();
+      expect(livingLines, isEmpty);
+
+      // Tapping Mami in living room speaks q10_10_5_u1 (from guestPapaId), not q10_10_6_u1.
+      hostLiving.tapNpc('mama');
+      expect(livingLines.map((l) => l.lineKey), ['q10_10_5_u1']);
+      expect(livingLines.single.speakerId, FamilyHouseBeats.guestPapaId);
+
+      // Tapping Mami in kitchen speaks q10_10_2_u1 (from companionMamaId).
+      final kitchenLines = <RoomLine>[];
+      final hostKitchen = RoomScriptHost(
+        script: FamilyHouseScript(
+          roomId: FamilyHouseBeats.kitchenRoomId,
+          pack: v3Pack,
+        ),
+        pack: v3Pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(0)),
+        worldFlags: sharedFlags,
+        onLines: kitchenLines.addAll,
+        onPersist: (next) => sharedFlags = next,
+        progress: progress,
+        clock: clock,
+      );
+      addTearDown(hostKitchen.dispose);
+      hostKitchen.enter();
+      expect(kitchenLines, isEmpty);
+      hostKitchen.tapNpc('mama');
+      expect(kitchenLines.map((l) => l.lineKey), ['q10_10_2_u1']);
+      expect(kitchenLines.single.speakerId, FamilyHouseBeats.companionMamaId);
+    });
+
+    test('q13GoBath and q14GoFront normal room transitions do not re-speak intro when introSpokenForStep is true', () {
+      final clock = FakeClock(210000);
+      final progress = _FakeTownProgressStore(clock: clock);
+
+      final q13State = FamilyHouseState()
+        ..quest = 13
+        ..step = FamilyHouseStep.q13GoBath
+        ..introSpokenForStep = true
+        ..lastEnteredRoomId = FamilyHouseBeats.livingRoomId
+        ..lastPromptLineKey = 'q13_13_2_u1'
+        ..lastPromptSpeakerId = FamilyHouseBeats.companionMamaId;
+      final q13Lines = <RoomLine>[];
+      final q13Kitchen = RoomScriptHost(
+        script: FamilyHouseScript(
+          roomId: FamilyHouseBeats.kitchenRoomId,
+          pack: v3Pack,
+        ),
+        pack: v3Pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(0)),
+        worldFlags: {
+          HouseLoopSave.worldFlagKey: (HouseLoopSave(
+            questNumber: 13,
+          )..scriptState.addAll(q13State.toJson())).toJson(),
+        },
+        onLines: q13Lines.addAll,
+        onPersist: (_) {},
+        progress: progress,
+        clock: clock,
+      );
+      addTearDown(q13Kitchen.dispose);
+      q13Kitchen.enter();
+      expect(q13Lines, isEmpty);
+
+      final q14State = FamilyHouseState()
+        ..quest = 14
+        ..step = FamilyHouseStep.q14GoFront
+        ..introSpokenForStep = true
+        ..lastEnteredRoomId = FamilyHouseBeats.bathroomRoomId
+        ..lastPromptLineKey = 'q14_14_1_u1'
+        ..lastPromptSpeakerId = FamilyHouseBeats.companionMamaId;
+      final q14Lines = <RoomLine>[];
+      final q14Living = RoomScriptHost(
+        script: FamilyHouseScript(
+          roomId: FamilyHouseBeats.livingRoomId,
+          pack: v3Pack,
+        ),
+        pack: v3Pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(0)),
+        worldFlags: {
+          HouseLoopSave.worldFlagKey: (HouseLoopSave(
+            questNumber: 14,
+          )..scriptState.addAll(q14State.toJson())).toJson(),
+        },
+        onLines: q14Lines.addAll,
+        onPersist: (_) {},
+        progress: progress,
+        clock: clock,
+      );
+      addTearDown(q14Living.dispose);
+      q14Living.enter();
+      expect(q14Lines, isEmpty);
+    });
+
+    test('PR vocative papá/mamá precision matches only true vocatives', () {
+      final lookup = TownWordLookup.forPack(v3Pack);
+      String? resolveWord(
+        String subtitle,
+        int index, {
+        String speakerId = 'mama',
+      }) {
+        final tokens = lookup.tokenize(subtitle);
+        return TownWordLookup.resolvePackWordGloss(
+          pack: v3Pack,
+          rawWord: tokens[index].displayText,
+          fullSubtitle: subtitle,
+          wordIndex: index,
+          roomId: FamilyHouseBeats.frontRoomId,
+          speakerId: speakerId,
+        )?.meaning;
+      }
+
+      // True PR vocatives -> PR vocative gloss.
+      expect(
+        resolveWord('¡Hola, papá! Soy Mami.', 1),
+        TownWording.prVocativePapaMeaning,
+      );
+      expect(
+        resolveWord('¿Cómo estás, mamá?', 2, speakerId: 'papa'),
+        TownWording.prVocativeMamaMeaning,
+      );
+      expect(
+        resolveWord('¡Papá! ¡Abre la ventana!', 0),
+        TownWording.prVocativePapaMeaning,
+      );
+
+      // Non-vocatives / excluded forms -> normal "dad" / "mom".
+      expect(resolveWord('¿Y papá?', 1), 'dad');
+      expect(resolveWord('¡Hola, Papá! ¿Cómo estás?', 1), 'dad');
+      expect(resolveWord('¡Mira quién está aquí! ¡Papá!', 4), 'dad');
+      expect(resolveWord('Mira la familia: mamá, papá, abuelo.', 4), 'dad');
+      expect(resolveWord('Mira la familia: mamá, papá, abuelo.', 3), 'mom');
+    });
+
+    testWidgets(
+      'no-speech error on scripted check step routes to submitSpeechReply(recognized: false)',
+      (tester) async {
+        // 1) Check step (q4CheckBien): grades failed check + speaks silent hint instead of only setting bubblesForced.
+        final q4State = FamilyHouseState()
+          ..quest = 4
+          ..step = FamilyHouseStep.q4CheckBien;
+        final q4Store = await makeHouseStore(
+          roomId: FamilyHouseBeats.frontRoomId,
+          state: q4State,
+        );
+        final q4Speech = _ConfigurableSpeechListener(isAvailable: true);
+        final q4Clips = ControlledClipPlayer();
+        final clk = FakeClock(220000);
+        final progress = _FakeTownProgressStore(clock: clk);
+        final wellKey = v3Pack.items['adv_well']!.progressKey;
+        progress.markMet(wellKey);
+        final screen = await pumpHouseRoom(
+          tester,
+          roomId: FamilyHouseBeats.frontRoomId,
+          store: q4Store,
+          clock: clk,
+          speech: q4Speech,
+          clips: q4Clips,
+          progress: progress,
+        );
+        await settleAudio(tester, q4Clips);
+
+        await tester.tap(find.byKey(TownRoomKeys.micButtonKey));
+        await tester.pump();
+        expect(q4Speech.activeTurn, isNotNull);
+        q4Speech.activeTurn!.complete(SpeechResult(error: 'no-speech'));
+        await tester.pump();
+
+        expect(progress.word(wellKey)?.ear.fallos, 1);
+        expect(screen.roomHost?.script.save()['helpShown'], isTrue);
+        expect(screen.parts.session.micState, NocheMicState.notYet);
+        await settleAudio(tester, q4Clips);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        // 2) Two-try silentCount step (q0SayHola): first no_speech increments silentCount without forcing bubbles.
+        final q0State = FamilyHouseState()
+          ..quest = 0
+          ..step = FamilyHouseStep.q0SayHola;
+        final q0Store = await makeHouseStore(
+          roomId: FamilyHouseBeats.frontRoomId,
+          state: q0State,
+        );
+        final q0Speech = _ConfigurableSpeechListener(isAvailable: true);
+        final q0Clips = ControlledClipPlayer();
+        final q0Screen = await pumpHouseRoom(
+          tester,
+          roomId: FamilyHouseBeats.frontRoomId,
+          store: q0Store,
+          speech: q0Speech,
+          clips: q0Clips,
+        );
+        await settleAudio(tester, q0Clips);
+
+        await tester.tap(find.byKey(TownRoomKeys.micButtonKey));
+        await tester.pump();
+        q0Speech.activeTurn!.complete(SpeechResult(error: 'no_speech'));
+        await tester.pump();
+
+        expect(q0Screen.roomHost?.script.save()['silentCount'], 1);
+        expect(q0Screen.roomHost?.script.save()['bubblesForced'], isFalse);
+        await settleAudio(tester, q0Clips);
+      },
+    );
+
+    test('RoomAudioChannel invokes onBecameIdle without onSequenceEnd when guard drops beat or cancel() runs', () async {
+      final clips = ControlledClipPlayer();
+      var sequenceEnds = 0;
+      var becameIdleCalls = 0;
+      final channel = RoomAudioChannel(
+        clips: clips,
+        unrecordedClipIds: <String>{},
+        onSequenceEnd: () => sequenceEnds++,
+        onBecameIdle: () => becameIdleCalls++,
+      );
+      addTearDown(channel.dispose);
+
+      await channel.say([RoomBeat(clipId: 'clip_1', guard: () => false)]);
+      expect(channel.isBusy, isFalse);
+      expect(sequenceEnds, 0);
+      expect(becameIdleCalls, 1);
+
+      final playing = channel.say([const RoomBeat(clipId: 'clip_2')]);
+      await Future<void>.delayed(Duration.zero);
+      expect(channel.isBusy, isTrue);
+      channel.cancel();
+      await playing;
+      expect(channel.isBusy, isFalse);
+      expect(sequenceEnds, 0);
+      expect(becameIdleCalls, 2);
+    });
   });
 }

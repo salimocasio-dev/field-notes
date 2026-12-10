@@ -173,6 +173,14 @@ class FamilyHouseScript extends RoomScript {
     if (tracked.houseSave.scriptState.isNotEmpty) {
       _s.restoreFrom(tracked.houseSave.scriptState);
     }
+    final prevRoom = _s.lastEnteredRoomId;
+    final isReloadRestore =
+        tracked.houseSave.scriptState.isNotEmpty &&
+        (prevRoom == null || prevRoom == roomId);
+    if (prevRoom != null && prevRoom != roomId) {
+      _s.lastPromptLineKey = null;
+      _s.lastPromptSpeakerId = null;
+    }
     if (_s.quest == 14 && _s.q14ChairHelped) {
       tracked.cancelCheckForQuest('item_chair');
       tracked.cancelCheckForQuest('verb_sit_down');
@@ -193,7 +201,7 @@ class FamilyHouseScript extends RoomScript {
     } else if (_s.quest >= 8) {
       FamilyHouseQuestsHouse.onEnterRoom(tracked, _s, roomId);
     }
-    if (!tracked.saidAny) {
+    if (isReloadRestore && !tracked.saidAny) {
       final prompt = _activePromptLine();
       if (prompt != null) {
         tracked.say(
@@ -468,7 +476,7 @@ final class _TrackingRoomCtx implements RoomCtx {
   @override
   void say(String lineKey, {String? speakerId, bool asksForAction = false}) {
     saidAny = true;
-    if (asksForAction) {
+    if (asksForAction && _inner.hasLine(lineKey) && !lineKey.contains('_if_')) {
       _state.lastPromptLineKey = lineKey;
       _state.lastPromptSpeakerId = speakerId;
     }
