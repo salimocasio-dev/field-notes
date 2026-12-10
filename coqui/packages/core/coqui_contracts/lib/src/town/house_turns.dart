@@ -4,6 +4,9 @@ import 'package:coqui_contracts/src/town/town_engine.dart';
 const _listEq = ListEquality<Object?>();
 const _mapEq = MapEquality<String, String>();
 
+/// The largest whole number that is exact on both the VM and the web (2^53 - 1).
+const _maxSchemaVersion = 9007199254740991;
+
 /// How a house turn is asked.
 enum HouseTurnShape {
   /// One open answer: the learner says the one expected thing.
@@ -48,8 +51,11 @@ String _requiredString(Map<String, Object?> map, String field, String where) {
 }
 
 List<String> _stringList(Map<String, Object?> map, String field, String where) {
+  if (!map.containsKey(field)) return const [];
   final v = map[field];
-  if (v == null) return const [];
+  if (v == null) {
+    throw FormatException('$where: "$field" must not be null');
+  }
   if (v is! List) {
     throw FormatException('$where: "$field" must be a list');
   }
@@ -68,8 +74,11 @@ List<Object?> _objectList(
   String field,
   String where,
 ) {
+  if (!map.containsKey(field)) return const [];
   final v = map[field];
-  if (v == null) return const [];
+  if (v == null) {
+    throw FormatException('$where: "$field" must not be null');
+  }
   if (v is! List) {
     throw FormatException('$where: "$field" must be a list');
   }
@@ -94,9 +103,11 @@ class HouseTurns {
     if (version is! num ||
         !version.isFinite ||
         version != version.truncate() ||
-        version < 1) {
+        version < 1 ||
+        version > _maxSchemaVersion) {
       throw const FormatException(
-        'House turns: "schemaVersion" must be a whole number of at least 1',
+        'House turns: "schemaVersion" must be a whole number from 1 to '
+        '9007199254740991',
       );
     }
     final rawSlots = map['slots'];
@@ -170,9 +181,9 @@ class HouseTurnSlot {
     final where = 'House turn slot "$id"';
     final stepName = _requiredString(map, 'stepName', where);
     final shape = HouseTurnShape.fromJson(map['shape']);
-    final rawKeys = map['modelLineKeys'];
     final keys = <String, String>{};
-    if (rawKeys != null) {
+    if (map.containsKey('modelLineKeys')) {
+      final rawKeys = map['modelLineKeys'];
       if (rawKeys is! Map) {
         throw FormatException('$where: "modelLineKeys" must be an object');
       }

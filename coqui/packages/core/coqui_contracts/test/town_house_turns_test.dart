@@ -105,15 +105,37 @@ void main() {
       expect(b.options.single.phrases, isEmpty);
     });
 
-    test('null optional fields become empty collections', () {
-      final j = canonical();
-      slot(j, 1)['modelLineKeys'] = null;
-      slot(j, 1)['options'] = null;
-      slot(j, 1)['redirects'] = null;
-      slot(j, 1)['passPhrases'] = null;
-      final b = parse(j).slots[1];
-      expect(b.options, isEmpty);
-      expect(b.modelLineKeys, isEmpty);
+    test('explicit null on an optional field throws', () {
+      void expectNull(void Function(Map<String, Object?>) setNull) {
+        final j = canonical();
+        setNull(j);
+        expect(() => HouseTurns.fromJson(j), throwsFormatException);
+      }
+
+      Map<String, Object?> opt(Map<String, Object?> j) =>
+          (slot(j, 0)['options'] as List)[0] as Map<String, Object?>;
+      Map<String, Object?> red(Map<String, Object?> j) =>
+          (slot(j, 0)['redirects'] as List)[0] as Map<String, Object?>;
+      expectNull((j) => slot(j, 0)['modelLineKeys'] = null);
+      expectNull((j) => slot(j, 0)['options'] = null);
+      expectNull((j) => slot(j, 0)['redirects'] = null);
+      expectNull((j) => slot(j, 0)['passPhrases'] = null);
+      expectNull((j) => opt(j)['bonusItemIds'] = null);
+      expectNull((j) => opt(j)['phrases'] = null);
+      expectNull((j) => red(j)['phrases'] = null);
+    });
+
+    test('schemaVersion range', () {
+      expect(
+        parse(canonical()..['schemaVersion'] = 9007199254740991).schemaVersion,
+        9007199254740991,
+      );
+      for (final v in <num>[9007199254740992.0, 1e300]) {
+        expect(
+          () => parse(canonical()..['schemaVersion'] = v),
+          throwsFormatException,
+        );
+      }
     });
 
     test('a redirect without phrases has none', () {
