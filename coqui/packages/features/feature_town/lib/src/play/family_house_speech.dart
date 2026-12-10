@@ -109,17 +109,43 @@ abstract final class FamilyHouseSpeech {
         );
       case FamilyHouseStep.q6SayPorFavor2:
         if (roomId != FamilyHouseBeats.frontRoomId) return null;
-        return _teachPrompt(
-          s.step.name,
-          'phrase_please',
+        return RoomSpeechPromptView(
+          id: s.step.name,
+          targetWordId: 'phrase_please',
+          isCheck: false,
           showBubblesNow: s.bubblesForced,
+          bubbleChoices: const [
+            RoomSpeechBubbleOption(
+              id: 'phrase_please',
+              itemId: 'phrase_please',
+              isCorrect: true,
+            ),
+            RoomSpeechBubbleOption(
+              id: 'phrase_thank_you',
+              itemId: 'phrase_thank_you',
+              isCorrect: false,
+            ),
+          ],
         );
       case FamilyHouseStep.q6SayGracias2:
         if (roomId != FamilyHouseBeats.frontRoomId) return null;
-        return _teachPrompt(
-          s.step.name,
-          'phrase_thank_you',
+        return RoomSpeechPromptView(
+          id: s.step.name,
+          targetWordId: 'phrase_thank_you',
+          isCheck: false,
           showBubblesNow: s.bubblesForced,
+          bubbleChoices: const [
+            RoomSpeechBubbleOption(
+              id: 'phrase_please',
+              itemId: 'phrase_please',
+              isCorrect: false,
+            ),
+            RoomSpeechBubbleOption(
+              id: 'phrase_thank_you',
+              itemId: 'phrase_thank_you',
+              isCorrect: true,
+            ),
+          ],
         );
       case FamilyHouseStep.q7SayAdios:
         if (roomId != FamilyHouseBeats.frontRoomId) return null;

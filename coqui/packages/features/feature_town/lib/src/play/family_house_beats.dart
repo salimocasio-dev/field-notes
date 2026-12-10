@@ -1,3 +1,4 @@
+import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/play/room_views.dart';
 
@@ -11,6 +12,9 @@ abstract final class FamilyHouseBeats {
   static const String guestAbuelaId = 'abuela';
   static const String guestPapaId = 'papa';
   static const String guestHermanaId = 'hermana';
+
+  static const String shutterPropId = 'porch_shutters';
+  static const String abuelaWindowRevealBeatKey = 'q01_1_6_u1';
 
   static const String frontRoomId = 'family_house_front';
   static const String livingRoomId = 'family_house_living';
@@ -476,5 +480,391 @@ abstract final class FamilyHouseBeats {
           );
         }(),
     ];
+  }
+
+  /// Active prompt line & speaker for restoring captions on reload or Mami tap,
+  /// returning `null` for silent unhelped need checks or non-owning rooms.
+  static ({String lineKey, String speakerId})? promptLineForStep(
+    FamilyHouseState s,
+    String roomId,
+  ) {
+    switch (s.step) {
+      case FamilyHouseStep.q0SayMami:
+        return roomId == frontRoomId
+            ? (lineKey: 'q00_0_2_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q0SayHola:
+        return roomId == frontRoomId
+            ? (lineKey: 'q00_0_4_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q1TapDoor:
+        return roomId == frontRoomId
+            ? (lineKey: 'q01_1_1_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q1TapWindow:
+        return roomId == frontRoomId
+            ? (lineKey: 'q01_1_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q1SayHolaAbuela:
+        return roomId == frontRoomId
+            ? (lineKey: 'q01_1_5_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q1TapWindowAgain:
+        return roomId == frontRoomId
+            ? (lineKey: 'q01_1_7_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q2SayBien:
+        return roomId == frontRoomId
+            ? (lineKey: 'q02_2_1_u2', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q2OpenDoor:
+        return roomId == frontRoomId
+            ? (lineKey: 'q02_2_3_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q3PickWater1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q03_3_2_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q3GiveAbuela1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q03_3_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q3SayDeNada1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q03_3_5_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q3PickWater2:
+      case FamilyHouseStep.q3GiveAbuela2:
+        return roomId == frontRoomId
+            ? (lineKey: 'q03_3_7_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q3SayDeNada2:
+        return roomId == frontRoomId
+            ? (lineKey: 'q03_3_8_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q4CheckBien:
+        return roomId == frontRoomId
+            ? (lineKey: 'q04_4_1_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q4PickJuice:
+      case FamilyHouseStep.q4GiveAbuela:
+        return roomId == frontRoomId
+            ? (lineKey: 'q04_4_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q4SayDeNada:
+        return roomId == frontRoomId
+            ? (lineKey: 'q04_4_5_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q4PickWaterMama:
+      case FamilyHouseStep.q4GiveMamaWater:
+        return roomId == frontRoomId
+            ? (lineKey: 'q04_4_6_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q4PickJuiceMama:
+      case FamilyHouseStep.q4GiveMamaJuice:
+        return roomId == frontRoomId
+            ? (lineKey: 'q04_4_7_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q5PickWater1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q05_5_1_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q5WaterBig:
+        return roomId == frontRoomId
+            ? (lineKey: 'q05_5_2_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q5TapSmall:
+        return roomId == frontRoomId
+            ? (lineKey: 'q05_5_4_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q5PickWater2:
+      case FamilyHouseStep.q5WaterSmall:
+        return roomId == frontRoomId
+            ? (lineKey: 'q05_5_6_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q6NeedThirstWater:
+        return (roomId == frontRoomId && s.helpShown)
+            ? (
+                lineKey: 'q06_6_1_if_nothing_for_5_s',
+                speakerId: companionMamaId,
+              )
+            : null;
+      case FamilyHouseStep.q6SayPorFavor1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q06_6_2_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q6TakeJuice1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q06_6_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q6SayGracias1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q06_6_4_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q6SayPorFavor2:
+        return roomId == frontRoomId
+            ? (lineKey: 'q06_6_6_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q6TakeJuice2:
+        return roomId == frontRoomId
+            ? (lineKey: 'q06_6_6_u2', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q6SayGracias2:
+        return roomId == frontRoomId
+            ? (lineKey: 'q06_6_6_u3', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q7PickGlass:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_2_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q7PutGlass:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q7CheckVentana:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_5_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q7CloseWindow1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_6_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q7OpenWindow1:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_7_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q7CloseWindow2:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_8_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q7OpenWindow2:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_8_u2', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q7SayAdios:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_9_u2', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q7CloseWindowFinal:
+        return roomId == frontRoomId
+            ? (lineKey: 'q07_7_11_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q8TapHouse:
+        return roomId == frontRoomId
+            ? (lineKey: 'q08_8_1_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q8CheckPuertaToca:
+        return roomId == frontRoomId
+            ? (lineKey: 'q08_8_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q8CheckHolaPapi:
+        return roomId == frontRoomId
+            ? (lineKey: 'q08_8_3_u2', speakerId: guestPapaId)
+            : null;
+      case FamilyHouseStep.q8CheckAbre:
+        return roomId == frontRoomId
+            ? (lineKey: 'q08_8_5_u1', speakerId: guestPapaId)
+            : null;
+      case FamilyHouseStep.q8EnterLiving:
+        return roomId == frontRoomId
+            ? (lineKey: 'q08_8_6_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q9EnterKitchen:
+        return roomId == livingRoomId
+            ? (lineKey: 'q09_9_1_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q9CheckAbuela:
+        return roomId == kitchenRoomId
+            ? (lineKey: 'q09_9_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q9SaySi:
+        return roomId == kitchenRoomId
+            ? (lineKey: 'q09_9_4_u2', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q9CheckPorFavor:
+        if (roomId != kitchenRoomId) return null;
+        return s.helpShown
+            ? (lineKey: 'q09_9_6_if_silent_5_s_u2', speakerId: companionMamaId)
+            : (lineKey: 'q09_9_5_u1', speakerId: guestAbuelaId);
+      case FamilyHouseStep.q9CheckToma:
+        return roomId == kitchenRoomId
+            ? (lineKey: 'q09_9_7_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q9CheckGracias:
+        if (roomId != kitchenRoomId) return null;
+        return s.helpShown
+            ? (lineKey: 'q09_9_8_if_silent_5_s_u2', speakerId: companionMamaId)
+            : (lineKey: 'q09_9_7_u1', speakerId: guestAbuelaId);
+      case FamilyHouseStep.q9EatGuineo:
+        return roomId == kitchenRoomId
+            ? (lineKey: 'q09_9_8_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q9SayNo:
+        return roomId == kitchenRoomId
+            ? (lineKey: 'q09_9_10_u2', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q10PickGuineo:
+        return roomId == kitchenRoomId
+            ? (lineKey: 'q10_10_1_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q10GivePapaGuineo:
+        return (lineKey: 'q10_10_2_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q10CheckDeNada:
+        return roomId == livingRoomId
+            ? (
+                lineKey: s.helpShown ? 'q10_10_4_if_silent_5_s' : 'q10_10_4_u1',
+                speakerId: s.helpShown ? companionMamaId : guestPapaId,
+              )
+            : null;
+      case FamilyHouseStep.q10GoFrontJuice:
+        if (roomId == frontRoomId && s.heldItemId != 'item_juice') {
+          return s.helpShown
+              ? (
+                  lineKey: 'q10_10_7_if_nothing_for_5_s_at_the_table',
+                  speakerId: companionMamaId,
+                )
+              : null;
+        }
+        return (lineKey: 'q10_10_6_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q10GivePapaJuice:
+        return roomId == livingRoomId
+            ? (lineKey: 'q10_10_5_u1', speakerId: guestPapaId)
+            : (lineKey: 'q10_10_2_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q10SayDeNadaFinal:
+        return roomId == livingRoomId
+            ? (
+                lineKey: s.helpShown ? 'q10_10_4_if_silent_5_s' : 'q10_10_8_u1',
+                speakerId: s.helpShown ? companionMamaId : guestPapaId,
+              )
+            : null;
+      case FamilyHouseStep.q11NeedMessy:
+        return (roomId == livingRoomId && s.helpShown)
+            ? (lineKey: 'q11_11_1_if_nothing_for_5_s', speakerId: guestPapaId)
+            : null;
+      case FamilyHouseStep.q11SitKidChair:
+        return roomId == livingRoomId
+            ? (lineKey: 'q11_11_2_u1', speakerId: guestPapaId)
+            : null;
+      case FamilyHouseStep.q11MamaChair:
+        return roomId == livingRoomId
+            ? (lineKey: 'q11_11_4_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q11KidSofa:
+        return roomId == livingRoomId
+            ? (lineKey: 'q11_11_5_u1', speakerId: guestPapaId)
+            : null;
+      case FamilyHouseStep.q12GoFrontWater:
+        if (roomId == frontRoomId && s.heldItemId != 'item_water') {
+          return s.helpShown
+              ? (
+                  lineKey: 'q12_12_1_if_nothing_for_5_s_at_the_table',
+                  speakerId: companionMamaId,
+                )
+              : null;
+        }
+        return (lineKey: 'q12_12_1_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q12GoPatio:
+        return (lineKey: 'q12_12_2_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q12SayHolaSofia:
+        return roomId == patioRoomId
+            ? (lineKey: 'q12_12_3_u1', speakerId: guestHermanaId)
+            : null;
+      case FamilyHouseStep.q12CheckSi:
+        return roomId == patioRoomId
+            ? (lineKey: 'q12_12_4_u1', speakerId: guestHermanaId)
+            : null;
+      case FamilyHouseStep.q12WaterFlowers:
+        return roomId == patioRoomId
+            ? (lineKey: 'q12_12_4_u2', speakerId: guestHermanaId)
+            : null;
+      case FamilyHouseStep.q12CheckNo:
+        return roomId == patioRoomId
+            ? (lineKey: 'q12_12_6_u1', speakerId: guestHermanaId)
+            : null;
+      case FamilyHouseStep.q12CheckBall1:
+        return roomId == patioRoomId
+            ? (
+                lineKey: s.q12SwapSmallFirst ? 'q12_12_8_u1' : 'q12_12_7_u1',
+                speakerId: guestHermanaId,
+              )
+            : null;
+      case FamilyHouseStep.q12CheckBall2:
+        return roomId == patioRoomId
+            ? (
+                lineKey: s.q12SwapSmallFirst ? 'q12_12_7_u1' : 'q12_12_8_u1',
+                speakerId: guestHermanaId,
+              )
+            : null;
+      case FamilyHouseStep.q12CheckAdios:
+        return roomId == patioRoomId
+            ? (lineKey: 'q12_12_9_u1', speakerId: guestHermanaId)
+            : null;
+      case FamilyHouseStep.q13GoBath:
+        return (lineKey: 'q13_13_2_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q13WashHands:
+        return roomId == bathroomRoomId
+            ? (lineKey: 'q13_13_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q13NeedHungry:
+        return s.helpShown
+            ? (
+                lineKey: 'q13_13_4_if_8_s_with_no_step_toward_a_door_on_the_way_or_a_wrong_room',
+                speakerId: companionMamaId,
+              )
+            : null;
+      case FamilyHouseStep.q14GoFront:
+        return (lineKey: 'q14_14_1_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q14NeedTired:
+        return (roomId == frontRoomId && s.helpShown)
+            ? (
+                lineKey: 'q14_14_2_if_nothing_for_5_s',
+                speakerId: companionMamaId,
+              )
+            : null;
+      case FamilyHouseStep.q14CheckCierra:
+        return roomId == frontRoomId
+            ? (lineKey: 'q14_14_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q14CheckCasa:
+        return roomId == frontRoomId
+            ? (lineKey: 'q14_14_4_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q14NeedThirstJuice:
+        return (roomId == frontRoomId && s.helpShown)
+            ? (
+                lineKey: 'q14_14_5_if_nothing_for_5_s_or_brings_water',
+                speakerId: companionMamaId,
+              )
+            : null;
+      case FamilyHouseStep.q14CheckSilla:
+        return roomId == frontRoomId
+            ? (lineKey: 'q14_14_6_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q14CheckVaso:
+      case FamilyHouseStep.q14PutGlassTable:
+        return roomId == frontRoomId
+            ? (lineKey: 'q14_14_7_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q14CheckSeSienta:
+        return roomId == frontRoomId
+            ? (lineKey: 'q14_14_8_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q15NeedMessySelf:
+        return (s.helpShown || s.doorWasHelped)
+            ? (
+                lineKey:
+                    'q15_15_1_if_8_s_with_no_step_toward_a_door_on_the_way',
+                speakerId: companionMamaId,
+              )
+            : null;
+      case FamilyHouseStep.q15GoBedroom:
+        return (lineKey: 'q15_15_2_u1', speakerId: companionMamaId);
+      case FamilyHouseStep.q15SleepBed:
+        return roomId == bedroomRoomId
+            ? (lineKey: 'q15_15_3_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q15Done:
+        return null;
+    }
   }
 }

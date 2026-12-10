@@ -357,7 +357,7 @@ abstract final class FamilyHouseQuestsHouse {
               itemId: 'item_juice',
               propId: 'porch_juice_glass_full',
               liquidId: 'juice',
-              canDrink: true,
+              canDrink: false,
             );
             c.checked('item_juice', passed: true);
             c.checked('verb_want_1sg', passed: true);
@@ -571,6 +571,7 @@ abstract final class FamilyHouseQuestsHouse {
   static void onCheckTimeout(RoomCtx c, FamilyHouseState s, String roomId) {
     switch (s.step) {
       case FamilyHouseStep.q8CheckPuertaToca:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         c.checked('item_door', passed: false);
         c.checked('verb_knock', passed: false);
         s.helpShown = true;
@@ -581,6 +582,7 @@ abstract final class FamilyHouseQuestsHouse {
           asks: true,
         );
       case FamilyHouseStep.q8CheckHolaPapi:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         c.checked('phrase_hello', passed: false);
         s.helpShown = true;
         s.bubblesForced = true;
@@ -591,14 +593,21 @@ abstract final class FamilyHouseQuestsHouse {
           asks: true,
         );
       case FamilyHouseStep.q8CheckAbre:
+        if (roomId != FamilyHouseBeats.frontRoomId) return;
         c.checked('verb_open', passed: false);
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(c, 'q08_8_5_u1', _papa, asks: true);
       case FamilyHouseStep.q9CheckAbuela:
+        if (roomId != FamilyHouseBeats.kitchenRoomId) return;
         c.checked('item_grandmother', passed: false);
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(c, 'q09_9_3_u1', _mama, asks: true);
+      case FamilyHouseStep.q9SaySi:
+        if (roomId != FamilyHouseBeats.kitchenRoomId) return;
+        s.bubblesForced = true;
+        FamilyHouseQuestHelpers.say(c, 'q09_9_4_u2', _mama, asks: true);
       case FamilyHouseStep.q9CheckPorFavor:
+        if (roomId != FamilyHouseBeats.kitchenRoomId) return;
         c.checked('phrase_please', passed: false);
         s.helpShown = true;
         s.bubblesForced = true;
@@ -615,6 +624,7 @@ abstract final class FamilyHouseQuestsHouse {
           asks: true,
         );
       case FamilyHouseStep.q9CheckToma:
+        if (roomId != FamilyHouseBeats.kitchenRoomId) return;
         c.checked('verb_drink_take', passed: false);
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(
@@ -624,6 +634,7 @@ abstract final class FamilyHouseQuestsHouse {
           asks: true,
         );
       case FamilyHouseStep.q9CheckGracias:
+        if (roomId != FamilyHouseBeats.kitchenRoomId) return;
         c.checked('phrase_thank_you', passed: false);
         s.helpShown = true;
         s.bubblesForced = true;
@@ -639,7 +650,12 @@ abstract final class FamilyHouseQuestsHouse {
           _mama,
           asks: true,
         );
+      case FamilyHouseStep.q9SayNo:
+        if (roomId != FamilyHouseBeats.kitchenRoomId) return;
+        s.bubblesForced = true;
+        FamilyHouseQuestHelpers.say(c, 'q09_9_10_u2', _mama, asks: true);
       case FamilyHouseStep.q10CheckDeNada:
+        if (roomId != FamilyHouseBeats.livingRoomId) return;
         c.checked('phrase_youre_welcome', passed: false);
         s.helpShown = true;
         s.bubblesForced = true;
@@ -650,6 +666,7 @@ abstract final class FamilyHouseQuestsHouse {
           asks: true,
         );
       case FamilyHouseStep.q10SayDeNadaFinal:
+        if (roomId != FamilyHouseBeats.livingRoomId) return;
         if (c.wordPhase('phrase_youre_welcome') == WordPhase.check) {
           c.checked('phrase_youre_welcome', passed: false);
         }
@@ -674,6 +691,7 @@ abstract final class FamilyHouseQuestsHouse {
           );
         }
       case FamilyHouseStep.q11NeedMessy:
+        if (roomId != FamilyHouseBeats.livingRoomId) return;
         s.helpShown = true;
         FamilyHouseQuestHelpers.say(
           c,

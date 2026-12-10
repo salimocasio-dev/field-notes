@@ -64,15 +64,16 @@ abstract final class TownNeedIcons {
         b.px(12, 6, TownRoomArt.woodDark);
         b.ell(9, 12, 2.2, 2.2, [TownRoomArt.woodDark, TownRoomArt.rose]);
       case RoomNeedIcon.messy:
-        // Wavy dust squiggles + floating dust specks.
-        for (var x = 3; x <= 14; x++) {
-          final dy = ((x - 3) % 4 < 2) ? 0 : 1;
-          b.px(x, 6 + dy, TownRoomArt.woodLight);
-          b.px(x, 11 + dy, TownRoomArt.ceramicShade);
-        }
-        b.rect(4, 3, 2, 2, TownRoomArt.creamShade);
-        b.rect(12, 3, 2, 2, TownRoomArt.creamShade);
-        b.rect(8, 14, 2, 2, TownRoomArt.creamShade);
+        // Tipped cup spilling blue droplets + 2 clean dust/sparkle pips.
+        b.rect(4, 5, 5, 3, TownRoomArt.ceramicShade);
+        b.rect(5, 6, 4, 2, TownRoomArt.cream);
+        b.rect(7, 7, 3, 4, TownRoomArt.ceramicShade);
+        b.rect(7, 8, 2, 2, TownRoomArt.cream);
+        b.rect(9, 12, 5, 2, TownRoomArt.waterBlue);
+        b.rect(10, 12, 3, 1, TownRoomArt.waterLight);
+        b.rect(12, 9, 2, 2, TownRoomArt.waterLight);
+        b.rect(13, 4, 2, 2, TownRoomArt.creamShade);
+        b.rect(4, 12, 2, 2, TownRoomArt.creamShade);
     }
     final sprite = b.outline(TownRoomArt.outline).done();
     _iconCache[icon] = sprite;
@@ -113,7 +114,7 @@ abstract final class TownNeedIcons {
       math.max(2.0, (engine.W - badge.w - 2).toDouble()),
     );
     final by = TownRoomArt.clampDouble(
-      targetRect.y - badge.h - 3.0 + bob,
+      targetRect.y - badge.h - 14.0 + bob,
       2.0,
       math.max(2.0, (engine.H - badge.h - 2).toDouble()),
     );

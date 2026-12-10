@@ -112,6 +112,10 @@ abstract final class TownRoomKeys {
   static const Key bedtimeDimOverlayKey = ValueKey<String>(
     'town_room_bedtime_dim_overlay',
   );
+
+  static const Key housePlanLockedFeedbackKey = ValueKey<String>(
+    'town_room_house_plan_locked_feedback',
+  );
 }
 
 /// Shared building-label helper preserved for [TownMapScreen] and stage semantics.
@@ -165,6 +169,7 @@ class TownSubtitleBar extends StatelessWidget {
     this.scriptSpeechPrompt,
     this.onPickScriptBubble,
     this.reduceMotion = false,
+    this.compactViewport = false,
     this.onMicPressed,
     this.onToggleQuietMode,
     this.onOpenCloset,
@@ -215,6 +220,7 @@ class TownSubtitleBar extends StatelessWidget {
   final RoomSpeechPromptView? scriptSpeechPrompt;
   final ValueChanged<String>? onPickScriptBubble;
   final bool reduceMotion;
+  final bool compactViewport;
   final VoidCallback? onMicPressed;
   final VoidCallback? onToggleQuietMode;
   final VoidCallback? onOpenCloset;
@@ -460,15 +466,36 @@ class TownSubtitleBar extends StatelessWidget {
       textDirection: dir,
       locale: locale,
       a11yWords: pack.language.a11yWords,
+      compactLabel: compactViewport,
+      labelGap: compactViewport ? 6 : 10,
       onPressed: onMicPressed,
     );
+    if (compactViewport) {
+      micWidget = Align(
+        alignment: AlignmentDirectional.center,
+        widthFactor: 0.75,
+        heightFactor: 0.75,
+        child: Transform.scale(scale: 0.75, child: micWidget),
+      );
+    }
     if (!reduceMotion &&
         scriptSpeechPrompt != null &&
         (scriptSpeechPrompt!.pulseMicLarger ||
             scriptSpeechPrompt!.isMicRevealTutorial)) {
+      final pulseScale = compactViewport
+          ? (scriptSpeechPrompt!.pulseMicLarger ? 1.05 : 1.02)
+          : (scriptSpeechPrompt!.pulseMicLarger ? 1.12 : 1.04);
       micWidget = AnimatedScale(
-        scale: scriptSpeechPrompt!.pulseMicLarger ? 1.12 : 1.04,
+        scale: pulseScale,
         duration: NocheMotion.move,
+        child: micWidget,
+      );
+    }
+    if (showMic) {
+      micWidget = Padding(
+        padding: EdgeInsetsDirectional.symmetric(
+          vertical: compactViewport ? 2 : 6,
+        ),
         child: micWidget,
       );
     }
@@ -567,7 +594,27 @@ class TownSubtitleBar extends StatelessWidget {
             ),
           ),
         ?aboveCaption,
-        if (caption != null)
+        if (showMic ||
+            showScriptBubbles ||
+            showQuietBubbles ||
+            showQuietToggle ||
+            aboveCaption != null)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: compactViewport ? 86.0 : 88.0,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.bottomStart,
+              child: caption != null
+                  ? _FadeIn(
+                      key: ValueKey<bool>(showCard),
+                      duration: captionFadeDuration,
+                      child: caption,
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          )
+        else if (caption != null)
           _FadeIn(
             key: ValueKey<bool>(showCard),
             duration: captionFadeDuration,
@@ -911,4 +958,67 @@ Widget _fitPill({
     );
   }
   return FittedBox(fit: BoxFit.scaleDown, alignment: alignment, child: bounded);
+}
+
+/// Calm fullscreen overlay shown while the kid sleeps through the night.
+class TownRoomSleepOverlay extends StatelessWidget {
+  const TownRoomSleepOverlay({super.key, required this.townDay});
+
+  final int townDay;
+
+  @override
+  Widget build(BuildContext context) {
+    return PositionedDirectional(
+      start: 0,
+      end: 0,
+      top: 0,
+      bottom: 0,
+      child: Semantics(
+        liveRegion: true,
+        label: TownWording.sleepTransitionSemantic(townDay),
+        child: ColoredBox(
+          key: TownRoomKeys.sleepTransitionKey,
+          color: NocheColors.scrim,
+          child: Center(
+            child: Container(
+              margin: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              decoration: BoxDecoration(
+                color: NocheColors.panel,
+                borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+                border: Border.all(color: NocheColors.line, width: 1),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const NocheIcon(
+                    TownIcons.tired,
+                    size: 24,
+                    color: NocheColors.next,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    TownWording.dayLabel(townDay),
+                    textAlign: TextAlign.center,
+                    style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    TownWording.sleepingMessage,
+                    textAlign: TextAlign.center,
+                    style: NocheType.bodySmall.copyWith(
+                      color: NocheColors.label,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

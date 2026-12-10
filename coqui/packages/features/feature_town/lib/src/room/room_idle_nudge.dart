@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -13,10 +14,11 @@ import 'package:feature_town/src/town_room_visuals.dart';
 /// The calm nudge after the learner has been idle: a scripted room's calm
 /// escalating cue, or the A1 companion beckoning to the next thing.
 final class RoomIdleNudge {
-  RoomIdleNudge(this.host, this.session);
+  RoomIdleNudge(this.host, this.session, {this.onClearWordMeaning});
 
   final RoomScreenHost host;
   final RoomSession session;
+  final VoidCallback? onClearWordMeaning;
 
   Timer? _timer;
   bool _waitingForSettle = false;
@@ -53,7 +55,7 @@ final class RoomIdleNudge {
   /// Arms the scripted idle countdown once audio and companion walk settle.
   void onActivitySettled() {
     if (!_waitingForSettle || host.roomHost == null || !host.mounted) return;
-    if (host.audio.current != null || host.isCompanionWalking || _isMicActive) {
+    if (host.audio.isBusy || host.isCompanionWalking || _isMicActive) {
       return;
     }
     _waitingForSettle = false;
@@ -71,9 +73,7 @@ final class RoomIdleNudge {
     cancel();
     if (host.roomHost != null) {
       if (!host.mounted) return;
-      if (host.audio.current != null ||
-          host.isCompanionWalking ||
-          _isMicActive) {
+      if (host.audio.isBusy || host.isCompanionWalking || _isMicActive) {
         _waitingForSettle = true;
         return;
       }
@@ -116,7 +116,7 @@ final class RoomIdleNudge {
       _waitingForSettle = true;
       return;
     }
-    if (host.audio.current != null || host.isCompanionWalking) {
+    if (host.audio.isBusy || host.isCompanionWalking) {
       _waitingForSettle = true;
       _pendingCheckTimeoutOnSettle = true;
       return;
@@ -130,7 +130,7 @@ final class RoomIdleNudge {
 
   void _handleScriptedStage1() {
     if (!host.mounted || host.roomHost == null) return;
-    if (host.audio.current != null || host.isCompanionWalking || _isMicActive) {
+    if (host.audio.isBusy || host.isCompanionWalking || _isMicActive) {
       _waitingForSettle = true;
       return;
     }
@@ -145,7 +145,7 @@ final class RoomIdleNudge {
     final roomHost = host.roomHost;
     final bundle = _bundle;
     if (!host.mounted || roomHost == null || bundle == null) return;
-    if (host.audio.current != null || host.isCompanionWalking) {
+    if (host.audio.isBusy || host.isCompanionWalking) {
       _waitingForSettle = true;
       return;
     }
@@ -174,6 +174,12 @@ final class RoomIdleNudge {
   }
 
   void _speakScriptedBeckon(TownRoomVisualBundle bundle) {
+    final script = host.roomHost?.script;
+    if (script == null ||
+        script.suppressIdleBeckonSpeech ||
+        script.speechPrompt != null) {
+      return;
+    }
     final pack = host.services.townPack;
     final companionId = host.activeCompanionId;
     final companion = (pack != null && companionId != null)
@@ -184,9 +190,7 @@ final class RoomIdleNudge {
       pack: pack,
       progress: host.services.progress,
     );
-    TownDialogueRule? rule;
     final questBeckon = <({TownDialogueRule rule, int score, bool hasClip})>[];
-    final directCome = <({TownDialogueRule rule, int score, bool hasClip})>[];
     for (final r in pack.dialogueRules) {
       if (r.dueWordSlot != null || r.template.contains('{')) continue;
       final c = r.criteria;
@@ -203,34 +207,15 @@ final class RoomIdleNudge {
           (c['beat'] == 'idle_beckon' || c['quest'] == 'idle_beckon') &&
           (c['room'] == null || c['room'] == bundle.layout.id)) {
         questBeckon.add((rule: r, score: 20, hasClip: true));
-      } else if (c['event'] == 'come_here' || c['event'] == 'idle_nudge') {
-        directCome.add((rule: r, score: 10, hasClip: true));
       }
     }
-    if (questBeckon.isNotEmpty) {
-      rule = RoomLines.pickScored(
-        questBeckon,
-        poolKey: 'scripted_idle_beckon:${bundle.layout.id}:${companion.id}',
-        lineDeck: _prompts.lineDeck,
-        activeStageOrder: stageOrder,
-      );
-    }
-    rule ??= TownA1Teacher.selectBeckonOrMoveRule(
-      pack: pack,
-      speaker: companion,
-      room: bundle.layout,
-      unrecordedClipIds: _prompts.unrecordedClipIds,
+    if (questBeckon.isEmpty) return;
+    final rule = RoomLines.pickScored(
+      questBeckon,
+      poolKey: 'scripted_idle_beckon:${bundle.layout.id}:${companion.id}',
       lineDeck: _prompts.lineDeck,
       activeStageOrder: stageOrder,
     );
-    if (rule == null && directCome.isNotEmpty) {
-      rule = RoomLines.pickScored(
-        directCome,
-        poolKey: 'scripted_come_here:${bundle.layout.id}:${companion.id}',
-        lineDeck: _prompts.lineDeck,
-        activeStageOrder: stageOrder,
-      );
-    }
     if (rule == null) return;
     final text = rule.template.trim();
     final clipId = rule.clipId;
@@ -349,10 +334,14 @@ final class RoomIdleNudge {
       introducesComeVerb: _prompts.comeCueIntroduced,
     );
     if (text.isNotEmpty) {
+      if (session.companionPokeText != text) {
+        onClearWordMeaning?.call();
+      }
       session.companionWarmActive = true;
       session.companionPokeText = text;
       session.lastDialogueSpeakerId = companion.id;
     } else {
+      onClearWordMeaning?.call();
       session.companionWarmActive = false;
       session.companionPokeText = null;
     }

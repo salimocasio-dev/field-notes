@@ -59,7 +59,10 @@ class RoomNpcRoutine {
     final step = RoomWalkStep.stepToward(bundle, from, t, speed);
     x = step.pos.x;
     y = step.pos.y;
-    if (step.arrived) {
+    final negligibleMove =
+        (step.pos.x - from.x).abs() < 1e-4 &&
+        (step.pos.y - from.y).abs() < 1e-4;
+    if (step.arrived || negligibleMove) {
       target = null;
       worldYaw = null;
       direction = RoomWalkStep.directionTowardItemOrFront(

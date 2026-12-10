@@ -248,7 +248,7 @@ final class RoomScriptBridge {
     final roomHost = session.roomHost;
     final bundle = _bundle;
     if (roomHost == null || bundle == null) return;
-    idleNudge.reset();
+    idleNudge.cancel();
     final caption = titles?.call();
     final serialBefore = caption?.lineSerial ?? 0;
     final changed = act(roomHost);
@@ -257,6 +257,7 @@ final class RoomScriptBridge {
     if (!identical(session.roomHost, roomHost)) return;
     softOutlines?.call().syncWithScript(roomHost.script);
     syncCompanionToRoomPlay(bundle);
+    idleNudge.reset();
     void apply() {
       if (changed && sparkle) {
         if (sparkleAt != null) session.lastReactedTouchAreaId = sparkleAt;

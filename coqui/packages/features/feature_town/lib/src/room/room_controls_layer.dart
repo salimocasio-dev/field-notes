@@ -114,6 +114,7 @@ class RoomSubtitleStatus {
     required this.closetActionOuterKey,
     this.scriptSpeechPrompt,
     this.reduceMotion = false,
+    this.compactViewport = false,
   });
 
   final CefrLevel learnerLevel;
@@ -127,6 +128,7 @@ class RoomSubtitleStatus {
   final Key closetActionOuterKey;
   final RoomSpeechPromptView? scriptSpeechPrompt;
   final bool reduceMotion;
+  final bool compactViewport;
 }
 
 /// What the bottom of the screen can be asked to do.
@@ -253,6 +255,7 @@ class RoomSubtitleLayer extends StatelessWidget {
         scriptSpeechPrompt: status.scriptSpeechPrompt,
         onPickScriptBubble: actions.onPickScriptBubble,
         reduceMotion: status.reduceMotion,
+        compactViewport: status.compactViewport,
         onTapWord: actions.onTapWord,
         onWalkAway: actions.onWalkAway,
         onListeningPick: actions.onListeningPick,

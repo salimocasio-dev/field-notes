@@ -136,8 +136,18 @@ final class RoomVisitSync {
       snapshot = null;
       return;
     }
+    final persistedQuiet = TownSaveStore.readQuietMode(
+      host.services.storage(TownSaveStore.storageSpace),
+    );
+    if (persistedQuiet != null) {
+      session.quietMode = persistedQuiet;
+      if (engine.state.quietMode != persistedQuiet) {
+        engine.dispatch(SetQuietMode(persistedQuiet));
+      }
+    } else {
+      session.quietMode = engine.state.quietMode;
+    }
     snapshot = engine.state;
-    session.quietMode = engine.state.quietMode;
     _snapshotSub = engine.changes.listen(_handleSnapshot);
   }
 

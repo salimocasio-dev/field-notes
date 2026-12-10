@@ -13,10 +13,22 @@ import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
-import 'package:feature_town/src/town_room_visuals.dart' show TownDrawnFigure;
+import 'package:feature_town/src/town_room_visuals.dart'
+    show TownDrawnFigure, TownRoomVisualBundle;
 
 /// Rigged pointing-arm sprite composition and script pose resolution for NPCs.
 abstract final class TownNpcPoses {
+  /// Placeholder sprite for animal NPCs when world sprites are not loaded yet.
+  static Sprite buildAnimalPlaceholderSprite() {
+    final b = Buf(16, 16);
+    b.ell(8, 10, 5.5, 4, [TownRoomArt.mint, TownRoomArt.tealLight]);
+    b.ell(6, 6, 2, 2, [TownRoomArt.cream]);
+    b.ell(10, 6, 2, 2, [TownRoomArt.cream]);
+    b.px(6, 6, TownRoomArt.outline);
+    b.px(10, 6, TownRoomArt.outline);
+    return b.outline(TownRoomArt.outline).done();
+  }
+
   /// Converts a script pose string into a [TownNpcPose].
   static TownNpcPose poseFromScript(String? raw) => switch (raw) {
     'pointing' => TownNpcPose.pointing,
@@ -65,18 +77,25 @@ abstract final class TownNpcPoses {
   static String angleCacheKey(double? angleRad) =>
       angleRad == null ? 'na' : '${((angleRad / (math.pi / 8)).round() % 16)}';
 
-  /// Looks up a 3D hit target for [key] (resolving highlight target aliases).
+  /// Looks up a 3D hit target for [key] (resolving highlight target aliases
+  /// and preferring exact `id` matches before touch-area/item/doorway matches).
   static Town3dHitTarget? find3dHitTarget(
     Town3dRoomScene scene3d,
     Town3dCornerBake bake,
-    String key,
-  ) {
+    String key, {
+    Map<String, String> propStates = const {},
+  }) {
     final mapped = scene3d.highlightTargetAliases[key] ?? key;
-    for (final t in bake.hitTargets) {
+    final targets = propStates.isEmpty
+        ? bake.hitTargets
+        : scene3d.resolveHitTargets(bake, propStates: propStates);
+    for (final t in targets) {
+      if (t.id == mapped || t.id == key) return t;
+    }
+    for (final t in targets) {
       if (t.touchAreaId == mapped ||
           t.itemId == mapped ||
-          t.doorwayId == mapped ||
-          t.id == mapped) {
+          t.doorwayId == mapped) {
         return t;
       }
     }
@@ -96,11 +115,16 @@ abstract final class TownNpcPoses {
     if (key == 'player' && playerRect != null) return playerRect;
     final mapped = scene3d.highlightTargetAliases[key] ?? key;
     if (propStates.isNotEmpty) {
-      for (final t in scene3d.resolveHitTargets(bake, propStates: propStates)) {
+      final resolved = scene3d.resolveHitTargets(bake, propStates: propStates);
+      for (final t in resolved) {
+        if (t.id == mapped || t.id == key) {
+          return t.screenRect(bake.engine.W, bake.engine.H);
+        }
+      }
+      for (final t in resolved) {
         if (t.touchAreaId == mapped ||
             t.itemId == mapped ||
-            t.doorwayId == mapped ||
-            t.id == mapped) {
+            t.doorwayId == mapped) {
           return t.screenRect(bake.engine.W, bake.engine.H);
         }
       }
@@ -116,6 +140,201 @@ abstract final class TownNpcPoses {
         bake.doorwayRects[mapped] ??
         npcHitRects[mapped] ??
         npcHitRects[key];
+  }
+
+  /// Whether [hit] resolves to [targetId] directly, via alias, or via [targets].
+  static bool hitMatchesTargetId(
+    TownRoomVisualBundle bundle,
+    Town3dHitTarget hit,
+    String targetId,
+    Map<String, RoomTarget>? targets,
+  ) {
+    final mapped = bundle.scene3d?.highlightTargetAliases[targetId] ?? targetId;
+    bool matches(String? value) => value == targetId || value == mapped;
+    if (matches(hit.id) ||
+        matches(hit.touchAreaId) ||
+        matches(hit.itemId) ||
+        matches(hit.doorwayId)) {
+      return true;
+    }
+    final tid = hit.touchAreaId;
+    if (tid != null && targets != null) {
+      final rt = targets[tid];
+      if (rt != null && matches(rt.id)) return true;
+    }
+    return false;
+  }
+
+  /// Returns the priority glowing 3D hit target at picture point `([px], [py])`
+  /// when [priorityHighlightTargetId] is a non-NPC prop, seat, or doorway.
+  static Town3dHitTarget? hitPriority3dTarget(
+    TownRoomVisualBundle bundle,
+    double px,
+    double py, {
+    required String? priorityHighlightTargetId,
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+    required Map<String, TownPicRect> npcHitRects,
+    required Set<String> excludedTouchAreaIds,
+    required Map<String, String> propStates,
+    required Map<String, RoomTarget>? targets,
+  }) {
+    if (priorityHighlightTargetId == null ||
+        npcHitRects.containsKey(priorityHighlightTargetId)) {
+      return null;
+    }
+    final hit = bundle.hitTest3d(
+      px,
+      py,
+      corner: corner,
+      block: block,
+      excludedTouchAreaIds: excludedTouchAreaIds,
+      includeDoorways: true,
+      propStates: propStates,
+    );
+    if (hit != null &&
+        hitMatchesTargetId(bundle, hit, priorityHighlightTargetId, targets)) {
+      return hit;
+    }
+    final scene3d = bundle.scene3d;
+    if (scene3d == null) return null;
+    final bake = scene3d.bakeFor(block, corner);
+    final pad = 4.0 * (bake.engine.S / 46.0);
+    final resolved = propStates.isEmpty
+        ? bake.hitTargets
+        : scene3d.resolveHitTargets(bake, propStates: propStates);
+    for (final t in resolved) {
+      if (t.touchAreaId != null &&
+          excludedTouchAreaIds.contains(t.touchAreaId)) {
+        continue;
+      }
+      if (!hitMatchesTargetId(bundle, t, priorityHighlightTargetId, targets)) {
+        continue;
+      }
+      if (t.box.frontDepthAt(px, py) != null) return t;
+      if (t.isSmall) {
+        final r = t.screenRect(bake.engine.W, bake.engine.H);
+        if (px >= r.x - pad &&
+            px <= r.x + r.w + pad &&
+            py >= r.y - pad &&
+            py <= r.y + r.h + pad) {
+          return t;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Chooses a walkable spot beside [anchor] avoiding NPC overlaps and tight pockets.
+  static TownPoint pickStandSpotBesideNpc({
+    required TownRoomVisualBundle bundle,
+    required TownPoint anchor,
+    required TownPoint player,
+    required List<TownPoint> avoidAnchors,
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+  }) {
+    final scene3d = bundle.scene3d;
+    final avoidProj = [
+      for (final p in avoidAnchors)
+        bundle.projectFloorPoint(p.x, p.y, corner: corner, block: block),
+    ];
+    const offsets = <(double, double)>[
+      (0, 32),
+      (-36, 16),
+      (36, 16),
+      (-38, 0),
+      (38, 0),
+      (0, 44),
+      (-48, 20),
+      (48, 20),
+      (-48, 0),
+      (48, 0),
+      (-36, -18),
+      (36, -18),
+      (0, -32),
+    ];
+    TownPoint? bestFgBoth;
+    var bestFgBothDistSq = double.infinity;
+    TownPoint? bestFgFloorOnly;
+    var bestFgFloorDistSq = double.infinity;
+    TownPoint? bestRearBoth;
+    var bestRearBothDistSq = double.infinity;
+    TownPoint? bestRearFloorOnly;
+    var bestRearFloorDistSq = double.infinity;
+    TownPoint? bestDisplaced;
+    var bestDisplacedDistSq = double.infinity;
+
+    for (final (ox, oy) in offsets) {
+      final rawX = anchor.x + ox;
+      final rawY = anchor.y + oy;
+      final cand = bundle.runtime.clampToWalkable(rawX, rawY);
+      if (scene3d != null && scene3d.isDisfavoredApproachPoint(cand)) {
+        continue;
+      }
+      var floorClear = true;
+      for (final p in avoidAnchors) {
+        final dx = cand.x - p.x;
+        final dy = cand.y - p.y;
+        if (dx * dx + dy * dy < 28.0 * 28.0 ||
+            (dy.abs() < 18.0 && dx.abs() < 34.0)) {
+          floorClear = false;
+          break;
+        }
+      }
+      if (!floorClear) continue;
+
+      final pdx = cand.x - player.x;
+      final pdy = cand.y - player.y;
+      final distSq = pdx * pdx + pdy * pdy;
+      final clampDx = cand.x - rawX;
+      final clampDy = cand.y - rawY;
+      if (clampDx * clampDx + clampDy * clampDy > 36.0) {
+        if (distSq < bestDisplacedDistSq) {
+          bestDisplacedDistSq = distSq;
+          bestDisplaced = cand;
+        }
+        continue;
+      }
+
+      final candProj = bundle.projectFloorPoint(
+        cand.x,
+        cand.y,
+        corner: corner,
+        block: block,
+      );
+      final screenClear = avoidProj.every(
+        (ap) =>
+            (candProj.x - ap.x).abs() >= 96.0 ||
+            (candProj.y - ap.y).abs() >= 110.0,
+      );
+      if (oy >= 0) {
+        if (screenClear && distSq < bestFgBothDistSq) {
+          bestFgBothDistSq = distSq;
+          bestFgBoth = cand;
+        }
+        if (distSq < bestFgFloorDistSq) {
+          bestFgFloorDistSq = distSq;
+          bestFgFloorOnly = cand;
+        }
+      } else {
+        if (screenClear && distSq < bestRearBothDistSq) {
+          bestRearBothDistSq = distSq;
+          bestRearBoth = cand;
+        }
+        if (distSq < bestRearFloorDistSq) {
+          bestRearFloorDistSq = distSq;
+          bestRearFloorOnly = cand;
+        }
+      }
+    }
+
+    return bestFgBoth ??
+        bestFgFloorOnly ??
+        bestRearBoth ??
+        bestRearFloorOnly ??
+        bestDisplaced ??
+        anchor;
   }
 
   static Uint32List _rampForId(String id, List<CharacterSwatchOption> group) {
@@ -187,6 +406,7 @@ abstract final class TownNpcPoses {
       TownCharacterSwatches.skinTones,
     );
 
+    final pxSize = math.max(1, (h / 64.0).round());
     final scale = h / 64.0;
     final bodyW = (maxX - minX + 1).toDouble();
     final bodyH = (maxY - minY + 1).toDouble();
@@ -197,79 +417,74 @@ abstract final class TownNpcPoses {
     final dy = math.sin(angle);
     final pointRight = dx >= 0;
     final centerX = (minX + maxX) * 0.5;
-    final sx = pointRight
-        ? math.min(maxX.toDouble(), centerX + bodyW * 0.28)
-        : math.max(minX.toDouble(), centerX - bodyW * 0.28);
-    final sy = minY + bodyH * (kneeling ? 0.42 : 0.36);
+    final sx = centerX + (pointRight ? 1 : -1) * bodyW * 0.18;
+    final sy = minY + bodyH * (kneeling ? 0.44 : 0.38);
 
-    final armLen = (bodyH * 0.36).clamp(8.0 * scale, 18.0 * scale);
-    final armR = math.max(1.25, 1.45 * scale);
-    final outlineR = math.max(0.85, 0.95 * scale);
-    final fingerLen = (2.8 * scale).clamp(2.0, 6.0);
-    final steps = math.max(24, (armLen * 3).ceil());
+    final armLen = (bodyH * 0.24).clamp(6.0 * scale, 12.5 * scale);
+    final gw = (w + pxSize - 1) ~/ pxSize;
+    final gh = (h + pxSize - 1) ~/ pxSize;
+    final armGrid = Uint32List(gw * gh);
+    final sxG = sx / pxSize;
+    final syG = sy / pxSize;
+    final armLenG = math.max(3.0, armLen / pxSize);
+    final fingerLenG = (2.0 * scale / pxSize).clamp(1.0, 3.0);
+    final nx = -dy;
+    final ny = dx;
 
-    void paintDisc(double cx, double cy, double r, int color) {
-      final x0 = (cx - r).floor().clamp(0, w - 1);
-      final x1 = (cx + r).ceil().clamp(0, w - 1);
-      final y0 = (cy - r).floor().clamp(0, h - 1);
-      final y1 = (cy + r).ceil().clamp(0, h - 1);
-      final r2 = r * r;
-      for (var y = y0; y <= y1; y++) {
-        final oy = y - cy;
+    void setTexel(int gx, int gy, int color) {
+      if (gx < 0 || gx >= gw || gy < 0 || gy >= gh) return;
+      armGrid[gy * gw + gx] = color;
+    }
+
+    final armSteps = math.max(16, (armLenG * 4).ceil());
+    for (var i = 0; i <= armSteps; i++) {
+      final t = i / armSteps;
+      final cx = sxG + dx * t * armLenG;
+      final cy = syG + dy * t * armLenG;
+      final lightColor = t <= 0.45 ? sleeveRamp[3] : skinRamp[3];
+      final shadeColor = t <= 0.45 ? sleeveRamp[2] : skinRamp[2];
+      // Slender 2-texel cross-section perpendicular to arm ray.
+      setTexel((cx - nx * 0.45).round(), (cy - ny * 0.45).round(), lightColor);
+      setTexel((cx + nx * 0.45).round(), (cy + ny * 0.45).round(), shadeColor);
+    }
+    final fingerSteps = math.max(4, (fingerLenG * 4).ceil());
+    for (var i = 0; i <= fingerSteps; i++) {
+      final d = armLenG + (i / fingerSteps) * fingerLenG;
+      setTexel((sxG + dx * d).round(), (syG + dy * d).round(), skinRamp[3]);
+    }
+
+    void paintTexel(int gx, int gy, int color) {
+      final x0 = gx * pxSize;
+      final y0 = gy * pxSize;
+      final x1 = math.min(w, x0 + pxSize);
+      final y1 = math.min(h, y0 + pxSize);
+      for (var y = y0; y < y1; y++) {
         final row = y * w;
-        for (var x = x0; x <= x1; x++) {
-          final ox = x - cx;
-          if (ox * ox + oy * oy <= r2) {
-            baseCopy[row + x] = color;
-          }
+        for (var x = x0; x < x1; x++) {
+          baseCopy[row + x] = color;
         }
       }
     }
 
-    // Pass 1: dark outline along sleeve, forearm, hand, and extended finger.
-    for (var i = 0; i <= steps; i++) {
-      final t = i / steps;
-      final r = (t > 0.48 && t <= 0.85) ? armR * 0.88 : armR;
-      paintDisc(
-        sx + dx * t * armLen,
-        sy + dy * t * armLen,
-        r + outlineR,
-        TownRoomArt.outline,
-      );
-    }
-    final fingerSteps = math.max(6, (fingerLen * 3).ceil());
-    final fingerR = math.max(0.75, armR * 0.48);
-    for (var i = 0; i <= fingerSteps; i++) {
-      final d = armLen + (i / fingerSteps) * fingerLen;
-      paintDisc(
-        sx + dx * d,
-        sy + dy * d,
-        fingerR + outlineR,
-        TownRoomArt.outline,
-      );
-    }
-
-    // Pass 2: shaded sleeve (48%), forearm (37%), hand (15%), and index finger.
-    for (var i = 0; i <= steps; i++) {
-      final t = i / steps;
-      final cx = sx + dx * t * armLen;
-      final cy = sy + dy * t * armLen;
-      if (t <= 0.48) {
-        paintDisc(cx, cy, armR, sleeveRamp[2]);
-        paintDisc(cx, cy - armR * 0.28, armR * 0.68, sleeveRamp[3]);
-      } else if (t <= 0.85) {
-        final fr = armR * 0.88;
-        paintDisc(cx, cy, fr, skinRamp[2]);
-        paintDisc(cx, cy - fr * 0.25, fr * 0.65, skinRamp[3]);
-      } else {
-        final hr = armR * 1.02;
-        paintDisc(cx, cy, hr, skinRamp[2]);
-        paintDisc(cx, cy - hr * 0.25, hr * 0.65, skinRamp[3]);
+    // Orthogonal 1-texel pixel-art outline around the arm fill.
+    for (var gy = 0; gy < gh; gy++) {
+      for (var gx = 0; gx < gw; gx++) {
+        if (armGrid[gy * gw + gx] != 0) continue;
+        final touchesArm =
+            (gx > 0 && armGrid[gy * gw + gx - 1] != 0) ||
+            (gx + 1 < gw && armGrid[gy * gw + gx + 1] != 0) ||
+            (gy > 0 && armGrid[(gy - 1) * gw + gx] != 0) ||
+            (gy + 1 < gh && armGrid[(gy + 1) * gw + gx] != 0);
+        if (touchesArm) {
+          paintTexel(gx, gy, TownRoomArt.outline);
+        }
       }
     }
-    for (var i = 0; i <= fingerSteps; i++) {
-      final d = armLen + (i / fingerSteps) * fingerLen;
-      paintDisc(sx + dx * d, sy + dy * d, fingerR, skinRamp[3]);
+    for (var gy = 0; gy < gh; gy++) {
+      for (var gx = 0; gx < gw; gx++) {
+        final c = armGrid[gy * gw + gx];
+        if (c != 0) paintTexel(gx, gy, c);
+      }
     }
 
     if (warmReaction) {
@@ -306,6 +521,7 @@ abstract final class TownNpcPoses {
     required TownPicRect? playerRect3d,
     required Map<String, TownPicRect> npcHitRects,
     required TownPicRect? Function(String key) rect2d,
+    Map<String, String> propStates = const {},
   }) {
     final npcPose = resolveNpcPose(
       isCompanion: isCompanion,
@@ -336,7 +552,12 @@ abstract final class TownNpcPoses {
       );
       final npcW = bake3d.floorSpace.toWorld(initialSpot.x, initialSpot.y);
       final pointTarget3d = pointTargetKey != null
-          ? find3dHitTarget(scene3d, bake3d, pointTargetKey)
+          ? find3dHitTarget(
+              scene3d,
+              bake3d,
+              pointTargetKey,
+              propStates: propStates,
+            )
           : null;
       final targetRect3d = pointTargetKey != null
           ? rect3d(
@@ -345,6 +566,7 @@ abstract final class TownNpcPoses {
               pointTargetKey,
               npcHitRects: npcHitRects,
               playerRect: playerRect3d,
+              propStates: propStates,
             )
           : null;
       final double npcWorldYaw;
@@ -383,7 +605,7 @@ abstract final class TownNpcPoses {
       final pointAngle = isPointing
           ? resolvePointAngleRad(
               fromX: npcProj.x,
-              fromY: npcProj.y - 44.0,
+              fromY: npcProj.y - (TownRoomFx.isKidBody(bodyId) ? 62.0 : 104.0),
               targetRect: targetRect3d,
             )
           : null;
@@ -546,6 +768,8 @@ abstract final class TownNpcPoses {
     required CreatorSpritePack? angledSpritePack,
     required Map<String, TownPicRect> npcHitRects,
     Map<String, TownDrawnFigure>? npcDrawnOut,
+    Map<String, String> propStates = const {},
+    bool forceWindowGuest = false,
   }) {
     final w = scene3d.windowOpening;
     final script = roomScript;
@@ -554,7 +778,8 @@ abstract final class TownNpcPoses {
     if (winRect == null) return null;
 
     final shutters = w.shuttersFixtureId != null
-        ? script.propStates[w.shuttersFixtureId!]
+        ? (propStates[w.shuttersFixtureId!] ??
+              script.propStates[w.shuttersFixtureId!])
         : null;
     final shuttersOpen = shutters != null
         ? shutters == 'open'
@@ -571,6 +796,15 @@ abstract final class TownNpcPoses {
           break;
         }
       }
+    }
+    if ((guest == null || !guest.visible || guest.location != 'at_window') &&
+        forceWindowGuest &&
+        w.guestNpcId != null) {
+      guest = NpcStageView(
+        npcId: w.guestNpcId!,
+        visible: true,
+        location: 'at_window',
+      );
     }
     if (guest == null || !guest.visible || guest.location != 'at_window') {
       return null;

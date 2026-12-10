@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 final class RoomBeat {
   const RoomBeat({
     this.speakerId,
+    this.lineKey,
     this.text,
     this.clipId,
     this.fallbackClipId,
@@ -16,6 +17,7 @@ final class RoomBeat {
   });
 
   final String? speakerId;
+  final String? lineKey;
 
   /// The caption line.
   final String? text;
@@ -61,6 +63,7 @@ final class RoomAudioChannel extends ChangeNotifier {
     this.phoneVoice,
     this.onBeatStart,
     this.onSequenceEnd,
+    this.onBecameIdle,
     this.gap = const Duration(milliseconds: 250), // non-motion
   });
 
@@ -72,6 +75,10 @@ final class RoomAudioChannel extends ChangeNotifier {
   final void Function(RoomBeat beat, String? clipId, bool usingFallback)?
   onBeatStart;
   final VoidCallback? onSequenceEnd;
+
+  /// Called whenever the channel transitions to idle (normal end, guard drop,
+  /// or [cancel]).
+  final VoidCallback? onBecameIdle;
   final Duration gap;
 
   int _generation = 0;
@@ -87,6 +94,9 @@ final class RoomAudioChannel extends ChangeNotifier {
   bool _disposed = false;
 
   RoomBeat? get current => _current;
+
+  /// Whether a `say` call is preloading, stopping, or actively speaking a beat.
+  bool get isBusy => _sayActive || _current != null;
 
   /// The clip actually playing for [current] (primary or fallback), or null
   /// for a silent beat.
@@ -151,14 +161,21 @@ final class RoomAudioChannel extends ChangeNotifier {
           if (!gloss.done.isCompleted) gloss.done.complete();
         }
       }
-      if (!_stale(gen)) onSequenceEnd?.call();
+      if (!_stale(gen)) {
+        _sayActive = false;
+        onSequenceEnd?.call();
+      }
     } finally {
       if (_generation == gen) {
         _sayActive = false;
+        _clearCurrent();
         final leftover = _queuedGloss;
         _queuedGloss = null;
         if (leftover != null && !leftover.done.isCompleted) {
           leftover.done.complete();
+        }
+        if (!_disposed && !isBusy) {
+          onBecameIdle?.call();
         }
       }
     }
@@ -349,6 +366,9 @@ final class RoomAudioChannel extends ChangeNotifier {
     if (_disposed) return;
     _interrupt();
     _clearCurrent();
+    if (!_disposed && !isBusy) {
+      onBecameIdle?.call();
+    }
   }
 
   @override

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show VoidCallback;
 
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -12,10 +13,11 @@ import 'package:feature_town/src/room/room_session.dart';
 /// by itself after [TownMotion.captionHold]. The chip then stays for
 /// [TownMotion.captionChipDisplay]. The times are the same with reduced motion.
 final class RoomTitleCaption {
-  RoomTitleCaption(this.host, this.session);
+  RoomTitleCaption(this.host, this.session, {this.onFold});
 
   final RoomScreenHost host;
   final RoomSession session;
+  final VoidCallback? onFold;
 
   String? roomTitleText;
   bool roomTitleVisible = false;
@@ -125,6 +127,7 @@ final class RoomTitleCaption {
   void _fold() {
     if (!host.mounted || !captionVisible) return;
     _foldTimer?.cancel();
+    onFold?.call();
     host.update(() => captionVisible = false);
     _chipTimer?.cancel();
     _chipTimer = Timer(TownMotion.captionChipDisplay, () {

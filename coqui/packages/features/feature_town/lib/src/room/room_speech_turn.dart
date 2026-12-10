@@ -6,6 +6,8 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
 
 /// The speaking turn: Quiet mode, the listen lifecycle, grading a spoken reply
@@ -18,6 +20,7 @@ final class RoomSpeechTurn {
     this.onActInRoom,
     this.onSuspendIdle,
     this.onResumeIdle,
+    this.onClearWordMeaning,
   });
 
   final RoomScreenHost host;
@@ -27,9 +30,10 @@ final class RoomSpeechTurn {
   final void Function(bool Function(RoomScriptHost host) act, {bool sparkle})?
   onActInRoom;
 
-  /// Suspends and resumes idle/check-timeout timers around microphone turns.
+  /// Suspends, resumes idle timers, or dismisses an open word gloss.
   final VoidCallback? onSuspendIdle;
   final VoidCallback? onResumeIdle;
+  final VoidCallback? onClearWordMeaning;
 
   /// The teacher's answer to a spoken reply to a local A1 prompt.
   final void Function({
@@ -61,6 +65,12 @@ final class RoomSpeechTurn {
         session.micState == NocheMicState.listening ||
         session.micState == NocheMicState.thinking;
     if (next) cancel();
+    unawaited(
+      TownSaveStore.persistQuietMode(
+        host.services.storage(TownSaveStore.storageSpace),
+        next,
+      ),
+    );
     host.services.townEngine?.dispatch(SetQuietMode(next));
     host.update(() {
       session.quietMode = next;
@@ -119,6 +129,22 @@ final class RoomSpeechTurn {
   bool _isStale(int gen) =>
       !host.mounted || gen != session.speechGeneration || session.quietMode;
 
+  void _notifyScriptSpeechUnavailable() {
+    if (onActInRoom != null) {
+      onActInRoom!((h) {
+        h.notifySpeechUnavailable();
+        return false;
+      }, sparkle: false);
+    } else {
+      session.roomHost?.notifySpeechUnavailable();
+    }
+    if (!host.mounted) return;
+    host.update(() {
+      session.micState = NocheMicState.notYet;
+      session.speechFeedbackText = null;
+    });
+  }
+
   Future<void> _runMicTurn(
     TownEngine engine,
     TownPack pack,
@@ -128,7 +154,12 @@ final class RoomSpeechTurn {
     final available = await host.services.speech.available();
     if (_isStale(startGen)) return;
     if (!available) {
+      if (startPromptId != null) {
+        _notifyScriptSpeechUnavailable();
+        return;
+      }
       host.showCaption(scheduleFadeNow: true);
+      onClearWordMeaning?.call();
       host.update(() {
         session.micState = NocheMicState.notYet;
         session.speechFeedbackText = TownWording.micUnavailable;
@@ -172,11 +203,23 @@ final class RoomSpeechTurn {
         host.update(() => session.micState = NocheMicState.ready);
         return;
       }
+      final trimmedError = result.error?.trim().toLowerCase() ?? '';
+      final isHardwareOrServiceError =
+          trimmedError.isNotEmpty &&
+          trimmedError != 'no-speech' &&
+          trimmedError != 'no_speech';
       var accepted = false;
-      bool act(RoomScriptHost h) => accepted = h.submitSpeechReply(
-        transcript: result.topGuess ?? '',
-        recognized: _isUsableResult(result),
-      );
+      bool act(RoomScriptHost h) {
+        if (isHardwareOrServiceError) {
+          h.notifySpeechUnavailable();
+          return false;
+        }
+        return accepted = h.submitSpeechReply(
+          transcript: result.topGuess ?? '',
+          recognized: TownWordLookup.isUsableSpeechResult(result),
+        );
+      }
+
       if (onActInRoom != null) {
         onActInRoom!(act, sparkle: false);
       } else {
@@ -188,7 +231,7 @@ final class RoomSpeechTurn {
         session.micState = accepted
             ? (stillHasPrompt ? NocheMicState.ready : NocheMicState.right)
             : NocheMicState.notYet;
-        session.speechFeedbackText = accepted ? null : _notYetText(pack);
+        session.speechFeedbackText = null;
         if (accepted) {
           session.sparkleTicks = host.services.reduceMotion ? 0 : 12;
         }
@@ -218,6 +261,7 @@ final class RoomSpeechTurn {
     final event = engine.dispatch(SubmitSpeech(result));
     if (!host.mounted) return;
     if (event is TownSpeechOutcomeEvent) {
+      onClearWordMeaning?.call();
       host.sayClip(event.clipId);
       host.update(() {
         switch (event.kind) {
@@ -250,12 +294,6 @@ final class RoomSpeechTurn {
   static String? _notYetText(TownPack pack) =>
       pack.signs['prompt_unrecognized'] ?? pack.language.micWords['notYet'];
 
-  static bool _isUsableResult(SpeechResult r) =>
-      (r.error == null || r.error!.trim().isEmpty) &&
-      (r.confidence == null ||
-          (r.confidence!.isFinite && r.confidence! >= 0.5)) &&
-      (r.topGuess?.trim().isNotEmpty ?? false);
-
   /// Grades [result] against [targetId]: the target, another item that can be
   /// said in this room, a miss, or nothing usable heard.
   static RoomSpeechOutcome evaluateLocalA1Speech({
@@ -265,64 +303,23 @@ final class RoomSpeechTurn {
     required Iterable<TownTouchArea> touchAreas,
     required Set<String> lockedTouchAreaIds,
     required Iterable<String> homeItemIds,
-  }) {
-    if (!_isUsableResult(result)) {
-      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
-    }
-    final spokenNorm = pack.language.normalize(result.topGuess!).trim();
-    if (spokenNorm.isEmpty) {
-      return (kind: TownSpeechOutcomeKind.unrecognized, matchedItemId: null);
-    }
+  }) => TownWordLookup.evaluateLocalA1Speech(
+    pack: pack,
+    result: result,
+    targetId: targetId,
+    touchAreas: touchAreas,
+    lockedTouchAreaIds: lockedTouchAreaIds,
+    homeItemIds: homeItemIds,
+  );
 
-    final targetItem = pack.items[targetId];
-    if (targetItem != null &&
-        matchesSpokenItem(pack.language, spokenNorm, targetItem)) {
-      return (kind: TownSpeechOutcomeKind.accepted, matchedItemId: targetId);
-    }
-
-    final roomItems = <String>{
-      for (final ta in touchAreas)
-        if (!lockedTouchAreaIds.contains(ta.id) && ta.itemId != null)
-          ta.itemId!,
-      ...homeItemIds,
-    }..remove(targetId);
-    for (final id in roomItems.toList()..sort()) {
-      final item = pack.items[id];
-      if (item != null && matchesSpokenItem(pack.language, spokenNorm, item)) {
-        return (kind: TownSpeechOutcomeKind.wrongValidItem, matchedItemId: id);
-      }
-    }
-
-    return (kind: TownSpeechOutcomeKind.missed, matchedItemId: null);
-  }
-
-  /// Whether [spokenNorm] is the item's lemma, one of its forms (gender and
-  /// article are not words for it) or a synonym.
+  /// Whether [spokenNorm] is the item's lemma, form, or synonym.
   static bool matchesSpokenItem(
     Language language,
     String spokenNorm,
     TownItem item,
-  ) {
-    if (language.normalize(item.lemma).trim() == spokenNorm) return true;
-    for (final entry in item.forms.entries) {
-      if (entry.key == 'gender' || entry.key == 'article') continue;
-      if (language.normalize(entry.value).trim() == spokenNorm) return true;
-    }
-    for (final syn in item.synonyms) {
-      if (language.normalize(syn).trim() == spokenNorm) return true;
-    }
-    return false;
-  }
+  ) => TownWordLookup.matchesSpokenItem(language, spokenNorm, item);
 
-  // Engine contract (coqui_world TownWorldEngine._handleSubmitQuietBubble):
-  // SubmitQuietBubble is intentionally a two-tap arm-then-confirm command.
-  // Tap 1 (onPreview) dispatches SubmitQuietBubble(choice.id) to arm
-  // `_armedQuietBubbleOptionId` WITHOUT clearing `_activePrompt` (returning
-  // TownQuietReplyEvent for audio preview; tapping a different bubble
-  // re-arms without submitting). Tap 2 (onConfirm) dispatches
-  // SubmitQuietBubble(choice.id) with the same optionId to confirm and call
-  // `_clearPromptState(emitSnapshot: true)` (zero mastery credit; never calls
-  // ProgressStore.answer). Verified by town_room_test.dart two-tap test.
+  /// Arms a two-tap quiet bubble option and plays its preview audio.
   void previewQuietOption(TownQuietReplyChoice choice) {
     if (host.snapshot?.learnerLevel == CefrLevel.a1) return;
     host.recordPlayActivity();

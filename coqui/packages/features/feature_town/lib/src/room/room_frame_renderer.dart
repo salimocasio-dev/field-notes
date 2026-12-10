@@ -255,7 +255,14 @@ final class RoomFrameRenderer {
       worldFlags: worldFlags,
     );
     activeSoftOutlineTargetIds = cachedState.softOutlineTargetIds;
-    final activePropStates = cachedState.propStates;
+    final playingLineKey = host.audio.current?.lineKey;
+    final propOverrides =
+        roomScript?.propStateOverridesForBeat(playingLineKey) ?? const {};
+    final activePropStates = propOverrides.isEmpty
+        ? cachedState.propStates
+        : {...cachedState.propStates, ...propOverrides};
+    final forceWindowGuest =
+        roomScript?.forceWindowGuestForBeat(playingLineKey) ?? false;
     npcDrawn.clear();
     playerHitRect = null;
     npcHitRects = bundle.renderFrame(
@@ -318,6 +325,7 @@ final class RoomFrameRenderer {
       tappedTargetHighlightId: session.tappedTargetHighlightId,
       softOutlineTargetIds: activeSoftOutlineTargetIds,
       propStates: activePropStates,
+      forceWindowGuest: forceWindowGuest,
     );
 
     if (notifyPaint) {

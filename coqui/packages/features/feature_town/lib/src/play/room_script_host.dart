@@ -129,6 +129,8 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   );
   bool pickQuietBubble(String optionId) =>
       _run(() => script.onQuietBubblePick(this, optionId));
+  void notifySpeechUnavailable() =>
+      _run(() => script.onSpeechUnavailable(this));
 
   /// The idle routine is cosmetic, so it never writes to storage.
   void idle() => _run(() => script.onIdle(this), persist: false);

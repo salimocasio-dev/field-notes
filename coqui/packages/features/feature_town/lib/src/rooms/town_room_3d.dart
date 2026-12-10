@@ -207,6 +207,9 @@ abstract class Town3dRoomScene {
   /// Optional 1-step-inside arrival spot in canonical floor coordinates for [doorwayId].
   TownPoint? doorwayArrivalPoint(String doorwayId) => null;
 
+  /// Whether [layoutPoint] lies in a tight furniture pocket companions avoid.
+  bool isDisfavoredApproachPoint(TownPoint layoutPoint) => false;
+
   /// Resolves effective hit targets for [bake], applying dynamic [propStates] when supported.
   List<Town3dHitTarget> resolveHitTargets(
     Town3dCornerBake bake, {

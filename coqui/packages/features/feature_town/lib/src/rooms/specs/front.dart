@@ -36,6 +36,7 @@ final Map<String, TownPoint> familyHouseFrontSafeSpots = Map.unmodifiable({
   'mama_rail_spot': _toLayout(-2.12, -1.60),
   'mama_flowers_spot': _toLayout(-1.55, 0.90),
   'mama_window_chat_spot': _toLayout(-1.75, -1.62),
+  'mama_serving_spot': _toLayout(0.65, 0.58),
   'chair_mama_spot': _toLayout(0.46, -0.91),
   'chair_kid_spot': _toLayout(1.36, -2.04),
 });
@@ -48,16 +49,25 @@ List<Town3dHitTarget> _resolveFrontTargets(
   final v3Drinks = isFrontV3DrinksActive(propStates);
   final showUmbrella = isFrontChairUmbrellaVisible(propStates);
   final showChairGlass = isFrontChairEmptyGlassVisible(propStates);
-  if (!v3Drinks && !showUmbrella && !showChairGlass) return staticTargets;
+  final shutterState = propStates['porch_shutters'];
+  final shuttersClosed =
+      shutterState == 'closed' || shutterState == 'wrong_reset';
+  if (!v3Drinks && !showUmbrella && !showChairGlass && !shuttersClosed) {
+    return staticTargets;
+  }
   final smallThreshold = 22.0 * (bake.engine.S / 46.0);
-  const standChair = (x: 0.46, y: -0.91);
+  const standChair = (x: 0.42, y: -0.40);
   final standPoint = familyHouseFrontFloorSpace.toLayout(
     standChair.x,
     standChair.y,
   );
   return [
     for (final t in staticTargets)
-      if (!(v3Drinks && t.touchAreaId == 'ta_fh_front_drinking_glass')) t,
+      if (!(v3Drinks && t.touchAreaId == 'ta_fh_front_drinking_glass') &&
+          !(shuttersClosed &&
+              (t.id == 'ta_fh_front_window_shutter_left' ||
+                  t.id == 'ta_fh_front_window_shutter_right')))
+        t,
     if (showUmbrella)
       Town3dHitTarget(
         id: 'ta_fh_front_umbrella',
@@ -277,9 +287,9 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
     hitBox: Town3dWorldBox(
       minX: -2.42,
       minY: -2.64,
-      minZ: 0.0,
+      minZ: 1.05,
       maxX: -1.24,
-      maxY: -2.38,
+      maxY: -2.54,
       maxZ: 2.20,
     ),
     standWorld: (x: -1.82, y: -1.65),
@@ -542,4 +552,5 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
   customGeometry: drawFrontPorchGeometry,
   customPreActors: drawFrontPorchPreActors,
   customDynamicTargets: _resolveFrontTargets,
+  avoidCompanionPocket: (wx, wy) => wx >= 0.85 && wy <= -1.25,
 );

@@ -8,6 +8,7 @@ import 'package:feature_town/src/play/family_house_stage.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/house_floor_plan_graph.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 
@@ -73,7 +74,8 @@ class FamilyHouseScript extends RoomScript {
           id: _s.heldPropId ?? _s.heldItemId!,
           itemId: _s.heldItemId!,
           liquidId: _s.heldLiquidId,
-          canDrink: _s.heldCanDrink,
+          canDrink:
+              _s.heldCanDrink && _s.step == FamilyHouseStep.q6NeedThirstWater,
         );
 
   @override
@@ -144,78 +146,137 @@ class FamilyHouseScript extends RoomScript {
     }
   }
 
+  ({String lineKey, String speakerId})? _activePromptLine() {
+    final isSilentUnhelpedNeed =
+        !_s.helpShown &&
+        (_s.step == FamilyHouseStep.q6NeedThirstWater ||
+            _s.step == FamilyHouseStep.q11NeedMessy ||
+            _s.step == FamilyHouseStep.q14NeedTired ||
+            _s.step == FamilyHouseStep.q14NeedThirstJuice ||
+            (_s.step == FamilyHouseStep.q15NeedMessySelf && !_s.doorWasHelped));
+    if (isSilentUnhelpedNeed) return null;
+    final storedKey = _s.lastPromptLineKey;
+    final stepFallback = FamilyHouseBeats.promptLineForStep(_s, roomId);
+    if (storedKey != null && storedKey.isNotEmpty && stepFallback != null) {
+      return (
+        lineKey: storedKey,
+        speakerId: _s.lastPromptSpeakerId ?? stepFallback.speakerId,
+      );
+    }
+    return stepFallback;
+  }
+
   @override
   void onEnter(RoomCtx c) {
-    _phaseLookup = c.wordPhase;
-    if (c.houseSave.scriptState.isNotEmpty) {
-      _s.restoreFrom(c.houseSave.scriptState);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _phaseLookup = tracked.wordPhase;
+    if (tracked.houseSave.scriptState.isNotEmpty) {
+      _s.restoreFrom(tracked.houseSave.scriptState);
+    }
+    final prevRoom = _s.lastEnteredRoomId;
+    final isReloadRestore =
+        tracked.houseSave.scriptState.isNotEmpty &&
+        (prevRoom == null || prevRoom == roomId);
+    if (prevRoom != null && prevRoom != roomId) {
+      _s.lastPromptLineKey = null;
+      _s.lastPromptSpeakerId = null;
     }
     if (_s.quest == 14 && _s.q14ChairHelped) {
-      c.cancelCheckForQuest('item_chair');
-      c.cancelCheckForQuest('verb_sit_down');
+      tracked.cancelCheckForQuest('item_chair');
+      tracked.cancelCheckForQuest('verb_sit_down');
     }
     if (_s.quest == 12) {
-      if (_s.q12SiMissed) c.cancelCheckForQuest('adv_no');
+      if (_s.q12SiMissed) tracked.cancelCheckForQuest('adv_no');
       if (_s.q12FirstBallMissed) {
-        c.cancelCheckForQuest(_s.q12SwapSmallFirst ? 'adj_big' : 'adj_small');
+        tracked.cancelCheckForQuest(
+          _s.q12SwapSmallFirst ? 'adj_big' : 'adj_small',
+        );
       }
     }
-    FamilyHouseQuestsHouseEnd.prepareRoomEntry(c, _s, roomId);
+    FamilyHouseQuestsHouseEnd.prepareRoomEntry(tracked, _s, roomId);
     if (roomId == FamilyHouseBeats.frontRoomId && _s.quest == 0) {
-      FamilyHouseQuestsFront.onEnterFront(c, _s);
+      FamilyHouseQuestsFront.onEnterFront(tracked, _s);
     } else if (_s.quest >= 12) {
-      FamilyHouseQuestsHouseEnd.onEnterRoom(c, _s, roomId);
+      FamilyHouseQuestsHouseEnd.onEnterRoom(tracked, _s, roomId);
     } else if (_s.quest >= 8) {
-      FamilyHouseQuestsHouse.onEnterRoom(c, _s, roomId);
+      FamilyHouseQuestsHouse.onEnterRoom(tracked, _s, roomId);
     }
-    _syncSave(c);
+    if (isReloadRestore && !tracked.saidAny) {
+      final prompt = _activePromptLine();
+      if (prompt != null) {
+        tracked.say(
+          prompt.lineKey,
+          speakerId: prompt.speakerId,
+          asksForAction: true,
+        );
+      }
+    }
+    _syncSave(tracked);
   }
 
   @override
   bool onTapProp(RoomCtx c, String propId) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     if (_s.quest <= 7) {
-      return FamilyHouseQuestsFront.onTapProp(c, _s, propId);
+      return FamilyHouseQuestsFront.onTapProp(tracked, _s, propId);
     }
     if (_s.quest <= 11) {
-      return FamilyHouseQuestsHouse.onTapProp(c, _s, roomId, propId);
+      return FamilyHouseQuestsHouse.onTapProp(tracked, _s, roomId, propId);
     }
-    return FamilyHouseQuestsHouseEnd.onTapProp(c, _s, roomId, propId);
+    return FamilyHouseQuestsHouseEnd.onTapProp(tracked, _s, roomId, propId);
   }
 
   @override
   bool onTapChair(RoomCtx c, String chairId) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     if (_s.quest <= 7) return false;
     if (_s.quest <= 11) {
-      return FamilyHouseQuestsHouse.onTapChair(c, _s, roomId, chairId);
+      return FamilyHouseQuestsHouse.onTapChair(tracked, _s, roomId, chairId);
     }
-    return FamilyHouseQuestsHouseEnd.onTapChair(c, _s, roomId, chairId);
+    return FamilyHouseQuestsHouseEnd.onTapChair(tracked, _s, roomId, chairId);
   }
 
   @override
   bool onTapNpc(RoomCtx c, String npcId) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
+    final bool handled;
     if (_s.quest <= 7) {
-      return FamilyHouseQuestsFront.onTapNpc(c, _s, npcId);
+      handled = FamilyHouseQuestsFront.onTapNpc(tracked, _s, npcId);
+    } else if (_s.quest <= 11) {
+      handled = FamilyHouseQuestsHouse.onTapNpc(tracked, _s, npcId);
+    } else {
+      handled = FamilyHouseQuestsHouseEnd.onTapNpc(tracked, _s, npcId);
     }
-    if (_s.quest <= 11) {
-      return FamilyHouseQuestsHouse.onTapNpc(c, _s, npcId);
+    if (!handled &&
+        !tracked.saidAny &&
+        npcId == FamilyHouseBeats.companionMamaId) {
+      final prompt = _activePromptLine();
+      if (prompt != null) {
+        tracked.say(
+          prompt.lineKey,
+          speakerId: prompt.speakerId,
+          asksForAction: true,
+        );
+      }
     }
-    return FamilyHouseQuestsHouseEnd.onTapNpc(c, _s, npcId);
+    return handled;
   }
 
   @override
   bool onTapDoor(RoomCtx c, String doorwayId) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     if (_s.quest <= 7) {
       if (roomId != FamilyHouseBeats.frontRoomId) return false;
-      return FamilyHouseQuestsFront.onTapDoor(c, _s, doorwayId);
+      return FamilyHouseQuestsFront.onTapDoor(tracked, _s, doorwayId);
     }
     if (_s.quest <= 11) {
-      return FamilyHouseQuestsHouse.onTapDoor(c, _s, roomId, doorwayId);
+      return FamilyHouseQuestsHouse.onTapDoor(tracked, _s, roomId, doorwayId);
     }
-    return FamilyHouseQuestsHouseEnd.onTapDoor(c, _s, roomId, doorwayId);
+    return FamilyHouseQuestsHouseEnd.onTapDoor(tracked, _s, roomId, doorwayId);
   }
 
   @override
@@ -223,27 +284,29 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   bool onDrinkHeld(RoomCtx c) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     if (_s.quest <= 7) {
-      return FamilyHouseQuestsFront.onDrinkOrTapSelf(c, _s);
+      return FamilyHouseQuestsFront.onDrinkOrTapSelf(tracked, _s);
     }
     if (_s.quest <= 11) {
-      return FamilyHouseQuestsHouse.onDrinkOrTapSelf(c, _s);
+      return FamilyHouseQuestsHouse.onDrinkOrTapSelf(tracked, _s);
     }
-    return FamilyHouseQuestsHouseEnd.onDrinkOrTapSelf(c, _s);
+    return FamilyHouseQuestsHouseEnd.onDrinkOrTapSelf(tracked, _s);
   }
 
   @override
   bool onPutDownHeld(RoomCtx c) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     if (_s.step == FamilyHouseStep.q7PutGlass &&
         _s.heldItemId == 'item_drinking_glass') {
-      return FamilyHouseQuestsFront.onTapProp(c, _s, 'porch_side_table');
+      return FamilyHouseQuestsFront.onTapProp(tracked, _s, 'porch_side_table');
     }
     if (_s.quest <= 11) {
-      return FamilyHouseQuestsHouse.onPutDownHeld(c, _s, roomId);
+      return FamilyHouseQuestsHouse.onPutDownHeld(tracked, _s, roomId);
     }
-    return FamilyHouseQuestsHouseEnd.onPutDownHeld(c, _s, roomId);
+    return FamilyHouseQuestsHouseEnd.onPutDownHeld(tracked, _s, roomId);
   }
 
   @override
@@ -253,20 +316,22 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   void onCheckTimeout(RoomCtx c) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     if (_s.quest <= 7) {
-      FamilyHouseQuestsFront.onCheckTimeout(c, _s);
+      FamilyHouseQuestsFront.onCheckTimeout(tracked, _s, roomId);
     } else if (_s.quest <= 11) {
-      FamilyHouseQuestsHouse.onCheckTimeout(c, _s, roomId);
+      FamilyHouseQuestsHouse.onCheckTimeout(tracked, _s, roomId);
     } else {
-      FamilyHouseQuestsHouseEnd.onCheckTimeout(c, _s, roomId);
+      FamilyHouseQuestsHouseEnd.onCheckTimeout(tracked, _s, roomId);
     }
   }
 
   @override
   void onWrongRoomEntered(RoomCtx c, String enteredRoomId) {
-    _syncSave(c);
-    FamilyHouseQuestsHouseEnd.onWrongRoomEntered(c, _s, enteredRoomId);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
+    FamilyHouseQuestsHouseEnd.onWrongRoomEntered(tracked, _s, enteredRoomId);
   }
 
   @override
@@ -275,10 +340,11 @@ class FamilyHouseScript extends RoomScript {
     required String transcript,
     required bool recognized,
   }) {
-    _syncSave(c);
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     if (_s.quest <= 7) {
       return FamilyHouseQuestsFront.onSpeech(
-        c,
+        tracked,
         _s,
         transcript: transcript,
         recognized: recognized,
@@ -287,7 +353,7 @@ class FamilyHouseScript extends RoomScript {
     }
     if (_s.quest <= 11) {
       return FamilyHouseQuestsHouse.onSpeech(
-        c,
+        tracked,
         _s,
         transcript: transcript,
         recognized: recognized,
@@ -295,7 +361,7 @@ class FamilyHouseScript extends RoomScript {
       );
     }
     return FamilyHouseQuestsHouseEnd.onSpeech(
-      c,
+      tracked,
       _s,
       transcript: transcript,
       recognized: recognized,
@@ -304,8 +370,30 @@ class FamilyHouseScript extends RoomScript {
   }
 
   @override
-  bool onQuietBubblePick(RoomCtx c, String optionId) {
+  void onSpeechUnavailable(RoomCtx c) {
     _syncSave(c);
+    if (speechPrompt != null) {
+      _s.bubblesForced = true;
+    }
+  }
+
+  @override
+  bool get suppressIdleBeckonSpeech => true;
+
+  @override
+  Map<String, String> propStateOverridesForBeat(String? playingLineKey) =>
+      playingLineKey == FamilyHouseBeats.abuelaWindowRevealBeatKey
+      ? const {FamilyHouseBeats.shutterPropId: 'open'}
+      : const {};
+
+  @override
+  bool forceWindowGuestForBeat(String? playingLineKey) =>
+      playingLineKey == FamilyHouseBeats.abuelaWindowRevealBeatKey;
+
+  @override
+  bool onQuietBubblePick(RoomCtx c, String optionId) {
+    final tracked = _TrackingRoomCtx(c, _s);
+    _syncSave(tracked);
     final prompt = speechPrompt;
     if (prompt == null) return false;
     RoomSpeechBubbleOption? chosen;
@@ -325,7 +413,7 @@ class FamilyHouseScript extends RoomScript {
     }
     if (_s.quest <= 7) {
       return FamilyHouseQuestsFront.onSpeech(
-        c,
+        tracked,
         _s,
         transcript: syntheticTranscript,
         recognized: true,
@@ -334,7 +422,7 @@ class FamilyHouseScript extends RoomScript {
     }
     if (_s.quest <= 11) {
       return FamilyHouseQuestsHouse.onSpeech(
-        c,
+        tracked,
         _s,
         transcript: syntheticTranscript,
         recognized: true,
@@ -342,7 +430,7 @@ class FamilyHouseScript extends RoomScript {
       );
     }
     return FamilyHouseQuestsHouseEnd.onSpeech(
-      c,
+      tracked,
       _s,
       transcript: syntheticTranscript,
       recognized: true,
@@ -376,4 +464,46 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   void restore(Map<String, Object?> data) => _s.restoreFrom(data);
+}
+
+final class _TrackingRoomCtx implements RoomCtx {
+  _TrackingRoomCtx(this._inner, this._state);
+
+  final RoomCtx _inner;
+  final FamilyHouseState _state;
+  bool saidAny = false;
+
+  @override
+  void say(String lineKey, {String? speakerId, bool asksForAction = false}) {
+    saidAny = true;
+    if (asksForAction && _inner.hasLine(lineKey) && !lineKey.contains('_if_')) {
+      _state.lastPromptLineKey = lineKey;
+      _state.lastPromptSpeakerId = speakerId;
+    }
+    _inner.say(lineKey, speakerId: speakerId, asksForAction: asksForAction);
+  }
+
+  @override
+  bool hasLine(String lineKey) => _inner.hasLine(lineKey);
+  @override
+  void done(String questId) => _inner.done(questId);
+  @override
+  void enterDoor(String doorwayId) => _inner.enterDoor(doorwayId);
+  @override
+  Future<bool?> ask(String promptKey) => _inner.ask(promptKey);
+  @override
+  WordPhase wordPhase(String itemId) => _inner.wordPhase(itemId);
+  @override
+  void taught(String itemId) => _inner.taught(itemId);
+  @override
+  void checked(String itemId, {required bool passed, bool spoken = false}) =>
+      _inner.checked(itemId, passed: passed, spoken: spoken);
+  @override
+  void cancelCheckForQuest(String itemId) => _inner.cancelCheckForQuest(itemId);
+  @override
+  HouseLoopSave get houseSave => _inner.houseSave;
+  @override
+  CharacterSex get learnerSex => _inner.learnerSex;
+  @override
+  RoomWorld get world => _inner.world;
 }

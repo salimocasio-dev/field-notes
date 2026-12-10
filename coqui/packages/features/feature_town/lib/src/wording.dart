@@ -274,12 +274,16 @@ abstract final class TownWording {
   static String housePlanToggleSemantic(String roomName) =>
       'House map, currently in $roomName';
   static const String housePlanCloseSemantic = 'Close house map';
+  static String housePlanRoomLockedHint(String roomName) =>
+      '$roomName is locked right now.';
   static String housePlanRoomSemantic(
     String roomName, {
     required bool isCurrent,
   }) => isCurrent ? '$roomName, current room' : 'Walk to $roomName';
 
   // Subtitle word glosses & offline dictionary fallback
+  static const String prVocativePapaMeaning = 'sweetie / kiddo (PR; lit. dad)';
+  static const String prVocativeMamaMeaning = 'sweetie / kiddo (PR; lit. mom)';
   static const String wordNotInDictionary = 'Not in the dictionary yet.';
   static String wordMeaningGloss(String headword, String meaning) =>
       '$headword — $meaning';

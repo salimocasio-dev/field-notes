@@ -208,7 +208,8 @@ class RoomHudLayer extends StatelessWidget {
             ],
           ),
         ],
-        if (text.roomTitleMounted &&
+        if (!text.floorPlanOpen &&
+            text.roomTitleMounted &&
             roomTitleText != null &&
             roomTitleText.isNotEmpty) ...[
           const SizedBox(height: 6),

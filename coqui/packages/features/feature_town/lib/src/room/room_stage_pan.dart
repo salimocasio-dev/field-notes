@@ -78,6 +78,7 @@ class _RoomStagePanState extends State<RoomStagePan> {
     return Positioned.fill(
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
+        excludeFromSemantics: true,
         onHorizontalDragUpdate: !useScale && onDragSideways != null
             ? (details) => onDragSideways(details.delta.dx)
             : null,

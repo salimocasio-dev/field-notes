@@ -17,6 +17,7 @@ import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_play_time.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
+import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -184,7 +185,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
         TownA1Teacher.unrecordedManifestClipIds(initialPack),
       );
     }
-    p.session.quietMode = p.visit.snapshot?.quietMode ?? false;
+    final persistedQuiet = TownSaveStore.readQuietMode(
+      widget.services.storage(TownSaveStore.storageSpace),
+    );
+    p.session.quietMode =
+        persistedQuiet ?? p.visit.snapshot?.quietMode ?? false;
     p.visit.syncRoomAndRender(notifyPaint: false, deferFrameCallback: true);
     _syncPlayTimeVisibility();
     p.visit.applyArrivalPlan(

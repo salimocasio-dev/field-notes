@@ -5,15 +5,47 @@ import 'package:feature_town/src/room/room_controls_layer.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_word_lookup.dart';
 
-/// What sits at the foot of the room screen (the items drawer or the subtitle
+/// What sits at the foot of the screen (the items drawer or the subtitle
 /// bar), and how much of the stage it takes.
 final class RoomBottomOverlay {
+  /// Returns [selection] only if it should remain visible for the current caption state.
+  static RoomWordSelection? visibleWordSelection({
+    required RoomWordSelection? selection,
+    required bool captionVisible,
+    required bool captionMounted,
+    required String? speechFeedbackText,
+    required TownActivePrompt? prompt,
+    required String? dialogueText,
+    required bool companionWarmActive,
+    required String? companionPokeText,
+    required String? freeTapLabel,
+    required String? lockedInteractionHint,
+  }) {
+    if (selection?.anchor == null) return null;
+    final captionText = selection!.captionText;
+    if (captionText == null) return selection;
+    if (!captionVisible || !captionMounted) return null;
+    final bubbleText = speechFeedbackText ?? prompt?.text ?? dialogueText;
+    final currentCaption = (bubbleText != null && bubbleText.isNotEmpty)
+        ? bubbleText
+        : (companionWarmActive &&
+              companionPokeText != null &&
+              companionPokeText.isNotEmpty)
+        ? companionPokeText
+        : (freeTapLabel != null && freeTapLabel.isNotEmpty)
+        ? freeTapLabel
+        : lockedInteractionHint;
+    return captionText == currentCaption ? selection : null;
+  }
+
   const RoomBottomOverlay._({
     required this.fallbackListeningOptions,
     required this.subtitleBottom,
     required this.showClosetAction,
     required this.clearY,
+    this.wordSelection,
   });
 
   /// Listening picks that have nothing to tap in the room.
@@ -27,6 +59,9 @@ final class RoomBottomOverlay {
 
   /// How much of the foot of the stage the signs stay out of.
   final double clearY;
+
+  /// Selected caption word if still valid for the current caption state.
+  final RoomWordSelection? wordSelection;
 
   factory RoomBottomOverlay.measure({
     required TownRoomVisualBundle bundle,
@@ -54,6 +89,8 @@ final class RoomBottomOverlay {
     required String? lockedInteractionHint,
     required bool captionVisible,
     required bool captionMounted,
+    bool compactViewport = false,
+    RoomWordSelection? selection,
   }) {
     bool hasInWorldTouchArea(String? id) {
       if (id == null || id.isEmpty) return false;
@@ -77,7 +114,7 @@ final class RoomBottomOverlay {
         ...prompt.options,
     ];
 
-    var subtitleBottom = padBottom + 12;
+    var subtitleBottom = padBottom + (compactViewport ? 6 : 12);
     if (prompt != null && prompt.kind == TownPromptKind.listening) {
       final targetIds = <String>{
         if (prompt.dueWordId != null && prompt.dueWordId!.isNotEmpty)
@@ -140,7 +177,9 @@ final class RoomBottomOverlay {
           hasQuietToggleHandler: true,
         );
     final clearY = hasBottomOverlay
-        ? (itemsDrawerOpen ? maxH * 0.44 + padBottom : subtitleBottom + 96.0)
+        ? (itemsDrawerOpen
+              ? maxH * 0.44 + padBottom
+              : subtitleBottom + (compactViewport ? 72.0 : 96.0))
         : padBottom + 34.0;
 
     return RoomBottomOverlay._(
@@ -148,6 +187,18 @@ final class RoomBottomOverlay {
       subtitleBottom: subtitleBottom,
       showClosetAction: showClosetAction,
       clearY: clearY,
+      wordSelection: visibleWordSelection(
+        selection: selection,
+        captionVisible: captionVisible,
+        captionMounted: captionMounted,
+        speechFeedbackText: speechFeedbackText,
+        prompt: prompt,
+        dialogueText: dialogueText,
+        companionWarmActive: companionWarmReaction,
+        companionPokeText: companionWarmText,
+        freeTapLabel: freeTapLabel,
+        lockedInteractionHint: lockedInteractionHint,
+      ),
     );
   }
 }
