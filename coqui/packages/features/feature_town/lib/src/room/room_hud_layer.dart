@@ -233,22 +233,11 @@ class RoomHudLayer extends StatelessWidget {
             ],
           ),
         ],
-        if (showTitlePlate && status.handBadge != null) ...[
-          const SizedBox(height: 6),
-          Stack(
-            alignment: AlignmentDirectional.center,
-            children: [
-              Center(child: titlePlateWidget),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: status.handBadge!,
-              ),
-            ],
-          ),
-        ] else if (showTitlePlate) ...[
+        if (showTitlePlate) ...[
           const SizedBox(height: 6),
           Center(child: titlePlateWidget),
-        ] else if (status.handBadge != null) ...[
+        ],
+        if (status.handBadge != null) ...[
           const SizedBox(height: 6),
           Align(
             alignment: AlignmentDirectional.topEnd,

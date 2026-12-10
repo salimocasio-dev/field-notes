@@ -21,6 +21,7 @@ import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_controls_layer.dart';
 import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
+import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/specs/kitchen.dart';
 import 'package:feature_town/src/rooms/specs/patio.dart';
@@ -649,6 +650,68 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'held drink pill and handBadge stack below TownRoomTitlePlate without overlap on 390x844 and 375x667',
+      (tester) async {
+        for (final size in const [Size(390, 844), Size(375, 667)]) {
+          final s = FamilyHouseState()
+            ..quest = 6
+            ..step = FamilyHouseStep.q6NeedThirstWater
+            ..setHeld(
+              itemId: 'item_water',
+              propId: 'porch_water_glass_full',
+              liquidId: 'water',
+              canDrink: true,
+            );
+          final store = await makeHouseStore(
+            roomId: FamilyHouseBeats.frontRoomId,
+            state: s,
+          );
+          final clips = ControlledClipPlayer();
+          await pumpHouseRoom(
+            tester,
+            roomId: FamilyHouseBeats.frontRoomId,
+            store: store,
+            clips: clips,
+            surfaceSize: size,
+            reduceMotion: false,
+          );
+          await settleAudio(tester, clips);
+
+          final titleFinder = find.byType(TownRoomTitlePlate);
+          final drinkFinder = find.byKey(TownRoomKeys.heldDrinkActionKey);
+          final badgeFinder = find.byKey(TownRoomKeys.handBadgeKey);
+          expect(titleFinder, findsOneWidget);
+          expect(drinkFinder, findsOneWidget);
+          expect(badgeFinder, findsOneWidget);
+
+          final titleRect = tester.getRect(titleFinder);
+          final drinkRect = tester.getRect(drinkFinder);
+          final badgeRect = tester.getRect(badgeFinder);
+          expect(
+            !drinkRect.overlaps(titleRect),
+            isTrue,
+            reason: 'Drink pill overlapped TownRoomTitlePlate on $size',
+          );
+          expect(
+            !badgeRect.overlaps(titleRect),
+            isTrue,
+            reason: 'handBadge overlapped TownRoomTitlePlate on $size',
+          );
+          expect(
+            drinkRect.bottom,
+            lessThan(size.height * 0.5),
+            reason: 'Drink pill escaped upper half on $size',
+          );
+          expect(
+            badgeRect.bottom,
+            lessThan(size.height * 0.5),
+            reason: 'handBadge escaped upper half on $size',
+          );
+        }
+      },
+    );
   });
 
   group('5. Q15 (q14CheckSilla) right-hand porch chair (P1)', () {
@@ -746,6 +809,10 @@ void main() {
 
           await tester.pump(const Duration(seconds: 12));
           expect(prog.word(houseKey)!.ear.fallos, 0);
+          expect(
+            state.parts.session.roomHost!.houseSave.scriptState['helpShown'],
+            isFalse,
+          );
 
           // Close popup: timer resumes cleanly; answering at 7s succeeds & raises etapa >= 2.
           await tester.tapAt(const Offset(10, 200));
@@ -755,10 +822,62 @@ void main() {
           await tester.pump(const Duration(seconds: 7));
           expect(prog.word(houseKey)!.ear.fallos, 0);
           expect(
+            state.parts.session.roomHost!.houseSave.scriptState['helpShown'],
+            isFalse,
+          );
+          expect(
             state.parts.session.roomHost!.tapProp('ta_fh_front_house'),
             isTrue,
           );
           expect(prog.word(houseKey)!.ear.etapa, greaterThanOrEqualTo(2));
+
+          // Fresh q14CheckCasa: after closing popup and pumping full 10s delay,
+          // check timer DOES fire (helpShown == true, fallos == 1).
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+
+          final clk2 = FakeClock(200000);
+          final prog2 = _FakeTownProgressStore(clock: clk2)..markMet(houseKey);
+          final store2 = await makeHouseStore(
+            roomId: FamilyHouseBeats.frontRoomId,
+            state: FamilyHouseState()
+              ..quest = 14
+              ..step = FamilyHouseStep.q14CheckCasa,
+          );
+          final clips2 = ControlledClipPlayer();
+          final state2 = await pumpHouseRoom(
+            tester,
+            roomId: FamilyHouseBeats.frontRoomId,
+            store: store2,
+            clock: clk2,
+            clips: clips2,
+            progress: prog2,
+          );
+          await settleAudio(tester, clips2);
+
+          await tester.tap(find.byType(RoomCaptionWord).first);
+          await tester.pump();
+          expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsOneWidget);
+
+          await tester.pump(const Duration(seconds: 12));
+          expect(prog2.word(houseKey)!.ear.fallos, 0);
+          expect(
+            state2.parts.session.roomHost!.houseSave.scriptState['helpShown'],
+            isFalse,
+          );
+
+          await tester.tapAt(const Offset(10, 200));
+          await tester.pump();
+          expect(find.byKey(TownWordMeaningBubble.bubbleKey), findsNothing);
+
+          await tester.pump(
+            TownMotion.inRoomCheckDelay + const Duration(milliseconds: 50),
+          );
+          expect(
+            state2.parts.session.roomHost!.houseSave.scriptState['helpShown'],
+            isTrue,
+          );
+          expect(prog2.word(houseKey)!.ear.fallos, 1);
         },
       );
     },

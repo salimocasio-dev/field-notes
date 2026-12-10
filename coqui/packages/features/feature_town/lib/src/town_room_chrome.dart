@@ -514,9 +514,6 @@ class TownSubtitleBar extends StatelessWidget {
     }
 
     final micBottomPad = compactMic ? 4.0 : 8.0;
-    final captionMinHeight = showCard
-        ? (compactViewport ? 72.0 : 76.0)
-        : (showChip ? 44.0 : 0.0);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -613,7 +610,9 @@ class TownSubtitleBar extends StatelessWidget {
             showQuietToggle ||
             aboveCaption != null)
           ConstrainedBox(
-            constraints: BoxConstraints(minHeight: captionMinHeight),
+            constraints: BoxConstraints(
+              minHeight: compactViewport ? 86.0 : 88.0,
+            ),
             child: Align(
               alignment: AlignmentDirectional.bottomStart,
               child: caption != null
