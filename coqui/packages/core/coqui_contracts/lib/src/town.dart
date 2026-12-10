@@ -6,3 +6,4 @@ export 'package:coqui_contracts/src/town/town_state.dart';
 export 'package:coqui_contracts/src/town/town_commands.dart';
 export 'package:coqui_contracts/src/town/town_events.dart';
 export 'package:coqui_contracts/src/town/town_engine.dart';
+export 'package:coqui_contracts/src/town/house_turns.dart';
