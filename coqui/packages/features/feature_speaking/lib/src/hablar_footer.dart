@@ -9,6 +9,21 @@ import 'package:feature_speaking/src/motion.dart';
 import 'package:feature_speaking/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Viewport height threshold below or at which the Speak tab uses compact CTA sizing.
+const double hablarCompactHeightBreakpoint = 700;
+
+/// Outer spread radius of `NochePlayDisc`'s halo shadow.
+const double hablarCallDiscHaloSpread = 8;
+
+/// Standard bottom clearance below the call disc halo above the raised tab bar.
+const double hablarCallFooterBottomGap = 16;
+
+/// Compact bottom clearance below the call disc halo above the raised tab bar.
+const double hablarCallFooterCompactBottomGap = 12;
+
+/// Bottom clearance below non-disc Speak-tab footer elements above the raised tab bar.
+const double hablarFooterBottomGap = 16;
+
 /// Fades [child] along with the current route's outgoing/returning transition.
 class HablarRouteFade extends StatelessWidget {
   const HablarRouteFade({
@@ -61,17 +76,19 @@ class HablarLockedCallHintBanner extends StatelessWidget {
     required this.courseLocale,
     required this.secondaryAnimation,
     required this.motion,
+    this.bottomPadding = 0,
   });
 
   final String hint;
   final Locale courseLocale;
   final Animation<double>? secondaryAnimation;
   final NocheMotionData motion;
+  final double bottomPadding;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
+      padding: EdgeInsetsDirectional.fromSTEB(16, 12, 16, bottomPadding),
       child: HablarRouteFade(
         secondaryAnimation: secondaryAnimation,
         motion: motion,
@@ -170,7 +187,12 @@ class HablarStatusCard extends StatelessWidget {
             ),
           );
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        16,
+        12,
+        16,
+        hablarFooterBottomGap,
+      ),
       child: HablarRouteFade(
         secondaryAnimation: secondaryAnimation,
         motion: motion,
@@ -191,12 +213,18 @@ Widget? buildHablarFooter(
   required Animation<double>? secondaryAnimation,
   required ValueChanged<HablarCallItem> onStartCall,
   required VoidCallback onOpenPlans,
+  bool compact = false,
 }) {
   if (!callsEntitled) {
     final isRtl = lang.direction == LanguageDirection.rtl;
     final englishAlign = isRtl ? TextAlign.end : TextAlign.start;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        16,
+        12,
+        16,
+        hablarFooterBottomGap,
+      ),
       child: HablarRouteFade(
         secondaryAnimation: secondaryAnimation,
         motion: motion,
@@ -260,9 +288,17 @@ Widget? buildHablarFooter(
   if (featured.canStart) {
     final label = SpeakWording.callPartner(lang.partnerName);
     final canHero = !motion.reduced && TickerMode.valuesOf(context).enabled;
+    final discSize = compact ? NocheSize.disc : NocheSize.mic;
+    final labelGap = compact ? 10.0 : 16.0;
+    final topPadding = compact ? 8.0 : 12.0;
+    final bottomPadding =
+        hablarCallDiscHaloSpread +
+        (compact
+            ? hablarCallFooterCompactBottomGap
+            : hablarCallFooterBottomGap);
     Widget disc = NochePlayDisc(
       key: const Key('speak-call-disc'),
-      size: NocheSize.mic,
+      size: discSize,
       icon: NocheIcons.mic,
       halo: true,
       semanticLabel: SpeakWording.callDiscSemantic(
@@ -280,7 +316,13 @@ Widget? buildHablarFooter(
       );
     }
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
+      key: const Key('speak-call-footer'),
+      padding: EdgeInsetsDirectional.fromSTEB(
+        16,
+        topPadding,
+        16,
+        bottomPadding,
+      ),
       child: NocheArrive(
         delay: NocheMotion.rowsAfter,
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -300,7 +342,7 @@ Widget? buildHablarFooter(
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: labelGap),
             disc,
           ],
         ),

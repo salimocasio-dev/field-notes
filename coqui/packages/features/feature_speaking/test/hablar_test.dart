@@ -380,6 +380,10 @@ void main() {
           await tester.pump();
           expect(w.nav.routes, isEmpty);
 
+          await tester.ensureVisible(
+            find.byKey(const Key('speak-see-plans-button')),
+          );
+          await tester.pump();
           await tester.tap(find.byKey(const Key('speak-see-plans-button')));
           await tester.pump();
           expect(w.nav.routes, [const PlansRoute()]);
