@@ -244,8 +244,15 @@ Future<void> _drop(TestApp app) async {
 NocheTabBar _bar(WidgetTester tester) =>
     tester.widget<NocheTabBar>(find.byType(NocheTabBar));
 
-/// The Town is on the stage: in a room, with no bar and no language pill; else the one bar under it, its centre lit.
+/// The Town is on the stage: in a room, with no bar and no language pill; at the first-run creator, with no bar and
+/// the pill; else the one bar under it, its centre lit.
 void _expectTownShown(TestApp app, String reason) {
+  if (app.townOnboarding) {
+    expect(find.byKey(TownHostKeys.screen), findsOneWidget, reason: reason);
+    expect(find.byType(NocheTabBar), findsNothing, reason: reason);
+    expect(find.byKey(HomeChipKeys.language), findsOneWidget, reason: reason);
+    return;
+  }
   if (app.townInRoom) {
     expect(find.byKey(TownHostKeys.screen), findsOneWidget, reason: reason);
     expect(find.byType(NocheTabBar), findsNothing, reason: reason);
@@ -333,12 +340,11 @@ void main() {
 
       expect(find.byKey(const ValueKey('welcome-step-0')), findsOneWidget);
       expect(find.byKey(_creator), findsOneWidget);
-      expect(find.byType(NocheTabBar), findsOneWidget);
-      // the welcome is over the bar: a tap on an item does not reach it
-      expect(
-        find.byKey(NocheTabBar.itemKey(NocheTabs.words)).hitTestable(),
-        findsNothing,
-      );
+      // the creator fills home: no bar over it, so no tab to jump out to
+      expect(app.townOnboarding, isTrue);
+      expect(find.byType(NocheTabBar), findsNothing);
+      // the welcome is over the creator: a tap on Start does not reach it
+      expect(find.byKey(_creatorConfirm).hitTestable(), findsNothing);
       _expectNoOldPills();
 
       await _finishWelcome(app);
@@ -347,6 +353,8 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(_creator), findsOneWidget);
+      expect(app.townOnboarding, isTrue);
+      expect(find.byType(NocheTabBar), findsNothing);
 
       await _makeCharacter(app);
       expect(find.byKey(_room), findsOneWidget);
@@ -742,6 +750,8 @@ void main() {
       await _land(app);
       expect(history.stack, ['/town']);
       _expectTownShown(app, 'while Arabic loads');
+      // Arabic has no character yet: the bar shows once it is made
+      if (app.townOnboarding) await app.makeCharacter();
       _expectBarOf(tester, 'ar', reason: 'while Arabic loads');
 
       // a tab opened meanwhile waits under the bar, none of it in Spanish
@@ -936,6 +946,7 @@ void main() {
     );
     expect(await tester.binding.handlePopRoute(), isTrue);
     await _townReady(app);
+    await _land(app); // the bar of the lesson's way back leaves the creator
     expect(_address(tester), '/town');
     _expectTownShown(app, '/nivel');
   });
@@ -1084,6 +1095,8 @@ void main() {
           reason: code,
         );
         _expectTownShown(app, code);
+        // a language not yet played has no character: the bar shows once it is made
+        if (app.townOnboarding) await app.makeCharacter();
         await app.leaveTownRoom();
         _expectBarOf(tester, code, reason: code);
         expect(
@@ -1157,6 +1170,8 @@ void main() {
       await _townReady(again);
       await _land(again);
       expect(_languageOf(again), 'ar');
+      // the character made before the restart opens the Town in its room
+      await again.leaveTownRoom();
       _expectBarOf(tester, 'ar', reason: 'after a restart');
       expect(
         find.descendant(
@@ -1362,14 +1377,8 @@ void main() {
             await _land(app);
             expect(tester.takeException(), isNull, reason: code);
 
-            for (final id in NocheTabs.order) {
-              final rect = tester.getRect(find.byKey(NocheTabBar.itemKey(id)));
-              expect(rect.width, greaterThanOrEqualTo(48), reason: id);
-              expect(rect.height, greaterThanOrEqualTo(48), reason: id);
-              expect(rect.left, greaterThanOrEqualTo(0), reason: id);
-              expect(rect.right, lessThanOrEqualTo(width + 0.01), reason: id);
-            }
-            final barTop = tester.getRect(find.byType(NocheTabBar)).top;
+            // the creator fills home: no bar, the screen is all its own
+            expect(find.byType(NocheTabBar), findsNothing, reason: code);
 
             var chipsBottom = 0.0;
             for (final key in [HomeChipKeys.language, HomeChipKeys.streak]) {
@@ -1400,11 +1409,11 @@ void main() {
               reason: code,
             );
 
-            // the creator's confirm button is all above the bar
+            // the creator's confirm button is all on the screen
             await tester.ensureVisible(find.byKey(_creatorConfirm));
             await app.settle(rounds: 5);
             final confirm = tester.getRect(find.byKey(_creatorConfirm));
-            expect(confirm.bottom, lessThanOrEqualTo(barTop), reason: code);
+            expect(confirm.bottom, lessThanOrEqualTo(780), reason: code);
             expect(
               find.byKey(_creatorConfirm).hitTestable(),
               findsOneWidget,
@@ -1458,6 +1467,15 @@ void main() {
                 greaterThanOrEqualTo(chipsBottom),
                 reason: code,
               );
+            }
+            // the map shows the bar: its five items fit the phone
+            await app.leaveTownRoom();
+            for (final id in NocheTabs.order) {
+              final rect = tester.getRect(find.byKey(NocheTabBar.itemKey(id)));
+              expect(rect.width, greaterThanOrEqualTo(48), reason: id);
+              expect(rect.height, greaterThanOrEqualTo(48), reason: id);
+              expect(rect.left, greaterThanOrEqualTo(0), reason: id);
+              expect(rect.right, lessThanOrEqualTo(width + 0.01), reason: id);
             }
             await _drop(app);
           }

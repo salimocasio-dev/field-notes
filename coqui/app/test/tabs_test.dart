@@ -14,6 +14,8 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(stored: seed('curso'), parts: false);
+      // the bar shows on home once the character is made
+      await app.makeCharacter();
 
       // The centre tab, the Town, at start
       expect(app.tabBarShown, isTrue);
@@ -130,6 +132,8 @@ void main() {
       await again.settle(rounds: 5);
       expect(findShellRoute(const LevelCheckRoute()), findsNothing);
       expect(again.townShown, isTrue);
+      // the bar shows on home once the character is made
+      await again.makeCharacter();
 
       // on a tab, the system back is the app's: the Town (leaving from the Town
       // is town_shell_test's)

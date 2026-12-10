@@ -594,8 +594,21 @@ void main() {
       );
       expect(
         directives['img-src'],
-        containsAll(["'self'", 'data:', 'blob:', 'https://i.ytimg.com']),
+        containsAll(["'self'", 'data:', 'blob:', 'https://*.ytimg.com']),
       );
+      expect(
+        directives['connect-src'],
+        containsAll([
+          "'self'",
+          'blob:',
+          'data:',
+          'https://*.ytimg.com',
+          'https://*.elevenlabs.io',
+          'wss://*.elevenlabs.io',
+        ]),
+      );
+      expect(directives['default-src'], ["'self'"]);
+      expect(directives['object-src'], ["'none'"]);
       expect(
         directives['script-src'],
         containsAll(["'self'", "'wasm-unsafe-eval'", 'blob:']),

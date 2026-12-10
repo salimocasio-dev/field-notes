@@ -69,6 +69,7 @@ class TownHostScreen extends StatefulWidget {
     this.onActiveClipsChanged,
     this.onActiveEngineChanged,
     this.onRoomModeChanged,
+    this.onCreatingCharacterChanged,
   });
 
   final AppPlatform platform;
@@ -100,6 +101,10 @@ class TownHostScreen extends StatefulWidget {
   /// Called when a Town room starts or stops filling home (the shell hides its bar then).
   final ValueChanged<bool>? onRoomModeChanged;
 
+  /// Called when the first-run character creator starts or stops filling home: from the Town being ready with no
+  /// character made until the learner's Start saves one. The shell hides its bar then.
+  final ValueChanged<bool>? onCreatingCharacterChanged;
+
   /// Active [Services] wired into the mounted Town host, or `null` while loading/failed.
   @visibleForTesting
   static Services? debugServicesOf(BuildContext context) =>
@@ -119,6 +124,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
   int _generation = 0;
   int _loadTicket = 0;
   bool _createdShown = false;
+  bool _reportedCreating = false;
   bool _inRoom = false;
   bool? _pendingRoomMode;
 
@@ -379,14 +385,23 @@ class _TownHostScreenState extends State<TownHostScreen> {
 
   // [surface] fills the tab and paints to its edges; the padding it is told of
   // keeps its controls clear of the chips over it and of the bar under it. While
-  // a room fills home ([inRoom]) the chips and both clearances are dropped.
-  Widget _frame(BuildContext context, Widget surface, {required bool inRoom}) {
+  // a room fills home ([inRoom]) the chips and both clearances are dropped. While
+  // the first-run character creator fills home ([creating]) the bar is hidden, so
+  // only its bottom clearance is dropped; the chips and their clearance stay.
+  Widget _frame(
+    BuildContext context,
+    Widget surface, {
+    required bool inRoom,
+    required bool creating,
+  }) {
     final media = MediaQuery.of(context);
     final padding = inRoom
         ? media.padding
         : media.padding.copyWith(
             top: media.padding.top + homeChipsClearance,
-            bottom: media.padding.bottom + NocheSize.aboveTabBar,
+            bottom: creating
+                ? media.padding.bottom
+                : media.padding.bottom + NocheSize.aboveTabBar,
           );
     final engine = _phase == _TownHostPhase.ready ? _loaded?.engine : null;
     return ColoredBox(
@@ -461,6 +476,14 @@ class _TownHostScreenState extends State<TownHostScreen> {
         _phase != _TownHostPhase.ready ||
         loaded == null ||
         loaded.engine.characterCreated;
+    final creating = _phase == _TownHostPhase.ready && !_createdShown;
+    if (creating != _reportedCreating) {
+      _reportedCreating = creating;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _reportedCreating != creating) return;
+        widget.onCreatingCharacterChanged?.call(creating);
+      });
+    }
     // On the first run the phone's back does not quit the app. No callback:
     // the Town answers its own steps back.
     return PopScope(
@@ -469,6 +492,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
         context,
         _buildPhase(context),
         inRoom: _phase == _TownHostPhase.ready && _inRoom,
+        creating: creating,
       ),
     );
   }

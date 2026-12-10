@@ -61,7 +61,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   bar and the other routes stay LTR. Its `PopScope` is the shell's only back handler: away from home the system back is
   `nav.back()`; at home it goes to a screen of home's that takes it, else it leaves the app. Nothing here calls
   `SystemNavigator.pop`. While a Town room fills home (`Services.onTownRoomModeChanged` reported true, passed as
-  `AppShell.townInRoom`), home drops the chips and their clearance, the shell hides the bar and drops its clearance, and the phone's back never leaves the app from a room.
+  `AppShell.townInRoom`), home drops the chips and their clearance, the shell hides the bar and drops its clearance, and the phone's back never leaves the app from a room. While the first-run character creator fills home (`TownHostScreen.onCreatingCharacterChanged`, passed as `AppShell.townOnboarding`), the shell hides the bar the same way, and home drops only the bar's clearance (the chips stay).
 - `lib/src/orientation.dart`: the phone stays upright everywhere except a YouTube video (`VideoRoute`), where it may also turn sideways (portrait up, landscape left and right) for feature_video's sideways layout; `RouteOrientation` in the shell applies it on every route change and puts the phone upright again when the video is left; `main.dart` sets upright before the first frame; the web build makes no orientation call (the browser and `web/manifest.json` decide).
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
 - `lib/src/content.dart`: the content base, the split content base (`../content/`) and the cache rules. `lib/src/switches.dart`: the address switches.
@@ -70,7 +70,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   opens the voice test (no entry to it on a tab: v=39 links it from nowhere).
 - `web/index.html` carries `translate="no"`, `<meta name="google" content="notranslate">`, the old app's viewport,
   Noche `theme-color` (`#0C1926`), the Apple web-app tags, the title "Coquí", and `NocheColors.ground` (`#0C1926`) behind
-  everything until the first frame. `web/manifest.json` and `web/icons/` are the home-screen app. The Flutter engine
+  everything until the first frame. Its Content-Security-Policy allows `https://*.ytimg.com` in `img-src` and `connect-src` (video thumbnails load by `fetch` under CanvasKit). `web/manifest.json` and `web/icons/` are the home-screen app. The Flutter engine
   rewrites the page's `lang` and viewport when it starts. There is no service worker in `web/`; the site build
   (`../tool/build_sitio.sh`) adds a network-only `sw.js` and `sw-register.js` so that Android offers to install the
   app. It caches nothing.

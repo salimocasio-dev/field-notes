@@ -119,7 +119,8 @@ String _slotOf(String tabId) => tabId == homeTab ? NocheTabs.map : tabId;
 /// The tabs that are not shown are offstage, their tickers stopped; they are
 /// kept, and followed when the tab changes, by coqui_ui's `NocheFollowDeck`.
 /// New [services] or [modules] drop the parts' tabs and screens; home stays as
-/// it is. [townInRoom] says a Town room fills home: then, while home is the tab shown, the bar is hidden.
+/// it is. [townInRoom] says a Town room fills home, and [townOnboarding] that the first-run character creator does: then,
+/// while home is the tab shown, the bar is hidden.
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
@@ -135,6 +136,7 @@ class AppShell extends StatefulWidget {
     this.cover,
     this.animateLoadArrival = false,
     this.townInRoom = false,
+    this.townOnboarding = false,
   });
 
   final ShellNavigator nav;
@@ -170,6 +172,10 @@ class AppShell extends StatefulWidget {
   /// Whether a Town room fills home: while home is the tab shown, the bar is hidden and the phone's back never leaves
   /// the app.
   final bool townInRoom;
+
+  /// Whether the first-run character creator fills home: while home is the tab shown, the bar is hidden and the
+  /// phone's back never leaves the app.
+  final bool townOnboarding;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -267,14 +273,16 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
       (_resolvedRoute is TabRoute || _resolvedRoute is LanguagesRoute) &&
       _slot == NocheTabs.map;
 
-  // a Town room fills home: no bar over it, and back stays in the Town
-  bool get _townRoomFillsHome =>
-      widget.townInRoom && _resolvedRoute is TabRoute && _slot == NocheTabs.map;
+  // a Town room or the first-run creator fills home: no bar over it, and back stays in the Town
+  bool get _townFillsHome =>
+      (widget.townInRoom || widget.townOnboarding) &&
+      _resolvedRoute is TabRoute &&
+      _slot == NocheTabs.map;
 
   bool get _hasScreen => _navStack.isNotEmpty || _overlayRoute != null;
 
   bool get _showsTabBar {
-    if (_townRoomFillsHome) return false;
+    if (_townFillsHome) return false;
     final route = _resolvedRoute;
     // without the parts no screen of theirs is made: a tab or a place keeps
     // the bar over the cover, a lesson takes the whole screen
@@ -744,7 +752,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     return RouteOrientation(
       route: route,
       child: PopScope(
-        canPop: isHome && !_innerHandlesPop && !_townRoomFillsHome,
+        canPop: isHome && !_innerHandlesPop && !_townFillsHome,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
           if (_resolvedRoute == homeRoute) {

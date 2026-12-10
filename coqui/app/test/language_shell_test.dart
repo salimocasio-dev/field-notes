@@ -289,6 +289,8 @@ void main() {
         expect(afterSwitchShared['minutos'], 21);
         expect(app.services.progress.streak, 2);
 
+        // Arabic has no character yet: the bar shows once it is made.
+        await app.makeCharacter();
         final bar = tester.widget<NocheTabBar>(find.byType(NocheTabBar));
         expect(bar.languageCode, 'ar');
         expect(bar.tabNames, {
@@ -343,6 +345,8 @@ void main() {
         expect(loadedCodes, ['es', 'ar']);
         expect(app.townShown, isTrue);
         expect(app.services.course.language.code, 'ar');
+        // Arabic has no character yet: the bar shows once it is made.
+        await app.makeCharacter();
         expect(
           tester.widget<NocheTabBar>(find.byType(NocheTabBar)).languageCode,
           'ar',
@@ -372,6 +376,8 @@ void main() {
         await app.settle(rounds: 15);
 
         expect(loadedCodes, ['es', 'ar', 'es']);
+        // This Spanish Town has no character yet either: the bar shows once it is made.
+        await app.makeCharacter();
         expect(app.townShown, isTrue);
         expect(app.services.course.language.code, 'es');
         expect(

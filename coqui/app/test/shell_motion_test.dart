@@ -657,7 +657,10 @@ void main() {
         final app = phoneApp(tester, reduceMotion: false)
           ..openStorage = () => storage.future;
 
-        await tester.pumpWidget(CoquiApp(platform: app.platform()));
+        // not on home: a fresh install's creator would fill home and hide the bar this test watches arrive
+        await tester.pumpWidget(
+          CoquiApp(platform: app.platform(), initialLocation: '/tab/me'),
+        );
         await tester.pump();
 
         final loadingBox = tester.widget<ColoredBox>(
@@ -700,7 +703,7 @@ void main() {
         await deliver(tester);
 
         expect(find.byKey(shellLoadingKey), findsNothing);
-        expect(findShellTab('map'), findsOneWidget);
+        expect(findShellTab('me'), findsOneWidget);
         expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
         expect(_tabBarDy(tester), ShellMotion.tabBarSinkDistance);
         expect(_tabBarOpacity(tester), 0.0);
@@ -742,7 +745,10 @@ void main() {
         final app = phoneApp(tester, reduceMotion: true)
           ..openStorage = () => storage.future;
 
-        await tester.pumpWidget(CoquiApp(platform: app.platform()));
+        // not on home: a fresh install's creator would fill home and hide the bar this test watches arrive
+        await tester.pumpWidget(
+          CoquiApp(platform: app.platform(), initialLocation: '/tab/me'),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 

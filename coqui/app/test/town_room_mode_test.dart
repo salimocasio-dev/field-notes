@@ -81,6 +81,8 @@ void main() {
         what: 'TownHostScreen ready',
       );
       await app.settle(rounds: 5);
+      // the bar shows on home once the character is made
+      await app.makeCharacter();
       return app;
     }
 
@@ -131,6 +133,8 @@ void main() {
           fire = false;
           report(true);
         });
+        // the map has no animation of its own: ask for the frame the report is made in
+        tester.binding.scheduleFrame();
         await tester.pump(const Duration(milliseconds: 16));
         await app.settle(rounds: 10);
 
@@ -154,6 +158,10 @@ void main() {
         what: 'the reloaded Town with its chips',
       );
       await app.settle(rounds: 10);
+      expect(find.byType(HomeChips), findsOneWidget);
+      // French has no character yet: its creator fills home, the bar waits
+      expect(find.byKey(ShellKeys.tabBar), findsNothing);
+      await app.makeCharacter();
       expect(find.byType(HomeChips), findsOneWidget);
       expect(find.byKey(ShellKeys.tabBar), findsOneWidget);
     });

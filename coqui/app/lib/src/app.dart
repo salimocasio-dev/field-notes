@@ -883,6 +883,13 @@ class _ScreensState extends State<_Screens>
     setState(() => _townInRoom = inRoom);
   }
 
+  bool _townCreatingCharacter = false;
+
+  void _onTownCreatingCharacterChanged(bool creating) {
+    if (!mounted || creating == _townCreatingCharacter) return;
+    setState(() => _townCreatingCharacter = creating);
+  }
+
   Widget? _surface(_Start state) => switch (state) {
     _Start.loading => ShellLoading(key: _loadingKey),
     _Start.failed => LoadFailed(
@@ -945,6 +952,7 @@ class _ScreensState extends State<_Screens>
       onActiveClipsChanged: app._onActiveTownClipsChanged,
       onActiveEngineChanged: app._onActiveTownEngineChanged,
       onRoomModeChanged: _onTownRoomModeChanged,
+      onCreatingCharacterChanged: _onTownCreatingCharacterChanged,
     );
   }
 
@@ -974,6 +982,7 @@ class _ScreensState extends State<_Screens>
           cover: _cover(),
           animateLoadArrival: true,
           townInRoom: _townInRoom,
+          townOnboarding: _townCreatingCharacter,
         ),
         // over the whole app, the tab bar too; closed, it lets every tap by
         WelcomeGate(
