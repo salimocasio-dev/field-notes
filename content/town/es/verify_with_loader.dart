@@ -1408,8 +1408,8 @@ Future<void> main() async {
 
   // V3 house_v3 staged clips & dialogue rules assertions.
   _assert(
-    wave1Count == 2344 && wave2Count == 370,
-    'expected 2344 Wave 1 and 370 Wave 2 clips, got $wave1Count/$wave2Count',
+    wave1Count == 2419 && wave2Count == 370,
+    'expected 2419 Wave 1 and 370 Wave 2 clips, got $wave1Count/$wave2Count',
   );
   final v3Clips = [
     for (final e in pack.audioManifest.entries)
@@ -1543,6 +1543,132 @@ Future<void> main() async {
         v3BoyClips.length == 14 &&
         v3GirlClips.length == 14,
     'V3 speakers=$v3RuleSpeakers, boy=$v3BoyCount (${v3BoyClips.length} clips), girl=$v3GirlCount (${v3GirlClips.length} clips)',
+  );
+
+  // V4.1 house_v4 staged/recorded clips & dialogue rules assertions.
+  final v4Clips = [
+    for (final e in pack.audioManifest.entries)
+      if (e.key.startsWith('a1_house_v4_')) e,
+  ];
+  _assert(
+    v4Clips.length == 75,
+    'expected 75 a1_house_v4 clips, got ${v4Clips.length}',
+  );
+  final v4SpeakerCounts = <String, int>{};
+  for (final e in v4Clips) {
+    final cid = e.key;
+    final clip = e.value;
+    final rawClip = rawClips[cid] as Map<String, dynamic>?;
+    final sp = clip.speakerId!;
+    final expectedVoice = expectedV3Voices[sp];
+    _assert(expectedVoice != null, '$cid unexpected V4 speakerId: $sp');
+    if (rawClip != null && rawClip.containsKey('recordedVoice')) {
+      _assert(
+        rawClip['recordedVoice'] == expectedVoice,
+        '$cid recordedVoice mismatch for $sp: expected $expectedVoice, got ${rawClip['recordedVoice']}',
+      );
+      final mp3File = File('${repoRoot.path}/content/town/es/${clip.path}');
+      _assert(
+        mp3File.existsSync() && mp3File.lengthSync() > 0,
+        '$cid missing non-empty mp3 at ${mp3File.path}',
+      );
+    }
+    _assert(
+      clip.metadata['wave'] == 1 && clip.metadata['cat'] == 'a1_house_v4',
+      '$cid metadata mismatch',
+    );
+    final clipText = clip.text ?? '';
+    _assert(
+      clipText.isNotEmpty && !clipText.contains('{') && !clipText.contains('}'),
+      '$cid invalid or unexpanded text in ${clip.text}',
+    );
+    final style = clip.style ?? '';
+    _assert(
+      style.startsWith('A1 Gentle Slow. ') &&
+          style.substring('A1 Gentle Slow. '.length).trim().length >= 45,
+      '$cid missing bespoke style direction',
+    );
+    v4SpeakerCounts[sp] = (v4SpeakerCounts[sp] ?? 0) + 1;
+    if (sp == 'abuela') {
+      _assert(
+        elderRx.hasMatch(style) && contrastRx.hasMatch(style),
+        '$cid abuela missing elder vocal contrast cue',
+      );
+    }
+  }
+  _assert(
+    v4SpeakerCounts['mama'] == 42 &&
+        v4SpeakerCounts['abuela'] == 19 &&
+        v4SpeakerCounts['papa'] == 6 &&
+        v4SpeakerCounts['hermana'] == 8,
+    'unexpected V4 speaker counts: $v4SpeakerCounts',
+  );
+
+  final houseV4Rules = [
+    for (final r in pack.dialogueRules)
+      if (r.criteria['quest'] == 'house_v4') r,
+  ];
+  _assert(
+    houseV4Rules.length == 252,
+    'expected 252 house_v4 rules, got ${houseV4Rules.length}',
+  );
+  final v4RuleSpeakers = <String>{};
+  final v4BoyClips = <String>{};
+  final v4GirlClips = <String>{};
+  final v4ReferencedNewClips = <String>{};
+  var v4BoyCount = 0;
+  var v4GirlCount = 0;
+  for (final r in houseV4Rules) {
+    _assert(
+      r.criteria['event'] == 'quest' &&
+          r.criteria['level'] == 'a1' &&
+          r.criteria['building'] == 'family_house' &&
+          r.criteria['room'] == 'family_house_v4',
+      '${r.id} criteria mismatch',
+    );
+    final sp = r.criteria['speaker'] as String?;
+    _assert(
+      sp != null && {'mama', 'abuela', 'papa', 'hermana'}.contains(sp),
+      '${r.id} invalid speaker $sp',
+    );
+    v4RuleSpeakers.add(sp!);
+    final cid = r.clipId;
+    _assert(
+      cid != null && pack.audioManifest.containsKey(cid),
+      '${r.id} missing V4 clipId $cid',
+    );
+    if (cid!.startsWith('a1_house_v4_')) {
+      v4ReferencedNewClips.add(cid);
+    }
+    _assert(
+      !r.template.contains('{') && !r.template.contains('}'),
+      '${r.id} unexpanded placeholder',
+    );
+    _assert(
+      r.template == pack.audioManifest[cid]!.text,
+      '${r.id} template != clip text',
+    );
+    final lg = r.criteria['learnerGender'];
+    if (lg == 'boy') {
+      _assert(cid.endsWith('_boy'), '${r.id} boy rule must use _boy clip');
+      v4BoyClips.add(cid);
+      v4BoyCount++;
+    } else if (lg == 'girl') {
+      _assert(cid.endsWith('_girl'), '${r.id} girl rule must use _girl clip');
+      v4GirlClips.add(cid);
+      v4GirlCount++;
+    } else {
+      _assert(lg == null, '${r.id} unexpected learnerGender $lg');
+    }
+  }
+  _assert(
+    v4ReferencedNewClips.length == 75 &&
+        v4RuleSpeakers.length == 4 &&
+        v4BoyCount == 14 &&
+        v4GirlCount == 14 &&
+        v4BoyClips.length == 13 &&
+        v4GirlClips.length == 13,
+    'V4 speakers=$v4RuleSpeakers, newClips=${v4ReferencedNewClips.length}, boy=$v4BoyCount (${v4BoyClips.length} clips), girl=$v4GirlCount (${v4GirlClips.length} clips)',
   );
 
   for (final drinkId in const ['item_water', 'item_juice']) {
