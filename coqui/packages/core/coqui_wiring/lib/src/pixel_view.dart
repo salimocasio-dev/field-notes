@@ -344,25 +344,32 @@ class _PixelViewState extends State<PixelView> {
     final dpr =
         MediaQuery.maybeDevicePixelRatioOf(context) ??
         View.of(context).devicePixelRatio;
-    Widget view = _PixelPaint(
+    final view = _PixelPaint(
       key: _paintKey,
       image: _image,
       width: widget.width,
       height: widget.height,
       devicePixelRatio: dpr,
     );
-    if (widget.onTapPixel != null) {
-      view = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: _tap,
+    final label = widget.semanticLabel;
+    if (widget.onTapPixel == null) {
+      if (label == null || label.isEmpty) return view;
+      return Semantics(
+        container: true,
+        image: true,
+        label: label,
+        hitTestBehavior: ui.SemanticsHitTestBehavior.transparent,
         child: view,
       );
     }
     return Semantics(
       image: true,
-      label: widget.semanticLabel,
-      excludeSemantics: widget.semanticLabel != null,
-      child: view,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: _tap,
+        child: view,
+      ),
     );
   }
 }
