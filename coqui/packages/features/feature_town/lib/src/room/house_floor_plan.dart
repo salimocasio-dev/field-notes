@@ -61,7 +61,7 @@ abstract final class HouseFloorPlan {
     required TownPack pack,
   }) {
     final hiddenDoors =
-        session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+        session.activeScript?.hiddenDoorwayIds ?? const <String>{};
     return HouseFloorPlanOverlay(
       currentRoomId: bundle.layout.id,
       layout: bundle.layout,
@@ -81,7 +81,7 @@ abstract final class HouseFloorPlan {
           if (path.isEmpty) return;
           final doorId = nextDoorwayId(bundle.layout, path.first);
           final activeHidden =
-              session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+              session.activeScript?.hiddenDoorwayIds ?? const <String>{};
           if (doorId == null || activeHidden.contains(doorId)) {
             session.plannedRoomQueue.clear();
             return;

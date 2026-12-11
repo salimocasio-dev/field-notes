@@ -89,6 +89,7 @@ final class RoomBottomOverlay {
     required String? lockedInteractionHint,
     required bool captionVisible,
     required bool captionMounted,
+    bool hasChoiceDock = false,
     bool compactViewport = false,
     RoomWordSelection? selection,
   }) {
@@ -174,6 +175,7 @@ final class RoomBottomOverlay {
           captionVisible: captionVisible,
           captionMounted: captionMounted,
           hasQuietToggleHandler: true,
+          hasChoiceDock: hasChoiceDock,
         );
     final clearY = hasBottomOverlay
         ? (itemsDrawerOpen

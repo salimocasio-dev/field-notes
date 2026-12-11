@@ -961,9 +961,10 @@ void main() {
           store: store,
           worldFlags: {
             HouseLoopSave.worldFlagKey: HouseLoopSave(
-              questNumber: 8,
+              questNumber: 15,
               heldItemId: 'item_banana',
               heldPropId: 'kitchen_guineo',
+              scriptState: const {'step': 'q15Done'},
             ).toJson(),
           },
           clock: FakeClock(),
@@ -971,7 +972,7 @@ void main() {
 
         final engine = _makeHouseEngine(
           roomId: 'family_house_kitchen',
-          level: CefrLevel.a1,
+          level: CefrLevel.a2,
         );
         await tester.pumpWidget(
           wrapRoom(
@@ -1231,7 +1232,10 @@ void main() {
           store: store,
           worldFlags: {
             HouseLoopSave.worldFlagKey:
-                (HouseLoopSave(questNumber: 8)..setHeld(
+                (HouseLoopSave(
+                      questNumber: 15,
+                      scriptState: const {'step': 'q15Done'},
+                    )..setHeld(
                       itemId: 'item_drinking_glass',
                       propId: PorchRoomScript.waterGlassId,
                       liquidId: 'water',
@@ -1254,7 +1258,7 @@ void main() {
 
         final engine = _makeHouseEngine(
           roomId: 'family_house_living',
-          level: CefrLevel.a1,
+          level: CefrLevel.a2,
         );
         await tester.pumpWidget(
           wrapRoom(
@@ -1372,17 +1376,23 @@ void main() {
         expect(state.parts.session.plannedRoomQueue, ['family_house_living']);
         state.parts.session.plannedRoomQueue.clear();
 
-        // Dismiss overlay and test listening prompt blocks opening title plate.
+        // Dismiss overlay and yield script before testing free-roam listening
+        // prompt blocking opening title plate.
         await tester.tapAt(const Offset(10, 400));
         await tester.pump();
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         engine.dispatch(
           const TravelTo('family_house', roomId: 'family_house_living'),
         );
         await tester.pump();
         await tester.pump();
+        state.parts.session.roomHost?.dispose();
+        state.parts.session.roomHost = null;
         engine.emitSnapshot(
           copyTownSnapshot(
             engine.state,
+            learnerLevel: CefrLevel.a2,
             activePrompt: TownActivePrompt(
               kind: TownPromptKind.listening,
               text: '¿Dónde está el sofá?',
@@ -2150,7 +2160,7 @@ void main() {
           find.byType(TownRoomScreen),
         );
         // Scripted room with script.heldItem == null skips external drop-target
-        // outlines while still preserving RoomHandBadge across doors.
+        // outlines and suppresses stale HouseLoopSave held badges while active.
         final scriptWithNoHeld = _CheckTimeoutProbeScript();
         state.parts.session.roomHost = state.parts.bridge.createRoomHost(
           scriptWithNoHeld,
@@ -2166,10 +2176,12 @@ void main() {
           lifeStage: TownLifeStage.a1Kid,
           worldFlags: state.parts.session.cachedSave!.worldFlags,
         );
-        expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
+        await tester.pump();
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsNothing);
         expect(resolved.softOutlineTargetIds, isEmpty);
 
-        // Carrying living_empty_glass to family_house_front shows RoomHandBadge without outlining porch_side_table.
+        // Stale living_empty_glass in HouseLoopSave is also suppressed while
+        // scriptWithNoHeld is active (no RoomHandBadge, no porch_side_table outline).
         await TownSaveStore.persistWorldFlags(
           store: store,
           worldFlags: {
@@ -2182,6 +2194,7 @@ void main() {
           clock: FakeClock(),
         );
         state.parts.visit.refreshCachedSave();
+        state.parts.host.update(() {});
         await tester.pump();
         final glassResolved = cache.resolve(
           session: state.parts.session,
@@ -2192,7 +2205,7 @@ void main() {
           lifeStage: TownLifeStage.a1Kid,
           worldFlags: state.parts.session.cachedSave!.worldFlags,
         );
-        expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.handBadgeKey), findsNothing);
         expect(
           glassResolved.softOutlineTargetIds,
           isNot(contains('porch_side_table')),
@@ -2206,9 +2219,10 @@ void main() {
           store: store,
           worldFlags: {
             HouseLoopSave.worldFlagKey: HouseLoopSave(
-              questNumber: 8,
+              questNumber: 15,
               heldItemId: 'item_banana',
               heldPropId: 'kitchen_guineo',
+              scriptState: const {'step': 'q15Done'},
             ).toJson(),
           },
           clock: FakeClock(),
@@ -2221,6 +2235,8 @@ void main() {
         await tester.pump();
         state.parts.session.roomHost?.dispose();
         state.parts.session.roomHost = null;
+        state.parts.host.update(() {});
+        await tester.pump();
         expect(find.byKey(TownRoomKeys.handBadgeKey), findsOneWidget);
 
         state.parts.stageTaps.dispatchTapNpc('papa', canSetState: true);

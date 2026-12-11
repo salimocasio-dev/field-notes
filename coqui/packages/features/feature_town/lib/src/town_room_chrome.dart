@@ -3,6 +3,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
+import 'package:feature_town/src/room/room_choice_dock.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
@@ -84,6 +85,10 @@ abstract final class TownRoomKeys {
   static const Key handBadgeKey = ValueKey<String>('town_room_hand_badge');
   static const Key heldDrinkActionKey = ValueKey<String>(
     'town_room_held_drink_action',
+  );
+  static const Key choiceDockNodKey = ValueKey<String>('town_room_choice_nod');
+  static const Key choiceDockDeclineKey = ValueKey<String>(
+    'town_room_choice_decline',
   );
 
   static Key needBadgeKey(NeedArea area) =>
@@ -168,6 +173,8 @@ class TownSubtitleBar extends StatelessWidget {
     this.fallbackListeningOptions = const [],
     this.scriptSpeechPrompt,
     this.onPickScriptBubble,
+    this.hasChoiceDock = false,
+    this.onPickChoice,
     this.reduceMotion = false,
     this.compactViewport = false,
     this.onMicPressed,
@@ -219,6 +226,8 @@ class TownSubtitleBar extends StatelessWidget {
   final List<TownPromptOption> fallbackListeningOptions;
   final RoomSpeechPromptView? scriptSpeechPrompt;
   final ValueChanged<String>? onPickScriptBubble;
+  final bool hasChoiceDock;
+  final ValueChanged<String>? onPickChoice;
   final bool reduceMotion;
   final bool compactViewport;
   final VoidCallback? onMicPressed;
@@ -253,6 +262,7 @@ class TownSubtitleBar extends StatelessWidget {
     bool captionMounted = true,
     bool hasQuietToggleHandler = false,
     bool hasAboveCaption = false,
+    bool hasChoiceDock = false,
   }) {
     final bubbleText = speechFeedbackText ?? prompt?.text ?? dialogueText;
     final hasBubble = bubbleText != null && bubbleText.isNotEmpty;
@@ -305,6 +315,7 @@ class TownSubtitleBar extends StatelessWidget {
     return showCaptionPlate ||
         hasActionPills ||
         showMic ||
+        hasChoiceDock ||
         showQuietToggle ||
         showQuietBubbles ||
         showScriptBubbles ||
@@ -374,6 +385,7 @@ class TownSubtitleBar extends StatelessWidget {
     if (!showCaptionPlate &&
         !hasActionPills &&
         !showMic &&
+        !hasChoiceDock &&
         !showQuietToggle &&
         !showQuietBubbles &&
         !showScriptBubbles &&
@@ -479,9 +491,9 @@ class TownSubtitleBar extends StatelessWidget {
     if (compactMic) {
       micWidget = Align(
         alignment: AlignmentDirectional.center,
-        widthFactor: 0.70,
-        heightFactor: 0.70,
-        child: Transform.scale(scale: 0.70, child: micWidget),
+        widthFactor: 0.75,
+        heightFactor: 0.75,
+        child: Transform.scale(scale: 0.75, child: micWidget),
       );
     }
     if (!reduceMotion &&
@@ -519,7 +531,48 @@ class TownSubtitleBar extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showMic)
+        if (showMic && hasChoiceDock)
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              bottom: hasLowerRow ? micBottomPad : 0,
+            ),
+            child: Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  RoomChoiceDock.nodButton(onPickChoice: onPickChoice),
+                  micWidget,
+                  RoomChoiceDock.declineButton(onPickChoice: onPickChoice),
+                  if (showQuietToggle) buildQuietToggle(),
+                  if (showFallbackDismiss) buildFallbackDismiss(),
+                ],
+              ),
+            ),
+          )
+        else if (!showMic && hasChoiceDock)
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              bottom: hasLowerRow ? micBottomPad : 0,
+            ),
+            child: Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  RoomChoiceDock.nodButton(onPickChoice: onPickChoice),
+                  RoomChoiceDock.declineButton(onPickChoice: onPickChoice),
+                  if (showQuietToggle) buildQuietToggle(),
+                  if (showFallbackDismiss) buildFallbackDismiss(),
+                ],
+              ),
+            ),
+          )
+        else if (showMic)
           Padding(
             padding: EdgeInsetsDirectional.only(
               bottom: hasLowerRow ? micBottomPad : 0,
@@ -605,6 +658,7 @@ class TownSubtitleBar extends StatelessWidget {
           ),
         ?aboveCaption,
         if (showMic ||
+            hasChoiceDock ||
             showScriptBubbles ||
             showQuietBubbles ||
             showQuietToggle ||

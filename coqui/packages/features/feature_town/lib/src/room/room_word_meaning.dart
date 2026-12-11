@@ -155,7 +155,7 @@ final class RoomWordMeaning {
         host.effectiveActivePrompt?.speakerId ??
         (session.companionWarmActive ? host.activeCompanionId : null) ??
         session.lastDialogueSpeakerId ??
-        session.roomHost?.script.companionId;
+        session.activeScript?.companionId;
     final resolved = TownWordLookup.resolvePackWordGloss(
       pack: pack,
       rawWord: rawWord,

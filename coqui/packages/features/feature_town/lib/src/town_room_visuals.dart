@@ -1169,7 +1169,7 @@ class TownRoomVisualBundle {
       isA1KidMode: resolvedKidMode,
       lifeStage: lifeStage,
       worldFlags: worldFlags,
-      houseLoopActive: roomScript != null ? true : null,
+      houseLoopActive: roomScript != null,
     ).toList();
     final roomPlayGuestById = <String, NpcStageView>{};
     if (roomScript != null) {

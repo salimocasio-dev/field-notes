@@ -31,7 +31,7 @@ final class RoomSurfaceTray {
   /// The surface prop the tray is open for, if one is.
   String? openSurfaceId;
 
-  RoomScript? get _script => session.roomHost?.script;
+  RoomScript? get _script => session.activeScript;
 
   /// The surface that a tap on [propId] belongs to: the surface itself or a
   /// thing that rests on it.

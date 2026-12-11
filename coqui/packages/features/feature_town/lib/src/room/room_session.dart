@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/house_prop_mechanics.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart' show QuestCard;
 
@@ -63,6 +64,16 @@ final class RoomSession {
 
   /// The host running the current room's script, if it has one.
   RoomScriptHost? roomHost;
+
+  /// Whether [roomHost] is attached and its script is not yielding to free roam.
+  bool get hasActiveScript =>
+      roomHost != null && !roomHost!.script.yieldsToFreeRoam;
+
+  /// The active [RoomScript], or `null` when absent or yielding to free roam.
+  RoomScript? get activeScript => hasActiveScript ? roomHost!.script : null;
+
+  /// True while an async replay-start persistence write is in flight.
+  bool replayStarting = false;
 
   /// Home items switched on.
   final Set<String> activeHomeItemToggles = <String>{};

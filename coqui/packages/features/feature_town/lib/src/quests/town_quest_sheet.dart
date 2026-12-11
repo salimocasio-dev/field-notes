@@ -40,6 +40,7 @@ final class TownQuestCardItem {
     List<String> iconItemIds = const <String>[],
     required this.isDone,
     this.isCheeky = false,
+    this.iconOnly = false,
   }) : iconItemIds = List.unmodifiable(iconItemIds.take(2));
 
   final String id;
@@ -47,23 +48,27 @@ final class TownQuestCardItem {
   final List<String> iconItemIds;
   final bool isDone;
   final bool isCheeky;
+  final bool iconOnly;
 
   /// One item per card, in order. A card whose sentence [pack] lacks is left
-  /// out.
+  /// out unless [QuestCard.iconOnly] is true.
   static List<TownQuestCardItem> fromCards(
     List<QuestCard> cards,
     TownPack pack, {
     CharacterSex learnerSex = CharacterSex.male,
   }) => List.unmodifiable([
     for (final card in cards)
-      if (resolveCardTitle(card.labelKey, pack, learnerSex: learnerSex)
-          case final sentence?)
+      if (card.iconOnly ||
+          resolveCardTitle(card.labelKey, pack, learnerSex: learnerSex) != null)
         TownQuestCardItem(
           id: card.id,
-          sentence: sentence,
+          sentence:
+              resolveCardTitle(card.labelKey, pack, learnerSex: learnerSex) ??
+              '',
           iconItemIds: card.iconItemIds,
           isDone: card.isDone,
           isCheeky: card.isCheeky,
+          iconOnly: card.iconOnly,
         ),
   ]);
 
@@ -117,6 +122,7 @@ class TownQuestSheet extends StatelessWidget {
     this.resolveItemSprite,
     this.itemLabel,
     this.onTapPicture,
+    this.onTapCard,
     this.selectedWordMeaning,
     this.onClose,
     this.wrapInNocheSheet = true,
@@ -135,6 +141,9 @@ class TownQuestSheet extends StatelessWidget {
 
   /// A tap on a card's picture; null leaves the pictures plain.
   final void Function(String itemId)? onTapPicture;
+
+  /// A tap on an `iconOnly` card; closes the sheet and handles [questId].
+  final void Function(String questId)? onTapCard;
   final String? selectedWordMeaning;
   final VoidCallback? onClose;
   final bool wrapInNocheSheet;
@@ -192,6 +201,7 @@ class TownQuestSheet extends StatelessWidget {
               resolveItemSprite: resolveItemSprite,
               itemLabel: itemLabel,
               onTapPicture: onTapPicture,
+              onTapCard: onTapCard,
             ),
           ],
       ],
@@ -221,6 +231,7 @@ Future<void> showTownQuestSheet(
   TownItemIcons? itemIcons,
   String Function(String itemId)? itemLabel,
   void Function(String itemId)? onTapPicture,
+  void Function(String questId)? onTapCard,
   String? selectedWordMeaning,
   ValueListenable<String?>? selectedWordMeaningListenable,
   Listenable? itemsListenable,
@@ -245,6 +256,12 @@ Future<void> showTownQuestSheet(
             : (itemId) {
                 close();
                 onTapPicture(itemId);
+              },
+        onTapCard: onTapCard == null
+            ? null
+            : (questId) {
+                close();
+                onTapCard(questId);
               },
         selectedWordMeaning: meaning,
         onClose: close,
@@ -323,6 +340,7 @@ class _TownQuestCard extends StatelessWidget {
     this.resolveItemSprite,
     this.itemLabel,
     this.onTapPicture,
+    this.onTapCard,
   });
 
   final TownQuestCardItem item;
@@ -334,6 +352,7 @@ class _TownQuestCard extends StatelessWidget {
   final Sprite? Function(String itemId)? resolveItemSprite;
   final String Function(String itemId)? itemLabel;
   final void Function(String itemId)? onTapPicture;
+  final void Function(String questId)? onTapCard;
 
   @override
   Widget build(BuildContext context) {
@@ -393,6 +412,53 @@ class _TownQuestCard extends StatelessWidget {
     }
 
     final icons = item.iconItemIds.take(2).toList();
+
+    if (item.iconOnly) {
+      final VoidCallback? tapHandler = onTapCard != null
+          ? () => onTapCard!(item.id)
+          : null;
+      return Semantics(
+        button: true,
+        label: TownWording.questCardTapSemantic,
+        excludeSemantics: true,
+        onTap: tapHandler,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: tapHandler,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Container(
+              key: TownQuestKeys.questCardKey(item.id),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 10,
+                vertical: 10,
+              ),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                border: Border.all(color: NocheColors.line, width: 1),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _QuestStatusCircle(questId: item.id, isDone: item.isDone),
+                  const Spacer(),
+                  for (final itemId in icons) ...[
+                    const SizedBox(width: 6),
+                    _QuestPropThumbnail(
+                      questId: item.id,
+                      itemId: itemId,
+                      sprite: resolveItemSprite?.call(itemId),
+                      label: itemLabel?.call(itemId) ?? itemId,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Semantics(
       container: true,

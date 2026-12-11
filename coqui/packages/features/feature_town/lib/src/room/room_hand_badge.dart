@@ -2,7 +2,9 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -10,8 +12,8 @@ import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What the kid holds, over the caption at the bottom end of the screen: the
-/// thing's picture in a 44 px disc, and a drink pill beside it while what is
-/// held can be drunk. There is no put-down button: the tray's slot does that.
+/// thing's picture in a 44 px disc, and a wordless drink/eat pictogram button
+/// beside it while what is held can be consumed.
 class RoomHandBadge extends StatelessWidget {
   const RoomHandBadge({
     super.key,
@@ -21,6 +23,7 @@ class RoomHandBadge extends StatelessWidget {
     required this.glowing,
     required this.onDrink,
     this.onTapBadge,
+    this.reduceMotion = false,
   });
 
   final HeldItemView held;
@@ -32,11 +35,14 @@ class RoomHandBadge extends StatelessWidget {
   /// Whether the script points at the badge (the glow of a hint).
   final bool glowing;
 
-  /// Drinks what is held.
+  /// Consumes (drinks or eats) what is held.
   final VoidCallback onDrink;
 
   /// Runs when the held-item disc itself is tapped (defaults to [onDrink]).
   final VoidCallback? onTapBadge;
+
+  /// Disables the consume-button pulse animation when true.
+  final bool reduceMotion;
 
   @override
   Widget build(BuildContext context) {
@@ -92,29 +98,128 @@ class RoomHandBadge extends StatelessWidget {
         ),
       ),
     );
+    final isDrink =
+        held.canDrink ||
+        held.liquidId != null ||
+        held.itemId == 'item_water' ||
+        held.itemId == 'item_juice';
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (held.canDrink) ...[
-          RoomHudFocus(
-            onActivate: onDrink,
-            circular: false,
-            radius: 24,
-            inset: 0,
-            child: NochePill.selected(
-              key: TownRoomKeys.heldDrinkActionKey,
-              label:
-                  pack.signs['town_held_drink'] ??
-                  TownWording.drinkActionButton,
-              semanticLabel: TownWording.drinkActionSemantic,
-              onPressed: onDrink,
-            ),
+        if (held.canConsume) ...[
+          _ConsumeActionButton(
+            isDrink: isDrink,
+            glowing: glowing,
+            reduceMotion: reduceMotion,
+            onPressed: onDrink,
           ),
           const SizedBox(width: 8),
         ],
         disc,
       ],
+    );
+  }
+}
+
+class _ConsumeActionButton extends StatelessWidget {
+  const _ConsumeActionButton({
+    required this.isDrink,
+    required this.glowing,
+    required this.reduceMotion,
+    required this.onPressed,
+  });
+
+  final bool isDrink;
+  final bool glowing;
+  final bool reduceMotion;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = isDrink
+        ? TownWording.drinkActionSemantic
+        : TownWording.eatActionSemantic;
+    final icon = isDrink ? HouseDoorIcons.frontGlass : TownIcons.hungry;
+    final visual = Container(
+      width: TownHud.disc,
+      height: TownHud.disc,
+      alignment: AlignmentDirectional.center,
+      decoration: BoxDecoration(
+        color: glowing
+            ? NocheColors.chip.withValues(alpha: 0.96)
+            : NocheColors.panel.withValues(alpha: 0.92),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: glowing ? NocheColors.next : NocheColors.line,
+          width: glowing ? 2.5 : 1.5,
+        ),
+        boxShadow: glowing
+            ? const [BoxShadow(color: NocheColors.callHalo, spreadRadius: 3)]
+            : null,
+      ),
+      child: NocheIcon(
+        icon,
+        size: 22,
+        color: glowing ? NocheColors.next : NocheColors.text,
+      ),
+    );
+    final button = RoomHudFocus(
+      onActivate: onPressed,
+      circular: true,
+      inset: 0,
+      child: Semantics(
+        button: true,
+        label: semantic,
+        excludeSemantics: true,
+        onTap: onPressed,
+        child: GestureDetector(
+          key: TownRoomKeys.heldDrinkActionKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: onPressed,
+          child: SizedBox.square(
+            dimension: NocheSize.touch,
+            child: Center(child: visual),
+          ),
+        ),
+      ),
+    );
+    if (glowing && !reduceMotion) {
+      return _ConsumeButtonPulse(child: button);
+    }
+    return button;
+  }
+}
+
+class _ConsumeButtonPulse extends StatefulWidget {
+  const _ConsumeButtonPulse({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ConsumeButtonPulse> createState() => _ConsumeButtonPulseState();
+}
+
+class _ConsumeButtonPulseState extends State<_ConsumeButtonPulse>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: TownMotion.guidedDoorPulse,
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, child) =>
+          Transform.scale(scale: 1.0 + 0.06 * _controller.value, child: child),
+      child: widget.child,
     );
   }
 }

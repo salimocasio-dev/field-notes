@@ -134,6 +134,7 @@ class RoomScreenView extends StatelessWidget {
           );
 
           final roomHost = session.roomHost;
+          final activeScript = session.activeScript;
           final speakerId =
               prompt?.speakerId ??
               (companion.isWarmReactionActive
@@ -142,19 +143,20 @@ class RoomScreenView extends StatelessWidget {
           final speakerName = switch (speakerId != null
               ? pack.npcs[speakerId]?.name
               : null) {
-            final name? when roomHost != null => name.split(' (').first.trim(),
+            final name? when session.hasActiveScript =>
+              name.split(' (').first.trim(),
             final name => name,
           };
 
           final held = RoomHeldItemBridge.resolveHeldView(
-            script: roomHost?.script,
+            script: activeScript,
             save: session.cachedSave,
             pack: pack,
             roomId: bundle.layout.id,
           );
           final handBadge = RoomHeldItemBridge.buildHandBadge(
             held: held,
-            script: roomHost?.script,
+            script: activeScript,
             bridge: parts.bridge,
             bundle: bundle,
             pack: pack,
@@ -175,7 +177,8 @@ class RoomScreenView extends StatelessWidget {
             onOpenCloset: onOpenCloset,
             itemsDrawerOpen: session.itemsDrawerOpen,
             holdingItem: held != null,
-            scriptSpeechPrompt: roomHost?.script.speechPrompt,
+            scriptSpeechPrompt: activeScript?.speechPrompt,
+            hasChoiceDock: activeScript?.hasChoiceDock ?? false,
             quietMode: session.quietMode,
             freeTapLabel: session.freeTapLabel,
             dialogueText: session.dialogueText,
@@ -196,8 +199,7 @@ class RoomScreenView extends StatelessWidget {
               HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
               !isListeningPrompt;
           final shiftBubbleAboveChoices =
-              (roomHost?.script.speechPrompt?.bubbleChoices.isNotEmpty ??
-                  false) ||
+              (activeScript?.speechPrompt?.bubbleChoices.isNotEmpty ?? false) ||
               (session.quietMode && (prompt?.options.isNotEmpty ?? false));
 
           double panXFor(double maxPanX) => computeRoomPanX(
@@ -247,14 +249,11 @@ class RoomScreenView extends StatelessWidget {
                       track(() => parts.corner.cycleRoomCorner(step: step))
                 : null,
             onEscape: () => track(() {
-              if (parts.wordMeaning.selectedWordMeaning != null) {
-                host.update(parts.wordMeaning.clearSelectedWordMeaning);
-              } else if (parts.tray.openSurfaceId != null) {
+              if (parts.tray.openSurfaceId != null &&
+                  parts.wordMeaning.selectedWordMeaning == null) {
                 parts.tray.close();
-              } else if (session.floorPlanOpen) {
-                host.update(() => session.floorPlanOpen = false);
-              } else if (session.itemsDrawerOpen) {
-                parts.homeActions.closeItemsDrawer();
+              } else {
+                parts.homeActions.handleEscape();
               }
             }),
             child: Stack(
@@ -309,7 +308,7 @@ class RoomScreenView extends StatelessWidget {
                 RoomHudLayer(
                   padTop: pad.top,
                   reduceMotion: services.reduceMotion,
-                  scripted: roomHost != null,
+                  scripted: session.hasActiveScript,
                   desktop: maxW >= desktopWidth,
                   status: RoomHudStatus(
                     snapshot: snapshot,
@@ -349,10 +348,7 @@ class RoomScreenView extends StatelessWidget {
                     onGrowUp: onRequestGrowUp,
                     onRoomTitleFadeEnd: titles.handleRoomTitleFadeEnd,
                     onToggleFloorPlan: showFloorPlan
-                        ? () => host.update(
-                            () =>
-                                session.floorPlanOpen = !session.floorPlanOpen,
-                          )
+                        ? parts.homeActions.toggleFloorPlan
                         : null,
                   ),
                 ),
@@ -393,7 +389,8 @@ class RoomScreenView extends StatelessWidget {
                           : TownMotion.captionFade,
                       showClosetAction: foot.showClosetAction,
                       closetActionOuterKey: closetActionOuterKey,
-                      scriptSpeechPrompt: roomHost?.script.speechPrompt,
+                      scriptSpeechPrompt: activeScript?.speechPrompt,
+                      hasChoiceDock: activeScript?.hasChoiceDock ?? false,
                       reduceMotion: services.reduceMotion,
                       compactViewport: maxH <= 700.0,
                     ),
@@ -434,13 +431,14 @@ class RoomScreenView extends StatelessWidget {
                           (session.micState == NocheMicState.ready ||
                               session.micState == NocheMicState.notYet ||
                               (session.micState == NocheMicState.right &&
-                                  roomHost?.script.speechPrompt != null))
+                                  activeScript?.speechPrompt != null))
                           ? parts.speech.handleMicPressed
                           : null,
                       onToggleQuietMode: parts.speech.toggleQuietMode,
                       onPreviewQuietOption: parts.speech.previewQuietOption,
                       onConfirmQuietOption: parts.speech.confirmQuietOption,
                       onPickScriptBubble: parts.speech.pickScriptBubble,
+                      onPickChoice: parts.bridge.handlePickChoice,
                       onOpenCloset: onOpenCloset,
                     ),
                   ),
@@ -488,7 +486,7 @@ class RoomScreenView extends StatelessWidget {
                     bundle: bundle,
                     pack: pack,
                   ),
-                if (roomHost?.script.isDimmed == true)
+                if (activeScript?.isDimmed == true)
                   RoomBedtimeDimOverlay(onReturnToMap: onOpenMap),
               ],
             ),

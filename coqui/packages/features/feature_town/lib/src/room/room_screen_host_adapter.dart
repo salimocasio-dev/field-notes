@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
@@ -85,6 +86,10 @@ final class RoomScreenHostAdapter implements RoomScreenHost {
   Duration get idleNudgeDelay => idleNudgeDelayOf();
   @override
   RoomScriptHost? get roomHost => parts.session.roomHost;
+  @override
+  bool get hasActiveScript => parts.session.hasActiveScript;
+  @override
+  RoomScript? get activeScript => parts.session.activeScript;
   @override
   TownRoomVisualBundle? get currentVisualBundle => parts.loader.bundle;
   @override

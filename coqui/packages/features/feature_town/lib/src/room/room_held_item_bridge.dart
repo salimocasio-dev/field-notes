@@ -61,8 +61,7 @@ abstract final class RoomHeldItemBridge {
     required TownPack pack,
     required String roomId,
   }) {
-    final scriptHeld = script?.heldItem;
-    if (scriptHeld != null) return scriptHeld;
+    if (script != null) return script.heldItem;
     if (!HouseFloorPlan.isHouseRoom(roomId)) return null;
     return heldViewFromSave(save, pack);
   }
@@ -81,8 +80,9 @@ abstract final class RoomHeldItemBridge {
       pack: pack,
       sprite: bundle.itemSprites[held.itemId],
       glowing: script?.highlightTargetId == RoomHighlight.heldItem,
+      reduceMotion: bridge.host.services.reduceMotion,
       onTapBadge: () {
-        if (bridge.session.roomHost != null || script != null) {
+        if (bridge.session.hasActiveScript || script != null) {
           bridge.actInRoom((h) => h.tapSelf(), sparkle: true);
           return;
         }
@@ -101,15 +101,26 @@ abstract final class RoomHeldItemBridge {
         }
       },
       onDrink: () {
-        if (bridge.session.roomHost != null || script != null) {
-          bridge.actInRoom((h) => h.drinkHeld(), sparkle: true);
+        if (bridge.session.hasActiveScript || script != null) {
+          bridge.actInRoom(
+            (h) => held.canDrink ? h.drinkHeld() : h.tapSelf(),
+            sparkle: true,
+          );
           return;
         }
-        drinkHeldWithoutScript(
-          bridge: bridge,
-          pack: pack,
-          roomId: bundle.layout.id,
-        );
+        if (held.itemId == 'item_banana') {
+          eatHeldBananaWithoutScript(
+            bridge: bridge,
+            pack: pack,
+            roomId: bundle.layout.id,
+          );
+        } else {
+          drinkHeldWithoutScript(
+            bridge: bridge,
+            pack: pack,
+            roomId: bundle.layout.id,
+          );
+        }
       },
     );
   }
@@ -323,6 +334,7 @@ abstract final class RoomHeldItemBridge {
     required Map<String, Object?> worldFlags,
   }) {
     if (held == null) return false;
+    if (script != null && held.canConsume) return true;
     if (script?.highlightTargetId == RoomHighlight.heldItem) return true;
     if (held.itemId != 'item_banana') return false;
     return resolveActiveSoftOutlineTargetIds(
@@ -359,8 +371,7 @@ abstract final class RoomHeldItemBridge {
     };
     if (snapshot == null || layout == null) return scriptNpcs;
     final houseLoopActive =
-        roomScript != null ||
-        worldFlags.containsKey(HouseLoopSave.worldFlagKey);
+        roomScript != null || HouseLoopSave.isLoopActiveInFlags(worldFlags);
     return {
       for (final item in TownA1Layer.npcsForRoom(
         pack: pack,
@@ -518,7 +529,7 @@ abstract final class RoomHeldItemBridge {
           isA1KidMode: host.isA1KidMode,
           lifeStage: host.resolvedLifeStage(),
           worldFlags: worldFlags,
-          roomScript: session.roomHost?.script,
+          roomScript: session.activeScript,
         );
         if (presentNpcIds.contains(occupant)) {
           host.services.clips.tone(330.0, dur: 0.06, wave: 'sine', vol: 0.03);
@@ -566,7 +577,7 @@ final class RoomSoftOutlineTracker {
     _timer = Timer(TownMotion.inRoomCheckDelay, () {
       _timer = null;
       if (!host.mounted) return;
-      if (session.roomHost?.script.isCheckStepActive != true) return;
+      if (session.activeScript?.isCheckStepActive != true) return;
       host.update(() {
         session.checkSoftOutlineVisible = true;
         host.render();
@@ -604,13 +615,12 @@ final class RoomRenderStateCache {
     required TownLifeStage lifeStage,
     required Map<String, Object?> worldFlags,
   }) {
-    final roomScript = session.roomHost?.script;
+    final roomScript = session.activeScript;
     final houseLoopActive =
         roomScript != null ||
-        (session.cachedSave?.worldFlags.containsKey(
-              HouseLoopSave.worldFlagKey,
-            ) ??
-            false);
+        HouseLoopSave.isLoopActiveInFlags(
+          session.cachedSave?.worldFlags ?? const {},
+        );
     final npcKey =
         '${layout.id}:${snapshot.timeBlock.name}:${snapshot.learnerLevel.name}:$isA1KidMode:${lifeStage.name}:$houseLoopActive';
     if (_npcKey != npcKey || !identical(_npcWorldFlagsRef, worldFlags)) {

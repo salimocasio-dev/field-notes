@@ -114,6 +114,7 @@ class RoomSubtitleStatus {
     required this.showClosetAction,
     required this.closetActionOuterKey,
     this.scriptSpeechPrompt,
+    this.hasChoiceDock = false,
     this.reduceMotion = false,
     this.compactViewport = false,
   });
@@ -128,6 +129,7 @@ class RoomSubtitleStatus {
   final bool showClosetAction;
   final Key closetActionOuterKey;
   final RoomSpeechPromptView? scriptSpeechPrompt;
+  final bool hasChoiceDock;
   final bool reduceMotion;
   final bool compactViewport;
 }
@@ -147,6 +149,7 @@ class RoomSubtitleActions {
     required this.onConfirmQuietOption,
     required this.onOpenCloset,
     this.onPickScriptBubble,
+    this.onPickChoice,
   });
 
   /// Says the last line again.
@@ -165,6 +168,7 @@ class RoomSubtitleActions {
   final ValueChanged<TownQuietReplyChoice> onConfirmQuietOption;
   final VoidCallback? onOpenCloset;
   final ValueChanged<String>? onPickScriptBubble;
+  final ValueChanged<String>? onPickChoice;
 }
 
 /// The bottom of the room screen: the subtitle bar.
@@ -248,6 +252,8 @@ class RoomSubtitleLayer extends StatelessWidget {
         fallbackListeningOptions: lines.fallbackListeningOptions,
         scriptSpeechPrompt: status.scriptSpeechPrompt,
         onPickScriptBubble: actions.onPickScriptBubble,
+        hasChoiceDock: status.hasChoiceDock,
+        onPickChoice: actions.onPickChoice,
         reduceMotion: status.reduceMotion,
         compactViewport: status.compactViewport,
         onTapWord: actions.onTapWord,

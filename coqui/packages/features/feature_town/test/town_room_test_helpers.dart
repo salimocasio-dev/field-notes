@@ -221,6 +221,46 @@ Future<void> tapScenePixel(
     if (projected != null) {
       picX = projected.x + projected.w / 2;
       picY = projected.y + projected.h / 2;
+      if (bundle.is3dRoom) {
+        final block = state.snapshot?.timeBlock ?? TownTimeBlock.morning;
+        final propStates =
+            state.parts.session.activeScript?.propStates ??
+            state.parts.session.houseProps.propStates;
+        final centerHit = bundle.hitTest3d(
+          picX,
+          picY,
+          corner: state.activeRoomCorner,
+          block: block,
+          includeDoorways: true,
+          propStates: propStates,
+        );
+        final centerMatches =
+            centerHit != null &&
+            (centerHit.touchAreaId == area || centerHit.id == area);
+        if (!centerMatches) {
+          const steps = 12;
+          outer:
+          for (var iy = 1; iy < steps; iy++) {
+            final ty = projected.y + projected.h * (iy / steps);
+            for (var ix = 1; ix < steps; ix++) {
+              final tx = projected.x + projected.w * (ix / steps);
+              final hit = bundle.hitTest3d(
+                tx,
+                ty,
+                corner: state.activeRoomCorner,
+                block: block,
+                includeDoorways: true,
+                propStates: propStates,
+              );
+              if (hit != null && (hit.touchAreaId == area || hit.id == area)) {
+                picX = tx;
+                picY = ty;
+                break outer;
+              }
+            }
+          }
+        }
+      }
     } else {
       final a = bundle.layout.touchAreas.firstWhere((t) => t.id == area);
       picX = a.x + a.w / 2;

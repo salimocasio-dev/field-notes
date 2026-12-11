@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
@@ -58,6 +59,12 @@ abstract interface class RoomScreenHost {
 
   /// The host running the room's script, if it has one.
   RoomScriptHost? get roomHost;
+
+  /// Whether [roomHost] is attached and not yielding to free roam.
+  bool get hasActiveScript;
+
+  /// The active [RoomScript], or `null` when absent or yielding to free roam.
+  RoomScript? get activeScript;
 
   /// The picture and layout of the room on screen.
   TownRoomVisualBundle? get currentVisualBundle;

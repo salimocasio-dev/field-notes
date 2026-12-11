@@ -5,6 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/house_floor_plan_graph.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
@@ -13,8 +14,10 @@ import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
+import 'package:feature_town/src/room/room_replay_persistence.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_speech_turn.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_title_caption.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
@@ -37,11 +40,15 @@ final class RoomScriptBridge {
     required this.actors,
     this.titles,
     this.softOutlines,
+    this.speech,
+    this.onSleepAtHome,
   });
 
   /// The room's caption, when it needs to know a call changed the room.
   final RoomTitleCaption Function()? titles;
   final RoomSoftOutlineTracker Function()? softOutlines;
+  final RoomSpeechTurn Function()? speech;
+  final VoidCallback Function()? onSleepAtHome;
 
   final RoomScreenHost host;
   final RoomSession session;
@@ -53,13 +60,25 @@ final class RoomScriptBridge {
 
   Timer? _questToastTimer;
 
+  late final RoomReplayPersistence _replayPersistence = RoomReplayPersistence(
+    host: host,
+    session: session,
+    voice: voice,
+    actors: actors,
+    speech: speech,
+    softOutlines: softOutlines,
+    onSyncCompanion: syncCompanionToRoomPlay,
+    onActInRoom: (act) => actInRoom(act),
+    onSleepAtHome: onSleepAtHome,
+  );
+
   RoomPromptController get _prompts => host.prompts;
   TownSnapshot? get _snapshot => host.snapshot;
   TownRoomVisualBundle? get _bundle => host.currentVisualBundle;
 
   /// The scripted room's companion as the script shows them.
   NpcStageView? get companionView {
-    final script = session.roomHost?.script;
+    final script = session.activeScript;
     return script?.npcs[script.companionId];
   }
 
@@ -70,7 +89,7 @@ final class RoomScriptBridge {
   /// script has one.
   String? doorTargetTouchId(String doorwayId) {
     for (final e
-        in session.roomHost?.script.targets.entries ??
+        in session.activeScript?.targets.entries ??
             const Iterable<MapEntry<String, RoomTarget>>.empty()) {
       if (e.value.kind == RoomTargetKind.door && e.value.id == doorwayId) {
         return e.key;
@@ -100,6 +119,15 @@ final class RoomScriptBridge {
           final door = RoomTapRouter.doorwayById(bundle, id);
           if (door != null) enterDoorway(door);
         },
+        townDayOf: () =>
+            host.snapshot?.townDay ??
+            session.cachedSave?.townDay ??
+            host.services.townEngine?.exportSave().townDay ??
+            TownSaveStore.read(
+              host.services.storage(TownSaveStore.storageSpace),
+            )?.townDay ??
+            0,
+        onSleepAtHome: (preRun) => unawaited(handleScriptSleepAtHome(preRun)),
       );
 
   /// Updates `session.cachedSave` synchronously and persists [nextFlags]
@@ -111,21 +139,9 @@ final class RoomScriptBridge {
         host.services.townEngine?.exportSave() ??
         TownSaveStore.read(store);
     if (baseSave != null) {
-      session.cachedSave = TownSave(
-        schemaVersion: baseSave.schemaVersion,
-        townDay: baseSave.townDay,
-        timeBlock: baseSave.timeBlock,
-        currentBuildingId: baseSave.currentBuildingId,
-        currentRoomId: baseSave.currentRoomId,
-        money: baseSave.money,
-        slumpLevel: baseSave.slumpLevel,
-        ownedHomeItems: baseSave.ownedHomeItems,
-        activePlans: baseSave.activePlans,
-        appearance: baseSave.appearance,
-        dialogueCooldowns: baseSave.dialogueCooldowns,
-        worldFlags: nextFlags,
-        normalDailyNeedTarget: baseSave.normalDailyNeedTarget,
-        lastRealDayUtc: baseSave.lastRealDayUtc,
+      session.cachedSave = RoomReplayPersistence.copySaveWithFlags(
+        baseSave,
+        nextFlags,
       );
     }
     unawaited(
@@ -140,6 +156,16 @@ final class RoomScriptBridge {
       }),
     );
   }
+
+  Future<bool> persistHouseSaveNow({
+    bool Function(HouseLoopSave readBack)? verify,
+  }) => _replayPersistence.persistHouseSaveNow(verify: verify);
+
+  Future<bool> handleTapQuestCard(String questId) =>
+      _replayPersistence.handleTapQuestCard(questId);
+
+  Future<void> handleScriptSleepAtHome([RoomScriptPreRunSnapshot? preRun]) =>
+      _replayPersistence.handleScriptSleepAtHome(preRun);
 
   /// A finished quest: two rising notes, and the goal ring flashes for it for
   /// a moment. The screen redraws after the script call that reported it.
@@ -160,6 +186,7 @@ final class RoomScriptBridge {
     bool snap = false,
     bool initialEntry = false,
   }) {
+    if (!session.hasActiveScript) return;
     final roomHost = session.roomHost;
     if (roomHost == null) return;
     final script = roomHost.script;
@@ -255,7 +282,7 @@ final class RoomScriptBridge {
     if (changed && canSetState) caption?.noteStateChange(serialBefore);
     // A script door may have taken the kid out of this room.
     if (!identical(session.roomHost, roomHost)) return;
-    softOutlines?.call().syncWithScript(roomHost.script);
+    softOutlines?.call().syncWithScript(session.activeScript);
     syncCompanionToRoomPlay(bundle);
     idleNudge.reset();
     void apply() {
@@ -275,6 +302,10 @@ final class RoomScriptBridge {
       apply();
     }
   }
+
+  /// Handles a ChoiceDock option tap from the room controls.
+  void handlePickChoice(String id) =>
+      actInRoom((h) => h.pickChoice(id), sparkle: true);
 
   /// The kid has arrived at a script target: a seat or a prop.
   void handleRoomPlayAct(RoomTapBound tap) => actInRoom(

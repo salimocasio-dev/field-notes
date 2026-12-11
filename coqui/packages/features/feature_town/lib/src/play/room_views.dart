@@ -8,6 +8,7 @@ final class QuestCard {
     this.isCheeky = false,
     required this.stepsDone,
     required this.stepsTotal,
+    this.iconOnly = false,
   });
 
   final String id;
@@ -19,6 +20,7 @@ final class QuestCard {
   final bool isCheeky;
   final int stepsDone;
   final int stepsTotal;
+  final bool iconOnly;
 }
 
 /// The single active wordless need icon floating above a stage target.
@@ -100,7 +102,8 @@ final class HeldItemView {
     this.poursLeft,
     this.maxPours,
     this.canDrink = false,
-  });
+    bool? canConsume,
+  }) : canConsume = canConsume ?? canDrink;
 
   final String id;
   final String itemId;
@@ -108,6 +111,7 @@ final class HeldItemView {
   final int? poursLeft;
   final int? maxPours;
   final bool canDrink;
+  final bool canConsume;
 }
 
 /// One bubble option shown during a scripted speech turn or quiet mode check.

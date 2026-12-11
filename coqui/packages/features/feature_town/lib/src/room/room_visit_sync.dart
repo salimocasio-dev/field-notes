@@ -17,6 +17,7 @@ import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_home_actions.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
+import 'package:feature_town/src/room/room_replay_persistence.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
@@ -372,13 +373,18 @@ final class RoomVisitSync {
       host.syncPlayTimeVisibility();
       return;
     }
+    if (RoomReplayPersistence.redirectPendingReplayIfNeeded(
+      host,
+      snapshot,
+      layout,
+    )) {
+      return;
+    }
     final nextRoomId = layout.id;
     if (prevRoomId != null && nextRoomId != prevRoomId) {
       host.flushPlayTime();
-      final leavingHost = session.roomHost;
-      final leavingScript = leavingHost?.script;
-      if (leavingHost != null &&
-          leavingScript != null &&
+      final leavingScript = session.activeScript;
+      if (leavingScript != null &&
           leavingScript.doorMode == HouseDoorMode.unhelped &&
           leavingScript.expectedTargetRoomId != null &&
           !HouseFloorPlanGraph.isOnShortestPath(
@@ -386,7 +392,7 @@ final class RoomVisitSync {
             nextRoomId,
             leavingScript.expectedTargetRoomId!,
           )) {
-        leavingHost.wrongRoomEntered(nextRoomId);
+        session.roomHost?.wrongRoomEntered(nextRoomId);
       }
     }
 
@@ -405,7 +411,7 @@ final class RoomVisitSync {
       session.roomHost = bridge.createRoomHost(nextScript, pack);
       enteredRoomPlay = true;
     }
-    softOutlines.syncWithScript(session.roomHost?.script);
+    softOutlines.syncWithScript(session.activeScript);
 
     final roomKey = '${snapshot.currentBuildingId}:${layout.id}';
     if (loader.loadedRoomKey != roomKey) {
@@ -436,23 +442,13 @@ final class RoomVisitSync {
           final nextTargetId = session.plannedRoomQueue.first;
           final doorId = HouseFloorPlan.nextDoorwayId(layout, nextTargetId);
           final hiddenDoors =
-              session.roomHost?.script.hiddenDoorwayIds ?? const <String>{};
+              session.activeScript?.hiddenDoorwayIds ?? const <String>{};
           final loadedBundle = host.currentVisualBundle;
-          if (doorId != null &&
-              !hiddenDoors.contains(doorId) &&
-              loadedBundle != null) {
-            TownRoomDoorway? matched;
-            for (final d in layout.doorways) {
-              if (d.id == doorId) {
-                matched = d;
-                break;
-              }
-            }
-            if (matched != null) {
-              actors.walkAlongDoorway(matched, loadedBundle);
-            } else {
-              session.plannedRoomQueue.clear();
-            }
+          final matched = doorId != null && !hiddenDoors.contains(doorId)
+              ? layout.doorways.where((d) => d.id == doorId).firstOrNull
+              : null;
+          if (matched != null && loadedBundle != null) {
+            actors.walkAlongDoorway(matched, loadedBundle);
           } else {
             session.plannedRoomQueue.clear();
           }
@@ -461,11 +457,10 @@ final class RoomVisitSync {
     }
 
     final houseLoopActive =
-        session.roomHost != null ||
-        (session.cachedSave?.worldFlags.containsKey(
-              HouseLoopSave.worldFlagKey,
-            ) ??
-            false);
+        session.hasActiveScript ||
+        HouseLoopSave.isLoopActiveInFlags(
+          session.cachedSave?.worldFlags ?? const {},
+        );
     final presentNpcs = TownA1Layer.npcsForRoom(
       pack: pack,
       snapshot: snapshot,

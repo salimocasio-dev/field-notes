@@ -30,6 +30,7 @@ final Map<String, TownPoint> familyHouseKitchenSafeSpots = Map.unmodifiable({
   'mama_spot': _toLayout(-2.25, 0.20),
   'abuela': _toLayout(2.24, 1.30),
   'abuela_spot': _toLayout(2.24, 1.30),
+  'abuela_table_spot': _toLayout(1.30, 1.95),
   'papa': (x: 68.0, y: 274.0),
 });
 

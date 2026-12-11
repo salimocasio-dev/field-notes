@@ -269,7 +269,7 @@ abstract final class RoomTapRouter {
 
     if (is3d) {
       // 1. Listening: front-to-back hit test restricted to prompt options.
-      if (targets == null && listeningOptionIds != null) {
+      if ((targets == null || targets.isEmpty) && listeningOptionIds != null) {
         final hit = bundle.hitTest3d(
           p.x,
           p.y,

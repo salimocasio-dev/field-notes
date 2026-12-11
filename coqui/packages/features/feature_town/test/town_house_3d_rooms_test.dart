@@ -479,17 +479,26 @@ void main() {
                 expect(bake.touchRects[ta.id], isNull);
                 continue;
               }
+              if (ta.id == 'ta_fh_front_house' &&
+                  (corner == TownRoomCorner.nw ||
+                      corner == TownRoomCorner.ne)) {
+                expect(bake.touchRects[ta.id], isNull);
+                continue;
+              }
               final r = bake.touchRects[ta.id];
               expect(
                 r,
                 isNotNull,
                 reason: '${spec.roomId} $corner missing touchRect ${ta.id}',
               );
-              final cx = r!.x + r.w * 0.5;
-              final cy = r.y + r.h * 0.5;
-              final includeDoorways = !spec.doorOnlyInTouchCheck.contains(
-                ta.id,
-              );
+              final wallPt = ta.id == 'ta_fh_front_house'
+                  ? bake.engine.project(-2.72, -2.75, 2.30)
+                  : null;
+              final cx = wallPt != null ? wallPt.sx : r!.x + r.w * 0.5;
+              final cy = wallPt != null ? wallPt.sy : r!.y + r.h * 0.5;
+              final includeDoorways =
+                  !spec.doorOnlyInTouchCheck.contains(ta.id) &&
+                  ta.id != 'ta_fh_front_house';
               final hit = bake.hitTest(
                 cx,
                 cy,

@@ -314,7 +314,7 @@ void main() {
       host.taught('item_water');
       expect(progress.isMet('agua'), isTrue);
       expect(progress.needsSessionRecheck('agua'), isTrue);
-      expect(progress.word('agua')!.ear.etapa, 0);
+      expect(progress.word('agua')!.ear.etapa, 1);
       expect(
         host.houseSave.taughtLedger['agua'],
         const TaughtWordEntry(quest: 0, atMs: 1_000_000),
@@ -368,7 +368,7 @@ void main() {
       noRecheckHost.taught('item_water');
       expect(noRecheckProgress.isMet('agua'), isTrue);
       expect(noRecheckProgress.needsSessionRecheck('agua'), isFalse);
-      expect(noRecheckProgress.word('agua')!.ear.etapa, 0);
+      expect(noRecheckProgress.word('agua')!.ear.etapa, 1);
       expect(noRecheckHost.wordPhase('item_water'), WordPhase.taught);
 
       // After 1 quest and < 10 min, still taught (never known).

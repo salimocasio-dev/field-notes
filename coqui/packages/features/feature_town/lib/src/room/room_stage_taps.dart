@@ -60,10 +60,11 @@ final class RoomStageTapHandler {
   };
 
   void dispatchTapNpc(String npcId, {required bool canSetState}) {
+    if (session.replayStarting) return;
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null) return;
-    if (session.roomHost != null) {
+    if (session.hasActiveScript) {
       session.lastDialogueSpeakerId = npcId;
       bridge.actInRoom((h) => h.tapNpc(npcId), canSetState: canSetState);
       return;
@@ -273,7 +274,7 @@ final class RoomStageTapHandler {
         bundle,
         dest,
         actors.playerDirection,
-        hasScript: session.roomHost != null,
+        hasScript: session.hasActiveScript,
         guided: hasGuidedTarget,
         reduceMotion: host.services.reduceMotion,
       );
@@ -288,7 +289,7 @@ final class RoomStageTapHandler {
     TownRoomVisualBundle bundle,
   ) {
     final prompt = host.effectiveActivePrompt;
-    final script = session.roomHost?.script;
+    final script = session.activeScript;
     final effectiveHeld = RoomHeldItemBridge.resolveHeldView(
       script: script,
       save: session.cachedSave,
@@ -337,43 +338,44 @@ final class RoomStageTapHandler {
     );
   }
 
-  /// Immediate (<100ms) visual + audio + haptic feedback on finger-down.
-  void handlePointerDownPixel(int dx, int dy) {
-    final snapshot = _snapshot;
-    final pack = host.services.townPack;
-    final bundle = _bundle;
-    if (snapshot == null || pack == null || bundle == null) return;
-    final tap = _classifyPixel(dx, dy, snapshot, pack, bundle);
-    RoomTouchFeedback.applyTouchDownFeedback(
-      host: host,
-      session: session,
-      tap: tap,
-      dx: dx,
-      dy: dy,
-      bundle: bundle,
-    );
+  (RoomTap, TownRoomVisualBundle)? _classifyReadyTap(int dx, int dy) {
+    if (session.replayStarting) return null;
+    if (_snapshot case final s?) {
+      if (host.services.townPack case final p?) {
+        if (_bundle case final b?) {
+          return (_classifyPixel(dx, dy, s, p, b), b);
+        }
+      }
+    }
+    return null;
   }
 
-  void handleTapPixel(int dx, int dy) {
-    final snapshot = _snapshot;
-    final pack = host.services.townPack;
-    final bundle = _bundle;
-    if (snapshot == null || pack == null || bundle == null) return;
-    final tap = _classifyPixel(dx, dy, snapshot, pack, bundle);
-    if (!session.tapAckPlayedOnDown) {
+  void _applyTouchDown(RoomTap tap, int dx, int dy, TownRoomVisualBundle b) =>
       RoomTouchFeedback.applyTouchDownFeedback(
         host: host,
         session: session,
         tap: tap,
         dx: dx,
         dy: dy,
-        bundle: bundle,
+        bundle: b,
       );
+
+  /// Immediate (<100ms) visual + audio + haptic feedback on finger-down.
+  void handlePointerDownPixel(int dx, int dy) {
+    if (_classifyReadyTap(dx, dy) case (final tap, final bundle)?) {
+      _applyTouchDown(tap, dx, dy, bundle);
     }
-    handleRoomTap(tap, bundle);
+  }
+
+  void handleTapPixel(int dx, int dy) {
+    if (_classifyReadyTap(dx, dy) case (final tap, final bundle)?) {
+      if (!session.tapAckPlayedOnDown) _applyTouchDown(tap, dx, dy, bundle);
+      handleRoomTap(tap, bundle);
+    }
   }
 
   void handleRoomTap(RoomTap tap, TownRoomVisualBundle bundle) {
+    if (session.replayStarting) return;
     session.plannedRoomQueue.clear();
     session.floorPlanOpen = false;
     idleNudge.recordUserTap();

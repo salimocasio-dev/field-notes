@@ -127,6 +127,8 @@ final class RoomScreenParts {
     actors: actors,
     titles: () => titles,
     softOutlines: () => softOutlines,
+    speech: () => speech,
+    onSleepAtHome: () => homeActions.handleSleepAtHome,
   );
   late final RoomSurfaceTray tray = RoomSurfaceTray(host, session, bridge);
   late final RoomPropTaps propTaps = RoomPropTaps(
@@ -231,7 +233,7 @@ final class RoomScreenParts {
     final bundle = loader.bundle;
     if (bundle == null || !bundle.is3dRoom) return null;
     final scene3d = bundle.scene3d!;
-    final script = session.roomHost?.script;
+    final script = session.activeScript;
     final guest = script?.npcs[npcId];
     if (guest?.location == 'at_window' && scene3d.windowOpening != null) {
       final sw = scene3d.windowOpening!.standWorld;
@@ -278,7 +280,7 @@ final class RoomScreenParts {
     final corner = camera.corner;
     final scene3d = bundle.scene3d;
     final packNpcs = host.services.townPack?.npcs;
-    final scriptNpcs = session.roomHost?.script.npcs;
+    final scriptNpcs = session.activeScript?.npcs;
     final activeCompanionId = host.activeCompanionId;
 
     final avoidAnchors = <TownPoint>[anchor];
@@ -339,7 +341,7 @@ final class RoomScreenParts {
     isScriptDoorway: (id) => bridge.doorTargetTouchId(id) != null,
     spotById: (id) => loader.bundle?.scene3d?.roomSafeSpots[id],
     npcStandSpot: _npcStandSpot,
-    walkBeforeNpcAct: () => session.roomHost != null,
+    walkBeforeNpcAct: () => session.hasActiveScript,
     turnCorner: (next) => corner.triggerCornerSwitch(next),
     requestRender: () => host.update(() => host.render()),
     onTapAck: () {
@@ -353,7 +355,7 @@ final class RoomScreenParts {
     onNpcTap: (id) => stageTaps.handleTapNpc(id),
     onScriptAct: (tap) => bridge.handleRoomPlayAct(tap),
     onDrinkHeld: () {
-      if (session.roomHost != null) {
+      if (session.hasActiveScript) {
         bridge.actInRoom((h) => h.tapSelf(), sparkle: true);
         return;
       }

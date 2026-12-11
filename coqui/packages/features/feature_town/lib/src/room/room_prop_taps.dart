@@ -62,7 +62,7 @@ final class RoomPropTaps {
     final pack = host.services.townPack;
     if (engine == null || snapshot == null || pack == null) return;
 
-    if (session.roomHost != null) {
+    if (session.hasActiveScript) {
       wordMeaning.clearSelectedWordMeaning();
       final tappedItem = itemId != null ? pack.items[itemId] : null;
       final isCloset =
@@ -108,11 +108,18 @@ final class RoomPropTaps {
           itemId: itemId,
           item: item,
         )) {
+      final yieldingEveningOrNight =
+          session.roomHost != null &&
+          !session.hasActiveScript &&
+          (snapshot.timeBlock == TownTimeBlock.evening ||
+              snapshot.timeBlock == TownTimeBlock.night);
       final isTired =
           snapshot.slumpTier != SlumpTier.none ||
           (snapshot.areaNeeds[NeedArea.tired] ?? NeedSeverity.none) !=
               NeedSeverity.none;
-      if (isTired || session.lastTappedBedTouchAreaId == touchAreaId) {
+      if (yieldingEveningOrNight ||
+          isTired ||
+          session.lastTappedBedTouchAreaId == touchAreaId) {
         session.lastTappedBedTouchAreaId = null;
         session.lastTappedClosetProp = false;
         onSleepAtHome();
@@ -172,7 +179,7 @@ final class RoomPropTaps {
         bundle != null &&
         TownA1Teacher.isAskablePhysicalProp(item: item, layout: bundle.layout);
     final canTeacherGuide =
-        session.roomHost == null &&
+        !session.hasActiveScript &&
         prompt == null &&
         host.isA1KidMode &&
         companion != null &&

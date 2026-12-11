@@ -135,6 +135,39 @@ final class HouseLoopSave {
   static const int minQuest = 0;
   static const int maxQuest = 15;
 
+  /// Whether `worldFlags[worldFlagKey]` represents an active (non-yielding)
+  /// family house loop. Returns `false` when absent, malformed, or at
+  /// `q15Done` with `lapRunning != true`.
+  static bool isLoopActiveInFlags(Map<String, Object?> worldFlags) {
+    final raw = worldFlags[worldFlagKey];
+    if (raw is! Map) return false;
+    final save = HouseLoopSave.fromJson(Map<String, Object?>.from(raw));
+    if (save.scriptState['step'] == 'q15Done' &&
+        save.scriptState['lapRunning'] != true) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Replaces every field on this instance in place from decoded JSON [data].
+  void restoreFromJson(Map<String, Object?> data) {
+    final parsed = HouseLoopSave.fromJson(data);
+    questNumber = parsed.questNumber;
+    taughtLedger
+      ..clear()
+      ..addAll(parsed.taughtLedger);
+    provenNeeds
+      ..clear()
+      ..addAll(parsed.provenNeeds);
+    heldItemId = parsed.heldItemId;
+    heldPropId = parsed.heldPropId;
+    heldLiquidId = parsed.heldLiquidId;
+    heldCanDrink = parsed.heldCanDrink;
+    scriptState
+      ..clear()
+      ..addAll(parsed.scriptState);
+  }
+
   int questNumber;
   final Map<String, TaughtWordEntry> taughtLedger;
   final Set<String> provenNeeds;
@@ -207,7 +240,27 @@ final class HouseLoopSave {
       'heldPropId': heldPropId,
       'heldLiquidId': heldLiquidId,
       'heldCanDrink': heldCanDrink,
-      if (scriptState.isNotEmpty) 'scriptState': scriptState,
+      if (scriptState.isNotEmpty) 'scriptState': cloneJsonMap(scriptState),
     };
+  }
+
+  /// Deep-clones a JSON-like map so snapshot/rollback buffers remain isolated
+  /// from subsequent in-place mutations.
+  static Map<String, Object?> cloneJsonMap(Map<String, Object?> source) => {
+    for (final entry in source.entries) entry.key: _cloneJsonValue(entry.value),
+  };
+
+  static Object? _cloneJsonValue(Object? value) {
+    if (value is Map) {
+      return <String, Object?>{
+        for (final entry in value.entries)
+          if (entry.key is String)
+            entry.key as String: _cloneJsonValue(entry.value),
+      };
+    }
+    if (value is List) {
+      return [for (final item in value) _cloneJsonValue(item)];
+    }
+    return value;
   }
 }

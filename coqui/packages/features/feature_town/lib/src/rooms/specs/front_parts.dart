@@ -169,24 +169,30 @@ void drawFrontPorchPreActors(
 
   final v3Drinks = isFrontV3DrinksActive(propStates);
   if (v3Drinks) {
-    // V3 side table always holds a full blue water glass and a full orange juice glass (zero bottle).
-    _drawDynamicGlass(
-      e,
-      b,
-      wx: 2.06,
-      wy: -1.18,
-      z0: _sideTableTopZ,
-      liquidRgb: const [46, 158, 242],
-    );
-    _drawDynamicGlass(
-      e,
-      b,
-      wx: 1.80,
-      wy: -0.60,
-      z0: _sideTableTopZ,
-      liquidRgb: const [255, 148, 18],
-      meniscusRgb: const [255, 206, 86],
-    );
+    // V3 side table holds a full blue water glass and a full orange juice glass
+    // (zero bottle), each hidden individually via `porch_table_water` /
+    // `porch_table_juice`.
+    if (propStates['porch_table_water'] != 'hidden') {
+      _drawDynamicGlass(
+        e,
+        b,
+        wx: 2.06,
+        wy: -1.18,
+        z0: _sideTableTopZ,
+        liquidRgb: const [46, 158, 242],
+      );
+    }
+    if (propStates['porch_table_juice'] != 'hidden') {
+      _drawDynamicGlass(
+        e,
+        b,
+        wx: 1.80,
+        wy: -0.60,
+        z0: _sideTableTopZ,
+        liquidRgb: const [255, 148, 18],
+        meniscusRgb: const [255, 206, 86],
+      );
+    }
   } else {
     final glassState = propStates['porch_water_glass'];
     final glassHeld = glassState != null

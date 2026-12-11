@@ -33,7 +33,7 @@ abstract final class TownNpcPoses {
   static TownNpcPose poseFromScript(String? raw) => switch (raw) {
     'pointing' => TownNpcPose.pointing,
     'kneeling_point' => TownNpcPose.kneelingPoint,
-    'laughing' => TownNpcPose.waving,
+    'waving' || 'laughing' => TownNpcPose.waving,
     'scolding_warm' => TownNpcPose.scoldingWarm,
     _ => TownNpcPose.idle,
   };
@@ -199,6 +199,7 @@ abstract final class TownNpcPoses {
         hitMatchesTargetId(bundle, hit, priorityHighlightTargetId, targets)) {
       return hit;
     }
+    if (priorityHighlightTargetId == 'ta_fh_front_house') return null;
     final scene3d = bundle.scene3d;
     if (scene3d == null) return null;
     final bake = scene3d.bakeFor(block, corner);
@@ -215,8 +216,7 @@ abstract final class TownNpcPoses {
         continue;
       }
       if (t.box.frontDepthAt(px, py) != null) return t;
-      final matchRect =
-          t.isSmall || priorityHighlightTargetId == 'ta_fh_front_house';
+      final matchRect = t.isSmall;
       if (matchRect) {
         final r = t.screenRect(bake.engine.W, bake.engine.H);
         final effPad = t.isSmall ? pad : 0.0;

@@ -206,6 +206,7 @@ final class RoomHomeActions {
       isA1KidMode: host.isA1KidMode,
       lifeStage: host.resolvedLifeStage(),
       worldFlags: host.worldFlags,
+      houseLoopActive: host.hasActiveScript,
     );
     if (npcs.isNotEmpty && snapshot.activePrompt == null) {
       onDispatchTapNpc(npcs.first.id, canSetState: canSetState);
@@ -259,5 +260,20 @@ final class RoomHomeActions {
       });
       idleNudge.reset();
     });
+  }
+
+  /// Toggles the in-house floor-plan overlay.
+  void toggleFloorPlan() =>
+      host.update(() => session.floorPlanOpen = !session.floorPlanOpen);
+
+  /// Closes the topmost transient room overlay on Escape.
+  void handleEscape() {
+    if (wordMeaning.selectedWordMeaning != null) {
+      host.update(wordMeaning.clearSelectedWordMeaning);
+    } else if (session.itemsDrawerOpen) {
+      closeItemsDrawer();
+    } else if (session.floorPlanOpen) {
+      host.update(() => session.floorPlanOpen = false);
+    }
   }
 }

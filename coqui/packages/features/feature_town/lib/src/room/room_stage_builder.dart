@@ -38,14 +38,14 @@ Widget buildRoomStage({
       npcDrawn: (id) => renderer.npcDrawn[id],
       playerRect: () => renderer.playerHitRect,
       hideTownMapDoorways: () {
-        final quests = parts.session.roomHost?.script.quests;
+        final quests = parts.session.activeScript?.quests;
         return quests != null && quests.isNotEmpty && !quests.first.isDone;
       },
       hiddenDoorwayIds: () =>
-          parts.session.roomHost?.script.hiddenDoorwayIds ?? const <String>{},
+          parts.session.activeScript?.hiddenDoorwayIds ?? const <String>{},
       guidedDoorwayId: () => parts.companion.guidedDoorwayId,
       doorMode: () =>
-          parts.session.roomHost?.script.doorMode ?? HouseDoorMode.quiet,
+          parts.session.activeScript?.doorMode ?? HouseDoorMode.quiet,
       playerWorldPos: () {
         final space = scene.bundle.scene3d?.roomFloorSpace;
         if (space == null) return null;
@@ -53,18 +53,18 @@ Widget buildRoomStage({
       },
       excludedTouchAreaIds: () =>
           RoomTouchFeedback.excludedTouchAreaIdsForScript(
-            parts.session.roomHost?.script,
+            parts.session.activeScript,
           ),
       priorityHighlightTargetId: () =>
-          parts.session.roomHost?.script.highlightTargetId,
+          parts.session.activeScript?.highlightTargetId,
       propStates: () {
-        final script = parts.session.roomHost?.script;
+        final script = parts.session.activeScript;
         if (script != null) return script.propStates;
         return HouseFloorPlanGraph.isHouseRoom(scene.bundle.layout.id)
             ? parts.session.houseProps.propStates
             : const <String, String>{};
       },
-      scriptTargets: () => parts.session.roomHost?.script.targets,
+      scriptTargets: () => parts.session.activeScript?.targets,
     ),
     taps: RoomStageTaps(
       onTapPixel: (dx, dy) {

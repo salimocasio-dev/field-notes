@@ -39,11 +39,21 @@ void drawKitchenRoomGeometry(
   _drawAppliancesAndFurniture(e, b, spec, hitTargets);
 }
 
-/// Whether the dining-table guineo should currently be rendered and clickable.
-bool isKitchenGuineoVisible(Map<String, String> propStates) {
+/// Number of guineos on the kitchen dining table (`0..4`), falling back to the
+/// legacy `kitchen_guineo` flag (`2` when unset or `'on_table'`, `0` otherwise).
+int kitchenGuineoBunchCount(Map<String, String> propStates) {
+  final rawBunch = propStates['kitchen_guineo_bunch'];
+  if (rawBunch != null) {
+    final parsed = int.tryParse(rawBunch);
+    if (parsed != null) return parsed.clamp(0, 4);
+  }
   final guineo = propStates['kitchen_guineo'];
-  return guineo == null || guineo == 'on_table';
+  return (guineo == null || guineo == 'on_table') ? 2 : 0;
 }
+
+/// Whether the dining-table guineo should currently be rendered and clickable.
+bool isKitchenGuineoVisible(Map<String, String> propStates) =>
+    kitchenGuineoBunchCount(propStates) > 0;
 
 /// Dynamic pre-actor hook for `family_house_kitchen` (dirty dishes & guineo).
 void drawKitchenRoomPreActors(
@@ -58,8 +68,9 @@ void drawKitchenRoomPreActors(
   if (activeFlags.contains('need_messy_home')) {
     _drawDirtyDishes(e, b);
   }
-  if (isKitchenGuineoVisible(propStates)) {
-    _drawTableGuineo(e, b);
+  final bunchCount = kitchenGuineoBunchCount(propStates);
+  if (bunchCount > 0) {
+    _drawTableGuineo(e, b, count: bunchCount);
   }
 }
 
@@ -104,48 +115,54 @@ void _drawDirtyDishes(PpEngine e, PpBuild b) {
   ]);
 }
 
-void _drawTableGuineo(PpEngine e, PpBuild b) {
+void _drawTableGuineo(PpEngine e, PpBuild b, {int count = 2}) {
+  if (count <= 0) return;
+  final n = count.clamp(1, 4);
   const yellow = [246, 214, 62];
   const warmYellow = [232, 190, 44];
   const stem = [108, 78, 42];
-  b.shadowBox(1.06, 0.56, 1.30, 0.80, kitchenTableTopZ + 0.02, 0.12);
-  // Two curved banana segments resting in the clear center-right of the dining table.
-  b.fastBlock(
-    1.10,
-    0.64,
-    kitchenTableTopZ,
-    1.26,
-    0.72,
-    kitchenTableTopZ + 0.07,
-    yellow,
-  );
-  b.fastBlock(
-    1.14,
-    0.61,
-    kitchenTableTopZ + 0.03,
-    1.28,
-    0.68,
-    kitchenTableTopZ + 0.10,
-    warmYellow,
-  );
-  b.fastBlock(
-    1.24,
-    0.61,
-    kitchenTableTopZ + 0.07,
-    1.30,
-    0.66,
-    kitchenTableTopZ + 0.12,
-    stem,
-  );
-  b.fastBlock(
-    1.08,
-    0.69,
-    kitchenTableTopZ,
-    1.12,
-    0.74,
-    kitchenTableTopZ + 0.04,
-    stem,
-  );
+  final minY = 0.67 - (n - 1) * 0.045 - 0.07;
+  final maxY = 0.67 + (n - 1) * 0.045 + 0.07;
+  b.shadowBox(1.06, minY, 1.30, maxY, kitchenTableTopZ + 0.02, 0.12);
+  for (var i = 0; i < n; i++) {
+    final cy = 0.67 + (i - (n - 1) * 0.5) * 0.09;
+    b.fastBlock(
+      1.10,
+      cy - 0.035,
+      kitchenTableTopZ,
+      1.26,
+      cy + 0.035,
+      kitchenTableTopZ + 0.06,
+      yellow,
+    );
+    b.fastBlock(
+      1.14,
+      cy - 0.025,
+      kitchenTableTopZ + 0.03,
+      1.28,
+      cy + 0.025,
+      kitchenTableTopZ + 0.09,
+      warmYellow,
+    );
+    b.fastBlock(
+      1.24,
+      cy - 0.025,
+      kitchenTableTopZ + 0.06,
+      1.30,
+      cy + 0.02,
+      kitchenTableTopZ + 0.11,
+      stem,
+    );
+    b.fastBlock(
+      1.08,
+      cy - 0.02,
+      kitchenTableTopZ,
+      1.12,
+      cy + 0.03,
+      kitchenTableTopZ + 0.04,
+      stem,
+    );
+  }
 }
 
 void _drawFloor(PpEngine e, PpBuild b) {

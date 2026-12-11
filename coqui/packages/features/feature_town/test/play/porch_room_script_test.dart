@@ -43,6 +43,12 @@ class _Ctx implements RoomCtx {
   @override
   void taught(String itemId) {}
   @override
+  void metContext(String itemId, {bool hear = true}) {}
+  @override
+  void heardInLine(String itemId) {}
+  @override
+  void sleepAtHome() {}
+  @override
   void checked(String itemId, {required bool passed, bool spoken = false}) {}
   @override
   void cancelCheckForQuest(String itemId) {}
