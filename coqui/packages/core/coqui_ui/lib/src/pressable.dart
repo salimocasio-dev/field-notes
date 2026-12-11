@@ -4,8 +4,6 @@ library;
 
 import 'package:coqui_ui/src/noche_motion.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show ColorFilterLayer, RenderProxyBox;
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyEvent, LogicalKeyboardKey;
@@ -161,13 +159,11 @@ class _PressableState extends State<Pressable>
       label: widget.semanticLabel,
       toggled: widget.selected,
       onTap: widget.onPressed,
-      // What Focus puts in its semantics, only while enabled, so a disabled
-      // target reads exactly as it did before it could take focus.
+      // Focus state only while enabled. No `onFocus`: an accessibility focus
+      // action must never move the keyboard focus here (Enter would press it);
+      // screen readers activate through the tap action, Tab is unchanged.
       focusable: enabled ? true : null,
       focused: enabled ? _focusNode.hasPrimaryFocus : null,
-      onFocus: enabled && defaultTargetPlatform != TargetPlatform.iOS
-          ? _focusNode.requestFocus
-          : null,
       child: MouseRegion(
         cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
         onEnter: (_) {

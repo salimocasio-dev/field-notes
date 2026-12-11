@@ -353,14 +353,17 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('enabled semantics say focusable', (tester) async {
+    testWidgets('enabled semantics say focusable, with no focus action', (
+      tester,
+    ) async {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
       final data = tester
           .getSemantics(find.bySemanticsLabel('p'))
           .getSemanticsData();
       expect(data.flagsCollection.isFocused, Tristate.isFalse);
-      expect(data.hasAction(SemanticsAction.focus), isTrue);
+      // No accessibility focus action: it must not move the keyboard focus.
+      expect(data.hasAction(SemanticsAction.focus), isFalse);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       final focused = tester

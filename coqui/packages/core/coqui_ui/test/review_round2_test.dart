@@ -1,4 +1,4 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart';
@@ -533,5 +533,77 @@ void main() {
       expect(find.bySemanticsLabel('Close'), findsOneWidget);
       handle.dispose();
     });
+  });
+
+  testWidgets('an accessibility focus action cannot move keyboard focus onto a '
+      'control covered by a sheet in its own container', (tester) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    final handle = tester.ensureSemantics();
+    final pressed = <String>[];
+    await tester.pumpWidget(
+      _app(
+        Stack(
+          fit: StackFit.expand,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.topStart,
+              child: Pressable(
+                key: const ValueKey('behind'),
+                onPressed: () => pressed.add('behind'),
+                semanticLabel: 'behind',
+                builder: (_, _) => const SizedBox.square(dimension: 48),
+              ),
+            ),
+            // The overlay sits in a semantics container of its own, so its
+            // BlockSemantics does not cover the page.
+            Positioned.fill(
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: NocheSheetOverlay(
+                        sheet: NocheSheet(
+                          title: 'Sheet',
+                          onClose: () => pressed.add('close'),
+                          respectSafeArea: false,
+                          scrollable: false,
+                          child: const Text('Body'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final node = tester.getSemantics(find.bySemanticsLabel('behind'));
+    // The covered node is still in the tree, but offers no focus action.
+    expect(node.getSemanticsData().hasAction(SemanticsAction.focus), isFalse);
+    if (node.getSemanticsData().hasAction(SemanticsAction.focus)) {
+      tester.binding.rootPipelineOwner.semanticsOwner!.performAction(
+        node.id,
+        SemanticsAction.focus,
+      );
+    }
+    await tester.pump();
+    final behindNode = _nodeOf(tester, find.byKey(const ValueKey('behind')));
+    expect(behindNode.hasFocus, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(pressed, isEmpty);
+    expect(behindNode.hasPrimaryFocus, isFalse);
+    expect(find.text('Sheet'), findsOneWidget);
+    handle.dispose();
   });
 }
