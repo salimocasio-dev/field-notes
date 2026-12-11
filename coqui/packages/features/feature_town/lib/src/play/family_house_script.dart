@@ -414,7 +414,12 @@ class FamilyHouseScript extends RoomScript {
     }
     final line = FamilyHouseBeats.promptLineForStep(_s, roomId);
     if (line != null && c.hasLine(FamilyHouseStage.lineKey(c, line.lineKey))) {
-      FamilyHouseQuestHelpers.say(c, line.lineKey, line.speakerId);
+      FamilyHouseQuestHelpers.say(
+        c,
+        line.lineKey,
+        line.speakerId,
+        asksForAction: true,
+      );
     }
   }
 
@@ -450,11 +455,24 @@ class FamilyHouseScript extends RoomScript {
       _syncSave(tracked);
       return;
     }
-    final changed = switch (_s.quest) {
+    var changed = switch (_s.quest) {
       <= 7 => FamilyHouseQuestsFront.onCheckTimeout(tracked, _s),
       <= 11 => FamilyHouseQuestsHouse.onCheckTimeout(tracked, _s, roomId),
       _ => FamilyHouseQuestsHouseEnd.onCheckTimeout(tracked, _s, roomId),
     };
+    if (!changed &&
+        !_s.turnActive &&
+        !FamilyHouseStage.isNarrationProgressionInFlight(_s)) {
+      final prompt = FamilyHouseBeats.promptLineForStep(_s, roomId);
+      if (prompt != null) {
+        changed = FamilyHouseQuestHelpers.sayHelp(
+          tracked,
+          _s,
+          prompt.lineKey,
+          prompt.speakerId,
+        );
+      }
+    }
     if (changed) _syncSave(tracked);
   }
 

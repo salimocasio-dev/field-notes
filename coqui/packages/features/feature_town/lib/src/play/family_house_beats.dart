@@ -792,6 +792,10 @@ abstract final class FamilyHouseBeats {
         return roomId == patioRoomId
             ? (lineKey: 'q12_3_u1', speakerId: guestHermanaId)
             : null;
+      case FamilyHouseStep.q12WaterFlowers:
+        return roomId == patioRoomId
+            ? (lineKey: 'q12_3_u3', speakerId: guestHermanaId)
+            : null;
       case FamilyHouseStep.q12WantPlay:
         return roomId == patioRoomId
             ? (lineKey: 'q12_5_u1', speakerId: guestHermanaId)

@@ -279,7 +279,9 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        await state.audio.say([const RoomBeat(text: 'casa')]);
+        final sayDone = state.audio.say([const RoomBeat(text: 'casa')]);
+        await tester.pump(const Duration(seconds: 3));
+        await sayDone;
         await tester.pump();
         expect(progress.word('casa'), isNull);
 

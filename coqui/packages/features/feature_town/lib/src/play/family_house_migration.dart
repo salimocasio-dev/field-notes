@@ -319,13 +319,27 @@ abstract final class FamilyHouseMigration {
         s.abuelaAt = 'at_window';
         s.mamaFrontSpot = 'mama_door_spot';
       case FamilyHouseStep.q3PickWater1:
+      case FamilyHouseStep.q3GiveAbuela1:
       case FamilyHouseStep.q3PickWater2:
+      case FamilyHouseStep.q3GiveAbuela2:
       case FamilyHouseStep.q4PickJuice:
+      case FamilyHouseStep.q4GiveAbuela:
       case FamilyHouseStep.q4PickJuiceMama:
-      case FamilyHouseStep.q5PickWater1:
-      case FamilyHouseStep.q5PickWater2:
+      case FamilyHouseStep.q4GiveMamaJuice:
+      case FamilyHouseStep.q4PickWaterMama:
+      case FamilyHouseStep.q4GiveMamaWater:
+        s.porchShutters = 'closed';
         s.abuelaAt = 'porch';
         s.abuelaSpot = 'guest_abuela_spot';
+        s.mamaFrontSpot = 'mama_serving_spot';
+      case FamilyHouseStep.q5PickWater1:
+      case FamilyHouseStep.q5WaterBig:
+      case FamilyHouseStep.q5TapSmall:
+      case FamilyHouseStep.q5PickWater2:
+      case FamilyHouseStep.q5WaterSmall:
+        s.porchShutters = 'closed';
+        s.abuelaAt = 'porch';
+        s.abuelaSpot = 'mama_flowers_spot';
         s.mamaFrontSpot = 'mama_serving_spot';
       case FamilyHouseStep.q6NeedThirst:
         s.abuelaAt = 'porch';
@@ -385,12 +399,18 @@ abstract final class FamilyHouseMigration {
         s.livingEmptyGlass = 'on_sofa';
       case FamilyHouseStep.q11SitKidChair:
       case FamilyHouseStep.q11MamaChair:
+        s.porchDoor = 'open';
+        s.livingEmptyGlass = 'on_table';
+        s.papaLivingSpot = 'papa_sofa_spot';
       case FamilyHouseStep.q11KidSofa:
         s.porchDoor = 'open';
         s.livingEmptyGlass = 'on_table';
+        s.papaLivingSpot = 'papa_sofa_spot';
+        s.mamaSeatRoomId = FamilyHouseBeats.livingRoomId;
+        s.mamaSeatId = 'living_chair_seat';
       case FamilyHouseStep.q13GoBath:
         s.porchDoor = 'open';
-        s.doorMode = HouseDoorMode.quiet;
+        s.doorMode = HouseDoorMode.guided;
         s.doorTargetRoomId = FamilyHouseBeats.bathroomRoomId;
       case FamilyHouseStep.q13WashHands:
         s.porchDoor = 'open';
@@ -404,6 +424,7 @@ abstract final class FamilyHouseMigration {
         s.bathroomSink = 'washed';
         s.doorMode = HouseDoorMode.guided;
         s.doorTargetRoomId = FamilyHouseBeats.frontRoomId;
+        s.mamaFrontSpot = 'mama_door_spot';
       case FamilyHouseStep.q14NeedTired:
       case FamilyHouseStep.q14CheckCasa:
         s.porchDoor = 'open';
@@ -412,6 +433,7 @@ abstract final class FamilyHouseMigration {
         s.porchUmbrella = 'on_chair';
         s.porchChairEmptyGlass = 'on_chair';
         s.bathroomSink = 'washed';
+        s.mamaFrontSpot = 'mama_door_spot';
       case FamilyHouseStep.q14NeedThirstJuice:
       case FamilyHouseStep.q14CheckSilla:
       case FamilyHouseStep.q14CheckVaso:
@@ -458,7 +480,7 @@ abstract final class FamilyHouseMigration {
       case FamilyHouseStep.q15GoBedroom:
         s.porchDoor = 'open';
         s.porchShutters = 'open';
-        s.papaLivingSpot = 'mama_guide_bedroom';
+        s.papaLivingSpot = 'papa_spot';
         s.bathroomSink = 'washed';
         s.doorMode = HouseDoorMode.guided;
         s.doorTargetRoomId = FamilyHouseBeats.bedroomRoomId;
@@ -466,7 +488,7 @@ abstract final class FamilyHouseMigration {
       case FamilyHouseStep.q15SleepBed:
         s.porchDoor = 'open';
         s.porchShutters = 'open';
-        s.papaLivingSpot = 'mama_guide_bedroom';
+        s.papaLivingSpot = 'papa_spot';
         s.bathroomSink = 'washed';
         s.eveningLight = true;
       case FamilyHouseStep.q15Done:

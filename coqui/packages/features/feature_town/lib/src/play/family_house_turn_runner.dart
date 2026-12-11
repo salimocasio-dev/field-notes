@@ -348,7 +348,12 @@ abstract final class FamilyHouseTurnRunner {
         for (final w in line.heard) {
           c.heardInLine(w);
         }
-        sayLine(c, line.beatKey, line.speakerId);
+        sayLine(
+          c,
+          line.beatKey,
+          line.speakerId,
+          asksForAction: line.beatKey == 'q12_3_u3',
+        );
       }
       if (step == FamilyHouseStep.q13TakeEat) {
         s.q13PostEatLinesPending = true;
@@ -738,7 +743,12 @@ abstract final class FamilyHouseTurnRunner {
             for (final w in line.heard) {
               c.heardInLine(w);
             }
-            sayLine(c, line.beatKey, line.speakerId);
+            sayLine(
+              c,
+              line.beatKey,
+              line.speakerId,
+              asksForAction: line.beatKey == 'q12_3_u3',
+            );
           }
           if (s.step == FamilyHouseStep.q13TakeEat) {
             s.q13PostEatLinesPending = true;
@@ -756,7 +766,13 @@ abstract final class FamilyHouseTurnRunner {
           onPlainFinished(s.step);
         } else {
           for (final line in info.followUp) {
-            sayLine(c, line.beatKey, line.speakerId, recordOnComplete: false);
+            sayLine(
+              c,
+              line.beatKey,
+              line.speakerId,
+              asksForAction: line.beatKey == 'q12_3_u3',
+              recordOnComplete: false,
+            );
           }
           if (s.step == FamilyHouseStep.q13TakeEat) {
             s.q13PostEatLinesPending = true;
@@ -838,7 +854,13 @@ abstract final class FamilyHouseTurnRunner {
       onPlainFinished(s.step);
     } else {
       for (final line in info.followUp) {
-        sayLine(c, line.beatKey, line.speakerId, recordOnComplete: false);
+        sayLine(
+          c,
+          line.beatKey,
+          line.speakerId,
+          asksForAction: line.beatKey == 'q12_3_u3',
+          recordOnComplete: false,
+        );
       }
       if (s.step == FamilyHouseStep.q13TakeEat) {
         s.q13PostEatLinesPending = true;
@@ -899,7 +921,12 @@ abstract final class FamilyHouseTurnRunner {
         for (final w in line.heard) {
           c.heardInLine(w);
         }
-        sayLine(c, line.beatKey, line.speakerId);
+        sayLine(
+          c,
+          line.beatKey,
+          line.speakerId,
+          asksForAction: line.beatKey == 'q12_3_u3',
+        );
       }
       if (s.step == FamilyHouseStep.q13TakeEat) {
         s.q13PostEatLinesPending = true;

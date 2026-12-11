@@ -349,4 +349,172 @@ void main() {
     channel.cancel();
     expect(clips.played, isEmpty);
   });
+
+  group('silentBeatDuration for unrecorded beats', () {
+    test('defaultSilentBeatDuration clamps to [1500ms, 3200ms] and returns zero for empty text', () {
+      expect(
+        RoomAudioChannel.defaultSilentBeatDuration(const RoomBeat()),
+        Duration.zero,
+      );
+      expect(
+        RoomAudioChannel.defaultSilentBeatDuration(
+          const RoomBeat(text: '   ', fallbackText: ''),
+        ),
+        Duration.zero,
+      );
+      expect(
+        RoomAudioChannel.defaultSilentBeatDuration(
+          const RoomBeat(text: 'hola'),
+        ),
+        const Duration(milliseconds: 1500),
+      );
+      expect(
+        RoomAudioChannel.defaultSilentBeatDuration(
+          const RoomBeat(text: 'abre la puerta'),
+        ),
+        const Duration(milliseconds: 1860),
+      );
+      expect(
+        RoomAudioChannel.defaultSilentBeatDuration(
+          const RoomBeat(
+            fallbackText: 'uno dos tres cuatro cinco seis siete ocho nueve diez once doce',
+          ),
+        ),
+        const Duration(milliseconds: 3200),
+      );
+    });
+
+    testWidgets(
+      'holds unrecorded text beat before onComplete and next beat, and respects Duration.zero override',
+      (tester) async {
+        final widgetClips = ControlledClipPlayer();
+        final events = <String>[];
+        final widgetChannel = RoomAudioChannel(
+          clips: widgetClips,
+          unrecordedClipIds: <String>{},
+          gap: const Duration(milliseconds: 10),
+          onBeatStart: (beat, clipId, _) =>
+              events.add('start:${beat.text}:$clipId'),
+          onSequenceEnd: () => events.add('end'),
+        );
+        addTearDown(widgetChannel.dispose);
+
+        unawaited(
+          widgetChannel.say([
+            RoomBeat(
+              text: 'abre la puerta',
+              onComplete: () => events.add('complete:1'),
+            ),
+            const RoomBeat(text: 'listo', clipId: 'c2'),
+          ]),
+        );
+        await tester.pump();
+        expect(widgetClips.played, isEmpty);
+        expect(events, ['start:abre la puerta:null']);
+
+        await tester.pump(const Duration(milliseconds: 1859));
+        expect(events, ['start:abre la puerta:null']);
+        expect(widgetClips.played, isEmpty);
+
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(events, ['start:abre la puerta:null', 'complete:1']);
+
+        await tester.pump(const Duration(milliseconds: 10));
+        expect(widgetClips.played, ['c2']);
+        expect(events, [
+          'start:abre la puerta:null',
+          'complete:1',
+          'start:listo:c2',
+        ]);
+
+        widgetClips.finish('c2');
+        await tester.pump();
+        expect(events.last, 'end');
+
+        // Duration.zero override stays instant
+        events.clear();
+        final instantChannel = RoomAudioChannel(
+          clips: widgetClips,
+          unrecordedClipIds: <String>{},
+          gap: Duration.zero,
+          silentBeatDuration: (_) => Duration.zero,
+          onSequenceEnd: () => events.add('instant-end'),
+        );
+        addTearDown(instantChannel.dispose);
+        await instantChannel.say([
+          RoomBeat(
+            text: 'uno dos tres',
+            onComplete: () => events.add('instant-done'),
+          ),
+        ]);
+        expect(events, ['instant-done', 'instant-end']);
+      },
+    );
+
+    testWidgets(
+      'cancel, superseding say, and dispose during silent-beat hold cancel cleanly with no callbacks or pending timers',
+      (tester) async {
+        final widgetClips = ControlledClipPlayer();
+        final events = <String>[];
+        final widgetChannel = RoomAudioChannel(
+          clips: widgetClips,
+          unrecordedClipIds: <String>{},
+          gap: const Duration(milliseconds: 10),
+          onSequenceEnd: () => events.add('end'),
+        );
+
+        // 1) cancel()
+        unawaited(
+          widgetChannel.say([
+            RoomBeat(
+              text: 'abre la puerta',
+              onComplete: () => events.add('complete'),
+            ),
+          ]),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        widgetChannel.cancel();
+        await tester.pump(const Duration(seconds: 5));
+        expect(events, isEmpty);
+        expect(widgetChannel.current, isNull);
+
+        // 2) superseding say()
+        unawaited(
+          widgetChannel.say([
+            RoomBeat(
+              text: 'abre la puerta',
+              onComplete: () => events.add('stale-complete'),
+            ),
+          ]),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        unawaited(
+          widgetChannel.say(const [RoomBeat(text: 'otro', clipId: 'c9')]),
+        );
+        await tester.pump();
+        expect(widgetClips.played, ['c9']);
+        widgetClips.finish('c9');
+        await tester.pump();
+        expect(events, ['end']);
+
+        // 3) dispose()
+        events.clear();
+        unawaited(
+          widgetChannel.say([
+            RoomBeat(
+              text: 'abre la puerta',
+              onComplete: () => events.add('disposed-complete'),
+            ),
+          ]),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        widgetChannel.dispose();
+        await tester.pump(const Duration(seconds: 5));
+        expect(events, isEmpty);
+      },
+    );
+  });
 }
