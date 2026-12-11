@@ -103,6 +103,9 @@ class PixelView extends StatefulWidget {
   final void Function(int x, int y)? onTapPixel;
 
   /// What a screen reader says about the picture, if anything.
+  ///
+  /// A read-only picture with a nonempty label gets its own descriptive node
+  /// that lets pointer events through. An unlabelled read-only picture is silent.
   final String? semanticLabel;
 
   /// Optional callback receiving timing metrics when a frame finishes uploading.
@@ -344,25 +347,34 @@ class _PixelViewState extends State<PixelView> {
     final dpr =
         MediaQuery.maybeDevicePixelRatioOf(context) ??
         View.of(context).devicePixelRatio;
-    Widget view = _PixelPaint(
+    final view = _PixelPaint(
       key: _paintKey,
       image: _image,
       width: widget.width,
       height: widget.height,
       devicePixelRatio: dpr,
     );
-    if (widget.onTapPixel != null) {
-      view = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: _tap,
+    final label = widget.semanticLabel;
+    if (widget.onTapPixel == null) {
+      if (label == null || label.isEmpty) return view;
+      return Semantics(
+        container: true,
+        image: true,
+        label: label,
+        hitTestBehavior: ui.SemanticsHitTestBehavior.transparent,
         child: view,
       );
     }
     return Semantics(
       image: true,
-      label: widget.semanticLabel,
-      excludeSemantics: widget.semanticLabel != null,
-      child: view,
+      label: label,
+      // A semantic tap uses the centre. Labelled maps need the pointer position.
+      excludeSemantics: label != null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: _tap,
+        child: view,
+      ),
     );
   }
 }
