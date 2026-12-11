@@ -11,7 +11,7 @@ Widget _frame(Widget child) => Directionality(
 );
 
 void main() {
-  testWidgets('a labelled interactive picture can be activated', (
+  testWidgets('a labelled interactive picture preserves tap coordinates', (
     tester,
   ) async {
     final taps = <(int, int)>[];
@@ -27,10 +27,38 @@ void main() {
       ),
     );
 
-    final picture = find.semantics.byLabel('Interactive picture');
-    final node = picture.evaluate().single;
-    expect(node.flagsCollection.isImage, isTrue);
-    expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
+    final picture = find.semantics
+        .byLabel('Interactive picture')
+        .evaluate()
+        .single;
+    expect(picture.flagsCollection.isImage, isTrue);
+    expect(
+      picture.getSemanticsData().hasAction(ui.SemanticsAction.tap),
+      isFalse,
+    );
+    final origin = tester.getTopLeft(find.byType(PixelView));
+    await tester.tapAt(origin + const Offset(65, 5));
+    expect(taps, [(3, 0)]);
+  });
+
+  testWidgets('an unlabelled interactive picture retains its tap action', (
+    tester,
+  ) async {
+    final taps = <(int, int)>[];
+    await tester.pumpWidget(
+      _frame(
+        PixelView(
+          pixels: Uint32List(16),
+          width: 4,
+          height: 4,
+          onTapPixel: (x, y) => taps.add((x, y)),
+        ),
+      ),
+    );
+
+    final picture = find.semantics.byPredicate(
+      (node) => node.flagsCollection.isImage,
+    );
     tester.semantics.tap(picture);
     expect(taps, [(2, 2)]);
   });

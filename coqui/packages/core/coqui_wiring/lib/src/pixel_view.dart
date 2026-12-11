@@ -103,6 +103,9 @@ class PixelView extends StatefulWidget {
   final void Function(int x, int y)? onTapPixel;
 
   /// What a screen reader says about the picture, if anything.
+  ///
+  /// A read-only picture with a nonempty label gets its own descriptive node
+  /// that lets pointer events through. An unlabelled read-only picture is silent.
   final String? semanticLabel;
 
   /// Optional callback receiving timing metrics when a frame finishes uploading.
@@ -365,6 +368,8 @@ class _PixelViewState extends State<PixelView> {
     return Semantics(
       image: true,
       label: label,
+      // A semantic tap uses the centre. Labelled maps need the pointer position.
+      excludeSemantics: label != null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: _tap,
