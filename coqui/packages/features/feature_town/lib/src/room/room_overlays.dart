@@ -112,6 +112,11 @@ class TownRoomHudOverlay extends StatelessWidget {
                             onPressed: onToggleItemsDrawer,
                           ),
                         ],
+                        if (goalRing != null) ...[
+                          if (needs.isNotEmpty || showItemsToggle)
+                            const SizedBox(width: 4),
+                          goalRing!,
+                        ],
                       ],
                     ),
                   ),

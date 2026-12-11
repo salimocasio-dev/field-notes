@@ -47,12 +47,19 @@ List<Town3dHitTarget> _resolveFrontTargets(
   List<Town3dHitTarget> staticTargets,
 ) {
   final v3Drinks = isFrontV3DrinksActive(propStates);
+  final hideWater = propStates['porch_table_water'] == 'hidden';
+  final hideJuice = propStates['porch_table_juice'] == 'hidden';
   final showUmbrella = isFrontChairUmbrellaVisible(propStates);
   final showChairGlass = isFrontChairEmptyGlassVisible(propStates);
   final shutterState = propStates['porch_shutters'];
   final shuttersClosed =
       shutterState == 'closed' || shutterState == 'wrong_reset';
-  if (!v3Drinks && !showUmbrella && !showChairGlass && !shuttersClosed) {
+  if (!v3Drinks &&
+      !hideWater &&
+      !hideJuice &&
+      !showUmbrella &&
+      !showChairGlass &&
+      !shuttersClosed) {
     return staticTargets;
   }
   final smallThreshold = 22.0 * (bake.engine.S / 46.0);
@@ -64,6 +71,8 @@ List<Town3dHitTarget> _resolveFrontTargets(
   return [
     for (final t in staticTargets)
       if (!(v3Drinks && t.touchAreaId == 'ta_fh_front_drinking_glass') &&
+          !(hideWater && t.touchAreaId == 'ta_fh_front_water') &&
+          !(hideJuice && t.touchAreaId == 'ta_fh_front_juice') &&
           !(shuttersClosed &&
               (t.id == 'ta_fh_front_window_shutter_left' ||
                   t.id == 'ta_fh_front_window_shutter_right')))
@@ -323,26 +332,18 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
       touchAreaId: 'ta_fh_front_house',
       itemId: 'item_house',
       wx: 0.0,
-      wy: -2.56,
+      wy: -2.75,
       hitBox: Town3dWorldBox(
-        minX: -0.92,
-        minY: -2.68,
-        minZ: 2.15,
-        maxX: 0.92,
-        maxY: -2.42,
+        minX: -2.95,
+        minY: -2.80,
+        minZ: 0.20,
+        maxX: 2.95,
+        maxY: -2.70,
         maxZ: 2.80,
       ),
-      cutawayHitBox: Town3dWorldBox(
-        minX: 1.55,
-        minY: -2.78,
-        minZ: 0.0,
-        maxX: 2.65,
-        maxY: -2.60,
-        maxZ: 0.14,
-      ),
+      omitHitBoxWhenCutaway: true,
       visibleNormal: (x: 0.0, y: 1.0),
-      worldCenter: (x: 0.0, y: -2.56, z: 2.42),
-      cutawayWorldCenter: (x: 2.10, y: -2.69, z: 0.07),
+      worldCenter: (x: 0.0, y: -2.75, z: 1.50),
       standWorld: (x: 0.0, y: -1.55),
     ),
     // Place the secondary chair first so primary `ta_fh_front_chair` owns

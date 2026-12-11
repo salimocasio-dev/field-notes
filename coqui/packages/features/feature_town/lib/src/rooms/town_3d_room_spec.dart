@@ -104,6 +104,7 @@ final class Town3dPropSpec {
     this.xSlice,
     this.hitBox,
     this.cutawayHitBox,
+    this.omitHitBoxWhenCutaway = false,
     this.visibleNormal,
     this.worldCenter,
     this.cutawayWorldCenter,
@@ -122,6 +123,7 @@ final class Town3dPropSpec {
   final (double, double)? xSlice;
   final Town3dWorldBox? hitBox;
   final Town3dWorldBox? cutawayHitBox;
+  final bool omitHitBoxWhenCutaway;
   final TownPoint? visibleNormal;
   final PpWorldPoint? worldCenter;
   final PpWorldPoint? cutawayWorldCenter;

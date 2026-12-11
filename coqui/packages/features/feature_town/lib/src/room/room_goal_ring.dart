@@ -24,12 +24,13 @@ abstract final class RoomGoalRing {
     final open = [
       for (final c in cards)
         if (!c.isDone &&
-            TownQuestCardItem.resolveCardTitle(
-                  c.labelKey,
-                  pack,
-                  learnerSex: learnerSex,
-                ) !=
-                null)
+            (c.iconOnly ||
+                TownQuestCardItem.resolveCardTitle(
+                      c.labelKey,
+                      pack,
+                      learnerSex: learnerSex,
+                    ) !=
+                    null))
           c,
     ];
     for (final c in open) {

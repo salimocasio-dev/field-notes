@@ -142,7 +142,7 @@ final class RoomFrameRenderer {
       return;
     }
 
-    final roomScript = session.roomHost?.script;
+    final roomScript = session.activeScript;
     final effectiveSnapshot =
         (roomScript?.isEveningLight == true &&
             snapshot.timeBlock != TownTimeBlock.evening)

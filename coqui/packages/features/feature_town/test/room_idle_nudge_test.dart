@@ -1,4 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
@@ -28,6 +29,11 @@ class _Host implements RoomScreenHost {
     if (!_arming) fired++;
     return null;
   }
+
+  @override
+  bool get hasActiveScript => roomHost != null;
+  @override
+  RoomScript? get activeScript => null;
 
   @override
   bool get isA1KidMode => _arming && kidMode;

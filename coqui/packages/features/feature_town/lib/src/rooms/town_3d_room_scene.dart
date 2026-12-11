@@ -390,6 +390,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
         final vis =
             p.visibleNormal == null ||
             e.cameraFacing(p.visibleNormal!.x, p.visibleNormal!.y) > 0;
+        if (!vis && p.omitHitBoxWhenCutaway) continue;
         final wb = vis ? p.hitBox! : (p.cutawayHitBox ?? p.hitBox!);
         _addBoxTarget(
           e,

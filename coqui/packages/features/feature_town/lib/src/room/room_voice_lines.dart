@@ -35,7 +35,7 @@ final class RoomVoiceLines {
       unrecordedClipIds: _prompts.unrecordedClipIds,
       onBeatStart: (beat, clipId, usingFallback) {
         if (!host.mounted) return;
-        final script = host.roomHost?.script;
+        final script = host.activeScript;
         final wasWindowGuestBeat =
             script?.forceWindowGuestForBeat(_lastBeatLineKey) ?? false;
         _lastBeatLineKey = beat.lineKey;
@@ -74,8 +74,7 @@ final class RoomVoiceLines {
 
   void _clearLastBeatKey() {
     final wasWindowGuestBeat =
-        host.roomHost?.script.forceWindowGuestForBeat(_lastBeatLineKey) ??
-        false;
+        host.activeScript?.forceWindowGuestForBeat(_lastBeatLineKey) ?? false;
     _lastBeatLineKey = null;
     if (wasWindowGuestBeat) {
       host.update(() => host.render());
@@ -170,7 +169,7 @@ final class RoomVoiceLines {
       presentNpcs: presentNpcs,
       activeCompanion: activeCompanion,
       unrecordedClipIds: _prompts.unrecordedClipIds,
-      scriptedRoom: session.roomHost != null,
+      scriptedRoom: session.hasActiveScript,
     );
     if (ids.isEmpty) return;
     unawaited(

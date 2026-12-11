@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -49,7 +50,11 @@ final class RoomTeacherGuidance {
     required bool canSetState,
     bool roomChanged = false,
   }) {
-    if (!host.isA1KidMode || host.roomHost != null) return;
+    if (!host.isA1KidMode ||
+        host.hasActiveScript ||
+        HouseLoopSave.isLoopActiveInFlags(host.worldFlags)) {
+      return;
+    }
     final companionId = host.activeCompanionId;
     final snapshot = _snapshot;
     final pack = host.services.townPack;
@@ -78,6 +83,7 @@ final class RoomTeacherGuidance {
         isA1KidMode: true,
         lifeStage: host.resolvedLifeStage(),
         worldFlags: host.worldFlags,
+        houseLoopActive: host.hasActiveScript,
       );
       final hasOtherFamily = presentNpcs.any(
         (n) => n.id != companion.id && familyRoles.contains(n.role),

@@ -217,7 +217,8 @@ abstract final class TownA1Layer {
     );
 
     final hasHouseSave = worldFlags.containsKey(HouseLoopSave.worldFlagKey);
-    final effectiveHouseLoop = houseLoopActive ?? hasHouseSave;
+    final effectiveHouseLoop =
+        houseLoopActive ?? HouseLoopSave.isLoopActiveInFlags(worldFlags);
     final rawHouseSave = worldFlags[HouseLoopSave.worldFlagKey];
     final saveQuest = rawHouseSave is Map
         ? HouseLoopSave.fromJson(Map<String, Object?>.from(rawHouseSave))

@@ -135,7 +135,7 @@ final class RoomTeacherFlow {
     bool canSetState = true,
     bool playClip = true,
   }) {
-    if (host.roomHost != null) return;
+    if (host.hasActiveScript) return;
     idleNudge.cancel();
     final speaker = host.activeCompanionNpc(pack);
     final prompt = _prompts.buildTeacherPrompt(
@@ -181,7 +181,7 @@ final class RoomTeacherFlow {
     bool canSetState = true,
     bool playClip = true,
   }) {
-    if (host.roomHost != null) return;
+    if (host.hasActiveScript) return;
     idleNudge.cancel();
     final speaker = host.activeCompanionNpc(pack);
     final prompt = _prompts.buildTeacherPrompt(

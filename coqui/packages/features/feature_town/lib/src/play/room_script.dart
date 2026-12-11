@@ -31,12 +31,19 @@ final class RoomTarget {
 
 /// Read-only world the script may look at.
 final class RoomWorld {
-  const RoomWorld({required this.pack, this.flags = const {}});
+  const RoomWorld({
+    required this.pack,
+    this.flags = const {},
+    this.townDay = 0,
+  });
 
   final TownPack pack;
 
   /// `TownSave.worldFlags`, read-only.
   final Map<String, Object?> flags;
+
+  /// Current simulated town day.
+  final int townDay;
 }
 
 /// What a room script may ask its host to do.
@@ -63,6 +70,16 @@ abstract interface class RoomCtx {
 
   /// The kid just did the helped step for this word.
   void taught(String itemId);
+
+  /// Records that [itemId] was met in context; when [hear] is true, also stamps
+  /// `heard` before flushing.
+  void metContext(String itemId, {bool hear = true});
+
+  /// Records `heard` for [itemId] during a spoken line, flushed at step end.
+  void heardInLine(String itemId);
+
+  /// Requests sleeping at home (advancing the town day and resetting morning).
+  void sleepAtHome();
 
   /// The kid answered a check. [spoken] is true when the mic heard it.
   void checked(String itemId, {required bool passed, bool spoken = false});
@@ -183,6 +200,21 @@ abstract class RoomScript {
 
   /// Called when speech recognition is unavailable or errors on a speech prompt.
   void onSpeechUnavailable(RoomCtx c) {}
+
+  /// Whether this script currently yields control to free-roam town play.
+  bool get yieldsToFreeRoam => false;
+
+  /// Whether the wordless nod/decline choice dock should show in the subtitle bar.
+  bool get hasChoiceDock => false;
+
+  /// Handles picking a wordless choice dock option (`'yes'` / `'no'`).
+  bool onPickChoice(RoomCtx c, String optionId) => false;
+
+  /// Handles tapping a quest card (such as an `iconOnly` replay card).
+  bool onTapQuestCard(RoomCtx c, String questId) => false;
+
+  /// Called after [RoomCtx.sleepAtHome] has landed and incremented the town day.
+  bool onSleepLanded(RoomCtx c) => false;
 
   /// Whether script-level idle beckon lines should stay muted in favor of the
   /// script's own check/timeout prompts.

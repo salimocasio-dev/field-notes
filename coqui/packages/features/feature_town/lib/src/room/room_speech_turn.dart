@@ -45,6 +45,7 @@ final class RoomSpeechTurn {
 
   /// Picks one scripted quiet/fallback bubble option for the active room script.
   void pickScriptBubble(String optionId) {
+    if (!session.hasActiveScript) return;
     final roomHost = session.roomHost;
     if (roomHost == null) return;
     cancel();
@@ -101,7 +102,7 @@ final class RoomSpeechTurn {
 
   Future<void> handleMicPressed() async {
     if (session.quietMode) return;
-    final startPromptId = session.roomHost?.script.speechPrompt?.id;
+    final startPromptId = session.activeScript?.speechPrompt?.id;
     final hasScriptSpeech = startPromptId != null;
     if (session.micState != NocheMicState.ready &&
         session.micState != NocheMicState.notYet &&
@@ -135,7 +136,7 @@ final class RoomSpeechTurn {
         h.notifySpeechUnavailable();
         return false;
       }, sparkle: false);
-    } else {
+    } else if (session.hasActiveScript) {
       session.roomHost?.notifySpeechUnavailable();
     }
     if (!host.mounted) return;
@@ -199,7 +200,7 @@ final class RoomSpeechTurn {
     host.recordPlayActivity();
 
     if (startPromptId != null) {
-      if (session.roomHost?.script.speechPrompt?.id != startPromptId) {
+      if (session.activeScript?.speechPrompt?.id != startPromptId) {
         host.update(() => session.micState = NocheMicState.ready);
         return;
       }
@@ -223,10 +224,13 @@ final class RoomSpeechTurn {
       if (onActInRoom != null) {
         onActInRoom!(act, sparkle: false);
       } else {
-        act(session.roomHost!);
+        final roomHost = session.roomHost;
+        if (session.hasActiveScript && roomHost != null) {
+          act(roomHost);
+        }
       }
       if (!host.mounted) return;
-      final stillHasPrompt = session.roomHost?.script.speechPrompt != null;
+      final stillHasPrompt = session.activeScript?.speechPrompt != null;
       host.update(() {
         session.micState = accepted
             ? (stillHasPrompt ? NocheMicState.ready : NocheMicState.right)

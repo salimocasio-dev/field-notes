@@ -244,6 +244,7 @@ abstract final class TownWording {
   static const String questSheetEmpty = 'Nothing to do right now.';
   static const String questCardDoneLabel = 'Done';
   static const String questCardActiveLabel = 'Active';
+  static const String questCardTapSemantic = 'Start quest';
   static String questCardDoneSemantic(String label) => '$label, done';
 
   /// The goal ring: the open quest's sentence (the steps met are its value).
@@ -267,8 +268,13 @@ abstract final class TownWording {
   // Room-play held action pill
   static const String drinkActionButton = 'Drink';
   static const String drinkActionSemantic = 'Drink';
+  static const String eatActionSemantic = 'Eat';
   static const String putDownActionButton = 'Put down';
   static const String putDownActionSemantic = 'Put down';
+
+  // Wordless choice dock
+  static const String choiceNodSemantic = 'Yes';
+  static const String choiceDeclineSemantic = 'No';
 
   // End-of-day bedtime closing cue
   static const String bedtimeDoneTitle = 'Good night';

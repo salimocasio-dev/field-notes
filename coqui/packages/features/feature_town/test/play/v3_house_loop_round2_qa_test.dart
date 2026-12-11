@@ -513,7 +513,7 @@ void main() {
       expect(prog.isMet(v3Pack.items['item_house']!.progressKey), isTrue);
     });
 
-    test('ta_fh_front_house rect is compact and hitPriority3dTarget hits across its glow rect', () {
+    test('ta_fh_front_house spans facade in SE/SW, is omitted in NW/NE, and yields to porch props', () {
       final frontLayout = v3Pack.rooms[FamilyHouseBeats.frontRoomId]!;
       final bundle = TownRoomVisualBundle.build(
         layout: frontLayout,
@@ -529,33 +529,49 @@ void main() {
         (t) => t.id == 'ta_fh_front_house',
       );
       final sr = house.screenRect(bake.engine.W, bake.engine.H);
-      expect(sr.w, lessThan(300));
-      expect(sr.h, lessThan(200));
-      expect(sr.y, greaterThanOrEqualTo(40));
+      expect(sr.w, greaterThan(300));
+      expect(sr.y, greaterThanOrEqualTo(0));
 
-      for (final pt in [
-        (sr.x + 2, sr.y + 2),
-        (sr.x + sr.w * 0.5, sr.y + sr.h * 0.5),
-        (sr.x + sr.w - 3, sr.y + sr.h - 3),
-      ]) {
-        final hit = TownNpcPoses.hitPriority3dTarget(
-          bundle,
-          pt.$1,
-          pt.$2,
-          priorityHighlightTargetId: 'ta_fh_front_house',
-          corner: TownRoomCorner.se,
-          block: TownTimeBlock.morning,
-          npcHitRects: const {},
-          excludedTouchAreaIds: const {},
-          propStates: const {},
-          targets: null,
-        );
+      for (final corner in const [TownRoomCorner.nw, TownRoomCorner.ne]) {
+        final cutBake = scene.bakeFor(TownTimeBlock.morning, corner);
         expect(
-          hit?.id,
-          'ta_fh_front_house',
-          reason: 'Missed ta_fh_front_house glow point (${pt.$1}, ${pt.$2})',
+          cutBake.hitTargets.where((t) => t.id == 'ta_fh_front_house'),
+          isEmpty,
         );
       }
+
+      final wallPt = bake.engine.project(-2.72, -2.75, 2.30);
+      final wallHit = TownNpcPoses.hitPriority3dTarget(
+        bundle,
+        wallPt.sx,
+        wallPt.sy,
+        priorityHighlightTargetId: 'ta_fh_front_house',
+        corner: TownRoomCorner.se,
+        block: TownTimeBlock.morning,
+        npcHitRects: const {},
+        excludedTouchAreaIds: const {},
+        propStates: const {},
+        targets: null,
+      );
+      expect(wallHit?.id, 'ta_fh_front_house');
+
+      final chair = bake.hitTargets.firstWhere(
+        (t) => t.id == 'ta_fh_front_chair',
+      );
+      final cr = chair.screenRect(bake.engine.W, bake.engine.H);
+      final chairPriority = TownNpcPoses.hitPriority3dTarget(
+        bundle,
+        cr.x + cr.w * 0.5,
+        cr.y + cr.h * 0.25,
+        priorityHighlightTargetId: 'ta_fh_front_house',
+        corner: TownRoomCorner.se,
+        block: TownTimeBlock.morning,
+        npcHitRects: const {},
+        excludedTouchAreaIds: const {},
+        propStates: const {},
+        targets: null,
+      );
+      expect(chairPriority, isNull);
     });
   });
 

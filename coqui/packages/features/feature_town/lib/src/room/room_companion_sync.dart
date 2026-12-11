@@ -73,7 +73,7 @@ final class RoomCompanionSync {
 
   /// The visible people the room script brings, besides the companion.
   List<String> get scriptGuestIds {
-    final script = session.roomHost?.script;
+    final script = session.activeScript;
     if (script == null) return const [];
     return [
       for (final v in script.npcs.values)
@@ -87,14 +87,14 @@ final class RoomCompanionSync {
     if (companionId == null) return TownNpcPose.idle;
     if (npc.target != null) return TownNpcPose.walk;
     if (session.companionIdleWaveActive) return TownNpcPose.waving;
-    if (session.roomHost != null) {
-      if (session.roomHost!.script.isGuidingHouseDoor) {
+    if (session.hasActiveScript) {
+      if (session.activeScript!.isGuidingHouseDoor) {
         return TownNpcPose.pointing;
       }
       return switch (bridge.companionView?.pose) {
         'pointing' => TownNpcPose.pointing,
         'kneeling_point' => TownNpcPose.kneelingPoint,
-        'laughing' => TownNpcPose.waving,
+        'waving' || 'laughing' => TownNpcPose.waving,
         'scolding_warm' => TownNpcPose.scoldingWarm,
         _ => TownNpcPose.idle,
       };
@@ -113,15 +113,13 @@ final class RoomCompanionSync {
   }
 
   /// Currently active prompt (engine-owned or local A1 rhythm prompt).
-  TownActivePrompt? get effectiveActivePrompt =>
-      host.snapshot?.activePrompt ??
-      (session.roomHost != null && activeCompanionId != null
-          ? null
-          : host.prompts.localPrompt);
+  TownActivePrompt? get effectiveActivePrompt => session.hasActiveScript
+      ? (activeCompanionId == null ? host.prompts.localPrompt : null)
+      : (host.snapshot?.activePrompt ?? host.prompts.localPrompt);
 
   String? get guidedTargetItemId {
-    if (session.roomHost != null) {
-      return session.roomHost!.script.highlightTargetId;
+    if (session.hasActiveScript) {
+      return session.activeScript!.highlightTargetId;
     }
     final prompt = effectiveActivePrompt;
     if (prompt?.kind == TownPromptKind.speaking) {
@@ -133,14 +131,14 @@ final class RoomCompanionSync {
     return null;
   }
 
-  String? get guidedDoorwayId => session.roomHost != null
-      ? session.roomHost!.script.guidedDoorwayId
+  String? get guidedDoorwayId => session.hasActiveScript
+      ? session.activeScript!.guidedDoorwayId
       : (effectiveActivePrompt == null
             ? host.prompts.guidanceBeat?.targetDoorwayId
             : null);
 
   /// Whether the companion is currently displaying a warm poke reaction.
-  bool get isWarmReactionActive => session.roomHost != null
+  bool get isWarmReactionActive => session.hasActiveScript
       ? (session.companionWarmActive ||
             bridge.companionView?.pose == 'laughing')
       : session.companionWarmActive;
@@ -157,11 +155,10 @@ final class RoomCompanionSync {
       lifeStage: resolvedLifeStage(),
       worldFlags: session.cachedSave?.worldFlags ?? const {},
       houseLoopActive:
-          session.roomHost != null ||
-          (session.cachedSave?.worldFlags.containsKey(
-                HouseLoopSave.worldFlagKey,
-              ) ??
-              false),
+          session.hasActiveScript ||
+          HouseLoopSave.isLoopActiveInFlags(
+            session.cachedSave?.worldFlags ?? const {},
+          ),
     );
   }
 
@@ -178,7 +175,7 @@ final class RoomCompanionSync {
       npc.clear();
       return;
     }
-    if (session.roomHost != null) {
+    if (session.hasActiveScript) {
       bridge.syncCompanionToRoomPlay(
         bundle,
         snap: !preserveExisting || host.services.reduceMotion,

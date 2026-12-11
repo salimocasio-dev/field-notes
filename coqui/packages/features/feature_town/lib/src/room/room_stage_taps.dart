@@ -63,7 +63,7 @@ final class RoomStageTapHandler {
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null) return;
-    if (session.roomHost != null) {
+    if (session.hasActiveScript) {
       session.lastDialogueSpeakerId = npcId;
       bridge.actInRoom((h) => h.tapNpc(npcId), canSetState: canSetState);
       return;
@@ -273,7 +273,7 @@ final class RoomStageTapHandler {
         bundle,
         dest,
         actors.playerDirection,
-        hasScript: session.roomHost != null,
+        hasScript: session.hasActiveScript,
         guided: hasGuidedTarget,
         reduceMotion: host.services.reduceMotion,
       );
@@ -288,7 +288,7 @@ final class RoomStageTapHandler {
     TownRoomVisualBundle bundle,
   ) {
     final prompt = host.effectiveActivePrompt;
-    final script = session.roomHost?.script;
+    final script = session.activeScript;
     final effectiveHeld = RoomHeldItemBridge.resolveHeldView(
       script: script,
       save: session.cachedSave,

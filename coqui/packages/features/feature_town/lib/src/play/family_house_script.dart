@@ -496,6 +496,13 @@ final class _TrackingRoomCtx implements RoomCtx {
   @override
   void taught(String itemId) => _inner.taught(itemId);
   @override
+  void metContext(String itemId, {bool hear = true}) =>
+      _inner.metContext(itemId, hear: hear);
+  @override
+  void heardInLine(String itemId) => _inner.heardInLine(itemId);
+  @override
+  void sleepAtHome() => _inner.sleepAtHome();
+  @override
   void checked(String itemId, {required bool passed, bool spoken = false}) =>
       _inner.checked(itemId, passed: passed, spoken: spoken);
   @override

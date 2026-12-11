@@ -71,7 +71,7 @@ final class RoomIdleNudge {
   void onActivitySettled() {
     if (_wordGlossPaused ||
         !_waitingForSettle ||
-        host.roomHost == null ||
+        !host.hasActiveScript ||
         !host.mounted) {
       return;
     }
@@ -81,7 +81,7 @@ final class RoomIdleNudge {
     _waitingForSettle = false;
     if (_pendingCheckTimeoutOnSettle) {
       _pendingCheckTimeoutOnSettle = false;
-      if (host.roomHost?.script.checkTimeout != null) {
+      if (host.activeScript?.checkTimeout != null) {
         _handleScriptedCheckTimeout();
         return;
       }
@@ -92,7 +92,7 @@ final class RoomIdleNudge {
   void reset() {
     cancel();
     if (_wordGlossPaused) return;
-    if (host.roomHost != null) {
+    if (host.hasActiveScript) {
       if (!host.mounted) return;
       if (host.audio.isBusy || host.isCompanionWalking || _isMicActive) {
         _waitingForSettle = true;
@@ -113,6 +113,7 @@ final class RoomIdleNudge {
   }
 
   void _armScriptedStage1() {
+    if (!host.hasActiveScript) return;
     final roomHost = host.roomHost;
     if (_wordGlossPaused || !host.mounted || roomHost == null) return;
     final checkDelay =
@@ -129,6 +130,7 @@ final class RoomIdleNudge {
   }
 
   void _handleScriptedCheckTimeout() {
+    if (!host.hasActiveScript) return;
     final roomHost = host.roomHost;
     final bundle = _bundle;
     if (_wordGlossPaused ||
@@ -155,7 +157,7 @@ final class RoomIdleNudge {
   }
 
   void _handleScriptedStage1() {
-    if (!host.mounted || host.roomHost == null) return;
+    if (!host.mounted || !host.hasActiveScript) return;
     if (host.audio.isBusy || host.isCompanionWalking || _isMicActive) {
       _waitingForSettle = true;
       return;
@@ -168,6 +170,7 @@ final class RoomIdleNudge {
   }
 
   void _handleScriptedStage2() {
+    if (!host.hasActiveScript) return;
     final roomHost = host.roomHost;
     final bundle = _bundle;
     if (!host.mounted || roomHost == null || bundle == null) return;
@@ -194,13 +197,13 @@ final class RoomIdleNudge {
   }
 
   void _handleScriptedStage3() {
-    if (!host.mounted || host.roomHost == null || session.hasEverTapped) return;
+    if (!host.mounted || !host.hasActiveScript || session.hasEverTapped) return;
     session.idleEscalationStage = 3;
     host.update(() => host.render());
   }
 
   void _speakScriptedBeckon(TownRoomVisualBundle bundle) {
-    final script = host.roomHost?.script;
+    final script = host.activeScript;
     if (script == null ||
         script.suppressIdleBeckonSpeech ||
         script.speechPrompt != null) {
@@ -257,6 +260,7 @@ final class RoomIdleNudge {
   }
 
   void _handleRoomIdle() {
+    if (!host.hasActiveScript) return;
     final roomHost = host.roomHost;
     final bundle = _bundle;
     if (!host.mounted || roomHost == null || bundle == null) return;
@@ -270,7 +274,7 @@ final class RoomIdleNudge {
   }
 
   void _handleIdleNudge() {
-    if (host.roomHost != null) return;
+    if (host.hasActiveScript) return;
     if (!host.mounted ||
         !host.isA1KidMode ||
         host.effectiveActivePrompt != null ||
