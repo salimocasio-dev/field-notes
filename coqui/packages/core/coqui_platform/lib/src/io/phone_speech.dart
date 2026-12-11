@@ -33,8 +33,9 @@ abstract interface class SpeechPlugin {
     onOutcome,
   });
 
-  /// Starts session [sessionId]; throws when it cannot start (including `onDevice` without
-  /// on-device recognition for [localeId]).
+  /// Starts session [sessionId]; throws when it cannot start. On iOS that includes `onDevice` without
+  /// on-device recognition for [localeId]; Android then uses the default service with the offline
+  /// preference, and a failure comes back as the session's outcome.
   Future<void> listen({
     required int sessionId,
     required String localeId,
@@ -55,8 +56,9 @@ abstract interface class SpeechPlugin {
 /// Dart to native: `hasPermission` (bool: microphone and speech recognition granted, nothing asked),
 /// `initialize` (bool: asks for what is undecided; true when granted and a recogniser exists),
 /// `listen` (`{sessionId, localeId, onDevice}`, true when the session started; a PlatformException
-/// whose code is a speech_to_text error name when it cannot, including `onDevice: true` where there
-/// is no on-device recognition), `stop` and `cancel` (each with an optional `{sessionId}`: the native
+/// whose code is a speech_to_text error name when it cannot: on iOS that includes `onDevice: true`
+/// where there is no on-device recognition, while Android falls back to the default service with the
+/// offline preference), `stop` and `cancel` (each with an optional `{sessionId}`: the native
 /// side acts only when none is given or it is the current session's, otherwise it does nothing). `listen` sends no pause or length: the native
 /// side has no timer of its own, every stop comes from the turn's timers in `recognition.dart`.
 ///
@@ -317,6 +319,9 @@ class _PluginRecognizer implements Recognizer {
   bool _retriedWithoutOnDevice = false;
   int _myAttempt = 0;
 
+  // The live attempt's audio is over: the turn called stop(), or the attempt's notListening came.
+  bool _audioOverForAttempt = false;
+
   static const _onDeviceErrors = {
     'onDeviceError',
     'error_language_unavailable',
@@ -366,13 +371,26 @@ class _PluginRecognizer implements Recognizer {
   // The session is the owner's current attempt, this recogniser's, and not over.
   bool _live(int id) => id == o._attempt && id == _myAttempt && !_ended;
 
+  // Only the owner of the phone's one recogniser changes the owner's counters or calls native.
+  bool get _owns => identical(o._current, this);
+
   void _finish() {
     if (_ended) return;
     _ended = true;
-    o._attempt++;
-    o._listeningSeenForAttempt = 0;
-    if (identical(o._current, this)) o._current = null;
+    if (_owns) {
+      o._attempt++;
+      o._listeningSeenForAttempt = 0;
+      o._current = null;
+    }
     _end?.call();
+  }
+
+  // A newer recogniser took over: this one ends at once, touching neither the counters nor native
+  // (the newer one's own attempt bumps and cancels next).
+  void _superseded() {
+    if (_ended) return;
+    _err?.call('aborted');
+    _finish();
   }
 
   void _status(int id, String s) {
@@ -384,6 +402,7 @@ class _PluginRecognizer implements Recognizer {
       }
     } else if (s == 'notListening') {
       if (o._listeningSeenForAttempt == _myAttempt) {
+        _audioOverForAttempt = true;
         _speechEnd?.call();
         _audioEnd?.call();
       }
@@ -400,6 +419,14 @@ class _PluginRecognizer implements Recognizer {
       if (_usedOnDevice &&
           !_retriedWithoutOnDevice &&
           _onDeviceErrors.contains(error)) {
+        if (_audioOverForAttempt) {
+          // The turn has stopped listening: a retry would open the mic behind its "thinking" screen.
+          // The next turn goes straight to the network recogniser.
+          o._markOnDeviceUnsupported(_lang);
+          _err?.call('no-speech');
+          _finish();
+          return;
+        }
         _retriedWithoutOnDevice = true;
         _usedOnDevice = false;
         o._markOnDeviceUnsupported(_lang);
@@ -442,7 +469,9 @@ class _PluginRecognizer implements Recognizer {
       return;
     }
     if (_ended) return;
+    final previous = o._current;
     o._current = this;
+    if (previous != null && !identical(previous, this)) previous._superseded();
     final useOnDevice = await o.supportsOnDevice(
       localeId: _lang.isEmpty ? null : _lang,
     );
@@ -457,6 +486,7 @@ class _PluginRecognizer implements Recognizer {
   }) async {
     final my = ++o._attempt;
     o._listeningSeenForAttempt = 0;
+    _audioOverForAttempt = false;
     if (retry) _attemptStart?.call();
     try {
       await o._stt.cancel();
@@ -488,17 +518,22 @@ class _PluginRecognizer implements Recognizer {
   }
 
   @override
-  void stop() => unawaited(
-    o._stt
-        .stop(sessionId: _myAttempt == 0 ? null : _myAttempt)
-        .catchError((Object _) {}),
-  );
+  void stop() {
+    if (_myAttempt != 0) _audioOverForAttempt = true;
+    unawaited(
+      o._stt
+          .stop(sessionId: _myAttempt == 0 ? null : _myAttempt)
+          .catchError((Object _) {}),
+    );
+  }
 
   @override
   void abort() {
-    o._attempt++;
-    o._listeningSeenForAttempt = 0;
-    unawaited(o._stt.cancel().catchError((Object _) {}));
+    if (_owns) {
+      o._attempt++;
+      o._listeningSeenForAttempt = 0;
+      unawaited(o._stt.cancel().catchError((Object _) {}));
+    }
     scheduleMicrotask(
       _finish,
     ); // the browser's "end" comes after abort() returns

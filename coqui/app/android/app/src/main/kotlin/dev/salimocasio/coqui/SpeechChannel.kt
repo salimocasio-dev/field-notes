@@ -120,15 +120,13 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
         cancelCurrent()
 
         val recognizer: SpeechRecognizer? = try {
-            if (onDevice) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
-                ) {
-                    SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
-                } else {
-                    result.error("error_language_unavailable", "no on-device recognition", null)
-                    return
-                }
+            // On-device where the platform has it (API 31+); otherwise the default service, and
+            // `recognizerIntent` asks it to prefer offline recognition, as speech_to_text 7.5.0 did.
+            if (onDevice &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+            ) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
             } else {
                 SpeechRecognizer.createSpeechRecognizer(activity)
             }

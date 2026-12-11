@@ -914,6 +914,144 @@ void main() {
     });
   });
 
+  group('no fallback once the turn\'s audio is over', () {
+    late _FakeNative n;
+    late _Clock clock;
+    late SpeechListener listener;
+
+    setUp(() {
+      clock = _Clock();
+      n = _FakeNative()
+        ..autoListening = false
+        ..autoFinish = false
+        ..now = (() => clock.ms);
+      listener = PhoneSpeech(
+        plugin: n,
+        startTimer: clock.start,
+        nowMs: () => clock.ms.toDouble(),
+      ).listener();
+    });
+
+    Future<void> expectEndedWithoutRetry(SpeechTurn turn) async {
+      final res = await turn.result;
+      expect(res.error, 'no-speech');
+      expect(n.listens, hasLength(1)); // no second listen
+      expect(await listener.available(), isTrue);
+      // the next turn goes straight to the network recogniser
+      final next = listener.listen(locale: 'es-US', limit: _six);
+      await _pump();
+      expect(n.onDeviceCalls, [true, false]);
+      next.cancel();
+    }
+
+    test('listening, stop6 at 6 s, then the assets error during the grace: ends once with no-speech', () async {
+      final turn = listener.listen(locale: 'es-US', limit: _six);
+      var results = 0;
+      unawaited(turn.result.then((_) => results++));
+      await _pump();
+      final a = n.lastSession;
+      n.status(a, 'listening');
+      await clock.advanceTo(6000);
+      expect(n.log.last, '6000:stop:$a');
+      await clock.advanceTo(7000);
+      n.outcome(a, error: 'error_assets_not_installed');
+      await _pump();
+      await expectEndedWithoutRetry(turn);
+      expect(results, 1);
+    });
+
+    test('listening, notListening, then the assets error: ends with no-speech, no retry', () async {
+      final turn = listener.listen(locale: 'es-US', limit: _six);
+      await _pump();
+      final a = n.lastSession;
+      n.status(a, 'listening');
+      await clock.advanceTo(2000);
+      n.status(a, 'notListening');
+      n.outcome(a, error: 'error_assets_not_installed');
+      await _pump();
+      await expectEndedWithoutRetry(turn);
+    });
+
+    test('before the audio is over the single retry stays (order f)', () async {
+      final turn = listener.listen(locale: 'es-US', limit: _six);
+      await _pump();
+      final a = n.lastSession;
+      n.status(a, 'listening');
+      await clock.advanceTo(2000);
+      n.outcome(a, error: 'error_assets_not_installed');
+      await _pump();
+      expect(n.onDeviceCalls, [true, false]);
+      final b = n.lastSession;
+      n.status(b, 'listening');
+      n.status(b, 'notListening');
+      n.result(b);
+      n.outcome(b);
+      expect((await turn.result).alternatives, ['hola']);
+    });
+  });
+
+  group('an old turn never touches the live one', () {
+    late _FakeNative n;
+    late SpeechListener listener;
+
+    setUp(() {
+      n = _FakeNative()
+        ..autoListening = false
+        ..autoFinish = false;
+      listener = PhoneSpeech(plugin: n).listener();
+    });
+
+    Future<void> bDelivers(SpeechTurn b) async {
+      final id = n.lastSession;
+      n.status(id, 'listening');
+      n.status(id, 'notListening');
+      n.result(id, ['de B']);
+      n.outcome(id);
+      final res = await b.result;
+      expect(res.alternatives, ['de B']);
+      expect(res.error, isNull);
+    }
+
+    test('start A, start B, cancel A: B returns its own transcript', () async {
+      final a = listener.listen(locale: 'es-US', limit: _six);
+      await _pump();
+      final b = listener.listen(locale: 'es-US', limit: _six);
+      await _pump();
+      a.cancel();
+      await _pump();
+      expect((await a.result).error, 'aborted');
+      expect(n.listens, hasLength(2));
+      await bDelivers(b);
+      expect(await listener.available(), isTrue);
+    });
+
+    test('start A, start B and cancel A before anything has run: B returns its own transcript', () async {
+      final a = listener.listen(locale: 'es-US', limit: _six);
+      final b = listener.listen(locale: 'es-US', limit: _six);
+      a.cancel();
+      await _pump();
+      expect((await a.result).error, 'aborted');
+      expect(n.listens, hasLength(1)); // A never asked the plugin to listen
+      await bDelivers(b);
+    });
+
+    test(
+      'start A, then B without cancelling A: A ends aborted at once, B works',
+      () async {
+        final a = listener.listen(locale: 'es-US', limit: _six);
+        await _pump();
+        n.status(n.lastSession, 'listening');
+        final b = listener.listen(locale: 'es-US', limit: _six);
+        await _pump();
+        // no timer has moved: A ended by being superseded, not by its watchdog
+        final res = await a.result;
+        expect(res.error, 'aborted');
+        expect(await listener.available(), isTrue);
+        await bDelivers(b);
+      },
+    );
+  });
+
   group('timing through the phone adapter, on a fake clock', () {
     late _FakeNative n;
     late _Clock clock;
