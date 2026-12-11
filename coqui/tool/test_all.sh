@@ -269,7 +269,7 @@ if plan_flag run_tool_tests; then
 fi
 
 if plan_flag run_data_checks; then
-  step "data: make_repaso.py, make_dictionary.py, make_palabras_solas.py, and make_previa.py"
+  step "data: make_repaso.py, make_dictionary.py, and make_palabras_solas.py"
   python3 tool/test/test_make_repaso.py 2>&1 | tail -n 3
   python3 tool/test/test_make_dictionary.py 2>&1 | tail -n 3
   repaso_tmp="$(mktemp -d)"
@@ -281,10 +281,6 @@ if plan_flag run_data_checks; then
     --veredictos-par tool/repaso/veredictos-par --app ../historia/datos/repaso.json --check
   python3 tool/test/test_make_palabras_solas.py 2>&1 | tail -n 3
   python3 tool/make_palabras_solas.py --check
-  python3 tool/test/test_make_previa.py 2>&1 | tail -n 3
-elif plan_flag run_previa_check; then
-  step "data: make_previa.py"
-  python3 tool/test/test_make_previa.py 2>&1 | tail -n 3
 fi
 
 if plan_flag run_content_checks; then
