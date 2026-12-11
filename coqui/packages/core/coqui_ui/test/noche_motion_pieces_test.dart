@@ -1710,6 +1710,7 @@ void main() {
         'lib/src/noche_motion_pieces.dart',
         'lib/src/noche_chrome.dart',
         'lib/src/noche_controls.dart',
+        'lib/src/noche_rows.dart',
         'lib/src/noche_data.dart',
         'tool/gallery/noche_pieces.dart',
       ]) {
