@@ -232,7 +232,6 @@ void main() {
     testWidgets('a mouse over it shows the 1 px rim, away clears it', (
       tester,
     ) async {
-      _highlightTraditional();
       await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: const Offset(300, 300));
@@ -568,7 +567,6 @@ void main() {
     });
 
     testWidgets('a hovered one has no keyline', (tester) async {
-      _highlightTraditional();
       await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: const Offset(24, 24));
@@ -583,7 +581,6 @@ void main() {
     testWidgets(
       'a production outline pill: the rim follows its 24 px corners',
       (tester) async {
-        _highlightTraditional();
         await tester.pumpWidget(
           _wrap(NochePill.outline(label: 'Hola', onPressed: () {})),
         );
@@ -620,5 +617,70 @@ void main() {
         );
       },
     );
+
+    group('hover by pointer, whatever the highlight mode', () {
+      Future<TestGesture> mouse(WidgetTester tester, Offset at) async {
+        final g = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await g.addPointer(location: at);
+        addTearDown(g.removePointer);
+        return g;
+      }
+
+      final rim = paints
+        ..drrect(
+          outer: RRect.fromLTRBR(0, 0, 48, 48, const Radius.circular(16)),
+          inner: RRect.fromLTRBR(1, 1, 47, 47, const Radius.circular(15)),
+          color: NocheColors.label,
+        );
+
+      testWidgets('a tap elsewhere, then a mouse hover, shows the rim', (
+        tester,
+      ) async {
+        expect(
+          FocusManager.instance.highlightStrategy,
+          FocusHighlightStrategy.automatic,
+        );
+        await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
+        await tester.tapAt(const Offset(300, 300));
+        await tester.pump();
+        expect(FocusManager.instance.highlightMode, FocusHighlightMode.touch);
+        final g = await mouse(tester, const Offset(300, 300));
+        await g.moveTo(const Offset(24, 24));
+        await tester.pump();
+        expect(tester.renderObject(_rimPaint().first), rim);
+        await g.moveTo(const Offset(300, 300));
+        await tester.pump();
+        expect(tester.renderObject(_rimPaint().first), isNot(rim));
+      });
+
+      testWidgets('a resting mouse over a control that becomes enabled', (
+        tester,
+      ) async {
+        await tester.pumpWidget(_wrap(_pressable(onPressed: null)));
+        final g = await mouse(tester, const Offset(300, 300));
+        await g.moveTo(const Offset(24, 24));
+        await tester.pump();
+        expect(tester.renderObject(_rimPaint().first), isNot(rim));
+        await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
+        await tester.pump();
+        expect(tester.renderObject(_rimPaint().first), rim);
+      });
+
+      testWidgets('disabling a hovered one hides the rim, enabling shows it', (
+        tester,
+      ) async {
+        await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
+        final g = await mouse(tester, const Offset(24, 24));
+        await g.moveTo(const Offset(25, 25));
+        await tester.pump();
+        expect(tester.renderObject(_rimPaint().first), rim);
+        await tester.pumpWidget(_wrap(_pressable(onPressed: null)));
+        await tester.pump();
+        expect(tester.renderObject(_rimPaint().first), isNot(rim));
+        await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
+        await tester.pump();
+        expect(tester.renderObject(_rimPaint().first), rim);
+      });
+    });
   });
 }

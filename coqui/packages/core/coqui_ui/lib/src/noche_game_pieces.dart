@@ -833,7 +833,9 @@ class _NocheSpeakerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
-    rimRadius: BorderRadius.circular(NocheSize.touch / 2),
+    // The rim lies on the 40 px disc, 4 px in from the 48 px target.
+    rimRadius: BorderRadius.circular(20),
+    rimInset: 4,
     onPressed: onPressed,
     semanticLabel: 'Hear the word',
     // The disc is 40 px; the target around it is 48 px, so the disc stays

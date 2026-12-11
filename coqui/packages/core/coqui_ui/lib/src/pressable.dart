@@ -140,7 +140,6 @@ class _PressableState extends State<Pressable>
       _down = false;
       _controller.value = 0.0;
     }
-    if (widget.onPressed == null && _hovered) _hovered = false;
   }
 
   @override
@@ -172,7 +171,7 @@ class _PressableState extends State<Pressable>
       child: MouseRegion(
         cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
         onEnter: (_) {
-          if (enabled && mounted) setState(() => _hovered = true);
+          if (mounted) setState(() => _hovered = true);
         },
         onExit: (_) {
           if (_hovered && mounted) setState(() => _hovered = false);
@@ -220,7 +219,7 @@ class _PressableState extends State<Pressable>
                               enabled &&
                               _traditional &&
                               _focusNode.hasPrimaryFocus,
-                          hovered: enabled && _traditional && _hovered,
+                          hovered: enabled && _hovered,
                           disc: widget.disc,
                           radius: widget.rimRadius,
                           inset: widget.rimInset,

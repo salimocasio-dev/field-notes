@@ -1009,18 +1009,63 @@ class NocheSheetOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onScrimTap,
-          child: const ColoredBox(color: NocheColors.scrim),
-        ),
-        Align(alignment: AlignmentDirectional.bottomCenter, child: sheet),
-      ],
+    // Its own focus scope: focus moves into the sheet when it appears, Tab
+    // stays inside it, and focus goes back to the covered page when it leaves.
+    return _SheetFocusScope(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onScrimTap,
+            child: const ColoredBox(color: NocheColors.scrim),
+          ),
+          Align(alignment: AlignmentDirectional.bottomCenter, child: sheet),
+        ],
+      ),
     );
   }
+}
+
+/// The focus scope of an inline [NocheSheetOverlay]: focus moves into it when
+/// it appears (an `autofocus` scope alone leaves the covered page's focus
+/// where it was), Tab stays inside it, and the node that had the focus before
+/// gets it back when the sheet is removed.
+class _SheetFocusScope extends StatefulWidget {
+  const _SheetFocusScope({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SheetFocusScope> createState() => _SheetFocusScopeState();
+}
+
+class _SheetFocusScopeState extends State<_SheetFocusScope> {
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'NocheSheetOverlay');
+  FocusNode? _before;
+
+  @override
+  void initState() {
+    super.initState();
+    _before = FocusManager.instance.primaryFocus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scope.nextFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    final before = _before;
+    _scope.dispose();
+    if (before != null && before.context != null && before.canRequestFocus) {
+      before.requestFocus();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FocusScope(node: _scope, child: widget.child);
 }
 
 /// Opens a [NocheSheet] over `NocheColors.scrim` (or without a dim scrim when

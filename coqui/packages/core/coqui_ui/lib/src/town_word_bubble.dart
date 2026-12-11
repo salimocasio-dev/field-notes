@@ -312,6 +312,8 @@ class TownWordMeaningBubble extends StatelessWidget {
     key: replayKey,
     onPressed: onReplay,
     disc: true,
+    // The rim lies on the 44 px disc, 2 px in from the 48 px target.
+    rimInset: 2,
     semanticLabel: replaySemanticLabel,
     builder: (context, _) => SizedBox.square(
       dimension: NocheSize.touch,

@@ -1748,6 +1748,9 @@ class _PillGroupItem<T> extends StatelessWidget {
       selected: role == NocheSegmentedRole.tabList ? isSelected : null,
       label: option.semanticLabel ?? option.label,
       child: Pressable(
+        rimRadius: const BorderRadius.all(
+          Radius.circular(NocheSize.pillRadius),
+        ),
         onPressed: onTap,
         semanticsButton: false,
         builder: (context, _) => ExcludeSemantics(
@@ -1977,6 +1980,7 @@ class _NocheOutlineGroupState<T> extends State<NocheOutlineGroup<T>>
                       : null,
                   label: option.semanticLabel,
                   child: Pressable(
+                    rimRadius: BorderRadius.circular(widget.borderRadius),
                     onPressed: () => widget.onChanged(option.value),
                     semanticsButton: false,
                     builder: (context, _) => ConstrainedBox(
