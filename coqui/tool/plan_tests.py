@@ -95,7 +95,6 @@ class TestPlan:
     run_tool_tests: bool
     run_content_checks: bool
     run_data_checks: bool
-    run_previa_check: bool
     run_web_build: bool
     packages_to_test: tuple[PackageInfo, ...]
     skipped_packages: tuple[SkippedPackage, ...]
@@ -112,7 +111,6 @@ class TestPlan:
             "run_tool_tests": self.run_tool_tests,
             "run_content_checks": self.run_content_checks,
             "run_data_checks": self.run_data_checks,
-            "run_previa_check": self.run_previa_check,
             "run_web_build": self.run_web_build,
             "packages_to_test": [p.to_plan_dict() for p in self.packages_to_test],
             "skipped_packages": [p.to_dict() for p in self.skipped_packages],
@@ -434,7 +432,6 @@ def _full_plan(
         run_tool_tests=True,
         run_content_checks=True,
         run_data_checks=True,
-        run_previa_check=False,
         run_web_build=True,
         packages_to_test=tuple(p for p in packages if p.has_test_dir),
         skipped_packages=(),
@@ -471,7 +468,6 @@ def plan_from_paths(
     full_triggers: list[str] = []
     full_triggers_seen: set[str] = set()
     changed_packages_set: set[str] = set()
-    has_previa_changes = False
     has_content_changes = False
     has_historia_data_changes = False
     has_coqui_meta_changes = False
@@ -518,8 +514,6 @@ def plan_from_paths(
                 add_full_trigger(p)
             else:
                 changed_packages_set.add(matched_member.name)
-                if _matches_prefix(p, "coqui/app/assets/previa"):
-                    has_previa_changes = True
             continue
 
         # 3. Scene & pixel-engine reference paths (`coqui/ref/pp/*`)
@@ -589,7 +583,6 @@ def plan_from_paths(
 
         run_content_checks = has_content_changes or has_historia_data_changes
         run_data_checks = has_historia_data_changes
-        run_previa_check = has_previa_changes and not run_data_checks
 
         skipped_steps: list[SkippedStep] = [
             SkippedStep(step="tool_tests", reason="coqui/tool/ unchanged"),
@@ -618,8 +611,6 @@ def plan_from_paths(
         reasons = [
             f"changed package(s): {changed_label}; running transitive dependents and app shell"
         ]
-        if has_previa_changes and run_previa_check:
-            reasons.append("coqui/app/assets/previa/ changed; running make_previa check")
         if has_historia_data_changes:
             reasons.append("historia/ data changed; running data and content checks")
         elif has_content_changes:
@@ -635,7 +626,6 @@ def plan_from_paths(
             run_tool_tests=False,
             run_content_checks=run_content_checks,
             run_data_checks=run_data_checks,
-            run_previa_check=run_previa_check,
             run_web_build=False,
             packages_to_test=packages_to_test,
             skipped_packages=skipped_packages,
@@ -700,7 +690,6 @@ def plan_from_paths(
             run_tool_tests=False,
             run_content_checks=True,
             run_data_checks=run_data_checks,
-            run_previa_check=False,
             run_web_build=False,
             packages_to_test=(),
             skipped_packages=skipped_packages,
@@ -750,7 +739,6 @@ def plan_from_paths(
             run_tool_tests=False,
             run_content_checks=False,
             run_data_checks=False,
-            run_previa_check=False,
             run_web_build=False,
             packages_to_test=(),
             skipped_packages=skipped_packages,
@@ -779,7 +767,6 @@ def plan_from_paths(
         run_tool_tests=False,
         run_content_checks=False,
         run_data_checks=False,
-        run_previa_check=False,
         run_web_build=False,
         packages_to_test=(),
         skipped_packages=skipped_packages,
@@ -854,9 +841,7 @@ def format_human_dict(data: Mapping[str, Any]) -> str:
     if data.get("run_tool_tests"):
         will_run_steps.append("tool_tests (dart test tool/test, test_plan_tests.py)")
     if data.get("run_data_checks"):
-        will_run_steps.append("data_checks (make_repaso, arrastra, make_palabras_solas, make_previa)")
-    elif data.get("run_previa_check"):
-        will_run_steps.append("previa_check (test_make_previa.py)")
+        will_run_steps.append("data_checks (make_repaso, arrastra, make_palabras_solas)")
     if data.get("run_content_checks"):
         will_run_steps.append("content_checks (test_split_stories.py, split_stories.py check)")
     if data.get("run_web_build"):

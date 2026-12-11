@@ -243,18 +243,6 @@ dependencies:
                 ["app", "coqui_scenes", "coqui_testing", "feature_alpha"],
             )
 
-    def test_previa_asset_change_enables_previa_check(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            coqui = self._create_workspace(Path(tmp))
-            plan = plan_tests.plan_from_paths(
-                coqui, ["coqui/app/assets/previa/cuentos/la-lluvia.json"]
-            )
-            self.assertEqual(plan.mode, "selective")
-            self.assertTrue(plan.run_dart_checks)
-            self.assertTrue(plan.run_previa_check)
-            self.assertFalse(plan.run_data_checks)
-            self.assertEqual([p.name for p in plan.packages_to_test], ["app"])
-
 
 class RealWorkspacePlanTests(unittest.TestCase):
     def test_feature_words_single_file_runs_only_feature_words_and_app(self) -> None:
@@ -268,7 +256,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertFalse(plan.run_tool_tests)
         self.assertFalse(plan.run_content_checks)
         self.assertFalse(plan.run_data_checks)
-        self.assertFalse(plan.run_previa_check)
         self.assertFalse(plan.run_web_build)
         self.assertEqual(
             [p.name for p in plan.packages_to_test],
@@ -428,7 +415,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertFalse(plan.run_tool_tests)
         self.assertTrue(plan.run_content_checks)
         self.assertFalse(plan.run_data_checks)
-        self.assertFalse(plan.run_previa_check)
         self.assertFalse(plan.run_web_build)
         self.assertEqual(plan.packages_to_test, ())
         self.assertGreaterEqual(len(plan.skipped_packages), 17)

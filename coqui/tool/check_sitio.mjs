@@ -18,8 +18,7 @@
 //     the Chromium pass completes the welcome, and the full variant checks that the saved progress skips it;
 //     no historia/ request starts before opening Yo, and the Town screenshot is not blank
 //   - opening Yo reads the course from /field-notes/historia/ (datos/curso.json, audio/ready.json, audio/marcas.json,
-//     datos/prueba-voz.json: each asked for there and answered 200), and nothing from inside /field-notes/app/ but the
-//     preview content bundled in the app (assets/assets/previa/: its overlay curso.json is asked for and answered 200)
+//     datos/prueba-voz.json: each asked for there and answered 200), with no course requests inside /field-notes/app/
 //   - it shows the build number: the Yo tab (the only place the app shows it) says "build <n>"
 //   - no console error or warning, no uncaught page error, no failed request
 //   - no request leaves 127.0.0.1 (CanvasKit and the fonts come from the build itself)
@@ -828,20 +827,17 @@ const newPass = async ({ seed = false, full = false } = {}) => {
   const openFirstPart = watchTownStartup(context);
   return { context, page, watched, openFirstPart };
 };
-// The course must load from the sibling historia tree. Only the preview overlay and
-// preview stories may be served from the app's own bundle.
+// The course must load from the sibling historia tree.
 const checkContent = (label, servedFrom, partFrom) => {
   const responses = served.slice(partFrom);
   const answered = (url) => responses.some((r) => r.url === url && r.status === 200);
   const required = ['datos/curso.json', 'audio/ready.json', 'audio/marcas.json', 'datos/prueba-voz.json'];
   const missing = required.filter((file) => !answered(`${HISTORIA}${file}`));
   check(missing.length === 0, `${label}: historia content answers 200 (${required.join(', ')})`, missing.join(', '));
-  const preview = `${PREFIX}assets/assets/previa/`;
-  const unexpected = served.slice(servedFrom).filter((r) => r.url.startsWith(PREFIX) && !r.url.startsWith(preview) &&
+  const unexpected = served.slice(servedFrom).filter((r) => r.url.startsWith(PREFIX) &&
     /\.json$/.test(r.url) && /curso|ready|marcas|prueba-voz|cuentos|libros/.test(r.url));
-  check(unexpected.length === 0, `${label}: no course content is asked for inside the app except the bundled preview`,
+  check(unexpected.length === 0, `${label}: no course content is requested inside the app`,
     unexpected.map((r) => r.url).join(', '));
-  check(answered(`${preview}curso.json`), `${label}: the preview overlay answers 200 from the build`);
 };
 
 const { context, page, watched, openFirstPart } = await newPass();
