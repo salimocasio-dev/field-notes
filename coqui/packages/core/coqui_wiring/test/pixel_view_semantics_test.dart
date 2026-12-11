@@ -5,25 +5,30 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-Widget _frame(Widget child) => Directionality(
-  textDirection: TextDirection.ltr,
-  child: Center(child: SizedBox(width: 80, height: 80, child: child)),
-);
+Future<void> _pumpFrame(WidgetTester tester, Widget child) async {
+  await tester.pumpWidget(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(child: SizedBox(width: 80, height: 80, child: child)),
+    ),
+  );
+  // Web image decoding starts on a zero-duration timer.
+  await tester.pump(Duration.zero);
+}
 
 void main() {
   testWidgets('a labelled interactive picture preserves tap coordinates', (
     tester,
   ) async {
     final taps = <(int, int)>[];
-    await tester.pumpWidget(
-      _frame(
-        PixelView(
-          pixels: Uint32List(16),
-          width: 4,
-          height: 4,
-          semanticLabel: 'Interactive picture',
-          onTapPixel: (x, y) => taps.add((x, y)),
-        ),
+    await _pumpFrame(
+      tester,
+      PixelView(
+        pixels: Uint32List(16),
+        width: 4,
+        height: 4,
+        semanticLabel: 'Interactive picture',
+        onTapPixel: (x, y) => taps.add((x, y)),
       ),
     );
 
@@ -45,14 +50,13 @@ void main() {
     tester,
   ) async {
     final taps = <(int, int)>[];
-    await tester.pumpWidget(
-      _frame(
-        PixelView(
-          pixels: Uint32List(16),
-          width: 4,
-          height: 4,
-          onTapPixel: (x, y) => taps.add((x, y)),
-        ),
+    await _pumpFrame(
+      tester,
+      PixelView(
+        pixels: Uint32List(16),
+        width: 4,
+        height: 4,
+        onTapPixel: (x, y) => taps.add((x, y)),
       ),
     );
 
@@ -67,18 +71,17 @@ void main() {
     tester,
   ) async {
     var stageTaps = 0;
-    await tester.pumpWidget(
-      _frame(
-        Semantics(
-          label: 'Stage',
-          child: GestureDetector(
-            onTap: () => stageTaps++,
-            child: PixelView(
-              pixels: Uint32List(16),
-              width: 4,
-              height: 4,
-              semanticLabel: 'Stage picture',
-            ),
+    await _pumpFrame(
+      tester,
+      Semantics(
+        label: 'Stage',
+        child: GestureDetector(
+          onTap: () => stageTaps++,
+          child: PixelView(
+            pixels: Uint32List(16),
+            width: 4,
+            height: 4,
+            semanticLabel: 'Stage picture',
           ),
         ),
       ),
@@ -107,14 +110,13 @@ void main() {
     testWidgets('a decorative picture with label ($labelKind) is silent', (
       tester,
     ) async {
-      await tester.pumpWidget(
-        _frame(
-          PixelView(
-            pixels: Uint32List(16),
-            width: 4,
-            height: 4,
-            semanticLabel: label,
-          ),
+      await _pumpFrame(
+        tester,
+        PixelView(
+          pixels: Uint32List(16),
+          width: 4,
+          height: 4,
+          semanticLabel: label,
         ),
       );
 
