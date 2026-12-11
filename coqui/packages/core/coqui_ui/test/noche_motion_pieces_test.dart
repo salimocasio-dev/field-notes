@@ -1783,6 +1783,61 @@ void main() {
     );
 
     testWidgets(
+      'NocheFollow: Enter during the fade does not fire the outgoing action',
+      (t) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic,
+        );
+        final fired = <String>[];
+        var step = 'A';
+        final set = await _pumpState(t, (c, s) {
+          final label = step;
+          return Align(
+            alignment: AlignmentDirectional.topCenter,
+            child: NocheFollow(
+              contentKey: step,
+              child: Pressable(
+                key: ValueKey('p$step'),
+                onPressed: () => fired.add(label),
+                semanticLabel: step,
+                builder: (_, _) => SizedBox.square(
+                  dimension: 48,
+                  child: ColoredBox(color: NocheColors.panel),
+                ),
+              ),
+            ),
+          );
+        });
+        t
+            .widget<Focus>(
+              find
+                  .descendant(
+                    of: find.byKey(const ValueKey('pA')),
+                    matching: find.byType(Focus),
+                  )
+                  .first,
+            )
+            .focusNode!
+            .requestFocus();
+        await t.pump();
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(fired, ['A']);
+
+        set(() => step = 'B');
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 20));
+        // Mid-fade: the outgoing A is still drawn but cannot take focus.
+        expect(find.byKey(const ValueKey('pA')), findsOneWidget);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(fired, ['A']);
+        await t.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
       'NocheSheetSwap: Enter during the fade does not fire the outgoing action',
       (t) async {
         FocusManager.instance.highlightStrategy =

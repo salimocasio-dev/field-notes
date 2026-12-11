@@ -426,4 +426,112 @@ void main() {
       },
     );
   });
+
+  group('round 3: stacked sheets and semantics', () {
+    Widget sheetOf(String name, List<String> pressed) => NocheSheetOverlay(
+      key: ValueKey('overlay$name'),
+      sheet: NocheSheet(
+        title: 'Sheet $name',
+        onClose: () => pressed.add('close$name'),
+        respectSafeArea: false,
+        scrollable: false,
+        child: Pressable(
+          key: ValueKey('btn$name'),
+          onPressed: () => pressed.add('btn$name'),
+          semanticLabel: 'btn$name',
+          builder: (_, _) => const SizedBox.square(dimension: 48),
+        ),
+      ),
+    );
+
+    testWidgets(
+      'removing a covered sheet leaves focus where the top one put it',
+      (tester) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic,
+        );
+        final pressed = <String>[];
+        late StateSetter set;
+        var a = false;
+        var b = false;
+        await tester.pumpWidget(
+          _app(
+            StatefulBuilder(
+              builder: (context, s) {
+                set = s;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.topStart,
+                      child: Pressable(
+                        key: const ValueKey('bg'),
+                        onPressed: () => pressed.add('bg'),
+                        semanticLabel: 'bg',
+                        builder: (_, _) => const SizedBox.square(dimension: 48),
+                      ),
+                    ),
+                    if (a) sheetOf('A', pressed),
+                    if (b) sheetOf('B', pressed),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        set(() => a = true);
+        await tester.pump();
+        await tester.pump();
+        set(() => b = true);
+        await tester.pump();
+        await tester.pump();
+        // Focus B's button.
+        _nodeOf(tester, find.byKey(const ValueKey('btnB'))).requestFocus();
+        await tester.pump();
+        final bNode = _nodeOf(tester, find.byKey(const ValueKey('btnB')));
+        expect(bNode.hasPrimaryFocus, isTrue);
+
+        set(() => a = false);
+        await tester.pump();
+        await tester.pump();
+        expect(bNode.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(pressed, ['btnB']);
+      },
+    );
+
+    testWidgets('the covered page is out of the semantics tree', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final pressed = <String>[];
+      await tester.pumpWidget(
+        _app(
+          Stack(
+            fit: StackFit.expand,
+            children: [
+              Align(
+                alignment: AlignmentDirectional.topStart,
+                child: Pressable(
+                  onPressed: () {},
+                  semanticLabel: 'behind',
+                  builder: (_, _) => const SizedBox.square(dimension: 48),
+                ),
+              ),
+              sheetOf('A', pressed),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.bySemanticsLabel('behind'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('btnA')), findsOneWidget);
+      expect(find.bySemanticsLabel('Close'), findsOneWidget);
+      handle.dispose();
+    });
+  });
 }

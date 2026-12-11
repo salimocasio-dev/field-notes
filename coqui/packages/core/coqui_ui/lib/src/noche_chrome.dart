@@ -1011,17 +1011,20 @@ class NocheSheetOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     // Its own focus scope: focus moves into the sheet when it appears, Tab
     // stays inside it, and focus goes back to the covered page when it leaves.
-    return _SheetFocusScope(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onScrimTap,
-            child: const ColoredBox(color: NocheColors.scrim),
-          ),
-          Align(alignment: AlignmentDirectional.bottomCenter, child: sheet),
-        ],
+    // BlockSemantics: a screen reader sees the sheet, not the page it covers.
+    return BlockSemantics(
+      child: _SheetFocusScope(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onScrimTap,
+              child: const ColoredBox(color: NocheColors.scrim),
+            ),
+            Align(alignment: AlignmentDirectional.bottomCenter, child: sheet),
+          ],
+        ),
       ),
     );
   }
@@ -1053,11 +1056,27 @@ class _SheetFocusScopeState extends State<_SheetFocusScope> {
     });
   }
 
+  /// Whether focus was inside this sheet when it started to leave. Read here,
+  /// before the framework takes the scope apart.
+  bool _ownedFocus = false;
+
+  @override
+  void deactivate() {
+    _ownedFocus = _scope.hasFocus;
+    super.deactivate();
+  }
+
   @override
   void dispose() {
     final before = _before;
+    final owned = _ownedFocus;
     _scope.dispose();
-    if (before != null && before.context != null && before.canRequestFocus) {
+    // Give the focus back only if this sheet still had it: another sheet, route
+    // or overlay that took it since keeps it.
+    if (owned &&
+        before != null &&
+        before.context != null &&
+        before.canRequestFocus) {
       before.requestFocus();
     }
     super.dispose();
