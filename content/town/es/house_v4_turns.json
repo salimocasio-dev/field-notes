@@ -1,0 +1,330 @@
+{
+  "schemaVersion": 1,
+  "slots": [
+    {
+      "id": "S01",
+      "stepName": "q1MeetAbuela",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q01_3_u1"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_hello",
+          "bonusItemIds": [
+            "item_grandmother"
+          ],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S02",
+      "stepName": "q2HowAreYou",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q02_1_u2"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "adv_well",
+          "bonusItemIds": [
+            "phrase_thank_you"
+          ],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S03",
+      "stepName": "q5WaterSmall",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q05_5_u3"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_youre_welcome",
+          "bonusItemIds": [],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S04",
+      "stepName": "q6AskWater",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q06_2_u2"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_please",
+          "bonusItemIds": [
+            "item_water"
+          ],
+          "phrases": []
+        }
+      ],
+      "redirects": [
+        {
+          "phrases": [
+            "agua",
+            "quiero agua"
+          ],
+          "replayLineKey": "q06_2_u2"
+        }
+      ],
+      "passPhrases": []
+    },
+    {
+      "id": "S05",
+      "stepName": "q6JuiceOffer",
+      "shape": "elige",
+      "modelLineKeys": {
+        "yes": "q06_4_u2",
+        "no": "q06_4_u4"
+      },
+      "options": [
+        {
+          "id": "yes",
+          "coreItemId": "adv_yes",
+          "bonusItemIds": [
+            "phrase_please"
+          ],
+          "phrases": [
+            "quiero jugo",
+            "jugo, por favor"
+          ]
+        },
+        {
+          "id": "no",
+          "coreItemId": "adv_no",
+          "bonusItemIds": [
+            "phrase_thank_you"
+          ],
+          "phrases": [
+            "no quiero"
+          ]
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S06",
+      "stepName": "q7Goodbye",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q07_3_u2"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_goodbye",
+          "bonusItemIds": [
+            "item_grandmother"
+          ],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S07",
+      "stepName": "q8GreetPapi",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q08_3_u2"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_hello",
+          "bonusItemIds": [],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S08",
+      "stepName": "q9HungryChoice",
+      "shape": "elige",
+      "modelLineKeys": {
+        "yes": "q09_3_u2",
+        "no": "q09_3_u4"
+      },
+      "options": [
+        {
+          "id": "yes",
+          "coreItemId": "adv_yes",
+          "bonusItemIds": [],
+          "phrases": [
+            "tengo hambre",
+            "quiero un guineo"
+          ]
+        },
+        {
+          "id": "no",
+          "coreItemId": "adv_no",
+          "bonusItemIds": [],
+          "phrases": [
+            "ahora no"
+          ]
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S09",
+      "stepName": "q10GivePapaGuineo",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q10_2_u3"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_youre_welcome",
+          "bonusItemIds": [],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S10",
+      "stepName": "q12MeetSofia",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q12_3_u2"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_hello",
+          "bonusItemIds": [],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S11",
+      "stepName": "q12WantPlay",
+      "shape": "elige",
+      "modelLineKeys": {
+        "yes": "q12_5_u2",
+        "no": "q12_5_u3"
+      },
+      "options": [
+        {
+          "id": "yes",
+          "coreItemId": "adv_yes",
+          "bonusItemIds": [
+            "verb_want_1sg"
+          ],
+          "phrases": [
+            "quiero jugar",
+            "vamos a jugar"
+          ]
+        },
+        {
+          "id": "no",
+          "coreItemId": "adv_no",
+          "bonusItemIds": [
+            "phrase_thank_you"
+          ],
+          "phrases": [
+            "ahora no"
+          ]
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S12",
+      "stepName": "q12Goodbye",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q12_10_u2"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_goodbye",
+          "bonusItemIds": [],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": [
+        "nos vemos"
+      ]
+    },
+    {
+      "id": "S13",
+      "stepName": "q13TakeEat",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q13_4_u2"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_thank_you",
+          "bonusItemIds": [
+            "item_grandmother"
+          ],
+          "phrases": []
+        }
+      ],
+      "redirects": [],
+      "passPhrases": []
+    },
+    {
+      "id": "S14",
+      "stepName": "q14HelloAbuela",
+      "shape": "plain",
+      "modelLineKeys": {
+        "plain": "q14_5_u3"
+      },
+      "options": [
+        {
+          "id": "plain",
+          "coreItemId": "phrase_how_are_you",
+          "bonusItemIds": [
+            "item_grandmother"
+          ],
+          "phrases": []
+        }
+      ],
+      "redirects": [
+        {
+          "phrases": [
+            "hola"
+          ],
+          "replayLineKey": "q14_5_u3"
+        }
+      ],
+      "passPhrases": []
+    }
+  ]
+}
