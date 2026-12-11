@@ -49,7 +49,8 @@ ClipPlayer createClipPlayer({
 
 PhoneSpeech? _speech;
 
-/// The [SpeechListener] of a phone build: speech_to_text, with the web's turn timing.
+/// The [SpeechListener] of a phone build: the app's own `dev.salimocasio.coqui/speech` channel, with
+/// the web's turn timing.
 SpeechListener createSpeechListener() => (_speech ??= PhoneSpeech()).listener();
 
 class _Prefs implements StringBackend {

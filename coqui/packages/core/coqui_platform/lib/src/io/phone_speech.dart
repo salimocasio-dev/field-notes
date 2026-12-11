@@ -2,69 +2,164 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_platform/src/audio/sound_core.dart';
 import 'package:coqui_platform/src/speech/plugin_errors.dart';
 import 'package:coqui_platform/src/speech/recognition.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
+import 'package:flutter/services.dart';
 
-/// Minimal surface of [SpeechToText] used by [PhoneSpeech], allowing tests to
-/// inject a fake without touching platform channels.
+/// The method channel of the phone's speech recogniser. Its native side is in the app.
+const speechChannelName = 'dev.salimocasio.coqui/speech';
+
+/// The phone's speech recogniser, as [PhoneSpeech] uses it. [ChannelSpeechPlugin] is the real one;
+/// tests inject a fake.
 abstract interface class SpeechPlugin {
+  /// Microphone and speech recognition already granted (nothing is asked).
   Future<bool> get hasPermission;
+
+  /// Asks for the permissions not yet decided; true when granted and a recogniser exists. The
+  /// callbacks stay for the plugin's life, one of each kind, and every event carries the id of the
+  /// session that produced it.
   Future<bool> initialize({
-    SpeechErrorListener? onError,
-    SpeechStatusListener? onStatus,
+    required void Function(int sessionId, String status) onStatus,
+    required void Function(
+      int sessionId,
+      List<String> alternates,
+      double? confidence,
+      bool hasConfidenceRating,
+      bool isFinal,
+    )
+    onResult,
+    required void Function(int sessionId, {String? error, String status})
+    onOutcome,
   });
+
+  /// Starts session [sessionId]; throws when it cannot start (including `onDevice` without
+  /// on-device recognition for [localeId]).
   Future<void> listen({
-    SpeechResultListener? onResult,
-    Duration? listenFor,
-    Duration? pauseFor,
-    SpeechListenOptions? listenOptions,
+    required int sessionId,
+    required String localeId,
+    required bool onDevice,
   });
+
+  /// Asks the current session to finish its audio; its result and outcome follow.
   Future<void> stop();
+
+  /// Cancels the current session; its later events keep its old id.
   Future<void> cancel();
 }
 
-class _SpeechToTextPlugin implements SpeechPlugin {
-  _SpeechToTextPlugin(this._stt);
-  final SpeechToText _stt;
+/// The phone's speech recogniser over a [MethodChannel] ([speechChannelName]).
+///
+/// Dart to native: `hasPermission` (bool: microphone and speech recognition granted, nothing asked),
+/// `initialize` (bool: asks for what is undecided; true when granted and a recogniser exists),
+/// `listen` (`{sessionId, localeId, onDevice}`, true when the session started; a PlatformException
+/// whose code is a speech_to_text error name when it cannot, including `onDevice: true` where there
+/// is no on-device recognition), `stop` and `cancel`. `listen` sends no pause or length: the native
+/// side has no timer of its own, every stop comes from the turn's timers in `recognition.dart`.
+///
+/// Native to Dart, on the main thread, every message tagged with the `sessionId` of the session
+/// that produced it: `status` (`{sessionId, status}`, `listening` as soon as audio capture runs and
+/// before `listen` answers, or `notListening`), `result` (`{sessionId, alternates, confidence}`
+/// with -1 for none, `hasConfidenceRating`, `final`) and `outcome` (`{sessionId, error}`): exactly
+/// one per session, its terminal, with the error in it when the session failed (the error is never a
+/// separate message after the terminal). Error names are speech_to_text 7.5.0's (`error_no_match`,
+/// `error_network`, `error_permission`, `error_assets_not_installed`, ...), which [webSpeechError]
+/// maps.
+class ChannelSpeechPlugin implements SpeechPlugin {
+  ChannelSpeechPlugin([MethodChannel? channel])
+    : _channel = channel ?? const MethodChannel(speechChannelName);
+
+  final MethodChannel _channel;
+  void Function(int, String)? _onStatus;
+  void Function(int, List<String>, double?, bool, bool)? _onResult;
+  void Function(int, {String? error, String status})? _onOutcome;
 
   @override
-  Future<bool> get hasPermission => _stt.hasPermission;
-
-  @override
-  Future<bool> initialize({
-    SpeechErrorListener? onError,
-    SpeechStatusListener? onStatus,
-  }) => _stt.initialize(onError: onError, onStatus: onStatus);
-
-  @override
-  Future<void> listen({
-    SpeechResultListener? onResult,
-    Duration? listenFor,
-    Duration? pauseFor,
-    SpeechListenOptions? listenOptions,
-  }) {
-    final options = (listenFor != null || pauseFor != null)
-        ? (listenOptions ?? SpeechListenOptions()).copyWith(
-            listenFor: listenFor,
-            pauseFor: pauseFor,
-          )
-        : listenOptions;
-    return _stt.listen(onResult: onResult, listenOptions: options);
+  Future<bool> get hasPermission async {
+    try {
+      return await _channel.invokeMethod<bool>('hasPermission') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
-  Future<void> stop() => _stt.stop();
+  Future<bool> initialize({
+    required void Function(int sessionId, String status) onStatus,
+    required void Function(
+      int sessionId,
+      List<String> alternates,
+      double? confidence,
+      bool hasConfidenceRating,
+      bool isFinal,
+    )
+    onResult,
+    required void Function(int sessionId, {String? error, String status})
+    onOutcome,
+  }) async {
+    _onStatus = onStatus;
+    _onResult = onResult;
+    _onOutcome = onOutcome;
+    _channel.setMethodCallHandler(_onCall);
+    return await _channel.invokeMethod<bool>('initialize') ?? false;
+  }
+
+  Future<dynamic> _onCall(MethodCall call) async {
+    final args = call.arguments;
+    if (args is! Map) return null;
+    final id = args['sessionId'];
+    if (id is! int) return null;
+    switch (call.method) {
+      case 'status':
+        final status = args['status'];
+        if (status is String) _onStatus?.call(id, status);
+      case 'result':
+        final raw = args['alternates'];
+        if (raw is! List) return null;
+        final alts = [
+          for (final a in raw)
+            if (a is String) a,
+        ];
+        final c = args['confidence'];
+        _onResult?.call(
+          id,
+          alts,
+          c is num ? c.toDouble() : null,
+          args['hasConfidenceRating'] == true,
+          args['final'] == true,
+        );
+      case 'outcome':
+        final e = args['error'];
+        _onOutcome?.call(id, error: e is String ? e : null, status: 'done');
+    }
+    return null;
+  }
 
   @override
-  Future<void> cancel() => _stt.cancel();
+  Future<void> listen({
+    required int sessionId,
+    required String localeId,
+    required bool onDevice,
+  }) async {
+    final ok = await _channel.invokeMethod<bool>('listen', {
+      'sessionId': sessionId,
+      'localeId': localeId,
+      'onDevice': onDevice,
+    });
+    if (ok != true) throw StateError('speech listen did not start');
+  }
+
+  @override
+  Future<void> stop() => _channel.invokeMethod<void>('stop');
+
+  @override
+  Future<void> cancel() => _channel.invokeMethod<void>('cancel');
 }
 
-/// The phone's recogniser (speech_to_text), made to look like the browser's to the turn code
-/// ([RecognizerSpeechListener]), so the turn's timing and its results are the web's: `stop()` at the
-/// limit, `abort()` 2.5 s later, the same error names ([webSpeechError]).
+/// The phone's recogniser (the app's own [speechChannelName] channel), made to look like the browser's
+/// to the turn code ([RecognizerSpeechListener]), so the turn's timing and its results are the web's:
+/// `stop()` at the limit (counted from the session's `listening`), `abort()` 2.5 s later, the same
+/// error names ([webSpeechError]).
 ///
 /// Prefers on-device recognition (`onDevice: true`) when supported so offline speech works without
 /// a network lookup; falls back to network recognition when on-device recognition is unsupported.
@@ -77,8 +172,10 @@ class PhoneSpeech {
     Future<bool> Function(String host)? lookupHost,
     this.onDeviceSupported,
     SpeechPlugin? plugin,
+    this.startTimer,
+    this.nowMs,
   }) : _lookupHost = lookupHost ?? _defaultLookupHost,
-       _stt = plugin ?? _SpeechToTextPlugin(SpeechToText());
+       _stt = plugin ?? ChannelSpeechPlugin();
 
   /// Optional host looked up when on-device recognition is unavailable. Null by default:
   /// no external DNS probe is performed before listening.
@@ -87,10 +184,21 @@ class PhoneSpeech {
   final Future<bool> Function(String host) _lookupHost;
   final Future<bool> Function({String? localeId})? onDeviceSupported;
   final SpeechPlugin _stt;
+
+  /// Replaces the turn's timers (a fake clock in tests); null: real timers.
+  final StartTimer? startTimer;
+
+  /// Replaces the clock the turn reads (`performance.now()` in ms); null: the wall clock.
+  final double Function()? nowMs;
   bool _ready = false;
   bool _deviceLacksOnDevice = false;
   final Set<String> _unsupportedOnDeviceLocales = {};
   _PluginRecognizer? _current;
+
+  // The session ids: one number per attempt (the first, and every retry). `_listeningSeenForAttempt`
+  // is the attempt whose `listening` was taken, so its audio start fires once.
+  int _attempt = 0;
+  int _listeningSeenForAttempt = 0;
 
   static Future<bool> _defaultLookupHost(String host) async {
     try {
@@ -106,8 +214,11 @@ class PhoneSpeech {
     if (_ready) return true;
     try {
       _ready = await _stt.initialize(
-        onError: (e) => _current?._error(e),
-        onStatus: (s) => _current?._status(s),
+        onStatus: (id, s) => _current?._status(id, s),
+        onResult: (id, alts, conf, rating, isFinal) =>
+            _current?._onResult(id, alts, conf, rating, isFinal),
+        onOutcome: (id, {error, status = 'done'}) =>
+            _current?._outcome(id, error),
       );
     } catch (_) {
       _ready = false;
@@ -166,14 +277,19 @@ class PhoneSpeech {
 
   bool _nd = false;
 
+  /// One recogniser, as the listener makes them for its turns. The turn code is its only user; the
+  /// tests drive one directly to see each callback.
+  Recognizer recognizer() => _PluginRecognizer(this);
+
   SpeechListener listener() => RecognizerSpeechListener(
-    makeRecognizer: () => _PluginRecognizer(this),
+    makeRecognizer: recognizer,
     online: online,
     micDenied: micDenied,
     unavailableThisSession: () => _nd,
     markUnavailable: () => _nd = true,
     afterRecognition: () {},
-    nowMs: () => DateTime.now().microsecondsSinceEpoch / 1000,
+    nowMs: nowMs ?? () => DateTime.now().microsecondsSinceEpoch / 1000,
+    startTimer: startTimer,
   );
 }
 
@@ -183,13 +299,13 @@ class _PluginRecognizer implements Recognizer {
 
   String _lang = '';
   int _max = 5;
-  void Function()? _speechEnd, _audioEnd, _end;
+  void Function()? _speechEnd, _audioEnd, _audioStart, _attemptStart, _end;
   void Function(List<String> alternatives, double? confidence)? _result;
   void Function(String?)? _err;
   bool _ended = false;
   bool _usedOnDevice = false;
   bool _retriedWithoutOnDevice = false;
-  bool _retrying = false;
+  int _myAttempt = 0;
 
   static const _onDeviceErrors = {
     'onDeviceError',
@@ -198,9 +314,6 @@ class _PluginRecognizer implements Recognizer {
     'error_assets_not_installed',
     'error_listen_failed',
   };
-
-  static const _listenFor = Duration(seconds: 10);
-  static const _pauseFor = Duration(seconds: 3);
 
   @override
   set lang(String v) => _lang = v;
@@ -224,58 +337,86 @@ class _PluginRecognizer implements Recognizer {
   set onaudioend(void Function()? f) => _audioEnd = f;
 
   @override
+  set onaudiostart(void Function()? f) => _audioStart = f;
+
+  @override
+  set onattemptstart(void Function()? f) => _attemptStart = f;
+
+  @override
   set onresult(
     void Function(List<String> alternatives, double? confidence)? f,
   ) => _result = f;
 
   @override
-  set onerror(void Function(String? error)? f) => _err = f;
+  set onerror(void Function(String?)? f) => _err = f;
 
   @override
   set onend(void Function()? f) => _end = f;
 
+  // The session is the owner's current attempt, this recogniser's, and not over.
+  bool _live(int id) => id == o._attempt && id == _myAttempt && !_ended;
+
   void _finish() {
     if (_ended) return;
     _ended = true;
+    o._attempt++;
+    o._listeningSeenForAttempt = 0;
     if (identical(o._current, this)) o._current = null;
     _end?.call();
   }
 
-  void _status(String s) {
-    if (_retrying) return;
-    if (s == SpeechToText.notListeningStatus) {
-      _speechEnd?.call();
-      _audioEnd?.call();
-    } else if (s == SpeechToText.doneStatus) {
-      _finish();
+  void _status(int id, String s) {
+    if (!_live(id)) return;
+    if (s == 'listening') {
+      if (o._listeningSeenForAttempt != _myAttempt) {
+        o._listeningSeenForAttempt = _myAttempt;
+        _audioStart?.call();
+      }
+    } else if (s == 'notListening') {
+      if (o._listeningSeenForAttempt == _myAttempt) {
+        _speechEnd?.call();
+        _audioEnd?.call();
+      }
+    } else if (s == 'done') {
+      _outcome(id, null);
     }
   }
 
-  void _error(SpeechRecognitionError e) {
-    if (_usedOnDevice &&
-        !_retriedWithoutOnDevice &&
-        !_ended &&
-        _onDeviceErrors.contains(e.errorMsg)) {
-      _retriedWithoutOnDevice = true;
-      _retrying = true;
-      _usedOnDevice = false;
-      o._markOnDeviceUnsupported(_lang);
-      unawaited(_listen(onDevice: false));
+  // The session's one terminal, with its error first. An outcome of a session that is no longer the
+  // current one is dropped whole.
+  void _outcome(int id, String? error) {
+    if (!_live(id)) return;
+    if (error != null) {
+      if (_usedOnDevice &&
+          !_retriedWithoutOnDevice &&
+          _onDeviceErrors.contains(error)) {
+        _retriedWithoutOnDevice = true;
+        _usedOnDevice = false;
+        o._markOnDeviceUnsupported(_lang);
+        unawaited(_beginAttempt(onDevice: false, retry: true));
+        return;
+      }
+      _err?.call(webSpeechError(error));
+      _finish();
       return;
     }
-    _err?.call(webSpeechError(e.errorMsg));
-    _finish();
+    // A terminal of a session that never listened is left to the audio-start watchdog.
+    if (o._listeningSeenForAttempt == _myAttempt) _finish();
   }
 
-  void _onResult(SpeechRecognitionResult r) {
-    final alts = [for (final a in r.alternates.take(_max)) a.recognizedWords];
-    final confidence = alts.isEmpty
+  void _onResult(
+    int id,
+    List<String> alternates,
+    double? confidence,
+    bool hasRating,
+    bool isFinal,
+  ) {
+    if (!_live(id)) return;
+    final alts = alternates.take(_max).toList();
+    final c = alts.isEmpty
         ? null
-        : SpeechResult.normalizeConfidence(
-            r.confidence,
-            hasRating: r.hasConfidenceRating,
-          );
-    _result?.call(alts, confidence);
+        : SpeechResult.normalizeConfidence(confidence, hasRating: hasRating);
+    _result?.call(alts, c);
   }
 
   @override
@@ -297,39 +438,33 @@ class _PluginRecognizer implements Recognizer {
     );
     if (_ended) return;
     _usedOnDevice = useOnDevice;
-    await _listen(onDevice: useOnDevice);
+    await _beginAttempt(onDevice: useOnDevice, retry: false);
   }
 
-  Future<void> _listen({required bool onDevice}) async {
+  Future<void> _beginAttempt({
+    required bool onDevice,
+    required bool retry,
+  }) async {
+    final my = ++o._attempt;
+    o._listeningSeenForAttempt = 0;
+    if (retry) _attemptStart?.call();
     try {
-      await o._stt.listen(
-        onResult: _onResult,
-        listenFor: _listenFor,
-        pauseFor: _pauseFor,
-        listenOptions: SpeechListenOptions(
-          partialResults: false,
-          cancelOnError: true,
-          localeId: _lang,
-          listenMode: ListenMode.confirmation,
-          onDevice: onDevice,
-          listenFor: _listenFor,
-          pauseFor: _pauseFor,
-        ),
-      );
-      _retrying = false;
-      if (_ended) {
-        unawaited(o._stt.cancel().catchError((Object _) {}));
-      }
+      await o._stt.cancel();
+    } catch (_) {}
+    if (_ended || o._attempt != my) return;
+    _myAttempt = my;
+    try {
+      await o._stt.listen(sessionId: my, localeId: _lang, onDevice: onDevice);
+      if (_ended) unawaited(o._stt.cancel().catchError((Object _) {}));
     } catch (_) {
-      if (onDevice && !_retriedWithoutOnDevice && !_ended) {
+      if (onDevice && !_retriedWithoutOnDevice && !_ended && o._attempt == my) {
         _retriedWithoutOnDevice = true;
-        _retrying = true;
         _usedOnDevice = false;
         o._markOnDeviceUnsupported(_lang);
-        await _listen(onDevice: false);
+        await _beginAttempt(onDevice: false, retry: true);
         return;
       }
-      _retrying = false;
+      if (_ended || o._attempt != my) return;
       _err?.call('aborted');
       _finish();
     }
@@ -340,6 +475,8 @@ class _PluginRecognizer implements Recognizer {
 
   @override
   void abort() {
+    o._attempt++;
+    o._listeningSeenForAttempt = 0;
     unawaited(o._stt.cancel().catchError((Object _) {}));
     scheduleMicrotask(
       _finish,

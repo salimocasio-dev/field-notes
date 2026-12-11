@@ -5,8 +5,8 @@
 /// app.html, palabras.js; docs/hablar/01-decisiones.md).
 ///
 /// - On the web: the browser's own Web Audio, SpeechRecognition, localStorage and vibrate, by interop.
-/// - In a phone build (Android, iOS): just_audio, speech_to_text, shared_preferences and the platform's
-///   haptics. The browser code is behind a conditional import and is not loaded there.
+/// - In a phone build (Android, iOS): just_audio, the app's own speech channel (`dev.salimocasio.coqui/speech`),
+///   shared_preferences and the platform's haptics. The browser code is behind a conditional import and is not loaded there.
 ///
 /// Biblioteca imports: `createImportFilePicker()` is the browser's file input on the web and the native
 /// document picker (file_selector) on Android and iOS, where a cancel gives null and an unreadable file
