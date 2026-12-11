@@ -694,18 +694,22 @@ class _NocheSheetSwapState extends State<NocheSheetSwap>
             );
             outgoingLayer = Positioned.fill(
               child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: Opacity(
-                    key: const ValueKey('noche_sheet_swap_outgoing'),
-                    opacity: outOpacity,
-                    child: SingleChildScrollView(
-                      primary: false,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: Align(
-                        alignment: widget.alignment,
-                        child: KeyedSubtree(
-                          key: _outgoingChildKey,
-                          child: _outgoingChild!,
+                // The outgoing child still holds its focus node: take it out of
+                // focus and traversal until it is gone.
+                child: ExcludeFocus(
+                  child: ExcludeSemantics(
+                    child: Opacity(
+                      key: const ValueKey('noche_sheet_swap_outgoing'),
+                      opacity: outOpacity,
+                      child: SingleChildScrollView(
+                        primary: false,
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Align(
+                          alignment: widget.alignment,
+                          child: KeyedSubtree(
+                            key: _outgoingChildKey,
+                            child: _outgoingChild!,
+                          ),
                         ),
                       ),
                     ),

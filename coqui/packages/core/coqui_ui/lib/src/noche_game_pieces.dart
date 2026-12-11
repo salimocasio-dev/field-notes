@@ -440,6 +440,7 @@ class _NochePictureChoiceState extends State<NochePictureChoice>
     );
     if (widget.onTap == null) return picture;
     return Pressable(
+      rimRadius: BorderRadius.zero,
       onPressed: widget.onTap,
       semanticLabel: widget.semanticLabel,
       builder: (context, pressed) => picture,
@@ -832,6 +833,7 @@ class _NocheSpeakerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
+    rimRadius: BorderRadius.circular(NocheSize.touch / 2),
     onPressed: onPressed,
     semanticLabel: 'Hear the word',
     // The disc is 40 px; the target around it is 48 px, so the disc stays

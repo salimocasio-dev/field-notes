@@ -215,6 +215,7 @@ class NochePill extends StatelessWidget {
         );
         if (onPressed != null) {
           return Pressable(
+            rimRadius: BorderRadius.circular(NocheSize.pillRadius),
             onPressed: onPressed,
             semanticLabel: semanticLabel,
             builder: (context, _) => pill,
@@ -246,6 +247,7 @@ class NochePill extends StatelessWidget {
             padding ?? const EdgeInsetsDirectional.symmetric(horizontal: 16);
 
         return Pressable(
+          rimRadius: BorderRadius.circular(NocheSize.pillRadius),
           onPressed: onPressed,
           semanticLabel: semanticLabel ?? label,
           selected: isSelected ? true : null,
@@ -419,6 +421,7 @@ class NocheCard extends StatelessWidget {
     if (onPressed == null) return box;
 
     return Pressable(
+      rimRadius: BorderRadius.circular(NocheSize.cardRadius),
       onPressed: onPressed,
       semanticLabel: semanticLabel,
       builder: (context, _) => ConstrainedBox(
@@ -477,6 +480,7 @@ class NochePrimaryButton extends StatelessWidget {
       color: fg,
     );
     return Pressable(
+      rimRadius: BorderRadius.circular(NocheSize.primaryRadius),
       onPressed: onPressed,
       semanticLabel: semanticLabel ?? label,
       builder: (context, _) => Container(
@@ -521,6 +525,7 @@ class NocheOutlineButton extends StatelessWidget {
     final color = enabled ? NocheColors.text : NocheColors.label;
     final borderColor = enabled ? NocheColors.text : NocheColors.line;
     return Pressable(
+      rimRadius: BorderRadius.circular(NocheSize.pillRadius),
       onPressed: onPressed,
       semanticLabel: semanticLabel ?? label,
       builder: (context, _) => ConstrainedBox(
@@ -583,6 +588,7 @@ class NochePlayBar extends StatelessWidget {
     ).copyWith(color: NocheColors.onAccent);
 
     return Pressable(
+      rimRadius: BorderRadius.circular(NocheSize.playBarRadius),
       onPressed: onPressed,
       semanticLabel: effectiveLabel,
       builder: (context, _) => Container(
@@ -973,6 +979,7 @@ class _SegmentButton<T> extends StatelessWidget {
       selected: role == NocheSegmentedRole.tabList ? isSelected : null,
       label: option.semanticLabel ?? option.label,
       child: Pressable(
+        rimRadius: BorderRadius.circular(NocheSize.pillRadius),
         onPressed: onTap,
         semanticsButton: false,
         builder: (context, _) => ExcludeSemantics(

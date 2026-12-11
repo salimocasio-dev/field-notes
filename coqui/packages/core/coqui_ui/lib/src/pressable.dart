@@ -7,7 +7,8 @@ import 'package:coqui_ui/src/noche_tokens.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show ColorFilterLayer, RenderProxyBox;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 /// Wraps [builder] in a tap target. [builder] gets `true` while the finger is
@@ -71,18 +72,44 @@ class Pressable extends StatefulWidget {
 
 class _PressableState extends State<Pressable>
     with SingleTickerProviderStateMixin {
-  static const Map<ShortcutActivator, Intent> _keys = {
-    SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-    SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-    SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-  };
-
   final FocusNode _focusNode = FocusNode(debugLabel: 'Pressable');
-  bool _focused = false;
   bool _hovered = false;
   bool _down = false;
   int _pixelViewCount = 0;
   late final AnimationController _controller = AnimationController(vsync: this);
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
+  }
+
+  void _highlightModeChanged(FocusHighlightMode mode) {
+    if (mounted) setState(() {});
+  }
+
+  static bool get _traditional =>
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
+  /// Enter, numpad Enter and Space press a target that has the focus itself.
+  /// A key typed in a focused descendant (a text field) is never taken.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        widget.onPressed == null ||
+        !_focusNode.hasPrimaryFocus ||
+        // Out of focus for good (an ExcludeFocus above it) but not yet told so.
+        !_focusNode.canRequestFocus) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter &&
+        key != LogicalKeyboardKey.space) {
+      return KeyEventResult.ignored;
+    }
+    widget.onPressed!();
+    return KeyEventResult.handled;
+  }
 
   void _addPixelView() => _pixelViewCount++;
 
@@ -113,14 +140,12 @@ class _PressableState extends State<Pressable>
       _down = false;
       _controller.value = 0.0;
     }
-    if (widget.onPressed == null && (_focused || _hovered)) {
-      _focused = false;
-      _hovered = false;
-    }
+    if (widget.onPressed == null && _hovered) _hovered = false;
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
     _focusNode.dispose();
     _controller.dispose();
     super.dispose();
@@ -144,70 +169,69 @@ class _PressableState extends State<Pressable>
       onFocus: enabled && defaultTargetPlatform != TargetPlatform.iOS
           ? _focusNode.requestFocus
           : null,
-      child: FocusableActionDetector(
-        enabled: enabled,
-        focusNode: _focusNode,
-        includeFocusSemantics: false,
-        mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-        shortcuts: _keys,
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onPressed?.call();
-              return null;
-            },
-          ),
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) {
+          if (enabled && mounted) setState(() => _hovered = true);
         },
-        onFocusChange: (_) {
-          if (mounted) setState(() {});
+        onExit: (_) {
+          if (_hovered && mounted) setState(() => _hovered = false);
         },
-        onShowFocusHighlight: (value) {
-          if (mounted) setState(() => _focused = value);
-        },
-        onShowHoverHighlight: (value) {
-          if (mounted) setState(() => _hovered = value);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: enabled ? (_) => _set(true) : null,
-          onTapUp: enabled ? (_) => _set(false) : null,
-          onTapCancel: enabled ? () => _set(false) : null,
-          onTap: widget.onPressed,
-          child: ExcludeSemantics(
-            excluding: widget.semanticLabel != null,
-            child: AnimatedBuilder(
-              animation: _controller,
-              child: PressScaleLock(
-                owner: this,
-                onAttach: _addPixelView,
-                onDetach: _removePixelView,
-                parent: PressScaleLock.maybeOf(context),
-                child: widget.builder(context, _down && enabled),
-              ),
-              builder: (context, child) {
-                final allowScale = widget.scaleOnPress && _pixelViewCount == 0;
-                final effectiveTargetScale = allowScale ? targetScale : 1.0;
-                final t = _controller.value;
-                final scale = 1.0 + (effectiveTargetScale - 1.0) * t;
-                final brightness = 1.0 - motion.pressDim * t;
-                return Transform.scale(
-                  scale: scale,
-                  child: _DimFilter(
-                    brightness: brightness,
-                    child: CustomPaint(
-                      foregroundPainter: _RimPainter(
-                        focused: enabled && _focused,
-                        hovered: enabled && _hovered,
-                        disc: widget.disc,
-                        radius: widget.rimRadius,
-                        inset: widget.rimInset,
-                        textDirection: Directionality.maybeOf(context),
+        child: Focus(
+          focusNode: _focusNode,
+          canRequestFocus: enabled,
+          skipTraversal: !enabled,
+          includeSemantics: false,
+          onFocusChange: (_) {
+            if (mounted) setState(() {});
+          },
+          onKeyEvent: _onKey,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: enabled ? (_) => _set(true) : null,
+            onTapUp: enabled ? (_) => _set(false) : null,
+            onTapCancel: enabled ? () => _set(false) : null,
+            onTap: widget.onPressed,
+            child: ExcludeSemantics(
+              excluding: widget.semanticLabel != null,
+              child: AnimatedBuilder(
+                animation: _controller,
+                child: PressScaleLock(
+                  owner: this,
+                  onAttach: _addPixelView,
+                  onDetach: _removePixelView,
+                  parent: PressScaleLock.maybeOf(context),
+                  child: widget.builder(context, _down && enabled),
+                ),
+                builder: (context, child) {
+                  final allowScale =
+                      widget.scaleOnPress && _pixelViewCount == 0;
+                  final effectiveTargetScale = allowScale ? targetScale : 1.0;
+                  final t = _controller.value;
+                  final scale = 1.0 + (effectiveTargetScale - 1.0) * t;
+                  final brightness = 1.0 - motion.pressDim * t;
+                  return Transform.scale(
+                    scale: scale,
+                    child: _DimFilter(
+                      brightness: brightness,
+                      child: CustomPaint(
+                        foregroundPainter: _RimPainter(
+                          focused:
+                              enabled &&
+                              _traditional &&
+                              _focusNode.hasPrimaryFocus,
+                          hovered: enabled && _traditional && _hovered,
+                          disc: widget.disc,
+                          radius: widget.rimRadius,
+                          inset: widget.rimInset,
+                          textDirection: Directionality.maybeOf(context),
+                        ),
+                        child: child,
                       ),
-                      child: child,
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -248,6 +272,39 @@ class _RimPainter extends CustomPainter {
       canvas,
       (Offset.zero & size).deflate(inset),
       textDirection: textDirection,
+    );
+    if (focused) _keyline(canvas, (Offset.zero & size).deflate(inset));
+  }
+
+  /// A 1 px [NocheColors.ground] line just inside the 2 px ring, so the ring
+  /// reads on a fill of its own colour.
+  void _keyline(Canvas canvas, Rect box) {
+    const double ring = 2;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = NocheColors.ground;
+    // The line's middle is 0.5 px inside the ring's inner edge.
+    final inner = box.deflate(ring + 0.5);
+    if (inner.width <= 0 || inner.height <= 0) return;
+    if (disc) {
+      canvas.drawCircle(inner.center, inner.shortestSide / 2, paint);
+      return;
+    }
+    final r = radius.resolve(textDirection ?? TextDirection.ltr);
+    Radius shrink(Radius v) => Radius.elliptical(
+      (v.x - ring - 0.5).clamp(0, double.infinity),
+      (v.y - ring - 0.5).clamp(0, double.infinity),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        inner,
+        topLeft: shrink(r.topLeft),
+        topRight: shrink(r.topRight),
+        bottomLeft: shrink(r.bottomLeft),
+        bottomRight: shrink(r.bottomRight),
+      ),
+      paint,
     );
   }
 

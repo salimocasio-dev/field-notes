@@ -26,6 +26,7 @@ class NocheLessonCloseButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
+    rimRadius: BorderRadius.circular(NocheSize.touch / 2),
     onPressed: onPressed,
     semanticLabel: 'Close',
     builder: (context, pressed) => Container(
@@ -86,6 +87,7 @@ class NocheLessonSoundButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconColor = muted ? NocheColors.lessonLabel : NocheColors.text;
     return Pressable(
+      rimRadius: BorderRadius.circular(NocheSize.touch / 2),
       onPressed: onPressed,
       semanticLabel: muted ? 'Sound off' : 'Sound on',
       builder: (context, pressed) => Container(

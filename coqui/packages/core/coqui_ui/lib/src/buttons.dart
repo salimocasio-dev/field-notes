@@ -72,6 +72,7 @@ class LessonButton extends StatelessWidget {
       LessonButtonKind.outline => const Color(0x00000000),
     };
     Widget button = Pressable(
+      rimRadius: BorderRadius.circular(CoquiMetrics.radiusButton),
       onPressed: onPressed,
       semanticLabel: semanticLabel,
       builder: (context, pressed) {
@@ -182,6 +183,7 @@ class LessonIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
+    rimRadius: BorderRadius.circular(CoquiMetrics.iconButton / 2),
     onPressed: onPressed,
     semanticLabel: semanticLabel,
     selected: selected,

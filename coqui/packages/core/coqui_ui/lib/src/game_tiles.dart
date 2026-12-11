@@ -379,6 +379,7 @@ class WordTile extends StatelessWidget {
     final speaker = empty || sign ? null : onSpeaker;
     final endRoom = !empty && (onSpeaker != null || sign);
     Widget tile = Pressable(
+      rimRadius: BorderRadius.circular(CoquiMetrics.radiusButton),
       onPressed: look == TileLook.empty ? null : onTap,
       semanticLabel: look == TileLook.empty ? '' : word,
       builder: (context, pressed) => _TileFace(
@@ -425,6 +426,7 @@ class _SpeakerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
+    rimRadius: BorderRadius.circular(20),
     onPressed: onPressed,
     semanticLabel: 'Hear the word',
     builder: (context, pressed) => Container(
@@ -476,6 +478,7 @@ class SpeakerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
+    rimRadius: BorderRadius.circular(CoquiMetrics.radiusButton),
     onPressed: onTap,
     semanticLabel: label,
     builder: (context, pressed) => _TileFace(
@@ -724,6 +727,7 @@ class _RoundSpeakerState extends State<RoundSpeaker>
               ),
             ),
           Pressable(
+            rimRadius: BorderRadius.circular(RoundSpeaker.size / 2),
             onPressed: widget.onTap,
             semanticLabel: widget.label,
             builder: (context, pressed) => Container(

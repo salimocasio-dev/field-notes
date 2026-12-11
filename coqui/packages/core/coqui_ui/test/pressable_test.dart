@@ -7,35 +7,39 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-Widget _wrap(Widget child, {TextDirection direction = TextDirection.ltr}) =>
-    Directionality(
-      textDirection: direction,
-      child: MediaQuery(
-        data: const MediaQueryData(
-          size: Size(390, 844),
-          devicePixelRatio: 1,
-          disableAnimations: true,
-        ),
-        // What WidgetsApp gives an app: Tab moves the focus.
-        child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
-          },
-          child: Actions(
-            actions: {NextFocusIntent: NextFocusAction()},
-            child: FocusScope(
-              autofocus: true,
-              child: FocusTraversalGroup(
-                child: Align(
-                  alignment: AlignmentDirectional.topStart,
-                  child: child,
-                ),
-              ),
+Widget _wrap(
+  Widget child, {
+  TextDirection direction = TextDirection.ltr,
+  NavigationMode navigationMode = NavigationMode.traditional,
+}) => Directionality(
+  textDirection: direction,
+  child: MediaQuery(
+    data: MediaQueryData(
+      navigationMode: navigationMode,
+      size: const Size(390, 844),
+      devicePixelRatio: 1,
+      disableAnimations: true,
+    ),
+    // What WidgetsApp gives an app: Tab moves the focus.
+    child: Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+      },
+      child: Actions(
+        actions: {NextFocusIntent: NextFocusAction()},
+        child: FocusScope(
+          autofocus: true,
+          child: FocusTraversalGroup(
+            child: Align(
+              alignment: AlignmentDirectional.topStart,
+              child: child,
             ),
           ),
         ),
       ),
-    );
+    ),
+  ),
+);
 
 Widget _box({double size = 48, Key? key}) => SizedBox.square(
   key: key,
@@ -325,7 +329,7 @@ void main() {
       final region = tester.widget<MouseRegion>(
         find
             .descendant(
-              of: find.byType(FocusableActionDetector),
+              of: find.byType(Pressable),
               matching: find.byType(MouseRegion),
             )
             .first,
@@ -398,5 +402,223 @@ void main() {
       await tester.pump();
       expect(tester.renderObject(_rimPaint().first), isNot(paints..drrect()));
     });
+  });
+
+  group('review fixes', () {
+    testWidgets('Space and Enter in a focused field are not taken', (
+      tester,
+    ) async {
+      var pressed = 0;
+      final seen = <LogicalKeyboardKey>[];
+      final fieldNode = FocusNode();
+      addTearDown(fieldNode.dispose);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          _pressable(
+            onPressed: () => pressed++,
+            child: SizedBox(
+              width: 200,
+              height: 48,
+              child: Focus(
+                onKeyEvent: (_, event) {
+                  if (event is KeyDownEvent) seen.add(event.logicalKey);
+                  return KeyEventResult.ignored;
+                },
+                child: EditableText(
+                  controller: controller,
+                  focusNode: fieldNode,
+                  style: const TextStyle(color: NocheColors.text),
+                  cursorColor: NocheColors.text,
+                  backgroundCursorColor: NocheColors.panel,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      fieldNode.requestFocus();
+      await tester.pump();
+      expect(fieldNode.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(pressed, 0);
+      // The field's own subtree still sees both keys, and still types.
+      expect(seen, [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]);
+      await tester.enterText(find.byType(EditableText), 'a b');
+      expect(controller.text, 'a b');
+      expect(pressed, 0);
+    });
+
+    testWidgets('key repeat does not press again', (tester) async {
+      var pressed = 0;
+      await tester.pumpWidget(_wrap(_pressable(onPressed: () => pressed++)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      expect(pressed, 1);
+    });
+
+    testWidgets('directional navigation: a disabled one is never focused', (
+      tester,
+    ) async {
+      final pressed = <String>[];
+      final b = GlobalKey();
+      Widget one(String name, {bool enabled = true, Key? key}) => Pressable(
+        key: key,
+        onPressed: enabled ? () => pressed.add(name) : null,
+        semanticLabel: name,
+        builder: (_, _) => _box(),
+      );
+      await tester.pumpWidget(
+        _wrap(
+          navigationMode: NavigationMode.directional,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              one('a'),
+              one('b', enabled: false, key: b),
+              one('c'),
+            ],
+          ),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(pressed, ['a', 'c']);
+      final node = tester
+          .widget<Focus>(
+            find
+                .descendant(of: find.byKey(b), matching: find.byType(Focus))
+                .first,
+          )
+          .focusNode!;
+      node.requestFocus();
+      await tester.pump();
+      expect(node.hasFocus, isFalse);
+      expect(node.canRequestFocus, isFalse);
+      // The focus stayed where it was (on c); b never took it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(pressed, ['a', 'c', 'c']);
+    });
+
+    testWidgets('disabling the focused one drops its focus', (tester) async {
+      _highlightTraditional();
+      await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      final node = tester
+          .widget<Focus>(
+            find
+                .descendant(
+                  of: find.byType(Pressable),
+                  matching: find.byType(Focus),
+                )
+                .first,
+          )
+          .focusNode!;
+      expect(node.hasPrimaryFocus, isTrue);
+      await tester.pumpWidget(_wrap(_pressable(onPressed: null)));
+      await tester.pump();
+      expect(node.hasFocus, isFalse);
+    });
+
+    testWidgets('a focused box has the next ring and a ground keyline', (
+      tester,
+    ) async {
+      _highlightTraditional();
+      await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        tester.renderObject(_rimPaint().first),
+        paints
+          ..drrect(color: NocheColors.next)
+          ..rrect(
+            rrect: RRect.fromLTRBR(
+              2.5,
+              2.5,
+              45.5,
+              45.5,
+              const Radius.circular(13.5),
+            ),
+            color: NocheColors.ground,
+            strokeWidth: 1,
+          ),
+      );
+    });
+
+    testWidgets('a focused disc has the next ring and a ground keyline', (
+      tester,
+    ) async {
+      _highlightTraditional();
+      await tester.pumpWidget(_wrap(_pressable(onPressed: () {}, disc: true)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        tester.renderObject(_rimPaint().first),
+        paints
+          ..circle(color: NocheColors.next, strokeWidth: 2)
+          ..circle(radius: 21.5, color: NocheColors.ground, strokeWidth: 1),
+      );
+    });
+
+    testWidgets('a hovered one has no keyline', (tester) async {
+      _highlightTraditional();
+      await tester.pumpWidget(_wrap(_pressable(onPressed: () {})));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(24, 24));
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+      expect(
+        tester.renderObject(_rimPaint().first),
+        isNot(paints..rrect(color: NocheColors.ground)),
+      );
+    });
+
+    testWidgets(
+      'a production outline pill: the rim follows its 24 px corners',
+      (tester) async {
+        _highlightTraditional();
+        await tester.pumpWidget(
+          _wrap(NochePill.outline(label: 'Hola', onPressed: () {})),
+        );
+        final size = tester.getSize(find.byType(Pressable));
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: size.center(Offset.zero));
+        addTearDown(mouse.removePointer);
+        await tester.pump();
+        expect(
+          tester.renderObject(_rimPaint().first),
+          paints
+            ..drrect(
+              outer: RRect.fromRectAndRadius(
+                Offset.zero & size,
+                const Radius.circular(NocheSize.pillRadius),
+              ),
+              inner: RRect.fromRectAndRadius(
+                (Offset.zero & size).deflate(1),
+                const Radius.circular(NocheSize.pillRadius - 1),
+              ),
+              color: NocheColors.line,
+            )
+            ..drrect(
+              outer: RRect.fromRectAndRadius(
+                Offset.zero & size,
+                const Radius.circular(NocheSize.pillRadius),
+              ),
+              inner: RRect.fromRectAndRadius(
+                (Offset.zero & size).deflate(1),
+                const Radius.circular(NocheSize.pillRadius - 1),
+              ),
+              color: NocheColors.label,
+            ),
+        );
+      },
+    );
   });
 }

@@ -419,6 +419,7 @@ Widget _buildWindowSurface({
 
   if (onPressed != null) {
     return Pressable(
+      rimRadius: BorderRadius.circular(borderRadius),
       onPressed: onPressed,
       semanticLabel: semanticLabel,
       scaleOnPress: false,
