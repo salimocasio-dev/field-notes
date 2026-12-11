@@ -316,4 +316,114 @@ void main() {
       );
     });
   });
+
+  group('the overlay takes focus itself, never a field', () {
+    Future<void> openOver(
+      WidgetTester tester, {
+      required Widget body,
+      required List<String> pressed,
+    }) async {
+      late StateSetter set;
+      var show = false;
+      await tester.pumpWidget(
+        _app(
+          StatefulBuilder(
+            builder: (context, s) {
+              set = s;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: Pressable(
+                      key: const ValueKey('bg'),
+                      onPressed: () => pressed.add('bg'),
+                      semanticLabel: 'bg',
+                      builder: (_, _) => const SizedBox.square(dimension: 48),
+                    ),
+                  ),
+                  if (show)
+                    NocheSheetOverlay(
+                      sheet: NocheSheet(
+                        title: 'Sheet',
+                        respectSafeArea: false,
+                        scrollable: false,
+                        child: body,
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      expect(
+        _nodeOf(tester, find.byKey(const ValueKey('bg'))).hasPrimaryFocus,
+        isTrue,
+      );
+      set(() => show = true);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('a field as the first item does not get focus on open', (
+      tester,
+    ) async {
+      final pressed = <String>[];
+      final fieldNode = FocusNode();
+      addTearDown(fieldNode.dispose);
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await openOver(
+        tester,
+        pressed: pressed,
+        body: SizedBox(
+          height: 48,
+          child: EditableText(
+            controller: controller,
+            focusNode: fieldNode,
+            style: const TextStyle(color: NocheColors.text),
+            cursorColor: NocheColors.text,
+            backgroundCursorColor: NocheColors.panel,
+          ),
+        ),
+      );
+      expect(fieldNode.hasFocus, isFalse);
+      expect(
+        _nodeOf(tester, find.byKey(const ValueKey('bg'))).hasFocus,
+        isFalse,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(pressed, isEmpty);
+      // The first Tab moves into the sheet.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      expect(FocusManager.instance.primaryFocus, isNotNull);
+      expect(
+        _nodeOf(tester, find.byKey(const ValueKey('bg'))).hasFocus,
+        isFalse,
+      );
+    });
+
+    testWidgets(
+      'a sheet with nothing focusable still takes focus off the page',
+      (tester) async {
+        final pressed = <String>[];
+        await openOver(tester, pressed: pressed, body: const Text('Only text'));
+        expect(
+          _nodeOf(tester, find.byKey(const ValueKey('bg'))).hasFocus,
+          isFalse,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        expect(pressed, isEmpty);
+      },
+    );
+  });
 }

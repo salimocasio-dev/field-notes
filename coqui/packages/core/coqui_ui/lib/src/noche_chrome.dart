@@ -1049,7 +1049,7 @@ class _SheetFocusScopeState extends State<_SheetFocusScope> {
     super.initState();
     _before = FocusManager.instance.primaryFocus;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scope.nextFocus();
+      if (mounted) _scope.requestFocus();
     });
   }
 
