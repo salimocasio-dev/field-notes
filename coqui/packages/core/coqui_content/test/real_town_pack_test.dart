@@ -61,6 +61,32 @@ void main() {
       expect(bread.propId, 'prop_bread');
     });
 
+    test('exposes all 14 house turn slots through TownPack', () {
+      final TownPack townPack = pack;
+      expect(townPack, isA<HouseTurnsTownPack>());
+      final turns = townPack.houseTurns!;
+      expect(turns.schemaVersion, 1);
+      expect(turns.slots.map((slot) => slot.id), [
+        for (var i = 1; i <= 14; i++) 'S${i.toString().padLeft(2, '0')}',
+      ]);
+
+      final juice = turns.slotById('S05')!;
+      expect(juice.shape, HouseTurnShape.elige);
+      final yes = juice.options.singleWhere((option) => option.id == 'yes');
+      final no = juice.options.singleWhere((option) => option.id == 'no');
+      expect(yes.coreItemId, 'adv_yes');
+      expect(yes.phrases, ['quiero jugo', 'jugo, por favor']);
+      expect(no.coreItemId, 'adv_no');
+      expect(no.phrases, ['no quiero']);
+      expect(turns.slotById('S12')!.passPhrases, ['nos vemos']);
+      final waterRedirect = turns.slotById('S04')!.redirects.single;
+      expect(waterRedirect.phrases, ['agua', 'quiero agua']);
+      expect(waterRedirect.replayLineKey, 'q06_2_u2');
+      final greetingRedirect = turns.slotById('S14')!.redirects.single;
+      expect(greetingRedirect.phrases, ['hola']);
+      expect(greetingRedirect.replayLineKey, 'q14_5_u3');
+    });
+
     test('exposes the recorded voices for Spanish Wave 1 audio', () async {
       expect(pack.audioManifest['a1_tap_door']!.metadata['recorded'], isTrue);
       expect(

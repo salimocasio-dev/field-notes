@@ -58,6 +58,16 @@ LoadedTownPack? validateMergedPack({
     issues: issues,
   );
   final audioManifest = _validateAudioManifest(merged.audioManifest, issues);
+  final houseTurns = merged.houseTurns;
+  if (houseTurns != null) {
+    _validateHouseTurns(
+      houseTurns,
+      path: merged.houseTurnsPath!,
+      items: items,
+      dialogueRules: dialogueRules,
+      issues: issues,
+    );
+  }
 
   if (issues.isNotEmpty || language == null || layout == null) {
     return null;
@@ -77,7 +87,65 @@ LoadedTownPack? validateMergedPack({
     digitWords: numbersResult.digitWords,
     signs: signs,
     audioManifest: audioManifest,
+    houseTurns: houseTurns,
   );
+}
+
+void _validateHouseTurns(
+  HouseTurns houseTurns, {
+  required String path,
+  required Map<String, TownItem> items,
+  required List<TownDialogueRule> dialogueRules,
+  required List<TownPackValidationIssue> issues,
+}) {
+  final houseBeats = {
+    for (final rule in dialogueRules)
+      if (rule.criteria['quest'] == 'house_v4')
+        if (rule.criteria['beat'] case final String beat) beat,
+  };
+
+  void checkItem(String itemId, String fieldPath) {
+    if (items.containsKey(itemId)) return;
+    issues.add(
+      TownPackValidationIssue(
+        code: 'invalid_house_turns',
+        path: fieldPath,
+        message: 'Item "$itemId" must exist in items.',
+      ),
+    );
+  }
+
+  void checkLine(String lineKey, String fieldPath) {
+    if (houseBeats.contains(lineKey)) return;
+    issues.add(
+      TownPackValidationIssue(
+        code: 'invalid_house_turns',
+        path: fieldPath,
+        message:
+            'Line key "$lineKey" must match a dialogue rule with criteria.quest "house_v4" and criteria.beat "$lineKey".',
+      ),
+    );
+  }
+
+  for (final (slotIndex, slot) in houseTurns.slots.indexed) {
+    final slotPath = '$path.slots[$slotIndex]';
+    for (final (index, option) in slot.options.indexed) {
+      final optionPath = '$slotPath.options[$index]';
+      checkItem(option.coreItemId, '$optionPath.coreItemId');
+      for (final (bonusIndex, itemId) in option.bonusItemIds.indexed) {
+        checkItem(itemId, '$optionPath.bonusItemIds[$bonusIndex]');
+      }
+    }
+    for (final entry in slot.modelLineKeys.entries) {
+      checkLine(entry.value, '$slotPath.modelLineKeys.${entry.key}');
+    }
+    for (final (index, redirect) in slot.redirects.indexed) {
+      checkLine(
+        redirect.replayLineKey,
+        '$slotPath.redirects[$index].replayLineKey',
+      );
+    }
+  }
 }
 
 Language? _validateLanguage(

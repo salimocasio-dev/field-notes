@@ -334,6 +334,225 @@ Future<TownPackValidationException> _expectValidationFailure(
 }
 
 void main() {
+  group('TownPackLoader house turns', () {
+    const turnsPath = 'es-PR/house_v4_turns.json';
+    const baseCode = 'es-PR';
+
+    Map<String, Object?> rule(String beat, {String quest = 'house_v4'}) => {
+      'id': 'rule_$beat',
+      'template': 'Listen.',
+      'criteria': {'quest': quest, 'beat': beat},
+    };
+
+    String turnsJson({
+      String id = 'S01',
+      String coreItemId = 'pan',
+      List<String> bonusItemIds = const [],
+      String modelLineKey = 'model',
+      String replayLineKey = 'replay',
+      List<String> passPhrases = const [],
+    }) => jsonEncode({
+      'schemaVersion': 1,
+      'slots': [
+        {
+          'id': id,
+          'stepName': 'step_$id',
+          'shape': 'plain',
+          'modelLineKeys': {'plain': modelLineKey},
+          'options': [
+            {
+              'id': 'plain',
+              'coreItemId': coreItemId,
+              'bonusItemIds': bonusItemIds,
+            },
+          ],
+          'redirects': [
+            {'replayLineKey': replayLineKey},
+          ],
+          'passPhrases': passPhrases,
+        },
+      ],
+    });
+
+    test('allows the turns file to be absent throughout the chain', () async {
+      final files = Files({
+        ..._basePackFiles(),
+        'leaf/manifest.json': jsonEncode({'extends': baseCode}),
+      });
+      final loader = TownPackLoader(files.call);
+      for (final code in [baseCode, 'leaf']) {
+        final TownPack pack = await loader.load(code);
+        expect(pack.houseTurns, isNull);
+      }
+    });
+
+    test(
+      'reports syntax errors, null, and schema errors at the file',
+      () async {
+        final cases = [
+          (json: '{', code: 'invalid_json', message: 'Malformed JSON'),
+          (json: 'null', code: 'invalid_json', message: 'must not be null'),
+          (
+            json: '{"schemaVersion":1,"slots":[{"id":"S01","stepName":"ask","shape":"other"}]}',
+            code: 'invalid_house_turns',
+            message: 'Unknown house turn shape',
+          ),
+        ];
+        for (final entry in cases) {
+          final files = Files({..._basePackFiles(), turnsPath: entry.json});
+          final error = await _expectValidationFailure(
+            TownPackLoader(files.call),
+            baseCode,
+          );
+          final issue = error.issues.single;
+          expect(issue.code, entry.code);
+          expect(issue.path, turnsPath);
+          expect(issue.message, contains(entry.message));
+        }
+      },
+    );
+
+    test(
+      'validates explicitly named turns file paths and requires the file',
+      () async {
+        final cases = [
+          (
+            file: '../house_v4_turns.json',
+            code: 'invalid_manifest',
+            path: 'leaf/manifest.json.files.houseTurns',
+          ),
+          (
+            file: 'extra/turns.json',
+            code: 'missing_file',
+            path: 'leaf/extra/turns.json',
+          ),
+        ];
+        for (final entry in cases) {
+          final files = Files({
+            ..._basePackFiles(),
+            'leaf/manifest.json': jsonEncode({
+              'extends': baseCode,
+              'files': {'houseTurns': entry.file},
+            }),
+          });
+          final error = await _expectValidationFailure(
+            TownPackLoader(files.call),
+            'leaf',
+          );
+          expect(error.issues.single.code, entry.code);
+          expect(error.issues.single.path, entry.path);
+        }
+      },
+    );
+
+    test(
+      'reports each bad reference and requires house_v4 beat keys',
+      () async {
+        final files = Files({
+          ..._basePackFiles(
+            rulesOverride: [
+              rule('elsewhere', quest: 'other_quest'),
+              rule('model'),
+            ],
+          ),
+          turnsPath: turnsJson(
+            coreItemId: 'missing_core',
+            bonusItemIds: ['pan', 'missing_bonus', 'another_missing_bonus'],
+            modelLineKey: 'elsewhere',
+            replayLineKey: 'rule_model',
+          ),
+        });
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          baseCode,
+        );
+        const slot = '$turnsPath.slots[0]';
+        final badReferences = {
+          '$slot.options[0].coreItemId': 'missing_core',
+          '$slot.options[0].bonusItemIds[1]': 'missing_bonus',
+          '$slot.options[0].bonusItemIds[2]': 'another_missing_bonus',
+          '$slot.modelLineKeys.plain': 'elsewhere',
+          '$slot.redirects[0].replayLineKey': 'rule_model',
+        };
+        expect(
+          error.issues.map((issue) => issue.path),
+          unorderedEquals(badReferences.keys),
+        );
+        for (final issue in error.issues) {
+          expect(issue.code, 'invalid_house_turns');
+          expect(issue.message, contains(badReferences[issue.path]!));
+        }
+      },
+    );
+
+    test(
+      'inherits turns and validates them against the final items and rules',
+      () async {
+        final files = Files({
+          ..._basePackFiles(rulesOverride: [rule('model'), rule('replay')]),
+          turnsPath: turnsJson(coreItemId: 'new_item'),
+          'middle/manifest.json': jsonEncode({'extends': baseCode}),
+          'middle/items.json': jsonEncode([_validItemJson(id: 'new_item')]),
+          'leaf/manifest.json': jsonEncode({'extends': 'middle'}),
+          'leaf/dialogue_rules.json': jsonEncode([
+            rule('model', quest: 'other_quest'),
+          ]),
+        });
+        final loader = TownPackLoader(files.call);
+        final pack = await loader.load('middle');
+        expect(
+          pack.houseTurns!.slots.single.options.single.coreItemId,
+          'new_item',
+        );
+        final error = await _expectValidationFailure(loader, 'leaf');
+        expect(error.issues.single.code, 'invalid_house_turns');
+        expect(
+          error.issues.single.path,
+          '$turnsPath.slots[0].modelLineKeys.plain',
+        );
+      },
+    );
+
+    test(
+      'takes the nearest whole document from an explicitly named file',
+      () async {
+        final files = Files({
+          ..._basePackFiles(rulesOverride: [rule('model'), rule('replay')]),
+          turnsPath: turnsJson(coreItemId: 'absent_in_all_layers'),
+          'middle/manifest.json': jsonEncode({
+            'extends': baseCode,
+            'files': {'houseTurns': 'extra/turns.json'},
+          }),
+          'middle/extra/turns.json': turnsJson(id: 'S02'),
+          'leaf/manifest.json': jsonEncode({'extends': 'middle'}),
+        });
+        final pack = await TownPackLoader(files.call).load('leaf');
+        expect(pack.houseTurns!.slots.map((slot) => slot.id), ['S02']);
+      },
+    );
+
+    test('includes the typed turns in LoadedTownPack value equality', () async {
+      final base = _basePackFiles(
+        rulesOverride: [rule('model'), rule('replay')],
+      );
+      Future<LoadedTownPack> load([String? turns]) {
+        final files = Files({...base, turnsPath: ?turns});
+        return TownPackLoader(files.call).load(baseCode);
+      }
+
+      final original = await load(turnsJson());
+      final equal = await load(turnsJson());
+      final different = await load(turnsJson(passPhrases: ['skip']));
+      final absent = await load();
+      expect(original.houseTurns, equals(equal.houseTurns));
+      expect(original.houseTurns, isNot(same(equal.houseTurns)));
+      expect(original, equal);
+      expect(original.hashCode, equal.hashCode);
+      expect(original, isNot(different));
+      expect(original, isNot(absent));
+    });
+  });
+
   group('TownPackLoader touch-area propId', () {
     const rect = {'x': 20, 'y': 30, 'w': 40, 'h': 30};
 

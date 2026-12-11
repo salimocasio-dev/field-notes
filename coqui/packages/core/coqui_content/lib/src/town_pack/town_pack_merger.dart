@@ -4,6 +4,7 @@ import 'package:coqui_content/src/town_pack/town_pack_json.dart'
     show stringKeyMap;
 import 'package:coqui_content/src/town_pack/town_pack_room_schema.dart'
     show roomSublistFields;
+import 'package:coqui_contracts/coqui_contracts.dart' show HouseTurns;
 
 MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
   final language = <String, Object?>{};
@@ -18,6 +19,8 @@ MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
   final rooms = <String, Map<String, Object?>>{};
   final signs = <String, Object?>{};
   final audioManifest = <String, Map<String, Object?>>{};
+  HouseTurns? houseTurns;
+  String? houseTurnsPath;
 
   for (final layer in layers) {
     if (layer.language != null) {
@@ -96,6 +99,10 @@ MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
     if (layer.audioManifest != null) {
       _mergeKeyedRecords(audioManifest, layer.audioManifest!);
     }
+    if (layer.houseTurns != null) {
+      houseTurns = layer.houseTurns;
+      houseTurnsPath = layer.houseTurnsPath;
+    }
   }
 
   return MergedTownPackData(
@@ -111,6 +118,8 @@ MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
     rooms: rooms,
     signs: signs,
     audioManifest: audioManifest,
+    houseTurns: houseTurns,
+    houseTurnsPath: houseTurnsPath,
   );
 }
 
