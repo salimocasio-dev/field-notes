@@ -298,13 +298,16 @@ class _NocheFollowState extends State<NocheFollow>
             );
             outgoingLayer = Positioned.fill(
               child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: Opacity(
-                    key: const ValueKey('noche_follow_outgoing'),
-                    opacity: outOpacity,
-                    child: KeyedSubtree(
-                      key: _outgoingChildKey,
-                      child: _outgoingChild!,
+                // Still drawn while it fades, but out of focus and traversal.
+                child: ExcludeFocus(
+                  child: ExcludeSemantics(
+                    child: Opacity(
+                      key: const ValueKey('noche_follow_outgoing'),
+                      opacity: outOpacity,
+                      child: KeyedSubtree(
+                        key: _outgoingChildKey,
+                        child: _outgoingChild!,
+                      ),
                     ),
                   ),
                 ),
@@ -419,6 +422,7 @@ Widget _buildWindowSurface({
 
   if (onPressed != null) {
     return Pressable(
+      rimRadius: BorderRadius.circular(borderRadius),
       onPressed: onPressed,
       semanticLabel: semanticLabel,
       scaleOnPress: false,

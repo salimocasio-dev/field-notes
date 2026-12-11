@@ -708,7 +708,9 @@ void main() {
   });
 
   group('TownCaptionWord', () {
-    testWidgets('a one-letter word is still 44 x 44 and taps', (tester) async {
+    testWidgets('a one-letter word is 44 tall at its natural width and taps', (
+      tester,
+    ) async {
       var taps = 0;
       await tester.pumpWidget(
         _wrap(
@@ -718,13 +720,129 @@ void main() {
         ),
       );
       final size = tester.getSize(find.byType(TownCaptionWord));
-      expect(size.width, greaterThanOrEqualTo(TownHud.captionWordHeight));
       expect(size.height, greaterThanOrEqualTo(TownHud.captionWordHeight));
+      expect(size.width, lessThan(TownHud.captionWordHeight));
+      final text = tester.renderObject<RenderParagraph>(find.text('y'));
+      expect(size.width, closeTo(text.size.width + 7, 0.001));
       await tester.tapAt(
         tester.getRect(find.byType(TownCaptionWord)).topLeft +
             const Offset(2, 2),
       );
       expect(taps, 1);
+    });
+
+    group('syllables', () {
+      Future<void> pumpWord(
+        WidgetTester tester, {
+        List<String> syllables = const ['Ma', 'mi?'],
+        Set<int> lit = const {0},
+        double width = 390,
+        VoidCallback? onTap,
+      }) => tester.pumpWidget(
+        _wrap(
+          Align(
+            alignment: AlignmentDirectional.topStart,
+            child: SizedBox(
+              width: width,
+              child: TownCaptionWord(
+                text: 'Mami?',
+                syllables: syllables,
+                litSyllables: lit,
+                onTap: onTap ?? () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Finder richText() => find.descendant(
+        of: find.byType(TownCaptionWord),
+        matching: find.byType(RichText),
+      );
+
+      List<TextSpan> spans(WidgetTester tester) =>
+          // Text.rich puts the caption's own span inside one that holds the style.
+          ((tester.widget<RichText>(richText()).text as TextSpan)
+                      .children!
+                      .single
+                  as TextSpan)
+              .children!
+              .cast<TextSpan>();
+
+      testWidgets('one RichText that never wraps', (tester) async {
+        await pumpWord(tester);
+        expect(richText(), findsOneWidget);
+        final widget = tester.widget<RichText>(richText());
+        expect(widget.softWrap, isFalse);
+        expect(widget.maxLines, 1);
+        expect((widget.text as TextSpan).toPlainText(), 'Ma — mi?');
+      });
+
+      testWidgets('separator, lit and unlit colours', (tester) async {
+        await pumpWord(tester);
+        final children = spans(tester);
+        expect(children.map((c) => c.text), ['Ma', ' — ', 'mi?']);
+        expect(children[0].style!.color, NocheColors.next);
+        expect(children[1].style!.color, NocheColors.label);
+        // Unlit: the base style's colour.
+        expect(children[2].style, isNull);
+        final rich = tester.widget<RichText>(richText());
+        expect((rich.text as TextSpan).style!.color, NocheColors.text);
+
+        await pumpWord(tester, lit: const {0, 1});
+        final all = spans(tester);
+        expect(all[0].style!.color, NocheColors.next);
+        expect(all[2].style!.color, NocheColors.next);
+        await pumpWord(tester, lit: const {});
+        final none = spans(tester);
+        expect(none[0].style, isNull);
+        expect(none[2].style, isNull);
+      });
+
+      testWidgets('stays one line in a narrow box', (tester) async {
+        await pumpWord(
+          tester,
+          syllables: const ['Mu', 'cho', 'gus', 'ta', 'ria', 'mos'],
+          lit: const {1},
+          width: 30,
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(richText());
+        final length = paragraph.text.toPlainText().length;
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: length),
+        );
+        expect(boxes.map((b) => b.top).toSet(), hasLength(1));
+      });
+
+      testWidgets('fewer than two syllables is the plain Text', (tester) async {
+        for (final one in [
+          const <String>[],
+          const ['Mami?'],
+        ]) {
+          await pumpWord(tester, syllables: one);
+          final text = find.descendant(
+            of: find.byType(TownCaptionWord),
+            matching: find.text('Mami?'),
+          );
+          expect(text, findsOneWidget);
+          final widget = tester.widget<Text>(text);
+          expect(widget.data, 'Mami?');
+          expect(widget.style!.color, NocheColors.text);
+          expect(widget.softWrap, isNull);
+          expect(widget.maxLines, isNull);
+        }
+      });
+
+      testWidgets('the semantics label is text', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpWord(tester);
+        final data = tester
+            .getSemantics(find.bySemanticsLabel('Mami?'))
+            .getSemanticsData();
+        expect(data.label, 'Mami?');
+        expect(data.flagsCollection.isButton, isTrue);
+        handle.dispose();
+      });
     });
 
     testWidgets('selected: chip, blue underline and semantics', (tester) async {
@@ -999,7 +1117,8 @@ void main() {
       return find.byKey(key);
     }
 
-    /// Every target is 48 x 48 or more, but a caption word, which is 44.
+    /// Every target is 48 x 48 or more, but a caption word, which is only
+    /// 44 tall (its width is its text's).
     int auditTouchTargets(WidgetTester tester, String label) {
       var checked = 0;
       for (final element in find.byType(GestureDetector).evaluate()) {
@@ -1007,16 +1126,17 @@ void main() {
         if (gd.onTap == null) continue;
         final ro = element.renderObject;
         if (ro is! RenderBox || !ro.hasSize) continue;
-        final least =
-            element.findAncestorWidgetOfExactType<TownCaptionWord>() != null
-            ? TownHud.captionWordHeight
-            : NocheSize.touch;
+        final word =
+            element.findAncestorWidgetOfExactType<TownCaptionWord>() != null;
+        final least = word ? TownHud.captionWordHeight : NocheSize.touch;
         checked++;
-        expect(
-          ro.size.width,
-          greaterThanOrEqualTo(least),
-          reason: '$label GestureDetector width ${ro.size.width} < $least',
-        );
+        if (!word) {
+          expect(
+            ro.size.width,
+            greaterThanOrEqualTo(least),
+            reason: '$label GestureDetector width ${ro.size.width} < $least',
+          );
+        }
         expect(
           ro.size.height,
           greaterThanOrEqualTo(least),
@@ -1039,14 +1159,15 @@ void main() {
           final name = data.label.isEmpty ? above : data.label;
           if (data.hasAction(SemanticsAction.tap)) {
             if (data.label.isNotEmpty) labelled++;
-            final least = words.contains(name)
-                ? TownHud.captionWordHeight
-                : NocheSize.touch;
-            expect(
-              node.rect.width,
-              greaterThanOrEqualTo(least),
-              reason: '$label semantics "$name" width < $least',
-            );
+            final word = words.contains(name);
+            final least = word ? TownHud.captionWordHeight : NocheSize.touch;
+            if (!word) {
+              expect(
+                node.rect.width,
+                greaterThanOrEqualTo(least),
+                reason: '$label semantics "$name" width < $least',
+              );
+            }
             expect(
               node.rect.height,
               greaterThanOrEqualTo(least),
@@ -1079,9 +1200,9 @@ void main() {
         tester,
       ) async {
         final page = await pumpGallery(tester, rtl: rtl);
-        // 2 round + 3 goal buttons; 4 words + replay; barrier, card, 4 tiles
-        // and the put-down slot.
-        expect(auditTouchTargets(tester, name.toUpperCase()), 17);
+        // 2 round + 3 goal buttons; 4 words + replay + the syllable word;
+        // barrier, card, 4 tiles and the put-down slot.
+        expect(auditTouchTargets(tester, name.toUpperCase()), 18);
         await expectLater(
           page,
           matchesGoldenFile('goldens/town_hud_$name.png'),

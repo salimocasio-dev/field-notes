@@ -1784,6 +1784,7 @@ void main() {
       'lib/src/noche_a11y.dart',
       'lib/src/noche_chrome.dart',
       'lib/src/noche_controls.dart',
+      'lib/src/noche_rows.dart',
       'lib/src/noche_data.dart',
       'lib/src/noche_icons.dart',
       'tool/gallery/noche_pieces.dart',

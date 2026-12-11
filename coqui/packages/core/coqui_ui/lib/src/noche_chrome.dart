@@ -694,18 +694,22 @@ class _NocheSheetSwapState extends State<NocheSheetSwap>
             );
             outgoingLayer = Positioned.fill(
               child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: Opacity(
-                    key: const ValueKey('noche_sheet_swap_outgoing'),
-                    opacity: outOpacity,
-                    child: SingleChildScrollView(
-                      primary: false,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: Align(
-                        alignment: widget.alignment,
-                        child: KeyedSubtree(
-                          key: _outgoingChildKey,
-                          child: _outgoingChild!,
+                // The outgoing child still holds its focus node: take it out of
+                // focus and traversal until it is gone.
+                child: ExcludeFocus(
+                  child: ExcludeSemantics(
+                    child: Opacity(
+                      key: const ValueKey('noche_sheet_swap_outgoing'),
+                      opacity: outOpacity,
+                      child: SingleChildScrollView(
+                        primary: false,
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Align(
+                          alignment: widget.alignment,
+                          child: KeyedSubtree(
+                            key: _outgoingChildKey,
+                            child: _outgoingChild!,
+                          ),
                         ),
                       ),
                     ),
@@ -1005,18 +1009,82 @@ class NocheSheetOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onScrimTap,
-          child: const ColoredBox(color: NocheColors.scrim),
+    // Its own focus scope: focus moves into the sheet when it appears, Tab
+    // stays inside it, and focus goes back to the covered page when it leaves.
+    // BlockSemantics: a screen reader sees the sheet, not the page it covers.
+    return BlockSemantics(
+      child: _SheetFocusScope(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onScrimTap,
+              child: const ColoredBox(color: NocheColors.scrim),
+            ),
+            Align(alignment: AlignmentDirectional.bottomCenter, child: sheet),
+          ],
         ),
-        Align(alignment: AlignmentDirectional.bottomCenter, child: sheet),
-      ],
+      ),
     );
   }
+}
+
+/// The focus scope of an inline [NocheSheetOverlay]: focus moves into it when
+/// it appears (an `autofocus` scope alone leaves the covered page's focus
+/// where it was), Tab stays inside it, and the node that had the focus before
+/// gets it back when the sheet is removed.
+class _SheetFocusScope extends StatefulWidget {
+  const _SheetFocusScope({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SheetFocusScope> createState() => _SheetFocusScopeState();
+}
+
+class _SheetFocusScopeState extends State<_SheetFocusScope> {
+  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'NocheSheetOverlay');
+  FocusNode? _before;
+
+  @override
+  void initState() {
+    super.initState();
+    _before = FocusManager.instance.primaryFocus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scope.requestFocus();
+    });
+  }
+
+  /// Whether focus was inside this sheet when it started to leave. Read here,
+  /// before the framework takes the scope apart.
+  bool _ownedFocus = false;
+
+  @override
+  void deactivate() {
+    _ownedFocus = _scope.hasFocus;
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    final before = _before;
+    final owned = _ownedFocus;
+    _scope.dispose();
+    // Give the focus back only if this sheet still had it: another sheet, route
+    // or overlay that took it since keeps it.
+    if (owned &&
+        before != null &&
+        before.context != null &&
+        before.canRequestFocus) {
+      before.requestFocus();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FocusScope(node: _scope, child: widget.child);
 }
 
 /// Opens a [NocheSheet] over `NocheColors.scrim` (or without a dim scrim when

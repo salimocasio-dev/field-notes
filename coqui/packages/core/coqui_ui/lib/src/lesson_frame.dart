@@ -137,6 +137,7 @@ class PictureChoice extends StatelessWidget {
     );
     if (onTap == null) return picture;
     return Pressable(
+      rimRadius: BorderRadius.zero,
       onPressed: onTap,
       semanticLabel: semanticLabel,
       scaleOnPress: false,

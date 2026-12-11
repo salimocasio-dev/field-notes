@@ -14,6 +14,7 @@ export 'package:coqui_ui/src/lesson_frame.dart';
 export 'package:coqui_ui/src/noche_a11y.dart';
 export 'package:coqui_ui/src/noche_chrome.dart';
 export 'package:coqui_ui/src/noche_controls.dart';
+export 'package:coqui_ui/src/noche_rows.dart';
 export 'package:coqui_ui/src/noche_data.dart';
 export 'package:coqui_ui/src/noche_follow_deck.dart';
 export 'package:coqui_ui/src/noche_game_pieces.dart';
