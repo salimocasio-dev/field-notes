@@ -10,6 +10,7 @@ import 'package:coqui_content/src/town_pack/town_pack_models.dart'
     show TownPackValidationIssue;
 import 'package:coqui_content/src/town_pack/town_pack_room_schema.dart'
     show checkRoomSublistUniqueIds;
+import 'package:coqui_contracts/coqui_contracts.dart' show HouseTurns;
 
 const Set<String> _supportedFileKeys = {
   'items',
@@ -19,6 +20,7 @@ const Set<String> _supportedFileKeys = {
   'numbers',
   'signs',
   'audioManifest',
+  'houseTurns',
 };
 
 const Map<String, String> _defaultFileNames = {
@@ -29,6 +31,7 @@ const Map<String, String> _defaultFileNames = {
   'numbers': 'numbers.json',
   'signs': 'signs.json',
   'audioManifest': 'audio_manifest.json',
+  'houseTurns': 'house_v4_turns.json',
 };
 
 /// Reads manifest and layer files, reporting diagnostics before inheritance is merged.
@@ -335,7 +338,7 @@ final class TownPackLayerParser {
     bool isFileRequired(String key) {
       if (manifest._fileOverrides.containsKey(key)) return true;
       if (isOverlay) return false;
-      return key != 'signs' && key != 'audioManifest';
+      return !const {'signs', 'audioManifest', 'houseTurns'}.contains(key);
     }
 
     String filePath(String key) => _joinPackPath(
@@ -350,6 +353,7 @@ final class TownPackLayerParser {
     final numbersPath = filePath('numbers');
     final signsPath = filePath('signs');
     final audioPath = filePath('audioManifest');
+    final houseTurnsPath = filePath('houseTurns');
 
     final rawItemsJson = await _fetchJson(
       itemsPath,
@@ -384,6 +388,11 @@ final class TownPackLayerParser {
     final rawAudioJson = await _fetchJson(
       audioPath,
       requiredFile: isFileRequired('audioManifest'),
+      issues: issues,
+    );
+    final rawHouseTurnsJson = await _fetchJson(
+      houseTurnsPath,
+      requiredFile: isFileRequired('houseTurns'),
       issues: issues,
     );
 
@@ -519,6 +528,21 @@ final class TownPackLayerParser {
       audioManifest = _parseAudioLayer(rawAudioJson, audioPath, issues);
     }
 
+    HouseTurns? houseTurns;
+    if (rawHouseTurnsJson != null) {
+      try {
+        houseTurns = HouseTurns.fromJson(rawHouseTurnsJson);
+      } on FormatException catch (error) {
+        issues.add(
+          TownPackValidationIssue(
+            code: 'invalid_house_turns',
+            path: houseTurnsPath,
+            message: error.message,
+          ),
+        );
+      }
+    }
+
     return TownPackLayer(
       language: manifest._language,
       manifestSigns: manifest._signs,
@@ -530,6 +554,8 @@ final class TownPackLayerParser {
       numbers: numbers,
       fileSigns: fileSigns,
       audioManifest: audioManifest,
+      houseTurns: houseTurns,
+      houseTurnsPath: houseTurns == null ? null : houseTurnsPath,
     );
   }
 

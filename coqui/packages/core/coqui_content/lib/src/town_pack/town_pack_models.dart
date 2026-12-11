@@ -115,7 +115,8 @@ final class TownAudioEntry {
 }
 
 /// A validated, deeply immutable [TownPack] resolved through its `"extends"` chain.
-final class LoadedTownPack implements TownPack, RecordedClipsTownPack {
+final class LoadedTownPack
+    implements TownPack, RecordedClipsTownPack, HouseTurnsTownPack {
   LoadedTownPack({
     required this.packCode,
     this.extendsPackCode,
@@ -130,6 +131,7 @@ final class LoadedTownPack implements TownPack, RecordedClipsTownPack {
     required Map<String, String> digitWords,
     required Map<String, String> signs,
     Map<String, TownAudioEntry> audioManifest = const {},
+    this.houseTurns,
   }) : inheritanceChain = List.unmodifiable(inheritanceChain),
        items = Map.unmodifiable(items),
        rooms = Map.unmodifiable(rooms),
@@ -173,6 +175,9 @@ final class LoadedTownPack implements TownPack, RecordedClipsTownPack {
   final List<TownDialogueRule> dialogueRules;
 
   @override
+  final HouseTurns? houseTurns;
+
+  @override
   final Map<int, Map<String, String>> countWords;
 
   @override
@@ -196,7 +201,8 @@ final class LoadedTownPack implements TownPack, RecordedClipsTownPack {
       _deepEq.equals(other.countWords, countWords) &&
       _deepEq.equals(other.digitWords, digitWords) &&
       _deepEq.equals(other.signs, signs) &&
-      _deepEq.equals(other.audioManifest, audioManifest);
+      _deepEq.equals(other.audioManifest, audioManifest) &&
+      other.houseTurns == houseTurns;
 
   @override
   int get hashCode => Object.hash(
@@ -214,6 +220,7 @@ final class LoadedTownPack implements TownPack, RecordedClipsTownPack {
     _deepEq.hash(digitWords),
     _deepEq.hash(signs),
     _deepEq.hash(audioManifest),
+    houseTurns,
   );
 
   @override
