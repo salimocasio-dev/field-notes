@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show SemanticsAction, Tristate;
@@ -10,10 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../tool/gallery/town_hud.dart';
-
-/// While true the golden tests write the PNGs and print them, so the ones CI
-/// renders on Linux can be committed.
-const bool _dumpGoldens = true;
 
 Widget _wrap(
   Widget child, {
@@ -1200,38 +1195,6 @@ void main() {
       return checked;
     }
 
-    Future<void> golden(Finder page, String name) async {
-      final matches = matchesGoldenFile('goldens/town_hud_$name.png');
-      if (!_dumpGoldens) {
-        await expectLater(page, matches);
-        return;
-      }
-      final before = autoUpdateGoldenFiles;
-      autoUpdateGoldenFiles = true;
-      try {
-        await expectLater(page, matches);
-      } finally {
-        autoUpdateGoldenFiles = before;
-      }
-      final text = base64Encode(
-        File('test/goldens/town_hud_$name.png').readAsBytesSync(),
-      );
-      const size = 3000;
-      final count = (text.length / size).ceil();
-      // ignore: avoid_print
-      print('TOWN_HUD_GOLDEN_BEGIN town_hud_$name.png');
-      for (var i = 0; i < count; i++) {
-        final chunk = text.substring(
-          i * size,
-          math.min((i + 1) * size, text.length),
-        );
-        // ignore: avoid_print
-        print('TOWN_HUD_GOLDEN $name ${i + 1}/$count $chunk');
-      }
-      // ignore: avoid_print
-      print('TOWN_HUD_GOLDEN_END town_hud_$name.png');
-    }
-
     for (final (rtl, name) in const [(false, 'ltr'), (true, 'rtl')]) {
       testWidgets('$name gallery passes the touch audit & matches golden', (
         tester,
@@ -1240,7 +1203,10 @@ void main() {
         // 2 round + 3 goal buttons; 4 words + replay + the syllable word;
         // barrier, card, 4 tiles and the put-down slot.
         expect(auditTouchTargets(tester, name.toUpperCase()), 18);
-        await golden(page, name);
+        await expectLater(
+          page,
+          matchesGoldenFile('goldens/town_hud_$name.png'),
+        );
       });
     }
   });

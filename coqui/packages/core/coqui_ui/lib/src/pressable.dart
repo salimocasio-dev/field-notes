@@ -158,9 +158,15 @@ class _PressableState extends State<Pressable>
             },
           ),
         },
-        onFocusChange: (_) => setState(() {}),
-        onShowFocusHighlight: (value) => setState(() => _focused = value),
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
+        onFocusChange: (_) {
+          if (mounted) setState(() {});
+        },
+        onShowFocusHighlight: (value) {
+          if (mounted) setState(() => _focused = value);
+        },
+        onShowHoverHighlight: (value) {
+          if (mounted) setState(() => _hovered = value);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: enabled ? (_) => _set(true) : null,
