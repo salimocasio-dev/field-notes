@@ -1,8 +1,8 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
+import 'package:feature_town/src/room/room_replay_persistence.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_speech_turn.dart';
@@ -50,17 +50,21 @@ final class RoomTeacherGuidance {
     required bool canSetState,
     bool roomChanged = false,
   }) {
+    final snapshot = _snapshot;
     if (!host.isA1KidMode ||
         host.hasActiveScript ||
-        HouseLoopSave.isLoopActiveInFlags(host.worldFlags)) {
+        snapshot == null ||
+        RoomReplayPersistence.pendingReplayRedirectRoomId(
+              host.worldFlags,
+              currentRoomId: snapshot.currentRoomId,
+            ) !=
+            null) {
       return;
     }
     final companionId = host.activeCompanionId;
-    final snapshot = _snapshot;
     final pack = host.services.townPack;
     final bundle = _bundle;
     if (companionId == null ||
-        snapshot == null ||
         pack == null ||
         bundle == null ||
         snapshot.activePrompt != null ||

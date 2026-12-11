@@ -337,9 +337,20 @@ class _InfraProbeScript extends RoomScript {
 }
 
 final class _SleepTriggerScript extends _InfraProbeScript {
+  _SleepTriggerScript({
+    super.scriptRoomId,
+    super.dialogueRoom,
+    this.pendingDay,
+  });
+
+  final int? pendingDay;
+
   @override
   bool onPickChoice(RoomCtx c, String optionId) {
     c.heardInLine('item_bed');
+    if (pendingDay != null) {
+      _s['pendingSleepFromDay'] = pendingDay;
+    }
     c.sleepAtHome();
     return true;
   }
@@ -495,7 +506,7 @@ void main() {
         progress: store2,
         clock: clock,
         townDayOf: () => day,
-        onSleepAtHome: () => sleepCalls += 1,
+        onSleepAtHome: (_) => sleepCalls += 1,
       );
 
       expect(host.world.townDay, 4);
@@ -549,7 +560,7 @@ void main() {
         onPersist: (_) {},
         progress: store2,
         clock: clock,
-        onSleepAtHome: () => sleepCalls += 1,
+        onSleepAtHome: (_) => sleepCalls += 1,
       );
       sleepHost.pickChoice('sleep');
       expect(sleepCalls, 1);
@@ -1460,7 +1471,7 @@ void main() {
     );
 
     testWidgets(
-      'handleTapQuestCard 3-store verification (ok, throw, silent drop + retry), handleScriptSleepAtHome, & startup pendingReplayRoomId redirect',
+      'handleTapQuestCard 3-store verification (ok, throw, silent drop + retry, clears free-roam held item), script sleepAtHome 5-copy rollback, non-house A1 guidance, & startup pendingReplayRoomId redirect',
       (tester) async {
         final kv = _ControllableKeyValueStore();
         await TownSaveStore.persistWorldFlags(
@@ -1468,6 +1479,8 @@ void main() {
           worldFlags: {
             HouseLoopSave.worldFlagKey: HouseLoopSave(
               questNumber: 15,
+              heldItemId: 'item_banana',
+              heldPropId: 'kitchen_guineo',
               scriptState: const {'step': 'q15Done', 'lap': 0},
             ).toJson(),
           },
@@ -1532,6 +1545,16 @@ void main() {
         );
         final rHost = state.parts.bridge.createRoomHost(script, esPack);
         session.roomHost = rHost;
+        final preTapEncoding = rHost.lastPersistedEncoding;
+        expect(rHost.houseSave.heldItemId, 'item_banana');
+
+        HouseLoopSave? readStoredHouse() {
+          final raw = TownSaveStore.read(kv)
+              ?.worldFlags[HouseLoopSave.worldFlagKey];
+          return raw is Map
+              ? HouseLoopSave.fromJson(Map<String, Object?>.from(raw))
+              : null;
+        }
 
         // 1) Throwing store: fails, rolls back all 5 copies + no TravelTo/enter().
         kv.mode = _StoreMode.throwOnWrite;
@@ -1542,7 +1565,9 @@ void main() {
         expect(okThrow, isFalse);
         expect(script.step, 'q15Done');
         expect(rHost.houseSave.questNumber, 15);
+        expect(rHost.houseSave.heldItemId, 'item_banana');
         expect(rHost.houseSave.scriptState['lapRunning'], isNot(true));
+        expect(rHost.lastPersistedEncoding, preTapEncoding);
         expect(
           HouseLoopSave.isLoopActiveInFlags(
             session.cachedSave?.worldFlags ?? const {},
@@ -1553,6 +1578,8 @@ void main() {
           HouseLoopSave.isLoopActiveInFlags(rHost.currentWorldFlags),
           isFalse,
         );
+        expect(readStoredHouse()?.scriptState['step'], 'q15Done');
+        expect(readStoredHouse()?.scriptState['lapRunning'], isNot(true));
         expect(script.enterCalls, 0);
         expect(dispatched, isEmpty);
         expect(kv.writeAttempts, greaterThan(prevWrites));
@@ -1563,10 +1590,15 @@ void main() {
         expect(okDrop, isFalse);
         expect(script.step, 'q15Done');
         expect(rHost.houseSave.questNumber, 15);
+        expect(rHost.houseSave.heldItemId, 'item_banana');
+        expect(rHost.lastPersistedEncoding, preTapEncoding);
+        expect(readStoredHouse()?.scriptState['step'], 'q15Done');
+        expect(readStoredHouse()?.scriptState['lapRunning'], isNot(true));
         expect(script.enterCalls, 0);
         expect(dispatched, isEmpty);
 
-        // 3) Retry with working store succeeds and dispatches TravelTo(family_house_front).
+        // 3) Retry with working store succeeds, clears stale heldItemId in storage,
+        // and dispatches TravelTo(family_house_front).
         kv.mode = _StoreMode.ok;
         final okRetry = await state.parts.bridge.handleTapQuestCard(
           'replay_q1',
@@ -1575,6 +1607,8 @@ void main() {
         await tester.pump();
         expect(script.step, 'replay_1');
         expect(rHost.houseSave.scriptState['lapRunning'], isTrue);
+        expect(rHost.houseSave.heldItemId, isNull);
+        expect(readStoredHouse()?.heldItemId, isNull);
         expect(
           HouseLoopSave.isLoopActiveInFlags(
             TownSaveStore.read(kv)?.worldFlags ?? const {},
@@ -1586,31 +1620,68 @@ void main() {
           contains('family_house_front'),
         );
 
-        // handleScriptSleepAtHome rolls back on write failure, sleeps + sleepLanded on ok.
+        // 4) Script-driven sleepAtHome() rolls back pendingSleepFromDay to null
+        // across all 5 copies + storage on throw and silent drop, and lands on ok.
         engine.emitSnapshot(
           copyTownSnapshot(engine.state, learnerLevel: CefrLevel.a1),
         );
         await tester.pump();
-        final sleepProbe = _InfraProbeScript(
+        final sleepScript = _SleepTriggerScript(
           scriptRoomId: 'family_house_front',
           dialogueRoom: 'family_house',
+          pendingDay: 1,
         );
         session.roomHost?.dispose();
-        session.roomHost = state.parts.bridge.createRoomHost(
-          sleepProbe,
+        final sleepHost = state.parts.bridge.createRoomHost(
+          sleepScript,
           esPack,
         );
-        kv.mode = _StoreMode.throwOnWrite;
-        await state.parts.bridge.handleScriptSleepAtHome();
-        expect(session.sleepTransitionActive, isFalse);
-        expect(sleepProbe.sleepLandedCalled, isFalse);
+        session.roomHost = sleepHost;
+        final preSleepEncoding = sleepHost.lastPersistedEncoding;
+
+        Object? pendingDayInFlags(Map<String, Object?>? flags) {
+          final raw = flags?[HouseLoopSave.worldFlagKey];
+          if (raw is! Map) return null;
+          return HouseLoopSave.fromJson(Map<String, Object?>.from(raw))
+              .scriptState['pendingSleepFromDay'];
+        }
+
+        for (final failMode in [
+          _StoreMode.throwOnWrite,
+          _StoreMode.dropWrite,
+        ]) {
+          kv.mode = failMode;
+          state.parts.bridge.handlePickChoice('sleep');
+          await tester.pump();
+          expect(session.sleepTransitionActive, isFalse);
+          expect(sleepScript.sleepLandedCalled, isFalse);
+          expect(sleepScript.save()['pendingSleepFromDay'], isNull);
+          expect(
+            sleepHost.houseSave.scriptState['pendingSleepFromDay'],
+            isNull,
+          );
+          expect(pendingDayInFlags(sleepHost.currentWorldFlags), isNull);
+          expect(pendingDayInFlags(session.cachedSave?.worldFlags), isNull);
+          expect(pendingDayInFlags(TownSaveStore.read(kv)?.worldFlags), isNull);
+          expect(sleepHost.lastPersistedEncoding, preSleepEncoding);
+        }
 
         kv.mode = _StoreMode.ok;
-        await state.parts.bridge.handleScriptSleepAtHome();
+        state.parts.bridge.handlePickChoice('sleep');
+        await tester.pump();
         expect(session.sleepTransitionActive, isTrue);
-        expect(sleepProbe.sleepLandedCalled, isTrue);
+        expect(sleepScript.sleepLandedCalled, isTrue);
+        expect(pendingDayInFlags(TownSaveStore.read(kv)?.worldFlags), 1);
 
-        // Startup pendingReplayRoomId redirect dispatches TravelTo before enter().
+        // 5) Stage taps are ignored while session.replayStarting is true.
+        session.replayStarting = true;
+        final tapCallsBefore = dispatched.length;
+        state.parts.stageTaps.handleTapNpc('mama');
+        state.parts.stageTaps.handleTapPixel(40, 40);
+        expect(dispatched.length, tapCallsBefore);
+        session.replayStarting = false;
+
+        // 6) Startup pendingReplayRoomId redirect dispatches TravelTo before enter().
         dispatched.clear();
         await TownSaveStore.persistWorldFlags(
           store: kv,
@@ -1648,6 +1719,119 @@ void main() {
           contains('family_house_front'),
         );
         expect(startupScript.enterCalls, 0);
+      },
+    );
+
+    testWidgets(
+      'non-house room still triggers A1 room-entry guidance while house loop is active, skipping only on pendingReplayRedirectRoomId',
+      (tester) async {
+        final kv = _ControllableKeyValueStore();
+        await TownSaveStore.persistWorldFlags(
+          store: kv,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(
+              questNumber: 3,
+              scriptState: const {'step': 'living_intro', 'lapRunning': true},
+            ).toJson(),
+          },
+          clock: FakeClock(),
+        );
+
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'town_park',
+            currentRoomId: 'park_path',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: const {
+              'family_house',
+              'grocery_store',
+              'town_park',
+            },
+          ),
+        );
+        final base = fakeServices(clock: FakeClock(), reduceMotion: true);
+        final services = Services(
+          progress: base.progress,
+          course: base.course,
+          clips: base.clips,
+          speech: base.speech,
+          call: base.call,
+          nav: base.nav,
+          clock: base.clock,
+          rng: base.rng,
+          haptics: base.haptics,
+          info: base.info,
+          pictures: base.pictures,
+          storage: (space) =>
+              space == TownSaveStore.storageSpace ? kv : base.storage(space),
+          reduceMotion: true,
+          entitlements: base.entitlements,
+          progressStores: base.progressStores,
+          availableCourses: base.availableCourses,
+          townEngine: engine,
+          townPack: esPack,
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: services,
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              worldSprites: world,
+              pointPack: pointPack,
+              angledPropPack: angledPack,
+              lifeStage: TownSaveStore.lifeStageKid,
+              onOpenMap: () {},
+            ),
+            surfaceSize: const Size(390, 844),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        expect(
+          HouseLoopSave.isLoopActiveInFlags(state.parts.host.worldFlags),
+          isTrue,
+        );
+        expect(state.parts.session.hasActiveScript, isFalse);
+        expect(
+          state.parts.prompts.lastAutoGreetedRoomKey,
+          'town_park:park_path',
+        );
+        expect(state.parts.prompts.guidanceBeat, isNotNull);
+
+        // When pendingReplayRoomId points to a different room, guidance skips.
+        state.parts.prompts.lastAutoGreetedRoomKey = null;
+        state.parts.prompts.guidanceBeat = null;
+        await TownSaveStore.persistWorldFlags(
+          store: kv,
+          worldFlags: {
+            HouseLoopSave.worldFlagKey: HouseLoopSave(
+              questNumber: 1,
+              scriptState: const {
+                'step': 'replay_1',
+                'lap': 1,
+                'lapRunning': true,
+                'pendingReplayRoomId': 'family_house_front',
+              },
+            ).toJson(),
+          },
+          clock: FakeClock(),
+        );
+        state.parts.visit.refreshCachedSave();
+        state.parts.guidance.maybeTriggerA1RoomEntryGuidance(
+          canSetState: false,
+        );
+        expect(state.parts.prompts.lastAutoGreetedRoomKey, isNull);
+        expect(state.parts.prompts.guidanceBeat, isNull);
       },
     );
   });

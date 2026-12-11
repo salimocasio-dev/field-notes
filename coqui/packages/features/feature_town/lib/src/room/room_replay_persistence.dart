@@ -54,13 +54,15 @@ final class RoomReplayPersistence {
   final void Function(bool Function(RoomScriptHost host) act) onActInRoom;
   final void Function()? Function()? onSleepAtHome;
 
-  static bool redirectPendingReplayIfNeeded(
-    RoomScreenHost host,
-    TownSnapshot snapshot,
-    TownRoomLayout layout,
-  ) {
-    final rawHouse = host.worldFlags[HouseLoopSave.worldFlagKey];
-    if (rawHouse is! Map) return false;
+  /// Returns the target room ID when `worldFlags` holds an active replay lap
+  /// whose `pendingReplayRoomId` differs from [currentRoomId], or `null` if no
+  /// redirect is needed.
+  static String? pendingReplayRedirectRoomId(
+    Map<String, Object?> worldFlags, {
+    required String? currentRoomId,
+  }) {
+    final rawHouse = worldFlags[HouseLoopSave.worldFlagKey];
+    if (rawHouse is! Map) return null;
     final houseSave = HouseLoopSave.fromJson(
       Map<String, Object?>.from(rawHouse),
     );
@@ -68,9 +70,22 @@ final class RoomReplayPersistence {
     if (houseSave.scriptState['lapRunning'] != true ||
         pendingRoomId is! String ||
         pendingRoomId.isEmpty ||
-        pendingRoomId == layout.id) {
-      return false;
+        pendingRoomId == currentRoomId) {
+      return null;
     }
+    return pendingRoomId;
+  }
+
+  static bool redirectPendingReplayIfNeeded(
+    RoomScreenHost host,
+    TownSnapshot snapshot,
+    TownRoomLayout layout,
+  ) {
+    final pendingRoomId = pendingReplayRedirectRoomId(
+      host.worldFlags,
+      currentRoomId: layout.id,
+    );
+    if (pendingRoomId == null) return false;
     host.services.townEngine?.dispatch(
       TravelTo(snapshot.currentBuildingId, roomId: pendingRoomId),
     );
@@ -137,13 +152,10 @@ final class RoomReplayPersistence {
 
   HouseFiveCopySnapshot snapshotFiveCopies(RoomScriptHost roomHost) =>
       HouseFiveCopySnapshot(
-        scriptSave: Map<String, Object?>.from(
-          HouseLoopSave.fromJson({'scriptState': roomHost.script.save()})
-              .scriptState,
-        ),
-        houseJson: Map<String, Object?>.from(roomHost.houseSave.toJson()),
+        scriptSave: HouseLoopSave.cloneJsonMap(roomHost.script.save()),
+        houseJson: roomHost.houseSave.toJson(),
         cachedSave: session.cachedSave,
-        worldFlags: Map<String, Object?>.from(roomHost.currentWorldFlags),
+        worldFlags: HouseLoopSave.cloneJsonMap(roomHost.currentWorldFlags),
         encoded: roomHost.lastPersistedEncoding,
       );
 
@@ -166,7 +178,7 @@ final class RoomReplayPersistence {
     } on Object {
       // Best-effort rollback write to clear any engine retry target.
     }
-    softOutlines?.call().syncWithScript(roomHost.script);
+    softOutlines?.call().syncWithScript(session.activeScript);
     if (host.mounted) host.update(() {});
   }
 
@@ -186,8 +198,10 @@ final class RoomReplayPersistence {
     if (!changed) return false;
     session.replayStarting = true;
     try {
-      if (roomHost.script.heldItem == null) {
+      final clearedHeld = roomHost.script.heldItem == null;
+      if (clearedHeld) {
         roomHost.houseSave.clearHeld();
+        roomHost.syncHouseSaveToWorldFlags();
       }
       speech?.call().cancel();
       session.micState = NocheMicState.ready;
@@ -210,7 +224,8 @@ final class RoomReplayPersistence {
             readBack.scriptState['lap'] == expectedLap &&
             readBack.scriptState['lapRunning'] == expectedLapRunning &&
             readBack.questNumber == expectedQuest &&
-            readBack.scriptState['step'] == expectedStep,
+            readBack.scriptState['step'] == expectedStep &&
+            (!clearedHeld || readBack.heldItemId == null),
       );
       if (!ok) {
         await restoreFiveCopies(roomHost, snap);
@@ -242,11 +257,22 @@ final class RoomReplayPersistence {
   }
 
   /// Handles `RoomCtx.sleepAtHome`: persists before sleeping, rolls back all
-  /// 5 copies on failure, or triggers sleep + `onSleepLanded` on success.
-  Future<void> handleScriptSleepAtHome() async {
+  /// 5 copies (from [preRun] when triggered inside `RoomScriptHost._run`) on
+  /// failure, or triggers sleep + `onSleepLanded` on success.
+  Future<void> handleScriptSleepAtHome([
+    RoomScriptPreRunSnapshot? preRun,
+  ]) async {
     final roomHost = session.roomHost;
     if (roomHost == null) return;
-    final snap = snapshotFiveCopies(roomHost);
+    final prev = preRun != null
+        ? HouseFiveCopySnapshot(
+            scriptSave: preRun.scriptSave,
+            houseJson: preRun.houseSaveJson,
+            cachedSave: session.cachedSave,
+            worldFlags: preRun.worldFlags,
+            encoded: preRun.lastPersistedEncoding,
+          )
+        : snapshotFiveCopies(roomHost);
     final expectedPendingDay =
         roomHost.houseSave.scriptState['pendingSleepFromDay'];
     final ok = await persistHouseSaveNow(
@@ -257,7 +283,7 @@ final class RoomReplayPersistence {
                 expectedPendingDay,
     );
     if (!ok) {
-      await restoreFiveCopies(roomHost, snap);
+      await restoreFiveCopies(roomHost, prev);
       return;
     }
     onSleepAtHome?.call()?.call();

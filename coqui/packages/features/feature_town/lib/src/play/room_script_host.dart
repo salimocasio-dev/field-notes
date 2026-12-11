@@ -7,6 +7,23 @@ import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:flutter/foundation.dart';
 
+/// Immutable pre-handler snapshot of [RoomScriptHost] state, passed to
+/// [RoomScriptHost.onSleepAtHome] so a failed bedtime write can roll back to
+/// the exact state before the triggering handler ran.
+final class RoomScriptPreRunSnapshot {
+  const RoomScriptPreRunSnapshot({
+    required this.scriptSave,
+    required this.houseSaveJson,
+    required this.worldFlags,
+    required this.lastPersistedEncoding,
+  });
+
+  final Map<String, Object?> scriptSave;
+  final Map<String, Object?> houseSaveJson;
+  final Map<String, Object?> worldFlags;
+  final String lastPersistedEncoding;
+}
+
 /// Runs one [RoomScript]: turns its line keys into [RoomLine]s, tracks SRS
 /// word phases, persists room & house-wide saves after every call, and tells
 /// listeners.
@@ -75,7 +92,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   final void Function(String doorwayId)? onEnterDoor;
   final Future<bool?> Function(String promptKey)? onAsk;
   final int Function()? townDayOf;
-  final void Function()? onSleepAtHome;
+  final void Function(RoomScriptPreRunSnapshot preRun)? onSleepAtHome;
 
   Map<String, Object?> _worldFlags;
   late final HouseLoopSave _houseSave;
@@ -105,6 +122,16 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
 
   void markPersisted() {
     _lastPersisted = _encodePersistedState();
+  }
+
+  /// Syncs direct mutations on [houseSave] back into [currentWorldFlags]
+  /// before an awaited persistence pass outside [_run].
+  void syncHouseSaveToWorldFlags() {
+    _hasHouseSave = true;
+    _worldFlags = {
+      ..._worldFlags,
+      HouseLoopSave.worldFlagKey: _houseSave.toJson(),
+    };
   }
 
   void restorePersisted(Map<String, Object?> flags, String encoded) {
@@ -169,6 +196,14 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   void idle() => _run(() => script.onIdle(this), persist: false);
 
   T _run<T>(T Function() handler, {bool persist = true}) {
+    final preRun = onSleepAtHome != null
+        ? RoomScriptPreRunSnapshot(
+            scriptSave: HouseLoopSave.cloneJsonMap(script.save()),
+            houseSaveJson: _houseSave.toJson(),
+            worldFlags: HouseLoopSave.cloneJsonMap(_worldFlags),
+            lastPersistedEncoding: _lastPersisted,
+          )
+        : null;
     final result = handler();
     if (_heardPendingFlush) {
       _heardPendingFlush = false;
@@ -211,8 +246,11 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
       worldFlagKey(script.roomId): script.save(),
       if (_hasHouseSave) HouseLoopSave.worldFlagKey: _houseSave.toJson(),
     };
+    final sleeping = _sleepingAtHome;
+    _sleepingAtHome = false;
+    final effectivePersist = persist && !(sleeping && onSleepAtHome != null);
     final encoded = _encodePersistedState();
-    if (persist && encoded != _lastPersisted) {
+    if (effectivePersist && encoded != _lastPersisted) {
       _lastPersisted = encoded;
       onPersist(_worldFlags);
     }
@@ -221,9 +259,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     final door = _enteringDoor;
     _enteringDoor = null;
     if (door != null) onEnterDoor?.call(door);
-    final sleeping = _sleepingAtHome;
-    _sleepingAtHome = false;
-    if (sleeping) onSleepAtHome?.call();
+    if (sleeping) onSleepAtHome?.call(preRun!);
     return result;
   }
 

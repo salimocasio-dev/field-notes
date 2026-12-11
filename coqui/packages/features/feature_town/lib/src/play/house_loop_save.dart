@@ -240,11 +240,13 @@ final class HouseLoopSave {
       'heldPropId': heldPropId,
       'heldLiquidId': heldLiquidId,
       'heldCanDrink': heldCanDrink,
-      if (scriptState.isNotEmpty) 'scriptState': _cloneJsonMap(scriptState),
+      if (scriptState.isNotEmpty) 'scriptState': cloneJsonMap(scriptState),
     };
   }
 
-  static Map<String, Object?> _cloneJsonMap(Map<String, Object?> source) => {
+  /// Deep-clones a JSON-like map so snapshot/rollback buffers remain isolated
+  /// from subsequent in-place mutations.
+  static Map<String, Object?> cloneJsonMap(Map<String, Object?> source) => {
     for (final entry in source.entries) entry.key: _cloneJsonValue(entry.value),
   };
 

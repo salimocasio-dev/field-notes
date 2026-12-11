@@ -6,12 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Wordless nod (`'yes'`) and polite-decline (`'no'`) 56x56 pictogram buttons
 /// docked in the caption control row for binary `elige` choices.
-class RoomChoiceDock extends StatelessWidget {
-  const RoomChoiceDock({super.key, required this.onPickChoice});
-
-  /// Called with `'yes'` or `'no'`.
-  final ValueChanged<String>? onPickChoice;
-
+abstract final class RoomChoiceDock {
   static const double buttonSize = 56;
 
   /// Clean 24x24 nod/affirm checkmark pictogram.
@@ -48,18 +43,6 @@ class RoomChoiceDock extends StatelessWidget {
         semanticLabel: TownWording.choiceDeclineSemantic,
         onPressed: onPickChoice == null ? null : () => onPickChoice('no'),
       );
-
-  @override
-  Widget build(BuildContext context) => Wrap(
-    alignment: WrapAlignment.center,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: 12,
-    runSpacing: 8,
-    children: [
-      nodButton(onPickChoice: onPickChoice),
-      declineButton(onPickChoice: onPickChoice),
-    ],
-  );
 }
 
 class _ChoicePictogramButton extends StatelessWidget {

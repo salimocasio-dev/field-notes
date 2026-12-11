@@ -120,13 +120,14 @@ final class RoomScriptBridge {
           if (door != null) enterDoorway(door);
         },
         townDayOf: () =>
-            host.services.townEngine?.exportSave().townDay ??
+            host.snapshot?.townDay ??
             session.cachedSave?.townDay ??
+            host.services.townEngine?.exportSave().townDay ??
             TownSaveStore.read(
               host.services.storage(TownSaveStore.storageSpace),
             )?.townDay ??
             0,
-        onSleepAtHome: () => unawaited(handleScriptSleepAtHome()),
+        onSleepAtHome: (preRun) => unawaited(handleScriptSleepAtHome(preRun)),
       );
 
   /// Updates `session.cachedSave` synchronously and persists [nextFlags]
@@ -163,8 +164,8 @@ final class RoomScriptBridge {
   Future<bool> handleTapQuestCard(String questId) =>
       _replayPersistence.handleTapQuestCard(questId);
 
-  Future<void> handleScriptSleepAtHome() =>
-      _replayPersistence.handleScriptSleepAtHome();
+  Future<void> handleScriptSleepAtHome([RoomScriptPreRunSnapshot? preRun]) =>
+      _replayPersistence.handleScriptSleepAtHome(preRun);
 
   /// A finished quest: two rising notes, and the goal ring flashes for it for
   /// a moment. The screen redraws after the script call that reported it.
@@ -281,7 +282,7 @@ final class RoomScriptBridge {
     if (changed && canSetState) caption?.noteStateChange(serialBefore);
     // A script door may have taken the kid out of this room.
     if (!identical(session.roomHost, roomHost)) return;
-    softOutlines?.call().syncWithScript(roomHost.script);
+    softOutlines?.call().syncWithScript(session.activeScript);
     syncCompanionToRoomPlay(bundle);
     idleNudge.reset();
     void apply() {
