@@ -14,6 +14,14 @@ abstract interface class Recognizer {
   set onspeechend(void Function()? f);
   set onaudioend(void Function()? f);
 
+  /// The recogniser started capturing audio for the current attempt (the browser's `audiostart`; on
+  /// a phone the native session's `listening`). The turn's limit runs from here, not from `start()`.
+  set onaudiostart(void Function()? f);
+
+  /// The recogniser began a fresh attempt (a retry) on its own, after `start()`. The web never
+  /// retries, so it never fires this.
+  set onattemptstart(void Function()? f);
+
   /// The transcripts of the event's last result (juego.js: `e.results[e.results.length-1]`),
   /// along with the top alternative's normalized confidence in `(0.0, 1.0]`, or `null` when
   /// unavailable or unsupported.
@@ -41,6 +49,10 @@ class SpeechSettings {
   /// After `stop()` at the limit, how long the recogniser has to end before it is aborted
   /// (juego.js: HAB.force, 2500 ms).
   static const grace = Duration(milliseconds: 2500);
+
+  /// How long one attempt may go without `onaudiostart` before the microphone is treated as
+  /// unavailable for the session (the turn ends with `audio-capture`).
+  static const preAudioStart = Duration(seconds: 12);
 }
 
 /// The speech listener of the web, ported from juego.js (`habSR`, `habDisp`, `habEmpieza`, `habCorta`'s
@@ -100,7 +112,7 @@ class RecognizerSpeechListener implements SpeechListener {
 
 // juego.js: habEmpieza (the recogniser part) and habCorta (the cancel)
 class _Turn implements SpeechTurn {
-  _Turn(this.l, String locale, Duration limit, int maxAlternatives) {
+  _Turn(this.l, String locale, this.limit, int maxAlternatives) {
     t0 = l.nowMs();
     final make = l.makeRecognizer;
     Recognizer rc;
@@ -123,6 +135,8 @@ class _Turn implements SpeechTurn {
     };
     rc.onspeechend = _proc;
     rc.onaudioend = _proc;
+    rc.onaudiostart = _audioStart;
+    rc.onattemptstart = _armAttempt;
     rc.onresult = (a, c) {
       final limited = a.take(effectiveMax).toList();
       alts = limited;
@@ -137,29 +151,19 @@ class _Turn implements SpeechTurn {
       _fin();
       return;
     }
-    stop6 = l._startTimer(limit, () {
-      _proc();
-      try {
-        rc.stop();
-      } catch (_) {}
-      force = l._startTimer(SpeechSettings.grace, () {
-        try {
-          rc.abort();
-        } catch (_) {}
-        if (err.isEmpty && alts == null) err = 'aborted';
-        _fin();
-      });
-    });
+    _armAttempt();
   }
 
   final RecognizerSpeechListener l;
+  final Duration limit;
+  int attemptNo = 0;
   late final double t0;
   double? onset;
   List<String>? alts;
   double? conf;
   String err = '';
   Recognizer? rec;
-  Timer? stop6, force;
+  Timer? preAudioStart, stop6, force;
   bool listo = false;
   final Completer<SpeechResult> _result = Completer();
   final Completer<void> _speechEnd = Completer();
@@ -168,9 +172,56 @@ class _Turn implements SpeechTurn {
     if (!_speechEnd.isCompleted) _speechEnd.complete();
   }
 
-  void _clear() {
+  void _cancelTimers() {
+    preAudioStart?.cancel();
     stop6?.cancel();
     force?.cancel();
+    preAudioStart = stop6 = force = null;
+  }
+
+  /// A new attempt (the first, or a retry the recogniser began): the old attempt's timers go, and
+  /// the audio-start watchdog starts afresh.
+  void _armAttempt() {
+    if (listo) return;
+    attemptNo++;
+    _cancelTimers();
+    final n = attemptNo;
+    preAudioStart = l._startTimer(SpeechSettings.preAudioStart, () {
+      if (listo || n != attemptNo) return;
+      err = 'audio-capture';
+      try {
+        rec?.abort();
+      } catch (_) {}
+      _fin();
+    });
+  }
+
+  /// The current attempt is capturing audio: the watchdog is done and the limit starts now.
+  void _audioStart() {
+    if (listo || stop6 != null) return;
+    preAudioStart?.cancel();
+    preAudioStart = null;
+    final n = attemptNo;
+    stop6 = l._startTimer(limit, () {
+      if (listo || n != attemptNo) return;
+      _proc();
+      final rc = rec;
+      try {
+        rc?.stop();
+      } catch (_) {}
+      force = l._startTimer(SpeechSettings.grace, () {
+        if (listo || n != attemptNo) return;
+        try {
+          rc?.abort();
+        } catch (_) {}
+        if (err.isEmpty && alts == null) err = 'aborted';
+        _fin();
+      });
+    });
+  }
+
+  void _clear() {
+    _cancelTimers();
     rec = null;
   }
 
