@@ -12,7 +12,7 @@ Audio, speech recognition, the call connection, storage, haptics. The only packa
 
 - The plan's row: contracts, plugins.
 - Coquí packages: `coqui_contracts`.
-- Third party: `file_selector` ^1.1.0, `just_audio` ^0.10.6, `path_provider` ^2.1.6, `shared_preferences` ^2.5.6, `speech_to_text` ^7.5.0, `web` ^1.1.2.
+- Third party: `file_selector` ^1.1.0, `just_audio` ^0.10.6, `path_provider` ^2.1.6, `shared_preferences` ^2.5.6, `web` ^1.1.2.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK).
 - Nothing else. A package that is not listed here is added by a request in `coqui/requests/`, not by you.
 - `dart run tool/check_boundaries.dart` (at `coqui/`) fails the branch otherwise.
