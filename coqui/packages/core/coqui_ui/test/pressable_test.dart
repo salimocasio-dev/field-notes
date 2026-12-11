@@ -26,7 +26,10 @@ Widget _wrap(Widget child, {TextDirection direction = TextDirection.ltr}) =>
             child: FocusScope(
               autofocus: true,
               child: FocusTraversalGroup(
-                child: Align(alignment: Alignment.topLeft, child: child),
+                child: Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: child,
+                ),
               ),
             ),
           ),

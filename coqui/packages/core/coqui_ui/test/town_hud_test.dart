@@ -746,7 +746,7 @@ void main() {
       }) => tester.pumpWidget(
         _wrap(
           Align(
-            alignment: Alignment.topLeft,
+            alignment: AlignmentDirectional.topStart,
             child: SizedBox(
               width: width,
               child: TownCaptionWord(
