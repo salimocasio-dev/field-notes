@@ -286,6 +286,7 @@ final class FamilyHouseState {
   int q00Strikes = 0;
   bool turnRedirectUsed = false;
   bool modelHeardWritten = false;
+  bool p3bFallbackPending = false;
   String? pendingMicOpenLineKey;
   bool q00MicTutorialStarted = false;
   bool q01HouseOutlineActive = false;
@@ -356,6 +357,7 @@ final class FamilyHouseState {
     q00Strikes = 0;
     turnRedirectUsed = false;
     modelHeardWritten = false;
+    p3bFallbackPending = false;
     pendingMicOpenLineKey = null;
     q00MicTutorialStarted = false;
     q01HouseOutlineActive = false;
@@ -450,6 +452,7 @@ final class FamilyHouseState {
     'q00Strikes': q00Strikes,
     'turnRedirectUsed': turnRedirectUsed,
     'modelHeardWritten': modelHeardWritten,
+    'p3bFallbackPending': p3bFallbackPending,
     'pendingMicOpenLineKey': pendingMicOpenLineKey,
     'q00MicTutorialStarted': q00MicTutorialStarted,
     'q01HouseOutlineActive': q01HouseOutlineActive,
@@ -578,6 +581,7 @@ final class FamilyHouseState {
     q00Strikes = (data['q00Strikes'] as num?)?.toInt() ?? 0;
     turnRedirectUsed = data['turnRedirectUsed'] == true;
     modelHeardWritten = data['modelHeardWritten'] == true;
+    p3bFallbackPending = data['p3bFallbackPending'] == true;
     pendingMicOpenLineKey = data['pendingMicOpenLineKey'] as String?;
     q00MicTutorialStarted = data['q00MicTutorialStarted'] == true;
     q01HouseOutlineActive = data['q01HouseOutlineActive'] == true;
@@ -629,6 +633,7 @@ final class FamilyHouseState {
         turnActive ||
         turnModelPlaying ||
         turnAwaitingAutoReply ||
+        p3bFallbackPending ||
         q06DeclineWalkPending ||
         q12PlayPausePending ||
         q14DuskPausePending ||
@@ -638,6 +643,7 @@ final class FamilyHouseState {
     turnAwaitingAutoReply = false;
     turnMissCount = 0;
     turnRedirectUsed = false;
+    p3bFallbackPending = false;
     pendingMicOpenLineKey = null;
 
     final isAutoOrEligeStep =
@@ -659,7 +665,8 @@ final class FamilyHouseState {
         step == FamilyHouseStep.q10GivePapaGuineo ||
         step == FamilyHouseStep.q12MeetSofia ||
         step == FamilyHouseStep.q12Goodbye ||
-        step == FamilyHouseStep.q13TakeEat;
+        step == FamilyHouseStep.q13TakeEat ||
+        step == FamilyHouseStep.q14AbuelaRests;
     final isQ00MidTutorial =
         step == FamilyHouseStep.q0SayMami && q00MicTutorialStarted;
 
@@ -693,10 +700,10 @@ final class FamilyHouseState {
     }
     if (q14DuskPausePending) {
       q14DuskPausePending = false;
-      if (step == FamilyHouseStep.q14AbuelaRests) {
-        abuelaAt = 'at_window';
-        porchShutters = 'open';
-      }
+    }
+    if (step == FamilyHouseStep.q14AbuelaRests) {
+      abuelaAt = 'at_window';
+      porchShutters = 'open';
     }
     if (q13PostEatLinesPending) {
       q13PostEatLinesPending = false;

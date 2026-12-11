@@ -186,6 +186,7 @@ final class RoomSpeechTurn {
       });
       return;
     }
+    session.speechProbedAvailable = true;
 
     final gen = ++session.speechGeneration;
     host.update(() {

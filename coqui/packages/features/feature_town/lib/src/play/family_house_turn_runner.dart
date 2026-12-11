@@ -341,6 +341,7 @@ abstract final class FamilyHouseTurnRunner {
       s.turnModelPlaying = false;
       s.turnAwaitingAutoReply = false;
       s.modelHeardWritten = false;
+      s.p3bFallbackPending = false;
       s.pendingMicOpenLineKey = null;
       sayLine(c, modelKey, info.speakerId);
       for (final line in info.followUp) {
@@ -359,6 +360,7 @@ abstract final class FamilyHouseTurnRunner {
     s.turnMissCount = 0;
     s.turnRedirectUsed = false;
     s.modelHeardWritten = false;
+    s.p3bFallbackPending = false;
     s.pendingMicOpenLineKey = null;
 
     final pendingKey =
@@ -410,6 +412,7 @@ abstract final class FamilyHouseTurnRunner {
     s.turnMissCount = 0;
     s.turnRedirectUsed = false;
     s.modelHeardWritten = false;
+    s.p3bFallbackPending = false;
     s.turnAwaitingAutoReply = false;
     s.pendingMicOpenLineKey = null;
     if (live) {
@@ -498,6 +501,7 @@ abstract final class FamilyHouseTurnRunner {
     TownPack pack,
     String lineKey, {
     required bool recordWrites,
+    void Function(FamilyHouseStep step)? onPlainFinished,
   }) {
     if (lineKey == FamilyHouseBeats.ahoraTuBeatKey ||
         lineKey == lineKeyForSex(c, FamilyHouseBeats.ahoraTuBeatKey)) {
@@ -543,7 +547,16 @@ abstract final class FamilyHouseTurnRunner {
       if (lineKeyForSex(c, entry.value) != lineKey && entry.value != lineKey) {
         continue;
       }
-      if (!recordWrites) return false;
+      final wasP3bFallback = s.p3bFallbackPending;
+      if (!recordWrites) {
+        if (wasP3bFallback) {
+          s.p3bFallbackPending = false;
+          if (info.followUp.isEmpty) {
+            onPlainFinished?.call(slotStep);
+          }
+        }
+        return false;
+      }
 
       final opt = _firstWhereOrNull(slot.options, (o) => o.id == entry.key);
       if (opt == null) return false;
@@ -559,7 +572,7 @@ abstract final class FamilyHouseTurnRunner {
         }
       } else {
         // P0 (non-live) or P3a (touch elige) or P3b (2nd miss model fallback):
-        final isPostTurnMissFallback = s.turnMissCount >= 2;
+        final isPostTurnMissFallback = wasP3bFallback || s.turnMissCount >= 2;
         if (!isPostTurnMissFallback) {
           if (info.metAtLive) {
             c.heardInLine(opt.coreItemId);
@@ -572,6 +585,12 @@ abstract final class FamilyHouseTurnRunner {
             c.heardInLine(token);
           }
           s.modelHeardWritten = true;
+        }
+        if (wasP3bFallback) {
+          s.p3bFallbackPending = false;
+          if (info.followUp.isEmpty) {
+            onPlainFinished?.call(slotStep);
+          }
         }
       }
       return true;
@@ -862,16 +881,15 @@ abstract final class FamilyHouseTurnRunner {
       c.gradeMouth(opt.coreItemId, ok: false);
     }
     final modelKey = slot.modelLineKeys['plain'];
-    if (modelKey != null) {
-      sayLine(
-        c,
-        modelKey,
-        info.speakerId,
-        recordOnComplete: !s.modelHeardWritten,
-      );
+    s.p3bFallbackPending = false;
+    if (modelKey != null && c.hasLine(lineKeyForSex(c, modelKey))) {
+      s.p3bFallbackPending = true;
+      sayLine(c, modelKey, info.speakerId, recordOnComplete: true);
     }
     if (info.followUp.isEmpty) {
-      onPlainFinished(s.step);
+      if (!s.p3bFallbackPending) {
+        onPlainFinished(s.step);
+      }
     } else {
       for (final line in info.followUp) {
         for (final w in line.heard) {

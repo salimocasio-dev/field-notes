@@ -523,6 +523,7 @@ class FamilyHouseScript extends RoomScript {
       pack,
       lineKey,
       recordWrites: recordWrites,
+      onPlainFinished: (st) => _onPlainFinished(tracked, st),
     );
     var progressed = FamilyHouseQuestsFront.onBeatComplete(
       tracked,

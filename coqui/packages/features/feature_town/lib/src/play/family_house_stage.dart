@@ -822,6 +822,7 @@ abstract final class FamilyHouseStage {
     s.turnMissCount = 0;
     s.turnRedirectUsed = false;
     s.modelHeardWritten = false;
+    s.p3bFallbackPending = false;
     s.pendingMicOpenLineKey = null;
   }
 

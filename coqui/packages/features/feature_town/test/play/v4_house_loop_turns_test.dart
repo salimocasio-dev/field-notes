@@ -1597,4 +1597,153 @@ void main() {
       expect(s05Store.word(noKey)?.mouth.n ?? 0, 0, reason: 'live=$liveLap2');
     }
   });
+
+  test('R3 fixes: q14AbuelaRests reload clears introSpokenForStep and S03/S02 P3b miss preserves outcome until fallback model completes', () {
+    // 1) Codex R3 P1: Reloading at q14AbuelaRests with introSpokenForStep: true and
+    //    q14DuskPausePending: false resets introSpokenForStep = false, restores Abuela at window,
+    //    and lets tapping Abuela complete Q14 into Q15.
+    final q14Saved = FamilyHouseState()
+      ..step = FamilyHouseStep.q14AbuelaRests
+      ..quest = 14
+      ..porchDoor = 'closed'
+      ..porchShutters = 'closed'
+      ..abuelaAt = 'inside'
+      ..introSpokenForStep = true
+      ..q14DuskPausePending = false;
+    final q14Restored = FamilyHouseState()
+      ..restoreFrom(
+        jsonDecode(jsonEncode(q14Saved.toJson())) as Map<String, Object?>,
+      );
+    expect(q14Restored.introSpokenForStep, isFalse);
+    expect(q14Restored.abuelaAt, 'at_window');
+    expect(q14Restored.porchShutters, 'open');
+
+    final q14Lines = <RoomLine>[];
+    final q14Script = FamilyHouseScript(
+      roomId: FamilyHouseBeats.frontRoomId,
+      pack: pack,
+    )..restore(q14Restored.toJson());
+    final q14Host = RoomScriptHost(
+      script: q14Script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(47)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: _TownProgressFakeStore(),
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: q14Lines.addAll,
+      onPersist: (_) {},
+    );
+    q14Host.enter();
+    expect(q14Host.tapNpc('abuela'), isTrue);
+    expect(
+      q14Lines.any(
+        (l) => l.lineKey == FamilyHouseBeats.abuelaDuskGoodbyeBeatKey,
+      ),
+      isTrue,
+    );
+    for (final line in List<RoomLine>.of(q14Lines)) {
+      q14Host.beatCompleted(
+        line.lineKey ?? '',
+        recordWrites: line.recordOnComplete,
+      );
+    }
+    expect(q14Script.debugState.q14DuskPausePending, isTrue);
+    q14Host.checkTimeout();
+    expect(q14Script.debugState.step, FamilyHouseStep.q15CheckAbre);
+    expect(q14Script.debugState.completedQuests, contains('quest_house_14'));
+
+    // 2) Codex R3 P2: Live S03 (q5WaterSmall, mouth.n >= 1) 2nd miss grades mouth wrong ONLY,
+    //    preserves step/p3bFallbackPending until q05_5_u3 completes, writes zero metContext/oida,
+    //    and advances cleanly to q6NeedThirst once q05_5_u3 finishes.
+    final s03Store = _TownProgressFakeStore();
+    final ywKey = pack.items['phrase_youre_welcome']!.progressKey;
+    s03Store.markMet(ywKey);
+    s03Store.put(
+      WordRecord(
+        w: ywKey,
+        primera: 1,
+        ear: SkillRecord(n: 4, bien: 4, etapa: 3, due: 0),
+        mouth: SkillRecord(n: 1),
+      ),
+    );
+    final beforeOida = s03Store.word(ywKey)?.oida ?? 0;
+    final s03Lines = <RoomLine>[];
+    final s03Script =
+        FamilyHouseScript(roomId: FamilyHouseBeats.frontRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add('S03')
+                  ..step = FamilyHouseStep.q5WaterSmall
+                  ..quest = 5
+                  ..heldItemId = 'item_water')
+                .toJson(),
+          );
+    final s03Host = RoomScriptHost(
+      script: s03Script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(48)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: s03Store,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: s03Lines.addAll,
+      onPersist: (_) {},
+    );
+    s03Host.enter();
+    expect(s03Host.tapProp('plant_small_pot_2'), isTrue);
+    for (final line in List<RoomLine>.of(s03Lines)) {
+      s03Host.beatCompleted(
+        line.lineKey ?? '',
+        recordWrites: line.recordOnComplete,
+      );
+    }
+    expect(s03Script.debugState.turnActive, isTrue);
+    expect(s03Script.debugState.turnModelPlaying, isFalse);
+
+    // 1st miss -> stays in live turn for retry.
+    s03Lines.clear();
+    expect(
+      s03Host.submitSpeechReply(transcript: 'hola', recognized: true),
+      isTrue,
+    );
+    for (final line in List<RoomLine>.of(s03Lines)) {
+      s03Host.beatCompleted(
+        line.lineKey ?? '',
+        recordWrites: line.recordOnComplete,
+      );
+    }
+    expect(s03Script.debugState.step, FamilyHouseStep.q5WaterSmall);
+    expect(s03Script.debugState.turnActive, isTrue);
+
+    // 2nd miss -> P3b fallback queues q05_5_u3 without advancing yet.
+    s03Lines.clear();
+    expect(
+      s03Host.submitSpeechReply(transcript: 'hola', recognized: true),
+      isTrue,
+    );
+    expect(s03Script.debugState.step, FamilyHouseStep.q5WaterSmall);
+    expect(s03Script.debugState.turnActive, isFalse);
+    expect(s03Script.debugState.turnModelPlaying, isFalse);
+    expect(s03Script.debugState.turnMissCount, 2);
+    expect(s03Script.debugState.p3bFallbackPending, isTrue);
+    expect(s03Lines.map((l) => l.lineKey).toList(), ['q05_5_u3']);
+    expect(s03Lines.single.recordOnComplete, isTrue);
+
+    // Completing q05_5_u3 writes ZERO metContext/oida and advances cleanly to q6NeedThirst.
+    s03Host.beatCompleted(
+      'q05_5_u3',
+      recordWrites: s03Lines.single.recordOnComplete,
+    );
+    expect(s03Store.word(ywKey)?.mouth.n, 2);
+    expect(s03Store.word(ywKey)?.mouth.bien ?? 0, 0);
+    expect(s03Store.word(ywKey)?.oida ?? 0, beforeOida);
+    expect(s03Script.debugState.p3bFallbackPending, isFalse);
+    expect(s03Script.debugState.step, FamilyHouseStep.q6NeedThirst);
+  });
 }

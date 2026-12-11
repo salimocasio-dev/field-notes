@@ -265,6 +265,19 @@ void main() {
       expect(state.parts.session.speechUnavailableThisSession, isFalse);
       expect(state.roomHost!.isSpeechAvailable, isTrue);
 
+      // If speechProbedAvailable was false and mic recovers on press without re-entering,
+      // _runMicTurn sets speechProbedAvailable = true immediately.
+      state.parts.session.speechProbedAvailable = false;
+      speech.scriptedResults!.insert(0, SpeechResult(error: 'aborted'));
+      final recoverMicFuture = state.parts.speech.handleMicPressed();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      await recoverMicFuture;
+      expect(state.parts.session.speechProbedAvailable, isTrue);
+      expect(state.parts.session.speechUnavailableThisSession, isFalse);
+      expect(state.roomHost!.isSpeechAvailable, isTrue);
+
       // Fatal 'audio-capture' watchdog/error during a live speech turn latches session unavailable.
       state.roomHost!.tapNpc('mama');
       for (var i = 0; i < 6; i++) {
