@@ -7,6 +7,7 @@ import 'package:feature_town/src/play/family_house_beats.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
+import 'package:feature_town/src/play/room_script.dart' show RoomHighlight;
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -236,9 +237,15 @@ void main() {
     );
     runner.bootRoom(FamilyHouseBeats.frontRoomId);
 
-    // Q00.1 tutorial: waving mama + bare mic + reply "Mami"
+    // Q00.1 tutorial: talk-icon tap on Mamá -> waving + bare mic + reply "Mami"
     expect(runner.script.debugState.step, FamilyHouseStep.q0SayMami);
     expect(runner.script.npcs['mama']!.pose, 'waving');
+    expect(runner.script.activeNeedCue?.icon, RoomNeedIcon.talk);
+    expect(runner.script.activeNeedCue?.targetId, 'mama');
+    expect(runner.script.speechPrompt, isNull);
+    expect(runner.host.tapNpc('mama'), isTrue);
+    runner.pumpAudio();
+    expect(runner.script.activeNeedCue, isNull);
     expect(runner.script.speechPrompt?.showEmptyKidMicBubble, isFalse);
     runner.host.submitSpeechReply(transcript: 'mami', recognized: true);
     runner.pumpAudio();
@@ -308,18 +315,23 @@ void main() {
     expect(runner.script.activeNeedCue?.targetId, 'plant_big_planter');
     runner.host.tapProp('plant_big_planter');
     runner.pumpAudio();
-    expect(runner.script.activeNeedCue?.targetId, 'plant_small_pot_1');
+    expect(runner.script.activeNeedCue, isNull);
+    expect(runner.script.highlightTargetId, 'plant_small_pot_1');
     expect(runner.script.softOutlineTargetIds, contains('plant_small_pot_2'));
     runner.host.tapProp('plant_small_pot_2');
     runner.pumpAudio();
+    expect(runner.script.activeNeedCue?.targetId, 'plant_small_pot_1');
     runner.host.tapProp('porch_table_water');
     runner.pumpAudio();
+    expect(runner.script.activeNeedCue?.targetId, 'plant_small_pot_1');
     runner.host.tapProp('plant_small_pot_2');
     runner.pumpAudio();
 
     // Q06.1..Q06.5
     expect(runner.script.debugState.step, FamilyHouseStep.q6NeedThirst);
-    runner.host.tapProp('porch_table_water');
+    expect(runner.script.npcs['abuela']!.heldItemId, 'item_water');
+    expect(runner.script.propStates['porch_table_water'], 'hidden');
+    runner.host.tapNpc('abuela');
     runner.pumpAudio();
     expect(runner.script.debugState.step, FamilyHouseStep.q6DrinkWater);
     expect(runner.script.heldItem?.canConsume, isTrue);
@@ -464,7 +476,8 @@ void main() {
     runner.host.tapDoor('door_to_front');
     runner.pumpAudio();
     expect(runner.script.hiddenDoorwayIds, contains('door_to_living'));
-    runner.host.tapProp('porch_chair_1');
+    expect(runner.script.propStates['porch_shutters'], 'closed');
+    runner.host.tapProp('porch_chair_kid');
     runner.pumpAudio();
     runner.host.tapProp('ta_fh_front_house');
     runner.pumpAudio();
@@ -472,7 +485,7 @@ void main() {
     runner.pumpAudio();
     runner.host.tapProp('porch_table_juice');
     runner.pumpAudio();
-    runner.host.tapProp('porch_chair_1');
+    runner.host.tapProp('porch_chair_kid');
     runner.pumpAudio();
     runner.host.tapProp('porch_chair_empty_glass');
     runner.pumpAudio();
@@ -482,6 +495,10 @@ void main() {
     runner.pumpAudio();
     runner.host.tapNpc('abuela');
     runner.pumpAudio();
+    expect(runner.script.debugState.q14DuskPausePending, isTrue);
+    runner.host.checkTimeout();
+    runner.pumpAudio();
+    expect(runner.script.propStates['porch_shutters'], 'open');
 
     // Q15.1..Q15.6
     runner.host.tapDoor('door_to_living');
@@ -526,6 +543,20 @@ void main() {
         .length;
     expect(a1Core.length, 44);
     expect(metCount, inInclusiveRange(15, 22));
+
+    // All 7 HouseNeedFlags were proven in HouseLoopSave during Day-1 playthrough.
+    final houseSave = HouseLoopSave.fromJson(
+      Map<String, Object?>.from(
+        runner.worldFlags[HouseLoopSave.worldFlagKey] as Map,
+      ),
+    );
+    expect(houseSave.provenNeeds, {
+      for (final f in HouseNeedFlag.values) f.key,
+    });
+    expect(
+      store.word(pack.items['phrase_thank_you']!.progressKey)?.oida ?? 0,
+      greaterThanOrEqualTo(1),
+    );
   });
 
   test(
@@ -554,4 +585,263 @@ void main() {
       expect(runner.script.debugState.step, FamilyHouseStep.q12Goodbye);
     },
   );
+
+  test('Q00 talk-icon tap, 2-strike tutorial, mic-unavailable path, and zero SRS writes', () {
+    final store = _TownProgressFakeStore();
+    var neutralTones = 0;
+    final played = <RoomLine>[];
+    final script = FamilyHouseScript(
+      roomId: FamilyHouseBeats.frontRoomId,
+      pack: pack,
+    );
+    final host = RoomScriptHost(
+      script: script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(41)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: store,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onNeutralTone: () => neutralTones++,
+      onLines: played.addAll,
+      onPersist: (_) {},
+    );
+    host.enter();
+    expect(script.debugState.turnActive, isFalse);
+    expect(played, isEmpty);
+    expect(host.tapNpc('mama'), isTrue);
+    for (final l in List<RoomLine>.of(played)) {
+      host.beatCompleted(l.lineKey ?? '', recordWrites: l.recordOnComplete);
+    }
+    played.clear();
+    expect(script.debugState.turnActive, isTrue);
+    expect(script.debugState.turnModelPlaying, isFalse);
+    expect(script.checkTimeout, const Duration(seconds: 10));
+
+    // Unusable recognition emits mama line with 0 strikes.
+    host.submitSpeechReply(transcript: '...', recognized: true);
+    expect(script.debugState.q00Strikes, 0);
+    expect(played.any((l) => l.speakerId == 'mama'), isTrue);
+    played.clear();
+
+    // Strike 1 at 10s -> q00_1_h1, stays in Q00.
+    host.checkTimeout();
+    expect(script.debugState.q00Strikes, 1);
+    expect(played.any((l) => l.lineKey == 'q00_1_h1'), isTrue);
+    for (final l in List<RoomLine>.of(played)) {
+      host.beatCompleted(l.lineKey ?? '', recordWrites: l.recordOnComplete);
+    }
+    played.clear();
+    expect(script.debugState.step, FamilyHouseStep.q0SayMami);
+
+    // Strike 2 at 20s -> q00_1_h2 + neutral tone + advances to Q01.1.
+    host.checkTimeout();
+    expect(neutralTones, 1);
+    expect(played.any((l) => l.lineKey == 'q00_1_h2'), isTrue);
+    expect(script.debugState.step, FamilyHouseStep.q1TapDoor);
+    expect(store.word(pack.items['item_mom']!.progressKey), isNull);
+
+    // Mic-unavailable path advances cleanly after q00_1_u1 finishes.
+    final quietScript = FamilyHouseScript(
+      roomId: FamilyHouseBeats.frontRoomId,
+      pack: pack,
+    );
+    final quietLines = <RoomLine>[];
+    final quietHost = RoomScriptHost(
+      script: quietScript,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(42)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: store,
+      quietModeOf: () => false,
+      speechAvailableOf: () => false,
+      onLines: quietLines.addAll,
+      onPersist: (_) {},
+    );
+    quietHost.enter();
+    expect(quietHost.tapNpc('mama'), isTrue);
+    expect(quietScript.debugState.turnActive, isFalse);
+    for (final l in List<RoomLine>.of(quietLines)) {
+      quietHost.beatCompleted(
+        l.lineKey ?? '',
+        recordWrites: l.recordOnComplete,
+      );
+    }
+    expect(quietScript.debugState.step, FamilyHouseStep.q1TapDoor);
+  });
+
+  test('Q05 cue/glow, Q06 badge pulse + 1.3s X walk, Q09 q10_1_u1 gating, Q12/Q14 pauses & shutters & targets', () {
+    final store = _TownProgressFakeStore();
+    final runner = _PlayRunner(
+      pack: pack,
+      store: store,
+      sex: CharacterSex.male,
+    );
+    runner.bootRoom(FamilyHouseBeats.frontRoomId);
+
+    // Q05.1/Q05.2 big planter cue; Q05.3..Q05.5 small pot highlight + pot_2 soft outline.
+    runner.script.restore(
+      (FamilyHouseState()
+            ..step = FamilyHouseStep.q5PickWater1
+            ..quest = 5
+            ..abuelaAt = 'porch')
+          .toJson(),
+    );
+    expect(runner.script.activeNeedCue?.targetId, 'plant_big_planter');
+    runner.host.tapProp('porch_table_water');
+    runner.pumpAudio();
+    expect(runner.script.activeNeedCue?.targetId, 'plant_big_planter');
+    runner.host.tapProp('plant_big_planter');
+    runner.pumpAudio();
+    expect(runner.script.activeNeedCue, isNull);
+    expect(runner.script.highlightTargetId, 'plant_small_pot_1');
+    expect(runner.script.softOutlineTargetIds, contains('plant_small_pot_2'));
+
+    // Q06.1 timeout teaches verb_drink_take when helped; Abuela hold + 4s badge pulse + 1.3s X walk.
+    runner.script.restore(
+      (FamilyHouseState()
+            ..step = FamilyHouseStep.q6NeedThirst
+            ..quest = 6
+            ..abuelaAt = 'porch'
+            ..abuelaHeldItemId = 'item_water'
+            ..porchTableWater = 'hidden')
+          .toJson(),
+    );
+    runner.host.checkTimeout();
+    runner.pumpAudio();
+    expect(store.word(pack.items['verb_drink_take']!.progressKey), isNotNull);
+    runner.host.tapNpc('abuela');
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q6DrinkWater);
+    expect(runner.script.debugState.badgePulseShown, isFalse);
+    expect(runner.script.highlightTargetId, isNull);
+    runner.host.checkTimeout(); // 4s timer turns on badge pulse
+    expect(runner.script.debugState.badgePulseShown, isTrue);
+    expect(runner.script.highlightTargetId, RoomHighlight.heldItem);
+    runner.host.drinkHeld();
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q6JuiceOffer);
+    expect(runner.script.npcs['abuela']!.heldItemId, 'item_juice');
+    expect(runner.script.propStates['porch_table_juice'], 'hidden');
+    runner.host.pickChoice('no');
+    expect(runner.script.debugState.q06DeclineWalkPending, isTrue);
+    expect(runner.script.hasChoiceDock, isFalse);
+    expect(runner.script.checkTimeout, const Duration(milliseconds: 1300));
+    runner.host.checkTimeout();
+    expect(runner.script.debugState.q06DeclineWalkPending, isFalse);
+    expect(runner.script.npcs['abuela']!.heldItemId, isNull);
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q7PickGlass);
+
+    // Q09.3 'no' skips q10_1_u1 ("una más").
+    runner.spokenBeats.clear();
+    runner.bootRoom(FamilyHouseBeats.kitchenRoomId);
+    runner.script.restore(
+      (FamilyHouseState()
+            ..step = FamilyHouseStep.q9HungryChoice
+            ..quest = 9
+            ..abuelaAt = 'kitchen')
+          .toJson(),
+    );
+    runner.host.pickChoice('no');
+    runner.pumpAudio();
+    expect(runner.spokenBeats.any((k) => k.startsWith('q10_1_u1')), isFalse);
+
+    // Q11.1 timeout teaches item_drinking_glass when helped.
+    runner.bootRoom(FamilyHouseBeats.livingRoomId);
+    runner.script.restore(
+      (FamilyHouseState()
+            ..step = FamilyHouseStep.q11NeedMessy
+            ..quest = 11)
+          .toJson(),
+    );
+    runner.host.checkTimeout();
+    runner.pumpAudio();
+    expect(
+      store.word(pack.items['item_drinking_glass']!.progressKey),
+      isNotNull,
+    );
+
+    // Q12 random draw + balls never swap + Q12.9 1.2s pause.
+    runner.bootRoom(FamilyHouseBeats.patioRoomId);
+    runner.script.restore(
+      (FamilyHouseState()
+            ..step = FamilyHouseStep.q12WantPlay
+            ..quest = 12
+            ..patioBallsSwapped = false)
+          .toJson(),
+    );
+    runner.host.pickChoice('no');
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q12SofiaPlays);
+    expect(runner.script.debugState.q12PlayPausePending, isTrue);
+    expect(runner.script.checkTimeout, const Duration(milliseconds: 1200));
+    runner.host.checkTimeout();
+    expect(runner.script.debugState.step, FamilyHouseStep.q12Goodbye);
+
+    // Q14.1..Q15.1 shutters, stray taps, Mami porch & sofa seating, Papi spot, 1.5s dusk pause.
+    runner.bootRoom(FamilyHouseBeats.frontRoomId);
+    runner.script.restore(
+      (FamilyHouseState()
+            ..step = FamilyHouseStep.q14GoFront
+            ..quest = 14)
+          .toJson(),
+    );
+    runner.host.enter();
+    expect(runner.script.propStates['porch_shutters'], 'closed');
+    runner.host.tapProp('porch_chair_mama');
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q14CheckCasa);
+    // Non-target prop silent in Q14.3, porch prop speaks h1, door passes.
+    expect(runner.host.tapProp('bathroom_sink'), isFalse);
+    expect(runner.host.tapProp('porch_umbrella'), isTrue);
+    runner.pumpAudio();
+    expect(runner.host.tapDoor('door_to_living'), isTrue);
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q14CheckCierra);
+    // Window tap at Q14.4 opens shutters + plays h1.
+    runner.host.tapProp(FamilyHouseBeats.shutterPropId);
+    runner.pumpAudio();
+    expect(runner.script.propStates['porch_shutters'], 'open');
+    runner.host.tapDoor('door_to_living');
+    expect(runner.script.debugState.step, FamilyHouseStep.q14HelloAbuela);
+    expect(runner.script.propStates['porch_shutters'], 'open');
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q14NeedThirstJuice);
+    expect(runner.script.propStates['porch_shutters'], 'open');
+    runner.host.tapProp('porch_table_juice');
+    runner.pumpAudio();
+    runner.host.tapProp('porch_chair_mama');
+    runner.pumpAudio();
+    runner.host.tapProp('porch_chair_empty_glass');
+    runner.pumpAudio();
+    expect(runner.script.npcs['mama']!.seatId, 'porch_chair_mama');
+    // Stray NPC/table taps during Q14.9 speak q14_9_h1; other props silent.
+    expect(runner.host.tapProp('porch_umbrella'), isFalse);
+    expect(runner.host.tapNpc('mama'), isTrue);
+    runner.pumpAudio();
+    runner.host.drinkHeld();
+    runner.pumpAudio();
+    runner.host.tapNpc('abuela');
+    runner.pumpAudio();
+    expect(runner.script.checkTimeout, const Duration(milliseconds: 1500));
+    runner.host.checkTimeout();
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q15CheckAbre);
+    expect(runner.script.propStates['porch_shutters'], 'open');
+    expect(runner.script.debugState.papaAt, 'inside');
+    // Window tap at Q15.1 closes shutters + plays h1.
+    runner.host.tapProp(FamilyHouseBeats.shutterPropId);
+    runner.pumpAudio();
+    expect(runner.script.propStates['porch_shutters'], 'closed');
+    runner.host.tapDoor('door_to_living');
+    runner.pumpAudio();
+    expect(runner.script.debugState.step, FamilyHouseStep.q15CheckSeSienta);
+    expect(runner.script.debugState.papaLivingSpot, 'mama_guide_bedroom');
+    runner.host.tapProp('living_sofa');
+    runner.pumpAudio();
+    expect(runner.script.npcs['mama']!.seatId, 'living_papa_sofa_seat');
+  });
 }

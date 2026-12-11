@@ -536,9 +536,22 @@ abstract final class FamilyHouseBeats {
 
   /// Builds the live [QuestCard] list for the active lap (§5.5 item 7).
   static List<QuestCard> buildQuests(FamilyHouseState s) {
+    if (s.step == FamilyHouseStep.q15Done && !s.lapRunning) {
+      return const [
+        QuestCard(
+          id: replayQuestId,
+          labelKey: '',
+          iconItemIds: ['item_house', 'replay'],
+          isDone: false,
+          stepsDone: 0,
+          stepsTotal: 1,
+          iconOnly: true,
+        ),
+      ];
+    }
     final limit = s.quest.clamp(0, questDefs.length - 1);
     final stepIndex = stepsDoneFor(quest: s.quest, step: s.step);
-    final cards = <QuestCard>[
+    return [
       for (var i = 0; i <= limit; i++)
         () {
           final def = questDefs[i];
@@ -553,7 +566,8 @@ abstract final class FamilyHouseBeats {
               i == 13 &&
               !done &&
               s.step == FamilyHouseStep.q13NeedHungry &&
-              !s.helpShown;
+              !s.helpShown &&
+              !s.doorWasHelped;
           return QuestCard(
             id: def.id,
             labelKey: def.labelKey,
@@ -567,20 +581,6 @@ abstract final class FamilyHouseBeats {
           );
         }(),
     ];
-    if (s.step == FamilyHouseStep.q15Done && !s.lapRunning) {
-      cards.add(
-        const QuestCard(
-          id: replayQuestId,
-          labelKey: '',
-          iconItemIds: ['item_house', 'replay'],
-          isDone: false,
-          stepsDone: 0,
-          stepsTotal: 1,
-          iconOnly: true,
-        ),
-      );
-    }
-    return cards;
   }
 
   /// Active prompt line & speaker for restoring captions on reload or Mami tap,

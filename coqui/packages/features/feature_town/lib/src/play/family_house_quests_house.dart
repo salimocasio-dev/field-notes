@@ -4,6 +4,7 @@ import 'package:feature_town/src/play/family_house_quests_front.dart';
 import 'package:feature_town/src/play/family_house_stage.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/play/family_house_turn_runner.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_script.dart';
 
 /// Quest handlers for Q08–Q11 (`family_house_front` -> `living` -> `kitchen`).
@@ -23,6 +24,7 @@ abstract final class FamilyHouseQuestsHouse {
   ) {
     if (s.step == FamilyHouseStep.q8EnterLiving &&
         roomId == FamilyHouseBeats.livingRoomId) {
+      c.houseSave.markNeedProven(HouseNeedFlag.hungry);
       FamilyHouseQuestHelpers.completeQuest(c, s, 8);
       s.porchDoor = 'closed';
       s.abuelaAt = 'kitchen';
@@ -54,10 +56,32 @@ abstract final class FamilyHouseQuestsHouse {
     }
 
     if (s.step == FamilyHouseStep.q9AnotherGuineo &&
-        roomId == FamilyHouseBeats.kitchenRoomId &&
+        roomId == FamilyHouseBeats.kitchenRoomId) {
+      s.abuelaHeldItemId ??= 'item_banana';
+      if (!s.introSpokenForStep) {
+        s.introSpokenForStep = true;
+        FamilyHouseQuestHelpers.say(
+          c,
+          'q09_6_u1',
+          _abuela,
+          asksForAction: true,
+        );
+      }
+      return;
+    }
+
+    if (s.step == FamilyHouseStep.q10GivePapaGuineo &&
+        roomId == FamilyHouseBeats.livingRoomId &&
+        s.kitchenGuineo == 'given' &&
         !s.introSpokenForStep) {
       s.introSpokenForStep = true;
-      FamilyHouseQuestHelpers.say(c, 'q09_6_u1', _abuela, asksForAction: true);
+      FamilyHouseTurnRunner.startPlainSlot(
+        c,
+        s,
+        pack,
+        FamilyHouseStep.q10GivePapaGuineo,
+        playLeadIn: false,
+      );
       return;
     }
 
@@ -96,6 +120,7 @@ abstract final class FamilyHouseQuestsHouse {
       case FamilyHouseStep.q8OpenDoorPapi:
         if (roomId == FamilyHouseBeats.frontRoomId &&
             propId == FamilyHouseBeats.shutterPropId) {
+          s.porchShutters = 'closed';
           return FamilyHouseQuestHelpers.sayHelp(c, s, 'q08_4_h1', _mama);
         }
         return false;
@@ -104,7 +129,14 @@ abstract final class FamilyHouseQuestsHouse {
             propId == 'kitchen_guineo') {
           return _pickupOfferedGuineo(c, s);
         }
-        return FamilyHouseQuestHelpers.sayHelp(c, s, 'q09_4_h1', _abuela);
+        return false;
+      case FamilyHouseStep.q9AnotherGuineo:
+        if (roomId == FamilyHouseBeats.kitchenRoomId &&
+            propId == 'kitchen_guineo' &&
+            !s.turnModelPlaying) {
+          return applyQ09Choice(c, s, 'yes', spokenModelSuppressed: false);
+        }
+        return false;
       case FamilyHouseStep.q10PickGuineo:
         if (roomId == FamilyHouseBeats.kitchenRoomId &&
             propId == 'kitchen_guineo' &&
@@ -147,6 +179,7 @@ abstract final class FamilyHouseQuestsHouse {
           return true;
         }
         if (propId == 'living_table' && s.heldItemId == 'item_drinking_glass') {
+          c.houseSave.markNeedProven(HouseNeedFlag.messyThing);
           FamilyHouseQuestHelpers.clearHeld(s);
           s.livingEmptyGlass = 'hidden';
           c.heardInLine('phrase_thank_you');
@@ -162,6 +195,7 @@ abstract final class FamilyHouseQuestsHouse {
       case FamilyHouseStep.q11SitKidChair:
         if (roomId == FamilyHouseBeats.livingRoomId &&
             propId == 'living_chair') {
+          c.houseSave.markNeedProven(HouseNeedFlag.tired);
           s.playerSeatId = 'living_chair_seat';
           s.playerSeatRoomId = FamilyHouseBeats.livingRoomId;
           c.taught('item_chair');
@@ -228,7 +262,8 @@ abstract final class FamilyHouseQuestsHouse {
       if (s.step == FamilyHouseStep.q8CheckPuerta) {
         c.checked('item_door', passed: !s.helpShown);
         c.heardInLine('verb_knock');
-        s.papaAt = 'door';
+        s.porchShutters = 'open';
+        s.papaAt = 'at_window';
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q8GreetPapi);
         FamilyHouseQuestHelpers.say(c, 'q08_3_u1', _papa);
         return true;
@@ -289,14 +324,17 @@ abstract final class FamilyHouseQuestsHouse {
   ) {
     switch (s.step) {
       case FamilyHouseStep.q8GreetPapi:
-        if (roomId == FamilyHouseBeats.frontRoomId && npcId == _papa) {
+        if (roomId == FamilyHouseBeats.frontRoomId &&
+            npcId == _papa &&
+            !s.introSpokenForStep) {
+          s.introSpokenForStep = true;
+          c.houseSave.markNeedProven(HouseNeedFlag.talk);
           FamilyHouseTurnRunner.startPlainSlot(
             c,
             s,
             pack,
             FamilyHouseStep.q8GreetPapi,
           );
-          s.introSpokenForStep = true;
           return true;
         }
         return false;
@@ -327,15 +365,24 @@ abstract final class FamilyHouseQuestsHouse {
           return _pickupOfferedGuineo(c, s);
         }
         return false;
+      case FamilyHouseStep.q9AnotherGuineo:
+        if (roomId == FamilyHouseBeats.kitchenRoomId &&
+            npcId == _abuela &&
+            !s.turnModelPlaying) {
+          return applyQ09Choice(c, s, 'yes', spokenModelSuppressed: false);
+        }
+        return false;
       case FamilyHouseStep.q10GivePapaGuineo:
         if (roomId == FamilyHouseBeats.livingRoomId &&
             npcId == _papa &&
+            !s.introSpokenForStep &&
             s.heldItemId == 'item_banana') {
+          s.introSpokenForStep = true;
           FamilyHouseQuestHelpers.clearHeld(s);
           s.kitchenGuineo = 'given';
           FamilyHouseQuestHelpers.say(c, 'q10_2_u1', _mama);
+          c.heardInLine('phrase_thank_you');
           FamilyHouseQuestHelpers.say(c, 'q10_2_u2', _papa);
-          s.introSpokenForStep = true;
           FamilyHouseTurnRunner.startPlainSlot(
             c,
             s,
@@ -437,7 +484,6 @@ abstract final class FamilyHouseQuestsHouse {
         FamilyHouseQuestHelpers.say(c, 'q09_3_u5', _abuela);
         FamilyHouseQuestHelpers.completeQuest(c, s, 9);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q10PickGuineo);
-        FamilyHouseQuestHelpers.say(c, 'q10_1_u1', _abuela);
         FamilyHouseQuestHelpers.say(c, 'q10_1_u2', _mama);
         return true;
       }
@@ -457,7 +503,6 @@ abstract final class FamilyHouseQuestsHouse {
         s.heldItemId = 'item_banana';
         s.heldPropId = 'item_banana';
         s.heldCanDrink = true;
-        s.badgePulseShown = true;
         FamilyHouseQuestHelpers.advanceStep(
           s,
           FamilyHouseStep.q9EatSecondGuineo,
@@ -475,7 +520,6 @@ abstract final class FamilyHouseQuestsHouse {
         s.guineoBunch = s.guineoBunch + 1;
         FamilyHouseQuestHelpers.completeQuest(c, s, 9);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q10PickGuineo);
-        FamilyHouseQuestHelpers.say(c, 'q10_1_u1', _abuela);
         FamilyHouseQuestHelpers.say(c, 'q10_1_u2', _mama);
         return true;
       }
@@ -491,6 +535,7 @@ abstract final class FamilyHouseQuestsHouse {
       case FamilyHouseStep.q8CheckPuerta:
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q08_2_h2', _mama);
       case FamilyHouseStep.q8GreetPapi:
+        c.houseSave.markNeedProven(HouseNeedFlag.talk);
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q08_3_h1', _mama);
       case FamilyHouseStep.q8OpenDoorPapi:
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q08_4_h1', _mama);
@@ -498,11 +543,18 @@ abstract final class FamilyHouseQuestsHouse {
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q09_2_h1', _mama);
       case FamilyHouseStep.q9TakeGuineo:
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q09_4_h1', _abuela);
+      case FamilyHouseStep.q9EatGuineo:
+      case FamilyHouseStep.q9EatSecondGuineo:
+        if (!s.badgePulseShown) {
+          s.badgePulseShown = true;
+          return true;
+        }
+        return false;
       case FamilyHouseStep.q10GoFrontJuice:
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q10_3_h2', _mama);
       case FamilyHouseStep.q11NeedMessy:
         if (!s.helpShown) {
-          c.heardInLine('item_drinking_glass');
+          c.taught('item_drinking_glass');
         }
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q11_1_h1', _papa);
       default:
@@ -521,12 +573,17 @@ abstract final class FamilyHouseQuestsHouse {
 
   /// Beat-complete sequencing for Q08–Q11 (`q08_3_u3`, `q10_2_u4`).
   static bool onBeatComplete(RoomCtx c, FamilyHouseState s, String lineKey) {
-    if (lineKey == 'q08_3_u3' && s.step == FamilyHouseStep.q8GreetPapi) {
+    if (lineKey == 'q08_3_u3' &&
+        s.step == FamilyHouseStep.q8GreetPapi &&
+        !s.turnActive) {
+      s.papaAt = 'inside';
       FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q8OpenDoorPapi);
       FamilyHouseQuestHelpers.say(c, 'q08_4_u1', _papa);
       return true;
     }
-    if (lineKey == 'q10_2_u4' && s.step == FamilyHouseStep.q10GivePapaGuineo) {
+    if (lineKey == 'q10_2_u4' &&
+        s.step == FamilyHouseStep.q10GivePapaGuineo &&
+        !s.turnActive) {
       s.porchDoor = 'open';
       FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q10GoFrontJuice);
       FamilyHouseQuestHelpers.say(c, 'q10_3_u1', _mama);
@@ -541,7 +598,6 @@ abstract final class FamilyHouseQuestsHouse {
     s.heldItemId = 'item_banana';
     s.heldPropId = 'item_banana';
     s.heldCanDrink = true;
-    s.badgePulseShown = true;
     c.taught('verb_drink_take');
     FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q9EatGuineo);
     return true;

@@ -239,7 +239,9 @@ abstract final class FamilyHouseMigration {
     s.scriptVersion = FamilyHouseState.currentScriptVersion;
     s.step = target;
     s.quest = target.questNumber;
-    s.lastEnteredRoomId = startRoomForStep(target);
+    final startRoom = startRoomForStep(target);
+    s.lastEnteredRoomId = startRoom;
+    s.pendingMigrationRoomId = startRoom;
     s.clearHeld();
     s.abuelaHeldItemId = null;
     s.mamaHeldItemId = null;
@@ -354,9 +356,12 @@ abstract final class FamilyHouseMigration {
       case FamilyHouseStep.q8CheckPuerta:
         s.mamaFrontSpot = 'mama_door_spot';
       case FamilyHouseStep.q8GreetPapi:
-      case FamilyHouseStep.q8OpenDoorPapi:
         s.porchShutters = 'open';
         s.papaAt = 'at_window';
+        s.mamaFrontSpot = 'mama_door_spot';
+      case FamilyHouseStep.q8OpenDoorPapi:
+        s.porchShutters = 'open';
+        s.papaAt = 'inside';
         s.mamaFrontSpot = 'mama_door_spot';
       case FamilyHouseStep.q8EnterLiving:
         s.porchDoor = 'open';

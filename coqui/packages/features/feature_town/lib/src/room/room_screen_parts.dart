@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/room/room_bundle_loader.dart';
@@ -390,12 +391,17 @@ final class RoomScreenParts {
     },
     onScriptDoorReached: (door, {required react}) {
       final roomBefore = loader.currentRoomId;
+      final hadSpeechPrompt = session.activeScript?.speechPrompt != null;
       session.didTriggerRoomTransition = false;
       bridge.actInRoom(
         (h) => h.tapDoor(door.id),
         sparkle: react,
         sparkleAt: bridge.doorTargetTouchId(door.id),
       );
+      if (hadSpeechPrompt && session.activeScript?.speechPrompt == null) {
+        speech.cancel();
+        session.micState = NocheMicState.ready;
+      }
       final engineRoom = host.services.townEngine?.state.currentRoomId;
       final enteredRoom =
           session.didTriggerRoomTransition ||

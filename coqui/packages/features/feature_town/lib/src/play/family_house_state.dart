@@ -269,6 +269,7 @@ final class FamilyHouseState {
   final Set<String> lapCompletedQuests = <String>{};
   bool lapRunning = false;
   String? pendingReplayRoomId;
+  String? pendingMigrationRoomId;
   int? pendingSleepFromDay;
 
   // Branch flags.
@@ -282,12 +283,15 @@ final class FamilyHouseState {
   bool turnAwaitingAutoReply = false;
   bool turnModelPlaying = false;
   int turnMissCount = 0;
+  int q00Strikes = 0;
   bool turnRedirectUsed = false;
   bool modelHeardWritten = false;
+  String? pendingMicOpenLineKey;
   bool q00MicTutorialStarted = false;
   bool q01HouseOutlineActive = false;
   bool badgePulseShown = false;
   bool q06DeclineWalkPending = false;
+  bool q12PlayPausePending = false;
   bool q14DuskPausePending = false;
   bool q13PostEatLinesPending = false;
   bool q15SinkHelpShown = false;
@@ -349,12 +353,15 @@ final class FamilyHouseState {
     turnAwaitingAutoReply = false;
     turnModelPlaying = false;
     turnMissCount = 0;
+    q00Strikes = 0;
     turnRedirectUsed = false;
     modelHeardWritten = false;
+    pendingMicOpenLineKey = null;
     q00MicTutorialStarted = false;
     q01HouseOutlineActive = false;
     badgePulseShown = false;
     q06DeclineWalkPending = false;
+    q12PlayPausePending = false;
     q14DuskPausePending = false;
     q13PostEatLinesPending = false;
     q15SinkHelpShown = false;
@@ -430,6 +437,7 @@ final class FamilyHouseState {
     'lapCompletedQuests': lapCompletedQuests.toList()..sort(),
     'lapRunning': lapRunning,
     'pendingReplayRoomId': pendingReplayRoomId,
+    'pendingMigrationRoomId': pendingMigrationRoomId,
     'pendingSleepFromDay': pendingSleepFromDay,
     'q06ChoseYes': q06ChoseYes,
     'q09ChoseYes': q09ChoseYes,
@@ -439,12 +447,15 @@ final class FamilyHouseState {
     'turnAwaitingAutoReply': turnAwaitingAutoReply,
     'turnModelPlaying': turnModelPlaying,
     'turnMissCount': turnMissCount,
+    'q00Strikes': q00Strikes,
     'turnRedirectUsed': turnRedirectUsed,
     'modelHeardWritten': modelHeardWritten,
+    'pendingMicOpenLineKey': pendingMicOpenLineKey,
     'q00MicTutorialStarted': q00MicTutorialStarted,
     'q01HouseOutlineActive': q01HouseOutlineActive,
     'badgePulseShown': badgePulseShown,
     'q06DeclineWalkPending': q06DeclineWalkPending,
+    'q12PlayPausePending': q12PlayPausePending,
     'q14DuskPausePending': q14DuskPausePending,
     'q13PostEatLinesPending': q13PostEatLinesPending,
     'q15SinkHelpShown': q15SinkHelpShown,
@@ -541,6 +552,7 @@ final class FamilyHouseState {
     _readStringSet(data['lapCompletedQuests'], lapCompletedQuests);
     lapRunning = data['lapRunning'] == true;
     pendingReplayRoomId = data['pendingReplayRoomId'] as String?;
+    pendingMigrationRoomId = data['pendingMigrationRoomId'] as String?;
     final rawPendingSleep = data['pendingSleepFromDay'];
     pendingSleepFromDay = rawPendingSleep is num
         ? rawPendingSleep.toInt()
@@ -563,12 +575,15 @@ final class FamilyHouseState {
     turnAwaitingAutoReply = data['turnAwaitingAutoReply'] == true;
     turnModelPlaying = data['turnModelPlaying'] == true;
     turnMissCount = (data['turnMissCount'] as num?)?.toInt() ?? 0;
+    q00Strikes = (data['q00Strikes'] as num?)?.toInt() ?? 0;
     turnRedirectUsed = data['turnRedirectUsed'] == true;
     modelHeardWritten = data['modelHeardWritten'] == true;
+    pendingMicOpenLineKey = data['pendingMicOpenLineKey'] as String?;
     q00MicTutorialStarted = data['q00MicTutorialStarted'] == true;
     q01HouseOutlineActive = data['q01HouseOutlineActive'] == true;
     badgePulseShown = data['badgePulseShown'] == true;
     q06DeclineWalkPending = data['q06DeclineWalkPending'] == true;
+    q12PlayPausePending = data['q12PlayPausePending'] == true;
     q14DuskPausePending = data['q14DuskPausePending'] == true;
     q13PostEatLinesPending = data['q13PostEatLinesPending'] == true;
     q15SinkHelpShown = data['q15SinkHelpShown'] == true;
@@ -595,12 +610,96 @@ final class FamilyHouseState {
     doorWasHelped = data['doorWasHelped'] == true;
     _readStringSet(data['completedQuests'], completedQuests);
 
+    if (abuelaAt == 'window') abuelaAt = 'at_window';
+    if (papaAt == 'window' || papaAt == 'door') {
+      papaAt = step == FamilyHouseStep.q15CheckAbre ? 'inside' : 'at_window';
+    }
+
     // One ordinary-reload recovery (§5.5 item 2): an interrupted Q13.4 handoff
     // loads back into Abuela's hand with the kid's hand empty.
     if (step == FamilyHouseStep.q13TakeEat && kitchenGuineo == 'held') {
       kitchenGuineo = 'offered';
       clearHeld();
       abuelaHeldItemId = 'item_banana';
+    }
+
+    // Clear transient in-flight turn/playback flags on reload so dead audio
+    // callbacks cannot hang the loop.
+    final wasMidPlayback =
+        turnActive ||
+        turnModelPlaying ||
+        turnAwaitingAutoReply ||
+        q06DeclineWalkPending ||
+        q12PlayPausePending ||
+        q14DuskPausePending ||
+        q13PostEatLinesPending;
+    turnActive = false;
+    turnModelPlaying = false;
+    turnAwaitingAutoReply = false;
+    turnMissCount = 0;
+    turnRedirectUsed = false;
+    pendingMicOpenLineKey = null;
+
+    final isAutoOrEligeStep =
+        step == FamilyHouseStep.q2HowAreYou ||
+        step == FamilyHouseStep.q6AskWater ||
+        step == FamilyHouseStep.q14HelloAbuela ||
+        step == FamilyHouseStep.q12SofiaPlays ||
+        step == FamilyHouseStep.q6JuiceOffer ||
+        step == FamilyHouseStep.q9HungryChoice ||
+        step == FamilyHouseStep.q9AnotherGuineo ||
+        step == FamilyHouseStep.q12WantPlay;
+    final isLineDrivenStep =
+        step == FamilyHouseStep.q1TapDoor ||
+        step == FamilyHouseStep.q1MeetAbuela ||
+        step == FamilyHouseStep.q1TapWindowAgain ||
+        step == FamilyHouseStep.q5WaterSmall ||
+        step == FamilyHouseStep.q7Goodbye ||
+        step == FamilyHouseStep.q8GreetPapi ||
+        step == FamilyHouseStep.q10GivePapaGuineo ||
+        step == FamilyHouseStep.q12MeetSofia ||
+        step == FamilyHouseStep.q12Goodbye ||
+        step == FamilyHouseStep.q13TakeEat;
+    final isQ00MidTutorial =
+        step == FamilyHouseStep.q0SayMami && q00MicTutorialStarted;
+
+    if (wasMidPlayback ||
+        isAutoOrEligeStep ||
+        isLineDrivenStep ||
+        isQ00MidTutorial) {
+      introSpokenForStep = false;
+    }
+    if (isQ00MidTutorial) {
+      q00MicTutorialStarted = false;
+      q00Strikes = 0;
+    }
+    if (step == FamilyHouseStep.q1TapWindowAgain &&
+        abuelaAt == 'at_window' &&
+        porchShutters == 'open') {
+      abuelaAt = 'inside';
+      porchShutters = 'closed';
+    }
+    if (q06DeclineWalkPending) {
+      q06DeclineWalkPending = false;
+      if (step == FamilyHouseStep.q6JuiceOffer) {
+        q06ChoseYes = null;
+        abuelaSpot = 'guest_abuela_spot';
+        abuelaHeldItemId = 'item_juice';
+        porchTableJuice = 'hidden';
+      }
+    }
+    if (q12PlayPausePending) {
+      q12PlayPausePending = false;
+    }
+    if (q14DuskPausePending) {
+      q14DuskPausePending = false;
+      if (step == FamilyHouseStep.q14AbuelaRests) {
+        abuelaAt = 'at_window';
+        porchShutters = 'open';
+      }
+    }
+    if (q13PostEatLinesPending) {
+      q13PostEatLinesPending = false;
     }
   }
 

@@ -5,8 +5,10 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/play/family_house_beats.dart';
+import 'package:feature_town/src/play/family_house_quests_front.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_goal_ring.dart';
@@ -115,7 +117,9 @@ void main() {
 
       host.enter();
       host.tapProp('bedroom_bed');
-      expect(script.isDimmed, isTrue);
+      expect(script.isDimmed, isFalse);
+      expect(script.debugState.bedroomBed, 'tucked_in');
+      expect(script.debugState.playerSeatId, 'bedroom_bed_seat');
       expect(sleepCalls, 0);
 
       for (final line in List<RoomLine>.of(lines)) {
@@ -325,4 +329,92 @@ void main() {
       contains('${FamilyHouseBeats.bedtimeGoodnightBeatKey}_boy'),
     );
   });
+
+  test('sleepLanded rejects same-day callback and free roam yields only replay card', () {
+    final store = FakeProgressStore();
+    var townDay = 1;
+    final state = FamilyHouseState()
+      ..step = FamilyHouseStep.q15SleepBed
+      ..quest = 15
+      ..pendingSleepFromDay = 1;
+    final script = FamilyHouseScript(
+      roomId: FamilyHouseBeats.bedroomRoomId,
+      pack: pack,
+    )..restore(state.toJson());
+    final host = RoomScriptHost(
+      script: script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(13)),
+      worldFlags: const {},
+      progress: store,
+      clock: FakeClock(),
+      townDayOf: () => townDay,
+      onLines: (_) {},
+      onPersist: (_) {},
+    );
+    expect(host.sleepLanded(), isFalse);
+    expect(script.debugState.step, FamilyHouseStep.q15SleepBed);
+
+    townDay = 2;
+    expect(host.sleepLanded(), isTrue);
+    expect(script.debugState.step, FamilyHouseStep.q15Done);
+    expect(script.quests.length, 1);
+    expect(script.quests.single.id, FamilyHouseBeats.replayQuestId);
+  });
+
+  test(
+    'Lap 2 fires onQuestDone for all 16 quests even after Lap 1 completion',
+    () {
+      final store = FakeProgressStore();
+      final lap1Ids = [for (final q in FamilyHouseBeats.questDefs) q.id];
+      final state = FamilyHouseState()
+        ..step = FamilyHouseStep.q15Done
+        ..quest = 15
+        ..firstHouseVisitDone = true
+        ..lap = 1
+        ..lapRunning = false
+        ..completedQuests.addAll(lap1Ids);
+      final script = FamilyHouseScript(
+        roomId: FamilyHouseBeats.frontRoomId,
+        pack: pack,
+      )..restore(state.toJson());
+      final doneEvents = <String>[];
+      final host = RoomScriptHost(
+        script: script,
+        pack: pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(14)),
+        worldFlags: const {},
+        progress: store,
+        clock: FakeClock(),
+        townDayOf: () => 2,
+        onQuestDone: (q) => doneEvents.add(q.id),
+        onLines: (_) {},
+        onPersist: (_) {},
+      );
+      expect(host.tapQuestCard(FamilyHouseBeats.replayQuestId), isTrue);
+      expect(script.debugState.lap, 2);
+      expect(script.debugState.lapCompletedQuests, isEmpty);
+
+      final ctx = _DoneOnlyCtx(doneEvents);
+      for (var q = 0; q < FamilyHouseBeats.questDefs.length; q++) {
+        FamilyHouseQuestHelpers.completeQuest(ctx, script.debugState, q);
+        // Re-completing the same quest in the same lap must not re-fire c.done.
+        FamilyHouseQuestHelpers.completeQuest(ctx, script.debugState, q);
+      }
+      expect(doneEvents, lap1Ids);
+      expect(script.debugState.lapCompletedQuests, lap1Ids.toSet());
+    },
+  );
+}
+
+final class _DoneOnlyCtx implements RoomCtx {
+  _DoneOnlyCtx(this.doneIds);
+
+  final List<String> doneIds;
+
+  @override
+  void done(String questId) => doneIds.add(questId);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

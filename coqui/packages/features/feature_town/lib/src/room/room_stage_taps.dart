@@ -69,8 +69,13 @@ final class RoomStageTapHandler {
     final pack = host.services.townPack;
     if (engine == null) return;
     if (session.hasActiveScript) {
+      final hadSpeechPrompt = session.activeScript?.speechPrompt != null;
       session.lastDialogueSpeakerId = npcId;
       bridge.actInRoom((h) => h.tapNpc(npcId), canSetState: canSetState);
+      if (hadSpeechPrompt && session.activeScript?.speechPrompt == null) {
+        speech?.call().cancel();
+        session.micState = NocheMicState.ready;
+      }
       return;
     }
     idleNudge.reset();
@@ -95,16 +100,7 @@ final class RoomStageTapHandler {
       final activePrompt = host.effectiveActivePrompt;
       if (activePrompt != null) {
         host.services.clips.tone(523.25, dur: 0.08, wave: 'sine', vol: 0.04);
-        final targetItem = activePrompt.dueWordId != null
-            ? pack.items[activePrompt.dueWordId!]
-            : null;
-        host.sayClip(
-          activePrompt.clipId,
-          fallbackClipId: RoomPromptController.promptFallbackClipId(
-            activePrompt,
-            targetItem,
-          ),
-        );
+        _sayPromptClip(pack, activePrompt);
         session.lockedInteractionHint = null;
         _render(canSetState);
         return;
@@ -113,16 +109,7 @@ final class RoomStageTapHandler {
       final event = engine.dispatch(TapPerson(npcId));
       final enginePrompt = engine.state.activePrompt;
       if (enginePrompt != null) {
-        final targetItem = enginePrompt.dueWordId != null
-            ? pack.items[enginePrompt.dueWordId!]
-            : null;
-        host.sayClip(
-          enginePrompt.clipId,
-          fallbackClipId: RoomPromptController.promptFallbackClipId(
-            enginePrompt,
-            targetItem,
-          ),
-        );
+        _sayPromptClip(pack, enginePrompt);
         host.snapshot = engine.state;
         _prompts.guidanceBeat = null;
         session.dialogueText = enginePrompt.text;
@@ -223,6 +210,19 @@ final class RoomStageTapHandler {
     session.companionPokeText = null;
     session.lockedInteractionHint = null;
     _render(canSetState);
+  }
+
+  void _sayPromptClip(TownPack pack, TownActivePrompt prompt) {
+    final targetItem = prompt.dueWordId != null
+        ? pack.items[prompt.dueWordId!]
+        : null;
+    host.sayClip(
+      prompt.clipId,
+      fallbackClipId: RoomPromptController.promptFallbackClipId(
+        prompt,
+        targetItem,
+      ),
+    );
   }
 
   void _render(bool canSetState) =>

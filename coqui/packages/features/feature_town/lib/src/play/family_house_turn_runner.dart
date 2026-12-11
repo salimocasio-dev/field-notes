@@ -17,6 +17,7 @@ T? _firstWhereOrNull<T>(Iterable<T> items, bool Function(T) test) {
 final class _SlotNarrative {
   const _SlotNarrative({
     required this.speakerId,
+    required this.listenerId,
     this.metAtLive = false,
     this.autoStep = false,
     this.leadIn = const [],
@@ -24,6 +25,7 @@ final class _SlotNarrative {
   });
 
   final String speakerId;
+  final String listenerId;
   final bool metAtLive;
   final bool autoStep;
   final List<({String beatKey, String speakerId, List<String> heard})> leadIn;
@@ -33,9 +35,27 @@ final class _SlotNarrative {
 /// Runs V4.1 listening-first, live `plain`, and live/silent `elige` turns
 /// uniformly against [HouseTurnSlot] data and the §2.2 write matrix.
 abstract final class FamilyHouseTurnRunner {
+  static const Map<FamilyHouseStep, String> _eligePromptBeats = {
+    FamilyHouseStep.q6JuiceOffer: 'q06_4_u1',
+    FamilyHouseStep.q9HungryChoice: 'q09_3_u1',
+    FamilyHouseStep.q9AnotherGuineo: 'q09_6_u1',
+    FamilyHouseStep.q12WantPlay: 'q12_5_u1',
+  };
+
+  static List<String> _modelHeardTokens(String slotId, String optionId) =>
+      switch ((slotId, optionId)) {
+        ('S02', 'plain') => const ['phrase_thank_you'],
+        ('S05', 'yes') => const ['phrase_please'],
+        ('S05', 'no') => const ['phrase_thank_you'],
+        ('S11', 'yes') => const ['verb_want_1sg'],
+        ('S11', 'no') => const ['phrase_thank_you'],
+        _ => const [],
+      };
+
   static const Map<FamilyHouseStep, _SlotNarrative> _narratives = {
     FamilyHouseStep.q1MeetAbuela: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       followUp: [
         (
           beatKey: 'q01_3_u2',
@@ -56,6 +76,7 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q2HowAreYou: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       metAtLive: true,
       autoStep: true,
       leadIn: [
@@ -75,10 +96,12 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q5WaterSmall: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       followUp: [],
     ),
     FamilyHouseStep.q6AskWater: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       metAtLive: true,
       autoStep: true,
       leadIn: [
@@ -98,10 +121,12 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q6JuiceOffer: _SlotNarrative(
       speakerId: FamilyHouseBeats.guestAbuelaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       autoStep: true,
     ),
     FamilyHouseStep.q7Goodbye: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       leadIn: [
         (
           beatKey: 'q07_3_u1',
@@ -119,6 +144,7 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q8GreetPapi: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestPapaId,
       followUp: [
         (
           beatKey: 'q08_3_u3',
@@ -129,10 +155,12 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q9HungryChoice: _SlotNarrative(
       speakerId: FamilyHouseBeats.guestAbuelaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       autoStep: true,
     ),
     FamilyHouseStep.q10GivePapaGuineo: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestPapaId,
       followUp: [
         (
           beatKey: 'q10_2_u4',
@@ -143,6 +171,7 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q12MeetSofia: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestHermanaId,
       followUp: [
         (
           beatKey: 'q12_3_u3',
@@ -153,10 +182,12 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q12WantPlay: _SlotNarrative(
       speakerId: FamilyHouseBeats.guestHermanaId,
+      listenerId: FamilyHouseBeats.guestHermanaId,
       autoStep: true,
     ),
     FamilyHouseStep.q12Goodbye: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestHermanaId,
       leadIn: [
         (
           beatKey: 'q12_10_u1',
@@ -174,6 +205,7 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q13TakeEat: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       followUp: [
         (
           beatKey: 'q13_4_u3',
@@ -189,6 +221,7 @@ abstract final class FamilyHouseTurnRunner {
     ),
     FamilyHouseStep.q14HelloAbuela: _SlotNarrative(
       speakerId: FamilyHouseBeats.companionMamaId,
+      listenerId: FamilyHouseBeats.guestAbuelaId,
       metAtLive: true,
       autoStep: true,
       leadIn: [
@@ -213,9 +246,25 @@ abstract final class FamilyHouseTurnRunner {
     ),
   };
 
-  /// Whether [step] is an `auto` slot that launches without a learner tap.
-  static bool isAutoSlot(FamilyHouseStep step) =>
-      _narratives[step]?.autoStep == true;
+  /// Whether [step] is an `auto` plain slot (`Q02.1`, `Q06.2`, `Q14.5`).
+  static bool isAutoPlainSlot(FamilyHouseStep step) =>
+      step == FamilyHouseStep.q2HowAreYou ||
+      step == FamilyHouseStep.q6AskWater ||
+      step == FamilyHouseStep.q14HelloAbuela;
+
+  /// Records the chosen `elige` option's model key in `usedClipIds` when played.
+  static void recordEligeOptionUsed(
+    TownPack pack,
+    FamilyHouseState s,
+    FamilyHouseStep step,
+    String optionId,
+  ) {
+    final slot = FamilyHouseTurns.slotForStep(pack, step);
+    final key = slot?.modelLineKeys[optionId];
+    if (key != null && key.isNotEmpty) {
+      s.usedClipIds.add(key);
+    }
+  }
 
   /// Resolves a dialogue beat key (gendered when pack provides `_boy`/`_girl`).
   static String lineKeyForSex(RoomCtx c, String baseKey) {
@@ -264,6 +313,10 @@ abstract final class FamilyHouseTurnRunner {
     if (opt == null || modelKey == null) return false;
 
     s.usedClipIds.add(modelKey);
+    if (s.lapPlan.contains(slot.id)) {
+      s.lapServed.add(slot.id);
+      s.roundServed.add(slot.id);
+    }
     if (playLeadIn) {
       for (final line in info.leadIn) {
         for (final w in line.heard) {
@@ -279,6 +332,7 @@ abstract final class FamilyHouseTurnRunner {
       s.turnModelPlaying = false;
       s.turnAwaitingAutoReply = false;
       s.modelHeardWritten = false;
+      s.pendingMicOpenLineKey = null;
       sayLine(c, modelKey, info.speakerId);
       for (final line in info.followUp) {
         for (final w in line.heard) {
@@ -296,21 +350,27 @@ abstract final class FamilyHouseTurnRunner {
     s.turnMissCount = 0;
     s.turnRedirectUsed = false;
     s.modelHeardWritten = false;
-    s.turnModelPlaying = true;
-    s.turnAwaitingAutoReply = true;
-    s.lapServed.add(slot.id);
-    s.roundServed.add(slot.id);
+    s.pendingMicOpenLineKey = null;
 
     if (c.mouthAttempts(opt.coreItemId) == 0) {
+      s.turnModelPlaying = true;
+      s.turnAwaitingAutoReply = true;
       sayLine(c, modelKey, info.speakerId);
+      sayLine(
+        c,
+        FamilyHouseBeats.ahoraTuBeatKey,
+        FamilyHouseBeats.companionMamaId,
+        asksForAction: true,
+        recordOnComplete: false,
+      );
+    } else if (s.lastPromptLineKey != null) {
+      s.turnModelPlaying = true;
+      s.turnAwaitingAutoReply = true;
+      s.pendingMicOpenLineKey = s.lastPromptLineKey;
+    } else {
+      s.turnModelPlaying = false;
+      s.turnAwaitingAutoReply = false;
     }
-    sayLine(
-      c,
-      FamilyHouseBeats.ahoraTuBeatKey,
-      FamilyHouseBeats.companionMamaId,
-      asksForAction: true,
-      recordOnComplete: false,
-    );
     return true;
   }
 
@@ -325,22 +385,92 @@ abstract final class FamilyHouseTurnRunner {
     final slot = FamilyHouseTurns.slotForStep(pack, step);
     final speaker =
         _narratives[step]?.speakerId ?? FamilyHouseBeats.guestAbuelaId;
+    if (slot != null && s.lapPlan.contains(slot.id)) {
+      s.lapServed.add(slot.id);
+      s.roundServed.add(slot.id);
+    }
     final live = slot != null && FamilyHouseTurns.isSlotLive(c, s, slot);
 
     s.turnMissCount = 0;
     s.turnRedirectUsed = false;
     s.modelHeardWritten = false;
     s.turnAwaitingAutoReply = false;
+    s.pendingMicOpenLineKey = null;
     if (live) {
+      s.usedClipIds.add(promptBeatKey);
       s.turnActive = true;
       s.turnModelPlaying = true;
-      s.lapServed.add(slot.id);
-      s.roundServed.add(slot.id);
     } else {
       s.turnActive = false;
       s.turnModelPlaying = false;
     }
     sayLine(c, promptBeatKey, speaker, asksForAction: true);
+  }
+
+  /// Handles a 9s / 10s free-wait timeout on a live turn or `elige` prompt (§2.2).
+  ///
+  /// Returns `true` if handled within the turn; `false` if Q00's 2nd timeout
+  /// ended the tutorial and the caller should advance to Q01.1.
+  static bool handleTurnIdleTimeout(
+    RoomCtx c,
+    FamilyHouseState s,
+    TownPack pack,
+  ) {
+    if (s.step == FamilyHouseStep.q0SayMami && s.turnActive) {
+      if (s.q00Strikes == 0) {
+        s.q00Strikes = 1;
+        s.turnMissCount = 1;
+        s.turnModelPlaying = true;
+        sayLine(
+          c,
+          'q00_1_h1',
+          FamilyHouseBeats.companionMamaId,
+          asksForAction: true,
+          recordOnComplete: false,
+        );
+        return true;
+      }
+      s.turnActive = false;
+      s.turnModelPlaying = false;
+      s.q00MicTutorialStarted = false;
+      sayLine(
+        c,
+        'q00_1_h2',
+        FamilyHouseBeats.companionMamaId,
+        recordOnComplete: false,
+      );
+      c.playNeutralTone();
+      return false;
+    }
+
+    final eligePrompt = _eligePromptBeats[s.step];
+    if (eligePrompt != null && !s.q06DeclineWalkPending) {
+      final speaker = s.step == FamilyHouseStep.q12WantPlay
+          ? FamilyHouseBeats.guestHermanaId
+          : FamilyHouseBeats.guestAbuelaId;
+      if (s.turnActive) s.turnModelPlaying = true;
+      sayLine(
+        c,
+        eligePrompt,
+        speaker,
+        asksForAction: true,
+        recordOnComplete: false,
+      );
+      return true;
+    }
+
+    if (s.turnActive) {
+      s.turnModelPlaying = true;
+      sayLine(
+        c,
+        FamilyHouseBeats.ahoraTuBeatKey,
+        FamilyHouseBeats.companionMamaId,
+        asksForAction: true,
+        recordOnComplete: false,
+      );
+      return true;
+    }
+    return false;
   }
 
   /// Records SRS writes for a completed slot model beat (`P0`, `P1`, `P3a`, `P3b`).
@@ -353,7 +483,29 @@ abstract final class FamilyHouseTurnRunner {
     String lineKey, {
     required bool recordWrites,
   }) {
-    if (lineKey == FamilyHouseBeats.ahoraTuBeatKey) {
+    if (lineKey == FamilyHouseBeats.ahoraTuBeatKey ||
+        lineKey == lineKeyForSex(c, FamilyHouseBeats.ahoraTuBeatKey)) {
+      s.turnModelPlaying = false;
+      s.turnAwaitingAutoReply = false;
+      return true;
+    }
+
+    if (s.turnActive &&
+        s.turnModelPlaying &&
+        s.pendingMicOpenLineKey != null &&
+        (lineKey == s.pendingMicOpenLineKey ||
+            lineKey == lineKeyForSex(c, s.pendingMicOpenLineKey!))) {
+      s.turnModelPlaying = false;
+      s.turnAwaitingAutoReply = false;
+      s.pendingMicOpenLineKey = null;
+      return true;
+    }
+
+    final eligePrompt = _eligePromptBeats[s.step];
+    if (eligePrompt != null &&
+        s.turnActive &&
+        s.turnModelPlaying &&
+        (lineKey == eligePrompt || lineKey == lineKeyForSex(c, eligePrompt))) {
       s.turnModelPlaying = false;
       return true;
     }
@@ -371,27 +523,21 @@ abstract final class FamilyHouseTurnRunner {
     final info = _narratives[slotStep];
     if (info == null) return false;
 
-    if (slot.shape == HouseTurnShape.elige &&
-        s.turnActive &&
-        s.turnModelPlaying) {
-      s.turnModelPlaying = false;
-    }
-
     for (final entry in slot.modelLineKeys.entries) {
       if (lineKeyForSex(c, entry.value) != lineKey && entry.value != lineKey) {
         continue;
       }
-      // Match prompt beat opening for elige (turnModelPlaying until prompt finishes).
       if (!recordWrites) return false;
 
       final opt = _firstWhereOrNull(slot.options, (o) => o.id == entry.key);
       if (opt == null) return false;
+      final modelTokens = _modelHeardTokens(slot.id, entry.key);
 
       if (s.turnActive) {
-        // P1 (`mouth.n == 0` model): writes ONLY @model bonus items once.
+        // P1 (`mouth.n == 0` model): writes ONLY @model tokens once.
         if (!s.modelHeardWritten) {
-          for (final bonus in opt.bonusItemIds) {
-            c.heardInLine(bonus);
+          for (final token in modelTokens) {
+            c.heardInLine(token);
           }
           s.modelHeardWritten = true;
         }
@@ -406,8 +552,8 @@ abstract final class FamilyHouseTurnRunner {
           }
         }
         if (!s.modelHeardWritten) {
-          for (final bonus in opt.bonusItemIds) {
-            c.heardInLine(bonus);
+          for (final token in modelTokens) {
+            c.heardInLine(token);
           }
           s.modelHeardWritten = true;
         }
@@ -438,11 +584,14 @@ abstract final class FamilyHouseTurnRunner {
 
     // Q00.1 mic tutorial writes nothing (`0` to SRS).
     if (s.step == FamilyHouseStep.q0SayMami) {
-      if (FamilyHouseTurns.isUsableTranscript(
-            transcript,
-            recognized: recognized,
-          ) &&
-          c.hasLine('q00_1_u3')) {
+      if (!FamilyHouseTurns.isUsableTranscript(
+        transcript,
+        recognized: recognized,
+      )) {
+        c.sayUnrecognized(FamilyHouseBeats.companionMamaId);
+        return true;
+      }
+      if (c.hasLine('q00_1_u3')) {
         // Accept any Mami variant / name word from pack.
         final norm = pack.language.normalize(transcript).trim();
         final npcLabel = pack.npcs[FamilyHouseBeats.companionMamaId]?.name
@@ -459,37 +608,42 @@ abstract final class FamilyHouseTurnRunner {
           s.turnActive = false;
           s.turnModelPlaying = false;
           s.q00MicTutorialStarted = false;
+          s.q00Strikes = 0;
           sayLine(
             c,
             'q00_1_u3',
             FamilyHouseBeats.companionMamaId,
             recordOnComplete: false,
           );
+          c.playRightTone();
           onPlainFinished(FamilyHouseStep.q0SayMami);
           return true;
         }
       }
-      s.turnMissCount++;
-      if (s.turnMissCount >= 2) {
-        s.turnActive = false;
-        s.turnModelPlaying = false;
-        s.q00MicTutorialStarted = false;
+      if (s.q00Strikes == 0) {
+        s.q00Strikes = 1;
+        s.turnMissCount = 1;
+        s.turnModelPlaying = true;
         sayLine(
           c,
           'q00_1_h1',
           FamilyHouseBeats.companionMamaId,
+          asksForAction: true,
           recordOnComplete: false,
         );
-        sayLine(
-          c,
-          'q00_1_h2',
-          FamilyHouseBeats.companionMamaId,
-          recordOnComplete: false,
-        );
-        onPlainFinished(FamilyHouseStep.q0SayMami);
         return true;
       }
+      s.turnActive = false;
+      s.turnModelPlaying = false;
+      s.q00MicTutorialStarted = false;
+      sayLine(
+        c,
+        'q00_1_h2',
+        FamilyHouseBeats.companionMamaId,
+        recordOnComplete: false,
+      );
       c.playNeutralTone();
+      onPlainFinished(FamilyHouseStep.q0SayMami);
       return true;
     }
 
@@ -501,16 +655,7 @@ abstract final class FamilyHouseTurnRunner {
       transcript,
       recognized: recognized,
     )) {
-      if (recognized) {
-        return _recordSpeechMiss(
-          c,
-          s,
-          slot,
-          info,
-          onPlainFinished: onPlainFinished,
-        );
-      }
-      c.sayUnrecognized(info.speakerId);
+      c.sayUnrecognized(info.listenerId);
       return true;
     }
 
@@ -543,13 +688,14 @@ abstract final class FamilyHouseTurnRunner {
         s.turnActive = false;
         s.turnModelPlaying = false;
         s.turnAwaitingAutoReply = false;
+        s.pendingMicOpenLineKey = null;
         // P2a: gradeMouth(ok: true) + metContext(hear: false) only if met@live.
         c.gradeMouth(coreItemId, ok: true);
         if (info.metAtLive) {
           c.metContext(coreItemId, hear: false);
         }
+        c.playRightTone();
         if (info.followUp.isEmpty) {
-          c.playRightTone();
           onPlainFinished(s.step);
         } else {
           for (final line in info.followUp) {
@@ -568,8 +714,9 @@ abstract final class FamilyHouseTurnRunner {
         s.turnActive = false;
         s.turnModelPlaying = false;
         s.turnAwaitingAutoReply = false;
+        s.pendingMicOpenLineKey = null;
+        c.playRightTone();
         if (info.followUp.isEmpty) {
-          c.playNeutralTone();
           onPlainFinished(s.step);
         } else {
           for (final line in info.followUp) {
@@ -625,16 +772,11 @@ abstract final class FamilyHouseTurnRunner {
       s.q00MicTutorialStarted = false;
       sayLine(
         c,
-        'q00_1_h1',
-        FamilyHouseBeats.companionMamaId,
-        recordOnComplete: false,
-      );
-      sayLine(
-        c,
         'q00_1_h2',
         FamilyHouseBeats.companionMamaId,
         recordOnComplete: false,
       );
+      c.playNeutralTone();
       onPlainFinished(FamilyHouseStep.q0SayMami);
       return true;
     }
@@ -675,7 +817,18 @@ abstract final class FamilyHouseTurnRunner {
   }) {
     s.turnMissCount++;
     if (s.turnMissCount < 2) {
-      c.playNeutralTone();
+      if (slot.shape == HouseTurnShape.plain) {
+        s.turnModelPlaying = true;
+        sayLine(
+          c,
+          FamilyHouseBeats.ahoraTuBeatKey,
+          FamilyHouseBeats.companionMamaId,
+          asksForAction: true,
+          recordOnComplete: false,
+        );
+      } else {
+        c.playNeutralTone();
+      }
       return true;
     }
     s.turnActive = false;

@@ -38,20 +38,25 @@ final class RoomSpeechTurn {
   })
   onLocalA1Outcome;
 
+  void _dispatchScript(
+    bool Function(RoomScriptHost h) act, {
+    bool renderIfDirect = false,
+  }) {
+    if (onActInRoom != null) {
+      onActInRoom!(act, sparkle: false);
+    } else if (session.hasActiveScript && session.roomHost != null) {
+      act(session.roomHost!);
+      if (renderIfDirect) host.render();
+    }
+  }
+
   /// Picks one scripted quiet/fallback bubble option for the active room script.
   void pickScriptBubble(String optionId) {
-    if (!session.hasActiveScript) return;
-    final roomHost = session.roomHost;
-    if (roomHost == null) return;
+    if (!session.hasActiveScript || session.roomHost == null) return;
     cancel();
     session.micState = NocheMicState.ready;
     host.recordPlayActivity();
-    if (onActInRoom != null) {
-      onActInRoom!((h) => h.pickQuietBubble(optionId), sparkle: false);
-    } else {
-      roomHost.pickQuietBubble(optionId);
-      host.render();
-    }
+    _dispatchScript((h) => h.pickQuietBubble(optionId), renderIfDirect: true);
   }
 
   void toggleQuietMode() {
@@ -87,14 +92,10 @@ final class RoomSpeechTurn {
     if (next &&
         session.hasActiveScript &&
         session.activeScript?.speechPrompt != null) {
-      if (onActInRoom != null) {
-        onActInRoom!((h) {
-          h.notifyQuietModeEnabled();
-          return false;
-        }, sparkle: false);
-      } else {
-        session.roomHost?.notifyQuietModeEnabled();
-      }
+      _dispatchScript((h) {
+        h.notifyQuietModeEnabled();
+        return false;
+      });
     }
     if (next && hadActiveSpeech) onResumeIdle?.call();
   }
@@ -105,6 +106,18 @@ final class RoomSpeechTurn {
     final turn = session.activeSpeechTurn;
     session.activeSpeechTurn = null;
     turn?.cancel();
+  }
+
+  /// Probes speech availability proactively on room entry so `isSpeechAvailable`
+  /// is already cached false before a live slot starts when mic is unavailable.
+  Future<void> probeAvailability() async {
+    if (session.speechUnavailableThisSession) return;
+    final available = await host.services.speech.available();
+    if (!host.mounted || available) return;
+    session.speechUnavailableThisSession = true;
+    if (session.hasActiveScript && session.activeScript?.speechPrompt != null) {
+      _notifyScriptSpeechUnavailable();
+    }
   }
 
   Future<void> handleMicPressed() async {
@@ -139,14 +152,10 @@ final class RoomSpeechTurn {
 
   void _notifyScriptSpeechUnavailable() {
     session.speechUnavailableThisSession = true;
-    if (onActInRoom != null) {
-      onActInRoom!((h) {
-        h.notifySpeechUnavailable();
-        return false;
-      }, sparkle: false);
-    } else if (session.hasActiveScript) {
-      session.roomHost?.notifySpeechUnavailable();
-    }
+    _dispatchScript((h) {
+      h.notifySpeechUnavailable();
+      return false;
+    });
     if (!host.mounted) return;
     final stillHasPrompt = session.activeScript?.speechPrompt != null;
     host.update(() {
@@ -231,11 +240,7 @@ final class RoomSpeechTurn {
         );
       }
 
-      if (onActInRoom != null) {
-        onActInRoom!(act, sparkle: false);
-      } else if (session.hasActiveScript && session.roomHost != null) {
-        act(session.roomHost!);
-      }
+      _dispatchScript(act);
       if (!host.mounted) return;
       final stillHasPrompt = session.activeScript?.speechPrompt != null;
       host.update(() {

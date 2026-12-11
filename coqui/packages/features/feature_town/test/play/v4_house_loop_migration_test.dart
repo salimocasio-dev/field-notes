@@ -1,8 +1,17 @@
 import 'dart:convert';
 
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:feature_town/src/play/family_house_beats.dart';
 import 'package:feature_town/src/play/family_house_migration.dart';
+import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
+import 'package:feature_town/src/play/house_loop_save.dart';
+import 'package:feature_town/src/play/room_script_host.dart';
+import 'package:feature_town/src/room/room_replay_persistence.dart';
+import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../town_shots_support.dart';
 
 void main() {
   test(
@@ -141,5 +150,56 @@ void main() {
         expect(ext.quest, q);
       }
     }
+  });
+
+  test('V3 migration sets pendingMigrationRoomId and redirects cold start from living room', () {
+    final pack = TownShotContent.load('es').pack;
+    final migrated = FamilyHouseState()
+      ..restoreFrom({'step': 'q3_abuela_wait', 'quest': 3});
+    expect(migrated.pendingMigrationRoomId, FamilyHouseBeats.frontRoomId);
+
+    final save = HouseLoopSave(scriptState: migrated.toJson());
+    expect(
+      RoomReplayPersistence.pendingReplayRedirectRoomId({
+        HouseLoopSave.worldFlagKey: save.toJson(),
+      }, currentRoomId: FamilyHouseBeats.livingRoomId),
+      FamilyHouseBeats.frontRoomId,
+    );
+
+    final livingScript = FamilyHouseScript(
+      roomId: FamilyHouseBeats.livingRoomId,
+      pack: pack,
+    )..restore(migrated.toJson());
+    String? enteredDoor;
+    RoomScriptHost(
+      script: livingScript,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(1)),
+      worldFlags: const {},
+      progress: FakeProgressStore(),
+      clock: FakeClock(),
+      townDayOf: () => 1,
+      onEnterDoor: (d) => enteredDoor = d,
+      onLines: (_) {},
+      onPersist: (_) {},
+    ).enter();
+    expect(enteredDoor, 'door_to_front');
+
+    final frontScript = FamilyHouseScript(
+      roomId: FamilyHouseBeats.frontRoomId,
+      pack: pack,
+    )..restore(livingScript.save());
+    RoomScriptHost(
+      script: frontScript,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(1)),
+      worldFlags: const {},
+      progress: FakeProgressStore(),
+      clock: FakeClock(),
+      townDayOf: () => 1,
+      onLines: (_) {},
+      onPersist: (_) {},
+    ).enter();
+    expect(frontScript.debugState.pendingMigrationRoomId, isNull);
   });
 }

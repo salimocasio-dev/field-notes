@@ -70,21 +70,62 @@ abstract final class FamilyHouseStage {
     WordPhase Function(String itemId)? phaseLookup,
   }) {
     if (s.step == FamilyHouseStep.q15Done && !s.lapRunning) return null;
+    if (s.q06DeclineWalkPending && roomId == FamilyHouseBeats.frontRoomId) {
+      return const Duration(milliseconds: 1300); // non-motion
+    }
+    if (s.q12PlayPausePending && roomId == FamilyHouseBeats.patioRoomId) {
+      return const Duration(milliseconds: 1200); // non-motion
+    }
+    if (s.q14DuskPausePending && roomId == FamilyHouseBeats.frontRoomId) {
+      return const Duration(milliseconds: 1500); // non-motion
+    }
     if (s.turnActive && !s.turnModelPlaying) {
       return s.step == FamilyHouseStep.q0SayMami
-          ? const Duration(seconds: 10)
-          : const Duration(seconds: 9);
+          ? const Duration(seconds: 10) // non-motion
+          : const Duration(seconds: 9); // non-motion
+    }
+    if ((s.step == FamilyHouseStep.q6JuiceOffer &&
+            roomId == FamilyHouseBeats.frontRoomId) ||
+        ((s.step == FamilyHouseStep.q9HungryChoice ||
+                s.step == FamilyHouseStep.q9AnotherGuineo) &&
+            roomId == FamilyHouseBeats.kitchenRoomId) ||
+        (s.step == FamilyHouseStep.q12WantPlay &&
+            roomId == FamilyHouseBeats.patioRoomId)) {
+      if (s.turnModelPlaying) return null;
+      return const Duration(seconds: 9); // non-motion
     }
     if (s.step == FamilyHouseStep.q6DrinkWater ||
         s.step == FamilyHouseStep.q6DrinkJuice ||
         s.step == FamilyHouseStep.q9EatGuineo ||
-        s.step == FamilyHouseStep.q9EatSecondGuineo ||
-        s.step == FamilyHouseStep.q14CheckToma) {
-      return const Duration(seconds: 10);
+        s.step == FamilyHouseStep.q9EatSecondGuineo) {
+      if (!s.badgePulseShown) {
+        return const Duration(seconds: 4); // non-motion
+      }
+      if (s.step == FamilyHouseStep.q6DrinkJuice) {
+        return const Duration(seconds: 10); // non-motion
+      }
+      return null;
+    }
+    if (s.step == FamilyHouseStep.q14CheckToma) {
+      return const Duration(seconds: 10); // non-motion
+    }
+    if ((s.step == FamilyHouseStep.q1TapDoor ||
+            s.step == FamilyHouseStep.q1TapWindow ||
+            s.step == FamilyHouseStep.q1MeetAbuela ||
+            s.step == FamilyHouseStep.q1TapWindowAgain ||
+            s.step == FamilyHouseStep.q2OpenDoor ||
+            s.step == FamilyHouseStep.q8GreetPapi) &&
+        roomId == FamilyHouseBeats.frontRoomId &&
+        !s.turnActive) {
+      return const Duration(seconds: 10); // non-motion
+    }
+    if (s.step == FamilyHouseStep.q9TakeGuineo &&
+        roomId == FamilyHouseBeats.kitchenRoomId) {
+      return const Duration(seconds: 10); // non-motion
     }
     if (s.step == FamilyHouseStep.q15NeedMessySelf &&
         roomId == FamilyHouseBeats.bathroomRoomId) {
-      return const Duration(seconds: 10);
+      return const Duration(seconds: 10); // non-motion
     }
     if (isCheckStepActive(s, roomId)) {
       if (s.step == FamilyHouseStep.q13NeedHungry ||
@@ -109,21 +150,21 @@ abstract final class FamilyHouseStage {
             _ => roomId,
           };
           if (roomId != targetRoom) {
-            return const Duration(seconds: 8);
+            return const Duration(seconds: 8); // non-motion
           }
         }
       }
       if (s.step == FamilyHouseStep.q12Ball1 ||
           s.step == FamilyHouseStep.q12Ball2) {
-        return const Duration(seconds: 10);
+        return const Duration(seconds: 10); // non-motion
       }
       final checkedWord = _checkedWordByStep[s.step];
       if (checkedWord != null &&
           phaseLookup != null &&
           phaseLookup(checkedWord) == WordPhase.taught) {
-        return const Duration(seconds: 10);
+        return const Duration(seconds: 10); // non-motion
       }
-      return const Duration(seconds: 10);
+      return const Duration(seconds: 10); // non-motion
     }
     return null;
   }
@@ -137,6 +178,13 @@ abstract final class FamilyHouseStage {
       return null;
     }
     return switch (s.step) {
+      FamilyHouseStep.q0SayMami =>
+        roomId == FamilyHouseBeats.frontRoomId && !s.q00MicTutorialStarted
+            ? const RoomNeedCue(
+                icon: RoomNeedIcon.talk,
+                targetId: FamilyHouseBeats.companionMamaId,
+              )
+            : null,
       FamilyHouseStep.q1MeetAbuela =>
         roomId == FamilyHouseBeats.frontRoomId
             ? const RoomNeedCue(
@@ -151,14 +199,14 @@ abstract final class FamilyHouseStage {
                 targetId: FamilyHouseBeats.guestAbuelaId,
               )
             : null,
-      FamilyHouseStep.q5WaterBig =>
+      FamilyHouseStep.q5PickWater1 || FamilyHouseStep.q5WaterBig =>
         roomId == FamilyHouseBeats.frontRoomId
             ? const RoomNeedCue(
                 icon: RoomNeedIcon.thirstWater,
                 targetId: 'plant_big_planter',
               )
             : null,
-      FamilyHouseStep.q5TapSmall =>
+      FamilyHouseStep.q5PickWater2 || FamilyHouseStep.q5WaterSmall =>
         roomId == FamilyHouseBeats.frontRoomId
             ? const RoomNeedCue(
                 icon: RoomNeedIcon.thirstWater,
@@ -220,10 +268,7 @@ abstract final class FamilyHouseStage {
             : null,
       FamilyHouseStep.q11SitKidChair =>
         roomId == FamilyHouseBeats.livingRoomId
-            ? const RoomNeedCue(
-                icon: RoomNeedIcon.tired,
-                targetId: FamilyHouseBeats.guestPapaId,
-              )
+            ? const RoomNeedCue(icon: RoomNeedIcon.tired, targetId: 'player')
             : null,
       FamilyHouseStep.q12MeetSofia =>
         roomId == FamilyHouseBeats.patioRoomId
@@ -241,7 +286,7 @@ abstract final class FamilyHouseStage {
             : null,
       FamilyHouseStep.q13GoBath => const RoomNeedCue(
         icon: RoomNeedIcon.messy,
-        targetId: FamilyHouseBeats.companionMamaId,
+        targetId: 'player',
       ),
       FamilyHouseStep.q13NeedHungry => const RoomNeedCue(
         icon: RoomNeedIcon.hungry,
@@ -249,10 +294,7 @@ abstract final class FamilyHouseStage {
       ),
       FamilyHouseStep.q14NeedTired =>
         roomId == FamilyHouseBeats.frontRoomId
-            ? const RoomNeedCue(
-                icon: RoomNeedIcon.tired,
-                targetId: FamilyHouseBeats.companionMamaId,
-              )
+            ? const RoomNeedCue(icon: RoomNeedIcon.tired, targetId: 'player')
             : null,
       FamilyHouseStep.q14NeedThirstJuice =>
         roomId == FamilyHouseBeats.frontRoomId
@@ -288,7 +330,10 @@ abstract final class FamilyHouseStage {
         roomId == FamilyHouseBeats.frontRoomId ? 'ta_fh_front_door' : null,
       FamilyHouseStep.q1TapWindow || FamilyHouseStep.q1TapWindowAgain =>
         roomId == FamilyHouseBeats.frontRoomId ? 'ta_fh_front_window' : null,
-      FamilyHouseStep.q1MeetAbuela => null,
+      FamilyHouseStep.q1MeetAbuela =>
+        roomId == FamilyHouseBeats.frontRoomId && s.helpShown
+            ? FamilyHouseBeats.guestAbuelaId
+            : null,
       FamilyHouseStep.q2OpenDoor || FamilyHouseStep.q2CloseDoor =>
         roomId == FamilyHouseBeats.frontRoomId ? 'ta_fh_front_door' : null,
       FamilyHouseStep.q3PickWater1 ||
@@ -296,11 +341,19 @@ abstract final class FamilyHouseStage {
       FamilyHouseStep.q4PickWaterMama ||
       FamilyHouseStep.q5PickWater1 ||
       FamilyHouseStep.q5PickWater2 ||
-      FamilyHouseStep.q6NeedThirst ||
       FamilyHouseStep.q12GoFrontWater =>
         roomId == FamilyHouseBeats.frontRoomId && s.heldItemId == null
             ? 'ta_fh_front_water'
             : null,
+      FamilyHouseStep.q6NeedThirst =>
+        roomId == FamilyHouseBeats.frontRoomId && s.helpShown
+            ? FamilyHouseBeats.guestAbuelaId
+            : null,
+      FamilyHouseStep.q6DrinkWater ||
+      FamilyHouseStep.q6DrinkJuice ||
+      FamilyHouseStep.q9EatGuineo ||
+      FamilyHouseStep.q9EatSecondGuineo =>
+        s.badgePulseShown ? RoomHighlight.heldItem : null,
       FamilyHouseStep.q4PickJuice ||
       FamilyHouseStep.q4PickJuiceMama ||
       FamilyHouseStep.q10GoFrontJuice ||
@@ -311,7 +364,7 @@ abstract final class FamilyHouseStage {
       FamilyHouseStep.q5WaterBig =>
         roomId == FamilyHouseBeats.frontRoomId ? 'plant_big_planter' : null,
       FamilyHouseStep.q5TapSmall || FamilyHouseStep.q5WaterSmall =>
-        roomId == FamilyHouseBeats.frontRoomId ? 'plant_small_pot_2' : null,
+        roomId == FamilyHouseBeats.frontRoomId ? 'plant_small_pot_1' : null,
       FamilyHouseStep.q7PickGlass =>
         roomId == FamilyHouseBeats.frontRoomId
             ? 'ta_fh_front_chair_empty_glass'
@@ -325,11 +378,19 @@ abstract final class FamilyHouseStage {
         roomId == FamilyHouseBeats.frontRoomId ? 'ta_fh_front_window' : null,
       FamilyHouseStep.q8TapHouse || FamilyHouseStep.q14CheckCasa =>
         roomId == FamilyHouseBeats.frontRoomId ? 'ta_fh_front_house' : null,
+      FamilyHouseStep.q8GreetPapi =>
+        roomId == FamilyHouseBeats.frontRoomId && s.helpShown
+            ? FamilyHouseBeats.guestPapaId
+            : null,
       FamilyHouseStep.q8CheckPuerta ||
       FamilyHouseStep.q8OpenDoorPapi ||
       FamilyHouseStep.q14CheckCierra ||
       FamilyHouseStep.q15CheckAbre =>
         roomId == FamilyHouseBeats.frontRoomId ? 'ta_fh_front_door' : null,
+      FamilyHouseStep.q9TakeGuineo || FamilyHouseStep.q13TakeEat =>
+        roomId == FamilyHouseBeats.kitchenRoomId && s.kitchenGuineo == 'offered'
+            ? FamilyHouseBeats.guestAbuelaId
+            : null,
       FamilyHouseStep.q10PickGuineo =>
         roomId == FamilyHouseBeats.kitchenRoomId && s.heldItemId == null
             ? 'ta_fh_kitchen_banana'
@@ -362,6 +423,8 @@ abstract final class FamilyHouseStage {
         roomId == FamilyHouseBeats.frontRoomId
             ? 'ta_fh_front_chair_empty_glass'
             : null,
+      FamilyHouseStep.q14CheckToma =>
+        s.helpShown ? RoomHighlight.heldItem : null,
       FamilyHouseStep.q15CheckSeSienta =>
         roomId == FamilyHouseBeats.livingRoomId ? 'ta_fh_living_chair' : null,
       FamilyHouseStep.q15SleepBed =>
@@ -479,39 +542,54 @@ abstract final class FamilyHouseStage {
       final waveMama = s.step == FamilyHouseStep.q0SayMami;
       out[FamilyHouseBeats.companionMamaId] = NpcStageView(
         npcId: FamilyHouseBeats.companionMamaId,
-        spotId: s.mamaFrontSpot,
+        spotId: s.mamaSeatRoomId == roomId
+            ? 'chair_mama_spot'
+            : s.mamaFrontSpot,
+        seatId: s.mamaSeatRoomId == roomId ? s.mamaSeatId : null,
         pose: waveMama ? 'waving' : 'idle',
       );
-      if (s.abuelaAt == 'porch' || s.abuelaAt == 'window') {
+      final abuelaVisible =
+          s.abuelaAt == 'porch' ||
+          (s.abuelaAt == 'at_window' && s.porchShutters == 'open');
+      if (abuelaVisible) {
         final waveAbuela =
             s.step == FamilyHouseStep.q1MeetAbuela ||
             s.step == FamilyHouseStep.q7Goodbye;
         out[FamilyHouseBeats.guestAbuelaId] = NpcStageView(
           npcId: FamilyHouseBeats.guestAbuelaId,
-          spotId: s.abuelaAt == 'window' ? 'abuela_window_spot' : s.abuelaSpot,
+          location: s.abuelaAt,
+          spotId: s.abuelaAt == 'at_window'
+              ? 'abuela_window_spot'
+              : s.abuelaSpot,
           pose: waveAbuela ? 'waving' : 'idle',
           backTurned: s.abuelaBackTurned,
           heldItemId: s.abuelaHeldItemId,
         );
       }
-      if (s.papaAt == 'door' &&
-          (s.step == FamilyHouseStep.q8GreetPapi ||
-              s.step == FamilyHouseStep.q8OpenDoorPapi ||
-              s.step == FamilyHouseStep.q15CheckAbre)) {
-        out[FamilyHouseBeats.guestPapaId] = const NpcStageView(
+      final papaVisible = s.papaAt == 'at_window' && s.porchShutters == 'open';
+      if (papaVisible) {
+        out[FamilyHouseBeats.guestPapaId] = NpcStageView(
           npcId: FamilyHouseBeats.guestPapaId,
+          location: 'at_window',
           spotId: 'abuela_window_spot',
+          pose: s.step == FamilyHouseStep.q8GreetPapi ? 'waving' : 'idle',
         );
       }
     } else if (roomId == FamilyHouseBeats.livingRoomId) {
+      final mamaLivingSeat = s.mamaSeatRoomId == roomId ? s.mamaSeatId : null;
+      final mamaLivingSpot = switch (mamaLivingSeat) {
+        'living_papa_sofa_seat' => 'papa_sofa_spot',
+        'living_sofa_seat' => 'sofa_living_spot',
+        'living_chair_seat' => 'chair_living_spot',
+        _ =>
+          s.step == FamilyHouseStep.q15GoBedroom
+              ? 'mama_guide_bedroom'
+              : 'mama_spot',
+      };
       out[FamilyHouseBeats.companionMamaId] = NpcStageView(
         npcId: FamilyHouseBeats.companionMamaId,
-        spotId: s.mamaSeatRoomId == roomId
-            ? 'chair_living_spot'
-            : (s.step == FamilyHouseStep.q15GoBedroom
-                  ? 'mama_guide_bedroom'
-                  : 'mama_spot'),
-        seatId: s.mamaSeatRoomId == roomId ? s.mamaSeatId : null,
+        spotId: mamaLivingSpot,
+        seatId: mamaLivingSeat,
       );
       out[FamilyHouseBeats.guestPapaId] = NpcStageView(
         npcId: FamilyHouseBeats.guestPapaId,
@@ -627,14 +705,14 @@ abstract final class FamilyHouseStage {
           standSpotId: 'table_porch_spot',
         ),
         'ta_fh_front_chair': RoomTarget(
-          RoomTargetKind.prop,
-          'porch_chair_1',
-          standSpotId: 'chair_mama_spot',
+          RoomTargetKind.chair,
+          'porch_chair_kid',
+          standSpotId: 'chair_kid_spot',
         ),
         'ta_fh_front_chair_2': RoomTarget(
-          RoomTargetKind.prop,
-          'porch_chair_2',
-          standSpotId: 'chair_kid_spot',
+          RoomTargetKind.chair,
+          'porch_chair_mama',
+          standSpotId: 'chair_mama_spot',
         ),
         'porch_side_table': RoomTarget(
           RoomTargetKind.prop,
@@ -723,7 +801,7 @@ abstract final class FamilyHouseStage {
 
   /// Choice options when [s.step] is an `elige` step in [roomId].
   static bool hasChoiceDock(FamilyHouseState s, String roomId) {
-    if (s.turnModelPlaying) return false;
+    if (s.turnModelPlaying || s.q06DeclineWalkPending) return false;
     return switch (s.step) {
       FamilyHouseStep.q6JuiceOffer => roomId == FamilyHouseBeats.frontRoomId,
       FamilyHouseStep.q9HungryChoice || FamilyHouseStep.q9AnotherGuineo =>
@@ -741,6 +819,7 @@ abstract final class FamilyHouseStage {
     s.turnMissCount = 0;
     s.turnRedirectUsed = false;
     s.modelHeardWritten = false;
+    s.pendingMicOpenLineKey = null;
   }
 
   /// Resolves localized/gendered line via [FamilyHouseTurnRunner.lineKeyForSex].

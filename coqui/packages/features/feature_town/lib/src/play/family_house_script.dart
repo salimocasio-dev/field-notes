@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/play/family_house_beats.dart';
 import 'package:feature_town/src/play/family_house_quests_front.dart';
@@ -19,11 +21,13 @@ import 'package:feature_town/src/play/room_views.dart';
 ///
 /// Holds ZERO Spanish text and ZERO clip IDs (`coqui/AGENTS.md` rule 9).
 class FamilyHouseScript extends RoomScript {
-  FamilyHouseScript({required this.roomId, required this.pack});
+  FamilyHouseScript({required this.roomId, required this.pack, Rng? rng})
+    : _rng = rng ?? _DartRng();
 
   @override
   final String roomId;
   final TownPack pack;
+  final Rng _rng;
   final FamilyHouseState _s = FamilyHouseState();
 
   /// Exposed read-only view of the persistent loop state for tests & diagnostics.
@@ -45,11 +49,12 @@ class FamilyHouseScript extends RoomScript {
     String roomId,
     TownPack pack, {
     required bool isA1KidMode,
+    Rng? rng,
   }) {
     if (!isA1KidMode) return null;
     if (!HouseFloorPlanGraph.isHouseRoom(roomId)) return null;
     if (!hasHouseV4Rules(pack)) return null;
-    return FamilyHouseScript(roomId: roomId, pack: pack);
+    return FamilyHouseScript(roomId: roomId, pack: pack, rng: rng);
   }
 
   @override
@@ -149,7 +154,7 @@ class FamilyHouseScript extends RoomScript {
   bool get isEveningLight => !yieldsToFreeRoam && _s.eveningLight;
 
   @override
-  bool get isDimmed => !yieldsToFreeRoam && _s.dimmed;
+  bool get isDimmed => false;
 
   @override
   String? get playerSeatId =>
@@ -193,7 +198,9 @@ class FamilyHouseScript extends RoomScript {
       }
       return;
     }
-    if (_s.step == FamilyHouseStep.q15SleepBed && _s.dimmed) {
+    if (_s.step == FamilyHouseStep.q15SleepBed &&
+        (_s.dimmed || _s.bedroomBed == 'tucked_in')) {
+      _s.dimmed = false;
       _s.pendingSleepFromDay = c.world.townDay;
       FamilyHouseQuestHelpers.say(
         c,
@@ -203,7 +210,7 @@ class FamilyHouseScript extends RoomScript {
       return;
     }
 
-    // 2) Pending replay redirect guard across cold restarts.
+    // 2) Pending replay / migration redirect guard across cold restarts.
     final pendingReplay = _s.pendingReplayRoomId;
     if (pendingReplay != null) {
       if (roomId == pendingReplay) {
@@ -212,6 +219,21 @@ class FamilyHouseScript extends RoomScript {
         final doorId = FamilyHouseStage.nextDoorwayForRoom(
           roomId,
           pendingReplay,
+        );
+        if (doorId != null) {
+          c.enterDoor(doorId);
+          return;
+        }
+      }
+    }
+    final pendingMigration = _s.pendingMigrationRoomId;
+    if (pendingMigration != null) {
+      if (roomId == pendingMigration) {
+        _s.pendingMigrationRoomId = null;
+      } else {
+        final doorId = FamilyHouseStage.nextDoorwayForRoom(
+          roomId,
+          pendingMigration,
         );
         if (doorId != null) {
           c.enterDoor(doorId);
@@ -237,7 +259,13 @@ class FamilyHouseScript extends RoomScript {
     } else if (_s.quest >= 8 && _s.quest <= 11) {
       FamilyHouseQuestsHouse.onEnterRoom(tracked, _s, pack, roomId);
     } else if (_s.quest >= 12) {
-      FamilyHouseQuestsHouseEnd.onEnterRoom(tracked, _s, pack, roomId);
+      FamilyHouseQuestsHouseEnd.onEnterRoom(
+        tracked,
+        _s,
+        pack,
+        roomId,
+        rng: _rng,
+      );
     }
     _syncSave(tracked);
   }
@@ -258,6 +286,7 @@ class FamilyHouseScript extends RoomScript {
         pack,
         roomId,
         propId,
+        rng: _rng,
       ),
     };
     if (changed) _syncSave(tracked);
@@ -270,6 +299,20 @@ class FamilyHouseScript extends RoomScript {
   @override
   bool onTapNpc(RoomCtx c, String npcId) {
     if (yieldsToFreeRoam) return false;
+    if (_s.turnActive && !_s.turnModelPlaying) {
+      if (_s.step == FamilyHouseStep.q0SayMami &&
+          npcId == FamilyHouseBeats.companionMamaId &&
+          _s.q00MicTutorialStarted) {
+        return false;
+      }
+      final isEligeAbuelaTap =
+          npcId == FamilyHouseBeats.guestAbuelaId &&
+          (_s.step == FamilyHouseStep.q6JuiceOffer ||
+              _s.step == FamilyHouseStep.q9AnotherGuineo);
+      if (!isEligeAbuelaTap) {
+        return _abortActiveTurn(c);
+      }
+    }
     final tracked = _TrackingRoomCtx(c, _s);
     final changed = switch (_s.quest) {
       <= 7 =>
@@ -283,7 +326,14 @@ class FamilyHouseScript extends RoomScript {
         roomId,
         npcId,
       ),
-      _ => FamilyHouseQuestsHouseEnd.onTapNpc(tracked, _s, pack, roomId, npcId),
+      _ => FamilyHouseQuestsHouseEnd.onTapNpc(
+        tracked,
+        _s,
+        pack,
+        roomId,
+        npcId,
+        rng: _rng,
+      ),
     };
     if (changed) _syncSave(tracked);
     return changed;
@@ -292,6 +342,9 @@ class FamilyHouseScript extends RoomScript {
   @override
   bool onTapDoor(RoomCtx c, String doorwayId) {
     if (yieldsToFreeRoam) return false;
+    if (_s.turnActive && !_s.turnModelPlaying) {
+      return _abortActiveTurn(c);
+    }
     final tracked = _TrackingRoomCtx(c, _s);
     final changed = switch (_s.quest) {
       <= 7 =>
@@ -339,6 +392,14 @@ class FamilyHouseScript extends RoomScript {
   @override
   void onIdle(RoomCtx c) {
     if (yieldsToFreeRoam || _s.turnActive) return;
+    if (FamilyHouseTurnRunner.isAutoPlainSlot(_s.step) &&
+        !_s.turnModelPlaying) {
+      final tracked = _TrackingRoomCtx(c, _s);
+      _s.introSpokenForStep = true;
+      FamilyHouseTurnRunner.startPlainSlot(tracked, _s, pack, _s.step);
+      _syncSave(tracked);
+      return;
+    }
     final line = FamilyHouseBeats.promptLineForStep(_s, roomId);
     if (line != null && c.hasLine(FamilyHouseStage.lineKey(c, line.lineKey))) {
       FamilyHouseQuestHelpers.say(c, line.lineKey, line.speakerId);
@@ -350,12 +411,21 @@ class FamilyHouseScript extends RoomScript {
     if (yieldsToFreeRoam) return;
     final tracked = _TrackingRoomCtx(c, _s);
     if (_s.turnActive && !_s.turnModelPlaying) {
-      FamilyHouseTurnRunner.abortLiveTurn(
+      final keptAlive = FamilyHouseTurnRunner.handleTurnIdleTimeout(
         tracked,
         _s,
         pack,
-        onPlainFinished: (st) => _onPlainFinished(tracked, st),
       );
+      if (!keptAlive && _s.step == FamilyHouseStep.q0SayMami) {
+        _onPlainFinished(tracked, FamilyHouseStep.q0SayMami);
+      }
+      _syncSave(tracked);
+      return;
+    }
+    if (!_s.turnActive &&
+        !_s.turnModelPlaying &&
+        FamilyHouseStage.hasChoiceDock(_s, roomId)) {
+      FamilyHouseTurnRunner.handleTurnIdleTimeout(tracked, _s, pack);
       _syncSave(tracked);
       return;
     }
@@ -511,35 +581,42 @@ class FamilyHouseScript extends RoomScript {
     RoomCtx c,
     String optionId, {
     required bool spokenModelSuppressed,
-  }) => switch (_s.step) {
-    FamilyHouseStep.q6JuiceOffer => FamilyHouseQuestsFront.applyQ06Choice(
-      c,
-      _s,
-      optionId,
-      spokenModelSuppressed: spokenModelSuppressed,
-    ),
-    FamilyHouseStep.q9HungryChoice ||
-    FamilyHouseStep.q9AnotherGuineo => FamilyHouseQuestsHouse.applyQ09Choice(
-      c,
-      _s,
-      optionId,
-      spokenModelSuppressed: spokenModelSuppressed,
-    ),
-    FamilyHouseStep.q12WantPlay => FamilyHouseQuestsHouseEnd.applyQ12Choice(
-      c,
-      _s,
-      optionId,
-      spokenModelSuppressed: spokenModelSuppressed,
-    ),
-    _ => false,
-  };
+  }) {
+    final step = _s.step;
+    final applied = switch (step) {
+      FamilyHouseStep.q6JuiceOffer => FamilyHouseQuestsFront.applyQ06Choice(
+        c,
+        _s,
+        optionId,
+        spokenModelSuppressed: spokenModelSuppressed,
+      ),
+      FamilyHouseStep.q9HungryChoice ||
+      FamilyHouseStep.q9AnotherGuineo => FamilyHouseQuestsHouse.applyQ09Choice(
+        c,
+        _s,
+        optionId,
+        spokenModelSuppressed: spokenModelSuppressed,
+      ),
+      FamilyHouseStep.q12WantPlay => FamilyHouseQuestsHouseEnd.applyQ12Choice(
+        c,
+        _s,
+        optionId,
+        spokenModelSuppressed: spokenModelSuppressed,
+        rng: _rng,
+      ),
+      _ => false,
+    };
+    if (applied && !spokenModelSuppressed) {
+      FamilyHouseTurnRunner.recordEligeOptionUsed(pack, _s, step, optionId);
+    }
+    return applied;
+  }
 
   void _onPlainFinished(RoomCtx c, FamilyHouseStep step) {
     if (step == FamilyHouseStep.q0SayMami) {
       FamilyHouseQuestsFront.finishQ00ToQ01(c, _s);
     } else if (step == FamilyHouseStep.q5WaterSmall) {
-      FamilyHouseQuestHelpers.completeQuest(c, _s, 5);
-      FamilyHouseQuestHelpers.advanceStep(_s, FamilyHouseStep.q6NeedThirst);
+      FamilyHouseQuestsFront.enterQ06NeedThirst(c, _s);
     }
   }
 
@@ -562,6 +639,13 @@ class FamilyHouseScript extends RoomScript {
     if (key.endsWith('_girl')) return key.substring(0, key.length - 5);
     return key;
   }
+}
+
+final class _DartRng implements Rng {
+  final math.Random _random = math.Random();
+
+  @override
+  double next() => _random.nextDouble();
 }
 
 final class _TrackingRoomCtx implements RoomCtx {

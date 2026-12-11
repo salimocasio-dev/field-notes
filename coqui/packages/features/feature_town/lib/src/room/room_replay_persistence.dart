@@ -67,13 +67,20 @@ final class RoomReplayPersistence {
       Map<String, Object?>.from(rawHouse),
     );
     final pendingRoomId = houseSave.scriptState['pendingReplayRoomId'];
-    if (houseSave.scriptState['lapRunning'] != true ||
-        pendingRoomId is! String ||
-        pendingRoomId.isEmpty ||
-        pendingRoomId == currentRoomId) {
-      return null;
+    if (houseSave.scriptState['lapRunning'] == true &&
+        pendingRoomId is String &&
+        pendingRoomId.isNotEmpty &&
+        pendingRoomId != currentRoomId) {
+      return pendingRoomId;
     }
-    return pendingRoomId;
+    final pendingMigrationRoom =
+        houseSave.scriptState['pendingMigrationRoomId'];
+    if (pendingMigrationRoom is String &&
+        pendingMigrationRoom.isNotEmpty &&
+        pendingMigrationRoom != currentRoomId) {
+      return pendingMigrationRoom;
+    }
+    return null;
   }
 
   static bool redirectPendingReplayIfNeeded(
