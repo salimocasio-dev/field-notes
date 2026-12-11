@@ -329,7 +329,15 @@ final class SpeechChannel: NSObject {
     } catch {
       // This session is the current one, so it may tear down what it set up.
       finishSession(sessionId, cancelTask: true)
-      result(FlutterError(code: "error_listen_failed", message: error.localizedDescription, details: nil))
+      // An input node with no channels or a zero sample rate is a brief microphone loss, not a missing
+      // on-device recogniser: Dart reads error_audio_error as audio-capture and keeps on-device recognition.
+      let code: String
+      if case SpeechChannelError.noInput = error {
+        code = "error_audio_error"
+      } else {
+        code = "error_listen_failed"
+      }
+      result(FlutterError(code: code, message: error.localizedDescription, details: nil))
     }
   }
 
