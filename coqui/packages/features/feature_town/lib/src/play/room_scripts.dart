@@ -10,7 +10,13 @@ abstract final class RoomScripts {
     String roomId,
     TownPack pack, {
     required bool isA1KidMode,
+    Rng? rng,
   }) =>
-      FamilyHouseScript.forRoom(roomId, pack, isA1KidMode: isA1KidMode) ??
+      FamilyHouseScript.forRoom(
+        roomId,
+        pack,
+        isA1KidMode: isA1KidMode,
+        rng: rng,
+      ) ??
       PorchRoomScript.forRoom(roomId, pack, isA1KidMode: isA1KidMode);
 }

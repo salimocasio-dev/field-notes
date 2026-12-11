@@ -346,6 +346,9 @@ final class _SleepTriggerScript extends _InfraProbeScript {
   final int? pendingDay;
 
   @override
+  bool get mayTriggerSleep => true;
+
+  @override
   bool onPickChoice(RoomCtx c, String optionId) {
     c.heardInLine('item_bed');
     if (pendingDay != null) {

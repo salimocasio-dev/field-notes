@@ -400,7 +400,11 @@ final class RoomVisitSync {
       layout.id,
       pack,
       isA1KidMode: host.isA1KidMode,
+      rng: host.services.rng,
     );
+    if (nextScript != null && !session.speechUnavailableThisSession) {
+      unawaited(speech.probeAvailability());
+    }
     var enteredRoomPlay = false;
     if (nextScript == null) {
       session.roomHost?.dispose();

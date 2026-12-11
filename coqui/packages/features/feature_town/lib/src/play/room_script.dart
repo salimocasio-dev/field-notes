@@ -50,7 +50,12 @@ final class RoomWorld {
 abstract interface class RoomCtx {
   /// Queues the dialogue line named [lineKey]. [asksForAction] marks a line
   /// that asks the learner to do something, so the caption stays open.
-  void say(String lineKey, {String? speakerId, bool asksForAction = false});
+  void say(
+    String lineKey, {
+    String? speakerId,
+    bool asksForAction = false,
+    bool recordOnComplete = true,
+  });
 
   /// Whether the pack has a quest line for [lineKey] in this room.
   bool hasLine(String lineKey);
@@ -67,6 +72,40 @@ abstract interface class RoomCtx {
 
   /// What the engine knows about this word right now.
   WordPhase wordPhase(String itemId);
+
+  /// Whether [itemId] is open for speaking in the learner's progress store.
+  bool openForSpeaking(String itemId);
+
+  /// Total `Skill.mouth` attempts recorded for [itemId].
+  int mouthAttempts(String itemId);
+
+  /// Total `Skill.mouth` correct answers recorded for [itemId].
+  int mouthCorrect(String itemId);
+
+  /// Whether "Speak in stories" (`habla` setting) is enabled.
+  bool get speaksInStories;
+
+  /// Whether Quiet mode is currently enabled.
+  bool get isQuietMode;
+
+  /// Whether speech recognition is available for the current room session.
+  bool get isSpeechAvailable;
+
+  /// Grades `Skill.mouth` directly for [itemId] without writing `Skill.ear`.
+  void gradeMouth(String itemId, {required bool ok});
+
+  /// Queues the A1 unrecognized-speech apology line for [speakerId] with
+  /// `recordOnComplete: false`.
+  void sayUnrecognized(String speakerId);
+
+  /// Plays a gentle neutral tone (e.g. on a 2-miss exit).
+  void playNeutralTone();
+
+  /// Plays a gentle right/chime tone (e.g. on a valid spoken reply or pass).
+  void playRightTone();
+
+  /// Clears previously reported quest IDs so a replay lap reports all quests.
+  void resetReportedQuests();
 
   /// The kid just did the helped step for this word.
   void taught(String itemId);
@@ -200,6 +239,21 @@ abstract class RoomScript {
 
   /// Called when speech recognition is unavailable or errors on a speech prompt.
   void onSpeechUnavailable(RoomCtx c) {}
+
+  /// Whether this script may call [RoomCtx.sleepAtHome] during a handler run.
+  bool get mayTriggerSleep => false;
+
+  /// Called when the audio channel starts speaking [lineKey].
+  void onBeatStart(RoomCtx c, String lineKey) {}
+
+  /// Called when the audio channel finishes speaking [lineKey].
+  void onBeatComplete(RoomCtx c, String lineKey, {bool recordWrites = true}) {}
+
+  /// Called when the learner walks away during an active speech turn.
+  bool onWalkAway(RoomCtx c) => false;
+
+  /// Called when Quiet mode is switched on while a speech prompt is active.
+  void onQuietModeEnabled(RoomCtx c) {}
 
   /// Whether this script currently yields control to free-roam town play.
   bool get yieldsToFreeRoam => false;

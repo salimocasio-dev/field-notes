@@ -1138,26 +1138,27 @@ class TownRoomVisualBundle {
     );
 
     // Wordless top-need icon floating above player when any need is active.
-    final topNeed = TownVisualFlags.topNeedFor(
-      snapshot.areaNeeds,
-      suppressBillsNeed: suppressBillsNeed,
-    );
-    if (topNeed != null && roomScript?.activeNeedCue == null) {
-      final iconSprite = needSprites[topNeed];
-      if (iconSprite != null) {
-        // just above the head: 54 px for an adult, the figure's height plus 3 for a child
-        final lift = TownRoomFx.isKidBody(snapshot.appearance.bodyId)
-            ? playerRoomSprite.h + 3
-            : 54;
-        feedback.add(
-          TownSpriteActor(
-            id: 'player_top_need',
-            sprite: iconSprite,
-            x: clampedPlayer.x,
-            y: clampedPlayer.y - lift + slumpOffsetY,
-          ),
-        );
-      }
+    final showMicBubble =
+        roomScript?.speechPrompt?.showEmptyKidMicBubble == true;
+    final topNeed = (roomScript?.activeNeedCue == null && !showMicBubble)
+        ? TownVisualFlags.topNeedFor(
+            snapshot.areaNeeds,
+            suppressBillsNeed: suppressBillsNeed,
+          )
+        : null;
+    final iconSprite = topNeed != null ? needSprites[topNeed] : null;
+    if (iconSprite != null) {
+      final lift = TownRoomFx.isKidBody(snapshot.appearance.bodyId)
+          ? playerRoomSprite.h + 3
+          : 54;
+      feedback.add(
+        TownSpriteActor(
+          id: 'player_top_need',
+          sprite: iconSprite,
+          x: clampedPlayer.x,
+          y: clampedPlayer.y - lift + slumpOffsetY,
+        ),
+      );
     }
 
     // 2. NPCs strictly present in this room (filtered by room, time, level, lifeStage, flags).
@@ -1669,6 +1670,7 @@ class TownRoomVisualBundle {
         tapBounceTicks: tapBounceTicks,
         tappedTargetHighlightId: tappedTargetHighlightId,
         activeNeedCue: roomScript?.activeNeedCue,
+        showEmptyKidMicBubble: showMicBubble,
         softOutlineTargetIds: softOutlineTargetIds,
       );
       return npcHitRects;
@@ -2081,8 +2083,8 @@ class TownRoomVisualBundle {
       );
     }
     final cue = roomScript?.activeNeedCue;
-    if (cue != null) {
-      final r = cue.targetId == 'player'
+    if (cue != null || showMicBubble) {
+      final r = (cue == null || cue.targetId == 'player')
           ? (
               x: clampedPlayer.x - playerRoomSprite.w * 0.5,
               y: clampedPlayer.y - playerRoomSprite.h + slumpOffsetY,
@@ -2093,12 +2095,11 @@ class TownRoomVisualBundle {
                 _rectForItemOrTouchArea(cue.targetId) ??
                 _rectForTouchAreaId(cue.targetId));
       post.add(
-        () => TownNeedIcons.paintActiveNeedCue(
+        () => TownNeedIcons.paintRoomCueOrMic(
           engine,
           cue: cue,
           targetRect: r,
           animTick: animTick,
-          scale: 1,
         ),
       );
     }

@@ -147,12 +147,11 @@ class TownRoomScreenState extends State<TownRoomScreen>
       },
       itemIcons: _parts.loader.bundle?.itemSprites,
       itemLabel: (id) => pack.items[id]?.lemma ?? id,
-      onTapPicture: _parts.session.hasActiveScript
-          ? (id) {
-              _playTime.recordActivity();
-              _parts.bridge.actInRoom((h) => h.pointAt(id), sparkle: true);
-            }
-          : null,
+      onTapPicture: (id) {
+        if (!_parts.session.hasActiveScript) return;
+        _playTime.recordActivity();
+        _parts.bridge.actInRoom((h) => h.pointAt(id), sparkle: true);
+      },
       onTapCard: (id) {
         _playTime.recordActivity();
         unawaited(_parts.bridge.handleTapQuestCard(id));

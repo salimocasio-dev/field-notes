@@ -13,6 +13,7 @@ final class RoomBeat {
     this.fallbackClipId,
     this.fallbackText,
     this.onStart,
+    this.onComplete,
     this.guard,
   });
 
@@ -29,6 +30,9 @@ final class RoomBeat {
 
   /// Runs exactly when this beat becomes current (the UI swap).
   final VoidCallback? onStart;
+
+  /// Runs right after this beat finishes playing (before any inter-beat gap).
+  final VoidCallback? onComplete;
 
   /// Checked right before the beat starts. False drops this beat and the rest
   /// of the sequence, without [RoomAudioChannel.onSequenceEnd].
@@ -138,6 +142,8 @@ final class RoomAudioChannel extends ChangeNotifier {
           // Never blacklist from play: false only means it was stopped.
           await clips.play(clipId);
         }
+        if (_stale(gen)) return;
+        beat.onComplete?.call();
         if (_stale(gen)) return;
         if (i < beats.length - 1) {
           await _wait();

@@ -33,13 +33,40 @@ class _Ctx implements RoomCtx {
   @override
   bool hasLine(String lineKey) => have.contains(lineKey);
   @override
-  void say(String lineKey, {String? speakerId, bool asksForAction = false}) {
+  void say(
+    String lineKey, {
+    String? speakerId,
+    bool asksForAction = false,
+    bool recordOnComplete = true,
+  }) {
     said.add('$speakerId:$lineKey');
     if (asksForAction) asked.add('$speakerId:$lineKey');
   }
 
   @override
   WordPhase wordPhase(String itemId) => WordPhase.fresh;
+  @override
+  bool openForSpeaking(String itemId) => false;
+  @override
+  int mouthAttempts(String itemId) => 0;
+  @override
+  int mouthCorrect(String itemId) => 0;
+  @override
+  bool get speaksInStories => true;
+  @override
+  bool get isQuietMode => false;
+  @override
+  bool get isSpeechAvailable => true;
+  @override
+  void gradeMouth(String itemId, {required bool ok}) {}
+  @override
+  void sayUnrecognized(String speakerId) {}
+  @override
+  void playNeutralTone() {}
+  @override
+  void playRightTone() {}
+  @override
+  void resetReportedQuests() {}
   @override
   void taught(String itemId) {}
   @override

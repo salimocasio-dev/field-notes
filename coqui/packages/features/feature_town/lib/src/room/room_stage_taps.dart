@@ -1,6 +1,7 @@
 import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
@@ -12,6 +13,7 @@ import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_speech_turn.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_teacher_guidance.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
@@ -33,6 +35,7 @@ final class RoomStageTapHandler {
     required this.mamaBeats,
     required this.npc,
     required this.actors,
+    this.speech,
   });
 
   final RoomScreenHost host;
@@ -44,6 +47,7 @@ final class RoomStageTapHandler {
   final RoomMamaBeats mamaBeats;
   final RoomNpcRoutine npc;
   final RoomActorsController actors;
+  final RoomSpeechTurn Function()? speech;
 
   RoomPromptController get _prompts => host.prompts;
   TownSnapshot? get _snapshot => host.snapshot;
@@ -65,8 +69,13 @@ final class RoomStageTapHandler {
     final pack = host.services.townPack;
     if (engine == null) return;
     if (session.hasActiveScript) {
+      final hadSpeechPrompt = session.activeScript?.speechPrompt != null;
       session.lastDialogueSpeakerId = npcId;
       bridge.actInRoom((h) => h.tapNpc(npcId), canSetState: canSetState);
+      if (hadSpeechPrompt && session.activeScript?.speechPrompt == null) {
+        speech?.call().cancel();
+        session.micState = NocheMicState.ready;
+      }
       return;
     }
     idleNudge.reset();
@@ -91,16 +100,7 @@ final class RoomStageTapHandler {
       final activePrompt = host.effectiveActivePrompt;
       if (activePrompt != null) {
         host.services.clips.tone(523.25, dur: 0.08, wave: 'sine', vol: 0.04);
-        final targetItem = activePrompt.dueWordId != null
-            ? pack.items[activePrompt.dueWordId!]
-            : null;
-        host.sayClip(
-          activePrompt.clipId,
-          fallbackClipId: RoomPromptController.promptFallbackClipId(
-            activePrompt,
-            targetItem,
-          ),
-        );
+        _sayPromptClip(pack, activePrompt);
         session.lockedInteractionHint = null;
         _render(canSetState);
         return;
@@ -109,16 +109,7 @@ final class RoomStageTapHandler {
       final event = engine.dispatch(TapPerson(npcId));
       final enginePrompt = engine.state.activePrompt;
       if (enginePrompt != null) {
-        final targetItem = enginePrompt.dueWordId != null
-            ? pack.items[enginePrompt.dueWordId!]
-            : null;
-        host.sayClip(
-          enginePrompt.clipId,
-          fallbackClipId: RoomPromptController.promptFallbackClipId(
-            enginePrompt,
-            targetItem,
-          ),
-        );
+        _sayPromptClip(pack, enginePrompt);
         host.snapshot = engine.state;
         _prompts.guidanceBeat = null;
         session.dialogueText = enginePrompt.text;
@@ -202,16 +193,13 @@ final class RoomStageTapHandler {
       }
     }
 
-    final activePrompt = engine.state.activePrompt;
-    final targetItem = (activePrompt?.dueWordId != null && pack != null)
-        ? pack.items[activePrompt!.dueWordId!]
-        : null;
+    final active = engine.state.activePrompt;
+    final item = active?.dueWordId == null
+        ? null
+        : pack?.items[active!.dueWordId!];
     host.sayClip(
-      clipId ?? activePrompt?.clipId,
-      fallbackClipId: RoomPromptController.promptFallbackClipId(
-        activePrompt,
-        targetItem,
-      ),
+      clipId ?? active?.clipId,
+      fallbackClipId: RoomPromptController.promptFallbackClipId(active, item),
     );
 
     host.snapshot = engine.state;
@@ -222,6 +210,19 @@ final class RoomStageTapHandler {
     session.companionPokeText = null;
     session.lockedInteractionHint = null;
     _render(canSetState);
+  }
+
+  void _sayPromptClip(TownPack pack, TownActivePrompt prompt) {
+    final targetItem = prompt.dueWordId != null
+        ? pack.items[prompt.dueWordId!]
+        : null;
+    host.sayClip(
+      prompt.clipId,
+      fallbackClipId: RoomPromptController.promptFallbackClipId(
+        prompt,
+        targetItem,
+      ),
+    );
   }
 
   void _render(bool canSetState) =>
@@ -257,8 +258,7 @@ final class RoomStageTapHandler {
       final cdx = dest.x - npcPos.x;
       final cdy = dest.y - npcPos.y;
       if (cdx * cdx + cdy * cdy <= 36.0 * 36.0) {
-        final pack = host.services.townPack;
-        _markItemMetForRecheck(pack?.items['verb_come_imp']);
+        _markItemMetForRecheck(host.services.townPack?.items['verb_come_imp']);
         _prompts.beckoningActive = false;
         _prompts.comeCueIntroduced = false;
       }
@@ -340,27 +340,23 @@ final class RoomStageTapHandler {
 
   (RoomTap, TownRoomVisualBundle)? _classifyReadyTap(int dx, int dy) {
     if (session.replayStarting) return null;
-    if (_snapshot case final s?) {
-      if (host.services.townPack case final p?) {
-        if (_bundle case final b?) {
-          return (_classifyPixel(dx, dy, s, p, b), b);
-        }
-      }
-    }
-    return null;
+    final s = _snapshot;
+    final p = host.services.townPack;
+    final b = _bundle;
+    if (s == null || p == null || b == null) return null;
+    return (_classifyPixel(dx, dy, s, p, b), b);
   }
 
-  void _applyTouchDown(RoomTap tap, int dx, int dy, TownRoomVisualBundle b) =>
+  void _applyTouchDown(RoomTap t, int dx, int dy, TownRoomVisualBundle b) =>
       RoomTouchFeedback.applyTouchDownFeedback(
         host: host,
         session: session,
-        tap: tap,
+        tap: t,
         dx: dx,
         dy: dy,
         bundle: b,
       );
 
-  /// Immediate (<100ms) visual + audio + haptic feedback on finger-down.
   void handlePointerDownPixel(int dx, int dy) {
     if (_classifyReadyTap(dx, dy) case (final tap, final bundle)?) {
       _applyTouchDown(tap, dx, dy, bundle);
@@ -387,6 +383,11 @@ final class RoomStageTapHandler {
   }
 
   void handleFloorTap({required bool is3d, required VoidCallback walk}) {
+    if (session.hasActiveScript && session.activeScript?.speechPrompt != null) {
+      speech?.call().cancel();
+      session.micState = NocheMicState.ready;
+      bridge.actInRoom((h) => h.walkAway(), sparkle: false);
+    }
     host.update(() {
       wordMeaning.clearSelectedWordMeaning();
       session.lastTappedClosetProp = false;

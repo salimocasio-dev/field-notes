@@ -73,7 +73,8 @@ final class NpcStageView {
   /// 3D seat id while the NPC sits.
   final String? seatId;
 
-  /// `idle`, `pointing`, `kneeling_point`, `laughing`, or `scolding_warm`.
+  /// `idle`, `pointing`, `kneeling_point`, `laughing`, `waving`, or
+  /// `scolding_warm`.
   final String pose;
 
   /// Prop, doorway, or actor id this NPC points toward when [pose] is
@@ -142,6 +143,7 @@ final class RoomSpeechPromptView {
     this.pulseMicLarger = false,
     this.isMicRevealTutorial = false,
     this.highlightSyllables = false,
+    this.showEmptyKidMicBubble = false,
   });
 
   final String id;
@@ -152,6 +154,7 @@ final class RoomSpeechPromptView {
   final bool pulseMicLarger;
   final bool isMicRevealTutorial;
   final bool highlightSyllables;
+  final bool showEmptyKidMicBubble;
 }
 
 /// One line for the audio channel.
@@ -163,6 +166,7 @@ final class RoomLine {
     this.clipId,
     this.highlightWordIds = const [],
     this.asksForAction = false,
+    this.recordOnComplete = true,
   });
 
   final String? speakerId;
@@ -177,4 +181,8 @@ final class RoomLine {
 
   /// The line asks the learner to do something.
   final bool asksForAction;
+
+  /// Whether completing this line may fire SRS writes (false on audio-only
+  /// hint/walk-away replays).
+  final bool recordOnComplete;
 }

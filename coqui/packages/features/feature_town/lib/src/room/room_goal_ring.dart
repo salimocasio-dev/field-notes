@@ -70,13 +70,14 @@ abstract final class RoomGoalRing {
   }) {
     final shown = justDone ?? card;
     if (shown == null) return null;
-    final sentence =
-        TownQuestCardItem.resolveCardTitle(
-          shown.labelKey,
-          pack,
-          learnerSex: learnerSex,
-        ) ??
-        '';
+    final sentence = shown.iconOnly
+        ? ''
+        : (TownQuestCardItem.resolveCardTitle(
+                shown.labelKey,
+                pack,
+                learnerSex: learnerSex,
+              ) ??
+              '');
     final total = math.max(1, shown.stepsTotal);
     final done = justDone != null
         ? total
@@ -104,7 +105,11 @@ abstract final class RoomGoalRing {
                 ),
               )
             : NocheIcon(
-                NocheIcons.clipboard,
+                switch (first) {
+                  'need_hungry' => TownIcons.hungry,
+                  'replay' => NocheIcons.replay,
+                  _ => NocheIcons.clipboard,
+                },
                 size: 20,
                 color: NocheColors.next,
               ),

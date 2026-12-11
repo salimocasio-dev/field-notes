@@ -62,9 +62,14 @@ final class TownQuestCardItem {
           resolveCardTitle(card.labelKey, pack, learnerSex: learnerSex) != null)
         TownQuestCardItem(
           id: card.id,
-          sentence:
-              resolveCardTitle(card.labelKey, pack, learnerSex: learnerSex) ??
-              '',
+          sentence: card.iconOnly
+              ? ''
+              : (resolveCardTitle(
+                      card.labelKey,
+                      pack,
+                      learnerSex: learnerSex,
+                    ) ??
+                    ''),
           iconItemIds: card.iconItemIds,
           isDone: card.isDone,
           isCheeky: card.isCheeky,
@@ -586,7 +591,15 @@ class _QuestPropThumbnail extends StatelessWidget {
                 height: sprite!.h,
               ),
             )
-          : NocheIcon(TownIcons.gear, size: 14, color: NocheColors.label),
+          : NocheIcon(
+              switch (itemId) {
+                'replay' => NocheIcons.replay,
+                'need_hungry' => TownIcons.hungry,
+                _ => TownIcons.gear,
+              },
+              size: 14,
+              color: NocheColors.label,
+            ),
     );
     if (onTap == null) return picture;
     // The 24 px picture sits in a 48 px hit area.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -27,6 +28,7 @@ final class RoomHomeActions {
     required this.idleNudge,
     required this.propTaps,
     required this.onDispatchTapNpc,
+    this.onScriptWalkAway,
   });
 
   final RoomScreenHost host;
@@ -40,6 +42,7 @@ final class RoomHomeActions {
   /// Taps a person for an arrival. The screen sends this to the stage taps.
   final void Function(String npcId, {required bool canSetState})
   onDispatchTapNpc;
+  final VoidCallback? onScriptWalkAway;
 
   Timer? _sleepTransitionTimer;
 
@@ -71,6 +74,7 @@ final class RoomHomeActions {
   }
 
   void handleRepeat() {
+    if (session.hasActiveScript && host.audio.isBusy) return;
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null) return;
@@ -127,6 +131,8 @@ final class RoomHomeActions {
     voice.cancelRoomAudio();
     host.cancelCaptionFade();
     speech.cancel();
+    final hadScriptSpeech =
+        session.hasActiveScript && session.activeScript?.speechPrompt != null;
     final engine = host.services.townEngine;
     engine?.dispatch(const WalkAway());
     host.update(() {
@@ -152,6 +158,9 @@ final class RoomHomeActions {
       session.micState = NocheMicState.ready;
       host.render();
     });
+    if (hadScriptSpeech) {
+      onScriptWalkAway?.call();
+    }
     idleNudge.reset();
   }
 

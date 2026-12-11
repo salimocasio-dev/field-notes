@@ -284,6 +284,7 @@ abstract final class Town3dStagePainter {
     int tapBounceTicks = 0,
     String? tappedTargetHighlightId,
     RoomNeedCue? activeNeedCue,
+    bool showEmptyKidMicBubble = false,
     Set<String> softOutlineTargetIds = const {},
   }) {
     final e = bake.engine;
@@ -418,6 +419,13 @@ abstract final class Town3dStagePainter {
         e,
         cue: activeNeedCue,
         targetRect: rect3d(activeNeedCue.targetId),
+        animTick: animTick,
+        scale: 3,
+      );
+    } else if (showEmptyKidMicBubble) {
+      TownNeedIcons.paintKidMicBubble(
+        e,
+        targetRect: rect3d('player'),
         animTick: animTick,
         scale: 3,
       );

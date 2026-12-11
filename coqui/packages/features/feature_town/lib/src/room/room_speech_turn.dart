@@ -26,16 +26,11 @@ final class RoomSpeechTurn {
   final RoomScreenHost host;
   final RoomSession session;
 
-  /// Runs a turn on the active [RoomScriptHost] and redraws the stage.
   final void Function(bool Function(RoomScriptHost host) act, {bool sparkle})?
   onActInRoom;
-
-  /// Suspends, resumes idle timers, or dismisses an open word gloss.
   final VoidCallback? onSuspendIdle;
   final VoidCallback? onResumeIdle;
   final VoidCallback? onClearWordMeaning;
-
-  /// The teacher's answer to a spoken reply to a local A1 prompt.
   final void Function({
     required TownPack pack,
     required String targetId,
@@ -43,20 +38,25 @@ final class RoomSpeechTurn {
   })
   onLocalA1Outcome;
 
+  void _dispatchScript(
+    bool Function(RoomScriptHost h) act, {
+    bool renderIfDirect = false,
+  }) {
+    if (onActInRoom != null) {
+      onActInRoom!(act, sparkle: false);
+    } else if (session.hasActiveScript && session.roomHost != null) {
+      act(session.roomHost!);
+      if (renderIfDirect) host.render();
+    }
+  }
+
   /// Picks one scripted quiet/fallback bubble option for the active room script.
   void pickScriptBubble(String optionId) {
-    if (!session.hasActiveScript) return;
-    final roomHost = session.roomHost;
-    if (roomHost == null) return;
+    if (!session.hasActiveScript || session.roomHost == null) return;
     cancel();
     session.micState = NocheMicState.ready;
     host.recordPlayActivity();
-    if (onActInRoom != null) {
-      onActInRoom!((h) => h.pickQuietBubble(optionId), sparkle: false);
-    } else {
-      roomHost.pickQuietBubble(optionId);
-      host.render();
-    }
+    _dispatchScript((h) => h.pickQuietBubble(optionId), renderIfDirect: true);
   }
 
   void toggleQuietMode() {
@@ -89,6 +89,14 @@ final class RoomSpeechTurn {
         }
       }
     });
+    if (next &&
+        session.hasActiveScript &&
+        session.activeScript?.speechPrompt != null) {
+      _dispatchScript((h) {
+        h.notifyQuietModeEnabled();
+        return false;
+      });
+    }
     if (next && hadActiveSpeech) onResumeIdle?.call();
   }
 
@@ -98,6 +106,17 @@ final class RoomSpeechTurn {
     final turn = session.activeSpeechTurn;
     session.activeSpeechTurn = null;
     turn?.cancel();
+  }
+
+  /// Probes speech availability proactively on room entry so `isSpeechAvailable`
+  /// reflects live availability before a live slot starts.
+  Future<void> probeAvailability() async {
+    if (session.speechUnavailableThisSession) return;
+    final available = await host.services.speech.available();
+    if (!host.mounted) return;
+    session.speechProbedAvailable = available;
+    if (available || session.activeScript?.speechPrompt == null) return;
+    _notifyScriptSpeechUnavailable();
   }
 
   Future<void> handleMicPressed() async {
@@ -131,17 +150,17 @@ final class RoomSpeechTurn {
       !host.mounted || gen != session.speechGeneration || session.quietMode;
 
   void _notifyScriptSpeechUnavailable() {
-    if (onActInRoom != null) {
-      onActInRoom!((h) {
-        h.notifySpeechUnavailable();
-        return false;
-      }, sparkle: false);
-    } else if (session.hasActiveScript) {
-      session.roomHost?.notifySpeechUnavailable();
-    }
+    session.speechProbedAvailable = false;
+    _dispatchScript((h) {
+      h.notifySpeechUnavailable();
+      return false;
+    });
     if (!host.mounted) return;
+    final stillHasPrompt = session.activeScript?.speechPrompt != null;
     host.update(() {
-      session.micState = NocheMicState.notYet;
+      session.micState = stillHasPrompt
+          ? NocheMicState.notYet
+          : NocheMicState.ready;
       session.speechFeedbackText = null;
     });
   }
@@ -167,6 +186,7 @@ final class RoomSpeechTurn {
       });
       return;
     }
+    session.speechProbedAvailable = true;
 
     final gen = ++session.speechGeneration;
     host.update(() {
@@ -204,14 +224,13 @@ final class RoomSpeechTurn {
         host.update(() => session.micState = NocheMicState.ready);
         return;
       }
-      final trimmedError = result.error?.trim().toLowerCase() ?? '';
-      final isHardwareOrServiceError =
-          trimmedError.isNotEmpty &&
-          trimmedError != 'no-speech' &&
-          trimmedError != 'no_speech';
+      final err = result.error?.trim().toLowerCase() ?? '';
+      final isHardwareError =
+          err.isNotEmpty && err != 'no-speech' && err != 'no_speech';
       var accepted = false;
       bool act(RoomScriptHost h) {
-        if (isHardwareOrServiceError) {
+        if (isHardwareError) {
+          session.speechUnavailableThisSession = true;
           h.notifySpeechUnavailable();
           return false;
         }
@@ -221,20 +240,13 @@ final class RoomSpeechTurn {
         );
       }
 
-      if (onActInRoom != null) {
-        onActInRoom!(act, sparkle: false);
-      } else {
-        final roomHost = session.roomHost;
-        if (session.hasActiveScript && roomHost != null) {
-          act(roomHost);
-        }
-      }
+      _dispatchScript(act);
       if (!host.mounted) return;
       final stillHasPrompt = session.activeScript?.speechPrompt != null;
       host.update(() {
         session.micState = accepted
             ? (stillHasPrompt ? NocheMicState.ready : NocheMicState.right)
-            : NocheMicState.notYet;
+            : (stillHasPrompt ? NocheMicState.notYet : NocheMicState.ready);
         session.speechFeedbackText = null;
         if (accepted) {
           session.sparkleTicks = host.services.reduceMotion ? 0 : 12;
@@ -282,7 +294,9 @@ final class RoomSpeechTurn {
           case TownSpeechOutcomeKind.missed:
             session.micState = NocheMicState.notYet;
             session.speechFeedbackText =
-                event.responseText ?? _notYetText(pack);
+                event.responseText ??
+                pack.signs['prompt_unrecognized'] ??
+                pack.language.micWords['notYet'];
         }
         host.render();
       });
@@ -295,11 +309,6 @@ final class RoomSpeechTurn {
     });
   }
 
-  static String? _notYetText(TownPack pack) =>
-      pack.signs['prompt_unrecognized'] ?? pack.language.micWords['notYet'];
-
-  /// Grades [result] against [targetId]: the target, another item that can be
-  /// said in this room, a miss, or nothing usable heard.
   static RoomSpeechOutcome evaluateLocalA1Speech({
     required TownPack pack,
     required SpeechResult result,
@@ -316,14 +325,6 @@ final class RoomSpeechTurn {
     homeItemIds: homeItemIds,
   );
 
-  /// Whether [spokenNorm] is the item's lemma, form, or synonym.
-  static bool matchesSpokenItem(
-    Language language,
-    String spokenNorm,
-    TownItem item,
-  ) => TownWordLookup.matchesSpokenItem(language, spokenNorm, item);
-
-  /// Arms a two-tap quiet bubble option and plays its preview audio.
   void previewQuietOption(TownQuietReplyChoice choice) {
     if (host.snapshot?.learnerLevel == CefrLevel.a1) return;
     host.recordPlayActivity();

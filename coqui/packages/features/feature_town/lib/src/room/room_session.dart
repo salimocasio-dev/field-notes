@@ -75,6 +75,12 @@ final class RoomSession {
   /// True while an async replay-start persistence write is in flight.
   bool replayStarting = false;
 
+  /// True once speech recognition fails fatally during this session.
+  bool speechUnavailableThisSession = false;
+
+  /// Latest live result from [RoomSpeechTurn.probeAvailability].
+  bool speechProbedAvailable = true;
+
   /// Home items switched on.
   final Set<String> activeHomeItemToggles = <String>{};
 
