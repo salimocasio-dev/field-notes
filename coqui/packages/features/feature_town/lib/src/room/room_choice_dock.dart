@@ -1,5 +1,4 @@
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -66,31 +65,22 @@ class _ChoicePictogramButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RoomHudFocus(
-      onActivate: onPressed,
-      circular: true,
-      inset: 0,
-      child: Semantics(
-        button: true,
-        label: semanticLabel,
-        excludeSemantics: true,
-        onTap: onPressed,
-        child: GestureDetector(
-          key: buttonKey,
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: Container(
-            width: RoomChoiceDock.buttonSize,
-            height: RoomChoiceDock.buttonSize,
-            alignment: AlignmentDirectional.center,
-            decoration: BoxDecoration(
-              color: fillColor,
-              shape: BoxShape.circle,
-              border: Border.all(color: borderColor, width: 1.5),
-            ),
-            child: NocheIcon(icon, size: 24, color: iconColor),
-          ),
+    return Pressable(
+      key: buttonKey,
+      onPressed: onPressed,
+      disc: true,
+      rimInset: 0,
+      semanticLabel: semanticLabel,
+      builder: (context, _) => Container(
+        width: RoomChoiceDock.buttonSize,
+        height: RoomChoiceDock.buttonSize,
+        alignment: AlignmentDirectional.center,
+        decoration: BoxDecoration(
+          color: fillColor,
+          shape: BoxShape.circle,
+          border: Border.all(color: borderColor, width: 1.5),
         ),
+        child: NocheIcon(icon, size: 24, color: iconColor),
       ),
     );
   }

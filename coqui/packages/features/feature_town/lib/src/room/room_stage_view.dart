@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show SemanticsHitTestBehavior;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
@@ -12,6 +11,7 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_doorway_signs.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
+import 'package:feature_town/src/room/room_touch_area_targets.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -250,118 +250,107 @@ class RoomStageView extends StatelessWidget {
     ].join('. ');
 
     final frame = picture.frame;
-    return Semantics(
-      container: true,
-      hitTestBehavior: SemanticsHitTestBehavior.transparent,
-      label: statusSemantic,
-      child: SizedBox(
-        width: displayW,
-        height: displayH,
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AnimatedBuilder(
-                animation: picture.repaint,
-                builder: (context, child) {
-                  final liveFrame = live.frame();
-                  final signPlacements = placeRoomSigns(
-                    visibleSigns: visibleRoomSigns(
-                      bundle: bundle,
-                      cam: live.cam(),
-                      frameW: liveFrame.w,
-                      frameH: liveFrame.h,
-                    ),
-                    anchors: bundle.layout.signAnchors,
-                    signs: pack.signs,
-                    topHudClearPicY: geometry.topHudClearPicY,
+    return SizedBox(
+      width: displayW,
+      height: displayH,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedBuilder(
+              animation: picture.repaint,
+              builder: (context, child) {
+                final liveFrame = live.frame();
+                final signPlacements = placeRoomSigns(
+                  visibleSigns: visibleRoomSigns(
+                    bundle: bundle,
+                    cam: live.cam(),
+                    frameW: liveFrame.w,
                     frameH: liveFrame.h,
-                  );
-                  return TownSignOverlay(
-                    key: TownRoomKeys.signOverlayKey,
-                    sceneWidth: liveFrame.w,
-                    sceneHeight: liveFrame.h,
-                    signs: signPlacements,
-                    textDirection: pack.language.uiTextDirection,
-                    script: pack.language.script,
-                    locale: locale,
-                    child: child!,
-                  );
-                },
-                child: SizedBox(
-                  key: TownRoomKeys.stagePixelViewKey,
-                  width: displayW,
-                  height: displayH,
-                  child: AnimatedOpacity(
-                    opacity: bundle.is3dRoom ? picture.cornerFadeOpacity : 1.0,
-                    duration: (picture.reduceMotion || !bundle.is3dRoom)
-                        ? Duration.zero
-                        : TownMotion.cornerSwitchFade,
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: taps.onPointerDownPixel == null
-                          ? null
-                          : (event) {
-                              final dx =
-                                  (event.localPosition.dx * frame.w / displayW)
-                                      .floor()
-                                      .clamp(0, math.max(0, frame.w - 1))
-                                      .toInt();
-                              final dy =
-                                  (event.localPosition.dy * frame.h / displayH)
-                                      .floor()
-                                      .clamp(0, math.max(0, frame.h - 1))
-                                      .toInt();
-                              taps.onPointerDownPixel!(dx, dy);
-                            },
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        excludeFromSemantics: true,
-                        onTapUp: (details) {
-                          final liveFrame = live.frame();
-                          final dx =
-                              (details.localPosition.dx *
-                                      liveFrame.w /
-                                      displayW)
-                                  .floor()
-                                  .clamp(0, math.max(0, liveFrame.w - 1))
-                                  .toInt();
-                          final dy =
-                              (details.localPosition.dy *
-                                      liveFrame.h /
-                                      displayH)
-                                  .floor()
-                                  .clamp(0, math.max(0, liveFrame.h - 1))
-                                  .toInt();
-                          taps.onTapPixel(dx, dy);
-                        },
-                        child: FittedBox(
-                          fit: BoxFit.fill,
-                          child: ExcludeSemantics(
-                            child: PixelView(
-                              pixels: picture.pixels,
-                              width: frame.w,
-                              height: frame.h,
-                              repaint: picture.repaint,
-                              onTapPixel: null,
-                              semanticLabel: null,
-                            ),
-                          ),
+                  ),
+                  anchors: bundle.layout.signAnchors,
+                  signs: pack.signs,
+                  topHudClearPicY: geometry.topHudClearPicY,
+                  frameH: liveFrame.h,
+                );
+                return TownSignOverlay(
+                  key: TownRoomKeys.signOverlayKey,
+                  sceneWidth: liveFrame.w,
+                  sceneHeight: liveFrame.h,
+                  signs: signPlacements,
+                  textDirection: pack.language.uiTextDirection,
+                  script: pack.language.script,
+                  locale: locale,
+                  child: child!,
+                );
+              },
+              child: SizedBox(
+                key: TownRoomKeys.stagePixelViewKey,
+                width: displayW,
+                height: displayH,
+                child: AnimatedOpacity(
+                  opacity: bundle.is3dRoom ? picture.cornerFadeOpacity : 1.0,
+                  duration: (picture.reduceMotion || !bundle.is3dRoom)
+                      ? Duration.zero
+                      : TownMotion.cornerSwitchFade,
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: taps.onPointerDownPixel == null
+                        ? null
+                        : (event) {
+                            final dx =
+                                (event.localPosition.dx * frame.w / displayW)
+                                    .floor()
+                                    .clamp(0, math.max(0, frame.w - 1))
+                                    .toInt();
+                            final dy =
+                                (event.localPosition.dy * frame.h / displayH)
+                                    .floor()
+                                    .clamp(0, math.max(0, frame.h - 1))
+                                    .toInt();
+                            taps.onPointerDownPixel!(dx, dy);
+                          },
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTapUp: (details) {
+                        final liveFrame = live.frame();
+                        final dx =
+                            (details.localPosition.dx * liveFrame.w / displayW)
+                                .floor()
+                                .clamp(0, math.max(0, liveFrame.w - 1))
+                                .toInt();
+                        final dy =
+                            (details.localPosition.dy * liveFrame.h / displayH)
+                                .floor()
+                                .clamp(0, math.max(0, liveFrame.h - 1))
+                                .toInt();
+                        taps.onTapPixel(dx, dy);
+                      },
+                      child: FittedBox(
+                        fit: BoxFit.fill,
+                        child: PixelView(
+                          pixels: picture.pixels,
+                          width: frame.w,
+                          height: frame.h,
+                          repaint: picture.repaint,
+                          onTapPixel: null,
+                          semanticLabel: statusSemantic,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              AnimatedBuilder(
-                animation: picture.repaint,
-                builder: (context, _) => _tapLayer(),
-              ),
-              if (sleepTransitionActive)
-                TownRoomSleepOverlay(townDay: snapshot.townDay),
-            ],
-          ),
+            ),
+            AnimatedBuilder(
+              animation: picture.repaint,
+              builder: (context, _) => _tapLayer(),
+            ),
+            if (sleepTransitionActive)
+              TownRoomSleepOverlay(townDay: snapshot.townDay),
+          ],
         ),
       ),
     );
@@ -412,6 +401,21 @@ class RoomStageView extends StatelessWidget {
       ],
       onTapDoorway: (doorway) => taps.onRoomTap(RoomTapDoor(doorway)),
       under: [
+        ...buildRoomTouchAreaTargets(
+          timeBlock: snapshot.timeBlock,
+          bundle: bundle,
+          corner: live.corner(),
+          propStates: live.propStates(),
+          excludedTouchAreaIds: live.excludedTouchAreaIds(),
+          availW: availW,
+          availH: geometry.availH,
+          displayW: displayW,
+          displayH: displayH,
+          cam: cam,
+          camW: camW,
+          camH: camH,
+          panX: panX,
+        ),
         for (final entry in live.npcHitRects().entries)
           if (pack.npcs[entry.key] != null)
             PositionedDirectional(

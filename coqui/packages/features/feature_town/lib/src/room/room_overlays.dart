@@ -3,7 +3,6 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/house_door_icons.dart';
-import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,14 +62,11 @@ class TownRoomHudOverlay extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         if (onOpenMap != null)
-          RoomHudFocus(
-            onActivate: onOpenMap,
-            child: TownRoomRoundButton(
-              key: TownRoomKeys.mapButtonKey,
-              icon: NocheIcons.map,
-              semanticLabel: TownWording.townMapButton,
-              onPressed: onOpenMap,
-            ),
+          TownRoomRoundButton(
+            key: TownRoomKeys.mapButtonKey,
+            icon: NocheIcons.map,
+            semanticLabel: TownWording.townMapButton,
+            onPressed: onOpenMap,
           )
         else
           const SizedBox(height: NocheSize.touch),
@@ -450,27 +446,23 @@ class TownHudIconButton extends StatelessWidget {
         : NocheColors.panel.withValues(alpha: 0.88);
     final borderColor = active ? NocheColors.next : NocheColors.line;
     final iconColor = active ? NocheColors.next : NocheColors.text;
-    return Semantics(
-      button: true,
-      toggled: toggled,
-      label: semanticLabel,
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: GestureDetector(
-        key: buttonKey,
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: borderColor, width: 1),
-          ),
-          alignment: AlignmentDirectional.center,
-          child: NocheIcon(icon, size: 18, color: iconColor),
+    return Pressable(
+      key: buttonKey,
+      onPressed: onPressed,
+      disc: true,
+      rimInset: 0,
+      semanticLabel: semanticLabel,
+      selected: toggled,
+      builder: (context, _) => Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: borderColor, width: 1),
         ),
+        alignment: AlignmentDirectional.center,
+        child: NocheIcon(icon, size: 18, color: iconColor),
       ),
     );
   }

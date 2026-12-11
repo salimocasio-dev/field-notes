@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
-import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
@@ -111,14 +110,11 @@ class RoomCaptionCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          RoomHudFocus(
-            onActivate: onReplay,
-            child: TownRoomRoundButton(
-              key: TownRoomKeys.captionReplayKey,
-              icon: NocheIcons.replay,
-              semanticLabel: TownWording.replayLineSemantic,
-              onPressed: onReplay,
-            ),
+          TownRoomRoundButton(
+            key: TownRoomKeys.captionReplayKey,
+            icon: NocheIcons.replay,
+            semanticLabel: TownWording.replayLineSemantic,
+            onPressed: onReplay,
           ),
         ],
       ),
@@ -235,13 +231,25 @@ class RoomCaptionCard extends StatelessWidget {
                     wordIndex: i,
                   );
                   final activeSyllable = activeSyllableByToken[i];
+                  final hasActiveSyllables =
+                      activeSyllable != null && token.syllableParts.length > 1;
                   final target =
-                      activeSyllable != null ||
+                      !hasActiveSyllables &&
                       (item != null && targetWordIds.contains(item.id));
-                  return RoomCaptionWord(
+                  final litSyllables = !hasActiveSyllables
+                      ? const <int>{}
+                      : activeSyllable == -2
+                      ? <int>{
+                          for (var j = 0; j < token.syllableParts.length; j++)
+                            j,
+                        }
+                      : <int>{activeSyllable};
+                  return TownCaptionWord(
                     text: token.displayText,
-                    syllableParts: token.syllableParts,
-                    activeSyllableIndex: activeSyllable,
+                    syllables: hasActiveSyllables
+                        ? token.syllableParts
+                        : const <String>[],
+                    litSyllables: litSyllables,
                     selected: selectedWordIndex == i,
                     textDirection: dir,
                     script: script,
@@ -279,115 +287,6 @@ class RoomCaptionCard extends StatelessWidget {
   }
 }
 
-/// A natural-width tappable caption word or syllable-grouped token (`>= 44px`
-/// tall, consistent horizontal spacing, zero horizontal 44px min-width bloat).
-class RoomCaptionWord extends StatelessWidget {
-  const RoomCaptionWord({
-    super.key,
-    required this.text,
-    required this.onTap,
-    this.syllableParts = const [],
-    this.activeSyllableIndex,
-    this.selected = false,
-    this.style,
-    this.textDirection,
-    this.script = 'Latn',
-    this.locale,
-  });
-
-  final String text;
-  final VoidCallback? onTap;
-  final List<String> syllableParts;
-
-  /// `null` for uniform [style], `-2` when all syllables are highlighted,
-  /// or `0..syllableParts.length-1` to highlight one active syllable.
-  final int? activeSyllableIndex;
-  final bool selected;
-  final TextStyle? style;
-  final TextDirection? textDirection;
-  final String script;
-  final Locale? locale;
-
-  @override
-  Widget build(BuildContext context) {
-    final effectiveStyle =
-        style ??
-        NocheType.forScript(
-          NocheType.lessonPrompt,
-          script,
-        ).copyWith(color: NocheColors.text);
-    final Widget textWidget;
-    if (activeSyllableIndex != null && syllableParts.length > 1) {
-      final activeIdx = activeSyllableIndex!;
-      textWidget = Text.rich(
-        TextSpan(
-          children: [
-            for (var i = 0; i < syllableParts.length; i++) ...[
-              if (i > 0)
-                TextSpan(
-                  text: ' — ',
-                  style: effectiveStyle.copyWith(color: NocheColors.label),
-                ),
-              TextSpan(
-                text: syllableParts[i],
-                style: effectiveStyle.copyWith(
-                  color: (activeIdx == -2 || activeIdx == i)
-                      ? NocheColors.next
-                      : NocheColors.text,
-                ),
-              ),
-            ],
-          ],
-        ),
-        textDirection: textDirection,
-        locale: locale,
-        style: effectiveStyle,
-      );
-    } else {
-      textWidget = Text(
-        text,
-        textDirection: textDirection,
-        locale: locale,
-        style: effectiveStyle,
-      );
-    }
-    final label = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 3.5),
-      child: textWidget,
-    );
-    return Pressable(
-      onPressed: onTap,
-      scaleOnPress: false,
-      semanticLabel: text,
-      selected: selected ? true : null,
-      builder: (context, _) => ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: TownHud.captionWordHeight),
-        child: Center(
-          widthFactor: 1,
-          heightFactor: 1,
-          child: selected
-              ? ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                      color: NocheColors.chip,
-                      border: Border(
-                        bottom: BorderSide(
-                          color: NocheColors.listening,
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                    child: label,
-                  ),
-                )
-              : label,
-        ),
-      ),
-    );
-  }
-}
-
 /// The 44 px replay chip the card folds into.
 class RoomCaptionChip extends StatelessWidget {
   const RoomCaptionChip({super.key, required this.onTap});
@@ -397,14 +296,11 @@ class RoomCaptionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Align(
     alignment: AlignmentDirectional.centerStart,
-    child: RoomHudFocus(
-      onActivate: onTap,
-      child: TownRoomRoundButton(
-        key: TownRoomKeys.captionChipKey,
-        icon: NocheIcons.replay,
-        semanticLabel: TownWording.replayLineSemantic,
-        onPressed: onTap,
-      ),
+    child: TownRoomRoundButton(
+      key: TownRoomKeys.captionChipKey,
+      icon: NocheIcons.replay,
+      semanticLabel: TownWording.replayLineSemantic,
+      onPressed: onTap,
     ),
   );
 }

@@ -5,7 +5,6 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/house_door_icons.dart';
-import 'package:feature_town/src/room/room_hud_focus.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
@@ -48,54 +47,39 @@ class RoomHandBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = pack.items[held.itemId]?.lemma ?? held.itemId;
     final onTapDisc = onTapBadge ?? onDrink;
-    final disc = RoomHudFocus(
-      onActivate: onTapDisc,
-      circular: true,
-      inset: 0,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTapDisc,
-        child: Semantics(
-          button: true,
-          label: label,
-          onTap: onTapDisc,
-          child: ExcludeSemantics(
-            child: Container(
-              key: TownRoomKeys.handBadgeKey,
-              width: TownHud.disc,
-              height: TownHud.disc,
-              alignment: AlignmentDirectional.center,
-              decoration: BoxDecoration(
-                color: TownHud.discFill,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: glowing ? NocheColors.next : NocheColors.line,
-                  width: glowing ? 2.5 : 1,
-                ),
-                boxShadow: glowing
-                    ? const [
-                        BoxShadow(color: NocheColors.callHalo, spreadRadius: 3),
-                      ]
-                    : null,
-              ),
-              child: sprite == null
-                  ? null
-                  : ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: 28,
-                        maxHeight: 28,
-                      ),
-                      child: Center(
-                        child: PixelView(
-                          pixels: sprite!.px,
-                          width: sprite!.w,
-                          height: sprite!.h,
-                        ),
-                      ),
-                    ),
-            ),
+    final disc = Pressable(
+      onPressed: onTapDisc,
+      disc: true,
+      rimInset: 0,
+      semanticLabel: label,
+      builder: (context, _) => Container(
+        key: TownRoomKeys.handBadgeKey,
+        width: TownHud.disc,
+        height: TownHud.disc,
+        alignment: AlignmentDirectional.center,
+        decoration: BoxDecoration(
+          color: TownHud.discFill,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: glowing ? NocheColors.next : NocheColors.line,
+            width: glowing ? 2.5 : 1,
           ),
+          boxShadow: glowing
+              ? const [BoxShadow(color: NocheColors.callHalo, spreadRadius: 3)]
+              : null,
         ),
+        child: sprite == null
+            ? null
+            : ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 28, maxHeight: 28),
+                child: Center(
+                  child: PixelView(
+                    pixels: sprite!.px,
+                    width: sprite!.w,
+                    height: sprite!.h,
+                  ),
+                ),
+              ),
       ),
     );
     final isDrink =
@@ -164,24 +148,15 @@ class _ConsumeActionButton extends StatelessWidget {
         color: glowing ? NocheColors.next : NocheColors.text,
       ),
     );
-    final button = RoomHudFocus(
-      onActivate: onPressed,
-      circular: true,
-      inset: 0,
-      child: Semantics(
-        button: true,
-        label: semantic,
-        excludeSemantics: true,
-        onTap: onPressed,
-        child: GestureDetector(
-          key: TownRoomKeys.heldDrinkActionKey,
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: NocheSize.touch,
-            child: Center(child: visual),
-          ),
-        ),
+    final button = Pressable(
+      key: TownRoomKeys.heldDrinkActionKey,
+      onPressed: onPressed,
+      disc: true,
+      rimInset: 2,
+      semanticLabel: semantic,
+      builder: (context, _) => SizedBox.square(
+        dimension: NocheSize.touch,
+        child: Center(child: visual),
       ),
     );
     if (glowing && !reduceMotion) {
@@ -232,17 +207,13 @@ class RoomQuietDock extends StatelessWidget {
   final VoidCallback onToggle;
 
   @override
-  Widget build(BuildContext context) => RoomHudFocus(
-    onActivate: onToggle,
-    inset: 0,
-    child: TownHudIconButton(
-      buttonKey: TownRoomKeys.quietToggleKey,
-      icon: NocheIcons.headphones,
-      semanticLabel: TownWording.quietModeOnSemantic,
-      active: true,
-      toggled: true,
-      onPressed: onToggle,
-    ),
+  Widget build(BuildContext context) => TownHudIconButton(
+    buttonKey: TownRoomKeys.quietToggleKey,
+    icon: NocheIcons.headphones,
+    semanticLabel: TownWording.quietModeOnSemantic,
+    active: true,
+    toggled: true,
+    onPressed: onToggle,
   );
 }
 
