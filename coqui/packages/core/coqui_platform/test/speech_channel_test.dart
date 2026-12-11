@@ -104,7 +104,13 @@ void main() {
         answer = (c) => a;
         await expectLater(
           p.listen(sessionId: 1, localeId: 'es', onDevice: false),
-          throwsA(isA<StateError>()),
+          throwsA(
+            isA<PlatformException>().having(
+              (e) => e.code,
+              "code",
+              "error_listen_failed",
+            ),
+          ),
         );
       }
     });
@@ -122,12 +128,21 @@ void main() {
       },
     );
 
-    test('stop and cancel are sent as they are', () async {
+    test('stop and cancel without a session id send no arguments', () async {
       final p = ChannelSpeechPlugin(_channel);
       await p.stop();
       await p.cancel();
       expect(log.map((c) => c.method), ['stop', 'cancel']);
       expect(log.every((c) => c.arguments == null), isTrue);
+    });
+
+    test('stop and cancel carry the session id when given', () async {
+      final p = ChannelSpeechPlugin(_channel);
+      await p.stop(sessionId: 4);
+      await p.cancel(sessionId: 5);
+      expect(log.map((c) => c.method), ['stop', 'cancel']);
+      expect(log[0].arguments, {'sessionId': 4});
+      expect(log[1].arguments, {'sessionId': 5});
     });
   });
 

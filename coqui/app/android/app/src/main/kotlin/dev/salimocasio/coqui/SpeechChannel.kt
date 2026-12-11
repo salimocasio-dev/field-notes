@@ -20,7 +20,11 @@ import io.flutter.plugin.common.MethodChannel
  * The phone's speech recogniser for Dart: android.speech.SpeechRecognizer behind the method channel
  * `dev.salimocasio.coqui/speech`. The protocol is owned by coqui_platform's phone_speech.dart
  * (`ChannelSpeechPlugin`): `hasPermission`, `initialize`, `listen` (`{sessionId, localeId, onDevice}`),
- * `stop`, `cancel`, and the events `status`, `result` and `outcome`, each tagged with its `sessionId`.
+ * `stop` and `cancel` (each with an optional `{sessionId}`: they act only when it is absent or the
+ * current session's), and the events `status`, `result` and `outcome`, each tagged with its `sessionId`.
+ *
+ * `listening` goes out when audio capture is ready: from the session's `onReadyForSpeech`, which may
+ * come after `listen` answers.
  *
  * There is no timer here and no pause or length extra: every stop comes from coqui_platform's timers.
  *
@@ -48,19 +52,30 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
             "initialize" -> initialize(result)
             "listen" -> listen(call, result)
             "stop" -> {
-                try {
-                    if (listening) current?.recognizer?.stopListening()
-                } catch (e: Exception) {
-                    // The session's own outcome reports a failure.
+                if (addresses(call)) {
+                    try {
+                        if (listening) current?.recognizer?.stopListening()
+                    } catch (e: Exception) {
+                        // The session's own outcome reports a failure.
+                    }
                 }
                 result.success(null)
             }
             "cancel" -> {
-                cancelCurrent()
+                if (addresses(call)) cancelCurrent()
                 result.success(null)
             }
             else -> result.notImplemented()
         }
+    }
+
+    /**
+     * `stop` and `cancel` act on the current session when they carry no `sessionId` or carry its id;
+     * a call that names another session does nothing.
+     */
+    private fun addresses(call: MethodCall): Boolean {
+        val id = call.argument<Int>("sessionId") ?: return true
+        return id == currentSessionId
     }
 
     private fun permissionGranted(): Boolean =
@@ -138,9 +153,9 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
             result.error("error_listen_failed", e.message, null)
             return
         }
+        // The shared flag is true from the start so `stop` works; `listening` itself goes out from the
+        // session's onReadyForSpeech.
         listening = true
-        // As the plugin does: `listening` goes out before `listen` answers.
-        send("status", mapOf("sessionId" to sessionId, "status" to "listening"))
         result.success(true)
     }
 
@@ -203,6 +218,7 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
     private inner class SessionListener(val sessionId: Int, val recognizer: SpeechRecognizer) : RecognitionListener {
         private var done = false
         private var notListeningSent = false
+        private var listeningSent = false
         private var maxRms = -100.0f
 
         private val isCurrent: Boolean
@@ -258,7 +274,6 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
             } else {
                 errorCode
             }
-            sendNotListening()
             finish(errorName(code))
         }
 
@@ -267,7 +282,11 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
         }
 
         override fun onPartialResults(partialResults: Bundle?) {}
-        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (done || listeningSent || !isCurrent) return
+            listeningSent = true
+            send("status", mapOf("sessionId" to sessionId, "status" to "listening"))
+        }
         override fun onBeginningOfSpeech() {}
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEvent(eventType: Int, params: Bundle?) {}

@@ -41,11 +41,13 @@ abstract interface class SpeechPlugin {
     required bool onDevice,
   });
 
-  /// Asks the current session to finish its audio; its result and outcome follow.
-  Future<void> stop();
+  /// Asks the current session to finish its audio; its result and outcome follow. With a
+  /// [sessionId] the call acts only if that session is the current one; without, on the current one.
+  Future<void> stop({int? sessionId});
 
-  /// Cancels the current session; its later events keep its old id.
-  Future<void> cancel();
+  /// Cancels the current session; its later events keep its old id. With a [sessionId] the call
+  /// acts only if that session is the current one; without, on the current one.
+  Future<void> cancel({int? sessionId});
 }
 
 /// The phone's speech recogniser over a [MethodChannel] ([speechChannelName]).
@@ -54,12 +56,14 @@ abstract interface class SpeechPlugin {
 /// `initialize` (bool: asks for what is undecided; true when granted and a recogniser exists),
 /// `listen` (`{sessionId, localeId, onDevice}`, true when the session started; a PlatformException
 /// whose code is a speech_to_text error name when it cannot, including `onDevice: true` where there
-/// is no on-device recognition), `stop` and `cancel`. `listen` sends no pause or length: the native
+/// is no on-device recognition), `stop` and `cancel` (each with an optional `{sessionId}`: the native
+/// side acts only when none is given or it is the current session's, otherwise it does nothing). `listen` sends no pause or length: the native
 /// side has no timer of its own, every stop comes from the turn's timers in `recognition.dart`.
 ///
 /// Native to Dart, on the main thread, every message tagged with the `sessionId` of the session
-/// that produced it: `status` (`{sessionId, status}`, `listening` as soon as audio capture runs and
-/// before `listen` answers, or `notListening`), `result` (`{sessionId, alternates, confidence}`
+/// that produced it: `status` (`{sessionId, status}`, `listening` when audio capture is ready (iOS:
+/// after the audio engine starts, before `listen` answers; Android: at `onReadyForSpeech`, which may
+/// come after `listen` answers), or `notListening`), `result` (`{sessionId, alternates, confidence}`
 /// with -1 for none, `hasConfidenceRating`, `final`) and `outcome` (`{sessionId, error}`): exactly
 /// one per session, its terminal, with the error in it when the session failed (the error is never a
 /// separate message after the terminal). Error names are speech_to_text 7.5.0's (`error_no_match`,
@@ -146,14 +150,20 @@ class ChannelSpeechPlugin implements SpeechPlugin {
       'localeId': localeId,
       'onDevice': onDevice,
     });
-    if (ok != true) throw StateError('speech listen did not start');
+    if (ok != true) throw PlatformException(code: 'error_listen_failed');
   }
 
   @override
-  Future<void> stop() => _channel.invokeMethod<void>('stop');
+  Future<void> stop({int? sessionId}) => _channel.invokeMethod<void>(
+    'stop',
+    sessionId == null ? null : {'sessionId': sessionId},
+  );
 
   @override
-  Future<void> cancel() => _channel.invokeMethod<void>('cancel');
+  Future<void> cancel({int? sessionId}) => _channel.invokeMethod<void>(
+    'cancel',
+    sessionId == null ? null : {'sessionId': sessionId},
+  );
 }
 
 /// The phone's recogniser (the app's own [speechChannelName] channel), made to look like the browser's
@@ -455,9 +465,16 @@ class _PluginRecognizer implements Recognizer {
     _myAttempt = my;
     try {
       await o._stt.listen(sessionId: my, localeId: _lang, onDevice: onDevice);
-      if (_ended) unawaited(o._stt.cancel().catchError((Object _) {}));
-    } catch (_) {
-      if (onDevice && !_retriedWithoutOnDevice && !_ended && o._attempt == my) {
+      if (_ended) {
+        unawaited(o._stt.cancel(sessionId: my).catchError((Object _) {}));
+      }
+    } catch (e) {
+      final code = e is PlatformException ? e.code : null;
+      if (onDevice &&
+          !_retriedWithoutOnDevice &&
+          !_ended &&
+          o._attempt == my &&
+          (code == null || _onDeviceErrors.contains(code))) {
         _retriedWithoutOnDevice = true;
         _usedOnDevice = false;
         o._markOnDeviceUnsupported(_lang);
@@ -465,13 +482,17 @@ class _PluginRecognizer implements Recognizer {
         return;
       }
       if (_ended || o._attempt != my) return;
-      _err?.call('aborted');
+      _err?.call(code != null ? webSpeechError(code) : 'service-not-allowed');
       _finish();
     }
   }
 
   @override
-  void stop() => unawaited(o._stt.stop().catchError((Object _) {}));
+  void stop() => unawaited(
+    o._stt
+        .stop(sessionId: _myAttempt == 0 ? null : _myAttempt)
+        .catchError((Object _) {}),
+  );
 
   @override
   void abort() {

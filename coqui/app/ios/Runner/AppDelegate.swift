@@ -226,14 +226,23 @@ final class SpeechChannel: NSObject {
     case "listen":
       listen(call, result: result)
     case "stop":
-      stopCurrent()
+      if addresses(call) { stopCurrent() }
       result(nil)
     case "cancel":
-      cancelCurrent()
+      if addresses(call) { cancelCurrent() }
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// `stop` and `cancel` act on the current session when they carry no `sessionId` or carry its id;
+  /// a call that names another session does nothing.
+  private func addresses(_ call: FlutterMethodCall) -> Bool {
+    guard let args = call.arguments as? [String: Any],
+      let id = (args["sessionId"] as? NSNumber)?.intValue
+    else { return true }
+    return id == currentSessionId
   }
 
   private func listen(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -289,18 +298,30 @@ final class SpeechChannel: NSObject {
       audioEngine = engine
       currentTask = recognizer.recognitionTask(with: request, delegate: delegate)
 
-      let recording = inputNode.outputFormat(forBus: 0)
-      let format = AVAudioFormat(
-        commonFormat: recording.commonFormat, sampleRate: audioSession.sampleRate,
-        channels: recording.channelCount, interleaved: recording.isInterleaved)
-      guard let tapFormat = format, tapFormat.sampleRate > 0 else {
+      // The node's own negotiated format: a format rebuilt from the session's sample rate can be refused.
+      let tapFormat = inputNode.outputFormat(forBus: 0)
+      if tapFormat.channelCount == 0 || tapFormat.sampleRate == 0 {
         throw SpeechChannelError.noInput
       }
-      inputNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { buffer, _ in
-        request.append(buffer)
+      // AVAudioEngine raises Objective-C exceptions, which Swift cannot catch.
+      var engineError: Error? = nil
+      let exception = CoquiCatchObjC {
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { buffer, _ in
+          request.append(buffer)
+        }
+        engine.prepare()
+        do {
+          try engine.start()
+        } catch {
+          engineError = error
+        }
       }
-      engine.prepare()
-      try engine.start()
+      if let exception = exception {
+        throw SpeechChannelError.audioEngine(exception.reason ?? exception.name.rawValue)
+      }
+      if let engineError = engineError {
+        throw engineError
+      }
       listening = true
       // `listening` goes out before `listen` answers, tagged with the id captured here.
       send("status", ["sessionId": sessionId, "status": "listening"])
@@ -372,6 +393,7 @@ final class SpeechChannel: NSObject {
 
 private enum SpeechChannelError: Error {
   case noInput
+  case audioEngine(String)
 }
 
 /// One task's delegate. It holds its session's id and sends that session's one outcome.
@@ -435,7 +457,8 @@ fileprivate final class TaskDelegate: NSObject, SFSpeechRecognitionTaskDelegate 
         error = TaskDelegate.errorName(err.code)
       }
       if current {
-        sendNotListening()
+        // A failed task is not an end of speech: its error outcome alone is the terminal.
+        if successfully { sendNotListening() }
         if successfully, let final = finalResult, let message = TaskDelegate.resultMessage(sessionId, final) {
           owner.send("result", message)
         }

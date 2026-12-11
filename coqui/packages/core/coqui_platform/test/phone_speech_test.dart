@@ -34,6 +34,10 @@ class _FakeNative implements SpeechPlugin {
   bool autoFinish = true;
   bool throwOnDevice = false;
   bool throwAlways = false;
+
+  /// What `listen` throws: [throwWith] if set, else a PlatformException with [throwCode].
+  String throwCode = 'error_listen_failed';
+  Object? throwWith;
   String? errorOnDeviceMsg;
   String? errorAlwaysMsg;
   List<String> alternates = ['hola'];
@@ -74,11 +78,18 @@ class _FakeNative implements SpeechPlugin {
   }) async {
     listens.add((sessionId: sessionId, onDevice: onDevice, localeId: localeId));
     log.add('${now()}:listen:$sessionId');
-    if (throwAlways) throw PlatformException(code: 'error_listen_failed');
+    // A new listen ends the running session.
+    if (_current != 0) {
+      _cancelled.add(_current);
+    }
+    _current = sessionId;
+    if (throwAlways) throw throwWith ?? PlatformException(code: throwCode);
     if (throwOnDevice && onDevice) {
       throw PlatformException(code: 'error_language_unavailable');
     }
     if (autoListening) status(sessionId, 'listening');
+    final hold = holdListenReply;
+    if (hold != null) await hold;
     if (!autoFinish) return;
     final error = errorAlwaysMsg ?? (onDevice ? errorOnDeviceMsg : null);
     scheduleMicrotask(() {
@@ -92,15 +103,41 @@ class _FakeNative implements SpeechPlugin {
     });
   }
 
-  @override
-  Future<void> stop() async => log.add('${now()}:stop');
+  /// The session the native side is running; a cancel that names another one does nothing.
+  int _current = 0;
+  final Set<int> _cancelled = {};
+
+  /// When set, `listen()` completes only after this future (a slow native reply).
+  Future<void>? holdListenReply;
 
   @override
-  Future<void> cancel() async => log.add('${now()}:cancel');
+  Future<void> stop({int? sessionId}) async =>
+      log.add('${now()}:stop:${sessionId ?? '-'}');
 
-  void status(int id, String s) => onStatus?.call(id, s);
+  @override
+  Future<void> cancel({int? sessionId}) async {
+    log.add('${now()}:cancel:${sessionId ?? '-'}');
+    if (sessionId == null || sessionId == _current) {
+      if (_current != 0) _cancelled.add(_current);
+      _current = 0;
+    }
+  }
 
-  void result(int id, [List<String>? alts]) =>
+  /// A status as the native side sends it: nothing goes out for a session that was cancelled.
+  void status(int id, String s) {
+    if (_cancelled.contains(id)) return;
+    onStatus?.call(id, s);
+  }
+
+  /// A status that was already on its way when its session was cancelled.
+  void lateStatus(int id, String s) => onStatus?.call(id, s);
+
+  void result(int id, [List<String>? alts]) {
+    if (_cancelled.contains(id)) return;
+    lateResult(id, alts);
+  }
+
+  void lateResult(int id, [List<String>? alts]) =>
       onResult?.call(id, alts ?? alternates, confidence, hasRating, true);
 
   void outcome(int id, {String? error}) =>
@@ -342,15 +379,60 @@ void main() {
       );
     }
 
-    test('listen always failing ends the turn with "aborted"', () async {
+    test('listen always failing with error_listen_failed ends the turn with service-not-allowed (was "aborted")', () async {
       final plugin = _FakeNative()..throwAlways = true;
-      final res = await PhoneSpeech(plugin: plugin)
-          .listener()
-          .listen(locale: 'es-US', limit: _six)
-          .result;
-      expect(res.error, 'aborted');
+      final listener = PhoneSpeech(plugin: plugin).listener();
+      final res = await listener.listen(locale: 'es-US', limit: _six).result;
+      expect(res.error, 'service-not-allowed');
       expect(plugin.onDeviceCalls, [true, false]);
+      expect(await listener.available(), isFalse);
     });
+
+    test('an on-device listen failing with error_language_not_supported retries once; the fallback failing the same way ends language-not-supported and the mic is unavailable', () async {
+      final plugin = _FakeNative()
+        ..throwAlways = true
+        ..throwCode = 'error_language_not_supported';
+      final listener = PhoneSpeech(plugin: plugin).listener();
+      expect(await listener.available(), isTrue);
+      final res = await listener.listen(locale: 'es-US', limit: _six).result;
+      expect(res.error, 'language-not-supported');
+      expect(plugin.onDeviceCalls, [true, false]);
+      expect(await listener.available(), isFalse);
+    });
+
+    test('a listen error that is not an on-device error ends with its own name and no retry', () async {
+      final plugin = _FakeNative()
+        ..throwAlways = true
+        ..throwCode = 'error_permission';
+      final listener = PhoneSpeech(plugin: plugin).listener();
+      final res = await listener.listen(locale: 'es-US', limit: _six).result;
+      expect(res.error, 'not-allowed');
+      expect(plugin.onDeviceCalls, [true]);
+      expect(await listener.available(), isFalse);
+    });
+
+    for (final failure in <Object>[
+      MissingPluginException('no native side'),
+      Exception('plain'),
+    ]) {
+      test(
+        'a ${failure.runtimeType} on a listen that is not on-device ends with service-not-allowed',
+        () async {
+          final plugin = _FakeNative()
+            ..throwAlways = true
+            ..throwWith = failure;
+          final listener = PhoneSpeech(
+            plugin: plugin,
+            onDeviceSupported: ({localeId}) async => false,
+          ).listener();
+          final res = await listener
+              .listen(locale: 'es-US', limit: _six)
+              .result;
+          expect(res.error, 'service-not-allowed');
+          expect(plugin.onDeviceCalls, [false]);
+        },
+      );
+    }
 
     test('permission refused: not-allowed; initialise refused with permission: service-not-allowed', () async {
       final denied = _FakeNative()
@@ -525,7 +607,7 @@ void main() {
       expect(n.onDeviceCalls, [true, false]);
       final b = n.lastSession;
       n.outcome(a); // A's late terminal
-      n.status(a, 'notListening');
+      n.lateStatus(a, 'notListening');
       await _pump();
       expect(r.ev, ['attemptstart']);
       expect(r.ends, 0); // B is not finished
@@ -593,7 +675,7 @@ void main() {
       final b = n.lastSession;
       expect(b, isNot(a));
       n.outcome(a); // late
-      n.status(a, 'notListening');
+      n.lateStatus(a, 'notListening');
       await _pump();
       expect(r2.ev, isEmpty);
       expect(r2.ends, 0);
@@ -604,6 +686,35 @@ void main() {
       expect(r1.ends, 1);
     });
 
+    test('(c) A\'s held listen reply, a cancelled turn, B listening, then A\'s reply: no cancel without B\'s id reaches the plugin and B keeps working', () async {
+      final hold = Completer<void>();
+      n.holdListenReply = hold.future;
+      final r1 = _Rec(phone);
+      final a = await started(r1);
+      r1.r.abort(); // the turn is cancelled while A's reply is still held
+      n.holdListenReply = null;
+      final r2 = _Rec(phone);
+      r2.r.start();
+      await _pump();
+      expect(n.listens, hasLength(2));
+      final b = n.lastSession;
+      n.status(b, 'listening');
+      final base = n.log.length;
+      hold.complete(); // A's listen() now answers, on an ended recogniser
+      await _pump();
+      final since = n.log.sublist(base);
+      expect(since, hasLength(1));
+      expect(since.single, endsWith(':cancel:$a')); // tagged with A's own id
+      expect(
+        since.any((l) => l.endsWith(':cancel:-') || l.endsWith(':cancel:$b')),
+        isFalse,
+      );
+      expect(r2.ev, ['audiostart']);
+      n.status(b, 'notListening');
+      n.outcome(b);
+      expect(r2.ev, ['audiostart', 'speechend', 'audioend', 'end']);
+    });
+
     test('(d) A\'s late notListening, done, error and transcript after B listens are dropped; B delivers its own', () async {
       final r = _Rec(phone);
       final a = await started(r);
@@ -611,10 +722,10 @@ void main() {
       await _pump();
       final b = n.lastSession;
       n.status(b, 'listening');
-      n.status(a, 'notListening');
+      n.lateStatus(a, 'notListening');
       n.outcome(a);
       n.outcome(a, error: 'error_network');
-      n.result(a, ['de A']);
+      n.lateResult(a, ['de A']);
       await _pump();
       expect(r.ev, ['attemptstart', 'audiostart']);
       n.result(b, ['de B']);
@@ -774,6 +885,35 @@ void main() {
     });
   });
 
+  group('end of speech', () {
+    test('a failed session sends no end of speech; the fallback\'s own end completes speechEnd', () async {
+      final n = _FakeNative()
+        ..autoListening = false
+        ..autoFinish = false;
+      final listener = PhoneSpeech(plugin: n).listener();
+      final turn = listener.listen(locale: 'es-US', limit: _six);
+      var speechEnded = false;
+      unawaited(turn.speechEnd.then((_) => speechEnded = true));
+      await _pump();
+      final a = n.lastSession;
+      n.status(a, 'listening');
+      n.outcome(a, error: 'error_assets_not_installed');
+      await _pump();
+      expect(n.onDeviceCalls, [true, false]);
+      expect(speechEnded, isFalse);
+      final b = n.lastSession;
+      n.status(b, 'listening');
+      await _pump();
+      expect(speechEnded, isFalse);
+      n.status(b, 'notListening');
+      await _pump();
+      expect(speechEnded, isTrue);
+      n.result(b);
+      n.outcome(b);
+      expect((await turn.result).alternatives, ['hola']);
+    });
+  });
+
   group('timing through the phone adapter, on a fake clock', () {
     late _FakeNative n;
     late _Clock clock;
@@ -794,10 +934,6 @@ void main() {
       listener = phone.listener();
     });
 
-    List<String> sinceRetry() => n.log
-        .where((l) => !l.endsWith(':cancel') && !l.contains(':listen:'))
-        .toList();
-
     test('delayed B (listening at 8 s): nothing at 11 s, stop at 14 s, abort at 16.5 s', () async {
       final turn = listener.listen(locale: 'es-US', limit: _six);
       SpeechResult? res;
@@ -809,18 +945,21 @@ void main() {
       await _pump();
       expect(n.onDeviceCalls, [true, false]);
       final b = n.lastSession;
+      final base = n.log.length; // everything the plugin is asked from here on
+      List<String> since() => n.log.sublist(base);
       await clock.advanceTo(8000);
       n.status(b, 'listening');
       await clock.advanceTo(11000);
-      expect(sinceRetry(), isEmpty); // the plugin stops nothing at 11 s
+      expect(since(), isEmpty); // nothing at 11 s: no pause, no cancel, no stop
       await clock.advanceTo(13999);
-      expect(sinceRetry(), isEmpty);
+      expect(since(), isEmpty);
       await clock.advanceTo(14000);
-      expect(sinceRetry(), ['14000:stop']);
+      expect(since(), ['14000:stop:$b']);
       await clock.advanceTo(16499);
       expect(res, isNull);
+      expect(since(), ['14000:stop:$b']);
       await clock.advanceTo(16500);
-      expect(n.log.last, '16500:cancel'); // the abort
+      expect(since(), ['14000:stop:$b', '16500:cancel:-']); // the abort
       expect(res!.error, 'aborted');
     });
 
@@ -842,7 +981,7 @@ void main() {
       await clock.advanceTo(14000);
       expect(res!.error, 'audio-capture');
       expect(await listener.available(), isFalse);
-      expect(n.log.where((l) => l.endsWith(':stop')), isEmpty);
+      expect(n.log.where((l) => l.contains(':stop:')), isEmpty);
     });
 
     test(
@@ -856,9 +995,9 @@ void main() {
         await clock.advanceTo(3000);
         n.status(a, 'listening');
         await clock.advanceTo(8999);
-        expect(n.log.where((l) => l.endsWith(':stop')), isEmpty);
+        expect(n.log.where((l) => l.contains(':stop:')), isEmpty);
         await clock.advanceTo(9000);
-        expect(n.log.last, '9000:stop');
+        expect(n.log.last, '9000:stop:$a');
         n.result(a);
         n.status(a, 'notListening');
         n.outcome(a);
