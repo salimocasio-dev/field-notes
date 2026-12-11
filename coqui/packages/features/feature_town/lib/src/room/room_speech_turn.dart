@@ -109,15 +109,14 @@ final class RoomSpeechTurn {
   }
 
   /// Probes speech availability proactively on room entry so `isSpeechAvailable`
-  /// is already cached false before a live slot starts when mic is unavailable.
+  /// reflects live availability before a live slot starts.
   Future<void> probeAvailability() async {
     if (session.speechUnavailableThisSession) return;
     final available = await host.services.speech.available();
-    if (!host.mounted || available) return;
-    session.speechUnavailableThisSession = true;
-    if (session.hasActiveScript && session.activeScript?.speechPrompt != null) {
-      _notifyScriptSpeechUnavailable();
-    }
+    if (!host.mounted) return;
+    session.speechProbedAvailable = available;
+    if (available || session.activeScript?.speechPrompt == null) return;
+    _notifyScriptSpeechUnavailable();
   }
 
   Future<void> handleMicPressed() async {
@@ -151,7 +150,7 @@ final class RoomSpeechTurn {
       !host.mounted || gen != session.speechGeneration || session.quietMode;
 
   void _notifyScriptSpeechUnavailable() {
-    session.speechUnavailableThisSession = true;
+    session.speechProbedAvailable = false;
     _dispatchScript((h) {
       h.notifySpeechUnavailable();
       return false;

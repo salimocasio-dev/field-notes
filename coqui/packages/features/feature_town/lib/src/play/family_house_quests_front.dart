@@ -380,6 +380,7 @@ abstract final class FamilyHouseQuestsFront {
             pack,
             FamilyHouseStep.q5WaterSmall,
             playLeadIn: false,
+            afterLineKey: 'q05_5_u2',
           );
           return true;
         }
@@ -748,12 +749,7 @@ abstract final class FamilyHouseQuestsFront {
       s.abuelaSpot = 'mama_serving_spot';
       s.q06DeclineWalkPending = true;
       if (!spokenModelSuppressed) {
-        FamilyHouseQuestHelpers.say(
-          c,
-          'q06_4_u4',
-          _mama,
-          recordOnComplete: false,
-        );
+        FamilyHouseQuestHelpers.say(c, 'q06_4_u4', _mama);
       }
       FamilyHouseQuestHelpers.say(
         c,

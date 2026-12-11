@@ -252,6 +252,10 @@ abstract final class FamilyHouseTurnRunner {
       step == FamilyHouseStep.q6AskWater ||
       step == FamilyHouseStep.q14HelloAbuela;
 
+  /// Listener NPC ID for [step] when [step] is a V4.1 speaking slot.
+  static String? listenerSpeakerIdForStep(FamilyHouseStep step) =>
+      _narratives[step]?.listenerId;
+
   /// Records the chosen `elige` option's model key in `usedClipIds` when played.
   static void recordEligeOptionUsed(
     TownPack pack,
@@ -302,6 +306,7 @@ abstract final class FamilyHouseTurnRunner {
     TownPack pack,
     FamilyHouseStep step, {
     bool playLeadIn = true,
+    String? afterLineKey,
   }) {
     final slot = FamilyHouseTurns.slotForStep(pack, step);
     final info = _narratives[step];
@@ -317,10 +322,14 @@ abstract final class FamilyHouseTurnRunner {
       s.lapServed.add(slot.id);
       s.roundServed.add(slot.id);
     }
+    String? queuedLeadInKey;
     if (playLeadIn) {
       for (final line in info.leadIn) {
         for (final w in line.heard) {
           c.heardInLine(w);
+        }
+        if (c.hasLine(lineKeyForSex(c, line.beatKey))) {
+          queuedLeadInKey = line.beatKey;
         }
         sayLine(c, line.beatKey, line.speakerId);
       }
@@ -352,6 +361,12 @@ abstract final class FamilyHouseTurnRunner {
     s.modelHeardWritten = false;
     s.pendingMicOpenLineKey = null;
 
+    final pendingKey =
+        queuedLeadInKey ??
+        (afterLineKey != null && c.hasLine(lineKeyForSex(c, afterLineKey))
+            ? afterLineKey
+            : null);
+
     if (c.mouthAttempts(opt.coreItemId) == 0) {
       s.turnModelPlaying = true;
       s.turnAwaitingAutoReply = true;
@@ -363,13 +378,14 @@ abstract final class FamilyHouseTurnRunner {
         asksForAction: true,
         recordOnComplete: false,
       );
-    } else if (s.lastPromptLineKey != null) {
+    } else if (pendingKey != null) {
       s.turnModelPlaying = true;
       s.turnAwaitingAutoReply = true;
-      s.pendingMicOpenLineKey = s.lastPromptLineKey;
+      s.pendingMicOpenLineKey = pendingKey;
     } else {
       s.turnModelPlaying = false;
       s.turnAwaitingAutoReply = false;
+      s.pendingMicOpenLineKey = null;
     }
     return true;
   }

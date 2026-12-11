@@ -310,6 +310,9 @@ class FamilyHouseScript extends RoomScript {
           (_s.step == FamilyHouseStep.q6JuiceOffer ||
               _s.step == FamilyHouseStep.q9AnotherGuineo);
       if (!isEligeAbuelaTap) {
+        if (npcId == FamilyHouseTurnRunner.listenerSpeakerIdForStep(_s.step)) {
+          return false;
+        }
         return _abortActiveTurn(c);
       }
     }
@@ -410,6 +413,15 @@ class FamilyHouseScript extends RoomScript {
   void onCheckTimeout(RoomCtx c) {
     if (yieldsToFreeRoam) return;
     final tracked = _TrackingRoomCtx(c, _s);
+    if (_s.turnActive &&
+        _s.turnModelPlaying &&
+        _s.pendingMicOpenLineKey != null) {
+      _s.turnModelPlaying = false;
+      _s.turnAwaitingAutoReply = false;
+      _s.pendingMicOpenLineKey = null;
+      _syncSave(tracked);
+      return;
+    }
     if (_s.turnActive && !_s.turnModelPlaying) {
       final keptAlive = FamilyHouseTurnRunner.handleTurnIdleTimeout(
         tracked,

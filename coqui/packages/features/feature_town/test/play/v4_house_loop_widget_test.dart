@@ -238,4 +238,51 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'transient speech.available() == false recovers on next probeAvailability while fatal speech error latches session unavailable',
+    (tester) async {
+      final speech = FakeSpeechListener(
+        isAvailable: false,
+        instant: true,
+        scriptedResults: [SpeechResult(error: 'audio-capture')],
+      );
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState(),
+        speech: speech,
+      );
+
+      // Initial probe on room entry saw available == false without latching session unavailable.
+      expect(state.parts.session.speechProbedAvailable, isFalse);
+      expect(state.parts.session.speechUnavailableThisSession, isFalse);
+      expect(state.roomHost!.isSpeechAvailable, isFalse);
+
+      // Transient offline blip clears -> subsequent probeAvailability recovers live speech availability.
+      speech.isAvailable = true;
+      await state.parts.speech.probeAvailability();
+      expect(state.parts.session.speechProbedAvailable, isTrue);
+      expect(state.parts.session.speechUnavailableThisSession, isFalse);
+      expect(state.roomHost!.isSpeechAvailable, isTrue);
+
+      // Fatal 'audio-capture' watchdog/error during a live speech turn latches session unavailable.
+      state.roomHost!.tapNpc('mama');
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(state.activeScript?.speechPrompt, isNotNull);
+      final micFuture = state.parts.speech.handleMicPressed();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      await micFuture;
+      expect(state.parts.session.speechUnavailableThisSession, isTrue);
+      expect(state.roomHost!.isSpeechAvailable, isFalse);
+
+      // Once latched fatally, later available == true does not re-enable speech in this session.
+      await state.parts.speech.probeAvailability();
+      expect(state.roomHost!.isSpeechAvailable, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

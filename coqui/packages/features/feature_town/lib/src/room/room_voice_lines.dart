@@ -101,6 +101,7 @@ final class RoomVoiceLines {
     String? speakerId,
     bool replay = false,
   }) {
+    if (replay && session.hasActiveScript && audio.isBusy) return;
     // A replay of the line already on the caption keeps what that line asked
     // for, so its beat start re-opens the card under the same fold rule.
     if (!replay) {

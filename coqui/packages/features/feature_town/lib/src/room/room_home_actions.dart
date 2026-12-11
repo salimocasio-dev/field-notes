@@ -74,6 +74,7 @@ final class RoomHomeActions {
   }
 
   void handleRepeat() {
+    if (session.hasActiveScript && host.audio.isBusy) return;
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null) return;

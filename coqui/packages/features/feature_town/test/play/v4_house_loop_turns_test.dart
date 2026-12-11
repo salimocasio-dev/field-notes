@@ -1269,4 +1269,332 @@ void main() {
     expect(abortScript.debugState.turnActive, isFalse);
     expect(abortLines.every((l) => l.recordOnComplete == false), isTrue);
   });
+
+  test('R2 fixes: mouth.n>=1 tap/reload slots open mic without stale pendingMicOpenLineKey, 12s checkTimeout backstop, S05 touch decline writes metContext + @model, and listener NPC tap is no-op', () {
+    void seedMouthSeen(_TownProgressFakeStore store, List<String> items) {
+      for (final id in items) {
+        final k = pack.items[id]!.progressKey;
+        store.markMet(k);
+        store.put(
+          WordRecord(
+            w: k,
+            primera: 1,
+            ear: SkillRecord(n: 4, bien: 4, etapa: 3, due: 0),
+            mouth: SkillRecord(n: 1),
+          ),
+        );
+      }
+    }
+
+    // 1) Tap-started S01, S07, S10 with mouth.n >= 1 open mic immediately without stale pendingMicOpenLineKey.
+    final tapStore = _TownProgressFakeStore();
+    seedMouthSeen(tapStore, [
+      'phrase_hello',
+      'phrase_thank_you',
+      'phrase_youre_welcome',
+    ]);
+
+    // S01 (tap abuela after q01_2_u2 was queued earlier)
+    final s01Script =
+        FamilyHouseScript(roomId: FamilyHouseBeats.frontRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add('S01')
+                  ..step = FamilyHouseStep.q1TapWindow
+                  ..quest = 1)
+                .toJson(),
+          );
+    final s01Host = RoomScriptHost(
+      script: s01Script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(40)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: tapStore,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: (_) {},
+      onPersist: (_) {},
+    );
+    s01Host.enter();
+    expect(s01Host.tapProp(FamilyHouseBeats.shutterPropId), isTrue);
+    expect(s01Script.debugState.step, FamilyHouseStep.q1MeetAbuela);
+    s01Host.checkTimeout();
+    expect(s01Script.debugState.lastPromptLineKey, 'q01_3_h1');
+    expect(s01Host.tapNpc('abuela'), isTrue);
+    expect(s01Script.debugState.turnActive, isTrue);
+    expect(s01Script.debugState.turnModelPlaying, isFalse);
+    expect(s01Script.debugState.pendingMicOpenLineKey, isNull);
+    expect(s01Script.speechPrompt, isNotNull);
+    // Tapping slot's own listener NPC ('abuela') during live mic is a no-op; tapping 'mama' aborts.
+    expect(s01Host.tapNpc('abuela'), isFalse);
+    expect(s01Script.debugState.turnActive, isTrue);
+    expect(s01Script.speechPrompt, isNotNull);
+    expect(s01Host.tapNpc('mama'), isTrue);
+    expect(s01Script.debugState.turnActive, isFalse);
+
+    // S07 (tap papa after q08_3_u1 was queued on door tap)
+    final s07Script =
+        FamilyHouseScript(roomId: FamilyHouseBeats.frontRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add('S07')
+                  ..step = FamilyHouseStep.q8CheckPuerta
+                  ..quest = 8)
+                .toJson(),
+          );
+    final s07Host = RoomScriptHost(
+      script: s07Script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(41)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: tapStore,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: (_) {},
+      onPersist: (_) {},
+    );
+    s07Host.enter();
+    expect(s07Host.tapDoor('door_to_living'), isTrue);
+    expect(s07Script.debugState.step, FamilyHouseStep.q8GreetPapi);
+    expect(s07Script.debugState.lastPromptLineKey, 'q08_3_u1');
+    expect(s07Host.tapNpc('papa'), isTrue);
+    expect(s07Script.debugState.turnActive, isTrue);
+    expect(s07Script.debugState.turnModelPlaying, isFalse);
+    expect(s07Script.debugState.pendingMicOpenLineKey, isNull);
+    expect(s07Script.speechPrompt, isNotNull);
+    // Listener NPC ('papa') tap is a no-op; other NPC ('mama') aborts.
+    expect(s07Host.tapNpc('papa'), isFalse);
+    expect(s07Script.debugState.turnActive, isTrue);
+    expect(s07Host.tapNpc('mama'), isTrue);
+    expect(s07Script.debugState.turnActive, isFalse);
+
+    // S10 (tap hermana after q12_3_u1 was queued on patio entry)
+    final s10Script =
+        FamilyHouseScript(roomId: FamilyHouseBeats.patioRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add('S10')
+                  ..step = FamilyHouseStep.q12GoPatio
+                  ..quest = 12)
+                .toJson(),
+          );
+    final s10Host = RoomScriptHost(
+      script: s10Script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(42)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: tapStore,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: (_) {},
+      onPersist: (_) {},
+    );
+    s10Host.enter();
+    expect(s10Script.debugState.step, FamilyHouseStep.q12MeetSofia);
+    expect(s10Script.debugState.lastPromptLineKey, 'q12_3_u1');
+    expect(s10Host.tapNpc('hermana'), isTrue);
+    expect(s10Script.debugState.turnActive, isTrue);
+    expect(s10Script.debugState.turnModelPlaying, isFalse);
+    expect(s10Script.debugState.pendingMicOpenLineKey, isNull);
+    expect(s10Script.speechPrompt, isNotNull);
+    // Listener NPC ('hermana') tap is a no-op; other NPC ('mama') aborts.
+    expect(s10Host.tapNpc('hermana'), isFalse);
+    expect(s10Script.debugState.turnActive, isTrue);
+    expect(s10Host.tapNpc('mama'), isTrue);
+    expect(s10Script.debugState.turnActive, isFalse);
+
+    // 2) Reload S03 and S09 with mouth.n >= 1 open mic immediately (playLeadIn: false, no queued line).
+    final s03Reload =
+        FamilyHouseScript(roomId: FamilyHouseBeats.frontRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add('S03')
+                  ..step = FamilyHouseStep.q5WaterSmall
+                  ..quest = 5
+                  ..plantSmall2 = 'watered'
+                  ..lastPromptLineKey = 'q05_5_u2')
+                .toJson(),
+          );
+    RoomScriptHost(
+      script: s03Reload,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(43)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: tapStore,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: (_) {},
+      onPersist: (_) {},
+    ).enter();
+    expect(s03Reload.debugState.turnActive, isTrue);
+    expect(s03Reload.debugState.turnModelPlaying, isFalse);
+    expect(s03Reload.debugState.pendingMicOpenLineKey, isNull);
+    expect(s03Reload.speechPrompt, isNotNull);
+
+    final s09Reload =
+        FamilyHouseScript(roomId: FamilyHouseBeats.livingRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add('S09')
+                  ..step = FamilyHouseStep.q10GivePapaGuineo
+                  ..quest = 10
+                  ..kitchenGuineo = 'given'
+                  ..lastPromptLineKey = 'q10_2_u2')
+                .toJson(),
+          );
+    RoomScriptHost(
+      script: s09Reload,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(44)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: tapStore,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: (_) {},
+      onPersist: (_) {},
+    ).enter();
+    expect(s09Reload.debugState.turnActive, isTrue);
+    expect(s09Reload.debugState.turnModelPlaying, isFalse);
+    expect(s09Reload.debugState.pendingMicOpenLineKey, isNull);
+    expect(s09Reload.speechPrompt, isNotNull);
+
+    // 3) Live S03 tap with mouth.n >= 1 waits ONLY for explicit afterLineKey 'q05_5_u2',
+    //    and checkTimeout returns 12s backstop if pendingMicOpenLineKey beat is dropped.
+    final s03Tap =
+        FamilyHouseScript(roomId: FamilyHouseBeats.frontRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add('S03')
+                  ..step = FamilyHouseStep.q5WaterSmall
+                  ..quest = 5
+                  ..heldItemId = 'item_water')
+                .toJson(),
+          );
+    final s03TapHost = RoomScriptHost(
+      script: s03Tap,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(45)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: tapStore,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: (_) {},
+      onPersist: (_) {},
+    );
+    s03TapHost.enter();
+    expect(s03TapHost.tapProp('plant_small_pot_2'), isTrue);
+    expect(s03Tap.debugState.turnActive, isTrue);
+    expect(s03Tap.debugState.turnModelPlaying, isTrue);
+    expect(s03Tap.debugState.pendingMicOpenLineKey, 'q05_5_u2');
+    expect(s03Tap.checkTimeout, const Duration(seconds: 12));
+    s03TapHost.checkTimeout();
+    expect(s03Tap.debugState.turnActive, isTrue);
+    expect(s03Tap.debugState.turnModelPlaying, isFalse);
+    expect(s03Tap.debugState.turnAwaitingAutoReply, isFalse);
+    expect(s03Tap.debugState.pendingMicOpenLineKey, isNull);
+    expect(s03Tap.speechPrompt, isNotNull);
+
+    // 4) S05 touch decline (Visit 1 AND live Lap 2) writes metContext('adv_no') + heardInLine('phrase_thank_you')
+    //    with zero Skill.mouth grade.
+    for (final liveLap2 in [false, true]) {
+      final s05Store = _TownProgressFakeStore();
+      final noKey = pack.items['adv_no']!.progressKey;
+      final tyKey = pack.items['phrase_thank_you']!.progressKey;
+      if (liveLap2) {
+        for (final w in const {'adv_yes', 'adv_no'}) {
+          final k = pack.items[w]!.progressKey;
+          s05Store.markMet(k);
+          s05Store.put(
+            WordRecord(
+              w: k,
+              primera: 1,
+              ear: SkillRecord(n: 4, bien: 4, etapa: 3, due: 0),
+            ),
+          );
+        }
+      }
+      final beforeTyOida = s05Store.word(tyKey)?.oida ?? 0;
+      final beforeNoOida = s05Store.word(noKey)?.oida ?? 0;
+      final s05Lines = <RoomLine>[];
+      final s05Script =
+          FamilyHouseScript(roomId: FamilyHouseBeats.frontRoomId, pack: pack)
+            ..restore(
+              (FamilyHouseState()
+                    ..firstHouseVisitDone = liveLap2
+                    ..lap = liveLap2 ? 2 : 1
+                    ..lapRunning = true
+                    ..lapPlan.addAll(liveLap2 ? const ['S05'] : const [])
+                    ..step = FamilyHouseStep.q6JuiceOffer
+                    ..quest = 6
+                    ..abuelaAt = 'porch')
+                  .toJson(),
+            );
+      final s05Host = RoomScriptHost(
+        script: s05Script,
+        pack: pack,
+        lineDeck: TownA1LineDeck(rng: FakeRng(46)),
+        worldFlags: const {},
+        clock: FakeClock(),
+        progress: s05Store,
+        quietModeOf: () => false,
+        speechAvailableOf: () => true,
+        onLines: s05Lines.addAll,
+        onPersist: (_) {},
+      );
+      s05Host.enter();
+      for (final line in List<RoomLine>.of(s05Lines)) {
+        s05Host.beatCompleted(
+          line.lineKey ?? '',
+          recordWrites: line.recordOnComplete,
+        );
+      }
+      s05Lines.clear();
+      expect(s05Host.pickChoice('no'), isTrue);
+      final u4 = s05Lines.where((l) => l.lineKey == 'q06_4_u4').toList();
+      expect(u4, hasLength(1));
+      expect(u4.first.recordOnComplete, isTrue);
+      for (final line in List<RoomLine>.of(s05Lines)) {
+        s05Host.beatCompleted(
+          line.lineKey ?? '',
+          recordWrites: line.recordOnComplete,
+        );
+      }
+      expect(s05Store.isMet(noKey), isTrue, reason: 'live=$liveLap2');
+      expect(
+        s05Store.word(noKey)?.oida ?? 0,
+        beforeNoOida + 1,
+        reason: 'live=$liveLap2',
+      );
+      expect(
+        s05Store.word(tyKey)?.oida ?? 0,
+        beforeTyOida + 1,
+        reason: 'live=$liveLap2',
+      );
+      expect(s05Store.word(noKey)?.mouth.n ?? 0, 0, reason: 'live=$liveLap2');
+    }
+  });
 }

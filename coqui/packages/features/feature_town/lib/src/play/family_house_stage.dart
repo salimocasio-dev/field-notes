@@ -84,6 +84,9 @@ abstract final class FamilyHouseStage {
           ? const Duration(seconds: 10) // non-motion
           : const Duration(seconds: 9); // non-motion
     }
+    if (s.turnActive && s.turnModelPlaying && s.pendingMicOpenLineKey != null) {
+      return const Duration(seconds: 12); // non-motion
+    }
     if ((s.step == FamilyHouseStep.q6JuiceOffer &&
             roomId == FamilyHouseBeats.frontRoomId) ||
         ((s.step == FamilyHouseStep.q9HungryChoice ||

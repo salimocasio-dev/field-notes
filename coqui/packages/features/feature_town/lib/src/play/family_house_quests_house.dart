@@ -389,6 +389,7 @@ abstract final class FamilyHouseQuestsHouse {
             pack,
             FamilyHouseStep.q10GivePapaGuineo,
             playLeadIn: false,
+            afterLineKey: 'q10_2_u2',
           );
           return true;
         }

@@ -98,44 +98,46 @@ final class RoomScriptBridge {
     return null;
   }
 
-  RoomScriptHost createRoomHost(RoomScript script, TownPack pack) =>
-      RoomScriptHost(
-        script: script,
-        pack: pack,
-        lineDeck: _prompts.lineDeck,
-        worldFlags: host.worldFlags,
-        learnerSex:
-            host.snapshot?.appearance.sex ??
-            session.cachedSave?.appearance.sex ??
-            CharacterSex.male,
-        onLines: voice.sayRoomLines,
-        onPersist: persistWorldFlags,
-        progress: host.services.progress,
-        clock: host.services.clock,
-        onQuestDone: _showQuestDone,
-        onEnterDoor: (id) {
-          final bundle = _bundle;
-          if (bundle == null) return;
-          final door = RoomTapRouter.doorwayById(bundle, id);
-          if (door != null) enterDoorway(door);
-        },
-        townDayOf: () =>
-            host.snapshot?.townDay ??
-            session.cachedSave?.townDay ??
-            host.services.townEngine?.exportSave().townDay ??
-            TownSaveStore.read(
-              host.services.storage(TownSaveStore.storageSpace),
-            )?.townDay ??
-            0,
-        onSleepAtHome: (preRun) => unawaited(handleScriptSleepAtHome(preRun)),
-        quietModeOf: () => session.quietMode,
-        speechAvailableOf: () => !session.speechUnavailableThisSession,
-        onNeutralTone: () =>
-            host.services.clips.tone(392.0, dur: 0.08, wave: 'sine', vol: 0.03),
-        onRightTone: () => host.services.clips
-          ..tone(523.25, dur: 0.08, wave: 'sine', vol: 0.04)
-          ..tone(659.25, at: 0.08, dur: 0.1, wave: 'sine', vol: 0.04),
-      );
+  RoomScriptHost createRoomHost(
+    RoomScript script,
+    TownPack pack,
+  ) => RoomScriptHost(
+    script: script,
+    pack: pack,
+    lineDeck: _prompts.lineDeck,
+    worldFlags: host.worldFlags,
+    learnerSex:
+        host.snapshot?.appearance.sex ??
+        session.cachedSave?.appearance.sex ??
+        CharacterSex.male,
+    onLines: voice.sayRoomLines,
+    onPersist: persistWorldFlags,
+    progress: host.services.progress,
+    clock: host.services.clock,
+    onQuestDone: _showQuestDone,
+    onEnterDoor: (id) {
+      final bundle = _bundle;
+      if (bundle == null) return;
+      final door = RoomTapRouter.doorwayById(bundle, id);
+      if (door != null) enterDoorway(door);
+    },
+    townDayOf: () =>
+        host.snapshot?.townDay ??
+        session.cachedSave?.townDay ??
+        host.services.townEngine?.exportSave().townDay ??
+        TownSaveStore.read(host.services.storage(TownSaveStore.storageSpace))
+            ?.townDay ??
+        0,
+    onSleepAtHome: (preRun) => unawaited(handleScriptSleepAtHome(preRun)),
+    quietModeOf: () => session.quietMode,
+    speechAvailableOf: () =>
+        !session.speechUnavailableThisSession && session.speechProbedAvailable,
+    onNeutralTone: () =>
+        host.services.clips.tone(392.0, dur: 0.08, wave: 'sine', vol: 0.03),
+    onRightTone: () => host.services.clips
+      ..tone(523.25, dur: 0.08, wave: 'sine', vol: 0.04)
+      ..tone(659.25, at: 0.08, dur: 0.1, wave: 'sine', vol: 0.04),
+  );
 
   /// Updates `session.cachedSave` synchronously and persists [nextFlags]
   /// into `TownSaveStore`.

@@ -840,6 +840,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
       pack,
       FamilyHouseStep.q13TakeEat,
       playLeadIn: false,
+      afterLineKey: 'q13_4_u1',
     );
   }
 
