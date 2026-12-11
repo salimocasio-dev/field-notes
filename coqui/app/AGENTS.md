@@ -84,6 +84,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   `Runner/Info.plist`, which allows landscape on iPhone (portrait only on iPad); the app keeps itself upright outside a
   video. Built unsigned, weekly, by CI.
 - The app's native code holds the phone voice's handlers: channel `dev.salimocasio.coqui/phone_voice`, `ios/Runner/AppDelegate.swift` (AVSpeechSynthesizer), `android/.../PhoneVoiceChannel.kt` (TextToSpeech), and the manifest's `TTS_SERVICE` query. The protocol is owned by coqui_platform's `channel_synthesizer.dart`; both sides change together.
+- The app's native code also holds the speech recogniser's handlers: channel `dev.salimocasio.coqui/speech`, `ios/Runner/AppDelegate.swift` (`SpeechChannel`, SFSpeechRecognizer, one task delegate per session) and `android/.../SpeechChannel.kt` (SpeechRecognizer, one listener per session). The protocol is owned by coqui_platform's `phone_speech.dart` (`ChannelSpeechPlugin`); both sides change together. The native side has no timer and takes no pause or length: a session that is not the current one never touches shared state.
 - Do not run `flutter create` here again. If a platform file must change, change it by hand.
 
 ## Addresses

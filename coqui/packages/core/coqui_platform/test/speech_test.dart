@@ -11,7 +11,12 @@ import '../tool/dev_speech.dart';
 class FakeRecognizer implements Recognizer {
   final Map<String, Object> set = {};
   final List<String> calls = [];
-  void Function()? speechstart, speechend, audioend, end;
+  void Function()? speechstart,
+      speechend,
+      audioend,
+      audiostart,
+      attemptstart,
+      end;
   void Function(List<String>, double?)? result;
   void Function(String?)? error;
   bool throwOnStart = false;
@@ -30,6 +35,10 @@ class FakeRecognizer implements Recognizer {
   set onspeechend(void Function()? f) => speechend = f;
   @override
   set onaudioend(void Function()? f) => audioend = f;
+  @override
+  set onaudiostart(void Function()? f) => audiostart = f;
+  @override
+  set onattemptstart(void Function()? f) => attemptstart = f;
   @override
   set onresult(void Function(List<String>, double?)? f) => result = f;
   @override
@@ -63,7 +72,10 @@ class _Rig {
       online: () async => online,
       micDenied: () async => denied,
       unavailableThisSession: () => nodisp,
-      markUnavailable: () => nodisp = true,
+      markUnavailable: () {
+        nodisp = true;
+        marks++;
+      },
       afterRecognition: () => resumes++,
       nowMs: () => now,
       startTimer: (d, f) {
@@ -78,7 +90,7 @@ class _Rig {
   late final RecognizerSpeechListener listener;
   FakeRecognizer? rec;
   bool online = true, denied = false, nodisp = false;
-  int resumes = 0;
+  int resumes = 0, marks = 0;
   double now = 1000;
   final List<_T> timers = [];
 
@@ -138,7 +150,13 @@ void main() {
       test('stop() at the limit, abort() 2.5 s later', () {
         final r = _Rig();
         r.listen();
-        expect(r.timers.single.d, const Duration(seconds: 6));
+        expect(r.timers.single.d, SpeechSettings.preAudioStart);
+        expect(
+          r.timers.where((t) => t.d == const Duration(seconds: 6)),
+          isEmpty,
+        );
+        r.rec!.audiostart!();
+        expect(r.timers.last.d, const Duration(seconds: 6));
         r.fire();
         expect(r.rec!.calls, ['start', 'stop']);
         expect(r.timers.last.d, const Duration(milliseconds: 2500));
@@ -351,6 +369,7 @@ void main() {
     test('the recogniser ends after stop(): its own result', () async {
       final r = _Rig();
       final t = r.listen();
+      r.rec!.audiostart!();
       r.fire(); // 6 s: stop()
       r.rec!.result!(['gracias'], null);
       r.rec!.end!();
@@ -363,6 +382,7 @@ void main() {
       final t = r.listen();
       var ended = false;
       unawaited(t.speechEnd.then((_) => ended = true));
+      r.rec!.audiostart!();
       r.fire(); // 6 s
       await Future<void>.delayed(Duration.zero);
       expect(ended, isTrue); // processing shows at the stop
@@ -378,12 +398,150 @@ void main() {
       () async {
         final r = _Rig();
         final t = r.listen();
+        r.rec!.audiostart!();
         r.fire();
         r.rec!.result!(['adiós'], null);
         r.fire();
         final res = await t.result;
         expect(res.alternatives, ['adiós']);
         expect(res.error, isNull);
+      },
+    );
+  });
+
+  group('per-attempt timers', () {
+    const six = Duration(seconds: 6);
+
+    test('stop6 is armed at onaudiostart, not at start()', () {
+      final r = _Rig();
+      r.listen();
+      expect(r.timers.single.d, SpeechSettings.preAudioStart);
+      expect(SpeechSettings.preAudioStart, const Duration(seconds: 12));
+      // no stop at the limit without audiostart
+      expect(r.timers.where((t) => t.d == six), isEmpty);
+      expect(r.rec!.calls, ['start']);
+      r.rec!.audiostart!();
+      expect(r.timers.last.d, six);
+      expect(r.timers.last.isActive, isTrue);
+      r.fire();
+      expect(r.rec!.calls, ['start', 'stop']);
+    });
+
+    test('a second onaudiostart in one attempt arms no second stop6', () {
+      final r = _Rig();
+      r.listen();
+      r.rec!.audiostart!();
+      r.rec!.audiostart!();
+      expect(r.timers.where((t) => t.d == six), hasLength(1));
+    });
+
+    test(
+      '12 s without audiostart: audio-capture, marked unavailable once',
+      () async {
+        final r = _Rig();
+        final t = r.listen();
+        r.fire(); // the watchdog
+        final res = await t.result;
+        expect(res.error, 'audio-capture');
+        expect(res.error, isNot('aborted'));
+        expect(r.rec!.calls, ['start', 'abort']);
+        expect(r.marks, 1);
+        expect(r.nodisp, isTrue);
+        expect(r.resumes, 1);
+        // nothing fires after the turn is over
+        r.rec!.end!();
+        r.rec!.audiostart!();
+        r.rec!.error!('network');
+        expect(r.marks, 1);
+        expect(r.resumes, 1);
+        expect(r.rec!.calls, ['start', 'abort']);
+        expect(r.timers.every((x) => !x.isActive), isTrue);
+      },
+    );
+
+    test('a turn finished before 12 s never fires the watchdog', () async {
+      final r = _Rig();
+      final t = r.listen();
+      final watchdog = r.timers.single;
+      r.rec!.result!(['hola'], null);
+      r.rec!.end!();
+      expect((await t.result).error, isNull);
+      expect(watchdog.isActive, isFalse);
+      watchdog.fire(); // a stale callback, if one were ever delivered
+      expect(r.marks, 0);
+      expect(r.rec!.calls, ['start']);
+    });
+
+    test(
+      'a turn finished after audiostart cancels stop6 and force too',
+      () async {
+        final r = _Rig();
+        final t = r.listen();
+        r.rec!.audiostart!();
+        r.fire(); // stop6 -> force armed
+        r.rec!.result!(['hola'], null);
+        r.rec!.end!();
+        await t.result;
+        expect(r.timers.every((x) => !x.isActive), isTrue);
+      },
+    );
+
+    test('cancel() before audiostart leaves no watchdog', () async {
+      final r = _Rig();
+      final t = r.listen();
+      final watchdog = r.timers.single;
+      t.cancel();
+      expect(watchdog.isActive, isFalse);
+      expect((await t.result).error, 'aborted');
+      watchdog.fire();
+      expect(r.marks, 0);
+      expect(r.rec!.calls, ['start', 'abort']);
+    });
+
+    test(
+      "onattemptstart re-arms: the old attempt's timers never fire",
+      () async {
+        final r = _Rig();
+        final t = r.listen();
+        final watchdogA = r.timers.single;
+        r.rec!.audiostart!();
+        final stop6A = r.timers.last;
+        r.rec!.attemptstart!();
+        expect(watchdogA.isActive, isFalse);
+        expect(stop6A.isActive, isFalse);
+        final watchdogB = r.timers.last;
+        expect(watchdogB.d, SpeechSettings.preAudioStart);
+        expect(watchdogB.isActive, isTrue);
+        stop6A.fire(); // stale
+        watchdogA.fire(); // stale
+        expect(r.rec!.calls, ['start']);
+        expect(r.marks, 0);
+        // B's own audiostart gets a full limit of its own
+        r.rec!.audiostart!();
+        expect(watchdogB.isActive, isFalse);
+        final stop6B = r.timers.last;
+        expect(stop6B.d, six);
+        stop6B.fire();
+        expect(r.rec!.calls, ['start', 'stop']);
+        r.rec!.result!(['hola'], null);
+        r.rec!.end!();
+        expect((await t.result).alternatives, ['hola']);
+      },
+    );
+
+    test(
+      "a silent retry hits its own watchdog, not the first attempt's",
+      () async {
+        final r = _Rig();
+        final t = r.listen();
+        final watchdogA = r.timers.single;
+        r.rec!.attemptstart!();
+        final watchdogB = r.timers.last;
+        watchdogA.fire(); // stale: nothing
+        expect(r.marks, 0);
+        watchdogB.fire();
+        expect((await t.result).error, 'audio-capture');
+        expect(r.marks, 1);
       },
     );
   });

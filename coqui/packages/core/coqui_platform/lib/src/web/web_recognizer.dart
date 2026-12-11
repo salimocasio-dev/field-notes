@@ -53,6 +53,13 @@ class WebRecognizer implements Recognizer {
       r.onaudioend = f == null ? null : _fn(f);
 
   @override
+  set onaudiostart(void Function()? f) =>
+      r.onaudiostart = f == null ? null : _fn(f);
+
+  @override
+  set onattemptstart(void Function()? f) {}
+
+  @override
   set onresult(
     void Function(List<String> alternatives, double? confidence)? f,
   ) {
