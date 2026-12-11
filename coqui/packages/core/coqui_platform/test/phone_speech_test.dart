@@ -67,6 +67,9 @@ class _FakeNative implements SpeechPlugin {
     this.onStatus = onStatus;
     this.onResult = onResult;
     this.onOutcome = onOutcome;
+    initializeCalls++;
+    final hold = holdInitialize;
+    if (hold != null) await hold;
     return initResult;
   }
 
@@ -106,6 +109,13 @@ class _FakeNative implements SpeechPlugin {
   /// The session the native side is running; a cancel that names another one does nothing.
   int _current = 0;
   final Set<int> _cancelled = {};
+
+  /// When set, `initialize()` answers only after this future; [initializeCalls] counts the calls.
+  Future<void>? holdInitialize;
+  int initializeCalls = 0;
+
+  /// Whether the native side has a session running (listened and not cancelled).
+  bool get running => _current != 0;
 
   /// When set, `listen()` completes only after this future (a slow native reply).
   Future<void>? holdListenReply;
@@ -180,6 +190,8 @@ class _Clock {
     _timers.add(t);
     return t;
   }
+
+  int get activeTimers => _timers.where((t) => t.active).length;
 
   Future<void> advanceTo(int target) async {
     while (true) {
@@ -988,6 +1000,85 @@ void main() {
       n.outcome(b);
       expect((await turn.result).alternatives, ['hola']);
     });
+  });
+
+  group('ownership is taken when start() is called', () {
+    test('(i) A listening; B starts and is cancelled before any yield: both aborted, A\'s native session released, nothing left running', () async {
+      final clock = _Clock();
+      final n = _FakeNative()
+        ..autoListening = false
+        ..autoFinish = false
+        ..now = (() => clock.ms);
+      final listener = PhoneSpeech(
+        plugin: n,
+        startTimer: clock.start,
+        nowMs: () => clock.ms.toDouble(),
+      ).listener();
+      final a = listener.listen(locale: 'es-US', limit: _six);
+      await _pump();
+      n.status(n.lastSession, 'listening');
+      expect(n.running, isTrue);
+      final base = n.log.length;
+      final b = listener.listen(locale: 'es-US', limit: _six);
+      b.cancel(); // before B has yielded
+      await _pump();
+      expect((await a.result).error, 'aborted');
+      expect((await b.result).error, 'aborted');
+      final since = n.log.sublist(base);
+      expect(since.where((l) => l.contains(':listen:')), isEmpty);
+      expect(since.where((l) => l.endsWith(':cancel:-')), isNotEmpty);
+      expect(since.where((l) => !l.endsWith(':cancel:-')), isEmpty);
+      expect(n.running, isFalse);
+      await clock.advanceTo(20000);
+      expect(n.listens, hasLength(1)); // no further listen, ever
+      expect(n.running, isFalse);
+      expect(clock.activeTimers, 0);
+      expect(await listener.available(), isTrue);
+    });
+
+    test('(ii) first use with A\'s initialize reply held: B shares the one initialize, only B listens, A ends aborted', () async {
+      final hold = Completer<void>();
+      final n = _FakeNative()
+        ..autoListening = false
+        ..autoFinish = false
+        ..holdInitialize = hold.future;
+      final listener = PhoneSpeech(plugin: n).listener();
+      final a = listener.listen(locale: 'es-US', limit: _six);
+      final b = listener.listen(locale: 'es-US', limit: _six);
+      await _pump();
+      expect(n.initializeCalls, 1);
+      expect(n.listens, isEmpty);
+      expect((await a.result).error, 'aborted'); // superseded at once
+      hold.complete();
+      await _pump();
+      expect(n.initializeCalls, 1);
+      expect(n.listens, hasLength(1)); // B only
+      final id = n.lastSession;
+      n.status(id, 'listening');
+      n.status(id, 'notListening');
+      n.result(id, ['de B']);
+      n.outcome(id);
+      final res = await b.result;
+      expect(res.alternatives, ['de B']);
+      expect(res.error, isNull);
+      expect(n.initializeCalls, 1);
+    });
+
+    test(
+      'a failed initialize is not remembered: the next turn asks again',
+      () async {
+        final n = _FakeNative()..initResult = false;
+        final listener = PhoneSpeech(plugin: n).listener();
+        expect(
+          (await listener.listen(locale: 'es-US', limit: _six).result).error,
+          isNotNull,
+        );
+        n.initResult = true;
+        final res = await listener.listen(locale: 'es-US', limit: _six).result;
+        expect(n.initializeCalls, 2);
+        expect(res.alternatives, ['hola']);
+      },
+    );
   });
 
   group('an old turn never touches the live one', () {

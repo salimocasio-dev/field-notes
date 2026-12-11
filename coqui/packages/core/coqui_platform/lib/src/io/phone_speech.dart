@@ -222,8 +222,16 @@ class PhoneSpeech {
     }
   }
 
-  Future<bool> _init() async {
-    if (_ready) return true;
+  // The one initialize in flight: concurrent callers wait for the same answer. A false answer or a
+  // throw clears it, so a later turn may try again.
+  Future<bool>? _initFuture;
+
+  Future<bool> _init() {
+    if (_ready) return Future.value(true);
+    return _initFuture ??= _initOnce();
+  }
+
+  Future<bool> _initOnce() async {
     try {
       _ready = await _stt.initialize(
         onStatus: (id, s) => _current?._status(id, s),
@@ -235,6 +243,7 @@ class PhoneSpeech {
     } catch (_) {
       _ready = false;
     }
+    if (!_ready) _initFuture = null;
     return _ready;
   }
 
@@ -457,25 +466,35 @@ class _PluginRecognizer implements Recognizer {
   }
 
   @override
-  void start() => unawaited(_go());
+  void start() {
+    // Ownership is taken here, before anything yields: the previous recogniser's live session is
+    // sealed and its native session released (the cancel is queued ahead of this one's listen).
+    final prev = o._current;
+    o._current = this;
+    o._attempt++;
+    o._listeningSeenForAttempt = 0;
+    unawaited(o._stt.cancel().catchError((Object _) {}));
+    if (prev != null && !identical(prev, this)) prev._superseded();
+    unawaited(_go());
+  }
+
+  // Ended, or a newer recogniser owns the phone's recogniser: nothing more happens here.
+  bool get _stale => _ended || !_owns;
 
   Future<void> _go() async {
     o._asked = true;
     if (!await o._init()) {
-      _err?.call(
-        await o._stt.hasPermission ? 'service-not-allowed' : 'not-allowed',
-      );
+      final permitted = await o._stt.hasPermission;
+      if (_stale) return;
+      _err?.call(permitted ? 'service-not-allowed' : 'not-allowed');
       _finish();
       return;
     }
-    if (_ended) return;
-    final previous = o._current;
-    o._current = this;
-    if (previous != null && !identical(previous, this)) previous._superseded();
+    if (_stale) return;
     final useOnDevice = await o.supportsOnDevice(
       localeId: _lang.isEmpty ? null : _lang,
     );
-    if (_ended) return;
+    if (_stale) return;
     _usedOnDevice = useOnDevice;
     await _beginAttempt(onDevice: useOnDevice, retry: false);
   }
@@ -491,7 +510,7 @@ class _PluginRecognizer implements Recognizer {
     try {
       await o._stt.cancel();
     } catch (_) {}
-    if (_ended || o._attempt != my) return;
+    if (_stale || o._attempt != my) return;
     _myAttempt = my;
     try {
       await o._stt.listen(sessionId: my, localeId: _lang, onDevice: onDevice);
@@ -502,7 +521,7 @@ class _PluginRecognizer implements Recognizer {
       final code = e is PlatformException ? e.code : null;
       if (onDevice &&
           !_retriedWithoutOnDevice &&
-          !_ended &&
+          !_stale &&
           o._attempt == my &&
           (code == null || _onDeviceErrors.contains(code))) {
         _retriedWithoutOnDevice = true;
@@ -511,7 +530,7 @@ class _PluginRecognizer implements Recognizer {
         await _beginAttempt(onDevice: false, retry: true);
         return;
       }
-      if (_ended || o._attempt != my) return;
+      if (_stale || o._attempt != my) return;
       _err?.call(code != null ? webSpeechError(code) : 'service-not-allowed');
       _finish();
     }

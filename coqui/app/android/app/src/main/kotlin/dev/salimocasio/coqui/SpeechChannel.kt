@@ -81,7 +81,12 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
     private fun permissionGranted(): Boolean =
         activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun recognitionAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(activity)
+    private fun onDeviceAvailable(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+
+    // A phone with only the on-device recogniser (no general service) still has recognition.
+    private fun recognitionAvailable(): Boolean =
+        SpeechRecognizer.isRecognitionAvailable(activity) || onDeviceAvailable()
 
     private fun initialize(result: MethodChannel.Result) {
         if (permissionGranted()) {
@@ -120,12 +125,10 @@ class SpeechChannel(private val activity: Activity, messenger: BinaryMessenger) 
         cancelCurrent()
 
         val recognizer: SpeechRecognizer? = try {
-            // On-device where the platform has it (API 31+); otherwise the default service, and
-            // `recognizerIntent` asks it to prefer offline recognition, as speech_to_text 7.5.0 did.
-            if (onDevice &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
-            ) {
+            // On-device (API 31+) when asked for and available, or when it is all the phone has;
+            // otherwise the default service, and `recognizerIntent` asks it to prefer offline
+            // recognition, as speech_to_text 7.5.0 did.
+            if (onDeviceAvailable() && (onDevice || !SpeechRecognizer.isRecognitionAvailable(activity))) {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
             } else {
                 SpeechRecognizer.createSpeechRecognizer(activity)
