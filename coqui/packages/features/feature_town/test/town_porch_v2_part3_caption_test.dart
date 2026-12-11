@@ -111,7 +111,7 @@ void main() {
       );
       final words = find.descendant(
         of: card(),
-        matching: find.byType(RoomCaptionWord),
+        matching: find.byType(TownCaptionWord),
       );
       expect(words, findsWidgets);
       expect(tester.getSize(words.first).height, greaterThanOrEqualTo(44));
@@ -282,7 +282,7 @@ void main() {
       await tester.pump();
 
       final word = find
-          .descendant(of: card(), matching: find.byType(RoomCaptionWord))
+          .descendant(of: card(), matching: find.byType(TownCaptionWord))
           .first;
       final wordRect = tester.getRect(word);
       await tester.tap(word);
@@ -430,24 +430,25 @@ void main() {
     ) async {
       var opened = 0;
       await pumpRoom(tester, onOpenMap: () => opened++);
+      final mapButton = find.byKey(TownRoomKeys.mapButtonKey);
+      expect(
+        find.ancestor(
+          of: mapButton,
+          matching: find.byType(FocusableActionDetector),
+        ),
+        findsNothing,
+      );
       for (var i = 0; i < 6 && opened == 0; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pump();
         final focus = FocusManager.instance.primaryFocus?.context;
         final onMap =
             focus != null &&
+            focus.findAncestorWidgetOfExactType<Pressable>() != null &&
             find
-                .descendant(
-                  of: find.ancestor(
-                    of: find.byKey(TownRoomKeys.mapButtonKey),
-                    matching: find.byType(FocusableActionDetector),
-                  ),
-                  matching: find.byKey(TownRoomKeys.mapButtonKey),
-                )
+                .ancestor(of: find.byWidget(focus.widget), matching: mapButton)
                 .evaluate()
-                .isNotEmpty &&
-            focus.findAncestorWidgetOfExactType<FocusableActionDetector>() !=
-                null;
+                .isNotEmpty;
         if (onMap) {
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pump();
@@ -466,29 +467,39 @@ void main() {
         () => FocusManager.instance.highlightStrategy =
             FocusHighlightStrategy.automatic,
       );
-      final detector = find.ancestor(
-        of: find.byKey(TownRoomKeys.mapButtonKey),
-        matching: find.byType(FocusableActionDetector),
+      final mapButton = find.byKey(TownRoomKeys.mapButtonKey);
+      expect(
+        find.ancestor(
+          of: mapButton,
+          matching: find.byType(FocusableActionDetector),
+        ),
+        findsNothing,
       );
-      final focusNode = Focus.of(
-        tester.element(find.byKey(TownRoomKeys.mapButtonKey)),
+      final mapPressable = find.descendant(
+        of: mapButton,
+        matching: find.byType(Pressable),
       );
-      expect(detector, findsOneWidget);
+      expect(mapPressable, findsOneWidget);
+      final focusNode = tester
+          .widget<Focus>(
+            find
+                .descendant(of: mapPressable, matching: find.byType(Focus))
+                .first,
+          )
+          .focusNode!;
       focusNode.requestFocus();
       await tester.pump();
       await tester.pump();
-      final ring = find.descendant(
-        of: detector,
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is DecoratedBox &&
-              w.decoration is BoxDecoration &&
-              (w.decoration as BoxDecoration).border?.top.color ==
-                  NocheColors.next &&
-              (w.decoration as BoxDecoration).border?.top.width == 2,
-        ),
+      final rimPaint = find
+          .descendant(of: mapPressable, matching: find.byType(CustomPaint))
+          .first;
+      expect(
+        tester.renderObject(rimPaint),
+        paints
+          ..circle()
+          ..circle()
+          ..circle(color: NocheColors.next, strokeWidth: 2),
       );
-      expect(ring, findsOneWidget);
       await tearDown(tester);
     });
 
@@ -502,30 +513,38 @@ void main() {
         () => FocusManager.instance.highlightStrategy =
             FocusHighlightStrategy.automatic,
       );
+      final mapButton = find.byKey(TownRoomKeys.mapButtonKey);
+      final mapPressable = find.descendant(
+        of: mapButton,
+        matching: find.byType(Pressable),
+      );
+      expect(mapPressable, findsOneWidget);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
-      await mouse.moveTo(
-        tester.getCenter(find.byKey(TownRoomKeys.mapButtonKey)),
-      );
+      await mouse.moveTo(tester.getCenter(mapButton));
       await tester.pump();
-      final rim = find.descendant(
-        of: find.ancestor(
-          of: find.byKey(TownRoomKeys.mapButtonKey),
-          matching: find.byType(FocusableActionDetector),
-        ),
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is DecoratedBox &&
-              w.decoration is BoxDecoration &&
-              (w.decoration as BoxDecoration).border?.top.color ==
-                  NocheColors.label,
-        ),
+      final rimPaint = find
+          .descendant(of: mapPressable, matching: find.byType(CustomPaint))
+          .first;
+      expect(
+        tester.renderObject(rimPaint),
+        paints
+          ..circle()
+          ..circle()
+          ..circle(color: NocheColors.label),
       );
-      expect(rim, findsOneWidget);
       await mouse.moveTo(const Offset(300, 300));
       await tester.pump();
-      expect(rim, findsNothing);
+      expect(
+        tester.renderObject(rimPaint),
+        isNot(
+          paints
+            ..circle()
+            ..circle()
+            ..circle(color: NocheColors.label),
+        ),
+      );
       await tearDown(tester);
     });
   });

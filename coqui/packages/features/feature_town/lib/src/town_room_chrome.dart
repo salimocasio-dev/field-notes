@@ -107,6 +107,9 @@ abstract final class TownRoomKeys {
   static Key doorwaySignKey(String doorwayId) =>
       ValueKey<String>('town_doorway_sign_$doorwayId');
 
+  static Key touchAreaKey(String id) =>
+      ValueKey<String>('town_room_touch_area_$id');
+
   static const Key scriptSpeechBubblesKey = ValueKey<String>(
     'town_room_script_speech_bubbles',
   );
