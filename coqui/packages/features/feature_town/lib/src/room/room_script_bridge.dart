@@ -128,6 +128,13 @@ final class RoomScriptBridge {
             )?.townDay ??
             0,
         onSleepAtHome: (preRun) => unawaited(handleScriptSleepAtHome(preRun)),
+        quietModeOf: () => session.quietMode,
+        speechAvailableOf: () => !session.speechUnavailableThisSession,
+        onNeutralTone: () =>
+            host.services.clips.tone(392.0, dur: 0.08, wave: 'sine', vol: 0.03),
+        onRightTone: () => host.services.clips
+          ..tone(523.25, dur: 0.08, wave: 'sine', vol: 0.04)
+          ..tone(659.25, at: 0.08, dur: 0.1, wave: 'sine', vol: 0.04),
       );
 
   /// Updates `session.cachedSave` synchronously and persists [nextFlags]
@@ -262,6 +269,28 @@ final class RoomScriptBridge {
     await host.showQuestSheet(roomHost, pack);
   }
 
+  void onRoomBeatStart(RoomLine line) {
+    final key = line.lineKey;
+    if (key == null || !session.hasActiveScript || session.replayStarting) {
+      return;
+    }
+    actInRoom((h) {
+      h.beatStarted(key);
+      return false;
+    });
+  }
+
+  void onRoomBeatComplete(RoomLine line) {
+    final key = line.lineKey;
+    if (key == null || !session.hasActiveScript || session.replayStarting) {
+      return;
+    }
+    actInRoom((h) {
+      h.beatCompleted(key, recordWrites: line.recordOnComplete);
+      return false;
+    });
+  }
+
   /// Runs one tap on the room script and redraws what it changed. A sparkle
   /// (when [sparkle] asks for one) says something really happened: only when
   /// [act] answers true.
@@ -272,6 +301,7 @@ final class RoomScriptBridge {
     bool canSetState = true,
     VoidCallback? onUnchanged,
   }) {
+    if (session.replayStarting) return;
     final roomHost = session.roomHost;
     final bundle = _bundle;
     if (roomHost == null || bundle == null) return;

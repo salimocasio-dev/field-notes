@@ -1,94 +1,120 @@
+import 'package:feature_town/src/play/family_house_migration.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 
-/// Every step in the 16-quest V3 house loop.
+/// Every step in the 16-quest V4.1 listening-first house loop (`Q00.1`–`Q15.6`).
 enum FamilyHouseStep {
+  // Quest 0 (1 step)
   q0SayMami,
-  q0SayHola,
+
+  // Quest 1 (4 steps)
   q1TapDoor,
   q1TapWindow,
-  q1SayHolaAbuela,
+  q1MeetAbuela,
   q1TapWindowAgain,
-  q2SayBien,
+
+  // Quest 2 (3 steps)
+  q2HowAreYou,
   q2OpenDoor,
+  q2CloseDoor,
+
+  // Quest 3 (4 steps)
   q3PickWater1,
   q3GiveAbuela1,
-  q3SayDeNada1,
   q3PickWater2,
   q3GiveAbuela2,
-  q3SayDeNada2,
-  q4CheckBien,
+
+  // Quest 4 (6 steps)
   q4PickJuice,
   q4GiveAbuela,
-  q4SayDeNada,
-  q4PickWaterMama,
-  q4GiveMamaWater,
   q4PickJuiceMama,
   q4GiveMamaJuice,
+  q4PickWaterMama,
+  q4GiveMamaWater,
+
+  // Quest 5 (5 steps)
   q5PickWater1,
   q5WaterBig,
   q5TapSmall,
   q5PickWater2,
   q5WaterSmall,
-  q6NeedThirstWater,
-  q6SayPorFavor1,
-  q6TakeJuice1,
-  q6SayGracias1,
-  q6SayPorFavor2,
-  q6TakeJuice2,
-  q6SayGracias2,
+
+  // Quest 6 (5 steps)
+  q6NeedThirst,
+  q6AskWater,
+  q6DrinkWater,
+  q6JuiceOffer,
+  q6DrinkJuice,
+
+  // Quest 7 (7 steps)
   q7PickGlass,
   q7PutGlass,
+  q7Goodbye,
   q7CheckVentana,
-  q7CloseWindow1,
-  q7OpenWindow1,
-  q7CloseWindow2,
-  q7OpenWindow2,
-  q7SayAdios,
+  q7CloseWindow,
+  q7OpenWindow,
   q7CloseWindowFinal,
+
+  // Quest 8 (5 steps)
   q8TapHouse,
-  q8CheckPuertaToca,
-  q8CheckHolaPapi,
-  q8CheckAbre,
+  q8CheckPuerta,
+  q8GreetPapi,
+  q8OpenDoorPapi,
   q8EnterLiving,
+
+  // Quest 9 (7 steps)
   q9EnterKitchen,
   q9CheckAbuela,
-  q9SaySi,
-  q9CheckPorFavor,
-  q9CheckToma,
-  q9CheckGracias,
+  q9HungryChoice,
+  q9TakeGuineo,
   q9EatGuineo,
-  q9SayNo,
+  q9AnotherGuineo,
+  q9EatSecondGuineo,
+
+  // Quest 10 (4 steps)
   q10PickGuineo,
   q10GivePapaGuineo,
-  q10CheckDeNada,
   q10GoFrontJuice,
   q10GivePapaJuice,
-  q10SayDeNadaFinal,
+
+  // Quest 11 (4 steps)
   q11NeedMessy,
   q11SitKidChair,
   q11MamaChair,
   q11KidSofa,
+
+  // Quest 12 (10 steps)
   q12GoFrontWater,
   q12GoPatio,
-  q12SayHolaSofia,
-  q12CheckSi,
+  q12MeetSofia,
   q12WaterFlowers,
-  q12CheckNo,
-  q12CheckBall1,
-  q12CheckBall2,
-  q12CheckAdios,
+  q12WantPlay,
+  q12Ball1,
+  q12Ball2,
+  q12Ball3,
+  q12SofiaPlays,
+  q12Goodbye,
+
+  // Quest 13 (4 steps)
   q13GoBath,
   q13WashHands,
   q13NeedHungry,
+  q13TakeEat,
+
+  // Quest 14 (10 steps)
   q14GoFront,
   q14NeedTired,
-  q14CheckCierra,
   q14CheckCasa,
+  q14CheckCierra,
+  q14HelloAbuela,
   q14NeedThirstJuice,
   q14CheckSilla,
   q14CheckVaso,
-  q14PutGlassTable,
-  q14CheckSeSienta,
+  q14CheckToma,
+  q14AbuelaRests,
+
+  // Quest 15 (6 steps)
+  q15CheckAbre,
+  q15CheckSeSienta,
   q15NeedMessySelf,
   q15GoBedroom,
   q15SleepBed,
@@ -104,90 +130,86 @@ enum FamilyHouseStep {
 
   /// Quest number (`0`..`15`) that owns this step.
   int get questNumber => switch (this) {
-    q0SayMami || q0SayHola => 0,
-    q1TapDoor || q1TapWindow || q1SayHolaAbuela || q1TapWindowAgain => 1,
-    q2SayBien || q2OpenDoor => 2,
-    q3PickWater1 ||
-    q3GiveAbuela1 ||
-    q3SayDeNada1 ||
-    q3PickWater2 ||
-    q3GiveAbuela2 ||
-    q3SayDeNada2 => 3,
-    q4CheckBien ||
+    q0SayMami => 0,
+    q1TapDoor || q1TapWindow || q1MeetAbuela || q1TapWindowAgain => 1,
+    q2HowAreYou || q2OpenDoor || q2CloseDoor => 2,
+    q3PickWater1 || q3GiveAbuela1 || q3PickWater2 || q3GiveAbuela2 => 3,
     q4PickJuice ||
     q4GiveAbuela ||
-    q4SayDeNada ||
-    q4PickWaterMama ||
-    q4GiveMamaWater ||
     q4PickJuiceMama ||
-    q4GiveMamaJuice => 4,
+    q4GiveMamaJuice ||
+    q4PickWaterMama ||
+    q4GiveMamaWater => 4,
     q5PickWater1 ||
     q5WaterBig ||
     q5TapSmall ||
     q5PickWater2 ||
     q5WaterSmall => 5,
-    q6NeedThirstWater ||
-    q6SayPorFavor1 ||
-    q6TakeJuice1 ||
-    q6SayGracias1 ||
-    q6SayPorFavor2 ||
-    q6TakeJuice2 ||
-    q6SayGracias2 => 6,
+    q6NeedThirst ||
+    q6AskWater ||
+    q6DrinkWater ||
+    q6JuiceOffer ||
+    q6DrinkJuice => 6,
     q7PickGlass ||
     q7PutGlass ||
+    q7Goodbye ||
     q7CheckVentana ||
-    q7CloseWindow1 ||
-    q7OpenWindow1 ||
-    q7CloseWindow2 ||
-    q7OpenWindow2 ||
-    q7SayAdios ||
+    q7CloseWindow ||
+    q7OpenWindow ||
     q7CloseWindowFinal => 7,
     q8TapHouse ||
-    q8CheckPuertaToca ||
-    q8CheckHolaPapi ||
-    q8CheckAbre ||
+    q8CheckPuerta ||
+    q8GreetPapi ||
+    q8OpenDoorPapi ||
     q8EnterLiving => 8,
     q9EnterKitchen ||
     q9CheckAbuela ||
-    q9SaySi ||
-    q9CheckPorFavor ||
-    q9CheckToma ||
-    q9CheckGracias ||
+    q9HungryChoice ||
+    q9TakeGuineo ||
     q9EatGuineo ||
-    q9SayNo => 9,
+    q9AnotherGuineo ||
+    q9EatSecondGuineo => 9,
     q10PickGuineo ||
     q10GivePapaGuineo ||
-    q10CheckDeNada ||
     q10GoFrontJuice ||
-    q10GivePapaJuice ||
-    q10SayDeNadaFinal => 10,
+    q10GivePapaJuice => 10,
     q11NeedMessy || q11SitKidChair || q11MamaChair || q11KidSofa => 11,
     q12GoFrontWater ||
     q12GoPatio ||
-    q12SayHolaSofia ||
-    q12CheckSi ||
+    q12MeetSofia ||
     q12WaterFlowers ||
-    q12CheckNo ||
-    q12CheckBall1 ||
-    q12CheckBall2 ||
-    q12CheckAdios => 12,
-    q13GoBath || q13WashHands || q13NeedHungry => 13,
+    q12WantPlay ||
+    q12Ball1 ||
+    q12Ball2 ||
+    q12Ball3 ||
+    q12SofiaPlays ||
+    q12Goodbye => 12,
+    q13GoBath || q13WashHands || q13NeedHungry || q13TakeEat => 13,
     q14GoFront ||
     q14NeedTired ||
-    q14CheckCierra ||
     q14CheckCasa ||
+    q14CheckCierra ||
+    q14HelloAbuela ||
     q14NeedThirstJuice ||
     q14CheckSilla ||
     q14CheckVaso ||
-    q14PutGlassTable ||
-    q14CheckSeSienta => 14,
-    q15NeedMessySelf || q15GoBedroom || q15SleepBed || q15Done => 15,
+    q14CheckToma ||
+    q14AbuelaRests => 14,
+    q15CheckAbre ||
+    q15CheckSeSienta ||
+    q15NeedMessySelf ||
+    q15GoBedroom ||
+    q15SleepBed ||
+    q15Done => 15,
   };
 }
 
 /// Cross-room state for [FamilyHouseScript], persisted in
 /// `HouseLoopSave.scriptState`.
 final class FamilyHouseState {
+  static const int currentScriptVersion = 4;
+
+  int scriptVersion = currentScriptVersion;
   int quest = 0;
   FamilyHouseStep step = FamilyHouseStep.q0SayMami;
 
@@ -206,6 +228,8 @@ final class FamilyHouseState {
   String porchShutters = 'closed';
   String porchUmbrella = 'off';
   String porchChairEmptyGlass = 'off';
+  String porchTableWater = 'shown';
+  String porchTableJuice = 'shown';
   String plantBig = 'drooping';
   String plantSmall1 = 'drooping';
   String plantSmall2 = 'drooping';
@@ -222,22 +246,59 @@ final class FamilyHouseState {
   // Inside room props & actors.
   String livingEmptyGlass = 'hidden';
   String papaLivingSpot = 'chair_living_spot';
+  String? papaLivingSeatId;
   String kitchenGuineo = 'on_table';
+  int guineoBunch = 0;
+  bool abuelaKitchenSeated = false;
   String patioFlowers = 'thirsty';
   String patioBallBig = 'idle';
   String patioBallSmall = 'idle';
-  bool q12SwapSmallFirst = false;
+  bool patioBallsSwapped = false;
+  String? q12Draw;
   bool hermanaBackTurned = false;
   String bathroomSink = 'idle';
   String bedroomBed = 'idle';
+
+  // V4.1 deck & lap state.
+  bool firstHouseVisitDone = false;
+  int lap = 1;
+  final Set<String> roundServed = <String>{};
+  final List<String> lapPlan = <String>[];
+  final Set<String> lapServed = <String>{};
+  final Set<String> usedClipIds = <String>{};
+  final Set<String> lapCompletedQuests = <String>{};
+  bool lapRunning = false;
+  String? pendingReplayRoomId;
+  int? pendingSleepFromDay;
+
+  // Branch flags.
+  bool? q06ChoseYes;
+  bool? q09ChoseYes;
+  bool? q09ChoseAnother;
+  bool? q12ChosePlay;
+
+  // Turn & step locals.
+  bool turnActive = false;
+  bool turnAwaitingAutoReply = false;
+  bool turnModelPlaying = false;
+  int turnMissCount = 0;
+  bool turnRedirectUsed = false;
+  bool modelHeardWritten = false;
+  bool q00MicTutorialStarted = false;
+  bool q01HouseOutlineActive = false;
+  bool badgePulseShown = false;
+  bool q06DeclineWalkPending = false;
+  bool q14DuskPausePending = false;
+  bool q13PostEatLinesPending = false;
+  bool q15SinkHelpShown = false;
+  bool q12Ball1WrongCancelled = false;
+  bool q12Ball2WrongCancelled = false;
 
   // Step-local guidance / speech / check flags.
   int silentCount = 0;
   bool helpShown = false;
   bool bubblesForced = false;
   bool q14ChairHelped = false;
-  bool q12SiMissed = false;
-  bool q12FirstBallMissed = false;
   bool eveningLight = false;
   bool dimmed = false;
   bool introSpokenForStep = false;
@@ -253,6 +314,29 @@ final class FamilyHouseState {
 
   final Set<String> completedQuests = <String>{};
 
+  /// Creates a clean V4.1 replay lap state from [previous], copying only the
+  /// lifetime `completedQuests` and cross-lap deck fields (§5.5 item 7).
+  static FamilyHouseState forReplayLap(
+    FamilyHouseState previous, {
+    required List<String> nextLapPlan,
+  }) {
+    final next = FamilyHouseState()
+      ..firstHouseVisitDone = previous.firstHouseVisitDone
+      ..lap = previous.lap + 1
+      ..roundServed.addAll(previous.roundServed)
+      ..lapPlan.addAll(nextLapPlan)
+      ..bedroomBed = 'made'
+      ..lapRunning = true
+      ..pendingReplayRoomId = 'family_house_front'
+      ..completedQuests.addAll(previous.completedQuests);
+    next.step = FamilyHouseStep.q1TapDoor;
+    next.quest = FamilyHouseStep.q1TapDoor.questNumber;
+    return next;
+  }
+
+  /// Copies all persisted fields from [other] in place.
+  void copyFrom(FamilyHouseState other) => restoreFrom(other.toJson());
+
   void resetStepLocals() {
     silentCount = 0;
     helpShown = false;
@@ -261,6 +345,19 @@ final class FamilyHouseState {
     pointedTargetId = null;
     lastPromptLineKey = null;
     lastPromptSpeakerId = null;
+    turnActive = false;
+    turnAwaitingAutoReply = false;
+    turnModelPlaying = false;
+    turnMissCount = 0;
+    turnRedirectUsed = false;
+    modelHeardWritten = false;
+    q00MicTutorialStarted = false;
+    q01HouseOutlineActive = false;
+    badgePulseShown = false;
+    q06DeclineWalkPending = false;
+    q14DuskPausePending = false;
+    q13PostEatLinesPending = false;
+    q15SinkHelpShown = false;
   }
 
   void setHeld({
@@ -283,6 +380,7 @@ final class FamilyHouseState {
   }
 
   Map<String, Object?> toJson() => {
+    'scriptVersion': scriptVersion,
     'quest': quest,
     'step': step.name,
     'heldItemId': heldItemId,
@@ -295,6 +393,8 @@ final class FamilyHouseState {
     'porchShutters': porchShutters,
     'porchUmbrella': porchUmbrella,
     'porchChairEmptyGlass': porchChairEmptyGlass,
+    'porchTableWater': porchTableWater,
+    'porchTableJuice': porchTableJuice,
     'plantBig': plantBig,
     'plantSmall1': plantSmall1,
     'plantSmall2': plantSmall2,
@@ -309,20 +409,51 @@ final class FamilyHouseState {
     'mamaSeatRoomId': mamaSeatRoomId,
     'livingEmptyGlass': livingEmptyGlass,
     'papaLivingSpot': papaLivingSpot,
+    'papaLivingSeatId': papaLivingSeatId,
     'kitchenGuineo': kitchenGuineo,
+    'guineoBunch': guineoBunch,
+    'abuelaKitchenSeated': abuelaKitchenSeated,
     'patioFlowers': patioFlowers,
     'patioBallBig': patioBallBig,
     'patioBallSmall': patioBallSmall,
-    'q12SwapSmallFirst': q12SwapSmallFirst,
+    'patioBallsSwapped': patioBallsSwapped,
+    'q12Draw': q12Draw,
     'hermanaBackTurned': hermanaBackTurned,
     'bathroomSink': bathroomSink,
     'bedroomBed': bedroomBed,
+    'firstHouseVisitDone': firstHouseVisitDone,
+    'lap': lap,
+    'roundServed': roundServed.toList()..sort(),
+    'lapPlan': List<String>.of(lapPlan),
+    'lapServed': lapServed.toList()..sort(),
+    'usedClipIds': usedClipIds.toList()..sort(),
+    'lapCompletedQuests': lapCompletedQuests.toList()..sort(),
+    'lapRunning': lapRunning,
+    'pendingReplayRoomId': pendingReplayRoomId,
+    'pendingSleepFromDay': pendingSleepFromDay,
+    'q06ChoseYes': q06ChoseYes,
+    'q09ChoseYes': q09ChoseYes,
+    'q09ChoseAnother': q09ChoseAnother,
+    'q12ChosePlay': q12ChosePlay,
+    'turnActive': turnActive,
+    'turnAwaitingAutoReply': turnAwaitingAutoReply,
+    'turnModelPlaying': turnModelPlaying,
+    'turnMissCount': turnMissCount,
+    'turnRedirectUsed': turnRedirectUsed,
+    'modelHeardWritten': modelHeardWritten,
+    'q00MicTutorialStarted': q00MicTutorialStarted,
+    'q01HouseOutlineActive': q01HouseOutlineActive,
+    'badgePulseShown': badgePulseShown,
+    'q06DeclineWalkPending': q06DeclineWalkPending,
+    'q14DuskPausePending': q14DuskPausePending,
+    'q13PostEatLinesPending': q13PostEatLinesPending,
+    'q15SinkHelpShown': q15SinkHelpShown,
+    'q12Ball1WrongCancelled': q12Ball1WrongCancelled,
+    'q12Ball2WrongCancelled': q12Ball2WrongCancelled,
     'silentCount': silentCount,
     'helpShown': helpShown,
     'bubblesForced': bubblesForced,
     'q14ChairHelped': q14ChairHelped,
-    'q12SiMissed': q12SiMissed,
-    'q12FirstBallMissed': q12FirstBallMissed,
     'eveningLight': eveningLight,
     'dimmed': dimmed,
     'introSpokenForStep': introSpokenForStep,
@@ -337,49 +468,36 @@ final class FamilyHouseState {
   };
 
   void restoreFrom(Map<String, Object?> data) {
-    final q = data['quest'];
-    if (q is num) quest = q.toInt().clamp(0, 15);
+    final defaults = FamilyHouseState();
     if (data['fromExternalSave'] == true) {
-      for (var i = 0; i < quest; i++) {
-        completedQuests.add('quest_house_${i.toString().padLeft(2, '0')}');
-      }
-      if (quest >= 8) {
-        porchDoor = 'open';
-        porchShutters = 'closed';
-        abuelaAt = 'porch';
-        abuelaSpot = 'abuela_door_spot';
-      }
-      step = switch (quest) {
-        1 => FamilyHouseStep.q1TapDoor,
-        2 => FamilyHouseStep.q2SayBien,
-        3 => FamilyHouseStep.q3PickWater1,
-        4 => FamilyHouseStep.q4CheckBien,
-        5 => FamilyHouseStep.q5PickWater1,
-        6 => FamilyHouseStep.q6NeedThirstWater,
-        7 => FamilyHouseStep.q7PickGlass,
-        8 => FamilyHouseStep.q8EnterLiving,
-        9 => FamilyHouseStep.q9EnterKitchen,
-        10 => FamilyHouseStep.q10PickGuineo,
-        11 => FamilyHouseStep.q11NeedMessy,
-        12 => FamilyHouseStep.q12GoFrontWater,
-        13 => FamilyHouseStep.q13GoBath,
-        14 => FamilyHouseStep.q14GoFront,
-        15 => FamilyHouseStep.q15NeedMessySelf,
-        _ => FamilyHouseStep.q0SayMami,
-      };
+      copyFrom(defaults);
+      FamilyHouseMigration.applyExternalQuest(this, data['quest']);
       return;
     }
+    if (data['scriptVersion'] != currentScriptVersion) {
+      copyFrom(defaults);
+      FamilyHouseMigration.migrateV3Save(this, data);
+      return;
+    }
+
+    scriptVersion = currentScriptVersion;
     step = FamilyHouseStep.fromName(data['step'] as String?);
+    final q = data['quest'];
+    quest = q is num ? q.toInt().clamp(0, 15) : step.questNumber;
+
     heldItemId = data['heldItemId'] as String?;
     heldPropId = data['heldPropId'] as String?;
     heldLiquidId = data['heldLiquidId'] as String?;
     heldCanDrink = data['heldCanDrink'] == true;
     playerSeatId = data['playerSeatId'] as String?;
     playerSeatRoomId = data['playerSeatRoomId'] as String?;
+
     porchDoor = (data['porchDoor'] as String?) ?? 'closed';
     porchShutters = (data['porchShutters'] as String?) ?? 'closed';
     porchUmbrella = (data['porchUmbrella'] as String?) ?? 'off';
     porchChairEmptyGlass = (data['porchChairEmptyGlass'] as String?) ?? 'off';
+    porchTableWater = (data['porchTableWater'] as String?) ?? 'shown';
+    porchTableJuice = (data['porchTableJuice'] as String?) ?? 'shown';
     plantBig = (data['plantBig'] as String?) ?? 'drooping';
     plantSmall1 = (data['plantSmall1'] as String?) ?? 'drooping';
     plantSmall2 = (data['plantSmall2'] as String?) ?? 'drooping';
@@ -392,22 +510,75 @@ final class FamilyHouseState {
     mamaHeldItemId = data['mamaHeldItemId'] as String?;
     mamaSeatId = data['mamaSeatId'] as String?;
     mamaSeatRoomId = data['mamaSeatRoomId'] as String?;
+
     livingEmptyGlass = (data['livingEmptyGlass'] as String?) ?? 'hidden';
     papaLivingSpot = (data['papaLivingSpot'] as String?) ?? 'chair_living_spot';
+    papaLivingSeatId = data['papaLivingSeatId'] as String?;
     kitchenGuineo = (data['kitchenGuineo'] as String?) ?? 'on_table';
+    guineoBunch = (data['guineoBunch'] as num?)?.toInt().clamp(0, 4) ?? 0;
+    abuelaKitchenSeated = data['abuelaKitchenSeated'] == true;
     patioFlowers = (data['patioFlowers'] as String?) ?? 'thirsty';
     patioBallBig = (data['patioBallBig'] as String?) ?? 'idle';
     patioBallSmall = (data['patioBallSmall'] as String?) ?? 'idle';
-    q12SwapSmallFirst = data['q12SwapSmallFirst'] == true;
+    patioBallsSwapped = data['patioBallsSwapped'] == true;
+    q12Draw = data['q12Draw'] as String?;
     hermanaBackTurned = data['hermanaBackTurned'] == true;
     bathroomSink = (data['bathroomSink'] as String?) ?? 'idle';
     bedroomBed = (data['bedroomBed'] as String?) ?? 'idle';
+
+    firstHouseVisitDone = data['firstHouseVisitDone'] == true;
+    lap = (data['lap'] as num?)?.toInt() ?? 1;
+    _readStringSet(data['roundServed'], roundServed);
+    lapPlan.clear();
+    final rawPlan = data['lapPlan'];
+    if (rawPlan is List) {
+      for (final item in rawPlan) {
+        if (item is String && item.isNotEmpty) lapPlan.add(item);
+      }
+    }
+    _readStringSet(data['lapServed'], lapServed);
+    _readStringSet(data['usedClipIds'], usedClipIds);
+    _readStringSet(data['lapCompletedQuests'], lapCompletedQuests);
+    lapRunning = data['lapRunning'] == true;
+    pendingReplayRoomId = data['pendingReplayRoomId'] as String?;
+    final rawPendingSleep = data['pendingSleepFromDay'];
+    pendingSleepFromDay = rawPendingSleep is num
+        ? rawPendingSleep.toInt()
+        : null;
+
+    q06ChoseYes = data['q06ChoseYes'] is bool
+        ? data['q06ChoseYes'] as bool
+        : null;
+    q09ChoseYes = data['q09ChoseYes'] is bool
+        ? data['q09ChoseYes'] as bool
+        : null;
+    q09ChoseAnother = data['q09ChoseAnother'] is bool
+        ? data['q09ChoseAnother'] as bool
+        : null;
+    q12ChosePlay = data['q12ChosePlay'] is bool
+        ? data['q12ChosePlay'] as bool
+        : null;
+
+    turnActive = data['turnActive'] == true;
+    turnAwaitingAutoReply = data['turnAwaitingAutoReply'] == true;
+    turnModelPlaying = data['turnModelPlaying'] == true;
+    turnMissCount = (data['turnMissCount'] as num?)?.toInt() ?? 0;
+    turnRedirectUsed = data['turnRedirectUsed'] == true;
+    modelHeardWritten = data['modelHeardWritten'] == true;
+    q00MicTutorialStarted = data['q00MicTutorialStarted'] == true;
+    q01HouseOutlineActive = data['q01HouseOutlineActive'] == true;
+    badgePulseShown = data['badgePulseShown'] == true;
+    q06DeclineWalkPending = data['q06DeclineWalkPending'] == true;
+    q14DuskPausePending = data['q14DuskPausePending'] == true;
+    q13PostEatLinesPending = data['q13PostEatLinesPending'] == true;
+    q15SinkHelpShown = data['q15SinkHelpShown'] == true;
+    q12Ball1WrongCancelled = data['q12Ball1WrongCancelled'] == true;
+    q12Ball2WrongCancelled = data['q12Ball2WrongCancelled'] == true;
+
     silentCount = (data['silentCount'] as num?)?.toInt() ?? 0;
     helpShown = data['helpShown'] == true;
     bubblesForced = data['bubblesForced'] == true;
     q14ChairHelped = data['q14ChairHelped'] == true;
-    q12SiMissed = data['q12SiMissed'] == true;
-    q12FirstBallMissed = data['q12FirstBallMissed'] == true;
     eveningLight = data['eveningLight'] == true;
     dimmed = data['dimmed'] == true;
     introSpokenForStep = data['introSpokenForStep'] == true;
@@ -422,11 +593,22 @@ final class FamilyHouseState {
     );
     doorTargetRoomId = data['doorTargetRoomId'] as String?;
     doorWasHelped = data['doorWasHelped'] == true;
-    completedQuests.clear();
-    final rawDone = data['completedQuests'];
-    if (rawDone is List) {
-      for (final item in rawDone) {
-        if (item is String && item.isNotEmpty) completedQuests.add(item);
+    _readStringSet(data['completedQuests'], completedQuests);
+
+    // One ordinary-reload recovery (§5.5 item 2): an interrupted Q13.4 handoff
+    // loads back into Abuela's hand with the kid's hand empty.
+    if (step == FamilyHouseStep.q13TakeEat && kitchenGuineo == 'held') {
+      kitchenGuineo = 'offered';
+      clearHeld();
+      abuelaHeldItemId = 'item_banana';
+    }
+  }
+
+  static void _readStringSet(Object? raw, Set<String> target) {
+    target.clear();
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is String && item.isNotEmpty) target.add(item);
       }
     }
   }

@@ -75,6 +75,9 @@ final class RoomSession {
   /// True while an async replay-start persistence write is in flight.
   bool replayStarting = false;
 
+  /// True once speech recognition fails or is unavailable during this session.
+  bool speechUnavailableThisSession = false;
+
   /// Home items switched on.
   final Set<String> activeHomeItemToggles = <String>{};
 

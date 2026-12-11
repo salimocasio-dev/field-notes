@@ -13,11 +13,19 @@ import 'package:feature_town/src/town_room_audio_preload.dart';
 /// The room's voice: the audio channel, the lines it speaks, what a line puts
 /// on screen, and the clips loaded ahead.
 final class RoomVoiceLines {
-  RoomVoiceLines(this.host, this.session, this.wordMeaning);
+  RoomVoiceLines(
+    this.host,
+    this.session,
+    this.wordMeaning, {
+    this.onRoomLineStart,
+    this.onRoomLineComplete,
+  });
 
   final RoomScreenHost host;
   final RoomSession session;
   final RoomWordMeaning wordMeaning;
+  final void Function(RoomLine line)? onRoomLineStart;
+  final void Function(RoomLine line)? onRoomLineComplete;
 
   /// The channel the room speaks through. The screen makes it and disposes it.
   late RoomAudioChannel audio;
@@ -123,7 +131,11 @@ final class RoomVoiceLines {
             text: line.text,
             clipId: line.clipId,
             fallbackText: line.text,
-            onStart: () => _showRoomLine(line),
+            onStart: () {
+              _showRoomLine(line);
+              onRoomLineStart?.call(line);
+            },
+            onComplete: () => onRoomLineComplete?.call(line),
           ),
       ]),
     );

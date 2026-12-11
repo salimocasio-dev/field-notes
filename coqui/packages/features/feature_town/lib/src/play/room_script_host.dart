@@ -43,6 +43,10 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     this.onAsk,
     this.townDayOf,
     this.onSleepAtHome,
+    this.quietModeOf,
+    this.speechAvailableOf,
+    this.onNeutralTone,
+    this.onRightTone,
   }) : _worldFlags = Map.of(worldFlags) {
     final rawHouse = _worldFlags[HouseLoopSave.worldFlagKey];
     if (rawHouse is Map) {
@@ -54,6 +58,11 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     final saved = _worldFlags[worldFlagKey(script.roomId)];
     if (script.dialogueRoomId != null && _houseSave.scriptState.isNotEmpty) {
       script.restore(Map<String, Object?>.from(_houseSave.scriptState));
+      if (!script.yieldsToFreeRoam &&
+          script.heldItem == null &&
+          _houseSave.heldItemId != null) {
+        _houseSave.clearHeld();
+      }
     } else if (script.dialogueRoomId != null && _houseSave.questNumber > 0) {
       script.restore({
         'quest': _houseSave.questNumber,
@@ -93,6 +102,10 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   final Future<bool?> Function(String promptKey)? onAsk;
   final int Function()? townDayOf;
   final void Function(RoomScriptPreRunSnapshot preRun)? onSleepAtHome;
+  final bool Function()? quietModeOf;
+  final bool Function()? speechAvailableOf;
+  final VoidCallback? onNeutralTone;
+  final VoidCallback? onRightTone;
 
   Map<String, Object?> _worldFlags;
   late final HouseLoopSave _houseSave;
@@ -106,6 +119,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   String? _enteringDoor;
   bool _sleepingAtHome = false;
   bool _heardPendingFlush = false;
+  bool _speechUnavailableSession = false;
   String? _lastSyncedScriptHeldId;
 
   /// The encoding of the room & house memory the last time it was persisted or
@@ -184,19 +198,29 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   );
   bool pickQuietBubble(String optionId) =>
       _run(() => script.onQuietBubblePick(this, optionId));
-  void notifySpeechUnavailable() =>
-      _run(() => script.onSpeechUnavailable(this));
+  void notifySpeechUnavailable() {
+    _speechUnavailableSession = true;
+    _run(() => script.onSpeechUnavailable(this));
+  }
+
   bool pickChoice(String optionId) =>
       _run(() => script.onPickChoice(this, optionId));
   bool tapQuestCard(String id) =>
       _run(() => script.onTapQuestCard(this, id), persist: false);
   bool sleepLanded() => _run(() => script.onSleepLanded(this));
+  void beatStarted(String lineKey) =>
+      _run(() => script.onBeatStart(this, lineKey));
+  void beatCompleted(String lineKey, {bool recordWrites = true}) => _run(
+    () => script.onBeatComplete(this, lineKey, recordWrites: recordWrites),
+  );
+  bool walkAway() => _run(() => script.onWalkAway(this));
+  void notifyQuietModeEnabled() => _run(() => script.onQuietModeEnabled(this));
 
   /// The idle routine is cosmetic, so it never writes to storage.
   void idle() => _run(() => script.onIdle(this), persist: false);
 
   T _run<T>(T Function() handler, {bool persist = true}) {
-    final preRun = onSleepAtHome != null
+    final preRun = (onSleepAtHome != null && script.mayTriggerSleep)
         ? RoomScriptPreRunSnapshot(
             scriptSave: HouseLoopSave.cloneJsonMap(script.save()),
             houseSaveJson: _houseSave.toJson(),
@@ -259,7 +283,17 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
     final door = _enteringDoor;
     _enteringDoor = null;
     if (door != null) onEnterDoor?.call(door);
-    if (sleeping) onSleepAtHome?.call(preRun!);
+    if (sleeping && onSleepAtHome != null) {
+      onSleepAtHome!.call(
+        preRun ??
+            RoomScriptPreRunSnapshot(
+              scriptSave: HouseLoopSave.cloneJsonMap(script.save()),
+              houseSaveJson: _houseSave.toJson(),
+              worldFlags: HouseLoopSave.cloneJsonMap(_worldFlags),
+              lastPersistedEncoding: _lastPersisted,
+            ),
+      );
+    }
     return result;
   }
 
@@ -300,7 +334,12 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   bool hasLine(String lineKey) => _matching(lineKey).isNotEmpty;
 
   @override
-  void say(String lineKey, {String? speakerId, bool asksForAction = false}) {
+  void say(
+    String lineKey, {
+    String? speakerId,
+    bool asksForAction = false,
+    bool recordOnComplete = true,
+  }) {
     final matches = _matching(lineKey);
     if (matches.isEmpty) return;
     var candidates = matches;
@@ -338,8 +377,89 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
         clipId: rule.clipId,
         highlightWordIds: [if (proves is List) ...proves.whereType<String>()],
         asksForAction: asksForAction,
+        recordOnComplete: recordOnComplete,
       ),
     );
+  }
+
+  @override
+  bool openForSpeaking(String itemId) {
+    final key = _progressKey(itemId);
+    if (key == null) return false;
+    return progress.openForSpeaking(key);
+  }
+
+  @override
+  int mouthAttempts(String itemId) {
+    final key = _progressKey(itemId);
+    if (key == null) return 0;
+    return progress.word(key)?.mouth.n ?? 0;
+  }
+
+  @override
+  int mouthCorrect(String itemId) {
+    final key = _progressKey(itemId);
+    if (key == null) return 0;
+    return progress.word(key)?.mouth.bien ?? 0;
+  }
+
+  @override
+  bool get speaksInStories => progress.setting('habla') != 0;
+
+  @override
+  bool get isQuietMode => quietModeOf?.call() ?? false;
+
+  @override
+  bool get isSpeechAvailable =>
+      !_speechUnavailableSession && (speechAvailableOf?.call() ?? true);
+
+  @override
+  void gradeMouth(String itemId, {required bool ok}) {
+    final key = _progressKey(itemId);
+    if (key == null) return;
+    progress.answer(key, Skill.mouth, ok: ok);
+  }
+
+  @override
+  void sayUnrecognized(String speakerId) {
+    final preferredId = 'rule_a1_asr_$speakerId';
+    TownDialogueRule? preferred;
+    TownDialogueRule? fallback;
+    for (final rule in pack.dialogueRules) {
+      if (rule.criteria['event'] != 'unrecognized' ||
+          rule.criteria['level'] != 'a1' ||
+          rule.criteria['speaker'] != speakerId) {
+        continue;
+      }
+      if (rule.id == preferredId) {
+        preferred = rule;
+        break;
+      }
+      fallback ??= rule;
+    }
+    final chosen = preferred ?? fallback;
+    if (chosen == null) return;
+    _lines.add(
+      RoomLine(
+        speakerId: speakerId,
+        lineKey: chosen.id,
+        text: chosen.template,
+        clipId: chosen.clipId,
+        recordOnComplete: false,
+      ),
+    );
+  }
+
+  @override
+  void playNeutralTone() => onNeutralTone?.call();
+
+  @override
+  void playRightTone() => onRightTone?.call();
+
+  @override
+  void resetReportedQuests() {
+    _reported.clear();
+    _justDone.clear();
   }
 
   String? _progressKey(String itemId) {

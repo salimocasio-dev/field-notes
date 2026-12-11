@@ -10,6 +10,26 @@ import 'package:feature_town/src/town_room_fx.dart';
 /// house-loop need icons ([RoomNeedIcon]).
 abstract final class TownNeedIcons {
   static final Map<RoomNeedIcon, Sprite> _iconCache = {};
+  static Sprite? _micIconCache;
+
+  /// Builds (and caches) an 18×18 pixel-art microphone icon for plain turns.
+  static Sprite buildMicIconSprite() {
+    final hit = _micIconCache;
+    if (hit != null) return hit;
+    final b = Buf(18, 18);
+    // Mic capsule.
+    b.rect(7, 3, 4, 7, TownRoomArt.skyHighlight);
+    b.rect(8, 4, 2, 5, TownRoomArt.cream);
+    // Cradle & stand.
+    b.rect(5, 8, 1, 3, TownRoomArt.woodDark);
+    b.rect(12, 8, 1, 3, TownRoomArt.woodDark);
+    b.rect(6, 11, 6, 1, TownRoomArt.woodDark);
+    b.rect(8, 12, 2, 2, TownRoomArt.woodDark);
+    b.rect(6, 14, 6, 1, TownRoomArt.woodDark);
+    final sprite = b.outline(TownRoomArt.outline).done();
+    _micIconCache = sprite;
+    return sprite;
+  }
 
   /// Builds (and caches) an 18×18 pixel-art icon for [icon].
   static Sprite buildNeedIconSprite(RoomNeedIcon icon) {
@@ -102,9 +122,60 @@ abstract final class TownNeedIcons {
     required TownPicRect? targetRect,
     required int animTick,
     int scale = 3,
+  }) => _paintBadgeAbove(
+    engine,
+    badge: buildFloatingNeedBadge(cue.icon, scale: scale),
+    targetRect: targetRect,
+    animTick: animTick,
+    scale: scale,
+  );
+
+  /// Paints an empty thought bubble containing a mic icon over the kid.
+  static void paintKidMicBubble(
+    PpEngine engine, {
+    required TownPicRect? targetRect,
+    required int animTick,
+    int scale = 3,
+  }) => _paintBadgeAbove(
+    engine,
+    badge: Town3dBubbles.buildThoughtBubbleSprite(
+      itemIcon: buildMicIconSprite(),
+      scale: scale,
+    ),
+    targetRect: targetRect,
+    animTick: animTick,
+    scale: scale,
+  );
+
+  /// Paints [cue] when present, otherwise the empty kid mic thought bubble.
+  static void paintRoomCueOrMic(
+    PpEngine engine, {
+    required RoomNeedCue? cue,
+    required TownPicRect? targetRect,
+    required int animTick,
+  }) => cue != null
+      ? paintActiveNeedCue(
+          engine,
+          cue: cue,
+          targetRect: targetRect,
+          animTick: animTick,
+          scale: 1,
+        )
+      : paintKidMicBubble(
+          engine,
+          targetRect: targetRect,
+          animTick: animTick,
+          scale: 1,
+        );
+
+  static void _paintBadgeAbove(
+    PpEngine engine, {
+    required Sprite badge,
+    required TownPicRect? targetRect,
+    required int animTick,
+    required int scale,
   }) {
     if (targetRect == null) return;
-    final badge = buildFloatingNeedBadge(cue.icon, scale: scale);
     final bob = animTick == 0
         ? 0.0
         : const [0, -1, -2, -1][(animTick ~/ 3) % 4] * scale.toDouble();

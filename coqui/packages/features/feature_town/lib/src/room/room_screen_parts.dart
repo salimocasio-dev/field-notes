@@ -116,7 +116,13 @@ final class RoomScreenParts {
       idleNudge.resumeAfterWordGloss();
     },
   );
-  late final RoomVoiceLines voice = RoomVoiceLines(host, session, wordMeaning);
+  late final RoomVoiceLines voice = RoomVoiceLines(
+    host,
+    session,
+    wordMeaning,
+    onRoomLineStart: (line) => bridge.onRoomBeatStart(line),
+    onRoomLineComplete: (line) => bridge.onRoomBeatComplete(line),
+  );
   late final RoomScriptBridge bridge = RoomScriptBridge(
     host,
     session,
@@ -151,6 +157,8 @@ final class RoomScreenParts {
     propTaps: propTaps,
     onDispatchTapNpc: (npcId, {required canSetState}) =>
         stageTaps.dispatchTapNpc(npcId, canSetState: canSetState),
+    onScriptWalkAway: () =>
+        bridge.actInRoom((h) => h.walkAway(), sparkle: false),
   );
   late final RoomStageTapHandler stageTaps = RoomStageTapHandler(
     host,
@@ -162,6 +170,7 @@ final class RoomScreenParts {
     mamaBeats: mamaBeats,
     npc: npc,
     actors: actors,
+    speech: () => speech,
   );
   late final RoomCompanionSync companion = RoomCompanionSync(
     host,
