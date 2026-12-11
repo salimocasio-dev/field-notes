@@ -143,6 +143,7 @@ class TownSurfaceTray extends StatelessWidget {
     final tap = onItemTap;
     return Pressable(
       key: tileKey(item.id),
+      rimRadius: BorderRadius.circular(16),
       semanticLabel: item.semanticLabel,
       onPressed: tap == null ? null : () => tap(item.id),
       builder: (context, _) => Opacity(
@@ -184,6 +185,7 @@ class TownSurfaceTray extends StatelessWidget {
 
   Widget _putDown() => Pressable(
     key: putDownKey,
+    rimRadius: BorderRadius.circular(16),
     semanticLabel: putDownSemanticLabel,
     onPressed: onPutDown,
     builder: (context, _) => Container(

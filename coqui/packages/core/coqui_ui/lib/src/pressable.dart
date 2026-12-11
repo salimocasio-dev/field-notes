@@ -3,12 +3,23 @@
 library;
 
 import 'package:coqui_ui/src/noche_motion.dart';
+import 'package:coqui_ui/src/noche_tokens.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show ColorFilterLayer, RenderProxyBox;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 /// Wraps [builder] in a tap target. [builder] gets `true` while the finger is
 /// down. With a null [onPressed] it is disabled: it reports a disabled button to
 /// accessibility and ignores taps.
+///
+/// An enabled target is in the Tab order, Enter, numpad Enter and Space press
+/// it, a 2 px [NocheColors.next] ring shows over its child while it has the
+/// focus, and a 1 px [NocheColors.label] rim shows while a pointer is over it
+/// (the ring wins). The ring is a circle when [disc], else a rounded box of
+/// [rimRadius], [rimInset] in from the edge, drawn inside the box: it never
+/// changes the size. A disabled target is none of this.
 ///
 /// Picture-bearing targets can dim without scaling (`scaleOnPress: false`), and
 /// a descendant such as `PixelView` can disable press scaling to preserve
@@ -23,6 +34,10 @@ class Pressable extends StatefulWidget {
     this.selected,
     this.disc = false,
     this.scaleOnPress = true,
+    this.rimRadius = const BorderRadius.all(
+      Radius.circular(NocheSize.tileRadius),
+    ),
+    this.rimInset = 0,
   });
 
   final VoidCallback? onPressed;
@@ -43,12 +58,28 @@ class Pressable extends StatefulWidget {
   /// targets that should only dim without fractional scaling.
   final bool scaleOnPress;
 
+  /// The corners of the focus ring and hover rim when [disc] is false.
+  final BorderRadiusGeometry rimRadius;
+
+  /// How far the focus ring and hover rim sit in from the edge of the target,
+  /// so they can lie on a drawn disc inside a bigger touch box.
+  final double rimInset;
+
   @override
   State<Pressable> createState() => _PressableState();
 }
 
 class _PressableState extends State<Pressable>
     with SingleTickerProviderStateMixin {
+  static const Map<ShortcutActivator, Intent> _keys = {
+    SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+  };
+
+  final FocusNode _focusNode = FocusNode(debugLabel: 'Pressable');
+  bool _focused = false;
+  bool _hovered = false;
   bool _down = false;
   int _pixelViewCount = 0;
   late final AnimationController _controller = AnimationController(vsync: this);
@@ -82,10 +113,15 @@ class _PressableState extends State<Pressable>
       _down = false;
       _controller.value = 0.0;
     }
+    if (widget.onPressed == null && (_focused || _hovered)) {
+      _focused = false;
+      _hovered = false;
+    }
   }
 
   @override
   void dispose() {
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -101,8 +137,30 @@ class _PressableState extends State<Pressable>
       label: widget.semanticLabel,
       toggled: widget.selected,
       onTap: widget.onPressed,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      // What Focus puts in its semantics, only while enabled, so a disabled
+      // target reads exactly as it did before it could take focus.
+      focusable: enabled ? true : null,
+      focused: enabled ? _focusNode.hasPrimaryFocus : null,
+      onFocus: enabled && defaultTargetPlatform != TargetPlatform.iOS
+          ? _focusNode.requestFocus
+          : null,
+      child: FocusableActionDetector(
+        enabled: enabled,
+        focusNode: _focusNode,
+        includeFocusSemantics: false,
+        mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        shortcuts: _keys,
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed?.call();
+              return null;
+            },
+          ),
+        },
+        onFocusChange: (_) => setState(() {}),
+        onShowFocusHighlight: (value) => setState(() => _focused = value),
+        onShowHoverHighlight: (value) => setState(() => _hovered = value),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: enabled ? (_) => _set(true) : null,
@@ -128,7 +186,20 @@ class _PressableState extends State<Pressable>
                 final brightness = 1.0 - motion.pressDim * t;
                 return Transform.scale(
                   scale: scale,
-                  child: _DimFilter(brightness: brightness, child: child!),
+                  child: _DimFilter(
+                    brightness: brightness,
+                    child: CustomPaint(
+                      foregroundPainter: _RimPainter(
+                        focused: enabled && _focused,
+                        hovered: enabled && _hovered,
+                        disc: widget.disc,
+                        radius: widget.rimRadius,
+                        inset: widget.rimInset,
+                        textDirection: Directionality.maybeOf(context),
+                      ),
+                      child: child,
+                    ),
+                  ),
                 );
               },
             ),
@@ -137,6 +208,54 @@ class _PressableState extends State<Pressable>
       ),
     );
   }
+}
+
+/// The focus ring and hover rim of a [Pressable], drawn over its child. It
+/// paints nothing at rest and takes no touch.
+class _RimPainter extends CustomPainter {
+  const _RimPainter({
+    required this.focused,
+    required this.hovered,
+    required this.disc,
+    required this.radius,
+    required this.inset,
+    required this.textDirection,
+  });
+
+  final bool focused;
+  final bool hovered;
+  final bool disc;
+  final BorderRadiusGeometry radius;
+  final double inset;
+  final TextDirection? textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!focused && !hovered) return;
+    final side = focused
+        ? const BorderSide(color: NocheColors.next, width: 2)
+        : const BorderSide(color: NocheColors.label);
+    final ShapeBorder shape = disc
+        ? CircleBorder(side: side)
+        : RoundedRectangleBorder(borderRadius: radius, side: side);
+    shape.paint(
+      canvas,
+      (Offset.zero & size).deflate(inset),
+      textDirection: textDirection,
+    );
+  }
+
+  @override
+  bool? hitTest(Offset position) => false;
+
+  @override
+  bool shouldRepaint(_RimPainter old) =>
+      old.focused != focused ||
+      old.hovered != hovered ||
+      old.disc != disc ||
+      old.radius != radius ||
+      old.inset != inset ||
+      old.textDirection != textDirection;
 }
 
 /// The scope every [Pressable] puts over its child. Descendants that must keep

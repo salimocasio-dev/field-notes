@@ -92,7 +92,8 @@ TownPopoverPlacement townPopoverPlacementFor({
   );
 }
 
-/// A caption word that can be tapped, at least 44 x 44.
+/// A caption word that can be tapped: 44 tall at its natural width, with 3.5 px
+/// at each side.
 class TownCaptionWord extends StatelessWidget {
   const TownCaptionWord({
     super.key,
@@ -103,8 +104,11 @@ class TownCaptionWord extends StatelessWidget {
     this.textDirection,
     this.script = 'Latn',
     this.locale,
+    this.syllables = const [],
+    this.litSyllables = const {},
   });
 
+  /// The whole word, which a screen reader says.
   final String text;
   final VoidCallback? onTap;
 
@@ -115,32 +119,70 @@ class TownCaptionWord extends StatelessWidget {
   final String script;
   final Locale? locale;
 
+  /// The word in syllables, for example `['Ma', 'mi?']`. With two or more they
+  /// are drawn as one token that never wraps, joined by " — ", and [text] is
+  /// not drawn (pass the whole word as [text]: it is what a screen reader
+  /// says). With fewer than two, [text] is drawn as it is.
+  final List<String> syllables;
+
+  /// The indexes of [syllables] drawn in [NocheColors.next]: `{0}` lights
+  /// "Ma". Pass every index to light the whole word.
+  final Set<int> litSyllables;
+
   @override
   Widget build(BuildContext context) {
-    final label = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-      child: Text(
+    final base =
+        style ??
+        NocheType.forScript(
+          NocheType.bodyLarge,
+          script,
+        ).copyWith(color: NocheColors.text);
+    final Widget word;
+    if (syllables.length < 2) {
+      word = Text(
         text,
         textDirection: textDirection,
         locale: locale,
-        style:
-            style ??
-            NocheType.forScript(
-              NocheType.bodyLarge,
-              script,
-            ).copyWith(color: NocheColors.text),
-      ),
+        style: base,
+      );
+    } else {
+      word = Text.rich(
+        TextSpan(
+          children: [
+            for (var i = 0; i < syllables.length; i++) ...[
+              if (i > 0)
+                const TextSpan(
+                  text: ' — ',
+                  style: TextStyle(color: NocheColors.label),
+                ),
+              TextSpan(
+                text: syllables[i],
+                style: litSyllables.contains(i)
+                    ? const TextStyle(color: NocheColors.next)
+                    : null,
+              ),
+            ],
+          ],
+        ),
+        textDirection: textDirection,
+        locale: locale,
+        softWrap: false,
+        maxLines: 1,
+        style: base,
+      );
+    }
+    final label = Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 3.5),
+      child: word,
     );
     return Pressable(
       onPressed: onTap,
       scaleOnPress: false,
+      rimRadius: BorderRadius.circular(8),
       semanticLabel: text,
       selected: selected ? true : null,
       builder: (context, _) => ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: TownHud.captionWordHeight,
-          minWidth: TownHud.captionWordHeight,
-        ),
+        constraints: const BoxConstraints(minHeight: TownHud.captionWordHeight),
         child: Center(
           widthFactor: 1,
           heightFactor: 1,

@@ -74,6 +74,7 @@ class TownRoomRoundButton extends StatelessWidget {
       return Pressable(
         onPressed: onPressed,
         disc: true,
+        rimInset: 2,
         semanticLabel: semanticLabel,
         builder: (context, _) => disc,
       );
@@ -213,6 +214,7 @@ class _TownGoalRingButtonState extends State<TownGoalRingButton>
         child: Pressable(
           onPressed: widget.onPressed,
           disc: true,
+          rimInset: 2,
           semanticLabel: widget.semanticLabel,
           builder: (context, _) => face,
         ),

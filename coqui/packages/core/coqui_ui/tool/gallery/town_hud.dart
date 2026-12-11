@@ -19,6 +19,7 @@ typedef _HudSample = ({
   List<String> caption,
   int selected,
   String meaning,
+  List<String> syllables,
 });
 
 // Placeholder words for the preview only; not course data.
@@ -30,6 +31,7 @@ final _HudSample _latinSample = (
   caption: const ['Quiero', 'agua', 'por', 'favor.'],
   selected: 1,
   meaning: 'water',
+  syllables: const ['Ma', 'mi?'],
 );
 
 // NOT CHECKED BY AN ARABIC SPEAKER. Placeholder words for the preview only; not
@@ -42,6 +44,7 @@ final _HudSample _arabicSample = (
   caption: ['لحظة', nocheDevArabicSample.micWords['theySpeak']!, 'مرة', 'أخرى'],
   selected: 1,
   meaning: 'listen',
+  syllables: const ['ما', 'ما؟'],
 );
 
 const double _width = 390;
@@ -124,6 +127,26 @@ class TownHudGalleryPage extends StatelessWidget {
       ],
     ),
   );
+
+  /// A caption word drawn in syllables, at its natural width, the first one lit.
+  Widget _syllableWord() {
+    final s = _sample;
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 24),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TownCaptionWord(
+          text: s.syllables.join(' \u2014 '),
+          syllables: s.syllables,
+          litSyllables: const {0},
+          textDirection: s.textDirection,
+          script: s.script,
+          locale: s.locale,
+          onTap: () {},
+        ),
+      ),
+    );
+  }
 
   Widget _bubbleStage() {
     final s = _sample;
@@ -272,6 +295,8 @@ class TownHudGalleryPage extends StatelessWidget {
         ]),
         _caption('TOWN CAPTION WORDS · MEANING BUBBLE'),
         _bubbleStage(),
+        _caption('TOWN CAPTION WORD · SYLLABLES, FIRST LIT'),
+        _syllableWord(),
         _caption('TOWN SURFACE TRAY · PLACEHOLDER ICONS'),
         _trayStage(),
         const SizedBox(height: 24),

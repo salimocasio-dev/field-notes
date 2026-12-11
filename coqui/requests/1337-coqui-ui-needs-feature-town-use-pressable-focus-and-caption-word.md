@@ -1,0 +1,14 @@
+# Request: `feature_town` uses `Pressable`'s own focus and hover, and `TownCaptionWord`'s syllables
+
+## What I need
+- `feature_town` deletes its `RoomHudFocus` wrapper (`lib/src/room/room_hud_focus.dart`) and relies on `Pressable`'s own keyboard focus, focus ring and hover rim. On a 44 px disc inside a 48 px touch box it passes `rimInset: 2` (`TownRoomRoundButton` and `TownGoalRingButton` already do); a box target passes `rimRadius` if its corners are not the default 16.
+- `feature_town` replaces its local `RoomCaptionWord` with `TownCaptionWord(syllables:, litSyllables:, style:)`. Its `activeSyllableIndex` maps to `litSyllables: {i}`, and `-2` (the whole word) maps to every index of `syllables`. The whole word goes in `text`.
+
+## Why
+The requests `#1219` (Pressable focus and hover) and `#1305` (caption word at its natural width, with syllable highlighting) are fulfilled by story `#1337`. Until the wrapper goes, every wrapped HUD button takes two Tab stops: the wrapper's and the `Pressable`'s.
+
+## What I am using meanwhile
+The wrapper keeps working (the double Tab stop stays) and the local `RoomCaptionWord` stays.
+
+## Order and branch
+Order `#1337`, branch `lane/coqui_ui/1337`.
