@@ -17,7 +17,7 @@
 /// | adding own books/texts         | `#/importar`                        | `ImportRoute()`                      |
 /// | adding a word or a goal        | `#/agregar`                         | `AddWordRoute()`                     |
 /// | the videos hub                 | `#/videos`                          | `VideosRoute()`                      |
-/// | a YouTube playlist             | `#/playlist/<playlistId>`           | `PlaylistRoute(playlistId)`          |
+/// | a playlist                     | `#/playlist/<playlistId>`           | `PlaylistRoute(playlistId)`          |
 /// | a YouTube video                | `#/video/<videoId>`                 | `VideoRoute(videoId)`                |
 /// | a video, from a playlist       | `#/video/<videoId>?list=<listId>`   | `VideoRoute(videoId, playlistId: listId)` |
 ///
@@ -26,7 +26,7 @@
 /// home, so `#/tab/map` is not a screen of its own: it is the Town's address by another name. `#/tab/town` names
 /// nothing. Story, book and place ids are the course's (lower-case
 /// letters, digits and hyphens). Call ids also allow underscores (`[a-z0-9][a-z0-9_-]*`). Video ids are YouTube's 11-character ids
-/// (`isYouTubeVideoId`); playlist ids pass `isYouTubePlaylistId`, and only one `list=` is allowed. Anything else is
+/// (`isYouTubeVideoId`); playlist ids are registry slugs (lower-case letters, digits and hyphens) or pass `isYouTubePlaylistId`, and only one `list=` is allowed. Anything else is
 /// not an address of the app. `#/cuento/<id>` and `#/lugar/<id>` (Classic, gone) open the Town like any unknown
 /// address.
 library;
@@ -68,6 +68,9 @@ const List<String> addressPatterns = [
 
 final RegExp _id = RegExp(r'^[a-z0-9][a-z0-9-]*$');
 final RegExp _callId = RegExp(r'^[a-z0-9][a-z0-9_-]*$');
+
+/// A playlist id: a registry slug (`_id`) or a YouTube playlist id.
+bool _isPlaylistId(String id) => _id.hasMatch(id) || isYouTubePlaylistId(id);
 
 /// The address of [route] (the part after `#`).
 String addressOf(AppRoute route) => switch (route) {
@@ -124,11 +127,11 @@ AppRoute? routeOf(Uri address) {
         if (lists == null || lists.isEmpty) return VideoRoute(id);
         if (lists.length != 1) return null;
         final listId = lists.single;
-        return isYouTubePlaylistId(listId)
+        return _isPlaylistId(listId)
             ? VideoRoute(id, playlistId: listId)
             : null;
       case 'playlist':
-        return isYouTubePlaylistId(id) ? PlaylistRoute(id) : null;
+        return _isPlaylistId(id) ? PlaylistRoute(id) : null;
     }
     return null;
   }

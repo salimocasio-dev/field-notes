@@ -380,13 +380,46 @@ void main() {
       expect(routeOf(Uri.parse(_videoAt)), _video);
     });
 
+    test('a short registry slug names a playlist', () {
+      for (final id in ['abc', 'videoele-a1', 'a' * 12, 'a1-b2']) {
+        final playlist = PlaylistRoute(id);
+        final video = VideoRoute(_videoId, playlistId: id);
+        expect(routeOf(Uri.parse('/playlist/$id')), playlist, reason: id);
+        expect(
+          routeOf(Uri.parse('/video/$_videoId?list=$id')),
+          video,
+          reason: id,
+        );
+        expect(routeOf(Uri.parse(addressOf(playlist))), playlist, reason: id);
+        expect(routeOf(Uri.parse(addressOf(video))), video, reason: id);
+      }
+    });
+
+    test('a YouTube playlist id names a playlist', () {
+      for (final id in ['PLHWAe4rFdBzy_x9', 'UU${'A' * 22}']) {
+        expect(isYouTubePlaylistId(id), isTrue, reason: id);
+        final playlist = PlaylistRoute(id);
+        final video = VideoRoute(_videoId, playlistId: id);
+        expect(routeOf(Uri.parse('/playlist/$id')), playlist, reason: id);
+        expect(
+          routeOf(Uri.parse('/video/$_videoId?list=$id')),
+          video,
+          reason: id,
+        );
+        expect(routeOf(Uri.parse(addressOf(playlist))), playlist, reason: id);
+        expect(routeOf(Uri.parse(addressOf(video))), video, reason: id);
+      }
+    });
+
     test('an invalid playlist id names no route', () {
-      // isYouTubePlaylistId: 13 to 64 letters, digits, `-` or `_`
+      // neither a registry slug (`^[a-z0-9][a-z0-9-]*$`) nor a YouTube id
+      // (13 to 64 letters, digits, `-` or `_`)
       final invalid = [
         ' ',
         'PLshort',
-        'a' * 12,
-        'a' * 65,
+        '-lead',
+        'under_sc',
+        'A' * 65,
         'bad id with spaces',
         'PLHWAe4rFdBzy!',
       ];
