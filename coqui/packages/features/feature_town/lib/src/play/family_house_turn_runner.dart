@@ -361,6 +361,7 @@ abstract final class FamilyHouseTurnRunner {
     s.turnRedirectUsed = false;
     s.modelHeardWritten = false;
     s.p3bFallbackPending = false;
+    s.q13PostEatLinesPending = false;
     s.pendingMicOpenLineKey = null;
 
     final pendingKey =
@@ -756,6 +757,9 @@ abstract final class FamilyHouseTurnRunner {
         } else {
           for (final line in info.followUp) {
             sayLine(c, line.beatKey, line.speakerId, recordOnComplete: false);
+          }
+          if (s.step == FamilyHouseStep.q13TakeEat) {
+            s.q13PostEatLinesPending = true;
           }
         }
         return true;

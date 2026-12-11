@@ -243,7 +243,7 @@ abstract final class FamilyHouseQuestsFront {
         }
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q01_2_h1', _mama);
       case FamilyHouseStep.q1MeetAbuela:
-        return FamilyHouseQuestHelpers.sayHelp(c, s, 'q01_3_h1', _mama);
+        return false;
       case FamilyHouseStep.q1TapWindowAgain:
         if (propId == FamilyHouseBeats.shutterPropId) {
           s.porchShutters = 'open';

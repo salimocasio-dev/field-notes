@@ -6,6 +6,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/family_house_beats.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
+import 'package:feature_town/src/play/family_house_stage.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/play/family_house_turns.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
@@ -1745,5 +1746,181 @@ void main() {
     expect(s03Store.word(ywKey)?.oida ?? 0, beforeOida);
     expect(s03Script.debugState.p3bFallbackPending, isFalse);
     expect(s03Script.debugState.step, FamilyHouseStep.q6NeedThirst);
+  });
+
+  test('R4 P1: Visit-1 S01 mid-narration stray taps queue zero lines and q01_3_u4 advances to q1TapWindowAgain', () {
+    final s01Lines = <RoomLine>[];
+    final s01Script =
+        FamilyHouseScript(roomId: FamilyHouseBeats.frontRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..step = FamilyHouseStep.q1MeetAbuela
+                  ..quest = 1
+                  ..porchShutters = 'open'
+                  ..abuelaAt = 'at_window')
+                .toJson(),
+          );
+    final s01Host = RoomScriptHost(
+      script: s01Script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(49)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: _TownProgressFakeStore(),
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: s01Lines.addAll,
+      onPersist: (_) {},
+    );
+    s01Host.enter();
+
+    // Before tapping Abuela, stray prop taps must be silent (no q01_3_h1).
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(s01Script.debugState),
+      isFalse,
+    );
+    expect(s01Host.tapProp(FamilyHouseBeats.shutterPropId), isFalse);
+    expect(s01Host.tapChair('porch_chair_kid'), isFalse);
+    expect(s01Lines, isEmpty);
+
+    // Tapping Abuela starts Visit-1 S01 narration (q01_3_u1..q01_3_u4).
+    expect(s01Host.tapNpc(FamilyHouseBeats.guestAbuelaId), isTrue);
+    expect(s01Script.debugState.introSpokenForStep, isTrue);
+    expect(s01Script.debugState.turnActive, isFalse);
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(s01Script.debugState),
+      isTrue,
+    );
+    expect(s01Lines.map((l) => l.lineKey).toList(), [
+      'q01_3_u1',
+      'q01_3_u2_boy',
+      'q01_3_u3',
+      'q01_3_u4',
+    ]);
+    final initialLines = List<RoomLine>.of(s01Lines);
+    s01Lines.clear();
+
+    // Stray taps mid-narration (window, chair, Mami, Abuela, doorway) queue ZERO lines.
+    expect(s01Host.tapProp(FamilyHouseBeats.shutterPropId), isFalse);
+    expect(s01Host.tapProp('porch_table_water'), isFalse);
+    expect(s01Host.tapChair('porch_chair_kid'), isFalse);
+    expect(s01Host.tapNpc(FamilyHouseBeats.companionMamaId), isFalse);
+    expect(s01Host.tapNpc(FamilyHouseBeats.guestAbuelaId), isFalse);
+    expect(s01Host.tapDoor('door_to_living'), isFalse);
+    expect(s01Lines, isEmpty);
+    expect(s01Script.debugState.step, FamilyHouseStep.q1MeetAbuela);
+
+    // Completing q01_3_u1..u4 advances cleanly to q1TapWindowAgain and allows window tap.
+    for (final line in initialLines) {
+      s01Host.beatCompleted(
+        line.lineKey ?? '',
+        recordWrites: line.recordOnComplete,
+      );
+    }
+    expect(s01Script.debugState.step, FamilyHouseStep.q1TapWindowAgain);
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(s01Script.debugState),
+      isFalse,
+    );
+    expect(s01Lines.map((l) => l.lineKey).toList(), [
+      'q01_4_u1',
+      'q01_4_u2',
+      'q01_4_u3',
+    ]);
+    s01Lines.clear();
+    expect(s01Host.tapProp(FamilyHouseBeats.shutterPropId), isTrue);
+    expect(s01Lines.map((l) => l.lineKey).toList(), ['q01_4_u4']);
+
+    // Waiting-for-action steps stay unlocked until the action triggers narration,
+    // and live q13TakeEat mic-open clears q13PostEatLinesPending for abort taps.
+    final q5Waiting = FamilyHouseState()
+      ..step = FamilyHouseStep.q5WaterSmall
+      ..quest = 5
+      ..heldItemId = 'item_water';
+    expect(FamilyHouseStage.isNarrationProgressionInFlight(q5Waiting), isFalse);
+
+    final q10Waiting = FamilyHouseState()
+      ..step = FamilyHouseStep.q10GivePapaGuineo
+      ..quest = 10
+      ..heldItemId = 'item_banana';
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(q10Waiting),
+      isFalse,
+    );
+
+    final q13Slot = FamilyHouseTurns.slotForStep(
+      pack,
+      FamilyHouseStep.q13TakeEat,
+    )!;
+    final q13Store = _TownProgressFakeStore();
+    for (final opt in q13Slot.options) {
+      final k = pack.items[opt.coreItemId]!.progressKey;
+      q13Store
+        ..markMet(k)
+        ..put(
+          WordRecord(
+            w: k,
+            primera: 1,
+            ear: SkillRecord(n: 4, bien: 4, etapa: 3, due: 0),
+          ),
+        );
+    }
+    final q13Script =
+        FamilyHouseScript(roomId: FamilyHouseBeats.kitchenRoomId, pack: pack)
+          ..restore(
+            (FamilyHouseState()
+                  ..firstHouseVisitDone = true
+                  ..lap = 2
+                  ..lapRunning = true
+                  ..lapPlan.add(q13Slot.id)
+                  ..step = FamilyHouseStep.q13TakeEat
+                  ..quest = 13
+                  ..kitchenGuineo = 'offered'
+                  ..abuelaAt = 'kitchen'
+                  ..abuelaHeldItemId = 'item_banana')
+                .toJson(),
+          );
+    final q13Lines = <RoomLine>[];
+    final q13Host = RoomScriptHost(
+      script: q13Script,
+      pack: pack,
+      lineDeck: TownA1LineDeck(rng: FakeRng(50)),
+      worldFlags: const {},
+      clock: FakeClock(),
+      progress: q13Store,
+      quietModeOf: () => false,
+      speechAvailableOf: () => true,
+      onLines: q13Lines.addAll,
+      onPersist: (_) {},
+    );
+    q13Host.enter();
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(q13Script.debugState),
+      isFalse,
+    );
+    expect(q13Host.tapProp('kitchen_guineo'), isTrue);
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(q13Script.debugState),
+      isFalse,
+    );
+    expect(q13Host.drinkHeld(), isTrue);
+    expect(q13Script.debugState.turnActive, isTrue);
+    expect(q13Script.debugState.turnModelPlaying, isTrue);
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(q13Script.debugState),
+      isTrue,
+    );
+    for (final line in List<RoomLine>.of(q13Lines)) {
+      q13Host.beatCompleted(
+        line.lineKey ?? '',
+        recordWrites: line.recordOnComplete,
+      );
+    }
+    expect(q13Script.debugState.turnActive, isTrue);
+    expect(q13Script.debugState.turnModelPlaying, isFalse);
+    expect(
+      FamilyHouseStage.isNarrationProgressionInFlight(q13Script.debugState),
+      isFalse,
+    );
   });
 }

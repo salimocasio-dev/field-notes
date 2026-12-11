@@ -272,7 +272,10 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   bool onTapProp(RoomCtx c, String propId) {
-    if (yieldsToFreeRoam) return false;
+    if (yieldsToFreeRoam ||
+        FamilyHouseStage.isNarrationProgressionInFlight(_s)) {
+      return false;
+    }
     final tracked = _TrackingRoomCtx(c, _s);
     final changed = switch (_s.quest) {
       <= 7 =>
@@ -298,7 +301,10 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   bool onTapNpc(RoomCtx c, String npcId) {
-    if (yieldsToFreeRoam) return false;
+    if (yieldsToFreeRoam ||
+        FamilyHouseStage.isNarrationProgressionInFlight(_s)) {
+      return false;
+    }
     if (_s.turnActive && !_s.turnModelPlaying) {
       if (_s.step == FamilyHouseStep.q0SayMami &&
           npcId == FamilyHouseBeats.companionMamaId &&
@@ -344,7 +350,10 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   bool onTapDoor(RoomCtx c, String doorwayId) {
-    if (yieldsToFreeRoam) return false;
+    if (yieldsToFreeRoam ||
+        FamilyHouseStage.isNarrationProgressionInFlight(_s)) {
+      return false;
+    }
     if (_s.turnActive && !_s.turnModelPlaying) {
       return _abortActiveTurn(c);
     }

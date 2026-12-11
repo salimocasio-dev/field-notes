@@ -814,6 +814,40 @@ abstract final class FamilyHouseStage {
     };
   }
 
+  /// Whether a beat-completion-driven narration sequence, pause, or turn
+  /// model playback is currently in flight and must not be interrupted by
+  /// stray prop, chair, NPC, or doorway taps.
+  static bool isNarrationProgressionInFlight(FamilyHouseState s) {
+    if (s.p3bFallbackPending ||
+        s.turnModelPlaying ||
+        s.q06DeclineWalkPending ||
+        (s.q13PostEatLinesPending && !s.turnActive) ||
+        s.q14DuskPausePending) {
+      return true;
+    }
+    if (s.step == FamilyHouseStep.q15SleepBed && s.bedroomBed == 'tucked_in') {
+      return true;
+    }
+    if (!s.introSpokenForStep || s.turnActive) return false;
+    return switch (s.step) {
+      FamilyHouseStep.q0SayMami => s.q00MicTutorialStarted,
+      FamilyHouseStep.q1MeetAbuela ||
+      FamilyHouseStep.q2HowAreYou ||
+      FamilyHouseStep.q5WaterSmall ||
+      FamilyHouseStep.q6AskWater ||
+      FamilyHouseStep.q7Goodbye ||
+      FamilyHouseStep.q8GreetPapi ||
+      FamilyHouseStep.q10GivePapaGuineo ||
+      FamilyHouseStep.q12MeetSofia ||
+      FamilyHouseStep.q12SofiaPlays ||
+      FamilyHouseStep.q12Goodbye ||
+      FamilyHouseStep.q13TakeEat ||
+      FamilyHouseStep.q14HelloAbuela ||
+      FamilyHouseStep.q14AbuelaRests => true,
+      _ => false,
+    };
+  }
+
   /// Helper to clear a live turn if step moves unexpectedly.
   static void clearTurnFlags(FamilyHouseState s) {
     s.turnActive = false;
