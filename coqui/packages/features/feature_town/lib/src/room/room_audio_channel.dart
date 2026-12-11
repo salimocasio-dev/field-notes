@@ -69,7 +69,20 @@ final class RoomAudioChannel extends ChangeNotifier {
     this.onSequenceEnd,
     this.onBecameIdle,
     this.gap = const Duration(milliseconds: 250), // non-motion
-  });
+    Duration Function(RoomBeat beat)? silentBeatDuration,
+  }) : silentBeatDuration = silentBeatDuration ?? defaultSilentBeatDuration;
+
+  /// Default silent-beat hold when a beat has no playable audio clip.
+  static Duration defaultSilentBeatDuration(RoomBeat beat) {
+    final trimmed = (beat.text ?? beat.fallbackText ?? '').trim();
+    if (trimmed.isEmpty) return Duration.zero;
+    final words = trimmed
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .length;
+    final ms = (1200 + words * 220).clamp(1500, 3200);
+    return Duration(milliseconds: ms); // non-motion
+  }
 
   final ClipPlayer clips;
   final PhoneVoice? phoneVoice;
@@ -84,6 +97,7 @@ final class RoomAudioChannel extends ChangeNotifier {
   /// or [cancel]).
   final VoidCallback? onBecameIdle;
   final Duration gap;
+  final Duration Function(RoomBeat beat) silentBeatDuration;
 
   int _generation = 0;
   int? _activeGlossGen;
@@ -141,6 +155,11 @@ final class RoomAudioChannel extends ChangeNotifier {
         if (clipId != null) {
           // Never blacklist from play: false only means it was stopped.
           await clips.play(clipId);
+        } else {
+          final hold = silentBeatDuration(beat);
+          if (hold > Duration.zero) {
+            await _waitFor(hold);
+          }
         }
         if (_stale(gen)) return;
         beat.onComplete?.call();
@@ -483,10 +502,13 @@ final class RoomAudioChannel extends ChangeNotifier {
     return id;
   }
 
-  Future<void> _wait() {
+  Future<void> _wait() => _waitFor(gap);
+
+  Future<void> _waitFor(Duration duration) {
+    if (duration <= Duration.zero) return Future<void>.value();
     final done = Completer<void>();
     _gapCompleter = done;
-    _gapTimer = Timer(gap, () {
+    _gapTimer = Timer(duration, () {
       _gapTimer = null;
       _gapCompleter = null;
       if (!done.isCompleted) done.complete();

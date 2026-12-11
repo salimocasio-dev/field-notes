@@ -17,6 +17,44 @@ abstract final class FamilyHouseQuestHelpers {
     s.quest = nextStep.questNumber;
     s.resetStepLocals();
     FamilyHouseStage.clearTurnFlags(s);
+    s.doorWasHelped = false;
+    switch (nextStep) {
+      case FamilyHouseStep.q8EnterLiving:
+        s.doorMode = HouseDoorMode.guided;
+        s.doorTargetRoomId = FamilyHouseBeats.livingRoomId;
+      case FamilyHouseStep.q9EnterKitchen:
+        s.doorMode = HouseDoorMode.guided;
+        s.doorTargetRoomId = FamilyHouseBeats.kitchenRoomId;
+      case FamilyHouseStep.q10GivePapaGuineo:
+      case FamilyHouseStep.q10GivePapaJuice:
+        s.doorMode = HouseDoorMode.guided;
+        s.doorTargetRoomId = FamilyHouseBeats.livingRoomId;
+      case FamilyHouseStep.q12GoPatio:
+        s.doorMode = HouseDoorMode.guided;
+        s.doorTargetRoomId = FamilyHouseBeats.patioRoomId;
+      case FamilyHouseStep.q13GoBath:
+        s.doorMode = HouseDoorMode.guided;
+        s.doorTargetRoomId = FamilyHouseBeats.bathroomRoomId;
+      case FamilyHouseStep.q14GoFront:
+        s.doorMode = HouseDoorMode.guided;
+        s.doorTargetRoomId = FamilyHouseBeats.frontRoomId;
+      case FamilyHouseStep.q15GoBedroom:
+        s.doorMode = HouseDoorMode.guided;
+        s.doorTargetRoomId = FamilyHouseBeats.bedroomRoomId;
+      case FamilyHouseStep.q10GoFrontJuice:
+      case FamilyHouseStep.q12GoFrontWater:
+        s.doorMode = HouseDoorMode.unhelped;
+        s.doorTargetRoomId = FamilyHouseBeats.frontRoomId;
+      case FamilyHouseStep.q13NeedHungry:
+        s.doorMode = HouseDoorMode.unhelped;
+        s.doorTargetRoomId = FamilyHouseBeats.kitchenRoomId;
+      case FamilyHouseStep.q15NeedMessySelf:
+        s.doorMode = HouseDoorMode.unhelped;
+        s.doorTargetRoomId = FamilyHouseBeats.bathroomRoomId;
+      default:
+        s.doorMode = HouseDoorMode.quiet;
+        s.doorTargetRoomId = null;
+    }
   }
 
   /// Marks quest index [questNumber] (`0`..`15`) completed in both the
@@ -53,10 +91,17 @@ abstract final class FamilyHouseQuestHelpers {
     FamilyHouseState s,
     String baseKey,
     String speakerId, {
+    bool asksForAction = true,
     bool recordOnComplete = true,
   }) {
     s.helpShown = true;
-    say(c, baseKey, speakerId, recordOnComplete: recordOnComplete);
+    say(
+      c,
+      baseKey,
+      speakerId,
+      asksForAction: asksForAction,
+      recordOnComplete: recordOnComplete,
+    );
     return true;
   }
 
@@ -154,6 +199,7 @@ abstract final class FamilyHouseQuestsFront {
     }
 
     if (s.step == FamilyHouseStep.q6NeedThirst) {
+      s.abuelaSpot = 'guest_abuela_spot';
       s.abuelaHeldItemId = 'item_water';
       s.porchTableWater = 'hidden';
       s.porchTableJuice = 'shown';
@@ -190,6 +236,7 @@ abstract final class FamilyHouseQuestsFront {
   static void enterQ06NeedThirst(RoomCtx c, FamilyHouseState s) {
     FamilyHouseQuestHelpers.completeQuest(c, s, 5);
     FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q6NeedThirst);
+    s.abuelaSpot = 'guest_abuela_spot';
     s.abuelaHeldItemId = 'item_water';
     s.porchTableWater = 'hidden';
     s.porchTableJuice = 'shown';
@@ -227,7 +274,12 @@ abstract final class FamilyHouseQuestsFront {
       case FamilyHouseStep.q1TapDoor:
         if (propId == 'ta_fh_front_house') {
           s.q01HouseOutlineActive = false;
-          FamilyHouseQuestHelpers.say(c, 'q01_1_u2', _mama);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q01_1_u2',
+            _mama,
+            asksForAction: true,
+          );
           return true;
         }
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q01_1_h1', _mama);
@@ -258,7 +310,6 @@ abstract final class FamilyHouseQuestsFront {
         if (propId == 'porch_table_water') {
           FamilyHouseQuestHelpers.holdPorchWater(s, canDrink: false);
           c.taught('item_water');
-          FamilyHouseQuestHelpers.say(c, 'q03_1_u2', _mama);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q3GiveAbuela1);
           return true;
         }
@@ -320,7 +371,12 @@ abstract final class FamilyHouseQuestsFront {
           FamilyHouseQuestHelpers.holdPorchWater(s, canDrink: false);
           c.taught('item_water');
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q5WaterBig);
-          FamilyHouseQuestHelpers.say(c, 'q05_2_u1', _abuela);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q05_2_u1',
+            _abuela,
+            asksForAction: true,
+          );
           return true;
         }
         if (propId == 'porch_table_juice') {
@@ -337,7 +393,12 @@ abstract final class FamilyHouseQuestsFront {
           c.heardInLine('adv_yes');
           FamilyHouseQuestHelpers.say(c, 'q05_2_u2', _abuela);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q5TapSmall);
-          FamilyHouseQuestHelpers.say(c, 'q05_3_u1', _abuela);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q05_3_u1',
+            _abuela,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -349,7 +410,12 @@ abstract final class FamilyHouseQuestsFront {
           FamilyHouseQuestHelpers.say(c, 'q05_3_u2', _abuela);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q5PickWater2);
           c.heardInLine('phrase_please');
-          FamilyHouseQuestHelpers.say(c, 'q05_4_u1', _abuela);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q05_4_u1',
+            _abuela,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -400,7 +466,12 @@ abstract final class FamilyHouseQuestsFront {
           s.heldCanDrink = false;
           c.taught('item_drinking_glass');
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q7PutGlass);
-          FamilyHouseQuestHelpers.say(c, 'q07_2_u1', _mama);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q07_2_u1',
+            _mama,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -423,7 +494,12 @@ abstract final class FamilyHouseQuestsFront {
           s.abuelaAt = 'at_window';
           FamilyHouseQuestHelpers.say(c, 'q07_4_u2', _abuela);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q7CloseWindow);
-          FamilyHouseQuestHelpers.say(c, 'q07_5_u1', _abuela);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q07_5_u1',
+            _abuela,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -435,7 +511,12 @@ abstract final class FamilyHouseQuestsFront {
           c.heardInLine('adv_no');
           FamilyHouseQuestHelpers.say(c, 'q07_5_u2', _mama);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q7OpenWindow);
-          FamilyHouseQuestHelpers.say(c, 'q07_6_u1', _mama);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q07_6_u1',
+            _mama,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -449,7 +530,12 @@ abstract final class FamilyHouseQuestsFront {
             s,
             FamilyHouseStep.q7CloseWindowFinal,
           );
-          FamilyHouseQuestHelpers.say(c, 'q07_7_u1', _mama);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q07_7_u1',
+            _mama,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -461,7 +547,13 @@ abstract final class FamilyHouseQuestsFront {
           FamilyHouseQuestHelpers.say(c, 'q07_7_u2', _mama);
           FamilyHouseQuestHelpers.completeQuest(c, s, 7);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q8TapHouse);
-          FamilyHouseQuestHelpers.say(c, 'q08_1_u1', _mama);
+          s.mamaFrontSpot = 'mama_door_spot';
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q08_1_u1',
+            _mama,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -480,7 +572,8 @@ abstract final class FamilyHouseQuestsFront {
         c.heardInLine('verb_knock');
         FamilyHouseQuestHelpers.say(c, 'q01_1_u3', _mama);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q1TapWindow);
-        FamilyHouseQuestHelpers.say(c, 'q01_2_u1', _mama);
+        s.mamaFrontSpot = 'mama_window_chat_spot';
+        FamilyHouseQuestHelpers.say(c, 'q01_2_u1', _mama, asksForAction: true);
         return true;
       case FamilyHouseStep.q1TapWindow:
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q01_2_h1', _mama);
@@ -490,7 +583,7 @@ abstract final class FamilyHouseQuestsFront {
         FamilyHouseQuestHelpers.say(c, 'q02_2_u2', _mama);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q2CloseDoor);
         c.heardInLine('phrase_please');
-        FamilyHouseQuestHelpers.say(c, 'q02_3_u1', _mama);
+        FamilyHouseQuestHelpers.say(c, 'q02_3_u1', _mama, asksForAction: true);
         return true;
       case FamilyHouseStep.q2CloseDoor:
         s.porchDoor = 'closed';
@@ -498,11 +591,14 @@ abstract final class FamilyHouseQuestsFront {
         c.heardInLine('phrase_thank_you');
         FamilyHouseQuestHelpers.say(c, 'q02_3_u2', _mama);
         FamilyHouseQuestHelpers.completeQuest(c, s, 2);
+        s.porchShutters = 'closed';
         s.abuelaAt = 'porch';
         s.abuelaSpot = 'guest_abuela_spot';
+        s.mamaFrontSpot = 'mama_serving_spot';
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q3PickWater1);
         c.heardInLine('verb_want_1sg');
         FamilyHouseQuestHelpers.say(c, 'q03_1_u1', _abuela);
+        FamilyHouseQuestHelpers.say(c, 'q03_1_u2', _mama, asksForAction: true);
         return true;
       case FamilyHouseStep.q7CheckVentana:
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q07_4_h1', _mama);
@@ -575,7 +671,12 @@ abstract final class FamilyHouseQuestsFront {
           FamilyHouseQuestHelpers.say(c, 'q03_2_u3', _mama);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q3PickWater2);
           c.heardInLine('phrase_please');
-          FamilyHouseQuestHelpers.say(c, 'q03_3_u1', _abuela);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q03_3_u1',
+            _abuela,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -590,7 +691,12 @@ abstract final class FamilyHouseQuestsFront {
           c.heardInLine('verb_want_1sg');
           c.heardInLine('phrase_please');
           FamilyHouseQuestHelpers.say(c, 'q04_1_u1', _abuela);
-          FamilyHouseQuestHelpers.say(c, 'q04_1_u2', _mama);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q04_1_u2',
+            _mama,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -602,7 +708,12 @@ abstract final class FamilyHouseQuestsFront {
           c.heardInLine('phrase_thank_you');
           FamilyHouseQuestHelpers.say(c, 'q04_2_u1', _abuela);
           FamilyHouseQuestHelpers.say(c, 'q04_2_u2', _abuela);
-          FamilyHouseQuestHelpers.say(c, 'q04_2_u3', _mama);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q04_2_u3',
+            _mama,
+            asksForAction: true,
+          );
           FamilyHouseQuestHelpers.advanceStep(
             s,
             FamilyHouseStep.q4PickJuiceMama,
@@ -622,7 +733,12 @@ abstract final class FamilyHouseQuestsFront {
             FamilyHouseStep.q4PickWaterMama,
           );
           c.heardInLine('verb_want_1sg');
-          FamilyHouseQuestHelpers.say(c, 'q04_5_u1', _mama);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q04_5_u1',
+            _mama,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -634,8 +750,14 @@ abstract final class FamilyHouseQuestsFront {
           FamilyHouseQuestHelpers.say(c, 'q04_6_u1', _mama);
           FamilyHouseQuestHelpers.completeQuest(c, s, 4);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q5PickWater1);
+          s.abuelaSpot = 'mama_flowers_spot';
           c.heardInLine('phrase_please');
-          FamilyHouseQuestHelpers.say(c, 'q05_1_u1', _abuela);
+          FamilyHouseQuestHelpers.say(
+            c,
+            'q05_1_u1',
+            _abuela,
+            asksForAction: true,
+          );
           return true;
         }
         return false;
@@ -716,7 +838,7 @@ abstract final class FamilyHouseQuestsFront {
       FamilyHouseQuestHelpers.say(c, 'q06_5_u2', _abuela);
       FamilyHouseQuestHelpers.completeQuest(c, s, 6);
       FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q7PickGlass);
-      FamilyHouseQuestHelpers.say(c, 'q07_1_u1', _mama);
+      FamilyHouseQuestHelpers.say(c, 'q07_1_u1', _mama, asksForAction: true);
       return true;
     }
     return false;
@@ -746,7 +868,9 @@ abstract final class FamilyHouseQuestsFront {
     }
     if (optionId == 'no') {
       s.q06ChoseYes = false;
-      s.abuelaSpot = 'mama_serving_spot';
+      s.abuelaSpot = s.mamaFrontSpot == 'chair_mama_spot'
+          ? 'mama_spot'
+          : 'chair_mama_spot';
       s.q06DeclineWalkPending = true;
       if (!spokenModelSuppressed) {
         FamilyHouseQuestHelpers.say(c, 'q06_4_u4', _mama);
@@ -855,7 +979,7 @@ abstract final class FamilyHouseQuestsFront {
       c.heardInLine('adv_no');
       FamilyHouseQuestHelpers.say(c, 'q01_4_u1', _abuela);
       FamilyHouseQuestHelpers.say(c, 'q01_4_u2', _mama);
-      FamilyHouseQuestHelpers.say(c, 'q01_4_u3', _mama);
+      FamilyHouseQuestHelpers.say(c, 'q01_4_u3', _mama, asksForAction: true);
       return true;
     }
     if (lineKey == FamilyHouseBeats.abuelaWindowGoodbyeBeatKey &&
@@ -881,7 +1005,8 @@ abstract final class FamilyHouseQuestsFront {
         s.step == FamilyHouseStep.q2HowAreYou &&
         !s.turnActive) {
       FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q2OpenDoor);
-      FamilyHouseQuestHelpers.say(c, 'q02_2_u1', _abuela);
+      s.mamaFrontSpot = 'mama_door_spot';
+      FamilyHouseQuestHelpers.say(c, 'q02_2_u1', _abuela, asksForAction: true);
       return true;
     }
     if (lineKey == 'q05_5_u3' &&
@@ -909,7 +1034,8 @@ abstract final class FamilyHouseQuestsFront {
       s.abuelaAt = 'inside';
       s.porchShutters = 'closed';
       FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q7CheckVentana);
-      FamilyHouseQuestHelpers.say(c, 'q07_4_u1', _abuela);
+      s.mamaFrontSpot = 'mama_window_chat_spot';
+      FamilyHouseQuestHelpers.say(c, 'q07_4_u1', _abuela, asksForAction: true);
       return true;
     }
     return false;
@@ -923,6 +1049,6 @@ abstract final class FamilyHouseQuestsFront {
     s.porchChairEmptyGlass = 'on_chair';
     FamilyHouseQuestHelpers.completeQuest(c, s, 6);
     FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q7PickGlass);
-    FamilyHouseQuestHelpers.say(c, 'q07_1_u1', _mama);
+    FamilyHouseQuestHelpers.say(c, 'q07_1_u1', _mama, asksForAction: true);
   }
 }
