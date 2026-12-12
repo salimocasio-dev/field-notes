@@ -34,8 +34,8 @@ const _roomReview = ValueKey<String>('town_a1_due_review_button');
 const _roomMic = ValueKey<String>('town_room_mic_button');
 const _townMap = ValueKey<String>('town_map_screen');
 
-/// A Spanish save whose welcome is done and with one word of the Town (`item_chair`) due to be said.
-Map<String, String> _chairToSay() {
+/// A French save whose welcome is done and with one word of the Town (`pain`) due to be said.
+Map<String, String> _breadToSay() {
   // one try on record: the word is open for speaking
   Map<String, Object?> skill({required int etapa, required int due}) => {
     'etapa': etapa,
@@ -52,11 +52,11 @@ Map<String, String> _chairToSay() {
     'bien': 1,
   };
   return {
-    PalabrasStore.sharedStorageKey: jsonEncode({'v': 1, 'idioma': 'es'}),
-    PalabrasStore.storageKeyFor('es'): jsonEncode({
+    PalabrasStore.sharedStorageKey: jsonEncode({'v': 1, 'idioma': 'fr'}),
+    PalabrasStore.storageKeyFor('fr'): jsonEncode({
       'palabras': {
-        'silla': {
-          'w': 'silla',
+        'pain': {
+          'w': 'pain',
           'primera': seedNow - 86400000,
           'oida': 3,
           'ear': skill(etapa: 3, due: seedNow + 86400000),
@@ -119,17 +119,6 @@ Future<void> _tapShown(TestApp app, Finder finder) async {
   await app.tester.pump();
   await app.tap(finder);
   await app.settle(rounds: 5);
-}
-
-/// Takes the learner to the family house bedroom, a room with no companion:
-/// a clean Town HUD keeps the Review pill there, while Mamá's rooms drop it.
-Future<void> _toRoomWithoutCompanion(WidgetTester tester, TestApp app) async {
-  TownHostScreen.debugServicesOf(
-        tester.element(find.byKey(TownHostKeys.screen)),
-      )!.townEngine!
-      .dispatch(const TravelTo('family_house', roomId: 'family_house_bedroom'));
-  await _land(app);
-  expect(find.byKey(const ValueKey<String>('town_npc_mama')), findsNothing);
 }
 
 Future<void> _makeCharacter(TestApp app) async {
@@ -602,8 +591,8 @@ void main() {
     },
   );
 
-  // the room's own microphone, on its own review button in a room with no companion: only the recogniser is
-  // the test's, and it answers after he has left, cancelled or not
+  // the room's own microphone, on its own review button in the companion-free French pack's starting room: only
+  // the recogniser is the test's, and it answers after he has left, cancelled or not
   testWidgets(
     'a listening started in a room ends when a tab opens: nothing graded, nothing played, the mic ready again',
     (tester) async {
@@ -615,10 +604,9 @@ void main() {
           players.add(FakeClipPlayer());
           return players.last;
         };
-      await _open(app, initialStorage: _chairToSay());
+      await _open(app, initialStorage: _breadToSay());
       await _townReady(app);
       await _makeCharacter(app);
-      await _toRoomWithoutCompanion(tester, app);
 
       NocheMicState micState() =>
           tester.widget<NocheMic>(find.byKey(_roomMic)).state;
@@ -629,7 +617,7 @@ void main() {
       expect(micState(), NocheMicState.listening);
 
       Map<String, Object?> storedMap() =>
-          jsonDecode(app.storedFor('es')!) as Map<String, Object?>;
+          jsonDecode(app.storedFor('fr')!) as Map<String, Object?>;
       final savedWords = storedMap()['palabras'];
       final savedDays = storedMap()['dias'];
       final played = players.single.played.length;
@@ -640,7 +628,7 @@ void main() {
       expect(speech.turns.single.cancelled, 1);
 
       // the word he said arrives now, under Palabras
-      speech.turns.single.heard(['silla']);
+      speech.turns.single.heard(['pain']);
       await app.advance(2000);
       await app.settle(rounds: 5);
       expect(storedMap()['palabras'], savedWords);
@@ -658,7 +646,7 @@ void main() {
       // and it listens again, graded as before
       await app.tap(find.byKey(_roomMic));
       expect(speech.turns, hasLength(2));
-      speech.turns.last.heard(['silla']);
+      speech.turns.last.heard(['pain']);
       await app.advance(1000);
       await app.settle(rounds: 5);
       expect(storedMap()['palabras'], isNot(savedWords));
