@@ -4,18 +4,18 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/room/first_quest_overlay.dart';
+import 'package:feature_town/src/room/house_floor_plan.dart';
 import 'package:feature_town/src/room/room_bottom_overlay.dart';
 import 'package:feature_town/src/room/room_caption_card.dart';
 import 'package:feature_town/src/room/room_controls_layer.dart';
-import 'package:feature_town/src/room/room_goal_ring.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_hud_layer.dart';
 import 'package:feature_town/src/room/room_keyboard.dart';
-import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_builder.dart';
 import 'package:feature_town/src/room/room_stage_pan.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
-import 'package:feature_town/src/room/house_floor_plan.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
@@ -87,7 +87,6 @@ class RoomScreenView extends StatelessWidget {
             dpr: dpr,
             bundle: bundle,
           );
-
           final isPortrait = maxH >= maxW;
           final stageScale = bundle.is3dRoom
               ? renderer.frame.scale / dpr
@@ -130,7 +129,6 @@ class RoomScreenView extends StatelessWidget {
             onRequestGrowUp: onRequestGrowUp,
           );
 
-          final roomHost = session.roomHost;
           final activeScript = session.activeScript;
           final speakerId =
               prompt?.speakerId ??
@@ -208,6 +206,15 @@ class RoomScreenView extends StatelessWidget {
             manualPanX: session.manualPanX,
           );
 
+          final geometry = RoomStageGeometry(
+            availW: maxW,
+            availH: maxH,
+            displayW: displayW,
+            displayH: displayH,
+            padTop: pad.top,
+            bottomOverlayClearY: foot.clearY,
+            topHudClearPicY: topHudClearPicY,
+          );
           final stageWidget = buildRoomStage(
             parts: parts,
             topHudHeight: topHudHeight,
@@ -221,15 +228,7 @@ class RoomScreenView extends StatelessWidget {
               isListeningPrompt: isListeningPrompt,
               topNeed: renderer.displayedTopNeed,
             ),
-            geometry: RoomStageGeometry(
-              availW: maxW,
-              availH: maxH,
-              displayW: displayW,
-              displayH: displayH,
-              padTop: pad.top,
-              bottomOverlayClearY: foot.clearY,
-              topHudClearPicY: topHudClearPicY,
-            ),
+            geometry: geometry,
             panXFor: panXFor,
           );
 
@@ -257,6 +256,7 @@ class RoomScreenView extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 RoomStagePan(
+                  onStageDown: () => session.tips?.restartIdle?.call(),
                   availW: maxW,
                   availH: maxH,
                   displayW: displayW,
@@ -316,14 +316,7 @@ class RoomScreenView extends StatelessWidget {
                         (area: b.area, severity: b.severity),
                     ],
                     selectedNeed: prompts.guidanceBeat?.activeNeed,
-                    goalRing: roomHost == null
-                        ? null
-                        : RoomGoalRing.buttonForHost(
-                            roomHost: roomHost,
-                            justDone: session.questJustDone,
-                            icons: bundle.itemSprites,
-                            onPressed: parts.bridge.handleOpenQuestSheet,
-                          ),
+                    goalRing: parts.goalRing(),
                     handBadge: handBadge,
                   ),
                   cues: hudCues,
@@ -367,6 +360,7 @@ class RoomScreenView extends StatelessWidget {
                   )
                 else
                   RoomSubtitleLayer(
+                    key: parts.subtitleAnchor,
                     bottom: foot.subtitleBottom,
                     pack: pack,
                     dir: dir,
@@ -484,6 +478,13 @@ class RoomScreenView extends StatelessWidget {
                     actors: parts.actors,
                     bundle: bundle,
                     pack: pack,
+                  ),
+                if (session.tips != null &&
+                    activeScript?.dialogueRoomId != null)
+                  FirstQuestOverlay(
+                    key: ObjectKey(session.roomHost),
+                    parts: parts,
+                    geometry: geometry,
                   ),
                 if (activeScript?.showMicUnavailable == true)
                   RoomHudLayer.micNotice(pad.top),

@@ -134,6 +134,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
     return showTownQuestSheet(
       context,
       items: items(),
+      tips: _parts.session.tips,
       script: pack.language.script,
       dir: pack.language.uiTextDirection,
       locale: Locale(pack.language.code),
@@ -286,6 +287,7 @@ class TownRoomScreenState extends State<TownRoomScreen>
       }
       p.session.roomHost?.dispose();
       p.session.roomHost = null;
+      p.session.tips = null;
       p.prompts.beckoningActive = false;
       p.prompts.comeCueIntroduced = false;
       p.prompts.metPropsSinceLastAsk = 0;

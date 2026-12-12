@@ -33,7 +33,6 @@ final class RoomWordMeaning {
   /// The meaning on screen, if any.
   String? get selectedWordMeaning => _selectedWordMeaning;
 
-  /// The same, for what listens to it. The screen disposes it.
   final ValueNotifier<String?> selectedWordMeaningNotifier =
       ValueNotifier<String?>(null);
 
@@ -150,6 +149,7 @@ final class RoomWordMeaning {
   }) {
     final pack = host.services.townPack;
     if (pack == null) return;
+    session.tips?.tappedWord();
     final gen = ++wordLookupGeneration;
     final captionText = fullSubtitle ?? _activeCaptionText();
     final speakerId =

@@ -34,6 +34,8 @@ abstract final class TownMotion {
 
   static const Duration cornerSwitchFade = NocheMotion.quick;
   static final Duration questToastDisplay = NocheMotion.ms(2500);
+  static final greetingTipDelay = NocheMotion.ms(600);
+  static final tipsOffDisplay = NocheMotion.ms(3000);
   static const Duration idleNudgeDelay = Duration(seconds: 10);
   static const Duration inRoomCheckDelay = Duration(seconds: 10);
   static const Duration crossRoomCheckDelay = Duration(seconds: 8);

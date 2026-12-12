@@ -27,6 +27,7 @@ import '../repo_root.dart';
 import '../town_porch_helpers.dart';
 import '../town_room_test_helpers.dart';
 import '../town_shots_support.dart';
+import 'first_quest_tip_cases.dart';
 
 final class _EsV4Pack implements TownPack, HouseTurnsTownPack {
   _EsV4Pack._({
@@ -177,6 +178,9 @@ void main() {
     FakeSpeechListener? speech,
     FakeKeyValueStore? storage,
     FakeTownEngine? engine,
+    FakeProgressStore? progress,
+    FakeClock? clock,
+    int frames = 4,
     FakeClipPlayer? clips,
     CreatorSpritePack? angledSpritePack,
   }) async {
@@ -202,6 +206,8 @@ void main() {
             clips: clips ?? FakeClipPlayer(),
             speech: speech,
             townStore: store,
+            progress: progress,
+            clock: clock,
             reduceMotion: true,
           ),
           spritePack: creators,
@@ -219,11 +225,13 @@ void main() {
       find.byType(TownRoomScreen),
     );
     state.setCameraZoom(1, pin: true);
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < frames; i++) {
       await tester.pump(const Duration(milliseconds: 500));
     }
     return state;
   }
+
+  group('first quest tips', () => firstQuestTipCases(pumpFrontWithState));
 
   for (final pot in ['plant_small_pot_1', 'plant_small_pot_2']) {
     testWidgets('Q05 taps $pot and the pitcher through the kid', (

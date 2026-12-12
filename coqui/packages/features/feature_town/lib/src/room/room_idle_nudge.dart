@@ -116,6 +116,8 @@ final class RoomIdleNudge {
     if (!host.hasActiveScript) return;
     final roomHost = host.roomHost;
     if (_wordGlossPaused || !host.mounted || roomHost == null) return;
+    // The opening has its own paused, one-shot greeting. No idle escalation.
+    if (session.tips?.awaitingGreeting == true) return;
     final checkDelay =
         roomHost.script.checkTimeout ??
         (roomHost.script.doorMode == HouseDoorMode.unhelped

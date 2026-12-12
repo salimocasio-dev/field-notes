@@ -4,6 +4,7 @@ import 'package:feature_town/src/play/house_prop_mechanics.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart' show QuestCard, RoomLine;
+import 'package:feature_town/src/room/first_quest_tips.dart';
 
 /// Per-visit UI state of the room screen that more than one part of it reads
 /// and writes. A plain holder: whoever changes a field redraws the screen.
@@ -64,6 +65,7 @@ final class RoomSession {
 
   /// The host running the current room's script, if it has one.
   RoomScriptHost? roomHost;
+  FirstQuestTips? tips;
 
   /// Whether [roomHost] is attached and its script is not yielding to free roam.
   bool get hasActiveScript =>

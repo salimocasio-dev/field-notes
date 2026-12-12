@@ -13,6 +13,7 @@ class RoomStagePan extends StatefulWidget {
     required this.onDragSideways,
     required this.onPan3d,
     this.onTurn3d,
+    this.onStageDown,
     required this.stage,
   });
 
@@ -34,6 +35,7 @@ class RoomStagePan extends StatefulWidget {
   /// Null where 2-finger corner turning is unavailable.
   final ValueChanged<int>? onTurn3d;
   final Widget stage;
+  final VoidCallback? onStageDown;
 
   @override
   State<RoomStagePan> createState() => _RoomStagePanState();
@@ -76,35 +78,39 @@ class _RoomStagePanState extends State<RoomStagePan> {
     final onDragSideways = widget.onDragSideways;
     final useScale = widget.onPan3d != null || widget.onTurn3d != null;
     return Positioned.fill(
-      child: GestureDetector(
+      child: Listener(
         behavior: HitTestBehavior.translucent,
-        excludeFromSemantics: true,
-        onHorizontalDragUpdate: !useScale && onDragSideways != null
-            ? (details) => onDragSideways(details.delta.dx)
-            : null,
-        onScaleStart: useScale ? _onScaleStart : null,
-        onScaleUpdate: useScale ? _onScaleUpdate : null,
-        onScaleEnd: useScale ? _onScaleEnd : null,
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: AnimatedBuilder(
-            animation: widget.repaint,
-            child: widget.stage,
-            builder: (context, child) {
-              final x = widget.panX();
-              return Stack(
-                clipBehavior: Clip.hardEdge,
-                children: [
-                  PositionedDirectional(
-                    start: (widget.availW - widget.displayW) * 0.5 + x,
-                    top: (widget.availH - widget.displayH) * 0.5,
-                    width: widget.displayW,
-                    height: widget.displayH,
-                    child: child!,
-                  ),
-                ],
-              );
-            },
+        onPointerDown: (_) => widget.onStageDown?.call(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          excludeFromSemantics: true,
+          onHorizontalDragUpdate: !useScale && onDragSideways != null
+              ? (details) => onDragSideways(details.delta.dx)
+              : null,
+          onScaleStart: useScale ? _onScaleStart : null,
+          onScaleUpdate: useScale ? _onScaleUpdate : null,
+          onScaleEnd: useScale ? _onScaleEnd : null,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: AnimatedBuilder(
+              animation: widget.repaint,
+              child: widget.stage,
+              builder: (context, child) {
+                final x = widget.panX();
+                return Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    PositionedDirectional(
+                      start: (widget.availW - widget.displayW) * 0.5 + x,
+                      top: (widget.availH - widget.displayH) * 0.5,
+                      width: widget.displayW,
+                      height: widget.displayH,
+                      child: child!,
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
