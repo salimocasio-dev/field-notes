@@ -10,9 +10,8 @@ import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What the kid holds, over the caption at the bottom end of the screen: the
-/// thing's picture in a 44 px disc, and a wordless drink/eat pictogram button
-/// beside it while what is held can be consumed.
+/// The held item and its eat/drink glyph share one tap and focus target.
+/// A caller providing a separate badge action gets two distinct controls.
 class RoomHandBadge extends StatelessWidget {
   const RoomHandBadge({
     super.key,
@@ -47,67 +46,61 @@ class RoomHandBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = pack.items[held.itemId]?.lemma ?? held.itemId;
     final onTapDisc = onTapBadge ?? onDrink;
-    final disc = Pressable(
-      onPressed: onTapDisc,
-      disc: true,
-      rimInset: 0,
-      semanticLabel: label,
-      builder: (context, _) => Container(
-        key: TownRoomKeys.handBadgeKey,
-        width: TownHud.disc,
-        height: TownHud.disc,
-        alignment: AlignmentDirectional.center,
-        decoration: BoxDecoration(
-          color: TownHud.discFill,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: glowing ? NocheColors.next : NocheColors.line,
-            width: glowing ? 2.5 : 1,
-          ),
-          boxShadow: glowing
-              ? const [BoxShadow(color: NocheColors.callHalo, spreadRadius: 3)]
-              : null,
+    final item = Container(
+      key: TownRoomKeys.handBadgeKey,
+      width: TownHud.disc,
+      height: TownHud.disc,
+      alignment: AlignmentDirectional.center,
+      decoration: BoxDecoration(
+        color: TownHud.discFill,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: glowing ? NocheColors.next : NocheColors.line,
+          width: glowing ? 2.5 : 1,
         ),
-        child: sprite == null
-            ? null
-            : ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 28, maxHeight: 28),
-                child: Center(
-                  child: PixelView(
-                    pixels: sprite!.px,
-                    width: sprite!.w,
-                    height: sprite!.h,
-                  ),
+        boxShadow: glowing
+            ? const [BoxShadow(color: NocheColors.callHalo, spreadRadius: 3)]
+            : null,
+      ),
+      child: sprite == null
+          ? null
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 28, maxHeight: 28),
+              child: Center(
+                child: PixelView(
+                  pixels: sprite!.px,
+                  width: sprite!.w,
+                  height: sprite!.h,
                 ),
               ),
-      ),
+            ),
     );
     final isDrink =
         held.canDrink ||
         held.liquidId != null ||
         held.itemId == 'item_water' ||
         held.itemId == 'item_juice';
+    final disc = Pressable(
+      onPressed: onTapDisc,
+      disc: true,
+      rimInset: 0,
+      semanticLabel: label,
+      builder: (context, _) => item,
+    );
+    if (!held.canConsume) return disc;
+    // When either tap consumes the item, offer a single labelled focus
+    // target with the action glyph inset over the held item.
+    final consume = _ConsumeActionButton(
+      isDrink: isDrink,
+      glowing: glowing,
+      reduceMotion: reduceMotion,
+      onPressed: onDrink,
+      item: onTapBadge == null ? item : null,
+    );
+    if (onTapBadge == null) return consume;
     return Row(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        if (held.canConsume) ...[
-          if (glowing && !isDrink)
-            const NocheIcon(
-              NocheIcons.touchApp,
-              size: 22,
-              color: NocheColors.next,
-            ),
-          _ConsumeActionButton(
-            isDrink: isDrink,
-            glowing: glowing,
-            reduceMotion: reduceMotion,
-            onPressed: onDrink,
-          ),
-          const SizedBox(width: 8),
-        ],
-        disc,
-      ],
+      children: [consume, const SizedBox(width: 8), disc],
     );
   }
 }
@@ -118,12 +111,14 @@ class _ConsumeActionButton extends StatelessWidget {
     required this.glowing,
     required this.reduceMotion,
     required this.onPressed,
+    this.item,
   });
 
   final bool isDrink;
   final bool glowing;
   final bool reduceMotion;
   final VoidCallback onPressed;
+  final Widget? item;
 
   @override
   Widget build(BuildContext context) {
@@ -131,29 +126,52 @@ class _ConsumeActionButton extends StatelessWidget {
         ? TownWording.drinkActionSemantic
         : TownWording.eatActionSemantic;
     final icon = isDrink ? HouseDoorIcons.frontGlass : TownIcons.hungry;
-    final visual = Container(
-      width: TownHud.disc,
-      height: TownHud.disc,
-      alignment: AlignmentDirectional.center,
-      decoration: BoxDecoration(
-        color: glowing
-            ? NocheColors.chip.withValues(alpha: 0.96)
-            : NocheColors.panel.withValues(alpha: 0.92),
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: glowing ? NocheColors.next : NocheColors.line,
-          width: glowing ? 2.5 : 1.5,
-        ),
-        boxShadow: glowing
-            ? const [BoxShadow(color: NocheColors.callHalo, spreadRadius: 3)]
-            : null,
-      ),
-      child: NocheIcon(
-        icon,
-        size: 22,
-        color: glowing ? NocheColors.next : NocheColors.text,
-      ),
-    );
+    final visual = item == null
+        ? Container(
+            width: TownHud.disc,
+            height: TownHud.disc,
+            alignment: AlignmentDirectional.center,
+            decoration: BoxDecoration(
+              color: glowing
+                  ? NocheColors.chip.withValues(alpha: 0.96)
+                  : NocheColors.panel.withValues(alpha: 0.92),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: glowing ? NocheColors.next : NocheColors.line,
+                width: glowing ? 2.5 : 1.5,
+              ),
+              boxShadow: glowing
+                  ? const [
+                      BoxShadow(color: NocheColors.callHalo, spreadRadius: 3),
+                    ]
+                  : null,
+            ),
+            child: NocheIcon(
+              icon,
+              size: 22,
+              color: glowing ? NocheColors.next : NocheColors.text,
+            ),
+          )
+        : Stack(
+            alignment: AlignmentDirectional.center,
+            children: [
+              item!,
+              PositionedDirectional(
+                bottom: 0,
+                end: 0,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: NocheColors.panel,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: NocheIcon(icon, size: 15, color: NocheColors.next),
+                  ),
+                ),
+              ),
+            ],
+          );
     final button = Pressable(
       key: TownRoomKeys.heldDrinkActionKey,
       onPressed: onPressed,

@@ -9,6 +9,7 @@ import 'package:feature_town/src/rooms/town_3d_types.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_fx.dart';
 import 'package:flutter/foundation.dart' show protected, visibleForTesting;
 
 export 'package:feature_town/src/rooms/town_3d_portraits.dart';
@@ -630,6 +631,7 @@ abstract class Town3dRoomScene {
       );
     }
 
+    TownRoomFx.blendPillarboxEdges(e);
     e.bakedPix.setRange(0, e.pix.length, e.pix);
     e.bakedZ.setRange(0, e.zb.length, e.zb);
     final baked = BakedSet.capture(e);

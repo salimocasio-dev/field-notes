@@ -15,7 +15,7 @@ const double patioPhotoShelfTopZ = 0.64;
 const double patioBallBigRadius = 0.22;
 const double patioBallSmallScale = 0.52;
 const ({double x, double y}) patioBallPosA = (x: -1.62, y: 0.56);
-const ({double x, double y}) patioBallPosB = (x: -2.48, y: 0.42);
+const ({double x, double y}) patioBallPosB = (x: -2.15, y: 0.42);
 
 /// Static geometry hook for `family_house_patio`.
 void drawPatioRoomGeometry(
@@ -563,53 +563,7 @@ void _drawPatioFeatures(
     ),
   );
 
-  // Default ball hit targets (dynamically updated by customDynamicTargets when swapped/bouncing).
-  final ballStand = spec.floorSpace.toLayout(-1.45, 0.88);
-  const smallR = patioBallBigRadius * patioBallSmallScale;
-  out.add(
-    Town3dHitTarget(
-      id: 'ta_fh_patio_ball',
-      touchAreaId: 'ta_fh_patio_ball',
-      itemId: 'item_ball',
-      box: e.projectBox(
-        (
-          x: patioBallPosA.x - patioBallBigRadius,
-          y: patioBallPosA.y - patioBallBigRadius,
-          z: 0.0,
-        ),
-        (
-          x: patioBallPosA.x + patioBallBigRadius,
-          y: patioBallPosA.y + patioBallBigRadius,
-          z: patioBallBigRadius * 2,
-        ),
-      ),
-      worldCenter: (
-        x: patioBallPosA.x,
-        y: patioBallPosA.y,
-        z: patioBallBigRadius,
-      ),
-      standPoint: ballStand,
-      smallThreshold: smallThreshold,
-    ),
-  );
-  out.add(
-    Town3dHitTarget(
-      id: 'ta_fh_patio_ball_small',
-      touchAreaId: 'ta_fh_patio_ball_small',
-      itemId: 'item_ball_small',
-      box: e.projectBox(
-        (x: patioBallPosB.x - smallR, y: patioBallPosB.y - smallR, z: 0.0),
-        (
-          x: patioBallPosB.x + smallR,
-          y: patioBallPosB.y + smallR,
-          z: smallR * 2,
-        ),
-      ),
-      worldCenter: (x: patioBallPosB.x, y: patioBallPosB.y, z: smallR),
-      standPoint: ballStand,
-      smallThreshold: smallThreshold,
-    ),
-  );
+  out.addAll(patioBallTargets(e, spec.floorSpace, const {}));
 
   _drawPhotoGardenShelf(
     e,
@@ -878,4 +832,37 @@ void _drawPatioTable(PpEngine e, PpBuild b) {
     topSurf,
   );
   b.shadowBox(0.54, -0.56, 1.58, 0.48, patioTableTopZ, 0.22);
+}
+
+/// Rendering, movement, facing and picking use identical ball geometry.
+List<Town3dHitTarget> patioBallTargets(
+  PpEngine e,
+  Town3dFloorSpace floor,
+  Map<String, String> states,
+) {
+  final swapped = states['patio_balls_swapped'] == 'true';
+  Town3dHitTarget ball(bool big) {
+    final atA = big != swapped;
+    final pos = atA ? patioBallPosA : patioBallPosB;
+    final radius = patioBallBigRadius * (big ? 1 : patioBallSmallScale);
+    final moving =
+        states[big ? 'patio_ball_big' : 'patio_ball_small'] == 'bouncing';
+    final z = moving ? (big ? 0.14 : 0.12) : 0.0;
+    final r = radius + .08;
+    final key = big ? 'ta_fh_patio_ball' : 'ta_fh_patio_ball_small';
+    return Town3dHitTarget(
+      id: key,
+      touchAreaId: key,
+      itemId: big ? 'item_ball' : 'item_ball_small',
+      box: e.projectBox(
+        (x: pos.x - r, y: pos.y - r, z: z - .08),
+        (x: pos.x + r, y: pos.y + r, z: z + 2 * radius + .08),
+      ),
+      worldCenter: (x: pos.x, y: pos.y, z: z + radius),
+      standPoint: atA ? floor.toLayout(-.68, .56) : floor.toLayout(-2.18, -.48),
+      smallThreshold: 22.0 * (e.S / 46.0),
+    );
+  }
+
+  return [ball(true), ball(false)];
 }

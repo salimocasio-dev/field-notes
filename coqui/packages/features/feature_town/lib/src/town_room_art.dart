@@ -629,6 +629,7 @@ abstract final class TownRoomArt {
     required int frameIndex,
     CharacterDirection8 direction = CharacterDirection8.front,
     TownNpcPose pose = TownNpcPose.idle,
+    CharacterDirection8? stance,
     bool warmReaction = false,
     double? pointAngleRad,
   }) {
@@ -640,6 +641,7 @@ abstract final class TownRoomArt {
         pack: spritePack,
         rawAppearance: appearance,
         direction: direction,
+        stance: stance,
         pose: pose == TownNpcPose.walk ? CreatorPose.walk : CreatorPose.idle,
         frameIndex: frameIndex,
       );
@@ -727,6 +729,7 @@ abstract final class TownRoomArt {
   /// lowered onto the seat cushion, lower legs compressed underneath).
   static Sprite applySeatedPoseToSpriteCopy(
     Uint32List src, {
+    CharacterDirection8 direction = CharacterDirection8.front,
     int w = 48,
     int h = 64,
   }) {
@@ -762,12 +765,27 @@ abstract final class TownRoomArt {
     for (var dy = 0; dy < legH; dy++) {
       final dstY = dstTop + upperH + dy;
       if (dstY >= h) break;
-      final srcY = math.min(yBot, hipY + (dy * rawLegH) ~/ legH);
+      final bend = dy / math.max(1, legH - 1);
+      final knee = bend < .42 ? bend / .42 : 1 - (bend - .42) * .7;
+      final srcY =
+          hipY +
+          ((rawLegH - 1) *
+                  (bend < .42 ? bend * 1.25 : .525 + (bend - .42) * .475 / .58))
+              .round();
       final srcRow = srcY * w;
       final dstRow = dstY * w;
+      // In profile the knees travel together toward the seat's front.
+      final forward = switch (direction) {
+        CharacterDirection8.left => -(knee * figH * .10).round(),
+        CharacterDirection8.right => (knee * figH * .10).round(),
+        _ => null,
+      };
+      final spread = (knee * figH * .036).round();
       for (var x = 0; x < w; x++) {
         final px = src[srcRow + x];
-        if ((px >>> 24) != 0) out[dstRow + x] = px;
+        final nx =
+            x + (forward ?? (x < (b.minX + b.maxX) / 2 ? -spread : spread));
+        if ((px >>> 24) != 0 && nx >= 0 && nx < w) out[dstRow + nx] = px;
       }
     }
 
@@ -780,6 +798,7 @@ abstract final class TownRoomArt {
     int w = 48,
     int h = 64,
     bool headLeft = true,
+    bool tuckedIn = false,
   }) {
     assert(
       src.length == w * h,
@@ -795,6 +814,7 @@ abstract final class TownRoomArt {
     final startX = ((w - targetLen) / 2).floor();
     final startY = math.max(0, h - targetThick - 2);
     for (var lx = 0; lx < targetLen; lx++) {
+      if (tuckedIn && lx >= targetLen * .51) break;
       final sy = b.minY + (lx * figH) ~/ targetLen;
       final dstX = headLeft ? startX + lx : startX + targetLen - 1 - lx;
       for (var ly = 0; ly < targetThick; ly++) {

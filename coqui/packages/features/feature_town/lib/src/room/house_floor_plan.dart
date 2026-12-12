@@ -1,6 +1,7 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/house_floor_plan_graph.dart';
+import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -62,7 +63,11 @@ abstract final class HouseFloorPlan {
   }) {
     final hiddenDoors =
         session.activeScript?.hiddenDoorwayIds ?? const <String>{};
+    final script = session.activeScript;
     return HouseFloorPlanOverlay(
+      unlockedRoomIds: script is FamilyHouseScript
+          ? script.unlockedRoomIds
+          : null,
       currentRoomId: bundle.layout.id,
       layout: bundle.layout,
       hiddenDoorwayIds: hiddenDoors,
@@ -117,6 +122,7 @@ class HouseFloorPlanOverlay extends StatefulWidget {
     this.onLockedTap,
     this.layout,
     this.hiddenDoorwayIds = const <String>{},
+    this.unlockedRoomIds,
   });
 
   final String currentRoomId;
@@ -126,6 +132,7 @@ class HouseFloorPlanOverlay extends StatefulWidget {
   final VoidCallback? onLockedTap;
   final TownRoomLayout? layout;
   final Set<String> hiddenDoorwayIds;
+  final Set<String>? unlockedRoomIds;
 
   @override
   State<HouseFloorPlanOverlay> createState() => _HouseFloorPlanOverlayState();
@@ -136,6 +143,7 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
 
   bool _isRoomDisabled(String roomId) {
     if (roomId == widget.currentRoomId) return false;
+    if (widget.unlockedRoomIds?.contains(roomId) == false) return true;
     final String? firstDoorId;
     if (widget.layout != null) {
       firstDoorId = HouseFloorPlanGraph.nextDoorwayId(widget.layout!, roomId);
@@ -377,6 +385,7 @@ class _HousePlanTile extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (disabled) NocheIcon(NocheIcons.lock, size: 13, color: fg),
                   if (isCurrent) ...[
                     const SizedBox(width: 4.0),
                     Container(

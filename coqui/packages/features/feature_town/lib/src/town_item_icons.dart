@@ -39,6 +39,43 @@ class TownItemIcons {
     );
   }
 
+  /// Fit the visible pixels, leaving one light keyline around dark edges.
+  Sprite? goalIcon(String id) {
+    final s = this[id];
+    if (s == null) return null;
+    final box = 18;
+    var l = s.w, r = -1, t = s.h, b = -1;
+    for (var i = 0; i < s.px.length; i++) {
+      if (s.px[i] >>> 24 == 0) continue;
+      final x = i % s.w, y = i ~/ s.w;
+      l = math.min(l, x);
+      r = math.max(r, x);
+      t = math.min(t, y);
+      b = math.max(b, y);
+    }
+    if (r < l) return s;
+    final dst = Uint32List(box * box);
+    final f = (box - 2) / math.max(r - l + 1, b - t + 1);
+    final w = ((r - l + 1) * f).round(), h = ((b - t + 1) * f).round();
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final color = s.px[(t + (y / f).floor()) * s.w + l + (x / f).floor()];
+        if (color >>> 24 == 0) continue;
+        final i = ((box - h) ~/ 2 + y) * box + (box - w) ~/ 2 + x;
+        dst[i] = color;
+        if ((color & 255) + ((color >> 8) & 255) + ((color >> 16) & 255) <
+            330) {
+          for (final j in [i - 1, i + 1, i - box, i + box]) {
+            if (dst[j] == 0) {
+              dst[j] = (TownRoomArt.cream & 0xffffff) | 0x99000000;
+            }
+          }
+        }
+      }
+    }
+    return Sprite(box, box, dst);
+  }
+
   static Sprite _make(TownItem item, TownWorldSpritePack? world) {
     if (world != null) {
       final choice = TownItemArt.choose(

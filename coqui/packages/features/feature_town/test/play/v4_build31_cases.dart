@@ -166,6 +166,24 @@ void _build31Cases(_EsV4Pack pack) {
     },
   );
 
+  for (final started in [true, false]) {
+    test('Q05 reload keeps uncredited teaching once, started=$started', () {
+      final run = resume(FamilyHouseStep.q5PickWater1, front);
+      expect(run.host.tapProp('porch_table_water'), isTrue);
+      final beat = run._queue.last.lineKey!;
+      if (started) run.host.beatStarted(beat);
+      final key = pack.items['adj_big']!.progressKey;
+      expect(run.store.isMet(key), isFalse);
+      run._queue.clear();
+      run.bootRoom(front);
+      expect(run.store.word(key)?.oida, 1);
+      expect(run.host.houseSave.taughtLedger[key]?.quest, 5);
+      run.bootRoom(front);
+      expect(run.host.tapProp('plant_big_planter'), isTrue);
+      expect(run.store.word(key)?.oida, 1);
+    });
+  }
+
   test('Q05 mid-line plant taps teach both sizes exactly once for Q12', () {
     final run = resume(
       FamilyHouseStep.q5PickWater1,

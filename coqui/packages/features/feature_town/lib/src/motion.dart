@@ -38,5 +38,9 @@ abstract final class TownMotion {
   static const Duration inRoomCheckDelay = Duration(seconds: 10);
   static const Duration crossRoomCheckDelay = Duration(seconds: 8);
   static const Duration guidedDoorPulse = Duration(milliseconds: 900);
+  // Recorded durations for House models when a standalone Town clip has
+  // no course segment metadata. A retry omits the introductory phrase.
+  static const Duration houseModelWithLead = Duration(milliseconds: 3936);
+  static const Duration houseModelRetry = Duration(milliseconds: 1416);
   static const Duration syllableHighlightStep = Duration(milliseconds: 450);
 }

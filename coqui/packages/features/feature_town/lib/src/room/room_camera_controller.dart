@@ -159,7 +159,7 @@ class RoomCameraController {
           viewH: effH,
         );
 
-    if (_zoom <= 1) {
+    if (_zoom <= 1 && (focusTargetPic == null || effW >= bundle.pictureW)) {
       final centerX = bundle.pictureW * 0.5;
       final centerY = bundle.pictureH * 0.5;
       _focusX = centerX;
@@ -192,6 +192,7 @@ class RoomCameraController {
     final focusY = _focusY!;
 
     final base = camAt(focusX, focusY, overview: false);
+    if (_zoom <= 1) return base;
     _panPicX = _clampPan(
       _panPicX,
       baseAt: base[0],

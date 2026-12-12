@@ -169,21 +169,27 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     required Town3dCornerBake bake,
     required TownPoint floorPos,
     Town3dSeatSpec? seat,
+    bool tuckedIn = false,
     double fallbackYaw = math.pi / 2,
     double shadowR = 0.42,
   }) {
     if (seat != null) {
-      final p = bake.projectWorld(seat.wx, seat.wy, seat.seatZ);
+      // The cropped sleeper contains only the part above the quilt. Anchor
+      // its centre on the pillow surface, not the middle of the mattress.
+      final sleeping = seat.isLying && tuckedIn;
+      final y = seat.wy - (sleeping ? .48 : 0);
+      final z = seat.seatZ + (sleeping ? .23 : 0);
+      final p = bake.projectWorld(seat.wx, y, z);
       return Town3dActorPlacement(
         sx: p.x,
         sy: p.y,
-        d: p.d + 0.08,
+        d: p.d + (seat.isLying ? 0.08 : 0.64),
         facingYaw: seat.facingYaw,
         shadowR: 0.0,
         seated: true,
         worldX: seat.wx,
-        worldY: seat.wy,
-        worldZ: seat.seatZ,
+        worldY: y,
+        worldZ: z,
       );
     }
     final w = bake.floorSpace.toWorld(floorPos.x, floorPos.y);

@@ -570,6 +570,8 @@ abstract final class FamilyHouseQuestsFront {
         return FamilyHouseQuestHelpers.sayHelp(c, s, 'q01_2_h1', _mama);
       case FamilyHouseStep.q2OpenDoor:
         s.porchDoor = 'open';
+        s.abuelaAt = 'porch';
+        s.abuelaSpot = 'guest_abuela_spot';
         c.taught('verb_open');
         FamilyHouseQuestHelpers.say(c, 'q02_2_u2', _mama);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q2CloseDoor);

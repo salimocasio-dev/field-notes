@@ -64,7 +64,6 @@ class RoomScreenView extends StatelessWidget {
     final companion = parts.companion;
     final titles = parts.titles;
     final host = parts.host;
-
     final isHome = host.isHomeBuilding(snapshot, pack);
     final dir = pack.language.uiTextDirection;
     final locale = Locale(pack.language.code);
@@ -393,6 +392,8 @@ class RoomScreenView extends StatelessWidget {
                       compactViewport: maxH <= 700.0,
                     ),
                     lines: RoomSubtitleLines(
+                      playGeneration: host.audio.generation,
+                      clipDuration: parts.modelDuration,
                       prompt: prompt,
                       speakerName: speakerName,
                       freeTapLabel: session.freeTapLabel,

@@ -589,7 +589,7 @@ abstract final class FamilyHouseStage {
       FamilyHouseStep.q12Ball1 => _patioBallTargetForRound(s, 0),
       FamilyHouseStep.q12Ball2 => _patioBallTargetForRound(s, 1),
       FamilyHouseStep.q12Ball3 =>
-        roomId == FamilyHouseBeats.patioRoomId
+        s.helpShown && roomId == FamilyHouseBeats.patioRoomId
             ? (s.q12Draw == 'GG'
                   ? 'ta_fh_patio_ball_small'
                   : 'ta_fh_patio_ball')
@@ -730,6 +730,28 @@ abstract final class FamilyHouseStage {
       s.step != FamilyHouseStep.q10GoFrontJuice &&
       s.step != FamilyHouseStep.q12GoFrontWater;
 
+  /// The first visit to each room unlocks its tile. Recovery routes remain
+  /// available even for saves which started in a later room.
+  static Set<String> unlockedRooms(FamilyHouseState s, String roomId) {
+    final step = s.step.index;
+    final home = taskRoom(s);
+    return {
+      roomId,
+      FamilyHouseBeats.frontRoomId,
+      if (step >= FamilyHouseStep.q8EnterLiving.index)
+        FamilyHouseBeats.livingRoomId,
+      if (step >= FamilyHouseStep.q9EnterKitchen.index)
+        FamilyHouseBeats.kitchenRoomId,
+      if (step >= FamilyHouseStep.q12GoPatio.index)
+        FamilyHouseBeats.patioRoomId,
+      if (step >= FamilyHouseStep.q13GoBath.index)
+        FamilyHouseBeats.bathroomRoomId,
+      if (step >= FamilyHouseStep.q15GoBedroom.index)
+        FamilyHouseBeats.bedroomRoomId,
+      if (home != null) ...HouseFloorPlanGraph.shortestPath(roomId, home),
+    };
+  }
+
   /// Doorways hidden/disabled in [roomId] during the current step.
   static Set<String> hiddenDoorways(FamilyHouseState s, String roomId) {
     if (s.step == FamilyHouseStep.q15Done && !s.lapRunning) return const {};
@@ -792,7 +814,11 @@ abstract final class FamilyHouseStage {
           highlight != FamilyHouseBeats.companionMamaId &&
           !abuelaPoints;
       final mamaPoints = mamaGuiding || mamaCanPointAtHighlight;
-      final mamaSpot = mamaGuiding
+      final mamaSpot =
+          s.step == FamilyHouseStep.q2OpenDoor ||
+              s.step == FamilyHouseStep.q2CloseDoor
+          ? 'mama_crossing_spot'
+          : mamaGuiding
           ? 'mama_door_spot'
           : (s.mamaSeatRoomId == roomId && s.mamaSeatId != null
                 ? 'chair_mama_spot'
@@ -819,7 +845,11 @@ abstract final class FamilyHouseStage {
           spotId: s.abuelaAt == 'at_window'
               ? 'abuela_window_spot'
               : s.abuelaSpot,
-          pose: waveAbuela ? 'waving' : (abuelaPoints ? 'pointing' : 'idle'),
+          pose: waveAbuela
+              ? 'waving'
+              : (abuelaPoints
+                    ? 'pointing'
+                    : (s.abuelaHeldItemId != null ? 'kneeling' : 'idle')),
           pointTargetId: !waveAbuela && abuelaPoints ? highlight : null,
           backTurned: s.abuelaBackTurned,
           heldItemId: s.abuelaHeldItemId,
@@ -885,6 +915,7 @@ abstract final class FamilyHouseStage {
           papaSeat = null;
         }
       }
+      if (papaSpot == 'papa_sofa_spot') papaSeat = 'living_papa_sofa_seat';
       out[FamilyHouseBeats.guestPapaId] = NpcStageView(
         npcId: FamilyHouseBeats.guestPapaId,
         spotId: papaSpot,
@@ -908,6 +939,7 @@ abstract final class FamilyHouseStage {
       if (s.abuelaAt == 'kitchen' ||
           (s.step.questNumber >= 8 && s.step.questNumber <= 13)) {
         final abuelaPoints =
+            s.abuelaHeldItemId == null &&
             !s.turnActive &&
             (s.step == FamilyHouseStep.q9TakeGuineo ||
                 (s.step == FamilyHouseStep.q10PickGuineo &&
@@ -935,6 +967,12 @@ abstract final class FamilyHouseStage {
         final waveSofia =
             s.step == FamilyHouseStep.q12MeetSofia ||
             s.step == FamilyHouseStep.q12Goodbye;
+        final ballCue = s.step == FamilyHouseStep.q12Ball3
+            ? (s.q12Draw == 'GG'
+                  ? 'ta_fh_patio_ball_small'
+                  : 'ta_fh_patio_ball')
+            : highlight;
+        final invitation = s.step == FamilyHouseStep.q12WantPlay;
         final sofiaPoints =
             !s.turnActive &&
             (s.step == FamilyHouseStep.q12WaterFlowers ||
@@ -945,10 +983,12 @@ abstract final class FamilyHouseStage {
         out[FamilyHouseBeats.guestHermanaId] = NpcStageView(
           npcId: FamilyHouseBeats.guestHermanaId,
           spotId: 'hermana',
-          pose: waveSofia
+          pose: invitation
+              ? 'invite'
+              : waveSofia
               ? 'waving'
-              : (sofiaPoints && highlight != null ? 'pointing' : 'idle'),
-          pointTargetId: !waveSofia && sofiaPoints ? highlight : null,
+              : (sofiaPoints && ballCue != null ? 'pointing' : 'idle'),
+          pointTargetId: !waveSofia && sofiaPoints ? ballCue : null,
           backTurned: s.hermanaBackTurned,
         );
       }
@@ -1005,7 +1045,9 @@ abstract final class FamilyHouseStage {
       },
       FamilyHouseBeats.kitchenRoomId => {
         'kitchen_guineo': s.kitchenGuineo,
-        'kitchen_guineo_bunch': '${s.guineoBunch}',
+        'kitchen_guineo_bunch': s.abuelaHeldItemId == 'item_banana'
+            ? '0'
+            : '${s.guineoBunch}',
       },
       FamilyHouseBeats.patioRoomId => {
         'patio_flowers': s.patioFlowers,

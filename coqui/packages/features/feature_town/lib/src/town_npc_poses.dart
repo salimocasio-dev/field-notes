@@ -31,7 +31,8 @@ abstract final class TownNpcPoses {
 
   /// Converts a script pose string into a [TownNpcPose].
   static TownNpcPose poseFromScript(String? raw) => switch (raw) {
-    'pointing' => TownNpcPose.pointing,
+    'kneeling' => TownNpcPose.kneeling,
+    'invite' || 'pointing' => TownNpcPose.pointing,
     'kneeling_point' => TownNpcPose.kneelingPoint,
     'waving' || 'laughing' => TownNpcPose.waving,
     'scolding_warm' => TownNpcPose.scoldingWarm,
@@ -241,6 +242,21 @@ abstract final class TownNpcPoses {
     required TownTimeBlock block,
   }) {
     final scene3d = bundle.scene3d;
+    if (scene3d != null) {
+      // A seated actor's origin lies inside a solid chair. Approach its
+      // walkable side, never an arbitrary edge of the footprint.
+      for (final seat in scene3d.seats) {
+        final centre = scene3d.roomFloorSpace.toLayout(seat.wx, seat.wy);
+        if (centre != anchor) continue;
+        final stand = seat.standPoint;
+        final approach = bundle.runtime.clampToWalkable(stand.x, stand.y);
+        final path = bundle.runtime.findPath(player, approach);
+        if (player == approach || path.isNotEmpty && path.last == approach) {
+          return approach;
+        }
+      }
+    }
+    anchor = bundle.runtime.clampToWalkable(anchor.x, anchor.y);
     final avoidProj = [
       for (final p in avoidAnchors)
         bundle.projectFloorPoint(p.x, p.y, corner: corner, block: block),
@@ -276,6 +292,13 @@ abstract final class TownNpcPoses {
       final rawY = anchor.y + oy;
       final cand = bundle.runtime.clampToWalkable(rawX, rawY);
       if (scene3d != null && scene3d.isDisfavoredApproachPoint(cand)) {
+        continue;
+      }
+      if (!bundle.runtime.isSegmentWalkable(anchor, cand)) continue;
+      final path = bundle.runtime.findPath(player, cand);
+      if (path.isEmpty ||
+          (path.last.x - cand.x).abs() > 1 ||
+          (path.last.y - cand.y).abs() > 1) {
         continue;
       }
       var floorClear = true;
@@ -336,34 +359,57 @@ abstract final class TownNpcPoses {
     }
 
     return bestFgBoth ??
-        bestFgFloorOnly ??
         bestRearBoth ??
+        bestFgFloorOnly ??
         bestRearFloorOnly ??
         bestDisplaced ??
-        anchor;
+        player;
   }
 
-  static Uint32List _rampForId(String id, List<CharacterSwatchOption> group) {
-    for (final option in group) {
-      if (option.id == id) {
-        return CharacterCompositor.rampFromColor(option.color);
+  static Uint32List _rampForId(String id) =>
+      CharacterCompositor.rampFromColor(TownCharacterSwatches.byId(id)!.color);
+
+  static CharacterAppearance houseAppearance(CharacterAppearance raw) =>
+      raw.copyWith(
+        gearIds: raw.gearIds
+            .where((g) => g != 'acc_tote_bag' && g != 'acc_backpack')
+            .toList(),
+      );
+
+  // A seated profile's feet shift the crop centre and resampling blends
+  // shirt colours. Start at the target-facing outline of the upper torso.
+  static TownPoint _shoulder(
+    Sprite body, {
+    required bool right,
+    required bool kneeling,
+    required bool seated,
+    required bool child,
+  }) {
+    // The seat and kneel transforms shorten only the legs.
+    final height = child ? .48 : .30;
+    final ratio = seated
+        ? height / .79
+        : kneeling
+        ? height / .70
+        : height;
+    final y = (body.h * ratio).round().clamp(0, body.h - 1);
+    for (var i = 0; i < body.w; i++) {
+      final x = right ? body.w - 1 - i : i;
+      if (body.px[y * body.w + x] >>> 24 >= 128) {
+        return (x: x.toDouble(), y: y.toDouble());
       }
     }
-    return CharacterCompositor.rampFromColor(group.first.color);
+    return (x: body.w * (right ? .68 : .32), y: y.toDouble());
   }
 
-  static double _normalizePointAngle(double rawAngle) {
-    var angle = math.atan2(math.sin(rawAngle), math.cos(rawAngle));
-    if (math.cos(angle) >= 0) {
-      return angle.clamp(-0.85, 0.85);
-    }
-    if (angle >= 0) {
-      final elev = (math.pi - angle).clamp(0.0, 0.85);
-      return math.pi - elev;
-    }
-    final elev = (-math.pi - angle).clamp(-0.85, 0.0);
-    return -math.pi - elev;
-  }
+  /// Reserve the full arm, fingertip and outline on either side of the body.
+  static int pointingPadding(int height) => (height * .33).ceil();
+
+  static double _shoulderHeight(bool kneeling, bool seated) => seated
+      ? .47
+      : kneeling
+      ? .44
+      : .38;
 
   /// Renders a rigged extended pointing arm onto a standing or kneeling NPC
   /// sprite buffer using the character's own sleeve and skin color ramps.
@@ -373,6 +419,11 @@ abstract final class TownNpcPoses {
     int w = 48,
     int h = 64,
     bool kneeling = false,
+    bool seated = false,
+    bool alreadyKneeling = false,
+    bool? rightShoulder,
+    TownPoint? shoulder,
+    bool rearFacing = false,
     double? pointAngleRad,
     bool facingLeft = false,
     bool warmReaction = false,
@@ -389,7 +440,7 @@ abstract final class TownNpcPoses {
             warmReaction: false,
           ).px
         : Uint32List.fromList(src);
-    final origCopy = Uint32List.fromList(baseCopy);
+    final origCopy = kneeling ? Uint32List.fromList(baseCopy) : src;
 
     var minX = w, maxX = -1, minY = h, maxY = -1;
     for (var y = 0; y < h; y++) {
@@ -404,259 +455,64 @@ abstract final class TownNpcPoses {
     }
     if (maxY < minY) return Sprite(w, h, baseCopy);
 
-    final sleeveRamp = _rampForId(
-      appearance.primaryColorId,
-      TownCharacterSwatches.primaryColors,
-    );
-    final skinRamp = _rampForId(
-      appearance.skinToneId,
-      TownCharacterSwatches.skinTones,
-    );
-    final hairRamp = _rampForId(
-      appearance.hairColorId,
-      TownCharacterSwatches.hairColors,
-    );
-
-    final pxSize = math.max(1, (h / 64.0).round());
-    final scale = h / 64.0;
-    final bodyW = (maxX - minX + 1).toDouble();
-    final bodyH = (maxY - minY + 1).toDouble();
-    final angle = _normalizePointAngle(
-      pointAngleRad ?? (facingLeft ? math.pi - 0.22 : 0.22),
-    );
-    final dx = math.cos(angle);
-    final dy = math.sin(angle);
-    final pointRight = dx >= 0;
-    final centerX = (minX + maxX) * 0.5;
-    final sx = centerX + (pointRight ? 1 : -1) * bodyW * 0.18;
-    final sy = minY + bodyH * (kneeling ? 0.44 : 0.38);
-
-    // 1. Suppress the resting arm on the pointing side so the character keeps
-    // strictly 2 arms (1 resting + 1 pointing).
-    final bandTop = math.max(0, (minY + bodyH * 0.36).floor());
-    final bandBot = math.min(h - 1, (minY + bodyH * 0.72).ceil());
-    final handTop = math.max(bandTop, (minY + bodyH * 0.54).floor());
-    final sideMinX = pointRight
-        ? math.max(minX, (centerX + bodyW * 0.16).floor() + 1)
-        : minX;
-    final sideMaxX = pointRight
-        ? maxX
-        : math.min(maxX, (centerX - bodyW * 0.16).ceil() - 1);
-
-    bool matchesRamp(int px, Uint32List ramp) {
-      if ((px >>> 24) == 0) return false;
-      final r = px & 0xFF;
-      final g = (px >> 8) & 0xFF;
-      final b = (px >> 16) & 0xFF;
-      for (final rc in ramp) {
-        if ((r - (rc & 0xFF)).abs() <= 16 &&
-            (g - ((rc >> 8) & 0xFF)).abs() <= 16 &&
-            (b - ((rc >> 16) & 0xFF)).abs() <= 16) {
-          return true;
-        }
-      }
-      return false;
-    }
-
-    if (sideMinX <= sideMaxX && bandTop <= bandBot) {
-      int? armCutX;
-      // Check hip/waist torso edge below the hand band for outer arm clearance.
-      final centerXi = centerX.round().clamp(minX, maxX);
-      for (var y = bandTop; y <= bandBot; y++) {
-        final row = y * w;
-        var seenOpaque = false;
-        var seenGap = false;
-        if (pointRight) {
-          for (var x = centerXi; x <= maxX; x++) {
-            final opaque = (baseCopy[row + x] >>> 24) != 0;
-            if (!seenGap) {
-              if (opaque) {
-                seenOpaque = true;
-              } else if (seenOpaque) {
-                seenGap = true;
-              }
-            } else if (opaque &&
-                x >= sideMinX &&
-                !matchesRamp(baseCopy[row + x], hairRamp)) {
-              armCutX = armCutX == null ? x : math.min(armCutX, x);
-              break;
-            }
-          }
-        } else {
-          for (var x = centerXi; x >= minX; x--) {
-            final opaque = (baseCopy[row + x] >>> 24) != 0;
-            if (!seenGap) {
-              if (opaque) {
-                seenOpaque = true;
-              } else if (seenOpaque) {
-                seenGap = true;
-              }
-            } else if (opaque &&
-                x <= sideMaxX &&
-                !matchesRamp(baseCopy[row + x], hairRamp)) {
-              armCutX = armCutX == null ? x : math.max(armCutX, x);
-              break;
-            }
-          }
-        }
-      }
-      // Also check hand skin pixels in the lower arm band (for 3/4 views where
-      // the hanging arm sits flush against the torso without a transparent gap).
-      for (var y = handTop; y <= bandBot; y++) {
-        final row = y * w;
-        if (pointRight) {
-          for (var x = sideMinX; x <= sideMaxX; x++) {
-            if (matchesRamp(baseCopy[row + x], skinRamp)) {
-              armCutX = armCutX == null ? x : math.min(armCutX, x);
-              break;
-            }
-          }
-        } else {
-          for (var x = sideMaxX; x >= sideMinX; x--) {
-            if (matchesRamp(baseCopy[row + x], skinRamp)) {
-              armCutX = armCutX == null ? x : math.max(armCutX, x);
-              break;
-            }
-          }
-        }
-      }
-      if (armCutX != null) {
-        final cutStart = pointRight ? math.max(sideMinX, armCutX) : sideMinX;
-        final cutEnd = pointRight ? sideMaxX : math.min(sideMaxX, armCutX);
-        final cleared = Uint8List(w * h);
-        for (var y = bandTop; y <= bandBot; y++) {
-          final row = y * w;
-          for (var x = cutStart; x <= cutEnd; x++) {
-            final px = baseCopy[row + x];
-            if ((px >>> 24) == 0 || matchesRamp(px, hairRamp)) continue;
-            baseCopy[row + x] = 0;
-            cleared[row + x] = 1;
-          }
-        }
-        // Seal any exposed torso edge pixel cleanly with 1-px outline.
-        for (var y = bandTop; y <= bandBot; y++) {
-          final row = y * w;
-          for (var x = minX; x <= maxX; x++) {
-            final px = baseCopy[row + x];
-            if ((px >>> 24) == 0) continue;
-            final touchesCleared =
-                (x > 0 && cleared[row + x - 1] != 0) ||
-                (x + 1 < w && cleared[row + x + 1] != 0) ||
-                (y > 0 && cleared[(y - 1) * w + x] != 0) ||
-                (y + 1 < h && cleared[(y + 1) * w + x] != 0);
-            if (!touchesCleared) continue;
-            final r = px & 0xFF;
-            final g = (px >> 8) & 0xFF;
-            final b = (px >> 16) & 0xFF;
-            if (r > 56 || g > 56 || b > 56) {
-              baseCopy[row + x] = TownRoomArt.outline;
-            }
-          }
-        }
-      }
-    }
-
-    // 2. Solid, gap-free distance-to-segment capsule rasterization.
-    final armLen = (bodyH * 0.24).clamp(6.0 * scale, 12.5 * scale);
-    final gw = (w + pxSize - 1) ~/ pxSize;
-    final gh = (h + pxSize - 1) ~/ pxSize;
-    final armGrid = Uint32List(gw * gh);
-    final sxG = sx / pxSize;
-    final syG = sy / pxSize;
-    final armLenG = math.max(3.0, armLen / pxSize);
-    final fingerLenG = (2.0 * scale / pxSize).clamp(1.0, 3.0);
-    final exG = sxG + dx * armLenG;
-    final eyG = syG + dy * armLenG;
-    final fxG = sxG + dx * (armLenG + fingerLenG);
-    final fyG = syG + dy * (armLenG + fingerLenG);
-
-    void setTexel(int gx, int gy, int color) {
-      if (gx < 0 || gx >= gw || gy < 0 || gy >= gh) return;
-      armGrid[gy * gw + gx] = color;
-    }
-
-    final gMinX = math.max(0, (math.min(sxG, fxG) - 2.0).floor());
-    final gMaxX = math.min(gw - 1, (math.max(sxG, fxG) + 2.0).ceil());
-    final gMinY = math.max(0, (math.min(syG, fyG) - 2.0).floor());
-    final gMaxY = math.min(gh - 1, (math.max(syG, fyG) + 2.0).ceil());
-
-    for (var gy = gMinY; gy <= gMaxY; gy++) {
-      for (var gx = gMinX; gx <= gMaxX; gx++) {
-        final vx = gx - sxG;
-        final vy = gy - syG;
-        final proj = vx * dx + vy * dy;
-        final perp = vx * (-dy) + vy * dx;
-        final upperPerp = pointRight ? perp : -perp;
-
-        final t = (proj / armLenG).clamp(0.0, 1.0);
-        final cx1 = sxG + dx * t * armLenG;
-        final cy1 = syG + dy * t * armLenG;
-        final dx1 = gx - cx1;
-        final dy1 = gy - cy1;
-        if (dx1 * dx1 + dy1 * dy1 <= 1.15 * 1.15) {
-          final color = t <= 0.45
-              ? (upperPerp <= 0 ? sleeveRamp[3] : sleeveRamp[2])
-              : (upperPerp <= 0 ? skinRamp[3] : skinRamp[2]);
-          setTexel(gx, gy, color);
+    final colors = CreatorCatalog.normalizeAppearance(appearance);
+    final sleeve = _rampForId(colors.primaryColorId);
+    final skin = _rampForId(colors.skinToneId);
+    final bodyH = maxY - minY + 1;
+    final bodyW = maxX - minX + 1;
+    final angle = pointAngleRad ?? (facingLeft ? math.pi - .22 : .22);
+    final dx = math.cos(angle), dy = math.sin(angle);
+    final side = (rightShoulder ?? dx >= 0) ? 1 : -1;
+    final center = (minX + maxX) * .5;
+    final sx = shoulder?.x ?? center + side * bodyW * .18;
+    final sy =
+        shoulder?.y ??
+        minY + bodyH * _shoulderHeight(kneeling || alreadyKneeling, seated);
+    // Keep the resting silhouette intact. The far arm emerges from behind
+    // the torso, so it cannot paint over the face, hem or trouser seams.
+    // Shade the upper arm, forearm and fingertip at native resolution.
+    final radius = math.max(1.15, bodyH * .033);
+    final length = bodyH * .245;
+    final tip = length + radius * 1.65;
+    final reach = (tip + radius + 2).ceil();
+    for (
+      var y = math.max(0, sy.floor() - reach);
+      y <= math.min(h - 1, sy.ceil() + reach);
+      y++
+    ) {
+      for (
+        var x = math.max(0, sx.floor() - reach);
+        x <= math.min(w - 1, sx.ceil() + reach);
+        x++
+      ) {
+        final along = (x - sx) * dx + (y - sy) * dy;
+        final across = ((y - sy) * dx - (x - sx) * dy) * side;
+        final end = along.clamp(0.0, length);
+        final finger = along.clamp(length, tip);
+        final dist = math.min(
+          math.sqrt(math.pow(along - end, 2) + across * across) - radius,
+          math.sqrt(math.pow(along - finger, 2) + across * across) -
+              radius * .51,
+        );
+        final i = y * w + x;
+        if (origCopy[i] >>> 24 != 0 &&
+            (rearFacing ||
+                y >= minY + bodyH * .55 ||
+                (!skin.contains(origCopy[i]) &&
+                    !sleeve.contains(origCopy[i])))) {
           continue;
         }
-
-        final u = ((proj - armLenG) / fingerLenG).clamp(0.0, 1.0);
-        final cx2 = exG + dx * u * fingerLenG;
-        final cy2 = eyG + dy * u * fingerLenG;
-        final dx2 = gx - cx2;
-        final dy2 = gy - cy2;
-        if (dx2 * dx2 + dy2 * dy2 <= 0.70 * 0.70) {
-          setTexel(gx, gy, skinRamp[3]);
+        if (dist <= 0) {
+          final ramp = along < length * .43 ? sleeve : skin;
+          baseCopy[i] =
+              ramp[across < -radius * .48
+                  ? 3
+                  : across > radius * .42
+                  ? 1
+                  : 2];
+        } else if (dist <= 1 && origCopy[i] >>> 24 == 0) {
+          baseCopy[i] = TownRoomArt.outline;
         }
-      }
-    }
-
-    void paintTexel(int gx, int gy, int color) {
-      final x0 = gx * pxSize;
-      final y0 = gy * pxSize;
-      final x1 = math.min(w, x0 + pxSize);
-      final y1 = math.min(h, y0 + pxSize);
-      for (var y = y0; y < y1; y++) {
-        final row = y * w;
-        for (var x = x0; x < x1; x++) {
-          baseCopy[row + x] = color;
-        }
-      }
-    }
-
-    bool isOrigTransparent(int gx, int gy) {
-      final x0 = gx * pxSize;
-      final y0 = gy * pxSize;
-      final x1 = math.min(w, x0 + pxSize);
-      final y1 = math.min(h, y0 + pxSize);
-      for (var y = y0; y < y1; y++) {
-        final row = y * w;
-        for (var x = x0; x < x1; x++) {
-          if ((origCopy[row + x] >>> 24) != 0) return false;
-        }
-      }
-      return true;
-    }
-
-    // 3. Exterior-only 1-texel pixel-art outline around the arm fill.
-    for (var gy = 0; gy < gh; gy++) {
-      for (var gx = 0; gx < gw; gx++) {
-        if (armGrid[gy * gw + gx] != 0) continue;
-        final touchesArm =
-            (gx > 0 && armGrid[gy * gw + gx - 1] != 0) ||
-            (gx + 1 < gw && armGrid[gy * gw + gx + 1] != 0) ||
-            (gy > 0 && armGrid[(gy - 1) * gw + gx] != 0) ||
-            (gy + 1 < gh && armGrid[(gy + 1) * gw + gx] != 0);
-        if (touchesArm && isOrigTransparent(gx, gy)) {
-          paintTexel(gx, gy, TownRoomArt.outline);
-        }
-      }
-    }
-    for (var gy = 0; gy < gh; gy++) {
-      for (var gx = 0; gx < gw; gx++) {
-        final c = armGrid[gy * gw + gx];
-        if (c != 0) paintTexel(gx, gy, c);
       }
     }
 
@@ -670,6 +526,11 @@ abstract final class TownNpcPoses {
   /// Composes, poses, points, seats, and scales one room NPC sprite for 3D or 2D.
   static Sprite composeRoomNpcSprite({
     required TownNpc npc,
+    bool measuring = false,
+    bool walkingGuest = false,
+    bool inHouse = false,
+    Map<String, TownPoint> actorSpots = const {},
+    Map<String, TownPicRect> actorBodies = const {},
     required NpcStageView? npcStageView,
     required bool isCompanion,
     required bool isGuest,
@@ -696,13 +557,27 @@ abstract final class TownNpcPoses {
     required TownPicRect? Function(String key) rect2d,
     Map<String, String> propStates = const {},
   }) {
-    final npcPose = resolveNpcPose(
-      isCompanion: isCompanion,
-      companionPose: companionPose,
-      stageView: npcStageView,
-    );
+    final appearance = inHouse
+        ? houseAppearance(npc.appearance)
+        : npc.appearance;
+    final received = propStates['receiving'] == npc.id
+        ? propStates['received']
+        : null;
+    final npcPose = received != null
+        ? TownNpcPose.idle
+        : walkingGuest
+        ? (initialSpot == scene3d?.roomSafeSpots[propStates['to']]
+              ? TownNpcPose.idle
+              : TownNpcPose.walk)
+        : resolveNpcPose(
+            isCompanion: isCompanion,
+            companionPose: companionPose,
+            stageView: npcStageView,
+          );
     final isPointing = isPointingPose(npcPose);
-    final pointTargetKey = isPointing
+    final pointTargetKey = npcStageView?.pose == 'invite'
+        ? 'ta_fh_patio_ball'
+        : isPointing
         ? resolvePointTargetKey(
             isCompanion: isCompanion,
             stageView: npcStageView,
@@ -714,7 +589,7 @@ abstract final class TownNpcPoses {
     final seatSuffix = npcSeat != null
         ? (npcSeat.isLying ? '|lie' : '|seat')
         : '';
-    final heldItemId = npcStageView?.heldItemId;
+    final heldItemId = received ?? npcStageView?.heldItemId;
     final heldSuffix = heldItemId != null ? '|held:$heldItemId' : '';
     final warm = isCompanion && companionWarmReaction;
 
@@ -723,7 +598,9 @@ abstract final class TownNpcPoses {
         clampedPlayer.x,
         clampedPlayer.y,
       );
-      final npcW = bake3d.floorSpace.toWorld(initialSpot.x, initialSpot.y);
+      final npcW = npcSeat == null
+          ? bake3d.floorSpace.toWorld(initialSpot.x, initialSpot.y)
+          : (x: npcSeat.wx, y: npcSeat.wy);
       final pointTarget3d = pointTargetKey != null
           ? find3dHitTarget(
               scene3d,
@@ -742,8 +619,15 @@ abstract final class TownNpcPoses {
               propStates: propStates,
             )
           : null;
+      final recipient = actorSpots[pointTargetKey];
       final double npcWorldYaw;
-      if (isBackTurned) {
+      final dest = scene3d.roomSafeSpots[propStates['to']];
+      if (walkingGuest && dest != null) {
+        final start = scene3d.roomSafeSpots[propStates['from']] ?? initialSpot;
+        npcWorldYaw = math.atan2(dest.y - start.y, dest.x - start.x);
+      } else if (received != null || propStates['deliveryTarget'] == npc.id) {
+        npcWorldYaw = math.atan2(playerW.y - npcW.y, playerW.x - npcW.x);
+      } else if (isBackTurned) {
         final awayYaw = math.atan2(npcW.y - playerW.y, npcW.x - playerW.x);
         npcWorldYaw =
             CharacterDirection8.fromWorldYaw(
@@ -752,15 +636,27 @@ abstract final class TownNpcPoses {
             ).isRearFacing
             ? awayYaw
             : corner.yaw - 3 * math.pi / 4;
-      } else if (npcSeat != null) {
-        npcWorldYaw = npcSeat.facingYaw;
+      } else if (recipient != null) {
+        final world = bake3d.floorSpace.toWorld(recipient.x, recipient.y);
+        npcWorldYaw = math.atan2(world.y - npcW.y, world.x - npcW.x);
       } else if (isPointing && pointTarget3d != null) {
+        final other = npcStageView?.pose == 'invite'
+            ? find3dHitTarget(
+                scene3d,
+                bake3d,
+                'ta_fh_patio_ball_small',
+                propStates: propStates,
+              )?.worldCenter
+            : null;
+        final aim = pointTarget3d.worldCenter;
         npcWorldYaw = math.atan2(
-          pointTarget3d.worldCenter.y - npcW.y,
-          pointTarget3d.worldCenter.x - npcW.x,
+          (other == null ? aim.y : (aim.y + other.y) / 2) - npcW.y,
+          (other == null ? aim.x : (aim.x + other.x) / 2) - npcW.x,
         );
       } else if (isPointing && pointTargetKey == 'player') {
         npcWorldYaw = math.atan2(playerW.y - npcW.y, playerW.x - npcW.x);
+      } else if (npcSeat != null) {
+        npcWorldYaw = npcSeat.facingYaw;
       } else {
         npcWorldYaw = isCompanion
             ? (companionWorldYaw ??
@@ -775,6 +671,7 @@ abstract final class TownNpcPoses {
         cameraCornerYaw: corner.yaw,
       );
       if (!isBackTurned &&
+          !isPointing &&
           npc.appearance.hairId == 'hair_ponytail' &&
           npcDir8 == CharacterDirection8.front) {
         final playerProj = bake3d.projectFloor(
@@ -786,22 +683,50 @@ abstract final class TownNpcPoses {
             ? CharacterDirection8.frontRight
             : CharacterDirection8.frontLeft;
       }
-      final npcProj = bake3d.projectFloor(initialSpot.x, initialSpot.y);
-      final pointAngle = isPointing
-          ? resolvePointAngleRad(
-              fromX: npcProj.x,
-              fromY: npcProj.y - (TownRoomFx.isKidBody(bodyId) ? 62.0 : 104.0),
-              targetRect: targetRect3d,
+      final origin = npcSeat == null
+          ? bake3d.projectFloor(initialSpot.x, initialSpot.y)
+          : bake3d.projectWorld(npcSeat.wx, npcSeat.wy, npcSeat.seatZ);
+      final targetBody = actorBodies[pointTargetKey];
+      final second = npcStageView?.pose == 'invite'
+          ? rect3d(
+              scene3d,
+              bake3d,
+              'ta_fh_patio_ball_small',
+              propStates: propStates,
             )
           : null;
+      final target = targetBody != null
+          ? (
+              x: targetBody.x,
+              y: targetBody.y,
+              w: targetBody.w,
+              h: targetBody.h * .78,
+            )
+          : second != null && targetRect3d != null
+          ? (
+              x: (second.x + targetRect3d.x) / 2,
+              y: (second.y + targetRect3d.y) / 2,
+              w: (second.w + targetRect3d.w) / 2,
+              h: (second.h + targetRect3d.h) / 2,
+            )
+          : targetRect3d;
+      final right = target == null
+          ? !npcDir8.isLeftFacing
+          : target.x + target.w / 2 >= origin.x;
+      final stance = isPointing && inHouse
+          ? (right ? CharacterDirection8.right : CharacterDirection8.left)
+          : null;
+      final kneeling = npcPose == TownNpcPose.kneelingPoint;
       var sprite = TownRoomArt.composeNpcSprite8(
         spritePack: angledSpritePack,
-        appearance: npc.appearance,
+        appearance: appearance,
         frameIndex: npcFrameIdx,
         direction: npcDir8,
-        pose: npcPose,
+        stance: stance,
+        pose: isPointing
+            ? (kneeling ? TownNpcPose.kneeling : TownNpcPose.idle)
+            : npcPose,
         warmReaction: warm,
-        pointAngleRad: pointAngle,
       );
       if (npcSeat != null) {
         sprite = npcSeat.isLying
@@ -812,23 +737,79 @@ abstract final class TownNpcPoses {
               )
             : TownRoomArt.applySeatedPoseToSpriteCopy(
                 sprite.px,
+                direction: stance ?? npcDir8,
                 w: sprite.w,
                 h: sprite.h,
               );
       }
-      if (heldItemId != null) {
+      if (heldItemId != null && !npcDir8.isRearFacing) {
+        final frame = angledSpritePack == null
+            ? null
+            : CharacterCompositor.resolveBodyFrame8(
+                pack: angledSpritePack,
+                rawAppearance: appearance,
+                direction: npcDir8,
+                pose: CreatorPose.idle,
+                frameIndex: npcFrameIdx,
+              );
         sprite = applyOfferedItemToSpriteCopy(
           sprite.px,
           itemId: heldItemId,
           w: sprite.w,
           h: sprite.h,
           facingLeft: npcDir8.isLeftFacing,
+          handX: received != null && frame != null
+              ? frame.headX +
+                    (npcDir8.isLeftFacing ? -1 : 1) * frame.headRadiusPx
+              : frame?.handX,
+          handY: received != null && frame != null
+              ? frame.headY + frame.headRadiusPx * 1.8
+              : npcPose == TownNpcPose.kneeling
+              ? null
+              : frame?.handY,
         );
       }
-      return TownRoomFx.cropAndSmoothScale(
+      final body = TownRoomFx.cropAndSmoothScale(
         sprite,
-        'n3d|${npc.id}|${npcDir8.id}|${npcPose.name}|${angleCacheKey(pointAngle)}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix$heldSuffix',
+        'n3d|${npc.id}|${npcDir8.id}|${npcPose.name}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix$heldSuffix',
         factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
+      );
+      if (measuring || !isPointing) return body;
+      final shoulder = _shoulder(
+        body,
+        right: right,
+        kneeling: kneeling,
+        seated: npcSeat != null,
+        child: TownRoomFx.isKidBody(bodyId),
+      );
+      final anchorY = npcSeat == null
+          ? body.h
+          : (body.h * TownRoomArt.seatedHipAnchorRatio).round();
+      final angle = resolvePointAngleRad(
+        fromX: origin.x - (body.w >> 1) + shoulder.x,
+        fromY: origin.y - anchorY + shoulder.y,
+        targetRect: target,
+      );
+      // Pad both sides so extending a hand cannot recenter the torso.
+      final pad = pointingPadding(body.h);
+      final width = body.w + 2 * pad;
+      final padded = Uint32List(width * body.h);
+      for (var y = 0; y < body.h; y++) {
+        final start = y * width + pad;
+        padded.setRange(start, start + body.w, body.px, y * body.w);
+      }
+      return applyPointingPoseToSpriteCopy(
+        padded,
+        appearance: appearance,
+        w: width,
+        h: body.h,
+        alreadyKneeling: kneeling,
+        seated: npcSeat != null,
+        rightShoulder: right,
+        shoulder: (x: shoulder.x + pad, y: shoulder.y),
+        rearFacing: npcDir8.isRearFacing,
+        pointAngleRad: angle,
+        facingLeft: !right,
       );
     }
 
@@ -845,7 +826,7 @@ abstract final class TownNpcPoses {
         : (isCompanion ? companionDirection : CreatorDirection.front);
     var sprite = TownRoomArt.composeNpcSprite(
       spritePack: spritePack,
-      appearance: npc.appearance,
+      appearance: appearance,
       frameIndex: npcFrameIdx,
       direction: npcDir2d,
       pose: npcPose,
@@ -890,6 +871,8 @@ abstract final class TownNpcPoses {
     int w = 48,
     int h = 64,
     bool facingLeft = false,
+    double? handX,
+    double? handY,
   }) {
     final copy = Uint32List.fromList(src);
     final raw = TownRoomArt.buildPorchHeldThingSprite(
@@ -899,7 +882,7 @@ abstract final class TownNpcPoses {
           ? 'juice'
           : (itemId == 'item_water' ? 'water' : null),
     );
-    final itemScale = math.max(1, (h / 48.0).round());
+    final itemScale = math.max(1, (h / 84.0).round());
     final itemSprite = TownRoomFx.scaleNearest(raw, itemScale);
     var minX = w, maxX = -1, minY = h, maxY = -1;
     for (var y = 0; y < h; y++) {
@@ -912,18 +895,18 @@ abstract final class TownNpcPoses {
         if (y > maxY) maxY = y;
       }
     }
-    final cx = maxX >= minX ? ((minX + maxX) >> 1) : (w >> 1);
+
     final bodyH = maxY >= minY ? (maxY - minY + 1) : (h >> 1);
-    final handY =
-        (minY < h ? minY : 0) + (bodyH * 0.48).round() - (itemSprite.h >> 1);
-    final handX = facingLeft
-        ? math.max(0, (minX < w ? minX : cx) - (itemSprite.w ~/ 3))
-        : math.min(
-            w - itemSprite.w,
-            (maxX >= 0 ? maxX : cx) - (itemSprite.w * 2 ~/ 3),
-          );
-    final ox = handX.clamp(0, math.max(0, w - itemSprite.w)).toInt();
-    final oy = handY.clamp(0, math.max(0, h - itemSprite.h)).toInt();
+    final palmX = handX ?? (facingLeft ? minX : maxX).toDouble();
+    final palmY = handY ?? minY + bodyH * .57;
+    final ox = (palmX - itemSprite.w * .5).round().clamp(
+      0,
+      math.max(0, w - itemSprite.w),
+    );
+    final oy = (palmY - itemSprite.h * .68).round().clamp(
+      0,
+      math.max(0, h - itemSprite.h),
+    );
     for (var y = 0; y < itemSprite.h; y++) {
       final dstY = oy + y;
       if (dstY < 0 || dstY >= h) continue;
@@ -931,10 +914,62 @@ abstract final class TownNpcPoses {
         final dstX = ox + x;
         if (dstX < 0 || dstX >= w) continue;
         final c = itemSprite.px[y * itemSprite.w + x];
-        if ((c >>> 24) != 0) copy[dstY * w + dstX] = c;
+        if ((c >>> 24) != 0) copy[(dstY * w + dstX).toInt()] = c;
       }
     }
     return Sprite(w, h, copy);
+  }
+
+  // Front-facing window guests wave on screen right. Trace the gap between
+  // the hanging hand and the hip, then join it back to the raised sleeve.
+  // The warm-accent sprite is a private copy, never the cached idle frame.
+  static TownPoint? _liftWindowArm(Sprite raw, CharacterAppearance appearance) {
+    final px = raw.px, w = raw.w;
+    final first = px.indexWhere((c) => c >>> 24 != 0);
+    if (first < 0) return null;
+    final top = first ~/ w;
+    final height = px.lastIndexWhere((c) => c >>> 24 != 0) ~/ w - top + 1;
+    final shoulderY = top + (height * .32).round();
+    final colors = CreatorCatalog.normalizeAppearance(appearance);
+    final skin = _rampForId(colors.skinToneId);
+    final sleeve = _rampForId(colors.primaryColorId);
+    bool armColor(int c) => skin.contains(c) || sleeve.contains(c);
+    final flank = w ~/ 2 + (height * .07).round();
+    if (flank >= w) return null;
+    int? seam;
+    for (var y = top + (height * .42).round(); y < top + height * .68; y++) {
+      final row = y * w;
+      // Start inside the hip, clear of the gap between the legs.
+      if (px[row + flank] >>> 24 == 0) continue;
+      var x = flank;
+      while (x < w && px[row + x] >>> 24 != 0) {
+        x++;
+      }
+      final gap = x;
+      while (x < w && px[row + x] >>> 24 == 0) {
+        x++;
+      }
+      if (x == w) continue;
+      if (seam == null) {
+        seam = gap - 1;
+        final outline = px[row + seam];
+        // Above the gap the sleeve touches the shirt. Taper the shoulder
+        // into the existing seam, keeping the original edge colour.
+        for (var sy = shoulderY; sy < y; sy++) {
+          final taper = (height * .035 - (sy - shoulderY) * .4).round();
+          final edge = sy * w + seam + math.max<int>(0, taper);
+          final end = (sy + 1) * w;
+          if (edge >= end || px[edge] >>> 24 == 0) continue;
+          if (!px.getRange(edge + 1, end).any(armColor)) continue;
+          px[edge] = outline;
+          px.fillRange(edge + 1, end, 0);
+        }
+      }
+      // Only the detached hand/sleeve beyond the gap. Keep the hem intact.
+      px.fillRange(row + x, row + w, 0);
+    }
+    if (seam == null) return null;
+    return (x: seam.toDouble(), y: shoulderY.toDouble());
   }
 
   /// Composes the guest sprite inside [scene3d.windowOpening] when visible
@@ -1016,10 +1051,10 @@ abstract final class TownNpcPoses {
               ) ??
               0.55)
         : null;
-    final raw = useAngled3d
+    var raw = useAngled3d
         ? TownRoomArt.composeNpcSprite8(
             spritePack: angledSpritePack,
-            appearance: guestNpc.appearance,
+            appearance: houseAppearance(guestNpc.appearance),
             frameIndex: frame,
             direction: CharacterDirection8.front,
             pose: guestPose,
@@ -1027,16 +1062,50 @@ abstract final class TownNpcPoses {
           )
         : TownRoomArt.composeNpcSprite(
             spritePack: spritePack,
-            appearance: guestNpc.appearance,
+            appearance: houseAppearance(guestNpc.appearance),
             frameIndex: frame,
             direction: CreatorDirection.front,
             pose: guestPose,
             pointAngleRad: pointAngleRad,
           );
+    final received = propStates['receiving'] == guest.npcId
+        ? propStates['received']
+        : null;
+    if (received != null) {
+      final head = angledSpritePack == null || !useAngled3d
+          ? null
+          : CharacterCompositor.resolveBodyFrame8(
+              pack: angledSpritePack,
+              rawAppearance: guestNpc.appearance,
+              direction: CharacterDirection8.front,
+              pose: CreatorPose.idle,
+              frameIndex: frame,
+            );
+      raw = applyOfferedItemToSpriteCopy(
+        raw.px,
+        itemId: received,
+        w: raw.w,
+        h: raw.h,
+        handX: head == null ? raw.w * .62 : head.headX + head.headRadiusPx,
+        handY: head == null
+            ? raw.h * .39
+            : head.headY + head.headRadiusPx * 1.55,
+      );
+    } else if (guestPose == TownNpcPose.waving) {
+      final shoulder = _liftWindowArm(raw, guestNpc.appearance);
+      raw = applyPointingPoseToSpriteCopy(
+        raw.px,
+        w: raw.w,
+        h: raw.h,
+        appearance: guestNpc.appearance,
+        shoulder: shoulder,
+        pointAngleRad: frame == 0 ? -.93 : -1.12,
+      );
+    }
     final lit = TownRoomFx.lit(
       TownRoomFx.cropAndSmoothScale(
         raw,
-        'win|${guest.npcId}|${corner.name}|$frame|${guestPose.name}|${angleCacheKey(pointAngleRad)}',
+        'win|${guest.npcId}|${corner.name}|$frame|$received|${guestPose.name}|${angleCacheKey(pointAngleRad)}',
         factor: 1.0,
       ),
       light,

@@ -381,6 +381,52 @@ void main() {
       },
     );
 
+    testWidgets(
+      'the same model restarts with playback and scales to the clip',
+      (tester) async {
+        final lookup = TownWordLookup.forPack(esPack);
+        Widget model(int generation) => wrapRoom(
+          RoomCaptionCard(
+            text: 'Te—st',
+            script: 'Latn',
+            dir: TextDirection.ltr,
+            locale: const Locale('en'),
+            lookup: lookup,
+            targetWordIds: const {},
+            highlightSyllables: true,
+            clipDuration: const Duration(seconds: 2),
+            playGeneration: generation,
+            onTapWord: (
+              _, {
+              required fullSubtitle,
+              required wordIndex,
+              required anchor,
+            }) {},
+            onReplay: () {},
+          ),
+        );
+        Color? firstColor() {
+          final word = tester.widget<Text>(
+            find.descendant(
+              of: find.byType(TownCaptionWord),
+              matching: find.byType(Text),
+            ),
+          );
+          return ((word.textSpan! as TextSpan).children!.first as TextSpan)
+              .style
+              ?.color;
+        }
+
+        await tester.pumpWidget(model(1));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(firstColor(), NocheColors.next);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(firstColor(), isNull);
+        await tester.pumpWidget(model(2));
+        expect(firstColor(), NocheColors.next);
+      },
+    );
+
     testWidgets('reduceMotion lights all syllables immediately', (
       tester,
     ) async {

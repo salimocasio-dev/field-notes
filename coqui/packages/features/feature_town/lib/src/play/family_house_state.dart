@@ -491,6 +491,7 @@ final class FamilyHouseState {
     'introSpokenForStep': introSpokenForStep,
     'lastEnteredRoomId': lastEnteredRoomId,
     'pointedTargetId': pointedTargetId,
+    'outstandingBeats': {...queuedExposures, ?activeExposure}.toList(),
     'lastPromptLineKey': lastPromptLineKey,
     'lastPromptSpeakerId': lastPromptSpeakerId,
     'doorMode': doorMode.name,
@@ -648,6 +649,11 @@ final class FamilyHouseState {
     // Clear transient in-flight turn/playback flags on reload so dead audio
     // callbacks cannot hang the loop.
     clearPlayback();
+    _readStringSet(data['outstandingBeats'], queuedExposures);
+    if (step == FamilyHouseStep.q2CloseDoor && porchDoor == 'open') {
+      abuelaAt = 'porch';
+      abuelaSpot = 'guest_abuela_spot';
+    }
     papaAskedForJuice = false;
     acceptingChoice = false;
     micNotice = false;

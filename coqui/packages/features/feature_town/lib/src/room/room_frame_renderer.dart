@@ -12,6 +12,7 @@ import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_stage_motion.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,7 +65,7 @@ final class RoomFrameRenderer {
   Uint32List playerPixels = Uint32List(_spritePixelCount);
   List<int> cam = const [0, 0, frameMaxW, frameMaxH];
 
-  /// Where the people of the room can be tapped, in picture px.
+  TownPicRect? needBadge;
   Map<String, TownPicRect> npcHitRects = const {};
 
   /// Where the kid is drawn in a 3D room, in picture px.
@@ -72,6 +73,7 @@ final class RoomFrameRenderer {
 
   /// The people as drawn last frame.
   final Map<String, TownDrawnFigure> npcDrawn = {};
+  final Map<String, TownPoint> npcSpots = {};
 
   /// Visual overlay flags applied in the last picture.
   Set<String> activeVisualFlags = const {};
@@ -83,6 +85,8 @@ final class RoomFrameRenderer {
   Offset? pendingNpcOverlayTap;
 
   int _animTick = 0;
+  final _motion = RoomStageMotion();
+
   int _lastTickBucket = -1;
   bool _frameCallbackScheduled = false;
   double _lastAvailW = 390.0;
@@ -198,23 +202,15 @@ final class RoomFrameRenderer {
             cameraZoom: camera.zoom,
           )
         : null;
-    TownPoint? focusTargetPic;
-    if (bundle.is3dRoom && camera.zoom > 1) {
-      final rawTarget =
-          companion.guidedTargetItemId ?? companion.guidedDoorwayId;
-      if (rawTarget != null) {
-        final key =
-            bundle.scene3d!.highlightTargetAliases[rawTarget] ?? rawTarget;
-        final rect = bundle.projectedRectForItemOrTouchArea(
-          key,
-          corner: camera.corner,
-          block: effectiveSnapshot.timeBlock,
-        );
-        if (rect != null) {
-          focusTargetPic = (x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5);
-        }
-      }
-    }
+    final focusTargetPic = _motion.focus(
+      bundle,
+      camera.corner,
+      effectiveSnapshot.timeBlock,
+      npcHitRects,
+      roomScript?.routesAllDoors == true ? host.audio.current?.speakerId : null,
+      companion.guidedTargetItemId ?? companion.guidedDoorwayId,
+      roomScript?.propStates ?? const {},
+    );
     cam = camera.computeCam(
       bundle: bundle,
       frame: frame,
@@ -260,16 +256,31 @@ final class RoomFrameRenderer {
     final playingLineKey = host.audio.current?.lineKey;
     final propOverrides =
         roomScript?.propStateOverridesForBeat(playingLineKey) ?? const {};
-    final activePropStates = propOverrides.isEmpty
-        ? cachedState.propStates
-        : {...cachedState.propStates, ...propOverrides};
+    final activePropStates = _motion.overrides(
+      cachedState.propStates,
+      propOverrides,
+      pack,
+      roomScript?.heldItem == null ? null : actors.facePropKey,
+    );
     final forceWindowGuest =
         roomScript?.forceWindowGuestForBeat(playingLineKey) ?? false;
     npcDrawn.clear();
+    npcSpots.clear();
     playerHitRect = null;
+    needBadge = null;
     npcHitRects = bundle.renderFrame(
+      walkingGuests: _motion.walk(
+        bundle,
+        activePropStates,
+        host.audio.current,
+        _animTick,
+        host.services.reduceMotion,
+        player: actors.playerPos,
+      ),
+      needBounds: (r) => needBadge = r,
       playerRectOut: (r) => playerHitRect = r,
       npcDrawnOut: npcDrawn,
+      npcSpotsOut: npcSpots,
       engine: engine,
       display: displayPixels,
       frame: frame,

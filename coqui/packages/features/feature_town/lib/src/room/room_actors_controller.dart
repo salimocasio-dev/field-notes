@@ -134,9 +134,16 @@ class RoomActorsController {
   void aimTowardFocusedProp(TownRoomVisualBundle bundle) {
     final key = facePropKey;
     if (!bundle.is3dRoom || key == null) return;
-    final targets = bundle.scene3d!
-        .bakeFor(host.timeBlock(), camera.corner)
-        .hitTargets;
+    final scene = bundle.scene3d!;
+    final actor = host.npcOrigin(key);
+    if (actor != null) {
+      _updateWorldYaw(bundle, playerPos, actor);
+      return;
+    }
+    final targets = scene.resolveHitTargets(
+      scene.bakeFor(host.timeBlock(), camera.corner),
+      propStates: host.propStates(),
+    );
     for (final t in targets) {
       if (t.touchAreaId == key || t.itemId == key || t.id == key) {
         final pw = bundle.scene3d!.roomFloorSpace.toWorld(playerX, playerY);
@@ -285,11 +292,14 @@ class RoomActorsController {
         host.onPropTap('home_item_$itemId', itemId);
       case RoomTapNpc(:final npcId, :final rect):
         _forgetDoorwayWalk();
-        facePropKey = null;
+        facePropKey = npcId;
         final dest =
             host.npcStandSpot(npcId) ?? _npcWalkDestination(bundle, rect);
         if (host.walkBeforeNpcAct()) {
-          _walkThenAct(dest, bundle, () => host.onNpcTap(npcId));
+          _walkThenAct(dest, bundle, () {
+            aimTowardFocusedProp(bundle);
+            host.onNpcTap(npcId);
+          });
         } else {
           movePlayerTo(dest, bundle);
           host.onNpcTap(npcId);
@@ -355,6 +365,7 @@ class RoomActorsController {
     final atDest = _isAt(bundle.runtime.clampToWalkable(dest.x, dest.y));
     movePlayerTo(dest, bundle);
     if (host.reduceMotion() || atDest) {
+      aimTowardFocusedProp(bundle);
       act();
       return;
     }

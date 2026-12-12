@@ -37,6 +37,7 @@ Widget buildRoomStage({
       npcHitRects: () => renderer.npcHitRects,
       npcDrawn: (id) => renderer.npcDrawn[id],
       playerRect: () => renderer.playerHitRect,
+      needBadge: () => renderer.needBadge,
       hideTownMapDoorways: () {
         final quests = parts.session.activeScript?.quests;
         return quests != null && quests.isNotEmpty && !quests.first.isDone;
