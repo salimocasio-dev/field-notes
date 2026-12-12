@@ -159,7 +159,12 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
             ? _place(context, note ? null : tip)
             : null;
         tips.display(card == null || note ? null : tip);
-        return Stack(clipBehavior: Clip.none, children: [?card]);
+        // Tips are placed in screen coordinates measured left to right,
+        // like the stage, so RTL packs must not mirror them.
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(clipBehavior: Clip.none, children: [?card]),
+        );
       },
     );
   }
