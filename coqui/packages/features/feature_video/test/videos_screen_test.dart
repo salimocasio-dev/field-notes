@@ -255,18 +255,28 @@ void main() {
     expect(find.byKey(const Key('playlist-list')), findsNothing);
   });
 
-  testWidgets(
-    'a playlist with no videos shows empty note and navigates to PlaylistRoute',
-    (t) async {
-      await show(t, playlists: [_list('none', items: const [])]);
-      expect(find.byKey(const Key('videos-empty-none')), findsOneWidget);
-      expect(find.text(VideoWording.noVideosYet), findsOneWidget);
-      await t.tap(find.byKey(const Key('videos-card-none')));
-      await t.pumpAndSettle();
-      expect(nav.routes, [const PlaylistRoute('none')]);
-      expect(find.byKey(const Key('playlist-list')), findsNothing);
-    },
-  );
+  testWidgets('A1 suggestions omit empty playlists', (t) async {
+    progress.import('{"nivel": {"cefr": "A1"}}');
+    final a1 = enabledPlaylists().where((p) => p.cefrLevel == 'A1').toList();
+    await show(t, playlists: a1);
+    for (final p in a1) {
+      expect(
+        find.byKey(Key('videos-card-${p.id}')),
+        p.items.isEmpty ? findsNothing : findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('an empty playlist stays saved but is never suggested', (
+    t,
+  ) async {
+    await VideoShelf(store).save(SavedKind.playlist, 'none', 1);
+    await show(t, playlists: [_list('none', items: const [])]);
+    expect(find.byKey(const Key('videos-card-none')), findsNothing);
+    expect(find.text(VideoWording.noSuggestions), findsOneWidget);
+    await t.tap(find.byKey(const Key('videos-saved-playlist-none')));
+    expect(nav.routes, [const PlaylistRoute('none')]);
+  });
 
   testWidgets('transcripts score, badge and sort best fit first', (t) async {
     for (final w in ['a', 'b']) {

@@ -123,6 +123,7 @@ void main() {
     AutoTranscriptProvider? provider,
     bool auto = false,
     bool autoFetch = false,
+    String videoId = _id,
     String? playlistId,
     List<Playlist>? playlists,
     bool enablePending = true,
@@ -137,7 +138,7 @@ void main() {
       MaterialApp(
         home: VideoScreen(
           services: services ?? s,
-          videoId: _id,
+          videoId: videoId,
           playlistId: playlistId,
           playlists: playlists,
           enablePending: enablePending,
@@ -207,6 +208,43 @@ void main() {
       await close(t);
     },
   );
+
+  testWidgets(
+    'featured A1 episodes point to YouTube CC when personal tracks are off',
+    (t) async {
+      final playlist = playlistById('spanish-playground-buena-gente')!;
+      for (final episode in playlist.items.take(6)) {
+        final p = await open(
+          t,
+          videoId: episode.videoId,
+          playlistId: playlist.youTubePlaylistId,
+          personalUseTranscripts: false,
+        );
+        await t.pumpAndSettle();
+        expect(p.captionLanguage, playlist.language);
+        expect(find.text(VideoWording.noTranscript), findsOneWidget);
+        expect(VideoWording.noTranscript, contains('CC'));
+        expect(find.byKey(const Key('transcript-list')), findsNothing);
+        await close(t);
+      }
+    },
+  );
+
+  testWidgets('the featured A1 episode shows its bundled cues when allowed', (
+    t,
+  ) async {
+    final playlist = playlistById('spanish-playground-buena-gente')!;
+    await open(
+      t,
+      videoId: playlist.items.first.videoId,
+      playlistId: playlist.youTubePlaylistId,
+      personalUseTranscripts: true,
+    );
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('transcript-list')), findsOneWidget);
+    expect(find.byKey(const Key('transcript-empty')), findsNothing);
+    await close(t);
+  });
 
   testWidgets('the current line follows the playback position', (t) async {
     await seed();

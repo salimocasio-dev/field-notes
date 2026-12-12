@@ -270,14 +270,11 @@ class RegistryVideoShelfSource implements VideoShelfSource {
         ];
       }
     }
-    if (enabled.isEmpty) {
-      return VideoShelfData.empty;
-    }
-
     final level = _resolveLevel();
     final ranked = rankFeed([
       for (final p in enabled) FeedEntry(playlist: p),
     ], level);
+    if (ranked.isEmpty) return VideoShelfData.empty;
     final cards = <VideoShelfCard>[
       for (final entry in ranked) _suggestedCard(entry.playlist),
     ];
@@ -293,11 +290,11 @@ class RegistryVideoShelfSource implements VideoShelfSource {
       id: p.id,
       kind: VideoShelfKind.playlist,
       title: p.title,
-      thumbnailVideoId: items.isNotEmpty ? items.first.videoId : null,
-      openVideoId: items.isNotEmpty ? items.first.videoId : null,
+      thumbnailVideoId: items.first.videoId,
+      openVideoId: items.first.videoId,
       playlistId: p.youTubePlaylistId ?? p.id,
       totalMinutes: _playlistTotalMinutes(items),
-      videoCount: items.isNotEmpty ? items.length : null,
+      videoCount: items.length,
       cefrLevel: p.cefrLevel,
       accent: p.accent,
       suggested: true,

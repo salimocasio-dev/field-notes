@@ -159,13 +159,7 @@ void main() {
         FeedEntry(playlist: _p('far', level: 'A1'), knownPercent: 40),
         FeedEntry(playlist: _p('near', level: 'C1'), knownPercent: 97),
       ], null);
-      expect(out.map((e) => e.playlist.id), [
-        'near',
-        'far',
-        'b2',
-        'a1',
-        'empty',
-      ]);
+      expect(out.map((e) => e.playlist.id), ['near', 'far', 'b2', 'a1']);
     });
 
     test('scored come before unscored, best fit first', () {
@@ -177,20 +171,20 @@ void main() {
       expect(out.map((e) => e.playlist.id), ['near', 'far', 'plain']);
     });
 
-    test('equal level distance: empty playlists go after ones with items', () {
+    test('an empty playlist is omitted even with a high score', () {
       final out = rankFeed([
-        FeedEntry(playlist: _p('empty', empty: true)),
+        FeedEntry(playlist: _p('empty', empty: true), knownPercent: 97),
         FeedEntry(playlist: _p('full')),
       ], 'A1');
-      expect(out.map((e) => e.playlist.id), ['full', 'empty']);
+      expect(out.map((e) => e.playlist.id), ['full']);
     });
 
-    test('closer level wins before emptiness', () {
+    test('closer level cannot promote an empty playlist', () {
       final out = rankFeed([
         FeedEntry(playlist: _p('b1', level: 'B1')),
         FeedEntry(playlist: _p('a1', level: 'A1', empty: true)),
       ], 'A1');
-      expect(out.map((e) => e.playlist.id), ['a1', 'b1']);
+      expect(out.map((e) => e.playlist.id), ['b1']);
     });
   });
 }

@@ -362,8 +362,9 @@ void main() {
         );
         await t.pumpAndSettle();
 
-        // Tap empty suggested card -> PlaylistRoute -> PlaylistScreen empty state.
-        await t.tap(find.byKey(const Key('videos-card-empty-pl')));
+        // A direct route still works even though the hub omits this playlist.
+        expect(find.byKey(const Key('videos-card-empty-pl')), findsNothing);
+        stackNav.go(const PlaylistRoute('empty-pl'));
         await t.pumpAndSettle();
         expect(stackNav.stack.value.last, const PlaylistRoute('empty-pl'));
         expect(find.text(VideoWording.noQueueableVideos), findsOneWidget);

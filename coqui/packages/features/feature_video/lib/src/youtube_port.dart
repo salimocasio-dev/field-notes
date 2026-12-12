@@ -203,6 +203,10 @@ VideoPlayback mapYoutubePlayerValue(YoutubePlayerValue v) => VideoPlayback(
 bool isFatalWebResourceError(YoutubeWebResourceError error) =>
     error.isForMainFrame ?? true;
 
+// The IFrame API can accept commands before the initial video is cued.
+// Sending playVideo in that gap can fail with player error 2.
+enum _InitialCue { waiting, playRequested, complete }
+
 /// [VideoPlayerPort] on YouTube's own embedded player (IFrame API).
 class YouTubePort implements VideoPlayerPort {
   YouTubePort(
@@ -216,15 +220,36 @@ class YouTubePort implements VideoPlayerPort {
       params: buildYoutubePlayerParams(captionLanguage: captionLanguage),
       onWebResourceError: (error) {
         if (!isFatalWebResourceError(error)) return;
+        _cue = _InitialCue.complete;
         if (!_changes.isClosed) {
           _changes.add(const VideoPlayback(state: VideoPlayState.failed));
         }
       },
     );
+    _listen(autoPlay);
+  }
+
+  @visibleForTesting
+  YouTubePort.withController(this._controller, {bool autoPlay = false}) {
+    _listen(autoPlay);
+  }
+
+  late _InitialCue _cue;
+
+  void _listen(bool autoPlay) {
+    _cue = autoPlay ? _InitialCue.complete : _InitialCue.waiting;
     _sub = _controller.stream.listen((v) {
-      if (!_changes.isClosed) {
-        _changes.add(mapYoutubePlayerValue(v));
+      if (_changes.isClosed) return;
+      final playback = mapYoutubePlayerValue(v);
+      if (playback.state != VideoPlayState.waiting) {
+        // Playback in the embed or an error supersedes a queued tap.
+        _cue = _InitialCue.complete;
+      } else if (v.playerState == PlayerState.cued) {
+        final start = _cue == _InitialCue.playRequested;
+        _cue = _InitialCue.complete;
+        if (start) unawaited(_controller.playVideo());
       }
+      _changes.add(playback);
     });
   }
 
@@ -240,10 +265,22 @@ class YouTubePort implements VideoPlayerPort {
   Future<double> currentSeconds() => _controller.currentTime;
 
   @override
-  Future<void> play() => _controller.playVideo();
+  Future<void> play() async {
+    if (_cue != _InitialCue.complete) {
+      _cue = _InitialCue.playRequested;
+      return;
+    }
+    await _controller.playVideo();
+  }
 
   @override
-  Future<void> pause() => _controller.pauseVideo();
+  Future<void> pause() async {
+    if (_cue != _InitialCue.complete) {
+      _cue = _InitialCue.waiting;
+      return;
+    }
+    await _controller.pauseVideo();
+  }
 
   @override
   Future<void> seekTo(double seconds) =>
@@ -253,8 +290,10 @@ class YouTubePort implements VideoPlayerPort {
   Future<void> setRate(double rate) => _controller.setPlaybackRate(rate);
 
   @override
-  Future<void> loadVideo(String videoId) =>
-      _controller.loadVideoById(videoId: videoId);
+  Future<void> loadVideo(String videoId) {
+    _cue = _InitialCue.complete;
+    return _controller.loadVideoById(videoId: videoId);
+  }
 
   @override
   Widget view({required double aspectRatio}) =>

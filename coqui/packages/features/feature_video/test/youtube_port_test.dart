@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,33 @@ import 'package:feature_video/src/youtube_port.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+
+class _Controller extends Fake implements YoutubePlayerController {
+  final events = StreamController<YoutubePlayerValue>.broadcast(sync: true);
+  final calls = <String>[];
+
+  @override
+  Stream<YoutubePlayerValue> get stream => events.stream;
+
+  void report(PlayerState state) =>
+      events.add(YoutubePlayerValue(playerState: state));
+
+  @override
+  Future<void> playVideo() async => calls.add('play');
+
+  @override
+  Future<void> pauseVideo() async => calls.add('pause');
+
+  @override
+  Future<void> loadVideoById({
+    required String videoId,
+    double? startSeconds,
+    double? endSeconds,
+  }) async => calls.add('load $videoId');
+
+  @override
+  Future<void> close() => events.close();
+}
 
 Directory _packageRoot() {
   final cwd = Directory.current;
@@ -216,6 +244,73 @@ process.stdout.write(JSON.stringify({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('initial YouTube cue', () {
+    late _Controller controller;
+    late YouTubePort port;
+
+    setUp(() {
+      controller = _Controller();
+      port = YouTubePort.withController(controller);
+      addTearDown(port.close);
+    });
+
+    test('early Play waits for the cue and starts only once', () async {
+      await port.play();
+      controller.report(PlayerState.unStarted);
+      await port.play();
+      expect(controller.calls, isEmpty);
+      controller.report(PlayerState.cued);
+      controller.report(PlayerState.cued);
+      expect(controller.calls, ['play']);
+      controller.report(PlayerState.playing);
+      await port.pause();
+      controller.report(PlayerState.paused);
+      await port.play();
+      expect(controller.calls, ['play', 'pause', 'play']);
+    });
+
+    test(
+      'a cue alone never starts playback and a later tap plays immediately',
+      () async {
+        controller.report(PlayerState.cued);
+        expect(controller.calls, isEmpty);
+        await port.play();
+        expect(controller.calls, ['play']);
+      },
+    );
+
+    test('pause cancels an early tap', () async {
+      await port.play();
+      await port.pause();
+      controller.report(PlayerState.cued);
+      expect(controller.calls, isEmpty);
+    });
+
+    test('a failed cue clears a pending play', () async {
+      await port.play();
+      controller.events.add(
+        YoutubePlayerValue(error: YoutubeError.notEmbeddable),
+      );
+      controller.report(PlayerState.cued);
+      expect(controller.calls, isEmpty);
+    });
+
+    test('playing in the embed supersedes a pending tap', () async {
+      await port.play();
+      controller.report(PlayerState.playing);
+      controller.report(PlayerState.paused);
+      controller.report(PlayerState.cued);
+      expect(controller.calls, isEmpty);
+    });
+
+    test('an early tap does not follow a playlist change', () async {
+      await port.play();
+      await port.loadVideo('abcdefghijk');
+      controller.report(PlayerState.cued);
+      expect(controller.calls, ['load abcdefghijk']);
+    });
+  });
 
   group('buildYoutubePlayerParams', () {
     test('defaults to privacy-enhanced host and sets explicit origin', () {
