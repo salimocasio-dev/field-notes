@@ -16,6 +16,8 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import design_town_voice as design
 import record_town_audio as cli
 import town_audio_gemini as rest
@@ -180,10 +182,13 @@ class TownAudioTest(unittest.TestCase):
         return status, out.getvalue(), err.getvalue()
 
     @contextmanager
-    def offline(self, *responses, ffmpeg_error=False, gemini_sleep=lambda _: None):
+    def offline(self, *responses, ffmpeg_error=False, probe_output=b"3.456789\n", gemini_sleep=lambda _: None):
         http = FakeHttp(responses)
 
         def ffmpeg(command, **kwargs):
+            if command[0] == "ffprobe":
+                self.assertEqual(Path(command[-1]).read_bytes(), MP3)
+                return subprocess.CompletedProcess(command, 0, probe_output, b"")
             if "-version" in command:
                 return subprocess.CompletedProcess(command, 0, b"ffmpeg", b"")
             if ffmpeg_error:
@@ -552,7 +557,12 @@ class TownAudioTest(unittest.TestCase):
             "--pack", "es", "--wave", "wave1_a1", "--dry-run", root=cli.REPO,
         )
         self.assertEqual((status, err), (0, ""))
-        self.assertIn("es wave1_a1 (standard): 0 pending clips,", out)
+        pack = load_pack(cli.REPO, "es")
+        pending = sum(
+            "recordedVoice" not in clip for clip in pack.data["clips"].values()
+            if clip["metadata"].get("wave") == 1
+        )
+        self.assertIn(f"es wave1_a1 (standard): {pending} pending clips,", out)
         self.assertIn(
             "abuela recordings with Gacrux: 291 existing, "
             "0 scheduled for retake with voice_470806xpb2y3, 291 kept with Gacrux.",
@@ -692,6 +702,14 @@ class TownAudioTest(unittest.TestCase):
         self.assertFalse((self.town / ".town-audio.lock").exists())
         self.assertEqual(self.data()["ttsCallsExecuted"], 0)
 
+    def test_missing_ffprobe_stops_before_request(self):
+        with self.offline() as (http, _), patch.object(
+            rest.shutil, "which", side_effect={"ffmpeg": "/mock/ffmpeg"}.get,
+        ):
+            self.assertIn("ffprobe", self.run_cli("--limit", "1")[2])
+            self.assertFalse(http.requests)
+        self.assertFalse(self.state.exists())
+
     def test_unsafe_output_paths_and_duplicates_fail_even_outside_filter(self):
         invalid = (
             "../outside.mp3", "/outside.mp3", "audio/es-PR/../outside.mp3",
@@ -757,12 +775,15 @@ class TownAudioTest(unittest.TestCase):
             self.assertEqual(request["generationConfig"]["speechConfig"]["voiceConfig"], {
                 "voice": "voice_thlgpp3y3u7y",
             })
-        args, kwargs = encode.call_args
+        args, kwargs = encode.call_args_list[1]
         self.assertEqual(kwargs["input"], PCM)
         self.assertIn("libmp3lame", args[0])
         self.assertIn("24000", args[0])
         self.assertIn("48k", args[0])
         self.assertEqual(self.output("third").read_bytes(), MP3)
+        self.assertEqual(self.data()["clips"]["third"]["metadata"],
+                         {"dur": 3.457, "estimatedDur": 2, "tok": 10, "wave": 1})
+        self.assertNotIn("estimatedDur", self.data()["clips"]["first"]["metadata"])
         self.assertEqual(self.data()["ttsCallsExecuted"], 5)
         self.assertAlmostEqual(self.data()["costEstimate"]["amountSpentUsd"], 0.0095075)
         self.assertAlmostEqual(
@@ -772,6 +793,44 @@ class TownAudioTest(unittest.TestCase):
         with self.offline() as (http, _):
             self.assertEqual(self.run_cli("--limit", "1", "--speakers", "mama", "--dry-run")[0], 0)
             self.assertFalse(http.requests)
+
+    def test_retake_updates_playback_duration_and_keeps_original_estimate_and_price(self):
+        args = ("--speakers", "papa", "--no-resume")
+        plan = self.run_cli(*args, "--dry-run")
+        for output, expected in ((b"3.456789", 3.457), (b"1.2344", 1.234)):
+            with self.offline((200, reply()), probe_output=output):
+                status, _, err = self.run_cli(*args)
+            self.assertEqual((status, err), (0, ""))
+            clip = self.data()["clips"]["first"]
+            self.assertEqual(clip["recordedVoice"], "Algieba")
+            self.assertEqual(clip["metadata"]["estimatedDur"], 2)
+            self.assertEqual(clip["metadata"]["dur"], expected)
+            self.assertEqual(self.run_cli(*args, "--dry-run"), plan)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 2)
+
+    def test_bad_probe_preserves_previous_take_and_retries_cached_response(self):
+        target = self.output("first")
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"previous take")
+        before = self.manifest.read_bytes()
+        args = ("--speakers", "papa", "--no-resume")
+        for index, output in enumerate((b"N/A", b"nan", b"inf", b"-1", b"0", b"0.0001")):
+            responses = [(200, reply())] if index == 0 else []
+            with self.subTest(output=output), self.offline(*responses, probe_output=output) as (http, _):
+                status, _, err = self.run_cli(*args)
+                self.assertEqual(status, 1)
+                self.assertIn("MP3 duration", err)
+                self.assertEqual(len(http.requests), len(responses))
+                self.assertEqual(self.manifest.read_bytes(), before)
+                self.assertEqual(target.read_bytes(), b"previous take")
+                state = json.loads(self.state.read_text())
+                self.assertIsNone(state["commit"])
+                self.assertGreater(state["heldUsd"], 0)
+        with self.offline() as (http, _):
+            self.assertEqual(self.run_cli(*args)[0], 0)
+            self.assertFalse(http.requests)
+        self.assertEqual(target.read_bytes(), MP3)
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
 
     def test_bounded_retry_and_shared_start_spacing(self):
         with self.offline((503, {}), (503, {}), (503, {})) as (http, _):
@@ -849,12 +908,17 @@ class TownAudioTest(unittest.TestCase):
                 self.assertIn("interrupted manifest", self.run_cli("--limit", "1")[2])
         self.assertEqual(self.output("third").read_bytes(), MP3)
         self.assertEqual(self.data()["ttsCallsExecuted"], 0)
-        with self.offline() as (http, _):
+        self.assertEqual(json.loads(self.state.read_text())["commit"]["dur"], 3.457)
+        with self.offline() as (http, commands):
             # Both clips for this filter have an MP3 after recovery.
             self.output("second").write_bytes(MP3)
             self.assertEqual(self.run_cli("--speakers", "mama")[0], 0)
             self.assertFalse(http.requests)
+            self.assertEqual(commands.call_count, 1)  # ffmpeg preflight only
+        self.assertEqual(self.data()["clips"]["third"]["metadata"],
+                         {"dur": 3.457, "estimatedDur": 2, "tok": 10, "wave": 1})
         self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        self.assertIsNone(Journal(self.town, load_pack(self.root, "es")).recover_commit())
 
     def test_interrupt_after_manifest_replace_does_not_double_count(self):
         with self.offline((200, reply())), patch.object(
@@ -862,12 +926,33 @@ class TownAudioTest(unittest.TestCase):
         ):
             self.assertIn("interrupted cleanup", self.run_cli("--limit", "1")[2])
         self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        published = self.manifest.read_bytes()
         self.output("second").write_bytes(MP3)
         with self.offline() as (http, _):
             self.assertEqual(self.run_cli("--speakers", "mama")[0], 0)
             self.assertFalse(http.requests)
         self.assertEqual(self.data()["ttsCallsExecuted"], 1)
+        self.assertEqual(self.manifest.read_bytes(), published)
         self.assertEqual(json.loads(self.state.read_text())["heldUsd"], 0)
+
+    def test_old_commit_without_duration_repairs_published_manifest_once(self):
+        with self.offline((200, reply())), patch.object(
+            Journal, "finish", side_effect=OSError("interrupted cleanup"),
+        ):
+            self.assertIn("interrupted cleanup", self.run_cli("--limit", "1")[2])
+        # A pre-duration journal could already have published the voice and counters.
+        state = json.loads(self.state.read_text())
+        del state["commit"]["dur"]
+        self.state.write_text(json.dumps(state))
+        self.edit_manifest(lambda d: d["clips"]["third"].update(metadata={"dur": 2, "tok": 10, "wave": 1}))
+        probe = Mock(return_value=1.2349)
+        journal = Journal(self.town, load_pack(self.root, "es"), duration_probe=probe)
+        self.assertEqual(journal.recover_commit(), "third")
+        self.assertIsNone(journal.recover_commit())
+        probe.assert_called_once_with(self.output("third"))
+        self.assertEqual(self.data()["clips"]["third"]["metadata"],
+                         {"dur": 1.235, "estimatedDur": 2, "tok": 10, "wave": 1})
+        self.assertEqual(self.data()["ttsCallsExecuted"], 1)
 
     def test_batch_real_rest_shape_and_out_of_order_metadata(self):
         batch = batch_result(("first", {"response": reply()}), ("third", {"response": reply()}))
