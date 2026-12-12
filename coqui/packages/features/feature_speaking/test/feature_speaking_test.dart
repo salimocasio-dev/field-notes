@@ -115,7 +115,7 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         expect(find.text(devVoiceTestEntry), findsOneWidget);
-        w.dispose();
+        await w.close(tester);
       },
     );
   });
@@ -125,9 +125,9 @@ void main() {
       Phone.android.use(tester);
       await tester.pumpWidget(devApp());
       await tester.pumpAndSettle();
-      expect(find.text(SpeakWording.screenTitle), findsOneWidget);
-      expect(find.text('Hablar'), findsOneWidget);
-      expect(find.text('De visita en la casa'), findsOneWidget);
+      expect(find.text(SpeakWording.listening.toUpperCase()), findsOneWidget);
+      expect(find.text('Hablar'), findsNWidgets(2));
+      expect(find.text('Call Danny'), findsOneWidget);
     });
 
     testWidgets('?plan=course shows the calm plan card and no call disc', (
@@ -145,17 +145,19 @@ void main() {
       'tapping the call disc opens the call; the X comes back to Speak',
       (tester) async {
         Phone.android.use(tester);
-        await tester.pumpWidget(devApp(const {'reduce': '1'}));
+        await tester.pumpWidget(
+          devApp(const {'reduce': '1', 'stub': 'manual'}),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('speak-call-disc')));
         await tester.pump();
         await tester.pump();
-        expect(find.text(Language.spanish.micWords['ready']!), findsOneWidget);
+        expect(find.text(Language.spanish.micWords['ready']!), findsNothing);
         expect(find.text('Start call'), findsNothing);
-        expect(find.text('La casa'), findsOneWidget);
+        expect(find.byKey(const Key('call-close')), findsOneWidget);
         await tester.tap(find.byKey(const Key('call-close')));
         await tester.pumpAndSettle();
-        expect(find.text('De visita en la casa'), findsOneWidget);
+        expect(find.text('Call Danny'), findsOneWidget);
       },
     );
 

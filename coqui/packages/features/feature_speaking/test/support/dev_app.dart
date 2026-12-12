@@ -9,6 +9,7 @@
 //                                 (`library`: the voice library did not load)
 //   &steps=connect@0,danny1@100,...   with stub=manual: the scripted call's steps and when (ms after the call
 //                                 starts); `jump60000` moves the clock on 60 s; `say:Hola.` the learner says it
+//   &minutes=38                   monthly allowance on the fake plan
 //   &later=1                      the call cannot be placed on this build (call.available is false)
 //   &entry=1                      the Hablar tab has an entry to the voice test
 //   &mic=stub:a|b|...  or  &mic=off   the voice test's scripted recogniser, as habla-prueba.html's ?mic=;
@@ -234,9 +235,13 @@ class _SpeakingDevAppState extends State<SpeakingDevApp> {
       'courseAndCalls' => Plan.courseAndCalls,
       _ => null,
     };
-    final Entitlements entitlements = plan == null
+    final grant = int.tryParse(q['minutes'] ?? '');
+    final Entitlements entitlements = plan == null && grant == null
         ? const AllowAllEntitlements()
-        : (_fakeEntitlements = FakeEntitlements(plan: plan));
+        : (_fakeEntitlements = FakeEntitlements(
+            plan: plan ?? Plan.courseAndCalls,
+            minutes: {Plan.courseAndCalls: ?grant},
+          ));
     final seed = speakingSeeds[q['seed'] ?? 'todo'] ?? speakingSeeds['todo']!;
     services = fakeServices(
       progress: FakeProgressStore(clock: clock, json: seed),

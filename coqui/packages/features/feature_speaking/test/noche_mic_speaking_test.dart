@@ -1,7 +1,7 @@
 // Comprehensive tests for NocheMic across feature_speaking (CallScreen,
 // VoiceTestScreen, and HablarTab): all six NocheMicState states, live level
 // bars, reduced motion propagation, LTR (Spanish) and RTL (Arabic) across all
-// phone sizes, and all 9 stable widget keys.
+// phone sizes, and stable widget keys.
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -535,33 +535,20 @@ void main() {
     }
   });
 
-  group('all 9 stable widget keys', () {
-    testWidgets(
-      'HablarTab exposes speak-next-call-card, speak-call-disc, speak-place-<placeId>, and speak-coming-soon',
-      (tester) async {
-        Phone.android.use(tester);
-        final w = await World.create(seed: 'todo');
-        await tester.pumpWidget(w.app(HablarTab(services: w.services)));
-        await tester.pump();
+  group('stable widget keys', () {
+    testWidgets('HablarTab exposes the review card and a single call action', (
+      tester,
+    ) async {
+      Phone.android.use(tester);
+      final w = await World.create(seed: 'todo');
+      await tester.pumpWidget(w.app(HablarTab(services: w.services)));
+      await tester.pump();
 
-        expect(find.byKey(const Key('speak-next-call-card')), findsOneWidget);
-        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
-        expect(find.byKey(const Key('speak-place-casa')), findsOneWidget);
-        expect(find.byKey(const Key('speak-place-parque')), findsOneWidget);
-
-        // Complete all stories in parque so its unbacked call is in HablarCallState.soon.
-        final parque = w.course.places.firstWhere((p) => p.id == 'parque');
-        for (final storyId in parque.stories) {
-          w.progress.storyFinished(StoryResult(id: storyId));
-        }
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speak-place-parque')));
-        await tester.pump();
-
-        expect(find.byKey(const Key('speak-coming-soon')), findsOneWidget);
-        await w.close(tester);
-      },
-    );
+      expect(find.byKey(const Key('speak-next-call-card')), findsOneWidget);
+      expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
+      expect(find.byKey(const Key('speak-place-casa')), findsNothing);
+      await w.close(tester);
+    });
 
     testWidgets(
       'CallScreen exposes call-screen, call-mic-stage, and call-end-back',
