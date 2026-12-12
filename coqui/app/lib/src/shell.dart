@@ -600,6 +600,20 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     return false;
   }
 
+  // Keep the map, its HUD and the floating bar in the same column as the
+  // other tabs. Change only the width when a room opens so Town stays mounted.
+  Widget _tabColumn({
+    required Widget child,
+    bool fullWidth = false,
+    bool fillHeight = true,
+  }) => Center(
+    child: SizedBox(
+      width: fullWidth ? double.infinity : NocheLessonFrame.columnMax,
+      height: fillHeight ? double.infinity : null,
+      child: child,
+    ),
+  );
+
   // [cover] over the tab area, told of the bar so that its buttons stay above it.
   Widget _covering(BuildContext context, Widget cover) {
     final media = MediaQuery.of(context);
@@ -610,7 +624,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
         data: media.copyWith(
           padding: media.padding.copyWith(bottom: media.padding.bottom + under),
         ),
-        child: cover,
+        child: _tabColumn(fullWidth: _resolvedRoute is! TabRoute, child: cover),
       ),
     );
   }
@@ -645,11 +659,16 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
             key: ValueKey(id == NocheTabs.map ? 'tab:home' : 'tab:$_epoch:$id'),
             child: Directionality(
               textDirection: TextDirection.ltr,
-              child: KeyedSubtree(
-                key: ShellKeys.tab(id),
-                child: id == NocheTabs.map
-                    ? widget.home
-                    : Builder(builder: _tabs[id]!),
+              child: _tabColumn(
+                fullWidth:
+                    id == NocheTabs.map &&
+                    (widget.townInRoom || widget.townOnboarding),
+                child: KeyedSubtree(
+                  key: ShellKeys.tab(id),
+                  child: id == NocheTabs.map
+                      ? widget.home
+                      : Builder(builder: _tabs[id]!),
+                ),
               ),
             ),
           )
@@ -800,12 +819,15 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                               opacity: _currentTabBarOpacity(),
                               child: Directionality(
                                 textDirection: TextDirection.ltr,
-                                child: NocheTabBar(
-                                  selectedId: selectedTab,
-                                  tabNames: tabs.names,
-                                  script: tabs.script,
-                                  languageCode: tabs.languageCode,
-                                  onTap: _onTab,
+                                child: _tabColumn(
+                                  fillHeight: false,
+                                  child: NocheTabBar(
+                                    selectedId: selectedTab,
+                                    tabNames: tabs.names,
+                                    script: tabs.script,
+                                    languageCode: tabs.languageCode,
+                                    onTap: _onTab,
+                                  ),
                                 ),
                               ),
                             ),
