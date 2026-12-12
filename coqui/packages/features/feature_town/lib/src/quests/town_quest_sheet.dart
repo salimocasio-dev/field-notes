@@ -3,6 +3,8 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/first_quest_help.dart';
+import 'package:feature_town/src/room/first_quest_tips.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
@@ -239,6 +241,7 @@ Future<void> showTownQuestSheet(
   void Function(String questId)? onTapCard,
   String? selectedWordMeaning,
   ValueListenable<String?>? selectedWordMeaningListenable,
+  FirstQuestTips? tips,
   Listenable? itemsListenable,
   List<TownQuestCardItem> Function()? itemsBuilder,
 }) {
@@ -282,13 +285,14 @@ Future<void> showTownQuestSheet(
         );
       }
 
-      if (itemsListenable != null) {
-        return ListenableBuilder(
-          listenable: itemsListenable,
-          builder: (_, _) => buildWithMeaning(),
-        );
-      }
-      return buildWithMeaning();
+      final tasks = itemsListenable == null
+          ? buildWithMeaning()
+          : ListenableBuilder(
+              listenable: itemsListenable,
+              builder: (_, _) => buildWithMeaning(),
+            );
+      if (tips == null) return tasks;
+      return QuestHelp(tips: tips, tasks: tasks, close: close);
     },
   );
 }

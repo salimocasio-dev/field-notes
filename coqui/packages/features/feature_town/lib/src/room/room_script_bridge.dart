@@ -10,6 +10,7 @@ import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/first_quest_tips.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
@@ -99,10 +100,19 @@ final class RoomScriptBridge {
     return null;
   }
 
-  RoomScriptHost createRoomHost(
-    RoomScript script,
-    TownPack pack,
-  ) => RoomScriptHost(
+  RoomScriptHost createRoomHost(RoomScript script, TownPack pack) {
+    final room = _makeHost(script, pack);
+    if (script.dialogueRoomId != null) {
+      final tips = session.tips ??= FirstQuestTips(
+        host.services.storage(TownSaveStore.storageSpace),
+        _replayPersistence.writeTips,
+      );
+      tips.attach(room);
+    }
+    return room;
+  }
+
+  RoomScriptHost _makeHost(RoomScript script, TownPack pack) => RoomScriptHost(
     script: script,
     pack: pack,
     lineDeck: _prompts.lineDeck,
@@ -260,7 +270,12 @@ final class RoomScriptBridge {
     if (roomHost == null || pack == null) return;
     idleNudge.reset();
     wordMeaning.clearSelectedWordMeaning();
-    await host.showQuestSheet(roomHost, pack);
+    host.update(() => session.tips?.openedTasks());
+    try {
+      await host.showQuestSheet(roomHost, pack);
+    } finally {
+      if (host.mounted) host.update(() => session.tips?.sheetOpen = false);
+    }
   }
 
   void onRoomBeatStart(RoomLine line) {
@@ -284,6 +299,7 @@ final class RoomScriptBridge {
       return;
     }
     actInRoom((h) {
+      session.tips?.completed(key);
       h.beatCompleted(key, recordWrites: line.recordOnComplete);
       return false;
     });

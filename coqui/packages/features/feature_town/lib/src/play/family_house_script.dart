@@ -10,6 +10,7 @@ import 'package:feature_town/src/play/family_house_stage.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/play/family_house_turn_runner.dart';
 import 'package:feature_town/src/play/family_house_turns.dart';
+import 'package:feature_town/src/play/first_quest_tip.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
@@ -30,6 +31,10 @@ class FamilyHouseScript extends RoomScript {
   final Rng _rng;
   final FamilyHouseState _s = FamilyHouseState();
   bool _restored = false;
+
+  FirstQuestTip? get tipMoment => FirstQuestTip.at(_s, roomId);
+  FamilyHouseStep get currentStep => _s.step;
+  bool get laterVisit => _s.firstHouseVisitDone || _s.lap > 1 || _s.lapRunning;
 
   /// Exposed read-only view of the persistent loop state for tests & diagnostics.
   FamilyHouseState get debugState => _s;

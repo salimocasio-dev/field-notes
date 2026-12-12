@@ -482,7 +482,7 @@ abstract final class FamilyHouseStage {
     if (isCheckStepActive(s, roomId) && !s.helpShown) return null;
 
     return switch (s.step) {
-      FamilyHouseStep.q0SayMami => null,
+      FamilyHouseStep.q0SayMami => activeNeedCue(s, roomId)?.targetId,
       FamilyHouseStep.q1TapDoor =>
         roomId == FamilyHouseBeats.frontRoomId ? 'ta_fh_front_door' : null,
       FamilyHouseStep.q1TapWindow || FamilyHouseStep.q1TapWindowAgain =>

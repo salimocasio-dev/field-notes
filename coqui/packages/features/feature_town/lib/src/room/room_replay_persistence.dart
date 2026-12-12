@@ -125,6 +125,17 @@ final class RoomReplayPersistence {
   int _revision = 0;
   bool _sleepInFlight = false;
 
+  // Settings have their own key but share the room's single writer.
+  void writeTips(KeyValueStore store, String value) {
+    _pending = _pending.then((_) async {
+      try {
+        await store.write(TownSaveStore.tipsKey, value);
+      } on Object {
+        // The in-memory settings still apply when storage is unavailable.
+      }
+    });
+  }
+
   // All script writes share a queue, including rollback. A late normal
   // write must never overwrite a verified sleep/replay checkpoint.
   Future<bool> writeFlags(

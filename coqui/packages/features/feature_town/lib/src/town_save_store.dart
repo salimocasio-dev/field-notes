@@ -9,6 +9,7 @@ import 'package:feature_town/src/town_a1_layer.dart';
 abstract final class TownSaveStore {
   static const String storageSpace = 'town';
   static const String saveKey = 'town_save';
+  static const String tipsKey = 'town_first_quest_tips';
   static const String quietModeKey = 'town_quiet_mode';
   static const String _mapOpenKey = 'town_map_open';
   static const String characterCreatedFlag = TownA1Layer.characterCreatedFlag;

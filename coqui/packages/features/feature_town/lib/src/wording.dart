@@ -4,6 +4,37 @@ import 'package:feature_town/src/creator_catalog.dart';
 /// Single source of truth for all Town Character Creator, entry, and room
 /// screen wording.
 abstract final class TownWording {
+  static const skipTips = 'Skip tips';
+  static const closeTip = 'Close this tip';
+  static const tipsOff = 'Tips off. Ring → How it works.';
+  static const howItWorks = 'How it works';
+  static const backToTasks = 'Back to tasks';
+  static const tipsWhilePlaying = 'Tips while I play';
+  static const showAgain = 'Show tips again';
+  static const showingAgain = 'Tips will show again';
+  static const quietTip = 'Headphones turn on quiet mode.';
+  static const instructions = [
+    'Tap what glows.',
+    'Tap the mic to speak. Headphones: quiet mode.',
+    'Tap a word for its meaning.',
+    'A bubble shows a need. Over you? It’s your need.',
+    'To drink, tap the glass you’re holding.',
+    'The ring shows progress. Tap it for tasks.',
+    'Tap the bed to end the day.',
+  ];
+
+  // Plain text before and after the highlighted phrase.
+  static (String, String, String) greetTip(String name) =>
+      ('$name wants to talk. ', 'Tap her.', '');
+  static (String, String, String) micTip(String name) =>
+      ('', 'Tap the mic.', ' Say “$name”.');
+  static const wordTip = ('', 'Tap a word', ' for its meaning.');
+  static (String, String, String) needTip(String name) =>
+      ('The bubble shows what ', '$name needs.', '');
+  static const ringTip = ('', 'Tap the ring', ' to see your tasks.');
+  static const ownNeedTip = ('Over you? ', 'It’s your need.', '');
+  static const bedTip = ('', 'Tap the bed', ' to end the day.');
+
   static const String tabLabel = 'Town';
   static const String creatorTitle = 'Your character';
   static const String back = 'Back';

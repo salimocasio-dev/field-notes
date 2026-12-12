@@ -68,6 +68,7 @@ final class RoomVoiceLines {
         if (host.mounted) {
           _clearLastBeatKey();
           host.scheduleCaptionAutoFade();
+          if (session.tips != null) host.update(() {});
           host.notifyActivitySettled();
         }
       },

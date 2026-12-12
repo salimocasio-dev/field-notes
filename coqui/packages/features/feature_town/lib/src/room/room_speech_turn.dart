@@ -136,6 +136,7 @@ final class RoomSpeechTurn {
     final pack = host.services.townPack;
     if (engine == null || pack == null) return;
     host.recordPlayActivity();
+    if (hasScriptSpeech) session.tips?.microphonePressed();
     if (hasScriptSpeech) onSuspendIdle?.call();
     final gen = ++session.speechGeneration;
     host.update(() {

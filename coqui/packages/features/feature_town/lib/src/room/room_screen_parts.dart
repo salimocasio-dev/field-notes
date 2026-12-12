@@ -1,16 +1,15 @@
 import 'dart:typed_data';
-import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
-import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/room/room_bundle_loader.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_corner_switch.dart';
 import 'package:feature_town/src/room/room_frame_renderer.dart';
+import 'package:feature_town/src/room/room_goal_ring.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_home_actions.dart';
 import 'package:feature_town/src/room/room_idle_nudge.dart';
@@ -33,8 +32,11 @@ import 'package:feature_town/src/room/room_visit_sync.dart';
 import 'package:feature_town/src/room/room_voice_lines.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
 import 'package:feature_town/src/town_3d_stage_painter.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:flutter/widgets.dart'
+    show GlobalKey, KeyedSubtree, Widget, VoidCallback;
 
 /// Everything one room screen is made of, built once and wired together here.
 final class RoomScreenParts {
@@ -54,6 +56,21 @@ final class RoomScreenParts {
 
   /// State the controllers share.
   final RoomSession session = RoomSession();
+  final ringAnchor = GlobalKey();
+  final subtitleAnchor = GlobalKey();
+
+  Widget? goalRing() {
+    final room = session.roomHost;
+    if (room == null) return null;
+    final ring = RoomGoalRing.buttonForHost(
+      roomHost: room,
+      justDone: session.questJustDone,
+      icons: loader.bundle?.itemSprites,
+      onPressed: bridge.handleOpenQuestSheet,
+    );
+    return ring == null ? null : KeyedSubtree(key: ringAnchor, child: ring);
+  }
+
   final RoomPromptController prompts = RoomPromptController();
   final RoomCameraController camera = RoomCameraController();
 
