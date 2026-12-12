@@ -155,8 +155,9 @@ abstract final class FirstQuestCard {
       final offset = vertical
           ? (center.dx - dx).clamp(16.0, width - 16)
           : (center.dy - dy).clamp(16.0, height - 16);
-      return PositionedDirectional(
-        start: dx,
+      // dx is measured in screen (left-to-right) coordinates, also in RTL packs.
+      return Positioned(
+        left: dx,
         top: dy,
         width: width,
         height: height,

@@ -101,6 +101,7 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
   void _skip() {
     setState(() {
       tips.setEnabled(false);
+      _note?.cancel();
       _note = Timer(
         TownMotion.tipsOffDisplay,
         () => setState(() => _note = null),
