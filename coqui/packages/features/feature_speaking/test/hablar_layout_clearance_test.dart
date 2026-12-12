@@ -71,6 +71,16 @@ Widget _shell(World w) => w.app(
   ),
 );
 
+void _catalog(World w, List<String> words) {
+  w.course.repaso = RepasoData(
+    sentences: [],
+    words: [
+      for (final word in words)
+        RepasoWord(word: word, place: 'casa', scoring: RepasoScoring.queOyes),
+    ],
+  );
+}
+
 void _seed(World w, int count) {
   const words = [
     'agua',
@@ -86,6 +96,7 @@ void _seed(World w, int count) {
     'leche',
     'café',
   ];
+  _catalog(w, words);
   for (var i = 0; i < count; i++) {
     w.progress.put(
       WordRecord(
@@ -156,6 +167,7 @@ Future<void> _captureBoards(WidgetTester tester, Phone phone) async {
       'rojo',
       'uno',
     ];
+    _catalog(w, words);
     for (var i = 0; i < 96; i++) {
       w.progress.put(
         WordRecord(
@@ -274,7 +286,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('café').hitTestable(), findsOneWidget);
         await tester.tap(find.text('6 min left'));
-        expect(w.nav.last, const PlansRoute());
+        expect(w.nav.routes, isEmpty);
+        expect(w.haptics.ticks, 0);
         for (final label in [
           'SPEAKING WORDS',
           'LISTENING WORDS',

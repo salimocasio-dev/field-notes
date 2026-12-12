@@ -1,59 +1,36 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_speaking/src/call_plan.dart';
-import 'package:feature_speaking/src/call_text.dart';
 import 'package:feature_speaking/src/reply_fit.dart';
 
 /// Freeze what was due when the conversation started. A word can be due in
 /// both skills. Only an actual transcript can earn credit in either one.
 class CallReview {
-  CallReview(
-    this.progress,
-    CourseCatalog course,
-    this.plan,
-    List<String> placeWords,
-  ) : language = course.language,
-      _fit = ReplyFit(course, placeWords);
-  final ReplyFit _fit;
-  String _line = '';
+  CallReview(this.progress, CourseCatalog course, Iterable<String> due)
+    : _fit = ReplyFit(course, due);
+
   final ProgressStore progress;
-  final Language language;
-  final CallPlan plan;
+  final ReplyFit _fit;
   final _graded = <String>{};
   final helped = <String>{};
-  final _pending = <String>{};
+  String _line = '';
 
-  void prompt(String line) {
-    _line = line;
-    final text = language.normalize(line);
-    _pending
-      ..clear()
-      ..addAll(
-        plan.ear.where(
-          (word) =>
-              !_graded.contains(word) && dice(text, word, language: language),
-        ),
-      );
-  }
+  void prompt(String line) => _line = line;
 
   void answer({required bool help, String reply = ''}) {
-    final question = help ? null : _fit.answeredQuestion(_line, reply);
-    for (final word in _pending) {
-      if (!help &&
-          (question == null ||
-              !dice(language.normalize(question), word, language: language))) {
-        continue;
-      }
+    final words = help ? _fit.heard(_line) : _fit.answeredWords(_line, reply);
+    _line = '';
+    for (final word in words) {
       if (!_graded.add(word)) continue;
       if (help) helped.add(word);
       progress.answer(word, Skill.ear, ok: !help);
     }
-    _pending.clear();
   }
 }
 
 /// Send only canonical course text to the partner, never arbitrary strings
 /// from imported progress. Include due words from other places in Repaso.
-({List<String> open, List<String> heard}) callVocabulary(
+/// The review preview is the due subset of the two capped lists.
+({List<String> open, List<String> heard, List<String> review}) callVocabulary(
   CourseCatalog course,
   CallPlan plan,
   List<String> placeWords,
@@ -72,7 +49,14 @@ class CallReview {
   };
   // A level check can place someone without any individual word records.
   if (open.isEmpty && heard.isEmpty) open.addAll(placeWords);
-  return (open: open.take(80).toList(), heard: heard.take(80).toList());
+  final spoken = open.take(80).toList();
+  final listening = heard.take(80).toList();
+  final sent = {...spoken, ...listening};
+  return (
+    open: spoken,
+    heard: listening,
+    review: plan.review.where(sent.contains).toList(),
+  );
 }
 
 /// The published single-call house data still carries the self-introduction

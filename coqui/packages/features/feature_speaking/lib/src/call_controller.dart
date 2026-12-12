@@ -403,7 +403,11 @@ class CallController extends ChangeNotifier {
       );
       return;
     }
-    _review = CallReview(progress, course, plan, loaded.words);
+    _review = CallReview(
+      progress,
+      course,
+      vocab.review.where(plan.ear.contains),
+    );
     _words = {...loaded.words, ...vocab.open, ...vocab.heard}.toList();
     final talk = conversationBrief(b, course.language);
     final vars = <String, String>{

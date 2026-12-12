@@ -1,93 +1,50 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 
-/// Narrow, offline comprehension checks for beginner Spanish. Only accept
-/// complete answer forms to a recognized question. Missing evidence means
-/// no grade, never a failed attempt. The transcript cannot add vocabulary.
+/// Only the active call's verified vocabulary and its authored Dilo forms
+/// can earn credit. Language.normalize pads whole words on both sides.
 class ReplyFit {
-  ReplyFit(CourseCatalog course, Iterable<String> placeWords)
+  ReplyFit(CourseCatalog course, Iterable<String> targets)
     : _language = course.language {
     final data = course is RepasoCatalog
         ? (course as RepasoCatalog).repaso
         : null;
-    // Dilo supplies whole spoken examples. Its isolated recognition
-    // keywords alone cannot establish that the reply makes sense.
-    if (data != null) {
-      for (final word in data.words) {
-        for (final example in word.say) {
-          final line = _norm(example.text);
-          if (line.startsWith('quiero ')) _requests.add(line);
-        }
-      }
+    for (final word in targets) {
+      final entry = data?.word(word);
+      _forms[word] = {
+        _language.normalize(word),
+        if (entry != null)
+          for (final line in entry.say)
+            for (final form in line.forms) _language.normalize(form),
+      }..removeWhere((form) => form.trim().isEmpty);
     }
-    _known = {
-      for (final w in placeWords) _norm(w),
-      if (data != null)
-        for (final w in data.words) _norm(w.word),
-    };
   }
 
-  final _requests = <String>{};
   final Language _language;
-  late final Set<String> _known;
-  String _norm(String text) => _language.normalize(text).trim();
+  final _forms = <String, Set<String>>{};
+  static final _questionMark = RegExp('[?¿؟？]');
+  static final _questionEnd = RegExp(r'[?؟？]$');
 
-  // Return just the answered question, excluding any preceding remarks.
-  String? answeredQuestion(String line, String reply) {
-    if (_language.code != Language.spanish.code) return null;
+  Iterable<String> heard(String text) {
+    final normalized = _language.normalize(text);
+    return _forms.keys.where((word) => _forms[word]!.any(normalized.contains));
+  }
+
+  /// A copied stretch of the prompt, including a bare echo, supplies no
+  /// independent evidence. Limit credit to the final question and the
+  /// part of it the learner actually used in their own response.
+  Iterable<String> answeredWords(String line, String reply) {
     final prompt = line.trim();
-    if (!prompt.endsWith('?') ||
-        RegExp(
-          r'[^a-záéíóúüñ .,¡!…\s]',
-          caseSensitive: false,
-        ).hasMatch(reply)) {
-      return null;
+    if (!_questionEnd.hasMatch(prompt) || _questionMark.hasMatch(reply)) {
+      return const [];
     }
-    final q = _norm(prompt.split(RegExp('[¿.!]')).last);
-    final a = _norm(reply);
-    if (q.isEmpty || a.isEmpty || q == a) return null;
-    if (q == 'que quieres') return _requests.contains(a) ? q : null;
-    if (q == 'como estas' || q == 'que tal') {
-      if (!_known.contains('bien')) return null;
-      return RegExp(r'^(?:estoy )?(?:muy )?(?:bien|mal)(?: gracias)?$')
-              .hasMatch(a)
-          ? q
-          : null;
+    final answer = _language.normalize(reply);
+    if (answer.trim().isEmpty || _language.normalize(line).contains(answer)) {
+      return const [];
     }
-
-    // An alternative question needs a selection. Yes/no is enough only
-    // for a single offer. A noun alone is an echo except when it chooses
-    // between two distinct alternatives.
-    final offer = RegExp(r'^(quieres|prefieres) (.+)$').firstMatch(q);
-    if (offer == null) return null;
-    final options = offer[2]!.split(' o ');
-    if (options.length > 2 || options.toSet().length != options.length) {
-      return null;
-    }
-    if (!options.every(_known.contains)) return null;
-    final single = options.length == 1;
-    if (single &&
-        offer[1] == 'quieres' &&
-        const {
-          'si',
-          'si gracias',
-          'si por favor',
-          'no',
-          'no gracias',
-          'no quiero',
-        }.contains(a)) {
-      return q;
-    }
-    for (final item in options) {
-      if (!single && a == item) return q;
-      if (a == '$item por favor' || a == '$item gracias') return q;
-      for (final form in ['quiero', 'prefiero']) {
-        if (a == '$form $item' ||
-            a == '$form $item por favor' ||
-            a == '$form $item gracias') {
-          return q;
-        }
-      }
-    }
-    return null;
+    final question = prompt
+        .substring(0, prompt.length - 1)
+        .split(RegExp('[¿.!?؟。！？]'))
+        .last;
+    return heard(question).where((word) => _forms[word]!.any(answer.contains));
   }
 }

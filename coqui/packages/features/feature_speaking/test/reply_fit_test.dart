@@ -7,128 +7,156 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/call_rig.dart';
 
-class _Course extends FakeCourseCatalog {
-  @override
-  RepasoData get repaso => RepasoData(
-    sentences: [],
-    words: [
-      RepasoWord.fromJson({
-        'w': 'jugo',
-        'lugar': 'casa',
-        'puntua': 'dilo',
-        'dilo': [
-          {
-            'clip': 'drink',
-            'cuento': 'home',
-            'text': 'Quiero jugo, por favor.',
-            'formas': ['jugo'],
-            'antes': 'offer',
-          },
-        ],
-      }),
-    ],
-  );
-}
-
 void main() {
-  final fit = ReplyFit(FakeCourseCatalog(), ['agua', 'jugo', 'bien']);
-  test('a single offer takes a direct answer, a choice needs a selection', () {
-    for (final answer in ['Sí, por favor.', 'No, gracias.', 'Quiero agua.']) {
-      expect(fit.answeredQuestion('¿Quieres agua?', answer), 'quieres agua');
-    }
-    for (final answer in [
-      'Quiero jugo, por favor.',
-      'Agua',
+  final fit = ReplyFit(FakeCourseCatalog(), ['agua', 'jugo']);
+  const choice = '¿Quieres agua o jugo?';
+
+  test('a reply to a choice credits only the word used in the answer', () {
+    for (final reply in [
+      'Quiero agua.',
       'Prefiero agua.',
+      'Agua, por favor.',
+      'Sí, quiero agua.',
+    ]) {
+      expect(fit.answeredWords(choice, reply), ['agua'], reason: reply);
+    }
+    expect(fit.answeredWords(choice, 'Quiero jugo, por favor.'), ['jugo']);
+    expect(
+      fit.answeredWords('Tengo jugo. ¿Quieres agua?', 'Quiero jugo.'),
+      isEmpty,
+    );
+    expect(fit.answeredWords('¿Quieres agua?', 'Una piragua.'), isEmpty);
+  });
+
+  test('echoes, questions and replies without the word give no credit', () {
+    for (final reply in [
+      'Agua.',
+      'Agua o jugo',
+      'QUIERES AGUA O JUGO.',
+      'quieres agua',
+      '¿Quiero jugo?',
+      'Me das agua?',
+      '¿Agua, por favor',
+      '...',
+    ]) {
+      expect(fit.answeredWords(choice, reply), isEmpty, reason: reply);
+    }
+    for (final reply in [
+      'Sí',
+      'No.',
+      'Sí, por favor.',
+      'No, gracias.',
+      'No entiendo.',
+      'Quiero jugo.',
+      'Otra vez, por favor.',
     ]) {
       expect(
-        fit.answeredQuestion('¡Hola! ¿Quieres agua o jugo?', answer),
-        'quieres agua o jugo',
+        fit.answeredWords('¿Quieres agua?', reply),
+        isEmpty,
+        reason: reply,
       );
     }
-    expect(fit.answeredQuestion('¿Quieres agua o jugo?', 'Sí.'), isNull);
+    expect(fit.answeredWords('Hay agua.', 'Quiero agua.'), isEmpty);
     expect(
-      fit.answeredQuestion('¡Hola! ¿Cómo estás?', 'Muy bien, gracias.'),
-      'como estas',
-    );
-    expect(fit.answeredQuestion('¿Cómo estás?', 'Quiero agua.'), isNull);
-  });
-
-  test('an open request requires a full course example, not a keyword', () {
-    final authored = ReplyFit(_Course(), []);
-    expect(
-      authored.answeredQuestion('¿Qué quieres?', 'Quiero jugo, por favor.'),
-      'que quieres',
-    );
-    expect(authored.answeredQuestion('¿Qué quieres?', 'Jugo.'), isNull);
-    expect(
-      fit.answeredQuestion('¿Qué quieres?', 'Quiero jugo, por favor.'),
-      isNull,
+      fit.answeredWords('Quiero agua. ¿Quieres agua?', 'Quiero agua.'),
+      isEmpty,
     );
   });
 
-  test('missing evidence, unknown words and other languages stay ungraded', () {
-    expect(fit.answeredQuestion('Quieres agua.', 'Sí.'), isNull);
-    expect(fit.answeredQuestion('¿Quieres un ovni?', 'Sí.'), isNull);
-    expect(fit.answeredQuestion('¿Dónde está el agua?', 'Sí.'), isNull);
-    expect(fit.answeredQuestion('¿Quieres agua o agua?', 'Agua.'), isNull);
-    final ar = ReplyFit(FakeCourseCatalog.arabic(), ['agua']);
-    expect(ar.answeredQuestion('¿Quieres agua?', 'Sí.'), isNull);
-  });
-
-  testWidgets('only a fitting response grades the relevant question, once', (
-    tester,
-  ) async {
-    final rig = await CallRig.create(stub: {'manual'});
-    for (final word in ['agua', 'jugo']) {
-      rig.progress.put(
-        WordRecord(w: word, primera: 1, ear: SkillRecord(etapa: 3, due: 1)),
+  test(
+    'a course-authored alternate form counts with whole token boundaries',
+    () {
+      const prompt = '¿Tienes tres?';
+      final course = FakeCourseCatalog(
+        repaso: RepasoData(
+          sentences: [],
+          words: [
+            RepasoWord(
+              word: 'tres',
+              place: 'casa',
+              scoring: RepasoScoring.queOyes,
+              say: [
+                RepasoSay(
+                  clip: 'count',
+                  story: 'home',
+                  text: 'Tengo tres.',
+                  forms: ['3', ''],
+                  before: 'counting',
+                ),
+              ],
+            ),
+          ],
+        ),
       );
-    }
-    final c = rig.controller..open();
-    unawaited(c.start());
-    await tester.pump();
-    rig.call.go('connect');
-    await tester.pump();
-    Iterable<List<Object?>> ear() =>
-        rig.progress.answers.where((a) => a[1] == 'ear');
-    for (final wrong in [
-      'No entiendo.',
-      'Sí, pero no entiendo.',
-      'Otra vez, por favor.',
-      'I want water.',
-      'Quiero jugo.',
-      'Agua.',
-      '¿Quieres agua?',
-      'Quieres agua.',
-      'Sí, quiero agua y no sé.',
-      'Sí?',
-      'Quiero agua 我',
-      'No sé.',
-    ]) {
-      rig.call.emit(const AgentLine('¿Quieres agua?'));
-      rig.call.emit(Heard(wrong));
+      final authored = ReplyFit(course, ['tres']);
+      expect(authored.answeredWords(prompt, 'Tengo 3.'), ['tres']);
+      expect(authored.answeredWords(prompt, 'Tengo 13.'), isEmpty);
+      expect(authored.answeredWords(prompt, 'Tengo dos.'), isEmpty);
+      expect(
+        ReplyFit(FakeCourseCatalog(), [
+          'tres',
+        ]).answeredWords(prompt, 'Tengo 3.'),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'Arabic uses the active course normalization and question punctuation',
+    () {
+      final ar = ReplyFit(FakeCourseCatalog.arabic(), ['بيت', 'باب']);
+      const prompt = 'هل هذا بيت أو باب؟';
+      expect(ar.answeredWords(prompt, 'هو بَيْت.'), ['بيت']);
+      expect(ar.answeredWords(prompt, 'هو بيت؟'), isEmpty);
+      expect(ar.answeredWords(prompt, 'بَيْت أو باب'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'unchosen, untrusted and echoed words stay ungraded until a new turn',
+    (tester) async {
+      final rig = await CallRig.create(stub: {'manual'});
+      for (final word in ['agua', 'jugo', 'private']) {
+        rig.progress.put(
+          WordRecord(w: word, primera: 1, ear: SkillRecord(etapa: 3, due: 1)),
+        );
+      }
+      final c = rig.controller..open();
+      unawaited(c.start());
       await tester.pump();
-      expect(ear(), isEmpty, reason: wrong);
-    }
-    // A second utterance cannot repair an unverified turn on its own.
-    rig.call.emit(const Heard('Sí.'));
-    await tester.pump();
-    expect(ear(), isEmpty);
-    for (var i = 0; i < 2; i++) {
-      rig.call.emit(const AgentLine('Tengo jugo. ¿Quieres agua?'));
-      rig.call.emit(const Heard('Quiero agua, por favor.'));
+      rig.call.go('connect');
       await tester.pump();
-    }
-    expect(ear(), [
-      ['agua', 'ear', true, null],
-    ]);
-    rig.call.emit(const AgentLine('¿Dónde está el jugo?'));
-    await tester.pump();
-    c.help();
-    expect(ear().last, ['jugo', 'ear', false, null]);
-    expect(c.helped, ['jugo']);
-    c.closeX();
-    rig.dispose();
-  });
+      Iterable<List<Object?>> ear() =>
+          rig.progress.answers.where((a) => a[1] == 'ear');
+      Future<void> turn(String line, String reply) async {
+        rig.call.emit(AgentLine(line));
+        rig.call.emit(Heard(reply));
+        await tester.pump();
+      }
+
+      await turn('¿Quieres private?', 'Quiero private.');
+      await turn('¿Quieres agua?', 'Sí');
+      await turn('¿Quieres agua?', 'No, gracias.');
+      await turn(choice, 'Agua o jugo.');
+      await turn(choice, '¿Quiero agua?');
+      rig.call.emit(const Heard('Quiero agua.'));
+      await tester.pump();
+      expect(ear(), isEmpty);
+      await turn(choice, 'Agua, por favor.');
+      expect(ear(), [
+        ['agua', 'ear', true, null],
+      ]);
+      await turn(choice, 'Quiero agua.');
+      expect(ear(), hasLength(1));
+      rig.call.emit(const AgentLine(choice));
+      await tester.pump();
+      c.help();
+      expect(ear().last, ['jugo', 'ear', false, null]);
+      expect(c.helped, ['jugo']);
+      await turn(choice, 'Quiero jugo.');
+      expect(ear(), hasLength(2));
+      c.closeX();
+      rig.dispose();
+    },
+  );
 }

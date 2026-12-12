@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_speaking/src/call_controller.dart';
 import 'package:feature_speaking/src/call_minutes.dart';
 import 'package:feature_speaking/src/call_plan.dart';
+import 'package:feature_speaking/src/call_review.dart';
 import 'package:feature_speaking/src/call_widgets.dart';
 import 'package:feature_speaking/src/hablar_widgets.dart';
 import 'package:feature_speaking/src/hablar_footer.dart';
@@ -52,6 +54,9 @@ class _HablarTabState extends State<HablarTab> with WidgetsBindingObserver {
   Services get s => widget.services;
   late CallMinutes _meter;
   late CallPlan _plan;
+  CallRoute? _route;
+  List<String>? _placeWords;
+
   StreamSubscription<void>? _progress;
   StreamSubscription<void>? _entitlements;
   Timer? _refresh;
@@ -67,6 +72,8 @@ class _HablarTabState extends State<HablarTab> with WidgetsBindingObserver {
 
   void _bind() {
     _available = null;
+    _route = null;
+    _placeWords = null;
     _note = null;
     _meter = CallMinutes.of(s);
     _meter.addListener(_balanceChanged);
@@ -92,14 +99,41 @@ class _HablarTabState extends State<HablarTab> with WidgetsBindingObserver {
 
   void _read() {
     _plan = CallPlan.read(s.progress);
+    final route = !_plan.open
+        ? null
+        : nextConversation(
+            s.course,
+            s.progress,
+            shortCallsEnabled: widget.shortCallsEnabled,
+            completed: widget.completedCallIds,
+          );
+    if (route?.placeId != _route?.placeId) {
+      _placeWords = null;
+      if (route != null) unawaited(_loadWords(s.course, route.placeId));
+    }
+    _route = route;
     _refresh?.cancel();
-    // The shell keeps tabs mounted. Refresh at the next day, including
-    // the monthly refill, and again when the app returns from background.
+    // Kept-alive tabs must also see midnight refills.
     final now = _meter.now;
     _refresh = Timer(
       DateTime(now.year, now.month, now.day + 1).difference(now),
       _reload,
     );
+  }
+
+  Future<void> _loadWords(CourseCatalog course, String id) async {
+    final place = course.places.firstWhere((p) => p.id == id);
+    final result = await loadPlaceCallWords(course, place);
+    if (mounted && identical(course, s.course) && _route?.placeId == id) {
+      setState(() => _placeWords = result.words);
+    }
+  }
+
+  List<String> _reviewWords() {
+    final words = _placeWords;
+    return words == null
+        ? const []
+        : callVocabulary(s.course, _plan, words).review;
   }
 
   void _reload() {
@@ -122,6 +156,9 @@ class _HablarTabState extends State<HablarTab> with WidgetsBindingObserver {
         oldWidget.showSpeechNote != widget.showSpeechNote) {
       _unbind();
       _bind();
+    } else if (oldWidget.shortCallsEnabled != widget.shortCallsEnabled ||
+        oldWidget.completedCallIds != widget.completedCallIds) {
+      _read();
     }
   }
 
@@ -169,12 +206,7 @@ class _HablarTabState extends State<HablarTab> with WidgetsBindingObserver {
         ),
       );
     }
-    final route = nextConversation(
-      s.course,
-      s.progress,
-      shortCallsEnabled: widget.shortCallsEnabled,
-      completed: widget.completedCallIds,
-    );
+    final route = _route;
     if (route == null || !(_available ??= s.call.available)) {
       return KeyedSubtree(
         key: const Key('speak-coming-soon'),
@@ -285,11 +317,7 @@ class _HablarTabState extends State<HablarTab> with WidgetsBindingObserver {
                                   Flexible(
                                     child: FittedBox(
                                       fit: BoxFit.scaleDown,
-                                      child: MinutesPill(
-                                        remaining,
-                                        onPressed: () =>
-                                            _go(const PlansRoute()),
-                                      ),
+                                      child: MinutesPill.dashboard(remaining),
                                     ),
                                   ),
                               ],
@@ -302,6 +330,7 @@ class _HablarTabState extends State<HablarTab> with WidgetsBindingObserver {
                             sliver: SliverToBoxAdapter(
                               child: SpeakingDashboard(
                                 plan: _plan,
+                                words: _reviewWords(),
                                 language: lang,
                                 empty: empty,
                                 onWords: () =>

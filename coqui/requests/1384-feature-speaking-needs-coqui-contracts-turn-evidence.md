@@ -1,6 +1,6 @@
 ## What I need
 
-For broader listening review, expose a trusted question identifier, its target word IDs and accepted response forms per language. For open-ended turns without authored forms, an explicit verified comprehension result linked to that turn would be needed. Keep user transcripts out of stored progress. Any changes to the signed service or agent require separate owner review.
+Expose a trusted question identifier, its target word IDs and accepted response forms per language. Let content supply help and confusion phrases for each course so a learner can ask for clarification using the target word without earning credit. For open-ended turns without authored forms, an explicit verified comprehension result linked to that turn would be needed. Keep user transcripts out of stored progress. Any changes to the signed service or agent require separate owner review.
 
 ## Why
 
@@ -8,7 +8,7 @@ Salim clarified that only an answer that fits the question earns listening credi
 
 ## What I am using meanwhile
 
-The local checker recognizes a limited set of Spanish questions, validates offers against course vocabulary, and accepts only complete expected forms. An open request can match a whole authored Dilo example. A missing question, echo, unrelated reply, unsupported language or uncertain turn gets no listening grade. Help still records the assisted review. No new network or agent calls are made.
+Only due listening words sent to the call can earn credit. The last question and the learner’s reply must both include the word or a whole Dilo form from the active course. Copied stretches, replies phrased as questions and omitted words receive no credit. This structural check cannot resolve intent when a reply includes a word incidentally. Help still records the assisted review. No new network or agent calls are made.
 
 ## Order and branch
 

@@ -1,6 +1,8 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:feature_speaking/feature_speaking.dart';
 import 'package:feature_speaking/src/call_plan.dart';
+import 'package:feature_speaking/src/call_widgets.dart';
 import 'package:feature_speaking/src/hablar_tab.dart';
 import 'package:feature_speaking/src/speech_note.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,6 +116,91 @@ void main() {
     expect(plan.mouth, {'mouth', 'both'});
     expect(plan.ear, {'ear', 'both'});
     expect(plan.review, ['mouth', 'both', 'ear']);
+  });
+
+  testWidgets(
+    'review chips equal the trusted due subset of both capped call lists',
+    (tester) async {
+      Phone.iphone.use(tester);
+      final w = await World.create(seed: null, stub: {'manual'});
+      final mouth = [for (var i = 0; i < 81; i++) 'say$i'];
+      final ear = [for (var i = 0; i < 81; i++) 'hear$i'];
+      w.course.repaso = RepasoData(
+        sentences: [],
+        words: [
+          for (final word in [...mouth, ...ear])
+            RepasoWord(
+              word: word,
+              place: 'other',
+              scoring: RepasoScoring.queOyes,
+            ),
+        ],
+      );
+      // One word from the place is due in both skills. Another is known
+      // but not due. Neither appears in the Repaso catalog.
+      w.progress.put(
+        WordRecord(
+          w: 'agua',
+          primera: 1,
+          mouth: SkillRecord(n: 1, etapa: 1, due: 1),
+          ear: SkillRecord(etapa: 1, due: 1),
+        ),
+      );
+      w.progress.put(
+        WordRecord(w: 'hola', primera: 1, ear: SkillRecord(etapa: 3)),
+      );
+      for (final word in ['private', ...mouth]) {
+        w.progress.put(
+          WordRecord(
+            w: word,
+            primera: 1,
+            mouth: SkillRecord(n: 1, etapa: 1, due: 1),
+          ),
+        );
+      }
+      for (final word in ['unknown', ...ear]) {
+        w.progress.put(
+          WordRecord(w: word, primera: 1, ear: SkillRecord(etapa: 1, due: 1)),
+        );
+      }
+      await tester.pumpWidget(tab(w));
+      await tester.pumpAndSettle();
+      final preview = tester
+          .widgetList<CallWord>(find.byType(CallWord))
+          .map((c) => c.word)
+          .toList();
+      expect(preview, ['agua', ...mouth.take(79), ...ear.take(80)]);
+      expect(find.text('160'), findsOneWidget);
+      await tester.tap(find.text('Call Danny'));
+      final screen = const SpeakingModule().screenFor(w.nav.last!, w.services)!;
+      await tester.pumpWidget(w.app(screen));
+      await tester.pump();
+      final vars = w.call.variables!;
+      expect(preview, [
+        ...vars['words_open']!.split(', '),
+        ...vars['words_heard']!.split(', '),
+      ]);
+      await w.close(tester);
+    },
+  );
+
+  testWidgets('only due chips appear when there is room for other words', (
+    tester,
+  ) async {
+    final w = await World.create(seed: null);
+    w.progress.presume(['hola', 'agua'], [], []);
+    w.progress.put(
+      WordRecord(w: 'jugo', primera: 1, ear: SkillRecord(etapa: 1, due: 1)),
+    );
+    await tester.pumpWidget(tab(w));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CallWord>(find.byType(CallWord)).word, 'jugo');
+    w.progress.put(
+      WordRecord(w: 'agua', primera: 1, ear: SkillRecord(etapa: 3, due: 1)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CallWord), findsNWidgets(2));
+    await w.close(tester);
   });
 
   testWidgets('placement alone unlocks and a plan change updates the tab', (

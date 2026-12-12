@@ -158,7 +158,7 @@ void main() {
       expect(rig.call.sent, [CallTexts.sendHelp]);
       expect(rig.progress.answers, isEmpty);
       expect(c.helped, isEmpty);
-      rig.call.emit(const Heard('Sí'));
+      rig.call.emit(const Heard('Quiero agua.'));
       rig.call.emit(const AgentLine('¿Agua o jugo?'));
       await tester.pump();
       c.help();
@@ -170,7 +170,7 @@ void main() {
         ['jugo', 'ear', false, null],
       ]);
       expect(c.helped, ['jugo']);
-      expect(c.said, ['sí']);
+      expect(c.said, unorderedEquals(['quiero', 'agua', 'sí']));
       c.closeX();
       rig.dispose();
     },

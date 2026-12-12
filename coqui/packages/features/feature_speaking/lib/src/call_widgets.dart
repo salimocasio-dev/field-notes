@@ -5,17 +5,17 @@ import 'package:feature_speaking/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MinutesPill extends StatelessWidget {
-  const MinutesPill(this.minutes, {super.key, this.onPressed});
+  const MinutesPill(this.minutes, {super.key}) : inCall = true;
+  const MinutesPill.dashboard(this.minutes, {super.key}) : inCall = false;
   final int minutes;
-  final VoidCallback? onPressed;
+  final bool inCall;
 
   @override
   Widget build(BuildContext context) {
     final low = minutes <= 5;
-    final inCall = onPressed == null;
     final tint = low ? NocheColors.next : NocheColors.text;
     final label = SpeakWording.minutesLeft(minutes);
-    final pill = Container(
+    return Container(
       key: const Key('minutes-pill'),
       constraints: const BoxConstraints(minHeight: 36),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
@@ -42,12 +42,6 @@ class MinutesPill extends StatelessWidget {
           Text(label, style: NocheType.buttonStrong.copyWith(color: tint)),
         ],
       ),
-    );
-    if (inCall) return pill;
-    return Pressable(
-      onPressed: onPressed,
-      semanticLabel: label,
-      builder: (context, _) => SizedBox(height: 48, child: Center(child: pill)),
     );
   }
 }

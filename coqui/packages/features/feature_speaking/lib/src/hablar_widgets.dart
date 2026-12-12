@@ -88,11 +88,13 @@ class SpeakingDashboard extends StatelessWidget {
   const SpeakingDashboard({
     super.key,
     required this.plan,
+    required this.words,
     required this.language,
     required this.empty,
     required this.onWords,
   });
   final CallPlan plan;
+  final List<String> words;
   final Language language;
   final bool empty;
   final VoidCallback onWords;
@@ -120,7 +122,6 @@ class SpeakingDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final words = plan.review;
     final title = empty ? SpeakWording.review : SpeakWording.nextReview;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
