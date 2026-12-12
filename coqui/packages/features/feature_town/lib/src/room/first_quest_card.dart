@@ -41,7 +41,9 @@ abstract final class FirstQuestCard {
     };
     final note = tip == null;
     final scaler = MediaQuery.textScalerOf(context);
-    final width = math.min(viewport.width, math.max(ideal, scaler.scale(130)));
+    // Leave both map and ring exposed when the note shares their row.
+    final maxWidth = note ? target.left - viewport.left - 68 : viewport.width;
+    final width = math.min(maxWidth, math.max(ideal, scaler.scale(130)));
     if (width < 130) return null;
     // The bundled font lacks the arrow. Keep this note fully offline.
     final arrowSize = scaler.scale(14);
@@ -131,9 +133,13 @@ abstract final class FirstQuestCard {
           viewport.bottom - height,
         ),
       };
-      // In a tight camera crop a person can stand right behind the
-      // learner's bubble. Keep their face and tap area uncovered.
-      if (edge == _Edge.bottom && tip == FirstQuestTip.ownNeed) {
+      // A narrow phone may need the row below the room title.
+      if (edge == _Edge.top && dx < viewport.center.dx + scaler.scale(54)) {
+        dy += NocheSize.touch + 4;
+      }
+      // If neither side fits, point down from above the bubble and actors.
+      if (edge == _Edge.bottom &&
+          (tip == FirstQuestTip.ownNeed || tip == FirstQuestTip.greeting)) {
         for (final rect in avoid) {
           if (Rect.fromLTWH(dx, dy, width, height).overlaps(rect.inflate(3))) {
             dy = rect.top - 10 - height;

@@ -135,6 +135,17 @@ void firstQuestTipCases(PumpHouseRoom pump) {
     },
   );
 
+  testWidgets('narrow screen can place the greeting above the heart', (
+    tester,
+  ) async {
+    await pump(tester, FamilyHouseState(), frames: 0);
+    tester.view.physicalSize = const Size(320, 650);
+    await _tick(tester, 650);
+    _tip('Tap her.');
+    await _close(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('floor plan pauses greeting, close only retires this tip', (
     tester,
   ) async {
