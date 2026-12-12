@@ -29,12 +29,10 @@ class CallPlan {
       if (record.ear.etapa > 0) listening++;
     }
     final level = progress.levelResult;
+    // New stores already have a default CEFR of A1. Only a finished check
+    // or the legacy placement log is evidence of actual placement.
     final placed =
-        progress.checkPlacementStage != null ||
-        level?['log'] is List ||
-        (level?['cefr'] is String &&
-            CheckLevel.tryParseStage(level!['cefr'] as String) != null &&
-            progress.skillCheckResults.isEmpty);
+        progress.checkPlacementStage != null || level?['log'] is List;
     return CallPlan._(
       speaking,
       listening,
