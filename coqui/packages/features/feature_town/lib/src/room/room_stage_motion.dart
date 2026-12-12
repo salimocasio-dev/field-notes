@@ -13,8 +13,9 @@ final class RoomStageMotion {
     Map<String, String> state,
     Object? beat,
     int tick,
-    bool reduceMotion,
-  ) {
+    bool reduceMotion, {
+    TownPoint? player,
+  }) {
     final id = state['walking'];
     if (id == null) {
       _walkingBeat = null;
@@ -29,9 +30,20 @@ final class RoomStageMotion {
     }
     final t = reduceMotion ? 1.0 : ((tick - _walkStart) / 10).clamp(0.0, 1.0);
     if (t >= 1) return state['arriving'] == id ? const {} : {id: to};
-    return {
-      id: (x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t),
-    };
+    TownPoint between(TownPoint a, TownPoint b, double fraction) =>
+        (x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction);
+    // The straight exit is clear after a ball tap. On a resumed farewell
+    // the child can instead be standing in the middle of that path.
+    final via = spots?['patio_passing'];
+    if (via != null &&
+        player != null &&
+        (player.x - to.x).abs() < 18 &&
+        player.y > from.y) {
+      return {
+        id: t < .5 ? between(from, via, 2 * t) : between(via, to, 2 * t - 1),
+      };
+    }
+    return {id: between(from, to, t)};
   }
 
   Map<String, String> overrides(

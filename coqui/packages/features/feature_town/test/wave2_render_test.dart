@@ -11,6 +11,7 @@ import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_doorway_layout.dart';
+import 'package:feature_town/src/room/room_stage_motion.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -82,6 +83,59 @@ void main() {
       );
     },
   );
+  test('guest walks clear the child at the door and on patio resume', () {
+    for (final front in [true, false]) {
+      final script = front
+          ? at('front', FamilyHouseStep.q2CloseDoor)
+          : at('patio', FamilyHouseStep.q12Goodbye);
+      final bundle = TownRoomVisualBundle.build(
+        layout: pack.rooms[script.roomId]!,
+        pack: pack,
+        isHomeBuilding: true,
+      );
+      final scene = bundle.scene3d!;
+      final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+      final player = front
+          ? TownNpcPoses.find3dHitTarget(
+              scene,
+              bake,
+              'ta_fh_front_door',
+            )!.standPoint!
+          : scene.roomSafeSpots['spawn']!;
+      final child = bake.floorSpace.toWorld(player.x, player.y);
+      final beat = front
+          ? FamilyHouseBeats.porchArrival
+          : FamilyHouseBeats.patioFarewell;
+      final motion = RoomStageMotion();
+      final props = script.propStateOverridesForBeat(beat);
+      for (var tick = 0; tick < 10; tick++) {
+        final pos = motion
+            .walk(bundle, props, beat, tick, false, player: player)
+            .values
+            .single;
+        final guest = bake.floorSpace.toWorld(pos.x, pos.y);
+        final dx = guest.x - child.x, dy = guest.y - child.y;
+        expect(dx * dx + dy * dy, greaterThan(.6 * .6));
+      }
+      final settled = motion.walk(
+        bundle,
+        props,
+        beat,
+        10,
+        false,
+        player: player,
+      );
+      expect(
+        motion.walk(bundle, props, Object(), 0, true, player: player),
+        settled,
+      );
+      if (front) {
+        expect(settled, isEmpty);
+      } else {
+        expect(settled['hermana'], scene.roomSafeSpots['patio_exit']);
+      }
+    }
+  });
   test('Papi keeps the sofa while pointing to the chair', () {
     final living = at('living', FamilyHouseStep.q11SitKidChair);
     living.debugState

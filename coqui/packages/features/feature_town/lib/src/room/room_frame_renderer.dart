@@ -65,7 +65,6 @@ final class RoomFrameRenderer {
   Uint32List playerPixels = Uint32List(_spritePixelCount);
   List<int> cam = const [0, 0, frameMaxW, frameMaxH];
 
-  /// Where the people of the room can be tapped, in picture px.
   TownPicRect? needBadge;
   Map<String, TownPicRect> npcHitRects = const {};
 
@@ -276,6 +275,7 @@ final class RoomFrameRenderer {
         host.audio.current,
         _animTick,
         host.services.reduceMotion,
+        player: actors.playerPos,
       ),
       needBounds: (r) => needBadge = r,
       playerRectOut: (r) => playerHitRect = r,

@@ -814,7 +814,11 @@ abstract final class FamilyHouseStage {
           highlight != FamilyHouseBeats.companionMamaId &&
           !abuelaPoints;
       final mamaPoints = mamaGuiding || mamaCanPointAtHighlight;
-      final mamaSpot = mamaGuiding
+      final mamaSpot =
+          s.step == FamilyHouseStep.q2OpenDoor ||
+              s.step == FamilyHouseStep.q2CloseDoor
+          ? 'mama_crossing_spot'
+          : mamaGuiding
           ? 'mama_door_spot'
           : (s.mamaSeatRoomId == roomId && s.mamaSeatId != null
                 ? 'chair_mama_spot'
