@@ -81,25 +81,13 @@ abstract final class RoomHeldItemBridge {
       sprite: bundle.itemSprites[held.itemId],
       glowing: script?.highlightTargetId == RoomHighlight.heldItem,
       reduceMotion: bridge.host.services.reduceMotion,
-      onTapBadge: () {
-        if (bridge.session.hasActiveScript || script != null) {
-          bridge.actInRoom((h) => h.tapSelf(), sparkle: true);
-          return;
-        }
-        if (held.itemId == 'item_banana') {
-          eatHeldBananaWithoutScript(
-            bridge: bridge,
-            pack: pack,
-            roomId: bundle.layout.id,
-          );
-        } else if (held.canDrink) {
-          drinkHeldWithoutScript(
-            bridge: bridge,
-            pack: pack,
-            roomId: bundle.layout.id,
-          );
-        }
-      },
+      onTapBadge: held.canConsume
+          ? null
+          : () {
+              if (bridge.session.hasActiveScript || script != null) {
+                bridge.actInRoom((h) => h.tapSelf(), sparkle: true);
+              }
+            },
       onDrink: () {
         if (bridge.session.hasActiveScript || script != null) {
           bridge.actInRoom(

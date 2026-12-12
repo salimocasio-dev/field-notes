@@ -114,6 +114,8 @@ class FamilyHouseScript extends RoomScript {
         }
       : const {};
 
+  Set<String> get unlockedRoomIds => FamilyHouseStage.unlockedRooms(_s, roomId);
+
   @override
   Set<String> get hiddenDoorwayIds =>
       FamilyHouseStage.hiddenDoorways(_s, roomId);
@@ -183,10 +185,64 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   Map<String, String> propStateOverridesForBeat(String? playingLineKey) {
-    if (roomId != FamilyHouseBeats.frontRoomId || playingLineKey == null) {
-      return const {};
-    }
+    if (playingLineKey == null) return const {};
     final base = _stripGenderSuffix(playingLineKey);
+    if (roomId == FamilyHouseBeats.patioRoomId &&
+        base == FamilyHouseBeats.patioFarewell) {
+      return const {
+        'walking': 'hermana',
+        'from': 'hermana',
+        'to': 'patio_exit',
+      };
+    }
+    if (roomId == FamilyHouseBeats.livingRoomId) {
+      return switch (base) {
+        'q10_2_u2' => const {'receiving': 'papa', 'received': 'item_banana'},
+        'q10_4_u2' => const {'receiving': 'papa', 'received': 'item_juice'},
+        _ => const {},
+      };
+    }
+    if (roomId != FamilyHouseBeats.frontRoomId) return const {};
+    if (base == FamilyHouseBeats.porchArrival &&
+        _s.step == FamilyHouseStep.q2CloseDoor) {
+      return const {
+        'walking': 'abuela',
+        'from': 'abuela_threshold',
+        'to': 'guest_abuela_spot',
+      };
+    }
+    if (base == FamilyHouseBeats.porchFarewell) {
+      return const {
+        'walking': 'abuela',
+        'from': 'guest_abuela_spot',
+        'to': 'abuela_threshold',
+        'porch_door': 'open',
+      };
+    }
+    final handoff = switch (base) {
+      'q03_2_u2' || 'q03_4_u1' => const {
+        'receiving': 'abuela',
+        'received': 'item_water',
+        'porch_table_water': 'hidden',
+      },
+      'q04_2_u1' || 'q04_2_u2' || 'q14_6_u2' => const {
+        'receiving': 'abuela',
+        'received': 'item_juice',
+        'porch_table_juice': 'hidden',
+      },
+      'q04_4_u1' || 'q04_4_u2' => const {
+        'receiving': 'mama',
+        'received': 'item_juice',
+        'porch_table_juice': 'hidden',
+      },
+      'q04_6_u1' => const {
+        'receiving': 'mama',
+        'received': 'item_water',
+        'porch_table_water': 'hidden',
+      },
+      _ => null,
+    };
+    if (handoff != null) return handoff;
     if (base == FamilyHouseBeats.abuelaWindowRevealBeatKey ||
         base == FamilyHouseBeats.abuelaWindowGoodbyeBeatKey) {
       return const {'porch_shutters': 'open'};
@@ -207,7 +263,13 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   void onEnter(RoomCtx c) {
+    final unfinished = _restored
+        ? _s.queuedExposures
+              .where(FamilyHouseBeats.taughtByBeat.containsKey)
+              .toSet()
+        : const <String>{};
     _s.clearPlayback();
+    _s.queuedExposures.addAll(unfinished);
     // 1) Bedtime crash recovery (3-point guard).
     if (_s.pendingSleepFromDay != null) {
       if (c.world.townDay > _s.pendingSleepFromDay!) {
@@ -304,7 +366,13 @@ class FamilyHouseScript extends RoomScript {
       line.lineKey,
       line.speakerId,
       asksForAction: true,
-      recordOnComplete: false,
+      // A resumed, unfinished teaching prompt still owns its original credit.
+      recordOnComplete:
+          _restored &&
+          _s.queuedExposures.contains(_stripGenderSuffix(line.lineKey)) &&
+          FamilyHouseBeats.taughtByBeat.containsKey(
+            _stripGenderSuffix(line.lineKey),
+          ),
     );
     return true;
   }

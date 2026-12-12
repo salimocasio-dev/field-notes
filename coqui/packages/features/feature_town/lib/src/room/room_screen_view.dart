@@ -64,6 +64,19 @@ class RoomScreenView extends StatelessWidget {
     final companion = parts.companion;
     final titles = parts.titles;
     final host = parts.host;
+    final id = host.audio.currentClipId;
+    final clip = id == null ? null : host.services.course.clip(id);
+    final durationMs = clip == null ? null : clip.endMs - clip.startMs;
+    final line = session.dialogueText ?? '';
+    final dash = line.indexOf('—');
+    final modelDuration = durationMs != null && durationMs > 0
+        ? Duration(milliseconds: durationMs) // non-motion
+        : dash < 0 ||
+              session.activeScript?.speechPrompt?.highlightSyllables != true
+        ? null
+        : line.substring(0, dash).trim().contains(' ')
+        ? TownMotion.houseModelWithLead
+        : TownMotion.houseModelRetry;
 
     final isHome = host.isHomeBuilding(snapshot, pack);
     final dir = pack.language.uiTextDirection;
@@ -393,6 +406,8 @@ class RoomScreenView extends StatelessWidget {
                       compactViewport: maxH <= 700.0,
                     ),
                     lines: RoomSubtitleLines(
+                      playGeneration: host.audio.generation,
+                      clipDuration: modelDuration,
                       prompt: prompt,
                       speakerName: speakerName,
                       freeTapLabel: session.freeTapLabel,

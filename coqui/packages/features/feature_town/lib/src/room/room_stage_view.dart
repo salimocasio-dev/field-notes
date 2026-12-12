@@ -139,6 +139,7 @@ class RoomStageLive {
     required this.guidedDoorwayId,
     this.excludedTouchAreaIds = _emptySet,
     this.playerRect = _noRect,
+    this.needBadge = _noRect,
     this.hideTownMapDoorways = _no,
     this.doorMode = _quietDoorMode,
     this.playerWorldPos = _noWorldPos,
@@ -147,6 +148,7 @@ class RoomStageLive {
     this.scriptTargets = _noTargets,
   });
 
+  final TownPicRect? Function() needBadge;
   static TownPicRect? _noRect() => null;
   static TownPoint? _noWorldPos() => null;
   static bool _no() => false;
@@ -366,6 +368,13 @@ class RoomStageView extends StatelessWidget {
     final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
     final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
 
+    Rect onStage(TownPicRect r) => Rect.fromLTWH(
+      (r.x - cam[0]) * displayW / camW,
+      (r.y - cam[1]) * displayH / camH,
+      r.w * displayW / camW,
+      r.h * displayH / camH,
+    );
+    final badge = live.needBadge();
     return RoomDoorwaySigns(
       scripted: live.scriptTargets() != null,
       viewport: RoomDoorwayViewport(
@@ -391,14 +400,10 @@ class RoomStageView extends StatelessWidget {
       doorMode: live.doorMode(),
       playerWorldPos: live.playerWorldPos(),
       reduceMotion: picture.reduceMotion,
+      needBadge: badge == null ? null : onStage(badge),
       characterRects: [
         for (final r in [...live.npcHitRects().values, ?live.playerRect()])
-          Rect.fromLTWH(
-            (r.x - cam[0]) * displayW / camW,
-            (r.y - cam[1]) * displayH / camH,
-            r.w * displayW / camW,
-            r.h * displayH / camH,
-          ),
+          onStage(r),
       ],
       onTapDoorway: (doorway) => taps.onRoomTap(RoomTapDoor(doorway)),
       under: [

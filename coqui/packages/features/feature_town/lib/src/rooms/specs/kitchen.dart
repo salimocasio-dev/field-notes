@@ -141,7 +141,7 @@ final Town3dRoomSpec familyHouseKitchen3dSpec = Town3dRoomSpec(
       wx: 2.24,
       wy: 0.68,
       seatZ: 0.52,
-      facingYaw: math.pi,
+      facingYaw: 3 * math.pi / 4,
       standWx: 2.24,
       standWy: 1.30,
       floorSpace: familyHouseKitchenFloorSpace,

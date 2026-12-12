@@ -405,12 +405,15 @@ void _drawDoorwayFramesAndMats(PpEngine e, PpBuild b, TownTimeBlock block) {
       [0.0, 1.16, 0.0],
       [0.0, 0.0, 2.12],
       (u, v, _, _) {
-        if (v < 0.18) {
-          return ((u * 4).floor() & 1) == 0
-              ? e.rgb(198, 118, 84)
-              : e.rgb(228, 214, 184);
+        final light = .66 + .28 * math.sin(math.pi * u) * (1 - .35 * v);
+        if (v < .19) return e.rgb(180 * light, 122 * light, 85 * light);
+        if (v < .48 && u > .22) {
+          return e.rgb(150 * light, 97 * light, 66 * light);
         }
-        return v < 0.56 ? e.rgb(138, 182, 206) : e.rgb(218, 206, 178);
+        if (v < .52 && u > .19) {
+          return e.rgb(242 * light, 215 * light, 180 * light);
+        }
+        return e.rgb(223 * light, 187 * light, 141 * light);
       },
     );
     b.fastBlock(

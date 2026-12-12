@@ -37,6 +37,8 @@ class RoomCaptionCard extends StatelessWidget {
     this.maxWidth,
     this.locked = false,
     this.highlightSyllables = false,
+    this.playGeneration = 0,
+    this.clipDuration,
     this.reduceMotion = false,
   });
 
@@ -73,6 +75,8 @@ class RoomCaptionCard extends StatelessWidget {
 
   /// Progressively highlights em-dash syllable chunks on modeling beats.
   final bool highlightSyllables;
+  final int playGeneration;
+  final Duration? clipDuration;
 
   /// Disables progressive timers when reduced motion is preferred.
   final bool reduceMotion;
@@ -101,6 +105,8 @@ class RoomCaptionCard extends StatelessWidget {
                     ? _lockedText()
                     : (highlightSyllables && text.contains('—')
                           ? _SyllableWordList(
+                              key: ValueKey(playGeneration),
+                              clipDuration: clipDuration,
                               tokens: lookup.tokenize(text),
                               reduceMotion: reduceMotion,
                               builder: _words,
@@ -261,7 +267,7 @@ class RoomCaptionCard extends StatelessWidget {
                       token.displayText,
                       fullSubtitle: text,
                       wordIndex: i,
-                      anchor: _boxOf(wordContext),
+                      anchor: _plateAnchor(wordContext),
                     ),
                   );
                 },
@@ -278,6 +284,23 @@ class RoomCaptionCard extends StatelessWidget {
     final area = context.findRenderObject();
     if (global == null || area is! RenderBox || !area.attached) return null;
     return area.globalToLocal(global.topLeft) & global.size;
+  }
+
+  static Rect? _plateAnchor(BuildContext context) {
+    final word = _boxOf(context);
+    final card = context.findAncestorRenderObjectOfType<RenderBox>();
+    if (word == null || card == null) return word;
+    Rect? plate;
+    context.visitAncestorElements((e) {
+      if (e.widget is RoomCaptionCard) {
+        plate = _boxOf(e);
+        return false;
+      }
+      return true;
+    });
+    return plate == null
+        ? word
+        : Rect.fromLTRB(word.left, plate!.top, word.right, plate!.bottom);
   }
 
   static Rect? _boxOf(BuildContext context) {
@@ -306,7 +329,10 @@ class RoomCaptionChip extends StatelessWidget {
 }
 
 class _SyllableWordList extends StatefulWidget {
+  final Duration? clipDuration;
   const _SyllableWordList({
+    super.key,
+    this.clipDuration,
     required this.tokens,
     required this.reduceMotion,
     required this.builder,
@@ -341,6 +367,8 @@ class _SyllableWordListState extends State<_SyllableWordList> {
     super.didUpdateWidget(oldWidget);
     final changed =
         oldWidget.reduceMotion != widget.reduceMotion ||
+        (widget.clipDuration != null &&
+            oldWidget.clipDuration != widget.clipDuration) ||
         oldWidget.tokens.length != widget.tokens.length ||
         Iterable.generate(widget.tokens.length, (i) => i).any(
           (i) =>
@@ -377,7 +405,13 @@ class _SyllableWordListState extends State<_SyllableWordList> {
       return;
     }
     _step = 0;
-    _timer = Timer.periodic(TownMotion.syllableHighlightStep, (timer) {
+    final clip = widget.clipDuration;
+    final lead = clip == null ? 0 : _syllableSteps.first.tokenIdx;
+    final part = clip == null
+        ? TownMotion.syllableHighlightStep
+        : clip ~/ (lead + steps.length);
+    _step = -lead;
+    _timer = Timer.periodic(part, (timer) {
       if (!mounted) {
         timer.cancel();
         return;
@@ -393,7 +427,7 @@ class _SyllableWordListState extends State<_SyllableWordList> {
 
   @override
   Widget build(BuildContext context) {
-    if (_syllableSteps.isEmpty) {
+    if (_syllableSteps.isEmpty || _step < 0) {
       return widget.builder(widget.tokens, const <int, int>{});
     }
     if (_step >= _syllableSteps.length) {

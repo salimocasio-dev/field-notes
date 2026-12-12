@@ -159,7 +159,7 @@ class RoomCameraController {
           viewH: effH,
         );
 
-    if (_zoom <= 1) {
+    if (_zoom <= 1 && (focusTargetPic == null || effW >= bundle.pictureW)) {
       final centerX = bundle.pictureW * 0.5;
       final centerY = bundle.pictureH * 0.5;
       _focusX = centerX;
@@ -187,6 +187,7 @@ class RoomCameraController {
       targetX = aimX * 0.55 + (bundle.pictureW * 0.5) * 0.45;
       targetY = aimY * 0.65 + (bundle.pictureH * 0.5) * 0.35;
     }
+    if (_zoom <= 1) return camAt(targetX, targetY, overview: false);
     _easeFocus(targetX, targetY, snap: reduceMotion);
     final focusX = _focusX!;
     final focusY = _focusY!;

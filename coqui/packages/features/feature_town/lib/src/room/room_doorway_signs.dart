@@ -35,6 +35,7 @@ class RoomDoorwaySigns extends StatelessWidget {
     this.scripted = false,
     this.hideTownMapDoorways = false,
     this.characterRects = const [],
+    this.needBadge,
     this.doorMode = HouseDoorMode.quiet,
     this.playerWorldPos,
     this.reduceMotion = false,
@@ -69,6 +70,7 @@ class RoomDoorwaySigns extends StatelessWidget {
   /// Where the people stand, in the stage's own pixels. Non-house rooms move
   /// pills clear of these; house rooms fix 44px plates to door frames.
   final List<Rect> characterRects;
+  final Rect? needBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -149,6 +151,7 @@ class RoomDoorwaySigns extends StatelessWidget {
         hudTopClear: hudTopClear,
         maxSignTop: maxSignTop,
         characterRects: characterRects,
+        needBadge: needBadge,
       );
     } else {
       final westSigns = <({TownRoomDoorway doorway, double top, double sx0})>[];
@@ -201,7 +204,7 @@ class RoomDoorwaySigns extends StatelessWidget {
         visRight: visRight,
         displayW: displayW,
         minTop: hudTopClear,
-        rects: characterRects,
+        rects: [?needBadge, ...characterRects],
         widthOf: (d) =>
             RoomDoorwayLayout.pillWidth(TownDoorwaySign.resolveLabel(d, pack)),
       );

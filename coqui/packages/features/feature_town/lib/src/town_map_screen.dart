@@ -832,6 +832,21 @@ class TownMapScreenState extends State<TownMapScreen>
   }
 
   Widget _buildTopBar(TownSnapshot snapshot) {
+    final pack = widget.services.townPack;
+    final back =
+        pack?.signs['sign_back'] ??
+        pack?.items['adv_back']?.lemma ??
+        TownWording.backToRoomButton;
+    final block = snapshot.timeBlock;
+    final time =
+        pack?.signs['sign_${block.name}'] ??
+        pack?.items['item_${block.name}']?.lemma ??
+        (switch (block) {
+          TownTimeBlock.midday => pack?.items['item_noon']?.lemma,
+          TownTimeBlock.evening => pack?.items['item_night']?.lemma,
+          _ => null,
+        }) ??
+        TownWording.timeBlockLabel(block);
     final chipBg = NocheColors.panel.withValues(alpha: 0.88);
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -839,7 +854,7 @@ class TownMapScreenState extends State<TownMapScreen>
         if (widget.onBackToRoom != null) ...[
           Semantics(
             button: true,
-            label: TownWording.backToRoomButton,
+            label: back,
             excludeSemantics: true,
             onTap: _isTravelling ? null : widget.onBackToRoom,
             child: GestureDetector(
@@ -867,7 +882,7 @@ class TownMapScreenState extends State<TownMapScreen>
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      TownWording.backToRoomButton,
+                      back,
                       maxLines: 1,
                       softWrap: false,
                       style: NocheType.labelStrong.copyWith(
@@ -899,7 +914,7 @@ class TownMapScreenState extends State<TownMapScreen>
               NocheIcon(NocheIcons.clock, size: 14, color: NocheColors.text),
               const SizedBox(width: 6),
               Text(
-                TownWording.timeBlockLabel(snapshot.timeBlock),
+                time,
                 maxLines: 1,
                 softWrap: false,
                 style: NocheType.labelStrong.copyWith(color: NocheColors.text),

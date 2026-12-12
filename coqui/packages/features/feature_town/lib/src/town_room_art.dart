@@ -762,12 +762,20 @@ abstract final class TownRoomArt {
     for (var dy = 0; dy < legH; dy++) {
       final dstY = dstTop + upperH + dy;
       if (dstY >= h) break;
-      final srcY = math.min(yBot, hipY + (dy * rawLegH) ~/ legH);
+      final bend = dy / math.max(1, legH - 1);
+      final knee = bend < .42 ? bend / .42 : 1 - (bend - .42) * .7;
+      final srcY =
+          hipY +
+          ((rawLegH - 1) *
+                  (bend < .42 ? bend * 1.25 : .525 + (bend - .42) * .475 / .58))
+              .round();
       final srcRow = srcY * w;
       final dstRow = dstY * w;
       for (var x = 0; x < w; x++) {
         final px = src[srcRow + x];
-        if ((px >>> 24) != 0) out[dstRow + x] = px;
+        final spread = (knee * figH * .036).round();
+        final nx = x + (x < (b.minX + b.maxX) / 2 ? -spread : spread);
+        if ((px >>> 24) != 0 && nx >= 0 && nx < w) out[dstRow + nx] = px;
       }
     }
 
@@ -780,6 +788,7 @@ abstract final class TownRoomArt {
     int w = 48,
     int h = 64,
     bool headLeft = true,
+    bool tuckedIn = false,
   }) {
     assert(
       src.length == w * h,
@@ -795,6 +804,7 @@ abstract final class TownRoomArt {
     final startX = ((w - targetLen) / 2).floor();
     final startY = math.max(0, h - targetThick - 2);
     for (var lx = 0; lx < targetLen; lx++) {
+      if (tuckedIn && lx >= targetLen * .51) break;
       final sy = b.minY + (lx * figH) ~/ targetLen;
       final dstX = headLeft ? startX + lx : startX + targetLen - 1 - lx;
       for (var ly = 0; ly < targetThick; ly++) {

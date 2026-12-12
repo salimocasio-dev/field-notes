@@ -314,6 +314,7 @@ abstract final class TownRoomFx {
     double h, {
     required double breath,
     int thickness = 4,
+    double? frontDepth,
   }) {
     final b = breath.clamp(0.0, 1.0);
     final x0 = x.round();
@@ -325,6 +326,7 @@ abstract final class TownRoomFx {
     void blend(int ix, int iy, double alpha, int r, int g, int bl) {
       if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) return;
       final i = iy * e.W + ix;
+      if (frontDepth != null && e.zb[i] > frontDepth + .02) return;
       final c = e.pix[i];
       final inv = 1.0 - alpha;
       e.pix[i] = e.rgb(
@@ -728,6 +730,7 @@ abstract final class TownRoomFx {
     double h, {
     int thickness = 2,
     double alpha = 0.56,
+    double? frontDepth,
   }) {
     final x0 = x.round();
     final y0 = y.round();
@@ -738,6 +741,7 @@ abstract final class TownRoomFx {
     void blend(int ix, int iy, double a) {
       if (ix < 0 || iy < 0 || ix >= e.W || iy >= e.H) return;
       final i = iy * e.W + ix;
+      if (frontDepth != null && e.zb[i] > frontDepth + .02) return;
       final c = e.pix[i];
       final inv = 1.0 - a;
       e.pix[i] = e.rgb(
@@ -758,6 +762,76 @@ abstract final class TownRoomFx {
       for (var iy = y0 + d + 1; iy <= y1 - d - 1; iy++) {
         blend(x0 + d, iy, a);
         blend(x1 - d, iy, a);
+      }
+    }
+  }
+
+  static void copyBilinearToDisplay(
+    PpEngine e,
+    Uint32List display,
+    List<num> cam, {
+    required int frameW,
+    required int frameH,
+  }) {
+    final cx = cam[0].toDouble(), cy = cam[1].toDouble();
+    final sxScale = cam[2].toDouble() / frameW,
+        syScale = cam[3].toDouble() / frameH;
+    final sw = e.W, sh = e.H, pix = e.pix;
+    for (var dy = 0; dy < frameH; dy++) {
+      final sy = (cy + (dy + 0.5) * syScale - 0.5).clamp(0.0, sh - 1.0);
+      final y0 = sy.floor(), y1 = math.min(sh - 1, y0 + 1);
+      final fy = sy - y0, iy = 1.0 - fy, r0 = y0 * sw, r1 = y1 * sw;
+      for (var dx = 0; dx < frameW; dx++) {
+        final sx = (cx + (dx + 0.5) * sxScale - 0.5).clamp(0.0, sw - 1.0);
+        final x0 = sx.floor(), x1 = math.min(sw - 1, x0 + 1);
+        final fx = sx - x0, ix = 1.0 - fx;
+        final c00 = pix[r0 + x0], c10 = pix[r0 + x1];
+        final c01 = pix[r1 + x0], c11 = pix[r1 + x1];
+        int mix(int s) =>
+            ((c00 >>> s & 0xFF) * ix * iy +
+                    (c10 >>> s & 0xFF) * fx * iy +
+                    (c01 >>> s & 0xFF) * ix * fy +
+                    (c11 >>> s & 0xFF) * fx * fy)
+                .round()
+                .clamp(0, 255);
+        display[dy * frameW + dx] =
+            0xFF000000 | (mix(16) << 16) | (mix(8) << 8) | mix(0);
+      }
+    }
+  }
+
+  /// Fade only the empty outer strip, after grading, into Noche ground.
+  static void blendPillarboxEdges(PpEngine e) {
+    final width = math.max(1, e.W ~/ 10);
+    for (var y = 0; y < e.H; y++) {
+      for (var x = 0; x < width; x++) {
+        final t = x / width;
+        for (final i in [y * e.W + x, (y + 1) * e.W - 1 - x]) {
+          if (e.zb[i] > -99) continue;
+          final c = e.pix[i];
+          e.pix[i] = e.rgb(
+            12 + ((c & 255) - 12) * t,
+            25 + (((c >> 8) & 255) - 25) * t,
+            38 + (((c >> 16) & 255) - 38) * t,
+          );
+        }
+      }
+    }
+  }
+
+  /// Trace the upper facade in world space so the outline clears both openings.
+  static void gable(PpEngine e, int color) {
+    for (final z in [2.31, 2.60]) {
+      for (int i = 0; i <= 600; i++) {
+        final p = e.project(-2.4 + i * .008, -2.49, z);
+        for (var dy = -1; dy <= 1; dy++) {
+          final x = p.sx.round(), y = p.sy.round() + dy;
+          if (x < 0 || y < 0 || x >= e.W || y >= e.H) continue;
+          final index = y * e.W + x;
+          if (e.zb[index] > p.d - .4 && e.zb[index] < p.d + .12) {
+            e.pix[index] = color;
+          }
+        }
       }
     }
   }

@@ -163,6 +163,8 @@ class TownSubtitleBar extends StatelessWidget {
     this.companionWarmText,
     this.lockedInteractionHint,
     this.captionTargetWordIds = const <String>{},
+    this.playGeneration = 0,
+    this.clipDuration,
     this.selectedWordIndex,
     this.captionVisible = true,
     this.captionMounted = true,
@@ -208,6 +210,8 @@ class TownSubtitleBar extends StatelessWidget {
 
   /// The pack words the line on screen is about.
   final Set<String> captionTargetWordIds;
+  final int playGeneration;
+  final Duration? clipDuration;
 
   /// The caption word whose meaning is open.
   final int? selectedWordIndex;
@@ -459,6 +463,8 @@ class TownSubtitleBar extends StatelessWidget {
         locale: locale,
         lookup: TownWordLookup.forPack(pack),
         targetWordIds: captionTargetWordIds,
+        playGeneration: playGeneration,
+        clipDuration: clipDuration,
         onTapWord: onTapWord,
         onReplay: onReplay ?? () {},
         speakerName: named ? speakerName : null,

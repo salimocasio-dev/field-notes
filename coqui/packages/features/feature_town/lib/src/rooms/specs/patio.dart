@@ -25,6 +25,7 @@ TownPoint _toLayout(double wx, double wy) {
 final Map<String, TownPoint> familyHousePatioSafeSpots = Map.unmodifiable({
   'spawn': (x: 108.0, y: 314.0),
   'mama_spot': _toLayout(0.20, -1.45),
+  'patio_exit': _toLayout(0, 2.25),
   'hermana': _toLayout(-0.05, -0.35),
   'spouse_f': (x: 108.0, y: 228.0),
   'spouse_m': (x: 108.0, y: 228.0),
@@ -36,54 +37,14 @@ List<Town3dHitTarget> _resolvePatioTargets(
   Map<String, String> propStates,
   List<Town3dHitTarget> staticTargets,
 ) {
-  final swapped = propStates['patio_balls_swapped'] == 'true';
-  final bigBouncing = propStates['patio_ball_big'] == 'bouncing';
-  final smallBouncing = propStates['patio_ball_small'] == 'bouncing';
-  if (!swapped && !bigBouncing && !smallBouncing) return staticTargets;
-
-  final bigPos = swapped ? patioBallPosB : patioBallPosA;
-  final smallPos = swapped ? patioBallPosA : patioBallPosB;
-  final bigZ = bigBouncing ? 0.14 : 0.0;
-  final smallZ = smallBouncing ? 0.12 : 0.0;
-  final standPoint = familyHousePatioFloorSpace.toLayout(-1.45, 0.88);
-  final smallThreshold = 22.0 * (bake.engine.S / 46.0);
-  const bigR = patioBallBigRadius;
-  const smallR = patioBallBigRadius * patioBallSmallScale;
-
+  final balls = patioBallTargets(bake.engine, bake.floorSpace, propStates);
   return [
     for (final t in staticTargets)
-      if (t.touchAreaId == 'ta_fh_patio_ball')
-        Town3dHitTarget(
-          id: t.id,
-          touchAreaId: t.touchAreaId,
-          itemId: t.itemId,
-          box: bake.engine.projectBox(
-            (x: bigPos.x - bigR, y: bigPos.y - bigR, z: bigZ),
-            (x: bigPos.x + bigR, y: bigPos.y + bigR, z: bigZ + bigR * 2),
-          ),
-          worldCenter: (x: bigPos.x, y: bigPos.y, z: bigZ + bigR),
-          standPoint: (x: standPoint.x, y: standPoint.y),
-          smallThreshold: smallThreshold,
-        )
-      else if (t.touchAreaId == 'ta_fh_patio_ball_small')
-        Town3dHitTarget(
-          id: t.id,
-          touchAreaId: t.touchAreaId,
-          itemId: t.itemId,
-          box: bake.engine.projectBox(
-            (x: smallPos.x - smallR, y: smallPos.y - smallR, z: smallZ),
-            (
-              x: smallPos.x + smallR,
-              y: smallPos.y + smallR,
-              z: smallZ + smallR * 2,
-            ),
-          ),
-          worldCenter: (x: smallPos.x, y: smallPos.y, z: smallZ + smallR),
-          standPoint: (x: standPoint.x, y: standPoint.y),
-          smallThreshold: smallThreshold,
-        )
-      else
-        t,
+      switch (t.touchAreaId) {
+        'ta_fh_patio_ball' => balls.first,
+        'ta_fh_patio_ball_small' => balls.last,
+        _ => t,
+      },
   ];
 }
 
@@ -94,29 +55,43 @@ final Town3dRoomSpec familyHousePatio3dSpec = Town3dRoomSpec(
   safeSpots: familyHousePatioSafeSpots,
   obstacles: const [
     Town3dObstacleSpec(
+      id: 'west_wall',
+      minWx: -3.1,
+      maxWx: -2.62,
+      minWy: -2.7,
+      maxWy: 2.7,
+    ),
+    Town3dObstacleSpec(
+      id: 'north_wall',
+      minWx: -2.62,
+      maxWx: 3.1,
+      minWy: -2.7,
+      maxWy: -2.22,
+    ),
+    Town3dObstacleSpec(
       id: 'garden_photo_shelf',
       minWx: -2.22,
-      minWy: -2.52,
+      minWy: -2.22,
       maxWx: -0.32,
       maxWy: -2.10,
     ),
     Town3dObstacleSpec(
       id: 'sun_pedestal',
       minWx: 0.34,
-      minWy: -2.52,
+      minWy: -2.22,
       maxWx: 0.90,
       maxWy: -2.02,
     ),
     Town3dObstacleSpec(
       id: 'prop_houseplant_nw',
-      minWx: -2.84,
-      minWy: -2.34,
+      minWx: -2.62,
+      minWy: -2.22,
       maxWx: -2.26,
       maxWy: -1.72,
     ),
     Town3dObstacleSpec(
       id: 'flower_planter',
-      minWx: -2.68,
+      minWx: -2.62,
       minWy: -1.56,
       maxWx: -1.70,
       maxWy: -0.80,
@@ -124,7 +99,7 @@ final Town3dRoomSpec familyHousePatio3dSpec = Town3dRoomSpec(
     Town3dObstacleSpec(
       id: 'patio_tree',
       minWx: 1.58,
-      minWy: -2.42,
+      minWy: -2.22,
       maxWx: 2.74,
       maxWy: -1.28,
     ),
@@ -151,14 +126,14 @@ final Town3dRoomSpec familyHousePatio3dSpec = Town3dRoomSpec(
     ),
     Town3dObstacleSpec(
       id: 'patio_ball_b',
-      minWx: -2.64,
-      minWy: 0.26,
-      maxWx: -2.32,
-      maxWy: 0.58,
+      minWx: -2.39,
+      minWy: 0.18,
+      maxWx: -1.91,
+      maxWy: 0.66,
     ),
     Town3dObstacleSpec(
       id: 'prop_houseplant_sw',
-      minWx: -2.76,
+      minWx: -2.62,
       minWy: 1.40,
       maxWx: -2.08,
       maxWy: 2.06,

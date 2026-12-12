@@ -145,6 +145,7 @@ abstract final class RoomDoorwayLayout {
     required double minTop,
     required double maxTop,
     required List<Rect> characterRects,
+    Rect? needBadge,
   }) {
     if (anchors.isEmpty) return const [];
     final safeLeft = visLeft + 4.0;
@@ -266,6 +267,9 @@ abstract final class RoomDoorwayLayout {
         return false;
       }
 
+      // Need cues are the answer to the active prompt. Treat their space
+      // as occupied even when a crowded frame forces a label over a torso.
+      bool hitsBadge(Rect r) => needBadge?.inflate(2).overlaps(r) ?? false;
       bool hitsPeople(Rect r) {
         for (final person in characterRects) {
           if (r.overlaps(person.inflate(1.0))) return true;
@@ -276,7 +280,7 @@ abstract final class RoomDoorwayLayout {
       var bestL = item.left;
       var bestT = item.top;
       final startR = rectAt(bestL, bestT);
-      if (hitsPlates(startR) || hitsPeople(startR)) {
+      if (hitsPlates(startR) || hitsBadge(startR) || hitsPeople(startR)) {
         final candidates = <({double l, double t, double cost})>[];
         // Search small frame-local horizontal/vertical adjustments first, then broader shifts.
         const dyOffsets = <double>[
@@ -298,18 +302,18 @@ abstract final class RoomDoorwayLayout {
           for (final dx in dxOffsets) {
             final candL = (item.left + dx).clamp(minL, maxL).toDouble();
             final r = rectAt(candL, candT);
-            if (!hitsPlates(r)) {
+            if (!hitsPlates(r) && !hitsBadge(r)) {
               final personPenalty = hitsPeople(r) ? 100000.0 : 0.0;
               final dist = (candL - item.left).abs() + (candT - item.top).abs();
               candidates.add((l: candL, t: candT, cost: personPenalty + dist));
             }
           }
         }
-        if (candidates.isEmpty) {
+        if (candidates.every((c) => c.cost >= 100000)) {
           for (var candT = minTop; candT <= maxTop; candT += 46.0) {
             for (var candL = minL; candL <= maxL; candL += 32.0) {
               final r = rectAt(candL, candT);
-              if (!hitsPlates(r)) {
+              if (!hitsPlates(r) && !hitsBadge(r)) {
                 final personPenalty = hitsPeople(r) ? 100000.0 : 0.0;
                 final dist =
                     (candL - item.left).abs() + (candT - item.top).abs();
@@ -329,6 +333,7 @@ abstract final class RoomDoorwayLayout {
         }
       }
 
+      if (hitsBadge(rectAt(bestL, bestT))) continue;
       placedRects.add(rectAt(bestL, bestT));
       placed.add((
         doorway: item.doorway,
@@ -508,6 +513,7 @@ abstract final class RoomDoorwayLayout {
     required double hudTopClear,
     required double maxSignTop,
     required List<Rect> characterRects,
+    Rect? needBadge,
   }) {
     final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
     final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
@@ -554,6 +560,7 @@ abstract final class RoomDoorwayLayout {
       minTop: hudTopClear,
       maxTop: maxSignTop,
       characterRects: characterRects,
+      needBadge: needBadge,
     );
   }
 }

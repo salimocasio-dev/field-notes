@@ -22,6 +22,7 @@ import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_item_sprites.dart';
 import 'package:feature_town/src/town_need_icons.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
+import 'package:feature_town/src/town_npc_layout.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_prop_catalog.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -931,6 +932,7 @@ class TownRoomVisualBundle {
     String? guidedTargetItemId,
     String? guidedDoorwayId,
     Map<String, TownDrawnFigure>? npcDrawnOut,
+    Map<String, TownPoint>? npcSpotsOut,
     void Function(TownPicRect rect)? playerRectOut,
     bool? isA1KidMode,
     TownLifeStage? lifeStage,
@@ -952,6 +954,8 @@ class TownRoomVisualBundle {
     Set<String> softOutlineTargetIds = const {},
     Map<String, String> propStates = const {},
     bool forceWindowGuest = false,
+    void Function(TownPicRect)? needBounds,
+    Map<String, TownPoint> walkingGuests = const {},
   }) {
     final effectivePropStates = propStates.isNotEmpty
         ? propStates
@@ -980,6 +984,7 @@ class TownRoomVisualBundle {
             playerPos: (x: playerX, y: playerY),
           )
         : null;
+    final tuckedIn = effectivePropStates['bedroom_bed'] == 'tucked_in';
     final effectivePlayerYaw = playerSeat?.facingYaw ?? playerWorldYaw;
     ShadowCast shadowAt(double fx, double fy, double r) {
       final g = engine.unproject(fx, fy);
@@ -993,7 +998,9 @@ class TownRoomVisualBundle {
     final Uint32List composedPlayer;
     CharacterDirection8? playerDir8;
     if (useAngled3d) {
-      playerDir8 = effectivePlayerYaw != null
+      playerDir8 = playerSeat?.isLying == true
+          ? CharacterDirection8.front
+          : effectivePlayerYaw != null
           ? CharacterDirection8.fromWorldYaw(
               characterFacingYaw: effectivePlayerYaw,
               cameraCornerYaw: corner.yaw,
@@ -1090,6 +1097,22 @@ class TownRoomVisualBundle {
       playerRoomSprite = playerSeat.isLying
           ? TownRoomArt.applyLyingPoseToSpriteCopy(
               playerRoomSprite.px,
+              headLeft:
+                  bake3d!
+                      .projectWorld(
+                        playerSeat.wx,
+                        playerSeat.wy - .6,
+                        playerSeat.seatZ,
+                      )
+                      .x <
+                  bake3d
+                      .projectWorld(
+                        playerSeat.wx,
+                        playerSeat.wy,
+                        playerSeat.seatZ,
+                      )
+                      .x,
+              tuckedIn: tuckedIn,
               w: playerRoomSprite.w,
               h: playerRoomSprite.h,
             )
@@ -1185,6 +1208,11 @@ class TownRoomVisualBundle {
         }
       }
     }
+    if (layout.id == 'family_house_patio' &&
+        roomScript?.routesAllDoors == true &&
+        !roomPlayGuestById.containsKey('hermana')) {
+      npcs.removeWhere((n) => n.id == 'hermana');
+    }
     final effectiveCompanionId =
         (companionNpcId != null && npcs.any((n) => n.id == companionNpcId))
         ? companionNpcId
@@ -1216,16 +1244,13 @@ class TownRoomVisualBundle {
       layout.sizeH - 12.0,
     );
 
-    final placedActors = <({double x, double y})>[
-      (x: clampedPlayer.x, y: clampedPlayer.y),
-    ];
-    final placedHitRects = <TownPicRect>[];
     final actors3d = <Town3dStageActor>[];
     final playerPlace = bake3d != null
         ? Town3dSpecRoomScene.resolveActorPlacement(
             bake: bake3d,
             floorPos: clampedPlayer,
             seat: playerSeat,
+            tuckedIn: tuckedIn,
             fallbackYaw: effectivePlayerYaw ?? math.pi / 2,
             shadowR: 0.45,
           )
@@ -1319,54 +1344,14 @@ class TownRoomVisualBundle {
 
     if (playerRect3d != null) playerRectOut?.call(playerRect3d);
 
-    bool rectsOverlap(TownPicRect a, TownPicRect b) =>
-        a.x < b.x + b.w &&
-        a.x + a.w > b.x &&
-        a.y < b.y + b.h &&
-        a.y + a.h > b.y;
-
-    bool isSpotSeparated(double cx, double cy, double w, double h) {
-      for (final other in placedActors) {
-        final dx = cx - other.x;
-        final dy = cy - other.y;
-        if (dx * dx + dy * dy < 28.0 * 28.0) return false;
-        if (dy.abs() < 18.0 && dx.abs() < 34.0) return false;
-      }
-      final candPos = bake3d?.projectFloor(cx, cy);
-      final candRect = hitRectFor(candPos?.x ?? cx, candPos?.y ?? cy, w, h);
-      for (final r in placedHitRects) {
-        if (rectsOverlap(candRect, r)) return false;
-      }
-      return true;
-    }
-
-    const candidateOffsets = <(double, double)>[
-      (38, 0),
-      (-38, 0),
-      (46, 0),
-      (-46, 0),
-      (38, 22),
-      (-38, 22),
-      (38, -22),
-      (-38, -22),
-      (0, 30),
-      (0, -30),
-      (56, 0),
-      (-56, 0),
-      (44, 32),
-      (-44, 32),
-      (44, -32),
-      (-44, -32),
-      (70, 0),
-      (-70, 0),
-      (0, 44),
-      (0, -44),
-    ];
-
+    final positions = TownNpcLayout(this, bake3d, clampedPlayer);
+    final paintActors = <void Function()>[];
     for (final npc in npcs) {
       final isCompanion = npc.id == effectiveCompanionId;
-      final isWalkingNpc = isCompanion && companionPose == TownNpcPose.walk;
-      final explicitSpot = explicitSpotFor(npc);
+      final walkingGuest = walkingGuests.containsKey(npc.id);
+      final isWalkingNpc =
+          walkingGuest || (isCompanion && companionPose == TownNpcPose.walk);
+      final explicitSpot = walkingGuests[npc.id] ?? explicitSpotFor(npc);
       final npcFloorPos = isCompanion && companionPosition != null
           ? companionPosition
           : explicitSpot;
@@ -1423,6 +1408,40 @@ class TownRoomVisualBundle {
           !isWalkingNpc &&
           npcSeat == null &&
           (npcStageView?.backTurned ?? false);
+      Sprite compose(TownPoint origin, {bool measuring = false}) =>
+          TownNpcPoses.composeRoomNpcSprite(
+            measuring: measuring,
+            walkingGuest: walkingGuest,
+            actorSpots: positions.spots,
+            actorBodies: positions.bodies,
+            inHouse: useAngled3d && layout.id.startsWith('family_house_'),
+            npc: npc,
+            npcStageView: npcStageView,
+            isCompanion: isCompanion,
+            isGuest: roomPlayGuestById.containsKey(npc.id),
+            companionPose: companionPose,
+            companionWarmReaction: companionWarmReaction,
+            companionDirection: companionDirection,
+            companionWorldYaw: companionWorldYaw,
+            npcWorldYaws: npcWorldYaws,
+            isBackTurned: isBackTurned,
+            npcSeat: npcSeat,
+            npcFrameIdx: npcFrameIdx,
+            useAngled3d: useAngled3d,
+            scene3d: scene3d,
+            bake3d: bake3d,
+            corner: corner,
+            clampedPlayer: clampedPlayer,
+            initialSpot: origin,
+            spritePack: spritePack,
+            angledSpritePack: angledSpritePack,
+            guidedTargetItemId: guidedTargetItemId,
+            guidedDoorwayId: guidedDoorwayId,
+            playerRect3d: playerRect3d,
+            npcHitRects: npcHitRects,
+            rect2d: (k) => _rectForItemOrTouchArea(k) ?? _rectForTouchAreaId(k),
+            propStates: effectivePropStates,
+          );
       Sprite npcSprite;
       var hop = 0.0;
       if (animalSpriteId != null) {
@@ -1438,36 +1457,8 @@ class TownRoomVisualBundle {
         }
         hop = (animTick % 12) < 2 ? (bake3d != null ? -3.0 : -1.0) : 0.0;
       } else {
-        npcSprite = TownNpcPoses.composeRoomNpcSprite(
-          npc: npc,
-          npcStageView: npcStageView,
-          isCompanion: isCompanion,
-          isGuest: roomPlayGuestById.containsKey(npc.id),
-          companionPose: companionPose,
-          companionWarmReaction: companionWarmReaction,
-          companionDirection: companionDirection,
-          companionWorldYaw: companionWorldYaw,
-          npcWorldYaws: npcWorldYaws,
-          isBackTurned: isBackTurned,
-          npcSeat: npcSeat,
-          npcFrameIdx: npcFrameIdx,
-          useAngled3d: useAngled3d,
-          scene3d: scene3d,
-          bake3d: bake3d,
-          corner: corner,
-          clampedPlayer: clampedPlayer,
-          initialSpot: initialSpot,
-          spritePack: spritePack,
-          angledSpritePack: angledSpritePack,
-          guidedTargetItemId: guidedTargetItemId,
-          guidedDoorwayId: guidedDoorwayId,
-          playerRect3d: playerRect3d,
-          npcHitRects: npcHitRects,
-          rect2d: (k) => _rectForItemOrTouchArea(k) ?? _rectForTouchAreaId(k),
-          propStates: effectivePropStates,
-        );
+        npcSprite = compose(initialSpot, measuring: useAngled3d);
       }
-
       final double hitW;
       final double hitH;
       if (animalSpriteId != null) {
@@ -1502,33 +1493,17 @@ class TownRoomVisualBundle {
           guestView != null &&
           (guestView.location == 'holding_door' ||
               (guestView.location == 'porch' && guestView.spotId != null));
-      var spot = initialSpot;
-      if (npcSeat == null &&
-          !isCounterClerk &&
-          !isAnchoredScriptGuest &&
-          !isSpotSeparated(spot.x, spot.y, hitW, hitH)) {
-        ({double x, double y})? bestSpot;
-        var bestDistSq = double.infinity;
-        for (final offset in candidateOffsets) {
-          final cand = runtime.clampToWalkable(
-            initialSpot.x + offset.$1,
-            initialSpot.y + offset.$2,
-          );
-          if (!isSpotSeparated(cand.x, cand.y, hitW, hitH)) continue;
-          final dx = cand.x - initialSpot.x;
-          final dy = cand.y - initialSpot.y;
-          final distSq = dx * dx + dy * dy;
-          if (distSq < bestDistSq) {
-            bestDistSq = distSq;
-            bestSpot = cand;
-          }
-        }
-        if (bestSpot != null) {
-          spot = bestSpot;
-        }
-      }
+      final spot = positions.reserve(
+        initialSpot,
+        hitW,
+        hitH,
+        fixed:
+            npcSeat != null ||
+            isCounterClerk ||
+            isAnchoredScriptGuest ||
+            walkingGuest,
+      );
 
-      npcSprite = TownRoomFx.lit(npcSprite, light);
       final npcAnchorY = npcSeat != null
           ? (npcSprite.h *
                     (npcSeat.isLying ? 0.55 : TownRoomArt.seatedHipAnchorRatio))
@@ -1542,11 +1517,6 @@ class TownRoomVisualBundle {
           fallbackYaw: npcWorldYaws[npc.id] ?? (math.pi / 2),
           shadowR: animalSpriteId != null ? 0.14 : 0.42,
         );
-        npcDrawnOut?[npc.id] = (
-          sprite: npcSprite,
-          x: npcPlace.sx,
-          y: npcPlace.sy + hop,
-        );
         final hitRect = hitRectFor(
           npcPlace.sx,
           npcPlace.sy,
@@ -1554,24 +1524,43 @@ class TownRoomVisualBundle {
           hitH,
           anchorY: npcAnchorY?.toDouble(),
         );
-        placedActors.add(spot);
-        placedHitRects.add(hitRect);
+        positions.placedActors.add(spot);
+        positions.placedHitRects.add(hitRect);
         npcHitRects[npc.id] = hitRect;
         primaryNpcRect ??= hitRect;
-        actors3d.add(
-          Town3dStageActor(
-            sprite: npcSprite,
-            lx: spot.x,
-            ly: spot.y,
-            sx: npcPlace.sx,
-            sy: npcPlace.sy + hop,
-            d: npcPlace.d,
-            shadowR: npcPlace.shadowR,
-            seated: npcPlace.seated,
-            anchorY: npcAnchorY,
-          ),
+        positions.spots[npc.id] = npcSeat == null
+            ? spot
+            : bake3d.floorSpace.toLayout(npcSeat.wx, npcSeat.wy);
+        positions.bodies[npc.id] = (
+          x: npcPlace.sx - npcSprite.w / 2,
+          y: npcPlace.sy - (npcAnchorY ?? npcSprite.h),
+          w: npcSprite.w.toDouble(),
+          h: npcSprite.h.toDouble(),
         );
+        paintActors.add(() {
+          if (useAngled3d && animalSpriteId == null) npcSprite = compose(spot);
+          npcSprite = TownRoomFx.lit(npcSprite, light);
+          npcDrawnOut?[npc.id] = (
+            sprite: npcSprite,
+            x: npcPlace.sx,
+            y: npcPlace.sy + hop,
+          );
+          actors3d.add(
+            Town3dStageActor(
+              sprite: npcSprite,
+              lx: spot.x,
+              ly: spot.y,
+              sx: npcPlace.sx,
+              sy: npcPlace.sy + hop,
+              d: npcPlace.d,
+              shadowR: npcPlace.shadowR,
+              seated: npcPlace.seated,
+              anchorY: npcAnchorY,
+            ),
+          );
+        });
       } else {
+        npcSprite = TownRoomFx.lit(npcSprite, light);
         npcDrawnOut?[npc.id] = (sprite: npcSprite, x: spot.x, y: spot.y + hop);
         actors.add(
           TownSpriteActor(
@@ -1593,8 +1582,8 @@ class TownRoomVisualBundle {
           hitH,
           anchorY: npcAnchorY?.toDouble(),
         );
-        placedActors.add(spot);
-        placedHitRects.add(hitRect);
+        positions.placedActors.add(spot);
+        positions.placedHitRects.add(hitRect);
         npcHitRects[npc.id] = hitRect;
         primaryNpcRect ??= hitRect;
       }
@@ -1621,6 +1610,10 @@ class TownRoomVisualBundle {
           )
         : null;
 
+    npcSpotsOut?.addAll(positions.spots);
+    for (final paint in paintActors) {
+      paint();
+    }
     final showMamaMusicNote =
         effectiveCompanionId != null &&
         (roomScript?.npcs[roomScript.companionId]?.showsMusicNote ?? false);
@@ -1670,6 +1663,7 @@ class TownRoomVisualBundle {
         tapBounceTicks: tapBounceTicks,
         tappedTargetHighlightId: tappedTargetHighlightId,
         activeNeedCue: roomScript?.activeNeedCue,
+        needBounds: needBounds,
         showEmptyKidMicBubble: showMicBubble,
         softOutlineTargetIds: softOutlineTargetIds,
       );

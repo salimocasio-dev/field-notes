@@ -22,6 +22,8 @@ final class RoomActorsHost {
     this.isScriptDoorway = _never,
     this.spotById = _nullSpot,
     this.npcStandSpot = _nullSpot,
+    this.npcOrigin = _nullSpot,
+    this.propStates = _emptyStates,
     this.walkBeforeNpcAct = _neverBool,
     this.turnCorner = _noopCorner,
     this.requestRender = _noop,
@@ -40,6 +42,7 @@ final class RoomActorsHost {
     this.openTrayFor = _noTray,
   });
 
+  static Map<String, String> _emptyStates() => const {};
   static bool _never(String id) => false;
   static bool _neverBool() => false;
   static TownPoint? _nullSpot(String id) => null;
@@ -61,6 +64,8 @@ final class RoomActorsHost {
   final TownPoint? Function(String spotId) spotById;
   final TownPoint? Function(String npcId) npcStandSpot;
   final bool Function() walkBeforeNpcAct;
+  final TownPoint? Function(String) npcOrigin;
+  final Map<String, String> Function() propStates;
   final void Function(TownRoomCorner corner) turnCorner;
   final VoidCallback requestRender;
 

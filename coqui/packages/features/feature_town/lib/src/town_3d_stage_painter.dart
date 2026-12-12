@@ -284,6 +284,7 @@ abstract final class Town3dStagePainter {
     int tapBounceTicks = 0,
     String? tappedTargetHighlightId,
     RoomNeedCue? activeNeedCue,
+    void Function(TownPicRect)? needBounds,
     bool showEmptyKidMicBubble = false,
     Set<String> softOutlineTargetIds = const {},
   }) {
@@ -418,6 +419,8 @@ abstract final class Town3dStagePainter {
       TownNeedIcons.paintActiveNeedCue(
         e,
         cue: activeNeedCue,
+        onBounds: needBounds,
+        avoid: [...npcHitRects.values, ?playerRect],
         targetRect: rect3d(activeNeedCue.targetId),
         animTick: animTick,
         scale: 3,
@@ -473,7 +476,10 @@ abstract final class Town3dStagePainter {
         ? guidedTargetItemId
         : guidedDoorwayId;
 
-    if (activeTargetKey != null) {
+    if (activeTargetKey == 'ta_fh_front_house') {
+      TownRoomFx.gable(e, TownRoomArt.amber);
+    } else if (activeTargetKey != null &&
+        propStates['bedroom_bed'] != 'tucked_in') {
       final r = rect3d(activeTargetKey);
       if (r != null) {
         final hitTarget = TownNpcPoses.find3dHitTarget(
@@ -507,6 +513,7 @@ abstract final class Town3dStagePainter {
           r.h,
           breath: breath,
           thickness: 4,
+          frontDepth: hitTarget?.box.maxDepth,
         );
         if (guidedTargetItemId != null &&
             !listeningOptionItemIds.contains(guidedTargetItemId)) {
@@ -607,9 +614,29 @@ abstract final class Town3dStagePainter {
     }
 
     for (final softId in softOutlineTargetIds) {
+      if (softId == 'ta_fh_front_house') {
+        TownRoomFx.gable(e, TownRoomArt.skyHighlight);
+        continue;
+      }
+      if (propStates['bedroom_bed'] == 'tucked_in' &&
+          (softId == 'ta_fh_bedroom_bed' || softId == 'bedroom_bed')) {
+        continue;
+      }
       final sr = rect3d(softId) ?? npcHitRects[softId];
       if (sr != null) {
-        TownRoomFx.softOutline(e, sr.x, sr.y, sr.w, sr.h);
+        TownRoomFx.softOutline(
+          e,
+          sr.x,
+          sr.y,
+          sr.w,
+          sr.h,
+          frontDepth: TownNpcPoses.find3dHitTarget(
+            scene3d,
+            bake,
+            softId,
+            propStates: propStates,
+          )?.box.maxDepth,
+        );
       }
     }
 
@@ -630,41 +657,13 @@ abstract final class Town3dStagePainter {
     if (cam[2] == frame.w && cam[3] == frame.h) {
       copyViewToDisplay(e, display, cam, frameW: frame.w, frameH: frame.h);
     } else {
-      _copyBilinearToDisplay(e, display, cam, frameW: frame.w, frameH: frame.h);
-    }
-  }
-
-  static void _copyBilinearToDisplay(
-    PpEngine e,
-    Uint32List display,
-    List<num> cam, {
-    required int frameW,
-    required int frameH,
-  }) {
-    final cx = cam[0].toDouble(), cy = cam[1].toDouble();
-    final sxScale = cam[2].toDouble() / frameW,
-        syScale = cam[3].toDouble() / frameH;
-    final sw = e.W, sh = e.H, pix = e.pix;
-    for (var dy = 0; dy < frameH; dy++) {
-      final sy = (cy + (dy + 0.5) * syScale - 0.5).clamp(0.0, sh - 1.0);
-      final y0 = sy.floor(), y1 = math.min(sh - 1, y0 + 1);
-      final fy = sy - y0, iy = 1.0 - fy, r0 = y0 * sw, r1 = y1 * sw;
-      for (var dx = 0; dx < frameW; dx++) {
-        final sx = (cx + (dx + 0.5) * sxScale - 0.5).clamp(0.0, sw - 1.0);
-        final x0 = sx.floor(), x1 = math.min(sw - 1, x0 + 1);
-        final fx = sx - x0, ix = 1.0 - fx;
-        final c00 = pix[r0 + x0], c10 = pix[r0 + x1];
-        final c01 = pix[r1 + x0], c11 = pix[r1 + x1];
-        int mix(int s) =>
-            ((c00 >>> s & 0xFF) * ix * iy +
-                    (c10 >>> s & 0xFF) * fx * iy +
-                    (c01 >>> s & 0xFF) * ix * fy +
-                    (c11 >>> s & 0xFF) * fx * fy)
-                .round()
-                .clamp(0, 255);
-        display[dy * frameW + dx] =
-            0xFF000000 | (mix(16) << 16) | (mix(8) << 8) | mix(0);
-      }
+      TownRoomFx.copyBilinearToDisplay(
+        e,
+        display,
+        cam,
+        frameW: frame.w,
+        frameH: frame.h,
+      );
     }
   }
 

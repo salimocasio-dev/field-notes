@@ -65,6 +65,7 @@ final class RoomFrameRenderer {
   List<int> cam = const [0, 0, frameMaxW, frameMaxH];
 
   /// Where the people of the room can be tapped, in picture px.
+  TownPicRect? needBadge;
   Map<String, TownPicRect> npcHitRects = const {};
 
   /// Where the kid is drawn in a 3D room, in picture px.
@@ -72,6 +73,7 @@ final class RoomFrameRenderer {
 
   /// The people as drawn last frame.
   final Map<String, TownDrawnFigure> npcDrawn = {};
+  final Map<String, TownPoint> npcSpots = {};
 
   /// Visual overlay flags applied in the last picture.
   Set<String> activeVisualFlags = const {};
@@ -83,6 +85,31 @@ final class RoomFrameRenderer {
   Offset? pendingNpcOverlayTap;
 
   int _animTick = 0;
+  Object? _walkingBeat;
+  int _walkStart = 0;
+
+  Map<String, TownPoint> _guestWalk(
+    TownRoomVisualBundle bundle,
+    Map<String, String> state,
+  ) {
+    final id = state['walking'];
+    if (id == null) return const {};
+    final spots = bundle.scene3d?.roomSafeSpots;
+    final from = spots?[state['from']], to = spots?[state['to']];
+    if (from == null || to == null) return const {};
+    if (!identical(host.audio.current, _walkingBeat)) {
+      _walkingBeat = host.audio.current;
+      _walkStart = _animTick;
+    }
+    final t = host.services.reduceMotion
+        ? 1.0
+        : ((_animTick - _walkStart) / 10).clamp(0.0, 1.0);
+    if (t >= 1 && state['to'] == 'guest_abuela_spot') return const {};
+    return {
+      id: (x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t),
+    };
+  }
+
   int _lastTickBucket = -1;
   bool _frameCallbackScheduled = false;
   double _lastAvailW = 390.0;
@@ -199,10 +226,21 @@ final class RoomFrameRenderer {
           )
         : null;
     TownPoint? focusTargetPic;
-    if (bundle.is3dRoom && camera.zoom > 1) {
+    if (bundle.is3dRoom) {
+      final speaker =
+          host.audio.current?.speakerId ??
+          (companion.guidedTargetItemId == null &&
+                  companion.guidedDoorwayId == null
+              ? session.lastDialogueSpeakerId
+              : null);
+      final actor =
+          npcHitRects[speaker] ?? npcHitRects[companion.guidedTargetItemId];
+      if (actor != null && roomScript != null) {
+        focusTargetPic = (x: actor.x + actor.w / 2, y: actor.y + actor.h * .42);
+      }
       final rawTarget =
           companion.guidedTargetItemId ?? companion.guidedDoorwayId;
-      if (rawTarget != null) {
+      if (rawTarget != null && focusTargetPic == null) {
         final key =
             bundle.scene3d!.highlightTargetAliases[rawTarget] ?? rawTarget;
         final rect = bundle.projectedRectForItemOrTouchArea(
@@ -260,16 +298,28 @@ final class RoomFrameRenderer {
     final playingLineKey = host.audio.current?.lineKey;
     final propOverrides =
         roomScript?.propStateOverridesForBeat(playingLineKey) ?? const {};
-    final activePropStates = propOverrides.isEmpty
+    final focus = actors.facePropKey;
+    final delivering =
+        roomScript?.heldItem != null && pack.npcs.containsKey(focus);
+    final activePropStates = propOverrides.isEmpty && !delivering
         ? cachedState.propStates
-        : {...cachedState.propStates, ...propOverrides};
+        : {
+            ...cachedState.propStates,
+            ...propOverrides,
+            if (delivering) 'deliveryTarget': focus!,
+          };
     final forceWindowGuest =
         roomScript?.forceWindowGuestForBeat(playingLineKey) ?? false;
     npcDrawn.clear();
+    npcSpots.clear();
     playerHitRect = null;
+    needBadge = null;
     npcHitRects = bundle.renderFrame(
+      walkingGuests: _guestWalk(bundle, activePropStates),
+      needBounds: (r) => needBadge = r,
       playerRectOut: (r) => playerHitRect = r,
       npcDrawnOut: npcDrawn,
+      npcSpotsOut: npcSpots,
       engine: engine,
       display: displayPixels,
       frame: frame,

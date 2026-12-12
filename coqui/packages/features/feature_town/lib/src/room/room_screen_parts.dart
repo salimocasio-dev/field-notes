@@ -242,6 +242,31 @@ final class RoomScreenParts {
     softOutlines: softOutlines,
   );
 
+  TownPoint? _npcOrigin(String id) {
+    final bundle = loader.bundle;
+    final data = host.services.townPack?.npcs[id];
+    if (bundle == null || data == null) return null;
+    final rendered = renderer.npcSpots[id];
+    if (rendered != null) return rendered;
+    if (id == host.activeCompanionId && npc.position != null) {
+      return npc.position;
+    }
+    final guest = session.activeScript?.npcs[id];
+    final seat = guest?.seatId == null
+        ? null
+        : bundle.scene3d?.seatById(guest!.seatId!);
+    if (seat != null) {
+      return bundle.scene3d!.roomFloorSpace.toLayout(seat.wx, seat.wy);
+    }
+    return Town3dStagePainter.resolveNpcSpot(
+      npc: data,
+      layout: bundle.layout,
+      scene3d: bundle.scene3d,
+      guest: guest,
+      effectiveCompanionId: host.activeCompanionId,
+    );
+  }
+
   TownPoint? _npcStandSpot(String npcId) {
     final bundle = loader.bundle;
     if (bundle == null || !bundle.is3dRoom) return null;
@@ -262,23 +287,10 @@ final class RoomScreenParts {
         );
       }
     }
-    if (npcId == host.activeCompanionId && npc.position != null) {
-      return _standBesideNpc(bundle, npc.position!, targetNpcId: npcId);
-    }
-    final npcData = host.services.townPack?.npcs[npcId];
-    if (npcData != null) {
-      final spot = Town3dStagePainter.resolveNpcSpot(
-        npc: npcData,
-        layout: bundle.layout,
-        scene3d: scene3d,
-        guest: guest,
-        effectiveCompanionId: host.activeCompanionId,
-      );
-      if (spot != null) {
-        return _standBesideNpc(bundle, spot, targetNpcId: npcId);
-      }
-    }
-    return null;
+    final spot = _npcOrigin(npcId);
+    return spot == null
+        ? null
+        : _standBesideNpc(bundle, spot, targetNpcId: npcId);
   }
 
   /// Picks a walkable spot beside [npcSpot] so the player does not walk onto a
@@ -288,53 +300,19 @@ final class RoomScreenParts {
     TownPoint npcSpot, {
     required String targetNpcId,
   }) {
-    final anchor = bundle.runtime.clampToWalkable(npcSpot.x, npcSpot.y);
+    final anchor = npcSpot;
     final block = host.snapshot?.timeBlock ?? TownTimeBlock.morning;
     final corner = camera.corner;
-    final scene3d = bundle.scene3d;
-    final packNpcs = host.services.townPack?.npcs;
-    final scriptNpcs = session.activeScript?.npcs;
-    final activeCompanionId = host.activeCompanionId;
-
     final avoidAnchors = <TownPoint>[anchor];
-    final seenIds = <String>{targetNpcId};
-    final candidateIds = <String>{
-      if (activeCompanionId != null && npc.position != null) activeCompanionId,
-      ...?scriptNpcs?.keys,
-      ...renderer.npcHitRects.keys,
-    };
-    for (final otherId in candidateIds) {
-      if (!seenIds.add(otherId)) continue;
-      final otherGuest = scriptNpcs?[otherId];
-      if (otherGuest != null &&
-          (!otherGuest.visible || otherGuest.location == 'at_window')) {
-        continue;
-      }
-      final TownPoint? rawSpot;
-      if (otherId == activeCompanionId && npc.position != null) {
-        rawSpot = npc.position;
-      } else {
-        final otherNpc = packNpcs?[otherId];
-        if (otherNpc == null) continue;
-        final isScriptVisibleGuest =
-            otherGuest != null &&
-            otherGuest.visible &&
-            otherGuest.location != 'at_window';
-        if (!isScriptVisibleGuest &&
-            !renderer.npcHitRects.containsKey(otherId)) {
-          continue;
-        }
-        rawSpot = Town3dStagePainter.resolveNpcSpot(
-          npc: otherNpc,
-          layout: bundle.layout,
-          scene3d: scene3d,
-          guest: otherGuest,
-          effectiveCompanionId: activeCompanionId,
-        );
-      }
-      if (rawSpot != null) {
-        avoidAnchors.add(bundle.runtime.clampToWalkable(rawSpot.x, rawSpot.y));
-      }
+    for (final other in renderer.npcSpots.entries) {
+      if (other.key != targetNpcId) avoidAnchors.add(other.value);
+    }
+    final companionId = host.activeCompanionId;
+    if (companionId != null &&
+        companionId != targetNpcId &&
+        !renderer.npcSpots.containsKey(companionId) &&
+        npc.position != null) {
+      avoidAnchors.add(npc.position!);
     }
 
     return TownNpcPoses.pickStandSpotBesideNpc(
@@ -358,6 +336,8 @@ final class RoomScreenParts {
         bridge.doorTargetTouchId(id) != null,
     spotById: (id) => loader.bundle?.scene3d?.roomSafeSpots[id],
     npcStandSpot: _npcStandSpot,
+    npcOrigin: _npcOrigin,
+    propStates: () => session.activeScript?.propStates ?? const {},
     walkBeforeNpcAct: () => session.hasActiveScript,
     turnCorner: (next) => corner.triggerCornerSwitch(next),
     requestRender: () => host.update(() => host.render()),

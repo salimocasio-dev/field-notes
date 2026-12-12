@@ -17,6 +17,9 @@ abstract final class FamilyHouseBeats {
   static const String replayQuestId = 'house_replay';
   static const String needHungryIconId = 'need_hungry';
 
+  static const porchArrival = 'q02_2_u2';
+  static const porchFarewell = 'q07_3_u3';
+  static const patioFarewell = 'q12_10_u3';
   static const String abuelaWindowRevealBeatKey = 'q01_4_u4';
   static const String abuelaWindowGoodbyeBeatKey = 'q01_4_u1';
   static const String abuelaDuskGoodbyeBeatKey = 'q14_10_u2';
@@ -192,7 +195,7 @@ abstract final class FamilyHouseBeats {
     (
       id: 'quest_house_13',
       labelKey: 'q13_1_u1',
-      icons: ['item_water'],
+      icons: ['item_soap', 'item_banana'],
       stepsTotal: 4,
     ),
     (
@@ -616,7 +619,22 @@ abstract final class FamilyHouseBeats {
             labelKey: def.labelKey,
             iconItemIds: isQ13HungerIconOnly
                 ? const [needHungryIconId]
-                : def.icons,
+                : i != s.quest
+                ? def.icons
+                : switch (s.step) {
+                    FamilyHouseStep.q10PickGuineo ||
+                    FamilyHouseStep.q10GivePapaGuineo => const ['item_banana'],
+                    FamilyHouseStep.q10GoFrontJuice ||
+                    FamilyHouseStep.q10GivePapaJuice => const ['item_juice'],
+                    FamilyHouseStep.q13GoBath ||
+                    FamilyHouseStep.q13WashHands => const ['item_soap'],
+                    FamilyHouseStep.q13NeedHungry ||
+                    FamilyHouseStep.q13TakeEat => const ['item_banana'],
+                    FamilyHouseStep.q15GoBedroom ||
+                    FamilyHouseStep.q15SleepBed ||
+                    FamilyHouseStep.q15Done => const ['item_bed'],
+                    _ => def.icons,
+                  },
             isDone: done,
             stepsDone: stepsDone,
             stepsTotal: def.stepsTotal,

@@ -119,12 +119,16 @@ abstract final class TownNeedIcons {
   static void paintActiveNeedCue(
     PpEngine engine, {
     required RoomNeedCue cue,
+    void Function(TownPicRect)? onBounds,
+    List<TownPicRect> avoid = const [],
     required TownPicRect? targetRect,
     required int animTick,
     int scale = 3,
   }) => _paintBadgeAbove(
     engine,
     badge: buildFloatingNeedBadge(cue.icon, scale: scale),
+    onBounds: onBounds,
+    avoid: avoid,
     targetRect: targetRect,
     animTick: animTick,
     scale: scale,
@@ -171,6 +175,8 @@ abstract final class TownNeedIcons {
   static void _paintBadgeAbove(
     PpEngine engine, {
     required Sprite badge,
+    void Function(TownPicRect)? onBounds,
+    List<TownPicRect> avoid = const [],
     required TownPicRect? targetRect,
     required int animTick,
     required int scale,
@@ -189,6 +195,43 @@ abstract final class TownNeedIcons {
       2.0,
       math.max(2.0, (engine.H - badge.h - 2).toDouble()),
     );
-    TownRoomFx.blit(engine, badge, bx.round(), by.round());
+    final bounds = placeBadge(
+      bx,
+      by,
+      badge.w.toDouble(),
+      badge.h.toDouble(),
+      engine.W.toDouble(),
+      engine.H.toDouble(),
+      avoid,
+    );
+    onBounds?.call(bounds);
+    TownRoomFx.blit(engine, badge, bounds.x.round(), bounds.y.round());
+  }
+
+  static TownPicRect placeBadge(
+    double x,
+    double y,
+    double w,
+    double h,
+    double width,
+    double height,
+    List<TownPicRect> avoid,
+  ) {
+    for (final dy in [0.0, -h, h]) {
+      for (final dx in [0.0, -w, w, -w * 1.5, w * 1.5]) {
+        final px = (x + dx).clamp(2.0, math.max(2.0, width - w - 2));
+        final py = (y + dy).clamp(2.0, math.max(2.0, height - h - 2));
+        if (!avoid.any(
+          (a) =>
+              px < a.x + a.w &&
+              px + w > a.x &&
+              py < a.y + a.h * .4 &&
+              py + h > a.y,
+        )) {
+          return (x: px.toDouble(), y: py.toDouble(), w: w, h: h);
+        }
+      }
+    }
+    return (x: x, y: y, w: w, h: h);
   }
 }

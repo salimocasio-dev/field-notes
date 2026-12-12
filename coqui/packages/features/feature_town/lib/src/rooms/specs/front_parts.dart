@@ -327,13 +327,12 @@ void _drawDynamicWindowAndShutters(
   required bool shuttersClosed,
   required Sprite? windowGuestSprite,
 }) {
-  const cream = [242, 232, 212];
   const teal = [56, 144, 138];
   const tealDark = [38, 104, 98];
   const tealLight = [84, 174, 168];
   const seamDark = [28, 62, 60];
   final wcx = (_wx0 + _wx1) * 0.5;
-  final wcz = (_wz0 + _wz1) * 0.5;
+
   final isNight = bake.block == TownTimeBlock.night;
   final isEvening = bake.block == TownTimeBlock.evening;
 
@@ -430,25 +429,6 @@ void _drawDynamicWindowAndShutters(
       maxZ: _wz1 - 0.04,
     );
   }
-
-  b.fastBlock(
-    wcx - 0.02,
-    -_halfD - 0.04,
-    _wz0,
-    wcx + 0.02,
-    -_halfD + 0.03,
-    _wz1,
-    cream,
-  );
-  b.fastBlock(
-    _wx0,
-    -_halfD - 0.04,
-    wcz - 0.02,
-    _wx1,
-    -_halfD + 0.03,
-    wcz + 0.02,
-    cream,
-  );
 
   // Two teal shutters swung open on the left & right flanks, aligned with hit boxes.
   for (final sx0 in [_wx0 - 0.34, _wx1 + 0.04]) {

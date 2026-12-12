@@ -79,6 +79,8 @@ class RoomSubtitleLines {
     required this.companionWarmText,
     required this.lockedInteractionHint,
     required this.captionTargetWordIds,
+    this.playGeneration = 0,
+    this.clipDuration,
     required this.selectedWordIndex,
     required this.fallbackListeningOptions,
   });
@@ -94,6 +96,8 @@ class RoomSubtitleLines {
 
   /// The pack words the line on screen is about.
   final Set<String> captionTargetWordIds;
+  final int playGeneration;
+  final Duration? clipDuration;
 
   /// The caption word whose meaning is open.
   final int? selectedWordIndex;
@@ -235,6 +239,8 @@ class RoomSubtitleLayer extends StatelessWidget {
         companionWarmText: lines.companionWarmText,
         lockedInteractionHint: lines.lockedInteractionHint,
         captionTargetWordIds: lines.captionTargetWordIds,
+        playGeneration: lines.playGeneration,
+        clipDuration: lines.clipDuration,
         selectedWordIndex: lines.selectedWordIndex,
         captionVisible: status.captionVisible,
         captionMounted: status.captionMounted,

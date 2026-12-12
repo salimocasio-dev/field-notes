@@ -82,7 +82,7 @@ abstract final class RoomGoalRing {
         ? total
         : shown.stepsDone.clamp(0, total).toInt();
     final first = shown.iconItemIds.isEmpty ? null : shown.iconItemIds.first;
-    final sprite = first == null ? null : icons?[first];
+    final sprite = first == null ? null : icons?.goalIcon(first);
     return TownGoalRingButton(
       key: TownRoomKeys.goalRingKey,
       completedSteps: done,
@@ -94,7 +94,7 @@ abstract final class RoomGoalRing {
       onPressed: onPressed,
       child: sprite != null
           ? SizedBox.square(
-              dimension: 24,
+              dimension: 20,
               child: PixelView(
                 pixels: sprite.px,
                 width: sprite.w,
