@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_ui/coqui_ui.dart' show NocheColors;
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_sprite_scaler.dart';
 
@@ -802,6 +803,10 @@ abstract final class TownRoomFx {
 
   /// Fade only the empty outer strip, after grading, into Noche ground.
   static void blendPillarboxEdges(PpEngine e) {
+    final ground = NocheColors.ground.toARGB32();
+    final r = (ground >> 16) & 255;
+    final g = (ground >> 8) & 255;
+    final b = ground & 255;
     final width = math.max(1, e.W ~/ 10);
     for (var y = 0; y < e.H; y++) {
       for (var x = 0; x < width; x++) {
@@ -811,9 +816,9 @@ abstract final class TownRoomFx {
           if (e.zb[i] > -99) continue;
           final c = e.pix[i];
           e.pix[i] = e.rgb(
-            12 + ((c & 255) - 12) * t,
-            25 + (((c >> 8) & 255) - 25) * t,
-            38 + (((c >> 16) & 255) - 38) * t,
+            r + ((c & 255) - r) * t,
+            g + (((c >> 8) & 255) - g) * t,
+            b + (((c >> 16) & 255) - b) * t,
           );
         }
       }

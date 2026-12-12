@@ -1,9 +1,12 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Offset, Rect;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/family_house_beats.dart';
@@ -143,6 +146,226 @@ void main() {
       ..papaLivingSeatId = null;
     expect(living.npcs['papa']!.pose, 'pointing');
     expect(living.npcs['papa']!.seatId, 'living_papa_sofa_seat');
+  });
+  for (final corner in TownRoomCorner.values) {
+    test(
+      'Q11 seated Papi reaches past his outline toward the chair in ${corner.name}',
+      () {
+        final script = at('living', FamilyHouseStep.q11SitKidChair);
+        script.debugState.papaLivingSpot = 'papa_sofa_spot';
+        final view = script.npcs['papa']!;
+        expect(view.pointTargetId, 'ta_fh_living_chair');
+        final scene = TownRoomVisualBundle.build(
+          layout: pack.rooms[script.roomId]!,
+          pack: pack,
+          isHomeBuilding: true,
+          worldSprites: world,
+        ).scene3d!;
+        final seat = scene.seatById(view.seatId!)!;
+        final bake = scene.bakeFor(TownTimeBlock.morning, corner);
+        final origin = bake.projectWorld(seat.wx, seat.wy, seat.seatZ);
+        final chair = TownNpcPoses.rect3d(scene, bake, view.pointTargetId!)!;
+        final dx = chair.x + chair.w / 2 - origin.x;
+        final dy = chair.y + chair.h / 2 - origin.y;
+        final npc = pack.npcs['papa']!;
+        final skin = CharacterCompositor.rampFromColor(
+          TownCharacterSwatches.byId(npc.appearance.skinToneId)!.color,
+        );
+        for (final frame in [0, 1]) {
+          Sprite render({required bool measuring}) =>
+              TownNpcPoses.composeRoomNpcSprite(
+                npc: npc,
+                measuring: measuring,
+                inHouse: true,
+                npcStageView: view,
+                isCompanion: false,
+                isGuest: true,
+                companionPose: TownNpcPose.idle,
+                companionWarmReaction: false,
+                companionDirection: CreatorDirection.front,
+                companionWorldYaw: null,
+                npcWorldYaws: const {},
+                isBackTurned: false,
+                npcSeat: seat,
+                npcFrameIdx: frame,
+                useAngled3d: true,
+                scene3d: scene,
+                bake3d: bake,
+                corner: corner,
+                clampedPlayer: scene.roomSafeSpots['spawn']!,
+                initialSpot: seat.standPoint,
+                spritePack: null,
+                angledSpritePack: angled,
+                guidedTargetItemId: null,
+                guidedDoorwayId: null,
+                playerRect3d: null,
+                npcHitRects: const {},
+                rect2d: (_) => null,
+              );
+          final body = render(measuring: true);
+          final pose = render(measuring: false);
+          final pad = (pose.w - body.w) ~/ 2;
+          // The chair can be almost directly above or below the shoulder.
+          // Compare against the unposed outline on each row, including the head.
+          int edgeAt(int y) {
+            var x = dx > 0 ? body.w - 1 : 0;
+            while (x >= 0 &&
+                x < body.w &&
+                body.px[y * body.w + x] >>> 24 == 0) {
+              x += dx > 0 ? -1 : 1;
+            }
+            return x + pad;
+          }
+
+          final sy = (body.h * .38).round();
+          final sx = edgeAt(sy);
+          final tx = dx + (pose.w >> 1) - sx;
+          final ty =
+              dy + (body.h * TownRoomArt.seatedHipAnchorRatio).round() - sy;
+          final distance = math.sqrt(tx * tx + ty * ty);
+          var reach = 0.0;
+          for (final (i, pixel) in pose.px.indexed) {
+            if (!skin.contains(pixel)) continue;
+            final x = i % pose.w, y = i ~/ pose.w;
+            if ((x - edgeAt(y)) * dx.sign < 3) continue;
+            final across = ((x - sx) * ty - (y - sy) * tx) / distance;
+            if (across.abs() > 4) continue;
+            final along = ((x - sx) * tx + (y - sy) * ty) / distance;
+            reach = math.max(reach, along);
+          }
+          expect(reach, greaterThan(body.h * .27), reason: 'frame $frame');
+        }
+      },
+    );
+  }
+  test(
+    'window waves replace the resting arm and preserve the opposite hand',
+    () {
+      final scene = TownRoomVisualBundle.build(
+        layout: pack.rooms['family_house_front']!,
+        pack: pack,
+        isHomeBuilding: true,
+      ).scene3d!;
+      const corner = TownRoomCorner.se;
+      final bake = scene.bakeFor(TownTimeBlock.morning, corner);
+      final small = CreatorSpritePack.decode(
+        File('assets/creator_manifest.json').readAsStringSync(),
+        File('assets/creator_sprites.bin').readAsBytesSync(),
+      );
+      for (final (id, step) in [
+        ('abuela', FamilyHouseStep.q1MeetAbuela),
+        ('papa', FamilyHouseStep.q8GreetPapi),
+      ]) {
+        final script = at('front', step);
+        script.debugState
+          ..abuelaAt = id == 'abuela' ? 'at_window' : 'kitchen'
+          ..papaAt = id == 'papa' ? 'at_window' : 'living'
+          ..porchShutters = 'open';
+        final appearance = TownNpcPoses.houseAppearance(
+          pack.npcs[id]!.appearance,
+        );
+        final skin = CharacterCompositor.rampFromColor(
+          TownCharacterSwatches.byId(appearance.skinToneId)!.color,
+        ).map(bake.light.apply).toSet();
+        for (final hd in [true, false]) {
+          for (final frame in [0, 1]) {
+            final wave = TownNpcPoses.composeWindowGuest(
+              scene3d: scene,
+              bake: bake,
+              pack: pack,
+              roomScript: script,
+              activeFlags: const {},
+              corner: corner,
+              animTick: frame * 5,
+              light: bake.light,
+              useAngled3d: hd,
+              spritePack: small,
+              angledSpritePack: angled,
+              npcHitRects: {},
+            )!;
+            final reason = '$id hd=$hd frame=$frame';
+            // The left arm still reaches the hip. Only the raised hand
+            // should be visible to the right of the torso.
+            final hands = [
+              for (final (i, c) in wave.px.indexed)
+                if (skin.contains(c)) (x: i % wave.w, y: i ~/ wave.w),
+            ];
+            final low = hands.where((p) => p.y > wave.h * .52);
+            expect(low, isNotEmpty, reason: reason);
+            expect(low.every((p) => p.x < wave.w / 2), isTrue, reason: reason);
+            expect(
+              hands.any((p) => p.y < wave.h * .22 && p.x > wave.w * .87),
+              isTrue,
+              reason: reason,
+            );
+            for (var y = (wave.h * .44).round(); y < wave.h * .55; y++) {
+              expect(
+                wave.px.getRange(
+                  y * wave.w + (wave.w * .79).ceil(),
+                  (y + 1) * wave.w,
+                ),
+                everyElement(0),
+                reason: reason,
+              );
+            }
+          }
+        }
+      }
+    },
+  );
+  test(
+    'cropped 1x view eases between speakers and snaps for reduced motion',
+    () {
+      final bundle = TownRoomVisualBundle.build(
+        layout: pack.rooms['family_house_front']!,
+        pack: pack,
+        isHomeBuilding: true,
+      );
+      final scene = bundle.scene3d!;
+      final player = scene
+          .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
+          .floorSpace
+          .toLayout(0, 0);
+      final camera = RoomCameraController()..setZoom(1);
+      int focus(double x, {bool snap = false}) => camera
+          .computeCam(
+            bundle: bundle,
+            frame: StoryFrame(480, scene.height, 1),
+            playerX: player.x,
+            playerY: player.y,
+            block: TownTimeBlock.morning,
+            reduceMotion: snap,
+            walking: false,
+            focusTargetPic: (x: x, y: scene.height / 2),
+          )
+          .first;
+      final left = focus(0);
+      final right = focus(scene.width.toDouble(), snap: true);
+      expect(right, greaterThan(left));
+      final moving = focus(0);
+      expect(moving, inExclusiveRange(left, right));
+      expect(focus(0), inExclusiveRange(left, moving));
+      expect(focus(0, snap: true), left);
+      expect(focus(0), left);
+    },
+  );
+  test('only empty pillarbox pixels fade into Noche ground', () {
+    final e = PpEngine(w: 48, h: 48, s: 12);
+    e.zb.fillRange(0, e.zb.length, -100);
+    e.zb[e.W] = 1;
+    final foreground = e.rgb(90, 80, 70);
+    e.pix.fillRange(0, e.pix.length, foreground);
+    TownRoomFx.blendPillarboxEdges(e);
+    const ground = NocheColors.ground;
+    final color = e.rgb(
+      (ground.r * 255).round(),
+      (ground.g * 255).round(),
+      (ground.b * 255).round(),
+    );
+    expect(e.pix.first, color);
+    expect(e.pix.last, color);
+    expect(e.pix[e.W], foreground);
+    expect(e.pix[e.W ~/ 2], foreground);
   });
   test('floor plan and goal use the current step', () {
     final kitchen = at('kitchen', FamilyHouseStep.q10PickGuineo);
@@ -467,7 +690,7 @@ void main() {
           expect(body.w, greaterThan(100));
           // A side-on torso has one resting arm. A second resting arm
           // alongside the raised hand widens the silhouette considerably.
-          final torsoWidth = body.w - 2 * (body.h * .22).ceil();
+          final torsoWidth = body.w - 2 * TownNpcPoses.pointingPadding(body.h);
           expect(torsoWidth, lessThan(body.h * .34));
           if ((guest.x - mama.x).abs() > 1.2 * body.h) {
             // For a side-on view the outermost pixel is the pointing

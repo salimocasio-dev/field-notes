@@ -376,37 +376,34 @@ abstract final class TownNpcPoses {
             .toList(),
       );
 
-  // Locate the shoulder on the transformed shirt. The idle, kneeling and
-  // seated billboards have different head proportions and hip anchors.
+  // A seated profile's feet shift the crop centre and resampling blends
+  // shirt colours. Start at the target-facing outline of the upper torso.
   static TownPoint _shoulder(
-    Sprite body,
-    CharacterAppearance appearance,
-    bool right,
-    bool kneeling,
-    bool seated,
-  ) {
-    final ramp = _rampForId(
-      CreatorCatalog.normalizeAppearance(appearance).primaryColorId,
-    );
-    final inset = math.max(1, (body.h * .03).round());
-    for (var y = body.h ~/ 6; y < body.h * .5; y++) {
-      var first = body.w, last = -1;
-      for (var x = 0; x < body.w; x++) {
-        if (!ramp.contains(body.px[y * body.w + x])) continue;
-        first = math.min(first, x);
-        last = math.max(last, x);
+    Sprite body, {
+    required bool right,
+    required bool kneeling,
+    required bool seated,
+    required bool child,
+  }) {
+    // The seat and kneel transforms shorten only the legs.
+    final height = child ? .48 : .30;
+    final ratio = seated
+        ? height / .79
+        : kneeling
+        ? height / .70
+        : height;
+    final y = (body.h * ratio).round().clamp(0, body.h - 1);
+    for (var i = 0; i < body.w; i++) {
+      final x = right ? body.w - 1 - i : i;
+      if (body.px[y * body.w + x] >>> 24 >= 128) {
+        return (x: x.toDouble(), y: y.toDouble());
       }
-      if (last - first < 2 * inset) continue;
-      return (
-        x: (right ? last - inset : first + inset).toDouble(),
-        y: y + body.h * .045,
-      );
     }
-    return (
-      x: body.w * (right ? .68 : .32),
-      y: body.h * _shoulderHeight(kneeling, seated),
-    );
+    return (x: body.w * (right ? .68 : .32), y: y.toDouble());
   }
+
+  /// Reserve the full arm, fingertip and outline on either side of the body.
+  static int pointingPadding(int height) => (height * .33).ceil();
 
   static double _shoulderHeight(bool kneeling, bool seated) => seated
       ? .47
@@ -780,10 +777,10 @@ abstract final class TownNpcPoses {
       if (measuring || !isPointing) return body;
       final shoulder = _shoulder(
         body,
-        appearance,
-        right,
-        kneeling,
-        npcSeat != null,
+        right: right,
+        kneeling: kneeling,
+        seated: npcSeat != null,
+        child: TownRoomFx.isKidBody(bodyId),
       );
       final anchorY = npcSeat == null
           ? body.h
@@ -794,7 +791,7 @@ abstract final class TownNpcPoses {
         targetRect: target,
       );
       // Pad both sides so extending a hand cannot recenter the torso.
-      final pad = (body.h * .22).ceil();
+      final pad = pointingPadding(body.h);
       final width = body.w + 2 * pad;
       final padded = Uint32List(width * body.h);
       for (var y = 0; y < body.h; y++) {
@@ -923,6 +920,58 @@ abstract final class TownNpcPoses {
     return Sprite(w, h, copy);
   }
 
+  // Front-facing window guests wave on screen right. Trace the gap between
+  // the hanging hand and the hip, then join it back to the raised sleeve.
+  // The warm-accent sprite is a private copy, never the cached idle frame.
+  static TownPoint? _liftWindowArm(Sprite raw, CharacterAppearance appearance) {
+    final px = raw.px, w = raw.w;
+    final first = px.indexWhere((c) => c >>> 24 != 0);
+    if (first < 0) return null;
+    final top = first ~/ w;
+    final height = px.lastIndexWhere((c) => c >>> 24 != 0) ~/ w - top + 1;
+    final shoulderY = top + (height * .32).round();
+    final colors = CreatorCatalog.normalizeAppearance(appearance);
+    final skin = _rampForId(colors.skinToneId);
+    final sleeve = _rampForId(colors.primaryColorId);
+    bool armColor(int c) => skin.contains(c) || sleeve.contains(c);
+    final flank = w ~/ 2 + (height * .07).round();
+    if (flank >= w) return null;
+    int? seam;
+    for (var y = top + (height * .42).round(); y < top + height * .68; y++) {
+      final row = y * w;
+      // Start inside the hip, clear of the gap between the legs.
+      if (px[row + flank] >>> 24 == 0) continue;
+      var x = flank;
+      while (x < w && px[row + x] >>> 24 != 0) {
+        x++;
+      }
+      final gap = x;
+      while (x < w && px[row + x] >>> 24 == 0) {
+        x++;
+      }
+      if (x == w) continue;
+      if (seam == null) {
+        seam = gap - 1;
+        final outline = px[row + seam];
+        // Above the gap the sleeve touches the shirt. Taper the shoulder
+        // into the existing seam, keeping the original edge colour.
+        for (var sy = shoulderY; sy < y; sy++) {
+          final taper = (height * .035 - (sy - shoulderY) * .4).round();
+          final edge = sy * w + seam + math.max<int>(0, taper);
+          final end = (sy + 1) * w;
+          if (edge >= end || px[edge] >>> 24 == 0) continue;
+          if (!px.getRange(edge + 1, end).any(armColor)) continue;
+          px[edge] = outline;
+          px.fillRange(edge + 1, end, 0);
+        }
+      }
+      // Only the detached hand/sleeve beyond the gap. Keep the hem intact.
+      px.fillRange(row + x, row + w, 0);
+    }
+    if (seam == null) return null;
+    return (x: seam.toDouble(), y: shoulderY.toDouble());
+  }
+
   /// Composes the guest sprite inside [scene3d.windowOpening] when visible
   /// and shutters are open, including rigged pointing poses toward targets.
   static Sprite? composeWindowGuest({
@@ -1043,11 +1092,13 @@ abstract final class TownNpcPoses {
             : head.headY + head.headRadiusPx * 1.55,
       );
     } else if (guestPose == TownNpcPose.waving) {
+      final shoulder = _liftWindowArm(raw, guestNpc.appearance);
       raw = applyPointingPoseToSpriteCopy(
         raw.px,
         w: raw.w,
         h: raw.h,
         appearance: guestNpc.appearance,
+        shoulder: shoulder,
         pointAngleRad: frame == 0 ? -.93 : -1.12,
       );
     }
