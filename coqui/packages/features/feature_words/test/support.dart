@@ -340,7 +340,7 @@ List<String> rowOrder(WidgetTester tester) {
   return (label: button.label, enabled: button.onPressed != null);
 }
 
-/// The done line shown in the button's place when nothing is due, or null.
+/// The status line shown when nothing is due, or null.
 String? reviewDoneText(WidgetTester tester) {
   final f = find.byKey(const Key('words-review-done'));
   return f.evaluate().isEmpty ? null : tester.widget<Text>(f).data;

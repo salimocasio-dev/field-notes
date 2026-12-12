@@ -110,6 +110,7 @@ void main() {
       expect(dueCardCount(tester), '0');
       expect(find.byKey(const Key('words-review-button')), findsNothing);
       expect(find.byKey(const Key('words-review-done')), findsOneWidget);
+      expect(find.text(WordsWording.practiceNow), findsOneWidget);
       expect(
         _dueText(tester, 'sol', WordsWording.backInStory).style?.color,
         NocheColors.label,
@@ -186,7 +187,8 @@ void main() {
       );
       expect(find.byKey(const Key('words-review-button')), findsNothing);
       expect(reviewDoneText(tester), isNotNull);
-      expect(find.text('Practice'), findsNothing);
+      // The picture pair for puerta is still available for practice.
+      expect(find.text(WordsWording.practiceNow), findsOneWidget);
     },
   );
 

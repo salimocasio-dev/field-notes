@@ -178,8 +178,8 @@ class WordsView {
     WordsSkill.reading => reading,
   };
 
-  /// What the button area says when nothing is due for Repaso (there is no
-  /// Practice): "Nothing to review yet" before Repaso has a word,
+  /// Status when nothing is due for Repaso. "Nothing to review yet" before
+  /// Repaso has a word,
   /// "`<N>` word(s) back later today" when today's words are parked until
   /// later today, "Done for today" when none returns ahead, else
   /// "Done for today · N back WHEN". About Repaso (ear), whatever skill tab
