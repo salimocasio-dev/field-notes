@@ -15,8 +15,8 @@ A dry run prints the pending paths, distinct voices, duration and route prices
 for 2026 and 2027. Existing nonempty MP3s are skipped before applying
 `--limit`. Use `--no-resume` to include existing files in a retake.
 
-A recording run requires `GEMINI_API_KEY` in the environment and `ffmpeg` on
-the PATH. Omit `--dry-run` to record the selected Wave 1 clips. Use `--batch`
+A recording run requires `GEMINI_API_KEY` in the environment and both `ffmpeg`
+and `ffprobe` on PATH. Omit `--dry-run` to record the selected Wave 1 clips. Use `--batch`
 for Gemini Batch pricing. Standard is the default for immediate requests.
 Wave 2 is available in dry runs. The recorder uses character assignments from
 [the cast registry](../../../docs/proyecto/31-town-cast-voices.md) and the
@@ -36,7 +36,9 @@ runs in a checkout. The Python recorder counts prior Dart ledger spend and
 reserves budget for one concurrent group or one batch at a time. After
 publishing each clip, it updates `ttsCallsExecuted` and
 `costEstimate.amountSpentUsd` using Gemini's token counts. Spanish Wave 1
-also gets its own running total.
+also gets its own running total. The recorder stores MP3 playback seconds in
+`metadata.dur` and keeps the original estimate in `metadata.estimatedDur`
+for retake pricing.
 
 Keep `content/town/.town-audio/` and `content/town/.town-audio.lock` in the
 checkout between runs. The journal holds batch names, unfinished writes and

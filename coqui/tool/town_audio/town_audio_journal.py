@@ -5,8 +5,10 @@ from decimal import Decimal
 import fcntl
 from hashlib import sha256
 import json
+import math
 import os
 import re
+import subprocess
 import tempfile
 from uuid import uuid4
 
@@ -41,6 +43,24 @@ def atomic_bytes(path, data, mode=0o600):
 
 def atomic_json(path, value):
     atomic_bytes(path, json_bytes(value) + b"\n")
+
+
+def probe_mp3_duration(path):
+    try:
+        result = subprocess.run([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", path,
+        ], capture_output=True, check=True, timeout=10)
+        return float(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise RecorderError(f"ffprobe could not measure MP3 duration for {path.name}") from exc
+
+
+def checked_duration(seconds):
+    duration = round(float(number(seconds, "MP3 duration")), 3)
+    if not math.isfinite(duration) or duration <= 0:
+        raise RecorderError("MP3 duration must be finite and positive after rounding")
+    return duration
 
 
 def manifest_bytes(pack):
@@ -115,8 +135,9 @@ def other_spend(town, pack, journal):
 
 
 class Journal:
-    def __init__(self, town, pack):
+    def __init__(self, town, pack, *, duration_probe=probe_mp3_duration):
         self.pack = pack
+        self.duration_probe = duration_probe
         self.directory = checked_path(town, ".town-audio", directory=True)
         self.path = checked_path(self.directory, f"{pack.name}.json")
         if self.path.exists():
@@ -191,6 +212,7 @@ class Journal:
             after["wave1Usd"] = float(number(after["wave1Usd"], "wave1 amountSpentUsd") + paid)
         self.state["commit"] = {
             "id": clip.id, "before": before, "after": after, "sha256": sha256(mp3).hexdigest(),
+            "dur": checked_duration(self.duration_probe(stage)),
         }
         self.save()
         self.recover_commit()
@@ -210,14 +232,23 @@ class Journal:
         candidate = stage if stage.exists() else target
         if not candidate.exists() or sha256(candidate.read_bytes()).hexdigest() != commit["sha256"]:
             raise RecorderError(f"Cannot recover MP3 publication for {clip_id}")
+        # Older journals may have been interrupted on either side of the rename.
+        if "dur" not in commit:
+            commit["dur"] = checked_duration(self.duration_probe(candidate))
+            self.save()
+        duration = checked_duration(commit["dur"])
         if stage.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(stage, target)
             fsync_directory(target.parent)
             fsync_directory(stage.parent)
-        if counters == commit["before"]:
+        raw = self.pack.data["clips"][clip_id]
+        meta = raw["metadata"]
+        if counters == commit["before"] or "estimatedDur" not in meta or meta["dur"] != duration:
             after = commit["after"]
-            self.pack.data["clips"][clip_id]["recordedVoice"] = clip.voice
+            meta.setdefault("estimatedDur", meta["dur"])
+            meta["dur"] = duration
+            raw["recordedVoice"] = clip.voice
             self.pack.data["ttsCallsExecuted"] = after["calls"]
             self.pack.data["costEstimate"]["amountSpentUsd"] = after["usd"]
             if self.pack.wave1 is not None:

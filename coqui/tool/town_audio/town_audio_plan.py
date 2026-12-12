@@ -375,10 +375,15 @@ def parse_clip(
         accent = PROOF_ACCENTS[speaker]
     if type(meta.get("tok")) is not int or meta["tok"] < 0:
         raise RecorderError(f"Invalid token estimate for {clip_id}")
+    # Retakes use the same budget estimate even after dur becomes playback time.
+    duration = number(meta.get("dur"), f"duration of {clip_id}")
+    estimate = number(meta.get("estimatedDur", meta["dur"]), f"estimatedDur of {clip_id}")
+    if not duration or not estimate:
+        raise RecorderError(f"Durations must be positive for {clip_id}")
     return Clip(
         clip_id, clip_path(directory, dialect, raw.get("path")),
         speaker, raw["voiceId"], voice, raw["text"], f"{style} {persona} {accent}",
-        number(meta.get("dur"), f"duration of {clip_id}"), meta["tok"], is_wave1,
+        estimate, meta["tok"], is_wave1,
     )
 
 

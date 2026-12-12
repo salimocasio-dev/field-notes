@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import os
 from pathlib import Path
+import shutil
 import sys
 from uuid import uuid4
 
@@ -342,6 +343,8 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
             recovered.update(recover_batch(gemini, journal, ffmpeg, out))
             recovered.update(recover_standard(journal, ffmpeg, out))
             clips, skipped = select(pack, args, recovered)
+            if clips and not shutil.which("ffprobe"):
+                raise RecorderError("ffprobe is required on PATH")
             print(f"{len(clips)} pending clips, {skipped} skipped", file=out)
             report_voice_changes(pack, args, clips, out)
             route = "batch" if args.batch else "standard"
