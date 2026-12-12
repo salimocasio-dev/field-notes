@@ -105,6 +105,7 @@ class CallRig {
         ),
       );
     }
+    if (casa == 11) progress.presume(rig.casaWords, const [], const []);
     rig.controller = rig.newController();
     return rig;
   }

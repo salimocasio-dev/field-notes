@@ -514,9 +514,9 @@ void main() {
         expect(others[0].canStart, isTrue);
         expect(others[0].cardMetaLine, '2 min · open');
         expect(others[1].spec.id, 'cocina_main');
-        expect(others[1].canStart, isFalse);
+        expect(others[1].canStart, isTrue);
         expect(others[1].unlockAfterStory, 9);
-        expect(others[1].cardMetaLine, '5 min · after story 9');
+        expect(others[1].cardMetaLine, '5 min · open');
 
         expect(snap.openWords.length, 41);
         expect(snap.previewWords, [
@@ -664,12 +664,12 @@ void main() {
         expect(c.canStart, isFalse, reason: c.spec.id);
         expect(c.cardMetaLine, '2 min · coming soon');
       }
-      // Main call is still gated by story 9.
-      expect(cocina.mainCall!.state, HablarCallState.upcoming);
-      expect(cocina.hasOpenCall, isFalse);
+      // The speaking gate also opens the main call.
+      expect(cocina.mainCall!.state, HablarCallState.ready);
+      expect(cocina.hasOpenCall, isTrue);
       // Finished places (casa, parque) still open their main calls.
       expect(snap.stopById('parque')!.mainCall!.canStart, isTrue);
-      expect(snap.defaultSelectedStop?.place.id, 'parque');
+      expect(snap.defaultSelectedStop?.place.id, 'cocina');
       rig.dispose();
     });
 
@@ -710,7 +710,7 @@ void main() {
           ],
         },
       );
-      final progress = RecordingProgress();
+      final progress = RecordingProgress()..presume([], [], []);
       for (final id in places.first.stories) {
         progress.storyFinished(StoryResult(id: id));
       }
@@ -788,7 +788,7 @@ void main() {
           ],
         },
       );
-      final progress = RecordingProgress();
+      final progress = RecordingProgress()..presume([], [], []);
       // Play only parque's 1 story while casa is unfinished.
       progress.storyFinished(StoryResult(id: 'p1'));
       final snap = buildHablarSnapshot(
@@ -805,11 +805,11 @@ void main() {
         expect(c.unlockAfterStory, 1);
         expect(c.canStart, isTrue);
       }
-      // 0-story place: unlockAfterStory is 0, calls stay upcoming.
+      // No backing call at this place even for a placed learner.
       final cocina = snap.stops[2];
       for (final c in cocina.calls) {
         expect(c.unlockAfterStory, 0);
-        expect(c.state, HablarCallState.upcoming);
+        expect(c.state, HablarCallState.soon);
       }
     });
 
@@ -871,7 +871,7 @@ void main() {
           ],
         },
       );
-      final p = RecordingProgress();
+      final p = RecordingProgress()..presume([], [], []);
       for (final pl in places) {
         for (final id in pl.stories) {
           p.storyFinished(StoryResult(id: id));
@@ -1161,12 +1161,13 @@ void main() {
           tester.getTopLeft(lockedCard).dy,
         );
         expect(find.text('2 min · open'), findsOneWidget);
-        expect(find.text('5 min · after story 9'), findsOneWidget);
+        expect(find.text('5 min · open'), findsOneWidget);
 
-        // Tapping locked other card does nothing
+        // The main call is also open.
         await tester.tap(lockedCard);
         await tester.pump();
-        expect(rig.nav.routes, isEmpty);
+        expect(rig.nav.routes, [const CallRoute('cocina')]);
+        rig.nav.routes.clear();
 
         // Tapping open other card navigates to CallRoute with callId
         await tester.tap(openCard);
@@ -1256,11 +1257,12 @@ void main() {
 
         // If all ready calls in cocina are done, the featured card shows DONE eyebrow.
         restoredProgress.markCallDone('cocina_comer');
+        restoredProgress.markCallDone('cocina_main');
         await tester.pump();
         await tester.pump();
-        expect(find.text('CALL WITH DANNY · 2 MIN · DONE'), findsOneWidget);
+        expect(find.text('CALL WITH DANNY · 5 MIN · DONE'), findsOneWidget);
         final doneEyebrow = tester.widget<Text>(
-          find.text('CALL WITH DANNY · 2 MIN · DONE'),
+          find.text('CALL WITH DANNY · 5 MIN · DONE'),
         );
         expect(doneEyebrow.style?.color, NocheColors.label);
         rig.dispose();
@@ -1513,23 +1515,23 @@ void main() {
             findsOneWidget,
           );
 
-          // Not-reached other call card is NocheQuietLock with muted title and '5 min · after story 9'.
+          // The main card shares the plan gate.
           final upcomingCardFinder = find.byKey(
             const Key('speak-other-call-cocina_main'),
           );
           expect(upcomingCardFinder, findsOneWidget);
-          expect(tester.widget(upcomingCardFinder), isA<NocheQuietLock>());
+          expect(tester.widget(upcomingCardFinder), isA<NocheCard>());
           final upcomingTitle = tester.widget<Text>(
             find.descendant(
               of: upcomingCardFinder,
               matching: find.text('Tengo hambre'),
             ),
           );
-          expect(upcomingTitle.style?.color, NocheColors.label);
+          expect(upcomingTitle.style?.color, NocheColors.text);
           expect(
             find.descendant(
               of: upcomingCardFinder,
-              matching: find.text(SpeakWording.cardMetaAfterStory(5, 9)),
+              matching: find.text(SpeakWording.minutesOnly(5)),
             ),
             findsOneWidget,
           );
@@ -1865,44 +1867,16 @@ void main() {
     );
 
     testWidgets(
-      'mid-course La cocina keeps call disc visible when tapping locked main call and clears hint on place switch or story finish',
+      'mid-course La cocina allows the main call before the final story',
       (tester) async {
         tester.view.devicePixelRatio = 3.0;
         tester.view.physicalSize = const Size(390, 844) * 3.0;
         addTearDown(tester.view.reset);
-
         final rig = _SpeakRig.spanish(cocinaPlayed: 6);
         await tester.pumpWidget(rig.screen());
-
-        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
         await tester.tap(find.byKey(const Key('speak-other-call-cocina_main')));
         await tester.pump();
-
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('speak-locked-call-hint')),
-            matching: find.text(
-              'Tengo hambre opens when you finish La cocina.',
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
-        expect(rig.nav.routes, isEmpty);
-
-        // Switching places clears the hint.
-        await tester.tap(find.byKey(const Key('speak-place-casa')));
-        await tester.pump();
-        expect(find.byKey(const Key('speak-locked-call-hint')), findsNothing);
-
-        // Switch back to La cocina, re-open hint, then finish a story -> hint clears.
-        await tester.tap(find.byKey(const Key('speak-place-cocina')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('speak-other-call-cocina_main')));
-        await tester.pump();
-        expect(find.byKey(const Key('speak-locked-call-hint')), findsOneWidget);
-        rig.progress.storyFinished(StoryResult(id: 'cocina-7'));
-        await tester.pump();
+        expect(rig.nav.routes, [const CallRoute('cocina')]);
         expect(find.byKey(const Key('speak-locked-call-hint')), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1924,7 +1898,7 @@ void main() {
           tester.view.devicePixelRatio = screen.dpr;
           tester.view.physicalSize = screen.size * screen.dpr;
 
-          final rig = _SpeakRig.spanish(cocinaPlayed: 6);
+          final rig = _SpeakRig.spanish(cocinaPlayed: 6, openWordCount: 19);
           await tester.pumpWidget(rig.screen());
           final lockedCard = find.byKey(
             const Key('speak-other-call-cocina_main'),
@@ -2010,6 +1984,7 @@ void main() {
           },
         );
         final soonProgress = RecordingProgress()
+          ..presume([], [], [])
           ..storyFinished(StoryResult(id: 'p1'))
           ..storyFinished(StoryResult(id: 'p2'));
         final soonCall = ScriptedCall();

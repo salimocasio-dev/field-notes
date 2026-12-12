@@ -3,6 +3,39 @@ library;
 
 /// Static English UI labels and semantic strings for the Speak tab.
 abstract final class SpeakWording {
+  static String minutesLeft(int minutes) => '$minutes min left';
+  static const comingBack = 'Coming back soon';
+  static const wordsYouCanSay = 'words you can say';
+  static String countOf(int count, int target) => '$count of $target';
+  static String opensAt(int count) =>
+      'You can call once you can say $count words.';
+  static String afterUnlock(String name) =>
+      'Then you can talk with $name, any time.';
+  static const town = 'Play in the Town';
+  static const speaking = 'Speaking words';
+  static const listening = 'Listening words';
+  static const review = 'Up for review';
+  static const nextReview = 'Up for review in your next call';
+  static String words(int n) => n == 1 ? 'word' : 'words';
+  static String goTo(String title) => 'Go to $title';
+  static String noMinutes(DateTime date) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return 'No minutes left. More on ${months[date.month % 12]} 1.';
+  }
+
   static const screenTitle = 'Speak';
   static const wordsYouCanUse = 'Words you can use';
   static const placeTabListLabel = 'Place';

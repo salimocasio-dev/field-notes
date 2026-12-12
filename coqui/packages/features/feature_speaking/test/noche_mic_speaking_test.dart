@@ -86,7 +86,7 @@ Future<Services> _arabicServices({
   ScriptedCall? call,
 }) async {
   final clock = FakeClock();
-  final progress = RecordingProgress(clock: clock);
+  final progress = RecordingProgress(clock: clock)..presume([], [], []);
   final course = FakeCourseCatalog.arabic();
   await course.load();
   for (final id in course.places.first.stories) {
@@ -274,10 +274,7 @@ void main() {
           tester.widget<NocheMic>(find.byType(NocheMic)).state,
           NocheMicState.listening,
         );
-        expect(
-          find.text(Language.spanish.micWords['listening']!),
-          findsOneWidget,
-        );
+        expect(find.text('Your turn'), findsOneWidget);
         final quietBar2 = tester
             .getSize(find.byKey(const ValueKey('noche_mic_bar_start_2')))
             .height;

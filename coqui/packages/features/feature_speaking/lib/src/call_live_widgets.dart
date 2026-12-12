@@ -3,7 +3,6 @@ library;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_speaking/src/call_controller.dart';
 import 'package:feature_speaking/src/call_look.dart';
 import 'package:feature_speaking/src/call_mic.dart';
@@ -110,144 +109,6 @@ class _CallRisingLineState extends State<CallRisingLine>
         );
       },
       child: widget.child,
-    );
-  }
-}
-
-/// Whole-number scaled partner picture slot; keeps its room when hidden.
-class CallPictureBox extends StatelessWidget {
-  const CallPictureBox({
-    super.key,
-    required this.size,
-    required this.dpr,
-    required this.pair,
-    required this.shown,
-    required this.pictures,
-  });
-
-  final Size size;
-  final double dpr;
-  final ReviewPair? pair;
-  final bool shown;
-  final PictureSource pictures;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = CallMetrics.pictureScale(size: size, devicePixelRatio: dpr);
-    final w = CallMetrics.pictureW * s / dpr;
-    final h = CallMetrics.pictureH * s / dpr;
-    final currentPair = pair;
-    return SizedBox(
-      width: w,
-      height: h,
-      child: shown && currentPair != null
-          ? DecoratedBox(
-              decoration: const BoxDecoration(
-                boxShadow: [
-                  BoxShadow(color: NocheColors.lessonLine, spreadRadius: 1.5),
-                ],
-              ),
-              child: PictureFrame(
-                radius: 0,
-                child: pictures.of(PictureRef.of(currentPair, currentPair.yes)),
-              ),
-            )
-          : null,
-    );
-  }
-}
-
-/// Top bar: 48x48 close button at the start, tabular mm:ss timer at the end.
-class CallTopBar extends StatelessWidget {
-  const CallTopBar({
-    super.key,
-    required this.enterController,
-    required this.enterTotal,
-    required this.enterMotion,
-    required this.lang,
-    required this.timerText,
-    required this.showTimer,
-    required this.lastMinuteWarning,
-    required this.onClose,
-  });
-
-  final Animation<double> enterController;
-  final Duration enterTotal;
-  final NocheMotionData enterMotion;
-  final Language lang;
-  final String timerText;
-  final bool showTimer;
-  final bool lastMinuteWarning;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: enterController,
-      builder: (context, child) {
-        final elapsedUs =
-            enterController.value * enterTotal.inMicroseconds.toDouble();
-        final opacity = enterController.isCompleted
-            ? 1.0
-            : SpeakingMotion.segmentProgressUs(
-                elapsedUs: elapsedUs,
-                start: SpeakingMotion.callChromeAfter,
-                duration: enterMotion.quick,
-                curve: enterMotion.enter,
-              );
-        return Opacity(
-          key: const ValueKey('call-bar-opacity'),
-          opacity: opacity,
-          child: child,
-        );
-      },
-      child: SizedBox(
-        height: CallMetrics.bar,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 16, 0),
-          child: Row(
-            children: [
-              Pressable(
-                key: const Key('call-close'),
-                onPressed: onClose,
-                semanticLabel: NocheA11y.label(
-                  NocheA11y.close,
-                  courseWords: lang.a11yWords,
-                ),
-                builder: (context, _) => const SizedBox(
-                  width: NocheSize.touch,
-                  height: NocheSize.touch,
-                  child: Center(
-                    child: NocheIcon(
-                      NocheIcons.close,
-                      size: 24,
-                      strokeWidth: 2.5,
-                      color: NocheColors.text,
-                    ),
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Visibility(
-                visible: showTimer,
-                maintainSize: true,
-                maintainAnimation: true,
-                maintainState: true,
-                child: ExcludeSemantics(
-                  child: NocheLtr(
-                    child: Text(
-                      timerText,
-                      style: lastMinuteWarning
-                          ? CallText.timerWarning
-                          : CallText.timer,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -360,7 +221,8 @@ class CallMicHero extends StatelessWidget {
       ring: ring,
       wave: wave,
       reduceMotion: reduce,
-      labelGap: 8,
+      compactLabel: false,
+      labelGap: 20,
       barGroupGap: land ? 8 : NocheMic.defaultBarGroupGap,
       semanticLabel: state == CallState.idle ? CallTexts.startCall : label,
       onTap: onTap,

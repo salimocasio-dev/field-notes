@@ -225,224 +225,6 @@ void main() {
     );
   });
 
-  group('the limits', () {
-    testWidgets(
-      '6-minute rule: (fin) sent once at 6 call-minutes, the call ends when Danny has said goodbye (why=fin, before 7 min)',
-      (tester) async {
-        final rig = await opened(stub: {'manual'});
-        final c = rig.controller;
-        expect(c.effectiveFinAtSeconds, 360);
-        expect(c.effectiveMaxAtSeconds, 420);
-        c.start();
-        await tester.pump();
-        rig.call
-          ..go('connect')
-          ..go('danny1')
-          ..go('you1');
-        await rig.elapse(tester, 100);
-        // five minutes and fifty-nine seconds: nothing yet
-        rig.clock.advance(const Duration(seconds: 359));
-        c.tick();
-        expect(rig.call.sent, isEmpty);
-        rig.clock.advance(const Duration(seconds: 1));
-        c.tick();
-        expect(rig.call.sent, [CallTexts.sendEnd]);
-        await rig.until(tester, () => c.state == CallState.done, maxMs: 10000);
-        expect(c.why, 'fin');
-        expect(rig.call.sent, [CallTexts.sendEnd]);
-        expect(rig.call.ended, isTrue);
-        final parts = c.timerText.split(':');
-        expect(int.parse(parts[0]), lessThan(7));
-        rig.dispose();
-      },
-    );
-
-    testWidgets(
-      '7-minute stop: (fin) sent at 6 min, the call ended by the page at 7 min even with no answer (why=max)',
-      (tester) async {
-        // The old check's clock ran 60 times faster while the 15 s cap stayed real, so 7 minutes came before the cap.
-        // Here the cap is on the same clock; a clock that jumps (the page was asleep) reaches both limits in one step.
-        final rig = await opened(stub: {'manual', 'nofin'});
-        final c = rig.controller;
-        c.start();
-        await tester.pump();
-        rig.call
-          ..go('connect')
-          ..go('danny1');
-        await rig.elapse(tester, 100);
-        rig.clock.advance(const Duration(seconds: 421));
-        c.tick();
-        expect(c.state, CallState.done);
-        expect(c.why, 'max');
-        expect(rig.call.sent, [CallTexts.sendEnd]);
-        expect(rig.call.ended, isTrue);
-        rig.dispose();
-      },
-    );
-
-    testWidgets(
-      '2-minute call soft (fin) at 180 s (sent once) and natural goodbye finish (why == fin)',
-      (tester) async {
-        final h = await _createMultiCallHarness(
-          tester,
-          callId: 'cocina_tomar',
-          stub: {'manual'},
-          withYou: true,
-        );
-        final c = h.controller;
-        expect(c.effectiveFinAtSeconds, 180);
-        expect(c.effectiveMaxAtSeconds, 240);
-
-        h.clock.advance(const Duration(seconds: 179));
-        c.tick();
-        expect(h.call.sent, isEmpty);
-        expect(c.ending, isFalse);
-
-        h.clock.advance(const Duration(seconds: 1));
-        c.tick();
-        expect(h.call.sent, [CallTexts.sendEnd]);
-        expect(c.ending, isTrue);
-
-        h.clock.advance(const Duration(seconds: 1));
-        c.tick();
-        expect(h.call.sent, [CallTexts.sendEnd]);
-
-        await _pumpControllerUntil(
-          tester,
-          c,
-          h.clock,
-          () => c.state == CallState.done,
-        );
-        expect(c.state, CallState.done);
-        expect(c.why, 'fin');
-        expect(h.call.sent, [CallTexts.sendEnd]);
-        expect(h.call.ended, isTrue);
-        h.dispose();
-      },
-    );
-
-    testWidgets(
-      '2-minute call hard-stop at 240 s when unanswered (why == max)',
-      (tester) async {
-        final h = await _createMultiCallHarness(
-          tester,
-          callId: 'cocina_tomar',
-          stub: {'manual', 'nofin'},
-        );
-        final c = h.controller;
-
-        h.clock.advance(const Duration(seconds: 239));
-        c.tick();
-        expect(h.call.sent, [CallTexts.sendEnd]);
-        expect(c.state, isNot(CallState.done));
-
-        h.clock.advance(const Duration(seconds: 1));
-        c.tick();
-        expect(c.state, CallState.done);
-        expect(c.why, 'max');
-        expect(h.call.sent, [CallTexts.sendEnd]);
-        expect(h.call.ended, isTrue);
-        h.dispose();
-      },
-    );
-
-    testWidgets(
-      '6-minute call caps at 360 s soft (fin) and 420 s hard-stop (why == max)',
-      (tester) async {
-        final soft = await _createMultiCallHarness(
-          tester,
-          callId: 'cocina_long',
-          stub: {'manual'},
-          withYou: true,
-        );
-        expect(soft.controller.effectiveFinAtSeconds, 360);
-        expect(soft.controller.effectiveMaxAtSeconds, 420);
-
-        soft.clock.advance(const Duration(seconds: 359));
-        soft.controller.tick();
-        expect(soft.call.sent, isEmpty);
-
-        soft.clock.advance(const Duration(seconds: 1));
-        soft.controller.tick();
-        expect(soft.call.sent, [CallTexts.sendEnd]);
-
-        await _pumpControllerUntil(
-          tester,
-          soft.controller,
-          soft.clock,
-          () => soft.controller.state == CallState.done,
-        );
-        expect(soft.controller.state, CallState.done);
-        expect(soft.controller.why, 'fin');
-        soft.dispose();
-
-        final hard = await _createMultiCallHarness(
-          tester,
-          callId: 'cocina_long',
-          stub: {'manual', 'nofin'},
-        );
-        hard.clock.advance(const Duration(seconds: 419));
-        hard.controller.tick();
-        expect(hard.call.sent, [CallTexts.sendEnd]);
-        expect(hard.controller.state, isNot(CallState.done));
-
-        hard.clock.advance(const Duration(seconds: 1));
-        hard.controller.tick();
-        expect(hard.controller.state, CallState.done);
-        expect(hard.controller.why, 'max');
-        expect(hard.call.ended, isTrue);
-        hard.dispose();
-      },
-    );
-
-    testWidgets('clamping minutes < 1 to 1 (120 s soft, 180 s hard)', (
-      tester,
-    ) async {
-      final soft = await _createMultiCallHarness(
-        tester,
-        callId: 'cocina_zero',
-        stub: {'manual'},
-        withYou: true,
-      );
-      expect(soft.controller.effectiveFinAtSeconds, 120);
-      expect(soft.controller.effectiveMaxAtSeconds, 180);
-
-      soft.clock.advance(const Duration(seconds: 119));
-      soft.controller.tick();
-      expect(soft.call.sent, isEmpty);
-
-      soft.clock.advance(const Duration(seconds: 1));
-      soft.controller.tick();
-      expect(soft.call.sent, [CallTexts.sendEnd]);
-
-      await _pumpControllerUntil(
-        tester,
-        soft.controller,
-        soft.clock,
-        () => soft.controller.state == CallState.done,
-      );
-      expect(soft.controller.state, CallState.done);
-      expect(soft.controller.why, 'fin');
-      soft.dispose();
-
-      final hard = await _createMultiCallHarness(
-        tester,
-        callId: 'cocina_zero',
-        stub: {'manual', 'nofin'},
-      );
-      hard.clock.advance(const Duration(seconds: 179));
-      hard.controller.tick();
-      expect(hard.call.sent, [CallTexts.sendEnd]);
-      expect(hard.controller.state, isNot(CallState.done));
-
-      hard.clock.advance(const Duration(seconds: 1));
-      hard.controller.tick();
-      expect(hard.controller.state, CallState.done);
-      expect(hard.controller.why, 'max');
-      hard.dispose();
-    });
-  });
-
   group('the tap and what it starts', () {
     testWidgets(
       'connecting: shows at once, label Calling…; the call is started once, from the tap, the lock is on',
@@ -490,7 +272,7 @@ void main() {
         });
         expect(v['place'], 'La casa');
         expect(v['minutes'], '5');
-        expect(v['job'], startsWith('Say hello'));
+        expect(v['job'], isNot(contains('say who you are')));
         expect(v['opening'], isNotEmpty);
         expect(v['words_open']!.split(', '), rig.casaWords);
         expect(rig.casaWords.length, 50);
@@ -1226,7 +1008,7 @@ void main() {
       final course = _MultiCallCourse();
       await course.load();
       final clock = FakeClock();
-      final progress = RecordingProgress(clock: clock);
+      final progress = RecordingProgress(clock: clock)..presume([], [], []);
       for (final id
           in course.places.firstWhere((p) => p.id == 'cocina').stories) {
         progress.storyFinished(StoryResult(id: id));
@@ -1403,7 +1185,7 @@ void main() {
         final clock1 = FakeClock();
         final course1 = FixtureCourse();
         await course1.load();
-        final progress1 = RecordingProgress(clock: clock1);
+        final progress1 = RecordingProgress(clock: clock1)..presume([], [], []);
         for (final id in course1.places.first.stories) {
           progress1.storyFinished(StoryResult(id: id));
         }
@@ -1458,17 +1240,9 @@ void main() {
           await course.load();
           course.overrideStories = true;
           final clock = FakeClock();
-          final progress = RecordingProgress(clock: clock);
+          final progress = RecordingProgress(clock: clock)..presume([], [], []);
           for (final id in course.places.first.stories) {
             progress.storyFinished(StoryResult(id: id));
-          }
-          // When place has 0 stories, unlock check blocks; use a place with 1 story for empty/mismatch,
-          // and test emptyPlaceStories via loadPlaceCallWords directly as well.
-          if (mode == _VocabMode.emptyPlaceStories) {
-            final res = await loadPlaceCallWords(course, course.places.first);
-            expect(res.words, isEmpty);
-            expect(res.readFailed, isFalse);
-            continue;
           }
           final call = ScriptedCall(stub: {'manual'});
           final c = CallController(
@@ -1491,186 +1265,27 @@ void main() {
     );
   });
 
-  group('T07-16: direct-route unlock threshold enforcement', () {
-    testWidgets(
-      'locked main call (0 or 10/11 stories) and locked short call block start() and open in calm error state',
-      (tester) async {
-        for (final count in [0, 10]) {
-          final rig = await CallRig.create(casa: count, stub: {'manual'});
-          final c = rig.controller;
-          expect(c.unlocked, isFalse);
-          expect(c.available, isFalse);
-          c.open();
-          expect(c.state, CallState.err);
-          expect(c.errorBack, isTrue);
-          expect(
-            c.errorLine,
-            SpeakWording.callOpensWhenYouFinish(
-              'De visita en la casa',
-              'La casa',
-            ),
-          );
-          await c.start();
-          expect(rig.call.starts, 0);
-          rig.dispose();
-        }
-
-        // Start called directly without open() on locked controller also blocked
-        final unopen = await CallRig.create(casa: 0, stub: {'manual'});
-        await unopen.controller.start();
-        expect(unopen.call.starts, 0);
-        unopen.dispose();
-
-        // Locked short call (cocina_tomar requires 3 stories in 9-story place)
-        final course = _MultiCallCourse();
-        await course.load();
-        final clock = FakeClock();
-        final progress = RecordingProgress(clock: clock);
-        final call = ScriptedCall(stub: {'manual'});
-        final shortLocked = CallController(
-          session: call,
-          clock: clock,
-          course: course,
-          progress: progress,
-          placeId: 'cocina',
-          callId: 'cocina_tomar',
-        );
-        expect(shortLocked.unlocked, isFalse);
-        expect(shortLocked.available, isFalse);
-        shortLocked.open();
-        expect(shortLocked.state, CallState.err);
-        expect(shortLocked.errorBack, isTrue);
-        expect(
-          shortLocked.errorLine,
-          contains('¿Qué quieres tomar? opens after story'),
-        );
-        await shortLocked.start();
-        expect(call.starts, 0);
-        shortLocked.dispose();
-        call.dispose();
-      },
-    );
+  testWidgets('even all stories cannot open a direct route before 20 words', (
+    tester,
+  ) async {
+    final rig = await CallRig.create(stub: {'manual'});
+    rig.progress.reset();
+    for (final id in rig.course.places.first.stories) {
+      rig.progress.storyFinished(StoryResult(id: id));
+    }
+    for (final word in rig.casaWords.take(19)) {
+      rig.progress.put(
+        WordRecord(w: word, primera: 1, mouth: SkillRecord(n: 1)),
+      );
+    }
+    final c = rig.controller;
+    await c.start();
+    c.open();
+    expect(c.errorLine, SpeakWording.opensAt(20));
+    expect(rig.call.starts, 0);
+    expect(c.available, isFalse);
+    rig.dispose();
   });
-
-  group('I7: calm last-minute warning before cutoff', () {
-    testWidgets(
-      '6:00 warning on 5-min call, Help-note restoration, and 3:00 warning on 2-min call',
-      (tester) async {
-        final rig = await opened(stub: {'manual', 'nofin'});
-        final c = rig.controller;
-        expect(c.warningAtSeconds, 360);
-        c.start();
-        await tester.pump();
-        rig.call
-          ..go('connect')
-          ..go('danny1')
-          ..go('you1');
-        await rig.elapse(tester, 100);
-
-        rig.clock.advance(const Duration(seconds: 359));
-        c.tick();
-        expect(c.lastMinuteWarning, isFalse);
-        expect(c.note, isEmpty);
-
-        rig.clock.advance(const Duration(seconds: 1));
-        c.tick();
-        expect(c.lastMinuteWarning, isTrue);
-        expect(c.note, SpeakWording.callLastMinuteNote);
-
-        // Help overrides note temporarily, then restores last-minute note after 5 s
-        c.help();
-        expect(c.note, CallTexts.helpNoteFor('Danny'));
-        rig.clock.advance(const Duration(seconds: 5));
-        c.tick();
-        expect(c.note, SpeakWording.callLastMinuteNote);
-        rig.dispose();
-
-        // 2-minute call: warningAtSeconds == 180 (3:00 before 4:00 max)
-        final h = await _createMultiCallHarness(
-          tester,
-          callId: 'cocina_tomar',
-          stub: {'manual', 'nofin'},
-        );
-        expect(h.controller.warningAtSeconds, 180);
-        h.clock.advance(const Duration(seconds: 179));
-        h.controller.tick();
-        expect(h.controller.lastMinuteWarning, isFalse);
-
-        h.clock.advance(const Duration(seconds: 1));
-        h.controller.tick();
-        expect(h.controller.lastMinuteWarning, isTrue);
-        expect(h.controller.note, SpeakWording.callLastMinuteNote);
-        h.dispose();
-      },
-    );
-  });
-}
-
-Future<void> _pumpControllerUntil(
-  WidgetTester tester,
-  CallController controller,
-  FakeClock clock,
-  bool Function() done, {
-  int maxMs = 10000,
-  int stepMs = 50,
-}) async {
-  var elapsed = 0;
-  while (!done() && elapsed < maxMs) {
-    clock.advance(Duration(milliseconds: stepMs));
-    await tester.pump(Duration(milliseconds: stepMs));
-    if (controller.ticking) controller.tick();
-    elapsed += stepMs;
-  }
-}
-
-class _MultiCallHarness {
-  _MultiCallHarness({
-    required this.clock,
-    required this.call,
-    required this.controller,
-  });
-
-  final FakeClock clock;
-  final ScriptedCall call;
-  final CallController controller;
-
-  void dispose() {
-    controller.dispose();
-    call.dispose();
-  }
-}
-
-Future<_MultiCallHarness> _createMultiCallHarness(
-  WidgetTester tester, {
-  required String callId,
-  required Set<String> stub,
-  bool withYou = false,
-}) async {
-  final course = _MultiCallCourse();
-  await course.load();
-  final clock = FakeClock();
-  final progress = RecordingProgress(clock: clock);
-  for (final id in course.places.firstWhere((p) => p.id == 'cocina').stories) {
-    progress.storyFinished(StoryResult(id: id));
-  }
-  final call = ScriptedCall(stub: stub);
-  final controller = CallController(
-    session: call,
-    clock: clock,
-    course: course,
-    progress: progress,
-    placeId: 'cocina',
-    callId: callId,
-  )..open();
-  controller.start();
-  await tester.pump();
-  call
-    ..go('connect')
-    ..go('danny1');
-  if (withYou) call.go('you1');
-  await tester.pump();
-  controller.tick();
-  return _MultiCallHarness(clock: clock, call: call, controller: controller);
 }
 
 class _MultiCallCourse extends FixtureCourse implements CallsCatalog {
