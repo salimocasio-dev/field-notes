@@ -863,6 +863,22 @@ class SpanishTownPackTest(unittest.TestCase):
           self.assertEqual(manifest_text, rule_text, f"{r['id']} / {cid} subtitle-to-manifest mismatch")
     self._assert_item_clip_texts_match(clips)
 
+  def test_recorded_clip_durations(self) -> None:
+    clips = self.audio["clips"]
+    for cid, clip in clips.items():
+      meta = clip["metadata"]
+      if "recordedVoice" in clip:
+        self.assertGreater(meta["estimatedDur"], 0, cid)
+        self.assertGreater(meta["dur"], 0, cid)
+        self.assertTrue(math.isfinite(meta["dur"]), cid)
+      else:
+        self.assertNotIn("estimatedDur", meta, cid)
+
+    # Decoded seconds for the opening praise and both drink prompts (N7).
+    self.assertEqual(clips["a1_house_v3_q00_muy_bien_mami"]["metadata"]["dur"], 5.4)
+    self.assertEqual(clips["a1_house_v3_q03_calor_tengo_sed_agua"]["metadata"]["dur"], 8.088)
+    self.assertEqual(clips["a1_house_v3_q04_abuela_ahora_quiero_jugo"]["metadata"]["dur"], 8.04)
+
   def test_audio_manifest_cost_and_zero_spend(self) -> None:
     self.assertEqual(self.audio["languageCode"], "es-PR")
     self.assertTrue(self.audio["approvalRequired"])
@@ -894,9 +910,11 @@ class SpanishTownPackTest(unittest.TestCase):
           self.assertIn(sa["textKey"], clips, f"Missing sign clip for {rid}:{sa['textKey']}")
 
     for block, subset in ((ce, list(clips.values())), (w1, w1_clips), (w2, w2_clips)):
-      dur = round(sum(c["metadata"]["dur"] for c in subset), 2)
+      # The budget uses pre-recording estimates. Recorded dur is playback time.
+      estimated = sum(c["metadata"].get("estimatedDur", c["metadata"]["dur"]) for c in subset)
+      dur = round(estimated, 2)
       tok = sum(c["metadata"]["tok"] for c in subset)
-      out_tok = round(sum(c["metadata"]["dur"] for c in subset) * 25, 2)
+      out_tok = round(estimated * 25, 2)
       b26 = round((tok / 1_000_000) * 0.25 + (out_tok / 1_000_000) * 4.50, 4)
       br26 = round(((tok / 1_000_000) * 0.25 + (out_tok / 1_000_000) * 4.50) * 1.25, 4)
       b27 = round((tok / 1_000_000) * 0.50 + (out_tok / 1_000_000) * 9.00, 4)
@@ -1173,7 +1191,7 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertEqual(clip["style"], "A1 Gentle Slow.")
         self.assertEqual((clip["metadata"]["wave"], clip["metadata"]["cat"]), (1, cat), clip_id)
         words = len(clip["text"].split())
-        self.assertEqual(clip["metadata"]["dur"], round(max(2.2, 0.42 * words), 2), clip_id)
+        self.assertEqual(clip["metadata"]["estimatedDur"], round(max(2.2, 0.42 * words), 2), clip_id)
         self.assertEqual(clip["metadata"]["tok"], 27 + words, clip_id)
         if c in DAY1_MAMA_CONCEPTS:
           covered.add(item["id"])
@@ -2897,6 +2915,8 @@ class SpanishTownPackTest(unittest.TestCase):
     self.assertEqual(npcs_by_id["mama"]["voiceId"], "mama__es-PR")
     self.assertEqual(npcs_by_id["papa"]["name"], "Papi (Carlos)")
     self.assertEqual(npcs_by_id["papa"]["voiceId"], "papa__es-PR")
+    self.assertEqual(npcs_by_id["hermana"]["name"], "Sofía (Hermana)")
+    self.assertEqual(npcs_by_id["hermana"]["voiceId"], "hermana__es-PR")
 
     front = self.rooms["family_house_front"]
     front_spots = front["spots"]
