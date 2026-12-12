@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const uiFiles = [
     'lib/src/hablar_tab.dart',
-    'lib/src/hablar_call_cards.dart',
+    'lib/src/hablar_widgets.dart',
     'lib/src/hablar_footer.dart',
-    'lib/src/hablar_model.dart',
+    'lib/src/hablar_route.dart',
     'lib/src/module.dart',
     'lib/src/wording.dart',
     'lib/src/call_look.dart',
@@ -24,9 +24,9 @@ void main() {
 
   const strictLeftRightFiles = [
     'lib/src/hablar_tab.dart',
-    'lib/src/hablar_call_cards.dart',
+    'lib/src/hablar_widgets.dart',
     'lib/src/hablar_footer.dart',
-    'lib/src/hablar_model.dart',
+    'lib/src/hablar_route.dart',
   ];
 
   test('legacy entitlements_hook.dart is removed', () {

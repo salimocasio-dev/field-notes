@@ -1,16 +1,5 @@
-/// Temporary local fallback catalog of call titles and smaller calls per place.
-///
-/// Titles and call lists are course content, not code. `hablar_model.dart` reads
-/// `course.callsFor(place.id)` (`CallsCatalog`) first and keeps this fallback for
-/// Spanish legacy single-call data until the 31-call `llamadas.json` is promoted
-/// (see `coqui/requests/6-coqui-content-needs-content-publish-llamadas-data.md`).
-///
-/// Rules enforced here:
-/// - Short, beginner-readable Puerto Rican Spanish title (A1/A2).
-/// - Plain one-line English job underneath.
-/// - No pet names, nothing religious or personal, no "Call Danny" titles.
-/// - `pixelAsset` stays null until an original pixel-art asset is drawn for
-///   that call (never a story screenshot).
+/// Reviewed legacy catalog used only to exercise selection across all
+/// 31 calls. Production uses the active course's live briefs exclusively.
 library;
 
 /// One call inside a place (either the place's main job call or a smaller call).
@@ -321,16 +310,3 @@ const Map<String, List<HablarCallSpec>> hablarCallCatalog = {
     ),
   ],
 };
-
-/// Returns all configured calls (main first, then smaller calls) for [placeId].
-List<HablarCallSpec> callsForPlace(String placeId) =>
-    hablarCallCatalog[placeId] ?? const [];
-
-/// Returns the main call for [placeId], if one exists.
-HablarCallSpec? mainCallForPlace(String placeId) {
-  final list = callsForPlace(placeId);
-  for (final c in list) {
-    if (c.isMain) return c;
-  }
-  return list.isEmpty ? null : list.first;
-}

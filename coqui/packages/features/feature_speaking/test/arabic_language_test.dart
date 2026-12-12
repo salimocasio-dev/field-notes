@@ -145,102 +145,43 @@ void main() {
       },
     );
 
-    testWidgets('locked state displays English menus and never Danny', (
-      tester,
-    ) async {
-      Phone.android.use(tester);
-      final w = await _ArabicWorld.create(casaUnlocked: false);
-      await tester.pumpWidget(w.app(HablarTab(services: w.services)));
-      expect(tester.takeException(), isNull);
-      expect(find.text('ARABIC'), findsOneWidget);
-      expect(find.text(SpeakWording.screenTitle), findsOneWidget);
-      expect(find.text(SpeakWording.wordsReadyToSay(0)), findsOneWidget);
-      expect(
-        find.text(SpeakWording.callOpensWhenYouFinish('البيت', 'البيت')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Danny'), findsNothing);
-      await tester.tap(find.text(SpeakWording.wordsReadyToSay(0)));
-      await tester.pumpAndSettle();
-      expect(find.text(SpeakWording.wordsTitle), findsOneWidget);
-      await w.close(tester);
-    });
-
-    testWidgets(
-      'open state shows Tariq in eyebrow, job text, and call label, and mirrors cleanly under RTL',
-      (tester) async {
+    for (final placed in [false, true]) {
+      testWidgets('Arabic partner and RTL in Hablar, placed=$placed', (
+        tester,
+      ) async {
         Phone.android.use(tester);
-        final w = await _ArabicWorld.create(casaUnlocked: true);
+        final w = await _ArabicWorld.create(casaUnlocked: placed);
         await tester.pumpWidget(w.app(HablarTab(services: w.services)));
-        expect(tester.takeException(), isNull);
+        expect(find.text('تكلم'), findsOneWidget);
         expect(
-          find.text(SpeakWording.nextCallEyebrow('Tariq', 5).toUpperCase()),
-          findsOneWidget,
+          Directionality.of(tester.element(find.text('تكلم'))),
+          TextDirection.rtl,
         );
-        expect(find.text(SpeakWording.callPartner('Tariq')), findsOneWidget);
-        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
-        expect(find.textContaining('Tariq'), findsWidgets);
         expect(find.textContaining('Danny'), findsNothing);
-        expect(
-          find.text('Greet Tariq, introduce yourself, and accept a drink.'),
-          findsOneWidget,
-        );
-
-        // HablarTab sets Directionality from course.language.direction (RTL for Arabic).
-        final rtlTitle = tester.getRect(find.text(SpeakWording.screenTitle));
-        final rtlWords = tester.getRect(
-          find.text(SpeakWording.wordsReadyToSay(0)),
-        );
-        expect(rtlTitle.left, greaterThan(rtlWords.right));
+        if (placed) {
+          expect(find.text('Call Tariq'), findsOneWidget);
+          final speak = tester.getCenter(
+            find.text(SpeakWording.speaking.toUpperCase()),
+          );
+          final listen = tester.getCenter(
+            find.text(SpeakWording.listening.toUpperCase()),
+          );
+          expect(speak.dx, greaterThan(listen.dx));
+        } else {
+          expect(find.text(SpeakWording.afterUnlock('Tariq')), findsOneWidget);
+          expect(find.text(SpeakWording.town), findsOneWidget);
+        }
         await w.close(tester);
-      },
-    );
-
-    testWidgets('tierLocked and callAvailable: false reference Tariq', (
+      });
+    }
+    testWidgets('unavailable call still uses the active partner', (
       tester,
     ) async {
-      Phone.android.use(tester);
-      final entitlements = FakeEntitlements(plan: Plan.course);
-      final lockedTier = await _ArabicWorld.create(
-        casaUnlocked: true,
-        entitlements: entitlements,
-      );
-      await tester.pumpWidget(
-        lockedTier.app(HablarTab(services: lockedTier.services)),
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('speak-plan-card')), findsOneWidget);
-      expect(find.text(SpeakWording.planCardTitle), findsOneWidget);
-      expect(find.text(SpeakWording.planCardBody('Tariq')), findsOneWidget);
-      expect(find.text(SpeakWording.planTag), findsOneWidget);
-      expect(find.text(SpeakWording.seePlans), findsOneWidget);
-      expect(find.byKey(const Key('speak-call-disc')), findsNothing);
-      expect(find.textContaining('Danny'), findsNothing);
-
-      // In RTL, eyebrow sits to the right of the plan tag.
-      final eyebrowRect = tester.getRect(
-        find.text(SpeakWording.nextCallEyebrow('Tariq', 5).toUpperCase()),
-      );
-      final tagRect = tester.getRect(find.byKey(const Key('speak-plan-tag')));
-      expect(eyebrowRect.left, greaterThan(tagRect.right));
-
-      await tester.tap(find.byKey(const Key('speak-see-plans-button')));
-      await tester.pump();
-      expect(lockedTier.nav.routes, [const PlansRoute()]);
-      entitlements.dispose();
-      await lockedTier.close(tester);
-
-      final unavailable = await _ArabicWorld.create(
-        casaUnlocked: true,
-        callAvailable: false,
-      );
-      await tester.pumpWidget(
-        unavailable.app(HablarTab(services: unavailable.services)),
-      );
-      expect(tester.takeException(), isNull);
+      final w = await _ArabicWorld.create(callAvailable: false);
+      await tester.pumpWidget(w.app(HablarTab(services: w.services)));
       expect(find.text(SpeakWording.callsLaterFor('Tariq')), findsOneWidget);
       expect(find.textContaining('Danny'), findsNothing);
-      await unavailable.close(tester);
+      await w.close(tester);
     });
   });
 

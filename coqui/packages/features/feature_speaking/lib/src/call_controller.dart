@@ -403,7 +403,11 @@ class CallController extends ChangeNotifier {
       );
       return;
     }
-    _review = CallReview(progress, course.language, plan);
+    _review = CallReview(
+      progress,
+      course,
+      vocab.review.where(plan.ear.contains),
+    );
     _words = {...loaded.words, ...vocab.open, ...vocab.heard}.toList();
     final talk = conversationBrief(b, course.language);
     final vars = <String, String>{
@@ -517,7 +521,7 @@ class CallController extends ChangeNotifier {
     // our own "(ayuda)" and "(fin)" come back: not his words
     if (RegExp(r'^\s*\(').hasMatch(text)) return;
     if (_t0 == null || course.language.normalize(text).trim().isEmpty) return;
-    _review?.answer(help: false);
+    _review?.answer(help: false, reply: text);
     _repeated = false;
     _learnerSpoke = true;
     _learnerHeard = true;

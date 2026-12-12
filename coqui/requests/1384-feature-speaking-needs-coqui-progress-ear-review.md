@@ -8,7 +8,7 @@ Confirm and cover the scheduler behavior for a call transcript answering a due e
 
 ## What I am using meanwhile
 
-The feature calls `ProgressStore.answer(word, Skill.ear, ok: !help)` once per matched due listening word. Mouth grading still requires actual learner speech. The tab and call remember observed unlocks through a progress setting. Package tests verify the writes with a recording fake.
+The feature calls `ProgressStore.answer(word, Skill.ear, ok: !help)` once per matched due listening word on Help or when the learner uses the word in a reply to the question. Echoes, questions and omitted words earn no listening grade. Mouth grading still requires actual learner speech. The tab and call remember observed unlocks through a progress setting. Package tests verify the writes with a recording fake.
 
 ## Order and branch
 

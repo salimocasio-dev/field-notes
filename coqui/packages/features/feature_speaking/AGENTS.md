@@ -24,17 +24,17 @@ Hablar: the call with Danny, the voice test.
 - `lib/feature_speaking.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
 - The file exports `SpeakingModule`, a `FeatureModule` (boundary rule 4), and, with `show`, the four types the shell builds `SpeakingModule(voiceTest:)` from: `VoiceTestContent`, `VoiceLine`, `VoiceTarget`, `VoiceTestLabels`. Since order 24 it is the real one: the tab `speak` (Hablar), `CallRoute` (the call with Danny) and `VoiceTestRoute`. The dev entry is `tool/dev_main.dart`: `flutter run -d chrome -t tool/dev_main.dart`; its address parameters are listed at the head of `test/support/dev_app.dart`; `web/` is there for it.
-- Two things v=39 does not settle are given to the module by whoever builds it (`voiceTest`, `voiceTestEntry`; see `coqui/requests/24-feature-speaking-needs-coqui-contracts-voice-test-lines.md`). The line on a call card when `call.available` is false is decided: "Calls with Danny open later." (`CallTexts.callsLater`); the module's `callsLater` overrides it. The voice test is reached only by its route. The Hablar tab asks `call.available` once for the open cards, and keeps an answer of false for as long as the tab lives: each read starts another try at loading the call library, and the tab is built again at every change of the progress. A tab made again asks again; the call screen's own start button loads the library again at each tap.
+- The app supplies the voice test and optional entry label. Cache call availability until the tab or entitlement changes, since a probe can load the voice library. The module can override `callsLater`.
+- Hablar remembers access after 20 words pass `openForSpeaking` or placement at A1 or higher. Test the fake monthly grant with `?minutes=38`, 5 for low or 0 for empty. Without a grant, keep the safety stop.
 - `tool/shots.mjs` takes each reference state on both phones and pairs it with its reference picture; `tool/llamada_expected.mjs` runs the old call code to give the expected values of `test/llamada_expected_test.dart`, and `tool/llamada_layout.mjs` the old page's boxes for `test/call_layout_test.dart` (both re-run with `--check`); `tool/make_seeds.dart` and `tool/make_fixtures.dart` make `test/support/speaking_seeds.dart` and `test/support/fixtures/course_fixture.dart`.
 
 ## Stable widget keys
 
 Keep these widget keys stable as standing shell and integration test contracts:
 
-- `Key('speak-next-call-card')` — featured next-call card on the Speak tab (`HablarTab`)
-- `Key('speak-call-disc')` — primary call-start mic disc on the Speak tab (`HablarTab`)
-- `Key('speak-place-<placeId>')` — reached place selector pill on the Speak tab (`HablarTab`)
-- `Key('speak-coming-soon')` — dashed coming-soon status card on the Speak tab (`HablarTab`)
+- `Key('speak-next-call-card')` — review card or the 20-word gate
+- `Key('speak-call-disc')` — single call button
+- `Key('speak-coming-soon')` — unavailable-call message
 - `Key('call-screen')` — root semantics container of `CallScreen` (alongside the route's `ValueKey('call-<placeId>-<callId>')` on `CallScreen`)
 - `Key('call-mic-stage')` — shared `NocheMic` call stage (`CallMicStage`) in `CallScreen`
 - `Key('call-end-back')` — primary back-to-Speak button on the `CallScreen` end summary
