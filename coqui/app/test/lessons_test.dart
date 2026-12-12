@@ -172,7 +172,7 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(
-        stored: seed('curso'),
+        stored: seed('todo'),
         switches: AppSwitches.fromQuery(const {'callstub': '1'}),
       );
 
@@ -196,7 +196,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       final direct = TestApp(tester);
       await direct.open(
-        stored: seed('curso'),
+        stored: seed('todo'),
         location: '/llamada/casa',
         switches: AppSwitches.fromQuery(const {'callstub': '1'}),
       );
@@ -213,7 +213,7 @@ void main() {
   );
 
   testWidgets(
-    'CallRoute with callId reaches the specific CallScreen from Speak tab and direct URL, and falls back to the Town when unknown',
+    'Speak opens the featured call, and direct URLs honor callId and entitlements',
     (tester) async {
       final multiCallLlamadas = jsonEncode({
         'casa': [
@@ -249,34 +249,41 @@ void main() {
       String editCalls(String path, String text) =>
           path == 'datos/llamadas.json' ? multiCallLlamadas : text;
 
-      // (a) From Speak tab via Key('speak-other-call-casa_agua').
+      // (a) The same Call Danny button starts the first ready short call on
+      // the card layout and the default conversation on the dashboard.
       final app = TestApp(tester)..editContent = editCalls;
       await app.open(
-        stored: seed('curso'),
+        stored: seed('todo'),
         switches: AppSwitches.fromQuery(const {'callstub': '1'}),
       );
 
       await app.openTab('speak');
-      final otherCall = find.byKey(const Key('speak-other-call-casa_agua'));
-      expect(otherCall, findsOneWidget);
-      await tester.ensureVisible(otherCall);
-      await app.tap(otherCall);
+      final callDisc = find.byKey(const Key('speak-call-disc'));
+      expect(callDisc, findsOneWidget);
+      await app.tap(callDisc);
       await app.settle(rounds: 10);
+      final route = tester.widget<AppShell>(find.byType(AppShell)).route;
       expect(
-        findShellRoute(const CallRoute('casa', callId: 'casa_agua')),
+        route,
+        anyOf(
+          const CallRoute('casa', callId: 'casa_saludo'),
+          const CallRoute('casa'),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: findShellRoute(route),
+          matching: find.byKey(const Key('call-screen')),
+        ),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('call-casa-casa_agua')), findsOneWidget);
       expect(app.lessonShown, isTrue);
       expect(find.byKey(ShellKeys.tabBar), findsNothing);
       expect(tester.takeException(), isNull);
 
       expect(await tester.binding.handlePopRoute(), isTrue);
       await app.settle(rounds: 10);
-      expect(
-        findShellRoute(const CallRoute('casa', callId: 'casa_agua')),
-        findsNothing,
-      );
+      expect(findShellRoute(route), findsNothing);
       expect(app.tabBarShown, isTrue);
       expect(app.selectedTab, 'speak');
 
@@ -284,7 +291,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       final direct = TestApp(tester)..editContent = editCalls;
       await direct.open(
-        stored: seed('curso'),
+        stored: seed('todo'),
         location: '/llamada/casa?call=casa_agua',
         switches: AppSwitches.fromQuery(const {'callstub': '1'}),
       );
@@ -309,7 +316,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       final unknown = TestApp(tester)..editContent = editCalls;
       await unknown.open(
-        stored: seed('curso'),
+        stored: seed('todo'),
         location: '/llamada/casa?call=no_existe',
         switches: AppSwitches.fromQuery(const {'callstub': '1'}),
       );
@@ -326,7 +333,7 @@ void main() {
         ..editContent = editCalls
         ..info.callsAllowed = false;
       await unentitled.open(
-        stored: seed('curso'),
+        stored: seed('todo'),
         location: '/llamada/casa?call=casa_agua',
         switches: AppSwitches.fromQuery(const {'callstub': '1'}),
       );
