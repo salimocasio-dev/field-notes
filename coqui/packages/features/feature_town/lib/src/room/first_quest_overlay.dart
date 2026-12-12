@@ -58,9 +58,8 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
 
   void _pause() {
     if (_started == null) return;
-    final elapsed = Duration(
-      milliseconds: parts.host.services.clock.nowMs() - _started!,
-    );
+    final ms = parts.host.services.clock.nowMs() - _started!;
+    final elapsed = Duration(milliseconds: ms); // non-motion
     _untilGreeting -= elapsed;
     _untilTip -= elapsed;
     _started = null;
