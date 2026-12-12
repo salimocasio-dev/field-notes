@@ -3,7 +3,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/house_prop_mechanics.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
-import 'package:feature_town/src/play/room_views.dart' show QuestCard;
+import 'package:feature_town/src/play/room_views.dart' show QuestCard, RoomLine;
 
 /// Per-visit UI state of the room screen that more than one part of it reads
 /// and writes. A plain holder: whoever changes a field redraws the screen.
@@ -86,6 +86,25 @@ final class RoomSession {
 
   /// Last clip the room began to say.
   String? lastSpokenClipId;
+  ({RoomLine line, String? clipId})? replayLine;
+  bool get capturing =>
+      activeSpeechTurn != null ||
+      micState == NocheMicState.listening ||
+      micState == NocheMicState.thinking;
+
+  void clearCaption() {
+    companionPokeText = null;
+    companionWarmActive = false;
+    dialogueText = null;
+    freeTapLabel = null;
+    lockedInteractionHint = null;
+    speechFeedbackText = null;
+    lastDialogueSpeakerId = null;
+    lastSpokenClipId = null;
+    replayLine = null;
+    captionAsksForAction = false;
+    captionTargetWordIds = const {};
+  }
 
   /// Whether the line on screen asks the learner to do something, so its card
   /// stays open until the learner acts.

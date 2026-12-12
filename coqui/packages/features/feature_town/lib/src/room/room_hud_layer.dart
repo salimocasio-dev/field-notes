@@ -52,6 +52,7 @@ class RoomHudCues {
     required bool kidMode,
     required String? activeCompanionId,
     required bool hasActivePrompt,
+    bool hasActiveScript = false,
     required TownPack pack,
     required TownSnapshot snapshot,
     required ProgressStore progress,
@@ -88,6 +89,8 @@ class RoomHudCues {
       hasArrivalPlan: hasArrivalPlan,
       showDueCue:
           kidMode &&
+          !hasActiveScript &&
+          TownA1Layer.findCompanionNpc(pack) == null &&
           activeCompanionId == null &&
           !hasActivePrompt &&
           (hasDueReview || hasRecheckDue),
@@ -145,6 +148,23 @@ class RoomHudActions {
 
 /// The floating top of the room screen: the button row, banners and title.
 class RoomHudLayer extends StatelessWidget {
+  static Widget micNotice(double top) => PositionedDirectional(
+    top: top + 68,
+    start: 16,
+    child: IgnorePointer(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: NocheColors.panel,
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(TownWording.micUnavailable, style: NocheType.labelStrong),
+        ),
+      ),
+    ),
+  );
+
   const RoomHudLayer({
     super.key,
     required this.padTop,

@@ -137,6 +137,16 @@ abstract interface class RoomCtx {
   RoomWorld get world;
 }
 
+enum ScriptSpeechOutcome {
+  correct,
+  retry,
+  unusable,
+  redirect,
+  assisted,
+  touchChoice,
+  cancelled,
+}
+
 /// The rules of one room, in plain Dart.
 ///
 /// Handlers return true only for a real, successful change (pick up, put down,
@@ -228,11 +238,16 @@ abstract class RoomScript {
   RoomSpeechPromptView? get speechPrompt => null;
 
   /// Handles a spoken transcript delivered during an active [speechPrompt].
-  bool onSpeechReply(
+  ScriptSpeechOutcome onSpeechReply(
     RoomCtx c, {
     required String transcript,
     required bool recognized,
-  }) => false;
+  }) => ScriptSpeechOutcome.cancelled;
+
+  bool get showMicUnavailable => false;
+
+  /// All exits require script approval, including walk arrivals.
+  bool get routesAllDoors => false;
 
   /// Handles picking a quiet-mode reply bubble during [speechPrompt].
   bool onQuietBubblePick(RoomCtx c, String optionId) => false;
@@ -243,11 +258,18 @@ abstract class RoomScript {
   /// Whether this script may call [RoomCtx.sleepAtHome] during a handler run.
   bool get mayTriggerSleep => false;
 
+  /// Restores a playable state if the pending day could not be committed.
+  void onSleepWriteFailed(RoomCtx c) {}
+
   /// Called when the audio channel starts speaking [lineKey].
   void onBeatStart(RoomCtx c, String lineKey) {}
 
   /// Called when the audio channel finishes speaking [lineKey].
   void onBeatComplete(RoomCtx c, String lineKey, {bool recordWrites = true}) {}
+
+  /// Lines dropped by cancellation or replacement, including any unfinished
+  /// current line. Release presentation gates without simulating completion.
+  void onBeatsInterrupted(Set<String> lineKeys) {}
 
   /// Called when the learner walks away during an active speech turn.
   bool onWalkAway(RoomCtx c) => false;

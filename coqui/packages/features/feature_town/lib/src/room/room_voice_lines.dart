@@ -50,7 +50,7 @@ final class RoomVoiceLines {
         final isWindowGuestBeat =
             script?.forceWindowGuestForBeat(beat.lineKey) ?? false;
         host.update(() {
-          if (clipId != null) session.lastSpokenClipId = clipId;
+          session.lastSpokenClipId = clipId;
           host.showCaption();
           if (isWindowGuestBeat || wasWindowGuestBeat) {
             host.render();
@@ -105,6 +105,7 @@ final class RoomVoiceLines {
     // A replay of the line already on the caption keeps what that line asked
     // for, so its beat start re-opens the card under the same fold rule.
     if (!replay) {
+      session.replayLine = null;
       session
         ..captionAsksForAction = false
         ..captionTargetWordIds = const <String>{};
@@ -122,22 +123,57 @@ final class RoomVoiceLines {
   }
 
   /// One script call's lines, spoken one after another.
-  void sayRoomLines(List<RoomLine> lines) {
+  void sayRoomLines(
+    List<RoomLine> lines, {
+    void Function(Set<String> keys)? onInterrupted,
+  }) {
+    if (session.captionAsksForAction && lines.isNotEmpty) {
+      session.clearCaption();
+      wordMeaning.clearSelectedWordMeaning();
+    }
+    var completed = 0;
+    final playback = audio.say([
+      for (final line in lines)
+        RoomBeat(
+          speakerId: line.speakerId,
+          lineKey: line.lineKey,
+          text: line.text,
+          clipId: line.clipId,
+          fallbackText: line.text,
+          onStart: () {
+            session.replayLine = (line: line, clipId: audio.currentClipId);
+            _showRoomLine(line);
+            onRoomLineStart?.call(line);
+          },
+          onComplete: () {
+            completed++;
+            onRoomLineComplete?.call(line);
+          },
+        ),
+    ]);
+    // say() settles even when cancel or another sequence skips onSequenceEnd.
+    // A completion callback may itself have queued the next request.
+    unawaited(
+      playback.whenComplete(() {
+        if (!host.mounted || completed == lines.length) return;
+        onInterrupted?.call({
+          for (final line in lines.skip(completed)) ?line.lineKey,
+        });
+      }),
+    );
+  }
+
+  void repeatLine(RoomLine line, String? clipId) {
+    if (audio.isBusy || session.capturing) return;
     unawaited(
       audio.say([
-        for (final line in lines)
-          RoomBeat(
-            speakerId: line.speakerId,
-            lineKey: line.lineKey,
-            text: line.text,
-            clipId: line.clipId,
-            fallbackText: line.text,
-            onStart: () {
-              _showRoomLine(line);
-              onRoomLineStart?.call(line);
-            },
-            onComplete: () => onRoomLineComplete?.call(line),
-          ),
+        RoomBeat(
+          speakerId: line.speakerId,
+          lineKey: line.lineKey,
+          text: line.text,
+          clipId: clipId,
+          onStart: () => _showRoomLine(line),
+        ),
       ]),
     );
   }
@@ -186,10 +222,12 @@ final class RoomVoiceLines {
     );
     if (ids.isEmpty) return;
     unawaited(
-      host.services.clips.preload(ids).then((failed) {
-        if (!host.mounted || failed.isEmpty) return;
-        _prompts.unrecordedClipIds.addAll(failed);
-      }),
+      Future.sync(() => host.services.clips.preload(ids))
+          .timeout(RoomAudioChannel.preloadLimit)
+          .then((failed) {
+            if (!host.mounted || failed.isEmpty) return;
+            _prompts.unrecordedClipIds.addAll(failed);
+          }, onError: (Object _) {}),
     );
   }
 

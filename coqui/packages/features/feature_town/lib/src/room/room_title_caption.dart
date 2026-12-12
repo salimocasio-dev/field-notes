@@ -9,7 +9,7 @@ import 'package:feature_town/src/room/room_session.dart';
 /// the card folds into its replay chip and the chip goes away.
 ///
 /// A line that asks the learner to do something stays open until a call on the
-/// script changes the room or the learner taps the stage. Any other line folds
+/// script changes the room. Any other line folds
 /// by itself after [TownMotion.captionHold]. The chip then stays for
 /// [TownMotion.captionChipDisplay]. The times are the same with reduced motion.
 final class RoomTitleCaption {
@@ -109,8 +109,19 @@ final class RoomTitleCaption {
     if (_lineSerial == serialBefore) _foldHeld();
   }
 
-  /// The learner tapped the stage: an open line that waited folds.
-  void noteStageTap() => _foldHeld();
+  void clearCaption() {
+    _foldTimer?.cancel();
+    _chipTimer?.cancel();
+    captionVisible = false;
+    captionMounted = false;
+    _frozen = false;
+    session.clearCaption();
+  }
+
+  /// Missing the target does not dismiss the instruction.
+  void noteStageTap() {
+    if (!session.captionAsksForAction) _foldHeld();
+  }
 
   /// The chip was tapped: the card opens again.
   void reopen() {

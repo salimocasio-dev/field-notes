@@ -176,10 +176,12 @@ final class RoomFrameRenderer {
       suppressBillsNeed: kidMode,
     );
     activeVisualFlags = flags;
-    displayedTopNeed = TownVisualFlags.topNeedFor(
-      snapshot.areaNeeds,
-      suppressBillsNeed: kidMode,
-    );
+    displayedTopNeed = session.hasActiveScript
+        ? null
+        : TownVisualFlags.topNeedFor(
+            snapshot.areaNeeds,
+            suppressBillsNeed: kidMode,
+          );
 
     if (bundle.is3dRoom) {
       camera.applyPromptZoom(

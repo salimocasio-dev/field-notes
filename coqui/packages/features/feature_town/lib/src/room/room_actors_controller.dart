@@ -86,7 +86,7 @@ class RoomActorsController {
     TownRoomVisualBundle bundle, {
     bool autoTurn = false,
   }) {
-    autoTurnOnArrival = autoTurn;
+    autoTurnOnArrival = autoTurn && !host.scriptedHouse();
     final dest = bundle.runtime.clampToWalkable(target.x, target.y);
     if (!_isAt(dest)) {
       playerDirection = RoomWalkStep.directionForStep(
@@ -250,6 +250,7 @@ class RoomActorsController {
   }
 
   void _forgetDoorwayWalk() {
+    host.cancelRoute();
     pendingDoorway = null;
     walkSuppressDoorwayId = null;
   }
@@ -294,6 +295,7 @@ class RoomActorsController {
           host.onNpcTap(npcId);
         }
       case RoomTapSelf():
+        _forgetDoorwayWalk();
         host.onDrinkHeld();
       case RoomTapFloor(:final point):
         _forgetDoorwayWalk();
@@ -303,6 +305,7 @@ class RoomActorsController {
           walk: () => movePlayerTo(point, bundle, autoTurn: true),
         );
       case RoomTapDoor(:final doorway, :final facePropKey):
+        _forgetDoorwayWalk();
         this.facePropKey = facePropKey;
         _tapDoor(doorway, bundle);
       case final RoomTapBound bound:
@@ -370,6 +373,8 @@ class RoomActorsController {
   }
 
   void _tapDoor(TownRoomDoorway door, TownRoomVisualBundle bundle) {
+    _pendingAction = null;
+    disarmedDoorwayIds.remove(door.id);
     if (host.isScriptDoorway(door.id)) {
       pendingDoorway = null;
       walkSuppressDoorwayId = host.reduceMotion() ? null : door.id;
@@ -381,11 +386,16 @@ class RoomActorsController {
       );
       return;
     }
-    activateDoorway(door, bundle);
+    _activateDoorway(door, bundle);
   }
 
   /// Walks to [doorway]'s threshold and goes through it on arrival.
   void activateDoorway(TownRoomDoorway doorway, TownRoomVisualBundle bundle) {
+    _forgetDoorwayWalk();
+    _tapDoor(doorway, bundle);
+  }
+
+  void _activateDoorway(TownRoomDoorway doorway, TownRoomVisualBundle bundle) {
     if (!RoomWalkStep.isActionableDoorway(
       doorway,
       canOpenMap: host.canOpenMap(),

@@ -273,6 +273,15 @@ final class FamilyHouseState {
   int? pendingSleepFromDay;
 
   // Branch flags.
+  // Transient presentation gates. Entry reconstructs them from the current step.
+  String? pendingRequest;
+  final Set<String> queuedExposures = {};
+  String? activeExposure;
+  bool papaAskedForJuice = false;
+  bool waitingForOpenPraise = false;
+  bool acceptingChoice = false;
+  bool micNotice = false;
+  bool get smallWatered => plantSmall1 == 'watered' || plantSmall2 == 'watered';
   bool? q06ChoseYes;
   bool? q09ChoseYes;
   bool? q09ChoseAnother;
@@ -342,7 +351,16 @@ final class FamilyHouseState {
   /// Copies all persisted fields from [other] in place.
   void copyFrom(FamilyHouseState other) => restoreFrom(other.toJson());
 
+  void clearPlayback() {
+    pendingRequest = null;
+    waitingForOpenPraise = false;
+    queuedExposures.clear();
+    activeExposure = null;
+  }
+
   void resetStepLocals() {
+    acceptingChoice = false;
+    micNotice = false;
     silentCount = 0;
     helpShown = false;
     bubblesForced = false;
@@ -629,6 +647,10 @@ final class FamilyHouseState {
 
     // Clear transient in-flight turn/playback flags on reload so dead audio
     // callbacks cannot hang the loop.
+    clearPlayback();
+    papaAskedForJuice = false;
+    acceptingChoice = false;
+    micNotice = false;
     final wasMidPlayback =
         turnActive ||
         turnModelPlaying ||
@@ -668,7 +690,8 @@ final class FamilyHouseState {
         step == FamilyHouseStep.q13TakeEat ||
         step == FamilyHouseStep.q14AbuelaRests;
     final isQ00MidTutorial =
-        step == FamilyHouseStep.q0SayMami && q00MicTutorialStarted;
+        step == FamilyHouseStep.q0SayMami &&
+        (q00MicTutorialStarted || introSpokenForStep);
 
     if (wasMidPlayback ||
         isAutoOrEligeStep ||
@@ -686,15 +709,8 @@ final class FamilyHouseState {
       abuelaAt = 'inside';
       porchShutters = 'closed';
     }
-    if (q06DeclineWalkPending) {
-      q06DeclineWalkPending = false;
-      if (step == FamilyHouseStep.q6JuiceOffer) {
-        q06ChoseYes = null;
-        abuelaSpot = 'guest_abuela_spot';
-        abuelaHeldItemId = 'item_juice';
-        porchTableJuice = 'hidden';
-      }
-    }
+    q06DeclineWalkPending =
+        step == FamilyHouseStep.q6JuiceOffer && q06ChoseYes == false;
     if (q12PlayPausePending) {
       q12PlayPausePending = false;
     }

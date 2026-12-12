@@ -17,6 +17,8 @@ import 'town_shots_support.dart';
 class _Log {
   var reduceMotion = false;
   String? scriptDoorId;
+  final route = <String>[];
+  bool scripted = false;
   int acks = 0;
   int acts = 0;
   int entered = 0;
@@ -31,6 +33,8 @@ class _Log {
     canOpenMap: () => true,
     timeBlock: () => TownTimeBlock.morning,
     isScriptDoorway: (id) => id == scriptDoorId,
+    cancelRoute: route.clear,
+    scriptedHouse: () => scripted,
     onTapAck: () => acks++,
     onScriptAct: (_) => acts++,
     onPropTap: (id, item) => props.add(id),
@@ -276,5 +280,29 @@ void main() {
       expect(log.reached, [false]);
       expect(log.entered, 0);
     });
+  });
+  test('manual floor and door hits cancel routes and a scripted walk keeps its corner', () {
+    final door = bundle.layout.doorways.firstWhere(
+      (d) => d.targetKind == TownDoorwayTargetKind.room,
+    );
+    log.scripted = true;
+    log.scriptDoorId = door.id;
+    log.route.add('stale');
+    ctrl.dispatch(RoomTapFloor(far), bundle);
+    expect(log.route, isEmpty);
+    expect(ctrl.autoTurnOnArrival, isFalse);
+    log.route.add('stale');
+    ctrl.disarmedDoorwayIds.add(door.id);
+    ctrl.activateDoorway(door, bundle);
+    walkToEnd();
+    expect(log.route, isEmpty);
+    expect(log.reached, [true]);
+    expect(log.entered, 0);
+    log.route.add('stale');
+    ctrl.dispatch(RoomTapDoor(door), bundle);
+    walkToEnd();
+    expect(log.reached, [true, true]);
+    expect(log.route, isEmpty);
+    expect(log.entered, 0);
   });
 }

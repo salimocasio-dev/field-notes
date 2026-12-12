@@ -34,6 +34,49 @@ abstract final class FamilyHouseBeats {
 
   static List<String> get allRoomIds => HouseFloorPlanGraph.houseRoomIds;
 
+  static const taughtByBeat = <String, String>{
+    'q03_1_u2': 'item_water',
+    'q03_3_u1': 'item_water',
+    'q04_1_u2': 'item_juice',
+    'q04_2_u1': 'item_juice',
+    'q04_5_u1': 'item_water',
+    'q05_1_u1': 'item_water',
+    'q05_2_u1': 'adj_big',
+    'q05_3_u1': 'adj_small',
+    'q05_4_u1': 'adj_small',
+    'q08_4_u1': 'verb_open',
+    'q10_4_u3': 'verb_drink_take',
+  };
+
+  /// Vocabulary credited only after the original narration finishes.
+  static const exposures = <String, List<String>>{
+    'q02_3_u2': ['phrase_thank_you'],
+    'q03_1_u1': ['verb_want_1sg'],
+    'q03_2_u2': ['phrase_thank_you'],
+    'q03_2_u3': ['phrase_youre_welcome'],
+    'q03_3_u1': ['phrase_please'],
+    'q03_4_u1': ['phrase_thank_you'],
+    'q04_1_u1': ['verb_want_1sg', 'phrase_please'],
+    'q04_2_u1': ['phrase_thank_you'],
+    'q04_4_u1': ['phrase_thank_you'],
+    'q04_5_u1': ['verb_want_1sg'],
+    'q04_6_u1': ['phrase_thank_you'],
+    'q05_1_u1': ['phrase_please'],
+    'q05_2_u1': ['verb_knock'],
+    'q05_2_u2': ['adv_yes'],
+    'q05_3_u1': ['verb_knock'],
+    'q05_3_u2': ['adv_yes'],
+    'q05_4_u1': ['phrase_please'],
+    'q05_5_u2': ['phrase_thank_you'],
+    'q10_2_u2': ['phrase_thank_you'],
+    'q10_2_u4': ['phrase_please'],
+    'q10_4_u2': ['phrase_thank_you'],
+    'q11_1_u1': ['adv_no'],
+    'q12_1_u1': ['phrase_please'],
+    'q14_8_u2': ['phrase_thank_you'],
+    'q15_1_u1': ['phrase_please'],
+  };
+
   /// Canonical 25 Porch word IDs taught & checked across Quests 0..15.
   static const List<String> porch25WordIds = [
     'phrase_hello',
@@ -627,23 +670,23 @@ abstract final class FamilyHouseBeats {
             ? (lineKey: 'q03_1_u2', speakerId: companionMamaId)
             : null;
       case FamilyHouseStep.q3GiveAbuela1:
+      case FamilyHouseStep.q3GiveAbuela2:
+      case FamilyHouseStep.q4GiveAbuela:
         return roomId == frontRoomId
-            ? (lineKey: 'q03_1_u1', speakerId: guestAbuelaId)
+            ? (lineKey: 'q03_2_u1', speakerId: companionMamaId)
             : null;
       case FamilyHouseStep.q3PickWater2:
-      case FamilyHouseStep.q3GiveAbuela2:
         return roomId == frontRoomId
             ? (lineKey: 'q03_3_u1', speakerId: guestAbuelaId)
             : null;
       case FamilyHouseStep.q4PickJuice:
-      case FamilyHouseStep.q4GiveAbuela:
         return roomId == frontRoomId
             ? (lineKey: 'q04_1_u2', speakerId: companionMamaId)
             : null;
       case FamilyHouseStep.q4PickJuiceMama:
       case FamilyHouseStep.q4GiveMamaJuice:
         return roomId == frontRoomId
-            ? (lineKey: 'q04_3_h1', speakerId: companionMamaId)
+            ? (lineKey: 'q04_2_u3', speakerId: companionMamaId)
             : null;
       case FamilyHouseStep.q4PickWaterMama:
       case FamilyHouseStep.q4GiveMamaWater:
@@ -678,6 +721,10 @@ abstract final class FamilyHouseBeats {
       case FamilyHouseStep.q6JuiceOffer:
         return roomId == frontRoomId
             ? (lineKey: 'q06_4_u1', speakerId: guestAbuelaId)
+            : null;
+      case FamilyHouseStep.q6DrinkWater:
+        return roomId == frontRoomId
+            ? (lineKey: 'q06_2_u3', speakerId: guestAbuelaId)
             : null;
       case FamilyHouseStep.q6DrinkJuice:
         return (roomId == frontRoomId && s.helpShown)
@@ -759,14 +806,22 @@ abstract final class FamilyHouseBeats {
         return roomId == livingRoomId
             ? (lineKey: 'q10_1_u2', speakerId: companionMamaId)
             : null;
-      case FamilyHouseStep.q10GoFrontJuice:
       case FamilyHouseStep.q10GivePapaJuice:
+        return roomId == livingRoomId || roomId == frontRoomId
+            ? (lineKey: 'q10_4_u1', speakerId: companionMamaId)
+            : null;
+      case FamilyHouseStep.q10GoFrontJuice:
         return roomId == frontRoomId || roomId == livingRoomId
             ? (lineKey: 'q10_3_u1', speakerId: companionMamaId)
             : null;
       case FamilyHouseStep.q11NeedMessy:
-        return (roomId == livingRoomId && s.helpShown)
-            ? (lineKey: 'q11_1_h1', speakerId: guestPapaId)
+        return roomId == livingRoomId
+            ? (
+                lineKey: s.helpShown || s.heldItemId != null
+                    ? 'q11_1_h1'
+                    : 'q11_1_u1',
+                speakerId: guestPapaId,
+              )
             : null;
       case FamilyHouseStep.q11SitKidChair:
         return roomId == livingRoomId
@@ -785,7 +840,7 @@ abstract final class FamilyHouseBeats {
             ? (lineKey: 'q12_1_u1', speakerId: companionMamaId)
             : null;
       case FamilyHouseStep.q12GoPatio:
-        return roomId == livingRoomId
+        return roomId == livingRoomId || roomId == frontRoomId
             ? (lineKey: 'q12_2_u1', speakerId: companionMamaId)
             : null;
       case FamilyHouseStep.q12MeetSofia:
@@ -842,7 +897,10 @@ abstract final class FamilyHouseBeats {
             : null;
       case FamilyHouseStep.q13TakeEat:
         return roomId == kitchenRoomId
-            ? (lineKey: 'q13_3_u1', speakerId: guestAbuelaId)
+            ? (
+                lineKey: s.kitchenGuineo == 'held' ? 'q09_4_h1' : 'q13_3_u1',
+                speakerId: guestAbuelaId,
+              )
             : null;
       case FamilyHouseStep.q14GoFront:
         return (roomId == kitchenRoomId || roomId == livingRoomId)
@@ -865,8 +923,11 @@ abstract final class FamilyHouseBeats {
             ? (lineKey: 'q14_5_u1', speakerId: guestAbuelaId)
             : null;
       case FamilyHouseStep.q14NeedThirstJuice:
-        return (roomId == frontRoomId && s.helpShown)
-            ? (lineKey: 'q14_6_h1', speakerId: companionMamaId)
+        return roomId == frontRoomId
+            ? (
+                lineKey: s.helpShown ? 'q14_6_h1' : 'q14_6_u1',
+                speakerId: s.helpShown ? companionMamaId : guestAbuelaId,
+              )
             : null;
       case FamilyHouseStep.q14CheckSilla:
         return roomId == frontRoomId

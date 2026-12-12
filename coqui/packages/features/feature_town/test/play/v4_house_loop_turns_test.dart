@@ -1171,6 +1171,9 @@ void main() {
       onLines: (_) {},
       onPersist: (_) {},
     );
+    q06TapHost.enter();
+    expect(q06Tap.hasChoiceDock, isFalse);
+    q06TapHost.beatStarted('q06_4_u1');
     expect(q06TapHost.tapNpc('abuela'), isTrue);
     expect(q06Tap.debugState.step, FamilyHouseStep.q6DrinkJuice);
 
@@ -1198,6 +1201,9 @@ void main() {
         onLines: (_) {},
         onPersist: (_) {},
       );
+      q09TapHost.enter();
+      expect(q09Tap.hasChoiceDock, isFalse);
+      q09TapHost.beatStarted('q09_6_u1');
       expect(
         tapProp
             ? q09TapHost.tapProp('kitchen_guineo')
@@ -1227,6 +1233,9 @@ void main() {
       onLines: (_) {},
       onPersist: (_) {},
     );
+    q12TapHost.enter();
+    expect(q12Tap.hasChoiceDock, isFalse);
+    q12TapHost.beatStarted('q12_5_u1');
     expect(q12TapHost.tapProp('patio_ball_big'), isTrue);
     expect(q12Tap.debugState.step, FamilyHouseStep.q12Ball1);
 

@@ -135,7 +135,10 @@ final class RoomScreenParts {
     titles: () => titles,
     softOutlines: () => softOutlines,
     speech: () => speech,
-    onSleepAtHome: () => homeActions.handleSleepAtHome,
+    onSleepAtHome: () => () {
+      titles.clearCaption();
+      homeActions.handleSleepAtHome();
+    },
   );
   late final RoomSurfaceTray tray = RoomSurfaceTray(host, session, bridge);
   late final RoomPropTaps propTaps = RoomPropTaps(
@@ -348,7 +351,11 @@ final class RoomScreenParts {
     reduceMotion: () => host.services.reduceMotion,
     canOpenMap: () => host.onOpenMap != null,
     timeBlock: () => host.snapshot?.timeBlock ?? TownTimeBlock.morning,
-    isScriptDoorway: (id) => bridge.doorTargetTouchId(id) != null,
+    cancelRoute: () => session.plannedRoomQueue.clear(),
+    scriptedHouse: () => session.activeScript?.routesAllDoors == true,
+    isScriptDoorway: (id) =>
+        session.activeScript?.routesAllDoors == true ||
+        bridge.doorTargetTouchId(id) != null,
     spotById: (id) => loader.bundle?.scene3d?.roomSafeSpots[id],
     npcStandSpot: _npcStandSpot,
     walkBeforeNpcAct: () => session.hasActiveScript,

@@ -150,6 +150,12 @@ abstract final class FamilyHouseQuestsHouseEnd {
       return;
     }
 
+    if (s.step == FamilyHouseStep.q14CheckVaso &&
+        s.porchChairEmptyGlass == 'on_table' &&
+        roomId == FamilyHouseBeats.frontRoomId) {
+      FamilyHouseQuestHelpers.say(c, 'q14_8_u2', _mama);
+      return;
+    }
     if (s.step == FamilyHouseStep.q14HelloAbuela &&
         roomId == FamilyHouseBeats.frontRoomId &&
         !s.introSpokenForStep) {
@@ -248,7 +254,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
       case FamilyHouseStep.q12WantPlay:
         if (roomId == FamilyHouseBeats.patioRoomId &&
             (propId == 'patio_ball_big' || propId == 'patio_ball_small') &&
-            !s.turnModelPlaying) {
+            s.acceptingChoice) {
           return applyQ12Choice(
             c,
             s,
@@ -281,7 +287,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
             propId == 'bathroom_sink') {
           s.bathroomSink = 'washing';
           FamilyHouseQuestHelpers.say(c, 'q13_2_u2', _mama);
-          s.kitchenGuineo = 'on_table';
+          if (s.kitchenGuineo != 'offered') s.kitchenGuineo = 'on_table';
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q13NeedHungry);
           return true;
         }
@@ -301,6 +307,11 @@ abstract final class FamilyHouseQuestsHouseEnd {
                 propId == 'porch_chair_1' ||
                 propId == 'porch_chair_2')) {
           c.houseSave.markNeedProven(HouseNeedFlag.tired);
+          s.playerSeatRoomId = roomId;
+          s.playerSeatId =
+              propId == 'porch_chair_mama' || propId == 'porch_chair_2'
+              ? 'porch_chair_mama'
+              : 'porch_chair_kid';
           FamilyHouseQuestHelpers.say(c, 'q14_2_u1', _mama);
           FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q14CheckCasa);
           FamilyHouseQuestHelpers.say(
@@ -326,6 +337,16 @@ abstract final class FamilyHouseQuestsHouseEnd {
       case FamilyHouseStep.q14CheckCierra:
         if (roomId == FamilyHouseBeats.frontRoomId &&
             propId == FamilyHouseBeats.shutterPropId) {
+          if (s.porchShutters == 'open') {
+            FamilyHouseQuestHelpers.say(
+              c,
+              'q14_4_u1',
+              _mama,
+              asksForAction: true,
+              recordOnComplete: false,
+            );
+            return true;
+          }
           s.porchShutters = 'open';
           return FamilyHouseQuestHelpers.sayHelp(c, s, 'q14_4_h1', _mama);
         }
@@ -387,25 +408,12 @@ abstract final class FamilyHouseQuestsHouseEnd {
       case FamilyHouseStep.q14CheckVaso:
         if (roomId == FamilyHouseBeats.frontRoomId) {
           if (propId == 'porch_chair_empty_glass') {
-            s.porchChairEmptyGlass = 'off';
+            s.porchChairEmptyGlass = 'on_table';
             s.porchUmbrella = 'off';
             s.mamaSeatRoomId = FamilyHouseBeats.frontRoomId;
             s.mamaSeatId = 'porch_chair_mama';
             c.checked('item_drinking_glass', passed: !s.helpShown);
-            c.heardInLine('phrase_thank_you');
             FamilyHouseQuestHelpers.say(c, 'q14_8_u2', _mama);
-            FamilyHouseQuestHelpers.holdPorchWater(s, canDrink: true);
-            s.badgePulseShown = true;
-            FamilyHouseQuestHelpers.advanceStep(
-              s,
-              FamilyHouseStep.q14CheckToma,
-            );
-            FamilyHouseQuestHelpers.say(
-              c,
-              'q14_9_u1',
-              _mama,
-              asksForAction: true,
-            );
             return true;
           }
           if (propId == 'porch_umbrella') {
@@ -422,6 +430,16 @@ abstract final class FamilyHouseQuestsHouseEnd {
       case FamilyHouseStep.q15CheckAbre:
         if (roomId == FamilyHouseBeats.frontRoomId &&
             propId == FamilyHouseBeats.shutterPropId) {
+          if (s.porchShutters == 'closed') {
+            FamilyHouseQuestHelpers.say(
+              c,
+              'q15_1_u1',
+              _papa,
+              asksForAction: true,
+              recordOnComplete: false,
+            );
+            return true;
+          }
           s.porchShutters = 'closed';
           return FamilyHouseQuestHelpers.sayHelp(c, s, 'q15_1_h1', _mama);
         }
@@ -436,8 +454,7 @@ abstract final class FamilyHouseQuestsHouseEnd {
             s.playerSeatRoomId = FamilyHouseBeats.livingRoomId;
             c.checked('verb_sit_down', passed: !s.helpShown);
             FamilyHouseQuestHelpers.say(c, 'q15_2_u2', _mama);
-            s.playerSeatId = null;
-            s.playerSeatRoomId = null;
+
             s.mamaSeatRoomId = FamilyHouseBeats.livingRoomId;
             s.mamaSeatId = satOnSofa
                 ? 'living_papa_sofa_seat'
@@ -526,12 +543,13 @@ abstract final class FamilyHouseQuestsHouseEnd {
       if (s.step == FamilyHouseStep.q15CheckAbre) {
         if (s.porchDoor != 'open') {
           c.checked('verb_open', passed: !s.helpShown);
-          c.heardInLine('phrase_please');
+          s.waitingForOpenPraise = true;
           s.porchDoor = 'open';
           s.papaAt = 'inside';
           s.doorMode = HouseDoorMode.guided;
           s.doorTargetRoomId = FamilyHouseBeats.livingRoomId;
           FamilyHouseQuestHelpers.say(c, 'q15_1_u2', _papa);
+          return true;
         }
         c.enterDoor(doorwayId);
         return true;
@@ -782,6 +800,23 @@ abstract final class FamilyHouseQuestsHouseEnd {
 
   /// Beat-complete sequencing for Q12–Q15.
   static bool onBeatComplete(RoomCtx c, FamilyHouseState s, String lineKey) {
+    if (lineKey == 'q14_8_u2' &&
+        s.step == FamilyHouseStep.q14CheckVaso &&
+        s.porchChairEmptyGlass == 'on_table') {
+      FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q14CheckToma);
+      FamilyHouseQuestHelpers.holdPorchWater(s, canDrink: true);
+      s.badgePulseShown = true;
+      FamilyHouseQuestHelpers.say(c, 'q14_9_u1', _mama, asksForAction: true);
+      return true;
+    }
+    if (lineKey == 'q15_1_u2' &&
+        s.step == FamilyHouseStep.q15CheckAbre &&
+        s.porchDoor == 'open' &&
+        s.waitingForOpenPraise) {
+      s.waitingForOpenPraise = false;
+      c.enterDoor('door_to_living');
+      return true;
+    }
     if (lineKey == 'q12_3_u3' &&
         s.step == FamilyHouseStep.q12MeetSofia &&
         !s.turnActive) {
@@ -914,13 +949,27 @@ abstract final class FamilyHouseQuestsHouseEnd {
     FamilyHouseQuestHelpers.say(c, 'q15_1_u1', _papa, asksForAction: true);
   }
 
+  static bool _bothRecorded(RoomCtx c, String round) {
+    final pack = c.world.pack;
+    final recorded = pack.recordedClipIds;
+    return recorded != null &&
+        ['u1', 'u2'].every(
+          (suffix) => pack.dialogueRules.any(
+            (rule) =>
+                rule.criteria['quest'] == FamilyHouseBeats.questGroupKey &&
+                rule.criteria['beat'] == '${round}_$suffix' &&
+                recorded.contains(rule.clipId),
+          ),
+        );
+  }
+
   static bool _tapBall1(RoomCtx c, FamilyHouseState s, String propId) {
     final draw = s.q12Draw ?? 'GP';
     final askBig = draw.startsWith('G');
     final expectedProp = askBig ? 'patio_ball_big' : 'patio_ball_small';
     final expectedItem = askBig ? 'adj_big' : 'adj_small';
     if (propId == expectedProp) {
-      if (!s.q12Ball1WrongCancelled) {
+      if (!s.q12Ball1WrongCancelled && _bothRecorded(c, 'q12_6')) {
         c.checked(expectedItem, passed: !s.helpShown);
       }
       c.heardInLine('verb_knock');
@@ -958,7 +1007,9 @@ abstract final class FamilyHouseQuestsHouseEnd {
     final expectedItem = askBig ? 'adj_big' : 'adj_small';
     final sameSizeAsRound1 = draw.length > 1 && draw[0] == draw[1];
     if (propId == expectedProp) {
-      if (!sameSizeAsRound1 && !s.q12Ball2WrongCancelled) {
+      if (!sameSizeAsRound1 &&
+          !s.q12Ball2WrongCancelled &&
+          _bothRecorded(c, 'q12_7')) {
         c.checked(expectedItem, passed: !s.helpShown);
       }
       FamilyHouseQuestHelpers.say(

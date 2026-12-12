@@ -189,6 +189,13 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   bool submitSpeechReply({
     required String transcript,
     required bool recognized,
+  }) =>
+      speechOutcome(transcript: transcript, recognized: recognized) !=
+      ScriptSpeechOutcome.cancelled;
+
+  ScriptSpeechOutcome speechOutcome({
+    required String transcript,
+    required bool recognized,
   }) => _run(
     () => script.onSpeechReply(
       this,
@@ -198,6 +205,10 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
   );
   bool pickQuietBubble(String optionId) =>
       _run(() => script.onQuietBubblePick(this, optionId));
+  void notifySpeechAvailable() {
+    _speechUnavailableSession = false;
+  }
+
   void notifySpeechUnavailable() {
     _speechUnavailableSession = true;
     _run(() => script.onSpeechUnavailable(this));
@@ -207,6 +218,7 @@ class RoomScriptHost extends ChangeNotifier implements RoomCtx {
       _run(() => script.onPickChoice(this, optionId));
   bool tapQuestCard(String id) =>
       _run(() => script.onTapQuestCard(this, id), persist: false);
+  void sleepWriteFailed() => _run(() => script.onSleepWriteFailed(this));
   bool sleepLanded() => _run(() => script.onSleepLanded(this));
   void beatStarted(String lineKey) =>
       _run(() => script.onBeatStart(this, lineKey));

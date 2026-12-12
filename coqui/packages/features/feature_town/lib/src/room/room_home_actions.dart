@@ -74,7 +74,14 @@ final class RoomHomeActions {
   }
 
   void handleRepeat() {
-    if (session.hasActiveScript && host.audio.isBusy) return;
+    if (session.capturing || (session.hasActiveScript && host.audio.isBusy)) {
+      return;
+    }
+    final replay = session.replayLine;
+    if (session.hasActiveScript && replay != null) {
+      voice.repeatLine(replay.line, replay.clipId);
+      return;
+    }
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null) return;
@@ -148,7 +155,7 @@ final class RoomHomeActions {
       session.dialogueText = null;
       session.speechFeedbackText = null;
       session.lastDialogueSpeakerId = null;
-      session.lastSpokenClipId = null;
+      session.clearCaption();
       wordMeaning.clearSelectedWordMeaning();
       session.lastTappedClosetProp = false;
       session.lastTappedBedTouchAreaId = null;
@@ -231,6 +238,8 @@ final class RoomHomeActions {
     idleNudge.cancel();
     host.cancelCaptionFade();
     speech.cancel();
+    wordMeaning.clearSelectedWordMeaning();
+    session.clearCaption();
     engine.dispatch(const SleepAtHome());
     _sleepTransitionTimer?.cancel();
     host.update(() {
@@ -243,13 +252,7 @@ final class RoomHomeActions {
       _prompts.metPropsSinceLastAsk = 0;
       _prompts.guidedFaceItemId = null;
       _prompts.clearLocalPrompt();
-      session.freeTapLabel = null;
-      session.dialogueText = null;
-      session.speechFeedbackText = null;
       session.shopFeedbackText = null;
-      session.lastDialogueSpeakerId = null;
-      session.lastSpokenClipId = null;
-      wordMeaning.clearSelectedWordMeaning();
       session.lastTappedClosetProp = false;
       session.lastTappedBedTouchAreaId = null;
       session.heldCorrectionItemId = null;

@@ -22,9 +22,6 @@ import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The room on screen: the stage, the HUD over it, and what sits at its foot.
-///
-/// The root view of the room screen, so it reads the screen's [parts]. The
-/// widgets under it take what they show.
 class RoomScreenView extends StatelessWidget {
   const RoomScreenView({
     super.key,
@@ -121,6 +118,7 @@ class RoomScreenView extends StatelessWidget {
             suppressBillsNeed: kidMode,
           );
           final hudCues = RoomHudCues.resolve(
+            hasActiveScript: session.hasActiveScript,
             hasArrivalPlan: session.activeArrivalPlan != null,
             kidMode: kidMode,
             activeCompanionId: host.activeCompanionId,
@@ -486,6 +484,8 @@ class RoomScreenView extends StatelessWidget {
                     bundle: bundle,
                     pack: pack,
                   ),
+                if (activeScript?.showMicUnavailable == true)
+                  RoomHudLayer.micNotice(pad.top),
                 if (activeScript?.isDimmed == true)
                   RoomBedtimeDimOverlay(onReturnToMap: onOpenMap),
               ],

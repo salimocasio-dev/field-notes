@@ -42,6 +42,11 @@ abstract final class FamilyHouseTurnRunner {
     FamilyHouseStep.q12WantPlay: 'q12_5_u1',
   };
 
+  static bool isChoice(FamilyHouseStep step) =>
+      _eligePromptBeats.containsKey(step);
+  static bool isQuestion(FamilyHouseStep step, String key) =>
+      _eligePromptBeats[step] == key;
+
   static List<String> _modelHeardTokens(String slotId, String optionId) =>
       switch ((slotId, optionId)) {
         ('S02', 'plain') => const ['phrase_thank_you'],
@@ -165,7 +170,7 @@ abstract final class FamilyHouseTurnRunner {
         (
           beatKey: 'q10_2_u4',
           speakerId: FamilyHouseBeats.guestPapaId,
-          heard: ['phrase_please'],
+          heard: [],
         ),
       ],
     ),
@@ -608,7 +613,7 @@ abstract final class FamilyHouseTurnRunner {
   ///
   /// [onEligePicked] runs when an `elige` option (`'yes'` / `'no'`) succeeds.
   /// [onPlainFinished] runs after follow-up (or immediate transition if no follow-up).
-  static bool handleSpeechReply(
+  static ScriptSpeechOutcome handleSpeechReply(
     RoomCtx c,
     FamilyHouseState s,
     TownPack pack,
@@ -621,7 +626,7 @@ abstract final class FamilyHouseTurnRunner {
     onEligePicked,
     required void Function(FamilyHouseStep step) onPlainFinished,
   }) {
-    if (!s.turnActive) return false;
+    if (!s.turnActive) return ScriptSpeechOutcome.cancelled;
 
     // Q00.1 mic tutorial writes nothing (`0` to SRS).
     if (s.step == FamilyHouseStep.q0SayMami) {
@@ -630,7 +635,7 @@ abstract final class FamilyHouseTurnRunner {
         recognized: recognized,
       )) {
         c.sayUnrecognized(FamilyHouseBeats.companionMamaId);
-        return true;
+        return ScriptSpeechOutcome.unusable;
       }
       if (c.hasLine('q00_1_u3')) {
         // Accept any Mami variant / name word from pack.
@@ -658,7 +663,7 @@ abstract final class FamilyHouseTurnRunner {
           );
           c.playRightTone();
           onPlainFinished(FamilyHouseStep.q0SayMami);
-          return true;
+          return ScriptSpeechOutcome.correct;
         }
       }
       if (s.q00Strikes == 0) {
@@ -672,7 +677,7 @@ abstract final class FamilyHouseTurnRunner {
           asksForAction: true,
           recordOnComplete: false,
         );
-        return true;
+        return ScriptSpeechOutcome.retry;
       }
       s.turnActive = false;
       s.turnModelPlaying = false;
@@ -685,19 +690,19 @@ abstract final class FamilyHouseTurnRunner {
       );
       c.playNeutralTone();
       onPlainFinished(FamilyHouseStep.q0SayMami);
-      return true;
+      return ScriptSpeechOutcome.assisted;
     }
 
     final slot = FamilyHouseTurns.slotForStep(pack, s.step);
     final info = _narratives[s.step];
-    if (slot == null || info == null) return false;
+    if (slot == null || info == null) return ScriptSpeechOutcome.cancelled;
 
     if (!FamilyHouseTurns.isUsableTranscript(
       transcript,
       recognized: recognized,
     )) {
       c.sayUnrecognized(info.listenerId);
-      return true;
+      return ScriptSpeechOutcome.unusable;
     }
 
     if (slot.shape == HouseTurnShape.elige) {
@@ -711,7 +716,7 @@ abstract final class FamilyHouseTurnRunner {
           }
           // P2a / P2b both suppress model line on spoken elige pick.
           onEligePicked(optionId, spokenModelSuppressed: true);
-          return true;
+          return ScriptSpeechOutcome.correct;
         case EligeMiss():
           return _recordSpeechMiss(
             c,
@@ -754,7 +759,7 @@ abstract final class FamilyHouseTurnRunner {
             s.q13PostEatLinesPending = true;
           }
         }
-        return true;
+        return ScriptSpeechOutcome.correct;
       case PlainPass():
         // P2c: zero grade, zero writes, move past turn cleanly.
         s.turnActive = false;
@@ -778,7 +783,7 @@ abstract final class FamilyHouseTurnRunner {
             s.q13PostEatLinesPending = true;
           }
         }
-        return true;
+        return ScriptSpeechOutcome.correct;
       case PlainRedirect(:final replayLineKey):
         if (!s.turnRedirectUsed) {
           s.turnRedirectUsed = true;
@@ -791,7 +796,7 @@ abstract final class FamilyHouseTurnRunner {
             asksForAction: true,
             recordOnComplete: false,
           );
-          return true;
+          return ScriptSpeechOutcome.redirect;
         }
         return _recordSpeechMiss(
           c,
@@ -869,7 +874,7 @@ abstract final class FamilyHouseTurnRunner {
     return true;
   }
 
-  static bool _recordSpeechMiss(
+  static ScriptSpeechOutcome _recordSpeechMiss(
     RoomCtx c,
     FamilyHouseState s,
     HouseTurnSlot slot,
@@ -890,7 +895,7 @@ abstract final class FamilyHouseTurnRunner {
       } else {
         c.playNeutralTone();
       }
-      return true;
+      return ScriptSpeechOutcome.retry;
     }
     s.turnActive = false;
     s.turnModelPlaying = false;
@@ -898,7 +903,7 @@ abstract final class FamilyHouseTurnRunner {
 
     if (slot.shape == HouseTurnShape.elige) {
       // Elige 2nd miss closes mic with zero grade/writes; dock remains for touch (P3a).
-      return true;
+      return ScriptSpeechOutcome.touchChoice;
     }
 
     // P3b: 2nd miss on plain grades ok: false; model writes ONLY @model if !modelHeardWritten.
@@ -932,7 +937,7 @@ abstract final class FamilyHouseTurnRunner {
         s.q13PostEatLinesPending = true;
       }
     }
-    return true;
+    return ScriptSpeechOutcome.assisted;
   }
 
   static bool _matchesItemInPack(TownPack pack, String norm, String itemId) {

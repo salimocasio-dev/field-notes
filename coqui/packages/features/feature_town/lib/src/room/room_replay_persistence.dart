@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
@@ -32,7 +34,7 @@ final class HouseFiveCopySnapshot {
 /// Awaited persistence, read-back verification, and 5-copy rollback for replay
 /// quest-card taps and script-driven sleep-at-home transitions.
 final class RoomReplayPersistence {
-  const RoomReplayPersistence({
+  RoomReplayPersistence({
     required this.host,
     required this.session,
     required this.voice,
@@ -119,42 +121,66 @@ final class RoomReplayPersistence {
     lastRealDayUtc: baseSave.lastRealDayUtc,
   );
 
-  /// Marks [session.roomHost] persisted, awaits storage write, reads storage
-  /// back, and returns `true` only when [verify] (or non-null `HouseLoopSave`
-  /// read-back) succeeds.
+  Future<void> _pending = Future.value();
+  int _revision = 0;
+  bool _sleepInFlight = false;
+
+  // All script writes share a queue, including rollback. A late normal
+  // write must never overwrite a verified sleep/replay checkpoint.
+  Future<bool> writeFlags(
+    Map<String, Object?> flags, {
+    bool Function(HouseLoopSave readBack)? verify,
+    bool critical = false,
+  }) {
+    final revision = ++_revision;
+    final snapshot = HouseLoopSave.cloneJsonMap(flags);
+    final base = session.cachedSave ?? host.services.townEngine?.exportSave();
+    if (base != null) session.cachedSave = copySaveWithFlags(base, snapshot);
+    final result = _pending.then((_) async {
+      try {
+        final store = host.services.storage(TownSaveStore.storageSpace);
+        final saved = await TownSaveStore.persistWorldFlags(
+          store: store,
+          worldFlags: snapshot,
+          engine: host.services.townEngine,
+          clock: host.services.clock,
+        );
+        if (critical) {
+          final actual = TownSaveStore.read(store);
+          final raw = actual?.worldFlags[HouseLoopSave.worldFlagKey];
+          if (raw is! Map ||
+              actual?.townDay != saved.townDay ||
+              jsonEncode(raw) !=
+                  jsonEncode(snapshot[HouseLoopSave.worldFlagKey])) {
+            return false;
+          }
+          if (verify != null &&
+              !verify(HouseLoopSave.fromJson(Map<String, Object?>.from(raw)))) {
+            return false;
+          }
+        }
+        if (host.mounted && revision == _revision) session.cachedSave = saved;
+        return true;
+      } on Object {
+        return false;
+      }
+    });
+    _pending = result.then<void>((_) {});
+    return result;
+  }
+
   Future<bool> persistHouseSaveNow({
     bool Function(HouseLoopSave readBack)? verify,
   }) async {
     final roomHost = session.roomHost;
     if (roomHost == null) return false;
-    roomHost.markPersisted();
-    final nextFlags = roomHost.currentWorldFlags;
-    final store = host.services.storage(TownSaveStore.storageSpace);
-    final baseSave =
-        session.cachedSave ??
-        host.services.townEngine?.exportSave() ??
-        TownSaveStore.read(store);
-    if (baseSave != null) {
-      session.cachedSave = copySaveWithFlags(baseSave, nextFlags);
-    }
-    try {
-      final saved = await TownSaveStore.persistWorldFlags(
-        store: store,
-        worldFlags: nextFlags,
-        engine: host.services.townEngine,
-        clock: host.services.clock,
-      );
-      if (host.mounted) session.cachedSave = saved;
-    } on Object {
-      return false;
-    }
-    final readBackSave = TownSaveStore.read(store);
-    if (readBackSave == null) return false;
-    final rawHouse = readBackSave.worldFlags[HouseLoopSave.worldFlagKey];
-    if (rawHouse is! Map) return false;
-    final decoded = HouseLoopSave.fromJson(Map<String, Object?>.from(rawHouse));
-    if (verify != null && !verify(decoded)) return false;
-    return true;
+    final ok = await writeFlags(
+      roomHost.currentWorldFlags,
+      verify: verify,
+      critical: true,
+    );
+    if (ok && identical(roomHost, session.roomHost)) roomHost.markPersisted();
+    return ok;
   }
 
   HouseFiveCopySnapshot snapshotFiveCopies(RoomScriptHost roomHost) =>
@@ -174,17 +200,7 @@ final class RoomReplayPersistence {
     roomHost.houseSave.restoreFromJson(snap.houseJson);
     session.cachedSave = snap.cachedSave;
     roomHost.restorePersisted(snap.worldFlags, snap.encoded);
-    final store = host.services.storage(TownSaveStore.storageSpace);
-    try {
-      await TownSaveStore.persistWorldFlags(
-        store: store,
-        worldFlags: snap.worldFlags,
-        engine: host.services.townEngine,
-        clock: host.services.clock,
-      );
-    } on Object {
-      // Best-effort rollback write to clear any engine retry target.
-    }
+    await writeFlags(snap.worldFlags);
     softOutlines?.call().syncWithScript(session.activeScript);
     if (host.mounted) host.update(() {});
   }
@@ -271,29 +287,51 @@ final class RoomReplayPersistence {
   ]) async {
     final roomHost = session.roomHost;
     if (roomHost == null) return;
-    final prev = preRun != null
-        ? HouseFiveCopySnapshot(
-            scriptSave: preRun.scriptSave,
-            houseJson: preRun.houseSaveJson,
-            cachedSave: session.cachedSave,
-            worldFlags: preRun.worldFlags,
-            encoded: preRun.lastPersistedEncoding,
-          )
-        : snapshotFiveCopies(roomHost);
-    final expectedPendingDay =
-        roomHost.houseSave.scriptState['pendingSleepFromDay'];
-    final ok = await persistHouseSaveNow(
-      verify: expectedPendingDay == null
-          ? null
-          : (readBack) =>
-                readBack.scriptState['pendingSleepFromDay'] ==
-                expectedPendingDay,
-    );
-    if (!ok) {
-      await restoreFiveCopies(roomHost, prev);
-      return;
+    if (_sleepInFlight) return;
+    _sleepInFlight = true;
+    try {
+      final before = preRun == null
+          ? snapshotFiveCopies(roomHost)
+          : HouseFiveCopySnapshot(
+              scriptSave: preRun.scriptSave,
+              houseJson: preRun.houseSaveJson,
+              cachedSave: session.cachedSave,
+              worldFlags: preRun.worldFlags,
+              encoded: preRun.lastPersistedEncoding,
+            );
+      final expectedPendingDay =
+          roomHost.houseSave.scriptState['pendingSleepFromDay'];
+      final ok = await persistHouseSaveNow(
+        verify: expectedPendingDay == null
+            ? null
+            : (readBack) =>
+                  readBack.scriptState['pendingSleepFromDay'] ==
+                  expectedPendingDay,
+      );
+      if (!ok) {
+        if (host.mounted && identical(session.roomHost, roomHost)) {
+          // A script can have asked for sleep during the tap itself or
+          // at the end of a later goodnight line. In the latter case the
+          // pre-run snapshot is already in bed, so restore a usable retry.
+          if (before.scriptSave['pendingSleepFromDay'] == null) {
+            await restoreFiveCopies(roomHost, before);
+          } else {
+            onActInRoom((h) {
+              h.sleepWriteFailed();
+              return false;
+            });
+          }
+        }
+        return;
+      }
+      if (!host.mounted || !identical(session.roomHost, roomHost)) return;
+      if (expectedPendingDay is int &&
+          roomHost.world.townDay <= expectedPendingDay) {
+        onSleepAtHome?.call()?.call();
+      }
+      onActInRoom((h) => h.sleepLanded());
+    } finally {
+      _sleepInFlight = false;
     }
-    onSleepAtHome?.call()?.call();
-    onActInRoom((h) => h.sleepLanded());
   }
 }

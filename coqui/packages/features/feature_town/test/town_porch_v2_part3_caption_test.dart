@@ -260,13 +260,13 @@ void main() {
       await tearDown(tester);
     });
 
-    testWidgets('a stage tap folds a line that asks', (tester) async {
+    testWidgets('a stage miss preserves a line that asks', (tester) async {
       final state = await pumpRoom(tester);
       expect(card(), findsOneWidget);
       state.parts.titles.noteStageTap();
       await tester.pump();
-      expect(card(), findsNothing);
-      expect(find.byKey(TownRoomKeys.captionChipKey), findsOneWidget);
+      expect(card(), findsOneWidget);
+      expect(find.byKey(TownRoomKeys.captionChipKey), findsNothing);
       await tearDown(tester);
     });
   });

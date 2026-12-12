@@ -55,7 +55,7 @@ final class RoomWordMeaning {
   void replaySelectedWord() {
     final selection = _selection;
     final pack = host.services.townPack;
-    if (selection == null || pack == null) return;
+    if (selection == null || pack == null || session.capturing) return;
     unawaited(
       _audio.sayWordGlossWithFallback(
         selection.clipId,
@@ -116,6 +116,7 @@ final class RoomWordMeaning {
         captionText: captionText,
       ),
     );
+    if (session.capturing) return;
     if (fallbackTtsLocale != null) {
       if (nextGloss != null) {
         unawaited(

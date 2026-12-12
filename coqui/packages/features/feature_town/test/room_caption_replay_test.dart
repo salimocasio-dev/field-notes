@@ -183,7 +183,7 @@ void main() {
     expect(caption.captionVisible, isTrue);
 
     caption.noteStageTap();
-    expect(caption.captionVisible, isFalse);
+    expect(caption.captionVisible, isTrue);
   });
 
   testWidgets('a new line through sayClip still clears the action hold and '

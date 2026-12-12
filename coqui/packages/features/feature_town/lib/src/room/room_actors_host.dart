@@ -33,6 +33,8 @@ final class RoomActorsHost {
     this.onDrinkHeld = _noop,
     this.onFloorTap = _noopFloor,
     this.onDoorwayActivated = _noop,
+    this.cancelRoute = _noop,
+    this.scriptedHouse = _neverBool,
     this.onScriptDoorReached = _noopReached,
     this.onEnterDoorway = _noopDoor,
     this.openTrayFor = _noTray,
@@ -74,6 +76,8 @@ final class RoomActorsHost {
   final void Function({required bool is3d, required VoidCallback walk})
   onFloorTap;
   final VoidCallback onDoorwayActivated;
+  final VoidCallback cancelRoute;
+  final bool Function() scriptedHouse;
 
   /// The kid is at a script doorway; the script may then send them through.
   final void Function(TownRoomDoorway door, {required bool react})

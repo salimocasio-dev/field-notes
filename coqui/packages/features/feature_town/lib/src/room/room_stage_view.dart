@@ -367,6 +367,7 @@ class RoomStageView extends StatelessWidget {
     final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
 
     return RoomDoorwaySigns(
+      scripted: live.scriptTargets() != null,
       viewport: RoomDoorwayViewport(
         availW: availW,
         availH: geometry.availH,

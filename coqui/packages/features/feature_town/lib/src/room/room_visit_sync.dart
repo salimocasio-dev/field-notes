@@ -202,21 +202,15 @@ final class RoomVisitSync {
       npc.worldYaw = null;
       camera.resetFocus();
       session.companionWarmTicks = 0;
-      session.companionWarmActive = false;
-      session.companionPokeText = null;
       prompts.guidanceBeat = null;
       prompts.lastAutoGreetedRoomKey = null;
-      session.lockedInteractionHint = null;
       session.shopFeedbackText = null;
       session.itemsDrawerOpen = false;
-      session.lastDialogueSpeakerId = null;
-      session.lastSpokenClipId = null;
+      session.clearCaption();
       wordMeaning.clearSelectedWordMeaning();
       session.lastTappedClosetProp = false;
       session.lastTappedBedTouchAreaId = null;
       prompts.clearLocalPrompt();
-      session.freeTapLabel = null;
-      session.speechFeedbackText = null;
       session.heldCorrectionItemId = null;
       session.counterPlacedItemId = null;
       session.previewedQuietOptionId = null;
@@ -402,7 +396,8 @@ final class RoomVisitSync {
       isA1KidMode: host.isA1KidMode,
       rng: host.services.rng,
     );
-    if (nextScript != null && !session.speechUnavailableThisSession) {
+    if (nextScript != null &&
+        (session.roomHost == null || nextRoomId != prevRoomId)) {
       unawaited(speech.probeAvailability());
     }
     var enteredRoomPlay = false;
