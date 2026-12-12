@@ -961,7 +961,7 @@ void main() {
       (tester) async {
         final app = TestApp(tester);
         await app.open(
-          stored: seed('curso'),
+          stored: seed('todo'),
           switches: AppSwitches.fromQuery(const {'callstub': '1'}),
           reduceMotion: false,
         );
