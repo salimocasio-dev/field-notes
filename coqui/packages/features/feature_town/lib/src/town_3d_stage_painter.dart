@@ -550,7 +550,10 @@ abstract final class Town3dStagePainter {
       }
     }
 
-    if (tappedTargetHighlightId != null) {
+    if (tappedTargetHighlightId == 'ta_fh_front_house') {
+      TownRoomFx.gable(e, TownRoomArt.amber);
+    } else if (tappedTargetHighlightId != null &&
+        propStates['bedroom_bed'] != 'tucked_in') {
       final tr = rect3d(tappedTargetHighlightId);
       if (tr != null) {
         TownRoomFx.glowRim(
@@ -561,6 +564,12 @@ abstract final class Town3dStagePainter {
           tr.h,
           breath: 1.0,
           thickness: 4,
+          frontDepth: TownNpcPoses.find3dHitTarget(
+            scene3d,
+            bake,
+            tappedTargetHighlightId,
+            propStates: propStates,
+          )?.box.maxDepth,
         );
       }
     }

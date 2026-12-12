@@ -207,6 +207,7 @@ class FamilyHouseScript extends RoomScript {
         _s.step == FamilyHouseStep.q2CloseDoor) {
       return const {
         'walking': 'abuela',
+        'arriving': 'abuela',
         'from': 'abuela_threshold',
         'to': 'guest_abuela_spot',
       };

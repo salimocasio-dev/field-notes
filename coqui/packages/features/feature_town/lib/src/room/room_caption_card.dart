@@ -288,8 +288,7 @@ class RoomCaptionCard extends StatelessWidget {
 
   static Rect? _plateAnchor(BuildContext context) {
     final word = _boxOf(context);
-    final card = context.findAncestorRenderObjectOfType<RenderBox>();
-    if (word == null || card == null) return word;
+    if (word == null) return null;
     Rect? plate;
     context.visitAncestorElements((e) {
       if (e.widget is RoomCaptionCard) {

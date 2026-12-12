@@ -10,9 +10,8 @@ import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What the kid holds, over the caption at the bottom end of the screen: the
-/// thing's picture in a 44 px disc, and a wordless drink/eat pictogram button
-/// beside it while what is held can be consumed.
+/// The held item and its eat/drink glyph share one tap and focus target.
+/// A caller providing a separate badge action gets two distinct controls.
 class RoomHandBadge extends StatelessWidget {
   const RoomHandBadge({
     super.key,

@@ -123,8 +123,7 @@ class RoomStagePicture {
   final bool reduceMotion;
 }
 
-/// Reads of what moves between rebuilds. The overlay layer asks for these again
-/// each time the picture is repainted.
+/// Live overlay positions, read again on each repaint.
 @immutable
 class RoomStageLive {
   const RoomStageLive({
@@ -214,8 +213,7 @@ class RoomStageTaps {
   final ValueChanged<RoomTap> onRoomTap;
 }
 
-/// The room picture with its signs, the tap targets over people and doorways,
-/// and the sleep transition.
+/// The room picture, tap targets, signs and sleep transition.
 class RoomStageView extends StatelessWidget {
   const RoomStageView({
     super.key,
@@ -365,14 +363,14 @@ class RoomStageView extends StatelessWidget {
     final maxPanX = math.max(0.0, (displayW - availW) * 0.5);
     final panX = live.panX(maxPanX);
     final cam = live.cam();
-    final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
-    final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
-
+    final camW = math.max(1.0, cam[2].toDouble()),
+        camH = math.max(1.0, cam[3].toDouble());
+    final scaleX = displayW / camW, scaleY = displayH / camH;
     Rect onStage(TownPicRect r) => Rect.fromLTWH(
-      (r.x - cam[0]) * displayW / camW,
-      (r.y - cam[1]) * displayH / camH,
-      r.w * displayW / camW,
-      r.h * displayH / camH,
+      (r.x - cam[0]) * scaleX,
+      (r.y - cam[1]) * scaleY,
+      r.w * scaleX,
+      r.h * scaleY,
     );
     final badge = live.needBadge();
     return RoomDoorwaySigns(

@@ -376,7 +376,39 @@ abstract final class TownNpcPoses {
             .toList(),
       );
 
-  static double shoulderHeight(bool kneeling, bool seated) => seated
+  // Locate the shoulder on the transformed shirt. The idle, kneeling and
+  // seated billboards have different head proportions and hip anchors.
+  static TownPoint _shoulder(
+    Sprite body,
+    CharacterAppearance appearance,
+    bool right,
+    bool kneeling,
+    bool seated,
+  ) {
+    final ramp = _rampForId(
+      CreatorCatalog.normalizeAppearance(appearance).primaryColorId,
+    );
+    final inset = math.max(1, (body.h * .03).round());
+    for (var y = body.h ~/ 6; y < body.h * .5; y++) {
+      var first = body.w, last = -1;
+      for (var x = 0; x < body.w; x++) {
+        if (!ramp.contains(body.px[y * body.w + x])) continue;
+        first = math.min(first, x);
+        last = math.max(last, x);
+      }
+      if (last - first < 2 * inset) continue;
+      return (
+        x: (right ? last - inset : first + inset).toDouble(),
+        y: y + body.h * .045,
+      );
+    }
+    return (
+      x: body.w * (right ? .68 : .32),
+      y: body.h * _shoulderHeight(kneeling, seated),
+    );
+  }
+
+  static double _shoulderHeight(bool kneeling, bool seated) => seated
       ? .47
       : kneeling
       ? .44
@@ -393,6 +425,7 @@ abstract final class TownNpcPoses {
     bool seated = false,
     bool alreadyKneeling = false,
     bool? rightShoulder,
+    TownPoint? shoulder,
     bool rearFacing = false,
     double? pointAngleRad,
     bool facingLeft = false,
@@ -434,9 +467,10 @@ abstract final class TownNpcPoses {
     final dx = math.cos(angle), dy = math.sin(angle);
     final side = (rightShoulder ?? dx >= 0) ? 1 : -1;
     final center = (minX + maxX) * .5;
-    final sx = center + side * bodyW * .18;
+    final sx = shoulder?.x ?? center + side * bodyW * .18;
     final sy =
-        minY + bodyH * shoulderHeight(kneeling || alreadyKneeling, seated);
+        shoulder?.y ??
+        minY + bodyH * _shoulderHeight(kneeling || alreadyKneeling, seated);
     // Keep the resting silhouette intact. The far arm emerges from behind
     // the torso, so it cannot paint over the face, hem or trouser seams.
     // Shade the upper arm, forearm and fingertip at native resolution.
@@ -467,8 +501,7 @@ abstract final class TownNpcPoses {
         if (origCopy[i] >>> 24 != 0 &&
             (rearFacing ||
                 y >= minY + bodyH * .55 ||
-                (y < sy - radius &&
-                    !skin.contains(origCopy[i]) &&
+                (!skin.contains(origCopy[i]) &&
                     !sleeve.contains(origCopy[i])))) {
           continue;
         }
@@ -536,7 +569,9 @@ abstract final class TownNpcPoses {
     final npcPose = received != null
         ? TownNpcPose.idle
         : walkingGuest
-        ? TownNpcPose.walk
+        ? (initialSpot == scene3d?.roomSafeSpots[propStates['to']]
+              ? TownNpcPose.idle
+              : TownNpcPose.walk)
         : resolveNpcPose(
             isCompanion: isCompanion,
             companionPose: companionPose,
@@ -566,7 +601,9 @@ abstract final class TownNpcPoses {
         clampedPlayer.x,
         clampedPlayer.y,
       );
-      final npcW = bake3d.floorSpace.toWorld(initialSpot.x, initialSpot.y);
+      final npcW = npcSeat == null
+          ? bake3d.floorSpace.toWorld(initialSpot.x, initialSpot.y)
+          : (x: npcSeat.wx, y: npcSeat.wy);
       final pointTarget3d = pointTargetKey != null
           ? find3dHitTarget(
               scene3d,
@@ -605,15 +642,24 @@ abstract final class TownNpcPoses {
       } else if (recipient != null) {
         final world = bake3d.floorSpace.toWorld(recipient.x, recipient.y);
         npcWorldYaw = math.atan2(world.y - npcW.y, world.x - npcW.x);
-      } else if (npcSeat != null) {
-        npcWorldYaw = npcSeat.facingYaw;
       } else if (isPointing && pointTarget3d != null) {
+        final other = npcStageView?.pose == 'invite'
+            ? find3dHitTarget(
+                scene3d,
+                bake3d,
+                'ta_fh_patio_ball_small',
+                propStates: propStates,
+              )?.worldCenter
+            : null;
+        final aim = pointTarget3d.worldCenter;
         npcWorldYaw = math.atan2(
-          pointTarget3d.worldCenter.y - npcW.y,
-          pointTarget3d.worldCenter.x - npcW.x,
+          (other == null ? aim.y : (aim.y + other.y) / 2) - npcW.y,
+          (other == null ? aim.x : (aim.x + other.x) / 2) - npcW.x,
         );
       } else if (isPointing && pointTargetKey == 'player') {
         npcWorldYaw = math.atan2(playerW.y - npcW.y, playerW.x - npcW.x);
+      } else if (npcSeat != null) {
+        npcWorldYaw = npcSeat.facingYaw;
       } else {
         npcWorldYaw = isCompanion
             ? (companionWorldYaw ??
@@ -727,13 +773,19 @@ abstract final class TownNpcPoses {
       final right = target == null
           ? !npcDir8.isLeftFacing
           : target.x + target.w / 2 >= origin.x;
+      final shoulder = _shoulder(
+        body,
+        appearance,
+        right,
+        kneeling,
+        npcSeat != null,
+      );
+      final anchorY = npcSeat == null
+          ? body.h
+          : (body.h * TownRoomArt.seatedHipAnchorRatio).round();
       final angle = resolvePointAngleRad(
-        fromX: origin.x + (right ? 1 : -1) * body.w * .18,
-        fromY:
-            origin.y -
-            body.h *
-                ((npcSeat == null ? 1 : TownRoomArt.seatedHipAnchorRatio) -
-                    shoulderHeight(kneeling, npcSeat != null)),
+        fromX: origin.x - (body.w >> 1) + shoulder.x,
+        fromY: origin.y - anchorY + shoulder.y,
         targetRect: target,
       );
       // Pad both sides so extending a hand cannot recenter the torso.
@@ -752,6 +804,7 @@ abstract final class TownNpcPoses {
         alreadyKneeling: kneeling,
         seated: npcSeat != null,
         rightShoulder: right,
+        shoulder: (x: shoulder.x + pad, y: shoulder.y),
         rearFacing: npcDir8.isRearFacing,
         pointAngleRad: angle,
         facingLeft: !right,

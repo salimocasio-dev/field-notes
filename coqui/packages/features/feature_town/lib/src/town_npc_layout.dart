@@ -1,6 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-
 import 'package:feature_town/src/town_room_visuals.dart';
 
 /// A frame's floor reservations and projected silhouettes, independent of
@@ -14,6 +13,12 @@ class TownNpcLayout {
   final placedHitRects = <TownPicRect>[];
   final spots = <String, TownPoint>{};
   final bodies = <String, TownPicRect>{};
+
+  /// Project the pillow end and bed centre through the selected camera.
+  static bool headOnLeft(Town3dCornerBake bake, Town3dSeatSpec seat) =>
+      bake.projectWorld(seat.wx, seat.wy - .6, seat.seatZ).x <
+      bake.projectWorld(seat.wx, seat.wy, seat.seatZ).x;
+
   TownPoint reserve(
     TownPoint initialSpot,
     double hitW,

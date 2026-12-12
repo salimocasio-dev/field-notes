@@ -12,6 +12,7 @@ import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_stage_motion.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
@@ -85,30 +86,7 @@ final class RoomFrameRenderer {
   Offset? pendingNpcOverlayTap;
 
   int _animTick = 0;
-  Object? _walkingBeat;
-  int _walkStart = 0;
-
-  Map<String, TownPoint> _guestWalk(
-    TownRoomVisualBundle bundle,
-    Map<String, String> state,
-  ) {
-    final id = state['walking'];
-    if (id == null) return const {};
-    final spots = bundle.scene3d?.roomSafeSpots;
-    final from = spots?[state['from']], to = spots?[state['to']];
-    if (from == null || to == null) return const {};
-    if (!identical(host.audio.current, _walkingBeat)) {
-      _walkingBeat = host.audio.current;
-      _walkStart = _animTick;
-    }
-    final t = host.services.reduceMotion
-        ? 1.0
-        : ((_animTick - _walkStart) / 10).clamp(0.0, 1.0);
-    if (t >= 1 && state['to'] == 'guest_abuela_spot') return const {};
-    return {
-      id: (x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t),
-    };
-  }
+  final _motion = RoomStageMotion();
 
   int _lastTickBucket = -1;
   bool _frameCallbackScheduled = false;
@@ -225,34 +203,15 @@ final class RoomFrameRenderer {
             cameraZoom: camera.zoom,
           )
         : null;
-    TownPoint? focusTargetPic;
-    if (bundle.is3dRoom) {
-      final speaker =
-          host.audio.current?.speakerId ??
-          (companion.guidedTargetItemId == null &&
-                  companion.guidedDoorwayId == null
-              ? session.lastDialogueSpeakerId
-              : null);
-      final actor =
-          npcHitRects[speaker] ?? npcHitRects[companion.guidedTargetItemId];
-      if (actor != null && roomScript != null) {
-        focusTargetPic = (x: actor.x + actor.w / 2, y: actor.y + actor.h * .42);
-      }
-      final rawTarget =
-          companion.guidedTargetItemId ?? companion.guidedDoorwayId;
-      if (rawTarget != null && focusTargetPic == null) {
-        final key =
-            bundle.scene3d!.highlightTargetAliases[rawTarget] ?? rawTarget;
-        final rect = bundle.projectedRectForItemOrTouchArea(
-          key,
-          corner: camera.corner,
-          block: effectiveSnapshot.timeBlock,
-        );
-        if (rect != null) {
-          focusTargetPic = (x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.5);
-        }
-      }
-    }
+    final focusTargetPic = _motion.focus(
+      bundle,
+      camera.corner,
+      effectiveSnapshot.timeBlock,
+      npcHitRects,
+      roomScript?.routesAllDoors == true ? host.audio.current?.speakerId : null,
+      companion.guidedTargetItemId ?? companion.guidedDoorwayId,
+      roomScript?.propStates ?? const {},
+    );
     cam = camera.computeCam(
       bundle: bundle,
       frame: frame,
@@ -298,16 +257,12 @@ final class RoomFrameRenderer {
     final playingLineKey = host.audio.current?.lineKey;
     final propOverrides =
         roomScript?.propStateOverridesForBeat(playingLineKey) ?? const {};
-    final focus = actors.facePropKey;
-    final delivering =
-        roomScript?.heldItem != null && pack.npcs.containsKey(focus);
-    final activePropStates = propOverrides.isEmpty && !delivering
-        ? cachedState.propStates
-        : {
-            ...cachedState.propStates,
-            ...propOverrides,
-            if (delivering) 'deliveryTarget': focus!,
-          };
+    final activePropStates = _motion.overrides(
+      cachedState.propStates,
+      propOverrides,
+      pack,
+      roomScript?.heldItem == null ? null : actors.facePropKey,
+    );
     final forceWindowGuest =
         roomScript?.forceWindowGuestForBeat(playingLineKey) ?? false;
     npcDrawn.clear();
@@ -315,7 +270,13 @@ final class RoomFrameRenderer {
     playerHitRect = null;
     needBadge = null;
     npcHitRects = bundle.renderFrame(
-      walkingGuests: _guestWalk(bundle, activePropStates),
+      walkingGuests: _motion.walk(
+        bundle,
+        activePropStates,
+        host.audio.current,
+        _animTick,
+        host.services.reduceMotion,
+      ),
       needBounds: (r) => needBadge = r,
       playerRectOut: (r) => playerHitRect = r,
       npcDrawnOut: npcDrawn,

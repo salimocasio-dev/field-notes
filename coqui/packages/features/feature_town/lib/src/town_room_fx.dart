@@ -806,7 +806,8 @@ abstract final class TownRoomFx {
     for (var y = 0; y < e.H; y++) {
       for (var x = 0; x < width; x++) {
         final t = x / width;
-        for (final i in [y * e.W + x, (y + 1) * e.W - 1 - x]) {
+        for (var side = 0; side < 2; side++) {
+          final i = side == 0 ? y * e.W + x : (y + 1) * e.W - 1 - x;
           if (e.zb[i] > -99) continue;
           final c = e.pix[i];
           e.pix[i] = e.rgb(

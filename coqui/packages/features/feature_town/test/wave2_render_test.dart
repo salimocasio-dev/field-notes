@@ -2,16 +2,19 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Offset, Rect;
 
-import 'package:feature_town/src/room/room_doorway_layout.dart';
-import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/play/family_house_beats.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
+import 'package:feature_town/src/room/room_camera_controller.dart';
+import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +32,135 @@ void main() {
     File('assets/town_world_manifest.json').readAsStringSync(),
     File('assets/town_world_sprites.bin').readAsBytesSync(),
   );
+  FamilyHouseScript at(String room, FamilyHouseStep step) {
+    final script = FamilyHouseScript(roomId: 'family_house_$room', pack: pack);
+    script.debugState
+      ..step = step
+      ..quest = step.questNumber;
+    return script;
+  }
+
+  test(
+    'the open door moves Abuela off the window and onto the porch on resume',
+    () {
+      final front = at('front', FamilyHouseStep.q2CloseDoor);
+      final state = front.debugState
+        ..porchDoor = 'open'
+        ..abuelaAt = 'at_window'
+        ..porchShutters = 'open';
+      front.restore(state.toJson());
+      final arrival = front.propStateOverridesForBeat(
+        FamilyHouseBeats.porchArrival,
+      );
+      final abuela = front.npcs['abuela']!;
+      expect(abuela.location, 'porch');
+      expect(arrival['from'], 'abuela_threshold');
+      expect(arrival['to'], abuela.spotId);
+      final exit = front.propStateOverridesForBeat(
+        FamilyHouseBeats.porchFarewell,
+      );
+      expect(exit['to'], arrival['from']);
+      expect(exit['porch_door'], 'open');
+    },
+  );
+  test(
+    'Sofia invites both balls, points for practice and walks off for farewell',
+    () {
+      final patio = at('patio', FamilyHouseStep.q12WantPlay);
+      expect(patio.npcs['hermana']!.pose, 'invite');
+      expect(patio.npcs['hermana']!.pointTargetId, isNull);
+      patio.debugState
+        ..step = FamilyHouseStep.q12Ball3
+        ..q12Draw = 'GG';
+      expect(patio.npcs['hermana']!.pointTargetId, 'ta_fh_patio_ball_small');
+      expect(patio.highlightTargetId, isNull);
+      patio.debugState.helpShown = true;
+      expect(patio.highlightTargetId, patio.npcs['hermana']!.pointTargetId);
+      expect(
+        patio.propStateOverridesForBeat(FamilyHouseBeats.patioFarewell)['to'],
+        'patio_exit',
+      );
+    },
+  );
+  test('Papi keeps the sofa while pointing to the chair', () {
+    final living = at('living', FamilyHouseStep.q11SitKidChair);
+    living.debugState
+      ..papaLivingSpot = 'papa_sofa_spot'
+      ..papaLivingSeatId = null;
+    expect(living.npcs['papa']!.pose, 'pointing');
+    expect(living.npcs['papa']!.seatId, 'living_papa_sofa_seat');
+  });
+  test('floor plan and goal use the current step', () {
+    final kitchen = at('kitchen', FamilyHouseStep.q10PickGuineo);
+    expect(kitchen.unlockedRoomIds, contains('family_house_living'));
+    expect(kitchen.unlockedRoomIds, isNot(contains('family_house_patio')));
+    for (final (step, icon) in [
+      (FamilyHouseStep.q10GivePapaGuineo, 'item_banana'),
+      (FamilyHouseStep.q10GivePapaJuice, 'item_juice'),
+      (FamilyHouseStep.q13WashHands, 'item_soap'),
+      (FamilyHouseStep.q13TakeEat, 'item_banana'),
+      (FamilyHouseStep.q15SleepBed, 'item_bed'),
+    ]) {
+      kitchen.debugState
+        ..quest = step.questNumber
+        ..step = step;
+      expect(kitchen.quests.last.iconItemIds.first, icon);
+    }
+    expect(kitchen.unlockedRoomIds, contains('family_house_bedroom'));
+  });
+  test('foreground pixels occlude both hard and soft target outlines', () {
+    final e = PpEngine(w: 48, h: 48, s: 12);
+    for (final soft in [false, true]) {
+      e.pix.fillRange(0, e.pix.length, 0xff101010);
+      e.zb.fillRange(0, e.zb.length, 0);
+      e.zb[12 * 48 + 18] = 2;
+      if (soft) {
+        TownRoomFx.softOutline(e, 12, 12, 24, 24, frontDepth: 1);
+      } else {
+        TownRoomFx.glowRim(e, 12, 12, 24, 24, breath: 1, frontDepth: 1);
+      }
+      expect(e.pix[12 * 48 + 18], 0xff101010);
+      expect(e.pix[12 * 48 + 19], isNot(0xff101010));
+    }
+  });
+  test('portrait camera frames both the learner and the speaking guest', () {
+    final bundle = TownRoomVisualBundle.build(
+      layout: pack.rooms['family_house_front']!,
+      pack: pack,
+      isHomeBuilding: true,
+    );
+    final scene = bundle.scene3d!;
+    final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+    final player = bake.floorSpace.toLayout(1.78, -.20);
+    final learner = bake.projectFloor(player.x, player.y);
+    final guest = scene.roomSafeSpots['mama_flowers_spot']!;
+    final speaker = bake.projectFloor(guest.x, guest.y);
+    final view = Town3dRoomScene.cameraViewForViewport(
+      availW: 430,
+      availH: 932,
+      pictureW: scene.width,
+      pictureH: scene.height,
+      cameraZoom: 2,
+    );
+    for (final zoom in [1, 2]) {
+      final camera = RoomCameraController()..setZoom(zoom);
+      final cam = camera.computeCam(
+        bundle: bundle,
+        frame: StoryFrame(view.w, view.h, 1),
+        playerX: player.x,
+        playerY: player.y,
+        block: TownTimeBlock.morning,
+        reduceMotion: true,
+        walking: false,
+        viewW: view.w,
+        viewH: view.h,
+        focusTargetPic: (x: speaker.x, y: speaker.y - 92),
+      );
+      for (final x in [speaker.x, learner.x]) {
+        expect(x, inInclusiveRange(cam[0] + 48, cam[0] + cam[2] - 48));
+      }
+    }
+  });
   test('HD body whites belong to footwear, never to sleeve or skirt gaps', () {
     var checked = 0;
     for (final id in [
@@ -275,7 +407,39 @@ void main() {
             expect(bundle.runtime.isSegmentWalkable(anchor, approach), isTrue);
           }
           expect(bundle.runtime.findPath(player, approach).last, approach);
-          expect(drawn['mama']!.sprite.w, greaterThan(100));
+          final mama = drawn['mama']!;
+          final guest = drawn[recipient]!;
+          final body = mama.sprite;
+          expect(body.w, greaterThan(100));
+          if ((guest.x - mama.x).abs() > 1.2 * body.h) {
+            // For a side-on view the outermost pixel is the pointing
+            // fingertip. Its ray must reach the chest, not the feet.
+            final right = guest.x > mama.x;
+            final shoulderY = mama.y - body.h * .70;
+            final chestY =
+                guest.y -
+                guest.sprite.h *
+                    ((room == 'living' ? TownRoomArt.seatedHipAnchorRatio : 1) -
+                        .39);
+            final slope = (chestY - shoulderY) / (guest.x - mama.x);
+            final xs = [
+              for (final (index, px) in body.px.indexed)
+                if (px >>> 24 != 0) index % body.w,
+            ];
+            final edge = xs.reduce((a, b) => (right ? a > b : a < b) ? a : b);
+            final rows = [
+              for (var y = 0; y < body.h; y++)
+                if (body.px[y * body.w + edge] >>> 24 != 0) y,
+            ];
+            final tipX = mama.x + edge - body.w / 2;
+            final tipY = mama.y - body.h + (rows.first + rows.last) / 2;
+            expect((tipX - mama.x).abs(), greaterThan(44));
+            expect(
+              tipY,
+              closeTo(shoulderY + slope * (tipX - mama.x), 9),
+              reason: '$room $corner',
+            );
+          }
         } else if (room == 'kitchen') {
           expect(drawn, contains('abuela'));
           expect(script.propStates['kitchen_guineo_bunch'], '0');

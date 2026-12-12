@@ -3,6 +3,7 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/room/room_bundle_loader.dart';
@@ -241,6 +242,22 @@ final class RoomScreenParts {
     loader: loader,
     softOutlines: softOutlines,
   );
+
+  Duration? get modelDuration {
+    final id = host.audio.currentClipId;
+    final clip = id == null ? null : host.services.course.clip(id);
+    final durationMs = clip == null ? null : clip.endMs - clip.startMs;
+    final line = session.dialogueText ?? '';
+    final dash = line.indexOf('—');
+    return durationMs != null && durationMs > 0
+        ? Duration(milliseconds: durationMs) // non-motion
+        : dash < 0 ||
+              session.activeScript?.speechPrompt?.highlightSyllables != true
+        ? null
+        : line.substring(0, dash).trim().contains(' ')
+        ? TownMotion.houseModelWithLead
+        : TownMotion.houseModelRetry;
+  }
 
   TownPoint? _npcOrigin(String id) {
     final bundle = loader.bundle;

@@ -1097,21 +1097,7 @@ class TownRoomVisualBundle {
       playerRoomSprite = playerSeat.isLying
           ? TownRoomArt.applyLyingPoseToSpriteCopy(
               playerRoomSprite.px,
-              headLeft:
-                  bake3d!
-                      .projectWorld(
-                        playerSeat.wx,
-                        playerSeat.wy - .6,
-                        playerSeat.seatZ,
-                      )
-                      .x <
-                  bake3d
-                      .projectWorld(
-                        playerSeat.wx,
-                        playerSeat.wy,
-                        playerSeat.seatZ,
-                      )
-                      .x,
+              headLeft: TownNpcLayout.headOnLeft(bake3d!, playerSeat),
               tuckedIn: tuckedIn,
               w: playerRoomSprite.w,
               h: playerRoomSprite.h,
@@ -1538,7 +1524,20 @@ class TownRoomVisualBundle {
           h: npcSprite.h.toDouble(),
         );
         paintActors.add(() {
-          if (useAngled3d && animalSpriteId == null) npcSprite = compose(spot);
+          // Only a pointing pose needs the other actors' solved bounds.
+          // Reuse measured pixels for actors that did not move or point.
+          if (useAngled3d &&
+              animalSpriteId == null &&
+              (spot != initialSpot ||
+                  TownNpcPoses.isPointingPose(
+                    TownNpcPoses.resolveNpcPose(
+                      isCompanion: isCompanion,
+                      companionPose: companionPose,
+                      stageView: npcStageView,
+                    ),
+                  ))) {
+            npcSprite = compose(spot);
+          }
           npcSprite = TownRoomFx.lit(npcSprite, light);
           npcDrawnOut?[npc.id] = (
             sprite: npcSprite,
