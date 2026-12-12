@@ -93,10 +93,10 @@ void main() {
         expect(w.call.variables!['words_heard'], 'agua');
         w.call.go('connect');
         await tester.pump();
-        w.call.emit(const AgentLine('¿Agua?'));
+        w.call.emit(const AgentLine('¿Quieres agua?'));
         w.call.emit(const Mode('listening'));
         await tester.pump();
-        w.call.emit(const Heard('Agua.'));
+        w.call.emit(const Heard('Quiero agua.'));
         await w.elapse(tester, 61000, step: 1000);
         expect(w.progress.answers.where((a) => a[1] == 'ear'), [
           ['agua', 'ear', true, null],

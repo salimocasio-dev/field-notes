@@ -145,7 +145,7 @@ void main() {
       await tester.pump();
       rig.call.go('connect');
       await tester.pump();
-      rig.call.emit(const AgentLine('¿Agua?'));
+      rig.call.emit(const AgentLine('¿Quieres agua?'));
       rig.call.emit(const Mode('listening'));
       await tester.pump();
       rig.clock.advance(const Duration(seconds: 8));

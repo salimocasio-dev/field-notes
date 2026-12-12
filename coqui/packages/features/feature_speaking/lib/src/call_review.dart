@@ -1,11 +1,20 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_speaking/src/call_plan.dart';
 import 'package:feature_speaking/src/call_text.dart';
+import 'package:feature_speaking/src/reply_fit.dart';
 
 /// Freeze what was due when the conversation started. A word can be due in
 /// both skills. Only an actual transcript can earn credit in either one.
 class CallReview {
-  CallReview(this.progress, this.language, this.plan);
+  CallReview(
+    this.progress,
+    CourseCatalog course,
+    this.plan,
+    List<String> placeWords,
+  ) : language = course.language,
+      _fit = ReplyFit(course, placeWords);
+  final ReplyFit _fit;
+  String _line = '';
   final ProgressStore progress;
   final Language language;
   final CallPlan plan;
@@ -14,6 +23,7 @@ class CallReview {
   final _pending = <String>{};
 
   void prompt(String line) {
+    _line = line;
     final text = language.normalize(line);
     _pending
       ..clear()
@@ -25,8 +35,14 @@ class CallReview {
       );
   }
 
-  void answer({required bool help}) {
+  void answer({required bool help, String reply = ''}) {
+    final question = help ? null : _fit.answeredQuestion(_line, reply);
     for (final word in _pending) {
+      if (!help &&
+          (question == null ||
+              !dice(language.normalize(question), word, language: language))) {
+        continue;
+      }
       if (!_graded.add(word)) continue;
       if (help) helped.add(word);
       progress.answer(word, Skill.ear, ok: !help);
