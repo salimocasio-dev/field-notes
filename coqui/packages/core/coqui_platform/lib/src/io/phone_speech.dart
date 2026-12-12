@@ -296,7 +296,14 @@ class PhoneSpeech {
 
   bool _asked = false;
 
-  bool _nd = false;
+  /// The session latch (juego.js: HAB.nd): speaking cannot work here, with why.
+  final SpeechLatch latch = MemorySpeechLatch();
+
+  /// The re-probe: microphone and speech recognition are granted now and the recogniser is ready.
+  Future<bool> micGranted() async {
+    if (!await _stt.hasPermission) return false;
+    return _init();
+  }
 
   /// One recogniser, as the listener makes them for its turns. The turn code is its only user; the
   /// tests drive one directly to see each callback.
@@ -306,8 +313,8 @@ class PhoneSpeech {
     makeRecognizer: recognizer,
     online: online,
     micDenied: micDenied,
-    unavailableThisSession: () => _nd,
-    markUnavailable: () => _nd = true,
+    micGranted: micGranted,
+    latch: latch,
     afterRecognition: () {},
     nowMs: nowMs ?? () => DateTime.now().microsecondsSinceEpoch / 1000,
     startTimer: startTimer,

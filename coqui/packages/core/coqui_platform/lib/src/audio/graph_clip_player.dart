@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -15,6 +16,12 @@ typedef FetchBytes = Future<Uint8List> Function(Uri url);
 /// juego.js plays it. A clip's file is `base.resolve(ClipInfo.url)`; it is fetched and decoded once
 /// ([preload], or the first [play]) and played from its start mark to its end mark, or the whole decoded
 /// file when both marks are 0.
+///
+/// Every [preload] and [play] finishes, and a [play] finishes exactly once: at the clip's end (true),
+/// at [stop] or its `limit` (false). A clip's fetch and decode together are bounded by [loadTimeout];
+/// its playing by its length at the rate plus [completionSlack], so a source whose "ended" never
+/// comes (a context that stays suspended, a lost event) gives false at that deadline instead of
+/// leaving the caller waiting.
 class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   GraphClipPlayer({
     required this.core,
@@ -22,6 +29,8 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     required this.base,
     required this.fetch,
     this.onUnlock,
+    this.loadTimeout = const Duration(seconds: 15),
+    this.completionSlack = const Duration(seconds: 3),
   });
 
   final SoundCore core;
@@ -29,10 +38,20 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   final Uri base;
   final FetchBytes fetch;
 
+  /// The longest a clip's fetch and decode may take; then it counts as not had (a later call tries
+  /// again).
+  final Duration loadTimeout;
+
+  /// Added to a clip's length at its rate: past that, a clip whose "ended" never came gives false.
+  final Duration completionSlack;
+
   /// Runs inside [unlock], before the context is made or resumed (web: the iPhone audio session).
   final void Function()? onUnlock;
 
   final Map<String, Future<GraphClip?>> _loading = {};
+
+  /// The one load attempt of each clip that may still publish its buffer (see [load]).
+  final Map<String, Object> _attempts = {};
 
   /// Bumped by [stop]; a [play] whose load finishes in a later epoch does not start.
   int _stopEpoch = 0;
@@ -46,13 +65,23 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   }
 
   /// Fetches and decodes [clipId] once. Null when the clip is unknown or its file cannot be had; a later
-  /// call tries again.
+  /// call tries again. An attempt that ran past [loadTimeout] never publishes its buffer, so its late
+  /// answer cannot replace the buffer of a retry that already succeeded.
   Future<GraphClip?> load(String clipId) {
     final have = core.clips[clipId];
     if (have != null) return Future.value(have);
     final going = _loading[clipId];
     if (going != null) return going;
-    final f = _loading[clipId] = _load(clipId);
+    final attempt = Object();
+    _attempts[clipId] = attempt;
+    final f = _loading[clipId] = _load(clipId, attempt).timeout(
+      loadTimeout,
+      onTimeout: () {
+        // an expired attempt never publishes: its late buffer cannot replace a retry's
+        if (identical(_attempts[clipId], attempt)) _attempts.remove(clipId);
+        return null;
+      },
+    );
     unawaited(
       f.whenComplete(() {
         if (identical(_loading[clipId], f)) _loading.remove(clipId);
@@ -61,18 +90,22 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     return f;
   }
 
-  Future<GraphClip?> _load(String id) async {
+  Future<GraphClip?> _load(String id, Object attempt) async {
     try {
       final info = clipInfo(id);
       if (info == null) return null;
       final bytes = await fetch(base.resolve(info.url));
       final buf = await core.ac().decodeAudioData(bytes);
+      if (!identical(_attempts[id], attempt)) return null;
       final whole = info.startMs == 0 && info.endMs == 0;
       return core.clips[id] = whole
           ? GraphClip(buf, 0, buf.duration)
           : GraphClip(buf, info.startMs / 1000, info.endMs / 1000);
     } catch (_) {
       return null;
+    } finally {
+      // every way out (an unknown clip, a failure, a publish) clears this attempt if it is still current
+      if (identical(_attempts[id], attempt)) _attempts.remove(id);
     }
   }
 
@@ -99,7 +132,14 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       if (await load(clipId) == null) return false;
       if (epoch != _stopEpoch) return false;
     }
-    return core.playClip(clipId, limit: limit, rate: rate);
+    final cl = core.clips[clipId];
+    if (cl == null) return false;
+    // the safety deadline: the clip's length at its rate (at least 50 ms, as playClip) and the slack
+    final seconds = math.max(.05, cl.t1 - cl.t0) / rate;
+    final safety =
+        Duration(microseconds: (seconds * 1e6).ceil()) + completionSlack;
+    final deadline = limit != null && limit < safety ? limit : safety;
+    return core.playClip(clipId, limit: deadline, rate: rate);
   }
 
   @override

@@ -319,8 +319,7 @@ void main() {
       makeRecognizer: () => WebRecognizer(fakeCls),
       online: () async => true,
       micDenied: () async => false,
-      unavailableThisSession: () => false,
-      markUnavailable: () {},
+      latch: MemorySpeechLatch(),
       afterRecognition: () {},
       nowMs: () => 0,
     );

@@ -59,6 +59,19 @@ class FakeRecognizer implements Recognizer {
   void abort() => calls.add('abort');
 }
 
+/// A latch that counts how often it is set.
+class _CountingLatch extends MemorySpeechLatch {
+  int marks = 0;
+
+  @override
+  void set(SpeechErrorKind reason) {
+    marks++;
+    super.set(reason);
+  }
+}
+
+SpeechErrorKind _kind(SpeechResult r) => speechErrorKindOf(r);
+
 /// Timers the test fires by hand, and a clock it moves.
 class _Rig {
   _Rig({this.hasRecognizer = true, this.makeThrows = false}) {
@@ -71,11 +84,9 @@ class _Rig {
           : null,
       online: () async => online,
       micDenied: () async => denied,
-      unavailableThisSession: () => nodisp,
-      markUnavailable: () {
-        nodisp = true;
-        marks++;
-      },
+      micGranted: () async => granted,
+      onlineNow: () => online,
+      latch: latch,
       afterRecognition: () => resumes++,
       nowMs: () => now,
       startTimer: (d, f) {
@@ -89,8 +100,11 @@ class _Rig {
   final bool hasRecognizer, makeThrows;
   late final RecognizerSpeechListener listener;
   FakeRecognizer? rec;
-  bool online = true, denied = false, nodisp = false;
-  int resumes = 0, marks = 0;
+  bool online = true, denied = false, granted = false;
+  final _CountingLatch latch = _CountingLatch();
+  bool get nodisp => latch.reason != null;
+  int get marks => latch.marks;
+  int resumes = 0;
   double now = 1000;
   final List<_T> timers = [];
 
@@ -435,29 +449,29 @@ void main() {
       expect(r.timers.where((t) => t.d == six), hasLength(1));
     });
 
-    test(
-      '12 s without audiostart: audio-capture, marked unavailable once',
-      () async {
-        final r = _Rig();
-        final t = r.listen();
-        r.fire(); // the watchdog
-        final res = await t.result;
-        expect(res.error, 'audio-capture');
-        expect(res.error, isNot('aborted'));
-        expect(r.rec!.calls, ['start', 'abort']);
-        expect(r.marks, 1);
-        expect(r.nodisp, isTrue);
-        expect(r.resumes, 1);
-        // nothing fires after the turn is over
-        r.rec!.end!();
-        r.rec!.audiostart!();
-        r.rec!.error!('network');
-        expect(r.marks, 1);
-        expect(r.resumes, 1);
-        expect(r.rec!.calls, ['start', 'abort']);
-        expect(r.timers.every((x) => !x.isActive), isTrue);
-      },
-    );
+    test('12 s without audiostart: audio-capture, a capture timeout of this turn only (#1354)', () async {
+      final r = _Rig();
+      final t = r.listen();
+      r.fire(); // the watchdog
+      final res = await t.result;
+      expect(res.error, 'audio-capture');
+      expect(res.error, isNot('aborted'));
+      expect(_kind(res), SpeechErrorKind.captureTimeout);
+      expect(_kind(res).retryable, isTrue);
+      expect(r.rec!.calls, ['start', 'abort']);
+      expect(r.marks, 0);
+      expect(r.nodisp, isFalse);
+      expect(await r.listener.available(), isTrue);
+      expect(r.resumes, 1);
+      // nothing fires after the turn is over
+      r.rec!.end!();
+      r.rec!.audiostart!();
+      r.rec!.error!('network');
+      expect(r.marks, 0);
+      expect(r.resumes, 1);
+      expect(r.rec!.calls, ['start', 'abort']);
+      expect(r.timers.every((x) => !x.isActive), isTrue);
+    });
 
     test('a turn finished before 12 s never fires the watchdog', () async {
       final r = _Rig();
@@ -540,8 +554,10 @@ void main() {
         watchdogA.fire(); // stale: nothing
         expect(r.marks, 0);
         watchdogB.fire();
-        expect((await t.result).error, 'audio-capture');
-        expect(r.marks, 1);
+        final res = await t.result;
+        expect(res.error, 'audio-capture');
+        expect(_kind(res), SpeechErrorKind.captureTimeout);
+        expect(r.marks, 0);
       },
     );
   });
@@ -551,6 +567,7 @@ void main() {
       final r = _Rig(makeThrows: true);
       final res = await r.listen().result;
       expect(res.error, 'service-not-allowed');
+      expect(_kind(res), SpeechErrorKind.serviceUnavailable);
       expect(r.resumes, 1);
       expect(r.nodisp, isTrue);
     });
@@ -560,8 +577,7 @@ void main() {
         makeRecognizer: () => FakeRecognizer()..throwOnStart = true,
         online: () async => true,
         micDenied: () async => false,
-        unavailableThisSession: () => false,
-        markUnavailable: () {},
+        latch: MemorySpeechLatch(),
         afterRecognition: () => r.resumes++,
         nowMs: () => 0,
       );
@@ -569,6 +585,7 @@ void main() {
           .listen(locale: 'es-US', limit: const Duration(seconds: 6))
           .result;
       expect(res.error, 'aborted');
+      expect(_kind(res), SpeechErrorKind.interrupted);
     });
   });
 
@@ -609,8 +626,7 @@ void main() {
         makeRecognizer: FakeRecognizer.new,
         online: () async => true,
         micDenied: () => Future.error(StateError('no query')),
-        unavailableThisSession: () => false,
-        markUnavailable: () {},
+        latch: MemorySpeechLatch(),
         afterRecognition: () {},
         nowMs: () => 0,
       );
@@ -627,8 +643,8 @@ void main() {
         expect(await r.listener.available(), isFalse);
       });
     }
-    test('"no-speech" and "aborted" are misses, not unavailable', () async {
-      for (final code in ['no-speech', 'aborted']) {
+    test('"no-speech", "aborted", "network" and "audio-capture" never latch the session (#1354)', () async {
+      for (final code in ['no-speech', 'aborted', 'network', 'audio-capture']) {
         final r = _Rig();
         final t = r.listen();
         r.rec!.error!(code);
@@ -637,14 +653,221 @@ void main() {
         expect(r.nodisp, isFalse, reason: code);
       }
     });
-    test('the five unavailable codes are juego.js\'s NODISP', () {
+    test('the unavailable codes: refused permission, disabled service, unsupported language (#1354)', () {
       expect(SpeechSettings.unavailableErrors, {
         'not-allowed',
         'service-not-allowed',
-        'network',
-        'audio-capture',
         'language-not-supported',
       });
+      for (final code in SpeechSettings.unavailableErrors) {
+        expect(classifySpeechError(code).disablesSession, isTrue, reason: code);
+      }
+    });
+  });
+
+  group('error taxonomy and zero-penalty recovery (#1354)', () {
+    Future<SpeechResult> endWith(_Rig r, String code) async {
+      final t = r.listen();
+      r.rec!.error!(code);
+      r.rec!.end!();
+      return t.result;
+    }
+
+    test('a transient "network" failure: retryable, no latch, the next turn listens', () async {
+      final r = _Rig();
+      final res = await endWith(r, 'network');
+      expect(res.error, 'network');
+      expect(_kind(res), SpeechErrorKind.network);
+      expect(_kind(res).retryable, isTrue);
+      expect(_kind(res).disablesSession, isFalse);
+      expect(r.marks, 0);
+      expect(await r.listener.available(), isTrue);
+      final t = r.listen();
+      r.rec!.result!(['hola'], null);
+      r.rec!.end!();
+      expect((await t.result).alternatives, ['hola']);
+    });
+
+    test('"network" while offline is offline: unavailable until back online, never latched', () async {
+      final r = _Rig()..online = false;
+      final res = await endWith(r, 'network');
+      expect(res.error, 'network');
+      expect(_kind(res), SpeechErrorKind.offline);
+      expect(r.marks, 0);
+      expect(await r.listener.available(), isFalse);
+      r.online = true;
+      expect(await r.listener.available(), isTrue);
+    });
+
+    test(
+      'a single "audio-capture" from the recogniser: this turn only',
+      () async {
+        final r = _Rig();
+        final res = await endWith(r, 'audio-capture');
+        expect(_kind(res), SpeechErrorKind.audioCapture);
+        expect(_kind(res).retryable, isTrue);
+        expect(r.marks, 0);
+        expect(await r.listener.available(), isTrue);
+      },
+    );
+
+    test('permission denied latches; the re-probe clears it once the permission is granted', () async {
+      final r = _Rig();
+      final res = await endWith(r, 'not-allowed');
+      expect(_kind(res), SpeechErrorKind.permissionDenied);
+      expect(r.latch.reason, SpeechErrorKind.permissionDenied);
+      expect(
+        await r.listener.available(),
+        isFalse,
+      ); // the permission is not granted
+      expect(r.nodisp, isTrue);
+      r.granted = true; // restored
+      expect(await r.listener.available(), isTrue);
+      expect(r.nodisp, isFalse);
+    });
+
+    test('a latch of an older build (reason unknown) clears on a granted permission', () async {
+      final r = _Rig()..latch.set(SpeechErrorKind.other);
+      expect(await r.listener.available(), isFalse);
+      r.granted = true;
+      expect(await r.listener.available(), isTrue);
+    });
+
+    test('a disabled service or an unsupported language stays latched, permission or not', () async {
+      for (final code in ['service-not-allowed', 'language-not-supported']) {
+        final r = _Rig()..granted = true;
+        final res = await endWith(r, code);
+        expect(_kind(res).disablesSession, isTrue, reason: code);
+        expect(await r.listener.available(), isFalse, reason: code);
+        expect(r.nodisp, isTrue, reason: code);
+      }
+    });
+
+    test('a re-probe that throws keeps the latch', () async {
+      final l = RecognizerSpeechListener(
+        makeRecognizer: FakeRecognizer.new,
+        online: () async => true,
+        micDenied: () async => false,
+        micGranted: () => Future.error(StateError('no query')),
+        latch: MemorySpeechLatch()..set(SpeechErrorKind.permissionDenied),
+        afterRecognition: () {},
+        nowMs: () => 0,
+      );
+      expect(await l.available(), isFalse);
+    });
+
+    test('a turn that ends cleanly clears whatever was latched', () async {
+      final r = _Rig()..latch.set(SpeechErrorKind.languageUnsupported);
+      final t = r.listen();
+      r.rec!.result!(['hola'], null);
+      r.rec!.end!();
+      await t.result;
+      expect(r.nodisp, isFalse);
+    });
+
+    test('cancel is "cancelled"; a recogniser abort or busy is "interrupted"; neither latches', () async {
+      final r = _Rig();
+      final t = r.listen();
+      t.cancel();
+      final cancelled = await t.result;
+      expect(cancelled.error, 'aborted');
+      expect(_kind(cancelled), SpeechErrorKind.cancelled);
+      expect(_kind(cancelled).retryable, isFalse);
+      final busy = await endWith(r, webSpeechError('error_busy'));
+      expect(busy.error, 'aborted');
+      expect(_kind(busy), SpeechErrorKind.interrupted);
+      expect(_kind(busy).retryable, isTrue);
+      expect(r.marks, 0);
+      expect(await r.listener.available(), isTrue);
+    });
+
+    test(
+      'stopped at its limit and never ended: "aborted", a result timeout',
+      () async {
+        final r = _Rig();
+        final t = r.listen();
+        r.rec!.audiostart!();
+        r.fire(); // the limit
+        r.fire(); // the grace
+        final res = await t.result;
+        expect(res.error, 'aborted');
+        expect(_kind(res), SpeechErrorKind.resultTimeout);
+        expect(r.marks, 0);
+
+        // only an empty result before the limit: still a result timeout, retryable
+        final r2 = _Rig();
+        final t2 = r2.listen();
+        r2.rec!.audiostart!();
+        r2.rec!.result!(<String>[], null);
+        r2.fire(); // the limit
+        r2.fire(); // the grace
+        final res2 = await t2.result;
+        expect(res2.alternatives, isEmpty);
+        expect(res2.error, 'aborted');
+        expect(_kind(res2), SpeechErrorKind.resultTimeout);
+        expect(_kind(res2).retryable, isTrue);
+      },
+    );
+
+    test(
+      'stale results and errors after the turn is over change nothing',
+      () async {
+        final r = _Rig();
+        final t = r.listen();
+        t.cancel();
+        r.rec!.result!(['tarde'], .9);
+        r.rec!.error!('not-allowed');
+        r.rec!.end!();
+        final res = await t.result;
+        expect(res.alternatives, isEmpty);
+        expect(_kind(res), SpeechErrorKind.cancelled);
+        expect(r.marks, 0);
+
+        final r2 = _Rig();
+        final t2 = r2.listen();
+        r2.rec!.result!(['hola'], null);
+        r2.rec!.end!();
+        final first = await t2.result;
+        r2.rec!.error!('network');
+        r2.rec!.result!(['adiós'], null);
+        expect(first.alternatives, ['hola']);
+        expect(first.error, isNull);
+        expect(_kind(first), SpeechErrorKind.none);
+        expect(r2.marks, 0);
+      },
+    );
+
+    test('the kinds of the Web Speech names', () {
+      expect(classifySpeechError(null), SpeechErrorKind.none);
+      expect(classifySpeechError('no-speech'), SpeechErrorKind.noSpeech);
+      expect(classifySpeechError('aborted'), SpeechErrorKind.interrupted);
+      expect(classifySpeechError('network'), SpeechErrorKind.network);
+      expect(
+        classifySpeechError('network', online: false),
+        SpeechErrorKind.offline,
+      );
+      expect(
+        classifySpeechError('audio-capture'),
+        SpeechErrorKind.audioCapture,
+      );
+      expect(
+        classifySpeechError('not-allowed'),
+        SpeechErrorKind.permissionDenied,
+      );
+      expect(
+        classifySpeechError('service-not-allowed'),
+        SpeechErrorKind.serviceUnavailable,
+      );
+      expect(
+        classifySpeechError('language-not-supported'),
+        SpeechErrorKind.languageUnsupported,
+      );
+      expect(classifySpeechError('bad-grammar'), SpeechErrorKind.other);
+      // a plain SpeechResult (a fake's) is read from its name
+      expect(
+        speechErrorKindOf(SpeechResult(error: 'network')),
+        SpeechErrorKind.network,
+      );
     });
   });
 
