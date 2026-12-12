@@ -207,6 +207,7 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   void onEnter(RoomCtx c) {
+    _s.clearPlayback();
     // 1) Bedtime crash recovery (3-point guard).
     if (_s.pendingSleepFromDay != null) {
       if (c.world.townDay > _s.pendingSleepFromDay!) {
@@ -308,6 +309,25 @@ class FamilyHouseScript extends RoomScript {
     return true;
   }
 
+  // Help and wrong taps can also return true. Only an action that advances
+  // the step proves the learner understood the current teaching line.
+  void _finishAction(_TrackingRoomCtx c) {
+    if (_s.step != c.initialStep) _creditExposure(c, completed: false);
+    _syncSave(c);
+  }
+
+  void _creditExposure(RoomCtx c, {required bool completed}) {
+    final beat = _s.activeExposure;
+    if (beat == null) return;
+    _s.activeExposure = null;
+    final taught = FamilyHouseBeats.taughtByBeat[beat];
+    if (taught != null) c.taught(taught);
+    if (!completed) return;
+    for (final word in FamilyHouseBeats.exposures[beat] ?? const <String>[]) {
+      c.heardInLine(word);
+    }
+  }
+
   @override
   bool onTapProp(RoomCtx c, String propId) {
     if (yieldsToFreeRoam ||
@@ -334,7 +354,7 @@ class FamilyHouseScript extends RoomScript {
     if (changed && emptyHand && _s.heldItemId != null && !tracked.queued) {
       _repeatRequest(tracked);
     }
-    if (changed) _syncSave(tracked);
+    if (changed) _finishAction(tracked);
     return changed;
   }
 
@@ -390,7 +410,7 @@ class FamilyHouseScript extends RoomScript {
     if (changed && emptyHand && _s.kitchenGuineo == 'held' && !tracked.queued) {
       _repeatRequest(tracked);
     }
-    if (changed) _syncSave(tracked);
+    if (changed) _finishAction(tracked);
     return changed;
   }
 
@@ -436,7 +456,7 @@ class FamilyHouseScript extends RoomScript {
         doorwayId,
       ),
     };
-    if (changed) _syncSave(tracked);
+    if (changed) _finishAction(tracked);
     return changed;
   }
 
@@ -456,7 +476,7 @@ class FamilyHouseScript extends RoomScript {
       <= 11 => FamilyHouseQuestsHouse.useHeldItem(tracked, _s, pack),
       _ => FamilyHouseQuestsHouseEnd.useHeldItem(tracked, _s, pack),
     };
-    if (changed) _syncSave(tracked);
+    if (changed) _finishAction(tracked);
     return changed;
   }
 
@@ -481,6 +501,17 @@ class FamilyHouseScript extends RoomScript {
   void onCheckTimeout(RoomCtx c) {
     if (yieldsToFreeRoam) return;
     final tracked = _TrackingRoomCtx(c, _s);
+    // The idle clock only runs once audio settles. Resume mandatory lines
+    // after interruption without granting the water or a choice early.
+    if (_s.step == FamilyHouseStep.q14CheckVaso &&
+        _s.porchChairEmptyGlass == 'on_table') {
+      FamilyHouseQuestHelpers.say(tracked, 'q14_8_u2', companionId);
+      return;
+    }
+    if (FamilyHouseStage.awaitingChoiceQuestion(_s)) {
+      _repeatRequest(tracked);
+      return;
+    }
     if (_s.turnActive &&
         _s.turnModelPlaying &&
         _s.pendingMicOpenLineKey != null) {
@@ -606,6 +637,7 @@ class FamilyHouseScript extends RoomScript {
   void onBeatStart(RoomCtx c, String lineKey) {
     if (yieldsToFreeRoam) return;
     final base = _stripGenderSuffix(lineKey);
+    _s.activeExposure = _s.queuedExposures.remove(base) ? base : null;
     _presented(lineKey, base);
     if (base == 'q10_2_u4') _s.papaAskedForJuice = true;
     FamilyHouseQuestsFront.onBeatStart(c, _s, base);
@@ -614,16 +646,31 @@ class FamilyHouseScript extends RoomScript {
   }
 
   @override
+  void onBeatsInterrupted(Set<String> lineKeys) {
+    if (lineKeys.contains(_s.pendingRequest)) _s.pendingRequest = null;
+    if (lineKeys.contains('q15_1_u2')) _s.waitingForOpenPraise = false;
+    for (final key in lineKeys) {
+      final base = _stripGenderSuffix(key);
+      _s.queuedExposures.remove(base);
+      if (_s.activeExposure == base) _s.activeExposure = null;
+      if (FamilyHouseTurnRunner.isQuestion(_s.step, base)) {
+        _s.turnModelPlaying = false;
+      }
+    }
+    if (_s.step == FamilyHouseStep.q6JuiceOffer &&
+        _s.q06ChoseYes == false &&
+        lineKeys.contains('q06_4_u7')) {
+      _s.q06DeclineWalkPending = true;
+    }
+  }
+
+  @override
   void onBeatComplete(RoomCtx c, String lineKey, {bool recordWrites = true}) {
     if (yieldsToFreeRoam) return;
     final tracked = _TrackingRoomCtx(c, _s);
     final base = _stripGenderSuffix(lineKey);
-    if (recordWrites && _s.queuedExposures.remove(base)) {
-      final taught = FamilyHouseBeats.taughtByBeat[base];
-      if (taught != null) c.taught(taught);
-      for (final word in FamilyHouseBeats.exposures[base] ?? const <String>[]) {
-        c.heardInLine(word);
-      }
+    if (recordWrites && _s.activeExposure == base) {
+      _creditExposure(c, completed: true);
     }
     if (const {'q11_4_u2', 'q14_2_u1', 'q15_2_u2'}.contains(base)) {
       _s.playerSeatId = null;
@@ -791,10 +838,11 @@ final class _DartRng implements Rng {
 }
 
 final class _TrackingRoomCtx implements RoomCtx {
-  _TrackingRoomCtx(this._inner, this._state);
+  _TrackingRoomCtx(this._inner, this._state) : initialStep = _state.step;
 
   final RoomCtx _inner;
   final FamilyHouseState _state;
+  final FamilyHouseStep initialStep;
   bool queued = false;
 
   @override

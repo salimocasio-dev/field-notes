@@ -97,6 +97,28 @@ class _DelayedPlayer extends FakeClipPlayer {
   }
 }
 
+class _ControlledListener extends FakeSpeechListener implements SpeechTurn {
+  final answer = Completer<SpeechResult>();
+  final end = Completer<void>();
+  bool cancelled = false;
+
+  @override
+  SpeechTurn listen({
+    required String locale,
+    required Duration limit,
+    int maxAlternatives = 5,
+  }) => this;
+
+  @override
+  Future<SpeechResult> get result => answer.future;
+
+  @override
+  Future<void> get speechEnd => end.future;
+
+  @override
+  void cancel() => cancelled = true;
+}
+
 class _BedStore extends FakeKeyValueStore {
   bool fail = false;
   bool drop = false;
@@ -351,6 +373,79 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  for (final error in [
+    'language-not-supported',
+    'permission-denied',
+    'no-microphone',
+  ]) {
+    testWidgets('Q00 continues without a retry on $error', (tester) async {
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState(),
+        speech: FakeSpeechListener.scripted([
+          SpeechResult(error: error),
+        ], instant: true),
+      );
+      state.roomHost!.tapNpc('mama');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(state.activeScript?.speechPrompt, isNotNull);
+      final mic = state.parts.speech.handleMicPressed();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      await mic;
+      final script = state.activeScript! as FamilyHouseScript;
+      expect(state.parts.session.speechUnavailableThisSession, isTrue);
+      expect(script.debugState.q00Strikes, 0);
+      expect(script.debugState.step, FamilyHouseStep.q1TapDoor);
+      expect(script.showMicUnavailable, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final stalled in [false, true]) {
+    testWidgets(
+      'Q00 waits through recognizer completion but bounds a stall (stalled=$stalled)',
+      (tester) async {
+        final speech = _ControlledListener();
+        final state = await pumpFrontWithState(
+          tester,
+          FamilyHouseState(),
+          speech: speech,
+        );
+        state.roomHost!.tapNpc('mama');
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(state.activeScript?.speechPrompt, isNotNull);
+        final mic = state.parts.speech.handleMicPressed();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 17900));
+        speech.end.complete();
+        await tester.pump(const Duration(milliseconds: 2500));
+        expect(speech.cancelled, isFalse);
+        expect(state.parts.session.micState, NocheMicState.thinking);
+        if (stalled) {
+          await tester.pump(const Duration(seconds: 25));
+          expect(speech.cancelled, isTrue);
+          expect(state.parts.session.activeSpeechTurn, isNull);
+          expect(state.activeScript?.speechPrompt, isNotNull);
+        } else {
+          speech.answer.complete(
+            SpeechResult(alternatives: [pack.items['item_mom']!.lemma]),
+          );
+          await tester.pump();
+          expect(
+            (state.activeScript! as FamilyHouseScript).debugState.step,
+            FamilyHouseStep.q1TapDoor,
+          );
+          expect(speech.cancelled, isFalse);
+        }
+        await mic;
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets(
     'Q14 seats the child with no invisible tray and picks the glass directly',
     (tester) async {
@@ -567,6 +662,102 @@ void main() {
       },
     );
   }
+  testWidgets('Q03 cancellation before the request unlocks without teaching', (
+    tester,
+  ) async {
+    final state = await pumpFrontWithState(
+      tester,
+      FamilyHouseState()
+        ..quest = 2
+        ..step = FamilyHouseStep.q2CloseDoor
+        ..porchDoor = 'open',
+    );
+    final h = state.roomHost!;
+    h.tapDoor('door_to_living');
+    expect(h.tapProp('porch_table_water'), isFalse);
+    state.parts.voice.audio.cancel();
+    await tester.pump();
+    expect(h.tapProp('porch_table_water'), isTrue);
+    final key = pack.items['item_water']!.progressKey;
+    expect(h.houseSave.taughtLedger, isNot(contains(key)));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'Q06 cancellation re-presents the question and preserves a committed no',
+    (tester) async {
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState()
+          ..quest = 6
+          ..step = FamilyHouseStep.q6DrinkWater
+          ..heldItemId = 'item_water'
+          ..heldLiquidId = 'item_water'
+          ..heldCanDrink = true,
+      );
+      final h = state.roomHost!;
+      expect(h.drinkHeld(), isTrue);
+      state.parts.voice.audio.cancel();
+      await tester.pump();
+      expect(h.pickChoice('yes'), isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(h.pickChoice('no'), isTrue);
+      await tester.pump();
+      h.checkTimeout();
+      state.parts.voice.audio.cancel();
+      await tester.pump();
+      expect(h.pickChoice('yes'), isFalse);
+      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pump(const Duration(milliseconds: 300));
+      final script = h.script as FamilyHouseScript;
+      expect(script.debugState.q06ChoseYes, isFalse);
+      expect(script.debugState.step, FamilyHouseStep.q7PickGlass);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('Q14 interrupted cleanup resumes praise before granting water', (
+    tester,
+  ) async {
+    final state = await pumpFrontWithState(
+      tester,
+      FamilyHouseState()
+        ..quest = 14
+        ..step = FamilyHouseStep.q14CheckVaso
+        ..porchChairEmptyGlass = 'on_chair',
+    );
+    final h = state.roomHost!;
+    expect(h.tapProp('porch_chair_empty_glass'), isTrue);
+    state.parts.voice.audio.cancel();
+    await tester.pump();
+    expect(h.script.heldItem, isNull);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(h.script.heldItem?.itemId, 'item_water');
+    expect(h.drinkHeld(), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Q15 replacing open-door praise leaves a usable doorway', (
+    tester,
+  ) async {
+    final state = await pumpFrontWithState(
+      tester,
+      FamilyHouseState()
+        ..quest = 15
+        ..step = FamilyHouseStep.q15CheckAbre
+        ..porchDoor = 'closed',
+    );
+    final h = state.roomHost!;
+    expect(h.tapDoor('door_to_living'), isTrue);
+    expect(h.tapDoor('door_to_living'), isFalse);
+    state.parts.voice.sayClip(null);
+    await tester.pump();
+    expect(h.script.guidedDoorwayId, 'door_to_living');
+    expect(h.tapDoor('door_to_living'), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'Q03 blocks early stage taps until the request appears, then names the recipient',
     (tester) async {

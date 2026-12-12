@@ -123,28 +123,43 @@ final class RoomVoiceLines {
   }
 
   /// One script call's lines, spoken one after another.
-  void sayRoomLines(List<RoomLine> lines) {
+  void sayRoomLines(
+    List<RoomLine> lines, {
+    void Function(Set<String> keys)? onInterrupted,
+  }) {
     if (session.captionAsksForAction && lines.isNotEmpty) {
       session.clearCaption();
       wordMeaning.clearSelectedWordMeaning();
     }
+    var completed = 0;
+    final playback = audio.say([
+      for (final line in lines)
+        RoomBeat(
+          speakerId: line.speakerId,
+          lineKey: line.lineKey,
+          text: line.text,
+          clipId: line.clipId,
+          fallbackText: line.text,
+          onStart: () {
+            session.replayLine = (line: line, clipId: audio.currentClipId);
+            _showRoomLine(line);
+            onRoomLineStart?.call(line);
+          },
+          onComplete: () {
+            completed++;
+            onRoomLineComplete?.call(line);
+          },
+        ),
+    ]);
+    // say() settles even when cancel or another sequence skips onSequenceEnd.
+    // A completion callback may itself have queued the next request.
     unawaited(
-      audio.say([
-        for (final line in lines)
-          RoomBeat(
-            speakerId: line.speakerId,
-            lineKey: line.lineKey,
-            text: line.text,
-            clipId: line.clipId,
-            fallbackText: line.text,
-            onStart: () {
-              session.replayLine = (line: line, clipId: audio.currentClipId);
-              _showRoomLine(line);
-              onRoomLineStart?.call(line);
-            },
-            onComplete: () => onRoomLineComplete?.call(line),
-          ),
-      ]),
+      playback.whenComplete(() {
+        if (!host.mounted || completed == lines.length) return;
+        onInterrupted?.call({
+          for (final line in lines.skip(completed)) ?line.lineKey,
+        });
+      }),
     );
   }
 

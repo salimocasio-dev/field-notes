@@ -926,7 +926,7 @@ abstract final class FamilyHouseBeats {
         return roomId == frontRoomId
             ? (
                 lineKey: s.helpShown ? 'q14_6_h1' : 'q14_6_u1',
-                speakerId: companionMamaId,
+                speakerId: s.helpShown ? companionMamaId : guestAbuelaId,
               )
             : null;
       case FamilyHouseStep.q14CheckSilla:

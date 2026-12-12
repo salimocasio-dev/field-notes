@@ -71,6 +71,13 @@ abstract final class FamilyHouseStage {
     WordPhase Function(String itemId)? phaseLookup,
   }) {
     if (s.step == FamilyHouseStep.q15Done && !s.lapRunning) return null;
+    if (taskRoom(s) == roomId &&
+        (awaitingChoiceQuestion(s) ||
+            (s.step == FamilyHouseStep.q14CheckVaso &&
+                s.porchChairEmptyGlass == 'on_table'))) {
+      // Only armed once audio is idle, if the required line was interrupted.
+      return const Duration(seconds: 1); // non-motion
+    }
     if (s.step == FamilyHouseStep.q13TakeEat && s.kitchenGuineo == 'held' ||
         s.lap == 1 &&
             !s.helpShown &&
@@ -1130,6 +1137,11 @@ abstract final class FamilyHouseStage {
   /// Room entry fallback replay line if the learner returns mid-step.
   static String? roomEntryPromptKey(FamilyHouseState s, String roomId) =>
       FamilyHouseBeats.promptLineForStep(s, roomId)?.lineKey;
+
+  static bool awaitingChoiceQuestion(FamilyHouseState s) =>
+      FamilyHouseTurnRunner.isChoice(s.step) &&
+      !s.acceptingChoice &&
+      (s.step != FamilyHouseStep.q6JuiceOffer || s.q06ChoseYes == null);
 
   /// Choice options when [s.step] is an `elige` step in [roomId].
   static bool hasChoiceDock(FamilyHouseState s, String roomId) {

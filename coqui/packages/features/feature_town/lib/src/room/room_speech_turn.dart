@@ -175,6 +175,19 @@ final class RoomSpeechTurn {
     });
   }
 
+  void _unavailable(String? promptId) {
+    if (promptId != null) {
+      _notifyScriptSpeechUnavailable();
+      return;
+    }
+    host.showCaption(scheduleFadeNow: true);
+    onClearWordMeaning?.call();
+    host.update(() {
+      session.micState = NocheMicState.notYet;
+      session.speechFeedbackText = TownWording.micUnavailable;
+    });
+  }
+
   Future<void> _runMicTurn(
     TownEngine engine,
     TownPack pack,
@@ -191,16 +204,7 @@ final class RoomSpeechTurn {
       return;
     }
     if (!available) {
-      if (startPromptId != null) {
-        _notifyScriptSpeechUnavailable();
-        return;
-      }
-      host.showCaption(scheduleFadeNow: true);
-      onClearWordMeaning?.call();
-      host.update(() {
-        session.micState = NocheMicState.notYet;
-        session.speechFeedbackText = TownWording.micUnavailable;
-      });
+      _unavailable(startPromptId);
       return;
     }
     session.speechProbedAvailable = true;
@@ -208,27 +212,21 @@ final class RoomSpeechTurn {
     final result = await RoomCapture.listen(host, session, pack, gen);
     if (_isStale(gen)) return;
     session.activeSpeechTurn = null;
-    if (audioGen != host.audio.generation) {
+    final err = result.error?.trim().toLowerCase() ?? '';
+    if (audioGen != host.audio.generation ||
+        session.activeScript?.speechPrompt?.id != startPromptId ||
+        err == 'aborted') {
       host.update(() => session.micState = NocheMicState.ready);
       return;
     }
-    if (result.error == 'aborted') {
-      host.update(() => session.micState = NocheMicState.ready);
+    if (RoomCapture.permanent.contains(err)) {
+      session.speechUnavailableThisSession = true;
+      _unavailable(startPromptId);
       return;
     }
     host.recordPlayActivity();
 
     if (startPromptId != null) {
-      if (session.activeScript?.speechPrompt?.id != startPromptId) {
-        host.update(() => session.micState = NocheMicState.ready);
-        return;
-      }
-      final err = result.error?.trim().toLowerCase() ?? '';
-      if (RoomCapture.permanent.contains(err)) {
-        session.speechUnavailableThisSession = true;
-        _notifyScriptSpeechUnavailable();
-        return;
-      }
       if (err.isNotEmpty && err != 'no-speech' && err != 'no_speech') {
         host.update(() => session.micState = NocheMicState.notYet);
         return;

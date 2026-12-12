@@ -12,6 +12,7 @@ abstract final class RoomCapture {
     'service-not-allowed',
     'permission-denied',
     'no-microphone',
+    'language-not-supported',
   };
 
   static Future<bool?> probe(SpeechListener listener) async {
@@ -48,7 +49,12 @@ abstract final class RoomCapture {
         }
       }, onError: (Object _) {}),
     );
-    const grace = Duration(seconds: 2); // non-motion
-    return turn.result.timeout(host.speechTimeout + grace);
+    // RecognizerSpeechListener starts the limit at audio start. The phone
+    // can restart once without on-device recognition, resetting both timers.
+    // Leave its 2.5s final-result watchdog time to return a saved transcript.
+    const startup = Duration(seconds: 12); // non-motion
+    const completion = Duration(seconds: 3); // non-motion
+    final attempt = startup + host.speechTimeout;
+    return turn.result.timeout(attempt * 2 + completion);
   }
 }

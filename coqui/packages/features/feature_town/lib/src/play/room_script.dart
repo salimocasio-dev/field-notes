@@ -267,6 +267,10 @@ abstract class RoomScript {
   /// Called when the audio channel finishes speaking [lineKey].
   void onBeatComplete(RoomCtx c, String lineKey, {bool recordWrites = true}) {}
 
+  /// Lines dropped by cancellation or replacement, including any unfinished
+  /// current line. Release presentation gates without simulating completion.
+  void onBeatsInterrupted(Set<String> lineKeys) {}
+
   /// Called when the learner walks away during an active speech turn.
   bool onWalkAway(RoomCtx c) => false;
 

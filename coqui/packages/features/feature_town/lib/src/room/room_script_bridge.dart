@@ -113,7 +113,16 @@ final class RoomScriptBridge {
         CharacterSex.male,
     onLines: (lines) {
       if (session.capturing) speech?.call().cancel();
-      voice.sayRoomLines(lines);
+      voice.sayRoomLines(
+        lines,
+        onInterrupted: (keys) {
+          if (!identical(session.activeScript, script)) return;
+          actInRoom((h) {
+            h.script.onBeatsInterrupted(keys);
+            return false;
+          });
+        },
+      );
     },
     onPersist: persistWorldFlags,
     progress: host.services.progress,

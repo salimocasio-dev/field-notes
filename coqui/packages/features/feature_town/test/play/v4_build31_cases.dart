@@ -166,6 +166,91 @@ void _build31Cases(_EsV4Pack pack) {
     },
   );
 
+  test('Q05 mid-line plant taps teach both sizes exactly once for Q12', () {
+    final run = resume(
+      FamilyHouseStep.q5PickWater1,
+      front,
+      content: _RecordedPack(pack, {
+        'q12_6_u1',
+        'q12_6_u2',
+        'q12_7_u1',
+        'q12_7_u2',
+      }),
+    );
+    final h = run.host;
+    expect(h.tapProp('porch_table_water'), isTrue);
+    for (final (beat, prop, word) in [
+      ('q05_2_u1', 'plant_big_planter', 'adj_big'),
+      ('q05_3_u1', 'plant_small_pot_1', 'adj_small'),
+    ]) {
+      final key = pack.items[word]!.progressKey;
+      expect(run._queue.last.lineKey, beat);
+      expect(h.tapProp(prop), isFalse);
+      h.beatStarted(beat);
+      expect(run.store.isMet(key), isFalse);
+      expect(h.tapProp(prop), isTrue);
+      expect(run.store.isMet(key), isTrue);
+      expect(h.houseSave.taughtLedger[key]?.quest, 5);
+      expect(run.store.word(key)?.oida, 1);
+      h.beatCompleted(beat);
+      expect(run.store.word(key)?.oida, 1);
+    }
+    // Incidental vocabulary still needs the full line.
+    expect(run.store.word(pack.items['verb_knock']!.progressKey), isNull);
+
+    // Skip to the recorded ball rounds with the very same ledger and store.
+    final balls = FamilyHouseState()..q12Draw = 'GP';
+    FamilyHouseQuestHelpers.advanceStep(balls, FamilyHouseStep.q12Ball1);
+    h.houseSave.setQuestNumber(12);
+    h.houseSave.scriptState
+      ..clear()
+      ..addAll(balls.toJson());
+    run.worldFlags = {HouseLoopSave.worldFlagKey: h.houseSave.toJson()};
+    run._queue.clear();
+    run.bootRoom(patio);
+    for (final size in ['big', 'small']) {
+      expect(run.host.tapProp('patio_ball_$size'), isTrue);
+      expect(run.store.word(pack.items['adj_$size']!.progressKey)?.ear.n, 1);
+      run.pumpAudio();
+    }
+  });
+
+  test('Q03 wrong pickup and interrupted request earn no teaching credit', () {
+    final run = resume(FamilyHouseStep.q2CloseDoor, front);
+    final h = run.host;
+    h.tapDoor(door);
+    h.beatStarted('q03_1_u2');
+    expect(h.tapProp('porch_table_juice'), isTrue);
+    run.script.onBeatsInterrupted({'q03_1_u2'});
+    expect(h.tapProp('porch_table_water'), isTrue);
+    expect(run.store.isMet(pack.items['item_water']!.progressKey), isFalse);
+  });
+
+  test('Q05 the completed request and subsequent tap share one credit', () {
+    final run = resume(FamilyHouseStep.q5PickWater1, front);
+    run.host.tapProp('porch_table_water');
+    run.pumpAudio();
+    final key = pack.items['adj_big']!.progressKey;
+    expect(run.store.word(key)?.oida, 1);
+    expect(run.host.tapProp('plant_big_planter'), isTrue);
+    expect(run.store.word(key)?.oida, 1);
+  });
+
+  test('Q14.6 repeats Abuela’s line and keeps Mamá’s help separate', () {
+    final run = resume(FamilyHouseStep.q14NeedThirstJuice, front);
+    for (final helped in [false, true]) {
+      run.script.debugState.helpShown = helped;
+      final line = FamilyHouseBeats.promptLineForStep(
+        run.script.debugState,
+        front,
+      )!;
+      final rule = pack.dialogueRules.singleWhere(
+        (r) => r.criteria['beat'] == line.lineKey,
+      );
+      expect(line.speakerId, rule.criteria['speaker']);
+    }
+  });
+
   for (final index in [1, 2]) {
     test(
       'Q05 waters pot $index and restores only that pot without split cues',

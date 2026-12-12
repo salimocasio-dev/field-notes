@@ -276,6 +276,7 @@ final class FamilyHouseState {
   // Transient presentation gates. Entry reconstructs them from the current step.
   String? pendingRequest;
   final Set<String> queuedExposures = {};
+  String? activeExposure;
   bool papaAskedForJuice = false;
   bool waitingForOpenPraise = false;
   bool acceptingChoice = false;
@@ -349,6 +350,13 @@ final class FamilyHouseState {
 
   /// Copies all persisted fields from [other] in place.
   void copyFrom(FamilyHouseState other) => restoreFrom(other.toJson());
+
+  void clearPlayback() {
+    pendingRequest = null;
+    waitingForOpenPraise = false;
+    queuedExposures.clear();
+    activeExposure = null;
+  }
 
   void resetStepLocals() {
     acceptingChoice = false;
@@ -639,10 +647,8 @@ final class FamilyHouseState {
 
     // Clear transient in-flight turn/playback flags on reload so dead audio
     // callbacks cannot hang the loop.
-    pendingRequest = null;
-    queuedExposures.clear();
+    clearPlayback();
     papaAskedForJuice = false;
-    waitingForOpenPraise = false;
     acceptingChoice = false;
     micNotice = false;
     final wasMidPlayback =
