@@ -644,6 +644,7 @@ void main() {
         );
         expect(mapState.isTravelling, isTrue);
         expect(mapState.travellingToBuildingId, 'town_square');
+        expect(TownSaveStore.isMapOpen(store), isTrue);
         expect(mapState.activeRoute?.mode, TownTravelMode.drive);
         expect(find.byKey(TownMapKeys.travelBannerKey), findsOneWidget);
 
@@ -666,6 +667,7 @@ void main() {
 
         expect(engine.commands, contains(const TravelTo('town_square')));
         expect(find.byType(TownRoomScreen), findsOneWidget);
+        expect(TownSaveStore.isMapOpen(store), isFalse);
         expect(find.text('La plaza'), findsWidgets);
         expect(cache.buildCount, buildCountDuringTravel);
         expect(cache.cacheHitCount, greaterThanOrEqualTo(1));
