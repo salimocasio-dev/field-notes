@@ -320,6 +320,74 @@ void _expectNoOldPills() {
 String _townFile(String path) => repoFile('content/town/$path');
 
 void main() {
+  for (final size in const [Size(1280, 800), Size(390, 844), Size(375, 667)]) {
+    testWidgets('Town Map, tab bar and tab content share a column at $size', (
+      tester,
+    ) async {
+      final app = TestApp(tester);
+      await app.open(parts: false, size: size, ratio: 1, reduceMotion: false);
+      await _townReady(app);
+      await app.finishWelcomeIfShown();
+      await _makeCharacter(app);
+      await _land(app);
+      expect(app.townInRoom, isTrue);
+      expect(app.tabBarShown, isFalse);
+      expect(tester.getSize(find.byKey(_room)), size);
+
+      await app.leaveTownRoom();
+      _expectBarOf(tester, 'es');
+      final barFade = find.ancestor(
+        of: find.byType(NocheTabBar),
+        matching: find.byType(Opacity),
+      );
+      expect(tester.widget<Opacity>(barFade.first).opacity, 1);
+      for (final id in NocheTabs.order) {
+        expect(
+          find.byKey(NocheTabBar.itemKey(id)).hitTestable(),
+          findsOneWidget,
+        );
+      }
+
+      final width = size.width > 480 ? 480.0 : size.width;
+      final column = Rect.fromLTWH(
+        (size.width - width) / 2,
+        0,
+        width,
+        size.height,
+      );
+      expect(tester.getRect(find.byKey(_townMap)), column);
+      final pixels = tester.getRect(
+        find.byKey(const ValueKey('town_map_pixel_view')),
+      );
+      expect(pixels.intersect(column), column);
+      for (final key in [
+        HomeChipKeys.language,
+        const ValueKey('town_map_back_to_room'),
+      ]) {
+        final control = tester.getRect(find.byKey(key));
+        expect(control.intersect(column), control);
+      }
+      final bar = tester.getRect(find.byType(NocheTabBar));
+      expect(bar.left, column.left);
+      expect(bar.right, column.right);
+      expect(bar.bottom, column.bottom);
+
+      for (final id in _tabs) {
+        await _openTab(app, id);
+        await _land(app);
+        expect(app.selectedTab, id);
+        expect(tester.getRect(findShellTab(id)), column, reason: id);
+        expect(tester.getRect(find.byType(NocheTabBar)), bar, reason: id);
+      }
+
+      await _openTab(app, NocheTabs.map);
+      await _land(app);
+      await app.returnToTownRoom();
+      expect(tester.getSize(find.byKey(_room)), size);
+      expect(app.tabBarShown, isFalse);
+    });
+  }
+
   testWidgets(
     'a first launch is the welcome over the Town and the bar, then the creator, then the room, with nothing of historia/ fetched',
     (tester) async {
