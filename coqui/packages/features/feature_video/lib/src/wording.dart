@@ -30,7 +30,7 @@ abstract final class VideoWording {
   static const noSubtitlesFound =
       'No subtitles found in that text. Paste a .srt or .vtt track.';
   static const fileUnreadable = 'That file could not be read.';
-  static const noTranscript = 'No subtitles for this video yet.';
+  static const noTranscript = 'For subtitles, look for CC.';
   static const haveYourOwn = 'Have your own?';
   static const addHere = 'Add here';
   static const generateSubtitles = 'Generate subtitles';
@@ -76,7 +76,6 @@ abstract final class VideoWording {
   static const savedVideo = 'Saved video';
   static const savedPlaylist = 'Saved playlist';
   static const suggested = 'Suggested for your level';
-  static const noVideosYet = 'No videos yet';
   static const noSuggestions = 'Nothing to suggest yet.';
 
   static const playlistLabel = 'Playlist';

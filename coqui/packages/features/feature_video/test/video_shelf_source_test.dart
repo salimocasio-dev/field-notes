@@ -125,11 +125,7 @@ void main() {
       );
       final dataOn = pendingOn.shelf;
       expect(dataOn.hasSaved, isFalse);
-      expect(dataOn.cards.map((c) => c.id).toList(), [
-        'pending-a1',
-        'empty-a1',
-        'ccby-b2',
-      ]);
+      expect(dataOn.cards.map((c) => c.id).toList(), ['pending-a1', 'ccby-b2']);
       expect(dataOn.cards.every((c) => c.suggested), isTrue);
       expect(dataOn.cards.first.kind, VideoShelfKind.playlist);
       expect(dataOn.cards.first.thumbnailVideoId, 'bbbbbbbbbbb');
@@ -151,7 +147,7 @@ void main() {
         enablePending: false,
       );
       final dataOff = pendingOff.shelf;
-      expect(dataOff.cards.map((c) => c.id).toList(), ['empty-a1', 'ccby-b2']);
+      expect(dataOff.cards.map((c) => c.id).toList(), ['ccby-b2']);
       final b2Card = dataOff.cards.last;
       expect(b2Card.totalMinutes, 10);
       expect(b2Card.videoCount, 2);
@@ -168,6 +164,14 @@ void main() {
         enablePending: false,
       );
       expect(allDisabled.shelf, VideoShelfData.empty);
+    });
+
+    test('only empty playlists yield the empty shelf', () {
+      final source = RegistryVideoShelfSource(
+        store: FakeKeyValueStore(),
+        playlists: [_playlist(id: 'empty')],
+      );
+      expect(source.shelf, VideoShelfData.empty);
     });
 
     test('level matching never assumes A1 and re-ranks dynamically when ProgressStore updates', () async {
@@ -206,12 +210,11 @@ void main() {
       );
 
       // No CEFR level in progress -> never assumes A1: items with videos
-      // keep registry order, empty playlist goes last.
+      // keep registry order, empty playlists are omitted.
       expect(source.shelf.cards.map((c) => c.id).toList(), [
         'b2-list',
         'a2-list',
         'a1-list',
-        'empty-a1',
       ]);
 
       var changeCount = 0;
@@ -229,7 +232,6 @@ void main() {
         'b2-list',
         'a2-list',
         'a1-list',
-        'empty-a1',
       ]);
 
       // Update to A1.
@@ -238,7 +240,6 @@ void main() {
       expect(changeCount, 2);
       expect(source.shelf.cards.map((c) => c.id).toList(), [
         'a1-list',
-        'empty-a1',
         'a2-list',
         'b2-list',
       ]);
@@ -250,7 +251,6 @@ void main() {
       expect(source.shelf.cards.map((c) => c.id).toList(), [
         'a2-list',
         'a1-list',
-        'empty-a1',
         'b2-list',
       ]);
 
@@ -262,7 +262,6 @@ void main() {
         'b2-list',
         'a2-list',
         'a1-list',
-        'empty-a1',
       ]);
 
       await sub.cancel();

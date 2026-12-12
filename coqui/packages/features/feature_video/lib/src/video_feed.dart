@@ -21,14 +21,14 @@ double _sweetDistance(double percent) {
   return 0;
 }
 
-/// Orders [entries], best fit first. Scored playlists come first, closest to
-/// the sweet spot first. The rest follow by CEFR level against [learnerLevel]:
-/// same level, then adjacent, and so on; a playlist with no videos goes after
-/// the ones that have some. Ties keep the registry order. With no
-/// [learnerLevel] (progress records none), levels play no part: the order is
-/// % known alone, then playlists with videos, then the registry order.
+/// Suggest only playlists with videos. Rank by distance from the sweet spot,
+/// then unscored playlists by CEFR distance when [learnerLevel] is known.
+/// Ties keep registry order.
 List<FeedEntry> rankFeed(List<FeedEntry> entries, String? learnerLevel) {
-  final indexed = [for (var i = 0; i < entries.length; i++) (i, entries[i])];
+  final indexed = [
+    for (final (i, entry) in entries.indexed)
+      if (entry.playlist.items.isNotEmpty) (i, entry),
+  ];
   int cmp((int, FeedEntry) a, (int, FeedEntry) b) {
     final sa = a.$2.knownPercent;
     final sb = b.$2.knownPercent;
@@ -43,9 +43,6 @@ List<FeedEntry> rankFeed(List<FeedEntry> entries, String? learnerLevel) {
       final lb = levelDistance(b.$2.playlist.cefrLevel, learnerLevel);
       if (la != lb) return la.compareTo(lb);
     }
-    final ea = a.$2.playlist.items.isEmpty ? 1 : 0;
-    final eb = b.$2.playlist.items.isEmpty ? 1 : 0;
-    if (ea != eb) return ea.compareTo(eb);
     return a.$1.compareTo(b.$1);
   }
 

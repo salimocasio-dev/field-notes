@@ -400,7 +400,6 @@ class _VideosScreenState extends State<VideosScreen> {
   Widget _card(FeedEntry e) {
     final p = e.playlist;
     final percent = e.knownPercent;
-    final empty = p.items.isEmpty;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 0),
       child: Pressable(
@@ -417,16 +416,14 @@ class _VideosScreenState extends State<VideosScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (!empty) ...[
-                YouTubeThumbnail(
-                  videoId: p.items.first.videoId,
-                  width: 80,
-                  height: 45,
-                  borderRadius: 8,
-                  imageKey: Key('videos-card-thumb-${p.id}'),
-                ),
-                const SizedBox(width: 12),
-              ],
+              YouTubeThumbnail(
+                videoId: p.items.first.videoId,
+                width: 80,
+                height: 45,
+                borderRadius: 8,
+                imageKey: Key('videos-card-thumb-${p.id}'),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -474,16 +471,6 @@ class _VideosScreenState extends State<VideosScreen> {
                         color: NocheColors.label,
                       ),
                     ),
-                    if (empty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        VideoWording.noVideosYet,
-                        key: Key('videos-empty-${p.id}'),
-                        style: NocheType.bodySmall.copyWith(
-                          color: NocheColors.label,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
