@@ -29,10 +29,13 @@ class CallPlan {
       if (record.ear.etapa > 0) listening++;
     }
     final level = progress.levelResult;
-    // New stores already have a default CEFR of A1. Only a finished check
-    // or the legacy placement log is evidence of actual placement.
-    final placed =
-        progress.checkPlacementStage != null || level?['log'] is List;
+    // checkPlacementStage returns the *next* stage (at least A1) even
+    // when every result was below A1. Check the actual skills instead.
+    final results = progress.skillCheckResults;
+    final placed = results.isNotEmpty
+        ? CheckSkill.values.every((s) => results[s]?.level.isStage == true)
+        : level?['log'] is List &&
+              CheckLevel.tryParse(level?['cefr']?.toString())?.isStage == true;
     return CallPlan._(
       speaking,
       listening,
@@ -41,12 +44,12 @@ class CallPlan {
       speaking.length >= minimum ||
           placed ||
           progress.setting(_openKey) == true,
-    );
+    ).._remember(progress);
   }
 
   /// Retain access if an ear lapse later drops the count. A profile reset
   /// clears this alongside the words, unlike a device-wide preference.
-  void remember(ProgressStore progress) {
+  void _remember(ProgressStore progress) {
     if (open && progress.setting(_openKey) != true) {
       progress.setSetting(_openKey, true);
     }

@@ -95,7 +95,7 @@ void main() {
   });
 
   group('hablar: the snapshot without a widget', () {
-    test('the old rule on a plain store, by place', () async {
+    test('completing stories does not unlock calls, placement does', () async {
       final course = FixtureCourse();
       await course.load();
       final p = RecordingProgress();
@@ -113,21 +113,16 @@ void main() {
           p.storyFinished(StoryResult(id: id));
         }
       }
+      expect(snap().nextCall!.canStart, isFalse);
+      p.presume([], [], []);
       final s = snap();
       expect(s.stops.map((c) => c.state).take(4), [
         HablarCallState.ready,
         HablarCallState.soon,
         HablarCallState.soon,
-        HablarCallState.upcoming,
+        HablarCallState.soon,
       ]);
       expect(s.stops[1].statusLine, 'Coming soon · El parque');
-      expect(
-        s.stops[3].statusLine,
-        SpeakWording.callOpensWhenYouFinish(
-          'Tres cosas del colmado',
-          'El colmado',
-        ),
-      );
       expect(s.nextCall!.spec.id, 'casa_main');
       expect(s.nextCall!.spec.minutes, course.callFor('casa')!.minutes);
       expect(s.completedCount, 0);
@@ -285,24 +280,33 @@ void main() {
       w.dispose();
     });
 
-    testWidgets(
-      'the call opens as soon as the last story is played, with the tab showing',
-      (tester) async {
-        Phone.android.use(tester);
-        final w = await World.create(seed: null);
-        final stories = w.course.places.first.stories;
-        for (final id in stories.take(10)) {
-          w.progress.storyFinished(StoryResult(id: id));
-        }
-        await tester.pumpWidget(tab(w));
-        expect(find.byKey(const Key('speak-call-disc')), findsNothing);
-        w.progress.storyFinished(StoryResult(id: stories.last));
-        await tester.pump();
-        await tester.pump();
-        expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
-        w.dispose();
-      },
-    );
+    testWidgets('the call opens at 20 speaking words, not at the last story', (
+      tester,
+    ) async {
+      Phone.android.use(tester);
+      final w = await World.create(seed: null);
+      final stories = w.course.places.first.stories;
+      for (final id in stories.take(10)) {
+        w.progress.storyFinished(StoryResult(id: id));
+      }
+      await tester.pumpWidget(tab(w));
+      expect(find.byKey(const Key('speak-call-disc')), findsNothing);
+      w.progress.storyFinished(StoryResult(id: stories.last));
+      for (var i = 0; i < 19; i++) {
+        w.progress.put(
+          WordRecord(w: 'w$i', primera: 1, ear: SkillRecord(etapa: 3)),
+        );
+      }
+      await tester.pump();
+      expect(find.byKey(const Key('speak-call-disc')), findsNothing);
+      w.progress.put(
+        WordRecord(w: 'last', primera: 1, mouth: SkillRecord(n: 1)),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('speak-call-disc')), findsOneWidget);
+      w.dispose();
+    });
 
     testWidgets('a done main call is offered again', (tester) async {
       Phone.android.use(tester);
@@ -646,6 +650,7 @@ void main() {
         Phone.android.use(tester);
         final clock = FakeClock();
         final progress = RecordingProgress(clock: clock);
+        progress.presume([], [], []);
         final course = _ScopedPlacesCourse();
         await course.load();
         // Finish all stories in casa and parque so both are reached.
@@ -846,7 +851,7 @@ void main() {
     test('legacy casa completion counts once even when completedCallIds also includes casa_main', () async {
       final course = FixtureCourse();
       await course.load();
-      final p = RecordingProgress();
+      final p = RecordingProgress()..presume([], [], []);
       for (final id in course.places.first.stories) {
         p.storyFinished(StoryResult(id: id));
       }

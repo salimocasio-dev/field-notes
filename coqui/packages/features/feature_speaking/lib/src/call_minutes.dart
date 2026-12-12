@@ -29,6 +29,8 @@ class CallMinutes extends ChangeNotifier {
   final Clock clock;
   final KeyValueStore? storage;
   static const minute = 60000;
+  static const goodbyeMs = 10000;
+  bool get canStart => (remainingMs ?? minute) > goodbyeMs;
   final _used = <String, int>{};
   Future<void> _writes = Future.value();
 
@@ -51,7 +53,7 @@ class CallMinutes extends ChangeNotifier {
   }
 
   int? get remainingMs => remainingAt(clock.nowMs());
-  int? get left {
+  int? get displayMinutes {
     final ms = remainingMs;
     return ms == null ? null : (ms / minute).ceil();
   }

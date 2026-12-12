@@ -61,7 +61,7 @@ class CallReview {
 
 /// The published single-call house data still carries the self-introduction
 /// task. Keep its authored greeting and agent until the short calls ship.
-CallBrief conversationBrief(CallBrief source, Language language, int? minutes) {
+CallBrief conversationBrief(CallBrief source, Language language) {
   final greeting =
       language.code == Language.spanish.code &&
       source.placeId == 'casa' &&
@@ -77,7 +77,7 @@ CallBrief conversationBrief(CallBrief source, Language language, int? minutes) {
     jobEn: source.jobEn,
     photo: source.photo,
     isMain: source.isMain,
-    minutes: minutes ?? source.minutes,
+    minutes: source.minutes,
     opening: source.opening,
     job:
         '$task Start with the first review words. Use listening words in questions. '

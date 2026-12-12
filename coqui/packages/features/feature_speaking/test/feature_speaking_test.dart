@@ -152,7 +152,7 @@ void main() {
         await tester.pump();
         expect(find.text(Language.spanish.micWords['ready']!), findsOneWidget);
         expect(find.text('Start call'), findsNothing);
-        expect(find.text('La casa · about 5 min'), findsOneWidget);
+        expect(find.text('La casa'), findsOneWidget);
         await tester.tap(find.byKey(const Key('call-close')));
         await tester.pumpAndSettle();
         expect(find.text('De visita en la casa'), findsOneWidget);

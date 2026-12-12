@@ -117,7 +117,7 @@ class _CallScreenState extends State<CallScreen> {
       context,
       serviceReduceMotion: widget.services.reduceMotion,
     );
-    final minutes = c.minutes.left;
+    final minutes = c.minutes.displayMinutes;
     final short = MediaQuery.sizeOf(context).height < 500;
     return Column(
       children: [

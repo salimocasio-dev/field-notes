@@ -21,8 +21,6 @@ import 'package:flutter/foundation.dart';
 /// llamada.js: `ST`, the screen's state (`data-s`).
 enum CallState { idle, connecting, danny, you, proc, err, done }
 
-// Time for Danny to say goodbye within the remaining balance.
-const int goodbyeMs = 10000;
 const int repeatAfterMs = 8000;
 const int finCapMs = 15000;
 const int handshakeTimeoutMs = 20000;
@@ -169,13 +167,14 @@ class CallController extends ChangeNotifier {
 
   final CallMinutes minutes;
   int? _chargedUntil;
+  int _connectedMs = 0;
   CallReview? _review;
   bool _repeated = false;
   List<String> get helped => _review?.helped.toList() ?? const [];
   bool get unlocked =>
       place != null && brief != null && CallPlan.read(progress).open;
   bool get available =>
-      entitlements.has(Feature.calls) && unlocked && minutes.remainingMs != 0;
+      entitlements.has(Feature.calls) && unlocked && minutes.canStart;
 
   // ---- what the screen shows ----
 
@@ -187,7 +186,7 @@ class CallController extends ChangeNotifier {
   /// The mic's state label (`.ll`).
   String get label => _label;
 
-  /// Danny's last line (`.ld`); before the call, "place · about N min" in grey ([lineMuted]).
+  /// Danny's last line (`.ld`); before the call, the place name in grey ([lineMuted]).
   String dannyLine = '';
   bool lineMuted = false;
 
@@ -285,7 +284,7 @@ class CallController extends ChangeNotifier {
   /// voice library's load, so it is ready before the tap).
   bool libraryReadyAtOpen = false;
 
-  /// llamada.js: `abre`: the screen opens on the call's picture and "place · about N min"; the words and the
+  /// llamada.js: `abre`: the screen opens on the call's picture and place name; the words and the
   /// library are ready before the tap.
   void open() {
     final p = place;
@@ -296,15 +295,14 @@ class CallController extends ChangeNotifier {
       _fallo(SpeakWording.opensAt(CallPlan.minimum), back: true);
       return;
     }
-    plan.remember(progress);
-    if (minutes.remainingMs == 0) {
+    if (!minutes.canStart) {
       _fallo(SpeakWording.noMinutes(minutes.now), back: true);
       return;
     }
     final photo = b.photo;
     pictureWord = photo;
     pictureShown = photo != null && course.pairFor(photo) != null;
-    dannyLine = CallTexts.aboutLine(p.name, b.minutes);
+    dannyLine = p.name;
     lineMuted = true;
     _est(CallState.idle);
     unawaited(_wordsOf());
@@ -383,9 +381,9 @@ class CallController extends ChangeNotifier {
       loaded = (words: const <String>[], readFailed: true);
     }
     if (my != _run) return;
-    if (!entitlements.has(Feature.calls) || minutes.remainingMs == 0) {
+    if (!entitlements.has(Feature.calls) || !minutes.canStart) {
       _fallo(
-        minutes.remainingMs == 0
+        !minutes.canStart
             ? SpeakWording.noMinutes(minutes.now)
             : SpeakWording.callsNotOpenForYou(course.language.partnerName),
         back: true,
@@ -407,7 +405,7 @@ class CallController extends ChangeNotifier {
     }
     _review = CallReview(progress, course.language, plan);
     _words = {...loaded.words, ...vocab.open, ...vocab.heard}.toList();
-    final talk = conversationBrief(b, course.language, minutes.left);
+    final talk = conversationBrief(b, course.language);
     final vars = <String, String>{
       'place': l.name,
       'job': talk.job,
@@ -720,15 +718,23 @@ class CallController extends ChangeNotifier {
     }
     final charged = _chargedUntil!;
     final remaining = minutes.remainingAt(charged);
-    if (remaining != null &&
-        (now - charged >= 1000 || now - charged >= remaining)) {
-      _chargedUntil = minutes.spend(charged, now);
-      if (_chargedUntil! < now || minutes.remainingMs == 0) {
+    if (remaining == null) {
+      // Keep the pre-billing safety ceiling until a plan supplies minutes.
+      final duration = math.max(1, brief!.minutes);
+      if (el >= math.min(420, (duration + 2) * 60)) {
+        finish('max');
+        return;
+      }
+      if (_fin == null && el >= math.min(360, (duration + 1) * 60)) {
+        _enviaFin();
+      }
+    } else if (now - charged >= 1000 || now - charged >= remaining) {
+      if (!_chargeThrough(now) || minutes.remainingMs == 0) {
         finish('max');
         return;
       }
       changed = true;
-      if (minutes.remainingMs! <= goodbyeMs &&
+      if (minutes.remainingMs! <= CallMinutes.goodbyeMs &&
           minutes.untilRefill.inMilliseconds > minutes.remainingMs!) {
         _enviaFin();
       }
@@ -787,13 +793,24 @@ class CallController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  // A delayed tick or an exit after suspension proves at most two
+  // seconds of activity. Drop the gap from billing and the call summary.
+  bool _chargeThrough(int now) {
+    final cursor = _chargedUntil!;
+    if (now <= cursor) return true;
+    final from = math.max(cursor, now - 2000);
+    final end = minutes.spend(from, now);
+    _chargedUntil = now;
+    _connectedMs += end - from;
+    return end == now;
+  }
+
   double _elapsed() {
     final t0 = _t0;
     if (t0 == null) return 0;
-    final cursor = _chargedUntil!;
-    final end = minutes.spend(cursor, math.max(cursor, _now()));
-    _chargedUntil = end;
-    return (end - t0) / 1000;
+    if (minutes.remainingMs == null) return math.max(0, _now() - t0) / 1000;
+    _chargeThrough(_now());
+    return _connectedMs / 1000;
   }
 
   void _endSession() {

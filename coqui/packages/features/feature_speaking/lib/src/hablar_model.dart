@@ -12,6 +12,7 @@ library;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_speaking/src/call_catalog.dart';
+import 'package:feature_speaking/src/call_plan.dart';
 import 'package:feature_speaking/src/call_controller.dart' show isCallBriefLive;
 import 'package:feature_speaking/src/wording.dart';
 
@@ -315,6 +316,7 @@ HablarSnapshot buildHablarSnapshot({
   String? callsLater,
   bool shortCallsEnabled = false,
 }) {
+  final plan = CallPlan.read(progress);
   final callsEntitled = entitlements.has(Feature.calls);
   final partnerName = course.language.partnerName;
   final laterLine = callsLater ?? SpeakWording.callsLaterFor(partnerName);
@@ -458,7 +460,7 @@ HablarSnapshot buildHablarSnapshot({
         if (spec.isMain) countedIds.add(place.id);
       }
 
-      final thresholdMet = totalStories > 0 && playedCount >= unlockAfter;
+      final thresholdMet = plan.open;
       final canStartKind = spec.isMain || shortCallsEnabled;
 
       String? unlockStoryTitle;
@@ -549,7 +551,7 @@ HablarSnapshot buildHablarSnapshot({
   return HablarSnapshot(
     nextCall: next,
     stops: stops,
-    openWords: wordsOpenForSpeaking(progress),
+    openWords: plan.speaking.toList(),
     callsEntitled: callsEntitled,
     completedCount: completedCount,
   );

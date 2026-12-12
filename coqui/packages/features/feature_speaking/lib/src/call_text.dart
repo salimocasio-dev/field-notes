@@ -75,10 +75,6 @@ abstract final class CallTexts {
   /// `About N min`, the length on a Hablar call (order 25).
   static String durationLine(int minutes) => 'About $minutes min';
 
-  /// `${place} · about ${minutes} min`, the line before the call. llamada.js: abre
-  static String aboutLine(String place, int minutes) =>
-      '$place · about $minutes min';
-
   /// `N min · M words said`. llamada.js: finish
   static String summary(int minutes, int words) =>
       '$minutes min · $words word${words == 1 ? '' : 's'} said';

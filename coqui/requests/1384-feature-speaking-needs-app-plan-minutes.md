@@ -8,7 +8,7 @@ Supply the approved monthly allowance through `ReleaseEntitlements.callMinutes(p
 
 ## What I am using meanwhile
 
-The dashboard and call use the configured allowance when present. With the current pre-billing null value they show no fictitious balance. Tests use `FakeEntitlements`. Access still requires `Feature.calls`.
+The dashboard and call use the configured allowance when present. With the current pre-billing null value they show no fictitious balance and retain the old per-call safety ceiling of at most 420 seconds. Tests use `FakeEntitlements`. Access still requires `Feature.calls`.
 
 ## Order and branch
 

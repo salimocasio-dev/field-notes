@@ -444,9 +444,11 @@ void main() {
               parquePlayed: 0,
               openWordCount: 8,
             );
+            rig.progress.presume([], [], []);
             addTearDown(rig.dispose);
 
             await tester.pumpWidget(rig.screen(shortCallsEnabled: false));
+            await tester.tap(find.byKey(const Key('speak-place-casa')));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull, reason: s.name);
 
@@ -586,6 +588,7 @@ void main() {
               cocinaPlayed: 6,
               openWordCount: 10,
             );
+            rig.progress.presume([], [], []);
             addTearDown(rig.dispose);
 
             await tester.pumpWidget(rig.screen());

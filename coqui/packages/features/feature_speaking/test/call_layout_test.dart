@@ -72,7 +72,7 @@ void main() {
         ['agua', 'ear', false, null],
         ['jugo', 'ear', true, null],
       ]);
-      w.clock.advance(const Duration(minutes: 5));
+      await w.elapse(tester, 300000, step: 2000);
       await tester.pump(const Duration(milliseconds: 100));
       expect(
         tester
@@ -95,7 +95,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const Key('call-end-back')));
       expect(w.nav.backs, 1);
-      expect(CallMinutes.of(w.services).left, 1);
+      expect(CallMinutes.of(w.services).displayMinutes, 1);
       expect(CallLaunch.take(w.services, const CallRoute('casa')), isFalse);
       await w.close(tester);
       plan.dispose();

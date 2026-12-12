@@ -258,7 +258,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.bySemanticsLabel(RegExp('Call Tariq')), findsWidgets);
         expect(find.bySemanticsLabel(RegExp('Call Danny')), findsNothing);
-        expect(find.text('البيت · about 5 min'), findsOneWidget);
+        expect(find.text('البيت'), findsOneWidget);
         semantics.dispose();
 
         // Start call

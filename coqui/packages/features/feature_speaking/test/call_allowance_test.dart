@@ -53,18 +53,27 @@ void main() {
       expect(meter.remainingMs, 540000);
       rig.call.go('connect');
       await tester.pump();
-      rig.clock.advance(const Duration(minutes: 8));
-      c.tick();
-      expect(meter.left, 1);
+      void runSeconds(int seconds) {
+        for (var i = 0; i < seconds; i++) {
+          rig.clock.advance(const Duration(seconds: 1));
+          c.tick();
+        }
+      }
+
+      expect(rig.call.variables!['minutes'], '5');
+      runSeconds(480);
+      expect(meter.displayMinutes, 1);
       expect(rig.call.sent, isEmpty);
       expect(c.state, CallState.danny);
-      rig.clock.advance(const Duration(seconds: 50));
-      c.tick();
+      runSeconds(50);
+      final tooShort = makeCall();
+      expect(tooShort.available, isFalse);
+      tooShort.dispose();
+      expect(meter.canStart, isFalse);
       expect(rig.call.sent, [CallTexts.sendEnd]);
-      rig.clock.advance(const Duration(seconds: 10));
-      c.tick();
+      runSeconds(10);
       expect(c.state, CallState.done);
-      expect(meter.left, 0);
+      expect(meter.displayMinutes, 0);
       expect(rig.call.ended, isTrue);
       c.dispose();
       expect(rig.progress.minutes, 9);
@@ -74,7 +83,7 @@ void main() {
       expect(rig.call.starts, 1);
       blocked.dispose();
       rig.clock.advance(meter.untilRefill);
-      expect(meter.left, 9);
+      expect(meter.displayMinutes, 9);
       final renewed = makeCall();
       expect(renewed.available, isTrue);
       renewed.dispose();
@@ -104,7 +113,11 @@ void main() {
         await tester.pump();
         rig.call.go('connect');
         await tester.pump();
-        clock.advance(const Duration(milliseconds: 15500));
+        for (var second = 0; second < 15; second++) {
+          clock.advance(const Duration(seconds: 1));
+          c.tick();
+        }
+        clock.advance(const Duration(milliseconds: 500));
         if (i.isEven) {
           c.closeX();
         } else {
@@ -160,6 +173,83 @@ void main() {
       expect(c.said, ['sí']);
       c.closeX();
       rig.dispose();
+    },
+  );
+
+  testWidgets('an unset allowance keeps the release safety limit', (
+    tester,
+  ) async {
+    final rig = await CallRig.create(stub: {'manual', 'nofin'});
+    final c = rig.controller..open();
+    unawaited(c.start());
+    await tester.pump();
+    rig.call.go('connect');
+    await tester.pump();
+    rig.clock.advance(const Duration(seconds: 419));
+    c.tick();
+    expect(c.state, isNot(CallState.done));
+    expect(rig.call.sent, [CallTexts.sendEnd]);
+    rig.clock.advance(const Duration(seconds: 1));
+    c.tick();
+    expect(c.state, CallState.done);
+    expect(rig.call.ended, isTrue);
+    rig.dispose();
+  });
+
+  testWidgets('suspension gaps are dropped on ticks and on exit', (
+    tester,
+  ) async {
+    final plan = FakeEntitlements(minutes: {Plan.courseAndCalls: 5});
+    final rig = await CallRig.create(stub: {'manual'});
+    final meter = CallMinutes(plan, rig.clock, null);
+    final c = CallController(
+      session: rig.call,
+      clock: rig.clock,
+      course: rig.course,
+      progress: rig.progress,
+      placeId: 'casa',
+      entitlements: plan,
+      minutes: meter,
+    )..open();
+    unawaited(c.start());
+    await tester.pump();
+    rig.call.go('connect');
+    await tester.pump();
+    rig.clock.advance(const Duration(hours: 1));
+    c.tick();
+    expect(meter.remainingMs, 298000);
+    rig.clock.advance(const Duration(hours: 1));
+    c.closeX();
+    expect(meter.remainingMs, 296000);
+    expect(rig.progress.minutes, closeTo(4 / 60, .001));
+    c.dispose();
+    rig.dispose();
+    plan.dispose();
+  });
+
+  test(
+    'placement requires all skills at A1 or higher, even with a legacy log',
+    () {
+      final p = FakeProgressStore()..presume([], [], []);
+      for (final skill in CheckSkill.values) {
+        p.saveSkillCheckResult(
+          SkillCheckResult.fromSielePoints(
+            skill: skill,
+            points: skill == CheckSkill.speaking ? 0 : 55,
+            completedAtMs: 1,
+          ),
+        );
+        expect(CallPlan.read(p).open, isFalse);
+      }
+      expect(p.checkPlacementStage, CheckLevel.a1);
+      p.saveSkillCheckResult(
+        SkillCheckResult.fromSielePoints(
+          skill: CheckSkill.speaking,
+          points: 55,
+          completedAtMs: 2,
+        ),
+      );
+      expect(CallPlan.read(p).open, isTrue);
     },
   );
 
