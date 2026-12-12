@@ -47,10 +47,10 @@ void main() {
     CallRoute? next({bool short = true}) =>
         nextConversation(course, p, shortCallsEnabled: short, completed: {});
     expect(next(short: false), const CallRoute('casa'));
-    expect(next(), const CallRoute('casa', callId: 'casa_agua'));
-    p.markCallDone('casa_agua');
     expect(next(), const CallRoute('casa', callId: 'casa_saludo'));
     p.markCallDone('casa_saludo');
+    expect(next(), const CallRoute('casa', callId: 'casa_agua'));
+    p.markCallDone('casa_agua');
     expect(next(), const CallRoute('casa'));
     for (final brief in course.calls) {
       brief.opening = '  ';

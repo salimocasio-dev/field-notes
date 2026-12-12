@@ -22,7 +22,7 @@ CallRoute? nextConversation(
         : <CallBrief>[];
     if (place.id == 'casa' && course.language.code == Language.spanish.code) {
       final beginner = [
-        for (final id in ['casa_agua', 'casa_saludo'])
+        for (final id in ['casa_saludo', 'casa_agua'])
           for (final b in short)
             if (b.id == id) b,
       ];
