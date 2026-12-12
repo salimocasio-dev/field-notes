@@ -185,7 +185,7 @@ void main() {
 
   group('Clean Town HUD & Fading Room Title Plate', () {
     testWidgets(
-      'clean HUD has round icon-only map button, zero clutter pills, keeps gear & non-companion Review, and hides Review with Mamá',
+      'clean HUD has round icon-only map button, zero clutter pills, keeps gear and hides Review throughout the companion pack',
       (tester) async {
         _setPhoneView(tester);
         final progress = FakeProgressStore();
@@ -245,7 +245,7 @@ void main() {
         expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsNothing);
         expect(find.byKey(TownRoomKeys.itemsDrawerToggleKey), findsOneWidget);
 
-        // In bedroom (no companion present), Review pill stays visible.
+        // The bedroom belongs to the same companion pack, even without a local NPC.
         final bedroomEngine = FakeTownEngine(
           initialState: _a1Snapshot(roomId: 'family_house_bedroom'),
         );
@@ -266,7 +266,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.a1DueReviewButtonKey), findsNothing);
       },
     );
 

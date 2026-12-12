@@ -1140,7 +1140,7 @@ class TownRoomVisualBundle {
     // Wordless top-need icon floating above player when any need is active.
     final showMicBubble =
         roomScript?.speechPrompt?.showEmptyKidMicBubble == true;
-    final topNeed = (roomScript?.activeNeedCue == null && !showMicBubble)
+    final topNeed = (roomScript == null && !showMicBubble)
         ? TownVisualFlags.topNeedFor(
             snapshot.areaNeeds,
             suppressBillsNeed: suppressBillsNeed,

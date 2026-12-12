@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/house_floor_plan_graph.dart';
@@ -110,7 +111,10 @@ final class RoomScriptBridge {
         host.snapshot?.appearance.sex ??
         session.cachedSave?.appearance.sex ??
         CharacterSex.male,
-    onLines: voice.sayRoomLines,
+    onLines: (lines) {
+      if (session.capturing) speech?.call().cancel();
+      voice.sayRoomLines(lines);
+    },
     onPersist: persistWorldFlags,
     progress: host.services.progress,
     clock: host.services.clock,
@@ -142,28 +146,7 @@ final class RoomScriptBridge {
   /// Updates `session.cachedSave` synchronously and persists [nextFlags]
   /// into `TownSaveStore`.
   void persistWorldFlags(Map<String, Object?> nextFlags) {
-    final store = host.services.storage(TownSaveStore.storageSpace);
-    final baseSave =
-        session.cachedSave ??
-        host.services.townEngine?.exportSave() ??
-        TownSaveStore.read(store);
-    if (baseSave != null) {
-      session.cachedSave = RoomReplayPersistence.copySaveWithFlags(
-        baseSave,
-        nextFlags,
-      );
-    }
-    unawaited(
-      TownSaveStore.persistWorldFlags(
-        store: store,
-        worldFlags: nextFlags,
-        engine: host.services.townEngine,
-        clock: host.services.clock,
-      ).then((saved) {
-        if (!host.mounted) return;
-        session.cachedSave = saved;
-      }),
-    );
+    unawaited(_replayPersistence.writeFlags(nextFlags));
   }
 
   Future<bool> persistHouseSaveNow({
@@ -272,6 +255,10 @@ final class RoomScriptBridge {
   }
 
   void onRoomBeatStart(RoomLine line) {
+    if (session.micState == NocheMicState.right) {
+      session.micState = NocheMicState.ready;
+      session.sparkleTicks = 0;
+    }
     final key = line.lineKey;
     if (key == null || !session.hasActiveScript || session.replayStarting) {
       return;

@@ -3,7 +3,9 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
+import 'package:feature_town/src/room/room_capture.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -54,17 +56,13 @@ final class RoomSpeechTurn {
   void pickScriptBubble(String optionId) {
     if (!session.hasActiveScript || session.roomHost == null) return;
     cancel();
-    session.micState = NocheMicState.ready;
     host.recordPlayActivity();
     _dispatchScript((h) => h.pickQuietBubble(optionId), renderIfDirect: true);
   }
 
   void toggleQuietMode() {
     final next = !session.quietMode;
-    final hadActiveSpeech =
-        session.activeSpeechTurn != null ||
-        session.micState == NocheMicState.listening ||
-        session.micState == NocheMicState.thinking;
+    final hadActiveSpeech = session.capturing;
     if (next) cancel();
     unawaited(
       TownSaveStore.persistQuietMode(
@@ -103,44 +101,56 @@ final class RoomSpeechTurn {
   /// Stops listening and drops whatever the turn would still report.
   void cancel() {
     session.speechGeneration++;
+    session.micState = NocheMicState.ready;
     final turn = session.activeSpeechTurn;
     session.activeSpeechTurn = null;
     turn?.cancel();
   }
 
-  /// Probes speech availability proactively on room entry so `isSpeechAvailable`
-  /// reflects live availability before a live slot starts.
   Future<void> probeAvailability() async {
-    if (session.speechUnavailableThisSession) return;
-    final available = await host.services.speech.available();
-    if (!host.mounted) return;
+    final generation = session.speechGeneration;
+    final available = await RoomCapture.probe(host.services.speech);
+    if (!host.mounted ||
+        generation != session.speechGeneration ||
+        available == null) {
+      return;
+    }
     session.speechProbedAvailable = available;
+    if (available) {
+      session.speechUnavailableThisSession = false;
+      session.roomHost?.notifySpeechAvailable();
+    }
     if (available || session.activeScript?.speechPrompt == null) return;
     _notifyScriptSpeechUnavailable();
   }
 
   Future<void> handleMicPressed() async {
-    if (session.quietMode) return;
+    if (session.quietMode || session.capturing) return;
+    if (host.audio.playingOrLoading) {
+      if (session.hasActiveScript) return;
+      host.audio.cancel();
+    }
     final startPromptId = session.activeScript?.speechPrompt?.id;
     final hasScriptSpeech = startPromptId != null;
-    if (session.micState != NocheMicState.ready &&
-        session.micState != NocheMicState.notYet &&
-        !(hasScriptSpeech && session.micState == NocheMicState.right)) {
-      return;
-    }
     final engine = host.services.townEngine;
     final pack = host.services.townPack;
     if (engine == null || pack == null) return;
     host.recordPlayActivity();
     if (hasScriptSpeech) onSuspendIdle?.call();
+    final gen = ++session.speechGeneration;
+    host.update(() {
+      session.micState = NocheMicState.thinking;
+      session.sparkleTicks = 0;
+    });
     try {
-      await _runMicTurn(engine, pack, startPromptId);
+      await _runMicTurn(engine, pack, startPromptId, gen);
+    } on Object {
+      if (!_isStale(gen)) {
+        cancel();
+        host.update(() => session.micState = NocheMicState.notYet);
+      }
     } finally {
-      if (hasScriptSpeech &&
-          host.mounted &&
-          session.activeSpeechTurn == null &&
-          session.micState != NocheMicState.listening &&
-          session.micState != NocheMicState.thinking) {
+      if (hasScriptSpeech && host.mounted && !session.capturing) {
         onResumeIdle?.call();
       }
     }
@@ -161,7 +171,7 @@ final class RoomSpeechTurn {
       session.micState = stillHasPrompt
           ? NocheMicState.notYet
           : NocheMicState.ready;
-      session.speechFeedbackText = null;
+      session.speechFeedbackText = TownWording.micUnavailable;
     });
   }
 
@@ -169,10 +179,17 @@ final class RoomSpeechTurn {
     TownEngine engine,
     TownPack pack,
     String? startPromptId,
+    int gen,
   ) async {
-    final startGen = session.speechGeneration;
-    final available = await host.services.speech.available();
-    if (_isStale(startGen)) return;
+    final audioGen = host.audio.generation;
+    final available = await RoomCapture.probe(host.services.speech);
+    if (_isStale(gen)) return;
+    if (available == null ||
+        audioGen != host.audio.generation ||
+        session.activeScript?.speechPrompt?.id != startPromptId) {
+      host.update(() => session.micState = NocheMicState.ready);
+      return;
+    }
     if (!available) {
       if (startPromptId != null) {
         _notifyScriptSpeechUnavailable();
@@ -188,31 +205,13 @@ final class RoomSpeechTurn {
     }
     session.speechProbedAvailable = true;
 
-    final gen = ++session.speechGeneration;
-    host.update(() {
-      session.micState = NocheMicState.listening;
-      session.speechFeedbackText = null;
-    });
-
-    final turn = host.services.speech.listen(
-      locale: pack.language.recognitionLocale,
-      limit: host.speechTimeout,
-      maxAlternatives: 1,
-    );
-    session.activeSpeechTurn = turn;
-
-    unawaited(
-      turn.speechEnd.then((_) {
-        if (!_isStale(gen) && session.micState == NocheMicState.listening) {
-          host.update(() => session.micState = NocheMicState.thinking);
-        }
-      }),
-    );
-
-    final result = await turn.result;
+    final result = await RoomCapture.listen(host, session, pack, gen);
     if (_isStale(gen)) return;
     session.activeSpeechTurn = null;
-
+    if (audioGen != host.audio.generation) {
+      host.update(() => session.micState = NocheMicState.ready);
+      return;
+    }
     if (result.error == 'aborted') {
       host.update(() => session.micState = NocheMicState.ready);
       return;
@@ -225,32 +224,33 @@ final class RoomSpeechTurn {
         return;
       }
       final err = result.error?.trim().toLowerCase() ?? '';
-      final isHardwareError =
-          err.isNotEmpty && err != 'no-speech' && err != 'no_speech';
-      var accepted = false;
-      bool act(RoomScriptHost h) {
-        if (isHardwareError) {
-          session.speechUnavailableThisSession = true;
-          h.notifySpeechUnavailable();
-          return false;
-        }
-        return accepted = h.submitSpeechReply(
+      if (RoomCapture.permanent.contains(err)) {
+        session.speechUnavailableThisSession = true;
+        _notifyScriptSpeechUnavailable();
+        return;
+      }
+      if (err.isNotEmpty && err != 'no-speech' && err != 'no_speech') {
+        host.update(() => session.micState = NocheMicState.notYet);
+        return;
+      }
+      var outcome = ScriptSpeechOutcome.cancelled;
+      _dispatchScript((h) {
+        outcome = h.speechOutcome(
           transcript: result.topGuess ?? '',
           recognized: TownWordLookup.isUsableSpeechResult(result),
         );
-      }
-
-      _dispatchScript(act);
+        return outcome == ScriptSpeechOutcome.correct;
+      });
       if (!host.mounted) return;
-      final stillHasPrompt = session.activeScript?.speechPrompt != null;
+      final correct = outcome == ScriptSpeechOutcome.correct;
       host.update(() {
-        session.micState = accepted
-            ? (stillHasPrompt ? NocheMicState.ready : NocheMicState.right)
-            : (stillHasPrompt ? NocheMicState.notYet : NocheMicState.ready);
+        session.micState = correct
+            ? NocheMicState.right
+            : session.activeScript?.speechPrompt != null
+            ? NocheMicState.notYet
+            : NocheMicState.ready;
         session.speechFeedbackText = null;
-        if (accepted) {
-          session.sparkleTicks = host.services.reduceMotion ? 0 : 12;
-        }
+        session.sparkleTicks = correct && !host.services.reduceMotion ? 12 : 0;
         host.render();
       });
       return;

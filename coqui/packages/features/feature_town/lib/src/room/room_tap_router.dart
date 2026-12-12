@@ -350,10 +350,22 @@ abstract final class RoomTapRouter {
           return const RoomTapSelf();
         }
       }
-      // 6. Empty floor.
-      return RoomTapFloor(
-        bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
+      // A tap on the walkable mat is an explicit doorway action too.
+      final floor = bundle.unprojectFloor(
+        p.x,
+        p.y,
+        corner: corner,
+        block: block,
       );
+      if (targets != null) {
+        for (final door in bundle.layout.doorways) {
+          if (door.targetKind == TownDoorwayTargetKind.room &&
+              bundle.isInDoorwayTriggerZone(floor, door)) {
+            return RoomTapDoor(door);
+          }
+        }
+      }
+      return RoomTapFloor(floor);
     }
 
     // 1. Listening: inside an option's touch area, nearest centre.

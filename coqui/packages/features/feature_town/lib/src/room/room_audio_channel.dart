@@ -99,7 +99,52 @@ final class RoomAudioChannel extends ChangeNotifier {
   final Duration gap;
   final Duration Function(RoomBeat beat) silentBeatDuration;
 
+  static const preloadLimit = Duration(seconds: 4); // non-motion
+  static const playbackLimit = Duration(seconds: 15); // non-motion
+  void Function()? _cancelAwait;
+  bool get playingOrLoading =>
+      isBusy || _activeGlossGen != null || _effectActive;
+  bool _effectActive = false;
   int _generation = 0;
+  int get generation => _generation;
+
+  // Release even a lost adapter completion on replacement. Late events
+  // cannot stop a newer clip or fire progression callbacks.
+  Future<T?> _bounded<T>(Future<T> Function() operation, Duration limit) async {
+    final done = Completer<T?>();
+    void cancel() {
+      if (!done.isCompleted) done.complete(null);
+    }
+
+    _cancelAwait = cancel;
+    final timer = Timer(limit, cancel);
+    try {
+      unawaited(
+        Future.sync(operation).then<void>((v) {
+          if (!done.isCompleted) done.complete(v);
+        }, onError: (Object _) => cancel()),
+      );
+      return await done.future;
+    } finally {
+      timer.cancel();
+      if (identical(_cancelAwait, cancel)) _cancelAwait = null;
+    }
+  }
+
+  Future<void> _stop() async {
+    try {
+      await clips.stop().timeout(preloadLimit);
+    } on Object {
+      // Continue with captions if the device is offline.
+    }
+  }
+
+  Future<bool> _play(String id, int gen) async {
+    final ok = await _bounded(() => clips.play(id), playbackLimit);
+    if (ok == null && !_stale(gen)) await _stop();
+    return ok == true;
+  }
+
   int? _activeGlossGen;
   bool _sayActive = false;
   bool _trailingGlossCancelled = false;
@@ -137,7 +182,7 @@ final class RoomAudioChannel extends ChangeNotifier {
           usingFallback = clipId != null;
         }
         if (_stale(gen)) return;
-        await clips.stop();
+        await _stop();
         if (_stale(gen)) return;
         final guard = beat.guard;
         if (guard != null && !guard()) {
@@ -152,14 +197,15 @@ final class RoomAudioChannel extends ChangeNotifier {
         beat.onStart?.call();
         onBeatStart?.call(beat, clipId, usingFallback);
         if (_stale(gen)) return;
-        if (clipId != null) {
-          // Never blacklist from play: false only means it was stopped.
-          await clips.play(clipId);
+        // Run the reading interval alongside playback. A late failure
+        // only waits for the unexpired part of the interval.
+        final reading = _waitFor(silentBeatDuration(beat));
+        final played = clipId != null && await _play(clipId, gen);
+        if (_stale(gen)) return;
+        if (!played) {
+          await reading;
         } else {
-          final hold = silentBeatDuration(beat);
-          if (hold > Duration.zero) {
-            await _waitFor(hold);
-          }
+          _finishGap();
         }
         if (_stale(gen)) return;
         beat.onComplete?.call();
@@ -228,15 +274,15 @@ final class RoomAudioChannel extends ChangeNotifier {
     try {
       final id = gloss.clipId?.trim();
       if (id != null && id.isNotEmpty && !unrecordedClipIds.contains(id)) {
-        final failed = await clips.preload(<String>[id]);
-        if (!failed.contains(id)) {
+        final failed = await _bounded(() => clips.preload([id]), preloadLimit);
+        if (failed != null && !failed.contains(id)) {
           if (_stale(gen) || _trailingGlossCancelled) return;
-          await clips.stop();
+          await _stop();
           if (_stale(gen) || _trailingGlossCancelled) return;
-          await clips.play(id);
+          await _play(id, gen);
           return;
         }
-        unrecordedClipIds.add(id);
+        if (failed != null) unrecordedClipIds.add(id);
         if (_stale(gen) || _trailingGlossCancelled) return;
       }
       if (_stale(gen) || _trailingGlossCancelled) return;
@@ -319,16 +365,16 @@ final class RoomAudioChannel extends ChangeNotifier {
     if (id != null && id.isNotEmpty && !unrecordedClipIds.contains(id)) {
       final gen = _interrupt();
       _activeGlossGen = gen;
-      final failed = await clips.preload(<String>[id]);
-      if (!failed.contains(id)) {
+      final failed = await _bounded(() => clips.preload([id]), preloadLimit);
+      if (failed != null && !failed.contains(id)) {
         if (_stale(gen)) return;
-        await clips.stop();
+        await _stop();
         if (_stale(gen)) return;
-        await clips.play(id);
+        await _play(id, gen);
         if (_activeGlossGen == gen) _activeGlossGen = null;
         return;
       }
-      unrecordedClipIds.add(id);
+      if (failed != null) unrecordedClipIds.add(id);
       if (_stale(gen)) return;
       final trimmed = fallbackText.trim();
       if (!_canSpeakPhoneVoice(trimmed, locale)) {
@@ -350,16 +396,16 @@ final class RoomAudioChannel extends ChangeNotifier {
       if (_activeGlossGen == gen) _activeGlossGen = null;
       return;
     }
-    final failed = await clips.preload(<String>[id]);
-    if (failed.contains(id)) {
-      unrecordedClipIds.add(id);
+    final failed = await _bounded(() => clips.preload([id]), preloadLimit);
+    if (failed == null || failed.contains(id)) {
+      if (failed != null) unrecordedClipIds.add(id);
       if (_activeGlossGen == gen) _activeGlossGen = null;
       return;
     }
     if (_stale(gen)) return;
-    await clips.stop();
+    await _stop();
     if (_stale(gen)) return;
-    await clips.play(id);
+    await _play(id, gen);
     if (_activeGlossGen == gen) _activeGlossGen = null;
   }
 
@@ -367,23 +413,28 @@ final class RoomAudioChannel extends ChangeNotifier {
   Future<void> playOneShotEffectClip(String clipId) async {
     if (_disposed) return;
     final gen = _interrupt();
-    final id = clipId.trim();
-    if (id.isEmpty || unrecordedClipIds.contains(id)) {
+    _effectActive = true;
+    try {
+      final id = clipId.trim();
+      if (id.isEmpty || unrecordedClipIds.contains(id)) {
+        onSequenceEnd?.call();
+        return;
+      }
+      final failed = await _bounded(() => clips.preload([id]), preloadLimit);
+      if (failed == null || failed.contains(id)) {
+        if (failed != null) unrecordedClipIds.add(id);
+        if (!_stale(gen)) onSequenceEnd?.call();
+        return;
+      }
+      if (_stale(gen)) return;
+      await _stop();
+      if (_stale(gen)) return;
+      await _play(id, gen);
+      if (_stale(gen)) return;
       onSequenceEnd?.call();
-      return;
+    } finally {
+      if (!_stale(gen)) _effectActive = false;
     }
-    final failed = await clips.preload(<String>[id]);
-    if (failed.contains(id)) {
-      unrecordedClipIds.add(id);
-      if (!_stale(gen)) onSequenceEnd?.call();
-      return;
-    }
-    if (_stale(gen)) return;
-    await clips.stop();
-    if (_stale(gen)) return;
-    await clips.play(id);
-    if (_stale(gen)) return;
-    onSequenceEnd?.call();
   }
 
   /// Drops running and queued speech. No [onSequenceEnd].
@@ -407,6 +458,8 @@ final class RoomAudioChannel extends ChangeNotifier {
   bool _stale(int gen) => _disposed || gen != _generation;
 
   int _interrupt() {
+    _cancelAwait?.call();
+    _effectActive = false;
     _generation++;
     _activeGlossGen = null;
     _sayActive = false;
@@ -418,13 +471,17 @@ final class RoomAudioChannel extends ChangeNotifier {
     return _generation;
   }
 
-  void _stopGapAndPlayback() {
+  void _finishGap() {
     _gapTimer?.cancel();
     _gapTimer = null;
     final waiting = _gapCompleter;
     _gapCompleter = null;
     if (waiting != null && !waiting.isCompleted) waiting.complete();
-    unawaited(clips.stop());
+  }
+
+  void _stopGapAndPlayback() {
+    _finishGap();
+    unawaited(_stop());
     final voiceStop = _stopPhoneVoice();
     _pendingVoiceStop = voiceStop;
     unawaited(voiceStop);
@@ -434,7 +491,7 @@ final class RoomAudioChannel extends ChangeNotifier {
     final voice = phoneVoice;
     if (voice == null) return;
     try {
-      await voice.stop();
+      await voice.stop().timeout(preloadLimit);
     } on Object {
       // Best-effort offline voice stop.
     }
@@ -457,11 +514,11 @@ final class RoomAudioChannel extends ChangeNotifier {
   ) async {
     final voice = phoneVoice;
     if (voice == null) return;
-    await clips.stop();
+    await _stop();
     await _pendingVoiceStop;
     if (_stale(gen) || _trailingGlossCancelled || clips.muted) return;
     try {
-      await voice.speak(trimmedText, locale: locale);
+      await voice.speak(trimmedText, locale: locale).timeout(playbackLimit);
     } on Object {
       // Best-effort offline voice playback.
     }
@@ -494,9 +551,9 @@ final class RoomAudioChannel extends ChangeNotifier {
     if (id == null || id.isEmpty || unrecordedClipIds.contains(id)) {
       return null;
     }
-    final failed = await clips.preload(<String>[id]);
-    if (failed.contains(id)) {
-      unrecordedClipIds.add(id);
+    final failed = await _bounded(() => clips.preload([id]), preloadLimit);
+    if (failed == null || failed.contains(id)) {
+      if (failed != null) unrecordedClipIds.add(id);
       return null;
     }
     return id;

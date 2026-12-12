@@ -12,33 +12,8 @@ import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Where the stage sits on screen, as the doorway signs need it.
-@immutable
-class RoomDoorwayViewport {
-  const RoomDoorwayViewport({
-    required this.availW,
-    required this.availH,
-    required this.displayW,
-    required this.displayH,
-    required this.panX,
-    required this.topClearY,
-    required this.bottomOverlayClearY,
-    required this.cam,
-  });
-
-  final double availW;
-  final double availH;
-  final double displayW;
-  final double displayH;
-  final double panX;
-
-  /// Screen height taken by the top HUD.
-  final double topClearY;
-  final double bottomOverlayClearY;
-
-  /// Camera `[x, y, w, h]` in picture px.
-  final List<int> cam;
-}
+export 'package:feature_town/src/room/room_doorway_layout.dart'
+    show RoomDoorwayViewport;
 
 /// The layer over the stage that holds [under] and, above it, one sign button
 /// per doorway the kid can use.
@@ -57,6 +32,7 @@ class RoomDoorwaySigns extends StatelessWidget {
     required this.guidedDoorwayId,
     required this.ignoreTaps,
     required this.onTapDoorway,
+    this.scripted = false,
     this.hideTownMapDoorways = false,
     this.characterRects = const [],
     this.doorMode = HouseDoorMode.quiet,
@@ -87,6 +63,7 @@ class RoomDoorwaySigns extends StatelessWidget {
   final bool reduceMotion;
 
   /// Whether the pills that go to the Town Map are left out.
+  final bool scripted;
   final bool hideTownMapDoorways;
 
   /// Where the people stand, in the stage's own pixels. Non-house rooms move
@@ -239,9 +216,18 @@ class RoomDoorwaySigns extends StatelessWidget {
             start: box.left,
             top: box.top,
             width: RoomDoorwayLayout.pillBoxW,
-            child: Align(
-              alignment: box.align,
-              child: buildSignChild(box.doorway),
+            child: GestureDetector(
+              behavior: scripted && isHouse && !ignoreTaps
+                  ? HitTestBehavior.opaque
+                  : HitTestBehavior.deferToChild,
+              excludeFromSemantics: true,
+              onTap: scripted && isHouse && !ignoreTaps
+                  ? () => onTapDoorway(box.doorway)
+                  : null,
+              child: Align(
+                alignment: box.align,
+                child: buildSignChild(box.doorway),
+              ),
             ),
           ),
       ],

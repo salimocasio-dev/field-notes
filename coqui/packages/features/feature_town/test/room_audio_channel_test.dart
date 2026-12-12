@@ -1,9 +1,23 @@
 import 'dart:async';
 
+import 'package:coqui_testing/coqui_testing.dart' show FakeClipPlayer;
 import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'room_audio_channel_fakes.dart';
+
+class _ThrowingPlayer extends FakeClipPlayer {
+  _ThrowingPlayer(this.failPreload);
+  final bool failPreload;
+
+  @override
+  Future<List<String>> preload(Iterable<String> ids) =>
+      failPreload ? throw StateError('offline') : super.preload(ids);
+
+  @override
+  Future<bool> play(String id, {Duration? limit}) =>
+      Future.error(StateError('offline'));
+}
 
 void main() {
   late ControlledClipPlayer clips;
@@ -26,6 +40,57 @@ void main() {
   });
 
   tearDown(() => channel.dispose());
+
+  for (final failure in [
+    'slow preload',
+    'slow play',
+    'false',
+    'preload error',
+    'play error',
+  ]) {
+    testWidgets('mandatory beat ends exactly once after $failure', (
+      tester,
+    ) async {
+      if (failure.endsWith('error')) {
+        channel.dispose();
+        channel = RoomAudioChannel(
+          clips: _ThrowingPlayer(failure.startsWith('preload')),
+          unrecordedClipIds: unrecorded,
+        );
+      }
+      const id = 'sample';
+      if (failure == 'slow preload') clips.slowPreload.add(id);
+      var completed = 0;
+      final beat = RoomBeat(
+        clipId: id,
+        text: 'sample',
+        onComplete: () => completed++,
+      );
+      final sequence = channel.say([beat]);
+      await tester.pump();
+      if (failure == 'slow preload') {
+        await tester.pump(RoomAudioChannel.preloadLimit);
+        expect(channel.currentClipId, isNull);
+      }
+      expect(channel.current, beat);
+      final reading = RoomAudioChannel.defaultSilentBeatDuration(beat);
+      await tester.pump(reading ~/ 2);
+      if (failure == 'false') clips.finish(id, result: false);
+      await tester.pump();
+      expect(completed, 0);
+      await tester.pump(
+        failure == 'slow play' ? RoomAudioChannel.playbackLimit : reading ~/ 2,
+      );
+      expect(completed, 1);
+      await sequence;
+      clips.releaseAllPreloads();
+      clips.finishAll();
+      await tester.pump();
+      expect(completed, 1);
+      expect(channel.isBusy, isFalse);
+      expect(clips.active, 0);
+    });
+  }
 
   test('plays a three-beat sequence strictly in order with gaps', () async {
     unawaited(

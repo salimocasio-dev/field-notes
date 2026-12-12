@@ -95,7 +95,7 @@ void main() {
     expect(chip(), isTrue);
   });
 
-  caseOf('a line that asks for an action folds at the next stage tap', (
+  caseOf('a line that asks for an action stays open on a stray stage tap', (
     tester,
   ) async {
     session.captionAsksForAction = true;
@@ -104,7 +104,7 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
     expect(open(), isTrue);
     caption.noteStageTap();
-    expect(chip(), isTrue);
+    expect(open(), isTrue);
   });
 
   caseOf('a stage tap leaves a line that asks nothing to its own hold', (

@@ -1,9 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart' show TownPointPack;
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart'
+    show NocheColors, NocheIcon, NocheMicState;
+import 'package:feature_town/src/room/room_tap_router.dart';
+import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/wording.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/family_house_beats.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
@@ -79,6 +85,37 @@ final class _EsV4Pack implements TownPack, HouseTurnsTownPack {
   Map<String, String> get digitWords => base.digitWords;
 }
 
+class _DelayedPlayer extends FakeClipPlayer {
+  _DelayedPlayer(this.delayed);
+  final String delayed;
+  final gate = Completer<bool>();
+
+  @override
+  Future<bool> play(String clipId, {Duration? limit}) async {
+    await super.play(clipId, limit: limit);
+    return clipId == delayed ? gate.future : true;
+  }
+}
+
+class _BedStore extends FakeKeyValueStore {
+  bool fail = false;
+  bool drop = false;
+  int active = 0;
+  int peak = 0;
+  @override
+  Future<void> write(String key, String value) async {
+    active++;
+    if (active > peak) peak = active;
+    try {
+      await Future<void>.value();
+      if (fail) throw StateError('offline');
+      if (!drop) await super.write(key, value);
+    } finally {
+      active--;
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -111,9 +148,12 @@ void main() {
     WidgetTester tester,
     FamilyHouseState houseState, {
     FakeSpeechListener? speech,
+    FakeKeyValueStore? storage,
+    FakeTownEngine? engine,
+    FakeClipPlayer? clips,
   }) async {
     setPhoneViewport(tester);
-    final store = FakeKeyValueStore();
+    final store = storage ?? FakeKeyValueStore();
     await TownSaveStore.persistWorldFlags(
       store: store,
       worldFlags: {
@@ -129,9 +169,9 @@ void main() {
         TownRoomScreen(
           key: UniqueKey(),
           services: makeRoomServices(
-            engine: FakeTownEngine(initialState: porchSnapshot()),
+            engine: engine ?? FakeTownEngine(initialState: porchSnapshot()),
             pack: pack,
-            clips: FakeClipPlayer(),
+            clips: clips ?? FakeClipPlayer(),
             speech: speech,
             townStore: store,
             reduceMotion: true,
@@ -235,12 +275,15 @@ void main() {
       }
       final script = state.roomHost!.script as FamilyHouseScript;
       expect(script.debugState.step, FamilyHouseStep.q1TapDoor);
+      expect(script.npcs['mama']?.pose, isNot('kneeling_point'));
+      expect(script.speechPrompt, isNull);
+      expect(find.text(TownWording.micUnavailable), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
   testWidgets(
-    'transient speech.available() == false recovers on next probeAvailability while fatal speech error latches session unavailable',
+    'transient speech.available() == false recovers on next probeAvailability and capture failures allow a zero-strike retry',
     (tester) async {
       final speech = FakeSpeechListener(
         isAvailable: false,
@@ -278,7 +321,7 @@ void main() {
       expect(state.parts.session.speechUnavailableThisSession, isFalse);
       expect(state.roomHost!.isSpeechAvailable, isTrue);
 
-      // Fatal 'audio-capture' watchdog/error during a live speech turn latches session unavailable.
+      // A single capture failure leaves the turn available for retry.
       state.roomHost!.tapNpc('mama');
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 500));
@@ -289,12 +332,318 @@ void main() {
         await tester.pump(const Duration(milliseconds: 10));
       }
       await micFuture;
+      expect(state.parts.session.speechUnavailableThisSession, isFalse);
+      expect(state.roomHost!.isSpeechAvailable, isTrue);
+      expect(state.activeScript?.speechPrompt, isNotNull);
+      expect(
+        (state.activeScript as FamilyHouseScript).debugState.q00Strikes,
+        0,
+      );
+      speech.scriptedResults!.add(SpeechResult(error: 'not-allowed'));
+      final denied = state.parts.speech.handleMicPressed();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 10));
+      await denied;
       expect(state.parts.session.speechUnavailableThisSession, isTrue);
       expect(state.roomHost!.isSpeechAvailable, isFalse);
-
-      // Once latched fatally, later available == true does not re-enable speech in this session.
       await state.parts.speech.probeAvailability();
-      expect(state.roomHost!.isSpeechAvailable, isFalse);
+      expect(state.roomHost!.isSpeechAvailable, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'Q14 seats the child with no invisible tray and picks the glass directly',
+    (tester) async {
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState()
+          ..quest = 14
+          ..step = FamilyHouseStep.q14NeedTired,
+      );
+      final parts = state.parts;
+      final bundle = state.currentVisualBundle!;
+      final script = state.activeScript! as FamilyHouseScript;
+      final player = parts.actors.playerPos;
+      const chair = 'ta_fh_front_chair';
+      expect(parts.tray.restingOn('porch_chair_kid'), isEmpty);
+      expect(script.surfaceProps, isNot(contains('porch_chair_kid')));
+      parts.stageTaps.handleRoomTap(
+        RoomTapSeat(chair, script.targets[chair]!, null, player),
+        bundle,
+      );
+      expect(parts.tray.openSurfaceId, isNull);
+      expect(script.debugState.step, FamilyHouseStep.q14CheckCasa);
+      await tester.pump();
+      script.restore(
+        (FamilyHouseState()
+              ..quest = 14
+              ..step = FamilyHouseStep.q14CheckVaso
+              ..porchChairEmptyGlass = 'on_chair'
+              ..porchUmbrella = 'on_chair')
+            .toJson(),
+      );
+      const glass = 'ta_fh_front_chair_empty_glass';
+      expect(parts.tray.restingOn('porch_chair_mama'), hasLength(2));
+      parts.stageTaps.handleRoomTap(
+        RoomTapScript(glass, script.targets[glass]!, null, player),
+        bundle,
+      );
+      expect(parts.tray.openSurfaceId, isNull);
+      expect(script.debugState.porchChairEmptyGlass, 'on_table');
+      expect(parts.tray.restingOn('porch_chair_mama'), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'Q02 silent replay never replays its recorded predecessor or blocks the door',
+    (tester) async {
+      final clips = FakeClipPlayer();
+      String clip(String beat) => pack.dialogueRules
+          .singleWhere((rule) => rule.criteria['beat'] == beat)
+          .clipId!;
+      clips.failing.add(clip('q02_3_u1'));
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState()
+          ..quest = 2
+          ..step = FamilyHouseStep.q2OpenDoor,
+        clips: clips,
+      );
+      final parts = state.parts;
+      final session = parts.session;
+      expect(session.replayLine?.line.lineKey, 'q02_2_u1');
+      final bundle = state.currentVisualBundle!;
+      final door = bundle.layout.doorways.firstWhere(
+        (d) => d.id == 'door_to_living',
+      );
+      void tapDoor() =>
+          parts.stageTaps.handleRoomTap(RoomTapDoor(door), bundle);
+      tapDoor();
+      await tester.pump();
+      expect(clips.played.last, clip('q02_2_u2'));
+      await tester.pump(const Duration(milliseconds: 300));
+      final record = session.replayLine!;
+      expect(record.line.lineKey, 'q02_3_u1');
+      expect(record.clipId, isNull);
+      expect(session.lastSpokenClipId, isNull);
+      expect(session.captionAsksForAction, isTrue);
+      await tester.pump(const Duration(seconds: 4));
+      final before = state.activeScript!.save();
+      clips.played.clear();
+      parts.homeActions.handleRepeat();
+      await tester.pump();
+      expect(clips.played, isEmpty);
+      expect(session.companionPokeText, record.line.text);
+      expect(parts.voice.audio.isBusy, isTrue);
+      expect(state.activeScript!.save(), before);
+      tapDoor();
+      expect(
+        (state.activeScript! as FamilyHouseScript).debugState.step,
+        FamilyHouseStep.q3PickWater1,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('Q06 dock shows equally neutral choices', (tester) async {
+    await pumpFrontWithState(
+      tester,
+      FamilyHouseState()
+        ..quest = 6
+        ..step = FamilyHouseStep.q6JuiceOffer,
+    );
+    for (final key in [
+      TownRoomKeys.choiceDockNodKey,
+      TownRoomKeys.choiceDockDeclineKey,
+    ]) {
+      final icon = tester.widget<NocheIcon>(
+        find.descendant(of: find.byKey(key), matching: find.byType(NocheIcon)),
+      );
+      expect(icon.color, NocheColors.text);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'Q00 mic stays hidden during greeting and capture excludes replay and duplicate listens',
+    (tester) async {
+      final speech = FakeSpeechListener(results: ['none']);
+      final clips = FakeClipPlayer();
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState(),
+        speech: speech,
+        clips: clips,
+      );
+      final parts = state.parts;
+      state.roomHost!.tapNpc('mama');
+      expect(state.activeScript!.speechPrompt, isNull);
+      expect(state.activeScript!.npcs['mama']?.pose, isNot('kneeling_point'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(state.activeScript!.speechPrompt, isNotNull);
+      final capture = parts.speech.handleMicPressed();
+      await tester.pump();
+      await parts.speech.handleMicPressed();
+      clips.played.clear();
+      parts.homeActions.handleRepeat();
+      await tester.pump();
+      expect(speech.listens, hasLength(1));
+      expect(clips.played, isEmpty);
+      await tester.pump(const Duration(milliseconds: 600));
+      await capture;
+      expect(parts.session.micState, isNot(NocheMicState.right));
+      expect(parts.session.sparkleTicks, 0);
+      expect(
+        (state.activeScript! as FamilyHouseScript).debugState.q00Strikes,
+        0,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final drop in [false, true]) {
+    testWidgets(
+      'bedtime retries a failed goodnight write (drop=$drop) and clears morning UI',
+      (tester) async {
+        final store = _BedStore();
+        final engine = FakeTownEngine(
+          initialState: porchSnapshot(roomId: FamilyHouseBeats.bedroomRoomId),
+          onDispatch: (command, engine) {
+            if (command is SleepAtHome) {
+              final s = engine.state;
+              engine.emitSnapshot(
+                TownSnapshot(
+                  currentBuildingId: s.currentBuildingId,
+                  currentRoomId: s.currentRoomId,
+                  timeBlock: TownTimeBlock.morning,
+                  townDay: s.townDay + 1,
+                  learnerLevel: s.learnerLevel,
+                  money: s.money,
+                  appearance: s.appearance,
+                  unlockedBuildingIds: s.unlockedBuildingIds,
+                ),
+              );
+            }
+            return const TownNoOpEvent(reason: 'fake');
+          },
+        );
+        final state = await pumpFrontWithState(
+          tester,
+          FamilyHouseState()
+            ..quest = 15
+            ..step = FamilyHouseStep.q15SleepBed,
+          storage: store,
+          engine: engine,
+        );
+        final parts = state.parts;
+        final script = state.activeScript! as FamilyHouseScript;
+        store.fail = !drop;
+        store.drop = drop;
+        expect(state.roomHost!.tapProp('bedroom_bed'), isTrue);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isNull);
+        expect(script.debugState.pendingSleepFromDay, isNull);
+        expect(script.debugState.bedroomBed, isNot('tucked_in'));
+        expect(engine.commands.whereType<SleepAtHome>(), isEmpty);
+        expect(parts.session.replayLine?.line.asksForAction, isTrue);
+        store.fail = false;
+        store.drop = false;
+        expect(state.roomHost!.tapProp('bedroom_bed'), isTrue);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(store.peak, 1);
+        expect(engine.commands.whereType<SleepAtHome>(), hasLength(1));
+        expect(script.debugState.step, FamilyHouseStep.q15Done);
+        expect(parts.session.companionPokeText, isNull);
+        expect(parts.session.dialogueText, isNull);
+        expect(parts.session.replayLine, isNull);
+        expect(parts.session.lastSpokenClipId, isNull);
+        expect(parts.wordMeaning.selection, isNull);
+        expect(parts.titles.captionMounted, isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+  testWidgets(
+    'Q03 blocks early stage taps until the request appears, then names the recipient',
+    (tester) async {
+      TownDialogueRule rule(String beat) => pack.dialogueRules.singleWhere(
+        (rule) => rule.criteria['beat'] == beat,
+      );
+      final desire = rule('q03_1_u1');
+      final clips = _DelayedPlayer(desire.clipId!);
+      clips.failing.add(rule('q03_1_u2').clipId!);
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState()
+          ..quest = 2
+          ..step = FamilyHouseStep.q2CloseDoor
+          ..porchDoor = 'open',
+        clips: clips,
+      );
+      final script = state.activeScript! as FamilyHouseScript;
+      final parts = state.parts;
+      final session = parts.session;
+      final bundle = state.currentVisualBundle!;
+      void pick() => parts.stageTaps.handleRoomTap(
+        RoomTapScript(
+          'ta_fh_front_water',
+          script.targets['ta_fh_front_water']!,
+          null,
+          parts.actors.playerPos,
+        ),
+        bundle,
+      );
+      state.roomHost!.tapDoor('door_to_living');
+      await tester.pump();
+      for (final wait in [0, 100, 400]) {
+        await tester.pump(Duration(milliseconds: wait));
+        pick();
+        expect(script.heldItem, isNull);
+        expect(script.activeNeedCue, isNull);
+        expect(script.highlightTargetId, isNull);
+      }
+      expect(clips.played.last, desire.clipId);
+      expect(session.dialogueText, desire.template);
+      clips.gate.complete(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(session.companionPokeText, rule('q03_1_u2').template);
+      expect(script.highlightTargetId, 'ta_fh_front_water');
+      expect(session.captionAsksForAction, isTrue);
+      expect(parts.voice.audio.isBusy, isTrue);
+      pick();
+      expect(script.heldItem?.itemId, 'item_water');
+      expect(session.companionPokeText, isNot(rule('q03_1_u2').template));
+      await tester.pump();
+      expect(session.companionPokeText, rule('q03_2_u1').template);
+      expect(script.highlightTargetId, 'abuela');
+      expect(parts.titles.captionVisible, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'the active house script owns the need bubble even on a high engine need',
+    (tester) async {
+      final engine = FakeTownEngine(
+        initialState: copyTownSnapshot(
+          porchSnapshot(),
+          areaNeeds: const {NeedArea.hungry: NeedSeverity.high},
+        ),
+      );
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState()
+          ..quest = 14
+          ..step = FamilyHouseStep.q14NeedTired,
+        engine: engine,
+      );
+      expect(state.activeScript!.activeNeedCue, isNotNull);
+      expect(state.parts.renderer.displayedTopNeed, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

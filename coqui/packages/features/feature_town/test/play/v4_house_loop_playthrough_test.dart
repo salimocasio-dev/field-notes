@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/play/family_house_beats.dart';
+import 'package:feature_town/src/play/family_house_quests_front.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
 import 'package:feature_town/src/play/family_house_state.dart';
 import 'package:feature_town/src/play/house_loop_save.dart';
-import 'package:feature_town/src/play/room_script.dart' show RoomHighlight;
+import 'package:feature_town/src/play/room_script.dart'
+    show RoomHighlight, ScriptSpeechOutcome;
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -16,6 +18,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../repo_root.dart';
 import '../town_shots_support.dart';
+
+part 'v4_build31_cases.dart';
 
 final class _TownProgressFakeStore extends FakeProgressStore
     implements TownProgressStore {
@@ -194,6 +198,7 @@ final class _PlayRunner {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final pack = _EsV4Pack.load();
+  _build31Cases(pack);
 
   test('every base beat in FamilyHouseBeats resolves for boy and girl, zero Sofía papá/mamá', () {
     final houseRules = pack.dialogueRules
@@ -317,7 +322,7 @@ void main() {
     runner.pumpAudio();
     expect(runner.script.activeNeedCue, isNull);
     expect(runner.script.highlightTargetId, 'plant_small_pot_1');
-    expect(runner.script.softOutlineTargetIds, contains('plant_small_pot_2'));
+    expect(runner.script.softOutlineTargetIds, isEmpty);
     runner.host.tapProp('plant_small_pot_2');
     runner.pumpAudio();
     expect(runner.script.activeNeedCue?.targetId, 'plant_small_pot_1');
@@ -697,7 +702,7 @@ void main() {
     runner.pumpAudio();
     expect(runner.script.activeNeedCue, isNull);
     expect(runner.script.highlightTargetId, 'plant_small_pot_1');
-    expect(runner.script.softOutlineTargetIds, contains('plant_small_pot_2'));
+    expect(runner.script.softOutlineTargetIds, isEmpty);
 
     // Q06.1 timeout teaches verb_drink_take when helped; Abuela hold + 4s badge pulse + 1.3s X walk.
     runner.script.restore(
@@ -745,7 +750,9 @@ void main() {
             ..abuelaAt = 'kitchen')
           .toJson(),
     );
-    runner.host.pickChoice('no');
+    runner.host.enter();
+    runner.pumpAudio();
+    expect(runner.host.pickChoice('no'), isTrue);
     runner.pumpAudio();
     expect(runner.spokenBeats.any((k) => k.startsWith('q10_1_u1')), isFalse);
 
@@ -773,7 +780,10 @@ void main() {
             ..patioBallsSwapped = false)
           .toJson(),
     );
-    runner.host.pickChoice('no');
+    runner.host.enter();
+    expect(runner.host.pickChoice('no'), isFalse);
+    runner.pumpAudio();
+    expect(runner.host.pickChoice('no'), isTrue);
     runner.pumpAudio();
     expect(runner.script.debugState.step, FamilyHouseStep.q12SofiaPlays);
     expect(runner.script.debugState.q12PlayPausePending, isTrue);

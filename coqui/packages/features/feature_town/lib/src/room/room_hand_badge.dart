@@ -92,6 +92,12 @@ class RoomHandBadge extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (held.canConsume) ...[
+          if (glowing && !isDrink)
+            const NocheIcon(
+              NocheIcons.touchApp,
+              size: 22,
+              color: NocheColors.next,
+            ),
           _ConsumeActionButton(
             isDrink: isDrink,
             glowing: glowing,

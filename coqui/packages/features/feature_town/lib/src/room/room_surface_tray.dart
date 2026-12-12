@@ -51,7 +51,15 @@ final class RoomSurfaceTray {
     final states = script.propStates;
     return [
       for (final id in script.surfaceProps[surfaceId] ?? const <String>[])
-        if (states[id] != 'held') id,
+        if (!const {
+              'held',
+              'cleared',
+              'hidden',
+              'eaten',
+              'off',
+            }.contains(states[id]) &&
+            touchAreaOf(id) != null)
+          id,
     ];
   }
 
@@ -72,11 +80,16 @@ final class RoomSurfaceTray {
     if (script == null || tap.target.kind != RoomTargetKind.prop) return null;
     final surfaceId = surfaceOf(tap.target.id);
     if (surfaceId == null) return null;
+    // Items on a seat have independent hit targets. A chair is not a
+    // tabletop and its occupants should never swallow a direct pickup.
+    final touchId = touchAreaOf(surfaceId);
+    if (touchId == null ||
+        script.targets[touchId]?.kind == RoomTargetKind.chair) {
+      return null;
+    }
     final resting = restingOn(surfaceId).length;
     final holding = script.heldItem != null;
     if (resting < 2 && !(holding && resting >= 1)) return null;
-    final touchId = touchAreaOf(surfaceId);
-    if (touchId == null) return null;
     host.update(() => openSurfaceId = surfaceId);
     return (
       touchAreaId: touchId,
@@ -110,6 +123,15 @@ final class RoomSurfaceTray {
         held != null && held.liquidId != null && (held.poursLeft ?? 0) > 0;
     final states = script.propStates;
     return [
+      if (script.highlightTargetId == surfaceId ||
+          script.highlightTargetId == touchAreaOf(surfaceId))
+        _tile(
+          surfaceId,
+          pack: pack,
+          bundle: bundle,
+          state: states[surfaceId] ?? '',
+          highlighted: true,
+        ),
       for (final propId in restingOn(surfaceId))
         _tile(
           propId,
@@ -117,7 +139,8 @@ final class RoomSurfaceTray {
           bundle: bundle,
           state: states[propId] ?? '',
           highlighted: held == null
-              ? script.highlightTargetId == propId
+              ? script.highlightTargetId == propId ||
+                    script.highlightTargetId == touchAreaOf(propId)
               : pouring && states[propId] == 'empty',
         ),
     ];
@@ -135,6 +158,19 @@ final class RoomSurfaceTray {
     for (final a in bundle.layout.touchAreas) {
       if (a.id == touchId) itemId = a.itemId;
     }
+    final scene = bundle.scene3d;
+    if (itemId == null && scene != null) {
+      final bake = scene.bakeFor(
+        host.snapshot?.timeBlock ?? TownTimeBlock.morning,
+        host.activeRoomCorner,
+      );
+      for (final target in scene.resolveHitTargets(
+        bake,
+        propStates: _script!.propStates,
+      )) {
+        if (target.touchAreaId == touchId) itemId = target.itemId;
+      }
+    }
     final item = itemId == null ? null : pack.items[itemId];
     final sprite = itemId == null ? null : bundle.itemSprites[itemId];
     final pours = state.startsWith('pours:')
@@ -145,7 +181,10 @@ final class RoomSurfaceTray {
       semanticLabel: item?.lemma ?? propId,
       highlighted: highlighted,
       icon: sprite == null
-          ? const SizedBox.square(dimension: 40)
+          ? Icon(
+              highlighted ? Icons.touch_app : Icons.category,
+              color: NocheColors.text,
+            )
           : SizedBox.square(
               dimension: 40,
               child: PixelView(
@@ -181,7 +220,7 @@ final class RoomSurfaceTray {
   }) {
     final items = tiles(pack: pack, bundle: bundle);
     final surfaceId = openSurfaceId;
-    if (items == null || surfaceId == null) return null;
+    if (items == null || items.isEmpty || surfaceId == null) return null;
     final holding = _script?.heldItem != null;
     return Positioned.fill(
       child: TownSurfaceTray(

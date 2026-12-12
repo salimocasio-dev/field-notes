@@ -24,9 +24,9 @@ abstract final class RoomChoiceDock {
       _ChoicePictogramButton(
         buttonKey: TownRoomKeys.choiceDockNodKey,
         icon: nodIcon,
-        iconColor: NocheColors.right,
-        borderColor: NocheColors.right,
-        fillColor: NocheColors.chip.withValues(alpha: 0.94),
+        iconColor: NocheColors.text,
+        borderColor: NocheColors.line,
+        fillColor: NocheColors.panel.withValues(alpha: 0.92),
         semanticLabel: TownWording.choiceNodSemantic,
         onPressed: onPickChoice == null ? null : () => onPickChoice('yes'),
       );
