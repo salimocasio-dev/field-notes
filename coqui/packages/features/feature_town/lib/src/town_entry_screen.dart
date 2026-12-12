@@ -62,6 +62,7 @@ class TownEntryScreen extends StatefulWidget {
 
 class _TownEntryScreenState extends State<TownEntryScreen> {
   late _TownEntryMode _mode;
+  late final String? _languageAtEntry;
   late CharacterAppearance _appearance;
   TownSave? _latestSave;
   late String _lifeStage;
@@ -95,6 +96,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   @override
   void initState() {
     super.initState();
+    _languageAtEntry = widget.services.progressStores?.currentLanguageCode;
     final store = widget.services.storage(TownSaveStore.storageSpace);
     final saved = TownSaveStore.read(store);
     _latestSave = saved;
@@ -123,6 +125,10 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           alreadyHandledInSession: _growUpHandledInSession,
         )) {
       _mode = _TownEntryMode.growUpSendOff;
+    } else if (engine != null &&
+        widget.services.townPack != null &&
+        TownSaveStore.isMapOpen(store)) {
+      _mode = _TownEntryMode.map;
     } else {
       _mode = _TownEntryMode.room;
     }
@@ -188,7 +194,17 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
 
   @override
   void dispose() {
-    if (_reportedInRoom) {
+    // An explicit language switch leaves this pack. Switching back starts
+    // at its saved room, while reloading the active pack keeps its map.
+    final switchedPack =
+        widget.services.progressStores?.currentLanguageCode != _languageAtEntry;
+    if (switchedPack && _mode == _TownEntryMode.map) {
+      final store = widget.services.storage(TownSaveStore.storageSpace);
+      unawaited(TownSaveStore.persistMapOpen(store, false));
+    }
+    // The host resets room mode on a pack switch. A late report from the
+    // outgoing room could override the new pack's room in the same frame.
+    if (!switchedPack && _reportedInRoom) {
       widget.services.onTownRoomModeChanged?.call(false);
       _reportedInRoom = false;
     }
@@ -222,6 +238,21 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     }
   }
 
+  void _openMap() {
+    setState(() => _mode = _TownEntryMode.map);
+    final store = widget.services.storage(TownSaveStore.storageSpace);
+    unawaited(TownSaveStore.persistMapOpen(store, true));
+  }
+
+  void _enterRoom() {
+    final store = widget.services.storage(TownSaveStore.storageSpace);
+    // A creator or grow-up flow can take precedence over a remembered map.
+    if (_mode == _TownEntryMode.map || TownSaveStore.isMapOpen(store)) {
+      unawaited(TownSaveStore.persistMapOpen(store, false));
+    }
+    _mode = _TownEntryMode.room;
+  }
+
   void _handleCreatorSaved(CharacterAppearance savedAppearance) {
     final saved = TownSaveStore.read(
       widget.services.storage(TownSaveStore.storageSpace),
@@ -233,7 +264,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       _lifeStage = TownSaveStore.lifeStageOf(saved, fallbackLevel: level);
       _movedOut = TownSaveStore.hasMovedOut(saved);
       _appearance = savedAppearance;
-      _mode = _TownEntryMode.room;
+      _enterRoom();
     });
   }
 
@@ -313,7 +344,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
       _movedOut = true;
       _growUpHandledInSession = true;
       _growUpErrorText = null;
-      _mode = _TownEntryMode.room;
+      _enterRoom();
     });
   }
 
@@ -370,7 +401,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
                             onPressed: () => setState(() {
                               _growUpErrorText = null;
                               _growUpHandledInSession = true;
-                              _mode = _TownEntryMode.room;
+                              _enterRoom();
                             }),
                             builder: (context, _) => const SizedBox.square(
                               dimension: NocheSize.touch,
@@ -500,7 +531,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           isEditMode: true,
           spritePack: _spritePack,
           onSaved: _handleCreatorSaved,
-          onBack: () => setState(() => _mode = _TownEntryMode.room),
+          onBack: () => setState(_enterRoom),
           onFrameRendered: widget.onFrameRendered,
         );
       case _TownEntryMode.growUpSendOff:
@@ -537,10 +568,10 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           worldSprites: _worldSprites,
           roomCache: _effectiveRoomCache,
           lifeStage: _lifeStage,
-          onBackToRoom: () => setState(() => _mode = _TownEntryMode.room),
+          onBackToRoom: () => setState(_enterRoom),
           onTravelCompleted: (buildingId, resolvedPlan) => setState(() {
             _pendingArrivalPlan = resolvedPlan;
-            _mode = _TownEntryMode.room;
+            _enterRoom();
           }),
           onFrameRendered: widget.onFrameRendered,
         );
@@ -549,7 +580,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           return PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) setState(() => _mode = _TownEntryMode.map);
+              if (!didPop) _openMap();
             },
             child: TownRoomScreen(
               key: TownEntryScreen.homeScreenKey,
@@ -560,7 +591,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
               lifeStage: _lifeStage,
               onOpenCloset: () =>
                   setState(() => _mode = _TownEntryMode.editCreator),
-              onOpenMap: () => setState(() => _mode = _TownEntryMode.map),
+              onOpenMap: _openMap,
               initialArrivalPlan: _pendingArrivalPlan,
               onArrivalPlanHandled: () => _pendingArrivalPlan = null,
               onFrameRendered: widget.onFrameRendered,

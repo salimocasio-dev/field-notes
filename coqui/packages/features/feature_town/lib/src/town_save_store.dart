@@ -10,6 +10,7 @@ abstract final class TownSaveStore {
   static const String storageSpace = 'town';
   static const String saveKey = 'town_save';
   static const String quietModeKey = 'town_quiet_mode';
+  static const String _mapOpenKey = 'town_map_open';
   static const String characterCreatedFlag = TownA1Layer.characterCreatedFlag;
   static const String lifeStageFlag = TownA1Layer.lifeStageFlag;
   static const String lifeStageKid = TownA1Layer.lifeStageKid;
@@ -28,6 +29,19 @@ abstract final class TownSaveStore {
   /// Persists the quiet-mode toggle across reloads.
   static Future<void> persistQuietMode(KeyValueStore store, bool value) =>
       store.write(quietModeKey, value ? 'true' : 'false');
+
+  // The shell scopes the Town store to the active pack. The save already
+  // holds the building and room to go back to.
+  static bool isMapOpen(KeyValueStore store) =>
+      store.read(_mapOpenKey) == 'true';
+
+  static Future<void> persistMapOpen(KeyValueStore store, bool open) async {
+    try {
+      await store.write(_mapOpenKey, open.toString());
+    } on Object {
+      // Navigation still works when storage is unavailable.
+    }
+  }
 
   /// Reads and decodes [TownSave] from [store], returning `null` if missing,
   /// empty, or invalid JSON.

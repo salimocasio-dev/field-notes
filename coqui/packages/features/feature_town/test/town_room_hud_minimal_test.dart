@@ -4,6 +4,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart' show TownPointPack;
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
@@ -28,6 +29,11 @@ import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
 const _porchId = 'family_house_front';
+
+class _LanguageSelection extends Fake implements ProgressStoreCollection {
+  @override
+  String currentLanguageCode = 'es';
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -106,29 +112,40 @@ void main() {
       tester.widget<TownGoalRingButton>(find.byKey(TownRoomKeys.goalRingKey));
 
   group('the room tells the shell when it is a room', () {
-    Future<(TownEntryScreen, List<bool>)> pumpEntry(WidgetTester tester) async {
-      tester.view.physicalSize = const Size(420, 900);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final store = FakeKeyValueStore();
+    Future<(TownEntryScreen, List<bool>)> pumpEntry(
+      WidgetTester tester, {
+      FakeKeyValueStore? townStore,
+      FakeProgressStore? progress,
+      ProgressStoreCollection? progressStores,
+      TownSnapshot? initialState,
+    }) async {
+      setPhoneViewport(tester);
+      final store = townStore ?? FakeKeyValueStore();
       final reports = <bool>[];
+      final engine = FakeTownEngine(
+        initialState: initialState ?? porchSnapshot(),
+      );
+      addTearDown(engine.dispose);
       final services = makeRoomServices(
-        engine: FakeTownEngine(initialState: porchSnapshot()),
+        engine: engine,
         pack: pack,
         townStore: store,
+        progress: progress,
+        progressStores: progressStores,
         reduceMotion: true,
         onTownRoomModeChanged: reports.add,
       );
-      await TownSaveStore.persistAppearance(
-        store: store,
-        appearance: CreatorCatalog.defaultKidAppearance,
-        clock: services.clock,
-        lifeStage: TownSaveStore.lifeStageKid,
-        movedOut: false,
-        currentBuildingId: 'family_house',
-        currentRoomId: _porchId,
-      );
+      if (townStore == null) {
+        await TownSaveStore.persistAppearance(
+          store: store,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          clock: services.clock,
+          lifeStage: TownSaveStore.lifeStageKid,
+          movedOut: false,
+          currentBuildingId: 'family_house',
+          currentRoomId: _porchId,
+        );
+      }
       final entry = TownEntryScreen(
         services: services,
         spritePack: creators,
@@ -138,6 +155,101 @@ void main() {
       await tester.pump();
       return (entry, reports);
     }
+
+    testWidgets('reloading Town restores the map until returning to the room', (
+      tester,
+    ) async {
+      final store = FakeKeyValueStore();
+      final (_, firstReports) = await pumpEntry(tester, townStore: store);
+      await tapWidget(
+        tester,
+        find.byKey(CharacterCreatorScreen.confirmButtonKey),
+      );
+      expect(find.byType(TownRoomScreen), findsOneWidget);
+      await tapWidget(tester, find.byKey(TownRoomKeys.mapButtonKey));
+      expect(find.byType(TownMapScreen), findsOneWidget);
+      expect(firstReports, [true, false]);
+      await tearDown(tester);
+
+      // Start the fresh engine elsewhere so only the save can supply the porch.
+      final (entry, mapReports) = await pumpEntry(
+        tester,
+        townStore: store,
+        initialState: FakeTownEngine.defaultSnapshot(),
+      );
+      expect(mapReports, isNot(contains(true)));
+      expect(find.byType(TownMapScreen), findsOneWidget);
+      await tapWidget(tester, find.byKey(TownMapKeys.backToRoomKey));
+      expect(find.byType(TownRoomScreen), findsOneWidget);
+      final room = entry.services.townEngine!.state;
+      expect(room.currentBuildingId, 'family_house');
+      expect(room.currentRoomId, _porchId);
+      expect(mapReports, [true]);
+      await tearDown(tester);
+
+      final (_, roomReports) = await pumpEntry(tester, townStore: store);
+      expect(find.byType(TownRoomScreen), findsOneWidget);
+      expect(roomReports, [true]);
+      await tearDown(tester);
+    });
+
+    testWidgets('creator and grow-up take priority over a remembered map', (
+      tester,
+    ) async {
+      final store = FakeKeyValueStore();
+      await TownSaveStore.persistMapOpen(store, true);
+      await pumpEntry(tester, townStore: store);
+      expect(find.byType(CharacterCreatorScreen), findsOneWidget);
+      await tapWidget(
+        tester,
+        find.byKey(CharacterCreatorScreen.confirmButtonKey),
+      );
+      expect(TownSaveStore.isMapOpen(store), isFalse);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(TownSaveStore.isMapOpen(store), isTrue);
+      await tearDown(tester);
+
+      await pumpEntry(
+        tester,
+        townStore: store,
+        progress: FakeProgressStore()..markA1Done(),
+      );
+      expect(find.byKey(TownEntryScreen.growUpSendOffKey), findsOneWidget);
+      await tapWidget(tester, find.byKey(TownEntryScreen.growUpBackKey));
+      expect(find.byType(TownRoomScreen), findsOneWidget);
+      expect(TownSaveStore.isMapOpen(store), isFalse);
+      await tearDown(tester);
+    });
+
+    testWidgets('a pack switch leaves its map and sends no stale room report', (
+      tester,
+    ) async {
+      final selection = _LanguageSelection();
+      final store = FakeKeyValueStore();
+      await pumpEntry(tester, townStore: store, progressStores: selection);
+      await tapWidget(
+        tester,
+        find.byKey(CharacterCreatorScreen.confirmButtonKey),
+      );
+      await tapWidget(tester, find.byKey(TownRoomKeys.mapButtonKey));
+      expect(TownSaveStore.isMapOpen(store), isTrue);
+      selection.currentLanguageCode = 'fr';
+      await tearDown(tester);
+      expect(TownSaveStore.isMapOpen(store), isFalse);
+
+      selection.currentLanguageCode = 'es';
+      final (_, reports) = await pumpEntry(
+        tester,
+        townStore: store,
+        progressStores: selection,
+      );
+      expect(reports, [true]);
+      selection.currentLanguageCode = 'fr';
+      await tearDown(tester);
+      expect(reports, [true], reason: 'the host already reset the old room');
+    });
 
     testWidgets('true in a room, false at the map, true back, no repeats', (
       tester,
