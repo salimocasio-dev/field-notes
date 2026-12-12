@@ -30,8 +30,12 @@ const _short = Duration(milliseconds: 50);
 
 /// A phone player the test steers: what play() does, whether setClip answers, and its events.
 class _Player implements PhoneAudioPlayer {
-  _Player(this.id);
+  _Player(this.id, [this.onPlay]);
   final int id;
+  final void Function(_Player)? onPlay;
+
+  /// The file of each setClip.
+  final List<String> paths = [];
   final StreamController<bool> events = StreamController<bool>.broadcast();
   final List<String> calls = [];
 
@@ -50,6 +54,7 @@ class _Player implements PhoneAudioPlayer {
   @override
   Future<Duration?> setClip(String path, Duration start, Duration? end) async {
     calls.add('setClip');
+    paths.add(path);
     final hold = holdSetClip;
     if (hold != null) await hold.future;
     return length;
@@ -64,6 +69,7 @@ class _Player implements PhoneAudioPlayer {
   @override
   Future<void> play() {
     calls.add('play');
+    onPlay?.call(this);
     switch (mode) {
       case 'sync-throw':
         throw StateError('no player');
@@ -163,9 +169,12 @@ class _PhoneRig {
       base: Uri.parse('https://example.test/'),
       http: this.http,
       makePlayer: () {
-        final p = _Player(made.length)
-          ..mode = nextMode
-          ..length = nextLength;
+        final p =
+            _Player(made.length, (p) {
+                if (!played.isCompleted) played.complete(p);
+              })
+              ..mode = nextMode
+              ..length = nextLength;
         made.add(p);
         return p;
       },
@@ -179,17 +188,43 @@ class _PhoneRig {
   final _Http http;
   late final PhoneClipPlayer player;
   final List<_Player> made = [];
+
+  /// The first player whose play() is called (an explicit signal, no polling).
+  final Completer<_Player> played = Completer<_Player>();
   String nextMode = 'complete';
   Duration? nextLength;
 }
 
-/// Waits (real time, short) until [f] holds.
+/// Waits (real time, up to a generous bound for slow CI runners) until [f] holds.
 Future<void> _until(bool Function() f) async {
-  for (var i = 0; i < 200 && !f(); i++) {
+  final sw = Stopwatch()..start();
+  while (!f() && sw.elapsed < _generous) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
   expect(f(), isTrue);
 }
+
+/// The bound of anything that writes a real file, or waits for a signal: never hit when all is well.
+const _generous = Duration(seconds: 10);
+
+/// The load timeout of a test where one attempt must expire and a retry must write a real file: long
+/// enough for a flushed write on a slow runner, short enough to wait out once.
+const _expiring = Duration(seconds: 2);
+
+/// The shared cache folder of every PhoneClipPlayer in this process.
+Directory get _clipDir =>
+    Directory('${Directory.systemTemp.path}/coqui_platform/clips');
+
+/// The cached files of [id] (named `<id>_<url hash>.mp3`) and its temporary files.
+List<File> _cached(String id, String ext) => _clipDir.existsSync()
+    ? [
+        for (final e in _clipDir.listSync())
+          if (e is File &&
+              e.uri.pathSegments.last.startsWith('${id}_') &&
+              e.path.endsWith(ext))
+            e,
+      ]
+    : [];
 
 /// [f]'s value, or 'pending' if it has none after [d].
 Future<Object?> _within(Future<bool> f, Duration d) =>
@@ -377,40 +412,103 @@ void main() {
     );
 
     test('an expired fetch that finishes late cannot replace the file of a retry already playing', () async {
-      final r = _PhoneRig(
-        http: 'steer',
-        load: const Duration(milliseconds: 100),
-      )..nextMode = 'held';
-      // A: times out
+      for (final f in [
+        ..._cached('race', '.mp3'),
+        ..._cached('race', '.part'),
+      ]) {
+        f.deleteSync();
+      }
+      final r = _PhoneRig(http: 'steer', load: _expiring)..nextMode = 'held';
+      // A: times out while its answer is held (no file is written)
       expect(await r.player.preload(['race']), ['race']);
       expect(r.http.held, hasLength(1));
       // B: a retry for the same clip succeeds and plays
       final b = r.player.play('race');
       await _until(() => r.http.held.length == 2);
       r.http.held[1].complete(_Request([2, 2, 2]));
-      await _until(
-        () => r.made.isNotEmpty && r.made.single.calls.contains('play'),
-      );
-      final dir = Directory(
-        '${Directory.systemTemp.path}/coqui_platform/clips',
-      );
-      final file = File('${dir.path}/race.mp3');
+      final pb = await r.played.future.timeout(_generous);
+      final file = _cached('race', '.mp3').single;
       expect(file.readAsBytesSync(), [2, 2, 2]);
+      expect(pb.paths.single, file.path);
       // A finishes late
       r.http.held[0].complete(_Request([1, 1, 1]));
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(file.readAsBytesSync(), [2, 2, 2]);
-      expect(
-        dir.listSync().where(
-          (e) => e.path.contains('race.') && e.path.endsWith('.part'),
-        ),
-        isEmpty,
-      );
+      expect(_cached('race', '.part'), isEmpty);
       // the published file is B's and stays cached: no new fetch
       expect(await r.player.preload(['race']), isEmpty);
       expect(r.http.requests, 2);
-      r.made.single.events.add(true);
+      pb.events.add(true);
       expect(await b, isTrue);
+    });
+
+    test("two players sharing the cache folder: one's expired or late fetch never replaces or deletes the other's files", () async {
+      for (final f in [
+        ..._cached('shared', '.mp3'),
+        ..._cached('shared', '.part'),
+      ]) {
+        f.deleteSync();
+      }
+      final a = _PhoneRig(http: 'steer', load: _expiring);
+      final b = _PhoneRig(http: 'steer', load: _generous)..nextMode = 'held';
+      // A's first attempt expires while its answer is held
+      expect(await a.player.preload(['shared']), ['shared']);
+      // B fetches its own copy and plays it
+      final bPlay = b.player.play('shared');
+      await _until(() => b.http.held.length == 1);
+      b.http.held.single.complete(_Request([2, 2, 2]));
+      final pb = await b.played.future.timeout(_generous);
+      final file = _cached('shared', '.mp3').single;
+      expect(pb.paths.single, file.path);
+      expect(file.readAsBytesSync(), [2, 2, 2]);
+      // a temporary file of another player, still being written
+      final foreign = File('${_clipDir.path}/shared_00000000.foreign.part')
+        ..writeAsBytesSync([9]);
+      addTearDown(() {
+        if (foreign.existsSync()) foreign.deleteSync();
+      });
+      // A's expired attempt answers late: it publishes nothing
+      a.http.held[0].complete(_Request([1, 1, 1]));
+      // A's retry, a current attempt, finishes after B published: it drops its copy and uses B's file
+      final again = a.player.preload(['shared']);
+      await _until(() => a.http.held.length == 2);
+      a.http.held[1].complete(_Request([1, 1, 1]));
+      expect(await again.timeout(_generous), isEmpty);
+      expect(await a.player.play('shared').timeout(_generous), isTrue);
+      expect(a.made.single.paths.single, file.path);
+      // B's playing file is untouched, the other player's temporary file is still there, none of ours is
+      expect(file.readAsBytesSync(), [2, 2, 2]);
+      expect(_cached('shared', '.mp3').single.path, file.path);
+      expect(foreign.readAsBytesSync(), [9]);
+      expect(_cached('shared', '.part').map((f) => f.path), [foreign.path]);
+      pb.events.add(true);
+      expect(await bPlay, isTrue);
+    });
+
+    test('a player factory that throws gives false, not a throw', () async {
+      final r = _PhoneRig();
+      final player = PhoneClipPlayer(
+        effects: SoundCore(() => RecordingGraph([])),
+        clipInfo: (id) => _info(id, 0, 100),
+        base: Uri.parse('https://example.test/'),
+        http: r.http,
+        makePlayer: () => throw StateError('no audio session'),
+      );
+      expect(await player.play('a').timeout(_generous), isFalse);
+    });
+
+    test('a retired player whose stop() hangs is still disposed', () async {
+      final hang = _HangingStop(0);
+      final player = PhoneClipPlayer(
+        effects: SoundCore(() => RecordingGraph([])),
+        clipInfo: (id) => _info(id, 0, 100),
+        base: Uri.parse('https://example.test/'),
+        http: _Http('ok'),
+        makePlayer: () => hang..mode = 'silent',
+        setupTimeout: const Duration(milliseconds: 150),
+      );
+      expect(await player.play('a', limit: _short), isFalse);
+      await _until(() => hang.calls.contains('dispose'));
     });
 
     test('the first end wins: a completion, then an error and a stop change nothing', () async {
@@ -603,6 +701,16 @@ class _ThrowingSource extends RecSource {
   @override
   void start([double? when, double? offset, double? duration]) =>
       throw StateError('start failed');
+}
+
+class _HangingStop extends _Player {
+  _HangingStop(super.id);
+
+  @override
+  Future<void> stop() {
+    calls.add('stop');
+    return Completer<void>().future;
+  }
 }
 
 class _HangingDecode extends RecordingGraph {

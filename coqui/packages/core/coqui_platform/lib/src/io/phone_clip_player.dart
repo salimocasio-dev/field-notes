@@ -62,26 +62,43 @@ class _JustAudioClipPlayer implements PhoneAudioPlayer {
 }
 
 class _PhonePlayerPool {
-  _PhonePlayerPool(this._make);
+  _PhonePlayerPool(this._make, this._callTimeout);
   final PhoneAudioPlayer Function() _make;
+
+  /// The longest a stop() or dispose() of a player going back or being released may take.
+  final Duration _callTimeout;
   final List<PhoneAudioPlayer> _idle = [];
 
   PhoneAudioPlayer take() => _idle.isNotEmpty ? _idle.removeLast() : _make();
 
+  /// Pooled again only when it stops in time; a player whose stop fails or hangs is released.
   Future<void> give(PhoneAudioPlayer p) async {
-    try {
-      await p.stop();
-    } catch (_) {}
-    _idle.add(p);
+    if (await _stop(p)) {
+      _idle.add(p);
+    } else {
+      await _dispose(p);
+    }
   }
 
-  /// A player that may still send an event of its last clip is never reused: it is released.
+  /// A player that may still send an event of its last clip is never reused: it is released (a stop
+  /// that hangs does not keep it from being disposed).
   Future<void> retire(PhoneAudioPlayer p) async {
+    await _stop(p);
+    await _dispose(p);
+  }
+
+  Future<bool> _stop(PhoneAudioPlayer p) async {
     try {
-      await p.stop();
-    } catch (_) {}
+      await p.stop().timeout(_callTimeout);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _dispose(PhoneAudioPlayer p) async {
     try {
-      await p.dispose();
+      await p.dispose().timeout(_callTimeout);
     } catch (_) {}
   }
 }
@@ -106,6 +123,12 @@ class _PhonePlayerPool {
 /// of that clip can never reach a newer one. A fetch that ran past [loadTimeout] is expired: it writes
 /// to its own temporary file and publishes it (an atomic rename) only while it is still the clip's
 /// current attempt, so its late answer cannot replace the file of a retry that already succeeded.
+///
+/// Every player of the process shares one cache folder. Each fetch writes a temporary file whose name
+/// no other attempt of any player can have (created exclusively), and deletes only that file. A
+/// clip's cached file is named by its id and its url; once any player of this process has published
+/// it, a later fetch of another player drops its own copy and uses that file, so a file another
+/// player may be reading is never replaced. (A file left by an earlier run is replaced.)
 class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   PhoneClipPlayer({
     required this.effects,
@@ -120,6 +143,7 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   }) : _http = http ?? HttpClient(),
        _pool = _PhonePlayerPool(
          makePlayer ?? (() => _JustAudioClipPlayer(AudioPlayer())),
+         setupTimeout,
        );
 
   /// The made sounds (on a PcmGraph).
@@ -147,6 +171,12 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   /// The one fetch attempt of each clip that may still publish its file (see [_load]).
   final Map<String, int> _attempts = {};
   int _attemptSeq = 0;
+
+  /// Makes each temporary file name unique in this process (with [pid] and the time, across runs).
+  static int _nextTempId = 0;
+
+  /// The cached files published in this process, by any player: never replaced while it runs.
+  static final Set<String> _published = {};
   final Set<_Playing> _live = {};
 
   /// Bumped by [stop]; a [play] whose load finishes in a later epoch does not start.
@@ -193,14 +223,25 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       }
       final bytes = <int>[];
       await rs.forEach(bytes.addAll);
-      final safe = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
       if (_attempts[id] != attempt) return null;
-      part = File('${_dir.path}/$safe.$attempt.part');
-      await part.writeAsBytes(bytes, flush: true);
-      // the check and the rename run with no await between them: no other attempt can publish in between
+      final name =
+          '${id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}_${_fnv(url.toString())}';
+      final tmp = File(
+        '${_dir.path}/$name.$pid-${DateTime.now().microsecondsSinceEpoch}-${_nextTempId++}.part',
+      )..createSync(exclusive: true);
+      part = tmp; // only a file this attempt created is ever deleted here
+      await tmp.writeAsBytes(bytes, mode: FileMode.writeOnly, flush: true);
+      // the checks and the rename run with no await between them: no other attempt can publish in between
       if (_attempts[id] != attempt) return null;
-      final file = part.renameSync('${_dir.path}/$safe.mp3');
-      part = null;
+      final target = '${_dir.path}/$name.mp3';
+      final File file;
+      if (_published.contains(target) && File(target).existsSync()) {
+        file = File(target); // another player published it: ours is dropped, theirs is never replaced
+      } else {
+        file = tmp.renameSync(target);
+        part = null;
+        _published.add(target);
+      }
       _attempts.remove(id);
       return _files[id] = file;
     } catch (_) {
@@ -214,6 +255,15 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
         } catch (_) {}
       }
     }
+  }
+
+  /// A stable 32-bit FNV-1a hash of [s] (the clip's url in its cached file name).
+  static String _fnv(String s) {
+    var h = 0x811c9dc5;
+    for (final c in s.codeUnits) {
+      h = ((h ^ c) * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(16).padLeft(8, '0');
   }
 
   /// Fetches each clip's file once and gives back the ids that are not ready, in the order given and
@@ -240,7 +290,12 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     final file = await _load(clipId);
     if (file == null) return false;
     if (epoch != _stopEpoch) return false;
-    final p = _pool.take();
+    final PhoneAudioPlayer p;
+    try {
+      p = _pool.take();
+    } catch (_) {
+      return false; // no player could be made
+    }
     final playing = _Playing(p);
     _live.add(playing);
     final setup = _start(playing, file.path, info, limit, rate);

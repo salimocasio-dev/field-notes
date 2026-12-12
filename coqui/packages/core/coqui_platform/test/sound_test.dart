@@ -674,9 +674,9 @@ void main() {
 
       final clips = created.expand((fp) => fp.clips).toList();
       expect(clips, hasLength(2));
-      expect(clips[0].$1, endsWith('/whole.mp3'));
+      expect(clips[0].$1, matches(r'/whole_[0-9a-f]{8}\.mp3$'));
       expect((clips[0].$2, clips[0].$3), (Duration.zero, null));
-      expect(clips[1].$1, endsWith('/sliced.mp3'));
+      expect(clips[1].$1, matches(r'/sliced_[0-9a-f]{8}\.mp3$'));
       expect(
         (clips[1].$2, clips[1].$3),
         (const Duration(milliseconds: 100), const Duration(milliseconds: 600)),

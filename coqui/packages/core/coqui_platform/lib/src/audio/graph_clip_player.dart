@@ -97,14 +97,15 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       final bytes = await fetch(base.resolve(info.url));
       final buf = await core.ac().decodeAudioData(bytes);
       if (!identical(_attempts[id], attempt)) return null;
-      _attempts.remove(id);
       final whole = info.startMs == 0 && info.endMs == 0;
       return core.clips[id] = whole
           ? GraphClip(buf, 0, buf.duration)
           : GraphClip(buf, info.startMs / 1000, info.endMs / 1000);
     } catch (_) {
-      if (identical(_attempts[id], attempt)) _attempts.remove(id);
       return null;
+    } finally {
+      // every way out (an unknown clip, a failure, a publish) clears this attempt if it is still current
+      if (identical(_attempts[id], attempt)) _attempts.remove(id);
     }
   }
 
