@@ -123,6 +123,7 @@ abstract final class TownMapArt {
     TownPack? pack,
     String? travelVehicleOverride,
   }) {
+    layout = TownStreetRouter.mapLayout(layout);
     final resolvedWorld = worldSprites ?? TownWorldSpritePack.loadedOrNull;
     final unlocked = snapshot.unlockedBuildingIds;
     final openBuildingIds = <String>{
@@ -174,7 +175,7 @@ abstract final class TownMapArt {
     baked.set.restoreInto(iso);
     iso.pendingShadows.clear();
 
-    // 2. Animated water, surf foam, grass tufts, tree leaves, flag & fountain.
+    // 2. Animated water, surf foam, grass tufts, tree leaves & fountain.
     final windT = iso.STILL ? 0.0 : animTick / 14.0;
     final steppedWindT = iso.STILL
         ? 0.0
@@ -193,9 +194,6 @@ abstract final class TownMapArt {
     iso.drawTufts(steppedWindT);
     iso.drawLeaves(steppedWindT);
 
-    for (final pole in baked.fortFlagPoles) {
-      _drawWavingFlag(iso, pole.x, pole.y, pole.z, windT, baked.light);
-    }
     for (final fount in baked.fountainTops) {
       _drawFountainJet(iso, fount.x, fount.y, fount.z, windT, baked.light);
     }
@@ -347,26 +345,6 @@ abstract final class TownMapArt {
       final ph = (v * 0.75 + math.sin(u * 0.55) * 1.3 + t * 0.9).remainder(3.0);
       if (ph > 0 && ph < 0.24 && iso.hash(i.remainder(w) >> 1, i ~/ w) > 0.38) {
         iso.pix[i] = iso.staticShadow[i] != 0 ? soft : lit;
-      }
-    }
-  }
-
-  static void _drawWavingFlag(
-    PpEngine iso,
-    double x,
-    double y,
-    double z,
-    double t,
-    TownLight light,
-  ) {
-    const flagColors = [244, 206, 96];
-    final ramp = iso.rampOf(flagColors);
-    for (var a = 0.0; a <= 0.85; a += 0.045) {
-      final wave = math.sin(a * 6.0 - t * 6.0) * 0.10 * a;
-      final shadeIdx = (3 + math.sin(a * 6.0 - t * 6.0)).round().clamp(1, 4);
-      final col = light.apply(ramp[shadeIdx]);
-      for (var b = 0.0; b <= 0.44; b += 0.045) {
-        iso.plot(x + a * 0.7, y - a * 0.7 + wave, z - b, col);
       }
     }
   }

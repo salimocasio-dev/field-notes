@@ -2013,7 +2013,28 @@ void main() {
       tabNames: Language.spanish.tabNames,
     );
 
-    test('16. 15-building / 19-street es 3D bake + fr/ar 1D fallback layouts project cleanly', () async {
+    test(
+      'No fort route or straight-line fallback, beach to shop stays connected',
+      () {
+        final layout = loadRealPack('es', Language.spanish).layout;
+        final route = TownStreetRouter.shortestPath(
+          layout,
+          'node_town_beach',
+          'node_clothing_shop',
+        );
+        expect(route.streetIds, isNotEmpty);
+        expect(route.nodeIds, isNot(contains('node_town_fort')));
+        final retired = TownStreetRouter.shortestPath(
+          layout,
+          'node_town_beach',
+          'node_town_fort',
+        );
+        expect(retired.streetIds, isEmpty);
+        expect(retired.waypoints, isEmpty);
+      },
+    );
+
+    test('16. 14-building / 17-street es 3D bake + fr/ar 1D fallback layouts project cleanly', () async {
       TownWorldSpritePack.resetCacheForTest();
       TownMapArt.clearCacheForTest();
 
@@ -2021,16 +2042,27 @@ void main() {
       final world = await TownWorldSpritePack.load();
       final spritePack = await CreatorSpritePack.load();
 
-      expect(esPack.layout.nodes.length, 15);
-      expect(esPack.layout.streets.length, 19);
-      expect(esPack.layout.buildings.length, 15);
+      final layout = TownStreetRouter.mapLayout(esPack.layout);
+      expect(layout.nodes, hasLength(14));
+      expect(layout.streets, hasLength(17));
+      expect(layout.buildings, hasLength(14));
+      expect(layout.nodeById('node_town_fort'), isNull);
+      expect(layout.buildingById('town_fort'), isNull);
+      expect(
+        layout.streets.map((s) => s.id),
+        isNot(contains('street_coastal_fort')),
+      );
+      expect(
+        layout.streets.map((s) => s.id),
+        isNot(contains('street_fort_shop_link')),
+      );
 
       final proj = TownLayoutProjection.fromLayout(
         esPack.layout,
         canvasW: 216,
         canvasH: 384,
       );
-      for (final node in esPack.layout.nodes) {
+      for (final node in layout.nodes) {
         final c = proj.layoutToCanvas((x: node.x, y: node.y));
         expect(c.x.isFinite, isTrue);
         expect(c.y.isFinite, isTrue);
@@ -2057,10 +2089,10 @@ void main() {
           pack: esPack,
         );
         expect(baked.waterPix, isNotEmpty);
-        expect(baked.fortFlagPoles, isNotEmpty);
+        expect(baked.hitRects, isNot(contains('town_fort')));
         expect(baked.fountainTops, isNotEmpty);
         expect(baked.lampWorlds, isNotEmpty);
-        expect(baked.hitRects.length, 15);
+        expect(baked.hitRects.length, 14);
         for (final entry in baked.hitRects.entries) {
           final r = entry.value;
           expect(r.x, greaterThanOrEqualTo(0), reason: '${entry.key} x');
@@ -2335,6 +2367,15 @@ void main() {
         await tester.pump();
         await tester.pump();
 
+        final visibleBuildings = TownStreetRouter.mapLayout(esPack.layout)
+            .buildings;
+        expect(
+          find.byKey(TownMapKeys.buildingCardKey('town_fort')),
+          findsNothing,
+        );
+        if (esPack.signs['sign_town_fort'] case final sign?) {
+          expect(find.text(sign.split(' — ').first), findsNothing);
+        }
         final mapStageRect = tester.getRect(
           find.byKey(TownMapKeys.pixelViewKey),
         );
@@ -2346,8 +2387,7 @@ void main() {
         for (final key in [
           TownMapKeys.backToRoomKey,
           TownMapKeys.timeBlockKey,
-          for (final b in esPack.layout.buildings)
-            TownMapKeys.buildingCardKey(b.id),
+          for (final b in visibleBuildings) TownMapKeys.buildingCardKey(b.id),
         ]) {
           final finder = find.byKey(key);
           expect(finder, findsOneWidget, reason: '$key should be visible');
@@ -2361,7 +2401,7 @@ void main() {
           expect(r.left, greaterThanOrEqualTo(0.0), reason: '$key left');
           expect(r.right, lessThanOrEqualTo(390.0), reason: '$key right');
         }
-        for (final b in esPack.layout.buildings) {
+        for (final b in visibleBuildings) {
           final pinSize = tester.getSize(
             find.byKey(TownMapKeys.buildingCardKey(b.id)),
           );

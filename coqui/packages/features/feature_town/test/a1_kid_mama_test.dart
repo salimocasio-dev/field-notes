@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'town_room_test_helpers.dart';
+import 'town_shots_support.dart';
 
 class _FlakyKeyValueStore extends FakeKeyValueStore {
   bool failNextWrite = false;
@@ -1258,6 +1259,114 @@ void main() {
         expect(earFirst?.skill, Skill.ear);
       },
     );
+
+    test(
+      'Bedroom Review never echoes a Spanish A1 prompt, even in Quiet mode',
+      () {
+        final pack = TownShotContent.load('es').pack;
+        final room = pack.rooms['family_house_bedroom']!;
+        for (final item in pack.items.values.where(
+          (item) => item.level == CefrLevel.a1,
+        )) {
+          final prompt = TownA1Layer.buildA1InteractionPrompt(
+            pack: pack,
+            targetItem: item,
+            skill: Skill.ear,
+            quietMode: true,
+            room: room,
+          );
+          if (prompt.options.every(
+            (opt) => room.touchAreas.any((area) => area.itemId == opt.id),
+          )) {
+            continue;
+          }
+          expect(
+            prompt.options.map((opt) => opt.label.toLowerCase()),
+            isNot(contains(prompt.text.toLowerCase())),
+            reason: item.id,
+          );
+        }
+      },
+    );
+
+    test('Bedroom Review keeps the clip when the meaning repeats the word', () {
+      final pack = TownShotContent.load('es').pack;
+      final item = pack.items['adv_no']!;
+      expect(item.meaning, item.lemma);
+      final prompt = TownA1Layer.buildA1InteractionPrompt(
+        pack: pack,
+        targetItem: item,
+        skill: Skill.ear,
+        quietMode: false,
+        room: pack.rooms['family_house_bedroom'],
+      );
+      expect(prompt.clipId, item.forms['clipId']);
+      expect(prompt.text, TownWording.a1ListenQuestion);
+      expect(prompt.options.map((opt) => opt.label), contains(item.lemma));
+    });
+
+    testWidgets('Bedroom Review never prints the answer among its choices', (
+      tester,
+    ) async {
+      setPhoneViewport(tester);
+      final content = await tester.runAsync(
+        () async => TownShotContent.load('es'),
+      );
+      final pack = content!.castPack(
+        content.rooms['family_house_bedroom']!,
+        [],
+      );
+      final item = pack.items['adj_big']!;
+      final progress = FakeProgressStore();
+      final now = progress.clock.nowMs();
+      progress.put(
+        WordRecord(
+          w: item.progressKey,
+          primera: now - 100000,
+          ear: SkillRecord(etapa: 1, due: now - 1000),
+        ),
+      );
+      final engine = _makeA1Engine(
+        pack: pack,
+        currentRoomId: 'family_house_bedroom',
+      );
+      await tester.pumpWidget(
+        wrapRoom(
+          TownRoomScreen(
+            services: makeRoomServices(
+              engine: engine,
+              pack: pack,
+              progress: progress,
+              reduceMotion: true,
+            ),
+            spritePack: spritePack,
+            lifeStage: TownSaveStore.lifeStageKid,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tapWidget(tester, find.byKey(TownRoomKeys.a1DueReviewButtonKey));
+      final state = tester.state<TownRoomScreenState>(
+        find.byType(TownRoomScreen),
+      );
+      final prompt = state.effectiveActivePrompt!;
+      expect(prompt.dueWordId, item.id);
+      expect(prompt.clipId, item.forms['clipId']);
+      expect(prompt.text, item.lemma);
+      expect(prompt.options.length, greaterThan(1));
+      for (final opt in prompt.options) {
+        final pick = find.byKey(TownRoomKeys.listeningOptionKey(opt.id));
+        expect(pick, findsOneWidget);
+        final label = tester.widget<NochePill>(pick).label;
+        expect(label, isNot(prompt.text));
+        expect(label, pack.items[opt.id]!.meaning);
+      }
+      await tapWidget(
+        tester,
+        find.byKey(TownRoomKeys.listeningOptionKey(item.id)),
+      );
+      expect(progress.word(item.progressKey)?.ear.bien, 1);
+    });
 
     testWidgets(
       'when no companion is present in room, Review pill IS shown and starts due review',

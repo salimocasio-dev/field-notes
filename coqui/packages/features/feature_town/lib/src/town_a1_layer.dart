@@ -4,6 +4,7 @@ import 'package:feature_town/src/play/house_loop_save.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_prompt_lines.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
+import 'package:feature_town/src/wording.dart';
 
 /// One curriculum stage extracted from A1 [TownItem]s in a [TownPack].
 final class TownA1Stage {
@@ -1496,20 +1497,44 @@ abstract final class TownA1Layer {
         addCandidate(item);
       }
 
-      final options = <TownPromptOption>[
-        TownPromptOption(
-          id: targetItem.id,
-          label: targetItem.lemma,
-          itemId: targetItem.id,
-        ),
-        for (final d in distractors)
-          TownPromptOption(id: d.id, label: d.lemma, itemId: d.id),
-      ]..sort((a, b) => a.id.compareTo(b.id));
+      final choices = [targetItem, ...distractors]
+        ..sort((a, b) => a.id.compareTo(b.id));
+      // When any prop is absent the room shows text buttons for every pick.
+      // Don't print the spoken answer on one of those buttons.
+      final needsButtons =
+          !targetInRoom ||
+          distractors.any(
+            (item) => !room.touchAreas.any((area) => area.itemId == item.id),
+          );
+      final line = _normalizeUnicode(resolved.text);
+      final givesAnswer =
+          needsButtons &&
+          choices.any((item) => line.contains(_normalizeUnicode(item.lemma)));
+      final meanings = {
+        for (final item in choices)
+          if (nonEmpty(item.meaning) case final meaning?)
+            _normalizeUnicode(meaning),
+      };
+      final useMeanings =
+          givesAnswer &&
+          meanings.length == choices.length &&
+          !meanings.any(line.contains);
+      // A cognate can be identical in both languages. In that case the
+      // recording supplies the question, and the learner picks what they heard.
+      final listenOnly = givesAnswer && !useMeanings && resolved.clipId != null;
+      final options = [
+        for (final item in choices)
+          TownPromptOption(
+            id: item.id,
+            label: useMeanings ? item.meaning!.trim() : item.lemma,
+            itemId: item.id,
+          ),
+      ];
 
       return TownActivePrompt(
         kind: TownPromptKind.listening,
         speakerId: speaker?.id,
-        text: resolved.text,
+        text: listenOnly ? TownWording.a1ListenQuestion : resolved.text,
         clipId: resolved.clipId,
         dueWordId: targetItem.id,
         options: options,

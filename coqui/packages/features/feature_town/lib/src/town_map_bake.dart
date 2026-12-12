@@ -18,7 +18,6 @@ final class BakedMapEntry {
     required this.lampHeads,
     required this.lampWorlds,
     required this.waterPix,
-    required this.fortFlagPoles,
     required this.fountainTops,
     required this.light,
     required this.horizonY,
@@ -30,7 +29,6 @@ final class BakedMapEntry {
   final List<({int x, int y})> lampHeads;
   final List<({double x, double y, double u, double v})> lampWorlds;
   final List<num> waterPix;
-  final List<({double x, double y, double z})> fortFlagPoles;
   final List<({double x, double y, double z})> fountainTops;
   final TownLight light;
   final int horizonY;
@@ -71,6 +69,7 @@ abstract final class TownMapBake {
     TownWorldSpritePack? worldSprites,
     TownPack? pack,
   }) {
+    layout = TownStreetRouter.mapLayout(layout);
     final iso = projection.createIsoEngine(still: engine.STILL);
     _resetEngine(iso);
     final build = PpBuild(iso);
@@ -183,7 +182,6 @@ abstract final class TownMapBake {
       });
 
     final hitRects = <String, TownPicRect>{};
-    final fortFlagPoles = <({double x, double y, double z})>[];
     final fountainTops = <({double x, double y, double z})>[];
     final openDoorGlows = <({double x, double y, double u, double v})>[];
 
@@ -203,7 +201,6 @@ abstract final class TownMapBake {
         worldSprites: worldSprites,
         pack: pack,
         glowMask: glowMask,
-        fortFlagPoles: fortFlagPoles,
         fountainTops: fountainTops,
         openDoorGlows: openDoorGlows,
       );
@@ -287,7 +284,6 @@ abstract final class TownMapBake {
       lampHeads: List.unmodifiable(lampHeads),
       lampWorlds: List.unmodifiable(lampWorlds),
       waterPix: List.unmodifiable(waterPix),
-      fortFlagPoles: List.unmodifiable(fortFlagPoles),
       fountainTops: List.unmodifiable(fountainTops),
       light: light,
       horizonY: horizonY,
@@ -444,15 +440,11 @@ abstract final class TownMapBake {
     }
   }
 
-  static double _coastV(
-    double u, {
-    required bool hasCoast,
-    required double minCoastalNodeV,
-  }) {
-    if (!hasCoast) {
+  static double _coastV(double u, double? beachV) {
+    if (beachV == null) {
       return -34.0 + math.sin(u * 0.2) * 1.6;
     }
-    return minCoastalNodeV -
+    return beachV -
         3.6 +
         math.sin(u * 0.24) * 2.1 +
         (u > 2.0 ? (u - 2.0) * 0.55 : 0.0);
@@ -472,15 +464,8 @@ abstract final class TownMapBake {
     final w = iso.W;
     final h = iso.H;
     final beachUv = nodeUvs['node_town_beach'];
-    final fortUv = nodeUvs['node_town_fort'];
     final squareUv = nodeUvs['node_town_square'];
     final parkUv = nodeUvs['node_town_park'];
-
-    final hasCoast = beachUv != null || fortUv != null;
-    final minCoastalNodeV = math.min(
-      fortUv?.v ?? double.infinity,
-      beachUv?.v ?? double.infinity,
-    );
 
     final laneMarkCol = iso.rgb(232, 206, 128);
     final crosswalkCol = iso.rgb(238, 232, 216);
@@ -502,7 +487,6 @@ abstract final class TownMapBake {
     for (final b in layout.buildings) {
       if (b.id == 'town_park' ||
           b.id == 'town_beach' ||
-          b.id == 'town_fort' ||
           b.id == 'town_square') {
         continue;
       }
@@ -538,11 +522,7 @@ abstract final class TownMapBake {
         iso.zb[i] = d;
         iso.groundZ[i] = d;
 
-        final coast = _coastV(
-          u,
-          hasCoast: hasCoast,
-          minCoastalNodeV: minCoastalNodeV,
-        );
+        final coast = _coastV(u, beachUv?.v);
         final sd = coast - v;
 
         if (sd > 0) {
@@ -675,23 +655,6 @@ abstract final class TownMapBake {
           }
         }
 
-        // Rocky limestone fort bluff around node_town_fort.
-        if (fortUv != null) {
-          final fu = u - fortUv.u;
-          final fv = v - (fortUv.v - 0.3);
-          final fd = math.sqrt(fu * fu + fv * fv);
-          if (fd < 4.6) {
-            iso.kinds[i] = kindRoad;
-            iso.pix[i] = build.toneOf(
-              build.C.pave,
-              0.30 + iso.noise(u * 1.8, v * 1.8) * 0.36,
-              ix,
-              iy,
-            );
-            continue;
-          }
-        }
-
         // Golden sandy beach strip & cove around node_town_beach.
         final nearBeachCove =
             beachUv != null &&
@@ -771,7 +734,6 @@ abstract final class TownMapBake {
     required TownWorldSpritePack? worldSprites,
     required TownPack? pack,
     required Uint8List glowMask,
-    required List<({double x, double y, double z})> fortFlagPoles,
     required List<({double x, double y, double z})> fountainTops,
     required List<({double x, double y, double u, double v})> openDoorGlows,
   }) {
@@ -1332,73 +1294,6 @@ abstract final class TownMapBake {
         }
         addPadlock(cx, cy + 0.95, 0.15);
 
-      case 'town_fort':
-        // Old San Juan / El Morro sandstone fort: thick walls, merlons, garita, gate, flag pole.
-        const hx = 1.6, hy = 1.3, hz = 2.05;
-        final fortCol = toneWall(build.C.fort);
-        build.fastBlock(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, fortCol);
-        // Merlons along +y and +x parapets.
-        for (var a = cx - hx; a <= cx + hx - 0.35; a += 0.65) {
-          build.fastBlock(
-            a,
-            cy + hy - 0.24,
-            hz,
-            a + 0.32,
-            cy + hy,
-            hz + 0.36,
-            fortCol,
-          );
-        }
-        for (var b = cy - hy; b <= cy + hy - 0.35; b += 0.65) {
-          build.fastBlock(
-            cx + hx - 0.24,
-            b,
-            hz,
-            cx + hx,
-            b + 0.32,
-            hz + 0.36,
-            fortCol,
-          );
-        }
-        // Cylindrical corner garita (sentry turret) overlooking the sea.
-        final gx = cx + hx - 0.12;
-        final gy = cy - hy + 0.12;
-        iso.capsule(
-          [gx, gy, hz],
-          [gx, gy, hz + 0.92],
-          0.42,
-          0.40,
-          (_) => fortCol,
-          'rough',
-        );
-        iso.sphere(gx, gy, hz + 1.02, 0.42, fortCol, 'rough');
-        // Arched wooden gate on +y wall.
-        build.onWall(
-          'y',
-          cy + hy,
-          cx - 0.40,
-          cx + 0.40,
-          0,
-          1.15,
-          iso.rampOf(build.C.woodD)[1],
-        );
-        // Flagpole on fort roof.
-        final fpX = cx - 0.45;
-        final fpY = cy - 0.35;
-        iso.capsule(
-          [fpX, fpY, hz],
-          [fpX, fpY, hz + 1.85],
-          0.05,
-          0.04,
-          (_) => build.C.white,
-          'solid',
-        );
-        if (isOpen) {
-          fortFlagPoles.add((x: fpX, y: fpY, z: hz + 1.85));
-        }
-        build.shadowBox(cx - hx, cy - hy, cx + hx, cy + hy, hz + 0.45);
-        addPadlock(cx, cy + hy + 0.4, 0.2);
-
       case 'clothing_shop':
         const hx = 1.35, hy = 1.05, hz = 2.0;
         build.fastBlock(
@@ -1813,12 +1708,6 @@ abstract final class TownMapBake {
     if (!minU.isFinite) return;
 
     final beachUv = nodeUvs['node_town_beach'];
-    final fortUv = nodeUvs['node_town_fort'];
-    final hasCoast = beachUv != null || fortUv != null;
-    final minCoastalNodeV = math.min(
-      fortUv?.v ?? double.infinity,
-      beachUv?.v ?? double.infinity,
-    );
 
     bool isClearSpot(double u, double v) {
       for (final seg in segs) {
@@ -1845,11 +1734,7 @@ abstract final class TownMapBake {
     for (var k = 0; k < 140; k++) {
       final u = (minU - 6.0) + iso.hash(k, 17) * ((maxU - minU) + 12.0);
       final v = (minV - 5.0) + iso.hash(k, 31) * ((maxV - minV) + 13.0);
-      final coast = _coastV(
-        u,
-        hasCoast: hasCoast,
-        minCoastalNodeV: minCoastalNodeV,
-      );
+      final coast = _coastV(u, beachUv?.v);
       final sd = coast - v;
       if (sd > -0.8) continue;
       if (!isClearSpot(u, v)) continue;
