@@ -337,6 +337,7 @@ abstract final class CharacterCompositor {
     required CreatorSpritePack pack,
     required CharacterAppearance rawAppearance,
     required CharacterDirection8 direction,
+    CharacterDirection8? stance,
     required CreatorPose pose,
     required int frameIndex,
     Uint32List? out,
@@ -470,11 +471,30 @@ abstract final class CharacterCompositor {
       );
     }
 
-    // 3. Body layer.
+    // The profile has a single visible resting arm. When the far arm is
+    // raised, use the complete profile below the neck and retain the actual
+    // gaze, hair and glasses. Never carve out a limb from a finished sprite.
+    final profile = stance == null || stance == direction
+        ? null
+        : bodyAsset.framesFor8(pose, stance);
+    final torso = profile == null || profile.isEmpty
+        ? bodyFrame
+        : profile[frameIndex % profile.length];
+    final neck = (bodyFrame.headY + bodyFrame.headRadiusPx).round().clamp(0, h);
+    final split = identical(torso, bodyFrame) ? 0 : neck * w;
+    if (split > 0) {
+      _blitFullCell(
+        dst: dst,
+        pixelCount: split,
+        srcIndices: bodyFrame.indices,
+        srcPalette: bodyPalette,
+      );
+    }
     _blitFullCell(
       dst: dst,
+      start: split,
       pixelCount: pixelCount,
-      srcIndices: bodyFrame.indices,
+      srcIndices: torso.indices,
       srcPalette: bodyPalette,
     );
 
@@ -863,11 +883,12 @@ abstract final class CharacterCompositor {
   static void _blitFullCell({
     required Uint32List dst,
     required int pixelCount,
+    int start = 0,
     required Uint8List srcIndices,
     required Uint32List srcPalette,
   }) {
     final len = math.min(pixelCount, srcIndices.length);
-    for (var i = 0; i < len; i++) {
+    for (var i = start; i < len; i++) {
       final idx = srcIndices[i];
       if (idx == 0 || idx >= srcPalette.length) continue;
       _blendOver(dst, i, srcPalette[idx]);

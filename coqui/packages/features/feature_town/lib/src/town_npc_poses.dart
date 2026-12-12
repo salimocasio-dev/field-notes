@@ -686,12 +686,46 @@ abstract final class TownNpcPoses {
             ? CharacterDirection8.frontRight
             : CharacterDirection8.frontLeft;
       }
+      final origin = npcSeat == null
+          ? bake3d.projectFloor(initialSpot.x, initialSpot.y)
+          : bake3d.projectWorld(npcSeat.wx, npcSeat.wy, npcSeat.seatZ);
+      final targetBody = actorBodies[pointTargetKey];
+      final second = npcStageView?.pose == 'invite'
+          ? rect3d(
+              scene3d,
+              bake3d,
+              'ta_fh_patio_ball_small',
+              propStates: propStates,
+            )
+          : null;
+      final target = targetBody != null
+          ? (
+              x: targetBody.x,
+              y: targetBody.y,
+              w: targetBody.w,
+              h: targetBody.h * .78,
+            )
+          : second != null && targetRect3d != null
+          ? (
+              x: (second.x + targetRect3d.x) / 2,
+              y: (second.y + targetRect3d.y) / 2,
+              w: (second.w + targetRect3d.w) / 2,
+              h: (second.h + targetRect3d.h) / 2,
+            )
+          : targetRect3d;
+      final right = target == null
+          ? !npcDir8.isLeftFacing
+          : target.x + target.w / 2 >= origin.x;
+      final stance = isPointing && inHouse
+          ? (right ? CharacterDirection8.right : CharacterDirection8.left)
+          : null;
       final kneeling = npcPose == TownNpcPose.kneelingPoint;
       var sprite = TownRoomArt.composeNpcSprite8(
         spritePack: angledSpritePack,
         appearance: appearance,
         frameIndex: npcFrameIdx,
         direction: npcDir8,
+        stance: stance,
         pose: isPointing
             ? (kneeling ? TownNpcPose.kneeling : TownNpcPose.idle)
             : npcPose,
@@ -706,6 +740,7 @@ abstract final class TownNpcPoses {
               )
             : TownRoomArt.applySeatedPoseToSpriteCopy(
                 sprite.px,
+                direction: stance ?? npcDir8,
                 w: sprite.w,
                 h: sprite.h,
               );
@@ -743,36 +778,6 @@ abstract final class TownNpcPoses {
         factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
       );
       if (measuring || !isPointing) return body;
-      final origin = npcSeat == null
-          ? bake3d.projectFloor(initialSpot.x, initialSpot.y)
-          : bake3d.projectWorld(npcSeat.wx, npcSeat.wy, npcSeat.seatZ);
-      final targetBody = actorBodies[pointTargetKey];
-      final second = npcStageView?.pose == 'invite'
-          ? rect3d(
-              scene3d,
-              bake3d,
-              'ta_fh_patio_ball_small',
-              propStates: propStates,
-            )
-          : null;
-      final target = targetBody != null
-          ? (
-              x: targetBody.x,
-              y: targetBody.y,
-              w: targetBody.w,
-              h: targetBody.h * .78,
-            )
-          : second != null && targetRect3d != null
-          ? (
-              x: (second.x + targetRect3d.x) / 2,
-              y: (second.y + targetRect3d.y) / 2,
-              w: (second.w + targetRect3d.w) / 2,
-              h: (second.h + targetRect3d.h) / 2,
-            )
-          : targetRect3d;
-      final right = target == null
-          ? !npcDir8.isLeftFacing
-          : target.x + target.w / 2 >= origin.x;
       final shoulder = _shoulder(
         body,
         appearance,

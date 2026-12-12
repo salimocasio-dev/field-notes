@@ -629,6 +629,7 @@ abstract final class TownRoomArt {
     required int frameIndex,
     CharacterDirection8 direction = CharacterDirection8.front,
     TownNpcPose pose = TownNpcPose.idle,
+    CharacterDirection8? stance,
     bool warmReaction = false,
     double? pointAngleRad,
   }) {
@@ -640,6 +641,7 @@ abstract final class TownRoomArt {
         pack: spritePack,
         rawAppearance: appearance,
         direction: direction,
+        stance: stance,
         pose: pose == TownNpcPose.walk ? CreatorPose.walk : CreatorPose.idle,
         frameIndex: frameIndex,
       );
@@ -727,6 +729,7 @@ abstract final class TownRoomArt {
   /// lowered onto the seat cushion, lower legs compressed underneath).
   static Sprite applySeatedPoseToSpriteCopy(
     Uint32List src, {
+    CharacterDirection8 direction = CharacterDirection8.front,
     int w = 48,
     int h = 64,
   }) {
@@ -771,10 +774,17 @@ abstract final class TownRoomArt {
               .round();
       final srcRow = srcY * w;
       final dstRow = dstY * w;
+      // In profile the knees travel together toward the seat's front.
+      final forward = switch (direction) {
+        CharacterDirection8.left => -(knee * figH * .10).round(),
+        CharacterDirection8.right => (knee * figH * .10).round(),
+        _ => null,
+      };
+      final spread = (knee * figH * .036).round();
       for (var x = 0; x < w; x++) {
         final px = src[srcRow + x];
-        final spread = (knee * figH * .036).round();
-        final nx = x + (x < (b.minX + b.maxX) / 2 ? -spread : spread);
+        final nx =
+            x + (forward ?? (x < (b.minX + b.maxX) / 2 ? -spread : spread));
         if ((px >>> 24) != 0 && nx >= 0 && nx < w) out[dstRow + nx] = px;
       }
     }

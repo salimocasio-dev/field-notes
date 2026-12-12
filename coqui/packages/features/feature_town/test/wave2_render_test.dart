@@ -411,6 +411,10 @@ void main() {
           final guest = drawn[recipient]!;
           final body = mama.sprite;
           expect(body.w, greaterThan(100));
+          // A side-on torso has one resting arm. A second resting arm
+          // alongside the raised hand widens the silhouette considerably.
+          final torsoWidth = body.w - 2 * (body.h * .22).ceil();
+          expect(torsoWidth, lessThan(body.h * .34));
           if ((guest.x - mama.x).abs() > 1.2 * body.h) {
             // For a side-on view the outermost pixel is the pointing
             // fingertip. Its ray must reach the chest, not the feet.

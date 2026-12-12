@@ -1194,6 +1194,11 @@ class TownRoomVisualBundle {
         }
       }
     }
+    // Reserve fixed guests and seats before a movable guide steps aside.
+    if (roomScript?.routesAllDoors == true && companionNpcId != null) {
+      final guide = npcs.indexWhere((npc) => npc.id == companionNpcId);
+      if (guide >= 0) npcs.add(npcs.removeAt(guide));
+    }
     if (layout.id == 'family_house_patio' &&
         roomScript?.routesAllDoors == true &&
         !roomPlayGuestById.containsKey('hermana')) {
