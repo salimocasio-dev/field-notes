@@ -5,6 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_speaking/src/call_controller.dart';
+import 'package:feature_speaking/src/call_text.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Maps a [CallState] to the corresponding shared [NocheMicState].
@@ -43,7 +44,9 @@ Widget buildCallNocheMic({
   VoidCallback? onPressed,
 }) => NocheMic.custom(
   state: nocheMicStateForCall(state),
-  micWords: language.micWords,
+  micWords: language.code == Language.spanish.code && state == CallState.you
+      ? {...language.micWords, 'listening': CallTexts.yourTurn}
+      : language.micWords,
   script: language.script,
   textDirection: language.uiTextDirection,
   locale: language.uiLocale,

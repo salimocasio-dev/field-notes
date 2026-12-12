@@ -12,19 +12,18 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_speaking/src/call_start_reason.dart';
 import 'package:feature_speaking/src/call_text.dart';
-import 'package:feature_speaking/src/call_unlock.dart';
+import 'package:feature_speaking/src/call_plan.dart';
+import 'package:feature_speaking/src/call_minutes.dart';
+import 'package:feature_speaking/src/call_review.dart';
 import 'package:feature_speaking/src/wording.dart';
 import 'package:flutter/foundation.dart';
-
-export 'package:feature_speaking/src/call_unlock.dart'
-    show CallUnlockCheck, checkCallUnlock;
 
 /// llamada.js: `ST`, the screen's state (`data-s`).
 enum CallState { idle, connecting, danny, you, proc, err, done }
 
-// llamada.js: FIN_AT, MAX_AT (seconds of call time) and FIN_CAP (ms of real time).
-const int finAtSeconds = 360;
-const int maxAtSeconds = 420;
+// Time for Danny to say goodbye within the remaining balance.
+const int goodbyeMs = 10000;
+const int repeatAfterMs = 8000;
 const int finCapMs = 15000;
 const int handshakeTimeoutMs = 20000;
 
@@ -137,9 +136,11 @@ class CallController extends ChangeNotifier {
     required this.placeId,
     this.callId,
     this.entitlements = const AllowAllEntitlements(),
+    CallMinutes? minutes,
     this.clips,
     this.onClose,
-  }) : place = _placeOf(course, placeId),
+  }) : minutes = minutes ?? CallMinutes(entitlements, clock, null),
+       place = _placeOf(course, placeId),
        brief = resolveCallBrief(course, placeId, callId);
 
   final CallSession session;
@@ -166,48 +167,15 @@ class CallController extends ChangeNotifier {
     return null;
   }
 
+  final CallMinutes minutes;
+  int? _chargedUntil;
+  CallReview? _review;
+  bool _repeated = false;
+  List<String> get helped => _review?.helped.toList() ?? const [];
   bool get unlocked =>
-      place != null &&
-      brief != null &&
-      checkCallUnlock(
-        course: course,
-        progress: progress,
-        place: place!,
-        brief: brief!,
-      ).unlocked;
-
+      place != null && brief != null && CallPlan.read(progress).open;
   bool get available =>
-      place != null &&
-      brief != null &&
-      unlocked &&
-      entitlements.has(Feature.calls);
-
-  /// Elapsed call seconds when the calm last-minute cue begins.
-  int get warningAtSeconds => math.max(0, effectiveMaxAtSeconds - 60);
-
-  /// Soft goodbye threshold in seconds for this call's [brief].
-  ///
-  /// Scales from `brief.minutes` (clamped `>= 1`) as
-  /// `min(finAtSeconds, (minutes + 1) * 60)` (180 s for 2-minute calls;
-  /// 360 s for 5- and 6-minute calls).
-  int get effectiveFinAtSeconds {
-    final b = brief;
-    if (b == null) return finAtSeconds;
-    final minutes = math.min(maxAtSeconds, math.max(1, b.minutes));
-    return math.min(finAtSeconds, (minutes + 1) * 60);
-  }
-
-  /// Hard duration ceiling in seconds for this call's [brief].
-  ///
-  /// Scales from `brief.minutes` (clamped `>= 1`) as
-  /// `min(maxAtSeconds, (minutes + 2) * 60)` (240 s for 2-minute calls;
-  /// 420 s for 5- and 6-minute calls, matching `docs/proyecto/25-call-token-server.md`).
-  int get effectiveMaxAtSeconds {
-    final b = brief;
-    if (b == null) return maxAtSeconds;
-    final minutes = math.min(maxAtSeconds, math.max(1, b.minutes));
-    return math.min(maxAtSeconds, (minutes + 2) * 60);
-  }
+      entitlements.has(Feature.calls) && unlocked && minutes.remainingMs != 0;
 
   // ---- what the screen shows ----
 
@@ -258,9 +226,6 @@ class CallController extends ChangeNotifier {
   /// Transport disconnect reason passed in [Ended], when non-empty.
   String? get disconnectReason => _disconnectReason;
 
-  /// True once the call enters its final minute before the hard duration cutoff.
-  bool get lastMinuteWarning => _lastMinuteWarning;
-
   /// The words of the place the learner has said, in the order they were said (llamada.js: `Llamada.dicho`).
   List<String> get said => [..._said.keys];
 
@@ -304,7 +269,7 @@ class CallController extends ChangeNotifier {
   bool _learnerSpoke = false;
   bool _learnerHeard = false;
   String? _disconnectReason;
-  bool _lastMinuteWarning = false;
+
   String _err = '';
   int? _noteUntil;
   int? _helpUntil;
@@ -326,14 +291,14 @@ class CallController extends ChangeNotifier {
     final p = place;
     final b = brief;
     if (p == null || b == null || !entitlements.has(Feature.calls)) return;
-    final unlock = checkCallUnlock(
-      course: course,
-      progress: progress,
-      place: p,
-      brief: b,
-    );
-    if (!unlock.unlocked) {
-      _fallo(unlock.reason!, back: true);
+    final plan = CallPlan.read(progress);
+    if (!plan.open) {
+      _fallo(SpeakWording.opensAt(CallPlan.minimum), back: true);
+      return;
+    }
+    plan.remember(progress);
+    if (minutes.remainingMs == 0) {
+      _fallo(SpeakWording.noMinutes(minutes.now), back: true);
       return;
     }
     final photo = b.photo;
@@ -394,8 +359,7 @@ class CallController extends ChangeNotifier {
         _state != CallState.idle ||
         b == null ||
         l == null ||
-        !unlocked ||
-        !entitlements.has(Feature.calls)) {
+        !available) {
       return;
     }
     _locked = true;
@@ -419,28 +383,43 @@ class CallController extends ChangeNotifier {
       loaded = (words: const <String>[], readFailed: true);
     }
     if (my != _run) return;
-    if (loaded.words.isEmpty) {
+    if (!entitlements.has(Feature.calls) || minutes.remainingMs == 0) {
+      _fallo(
+        minutes.remainingMs == 0
+            ? SpeakWording.noMinutes(minutes.now)
+            : SpeakWording.callsNotOpenForYou(course.language.partnerName),
+        back: true,
+      );
+      return;
+    }
+    final plan = CallPlan.read(progress);
+    if (!plan.open) {
+      _fallo(SpeakWording.opensAt(CallPlan.minimum), back: true);
+      return;
+    }
+    final vocab = callVocabulary(course, plan, loaded.words);
+    if (vocab.open.isEmpty && vocab.heard.isEmpty) {
       _fallo(
         loaded.readFailed ? CallTexts.notStarted : CallTexts.noCallWords,
         back: !loaded.readFailed,
       );
       return;
     }
-    final words = loaded.words;
-    _words = words;
-    // every word of the place is open for speaking: words_open is the whole list, words_heard is empty
+    _review = CallReview(progress, course.language, plan);
+    _words = {...loaded.words, ...vocab.open, ...vocab.heard}.toList();
+    final talk = conversationBrief(b, course.language, minutes.left);
     final vars = <String, String>{
       'place': l.name,
-      'job': b.job,
-      'words_open': words.join(', '),
-      'words_heard': '',
-      'minutes': '${b.minutes}',
-      'opening': b.opening,
+      'job': talk.job,
+      'words_open': vocab.open.join(', '),
+      'words_heard': vocab.heard.join(', '),
+      'minutes': '${talk.minutes}',
+      'opening': talk.opening,
     };
     unawaited(_sub?.cancel());
     _sub = session.events.listen((e) => _onEvent(my, e));
     try {
-      await session.start(b, vars);
+      await session.start(talk, vars);
     } catch (e) {
       if (my != _run) return;
       final reason = callStartReason(e);
@@ -450,7 +429,7 @@ class CallController extends ChangeNotifier {
       );
       return;
     }
-    if (my != _run) {
+    if (my != _run || _done) {
       // he closed the screen while it was still calling
       _endSession();
       return;
@@ -481,7 +460,7 @@ class CallController extends ChangeNotifier {
   void _conecta(int my) {
     if (my != _run || _closed || _t0 != null) return;
     _connectDeadline = null;
-    _t0 = _now();
+    _chargedUntil = _t0 = _now();
     _est(CallState.danny);
     timerText = '00:00';
     _changed();
@@ -517,7 +496,6 @@ class CallController extends ChangeNotifier {
       _est(CallState.danny);
     } else if (m == 'listening') {
       _turn = _Turn(_now());
-      heardLine = '';
       _lvl = 0;
       ring = 3;
       _est(CallState.you);
@@ -528,6 +506,7 @@ class CallController extends ChangeNotifier {
   void _mensaje(int my, String text, {required bool user}) {
     if (my != _run || _closed || _done || text.isEmpty) return;
     if (!user) {
+      if (_t0 != null) _review?.prompt(text);
       dannyLine = text;
       lineMuted = false;
       if (_fin == null &&
@@ -539,6 +518,9 @@ class CallController extends ChangeNotifier {
     }
     // our own "(ayuda)" and "(fin)" come back: not his words
     if (RegExp(r'^\s*\(').hasMatch(text)) return;
+    if (_t0 == null || course.language.normalize(text).trim().isEmpty) return;
+    _review?.answer(help: false);
+    _repeated = false;
     _learnerSpoke = true;
     _learnerHeard = true;
     heardLine = text;
@@ -601,6 +583,8 @@ class CallController extends ChangeNotifier {
   /// The Help button: Danny is sent "(ayuda)".
   void help() {
     if (_closed || _t0 == null || _done || !_live) return;
+    _review?.answer(help: true);
+    _repeated = true;
     _send(CallTexts.sendHelp);
     final now = _now();
     helpPressed = true;
@@ -645,7 +629,7 @@ class CallController extends ChangeNotifier {
     final noteUntil = _noteUntil;
     if (noteUntil != null && now >= noteUntil) {
       _noteUntil = null;
-      note = _lastMinuteWarning ? SpeakWording.callLastMinuteNote : '';
+      note = '';
       changed = true;
     }
     final helpUntil = _helpUntil;
@@ -734,18 +718,35 @@ class CallController extends ChangeNotifier {
         }
       }
     }
-    if (!_lastMinuteWarning &&
-        el >= warningAtSeconds &&
-        el < effectiveMaxAtSeconds) {
-      _lastMinuteWarning = true;
-      if (_noteUntil == null) {
-        note = SpeakWording.callLastMinuteNote;
+    final charged = _chargedUntil!;
+    final remaining = minutes.remainingAt(charged);
+    if (remaining != null &&
+        (now - charged >= 1000 || now - charged >= remaining)) {
+      _chargedUntil = minutes.spend(charged, now);
+      if (_chargedUntil! < now || minutes.remainingMs == 0) {
+        finish('max');
+        return;
       }
       changed = true;
+      if (minutes.remainingMs! <= goodbyeMs &&
+          minutes.untilRefill.inMilliseconds > minutes.remainingMs!) {
+        _enviaFin();
+      }
+    }
+    final turn = _turn;
+    if (_state == CallState.you &&
+        _live &&
+        !ending &&
+        !_repeated &&
+        dannyLine.isNotEmpty &&
+        turn != null &&
+        !turn.spoke &&
+        now - (turn.lastLoud ?? turn.t) >= repeatAfterMs) {
+      // A silent turn prompts one slow repeat. This isn't a tap on Help.
+      _repeated = true;
+      _send(CallTexts.sendHelp);
     }
     if (changed) _changed();
-    if (_fin == null && el >= effectiveFinAtSeconds) _enviaFin();
-    if (el >= effectiveMaxAtSeconds) finish('max');
   }
 
   // llamada.js: cuenta. A call's minutes count toward learning minutes,
@@ -788,7 +789,11 @@ class CallController extends ChangeNotifier {
 
   double _elapsed() {
     final t0 = _t0;
-    return t0 == null ? 0 : (_now() - t0) / 1000;
+    if (t0 == null) return 0;
+    final cursor = _chargedUntil!;
+    final end = minutes.spend(cursor, math.max(cursor, _now()));
+    _chargedUntil = end;
+    return (end - t0) / 1000;
   }
 
   void _endSession() {
@@ -805,7 +810,7 @@ class CallController extends ChangeNotifier {
     final secs = _elapsed();
     final wasLive = _live;
     _live = false;
-    if (wasLive) _endSession();
+    if (wasLive || _t0 != null) _endSession();
     _cuenta(secs);
     _markCallDone(reason);
     _locked = false;
@@ -867,7 +872,7 @@ class CallController extends ChangeNotifier {
   // llamada.js: the pagehide handler
   /// The page is going away (or the screen is): a live call is ended, its minutes counted, the lock freed.
   void pageHide() {
-    if (!_live) return;
+    if (_done || (!_live && _t0 == null)) return;
     final secs = _elapsed();
     _live = false;
     _done = true;

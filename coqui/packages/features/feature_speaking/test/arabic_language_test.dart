@@ -55,6 +55,7 @@ class _ArabicWorld {
     final course = FakeCourseCatalog.arabic();
     await course.load();
     if (casaUnlocked) {
+      progress.presume([], [], []);
       for (final id in course.places.first.stories) {
         progress.storyFinished(StoryResult(id: id));
       }
@@ -245,7 +246,7 @@ void main() {
 
   group('CallScreen and CallController on FakeCourseCatalog.arabic()', () {
     testWidgets(
-      'main flow: semantics, brief agentId/variables, Tariq label/help, Arabic picture tool, mouth answers, Arabic goodbye, summary Back to تكلم',
+      'main flow: semantics, brief agentId/variables, Tariq label/help, no picture, mouth answers, Arabic goodbye, summary Back to تكلم',
       (tester) async {
         Phone.android.use(tester);
         final semantics = tester.ensureSemantics();
@@ -282,16 +283,10 @@ void main() {
 
         await tester.tap(find.text('Help'));
         await w.elapse(tester, 50);
-        expect(find.text('Tariq will say it again, slowly.'), findsOneWidget);
-
-        // Tool show_picture with Arabic diacritics matches normalized Arabic word 'باب'
-        final pics = w.services.pictures as FakePictureSource;
-        final shownBefore = pics.shown.length;
+        expect(w.call.sent, contains(CallTexts.sendHelp));
         w.call.emit(const Tool('show_picture', {'picture': 'بَاب'}));
         await w.elapse(tester, 100);
-        expect(find.byType(PictureFrame), findsOneWidget);
-        expect(pics.shown.length, greaterThan(shownBefore));
-        expect(pics.shown.last.cam, w.course.pairFor('باب')!.yes.cam);
+        expect(find.byType(PictureFrame), findsNothing);
 
         // Learner turn & Heard with Arabic diacritics records Skill.mouth answers
         w.call.emit(const Mode('listening'));
@@ -326,47 +321,18 @@ void main() {
       },
     );
 
-    testWidgets(
-      'RTL directional layout: portrait places close button right of timer; landscape places PictureFrame at start/right and unflipped',
-      (tester) async {
-        Phone.android.use(tester);
-        final portrait = await _ArabicWorld.create(stub: {'manual'});
-        await tester.pumpWidget(
-          portrait.app(
-            CallScreen(services: portrait.services, placeId: 'casa'),
-          ),
-        );
-        await tester.pump();
-        final closeRect = tester.getRect(find.byKey(const Key('call-close')));
-        final timerRect = tester.getRect(find.text('00:00'));
-        expect(closeRect.center.dx, greaterThan(timerRect.center.dx));
-        await portrait.close(tester);
-        await tester.pump();
-
-        Phone.side.use(tester);
-        final land = await _ArabicWorld.create(stub: {'manual'});
-        await tester.pumpWidget(
-          land.app(CallScreen(services: land.services, placeId: 'casa')),
-        );
-        await tester.pump();
-        final picRect = tester.getRect(find.byType(PictureFrame));
-        final micRect = tester.getRect(find.byType(CallMicStage));
-        expect(picRect.left, greaterThan(micRect.right));
-
-        // PictureFrame has no horizontal flip transform (m[0] >= 0)
-        final picTransforms = tester.widgetList<Transform>(
-          find.ancestor(
-            of: find.byType(PictureFrame),
-            matching: find.byType(Transform),
-          ),
-        );
-        for (final t in picTransforms) {
-          expect(t.transform.storage[0], greaterThanOrEqualTo(0));
-        }
-        await land.close(tester);
-        await tester.pump();
-      },
-    );
+    testWidgets('RTL close is on the start side', (tester) async {
+      Phone.android.use(tester);
+      final w = await _ArabicWorld.create();
+      await tester.pumpWidget(
+        w.app(CallScreen(services: w.services, placeId: 'casa')),
+      );
+      expect(
+        tester.getCenter(find.byKey(const Key('call-close'))).dx,
+        greaterThan(300),
+      );
+      await w.close(tester);
+    });
   });
 
   group(
