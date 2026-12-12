@@ -13,6 +13,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_profile/src/js.dart';
 import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/yo_screen.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,13 +41,18 @@ void main() {
           final want = m(m(yo[seed])[mic ? 'mic' : 'nomic']);
 
           expect(pillsOf(tester), yoMinutePills(want['pills']));
-          expect(switchesOf(tester), hablaOnlySwitch(want['switches']));
+          expect(
+            switchesOf(tester),
+            mic ? hablaOnlySwitch(want['switches']) : [false],
+          );
+          final row = tester.widget<NocheSwitchRow>(
+            find.byKey(const Key('yo-habla')),
+          );
+          expect(row.onChanged != null, mic);
           expect(find.byKey(const Key('yo-todo')), findsNothing);
           expect(find.text('Open every place'), findsNothing);
           expect(
-            find.text(
-              "Speaking in stories isn't available on this phone right now.",
-            ),
+            find.text(yoSpeechNote),
             want['note'] as bool ? findsOneWidget : findsNothing,
           );
           expect(
@@ -338,16 +344,46 @@ void main() {
             await settle(tester);
           }
           expect(
-            find.text(
-              "Speaking in stories isn't available on this phone right now.",
-            ),
+            find.text(yoSpeechNote),
             st['note'] as bool ? findsOneWidget : findsNothing,
             reason: '${st['day']} ${st['reload']}',
           );
           expect(f.progress.setting('notaHabla'), st['notaHabla']);
+          if (!f.speech.isAvailable) {
+            final row = tester.widget<NocheSwitchRow>(
+              find.byKey(const Key('yo-habla')),
+            );
+            expect(row.value, isFalse);
+            expect(row.onChanged, isNull);
+            if (st['note'] == false) expect(row.subtitle, yoSpeechUnavailable);
+          }
         }
       });
     }
+
+    testWidgets(
+      'unavailable speech leaves the saved preference intact until it returns',
+      (tester) async {
+        final f = fixture(seed: 'vacio', mic: false);
+        final control = find.byKey(const Key('yo-habla'));
+        await pumpYo(tester, f);
+        expect(f.progress.setting('habla'), 1);
+        expect(find.text(yoSpeechNote), findsOneWidget);
+        expect(switchesOf(tester), [false]);
+        expect(tester.widget<NocheSwitchRow>(control).onChanged, isNull);
+        await tester.tap(control);
+        await settle(tester);
+        expect(f.progress.setting('habla'), 1);
+        expect(f.haptics.ticks, 0);
+
+        f.speech.isAvailable = true;
+        f.progress.setSetting('min', 60);
+        await settle(tester);
+        expect(find.text(yoSpeechNote), findsNothing);
+        expect(switchesOf(tester), [true]);
+        expect(tester.widget<NocheSwitchRow>(control).onChanged, isNotNull);
+      },
+    );
 
     testWidgets('the note sits between the Speak switch and the Level check', (
       tester,
@@ -355,14 +391,54 @@ void main() {
       final f = fixture(seed: 'curso', mic: false);
       await pumpYo(tester, f);
       final t = yoTexts(tester);
-      final i = t.indexOf(
-        "Speaking in stories isn't available on this phone right now.",
-      );
+      final i = t.indexOf(yoSpeechNote);
       expect(i, greaterThan(0));
       expect(t[i - 1], startsWith("Some of the coquí's lines"));
       expect(t[i + 1], 'Level check');
     });
   });
+
+  testWidgets(
+    'returning to Yo preserves scroll and refreshes speech availability',
+    (tester) async {
+      final f = fixture(seed: 'curso');
+      Future<void> showTab(String tab) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: NocheFollowDeck<String>(
+              current: tab,
+              fit: StackFit.expand,
+              children: {
+                NocheTabs.me: YoScreen(services: f.services),
+                NocheTabs.words: const SizedBox.expand(),
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await showTab(NocheTabs.me);
+      final header = find.byKey(const Key('yo-how-it-works'));
+      final top = tester.getTopLeft(header).dy;
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      final scrolled = tester.getTopLeft(header).dy;
+      expect(scrolled, lessThan(top));
+      expect(switchesOf(tester), [true]);
+
+      await showTab(NocheTabs.words);
+      f.speech.isAvailable = false;
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+      await tester.pumpAndSettle();
+      await showTab(NocheTabs.me);
+      expect(tester.getTopLeft(header).dy, scrolled);
+      expect(switchesOf(tester), [false]);
+      expect(find.text(yoSpeechNote), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   // ---- Y6: How Coquí works ----
   group('Y6 "How Coquí works" (opens the Noche welcome sheet)', () {

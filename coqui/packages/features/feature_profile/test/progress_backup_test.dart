@@ -8,6 +8,8 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/wording.dart';
 import 'package:feature_profile/src/yo_screen.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -65,8 +67,14 @@ Services _buildServices({
   );
 }
 
-Future<void> _pumpYoWithServices(WidgetTester tester, Services services) async {
-  phone(tester);
+Future<void> _pumpYoWithServices(
+  WidgetTester tester,
+  Services services, {
+  Size size = const Size(412, 3000),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
     MaterialApp(
@@ -131,6 +139,53 @@ void main() {
       expect(aboutIdx, greaterThan(startOverIdx));
     });
   });
+
+  for (final input in ['wheel', 'trackpad', 'PageDown']) {
+    testWidgets(
+      'Yo at 1280×800 reaches Level check and both backup rows with $input',
+      (tester) async {
+        final services = _buildServices(
+          clock: FakeClock(referenceNowMs),
+          progressBackup: FakeProgressBackup(),
+        );
+        await _pumpYoWithServices(
+          tester,
+          services,
+          size: const Size(1280, 800),
+        );
+        await tester.pumpAndSettle();
+
+        final scroll = find.byKey(const Key('me-scroll'));
+        final startOver = find.byKey(const Key('yo-start-over-row'));
+        expect(startOver.hitTestable(), findsNothing);
+        switch (input) {
+          case 'wheel':
+            await tester.sendEventToBinding(
+              PointerScrollEvent(
+                position: tester.getCenter(scroll),
+                scrollDelta: const Offset(0, 600),
+              ),
+            );
+          case 'trackpad':
+            await tester.trackpadFling(scroll, const Offset(0, -550), 1500);
+          case 'PageDown':
+            await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        }
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('yo-level-check')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('yo-move-progress-row')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(startOver.hitTestable(), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  }
 
   group('Move my progress sheet', () {
     testWidgets('save succeeds with exact backupFileName and file text', (
