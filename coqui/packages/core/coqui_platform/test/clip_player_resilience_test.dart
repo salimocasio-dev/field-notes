@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_platform/src/audio/graph.dart';
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
 import 'package:coqui_platform/src/io/phone_clip_player.dart';
@@ -79,13 +80,18 @@ class _Player implements PhoneAudioPlayer {
 
   @override
   Future<void> stop() async => calls.add('stop');
+
+  @override
+  Future<void> dispose() async => calls.add('dispose');
 }
 
-/// An HttpClient whose requests fail ('offline'), never answer ('hang'), or give a few bytes.
+/// An HttpClient whose requests fail ('offline'), never answer ('hang'), wait for the test
+/// ('steer': each one answers when its [held] completer is given a request), or give a few bytes.
 class _Http implements HttpClient {
   _Http(this.mode);
   String mode;
   int requests = 0;
+  final List<Completer<HttpClientRequest>> held = [];
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) {
@@ -94,6 +100,11 @@ class _Http implements HttpClient {
       return Future.error(const SocketException('offline'));
     }
     if (mode == 'hang') return Completer<HttpClientRequest>().future;
+    if (mode == 'steer') {
+      final c = Completer<HttpClientRequest>();
+      held.add(c);
+      return c.future;
+    }
     return Future.value(_Request());
   }
 
@@ -102,14 +113,20 @@ class _Http implements HttpClient {
 }
 
 class _Request implements HttpClientRequest {
+  _Request([this.bytes = const [1, 2, 3]]);
+  final List<int> bytes;
+
   @override
-  Future<HttpClientResponse> close() async => _Response();
+  Future<HttpClientResponse> close() async => _Response(bytes);
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 class _Response extends Stream<List<int>> implements HttpClientResponse {
+  _Response(this.bytes);
+  final List<int> bytes;
+
   @override
   int get statusCode => 200;
 
@@ -119,15 +136,12 @@ class _Response extends Stream<List<int>> implements HttpClientResponse {
     Function? onError,
     void Function()? onDone,
     bool? cancelOnError,
-  }) =>
-      Stream<List<int>>.fromIterable([
-        [1, 2, 3],
-      ]).listen(
-        onData,
-        onError: onError,
-        onDone: onDone,
-        cancelOnError: cancelOnError,
-      );
+  }) => Stream<List<int>>.fromIterable([bytes]).listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
@@ -149,7 +163,9 @@ class _PhoneRig {
       base: Uri.parse('https://example.test/'),
       http: this.http,
       makePlayer: () {
-        final p = _Player(made.length)..mode = nextMode;
+        final p = _Player(made.length)
+          ..mode = nextMode
+          ..length = nextLength;
         made.add(p);
         return p;
       },
@@ -164,6 +180,7 @@ class _PhoneRig {
   late final PhoneClipPlayer player;
   final List<_Player> made = [];
   String nextMode = 'complete';
+  Duration? nextLength;
 }
 
 /// Waits (real time, short) until [f] holds.
@@ -197,7 +214,7 @@ void main() {
       final sw = Stopwatch()..start();
       expect(await r.player.play('whole'), isFalse);
       expect(sw.elapsedMilliseconds, greaterThanOrEqualTo(390));
-      r.made.single.length = const Duration(milliseconds: 10);
+      r.nextLength = const Duration(milliseconds: 10);
       sw.reset();
       expect(await r.player.play('whole'), isFalse);
       expect(sw.elapsedMilliseconds, lessThan(390));
@@ -313,33 +330,86 @@ void main() {
       expect(r.made, isEmpty);
     });
 
-    test("a late event of an older clip cannot end the newer clip on the same player", () async {
+    test("a stopped clip's player is retired: its late completion cannot finish the replay", () async {
       final r = _PhoneRig(slack: const Duration(seconds: 30))
         ..nextMode = 'held';
       final a = r.player.play('a');
       await _until(
         () => r.made.isNotEmpty && r.made.single.calls.contains('play'),
       );
-      final p = r.made.single;
-      final aPlay = p.playFuture;
-      await r.player.stop();
+      final pa = r.made.single;
+      await r.player.stop(); // A's play() future is still pending
       expect(await a, isFalse);
-      await Future<void>.delayed(Duration.zero);
-      // B takes the same player; its setClip is held while A's leftovers arrive
-      final hold = Completer<void>();
-      p
-        ..holdSetClip = hold
-        ..playFuture = Completer<void>();
+      await _until(() => pa.calls.contains('dispose'));
+      // B, the same clip id, plays on a fresh player: A's is never pooled again
       final b = r.player.play('a');
-      await _until(() => p.calls.where((c) => c == 'setClip').length == 2);
-      expect(r.made, hasLength(1));
-      p.events.add(true); // A's completion, late: B has not played yet
-      aPlay.completeError(StateError('A failed late'));
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await _until(
+        () => r.made.length == 2 && r.made[1].calls.contains('play'),
+      );
+      final pb = r.made[1];
+      // A's delayed leftovers arrive after B has started playing
+      pa.events.add(true);
+      pa.playFuture.completeError(StateError('A failed late'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(await _within(b, const Duration(milliseconds: 10)), 'pending');
-      hold.complete();
-      await _until(() => p.calls.where((c) => c == 'play').length == 2);
-      p.events.add(true); // B's own completion
+      pb.events.add(true); // B's own completion
+      expect(await b, isTrue);
+      expect(pa.calls.where((c) => c == 'play'), hasLength(1));
+    });
+
+    test(
+      'a player goes back to the pool only after its own completion',
+      () async {
+        final r = _PhoneRig(slack: const Duration(seconds: 30));
+        expect(await r.player.play('a'), isTrue);
+        await Future<void>.delayed(Duration.zero);
+        expect(await r.player.play('a'), isTrue);
+        expect(r.made, hasLength(1)); // completed: reused
+        r.made.single.mode = 'silent';
+        expect(await r.player.play('a', limit: _short), isFalse);
+        await _until(() => r.made.single.calls.contains('dispose'));
+        expect(await r.player.play('a'), isTrue);
+        expect(
+          r.made,
+          hasLength(2),
+        ); // ended at its limit: retired, a new one made
+      },
+    );
+
+    test('an expired fetch that finishes late cannot replace the file of a retry already playing', () async {
+      final r = _PhoneRig(
+        http: 'steer',
+        load: const Duration(milliseconds: 100),
+      )..nextMode = 'held';
+      // A: times out
+      expect(await r.player.preload(['race']), ['race']);
+      expect(r.http.held, hasLength(1));
+      // B: a retry for the same clip succeeds and plays
+      final b = r.player.play('race');
+      await _until(() => r.http.held.length == 2);
+      r.http.held[1].complete(_Request([2, 2, 2]));
+      await _until(
+        () => r.made.isNotEmpty && r.made.single.calls.contains('play'),
+      );
+      final dir = Directory(
+        '${Directory.systemTemp.path}/coqui_platform/clips',
+      );
+      final file = File('${dir.path}/race.mp3');
+      expect(file.readAsBytesSync(), [2, 2, 2]);
+      // A finishes late
+      r.http.held[0].complete(_Request([1, 1, 1]));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(file.readAsBytesSync(), [2, 2, 2]);
+      expect(
+        dir.listSync().where(
+          (e) => e.path.contains('race.') && e.path.endsWith('.part'),
+        ),
+        isEmpty,
+      );
+      // the published file is B's and stays cached: no new fetch
+      expect(await r.player.preload(['race']), isEmpty);
+      expect(r.http.requests, 2);
+      r.made.single.events.add(true);
       expect(await b, isTrue);
     });
 
@@ -448,7 +518,91 @@ void main() {
         expect(await b, isTrue);
       },
     );
+
+    test('an expired load that finishes late cannot replace the buffer of a retry already playing', () async {
+      final held = <Completer<Uint8List>>[];
+      final (p, g, _) = rig(
+        fetch: (_) {
+          final c = Completer<Uint8List>();
+          held.add(c);
+          return c.future;
+        },
+      );
+      // A: times out
+      expect(await p.preload(['a']), ['a']);
+      // B: a retry for the same clip succeeds and plays
+      final b = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      expect(held, hasLength(2));
+      held[1].complete(Uint8List.fromList('B'.codeUnits));
+      await _until(() => g.sources.isNotEmpty);
+      expect((p.core.clips['a']!.buf as RecBuffer).name, 'decoded_B');
+      // A finishes late: it is decoded but never published
+      held[0].complete(Uint8List.fromList('A'.codeUnits));
+      await _until(() => g.decoded.length == 2);
+      await Future<void>.delayed(Duration.zero);
+      expect((p.core.clips['a']!.buf as RecBuffer).name, 'decoded_B');
+      g.sources.single.ended!();
+      expect(await b, isTrue);
+      // the next play uses B's buffer with no new fetch
+      final again = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      expect(held, hasLength(2));
+      expect(g.log, contains(equals(['source2', 'buffer', 'decoded_B'])));
+      g.sources.last.ended!();
+      expect(await again, isTrue);
+    });
+
+    test('a source whose start() throws gives false once and leaves the other clip playing', () async {
+      final g = _ThrowOnStart();
+      final (p, _, timers) = rig(graph: g);
+      final a = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      expect(p.core.speaking, 1);
+      expect(timers, hasLength(1));
+      g.failNext = true;
+      expect(
+        await _within(p.play('b'), const Duration(milliseconds: 500)),
+        isFalse,
+      );
+      expect(p.core.speaking, 1); // only A: the failed source is not counted
+      expect(timers, hasLength(1)); // no deadline armed for the failed one
+      expect(g.sources[1].ended, isNull);
+      expect(await _within(a, const Duration(milliseconds: 10)), 'pending');
+      g.sources[0].ended!();
+      expect(await a, isTrue);
+      expect(p.core.speaking, 0);
+      // the next clip plays as usual
+      final c = p.play('a');
+      await Future<void>.delayed(Duration.zero);
+      expect(p.core.speaking, 1);
+      g.sources.last.ended!();
+      expect(await c, isTrue);
+    });
   });
+}
+
+/// A graph whose next buffer source, when [failNext] is set, throws at start().
+class _ThrowOnStart extends RecordingGraph {
+  _ThrowOnStart() : super([]);
+  bool failNext = false;
+
+  @override
+  BufferSourceH createBufferSource() {
+    if (!failNext) return super.createBufferSource();
+    failNext = false;
+    final s = _ThrowingSource(this, 'bad_source');
+    sources.add(s);
+    return s;
+  }
+}
+
+class _ThrowingSource extends RecSource {
+  _ThrowingSource(super.g, super.name);
+
+  @override
+  void start([double? when, double? offset, double? duration]) =>
+      throw StateError('start failed');
 }
 
 class _HangingDecode extends RecordingGraph {

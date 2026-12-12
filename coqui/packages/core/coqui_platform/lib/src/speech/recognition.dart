@@ -271,7 +271,8 @@ class _Turn implements SpeechTurn {
         try {
           rc?.abort();
         } catch (_) {}
-        if (err.isEmpty && alts == null) {
+        // an empty result list is no result: still a result timeout, not a clean end
+        if (err.isEmpty && (alts?.isEmpty ?? true)) {
           err = 'aborted';
           kind = SpeechErrorKind.resultTimeout;
         }

@@ -181,13 +181,14 @@ class SoundCore {
     }
     final cl = clips[id];
     if (cl == null) return Future.value(false);
+    final BufferSourceH s;
+    try {
+      s = ac().createBufferSource();
+    } catch (_) {
+      return Future.value(false);
+    }
     final res = Completer<bool>();
-    final s = ac().createBufferSource();
     Timer? lim;
-    s.buffer = cl.buf;
-    if (rate != 1.0) s.playbackRate.value = rate;
-    s.connect(out());
-    _live.add(s);
     var done = false;
     void end(bool v) {
       if (done) return;
@@ -198,9 +199,25 @@ class SoundCore {
       res.complete(v);
     }
 
-    _ends[s] = end;
-    s.onended = () => end(true);
-    s.start(0, cl.t0, math.max(.05, cl.t1 - cl.t0));
+    try {
+      s.buffer = cl.buf;
+      if (rate != 1.0) s.playbackRate.value = rate;
+      s.connect(out());
+      _live.add(s);
+      _ends[s] = end;
+      s.onended = () => end(true);
+      s.start(0, cl.t0, math.max(.05, cl.t1 - cl.t0));
+    } catch (_) {
+      // a source that cannot start gives false once and leaves only itself: the other clips play on
+      try {
+        s.onended = null;
+      } catch (_) {}
+      try {
+        s.stop();
+      } catch (_) {}
+      end(false);
+      return res.future;
+    }
     if (limit != null) {
       lim = _startTimer(limit, () {
         try {

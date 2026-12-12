@@ -50,6 +50,9 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
 
   final Map<String, Future<GraphClip?>> _loading = {};
 
+  /// The one load attempt of each clip that may still publish its buffer (see [load]).
+  final Map<String, Object> _attempts = {};
+
   /// Bumped by [stop]; a [play] whose load finishes in a later epoch does not start.
   int _stopEpoch = 0;
 
@@ -62,14 +65,23 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   }
 
   /// Fetches and decodes [clipId] once. Null when the clip is unknown or its file cannot be had; a later
-  /// call tries again.
+  /// call tries again. An attempt that ran past [loadTimeout] never publishes its buffer, so its late
+  /// answer cannot replace the buffer of a retry that already succeeded.
   Future<GraphClip?> load(String clipId) {
     final have = core.clips[clipId];
     if (have != null) return Future.value(have);
     final going = _loading[clipId];
     if (going != null) return going;
-    final f = _loading[clipId] = _load(clipId)
-        .timeout(loadTimeout, onTimeout: () => null);
+    final attempt = Object();
+    _attempts[clipId] = attempt;
+    final f = _loading[clipId] = _load(clipId, attempt).timeout(
+      loadTimeout,
+      onTimeout: () {
+        // an expired attempt never publishes: its late buffer cannot replace a retry's
+        if (identical(_attempts[clipId], attempt)) _attempts.remove(clipId);
+        return null;
+      },
+    );
     unawaited(
       f.whenComplete(() {
         if (identical(_loading[clipId], f)) _loading.remove(clipId);
@@ -78,17 +90,20 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     return f;
   }
 
-  Future<GraphClip?> _load(String id) async {
+  Future<GraphClip?> _load(String id, Object attempt) async {
     try {
       final info = clipInfo(id);
       if (info == null) return null;
       final bytes = await fetch(base.resolve(info.url));
       final buf = await core.ac().decodeAudioData(bytes);
+      if (!identical(_attempts[id], attempt)) return null;
+      _attempts.remove(id);
       final whole = info.startMs == 0 && info.endMs == 0;
       return core.clips[id] = whole
           ? GraphClip(buf, 0, buf.duration)
           : GraphClip(buf, info.startMs / 1000, info.endMs / 1000);
     } catch (_) {
+      if (identical(_attempts[id], attempt)) _attempts.remove(id);
       return null;
     }
   }

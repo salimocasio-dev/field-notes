@@ -18,6 +18,9 @@ abstract interface class PhoneAudioPlayer {
   Future<void> setVolume(double volume);
   Future<void> play();
   Future<void> stop();
+
+  /// Releases the player for good (its audio session and its event subscriptions).
+  Future<void> dispose();
   Stream<bool> get completed;
 }
 
@@ -50,6 +53,9 @@ class _JustAudioClipPlayer implements PhoneAudioPlayer {
   Future<void> stop() => _player.stop();
 
   @override
+  Future<void> dispose() => _player.dispose();
+
+  @override
   Stream<bool> get completed => _player.processingStateStream
       .where((s) => s == ProcessingState.completed)
       .map((_) => true);
@@ -68,6 +74,16 @@ class _PhonePlayerPool {
     } catch (_) {}
     _idle.add(p);
   }
+
+  /// A player that may still send an event of its last clip is never reused: it is released.
+  Future<void> retire(PhoneAudioPlayer p) async {
+    try {
+      await p.stop();
+    } catch (_) {}
+    try {
+      await p.dispose();
+    } catch (_) {}
+  }
 }
 
 /// The [ClipPlayer] of a phone build. The made sounds are juego.js's own code ([SoundCore]) on a
@@ -81,9 +97,15 @@ class _PhonePlayerPool {
 /// at a safety deadline (all false). A clip's fetch is bounded by [loadTimeout], each player setup
 /// call by [setupTimeout], and its playing by its length at the rate plus [completionSlack] (or
 /// [unknownLengthCap] when neither the marks nor the player give a length), so a native player that
-/// never sends its completion cannot leave a caller waiting. A player whose setup is still pending is
-/// not reused until that setup settles, and one whose setup timed out is dropped, so a late answer
-/// from it cannot touch a newer clip.
+/// never sends its completion cannot leave a caller waiting.
+///
+/// A player's completion events carry no clip identity, so a player goes back to the pool only after
+/// its clip ended with its own completion and its setup settled. A clip ended any other way (stop, its
+/// limit, the safety deadline, a failure, a setup timeout) retires its player: it is stopped and
+/// disposed once its setup settles (at once when the setup timed out), so a late completion or error
+/// of that clip can never reach a newer one. A fetch that ran past [loadTimeout] is expired: it writes
+/// to its own temporary file and publishes it (an atomic rename) only while it is still the clip's
+/// current attempt, so its late answer cannot replace the file of a retry that already succeeded.
 class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   PhoneClipPlayer({
     required this.effects,
@@ -121,6 +143,10 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   final _PhonePlayerPool _pool;
   final Map<String, File> _files = {};
   final Map<String, Future<File?>> _loading = {};
+
+  /// The one fetch attempt of each clip that may still publish its file (see [_load]).
+  final Map<String, int> _attempts = {};
+  int _attemptSeq = 0;
   final Set<_Playing> _live = {};
 
   /// Bumped by [stop]; a [play] whose load finishes in a later epoch does not start.
@@ -135,8 +161,16 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     if (have != null) return Future.value(have);
     final going = _loading[id];
     if (going != null) return going;
-    final f = _loading[id] = _fetch(id)
-        .timeout(loadTimeout, onTimeout: () => null);
+    final attempt = ++_attemptSeq;
+    _attempts[id] = attempt;
+    final f = _loading[id] = _fetch(id, attempt).timeout(
+      loadTimeout,
+      onTimeout: () {
+        // an expired attempt never publishes: its late file cannot replace a retry's
+        if (_attempts[id] == attempt) _attempts.remove(id);
+        return null;
+      },
+    );
     unawaited(
       f.whenComplete(() {
         if (identical(_loading[id], f)) _loading.remove(id);
@@ -145,7 +179,8 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     return f;
   }
 
-  Future<File?> _fetch(String id) async {
+  Future<File?> _fetch(String id, int attempt) async {
+    File? part;
     try {
       final info = clipInfo(id);
       if (info == null) return null;
@@ -159,11 +194,25 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       final bytes = <int>[];
       await rs.forEach(bytes.addAll);
       final safe = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-      final file = File('${_dir.path}/$safe.mp3');
-      await file.writeAsBytes(bytes, flush: true);
+      if (_attempts[id] != attempt) return null;
+      part = File('${_dir.path}/$safe.$attempt.part');
+      await part.writeAsBytes(bytes, flush: true);
+      // the check and the rename run with no await between them: no other attempt can publish in between
+      if (_attempts[id] != attempt) return null;
+      final file = part.renameSync('${_dir.path}/$safe.mp3');
+      part = null;
+      _attempts.remove(id);
       return _files[id] = file;
     } catch (_) {
       return null;
+    } finally {
+      if (_attempts[id] == attempt) _attempts.remove(id);
+      final left = part;
+      if (left != null) {
+        try {
+          await left.delete();
+        } catch (_) {}
+      }
     }
   }
 
@@ -200,8 +249,9 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     } finally {
       playing.close();
       _live.remove(playing);
-      // the player goes back once its own setup has settled, so a late answer cannot reach a newer clip
-      if (playing.setupSettled) {
+      // a timed-out setup may never settle: that player is retired at once. Any other player is
+      // released once its own setup has settled, so a late setup answer cannot reach a newer clip.
+      if (playing.setupSettled || playing.abandoned) {
         unawaited(_release(playing));
       } else {
         unawaited(setup.whenComplete(() => _release(playing)));
@@ -209,13 +259,11 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     }
   }
 
-  /// A player whose setup never answered is stopped and dropped, never reused.
-  Future<void> _release(_Playing playing) async {
+  /// Back to the pool only after the clip's own completion; otherwise stopped and disposed.
+  Future<void> _release(_Playing playing) {
     final p = playing.player;
-    if (!playing.abandoned) return _pool.give(p);
-    try {
-      await p.stop();
-    } catch (_) {}
+    if (playing.completedOwn && !playing.abandoned) return _pool.give(p);
+    return _pool.retire(p);
   }
 
   Future<void> _start(
@@ -251,7 +299,10 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       playing.sub = p.completed.listen(
         (done) {
           // a completion from before this clip's play() is not this clip's
-          if (done && playing.started) playing.end(true);
+          if (done && playing.started && !playing.isDone) {
+            playing.completedOwn = true;
+            playing.end(true);
+          }
         },
         onError: (Object _) => playing.end(false),
         onDone: () => playing.end(false),
@@ -339,6 +390,9 @@ class _Playing {
 
   /// A setup call timed out: the player may still be busy and is not reused.
   bool abandoned = false;
+
+  /// The clip ended with its own completion: the player has nothing more of it to send and may be reused.
+  bool completedOwn = false;
 
   bool get isDone => done.isCompleted;
 

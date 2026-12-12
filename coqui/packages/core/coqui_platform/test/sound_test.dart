@@ -889,6 +889,9 @@ class _FakePhonePlayer implements PhoneAudioPlayer {
 
   @override
   Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 class SocketExceptionLike implements Exception {

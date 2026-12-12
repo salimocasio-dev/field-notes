@@ -793,6 +793,19 @@ void main() {
         expect(res.error, 'aborted');
         expect(_kind(res), SpeechErrorKind.resultTimeout);
         expect(r.marks, 0);
+
+        // only an empty result before the limit: still a result timeout, retryable
+        final r2 = _Rig();
+        final t2 = r2.listen();
+        r2.rec!.audiostart!();
+        r2.rec!.result!(<String>[], null);
+        r2.fire(); // the limit
+        r2.fire(); // the grace
+        final res2 = await t2.result;
+        expect(res2.alternatives, isEmpty);
+        expect(res2.error, 'aborted');
+        expect(_kind(res2), SpeechErrorKind.resultTimeout);
+        expect(_kind(res2).retryable, isTrue);
       },
     );
 
