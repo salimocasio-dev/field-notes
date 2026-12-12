@@ -114,9 +114,9 @@ abstract final class WordsWording {
       'Words you say in the Town and in calls show up here.';
   static const String emptyReading = 'Words you read show up here.';
 
-  // Review action: the Start review button when Repaso has words due; when
-  // nothing is due there is no button, only the done line (no Practice).
+  // Review actions and the status line when nothing is due.
   static const String startReview = 'Start review';
+  static const String practiceNow = 'Practice now';
   static const String reviewDone = 'Done for today';
   static const String nothingToReview = 'Nothing to review yet';
   static const String speakingPracticePrompt =

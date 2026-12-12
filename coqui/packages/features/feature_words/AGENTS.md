@@ -32,7 +32,7 @@ Palabras.
 - Reading tab is hidden in A1 (`!tracksReading`, using `progress.a1Done`) and opens at A2+; `WordsSkill.reading` falls back to Listening in A1.
 - `WordsTab` refreshes across local midnight via a local-midnight `Timer` plus `WidgetsBindingObserver` on `AppLifecycleState.resumed`.
 - Mastery dots in `WordSheet` and stage bars in `WordsTab` include one-line legends (`stageDotsLegend` / `stageBarLegend`).
-- When nothing is due today: no Practice; the bottom line says `Done for today · <N> back <when>` (or `Done for today` if none is scheduled ahead, or `Nothing to review yet` before Repaso has a word). Salim's override (Nov 30, 2026) of page 10's "Practice" line: practice ran the same games he had just finished and changed no schedule.
+- When nothing is due today and Repaso can serve a word the learner has heard, show `Practice now` below the return status. It opens `ReviewRoute(practice: true)`. Before Repaso has a word, show `Nothing to review yet` without a button.
 - The dev entry is `tool/dev_main.dart` (below); `web/` is there for it.
 
 ## Stable widget keys
@@ -44,7 +44,8 @@ Keep these keys stable as shell and integration test contracts:
 - `Key('words-due-card')` — the due-today summary card; on Listening, opens Repaso when Repaso has words due.
 - `Key('words-due-count')` — due-today count in the summary card.
 - `Key('words-review-button')` — the Start review button, shown only when Repaso has words due.
-- `Key('words-review-done')` — the done line shown instead when nothing is due (no Practice).
+- `Key('words-review-done')` — the status line shown when nothing is due.
+- `Key('words-practice-button')` — the Practice now button when nothing is due and Repaso has words to practice.
 - `ValueKey('word-row:<word>')` — each word row in the skill list.
 
 Words tab copy assertions (due-words caption, "Start review" label, section headings, word detail sheets) are owned and verified in `feature_words/test/` rather than `app/test/`.

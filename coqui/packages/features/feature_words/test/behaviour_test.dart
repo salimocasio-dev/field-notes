@@ -84,7 +84,7 @@ void main() {
         expect(find.text(WordsWording.emptyListening), findsOneWidget);
         expect(find.byKey(const Key('words-review-button')), findsNothing);
         expect(reviewDoneText(tester), WordsWording.nothingToReview);
-        expect(find.text('Practice'), findsNothing);
+        expect(find.text(WordsWording.practiceNow), findsNothing);
         expect(find.text(WordsWording.addPillLabel), findsOneWidget);
       },
     );
@@ -97,6 +97,8 @@ void main() {
         due.word('casa', ear: 3, due: -1);
         await pumpTab(tester, due);
         expect(reviewDoneText(tester), isNull);
+        expect(find.text(WordsWording.startReview), findsOneWidget);
+        expect(find.text(WordsWording.practiceNow), findsNothing);
         final dueCard = tester.widget<NocheCard>(
           find.byKey(const Key('words-due-card')),
         );
@@ -351,6 +353,7 @@ void main() {
         unservableRig.word('con', ear: 1, due: -1);
         await pumpTab(tester, unservableRig);
         expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(find.text(WordsWording.practiceNow), findsNothing);
         expect(find.byKey(const Key('words-review-done')), findsOneWidget);
         expect(
           tester
@@ -485,16 +488,16 @@ void main() {
     );
 
     testWidgets(
-      'nothing due: no button and no Practice; the done line counts the words back tomorrow and is not tappable',
+      'nothing due: Practice now opens extra practice and the return line stays informational',
       (tester) async {
         final rig = Rig(course: _caseCourse(['casa', 'puerta', 'mesa']));
         rig.played('s1');
         rig.word('casa', ear: 3, due: 1);
         rig.word('puerta', ear: 2, due: 1);
         rig.word('mesa', ear: 2, due: 5);
-        await pumpTab(tester, rig);
+        await pumpTab(tester, rig, size: const Size(320, 568));
         expect(find.byKey(const Key('words-review-button')), findsNothing);
-        expect(find.text('Practice'), findsNothing);
+        expect(find.text(WordsWording.practiceNow), findsOneWidget);
         expect(
           reviewDoneText(tester),
           WordsWording.reviewDoneNext(2, WordsWording.backTomorrow),
@@ -503,6 +506,11 @@ void main() {
         await tester.pump();
         expect(rig.nav.routes, isEmpty);
         expect(rig.haptics.ticks, 0);
+
+        await tester.tap(find.byKey(const Key('words-practice-button')));
+        await tester.pump();
+        expect(rig.nav.routes, [const ReviewRoute(practice: true)]);
+        expect(rig.haptics.ticks, 1);
       },
     );
 

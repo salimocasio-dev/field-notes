@@ -1,9 +1,8 @@
 /// The Noche Words tab (story N4.4, issue #104, board `Noche-Palabras.dc.html`):
 /// header with language label, "Words" title and "+ Add a word" pill,
 /// due-today summary card, 5-column return bar chart, Listening/Speaking/Reading
-/// segmented switch, soonest-first word list with stage bars, and the orange
-/// "Start review" button above the tab bar (or, when nothing is due, the
-/// "Done for today" line in its place).
+/// segmented switch, soonest-first word list with stage bars, and the review
+/// or optional practice action above the tab bar.
 library;
 
 import 'dart:async';
@@ -259,9 +258,25 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
     });
   }
 
-  void _review() {
+  void _review({bool practice = false}) {
     _s.haptics.tick();
-    _s.nav.go(const ReviewRoute());
+    _s.nav.go(ReviewRoute(practice: practice));
+  }
+
+  Widget? _reviewAction(WordsView v) {
+    if (v.hasReviewDue) {
+      return NochePrimaryButton(
+        key: const Key('words-review-button'),
+        label: WordsWording.startReview,
+        onPressed: _review,
+      );
+    }
+    if (!v.hasReviewWords) return null;
+    return NochePrimaryButton(
+      key: const Key('words-practice-button'),
+      label: WordsWording.practiceNow,
+      onPressed: () => _review(practice: true),
+    );
   }
 
   @override
@@ -482,26 +497,17 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
           padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
           child: NocheArrive(
             delay: WordsMotion.reviewActionDelay,
-            next: v.hasReviewDue
-                ? NochePrimaryButton(
-                    key: const Key('words-review-button'),
-                    label: WordsWording.startReview,
-                    onPressed: _review,
-                  )
-                : ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: NocheSize.primaryHeight,
-                    ),
-                    child: Center(
-                      child: Text(
-                        v.reviewDoneLineFor(effectiveSkill),
-                        key: const Key('words-review-done'),
-                        textAlign: TextAlign.center,
-                        style: NocheType.row.copyWith(color: NocheColors.label),
-                      ),
-                    ),
-                  ),
-            children: const [],
+            next: _reviewAction(v),
+            nextSpacing: 8,
+            children: [
+              if (!v.hasReviewDue)
+                Text(
+                  v.reviewDoneLineFor(effectiveSkill),
+                  key: const Key('words-review-done'),
+                  textAlign: TextAlign.center,
+                  style: NocheType.row.copyWith(color: NocheColors.label),
+                ),
+            ],
           ),
         ),
       ],
