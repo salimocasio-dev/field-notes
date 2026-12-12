@@ -203,6 +203,7 @@ abstract final class TownWording {
 
   // A1 Kid + Companion & Grow-Up transition
   static const String a1DueReviewButton = 'Review';
+  static const String a1ListenQuestion = 'Which word did you hear?';
   static const String a1ExtraIntroButton = 'Learn more';
   static const String a1GrowUpButton = 'Ready to grow up';
   static const String lockedInteractionHint =

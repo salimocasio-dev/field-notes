@@ -86,6 +86,35 @@ final class TownRoutePath {
 
 /// Pure-Dart street pathfinder and travel-mode selector for [TownLayout].
 abstract final class TownStreetRouter {
+  static const _fortNode = 'node_town_fort';
+  static final _layouts = Expando<TownLayout>();
+
+  /// Older packs still include the retired fort. Share one immutable graph
+  /// for the map, pins and travel without changing the pack used by saves.
+  static TownLayout mapLayout(TownLayout source) {
+    final cached = _layouts[source];
+    if (cached != null) return cached;
+    final fort = source.buildingById('town_fort');
+    if (fort == null && source.nodeById(_fortNode) == null) return source;
+    final removed = {_fortNode, ?fort?.nodeId};
+    return _layouts[source] = TownLayout(
+      buildings: [
+        for (final b in source.buildings)
+          if (b.id != 'town_fort') b,
+      ],
+      nodes: [
+        for (final n in source.nodes)
+          if (!removed.contains(n.id)) n,
+      ],
+      streets: [
+        for (final street in source.streets)
+          if (!removed.contains(street.fromNodeId) &&
+              !removed.contains(street.toNodeId))
+            street,
+      ],
+    );
+  }
+
   /// Computes the deterministic shortest street path (BFS over streets sorted
   /// by `id`, matching `TownWorldEngine._shortestStreetPath`) from [fromNodeId]
   /// to [toNodeId].
@@ -96,6 +125,17 @@ abstract final class TownStreetRouter {
     CefrLevel learnerLevel = CefrLevel.a1,
     List<String> gearIds = const [],
   }) {
+    layout = mapLayout(layout);
+    // Don't draw the disconnected-node straight-line fallback to a retired lot.
+    if (fromNodeId == _fortNode || toNodeId == _fortNode) {
+      return TownRoutePath(
+        streetIds: const [],
+        nodeIds: const [],
+        waypoints: const [],
+        totalLength: 0,
+        mode: TownTravelMode.walk,
+      );
+    }
     final fromNode = layout.nodeById(fromNodeId);
     final toNode = layout.nodeById(toNodeId);
     final fromPt = fromNode != null
@@ -277,6 +317,7 @@ final class TownLayoutProjection {
     double padTop = 34.0,
     double padBottom = 24.0,
   }) {
+    layout = TownStreetRouter.mapLayout(layout);
     final resolvedSkyH = skyHeight ?? (canvasH * 0.14).round();
     var minX = double.infinity;
     var maxX = double.negativeInfinity;
@@ -433,7 +474,6 @@ final class TownLayoutProjection {
     'town_square',
     'town_park',
     'town_beach',
-    'town_fort',
     'bus_stop',
   };
 

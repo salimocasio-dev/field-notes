@@ -316,7 +316,7 @@ class TownMapScreenState extends State<TownMapScreen>
           )
         : null;
     final unlocked = <String>{
-      for (final b in pack.layout.buildings)
+      for (final b in TownStreetRouter.mapLayout(pack.layout).buildings)
         if (TownA1Layer.isBuildingUnlockedForA1(
           building: b,
           snapshot: snapshot,
@@ -541,7 +541,8 @@ class TownMapScreenState extends State<TownMapScreen>
     final snapshot = _snapshot;
     final pack = widget.services.townPack;
     if (snapshot == null || pack == null) return;
-    final building = pack.layout.buildingById(buildingId);
+    final layout = TownStreetRouter.mapLayout(pack.layout);
+    final building = layout.buildingById(buildingId);
     if (building == null) return;
     _playTime.recordActivity();
 
@@ -591,12 +592,10 @@ class TownMapScreenState extends State<TownMapScreen>
       return;
     }
 
-    final currentBuilding = pack.layout.buildingById(
-      snapshot.currentBuildingId,
-    );
+    final currentBuilding = layout.buildingById(snapshot.currentBuildingId);
     final fromNodeId = currentBuilding?.nodeId ?? building.nodeId;
     final route = TownStreetRouter.shortestPath(
-      pack.layout,
+      layout,
       fromNodeId,
       building.nodeId,
       learnerLevel: snapshot.learnerLevel,
@@ -941,8 +940,9 @@ class TownMapScreenState extends State<TownMapScreen>
     required Locale locale,
     required TextDirection dir,
   }) {
+    final layout = TownStreetRouter.mapLayout(pack.layout);
     final projection = TownLayoutProjection.fromLayout(
-      pack.layout,
+      layout,
       canvasW: _frame.w,
       canvasH: _frame.h,
     );
@@ -971,12 +971,12 @@ class TownMapScreenState extends State<TownMapScreen>
                 ),
               ),
             ),
-            for (final b in pack.layout.buildings)
+            for (final b in layout.buildings)
               ..._buildBuildingOverlays(
                 building: b,
                 rect:
                     _buildingHitRects[b.id] ??
-                    projection.buildingRect(b, pack.layout),
+                    projection.buildingRect(b, layout),
                 snapshot: snapshot,
                 pack: pack,
                 stageScale: stageScale,

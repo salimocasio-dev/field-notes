@@ -79,7 +79,6 @@ void main() {
     'family_house',
     'town_park',
     'town_beach',
-    'town_fort',
   };
 
   setUpAll(() async {
@@ -99,6 +98,8 @@ void main() {
   });
 
   void verifyHitRects(Map<String, TownPicRect> hitRects, TownLayout layout) {
+    expect(hitRects, isNot(contains('town_fort')));
+    layout = TownStreetRouter.mapLayout(layout);
     expect(hitRects.length, layout.buildings.length);
     for (final b in layout.buildings) {
       final r = hitRects[b.id];
@@ -117,7 +118,7 @@ void main() {
   }
 
   for (final block in TownTimeBlock.values) {
-    test('town map ${block.name} renders 15-node layout at 216x384', () {
+    test('town map ${block.name} renders 14-node layout at 216x384', () {
       TownMapArt.clearCacheForTest();
       final layout = content.pack.layout;
       final engine = PpEngine(w: 216, h: 384, s: 26);

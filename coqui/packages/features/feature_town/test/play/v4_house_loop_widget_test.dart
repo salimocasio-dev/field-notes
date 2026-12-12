@@ -143,6 +143,7 @@ void main() {
 
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
+  late CreatorSpritePack angledCreators;
   late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late _EsV4Pack pack;
@@ -163,6 +164,10 @@ void main() {
       File('assets/town_props_angled_manifest.json').readAsStringSync(),
       File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
     );
+    angledCreators = CreatorSpritePack.decode(
+      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
+      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
+    );
     pack = _EsV4Pack.load();
   });
 
@@ -173,6 +178,7 @@ void main() {
     FakeKeyValueStore? storage,
     FakeTownEngine? engine,
     FakeClipPlayer? clips,
+    CreatorSpritePack? angledSpritePack,
   }) async {
     setPhoneViewport(tester);
     final store = storage ?? FakeKeyValueStore();
@@ -199,6 +205,7 @@ void main() {
             reduceMotion: true,
           ),
           spritePack: creators,
+          angledSpritePack: angledSpritePack,
           worldSprites: world,
           pointPack: pointPack,
           angledPropPack: angledProps,
@@ -216,6 +223,57 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     }
     return state;
+  }
+
+  for (final pot in ['plant_small_pot_1', 'plant_small_pot_2']) {
+    testWidgets('Q05 taps $pot and the pitcher through the kid', (
+      tester,
+    ) async {
+      final state = await pumpFrontWithState(
+        tester,
+        FamilyHouseState()
+          ..quest = 5
+          ..step = FamilyHouseStep.q5TapSmall
+          ..plantBig = 'watered'
+          ..abuelaAt = 'porch'
+          ..abuelaSpot = 'mama_flowers_spot'
+          ..mamaFrontSpot = 'mama_serving_spot',
+        angledSpritePack: angledCreators,
+      );
+      state.setCameraZoom(2);
+      final script = state.activeScript! as FamilyHouseScript;
+      final bundle = state.currentVisualBundle!;
+      Future<void> tapThroughKid(String area) async {
+        final corner = state.activeRoomCorner;
+        final rect = bundle.projectedRectForItemOrTouchArea(
+          area,
+          corner: corner,
+        )!;
+        final x = rect.x + rect.w / 2;
+        final y = rect.y + rect.h / 2;
+        // Stand between the camera and the prop with the kid's head over it.
+        final feet = bundle.unprojectFloor(x, y + 100, corner: corner);
+        state.parts.actors.movePlayerTo(feet, bundle);
+        state.render();
+        await tester.pump();
+        final kid = state.parts.renderer.playerHitRect!;
+        expect(x, inInclusiveRange(kid.x, kid.x + kid.w));
+        expect(y, inInclusiveRange(kid.y, kid.y + kid.h));
+        await tapScenePixel(tester, x, y);
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        expect(state.parts.actors.facePropKey, area);
+      }
+
+      await tapThroughKid(pot);
+      expect(script.debugState.step, FamilyHouseStep.q5PickWater2);
+      await tapThroughKid('ta_fh_front_water');
+      expect(script.debugState.step, FamilyHouseStep.q5WaterSmall);
+      await tapThroughKid(pot);
+      expect(script.propStates[pot], 'watered');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   testWidgets(
