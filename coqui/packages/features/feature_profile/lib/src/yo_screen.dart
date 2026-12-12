@@ -63,6 +63,10 @@ class YoScreen extends StatefulWidget {
 
 class _YoScreenState extends State<YoScreen> {
   StreamSubscription<void>? _changes;
+  bool _active = false;
+
+  // The once-a-day note can be hidden even when speech is unavailable.
+  bool? _speechAvailable;
 
   /// notaHabla(): whether the speech-unavailable note is on this draw.
   bool _note = false;
@@ -92,7 +96,16 @@ class _YoScreenState extends State<YoScreen> {
     }
     _listen();
     _initHint();
-    _checkNote();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The shell keeps visited tabs mounted. Speech may change while away.
+    final active = TickerMode.valuesOf(context).enabled;
+    if (_active == active) return;
+    _active = active;
+    if (_active) _checkSpeech();
   }
 
   void _listen() {
@@ -100,7 +113,7 @@ class _YoScreenState extends State<YoScreen> {
     _changes = _progress.changes.listen((_) {
       if (!mounted) return;
       setState(() {});
-      _checkNote();
+      _checkSpeech();
     });
   }
 
@@ -108,8 +121,10 @@ class _YoScreenState extends State<YoScreen> {
   void didUpdateWidget(YoScreen old) {
     super.didUpdateWidget(old);
     if (old.services != widget.services) {
+      _speechAvailable = null;
+      _note = false;
       _listen();
-      _checkNote();
+      _checkSpeech();
     }
   }
 
@@ -134,16 +149,21 @@ class _YoScreenState extends State<YoScreen> {
 
   // ---- notaHabla (app.html:466) ----
 
-  Future<void> _checkNote() async {
-    if (_asking) return;
+  Future<void> _checkSpeech() async {
+    if (!_active || _asking) return;
     _asking = true;
+    final services = _s;
     final bool available;
     try {
-      available = await _s.speech.available();
+      available = await services.speech.available();
     } finally {
       _asking = false;
     }
-    if (!mounted) return;
+    if (!mounted || !_active) return;
+    if (services != _s) {
+      _checkSpeech();
+      return;
+    }
     var show = false;
     if (!available) {
       final today = DateTime.fromMillisecondsSinceEpoch(
@@ -160,7 +180,17 @@ class _YoScreenState extends State<YoScreen> {
         show = true;
       }
     }
-    if (show != _note) setState(() => _note = show);
+    if (available != _speechAvailable || show != _note) {
+      setState(() {
+        _speechAvailable = available;
+        _note = show;
+      });
+    }
+  }
+
+  void _setSpeakInStories(bool enabled) {
+    _progress.setSetting('habla', enabled ? 1 : 0);
+    _s.haptics.tick();
   }
 
   // ---- the sheets ----
@@ -209,7 +239,7 @@ class _YoScreenState extends State<YoScreen> {
   @override
   Widget build(BuildContext context) {
     final progress = _progress;
-    final setting = progress.setting;
+    final canSpeak = _speechAvailable == true;
     final levelResult = progress.levelResult;
     final data = buildMeViewData(
       services: _s,
@@ -242,6 +272,11 @@ class _YoScreenState extends State<YoScreen> {
             child: ClipRect(
               child: SingleChildScrollView(
                 key: const Key('me-scroll'),
+                // Only the visible tab should answer the route's PageDown.
+                primary: false,
+                controller: _active
+                    ? PrimaryScrollController.maybeOf(context)
+                    : null,
                 padding: const EdgeInsetsDirectional.only(bottom: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -347,16 +382,12 @@ class _YoScreenState extends State<YoScreen> {
                             NocheSwitchRow(
                               key: const Key('yo-habla'),
                               label: yoSpeakInStories,
-                              subtitle: yoSpeakInStoriesHelp,
+                              subtitle: _speechAvailable == false && !_note
+                                  ? yoSpeechUnavailable
+                                  : yoSpeakInStoriesHelp,
                               showTopBorder: false,
-                              value: setting('habla') != 0,
-                              onChanged: (_) {
-                                progress.setSetting(
-                                  'habla',
-                                  setting('habla') == 0 ? 1 : 0,
-                                );
-                                _s.haptics.tick();
-                              },
+                              value: canSpeak && progress.setting('habla') != 0,
+                              onChanged: canSpeak ? _setSpeakInStories : null,
                             ),
                             if (_note)
                               Padding(

@@ -14,7 +14,8 @@ const String yoSpeakInStories = 'Speak in stories';
 const String yoSpeakInStoriesHelp =
     "Some of the coquí's lines become your turn: you say them and the app listens.";
 const String yoSpeechNote =
-    "Speaking in stories isn't available on this phone right now.";
+    "Speaking in stories isn't available on this device right now.";
+const String yoSpeechUnavailable = 'Unavailable on this device right now.';
 const String yoLevelCheck = 'Level check';
 const String yoLevelCheckHelp =
     'For people who already understand some Spanish. About 3 minutes, touch only.';
