@@ -29,6 +29,12 @@
 /// channel `coqui/external_url` to the app's native side on Android and iOS); any other link, a blocked
 /// tab, a missing native side or an error gives false, never a throw.
 ///
+/// Speech errors: every result of `createSpeechListener()` keeps its Web Speech error name and is a
+/// `ClassifiedSpeechResult` whose `SpeechErrorKind` tells a cancel from an interruption, a capture
+/// timeout from a failed microphone, offline from a failed service; only a refused permission, a
+/// disabled service or an unsupported language turns speaking off for the session, and a granted
+/// permission seen again clears it.
+///
 /// In a phone build `createAppInfo().callsAllowed` is always false, as `createCallSession` has no calls there.
 ///
 /// Storage spaces: `CoquiStorage.progress` is the progress store's (its own key, `coqui.palabras.v1`, is
@@ -65,4 +71,11 @@ export 'package:coqui_platform/src/io/io_platform.dart'
         createSpeechListener,
         createWebPageFetcher,
         openStorage;
+export 'package:coqui_platform/src/speech/plugin_errors.dart'
+    show
+        ClassifiedSpeechResult,
+        SpeechErrorKind,
+        SpeechErrorKindRules,
+        classifySpeechError,
+        speechErrorKindOf;
 export 'package:coqui_platform/src/storage/spaces.dart' show CoquiStorage;

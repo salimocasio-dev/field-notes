@@ -12,7 +12,8 @@ import 'package:just_audio/just_audio.dart';
 /// tests to inject a fake without platform audio channels.
 abstract interface class PhoneAudioPlayer {
   /// Loads [path] to play from [start] to [end]. A null [end] with a zero [start] plays the whole file.
-  Future<void> setClip(String path, Duration start, Duration? end);
+  /// Gives the loaded source's length when the player knows it (just_audio's `setAudioSource`).
+  Future<Duration?> setClip(String path, Duration start, Duration? end);
   Future<void> setSpeed(double speed);
   Future<void> setVolume(double volume);
   Future<void> play();
@@ -25,7 +26,7 @@ class _JustAudioClipPlayer implements PhoneAudioPlayer {
   final AudioPlayer _player;
 
   @override
-  Future<void> setClip(String path, Duration start, Duration? end) =>
+  Future<Duration?> setClip(String path, Duration start, Duration? end) =>
       _player.setAudioSource(
         end == null && start == Duration.zero
             ? AudioSource.file(path)
@@ -74,6 +75,15 @@ class _PhonePlayerPool {
 /// phone's temporary storage ([preload], or the first [play]) and played by just_audio from its start
 /// mark to its end mark (at least 50 ms, as juego.js's `Math.max(.05, t1 - t0)`), or the whole file when
 /// both marks are 0.
+///
+/// Every [preload] and [play] finishes, and a [play] finishes exactly once: at the clip's end (true),
+/// at [stop], at its `limit`, when the player fails (a throw, an error event, its events closing), or
+/// at a safety deadline (all false). A clip's fetch is bounded by [loadTimeout], each player setup
+/// call by [setupTimeout], and its playing by its length at the rate plus [completionSlack] (or
+/// [unknownLengthCap] when neither the marks nor the player give a length), so a native player that
+/// never sends its completion cannot leave a caller waiting. A player whose setup is still pending is
+/// not reused until that setup settles, and one whose setup timed out is dropped, so a late answer
+/// from it cannot touch a newer clip.
 class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   PhoneClipPlayer({
     required this.effects,
@@ -81,6 +91,10 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     required this.base,
     HttpClient? http,
     PhoneAudioPlayer Function()? makePlayer,
+    this.loadTimeout = const Duration(seconds: 15),
+    this.setupTimeout = const Duration(seconds: 10),
+    this.completionSlack = const Duration(seconds: 3),
+    this.unknownLengthCap = const Duration(seconds: 60),
   }) : _http = http ?? HttpClient(),
        _pool = _PhonePlayerPool(
          makePlayer ?? (() => _JustAudioClipPlayer(AudioPlayer())),
@@ -90,6 +104,19 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   final SoundCore effects;
   final ClipLookup clipInfo;
   final Uri base;
+
+  /// The longest a clip's file may take to fetch; then it counts as not had (a later call tries again).
+  final Duration loadTimeout;
+
+  /// The longest each player call before `play` (setClip, setSpeed, setVolume) may take.
+  final Duration setupTimeout;
+
+  /// Added to a clip's length at its rate: past that, a clip whose completion never came gives false.
+  final Duration completionSlack;
+
+  /// The safety deadline of a clip whose length is not known.
+  final Duration unknownLengthCap;
+
   final HttpClient _http;
   final _PhonePlayerPool _pool;
   final Map<String, File> _files = {};
@@ -108,7 +135,8 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     if (have != null) return Future.value(have);
     final going = _loading[id];
     if (going != null) return going;
-    final f = _loading[id] = _fetch(id);
+    final f = _loading[id] = _fetch(id)
+        .timeout(loadTimeout, onTimeout: () => null);
     unawaited(
       f.whenComplete(() {
         if (identical(_loading[id], f)) _loading.remove(id);
@@ -166,37 +194,85 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     final p = _pool.take();
     final playing = _Playing(p);
     _live.add(playing);
-    StreamSubscription<bool>? sub;
-    Timer? lim;
+    final setup = _start(playing, file.path, info, limit, rate);
     try {
+      return await playing.done.future;
+    } finally {
+      playing.close();
+      _live.remove(playing);
+      // the player goes back once its own setup has settled, so a late answer cannot reach a newer clip
+      if (playing.setupSettled) {
+        unawaited(_release(playing));
+      } else {
+        unawaited(setup.whenComplete(() => _release(playing)));
+      }
+    }
+  }
+
+  /// A player whose setup never answered is stopped and dropped, never reused.
+  Future<void> _release(_Playing playing) async {
+    final p = playing.player;
+    if (!playing.abandoned) return _pool.give(p);
+    try {
+      await p.stop();
+    } catch (_) {}
+  }
+
+  Future<void> _start(
+    _Playing playing,
+    String path,
+    ClipInfo info,
+    Duration? limit,
+    double rate,
+  ) async {
+    final p = playing.player;
+    try {
+      Duration? length;
       if (info.startMs == 0 && info.endMs == 0) {
-        await p.setClip(file.path, Duration.zero, null);
+        length = await p
+            .setClip(path, Duration.zero, null)
+            .timeout(setupTimeout);
       } else {
         final len = math.max(50, info.endMs - info.startMs);
-        await p.setClip(
-          file.path,
-          Duration(milliseconds: info.startMs),
-          Duration(milliseconds: info.startMs + len),
-        );
+        await p
+            .setClip(
+              path,
+              Duration(milliseconds: info.startMs),
+              Duration(milliseconds: info.startMs + len),
+            )
+            .timeout(setupTimeout);
+        length = Duration(milliseconds: len);
       }
-      await p.setSpeed(rate);
-      await p.setVolume(muted ? 0 : 1);
-      if (!playing.done.isCompleted) {
-        sub = p.completed.listen((done) {
-          if (done) playing.end(true);
-        });
-        if (limit != null) lim = Timer(limit, () => playing.end(false));
-        unawaited(p.play().catchError((Object _) {}));
-      }
-      return await playing.done.future;
+      if (playing.isDone) return;
+      await p.setSpeed(rate).timeout(setupTimeout);
+      if (playing.isDone) return;
+      await p.setVolume(muted ? 0 : 1).timeout(setupTimeout);
+      if (playing.isDone) return;
+      playing.sub = p.completed.listen(
+        (done) {
+          // a completion from before this clip's play() is not this clip's
+          if (done && playing.started) playing.end(true);
+        },
+        onError: (Object _) => playing.end(false),
+        onDone: () => playing.end(false),
+      );
+      final safety = length == null || length <= Duration.zero
+          ? unknownLengthCap
+          : Duration(microseconds: (length.inMicroseconds / rate).ceil()) +
+                completionSlack;
+      final deadline = limit != null && limit < safety ? limit : safety;
+      playing.timer = Timer(deadline, () => playing.end(false));
+      playing.started = true;
+      unawaited(
+        p.play().then((_) {}, onError: (Object _) => playing.end(false)),
+      );
+    } on TimeoutException {
+      playing.abandoned = true;
+      playing.end(false);
     } catch (_) {
       playing.end(false);
-      return false;
     } finally {
-      lim?.cancel();
-      unawaited(sub?.cancel());
-      _live.remove(playing);
-      unawaited(_pool.give(p));
+      playing.setupSettled = true;
     }
   }
 
@@ -252,8 +328,30 @@ class _Playing {
   _Playing(this.player);
   final PhoneAudioPlayer player;
   final Completer<bool> done = Completer();
+  StreamSubscription<bool>? sub;
+  Timer? timer;
 
+  /// play() has been called: completions count from here.
+  bool started = false;
+
+  /// The player calls before play() have all answered (or failed, or timed out).
+  bool setupSettled = false;
+
+  /// A setup call timed out: the player may still be busy and is not reused.
+  bool abandoned = false;
+
+  bool get isDone => done.isCompleted;
+
+  /// The one end: the first call wins, every later one is ignored.
   void end(bool v) {
     if (!done.isCompleted) done.complete(v);
+  }
+
+  void close() {
+    timer?.cancel();
+    timer = null;
+    final s = sub;
+    sub = null;
+    if (s != null) unawaited(s.cancel());
   }
 }

@@ -22,6 +22,7 @@ import 'package:coqui_platform/src/call/call_stub.dart';
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/web/el_conv.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
+import 'package:coqui_platform/src/speech/plugin_errors.dart';
 import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:coqui_platform/src/storage/spaces.dart';
 import 'package:coqui_platform/src/web/web_audio_graph.dart';
@@ -63,8 +64,42 @@ void _audioSession() {
   } catch (_) {}
 }
 
-const _nodispKey = 'coqui.habla.nodisp';
-var _nodisp = false; // juego.js: HAB.nd
+/// The page's session latch (juego.js: HAB.nd and habNd / habPon), kept in sessionStorage under
+/// coqui.habla.nodisp as the reason's name. An older build wrote '1' for every reason, "network" and
+/// "audio-capture" included: that reads as [SpeechErrorKind.other], which a granted permission clears.
+class _SessionSpeechLatch implements SpeechLatch {
+  static const _key = 'coqui.habla.nodisp';
+  SpeechErrorKind? _mem;
+
+  @override
+  SpeechErrorKind? get reason {
+    try {
+      final v = web.window.sessionStorage.getItem(_key);
+      if (v != null && v.isNotEmpty) {
+        return SpeechErrorKind.values.asNameMap()[v] ?? SpeechErrorKind.other;
+      }
+    } catch (_) {}
+    return _mem;
+  }
+
+  @override
+  void set(SpeechErrorKind reason) {
+    _mem = reason;
+    try {
+      web.window.sessionStorage.setItem(_key, reason.name);
+    } catch (_) {}
+  }
+
+  @override
+  void clear() {
+    _mem = null;
+    try {
+      web.window.sessionStorage.removeItem(_key);
+    } catch (_) {}
+  }
+}
+
+final SpeechLatch _latch = _SessionSpeechLatch();
 
 /// The [SpeechListener] of the web: the browser's own recogniser, by interop, as juego.js uses it.
 SpeechListener createSpeechListener() {
@@ -72,21 +107,10 @@ SpeechListener createSpeechListener() {
   return RecognizerSpeechListener(
     makeRecognizer: cls == null ? null : () => WebRecognizer(cls),
     online: () async => web.window.navigator.onLine,
-    micDenied: _micDenied,
-    // juego.js: habNd
-    unavailableThisSession: () {
-      try {
-        if (web.window.sessionStorage.getItem(_nodispKey) == '1') return true;
-      } catch (_) {}
-      return _nodisp;
-    },
-    // juego.js: habPon
-    markUnavailable: () {
-      _nodisp = true;
-      try {
-        web.window.sessionStorage.setItem(_nodispKey, '1');
-      } catch (_) {}
-    },
+    onlineNow: () => web.window.navigator.onLine,
+    micDenied: () async => await _micState() == 'denied',
+    micGranted: () async => await _micState() == 'granted',
+    latch: _latch,
     afterRecognition: () {
       try {
         webSoundCore.ac().resume();
@@ -96,13 +120,15 @@ SpeechListener createSpeechListener() {
   );
 }
 
-Future<bool> _micDenied() async {
+/// The microphone permission's state ("granted", "denied", "prompt"), or null when the browser
+/// cannot tell.
+Future<String?> _micState() async {
   final nav = web.window.navigator as JSObject;
-  if (!nav.has('permissions')) return false;
+  if (!nav.has('permissions')) return null;
   final p = await web.window.navigator.permissions
       .query({'name': 'microphone'}.jsify() as JSObject)
       .toDart;
-  return p.state == 'denied';
+  return p.state;
 }
 
 class _LocalStorage implements StringBackend {

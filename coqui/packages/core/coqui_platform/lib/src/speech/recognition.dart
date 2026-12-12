@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
+import 'package:coqui_platform/src/speech/plugin_errors.dart';
 
 /// The recogniser juego.js makes (`new (window.SpeechRecognition || window.webkitSpeechRecognition)()`),
 /// as far as juego.js uses it. The web's is the browser's own, by interop; the tests' is a fake.
@@ -37,12 +38,12 @@ abstract interface class Recognizer {
 
 /// What makes the recogniser speaking needs, as juego.js and docs/hablar/01-decisiones.md say.
 class SpeechSettings {
-  /// Errors that show speaking cannot work here (juego.js: NODISP): no more turns this session.
+  /// Errors that show speaking cannot work here: no more turns this session until a re-probe clears
+  /// it. juego.js's NODISP also had "network" and "audio-capture"; those are failures of one turn
+  /// ([SpeechErrorKindRules.retryable]) and never turn speaking off for the session.
   static const unavailableErrors = {
     'not-allowed',
     'service-not-allowed',
-    'network',
-    'audio-capture',
     'language-not-supported',
   };
 
@@ -50,31 +51,60 @@ class SpeechSettings {
   /// (juego.js: HAB.force, 2500 ms).
   static const grace = Duration(milliseconds: 2500);
 
-  /// How long one attempt may go without `onaudiostart` before the microphone is treated as
-  /// unavailable for the session (the turn ends with `audio-capture`).
+  /// How long one attempt may go without `onaudiostart` before the turn ends with `audio-capture`
+  /// ([SpeechErrorKind.captureTimeout]: this turn only, never the session).
   static const preAudioStart = Duration(seconds: 12);
+}
+
+/// The session's "speaking cannot work here" mark, with why (juego.js: HAB.nd, kept in sessionStorage
+/// as coqui.habla.nodisp).
+abstract interface class SpeechLatch {
+  /// Why speaking is off this session; null when it is not.
+  SpeechErrorKind? get reason;
+
+  void set(SpeechErrorKind reason);
+
+  void clear();
+}
+
+/// A [SpeechLatch] that lives as long as the app.
+class MemorySpeechLatch implements SpeechLatch {
+  @override
+  SpeechErrorKind? reason;
+
+  @override
+  void set(SpeechErrorKind reason) => this.reason = reason;
+
+  @override
+  void clear() => reason = null;
 }
 
 /// The speech listener of the web, ported from juego.js (`habSR`, `habDisp`, `habEmpieza`, `habCorta`'s
 /// abort, `habNd` and `habPon`), on a [Recognizer] and whatever the page knows about the phone.
 ///
 /// - [available]: a recogniser exists, the browser is not offline, the microphone permission is not
-///   "denied", and no recognition this session has ended with one of
-///   [SpeechSettings.unavailableErrors] (juego.js keeps that in sessionStorage, coqui.habla.nodisp).
+///   "denied", and the session [latch] is not set. Only a kind whose
+///   [SpeechErrorKindRules.disablesSession] is true sets it (a refused permission, a disabled service,
+///   an unsupported language); a latch set for a refused permission is cleared when [micGranted] sees
+///   the permission granted again, and any turn that ends with no error or "no-speech" clears it.
 /// - [listen]: lang = the locale passed in, interimResults false, maxAlternatives as asked (5 by
 ///   default), continuous false; `stop()` at `limit`, `abort()` [SpeechSettings.grace] later. The
 ///   recogniser is made and started inside the call (the phone wants that inside the tap).
 /// - After every recognition, and after a cancel, [afterRecognition] runs (the iPhone guard: the audio
 ///   context is resumed).
+/// - Every result is a [ClassifiedSpeechResult]: its error name is the Web Speech one, as before, and
+///   its [SpeechErrorKind] tells a cancel from an interruption, a capture timeout from a failed
+///   microphone, and offline from a failed service.
 class RecognizerSpeechListener implements SpeechListener {
   RecognizerSpeechListener({
     required this.makeRecognizer,
     required this.online,
     required this.micDenied,
-    required this.unavailableThisSession,
-    required this.markUnavailable,
+    required this.latch,
     required this.afterRecognition,
     required this.nowMs,
+    this.micGranted,
+    this.onlineNow,
     StartTimer? startTimer,
   }) : _startTimer = startTimer ?? ((d, f) => Timer(d, f));
 
@@ -82,9 +112,16 @@ class RecognizerSpeechListener implements SpeechListener {
   final Recognizer Function()? makeRecognizer;
   final Future<bool> Function() online;
   final Future<bool> Function() micDenied;
-  final bool Function() unavailableThisSession;
-  final void Function() markUnavailable;
+  final SpeechLatch latch;
   final void Function() afterRecognition;
+
+  /// The re-probe: the microphone permission is granted now. Null: it cannot be told, and a latch
+  /// for a refused permission stays.
+  final Future<bool> Function()? micGranted;
+
+  /// Whether the device is online at this moment, read when a turn ends with "network". Null: it
+  /// cannot be told, and "network" is [SpeechErrorKind.network].
+  final bool Function()? onlineNow;
 
   /// performance.now()
   final double Function() nowMs;
@@ -94,11 +131,21 @@ class RecognizerSpeechListener implements SpeechListener {
   @override
   Future<bool> available() async {
     if (makeRecognizer == null) return false;
+    // offline is never latched: the next probe online is available again
     if (!await online()) return false;
-    if (unavailableThisSession()) return false;
     try {
       if (await micDenied()) return false;
     } catch (_) {}
+    final reason = latch.reason;
+    if (reason != null) {
+      if (!reason.clearsOnGrantedPermission) return false;
+      var granted = false;
+      try {
+        granted = await micGranted?.call() ?? false;
+      } catch (_) {}
+      if (!granted) return false;
+      latch.clear();
+    }
     return true;
   }
 
@@ -121,6 +168,7 @@ class _Turn implements SpeechTurn {
       rc = make();
     } catch (_) {
       err = 'service-not-allowed';
+      kind = SpeechErrorKind.serviceUnavailable;
       _fin();
       return;
     }
@@ -138,16 +186,21 @@ class _Turn implements SpeechTurn {
     rc.onaudiostart = _audioStart;
     rc.onattemptstart = _armAttempt;
     rc.onresult = (a, c) {
+      if (listo) return; // a late result changes nothing
       final limited = a.take(effectiveMax).toList();
       alts = limited;
       conf = limited.isEmpty ? null : SpeechResult.normalizeConfidence(c);
     };
-    rc.onerror = (e) => err = (e == null || e.isEmpty) ? 'error' : e;
+    rc.onerror = (e) {
+      if (listo) return;
+      err = (e == null || e.isEmpty) ? 'error' : e;
+    };
     rc.onend = _fin;
     try {
       rc.start();
     } catch (_) {
       err = 'aborted';
+      kind = SpeechErrorKind.interrupted;
       _fin();
       return;
     }
@@ -162,6 +215,9 @@ class _Turn implements SpeechTurn {
   List<String>? alts;
   double? conf;
   String err = '';
+
+  /// Set where the turn itself decides why it ended; otherwise read from [err] at the end.
+  SpeechErrorKind? kind;
   Recognizer? rec;
   Timer? preAudioStart, stop6, force;
   bool listo = false;
@@ -189,6 +245,7 @@ class _Turn implements SpeechTurn {
     preAudioStart = l._startTimer(SpeechSettings.preAudioStart, () {
       if (listo || n != attemptNo) return;
       err = 'audio-capture';
+      kind = SpeechErrorKind.captureTimeout;
       try {
         rec?.abort();
       } catch (_) {}
@@ -214,7 +271,10 @@ class _Turn implements SpeechTurn {
         try {
           rc?.abort();
         } catch (_) {}
-        if (err.isEmpty && alts == null) err = 'aborted';
+        if (err.isEmpty && alts == null) {
+          err = 'aborted';
+          kind = SpeechErrorKind.resultTimeout;
+        }
         _fin();
       });
     });
@@ -232,18 +292,34 @@ class _Turn implements SpeechTurn {
     try {
       l.afterRecognition(); // iPhone: the sound comes back only after this
     } catch (_) {}
-    if (SpeechSettings.unavailableErrors.contains(err)) l.markUnavailable();
+    final k = kind ?? _classify();
+    if (k.disablesSession) {
+      l.latch.set(k);
+    } else if (k == SpeechErrorKind.none || k == SpeechErrorKind.noSpeech) {
+      l.latch.clear(); // the recogniser worked: whatever was latched is over
+    }
     final o = onset;
     _proc();
     _result.complete(
-      SpeechResult(
+      ClassifiedSpeechResult(
         alternatives: alts ?? const [],
         error: err.isEmpty ? null : err,
         // the tap to the recogniser's speechstart; none when there was none (juego.js passes 0 then)
         msToSound: o == null ? null : (o - t0 + .5).floor(),
         confidence: conf,
+        kind: k,
       ),
     );
+  }
+
+  SpeechErrorKind _classify() {
+    bool? online;
+    if (err == 'network') {
+      try {
+        online = l.onlineNow?.call();
+      } catch (_) {}
+    }
+    return classifySpeechError(err, online: online);
   }
 
   @override
@@ -269,6 +345,8 @@ class _Turn implements SpeechTurn {
       } catch (_) {}
     }
     _proc();
-    _result.complete(SpeechResult(error: 'aborted'));
+    _result.complete(
+      ClassifiedSpeechResult(error: 'aborted', kind: SpeechErrorKind.cancelled),
+    );
   }
 }

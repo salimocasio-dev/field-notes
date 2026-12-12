@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_platform/src/io/phone_speech.dart';
+import 'package:coqui_platform/src/speech/plugin_errors.dart';
 import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -419,7 +420,9 @@ void main() {
       final listener = PhoneSpeech(plugin: plugin).listener();
       final res = await listener.listen(locale: 'es-US', limit: _six).result;
       expect(res.error, 'not-allowed');
+      expect(speechErrorKindOf(res), SpeechErrorKind.permissionDenied);
       expect(plugin.onDeviceCalls, [true]);
+      plugin.permission = false; // what the phone says once it refused
       expect(await listener.available(), isFalse);
     });
 
@@ -844,15 +847,26 @@ void main() {
         },
       );
 
-      test('(g) the turn: $code marks the microphone unavailable', () async {
-        final plugin = _FakeNative()..errorAlwaysMsg = code;
-        final listener = PhoneSpeech(plugin: plugin).listener();
-        expect(await listener.available(), isTrue);
-        final res = await listener.listen(locale: 'es-US', limit: _six).result;
-        expect(res.error, 'not-allowed');
-        expect(plugin.listens, hasLength(1));
-        expect(await listener.available(), isFalse);
-      });
+      test(
+        '(g) the turn: $code marks the microphone unavailable until it is granted again (#1354)',
+        () async {
+          final plugin = _FakeNative()..errorAlwaysMsg = code;
+          final listener = PhoneSpeech(plugin: plugin).listener();
+          expect(await listener.available(), isTrue);
+          final res = await listener
+              .listen(locale: 'es-US', limit: _six)
+              .result;
+          expect(res.error, 'not-allowed');
+          expect(speechErrorKindOf(res), SpeechErrorKind.permissionDenied);
+          expect(plugin.listens, hasLength(1));
+          plugin.permission = false; // revoked
+          expect(await listener.available(), isFalse);
+          expect(await listener.available(), isFalse);
+          plugin.permission =
+              true; // restored in Settings: the re-probe clears the latch
+          expect(await listener.available(), isTrue);
+        },
+      );
     }
 
     test(
@@ -1192,7 +1206,7 @@ void main() {
       expect(res!.error, 'aborted');
     });
 
-    test('silent B: the watchdog ends it at 14 s (2 s + 12 s) with audio-capture, mic unavailable', () async {
+    test('silent B: the watchdog ends it at 14 s (2 s + 12 s) with audio-capture, the mic still available (#1354)', () async {
       final turn = listener.listen(locale: 'es-US', limit: _six);
       SpeechResult? res;
       unawaited(turn.result.then((r) => res = r));
@@ -1209,7 +1223,8 @@ void main() {
       expect(await listener.available(), isTrue);
       await clock.advanceTo(14000);
       expect(res!.error, 'audio-capture');
-      expect(await listener.available(), isFalse);
+      expect(speechErrorKindOf(res!), SpeechErrorKind.captureTimeout);
+      expect(await listener.available(), isTrue);
       expect(n.log.where((l) => l.contains(':stop:')), isEmpty);
     });
 
@@ -1235,5 +1250,32 @@ void main() {
         expect(res!.error, isNull);
       },
     );
+  });
+
+  group('transient native failures never turn speaking off (#1354)', () {
+    for (final (code, kind) in [
+      ('error_network', SpeechErrorKind.network),
+      ('error_server_disconnected', SpeechErrorKind.network),
+      ('error_audio_error', SpeechErrorKind.audioCapture),
+      ('error_busy', SpeechErrorKind.interrupted),
+      (
+        'error_speech_recognizer_connection_interrupted',
+        SpeechErrorKind.interrupted,
+      ),
+    ]) {
+      test('$code: a retryable end; the next turn listens and hears', () async {
+        final plugin = _FakeNative()..errorAlwaysMsg = code;
+        final listener = PhoneSpeech(plugin: plugin).listener();
+        expect(await listener.available(), isTrue);
+        final res = await listener.listen(locale: 'es-US', limit: _six).result;
+        expect(speechErrorKindOf(res), kind);
+        expect(speechErrorKindOf(res).retryable, isTrue);
+        expect(await listener.available(), isTrue);
+        plugin.errorAlwaysMsg = null;
+        final next = await listener.listen(locale: 'es-US', limit: _six).result;
+        expect(next.alternatives, ['hola']);
+        expect(next.error, isNull);
+      });
+    }
   });
 }

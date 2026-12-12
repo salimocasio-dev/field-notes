@@ -871,8 +871,10 @@ class _FakePhonePlayer implements PhoneAudioPlayer {
   Stream<bool> get completed => _completed.stream;
 
   @override
-  Future<void> setClip(String path, Duration start, Duration? end) async =>
-      clips.add((path, start, end));
+  Future<Duration?> setClip(String path, Duration start, Duration? end) async {
+    clips.add((path, start, end));
+    return null;
+  }
 
   @override
   Future<void> setSpeed(double speed) async => speeds.add(speed);
