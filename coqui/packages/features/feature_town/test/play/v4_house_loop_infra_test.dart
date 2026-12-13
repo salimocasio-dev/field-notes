@@ -27,6 +27,7 @@ import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/rooms/specs/kitchen.dart';
 import 'package:feature_town/src/rooms/specs/kitchen_parts.dart';
 import 'package:feature_town/src/rooms/specs/living.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
@@ -437,22 +438,11 @@ FakeTownEngine _makeHouseEngine({
   );
 }
 
-Uint32List _renderDynamicFramePx(
+Future<Uint32List> _renderDynamicFramePx(
   Town3dSpecRoomScene scene,
   Town3dCornerBake bake,
   Map<String, String> propStates,
-) {
-  final e = bake.engine;
-  bake.baked.restoreInto(e);
-  scene.renderDynamicPreActors(
-    e,
-    bake,
-    const <String>{},
-    0,
-    propStates: propStates,
-  );
-  return Uint32List.fromList(e.pix);
-}
+) => rasterize3dBakeForTest(bake, scene, propStates: propStates);
 
 void main() {
   late FakeTownPack esPack;
@@ -620,8 +610,8 @@ void main() {
           );
           // Bare wall left & right of window hit ta_fh_front_house.
           for (final wallPt in [
-            bake.engine.project(-2.72, -2.75, 2.30),
-            bake.engine.project(2.55, -2.75, 2.25),
+            bake.projection.project(-2.72, -2.75, 2.30),
+            bake.projection.project(2.55, -2.75, 2.25),
           ]) {
             final hit = bake.hitTest(
               wallPt.sx,
@@ -638,7 +628,7 @@ void main() {
             'ta_fh_front_window_shutter_right',
           ]) {
             final t = resolvedTargets.firstWhere((e) => e.id == id);
-            final p = bake.engine.project(
+            final p = bake.projection.project(
               t.worldCenter.x,
               t.worldCenter.y,
               t.worldCenter.z,
@@ -668,7 +658,7 @@ void main() {
             'porch_side_table',
           ]) {
             final target = resolvedTargets.firstWhere((t) => t.id == propId);
-            final p = bake.engine.project(
+            final p = bake.projection.project(
               target.worldCenter.x,
               target.worldCenter.y,
               target.worldCenter.z,
@@ -728,7 +718,7 @@ void main() {
           }
 
           // Bare wall still resolves ta_fh_front_house through priority ray.
-          final wallP = bake.engine.project(-2.72, -2.75, 2.30);
+          final wallP = bake.projection.project(-2.72, -2.75, 2.30);
           final wallPriority = TownNpcPoses.hitPriority3dTarget(
             bundle,
             wallP.sx,
@@ -751,8 +741,8 @@ void main() {
             bake.hitTargets.where((t) => t.id == 'ta_fh_front_house'),
             isEmpty,
           );
-          for (var y = 0.0; y < bake.engine.H; y += 24.0) {
-            for (var x = 0.0; x < bake.engine.W; x += 24.0) {
+          for (var y = 0.0; y < bake.height; y += 24.0) {
+            for (var x = 0.0; x < bake.width; x += 24.0) {
               final hit = bake.hitTest(x, y, includeDoorways: true);
               expect(hit?.touchAreaId, isNot('ta_fh_front_house'));
             }
@@ -824,7 +814,7 @@ void main() {
   group('4. Waving pose, porch hidden drinks, kitchen_guineo_bunch 0..4, & RoomHandBadge consume UX', () {
     test(
       'poseFromScript(waving), porch hidden drinks, & guineo bunch 0..4',
-      () {
+      () async {
         expect(TownNpcPoses.poseFromScript('waving'), TownNpcPose.waving);
 
         final frontScene = Town3dSpecRoomScene(spec: familyHouseFront3dSpec);
@@ -863,7 +853,7 @@ void main() {
           frontBothVisible.where((t) => t.touchAreaId == 'ta_fh_front_juice'),
           hasLength(1),
         );
-        final pxWaterHidden = _renderDynamicFramePx(
+        final pxWaterHidden = await _renderDynamicFramePx(
           frontScene,
           frontBake,
           const {
@@ -872,7 +862,7 @@ void main() {
             'porch_table_juice': 'bottle',
           },
         );
-        final pxJuiceHidden = _renderDynamicFramePx(
+        final pxJuiceHidden = await _renderDynamicFramePx(
           frontScene,
           frontBake,
           const {
@@ -881,7 +871,7 @@ void main() {
             'porch_table_juice': 'hidden',
           },
         );
-        final pxBothVisible = _renderDynamicFramePx(
+        final pxBothVisible = await _renderDynamicFramePx(
           frontScene,
           frontBake,
           const {
@@ -918,9 +908,11 @@ void main() {
           zeroTargets.where((t) => t.touchAreaId == 'ta_fh_kitchen_banana'),
           isEmpty,
         );
-        final zeroPx = _renderDynamicFramePx(kitchenScene, kitchenBake, const {
-          'kitchen_guineo_bunch': '0',
-        });
+        final zeroPx = await _renderDynamicFramePx(
+          kitchenScene,
+          kitchenBake,
+          const {'kitchen_guineo_bunch': '0'},
+        );
         final bakes = <int, Uint32List>{};
         for (var c = 1; c <= 4; c++) {
           final state = {'kitchen_guineo_bunch': '$c'};
@@ -932,7 +924,11 @@ void main() {
             targets.where((t) => t.touchAreaId == 'ta_fh_kitchen_banana'),
             hasLength(1),
           );
-          bakes[c] = _renderDynamicFramePx(kitchenScene, kitchenBake, state);
+          bakes[c] = await _renderDynamicFramePx(
+            kitchenScene,
+            kitchenBake,
+            state,
+          );
           expect(buffersEqual(zeroPx, bakes[c]!), isFalse);
         }
         for (var a = 1; a <= 4; a++) {

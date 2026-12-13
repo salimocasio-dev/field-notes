@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_drawn_items.dart';
@@ -321,8 +320,8 @@ Town3dShell buildGeneric3dShell({
 
 /// Paints themed architecture, display ledges, doorways, and item easels for a generic 3D room.
 void drawGeneric3dRoomGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dShellKind kind,
   Generic3dGeometryPlan plan,
 ) {
@@ -340,7 +339,11 @@ void drawGeneric3dRoomGeometry(
   }
 }
 
-void _drawHomeArchitecture(PpEngine e, PpBuild b, Generic3dGeometryPlan plan) {
+void _drawHomeArchitecture(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  Generic3dGeometryPlan plan,
+) {
   final pal = _homePalettes[plan.variantSeed % _homePalettes.length];
   _drawWovenRug(e, b, pal.rugA, pal.rugB);
 
@@ -366,7 +369,11 @@ void _drawHomeArchitecture(PpEngine e, PpBuild b, Generic3dGeometryPlan plan) {
   _drawPerimeterCounters(b, plan, pal.wood, pal.woodTop);
 }
 
-void _drawShopArchitecture(PpEngine e, PpBuild b, Generic3dGeometryPlan plan) {
+void _drawShopArchitecture(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  Generic3dGeometryPlan plan,
+) {
   final pal = _shopPalettes[plan.variantSeed % _shopPalettes.length];
   final northBlocked = plan.doorways.any(
     (d) =>
@@ -416,8 +423,8 @@ void _drawShopArchitecture(PpEngine e, PpBuild b, Generic3dGeometryPlan plan) {
 }
 
 void _drawOutdoorArchitecture(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Generic3dGeometryPlan plan,
 ) {
   final hw = plan.halfW, hd = plan.halfD;
@@ -529,7 +536,7 @@ void _drawOutdoorArchitecture(
   }
 }
 
-void _drawCornerPost(PpBuild b, double wx, double wy, double topZ) {
+void _drawCornerPost(Town3dCanvasBuilder b, double wx, double wy, double topZ) {
   b.fastBlock(wx - 0.06, wy - 0.06, 0.0, wx + 0.06, wy + 0.06, topZ, const [
     118,
     92,
@@ -537,7 +544,12 @@ void _drawCornerPost(PpBuild b, double wx, double wy, double topZ) {
   ]);
 }
 
-void _drawWovenRug(PpEngine e, PpBuild b, List<num> rugA, List<num> rugB) {
+void _drawWovenRug(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  List<num> rugA,
+  List<num> rugB,
+) {
   b.planeFace([-1.25, -0.75, 0.015], [2.50, 0.0, 0.0], [0.0, 1.70, 0.0], (
     u,
     v,
@@ -555,8 +567,8 @@ void _drawWovenRug(PpEngine e, PpBuild b, List<num> rugA, List<num> rugB) {
 }
 
 void _drawNorthWindow(
-  PpEngine e,
-  PpBuild b, {
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
   required double wx0,
   required double wx1,
   required double wy,
@@ -587,8 +599,8 @@ void _drawNorthWindow(
 }
 
 void _drawWallHeaderSign(
-  PpEngine e,
-  PpBuild b, {
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
   required double wx0,
   required double wx1,
   required double wy,
@@ -613,8 +625,8 @@ void _drawWallHeaderSign(
 }
 
 void _drawDoorFrames(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Generic3dGeometryPlan plan,
   List<num> frameColor,
   List<num> panelColor,
@@ -640,7 +652,7 @@ void _drawDoorFrames(
 }
 
 void _drawDoorPanelX(
-  PpBuild b,
+  Town3dCanvasBuilder b,
   double cx,
   double y0,
   double y1,
@@ -662,7 +674,7 @@ void _drawDoorPanelX(
 }
 
 void _drawDoorPanelY(
-  PpBuild b,
+  Town3dCanvasBuilder b,
   double x0,
   double x1,
   double cy,
@@ -684,7 +696,7 @@ void _drawDoorPanelY(
 }
 
 void _drawPerimeterCounters(
-  PpBuild b,
+  Town3dCanvasBuilder b,
   Generic3dGeometryPlan plan,
   List<num> bodyColor,
   List<num> topColor,
@@ -719,7 +731,7 @@ void _drawPerimeterCounters(
 }
 
 void _drawIslandTables(
-  PpBuild b,
+  Town3dCanvasBuilder b,
   Town3dShellKind kind,
   Generic3dGeometryPlan plan,
 ) {
@@ -749,8 +761,8 @@ void _drawIslandTables(
 /// Draws a freestanding 3D wooden display easel/plaque centered at `(easel.wx, easel.wy, easel.floorZ)`
 /// with pixels sampled from [TownDrawnItems.forItem] or [TownFrameArt.forItem] on both front and back faces.
 void drawGeneric3dDisplayEasel(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Generic3dEaselPlacement easel,
 ) {
   final sprite =

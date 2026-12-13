@@ -11,6 +11,7 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
+import 'package:feature_town/src/town_npc_layout.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_visuals.dart'
@@ -122,14 +123,14 @@ abstract final class TownNpcPoses {
       final resolved = scene3d.resolveHitTargets(bake, propStates: propStates);
       for (final t in resolved) {
         if (t.id == mapped || t.id == key) {
-          return t.screenRect(bake.engine.W, bake.engine.H);
+          return t.screenRect(bake.width, bake.height);
         }
       }
       for (final t in resolved) {
         if (t.touchAreaId == mapped ||
             t.itemId == mapped ||
             t.doorwayId == mapped) {
-          return t.screenRect(bake.engine.W, bake.engine.H);
+          return t.screenRect(bake.width, bake.height);
         }
       }
       final wasStaticProp =
@@ -204,7 +205,7 @@ abstract final class TownNpcPoses {
     final scene3d = bundle.scene3d;
     if (scene3d == null) return null;
     final bake = scene3d.bakeFor(block, corner);
-    final pad = 4.0 * (bake.engine.S / 46.0);
+    final pad = 4.0 * (bake.scale / 46.0);
     final resolved = propStates.isEmpty
         ? bake.hitTargets
         : scene3d.resolveHitTargets(bake, propStates: propStates);
@@ -219,7 +220,7 @@ abstract final class TownNpcPoses {
       if (t.box.frontDepthAt(px, py) != null) return t;
       final matchRect = t.isSmall;
       if (matchRect) {
-        final r = t.screenRect(bake.engine.W, bake.engine.H);
+        final r = t.screenRect(bake.width, bake.height);
         final effPad = t.isSmall ? pad : 0.0;
         if (px >= r.x - effPad &&
             px <= r.x + r.w + effPad &&
@@ -990,6 +991,7 @@ abstract final class TownNpcPoses {
     Map<String, TownDrawnFigure>? npcDrawnOut,
     Map<String, String> propStates = const {},
     bool forceWindowGuest = false,
+    bool applyLight = true,
   }) {
     final w = scene3d.windowOpening;
     final script = roomScript;
@@ -1102,14 +1104,12 @@ abstract final class TownNpcPoses {
         pointAngleRad: frame == 0 ? -.93 : -1.12,
       );
     }
-    final lit = TownRoomFx.lit(
-      TownRoomFx.cropAndSmoothScale(
-        raw,
-        'win|${guest.npcId}|${corner.name}|$frame|$received|${guestPose.name}|${angleCacheKey(pointAngleRad)}',
-        factor: 1.0,
-      ),
-      light,
+    final unlit = TownRoomFx.cropAndSmoothScale(
+      raw,
+      'win|${guest.npcId}|${corner.name}|$frame|$received|${guestPose.name}|${angleCacheKey(pointAngleRad)}',
+      factor: 1.0,
     );
+    final lit = applyLight ? TownRoomFx.lit(unlit, light) : unlit;
     npcHitRects[guest.npcId] = winRect;
     npcDrawnOut?[guest.npcId] = (
       sprite: lit,
@@ -1117,5 +1117,68 @@ abstract final class TownNpcPoses {
       y: winRect.y + winRect.h,
     );
     return lit;
+  }
+
+  /// Applies slump and optional seat/lie pose adjustments plus 3D scaling to the player sprite.
+  static ({Sprite sprite, int? anchorY, String cacheKey})
+  resolvePlayerPoseSprite({
+    required Uint32List composedPlayer,
+    required Town3dCornerBake? bake3d,
+    required Town3dSeatSpec? playerSeat,
+    required SlumpTier slumpTier,
+    required bool tuckedIn,
+    required bool useAngled3d,
+    required CreatorSpritePack? angledSpritePack,
+    required String appearanceKey,
+    required String directionId,
+    required String poseId,
+    required int frameIndex,
+    required String bodyId,
+    required bool canDrawMoustache,
+  }) {
+    var sprite = TownRoomArt.applySlumpToSpriteCopy(
+      composedPlayer,
+      slumpTier,
+      w: useAngled3d ? angledSpritePack!.cellWidth : 48,
+      h: useAngled3d ? angledSpritePack!.cellHeight : 64,
+    );
+    if (playerSeat != null) {
+      sprite = playerSeat.isLying
+          ? TownRoomArt.applyLyingPoseToSpriteCopy(
+              sprite.px,
+              headLeft: TownNpcLayout.headOnLeft(bake3d!, playerSeat),
+              tuckedIn: tuckedIn,
+              w: sprite.w,
+              h: sprite.h,
+            )
+          : TownRoomArt.applySeatedPoseToSpriteCopy(
+              sprite.px,
+              w: sprite.w,
+              h: sprite.h,
+            );
+    }
+    final jmSuffix = canDrawMoustache ? '|jm' : '';
+    final seatSuffix = playerSeat != null
+        ? (playerSeat.isLying ? '|lie' : '|seat')
+        : '';
+    final key =
+        'p3d|$appearanceKey|$directionId|$poseId|$frameIndex|${slumpTier.name}$jmSuffix$seatSuffix';
+    if (useAngled3d) {
+      sprite = TownRoomFx.cropAndSmoothScale(
+        sprite,
+        key,
+        factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
+      );
+    } else if (TownRoomFx.isKidBody(bodyId)) {
+      sprite = TownRoomFx.kidSprite(sprite, key);
+    }
+    final anchorY = playerSeat != null
+        ? (sprite.h *
+                  (playerSeat.isLying
+                      ? 0.55
+                      : TownRoomArt.seatedHipAnchorRatio))
+              .round()
+        : null;
+    return (sprite: sprite, anchorY: anchorY, cacheKey: key);
   }
 }

@@ -45,7 +45,7 @@ List<Town3dHitTarget> _resolveLivingTargets(
   final visible = isLivingEmptyGlassVisible(propStates);
   final state = propStates['living_empty_glass'];
   if (visible && (state == null || state == 'on_sofa')) return staticTargets;
-  final smallThreshold = 22.0 * (bake.engine.S / 46.0);
+  final smallThreshold = 22.0 * (bake.projection.S / 46.0);
   return [
     for (final t in staticTargets)
       if (t.touchAreaId != 'ta_fh_living_empty_glass')
@@ -55,7 +55,7 @@ List<Town3dHitTarget> _resolveLivingTargets(
           id: t.id,
           touchAreaId: t.touchAreaId,
           itemId: t.itemId,
-          box: bake.engine.projectBox(
+          box: bake.projection.projectBox(
             const (x: -0.48, y: -0.06, z: livingCoffeeTableTopZ),
             const (x: -0.24, y: 0.18, z: livingCoffeeTableTopZ + 0.34),
           ),

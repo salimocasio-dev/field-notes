@@ -44,7 +44,7 @@ List<Widget> buildRoomTouchAreaTargets({
       for (final t in scene3d.resolveHitTargets(bake, propStates: propStates)) {
         final id = t.touchAreaId;
         if (id != null && !excludedTouchAreaIds.contains(id)) {
-          rects[id] = t.screenRect(bake.engine.W, bake.engine.H);
+          rects[id] = t.screenRect(bake.width, bake.height);
         }
       }
     }

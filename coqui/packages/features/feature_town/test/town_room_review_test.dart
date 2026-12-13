@@ -6,6 +6,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/rooms/town_room_plan.dart';
 import 'package:feature_town/src/rooms/town_room_specs.dart';
@@ -220,9 +221,9 @@ void main() {
     TownWorldSpritePack.resetCacheForTest();
   });
 
-  test('a character’s shadow darkens the floor round the feet', () {
+  test('a character’s shadow darkens the floor round the feet', () async {
     const frame3d = StoryFrame(1260, 1080, 1);
-    final withMama = renderRoom(
+    final withMama = await renderRoomAsync(
       content: content,
       room: content.rooms['colmado_interior']!,
       world: world,
@@ -231,7 +232,7 @@ void main() {
       cast: const ['mama'],
       frame: frame3d,
     );
-    final without = renderRoom(
+    final without = await renderRoomAsync(
       content: content,
       room: content.rooms['colmado_interior']!,
       world: world,
@@ -367,28 +368,66 @@ void main() {
       expect(state.playerPosition, moved);
       // the picture already shows the player there: the frame was drawn after the position was put back
       final b = state.currentVisualBundle!;
-      final engine2 = PpEngine(w: 216, h: 384, s: 26);
       final cam = state.currentCamera;
-      final out = Uint32List(cam[2] * cam[3]);
-      b.renderFrame(
-        engine: engine2,
-        display: out,
-        frame: StoryFrame(cam[2], cam[3], 1),
-        cam: cam,
-        snapshot: engine.state,
-        pack: services.townPack!,
-        isHomeBuilding: true,
-        activeFlags: state.activeVisualFlags,
-        activeHomeItemToggles: const {},
-        playerX: moved.x,
-        playerY: moved.y,
-        playerDirection: CreatorDirection.front,
-        playerPose: CreatorPose.idle,
-        animTick: 0,
-        spritePack: creators,
-      );
+      final Uint32List px;
+      final Uint32List out;
+      if (b.is3dRoom && state.currentFrame3d != null) {
+        final f3d = state.currentFrame3d!;
+        px = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            f3d,
+            width: f3d.cam[2].round(),
+            height: f3d.cam[3].round(),
+            cam: f3d.cam,
+          ),
+        ))!;
+        b.renderFrame(
+          frame: StoryFrame(cam[2], cam[3], 1),
+          cam: cam,
+          snapshot: engine.state,
+          pack: services.townPack!,
+          isHomeBuilding: true,
+          activeFlags: state.activeVisualFlags,
+          activeHomeItemToggles: const {},
+          playerX: moved.x,
+          playerY: moved.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+        );
+        out = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            b.last3dFrame!,
+            width: cam[2],
+            height: cam[3],
+            cam: cam,
+          ),
+        ))!;
+      } else {
+        final engine2 = PpEngine(w: 216, h: 384, s: 26);
+        final buf = Uint32List(cam[2] * cam[3]);
+        b.renderFrame(
+          engine: engine2,
+          display: buf,
+          frame: StoryFrame(cam[2], cam[3], 1),
+          cam: cam,
+          snapshot: engine.state,
+          pack: services.townPack!,
+          isHomeBuilding: true,
+          activeFlags: state.activeVisualFlags,
+          activeHomeItemToggles: const {},
+          playerX: moved.x,
+          playerY: moved.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+        );
+        px = state.currentPixels;
+        out = buf;
+      }
       var same = 0;
-      final px = state.currentPixels;
       for (var i = 0; i < px.length && i < out.length; i++) {
         if (px[i] == out[i]) same++;
       }
@@ -399,12 +438,12 @@ void main() {
     },
   );
 
-  test('smoke: every authored shell builds in all five time blocks and registers the doorways its spec names', () {
+  test('smoke: every authored shell builds in all five time blocks and registers the doorways its spec names', () async {
     expect(townAuthoredRoomSpecs.length, authoredRooms.length);
     for (final id in authoredRooms) {
       final spec = townAuthoredRoomSpecs[id]!;
       for (final block in TownTimeBlock.values) {
-        final r = renderRoom(
+        final r = await renderRoomAsync(
           content: content,
           room: content.rooms[id]!,
           world: world,

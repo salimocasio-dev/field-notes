@@ -1,0 +1,885 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:coqui_contracts/coqui_contracts.dart' show TownTimeBlock;
+import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
+import 'package:material_ui/material_ui.dart';
+
+export 'package:feature_town/src/town_3d_canvas_feedback.dart'
+    show Town3dFeedbackState, Town3dFrameState;
+
+/// Direct GPU Flutter [CustomPainter] for all 25 Town 3D rooms.
+///
+/// Renders smooth anti-aliased isometric vectors, continuous shading/gradients,
+/// depth-sorted actors and props, time-of-day color grading via GPU
+/// [ui.ColorFilter], and crisp vector stage coaching feedback at 60 fps.
+final class Town3dRoomCanvasPainter extends CustomPainter {
+  Town3dRoomCanvasPainter({
+    required this.frame3d,
+    required this.imageCache,
+    super.repaint,
+  });
+
+  final Town3dFrameState? Function() frame3d;
+  final Town3dGpuImageCache imageCache;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final frame = frame3d();
+    if (frame == null) return;
+
+    final cam = frame.cam;
+    final camX = (cam.isNotEmpty ? cam[0] : 0).toDouble();
+    final camY = (cam.length > 1 ? cam[1] : 0).toDouble();
+    final camW = math.max(
+      1.0,
+      (cam.length > 2 ? cam[2] : frame.bake.width).toDouble(),
+    );
+    final camH = math.max(
+      1.0,
+      (cam.length > 3 ? cam[3] : frame.bake.height).toDouble(),
+    );
+
+    final light = _resolveLightTransform(frame);
+
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.scale(size.width / camW, size.height / camH);
+    canvas.translate(-camX, -camY);
+
+    // 1. Ambient backdrop vignette.
+    _paintBackdrop(canvas, frame, camX, camY, camW, camH, light);
+
+    // 2. Foundation slab & room floor.
+    final scene = frame.bake.canvasScene;
+    for (final op in scene.slab) {
+      _paintOp(canvas, op, light);
+    }
+    for (final op in scene.floor) {
+      _paintOp(canvas, op, light);
+    }
+
+    // 3. Smooth daytime sunlight patch clipped to the room floor.
+    _paintFloorSunPatch(canvas, frame, scene, light);
+
+    // 4. Static shadows & standing actor shadows.
+    for (final op in scene.shadow) {
+      _paintOp(canvas, op, light);
+    }
+    for (final op in frame.dynamicPreOps) {
+      if (op.layer == Town3dDrawLayer.shadow ||
+          op.layer == Town3dDrawLayer.floor ||
+          op.layer == Town3dDrawLayer.slab) {
+        _paintOp(canvas, op, light);
+      }
+    }
+
+    // 5. Topologically depth-sorted interior geometry, dynamic props & actors.
+    final interiorOps = <Town3dDrawOp>[
+      ...scene.interior,
+      for (final op in frame.dynamicPreOps)
+        if (op.layer != Town3dDrawLayer.shadow &&
+            op.layer != Town3dDrawLayer.floor &&
+            op.layer != Town3dDrawLayer.slab &&
+            op.layer != Town3dDrawLayer.overlay)
+          op,
+      ...frame.actorOps,
+      for (final op in frame.dynamicPostOps)
+        if (op.layer != Town3dDrawLayer.overlay) op,
+    ];
+    final sortedInterior = sortIsometricOps(interiorOps);
+    for (final op in sortedInterior) {
+      _paintOp(canvas, op, light);
+    }
+
+    // 6. Smooth evening/night warm ceiling lamp pool & overlay effects.
+    _paintCeilingLampPool(canvas, frame, light);
+    for (final op in scene.overlay) {
+      _paintOp(canvas, op, light);
+    }
+    for (final op in frame.dynamicPreOps) {
+      if (op.layer == Town3dDrawLayer.overlay) _paintOp(canvas, op, light);
+    }
+    for (final op in frame.dynamicPostOps) {
+      if (op.layer == Town3dDrawLayer.overlay) _paintOp(canvas, op, light);
+    }
+
+    // 7. Un-tinted crisp vector coaching feedback, thought bubbles & highlights.
+    Town3dCanvasFeedback.paint(canvas, frame, imageCache);
+
+    canvas.restore();
+  }
+
+  _CombinedLight _resolveLightTransform(Town3dFrameState frame) {
+    final l = frame.bake.light;
+    var mr = l.m[0];
+    var mg = l.m[1];
+    var mb = l.m[2];
+    if (frame.dimLonely) {
+      mr *= 0.72;
+      mg *= 0.76;
+      mb *= 0.88;
+    }
+    for (final op in frame.bake.canvasScene.overlay) {
+      if (op is Town3dDimOp) {
+        mr *= op.r;
+        mg *= op.g;
+        mb *= op.b;
+      }
+    }
+    for (final op in frame.dynamicPreOps) {
+      if (op is Town3dDimOp) {
+        mr *= op.r;
+        mg *= op.g;
+        mb *= op.b;
+      }
+    }
+    for (final op in frame.dynamicPostOps) {
+      if (op is Town3dDimOp) {
+        mr *= op.r;
+        mg *= op.g;
+        mb *= op.b;
+      }
+    }
+    final dimR = mr / math.max(1e-6, l.m[0]);
+    final dimG = mg / math.max(1e-6, l.m[1]);
+    final dimB = mb / math.max(1e-6, l.m[2]);
+    return _CombinedLight(
+      mr: mr,
+      mg: mg,
+      mb: mb,
+      ar: l.a[0] * dimR,
+      ag: l.a[1] * dimG,
+      ab: l.a[2] * dimB,
+    );
+  }
+
+  void _paintBackdrop(
+    Canvas canvas,
+    Town3dFrameState frame,
+    double camX,
+    double camY,
+    double camW,
+    double camH,
+    _CombinedLight light,
+  ) {
+    final block = frame.bake.block;
+    final (topRaw, midRaw, botRaw, glowRaw) = switch (block) {
+      TownTimeBlock.night => (
+        const Color.fromARGB(255, 12, 14, 22),
+        const Color.fromARGB(255, 16, 18, 28),
+        const Color.fromARGB(255, 9, 10, 18),
+        const Color.fromARGB(85, 22, 24, 38),
+      ),
+      TownTimeBlock.evening => (
+        const Color.fromARGB(255, 17, 15, 22),
+        const Color.fromARGB(255, 24, 21, 28),
+        const Color.fromARGB(255, 13, 12, 18),
+        const Color.fromARGB(85, 32, 28, 38),
+      ),
+      _ => (
+        const Color.fromARGB(255, 22, 19, 25),
+        const Color.fromARGB(255, 29, 25, 31),
+        const Color.fromARGB(255, 16, 14, 20),
+        const Color.fromARGB(85, 38, 33, 36),
+      ),
+    };
+
+    final rect = Rect.fromLTWH(camX - 2, camY - 2, camW + 4, camH + 4);
+    final vertPaint = Paint()
+      ..shader = ui.Gradient.linear(
+        Offset(camX, camY),
+        Offset(camX, camY + camH),
+        [light.tint(topRaw), light.tint(midRaw), light.tint(botRaw)],
+        const [0.0, 0.48, 1.0],
+      );
+    canvas.drawRect(rect, vertPaint);
+
+    final center = Offset(frame.bake.width * 0.5, frame.bake.height * 0.46);
+    final radius = math.max(frame.bake.width, frame.bake.height) * 0.62;
+    final glowColor = light.tint(glowRaw);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          center,
+          radius,
+          [glowColor, glowColor.withAlpha(0)],
+          const [0.0, 1.0],
+        ),
+    );
+  }
+
+  void _paintFloorSunPatch(
+    Canvas canvas,
+    Town3dFrameState frame,
+    Town3dCanvasScene scene,
+    _CombinedLight light,
+  ) {
+    final block = frame.bake.block;
+    if (block == TownTimeBlock.evening || block == TownTimeBlock.night) return;
+    final sun = frame.scene3d.floorSunPatch;
+    if (sun == null) return;
+
+    final proj = frame.bake.projection;
+    final c = proj.project(sun.centerX, sun.centerY, 0.0);
+    final rxProj =
+        (proj.project(sun.centerX + sun.radiusX, sun.centerY, 0.0).sx - c.sx)
+            .abs();
+    final ryProj =
+        (proj.project(sun.centerX, sun.centerY + sun.radiusY, 0.0).sy - c.sy)
+            .abs();
+    final rx = math.max(40.0, rxProj + proj.S * sun.radiusX * 0.35);
+    final ry = math.max(24.0, ryProj + proj.S * sun.radiusY * 0.30);
+
+    final rawSun = switch (block) {
+      TownTimeBlock.morning => const Color.fromARGB(58, 255, 226, 154),
+      TownTimeBlock.afternoon => const Color.fromARGB(72, 255, 198, 110),
+      _ => const Color.fromARGB(48, 255, 238, 184),
+    };
+    final sunColor = light.tint(rawSun);
+
+    Path? clipPath;
+    for (final op in scene.floor) {
+      if (op is Town3dTiledFloorOp && op.floorCorners.length >= 3) {
+        final p = Path()..moveTo(op.floorCorners[0].dx, op.floorCorners[0].dy);
+        for (var i = 1; i < op.floorCorners.length; i++) {
+          p.lineTo(op.floorCorners[i].dx, op.floorCorners[i].dy);
+        }
+        p.close();
+        clipPath = p;
+        break;
+      }
+    }
+
+    canvas.save();
+    if (clipPath != null) {
+      canvas.clipPath(clipPath);
+    } else if (scene.floorBounds != null) {
+      canvas.clipRect(scene.floorBounds!);
+    }
+    canvas.translate(c.sx, c.sy);
+    canvas.scale(rx, ry);
+    canvas.drawCircle(
+      Offset.zero,
+      1.0,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset.zero,
+          1.0,
+          [sunColor, sunColor.withAlpha(0)],
+          const [0.0, 1.0],
+        ),
+    );
+    canvas.restore();
+  }
+
+  void _paintCeilingLampPool(
+    Canvas canvas,
+    Town3dFrameState frame,
+    _CombinedLight light,
+  ) {
+    final block = frame.bake.block;
+    if (block != TownTimeBlock.evening && block != TownTimeBlock.night) return;
+    final pool = frame.scene3d.ceilingLampPool;
+    if (pool == null) return;
+
+    final proj = frame.bake.projection;
+    final p = proj.project(pool.wx, pool.wy, 0.35);
+    final rx = proj.S * 2.45;
+    final ry = proj.S * 1.55;
+    final rawGlow = block == TownTimeBlock.night
+        ? const Color.fromARGB(72, 255, 200, 118)
+        : const Color.fromARGB(46, 255, 210, 136);
+    final glow = light.tint(rawGlow);
+
+    canvas.save();
+    canvas.translate(p.sx, p.sy);
+    canvas.scale(rx, ry);
+    canvas.drawCircle(
+      Offset.zero,
+      1.0,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset.zero,
+          1.0,
+          [glow, glow.withAlpha(glow.a * 0.45 ~/ 1.0), glow.withAlpha(0)],
+          const [0.0, 0.48, 1.0],
+        ),
+    );
+    canvas.restore();
+  }
+
+  void _paintOp(Canvas canvas, Town3dDrawOp op, _CombinedLight light) {
+    switch (op) {
+      case Town3dQuadOp():
+        final path = _quadPath(op.p0, op.p1, op.p2, op.p3);
+        final paint = Paint()..isAntiAlias = true;
+        if (op.gradientColors != null && op.gradientColors!.length >= 2) {
+          final tinted = [for (final c in op.gradientColors!) light.tint(c)];
+          paint.shader = ui.Gradient.linear(
+            op.gradStart ?? op.p0,
+            op.gradEnd ?? op.p2,
+            tinted,
+          );
+        } else {
+          paint.color = light.tint(
+            op.color ?? const Color.fromARGB(255, 0, 0, 0),
+          );
+        }
+        canvas.drawPath(path, paint);
+
+      case Town3dTiledFloorOp():
+        if (op.floorCorners.length >= 3) {
+          canvas.drawPath(
+            _polyPath(op.floorCorners),
+            Paint()
+              ..isAntiAlias = true
+              ..color = light.tint(op.baseColor),
+          );
+        }
+        for (final ov in op.overlays) {
+          if (ov.corners.length < 3) continue;
+          canvas.drawPath(
+            _polyPath(ov.corners),
+            Paint()
+              ..isAntiAlias = true
+              ..color = light.tint(ov.color),
+          );
+        }
+
+      case Town3dBoxOp():
+        final hull = _boxHullPath(op);
+        if (hull != null) {
+          canvas.save();
+          canvas.clipPath(hull);
+        }
+        if (op.topQuad != null && op.topQuad!.length >= 3) {
+          canvas.drawPath(
+            _polyPath(op.topQuad!),
+            Paint()
+              ..isAntiAlias = hull == null
+              ..color = light.tint(op.topColor),
+          );
+        }
+        if (op.sideAQuad != null && op.sideAQuad!.length >= 3) {
+          canvas.drawPath(
+            _polyPath(op.sideAQuad!),
+            Paint()
+              ..isAntiAlias = hull == null
+              ..color = light.tint(op.sideAColor),
+          );
+        }
+        if (op.sideBQuad != null && op.sideBQuad!.length >= 3) {
+          canvas.drawPath(
+            _polyPath(op.sideBQuad!),
+            Paint()
+              ..isAntiAlias = hull == null
+              ..color = light.tint(op.sideBColor),
+          );
+        }
+        if (hull != null) {
+          canvas.restore();
+        }
+
+      case Town3dDrumOp():
+        final top = op.topCenter;
+        final bot = op.botCenter;
+        final rx = op.rx;
+        final ry = op.ry;
+        if (rx > 0 && ry > 0) {
+          final bodyPath = Path()
+            ..moveTo(top.dx - rx, top.dy)
+            ..lineTo(bot.dx - rx, bot.dy)
+            ..arcToPoint(
+              Offset(bot.dx + rx, bot.dy),
+              radius: Radius.elliptical(rx, ry),
+              clockwise: false,
+            )
+            ..lineTo(top.dx + rx, top.dy)
+            ..close();
+          final tinted = [for (final c in op.sideGradientColors) light.tint(c)];
+          final stops = tinted.length == 3
+              ? const [0.0, 0.35, 1.0]
+              : List<double>.generate(
+                  tinted.length,
+                  (i) => i / math.max(1, tinted.length - 1),
+                );
+          canvas.drawPath(
+            bodyPath,
+            Paint()
+              ..isAntiAlias = true
+              ..shader = ui.Gradient.linear(
+                Offset(top.dx - rx, top.dy),
+                Offset(top.dx + rx, top.dy),
+                tinted,
+                stops,
+              ),
+          );
+          canvas.drawOval(
+            Rect.fromCenter(center: top, width: rx * 2, height: ry * 2),
+            Paint()
+              ..isAntiAlias = true
+              ..color = light.tint(op.topColor),
+          );
+        }
+
+      case Town3dSphereOp():
+        if (op.radius > 0 && op.gradientColors.isNotEmpty) {
+          final tinted = [for (final c in op.gradientColors) light.tint(c)];
+          final hiCenter =
+              op.center + Offset(-op.radius * 0.28, -op.radius * 0.28);
+          canvas.drawCircle(
+            op.center,
+            op.radius,
+            Paint()
+              ..isAntiAlias = true
+              ..shader = ui.Gradient.radial(
+                hiCenter,
+                op.radius * 1.32,
+                tinted,
+                op.stops,
+              ),
+          );
+        }
+
+      case Town3dShadowOvalOp():
+        if (op.rx > 0 && op.ry > 0 && op.strength > 0) {
+          final alpha = (op.strength * 255).round().clamp(0, 220);
+          final dark = light.tint(Color.fromARGB(alpha, 14, 16, 28));
+          canvas.save();
+          canvas.translate(op.center.dx, op.center.dy);
+          canvas.scale(op.rx, op.ry);
+          canvas.drawCircle(
+            Offset.zero,
+            1.0,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                Offset.zero,
+                1.0,
+                [dark, dark.withAlpha(0)],
+                const [0.0, 1.0],
+              ),
+          );
+          canvas.restore();
+        }
+
+      case Town3dTexturedQuadOp():
+        final tex = op.texture;
+        final img = imageCache.imageFor(
+          tex.key,
+          tex.width,
+          tex.height,
+          tex.pixels,
+        );
+        if (img == null) return;
+        final ux = op.s1.dx - op.s0.dx;
+        final uy = op.s1.dy - op.s0.dy;
+        final vx = op.s2.dx - op.s0.dx;
+        final vy = op.s2.dy - op.s0.dy;
+        if ((ux * vy - uy * vx).abs() < 1e-6) return;
+        final w = tex.width.toDouble();
+        final h = tex.height.toDouble();
+        final matrix = Float64List.fromList([
+          ux / w,
+          uy / w,
+          0.0,
+          0.0,
+          vx / h,
+          vy / h,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          op.s0.dx,
+          op.s0.dy,
+          0.0,
+          1.0,
+        ]);
+        canvas.save();
+        canvas.transform(matrix);
+        canvas.drawImageRect(
+          img,
+          Rect.fromLTWH(0, 0, w, h),
+          Rect.fromLTWH(0, 0, w, h),
+          Paint()
+            ..isAntiAlias = true
+            ..filterQuality = FilterQuality.medium
+            ..colorFilter = light.colorFilter,
+        );
+        canvas.restore();
+
+      case Town3dSpriteOp():
+        final img = imageCache.imageFor(
+          op.cacheKey,
+          op.sprite.w,
+          op.sprite.h,
+          op.sprite.px,
+        );
+        if (img == null) return;
+        final dst = Rect.fromLTWH(
+          op.sx - op.anchorX,
+          op.sy - op.anchorY,
+          op.dstW,
+          op.dstH,
+        );
+        final src =
+            op.srcRect ??
+            Rect.fromLTWH(0, 0, op.sprite.w.toDouble(), op.sprite.h.toDouble());
+        canvas.save();
+        if (op.clipQuad != null && op.clipQuad!.length >= 3) {
+          canvas.clipPath(_polyPath(op.clipQuad!), doAntiAlias: false);
+        }
+        if (op.flipX) {
+          canvas.translate(dst.left + dst.right, 0);
+          canvas.scale(-1.0, 1.0);
+        }
+        final paint = Paint()
+          ..isAntiAlias = op.clipQuad == null
+          ..filterQuality = FilterQuality.medium
+          ..colorFilter = light.colorFilter;
+        if (op.alpha < 255) {
+          paint.color = Color.fromARGB(op.alpha.clamp(0, 255), 255, 255, 255);
+        }
+        canvas.drawImageRect(img, src, dst, paint);
+        canvas.restore();
+
+      case Town3dLightPoolOp():
+        if (op.rx > 0 && op.ry > 0 && op.strength > 0) {
+          final base = light.tint(op.color);
+          final alpha = (op.strength * 255).round().clamp(0, 255);
+          final centerColor = base.withAlpha(alpha);
+          canvas.save();
+          canvas.translate(op.center.dx, op.center.dy);
+          canvas.scale(op.rx, op.ry);
+          canvas.drawCircle(
+            Offset.zero,
+            1.0,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                Offset.zero,
+                1.0,
+                [centerColor, centerColor.withAlpha(0)],
+                const [0.0, 1.0],
+              ),
+          );
+          canvas.restore();
+        }
+
+      case Town3dSteamOp():
+        final s = op.scale;
+        for (var i = 0; i < 3; i++) {
+          final phase = (op.animTime * 0.55 + i * 0.33) % 1.0;
+          final py = op.topY - phase * 28.0 * s;
+          final px =
+              op.cx + math.sin(phase * math.pi * 2.0 + i * 1.4) * 5.0 * s;
+          final r = (3.5 + phase * 6.5) * s;
+          final alpha = ((1.0 - phase) * 115).round().clamp(0, 255);
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: Offset(px, py),
+              width: r * 2.2,
+              height: r * 1.5,
+            ),
+            Paint()
+              ..isAntiAlias = true
+              ..color = light.tint(Color.fromARGB(alpha, 248, 250, 255)),
+          );
+        }
+
+      case Town3dFanBladesOp():
+        final hub = Offset(op.cx, op.cy);
+        final bladeColor = light.tint(const Color.fromARGB(210, 214, 222, 232));
+        final hubColor = light.tint(const Color.fromARGB(255, 76, 84, 98));
+        for (var i = 0; i < 3; i++) {
+          final a = op.angle + i * (math.pi * 2.0 / 3.0);
+          final ex = op.cx + math.cos(a) * op.len;
+          final ey = op.cy + math.sin(a) * op.len * 0.56;
+          canvas.drawLine(
+            hub,
+            Offset(ex, ey),
+            Paint()
+              ..color = bladeColor
+              ..strokeWidth = math.max(2.0, op.len * 0.24)
+              ..strokeCap = StrokeCap.round
+              ..isAntiAlias = true,
+          );
+        }
+        canvas.drawCircle(
+          hub,
+          math.max(2.0, op.len * 0.18),
+          Paint()
+            ..isAntiAlias = true
+            ..color = hubColor,
+        );
+
+      case Town3dWaterGlintsOp():
+        for (var i = 0; i < 4; i++) {
+          final pulse = 0.5 + 0.5 * math.sin(op.animTime * 2.6 + i * 1.7);
+          if (pulse < 0.25) continue;
+          final gx = op.x + op.w * (0.20 + 0.20 * i);
+          final gy = op.y + op.h * (0.28 + ((i * 37) % 5) * 0.10);
+          final alpha = (pulse * 185).round().clamp(0, 255);
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: Offset(gx, gy),
+              width: math.max(4.0, op.w * 0.14 * pulse),
+              height: math.max(2.0, op.h * 0.08),
+            ),
+            Paint()
+              ..isAntiAlias = true
+              ..color = light.tint(Color.fromARGB(alpha, 235, 248, 255)),
+          );
+        }
+
+      case Town3dWaterDropOp():
+        final rect = Rect.fromCenter(
+          center: op.center,
+          width: op.rx * 2,
+          height: op.ry * 2,
+        );
+        canvas.drawOval(
+          rect,
+          Paint()
+            ..isAntiAlias = true
+            ..color = light.tint(op.color),
+        );
+        if (op.highlightColor != null) {
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: op.center + Offset(-op.rx * 0.28, -op.ry * 0.28),
+              width: math.max(1.5, op.rx * 0.6),
+              height: math.max(1.0, op.ry * 0.6),
+            ),
+            Paint()
+              ..isAntiAlias = true
+              ..color = light.tint(op.highlightColor!),
+          );
+        }
+
+      case Town3dDimOp():
+        break;
+    }
+  }
+
+  static Path _quadPath(Offset p0, Offset p1, Offset p2, Offset p3) => Path()
+    ..moveTo(p0.dx, p0.dy)
+    ..lineTo(p1.dx, p1.dy)
+    ..lineTo(p2.dx, p2.dy)
+    ..lineTo(p3.dx, p3.dy)
+    ..close();
+
+  static Path _polyPath(List<Offset> pts) {
+    final p = Path()..moveTo(pts[0].dx, pts[0].dy);
+    for (var i = 1; i < pts.length; i++) {
+      p.lineTo(pts[i].dx, pts[i].dy);
+    }
+    p.close();
+    return p;
+  }
+
+  static Path? _boxHullPath(Town3dBoxOp op) {
+    final pts = <Offset>[
+      if (op.topQuad != null) ...op.topQuad!,
+      if (op.sideAQuad != null) ...op.sideAQuad!,
+      if (op.sideBQuad != null) ...op.sideBQuad!,
+    ];
+    if (pts.length < 3) return null;
+    pts.sort((a, b) {
+      final cmpX = a.dx.compareTo(b.dx);
+      return cmpX != 0 ? cmpX : a.dy.compareTo(b.dy);
+    });
+    double cross(Offset o, Offset a, Offset b) =>
+        (a.dx - o.dx) * (b.dy - o.dy) - (a.dy - o.dy) * (b.dx - o.dx);
+    final hull = <Offset>[];
+    for (final p in pts) {
+      while (hull.length >= 2 &&
+          cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) {
+        hull.removeLast();
+      }
+      hull.add(p);
+    }
+    final lowerSize = hull.length + 1;
+    for (var i = pts.length - 2; i >= 0; i--) {
+      final p = pts[i];
+      while (hull.length >= lowerSize &&
+          cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) {
+        hull.removeLast();
+      }
+      hull.add(p);
+    }
+    if (hull.length > 1) hull.removeLast();
+    return hull.length >= 3 ? _polyPath(hull) : null;
+  }
+
+  @override
+  bool shouldRepaint(covariant Town3dRoomCanvasPainter oldDelegate) =>
+      oldDelegate.imageCache != imageCache || oldDelegate.frame3d != frame3d;
+}
+
+final class _CombinedLight {
+  _CombinedLight({
+    required this.mr,
+    required this.mg,
+    required this.mb,
+    required this.ar,
+    required this.ag,
+    required this.ab,
+  });
+
+  final double mr, mg, mb, ar, ag, ab;
+
+  late final ui.ColorFilter colorFilter = ui.ColorFilter.matrix(<double>[
+    mr, 0, 0, 0, ar, //
+    0, mg, 0, 0, ag, //
+    0, 0, mb, 0, ab, //
+    0, 0, 0, 1, 0, //
+  ]);
+
+  Color tint(Color c) {
+    final a = (c.a * 255.0).round().clamp(0, 255);
+    if (a == 0) return const Color.fromARGB(0, 0, 0, 0);
+    final r = ((c.r * 255.0) * mr + ar).round().clamp(0, 255);
+    final g = ((c.g * 255.0) * mg + ag).round().clamp(0, 255);
+    final b = ((c.b * 255.0) * mb + ab).round().clamp(0, 255);
+    return Color.fromARGB(a, r, g, b);
+  }
+}
+
+/// Rasterizes a [Town3dFrameState] offscreen to RGBA `Uint32List` for unit tests.
+@visibleForTesting
+Future<Uint32List> rasterize3dFrameForTest(
+  Town3dFrameState frame, {
+  int? width,
+  int? height,
+  List<num>? cam,
+}) async {
+  final w = math.max(1, width ?? frame.bake.width);
+  final h = math.max(1, height ?? frame.bake.height);
+  final effectiveFrame = cam == null
+      ? frame
+      : Town3dFrameState(
+          bake: frame.bake,
+          scene3d: frame.scene3d,
+          cam: cam,
+          dynamicPreOps: frame.dynamicPreOps,
+          actorOps: frame.actorOps,
+          dynamicPostOps: frame.dynamicPostOps,
+          dimLonely: frame.dimLonely,
+          feedback: frame.feedback,
+        );
+  final cache = Town3dGpuImageCache();
+  ui.Picture? picture;
+  ui.Image? image;
+  try {
+    await cache.prewarm(effectiveFrame.requiredGpuImages);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(
+      recorder,
+      Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+    );
+    Town3dRoomCanvasPainter(
+      frame3d: () => effectiveFrame,
+      imageCache: cache,
+    ).paint(canvas, Size(w.toDouble(), h.toDouble()));
+    picture = recorder.endRecording();
+    image = await picture.toImage(w, h);
+    final bd = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (bd == null) return Uint32List(w * h);
+    final bytes = bd.buffer.asUint8List(bd.offsetInBytes, bd.lengthInBytes);
+    final copy = Uint8List.fromList(bytes);
+    return copy.buffer.asUint32List(0, w * h);
+  } finally {
+    image?.dispose();
+    picture?.dispose();
+    cache.dispose();
+  }
+}
+
+/// Convenience helper to rasterize a static [Town3dCornerBake] offscreen for tests.
+@visibleForTesting
+Future<Uint32List> rasterize3dBakeForTest(
+  Town3dCornerBake bake,
+  Town3dRoomScene scene, {
+  int? width,
+  int? height,
+  List<num>? cam,
+  Set<String> activeFlags = const {},
+  Map<String, String> propStates = const {},
+  int animTick = 0,
+  bool includeDynamic = true,
+}) {
+  final preE = Town3dCanvasEngine(bake.projection);
+  if (includeDynamic) {
+    scene.renderDynamicPreActors(
+      preE,
+      bake,
+      activeFlags,
+      animTick,
+      propStates: propStates,
+    );
+  }
+  final postE = Town3dCanvasEngine(bake.projection);
+  if (includeDynamic) {
+    scene.renderDynamicPostActors(
+      postE,
+      bake,
+      activeFlags,
+      animTick,
+      propStates: propStates,
+    );
+  }
+  final frame = Town3dFrameState(
+    bake: bake,
+    scene3d: scene,
+    cam: cam ?? [0, 0, bake.width, bake.height],
+    dynamicPreOps: preE.ops,
+    actorOps: const [],
+    dynamicPostOps: postE.ops,
+    dimLonely: activeFlags.contains('need_lonely'),
+    feedback: const Town3dFeedbackState(
+      itemSprites: {},
+      needSprites: {},
+      topNeed: null,
+      playerProjX: 0,
+      playerProjY: 0,
+      playerSpriteH: 0,
+      slumpOffsetY: 0,
+      lockedRects: [],
+      listeningRects: [],
+      guidedRect: null,
+      guidedPoolCenter: null,
+      guidedPoolRadius: 0,
+      guidedIsDoorway: false,
+      guidedIsGable: false,
+      guidedChevron: null,
+      tappedRect: null,
+      tappedIsGable: false,
+      softOutlineRects: [],
+      softOutlineGable: false,
+      sparkleRect: null,
+      tapBounceRect: null,
+      tapBounceProgress: 0,
+      tapRingPos: null,
+      tapRingIsInteractive: false,
+      tapRingProgress: 0,
+      musicNoteRect: null,
+      actorWants: [],
+      activeNeedCueBubble: null,
+      kidMicBubbleBounds: null,
+      heldCorrection: null,
+      counterPlaced: null,
+      reduceMotion: false,
+      idleEscalationStage: 0,
+      animTick: 0,
+      animTimeSeconds: 0,
+    ),
+  );
+  return rasterize3dFrameForTest(frame, width: width, height: height, cam: cam);
+}

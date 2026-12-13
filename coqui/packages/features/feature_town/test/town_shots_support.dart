@@ -7,6 +7,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
@@ -197,7 +198,7 @@ typedef RenderedRoom = ({Uint32List pix, TownRoomVisualBundle bundle});
 RenderedRoom renderRoom({
   required TownShotContent content,
   required TownRoomLayout room,
-  required TownWorldSpritePack world,
+  required TownWorldSpritePack? world,
   required CreatorSpritePack creators,
   required TownTimeBlock block,
   List<String>? cast,
@@ -281,4 +282,58 @@ RenderedRoom renderRoom({
     listeningOptionItemIds: listening,
   );
   return (pix: display, bundle: bundle);
+}
+
+/// Async version of [renderRoom] that rasterizes GPU Canvas frames for 3D rooms.
+Future<RenderedRoom> renderRoomAsync({
+  required TownShotContent content,
+  required TownRoomLayout room,
+  required TownWorldSpritePack? world,
+  required CreatorSpritePack creators,
+  required TownTimeBlock block,
+  List<String>? cast,
+  int tick = 0,
+  Set<String> extraFlags = const {},
+  TownRoomVisualBundle? reuse,
+  CharacterAppearance? appearance,
+  Map<NeedArea, NeedSeverity> needs = const {},
+  Map<String, TownNpc> extraNpcs = const {},
+  String? counterPlacedItemId,
+  String? heldCorrectionItemId,
+  ({double x, double y})? playerAt,
+  bool withCreators = true,
+  List<String> listening = const [],
+  StoryFrame? frame,
+}) async {
+  final r = renderRoom(
+    content: content,
+    room: room,
+    world: world,
+    creators: creators,
+    block: block,
+    cast: cast,
+    tick: tick,
+    extraFlags: extraFlags,
+    reuse: reuse,
+    appearance: appearance,
+    needs: needs,
+    extraNpcs: extraNpcs,
+    counterPlacedItemId: counterPlacedItemId,
+    heldCorrectionItemId: heldCorrectionItemId,
+    playerAt: playerAt,
+    withCreators: withCreators,
+    listening: listening,
+    frame: frame,
+  );
+  if (r.bundle.is3dRoom && r.bundle.last3dFrame != null) {
+    final f = frame ?? StoryFrame(room.sizeW, room.sizeH, 1);
+    final pix = await rasterize3dFrameForTest(
+      r.bundle.last3dFrame!,
+      width: f.w,
+      height: f.h,
+      cam: r.bundle.last3dFrame!.cam,
+    );
+    return (pix: pix, bundle: r.bundle);
+  }
+  return r;
 }

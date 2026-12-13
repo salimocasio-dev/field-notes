@@ -7,6 +7,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
@@ -114,7 +115,7 @@ void main() {
       expect(createTown3dRoomScene('corner_shop_interior'), isNull);
     });
 
-    test('all 5 rooms bake cleanly across all 4 corners and morning/evening/night, with zero obstacle overlap and 100% hitTest/walkability coverage', () {
+    test('all 5 rooms bake cleanly across all 4 corners and morning/evening/night, with zero obstacle overlap and 100% hitTest/walkability coverage', () async {
       final variants =
           <(String label, TownShotContent c, String roomId, bool isHome)>[
             for (final id in _newlyAuthored3dRoomIds)
@@ -179,13 +180,14 @@ void main() {
         ]) {
           for (final corner in TownRoomCorner.values) {
             final bake = scene.bakeFor(block, corner);
+            final pix = await rasterize3dBakeForTest(bake, scene);
             expect(
-              _nonBackdropRatio(bake.baked.pix),
+              _nonBackdropRatio(pix),
               greaterThan(0.25),
               reason: '$label $block $corner non-backdrop ratio',
             );
             if (block == TownTimeBlock.morning) {
-              cornerHashes[corner] = _pixelHash(bake.baked.pix);
+              cornerHashes[corner] = _pixelHash(pix);
             }
           }
         }
@@ -374,13 +376,13 @@ void main() {
       },
     );
 
-    test('home_kitchen renders measurably different pixels for need_messy_home and need_hungry, home_living/home_doorstep render need cues, and colmado_interior renders counterPlacedItemId', () {
-      Uint32List renderScene(
+    test('home_kitchen renders measurably different pixels for need_messy_home and need_hungry, home_living/home_doorstep render need cues, and colmado_interior renders counterPlacedItemId', () async {
+      Future<Uint32List> renderScene(
         String roomId, {
         Map<NeedArea, NeedSeverity> needs = const {},
         Set<String> extraFlags = const {},
         String? counterPlacedItemId,
-      }) {
+      }) async {
         final room = esContent.rooms[roomId]!;
         final isHome = room.buildingId == 'home';
         final pack = esContent.castPack(
@@ -419,7 +421,6 @@ void main() {
           h: bundle.pictureH,
           s: bundle.scene3d!.scale,
         );
-        final buf = Uint32List(frame.w * frame.h);
         final flags = {
           ...TownVisualFlags.computeFlags(
             layout: bundle.layout,
@@ -431,7 +432,6 @@ void main() {
         };
         bundle.renderFrame(
           engine: engine,
-          display: buf,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -451,7 +451,12 @@ void main() {
           corner: TownRoomCorner.se,
           counterPlacedItemId: counterPlacedItemId,
         );
-        return buf;
+        return rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: frame.w,
+          height: frame.h,
+          cam: cam,
+        );
       }
 
       int diffPixels(Uint32List a, Uint32List b) {
@@ -462,39 +467,39 @@ void main() {
         return diff;
       }
 
-      final kitchenPlain = renderScene('home_kitchen');
-      final kitchenMessy = renderScene(
+      final kitchenPlain = await renderScene('home_kitchen');
+      final kitchenMessy = await renderScene(
         'home_kitchen',
         needs: const {NeedArea.messyHome: NeedSeverity.high},
       );
-      final kitchenHungry = renderScene(
+      final kitchenHungry = await renderScene(
         'home_kitchen',
         needs: const {NeedArea.hungry: NeedSeverity.high},
       );
       expect(diffPixels(kitchenPlain, kitchenMessy), greaterThan(500));
       expect(diffPixels(kitchenPlain, kitchenHungry), greaterThan(500));
 
-      final livingPlain = renderScene('home_living');
-      final livingBills = renderScene(
+      final livingPlain = await renderScene('home_living');
+      final livingBills = await renderScene(
         'home_living',
         needs: const {NeedArea.bills: NeedSeverity.high},
       );
-      final livingTired = renderScene(
+      final livingTired = await renderScene(
         'home_living',
         needs: const {NeedArea.tired: NeedSeverity.high},
       );
       expect(diffPixels(livingPlain, livingBills), greaterThan(200));
       expect(diffPixels(livingPlain, livingTired), greaterThan(200));
 
-      final doorstepPlain = renderScene('home_doorstep');
-      final doorstepBills = renderScene(
+      final doorstepPlain = await renderScene('home_doorstep');
+      final doorstepBills = await renderScene(
         'home_doorstep',
         needs: const {NeedArea.bills: NeedSeverity.high},
       );
       expect(diffPixels(doorstepPlain, doorstepBills), greaterThan(150));
 
-      final colmadoPlain = renderScene('colmado_interior');
-      final colmadoCounter = renderScene(
+      final colmadoPlain = await renderScene('colmado_interior');
+      final colmadoCounter = await renderScene(
         'colmado_interior',
         counterPlacedItemId: 'item_apple',
       );
@@ -503,19 +508,19 @@ void main() {
   });
 
   group('2. Proof PNG Export (TOWN_AUTHORED_3D_SHOTS_OUT)', () {
-    test('exports 10 proof PNGs (SE phone zoom 2 + NW overview zoom 1) when TOWN_AUTHORED_3D_SHOTS_OUT is set', () {
+    test('exports 10 proof PNGs (SE phone zoom 2 + NW overview zoom 1) when TOWN_AUTHORED_3D_SHOTS_OUT is set', () async {
       final outDir = Platform.environment['TOWN_AUTHORED_3D_SHOTS_OUT'] ?? '';
       if (outDir.isEmpty) return;
       Directory(outDir).createSync(recursive: true);
 
-      void renderAndWrite(
+      Future<void> renderAndWrite(
         String filename,
         String roomId, {
         required TownRoomCorner corner,
         required int zoom,
         required double viewW,
         required double viewH,
-      }) {
+      }) async {
         final room = esContent.rooms[roomId]!;
         final isHome = room.buildingId == 'home';
         final cast = castFor(roomId, TownTimeBlock.morning);
@@ -560,7 +565,6 @@ void main() {
           h: bundle.pictureH,
           s: bundle.scene3d!.scale,
         );
-        final buf = Uint32List(frame.w * frame.h);
         final flags = TownVisualFlags.computeFlags(
           layout: bundle.layout,
           snapshot: snap,
@@ -569,7 +573,6 @@ void main() {
         );
         bundle.renderFrame(
           engine: engine,
-          display: buf,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -588,12 +591,18 @@ void main() {
           isA1KidMode: true,
           corner: corner,
         );
+        final buf = await rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: frame.w,
+          height: frame.h,
+          cam: cam,
+        );
         File('$outDir/$filename')
             .writeAsBytesSync(encodePng(buf, frame.w, frame.h));
       }
 
       for (final roomId in _newlyAuthored3dRoomIds) {
-        renderAndWrite(
+        await renderAndWrite(
           '${roomId}_se_phone.png',
           roomId,
           corner: TownRoomCorner.se,
@@ -601,7 +610,7 @@ void main() {
           viewW: 390,
           viewH: 844,
         );
-        renderAndWrite(
+        await renderAndWrite(
           '${roomId}_rotated_overview.png',
           roomId,
           corner: TownRoomCorner.nw,

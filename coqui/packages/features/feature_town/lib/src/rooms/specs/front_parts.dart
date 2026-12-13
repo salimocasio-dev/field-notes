@@ -1,5 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 
 const double _halfW = 3.0;
@@ -28,8 +28,8 @@ bool isFrontChairEmptyGlassVisible(Map<String, String> propStates) =>
 
 /// Static geometry hook for `family_house_front` (floor, facade, porch rails, table, pots).
 void drawFrontPorchGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -52,8 +52,8 @@ void drawFrontPorchGeometry(
 
 /// Per-frame dynamic pre-actor hook for `family_house_front` (door, window, plants, drinks).
 void drawFrontPorchPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -282,8 +282,8 @@ void drawFrontPorchPreActors(
 }
 
 void _drawChairUmbrella(
-  PpEngine e,
-  PpBuild b, {
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
   required double wx,
   required double wy,
   required double z0,
@@ -321,8 +321,8 @@ void _drawChairUmbrella(
 }
 
 void _drawDynamicWindowAndShutters(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake, {
   required bool shuttersClosed,
   required Sprite? windowGuestSprite,
@@ -455,9 +455,13 @@ void _drawDynamicWindowAndShutters(
   }
 }
 
-void _drawDynamicPlantWindowBox(PpEngine e, {required bool drooping}) {
+void _drawDynamicPlantWindowBox(
+  Town3dCanvasEngine e, {
+  required bool drooping,
+}) {
   final soil = drooping ? const [166, 146, 114] : const [72, 48, 34];
-  PpBuild(e).fastBlock(-2.36, -2.52, 0.34, -1.30, -2.38, 0.40, soil);
+  Town3dCanvasBuilder(e)
+      .fastBlock(-2.36, -2.52, 0.34, -1.30, -2.38, 0.40, soil);
   for (var i = 0; i < 4; i++) {
     final fx = -2.22 + i * 0.26;
     if (drooping) {
@@ -479,9 +483,12 @@ void _drawDynamicPlantWindowBox(PpEngine e, {required bool drooping}) {
   }
 }
 
-void _drawDynamicPlantBigPlanter(PpEngine e, {required bool drooping}) {
+void _drawDynamicPlantBigPlanter(
+  Town3dCanvasEngine e, {
+  required bool drooping,
+}) {
   final soil = drooping ? const [168, 148, 116] : const [70, 46, 32];
-  PpBuild(e).fastBlock(-2.76, 0.46, 0.36, -2.20, 1.54, 0.42, soil);
+  Town3dCanvasBuilder(e).fastBlock(-2.76, 0.46, 0.36, -2.20, 1.54, 0.42, soil);
   for (final gy in const [0.64, 0.98, 1.34]) {
     if (drooping) {
       TownRoom3dRenderer.drawFastSphere(e, -2.48, gy, 0.44, 0.18, (nx, ny, nz) {
@@ -514,7 +521,7 @@ void _drawDynamicPlantBigPlanter(PpEngine e, {required bool drooping}) {
 }
 
 void _drawDynamicPottedPlant(
-  PpEngine e, {
+  Town3dCanvasEngine e, {
   required double wx,
   required double wy,
   required bool drooping,
@@ -549,8 +556,8 @@ void _drawDynamicPottedPlant(
 }
 
 void _drawDynamicGlass(
-  PpEngine e,
-  PpBuild b, {
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
   required double wx,
   required double wy,
   required double z0,
@@ -572,8 +579,8 @@ void _drawDynamicGlass(
 }
 
 void _drawDynamicWaterBottle(
-  PpEngine e,
-  PpBuild b, {
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
   required double wx,
   required double wy,
   required double z0,
@@ -595,7 +602,7 @@ void _drawDynamicWaterBottle(
   drum(z0 + 0.48, z0 + 0.56, 0.062, const [26, 98, 204]);
 }
 
-void _drawFloor(PpEngine e, PpBuild b) {
+void _drawFloor(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   b.planeFace(
     [-_halfW, -_halfD, 0.0],
     [_halfW * 2, 0.0, 0.0],
@@ -642,7 +649,7 @@ void _drawFloor(PpEngine e, PpBuild b) {
   b.fastBlock(-_halfW, -0.40, 0.0, _halfW, -0.34, 0.04, const [204, 188, 162]);
 }
 
-void _drawArchitecture(PpEngine e, PpBuild b) {
+void _drawArchitecture(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const outerW = _halfW + _wallT;
   const outerD = _halfD + _wallT;
   const capColor = [174, 134, 98];
@@ -811,7 +818,7 @@ void _drawArchitecture(PpEngine e, PpBuild b) {
   );
 }
 
-void _drawStaticFurniture(PpEngine e, PpBuild b) {
+void _drawStaticFurniture(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const legOak = [132, 86, 50];
   const topOak = [184, 130, 82];
   const topSurf = [202, 148, 96];

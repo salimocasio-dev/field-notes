@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 
 const double bathroomHalfW = 2.9;
 const double bathroomHalfD = 2.55;
@@ -14,8 +13,8 @@ const double bathroomCaddyTopZ = 0.76;
 
 /// Static geometry hook for `family_house_bathroom`.
 void drawBathroomRoomGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -39,8 +38,8 @@ void drawBathroomRoomGeometry(
 
 /// Dynamic pre-actor hook for `family_house_bathroom` (sink water & soap suds).
 void drawBathroomRoomPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -49,20 +48,19 @@ void drawBathroomRoomPreActors(
 ) {
   // Animated water stream & soap suds when washing hands at sink (drawn before
   // actors so the kid in SE/SW always sorts in front of the basin).
+  final animT = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
   if (propStates['bathroom_sink'] == 'washing') {
     for (var i = 0; i < 6; i++) {
-      final t = (i / 5.0 + ((animTick % 4) * 0.08)).clamp(0.0, 1.0);
-      final p = e.project(0.32, -2.08 + t * 0.06, 1.04 - t * 0.17);
-      final px = p.sx.round();
-      final py = p.sy.round();
-      if (px >= 2 && px < e.W - 2 && py >= 2 && py < e.H - 2) {
-        for (var dx = -1; dx <= 1; dx++) {
-          final idx = py * e.W + px + dx;
-          if (p.d >= e.zb[idx] - 0.04) {
-            e.pix[idx] = dx == 0 ? e.rgb(214, 246, 255) : e.rgb(122, 206, 242);
-          }
-        }
-      }
+      final t = ((i / 5.0 + ((animT % 4.0) * 0.08))).clamp(0.0, 1.0);
+      b.drawWaterDrop(
+        0.32,
+        -2.08 + t * 0.06,
+        1.04 - t * 0.17,
+        2.6,
+        2.2,
+        e.colorFromRgb(122, 206, 242),
+        highlightColor: e.colorFromRgb(214, 246, 255),
+      );
     }
     const suds = [
       (dx: -0.10, dy: -0.04, dz: 0.04),
@@ -72,30 +70,24 @@ void drawBathroomRoomPreActors(
     ];
     for (var i = 0; i < suds.length; i++) {
       final s = suds[i];
-      final bob = 0.03 * math.sin((animTick + i) * 0.8);
-      final p = e.project(
+      final bob = 0.03 * math.sin((animT + i) * 0.8);
+      b.drawWaterDrop(
         0.32 + s.dx,
         -2.00 + s.dy,
         bathroomVanityTopZ + s.dz + bob,
+        3.2,
+        2.4,
+        e.colorFromRgb(220, 244, 252),
+        highlightColor: e.colorFromRgb(250, 254, 255),
       );
-      final px = p.sx.round();
-      final py = p.sy.round();
-      if (px >= 2 && px < e.W - 2 && py >= 2 && py < e.H - 2) {
-        final idx = py * e.W + px;
-        if (p.d >= e.zb[idx] - 0.04) {
-          e.pix[idx] = e.rgb(250, 254, 255);
-          e.pix[idx + 1] = e.rgb(220, 244, 252);
-          e.pix[idx - e.W] = e.rgb(232, 248, 255);
-        }
-      }
     }
   }
 }
 
 /// Dynamic post-actor hook for `family_house_bathroom` (mirror shimmer, shower drops).
 void drawBathroomRoomPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -106,8 +98,7 @@ void drawBathroomRoomPostActors(
       activeFlags.contains('home_item_active_item_lamp')) {
     final mirrorRect = bake.touchRects['ta_fh_bathroom_mirror'];
     if (mirrorRect != null) {
-      TownRoomFx.pool(
-        e,
+      b.drawLightPool(
         mirrorRect.x + mirrorRect.w * 0.5,
         mirrorRect.y + mirrorRect.h * 0.18,
         68.0,
@@ -119,28 +110,24 @@ void drawBathroomRoomPostActors(
   }
 
   // Subtle animated water droplets inside the shower stall.
+  final animT = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
   const dropXOffsets = [-0.14, -0.04, 0.06, 0.14];
   for (var i = 0; i < dropXOffsets.length; i++) {
-    final phase = ((animTick + i * 2) % 8) / 8.0;
-    final p = e.project(
+    final phase = ((animT + i * 2) % 8.0) / 8.0;
+    b.drawWaterDrop(
       -2.26 + dropXOffsets[i],
       -1.94 + (i.isEven ? -0.08 : 0.08),
       1.72 - phase * 1.15,
+      1.8,
+      3.0,
+      e.colorFromRgb(174, 228, 246),
+      highlightColor: e.colorFromRgb(228, 248, 255),
     );
-    final px = p.sx.round();
-    final py = p.sy.round();
-    if (px >= 1 && px < e.W - 1 && py >= 1 && py < e.H - 1) {
-      final idx = py * e.W + px;
-      if (p.d >= e.zb[idx] - 0.12) {
-        e.pix[idx] = e.rgb(228, 248, 255);
-        e.pix[idx + e.W] = e.rgb(174, 228, 246);
-      }
-    }
   }
 }
 
-void _drawFloorAndMat(PpEngine e) {
-  final b = PpBuild(e);
+void _drawFloorAndMat(Town3dCanvasEngine e) {
+  final b = Town3dCanvasBuilder(e);
   b.planeFace(
     [-bathroomHalfW, -bathroomHalfD, 0.0],
     [bathroomHalfW * 2, 0.0, 0.0],
@@ -180,8 +167,8 @@ void _drawFloorAndMat(PpEngine e) {
 }
 
 int _wallSurfaceColor(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   double along,
   double z,
   double shadeBias,
@@ -238,7 +225,7 @@ int _wallSurfaceColor(
   );
 }
 
-void _drawWalls(PpEngine e, PpBuild b) {
+void _drawWalls(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const outerW = bathroomHalfW + bathroomWallT;
   const outerD = bathroomHalfD + bathroomWallT;
   const capColor = [152, 184, 186];
@@ -340,7 +327,11 @@ void _drawWalls(PpEngine e, PpBuild b) {
   }
 }
 
-void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawSouthDoorway(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   TownRoom3dRenderer.drawDoorwayMat(
     e,
     b,
@@ -398,8 +389,8 @@ void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
 }
 
 void _drawFixturesAndTargets(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
@@ -429,8 +420,8 @@ void _drawFixturesAndTargets(
 }
 
 void _drawShowerStall(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
   double smallThreshold,
@@ -555,8 +546,8 @@ void _drawShowerStall(
 }
 
 void _drawVanityAndAccessories(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
@@ -582,7 +573,7 @@ void _drawVanityAndAccessories(
     if ((door - 0.5).abs() < 0.06 && v > 0.62 && v < 0.72) {
       return e.rgb(brass[0], brass[1], brass[2]);
     }
-    return b.shade(cabBody, 2.35 + v * 0.15, u, v);
+    return TownRoom3dRenderer.shade(e, cabBody, 2.35 + v * 0.15, u, v);
   });
 
   b.fastBlock(-0.88, -2.48, 0.78, 1.54, -1.56, bathroomVanityTopZ, marbleTop);
@@ -940,8 +931,8 @@ void _drawVanityAndAccessories(
 }
 
 void _drawTowelRack(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
   double smallThreshold,
@@ -996,7 +987,7 @@ void _drawTowelRack(
   );
 }
 
-void _drawToilet(PpEngine e, PpBuild b) {
+void _drawToilet(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const porcelain = [244, 248, 248];
   const porcelainShade = [226, 234, 234];
   const chrome = [204, 214, 222];
@@ -1040,7 +1031,7 @@ void _drawToilet(PpEngine e, PpBuild b) {
   b.shadowBox(1.94, -2.44, 2.74, -1.52, 1.04, 0.22);
 }
 
-void _drawBathCaddy(PpEngine e, PpBuild b) {
+void _drawBathCaddy(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const legOak = [122, 78, 46];
   const shelfOak = [164, 114, 70];
   const topOak = [196, 142, 92];

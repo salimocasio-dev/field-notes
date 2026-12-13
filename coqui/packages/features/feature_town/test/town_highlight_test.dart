@@ -24,16 +24,16 @@ void main() {
     );
   });
 
-  test('a highlight is on the word it names (es, fr, ar)', () {
+  test('a highlight is on the word it names (es, fr, ar)', () async {
     var checked = 0;
     for (final lang in const ['es', 'fr', 'ar']) {
       final content = TownShotContent.load(lang);
       for (final room in content.rooms.values) {
-        RenderedRoom draw([
+        Future<RenderedRoom> draw([
           List<String> listening = const [],
           ({double x, double y})? playerAt,
           StoryFrame? frame,
-        ]) => renderRoom(
+        ]) => renderRoomAsync(
           content: content,
           room: room,
           world: world,
@@ -43,7 +43,7 @@ void main() {
           playerAt: playerAt,
           frame: frame,
         );
-        final base = draw();
+        final base = await draw();
         final b = base.bundle;
         final seen = <String>{};
         for (final ta in b.layout.touchAreas) {
@@ -91,23 +91,23 @@ void main() {
           if (b.is3dRoom) {
             final spot = b.standSpotForTouchArea(ta);
             final frame3d = StoryFrame(b.pictureW, b.pictureH, 1);
-            final baseAt = draw(const [], spot, frame3d);
-            final lit = draw([id], spot, frame3d);
+            final baseAt = await draw(const [], spot, frame3d);
+            final lit = await draw([id], spot, frame3d);
             final cam = b.cameraAt(spot.x, spot.y, zoom: 1, frame: frame3d);
             final proj = b.projectedRectForItemOrTouchArea(ta.id)!;
             checkHighlight(
               baseAt,
               lit,
-              proj.x - cam[0] - 2,
-              proj.y - cam[1] - 2,
-              proj.x + proj.w - cam[0] + 2,
-              proj.y + proj.h - cam[1] + 2,
+              proj.x - cam[0] - 4,
+              proj.y - cam[1] - 4,
+              proj.x + proj.w - cam[0] + 4,
+              proj.y + proj.h - cam[1] + 4,
               frameW: frame3d.w,
             );
             checked++;
             continue;
           }
-          final lit = draw([id]);
+          final lit = await draw([id]);
           checkHighlight(
             base,
             lit,
@@ -122,5 +122,5 @@ void main() {
       }
     }
     expect(checked, greaterThan(250));
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

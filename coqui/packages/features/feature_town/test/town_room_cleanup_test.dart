@@ -16,6 +16,7 @@ import 'package:feature_town/src/room/room_choice_dock.dart';
 import 'package:feature_town/src/room/room_goal_ring.dart';
 import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
+import 'package:feature_town/src/room/town_3d_room_canvas_view.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
@@ -470,9 +471,9 @@ void main() {
     });
   });
 
-  group('RoomStageView non-blocking PixelView semantics', () {
+  group('RoomStageView non-blocking GPU Canvas semantics', () {
     testWidgets(
-      'exposes statusSemantic directly via PixelView without ExcludeSemantics and preserves onTapPixel',
+      'exposes statusSemantic directly via Town3dRoomCanvasView without ExcludeSemantics or PixelView and preserves onTapPixel',
       (tester) async {
         final semanticsHandle = tester.ensureSemantics();
         try {
@@ -487,7 +488,22 @@ void main() {
           );
           final snapshot = porchSnapshot(roomId: 'family_house_front');
           const frame = StoryFrame(240, 180, 1);
-          final pixels = Uint32List(frame.w * frame.h);
+          bundle.renderFrame(
+            frame: frame,
+            cam: const [0, 0, 1260, 1080],
+            snapshot: snapshot,
+            pack: esPack,
+            isHomeBuilding: true,
+            activeFlags: const {},
+            activeHomeItemToggles: const {},
+            playerX: layout.spots['spawn']!.x,
+            playerY: layout.spots['spawn']!.y,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: creators,
+          );
+          final pixels = Uint32List(0);
           final repaint = ChangeNotifier();
           addTearDown(repaint.dispose);
           final recordedTaps = <(int, int)>[];
@@ -518,14 +534,15 @@ void main() {
                   picture: RoomStagePicture(
                     pixels: pixels,
                     frame: frame,
-                    cam: const [0, 0, 240, 180],
+                    cam: const [0, 0, 1260, 1080],
                     repaint: repaint,
                     cornerFadeOpacity: 1.0,
                     reduceMotion: true,
+                    frame3d: () => bundle.last3dFrame,
                   ),
                   live: RoomStageLive(
                     frame: () => frame,
-                    cam: () => const [0, 0, 240, 180],
+                    cam: () => const [0, 0, 1260, 1080],
                     corner: () => TownRoomCorner.se,
                     panX: (_) => 0.0,
                     topHudHeight: () => 48.0,
@@ -548,30 +565,31 @@ void main() {
           );
           await tester.pump();
 
-          final pixelView = find.byType(PixelView);
-          expect(pixelView, findsOneWidget);
+          final canvasView = find.byType(Town3dRoomCanvasView);
+          expect(canvasView, findsOneWidget);
+          expect(find.byType(PixelView), findsNothing);
           expect(
             find.ancestor(
-              of: pixelView,
+              of: canvasView,
               matching: find.byType(ExcludeSemantics),
             ),
             findsNothing,
           );
 
-          final pixelSemantics = tester.widget<Semantics>(
+          final canvasSemantics = tester.widget<Semantics>(
             find
-                .descendant(of: pixelView, matching: find.byType(Semantics))
+                .descendant(of: canvasView, matching: find.byType(Semantics))
                 .first,
           );
-          expect(pixelSemantics.properties.image, isTrue);
+          expect(canvasSemantics.properties.image, isTrue);
           expect(
-            pixelSemantics.properties.hitTestBehavior,
+            canvasSemantics.properties.hitTestBehavior,
             SemanticsHitTestBehavior.transparent,
           );
-          expect(pixelSemantics.properties.onTap, isNull);
-          expect(pixelSemantics.properties.label, isNotEmpty);
+          expect(canvasSemantics.properties.onTap, isNull);
+          expect(canvasSemantics.properties.label, isNotEmpty);
 
-          final node = tester.getSemantics(pixelView);
+          final node = tester.getSemantics(canvasView);
           final data = node.getSemanticsData();
           expect(data.flagsCollection.isImage, isTrue);
           expect(data.hasAction(SemanticsAction.tap), isFalse);

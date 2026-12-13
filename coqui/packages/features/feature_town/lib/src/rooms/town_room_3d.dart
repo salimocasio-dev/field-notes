@@ -1,30 +1,34 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart'
+    show Sprite, StoryFrame, TownObstacleRect, TownPointPack;
+import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
+import 'package:feature_town/src/rooms/town_3d_projection.dart';
 import 'package:feature_town/src/rooms/town_3d_renderer.dart';
 import 'package:feature_town/src/rooms/town_3d_room_spec.dart';
 import 'package:feature_town/src/rooms/town_3d_types.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 import 'package:flutter/foundation.dart' show protected, visibleForTesting;
 
+export 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
+export 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
 export 'package:feature_town/src/rooms/town_3d_portraits.dart';
+export 'package:feature_town/src/rooms/town_3d_projection.dart';
 export 'package:feature_town/src/rooms/town_3d_renderer.dart';
 export 'package:feature_town/src/rooms/town_3d_room_scene.dart';
 export 'package:feature_town/src/rooms/town_3d_room_spec.dart';
 export 'package:feature_town/src/rooms/town_3d_types.dart';
 
-/// Pre-baked 3D room state, engine, and projected hit targets for one corner and time block.
+/// Pre-baked 3D room GPU scene, projection, and hit targets for one corner and time block.
 final class Town3dCornerBake {
   const Town3dCornerBake({
     required this.corner,
     required this.block,
-    required this.baked,
-    required this.engine,
+    required this.projection,
+    required this.canvasScene,
     required this.floorSpace,
     required this.hitTargets,
     required this.doorwayRects,
@@ -35,14 +39,18 @@ final class Town3dCornerBake {
 
   final TownRoomCorner corner;
   final TownTimeBlock block;
-  final BakedSet baked;
-  final PpEngine engine;
+  final Town3dProjection projection;
+  final Town3dCanvasScene canvasScene;
   final Town3dFloorSpace floorSpace;
   final List<Town3dHitTarget> hitTargets;
   final Map<String, TownPicRect> doorwayRects;
   final Map<String, TownPicRect> touchRects;
   final Map<String, TownPicRect> itemRects;
   final TownLight light;
+
+  int get width => projection.W;
+  int get height => projection.H;
+  double get scale => projection.S;
 
   /// Resolves front-to-back 3D bounding-box hit-testing at picture coordinates `([px], [py])`.
   Town3dHitTarget? hitTest(
@@ -78,7 +86,7 @@ final class Town3dCornerBake {
     if (bestExact != null) return bestExact;
 
     // Soft pad around small props (tableware, shelf jars, fruits) so taps stay forgiving.
-    final pad = 4.0 * (engine.S / 46.0);
+    final pad = 4.0 * (projection.S / 46.0);
     Town3dHitTarget? bestSmall;
     var bestSmallDepth = double.negativeInfinity;
     var bestDistSq = double.infinity;
@@ -94,7 +102,7 @@ final class Town3dCornerBake {
           (t.itemId == null || !allowedItemIds.contains(t.itemId))) {
         continue;
       }
-      final r = t.screenRect(engine.W, engine.H);
+      final r = t.screenRect(projection.W, projection.H);
       if (px < r.x - pad ||
           px > r.x + r.w + pad ||
           py < r.y - pad ||
@@ -121,20 +129,20 @@ final class Town3dCornerBake {
     double wy, [
     double wz = 0.0,
   ]) {
-    final p = engine.project(wx, wy, wz);
+    final p = projection.project(wx, wy, wz);
     return (x: p.sx, y: p.sy, d: p.d);
   }
 
   /// Projects a canonical layout floor position `(lx, ly)` into picture coordinates and depth.
   ({double x, double y, double d}) projectFloor(double lx, double ly) {
     final w = floorSpace.toWorld(lx, ly);
-    final p = engine.project(w.x, w.y, 0);
+    final p = projection.project(w.x, w.y, 0);
     return (x: p.sx, y: p.sy, d: p.d);
   }
 
   /// Unprojects a picture point `(px, py)` onto `z = 0` and maps back to canonical layout coordinates.
   TownPoint unprojectFloor(double px, double py) {
-    final u = engine.unproject(px, py);
+    final u = projection.unproject(px, py);
     final l = floorSpace.toLayout(u.x, u.y);
     return (x: l.x, y: l.y);
   }
@@ -188,15 +196,15 @@ abstract class Town3dRoomScene {
   TownPicRect? windowOpeningScreenRect(Town3dCornerBake bake) => null;
 
   /// Supplies a transient guest sprite to draw inside the window opening.
-  void setWindowGuestSprite(Sprite? sprite) {}
+  void setWindowGuestSprite(Sprite? sprite, {String? cacheKey}) {}
 
   /// Script target aliases mapping quest/script IDs to room touchArea/item IDs.
   Map<String, String> get highlightTargetAliases => const {};
 
   /// Builds floor, walls, architectural fixtures, props, and hit targets for [corner] and [block].
   void buildRoomGeometry(
-    PpEngine e,
-    PpBuild b,
+    Town3dCanvasEngine e,
+    Town3dCanvasBuilder b,
     TownRoomCorner corner,
     TownTimeBlock block,
     List<Town3dHitTarget> hitTargets,
@@ -219,7 +227,7 @@ abstract class Town3dRoomScene {
 
   /// Dynamic pre-actor overlays rendered before shadows & character sprites.
   void drawDynamicPreActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick,
@@ -227,7 +235,7 @@ abstract class Town3dRoomScene {
 
   /// Dynamic post-actor overlays rendered after character sprites.
   void drawDynamicPostActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick,
@@ -235,7 +243,7 @@ abstract class Town3dRoomScene {
 
   /// Polymorphic pre-actor pass receiving optional declarative [propStates].
   void renderDynamicPreActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick, {
@@ -244,7 +252,7 @@ abstract class Town3dRoomScene {
 
   /// Polymorphic post-actor pass receiving optional declarative [propStates].
   void renderDynamicPostActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick, {
@@ -342,7 +350,7 @@ abstract class Town3dRoomScene {
     return StoryFrame(w, h, 1);
   }
 
-  final Map<TownRoomCorner, PpEngine> _engines = {};
+  final Map<TownRoomCorner, Town3dProjection> _projections = {};
   final Map<(TownTimeBlock, TownRoomCorner), Town3dCornerBake> _cache = {};
   int _bakeCount = 0;
 
@@ -352,6 +360,20 @@ abstract class Town3dRoomScene {
 
   /// Number of corner bakes currently retained in the LRU cache.
   int get cachedBakeCount => _cache.length;
+
+  /// Returns the cached pure-Dart [Town3dProjection] for [corner].
+  Town3dProjection projectionFor(TownRoomCorner corner) =>
+      _projections.putIfAbsent(
+        corner,
+        () => Town3dProjection(
+          w: width,
+          h: height,
+          s: scale,
+          originX: originX,
+          originY: originY,
+          yaw: corner.yaw,
+        ),
+      );
 
   /// Returns the lazily baked 3D corner state for `([block], [corner])`.
   Town3dCornerBake bakeFor(TownTimeBlock block, TownRoomCorner corner) {
@@ -417,8 +439,8 @@ abstract class Town3dRoomScene {
   /// and optionally registers a [Town3dHitTarget] in [out].
   @protected
   void placeProp(
-    PpEngine e,
-    PpBuild b,
+    Town3dCanvasEngine e,
+    Town3dCanvasBuilder b,
     TownRoomCorner corner,
     List<Town3dHitTarget> out, {
     required String id,
@@ -462,6 +484,8 @@ abstract class Town3dRoomScene {
           floorZ,
           castShadow: floorZ <= 0.01 ? castShadow : surfaceContactShadow,
           shadowRadius: floorZ <= 0.01 ? math.max(0.18, propScale * 0.42) : 0.0,
+          cacheKey:
+              'angled|$propId|${propCorner.name}|$angledHeightPx|${xSlice ?? ''}',
         );
       }
     } else if (prop != null) {
@@ -491,7 +515,7 @@ abstract class Town3dRoomScene {
     }
     if (touchAreaId != null || itemId != null) {
       final box = TownRoom3dRenderer.propBox(
-        e,
+        e.projection,
         prop,
         wx,
         wy,
@@ -515,126 +539,15 @@ abstract class Town3dRoomScene {
     }
   }
 
-  static (int, int, int)? _cachedBackdropKey;
-  static Uint32List? _cachedBackdropPix;
-
-  /// Clears the static ambient backdrop pixel cache (for deterministic unit tests).
-  @visibleForTesting
-  static void resetBackdropCacheForTest() {
-    _cachedBackdropKey = null;
-    _cachedBackdropPix = null;
-  }
-
-  /// Fills the warm ambient charcoal vignette backdrop around the room stage.
-  @protected
-  void fillAmbientBackdrop(PpEngine e, TownTimeBlock block) {
-    final paletteVariant = switch (block) {
-      TownTimeBlock.evening => 1,
-      TownTimeBlock.night => 2,
-      _ => 0,
-    };
-    final key = (width, height, paletteVariant);
-    final cached = _cachedBackdropPix;
-    if (_cachedBackdropKey == key &&
-        cached != null &&
-        cached.length == e.pix.length) {
-      e.pix.setRange(0, e.pix.length, cached);
-      return;
-    }
-
-    final (centerRgb, edgeRgb) = switch (paletteVariant) {
-      1 => (const [26, 23, 30], const [17, 15, 22]),
-      2 => (const [18, 20, 30], const [12, 14, 22]),
-      _ => (const [38, 33, 36], const [24, 21, 26]),
-    };
-    final edgeR = edgeRgb[0].toDouble();
-    final edgeG = edgeRgb[1].toDouble();
-    final edgeB = edgeRgb[2].toDouble();
-    final dr = (centerRgb[0] - edgeRgb[0]).toDouble();
-    final dg = (centerRgb[1] - edgeRgb[1]).toDouble();
-    final db = (centerRgb[2] - edgeRgb[2]).toDouble();
-
-    final cxBg = width * 0.5;
-    final cyBg = height * 0.46;
-    final invRx = 1.0 / (width * 0.58);
-    final invRy = 1.0 / (height * 0.58);
-    final invH = 0.25 / math.max(1, height - 1);
-
-    final buf = Uint32List(width * height);
-    for (var py = 0; py < height; py++) {
-      final dy = (py - cyBg) * invRy;
-      final dy2 = dy * dy;
-      final vert = 1.0 - py * invH;
-      final rowOff = py * width;
-      for (var px = 0; px < width; px++) {
-        final dx = (px - cxBg) * invRx;
-        final rawR2 = dx * dx + dy2;
-        final r2 = rawR2 < 0.0 ? 0.0 : (rawR2 > 1.0 ? 1.0 : rawR2);
-        final rawT = (1.0 - r2) * vert;
-        final t = rawT < 0.0 ? 0.0 : (rawT > 1.0 ? 1.0 : rawT);
-        final r = (edgeR + dr * t).truncate();
-        final g = (edgeG + dg * t).truncate();
-        final b = (edgeB + db * t).truncate();
-        buf[rowOff + px] = (0xFF000000 | (b << 16) | (g << 8) | r) & 0xFFFFFFFF;
-      }
-    }
-    _cachedBackdropKey = key;
-    _cachedBackdropPix = buf;
-    e.pix.setRange(0, buf.length, buf);
-  }
-
   Town3dCornerBake _bake(TownTimeBlock block, TownRoomCorner corner) {
     _bakeCount++;
-    final e = _engines.putIfAbsent(
-      corner,
-      () => PpEngine(
-        w: width,
-        h: height,
-        s: scale,
-        originX: originX,
-        originY: originY,
-        yaw: corner.yaw,
-      ),
-    );
-    final b = PpBuild(e);
-    fillAmbientBackdrop(e, block);
-    e.zb.fillRange(0, e.zb.length, -100.0);
-    e.ground.fillRange(0, e.ground.length, 0);
-    e.groundZ.fillRange(0, e.groundZ.length, -100.0);
-    e.kinds.fillRange(0, e.kinds.length, 0);
-    e.staticShadow.fillRange(0, e.staticShadow.length, 0);
-    e.shadowMask.fillRange(0, e.shadowMask.length, 0);
+    final proj = projectionFor(corner);
+    final e = Town3dCanvasEngine(proj);
+    final b = Town3dCanvasBuilder(e);
 
     final hitTargets = <Town3dHitTarget>[];
     buildRoomGeometry(e, b, corner, block, hitTargets);
-
-    e.applyShadows(e.groundZ);
-    final sunPatch = floorSunPatch;
-    if (sunPatch != null) {
-      TownRoom3dRenderer.applyFloorSunPatch(
-        e,
-        centerX: sunPatch.centerX,
-        centerY: sunPatch.centerY,
-        radiusX: sunPatch.radiusX,
-        radiusY: sunPatch.radiusY,
-        block: block,
-      );
-    }
-    TownRoom3dRenderer.applyTimeGrading(e, block);
-    final lampPool = ceilingLampPool;
-    if (lampPool != null) {
-      TownRoom3dRenderer.applyCeilingLampPool(
-        e,
-        wx: lampPool.wx,
-        wy: lampPool.wy,
-        block: block,
-      );
-    }
-
-    TownRoomFx.blendPillarboxEdges(e);
-    e.bakedPix.setRange(0, e.pix.length, e.pix);
-    e.bakedZ.setRange(0, e.zb.length, e.zb);
-    final baked = BakedSet.capture(e);
+    final canvasScene = e.buildScene();
 
     final doorwayRects = <String, TownPicRect>{};
     final touchRects = <String, TownPicRect>{};
@@ -649,8 +562,8 @@ abstract class Town3dRoomScene {
     return Town3dCornerBake(
       corner: corner,
       block: block,
-      baked: baked,
-      engine: e,
+      projection: proj,
+      canvasScene: canvasScene,
       floorSpace: roomFloorSpace,
       hitTargets: List.unmodifiable(hitTargets),
       doorwayRects: Map.unmodifiable(doorwayRects),

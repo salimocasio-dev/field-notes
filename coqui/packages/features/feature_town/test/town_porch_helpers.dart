@@ -116,7 +116,7 @@ Future<void> tapShutterFlank(WidgetTester tester) async {
     final resolved = scene3d.resolveHitTargets(bake, propStates: propStates);
     for (final t in resolved) {
       if (t.id == 'ta_fh_front_window_shutter_left') {
-        final r = t.screenRect(bake.engine.W, bake.engine.H);
+        final r = t.screenRect(bake.width, bake.height);
         await tapScenePixel(tester, r.x + r.w * 0.5, r.y + r.h * 0.5);
         return;
       }

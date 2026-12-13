@@ -9,6 +9,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/quests/town_quest_sheet.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -71,8 +72,8 @@ Future<void> _settleLines(WidgetTester tester) async {
       ))
         if (t.touchAreaId == id && t.id != id)
           t.screenRect(
-            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).engine.W,
-            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).engine.H,
+            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).width,
+            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).height,
           ),
     ],
   ];
@@ -103,14 +104,24 @@ Future<void> _settleLines(WidgetTester tester) async {
 }
 
 /// The painted pixels of the left shutter wing's strip of the window.
-List<int> _shutterStrip(TownRoomScreenState state) {
+Future<List<int>> _shutterStrip(
+  WidgetTester tester,
+  TownRoomScreenState state,
+) async {
   final rect = state.currentVisualBundle!.projectedRectForItemOrTouchArea(
     _window,
     corner: state.activeRoomCorner,
   )!;
   final cam = state.currentCamera;
   final frame = state.currentFrame;
-  final Uint32List pixels = state.currentPixels;
+  final Uint32List pixels = (await tester.runAsync(
+    () => rasterize3dFrameForTest(
+      state.currentFrame3d!,
+      width: frame.w,
+      height: frame.h,
+      cam: cam,
+    ),
+  ))!;
   int fx(double x) => ((x - cam[0]) * frame.w / cam[2]).round();
   int fy(double y) => ((y - cam[1]) * frame.h / cam[3]).round();
   return [
@@ -260,13 +271,13 @@ void main() {
     await tapScenePixel(tester, p.x, p.y);
     await _settleLines(tester);
     expect(props()[PorchRoomScript.shuttersFixtureId], 'open');
-    final open = _shutterStrip(state);
+    final open = await _shutterStrip(tester, state);
 
     await tapShutterFlank(tester);
     await tapShutterFlank(tester);
     await _settleLines(tester);
     expect(props()[PorchRoomScript.shuttersFixtureId], 'closed');
-    final closed = _shutterStrip(state);
+    final closed = await _shutterStrip(tester, state);
     var changed = 0;
     for (var i = 0; i < open.length; i++) {
       if (open[i] != closed[i]) changed++;

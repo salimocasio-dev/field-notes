@@ -136,6 +136,7 @@ class RoomCameraController {
     int? viewW,
     int? viewH,
     TownPoint? focusTargetPic,
+    double stepScale = 1.0,
   }) {
     if (!bundle.is3dRoom) {
       return bundle.runtime.cameraAt(playerX, playerY, zoom: 1, frame: frame);
@@ -187,7 +188,7 @@ class RoomCameraController {
       targetX = aimX * 0.55 + (bundle.pictureW * 0.5) * 0.45;
       targetY = aimY * 0.65 + (bundle.pictureH * 0.5) * 0.35;
     }
-    _easeFocus(targetX, targetY, snap: reduceMotion);
+    _easeFocus(targetX, targetY, snap: reduceMotion, stepScale: stepScale);
     final focusX = _focusX!;
     final focusY = _focusY!;
 
@@ -222,8 +223,8 @@ class RoomCameraController {
         _resetPan();
         return base;
       }
-      _panPicX = _easePan(_panPicX);
-      _panPicY = _easePan(_panPicY);
+      _panPicX = _easePan(_panPicX, stepScale: stepScale);
+      _panPicY = _easePan(_panPicY, stepScale: stepScale);
     }
     return cam;
   }
@@ -233,15 +234,23 @@ class RoomCameraController {
     _panPicY = 0.0;
   }
 
-  void _easeFocus(double targetX, double targetY, {required bool snap}) {
+  void _easeFocus(
+    double targetX,
+    double targetY, {
+    required bool snap,
+    double stepScale = 1.0,
+  }) {
     final fromX = _focusX;
     final fromY = _focusY;
     if (!snap && fromX != null && fromY != null) {
       final dx = targetX - fromX;
       final dy = targetY - fromY;
       if (dx.abs() >= 0.5 || dy.abs() >= 0.5) {
-        _focusX = fromX + dx * 0.30;
-        _focusY = fromY + dy * 0.30;
+        final k = stepScale <= 0.0
+            ? 0.0
+            : (1.0 - math.pow(1.0 - 0.30, stepScale)).toDouble();
+        _focusX = fromX + dx * k;
+        _focusY = fromY + dy * k;
         return;
       }
     }
@@ -276,8 +285,11 @@ class RoomCameraController {
         y > cam[1] + cam[3] - insetY;
   }
 
-  static double _easePan(double pan) {
-    final next = pan * 0.70;
+  static double _easePan(double pan, {double stepScale = 1.0}) {
+    final factor = stepScale <= 0.0
+        ? 1.0
+        : math.pow(0.70, stepScale).toDouble();
+    final next = pan * factor;
     return next.abs() < 0.5 ? 0.0 : next;
   }
 }

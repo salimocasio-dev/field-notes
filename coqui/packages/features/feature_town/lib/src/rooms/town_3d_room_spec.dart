@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite, TownObstacleRect;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 
 export 'package:feature_town/src/rooms/town_3d_shell.dart'
@@ -20,11 +20,11 @@ final class Town3dWorldBox {
 
   final double minX, minY, minZ, maxX, maxY, maxZ;
 
-  PpWorldPoint get center =>
+  Town3dWorldPoint get center =>
       (x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5, z: (minZ + maxZ) * 0.5);
 
-  PpProjectedBox project(PpEngine e) =>
-      e.projectBox((x: minX, y: minY, z: minZ), (x: maxX, y: maxY, z: maxZ));
+  Town3dProjectedBox project(Town3dProjection p) =>
+      p.projectBox((x: minX, y: minY, z: minZ), (x: maxX, y: maxY, z: maxZ));
 }
 
 /// Walkability obstacle specified in 3D world meters.
@@ -71,7 +71,7 @@ final class Town3dDoorwaySpec {
   final Town3dWorldBox hitBox;
   final Town3dWorldBox? cutawayHitBox;
   final TownPoint? visibleNormal;
-  final PpWorldPoint? worldCenter;
+  final Town3dWorldPoint? worldCenter;
   final String? touchAreaId;
   final String? itemId;
   final TownPoint? touchStandWorld;
@@ -125,8 +125,8 @@ final class Town3dPropSpec {
   final Town3dWorldBox? cutawayHitBox;
   final bool omitHitBoxWhenCutaway;
   final TownPoint? visibleNormal;
-  final PpWorldPoint? worldCenter;
-  final PpWorldPoint? cutawayWorldCenter;
+  final Town3dWorldPoint? worldCenter;
+  final Town3dWorldPoint? cutawayWorldCenter;
 }
 
 /// Declarative elevated seat inside a 3D room (bypasses walkable clamping).
@@ -220,8 +220,8 @@ final class Town3dWindowOpeningSpec {
 }
 
 typedef Town3dGeometryHook = void Function(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -229,8 +229,8 @@ typedef Town3dGeometryHook = void Function(
 );
 
 typedef Town3dDynamicHook = void Function(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,

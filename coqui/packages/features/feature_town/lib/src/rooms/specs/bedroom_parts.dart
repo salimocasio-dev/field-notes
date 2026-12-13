@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 
 const double bedroomHalfW = 3.0;
 const double bedroomHalfD = 2.6;
@@ -20,8 +19,8 @@ const _dT = [196, 142, 92];
 
 /// Static geometry hook for `family_house_bedroom`.
 void drawBedroomRoomGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -42,8 +41,8 @@ void drawBedroomRoomGeometry(
 
 /// Dynamic pre-actor hook for `family_house_bedroom` (tucked-in quilt state).
 void drawBedroomRoomPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -58,8 +57,8 @@ void drawBedroomRoomPreActors(
 
 /// Dynamic post-actor hook for `family_house_bedroom` (lamp glow, tuck-in dusk, ceiling fan).
 void drawBedroomRoomPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -69,8 +68,7 @@ void drawBedroomRoomPostActors(
   final tuckedIn = propStates['bedroom_bed'] == 'tucked_in';
   if (tuckedIn) {
     final bedCenter = e.project(-1.72, -1.48, 0.72);
-    TownRoomFx.pool(
-      e,
+    b.drawLightPool(
       bedCenter.sx,
       bedCenter.sy,
       96.0,
@@ -84,8 +82,7 @@ void drawBedroomRoomPostActors(
       activeFlags.contains('family_bedroom_lamp_on')) {
     final lampRect = bake.touchRects['ta_fh_bedroom_lamp'];
     if (lampRect != null) {
-      TownRoomFx.pool(
-        e,
+      b.drawLightPool(
         lampRect.x + lampRect.w * 0.5,
         lampRect.y + lampRect.h * 0.35,
         68.0,
@@ -96,11 +93,12 @@ void drawBedroomRoomPostActors(
   }
 
   final fanHead = e.project(-2.35, 1.72, 0.58);
-  TownRoomFx.fanBlades(e, fanHead.sx, fanHead.sy, 14.0, animTick);
+  final t = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
+  b.drawFanBlades(fanHead.sx, fanHead.sy, 14.0, t * math.pi / 3.5);
 }
 
-void _drawFloorAndRug(PpEngine e) {
-  final b = PpBuild(e);
+void _drawFloorAndRug(Town3dCanvasEngine e) {
+  final b = Town3dCanvasBuilder(e);
   b.planeFace(
     [-bedroomHalfW, -bedroomHalfD, 0.0],
     [bedroomHalfW * 2, 0.0, 0.0],
@@ -147,8 +145,8 @@ void _drawFloorAndRug(PpEngine e) {
 }
 
 int _wallSurfaceColor(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   double along,
   double z,
   double bias,
@@ -190,7 +188,11 @@ int _wallSurfaceColor(
   );
 }
 
-void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawWalls(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   const outerW = bedroomHalfW + bedroomWallT,
       outerD = bedroomHalfD + bedroomWallT;
   const capColor = [164, 126, 94], curbH = 0.10;
@@ -294,7 +296,11 @@ void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
   }
 }
 
-void _drawNorthWindow(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawNorthWindow(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   const wx0 = 0.64,
       wx1 = 2.04,
       wz0 = 1.18,
@@ -316,7 +322,14 @@ void _drawNorthWindow(PpEngine e, PpBuild b, TownTimeBlock block) {
       }
       if (block != TownTimeBlock.evening &&
           v < 0.22 + 0.09 * math.sin(u * 10.0) + 0.05 * math.cos(u * 18.0)) {
-        return b.shade(const [72, 134, 68], 2.6, u * 4, v * 4, 0.4);
+        return TownRoom3dRenderer.shade(
+          e,
+          const [72, 134, 68],
+          2.6,
+          u * 4,
+          v * 4,
+          0.4,
+        );
       }
       final sky = switch (block) {
         TownTimeBlock.evening => const (196, 84, 116, 76, 144, 142),
@@ -375,7 +388,7 @@ void _drawNorthWindow(PpEngine e, PpBuild b, TownTimeBlock block) {
   }
 }
 
-void _drawBedWallShelf(PpEngine e, PpBuild b) {
+void _drawBedWallShelf(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const shelfWood = [168, 118, 74];
   const bracketWood = [124, 82, 48];
   b.fastBlock(
@@ -423,7 +436,11 @@ void _drawBedWallShelf(PpEngine e, PpBuild b) {
   }
 }
 
-void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawSouthDoorway(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   TownRoom3dRenderer.drawDoorwayMat(
     e,
     b,
@@ -480,8 +497,8 @@ void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
 }
 
 void _drawFurnitureAndTargets(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
@@ -511,8 +528,8 @@ void _drawFurnitureAndTargets(
 }
 
 void _drawBedAndPillows(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
   double smallThreshold,
@@ -594,7 +611,7 @@ void _drawBedAndPillows(
 }
 
 void _box(
-  PpEngine e,
+  Town3dCanvasEngine e,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
   String key,
@@ -623,7 +640,7 @@ void _box(
 }
 
 void _chest(
-  PpBuild b,
+  Town3dCanvasBuilder b,
   double x0,
   double y0,
   double x1,
@@ -647,7 +664,7 @@ void _chest(
   b.shadowBox(x0 - p, y0 - p, x1 + p, y1 + p, topZ, sr);
 }
 
-void _drawNightstand(PpBuild b) {
+void _drawNightstand(Town3dCanvasBuilder b) {
   const brass = [224, 186, 84], drawerC = [172, 120, 74];
   _chest(b, -0.54, -2.42, 0.34, -1.74, 0.7, 0.14, 0.03, 0.04, _cB, _cT);
   b.fastBlock(-0.48, -1.74, 0.20, 0.28, -1.71, 0.38, drawerC);
@@ -656,7 +673,7 @@ void _drawNightstand(PpBuild b) {
   b.fastBlock(-0.14, -1.71, 0.49, -0.06, -1.68, 0.53, brass);
 }
 
-void _drawWindowDresser(PpBuild b) {
+void _drawWindowDresser(Town3dCanvasBuilder b) {
   const brass = [224, 186, 84], doorC = [180, 128, 80];
   _chest(b, 0.68, -2.42, 2.02, -1.86, 0.68, 0.12, 0.03, 0.04, _dB, _dT);
   b.fastBlock(0.74, -1.86, 0.18, 1.32, -1.83, 0.56, doorC);
@@ -666,8 +683,8 @@ void _drawWindowDresser(PpBuild b) {
 }
 
 void _drawTimeFrame(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
   String key,
@@ -750,7 +767,7 @@ void _drawTimeFrame(
 
 double iyOrSame(double my) => my - 0.62;
 
-void _drawSwitchPedestal(PpBuild b) {
+void _drawSwitchPedestal(Town3dCanvasBuilder b) {
   const plateC = [244, 242, 236], toggleC = [208, 204, 194];
   _chest(b, -2.8, 0.3, -2.32, 0.8, 0.68, 0.12, 0.025, 0.02, _dB, _dT, 0.2);
   b.fastBlock(-2.64, 0.79, 0.28, -2.48, 0.82, 0.50, plateC);

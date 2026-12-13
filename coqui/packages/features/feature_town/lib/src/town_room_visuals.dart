@@ -15,6 +15,7 @@ import 'package:feature_town/src/rooms/town_room_baker.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/rooms/town_room_plan.dart';
 import 'package:feature_town/src/rooms/town_room_specs.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_item_art.dart';
@@ -108,6 +109,7 @@ class TownRoomVisualBundle {
   final List<TownDoorway> doorways;
   final double sx, sy;
   final Map<TownTimeBlock, _BlockBake> _blocks = {};
+  Town3dFrameState? last3dFrame;
 
   /// Whether this room renders via the true 3D 4-corner diorama pipeline.
   bool get is3dRoom => scene3d != null;
@@ -897,8 +899,8 @@ class TownRoomVisualBundle {
   /// Renders the room, actors, need icons, highlights, and interactive cues
   /// into [display] and returns NPC picture-space hit rectangles.
   Map<String, TownPicRect> renderFrame({
-    required PpEngine engine,
-    required Uint32List display,
+    PpEngine? engine,
+    Uint32List? display,
     required StoryFrame frame,
     required List<num> cam,
     required TownSnapshot snapshot,
@@ -956,6 +958,8 @@ class TownRoomVisualBundle {
     bool forceWindowGuest = false,
     void Function(TownPicRect)? needBounds,
     Map<String, TownPoint> walkingGuests = const {},
+    void Function(Town3dFrameState)? on3dFrame,
+    double animTimeSeconds = 0.0,
   }) {
     final effectivePropStates = propStates.isNotEmpty
         ? propStates
@@ -987,6 +991,7 @@ class TownRoomVisualBundle {
     final tuckedIn = effectivePropStates['bedroom_bed'] == 'tucked_in';
     final effectivePlayerYaw = playerSeat?.facingYaw ?? playerWorldYaw;
     ShadowCast shadowAt(double fx, double fy, double r) {
+      if (engine == null) return (x: 0.0, y: 0.0, z: 0.0, r: 0.0);
       final g = engine.unproject(fx, fy);
       return (x: g.x, y: g.y, z: 0.0, r: r);
     }
@@ -1087,51 +1092,26 @@ class TownRoomVisualBundle {
         ? slumpOffsetY * 3
         : slumpOffsetY;
 
-    var playerRoomSprite = TownRoomArt.applySlumpToSpriteCopy(
-      composedPlayer,
-      snapshot.slumpTier,
-      w: useAngled3d ? angledSpritePack.cellWidth : 48,
-      h: useAngled3d ? angledSpritePack.cellHeight : 64,
+    final resolvedPlayer = TownNpcPoses.resolvePlayerPoseSprite(
+      composedPlayer: composedPlayer,
+      bake3d: bake3d,
+      playerSeat: playerSeat,
+      slumpTier: snapshot.slumpTier,
+      tuckedIn: tuckedIn,
+      useAngled3d: useAngled3d,
+      angledSpritePack: angledSpritePack,
+      appearanceKey: _appearanceKey(snapshot.appearance),
+      directionId: playerDir8?.id ?? playerDirection.id,
+      poseId: playerPose.id,
+      frameIndex: frameIndex,
+      bodyId: snapshot.appearance.bodyId,
+      canDrawMoustache: canDrawMoustache,
     );
-    if (playerSeat != null) {
-      playerRoomSprite = playerSeat.isLying
-          ? TownRoomArt.applyLyingPoseToSpriteCopy(
-              playerRoomSprite.px,
-              headLeft: TownNpcLayout.headOnLeft(bake3d!, playerSeat),
-              tuckedIn: tuckedIn,
-              w: playerRoomSprite.w,
-              h: playerRoomSprite.h,
-            )
-          : TownRoomArt.applySeatedPoseToSpriteCopy(
-              playerRoomSprite.px,
-              w: playerRoomSprite.w,
-              h: playerRoomSprite.h,
-            );
-    }
-    final jmSuffix = canDrawMoustache ? '|jm' : '';
-    final seatSuffix = playerSeat != null
-        ? (playerSeat.isLying ? '|lie' : '|seat')
-        : '';
-    if (useAngled3d) {
-      playerRoomSprite = TownRoomFx.cropAndSmoothScale(
-        playerRoomSprite,
-        'p3d|${_appearanceKey(snapshot.appearance)}|${playerDir8!.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix$seatSuffix',
-        factor: TownRoomFx.isKidBody(snapshot.appearance.bodyId) ? 1.02 : 1.32,
-      );
-    } else if (TownRoomFx.isKidBody(snapshot.appearance.bodyId)) {
-      playerRoomSprite = TownRoomFx.kidSprite(
-        playerRoomSprite,
-        'p|${_appearanceKey(snapshot.appearance)}|${playerDirection.id}|${playerPose.id}|$frameIndex|${snapshot.slumpTier.name}$jmSuffix$seatSuffix',
-      );
-    }
-    playerRoomSprite = TownRoomFx.lit(playerRoomSprite, light);
-    final playerAnchorY = playerSeat != null
-        ? (playerRoomSprite.h *
-                  (playerSeat.isLying
-                      ? 0.55
-                      : TownRoomArt.seatedHipAnchorRatio))
-              .round()
-        : null;
+    var playerRoomSprite = bake3d == null
+        ? TownRoomFx.lit(resolvedPlayer.sprite, light)
+        : resolvedPlayer.sprite;
+    final playerCacheKey = resolvedPlayer.cacheKey;
+    final playerAnchorY = resolvedPlayer.anchorY;
     final clampedPlayer = playerSeat != null
         ? (x: playerX, y: playerY)
         : runtime.clampToWalkable(playerX, playerY);
@@ -1248,16 +1228,13 @@ class TownRoomVisualBundle {
         : null;
     if (playerPlace != null) {
       actors3d.add(
-        Town3dStageActor(
-          sprite: playerRoomSprite,
-          lx: clampedPlayer.x,
-          ly: clampedPlayer.y,
-          sx: playerPlace.sx,
-          sy: playerPlace.sy + effectiveSlumpOffsetY,
-          d: playerPlace.d,
-          shadowR: playerPlace.shadowR,
-          seated: playerPlace.seated,
+        Town3dStageActor.fromPlacement(
+          playerRoomSprite,
+          clampedPlayer,
+          playerPlace,
+          syOffset: effectiveSlumpOffsetY.toDouble(),
           anchorY: playerAnchorY,
+          cacheKey: playerCacheKey,
         ),
       );
     }
@@ -1272,10 +1249,7 @@ class TownRoomVisualBundle {
         liquidId: held.liquidId,
       );
       if (playerPlace != null) {
-        final scaledHeld = TownRoomFx.lit(
-          TownRoomFx.scaleNearest(rawHeld, 3),
-          light,
-        );
+        final scaledHeld = TownRoomFx.scaleNearest(rawHeld, 3);
         final handSide =
             (playerDir8 == CharacterDirection8.left ||
                 playerDir8 == CharacterDirection8.frontLeft ||
@@ -1283,18 +1257,16 @@ class TownRoomVisualBundle {
             ? -1.0
             : 1.0;
         actors3d.add(
-          Town3dStageActor(
-            sprite: scaledHeld,
-            lx: clampedPlayer.x,
-            ly: clampedPlayer.y,
-            sx: playerPlace.sx + handSide * playerRoomSprite.w * 0.34,
-            sy:
-                playerPlace.sy +
-                effectiveSlumpOffsetY -
-                playerRoomSprite.h * 0.28,
+          Town3dStageActor.fromPlacement(
+            scaledHeld,
+            clampedPlayer,
+            playerPlace,
+            sxOffset: handSide * playerRoomSprite.w * 0.34,
+            syOffset: effectiveSlumpOffsetY - playerRoomSprite.h * 0.28,
             d: playerPlace.d + 0.04,
             shadowR: 0.0,
             seated: true,
+            cacheKey: 'held|${held.itemId}|${held.poursLeft}|${held.liquidId}',
           ),
         );
       } else {
@@ -1544,23 +1516,19 @@ class TownRoomVisualBundle {
                   ))) {
             npcSprite = compose(spot);
           }
-          npcSprite = TownRoomFx.lit(npcSprite, light);
           npcDrawnOut?[npc.id] = (
             sprite: npcSprite,
             x: npcPlace.sx,
             y: npcPlace.sy + hop,
           );
           actors3d.add(
-            Town3dStageActor(
-              sprite: npcSprite,
-              lx: spot.x,
-              ly: spot.y,
-              sx: npcPlace.sx,
-              sy: npcPlace.sy + hop,
-              d: npcPlace.d,
-              shadowR: npcPlace.shadowR,
-              seated: npcPlace.seated,
+            Town3dStageActor.fromPlacement(
+              npcSprite,
+              spot,
+              npcPlace,
+              syOffset: hop,
               anchorY: npcAnchorY,
+              cacheKey: 'npc3d|${npc.id}|${identityHashCode(npcSprite)}',
             ),
           );
         });
@@ -1612,6 +1580,7 @@ class TownRoomVisualBundle {
             npcDrawnOut: npcDrawnOut,
             propStates: effectivePropStates,
             forceWindowGuest: forceWindowGuest,
+            applyLight: false,
           )
         : null;
 
@@ -1625,19 +1594,18 @@ class TownRoomVisualBundle {
     final companionHitRect = npcHitRects[effectiveCompanionId];
 
     if (bake3d != null) {
-      Town3dStagePainter.render3dFrame(
+      final frame3d = Town3dStagePainter.build3dFrame(
         scene3d: scene3d!,
         layout: layout,
         doorwayThresholdPoint: doorwayThresholdPoint,
         needSprites: needSprites,
         itemSprites: itemSprites,
         bake: bake3d,
-        display: display,
-        frame: frame,
         cam: cam,
         activeFlags: effectiveFlags,
         propStates: effectivePropStates,
         animTick: animTick,
+        animTimeSeconds: animTimeSeconds,
         actors3d: actors3d,
         playerProjX: playerPlace!.sx,
         playerProjY: playerPlace.sy,
@@ -1658,6 +1626,9 @@ class TownRoomVisualBundle {
         actorWantItemIds: actorWantItemIds,
         goldActorIds: goldActorIds,
         windowGuestSprite: windowGuestSprite,
+        windowGuestCacheKey: windowGuestSprite == null
+            ? null
+            : 'wg|${identityHashCode(windowGuestSprite)}',
         musicNoteRect: showMamaMusicNote ? companionHitRect : null,
         reduceMotion: reduceMotion,
         idleEscalationStage: idleEscalationStage,
@@ -1672,8 +1643,12 @@ class TownRoomVisualBundle {
         showEmptyKidMicBubble: showMicBubble,
         softOutlineTargetIds: softOutlineTargetIds,
       );
+      last3dFrame = frame3d;
+      on3dFrame?.call(frame3d);
       return npcHitRects;
     }
+    final ppEngine = engine!;
+    final ppDisplay = display!;
 
     // 2a. The baked room's foreground pieces, the things only a flag shows, the need cues and the room's life.
     final pre = <void Function()>[];
@@ -1694,7 +1669,7 @@ class TownRoomVisualBundle {
       actors: actors,
       pre: pre,
       post: post,
-      engine: engine,
+      engine: ppEngine,
       light: light,
       chevrons: blk.chevrons,
       activeFlags: activeFlags,
@@ -1714,7 +1689,7 @@ class TownRoomVisualBundle {
         if (standing != null) {
           // already in the room: not a second copy, a warm rim says it is yours now
           final it = standing;
-          post.add(() => _rimOf(engine, it, TownRoomArt.amberSoft));
+          post.add(() => _rimOf(ppEngine, it, TownRoomArt.amberSoft));
           continue;
         }
         final item = pack.items[entry.key];
@@ -1756,7 +1731,7 @@ class TownRoomVisualBundle {
       }
     }
     if (activeFlags.contains(TownVisualFlags.needLonely)) {
-      post.add(() => TownRoomFx.dim(engine, .72, .76, .88));
+      post.add(() => TownRoomFx.dim(ppEngine, .72, .76, .88));
     }
 
     // 2b. Subtle locked dim brackets over A2+ touch areas in A1.
@@ -1789,7 +1764,7 @@ class TownRoomVisualBundle {
         final color = (animTick & 2) == 0
             ? TownRoomArt.skyHighlight
             : TownRoomArt.amberSoft;
-        post.add(() => _rimFor(engine, itemId, rect, color));
+        post.add(() => _rimFor(ppEngine, itemId, rect, color));
       }
     }
 
@@ -1802,7 +1777,7 @@ class TownRoomVisualBundle {
         final color = (animTick & 2) == 0
             ? TownRoomArt.amber
             : TownRoomArt.amberSoft;
-        post.add(() => _rimFor(engine, guidedTargetItemId, rect, color));
+        post.add(() => _rimFor(ppEngine, guidedTargetItemId, rect, color));
         final bounce = animTick == 0
             ? 0
             : const [0, -1, -2, -1][(animTick ~/ 3) % 4];
@@ -1919,7 +1894,7 @@ class TownRoomVisualBundle {
       if (targetRect != null) {
         post.add(
           () => _rimFor(
-            engine,
+            ppEngine,
             heldCorrectionItemId,
             targetRect,
             TownRoomArt.amber,
@@ -2058,7 +2033,7 @@ class TownRoomVisualBundle {
       if (rect != null) {
         post.add(
           () => TownRoomFx.glowRim(
-            engine,
+            ppEngine,
             rect.x,
             rect.y,
             rect.w,
@@ -2072,7 +2047,7 @@ class TownRoomVisualBundle {
     if (tapRingPicPos != null && tapRingTicks > 0) {
       post.add(
         () => TownRoomFx.tapRing(
-          engine,
+          ppEngine,
           tapRingPicPos.x,
           tapRingPicPos.y,
           tapRingTicks,
@@ -2095,7 +2070,7 @@ class TownRoomVisualBundle {
                 _rectForTouchAreaId(cue.targetId));
       post.add(
         () => TownNeedIcons.paintRoomCueOrMic(
-          engine,
+          ppEngine,
           cue: cue,
           targetRect: r,
           animTick: animTick,
@@ -2109,7 +2084,7 @@ class TownRoomVisualBundle {
       if (bounceRect != null) {
         post.add(
           () => TownRoomFx.tapBounce(
-            engine,
+            ppEngine,
             bounceRect.x,
             bounceRect.y,
             bounceRect.w,
@@ -2122,21 +2097,21 @@ class TownRoomVisualBundle {
       }
     }
 
-    blk.baked.restoreInto(engine);
+    blk.baked.restoreInto(ppEngine);
     for (final f in pre) {
       f();
     }
     for (final a in actors) {
       final sh = a.shadow;
-      if (sh != null) engine.castShadow(sh.x, sh.y, sh.z, sh.r);
+      if (sh != null) ppEngine.castShadow(sh.x, sh.y, sh.z, sh.r);
     }
-    engine.applyShadows(engine.groundZ);
+    ppEngine.applyShadows(ppEngine.groundZ);
     for (final a in _stableByY(actors)) {
       final sprite = a.sprite;
       final left = (a.x + 0.5).floor() - (a.anchorX ?? (sprite.w >> 1));
       final top = (a.y + 0.5).floor() - (a.anchorY ?? sprite.h);
       TownRoomFx.blit(
-        engine,
+        ppEngine,
         sprite,
         left,
         top,
@@ -2146,7 +2121,7 @@ class TownRoomVisualBundle {
     }
     for (final a in _stableByY(feedback)) {
       TownRoomFx.blit(
-        engine,
+        ppEngine,
         a.sprite,
         (a.x + 0.5).floor() - (a.anchorX ?? (a.sprite.w >> 1)),
         (a.y + 0.5).floor() - (a.anchorY ?? a.sprite.h),
@@ -2157,7 +2132,13 @@ class TownRoomVisualBundle {
     for (final f in post) {
       f();
     }
-    copyViewToDisplay(engine, display, cam, frameW: frame.w, frameH: frame.h);
+    copyViewToDisplay(
+      ppEngine,
+      ppDisplay,
+      cam,
+      frameW: frame.w,
+      frameH: frame.h,
+    );
 
     return npcHitRects;
   }

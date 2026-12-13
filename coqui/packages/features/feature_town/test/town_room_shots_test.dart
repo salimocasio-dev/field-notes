@@ -90,10 +90,10 @@ void main() {
 
   for (final id in authoredRooms) {
     for (final block in TownTimeBlock.values) {
-      test('$id ${block.name} renders a real picture through renderFrame', () {
+      test('$id ${block.name} renders a real picture through renderFrame', () async {
         final room = content.rooms[id]!;
         final sw = Stopwatch()..start();
-        final r = renderRoom(
+        final r = await renderRoomAsync(
           content: content,
           room: room,
           world: world,

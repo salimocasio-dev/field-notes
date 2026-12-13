@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
+import 'dart:ui' show Offset;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
@@ -9,15 +9,14 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
-import 'package:feature_town/src/town_3d_bubbles.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_need_icons.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_art.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
-/// Projected 3D actor record ready for shadow casting, depth-sort, and blitting.
+/// Projected 3D actor record ready for GPU shadow casting, depth-sort, and drawing.
 final class Town3dStageActor {
   const Town3dStageActor({
     required this.sprite,
@@ -29,7 +28,38 @@ final class Town3dStageActor {
     required this.shadowR,
     this.seated = false,
     this.anchorY,
+    this.cacheKey = '',
+    this.worldX,
+    this.worldY,
+    this.worldZ = 0.0,
   });
+
+  factory Town3dStageActor.fromPlacement(
+    Sprite sprite,
+    TownPoint floor,
+    Town3dActorPlacement p, {
+    double syOffset = 0.0,
+    double sxOffset = 0.0,
+    double? d,
+    double? shadowR,
+    bool? seated,
+    int? anchorY,
+    String cacheKey = '',
+  }) => Town3dStageActor(
+    sprite: sprite,
+    lx: floor.x,
+    ly: floor.y,
+    sx: p.sx + sxOffset,
+    sy: p.sy + syOffset,
+    d: d ?? p.d,
+    shadowR: shadowR ?? p.shadowR,
+    seated: seated ?? p.seated,
+    anchorY: anchorY,
+    cacheKey: cacheKey,
+    worldX: p.worldX,
+    worldY: p.worldY,
+    worldZ: p.worldZ,
+  );
 
   final Sprite sprite;
   final double lx;
@@ -40,6 +70,10 @@ final class Town3dStageActor {
   final double shadowR;
   final bool seated;
   final int? anchorY;
+  final String cacheKey;
+  final double? worldX;
+  final double? worldY;
+  final double worldZ;
 }
 
 /// Polymorphic 3D stage painter, seat/spot resolver, and window-guest compositor.
@@ -221,6 +255,7 @@ abstract final class Town3dStagePainter {
     Map<String, TownDrawnFigure>? npcDrawnOut,
     Map<String, String> propStates = const {},
     bool forceWindowGuest = false,
+    bool applyLight = true,
   }) => TownNpcPoses.composeWindowGuest(
     scene3d: scene3d,
     bake: bake,
@@ -237,23 +272,24 @@ abstract final class Town3dStagePainter {
     npcDrawnOut: npcDrawnOut,
     propStates: propStates,
     forceWindowGuest: forceWindowGuest,
+    applyLight: applyLight,
   );
 
-  /// Renders a full 3D frame: pre-actors, shadows, depth-sorted actors, post-actors,
-  /// bubbles, needs, highlights, and copy/scale to [display].
-  static void render3dFrame({
+  /// Builds an immutable GPU [Town3dFrameState] for one 3D room frame:
+  /// dynamic pre/post ops, standing shadows, depth-sorted actor sprite ops,
+  /// coaching feedback geometry, and thought bubbles.
+  static Town3dFrameState build3dFrame({
     required Town3dRoomScene scene3d,
     required TownRoomLayout layout,
     required TownPoint Function(TownRoomDoorway) doorwayThresholdPoint,
     required Map<NeedArea, Sprite> needSprites,
     required TownItemIcons itemSprites,
     required Town3dCornerBake bake,
-    required Uint32List display,
-    required StoryFrame frame,
     required List<num> cam,
     required Set<String> activeFlags,
     required Map<String, String> propStates,
     required int animTick,
+    double animTimeSeconds = 0.0,
     required List<Town3dStageActor> actors3d,
     required double playerProjX,
     required double playerProjY,
@@ -274,6 +310,7 @@ abstract final class Town3dStagePainter {
     Map<String, String> actorWantItemIds = const {},
     Set<String> goldActorIds = const {},
     Sprite? windowGuestSprite,
+    String? windowGuestCacheKey,
     TownPicRect? musicNoteRect,
     bool reduceMotion = false,
     int idleEscalationStage = 0,
@@ -288,13 +325,19 @@ abstract final class Town3dStagePainter {
     bool showEmptyKidMicBubble = false,
     Set<String> softOutlineTargetIds = const {},
   }) {
-    final e = bake.engine;
-    final pw = e.W, ph = e.H;
-    bake.baked.restoreInto(e);
+    final pw = bake.width.toDouble();
+    final ph = bake.height.toDouble();
 
-    scene3d.setWindowGuestSprite(windowGuestSprite);
+    final preEngine = Town3dCanvasEngine(
+      bake.projection,
+      animTime: animTimeSeconds,
+    );
+    scene3d.setWindowGuestSprite(
+      windowGuestSprite,
+      cacheKey: windowGuestCacheKey,
+    );
     scene3d.renderDynamicPreActors(
-      e,
+      preEngine,
       bake,
       activeFlags,
       animTick,
@@ -305,28 +348,56 @@ abstract final class Town3dStagePainter {
     for (final a in actors3d) {
       if (a.seated || a.shadowR <= 0.0) continue;
       final w = bake.floorSpace.toWorld(a.lx, a.ly);
-      e.castShadow(w.x, w.y, 0.0, a.shadowR);
+      preEngine.castShadow(a.worldX ?? w.x, a.worldY ?? w.y, 0.0, a.shadowR);
     }
-    e.applyShadows(e.groundZ);
 
-    final sorted = actors3d.indexed.toList()
-      ..sort((a, b) {
-        final cmp = a.$2.d.compareTo(b.$2.d);
-        return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
-      });
-    for (final (_, a) in sorted) {
-      TownRoom3dRenderer.blitDepthTested(
-        e,
-        a.sprite,
-        a.sx,
-        a.sy,
-        a.d,
-        anchorY: a.anchorY,
+    final actorOps = <Town3dDrawOp>[];
+    for (var i = 0; i < actors3d.length; i++) {
+      final a = actors3d[i];
+      final w = bake.floorSpace.toWorld(a.lx, a.ly);
+      final wx = a.worldX ?? w.x;
+      final wy = a.worldY ?? w.y;
+      final wz = a.worldZ;
+      final c = bake.projection.toCameraSpace(wx, wy, wz);
+      final ay = (a.anchorY ?? a.sprite.h - 1).toDouble();
+      final ax = a.sprite.w * 0.5;
+      final halfSpan = math.max(0.18, a.shadowR > 0 ? a.shadowR : 0.24);
+      final cacheKey = a.cacheKey.isNotEmpty
+          ? a.cacheKey
+          : 'actor|${a.sprite.w}x${a.sprite.h}|${identityHashCode(a.sprite)}';
+      actorOps.add(
+        Town3dSpriteOp(
+          layer: Town3dDrawLayer.interior,
+          minCx: c.cx - halfSpan,
+          maxCx: c.cx + halfSpan,
+          minCy: c.cy - halfSpan,
+          maxCy: c.cy + halfSpan,
+          minZ: wz,
+          maxZ: wz + math.max(0.45, a.sprite.h / bake.scale),
+          minSx: a.sx - ax,
+          maxSx: a.sx - ax + a.sprite.w,
+          minSy: a.sy - ay,
+          maxSy: a.sy - ay + a.sprite.h,
+          sortDepth: a.d,
+          order: i,
+          cacheKey: cacheKey,
+          sprite: a.sprite,
+          sx: a.sx,
+          sy: a.sy,
+          anchorX: ax,
+          anchorY: ay,
+          dstW: a.sprite.w.toDouble(),
+          dstH: a.sprite.h.toDouble(),
+        ),
       );
     }
 
+    final postEngine = Town3dCanvasEngine(
+      bake.projection,
+      animTime: animTimeSeconds,
+    );
     scene3d.renderDynamicPostActors(
-      e,
+      postEngine,
       bake,
       activeFlags,
       animTick,
@@ -342,146 +413,87 @@ abstract final class Town3dStagePainter {
       propStates: propStates,
     );
 
-    if (tapBounceTargetId != null && tapBounceTicks > 0) {
-      final bounceRect = rect3d(tapBounceTargetId);
-      if (bounceRect != null) {
-        TownRoomFx.tapBounce(
-          e,
-          bounceRect.x,
-          bounceRect.y,
-          bounceRect.w,
-          bounceRect.h,
-          tapBounceTicks,
-          6,
-          scale: 3,
-        );
+    final neededItemSprites = <String, Sprite>{};
+    void collectItemSprite(String id) {
+      final s = itemSprites[id];
+      if (s != null) neededItemSprites[id] = s;
+    }
+
+    final actorWants =
+        <({String actorId, String itemId, TownPicRect rect, bool gold})>[];
+    final allActorRects = {...npcHitRects, 'player': ?playerRect};
+    for (final entry in actorWantItemIds.entries) {
+      final r = allActorRects[entry.key];
+      collectItemSprite(entry.value);
+      if (r != null && neededItemSprites.containsKey(entry.value)) {
+        actorWants.add((
+          actorId: entry.key,
+          itemId: entry.value,
+          rect: r,
+          gold: goldActorIds.contains(entry.key),
+        ));
       }
     }
 
-    if (activeFlags.contains(TownVisualFlags.needLonely)) {
-      for (var i = 0; i < e.pix.length; i++) {
-        if (e.zb[i] <= -50.0) continue;
-        final c = e.pix[i];
-        e.pix[i] = e.rgb(
-          (c & 255) * 0.72,
-          ((c >> 8) & 255) * 0.76,
-          ((c >> 16) & 255) * 0.88,
-        );
-      }
-    }
-
-    Sprite s3(Sprite s) => TownRoomFx.scaleNearest(s, 3);
-    void rim(TownPicRect r, int c) =>
-        TownRoomFx.rectRim(e, r.x, r.y, r.w, r.h, c, thickness: 3);
-    void blit(Sprite s, double x, double y, {int alpha = 255}) =>
-        TownRoomFx.blit(
-          e,
-          s,
-          (x + 0.5).floor(),
-          (y + 0.5).floor(),
-          alpha: alpha,
-        );
-    void blitC(Sprite s, double x, double y, {double p = 0.0, int a = 255}) =>
-        blit(
-          s,
-          TownRoomArt.clampDouble(x, p, math.max(p, pw - s.w - p)),
-          TownRoomArt.clampDouble(y, p, math.max(p, ph - s.h - p)),
-          alpha: a,
-        );
-    Sprite brk(int w, int h, int c) =>
-        TownRoomArt.buildHighlightBracketSprite(w, h, color: c, scale: 3);
-
-    if (musicNoteRect != null) {
-      final note = s3(TownRoomArt.buildMusicNoteSprite());
-      final bob = animTick == 0 ? 0.0 : ((animTick ~/ 3) % 2 == 0 ? -3.0 : 0.0);
-      blitC(
-        note,
-        musicNoteRect.x + musicNoteRect.w * 0.65,
-        musicNoteRect.y - note.h + 6.0 + bob,
-        p: 3.0,
+    ({RoomNeedCue cue, TownPicRect bounds})? activeNeedCueBubble;
+    TownPicRect? kidMicBubbleBounds;
+    final avoid = [...npcHitRects.values, ?playerRect];
+    TownPicRect placeBubbleAbove(TownPicRect targetRect) {
+      const bw = 78.0;
+      const bh = 84.0;
+      final bx = TownRoomArt.clampDouble(
+        targetRect.x + targetRect.w * 0.5 - bw * 0.5,
+        2.0,
+        math.max(2.0, pw - bw - 2.0),
       );
-    }
-
-    if (actorWantItemIds.isNotEmpty) {
-      Town3dBubbles.paintThoughtBubbles(
-        e,
-        wantItemByActor: actorWantItemIds,
-        actorRects: {...npcHitRects, 'player': ?playerRect},
-        itemSprites: {
-          for (final id in actorWantItemIds.values) id: ?itemSprites[id],
-        },
-        animTick: animTick,
-        goldActorIds: goldActorIds,
+      final by = TownRoomArt.clampDouble(
+        targetRect.y - bh - 14.0,
+        2.0,
+        math.max(2.0, ph - bh - 2.0),
       );
+      return TownNeedIcons.placeBadge(bx, by, bw, bh, pw, ph, avoid);
     }
 
     if (activeNeedCue != null) {
-      TownNeedIcons.paintActiveNeedCue(
-        e,
-        cue: activeNeedCue,
-        onBounds: needBounds,
-        avoid: [...npcHitRects.values, ?playerRect],
-        targetRect: rect3d(activeNeedCue.targetId),
-        animTick: animTick,
-        scale: 3,
-      );
+      final tr = rect3d(activeNeedCue.targetId);
+      if (tr != null) {
+        final bounds = placeBubbleAbove(tr);
+        needBounds?.call(bounds);
+        activeNeedCueBubble = (cue: activeNeedCue, bounds: bounds);
+      }
     } else if (showEmptyKidMicBubble) {
-      TownNeedIcons.paintKidMicBubble(
-        e,
-        targetRect: rect3d('player'),
-        animTick: animTick,
-        scale: 3,
-      );
-    } else if (topNeed != null && needSprites[topNeed] != null) {
-      final icon = s3(needSprites[topNeed]!);
-      blit(
-        icon,
-        playerProjX - (icon.w >> 1),
-        playerProjY - (playerRoomSprite.h + 9) + slumpOffsetY - icon.h,
-      );
-    }
-
-    for (final taId in lockedTouchAreaIds) {
-      final r = bake.touchRects[taId];
-      if (r != null) {
-        blit(
-          brk(r.w.round() + 6, r.h.round() + 6, TownRoomArt.creamShade),
-          r.x - 3,
-          r.y - 3,
-          alpha: 165,
-        );
+      final tr = rect3d('player');
+      if (tr != null) {
+        kidMicBubbleBounds = placeBubbleAbove(tr);
       }
     }
 
-    final blink = (animTick & 2) == 0;
-    if (listeningOptionItemIds.isNotEmpty) {
-      final c = blink ? TownRoomArt.skyHighlight : TownRoomArt.amberSoft;
-      for (final id in listeningOptionItemIds) {
-        final r = rect3d(id);
-        if (r != null) rim(r, c);
-      }
-    }
-
-    final bounce = (animTick == 0 || reduceMotion)
-        ? 0
-        : const [0, -1, -2, -1][(animTick ~/ 3) % 4] * 3;
-    final breath = reduceMotion
-        ? 0.72
-        : 0.50 + 0.50 * (0.5 + 0.5 * math.sin(animTick * (2 * math.pi / 22.4)));
-    final guidedColor = blink ? TownRoomArt.amber : TownRoomArt.amberSoft;
+    final lockedRects = <TownPicRect>[
+      for (final taId in lockedTouchAreaIds) ?bake.touchRects[taId],
+    ];
+    final listeningRects = <TownPicRect>[
+      for (final id in listeningOptionItemIds) ?rect3d(id),
+    ];
 
     final activeTargetKey =
         (guidedTargetItemId != null &&
             !listeningOptionItemIds.contains(guidedTargetItemId))
         ? guidedTargetItemId
         : guidedDoorwayId;
+    var guidedIsGable = false;
+    var guidedIsDoorway = false;
+    TownPicRect? guidedRect;
+    Offset? guidedPoolCenter;
+    var guidedPoolRadius = 0.0;
+    ({double x, double y, int dir})? guidedChevron;
 
     if (activeTargetKey == 'ta_fh_front_house') {
-      TownRoomFx.gable(e, TownRoomArt.amber);
+      guidedIsGable = true;
     } else if (activeTargetKey != null &&
         propStates['bedroom_bed'] != 'tucked_in') {
       final r = rect3d(activeTargetKey);
       if (r != null) {
+        guidedRect = r;
         final hitTarget = TownNpcPoses.find3dHitTarget(
           scene3d,
           bake,
@@ -495,136 +507,76 @@ abstract final class Town3dStagePainter {
                 0.0,
               )
             : (x: r.x + r.w * 0.5, y: r.y + r.h, d: 0.0);
-        TownRoomFx.floorGlowPool(
-          e,
-          poolPos.x,
-          poolPos.y,
-          math.max(36.0, r.w * 0.65),
-          breath: breath,
-        );
-        final microDy = (idleEscalationStage >= 1 && !reduceMotion)
-            ? -3.0 * (0.5 + 0.5 * math.sin(animTick * 0.45))
-            : 0.0;
-        TownRoomFx.glowRim(
-          e,
-          r.x,
-          r.y + microDy,
-          r.w,
-          r.h,
-          breath: breath,
-          thickness: 4,
-          frontDepth: hitTarget?.box.maxDepth,
-        );
-        if (guidedTargetItemId != null &&
-            !listeningOptionItemIds.contains(guidedTargetItemId)) {
-          final pip = s3(_pip(guidedColor));
-          blitC(
-            pip,
-            r.x + r.w / 2 - pip.w / 2,
-            r.y - 21.0 + microDy + bounce,
-            p: 3.0,
-          );
-        } else if (guidedDoorwayId != null) {
-          final arrow = s3(_arrow(guidedColor));
-          final ay = r.y + r.h + 6.0 <= ph - arrow.h - 3.0
-              ? r.y + r.h + 6.0 + microDy + bounce
-              : math.max(6.0, r.y - arrow.h - 6.0 + microDy + bounce);
-          blitC(arrow, r.x + r.w / 2 - arrow.w / 2, ay, p: 3.0);
-          for (final d in layout.doorways) {
-            if (d.id != guidedDoorwayId) continue;
-            final tp = doorwayThresholdPoint(d);
-            final tProj = bake.projectFloor(tp.x, tp.y);
-            TownRoomFx.chevronPulse(e, tProj.x, tProj.y, 2, animTick, scale: 3);
-            break;
+        guidedPoolCenter = Offset(poolPos.x, poolPos.y);
+        guidedPoolRadius = math.max(36.0, r.w * 0.65);
+        if (guidedTargetItemId == null ||
+            listeningOptionItemIds.contains(guidedTargetItemId)) {
+          if (guidedDoorwayId != null) {
+            guidedIsDoorway = true;
+            for (final d in layout.doorways) {
+              if (d.id != guidedDoorwayId) continue;
+              final tp = doorwayThresholdPoint(d);
+              final tProj = bake.projectFloor(tp.x, tp.y);
+              guidedChevron = (x: tProj.x, y: tProj.y, dir: 2);
+              break;
+            }
           }
         }
-        if (idleEscalationStage >= 3) {
-          TownRoomFx.tapHintRing(
-            e,
-            r.x + r.w * 0.5,
-            r.y + r.h * 0.5,
-            animTick,
-            scale: 2.2,
-          );
-        }
       }
     }
 
+    var tappedIsGable = false;
+    TownPicRect? tappedRect;
     if (tappedTargetHighlightId == 'ta_fh_front_house') {
-      TownRoomFx.gable(e, TownRoomArt.amber);
+      tappedIsGable = true;
     } else if (tappedTargetHighlightId != null &&
         propStates['bedroom_bed'] != 'tucked_in') {
-      final tr = rect3d(tappedTargetHighlightId);
-      if (tr != null) {
-        TownRoomFx.glowRim(
-          e,
-          tr.x,
-          tr.y,
-          tr.w,
-          tr.h,
-          breath: 1.0,
-          thickness: 4,
-          frontDepth: TownNpcPoses.find3dHitTarget(
-            scene3d,
-            bake,
-            tappedTargetHighlightId,
-            propStates: propStates,
-          )?.box.maxDepth,
+      tappedRect = rect3d(tappedTargetHighlightId);
+    }
+
+    ({String itemId, Offset pos, TownPicRect? highlightRect})? heldCorrection;
+    if (heldCorrectionItemId != null) {
+      collectItemSprite(heldCorrectionItemId);
+      if (neededItemSprites.containsKey(heldCorrectionItemId)) {
+        final hx = primaryNpcRect != null
+            ? primaryNpcRect.x + primaryNpcRect.w + 6.0
+            : pw * 0.56;
+        final hy = primaryNpcRect != null ? primaryNpcRect.y + 54.0 : ph * 0.42;
+        heldCorrection = (
+          itemId: heldCorrectionItemId,
+          pos: Offset(hx, hy),
+          highlightRect: rect3d(heldCorrectionItemId),
         );
       }
     }
 
-    if (tapRingPicPos != null && tapRingTicks > 0) {
-      TownRoomFx.tapRing(
-        e,
-        tapRingPicPos.x,
-        tapRingPicPos.y,
-        tapRingTicks,
-        8,
-        isInteractive: tapRingIsInteractive,
-        scale: 2.2,
-      );
-    }
-
-    if (heldCorrectionItemId != null) {
-      final r = rect3d(heldCorrectionItemId);
-      if (r != null) rim(r, TownRoomArt.amber);
-      final held = itemSprites[heldCorrectionItemId];
-      if (held != null) {
-        final badge = s3(TownRoomArt.buildHeldItemBadgeSprite(held));
-        final hx = primaryNpcRect != null
-            ? primaryNpcRect.x + primaryNpcRect.w + 6
-            : pw * 0.56;
-        final hy = primaryNpcRect != null ? primaryNpcRect.y + 54 : ph * 0.42;
-        blitC(badge, hx, hy, p: 12.0);
-      }
-    }
-
+    ({String itemId, Offset pos})? counterPlaced;
     if (counterPlacedItemId != null) {
-      final placed = itemSprites[counterPlacedItemId];
-      if (placed != null) {
-        final badge = s3(TownRoomArt.buildHeldItemBadgeSprite(placed));
+      collectItemSprite(counterPlacedItemId);
+      if (neededItemSprites.containsKey(counterPlacedItemId)) {
         final spot = layout.spots['counter'];
         final double cx;
         final double cy;
         if (spot != null) {
           final p = bake.projectFloor(spot.x, spot.y);
-          cx = p.x - badge.w / 2;
-          cy = p.y - badge.h - 48.0;
+          cx = p.x - 30.0;
+          cy = p.y - 108.0;
         } else if (primaryNpcRect != null) {
-          cx = primaryNpcRect.x + primaryNpcRect.w * 0.5 - badge.w / 2;
+          cx = primaryNpcRect.x + primaryNpcRect.w * 0.5 - 30.0;
           cy = primaryNpcRect.y + 42.0;
         } else {
-          cx = pw * 0.5 - badge.w / 2;
-          cy = ph * 0.55 - badge.h - 48.0;
+          cx = pw * 0.5 - 30.0;
+          cy = ph * 0.55 - 108.0;
         }
-        blitC(badge, cx, cy, p: 12.0);
+        counterPlaced = (itemId: counterPlacedItemId, pos: Offset(cx, cy));
       }
     }
 
+    var softOutlineGable = false;
+    final softOutlineRects = <TownPicRect>[];
     for (final softId in softOutlineTargetIds) {
       if (softId == 'ta_fh_front_house') {
-        TownRoomFx.gable(e, TownRoomArt.skyHighlight);
+        softOutlineGable = true;
         continue;
       }
       if (propStates['bedroom_bed'] == 'tucked_in' &&
@@ -632,64 +584,70 @@ abstract final class Town3dStagePainter {
         continue;
       }
       final sr = rect3d(softId) ?? npcHitRects[softId];
-      if (sr != null) {
-        TownRoomFx.softOutline(
-          e,
-          sr.x,
-          sr.y,
-          sr.w,
-          sr.h,
-          frontDepth: TownNpcPoses.find3dHitTarget(
-            scene3d,
-            bake,
-            softId,
-            propStates: propStates,
-          )?.box.maxDepth,
-        );
-      }
+      if (sr != null) softOutlineRects.add(sr);
     }
 
-    if (highlightTouchAreaId != null && sparkleTicks > 0) {
-      final r = rect3d(highlightTouchAreaId);
-      if (r != null) {
-        final sparkle = s3(
-          TownRoomArt.buildSparkleBurstSprite(
-            math.max(12, (r.w / 3).round() + 8),
-            math.max(12, (r.h / 3).round() + 8),
-            animTick: animTick,
-          ),
-        );
-        blitC(sparkle, r.x - 12, r.y - 12);
-      }
-    }
+    final sparkleRect = (highlightTouchAreaId != null && sparkleTicks > 0)
+        ? rect3d(highlightTouchAreaId)
+        : null;
+    final tapBounceRect = (tapBounceTargetId != null && tapBounceTicks > 0)
+        ? rect3d(tapBounceTargetId)
+        : null;
+    final tapBounceProgress = tapBounceRect != null
+        ? ((7 - tapBounceTicks) / 6.0).clamp(0.05, 1.0)
+        : 0.0;
+    final tapRingPos = (tapRingPicPos != null && tapRingTicks > 0)
+        ? Offset(tapRingPicPos.x, tapRingPicPos.y)
+        : null;
+    final tapRingProgress = tapRingPos != null
+        ? ((9 - tapRingTicks) / 8.0).clamp(0.05, 1.0)
+        : 0.0;
 
-    if (cam[2] == frame.w && cam[3] == frame.h) {
-      copyViewToDisplay(e, display, cam, frameW: frame.w, frameH: frame.h);
-    } else {
-      TownRoomFx.copyBilinearToDisplay(
-        e,
-        display,
-        cam,
-        frameW: frame.w,
-        frameH: frame.h,
-      );
-    }
+    return Town3dFrameState(
+      bake: bake,
+      scene3d: scene3d,
+      cam: cam,
+      dynamicPreOps: preEngine.ops,
+      actorOps: actorOps,
+      dynamicPostOps: postEngine.ops,
+      dimLonely: activeFlags.contains(TownVisualFlags.needLonely),
+      feedback: Town3dFeedbackState(
+        itemSprites: neededItemSprites,
+        needSprites: needSprites,
+        topNeed: topNeed,
+        playerProjX: playerProjX,
+        playerProjY: playerProjY,
+        playerSpriteH: playerRoomSprite.h.toDouble(),
+        slumpOffsetY: slumpOffsetY,
+        lockedRects: lockedRects,
+        listeningRects: listeningRects,
+        guidedRect: guidedRect,
+        guidedPoolCenter: guidedPoolCenter,
+        guidedPoolRadius: guidedPoolRadius,
+        guidedIsDoorway: guidedIsDoorway,
+        guidedIsGable: guidedIsGable,
+        guidedChevron: guidedChevron,
+        tappedRect: tappedRect,
+        tappedIsGable: tappedIsGable,
+        softOutlineRects: softOutlineRects,
+        softOutlineGable: softOutlineGable,
+        sparkleRect: sparkleRect,
+        tapBounceRect: tapBounceRect,
+        tapBounceProgress: tapBounceProgress,
+        tapRingPos: tapRingPos,
+        tapRingIsInteractive: tapRingIsInteractive,
+        tapRingProgress: tapRingProgress,
+        musicNoteRect: musicNoteRect,
+        actorWants: actorWants,
+        activeNeedCueBubble: activeNeedCueBubble,
+        kidMicBubbleBounds: kidMicBubbleBounds,
+        heldCorrection: heldCorrection,
+        counterPlaced: counterPlaced,
+        reduceMotion: reduceMotion,
+        idleEscalationStage: idleEscalationStage,
+        animTick: animTick,
+        animTimeSeconds: animTimeSeconds,
+      ),
+    );
   }
-
-  static Sprite _pip(int color) =>
-      (Buf(7, 5)
-            ..rect(2, 0, 3, 2, TownRoomArt.amberSoft)
-            ..rect(1, 2, 5, 1, color)
-            ..rect(2, 3, 3, 1, color)
-            ..px(3, 4, TownRoomArt.outline))
-          .done();
-
-  static Sprite _arrow(int color) =>
-      (Buf(9, 6)
-            ..px(4, 0, color)
-            ..rect(3, 1, 3, 1, TownRoomArt.amberSoft)
-            ..rect(2, 2, 5, 1, color)
-            ..rect(3, 3, 3, 2, color)
-            ..rect(3, 5, 3, 1, TownRoomArt.outline))
-          .done();
 }

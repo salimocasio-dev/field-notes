@@ -9,6 +9,7 @@ import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_3d_bubbles.dart';
@@ -79,8 +80,7 @@ void main() {
   }
 
   group('Town3dRoomSpec & Town3dSpecRoomScene', () {
-    test('4-corner bakes, deterministic pixel hashes, and dynamic propStates without rebake', () {
-      Town3dRoomScene.resetBackdropCacheForTest();
+    test('4-corner bakes, deterministic pixel hashes, and dynamic propStates without rebake', () async {
       final sceneA =
           createTown3dRoomScene(
                 'family_house_front',
@@ -88,7 +88,6 @@ void main() {
                 angledPropPack: angledProps,
               )!
               as Town3dSpecRoomScene;
-      Town3dRoomScene.resetBackdropCacheForTest();
       final sceneB =
           createTown3dRoomScene(
                 'family_house_front',
@@ -104,9 +103,11 @@ void main() {
         sw.stop();
         cornerMs[corner] = sw.elapsedMilliseconds;
         final bakeB = sceneB.bakeFor(TownTimeBlock.morning, corner);
+        final pixA = await rasterize3dBakeForTest(bakeA, sceneA);
+        final pixB = await rasterize3dBakeForTest(bakeB, sceneB);
         expect(
-          Object.hashAll(bakeA.baked.pix),
-          Object.hashAll(bakeB.baked.pix),
+          Object.hashAll(pixA),
+          Object.hashAll(pixB),
           reason: 'Deterministic pixel hash mismatch for $corner',
         );
       }
@@ -114,26 +115,16 @@ void main() {
       expect(sceneA.debugBakeCount, 4);
 
       final seBake = sceneA.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
-      final e = seBake.engine;
-      seBake.baked.restoreInto(e);
-      sceneA.renderDynamicPreActors(
-        e,
+      final frameOpen = await rasterize3dBakeForTest(
         seBake,
-        const {},
-        0,
+        sceneA,
         propStates: const {'porch_door': 'closed', 'porch_shutters': 'open'},
       );
-      final frameOpen = Uint32List.fromList(e.pix);
-
-      seBake.baked.restoreInto(e);
-      sceneA.renderDynamicPreActors(
-        e,
+      final frameClosed = await rasterize3dBakeForTest(
         seBake,
-        const {},
-        0,
+        sceneA,
         propStates: const {'porch_door': 'open', 'porch_shutters': 'closed'},
       );
-      final frameClosed = Uint32List.fromList(e.pix);
 
       expect(_pixelDiff(frameOpen, frameClosed), greaterThan(200));
       expect(sceneA.debugBakeCount, 4);
@@ -184,7 +175,7 @@ void main() {
       expect(customBake.hitTargets.map((t) => t.id), ['interactive_prop']);
     });
 
-    test('Town3dShell home, shop, and outdoor presets bake cleanly across all 4 corners', () {
+    test('Town3dShell home, shop, and outdoor presets bake cleanly across all 4 corners', () async {
       for (final kind in const [
         ('home', Town3dShell.home()),
         ('shop', Town3dShell.shop()),
@@ -200,13 +191,14 @@ void main() {
         );
         for (final corner in TownRoomCorner.values) {
           final bake = scene.bakeFor(TownTimeBlock.morning, corner);
-          expect(distinctColours(bake.baked.pix), greaterThan(10));
+          final pix = await rasterize3dBakeForTest(bake, scene);
+          expect(distinctColours(pix), greaterThan(10));
         }
         expect(scene.debugBakeCount, 4);
       }
     });
 
-    test('seated actors bypass clampToWalkable and project to elevated seat coords', () {
+    test('seated actors bypass clampToWalkable and project to elevated seat coords', () async {
       final bundle = buildFrontBundle();
       final scene = bundle.scene3d!;
       final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
@@ -293,10 +285,8 @@ void main() {
 
       final seated = porchHost(pack)
         ..tapChair(PorchRoomScript.kidChairFixtureId);
-      final seatedSnapDisplay = Uint32List(frame.w * frame.h);
       bundle.renderFrame(
         engine: engine,
-        display: seatedSnapDisplay,
         frame: frame,
         cam: cam,
         snapshot: snap,
@@ -313,10 +303,14 @@ void main() {
         angledSpritePack: angledCreators,
         roomScript: seated.script,
       );
-      final standingDisplay = Uint32List(frame.w * frame.h);
+      final seatedSnapDisplay = await rasterize3dFrameForTest(
+        bundle.last3dFrame!,
+        width: frame.w,
+        height: frame.h,
+        cam: cam,
+      );
       bundle.renderFrame(
         engine: engine,
-        display: standingDisplay,
         frame: frame,
         cam: cam,
         snapshot: snap,
@@ -334,12 +328,18 @@ void main() {
         // The same porch with the kid on their feet.
         roomScript: porchHost(pack).script,
       );
+      final standingDisplay = await rasterize3dFrameForTest(
+        bundle.last3dFrame!,
+        width: frame.w,
+        height: frame.h,
+        cam: cam,
+      );
       expect(_pixelDiff(seatedSnapDisplay, standingDisplay), greaterThan(100));
     });
 
     test(
       'occupied seat does not snap idle player or NPC back after walking away',
-      () {
+      () async {
         final bundle = buildFrontBundle();
         final scene = bundle.scene3d!;
         final kidSeat = scene.seatById('porch_chair_kid')!;
@@ -415,10 +415,8 @@ void main() {
         final cam = bundle.cameraAt(spawn.x, spawn.y, zoom: 1, frame: frame);
         final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
 
-        final occupiedAtSpawn = Uint32List(frame.w * frame.h);
         bundle.renderFrame(
           engine: engine,
-          display: occupiedAtSpawn,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -437,11 +435,15 @@ void main() {
           companionPosition: familyHouseFrontSafeSpots['mama_rail_spot'],
           roomScript: occupied.script,
         );
+        final occupiedAtSpawn = await rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: frame.w,
+          height: frame.h,
+          cam: cam,
+        );
 
-        final vacantAtSpawn = Uint32List(frame.w * frame.h);
         bundle.renderFrame(
           engine: engine,
-          display: vacantAtSpawn,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -460,11 +462,15 @@ void main() {
           companionPosition: familyHouseFrontSafeSpots['mama_rail_spot'],
           roomScript: vacant.script,
         );
+        final vacantAtSpawn = await rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: frame.w,
+          height: frame.h,
+          cam: cam,
+        );
 
-        final seatedAtChairs = Uint32List(frame.w * frame.h);
         bundle.renderFrame(
           engine: engine,
-          display: seatedAtChairs,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -482,6 +488,12 @@ void main() {
           companionNpcId: 'mama',
           companionPosition: mamaSeat.standPoint,
           roomScript: occupied.script,
+        );
+        final seatedAtChairs = await rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: frame.w,
+          height: frame.h,
+          cam: cam,
         );
 
         expect(_pixelDiff(occupiedAtSpawn, vacantAtSpawn), 0);
@@ -623,7 +635,7 @@ void main() {
 
     test(
       'thought bubbles render visibly above actors without invalidating bakes',
-      () {
+      () async {
         final bundle = buildFrontBundle();
         final scene = bundle.scene3d!;
         final juiceIcon = bundle.itemSprites['item_juice']!;
@@ -647,10 +659,8 @@ void main() {
         final cam = [0, 0, scene.width, scene.height];
         final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
 
-        final withoutBubbles = Uint32List(frame.w * frame.h);
         bundle.renderFrame(
           engine: engine,
-          display: withoutBubbles,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -666,12 +676,16 @@ void main() {
           spritePack: creators,
           angledSpritePack: angledCreators,
         );
+        final withoutBubbles = await rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: frame.w,
+          height: frame.h,
+          cam: cam,
+        );
         final bakesBefore = scene.debugBakeCount;
 
-        final withBubbles = Uint32List(frame.w * frame.h);
         bundle.renderFrame(
           engine: engine,
-          display: withBubbles,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -690,6 +704,12 @@ void main() {
             'mama': 'item_juice',
             'player': 'item_water',
           },
+        );
+        final withBubbles = await rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: frame.w,
+          height: frame.h,
+          cam: cam,
         );
         expect(scene.debugBakeCount, bakesBefore);
         expect(_pixelDiff(withoutBubbles, withBubbles), greaterThan(800));

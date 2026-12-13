@@ -27,6 +27,7 @@ Widget buildRoomStage({
       repaint: renderer.repaint,
       cornerFadeOpacity: parts.corner.fadeOpacity,
       reduceMotion: reduceMotion,
+      frame3d: () => renderer.frame3d,
     ),
     live: RoomStageLive(
       frame: () => renderer.frame,

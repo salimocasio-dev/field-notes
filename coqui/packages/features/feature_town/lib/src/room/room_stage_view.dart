@@ -12,7 +12,9 @@ import 'package:feature_town/src/room/room_doorway_signs.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_touch_area_targets.dart';
+import 'package:feature_town/src/room/town_3d_room_canvas_view.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -113,6 +115,7 @@ class RoomStagePicture {
     required this.repaint,
     required this.cornerFadeOpacity,
     required this.reduceMotion,
+    this.frame3d,
   });
 
   final Uint32List pixels;
@@ -121,6 +124,7 @@ class RoomStagePicture {
   final Listenable repaint;
   final double cornerFadeOpacity;
   final bool reduceMotion;
+  final Town3dFrameState? Function()? frame3d;
 }
 
 /// Live overlay positions, read again on each repaint.
@@ -168,26 +172,12 @@ class RoomStageLive {
   final Set<String> Function() hiddenDoorwayIds;
   final String? Function() guidedDoorwayId;
   final Set<String> Function() excludedTouchAreaIds;
-
-  /// Where the kid stands, in picture px, when the room can tell.
   final TownPicRect? Function() playerRect;
-
-  /// Whether the doorway pills that go to the Town Map are left out.
   final bool Function() hideTownMapDoorways;
-
-  /// Current `family_house` doorway guidance mode.
   final HouseDoorMode Function() doorMode;
-
-  /// Current kid world position in meters, used for proximity door strength.
   final TownPoint? Function() playerWorldPos;
-
-  /// Active glowing priority target id from the room script, if any.
   final String? Function() priorityHighlightTargetId;
-
-  /// Active dynamic prop states for 3D hit-testing.
   final Map<String, String> Function() propStates;
-
-  /// Active room script target map, if any.
   final Map<String, RoomTarget>? Function() scriptTargets;
 }
 
@@ -328,17 +318,25 @@ class RoomStageView extends StatelessWidget {
                                 .toInt();
                         taps.onTapPixel(dx, dy);
                       },
-                      child: FittedBox(
-                        fit: BoxFit.fill,
-                        child: PixelView(
-                          pixels: picture.pixels,
-                          width: frame.w,
-                          height: frame.h,
-                          repaint: picture.repaint,
-                          onTapPixel: null,
-                          semanticLabel: statusSemantic,
-                        ),
-                      ),
+                      child: bundle.is3dRoom && picture.frame3d != null
+                          ? Town3dRoomCanvasView(
+                              frame3d: picture.frame3d!,
+                              width: displayW,
+                              height: displayH,
+                              repaint: picture.repaint,
+                              semanticLabel: statusSemantic,
+                            )
+                          : FittedBox(
+                              fit: BoxFit.fill,
+                              child: PixelView(
+                                pixels: picture.pixels,
+                                width: frame.w,
+                                height: frame.h,
+                                repaint: picture.repaint,
+                                onTapPixel: null,
+                                semanticLabel: statusSemantic,
+                              ),
+                            ),
                     ),
                   ),
                 ),

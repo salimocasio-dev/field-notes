@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 
 const double livingHalfW = 3.1;
 const double livingHalfD = 2.65;
@@ -15,8 +14,8 @@ const double livingTvConsoleTopZ = 0.62;
 
 /// Static geometry hook for `family_house_living`.
 void drawLivingRoomGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -47,8 +46,8 @@ bool isLivingEmptyGlassVisible(Map<String, String> propStates) {
 
 /// Dynamic pre-actor hook for `family_house_living` (movable empty glass).
 void drawLivingRoomPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -65,8 +64,8 @@ void drawLivingRoomPreActors(
 
 /// Dynamic post-actor hook for `family_house_living` (desk lamp glow, fan, TV).
 void drawLivingRoomPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -76,8 +75,7 @@ void drawLivingRoomPostActors(
   if (activeFlags.contains('home_item_active_item_lamp')) {
     final lampRect = bake.touchRects['ta_fh_living_lamp'];
     if (lampRect != null) {
-      TownRoomFx.pool(
-        e,
+      b.drawLightPool(
         lampRect.x + lampRect.w * 0.5,
         lampRect.y + lampRect.h * 0.35,
         64.0,
@@ -88,29 +86,29 @@ void drawLivingRoomPostActors(
   }
 
   final fanHead = e.project(2.26, 2.06, 0.66);
-  TownRoomFx.fanBlades(e, fanHead.sx, fanHead.sy, 16.0, animTick);
+  final t = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
+  b.drawFanBlades(fanHead.sx, fanHead.sy, 16.0, t * math.pi / 3.5);
 
   if (activeFlags.contains('family_tv_on')) {
     final tvRect = bake.touchRects['ta_fh_living_television'];
     if (tvRect != null) {
       final cx = tvRect.x + tvRect.w * 0.5;
       final cy = tvRect.y + tvRect.h * 0.45;
-      TownRoomFx.pool(
-        e,
+      b.drawLightPool(
         cx,
         cy,
         36.0,
         const [132, 204, 246],
         squash: 0.75,
-        strength: 0.34 + 0.08 * math.sin(animTick * 0.6),
+        strength: 0.34 + 0.08 * math.sin(t * 0.6),
       );
     }
   }
 }
 
 void _drawEmptyGlass(
-  PpEngine e,
-  PpBuild b, {
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
   required double wx,
   required double wy,
   required double z0,
@@ -122,7 +120,7 @@ void _drawEmptyGlass(
   drum(z0 + 0.25, z0 + 0.28, 0.110, const [238, 248, 255]);
 }
 
-void _drawFloorAndRug(PpEngine e, PpBuild b) {
+void _drawFloorAndRug(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   b.planeFace(
     [-livingHalfW, -livingHalfD, 0.0],
     [livingHalfW * 2, 0.0, 0.0],
@@ -169,7 +167,12 @@ void _drawFloorAndRug(PpEngine e, PpBuild b) {
   );
 }
 
-int _wallSurfaceColor(PpEngine e, double along, double z, double shadeBias) {
+int _wallSurfaceColor(
+  Town3dCanvasEngine e,
+  double along,
+  double z,
+  double shadeBias,
+) {
   if (z <= 0.18) {
     return TownRoom3dRenderer.shade(
       e,
@@ -200,7 +203,7 @@ int _wallSurfaceColor(PpEngine e, double along, double z, double shadeBias) {
   );
 }
 
-void _drawWalls(PpEngine e, PpBuild b) {
+void _drawWalls(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const outerW = livingHalfW + livingWallT;
   const outerD = livingHalfD + livingWallT;
   const capColor = [164, 126, 94];
@@ -299,7 +302,11 @@ void _drawWalls(PpEngine e, PpBuild b) {
   }
 }
 
-void _drawDoorwayFramesAndMats(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawDoorwayFramesAndMats(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   final northVisible = e.cameraFacing(0, 1) > 0;
   final southVisible = e.cameraFacing(0, -1) > 0;
   final westVisible = e.cameraFacing(1, 0) > 0;
@@ -595,7 +602,7 @@ void _drawDoorwayFramesAndMats(PpEngine e, PpBuild b, TownTimeBlock block) {
   }
 }
 
-void _drawSofaGeometry(PpEngine e, PpBuild b) {
+void _drawSofaGeometry(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const oakLeg = [118, 78, 46];
   const fabric = [92, 138, 126];
   const cushion = [108, 156, 142];
@@ -627,8 +634,8 @@ void _drawSofaGeometry(PpEngine e, PpBuild b) {
 }
 
 void _drawPortraitsGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
 ) {
@@ -743,7 +750,7 @@ void _drawPortraitsGeometry(
   }
 }
 
-void _drawStudyDeskGeometry(PpEngine e, PpBuild b) {
+void _drawStudyDeskGeometry(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const legOak = [128, 84, 48];
   const bodyOak = [156, 108, 66];
   const topOak = [188, 136, 86];
@@ -770,7 +777,7 @@ void _drawStudyDeskGeometry(PpEngine e, PpBuild b) {
   b.shadowBox(-0.70, -2.54, 0.70, -1.84, livingDeskTopZ, 0.22);
 }
 
-void _drawCoffeeTableAndPhone(PpEngine e, PpBuild b) {
+void _drawCoffeeTableAndPhone(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const legOak = [128, 84, 48];
   const shelfOak = [156, 108, 66];
   const topOak = [192, 138, 88];
@@ -840,7 +847,7 @@ void _drawCoffeeTableAndPhone(PpEngine e, PpBuild b) {
   );
 }
 
-void _drawTvConsoleAndScreen(PpEngine e, PpBuild b) {
+void _drawTvConsoleAndScreen(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const walnut = [118, 76, 46];
   const walnutTop = [148, 98, 62];
   const bezel = [42, 46, 54];

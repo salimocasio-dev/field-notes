@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 
 /// Shared architectural geometry and dynamic lighting/animation hooks for the
 /// 5 authored Town 3D rooms (`colmado_interior`, `plaza_square`, `home_living`,
@@ -15,8 +14,8 @@ import 'package:feature_town/src/town_room_fx.dart';
 
 /// Static architecture, shelving, cooler, counter, crates, and sculpted foods.
 void drawColmadoGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -97,7 +96,7 @@ void drawColmadoGeometry(
   _drawColmadoSculptedFoods(e, b);
 }
 
-void _drawColmadoSculptedFoods(PpEngine e, PpBuild b) {
+void _drawColmadoSculptedFoods(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   // Middle tier (z = 1.40): chicken, bun, beans, pineapple, lime.
   b.fastBlock(-2.30, -2.56, 1.40, -2.00, -2.38, 1.45, const [236, 228, 212]);
   TownRoom3dRenderer.drawFastSphere(
@@ -197,8 +196,8 @@ void _drawColmadoSculptedFoods(PpEngine e, PpBuild b) {
 
 /// Dynamic glow overlays for `colmado_interior` (`colmado_open`, `colmado_door_open`).
 void drawColmadoPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -206,14 +205,14 @@ void drawColmadoPostActors(
   Sprite? windowGuestSprite,
 ) {
   final coolerCenter = e.project(2.66, -1.50, 1.25);
-  TownRoomFx.pool(e, coolerCenter.sx, coolerCenter.sy, 68.0, const [
+  b.drawLightPool(coolerCenter.sx, coolerCenter.sy, 68.0, const [
     132,
     214,
     246,
   ], strength: 0.24);
   if (activeFlags.contains('colmado_open')) {
     final signP = e.project(0.0, -2.42, 2.40);
-    TownRoomFx.pool(e, signP.sx, signP.sy, 82.0, const [
+    b.drawLightPool(signP.sx, signP.sy, 82.0, const [
       255,
       218,
       128,
@@ -221,7 +220,7 @@ void drawColmadoPostActors(
   }
   if (activeFlags.contains('colmado_door_open')) {
     final doorP = e.project(0.0, 2.58, 0.85);
-    TownRoomFx.pool(e, doorP.sx, doorP.sy, 62.0, const [
+    b.drawLightPool(doorP.sx, doorP.sy, 62.0, const [
       255,
       224,
       152,
@@ -235,8 +234,8 @@ void drawColmadoPostActors(
 
 /// Static cobblestone plaza, fountain, tree, flowers, bench, cart, lamp, calendar & props.
 void drawPlazaGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -433,8 +432,8 @@ void drawPlazaGeometry(
 
 /// Dynamic striped cart umbrella drawn before actors so depth-sorting is exact.
 void drawPlazaPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -454,8 +453,8 @@ void drawPlazaPreActors(
 
 /// Dynamic street-lamp glow and fountain water shimmer.
 void drawPlazaPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -463,7 +462,8 @@ void drawPlazaPostActors(
   Sprite? windowGuestSprite,
 ) {
   final fProj = e.project(0.0, -0.92, 0.36);
-  TownRoomFx.glints(e, fProj.sx - 28, fProj.sy - 14, 56, 28, animTick);
+  final t = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
+  b.drawWaterGlints(fProj.sx - 28, fProj.sy - 14, 56, 28, t);
 
   final nightOrLit =
       activeFlags.contains('plaza_evening_lights') ||
@@ -471,7 +471,7 @@ void drawPlazaPostActors(
       bake.block == TownTimeBlock.night;
   if (nightOrLit) {
     final lampP = e.project(2.50, -2.20, 2.10);
-    TownRoomFx.pool(e, lampP.sx, lampP.sy, 96.0, const [
+    b.drawLightPool(lampP.sx, lampP.sy, 96.0, const [
       255,
       220,
       128,
@@ -485,8 +485,8 @@ void drawPlazaPostActors(
 
 /// Static rug, recessed north window, wall shelf, and doorway frames.
 void drawHomeLivingGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -553,33 +553,70 @@ void drawHomeLivingGeometry(
   }
 }
 
-final Sprite _billsStackSprite = TownRoomFx.scaleNearest(
-  (Buf(14, 10)
-        ..rect(1, 5, 11, 4, 0xFFE2D6BC)
-        ..rect(2, 3, 11, 4, 0xFFF2E8D0)
-        ..rect(1, 1, 11, 4, 0xFFFAF4E4)
-        ..rect(3, 2, 4, 2, 0xFFD44038)
-        ..rect(8, 2, 3, 1, 0xFF7A6A58))
-      .outline(0xFF3A3028)
-      .done(),
-  2,
-);
+final Sprite _billsStackSprite =
+    (Buf(14, 10)
+          ..rect(1, 5, 11, 4, 0xFFE2D6BC)
+          ..rect(2, 3, 11, 4, 0xFFF2E8D0)
+          ..rect(1, 1, 11, 4, 0xFFFAF4E4)
+          ..rect(3, 2, 4, 2, 0xFFD44038)
+          ..rect(8, 2, 3, 1, 0xFF7A6A58))
+        .outline(0xFF3A3028)
+        .done();
 
-final Sprite _foldedBlanketSprite = TownRoomFx.scaleNearest(
-  (Buf(20, 11)
-        ..rect(1, 4, 18, 6, 0xFF3A7B8C)
-        ..rect(2, 2, 16, 4, 0xFF5298AA)
-        ..rect(2, 6, 16, 1, 0xFFF0DFBE)
-        ..rect(3, 3, 14, 1, 0xFF6CB2C4))
-      .outline(0xFF284854)
-      .done(),
-  2,
-);
+final Sprite _foldedBlanketSprite =
+    (Buf(20, 11)
+          ..rect(1, 4, 18, 6, 0xFF3A7B8C)
+          ..rect(2, 2, 16, 4, 0xFF5298AA)
+          ..rect(2, 6, 16, 1, 0xFFF0DFBE)
+          ..rect(3, 3, 14, 1, 0xFF6CB2C4))
+        .outline(0xFF284854)
+        .done();
+
+void _emit2xSprite(
+  Town3dCanvasEngine e, {
+  required String key,
+  required Sprite sprite,
+  required double wx,
+  required double wy,
+  required double wz,
+}) {
+  final p = e.project(wx, wy, wz);
+  final c = e.projection.toCameraSpace(wx, wy, wz);
+  final dstW = sprite.w * 2.0;
+  final dstH = sprite.h * 2.0;
+  final ax = dstW * 0.5;
+  final ay = dstH;
+  e.addOp(
+    Town3dSpriteOp(
+      layer: Town3dDrawLayer.interior,
+      minCx: c.cx - 0.14,
+      maxCx: c.cx + 0.14,
+      minCy: c.cy - 0.14,
+      maxCy: c.cy + 0.14,
+      minZ: wz,
+      maxZ: wz + 0.25,
+      minSx: p.sx - ax,
+      maxSx: p.sx - ax + dstW,
+      minSy: p.sy - ay,
+      maxSy: p.sy - ay + dstH,
+      sortDepth: p.d + 0.16,
+      order: e.nextOrder(),
+      cacheKey: key,
+      sprite: sprite,
+      sx: p.sx,
+      sy: p.sy,
+      anchorX: ax,
+      anchorY: ay,
+      dstW: dstW,
+      dstH: dstH,
+    ),
+  );
+}
 
 /// Dynamic need cues for `home_living` (`need_bills`, `need_tired`).
 void drawHomeLivingPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -587,33 +624,31 @@ void drawHomeLivingPreActors(
   Sprite? windowGuestSprite,
 ) {
   if (activeFlags.contains('need_bills')) {
-    final p = e.project(-0.02, -0.36, 0.78);
-    TownRoom3dRenderer.blitDepthTested(
+    _emit2xSprite(
       e,
-      _billsStackSprite,
-      p.sx,
-      p.sy,
-      p.d,
-      depthBias: 0.16,
+      key: 'home_living_bills_stack',
+      sprite: _billsStackSprite,
+      wx: -0.02,
+      wy: -0.36,
+      wz: 0.78,
     );
   }
   if (activeFlags.contains('need_tired')) {
-    final p = e.project(1.35, -1.96, 0.48);
-    TownRoom3dRenderer.blitDepthTested(
+    _emit2xSprite(
       e,
-      _foldedBlanketSprite,
-      p.sx,
-      p.sy,
-      p.d,
-      depthBias: 0.16,
+      key: 'home_living_folded_blanket',
+      sprite: _foldedBlanketSprite,
+      wx: 1.35,
+      wy: -1.96,
+      wz: 0.48,
     );
   }
 }
 
 /// Dynamic lamp glow, spinning fan blades, and open-door glow for `home_living`.
 void drawHomeLivingPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -623,16 +658,17 @@ void drawHomeLivingPostActors(
   if (activeFlags.contains('home_lamp_on') ||
       activeFlags.contains('home_item_active_item_lamp')) {
     final p = e.project(-0.34, -0.68, 0.96);
-    TownRoomFx.pool(e, p.sx, p.sy, 68.0, const [255, 224, 148], strength: 0.58);
+    b.drawLightPool(p.sx, p.sy, 68.0, const [255, 224, 148], strength: 0.58);
   }
   if (activeFlags.contains('home_fan_on') ||
       activeFlags.contains('home_item_active_item_fan')) {
     final fanP = e.project(2.38, 1.90, 0.66);
-    TownRoomFx.fanBlades(e, fanP.sx, fanP.sy, 16.0, animTick);
+    final t = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
+    b.drawFanBlades(fanP.sx, fanP.sy, 16.0, t * math.pi / 3.5);
   }
   if (activeFlags.contains('home_door_open')) {
     final doorP = e.project(0.0, 2.48, 0.95);
-    TownRoomFx.pool(e, doorP.sx, doorP.sy, 64.0, const [
+    b.drawLightPool(doorP.sx, doorP.sy, 64.0, const [
       255,
       222,
       148,
@@ -646,8 +682,8 @@ void drawHomeLivingPostActors(
 
 /// Static kitchen floor, counters, recessed sink & faucet, drawers, and doorframe.
 void drawHomeKitchenGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -710,8 +746,8 @@ void drawHomeKitchenGeometry(
 
 /// Dynamic need cues for `home_kitchen` (`need_messy_home`, `need_hungry`).
 void drawHomeKitchenPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -769,8 +805,8 @@ void drawHomeKitchenPreActors(
 
 /// Dynamic stove burner glow + steam and overhead kitchen light.
 void drawHomeKitchenPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -779,16 +815,17 @@ void drawHomeKitchenPostActors(
 ) {
   if (activeFlags.contains('kitchen_stove_on')) {
     final stoveP = e.project(-0.27, -2.18, 0.94);
-    TownRoomFx.pool(e, stoveP.sx, stoveP.sy, 54.0, const [
+    final t = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
+    b.drawLightPool(stoveP.sx, stoveP.sy, 54.0, const [
       255,
       138,
       64,
     ], strength: 0.56);
-    TownRoomFx.steam(e, stoveP.sx, stoveP.sy - 26, animTick, scale: 2);
+    b.drawSteam(stoveP.sx, stoveP.sy - 26, t, scale: 2.0);
   }
   if (activeFlags.contains('kitchen_light_on')) {
     final lightP = e.project(0.0, -0.3, 0.4);
-    TownRoomFx.pool(e, lightP.sx, lightP.sy, 140.0, const [
+    b.drawLightPool(lightP.sx, lightP.sy, 140.0, const [
       255,
       226,
       158,
@@ -802,8 +839,8 @@ void drawHomeKitchenPostActors(
 
 /// Static doorstep facade, balcony, carport & sedan, stairs, ledge, lamp, mailbox.
 void drawHomeDoorstepGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -903,8 +940,8 @@ void drawHomeDoorstepGeometry(
 
 /// Dynamic need cues for `home_doorstep` (`need_bills`).
 void drawHomeDoorstepPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -921,8 +958,8 @@ void drawHomeDoorstepPreActors(
 
 /// Dynamic porch light glow and power-outage darkness for `home_doorstep`.
 void drawHomeDoorstepPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -930,12 +967,12 @@ void drawHomeDoorstepPostActors(
   Sprite? windowGuestSprite,
 ) {
   if (activeFlags.contains('power_outage')) {
-    TownRoomFx.dim(e, 0.54, 0.58, 0.72);
+    b.drawDim(0.54, 0.58, 0.72);
     return;
   }
   if (activeFlags.contains('porch_light_on')) {
     final porchP = e.project(1.05, -2.05, 1.35);
-    TownRoomFx.pool(e, porchP.sx, porchP.sy, 96.0, const [
+    b.drawLightPool(porchP.sx, porchP.sy, 96.0, const [
       255,
       224,
       146,
@@ -947,13 +984,21 @@ void drawHomeDoorstepPostActors(
 // Shared geometry helpers
 // ---------------------------------------------------------------------------
 
-int _litRgb(PpEngine e, int r, int g, int bl, double nx, double ny, double nz) {
+int _litRgb(
+  Town3dCanvasEngine e,
+  int r,
+  int g,
+  int bl,
+  double nx,
+  double ny,
+  double nz,
+) {
   final l = (0.64 + 0.36 * (-0.4 * nx - 0.5 * ny + 0.7 * nz)).clamp(0.45, 1.15);
   return e.rgb(r * l, g * l, bl * l);
 }
 
 void _drawDoorFrame(
-  PpBuild b, {
+  Town3dCanvasBuilder b, {
   required double cx,
   required double wy,
   required double halfSpan,
@@ -1021,8 +1066,8 @@ void _drawDoorFrame(
 }
 
 void _drawRecessedWindow(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownTimeBlock block, {
   required double wx0,
   required double wx1,
