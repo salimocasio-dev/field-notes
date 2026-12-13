@@ -1,7 +1,14 @@
 // The level check's and the stage exam's content as the app hands it to CheckModule: only the papers that can be played
 // now, read from the repository's own files, with no audio asked for.
+import 'dart:convert';
+
 import 'package:app/src/check_content.dart';
+import 'package:app/src/content.dart';
+import 'package:app/src/scoped_clip_player.dart';
+import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_platform/coqui_platform.dart' show ClipLookup;
+import 'package:coqui_testing/coqui_testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/harness.dart';
@@ -158,6 +165,7 @@ void main() {
           CheckSkill.writing,
         ]);
         expect(c.stageExams.keys, [CheckLevel.a1]);
+        expect(c.clips, isEmpty);
         expect(c.soundTestClipId, isNull);
         expect(c.stageExamSoundTestClipId, isNull);
         expect(asked.every((p) => p.startsWith('check/es/')), isTrue);
@@ -196,6 +204,100 @@ void main() {
       );
       expect(nothing.levelCheck, isNull);
       expect(nothing.stageExams, isEmpty);
+    });
+  });
+
+  group('recorded check clips reach the app\'s clip player', () {
+    const prefix = '../content/check/es/';
+    Future<String> repoFetch(String path) async => _read(path);
+
+    /// Every clip the level check needs, the sound test included: what a full audio manifest would name.
+    Future<(LoadedLevelCheck, List<String>)> needed() async {
+      final r = await LevelCheckLoader(repoFetch, basePath: 'check').load('es');
+      return (r, {...r.requiredClipIds, ?r.soundTestClipId}.toList()..sort());
+    }
+
+    Future<CheckContent> loadWithManifest(List<String> ids) async {
+      final manifest = jsonEncode({
+        'testId': 'siele_es_form1',
+        'languageCode': 'es',
+        'recorded': true,
+        'clips': [
+          for (final (i, id) in ids.indexed)
+            {
+              'clipId': id,
+              'audioPath': 'audio/$id.mp3',
+              'startMs': i * 1000,
+              'endMs': i * 1000 + 800,
+            },
+        ],
+      });
+      return loadCheckContent((path) async {
+        if (path == 'check/es/audio_manifest.json') return manifest;
+        return _read(path);
+      }, 'es');
+    }
+
+    test(
+      'a recorded listening clip is kept with a url in the check folder',
+      () async {
+        final (r, ids) = await needed();
+        expect(ids.length, greaterThan(1));
+        final c = await loadWithManifest(ids);
+        final skills = [for (final p in c.levelCheck!.papers) p.skill];
+        expect(skills, contains(CheckSkill.listening));
+
+        final id = r.test
+            .paperFor(CheckSkill.listening)!
+            .tasks
+            .map((t) => t.clipId)
+            .whereType<String>()
+            .firstWhere(ids.contains);
+        final i = ids.indexOf(id);
+        final info = courseThenCheckClips((_) => null, c)(id)!;
+        expect(info.startMs, i * 1000);
+        expect(info.endMs, i * 1000 + 800);
+        expect(info.url, '${checkClipUrlPrefix('es')}audio/$id.mp3');
+
+        ClipLookup? captured;
+        ScopedClipPlayer(
+          scope: 'es',
+          clipInfo: courseThenCheckClips((_) => null, c),
+          create: (lookup) {
+            captured = lookup;
+            return FakeClipPlayer();
+          },
+        );
+        expect(captured!('es::$id')!.url, info.url);
+        expect(captured!('fr::$id'), isNull);
+
+        final appBase = Uri.parse('https://example.org/field-notes/app/');
+        expect(
+          contentBaseOf(appBase).resolve(info.url),
+          splitContentBaseOf(appBase).resolve('check/es/audio/$id.mp3'),
+        );
+        expect(checkClipUrlPrefix('es'), prefix);
+      },
+    );
+
+    test('the course clip wins over a check clip of the same id', () async {
+      final (_, ids) = await needed();
+      final c = await loadWithManifest(ids);
+      final mine = ClipInfo(
+        id: ids.first,
+        who: 'x',
+        text: 't',
+        startMs: 5,
+        endMs: 6,
+        url: 'course.mp3',
+      );
+      final look = courseThenCheckClips(
+        (id) => id == ids.first ? mine : null,
+        c,
+      );
+      expect(look(ids.first), same(mine));
+      expect(look(ids.last)?.url, startsWith(prefix));
+      expect(look('unknown'), isNull);
     });
   });
 }

@@ -573,7 +573,7 @@ class _CoquiRunState extends State<_CoquiRun> {
       _migrateLegacyExtra(course, progress);
       final clips = ScopedClipPlayer(
         scope: course.language.code,
-        clipInfo: course.clip,
+        clipInfo: courseThenCheckClips(course.clip, check),
         create: widget.platform.clipPlayer,
       );
       if (_unlocked) unawaited(clips.unlock());
