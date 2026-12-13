@@ -1,11 +1,10 @@
-/// `PixelView`: shows a pixel picture at a whole-number scale with no smoothing
-/// (page 12, section 3; page 11-pixel-engine, decision 3).
+/// `PixelView`: shows an RGBA picture with smooth filtering at a whole-number
+/// device-pixel scale.
 library;
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:coqui_ui/coqui_ui.dart' show PressScaleLock;
 import 'package:material_ui/material_ui.dart';
 
 /// Device pixels per picture pixel:
@@ -67,11 +66,11 @@ typedef PixelFrameMetricsCallback = void Function(PixelFrameMetrics metrics);
 ///
 /// The picture is drawn at a whole number of device pixels per picture pixel,
 /// [pixelViewScale], from the width the parent allows (the available width; with
-/// no limit, the picture's own width in logical pixels). It is not smoothed
-/// (`FilterQuality.none`). It is laid out at that size divided by the device pixel
-/// ratio, and drawn on whole device pixels (its position is snapped to the pixel
-/// grid). If the parent forces a box smaller than scale 1 needs, the picture is
-/// clipped to the box, not shrunk.
+/// no limit, the picture's own width in logical pixels). Its layout size is
+/// the scaled size divided by the device pixel ratio. The drawing origin is
+/// snapped to the device pixel grid, and the image uses smooth filtering and
+/// anti-aliasing. If the box is smaller than the picture at scale 1, the
+/// picture is clipped to fit.
 ///
 /// It repaints when [repaint] fires (the game ticks it) and not otherwise: the
 /// pixels are read and uploaded at that moment, and when they arrive the new
@@ -140,7 +139,6 @@ class _PixelViewState extends State<PixelView> {
   Stopwatch? _stopwatch;
   int? _lastTickStartUs;
   final _paintKey = GlobalKey();
-  PressScaleLock? _pixelScope;
 
   @override
   void initState() {
@@ -151,17 +149,6 @@ class _PixelViewState extends State<PixelView> {
       _scheduleUpload();
     } finally {
       _inLifecycleBuild = false;
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final next = PressScaleLock.maybeOf(context);
-    if (next?.owner != _pixelScope?.owner) {
-      _pixelScope?.detach();
-      _pixelScope = next;
-      _pixelScope?.attach();
     }
   }
 
@@ -195,8 +182,6 @@ class _PixelViewState extends State<PixelView> {
 
   @override
   void dispose() {
-    _pixelScope?.detach();
-    _pixelScope = null;
     widget.repaint?.removeListener(_scheduleUpload);
     _resetToken++;
     _dirty = false;
@@ -513,8 +498,7 @@ class RenderPixelView extends RenderBox {
     final image = _image;
     if (image == null) return;
     final canvas = context.canvas;
-    // Snap the origin to a whole device pixel: where the box lands on the screen
-    // is rounded, so every picture pixel covers whole device pixels.
+    // Align the drawing origin to a whole device pixel.
     var snapX = 0.0;
     var snapY = 0.0;
     try {
@@ -536,8 +520,8 @@ class RenderPixelView extends RenderBox {
       Rect.fromLTWH(0, 0, _w.toDouble(), _h.toDouble()),
       Rect.fromLTWH(0, 0, (_w * _scale).toDouble(), (_h * _scale).toDouble()),
       Paint()
-        ..filterQuality = FilterQuality.none
-        ..isAntiAlias = false,
+        ..filterQuality = FilterQuality.medium
+        ..isAntiAlias = true,
     );
     canvas.restore();
   }
