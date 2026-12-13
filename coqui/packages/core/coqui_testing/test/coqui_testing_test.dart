@@ -1103,7 +1103,7 @@ void main() {
     });
 
     testWidgets(
-      'it is laid out as PixelView is: whole device pixels per picture pixel, a tight box filled',
+      'uses whole device pixels per picture pixel and fills tight constraints',
       (tester) async {
         final p = FakePictureSource();
         phone(tester, 2.625);
@@ -1135,11 +1135,12 @@ void main() {
           Center(child: SizedBox(width: 300, height: 120, child: p.of(ref))),
         );
         expect(boxOf(tester), const Size(300, 120));
-        // a box too narrow for one device pixel per picture pixel is not scaled below 1, it is clipped to
+        // A narrow box constrains the width and keeps the height at one device pixel per picture pixel.
         await tester.pumpWidget(
           Center(child: SizedBox(width: 50, child: p.of(ref))),
         );
         expect(boxOf(tester).width, 50);
+        expect(boxOf(tester).height, closeTo(104 / 2.625, 1e-9));
       },
     );
 

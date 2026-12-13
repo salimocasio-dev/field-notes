@@ -1,4 +1,4 @@
-import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:coqui_wiring/coqui_wiring.dart' show PictureRef, PictureSource;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
@@ -12,13 +12,12 @@ typedef FakeFrame = Widget? Function(
 
 /// Pictures of scenes, for tests and dev entries, without any scene.
 ///
-/// What it does: [of] shows a grey box the size the real one would be, [of]'s `width` x `height` picture pixels
-/// (196 x 104 when none are given), laid out as `PixelView` lays a picture out: from the width its parent
-/// allows, at the whole number of device pixels per picture pixel that width holds (`pixelViewScale`; with no
-/// limit, the picture's own width in logical pixels), and a tight box is filled. So a caller that sizes the box
-/// for the real source gets the same layout from the fake. The box is labelled with the scene and the camera, and
-/// over them with the ref's name when it has one (`PictureRef.name`); or, when [frames] gives one, that saved
-/// frame instead. Callers do not change when the frames come. It records every ref shown and warmed.
+/// [of] shows a grey box sized from `width` x `height` picture pixels (196 x 104 by default). It uses the
+/// largest whole number of device pixels per picture pixel that fits the available width, with a minimum of
+/// one. With unbounded width, it uses the picture's width in logical pixels to calculate the scale. The box
+/// fills tight constraints. It shows the scene and camera with the ref's name above them when present.
+/// When [frames] supplies a saved frame, [of] shows it in place of the grey box. It records every ref shown
+/// and warmed.
 ///
 /// What it does not do: no drawing of a scene, no state (`set`) shown, no animation.
 class FakePictureSource implements PictureSource {
@@ -76,9 +75,8 @@ Widget _label(String text) => Text(
   style: const TextStyle(color: Color(0xFF212121), fontSize: 10),
 );
 
-/// Lays its child out in the box `PixelView` would take for a picture of [pictureWidth] x [pictureHeight]:
-/// the picture's size times the whole number of device pixels per picture pixel the parent's width holds,
-/// divided by the device pixel ratio, and then the parent's constraints (a tight box wins).
+/// Lays out a [pictureWidth] x [pictureHeight] picture at a whole-number device pixel scale. It converts
+/// the scaled size to logical pixels and applies the parent's constraints.
 class _PictureBox extends SingleChildRenderObjectWidget {
   const _PictureBox({
     required this.pictureWidth,
@@ -142,11 +140,9 @@ class _RenderPictureBox extends RenderProxyBox {
 
   Size _desired(BoxConstraints c) {
     final avail = c.maxWidth.isFinite ? c.maxWidth : _w.toDouble();
-    final scale = pixelViewScale(
-      availableWidth: avail,
-      devicePixelRatio: _dpr,
-      width: _w,
-    );
+    // The epsilon keeps exact multiples from rounding down at fractional DPRs.
+    final wholePixels = (avail * _dpr / _w + 1e-6).floor();
+    final scale = wholePixels < 1 ? 1 : wholePixels;
     return c.constrain(Size(_w * scale / _dpr, _h * scale / _dpr));
   }
 
