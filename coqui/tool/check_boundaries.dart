@@ -2639,7 +2639,9 @@ bool _fileSizeExempt(String path) => _fileSizeExemptGlobs.any(
 
 typedef _SizeBudgets = ({Map<String, int> files, Map<String, int> libraries});
 
-_SizeBudgets _readFileSizeRatchet(String source) {
+/// [fromBase] reads the merge base's policy, which may still list an exemption
+/// that has since been removed: exemptions, like ceilings, may only shrink.
+_SizeBudgets _readFileSizeRatchet(String source, {bool fromBase = false}) {
   final policy = jsonDecode(source);
   if (policy is! Map<String, dynamic> ||
       policy.length != 4 ||
@@ -2651,7 +2653,7 @@ _SizeBudgets _readFileSizeRatchet(String source) {
   }
   final globs = policy['exempt_globs'];
   if (globs is! List ||
-      globs.length != _fileSizeExemptGlobs.length ||
+      (!fromBase && globs.length != _fileSizeExemptGlobs.length) ||
       !_fileSizeExemptGlobs.every(globs.contains)) {
     throw const FormatException('expected the generated exemptions');
   }
@@ -2876,7 +2878,9 @@ List<String> _checkRatchetChanges(
     '${prefix.out}$_fileSizePolicyPath',
   );
   final problems = <String>[];
-  final previous = basePolicy == null ? null : _readFileSizeRatchet(basePolicy);
+  final previous = basePolicy == null
+      ? null
+      : _readFileSizeRatchet(basePolicy, fromBase: true);
   final atBase = _SizeSnapshot(
     (path) => _readBaseFile(root, commit, '${prefix.out}$path'),
   );

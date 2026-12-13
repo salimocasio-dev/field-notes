@@ -2315,6 +2315,26 @@ final s = 'value: \${Alignment.centerLeft}';
       },
     );
 
+    test('accepts a removed exemption in the merge-base policy only', () async {
+      installRealLaneMap();
+      package('feature_words', deps: []);
+      write(legacy, '// line\n' * 1600);
+      writeFileSizePolicy({legacy: 1600});
+      final current = fileSizePolicy().readAsStringSync();
+      final policy = jsonDecode(current) as Map<String, dynamic>;
+      (policy['exempt_globs'] as List).add('app/lib/removed/**');
+      final old = jsonEncode(policy);
+      write('tool/file_size_ratchet.json', old);
+      final git = Git(repo)..init();
+      git.branch('lane/tool/1009');
+      write('tool/file_size_ratchet.json', current);
+      expect((await check()).where((p) => p.contains('[j]')), isEmpty);
+      write('tool/file_size_ratchet.json', old);
+      expect((await check()).where((p) => p.contains('[j]')), [
+        contains('expected the generated exemptions'),
+      ]);
+    });
+
     test(
       'uses the explicit merge base and the CI head branch in detached CI',
       () async {
