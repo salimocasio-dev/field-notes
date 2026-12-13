@@ -449,21 +449,6 @@ class _ReadingHomeState extends State<ReadingHome>
   bool _isRead(String id) =>
       _store.place(id).finished || _s.progress.hasRead(id);
 
-  ReviewPair? _storyPair(ReadingText text) {
-    final lang = _s.course.language;
-    ReviewPair? fallback;
-    for (final word in [
-      ...readingWords(text.title, language: lang),
-      ...readingWords(text.body, language: lang),
-    ]) {
-      final pair = _s.course.pairFor(word);
-      if (pair == null) continue;
-      if (word.length >= 3) return pair;
-      fallback ??= pair;
-    }
-    return fallback;
-  }
-
   @override
   Widget build(BuildContext context) {
     final lang = _s.course.language;
@@ -571,8 +556,6 @@ class _ReadingHomeState extends State<ReadingHome>
                           insertController: _insertController,
                           insertMotion: _insertMotion,
                           lang: lang,
-                          pictures: _s.pictures,
-                          storyPair: _storyPair,
                           isRead: _isRead,
                           onGenerate: _busy ? null : _generate,
                           onOpen: _busy ? null : _open,

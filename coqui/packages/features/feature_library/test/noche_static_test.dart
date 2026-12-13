@@ -53,6 +53,9 @@ void main() {
     'Duration literal (Page 24 Part 1.2)': RegExp(r'\bDuration\('),
     'Curves literal (Page 24 Part 1.2)': RegExp(r'\bCurves\.'),
     'Cubic literal (Page 24 Part 1.2)': RegExp(r'\bCubic\('),
+    'PictureSource': RegExp(r'\bPictureSource\b'),
+    'PictureRef': RegExp(r'\bPictureRef\b'),
+    'pictures.of': RegExp(r'\bpictures\.of\b'),
   };
 
   for (final path in files) {
