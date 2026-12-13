@@ -6,9 +6,7 @@
 name: Gemini API Independent PR Review
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
-    branches: [main]
+  # Automatic pull_request_target trigger paused (Dec 13, 2026, Salim override): API credits are depleted; independent cross-company PR reviews run via separate delegated agents instead. Keep workflow_dispatch for manual runs if credits are restored.
   workflow_dispatch:
     inputs:
       pr_number:
