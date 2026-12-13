@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
@@ -16,12 +15,15 @@ import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/town_sprite.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -152,13 +154,11 @@ void main() {
 
   group('1. Abuela-in-window quad clipping & cutaway suppression', () {
     test('Abuela clips strictly inside 30-deg window quad with zero stucco spill and cutawayBox suppressed in NW/NE', () async {
-      final scene =
-          createTown3dRoomScene(
-                'family_house_front',
-                pointPack: pointPack,
-                angledPropPack: angledProps,
-              )!
-              as Town3dSpecRoomScene;
+      final scene = createTown3dRoomScene(
+        'family_house_front',
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      ) as Town3dSpecRoomScene;
       expect(familyHouseFront3dSpec.windowOpening!.cutawayBox, isNull);
 
       for (final hiddenCorner in const [TownRoomCorner.nw, TownRoomCorner.ne]) {
@@ -281,21 +281,13 @@ void main() {
       expect(mamaChair.facingYaw, closeTo(mamaSeat.facingYaw, 1e-6));
 
       final bundle = buildFrontBundle();
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       final frame = StoryFrame(scene.width, scene.height, 1);
-      final engine = PpEngine(
-        w: frontLayout.sizeW,
-        h: frontLayout.sizeH,
-        s: 26,
-      );
       final cam = [0, 0, scene.width, scene.height];
 
       // Render Mamá seated vs Mamá standing at seatZ=0.42 projection level.
       final seatedNpcDrawn = <String, TownDrawnFigure>{};
-      final seatedBuf = Uint32List(frame.w * frame.h);
       final seatedHits = bundle.renderFrame(
-        engine: engine,
-        display: seatedBuf,
         frame: frame,
         cam: cam,
         snapshot: porchSnapshot(),
@@ -346,13 +338,11 @@ void main() {
     '3. Dynamic open/closed front door & Abuela anchored at holding_door',
     () {
       test('static bake omits door leaf/knob, open doorway renders warm glow & inward leaf, and Abuela stays anchored', () async {
-        final scene =
-            createTown3dRoomScene(
-                  'family_house_front',
-                  pointPack: pointPack,
-                  angledPropPack: angledProps,
-                )!
-                as Town3dSpecRoomScene;
+        final scene = createTown3dRoomScene(
+          'family_house_front',
+          pointPack: pointPack,
+          angledPropPack: angledProps,
+        ) as Town3dSpecRoomScene;
         final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
         final proj = bake.projection;
 
@@ -419,11 +409,8 @@ void main() {
           },
         );
         final frame = StoryFrame(scene.width, scene.height, 1);
-        final display = Uint32List(frame.w * frame.h);
         final npcDrawn = <String, TownDrawnFigure>{};
         bundle.renderFrame(
-          engine: PpEngine(w: frontLayout.sizeW, h: frontLayout.sizeH, s: 26),
-          display: display,
           frame: frame,
           cam: [0, 0, scene.width, scene.height],
           snapshot: porchSnapshot(),
@@ -528,7 +515,7 @@ void main() {
 
     test('backTurned: true renders rear-facing in 3D & CreatorDirection.back in 2D', () {
       final bundle = buildFrontBundle();
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       final frame = StoryFrame(scene.width, scene.height, 1);
       final cam = [0, 0, scene.width, scene.height];
 
@@ -554,8 +541,6 @@ void main() {
       final frontDrawn = <String, TownDrawnFigure>{};
       final backDrawn = <String, TownDrawnFigure>{};
       bundle.renderFrame(
-        engine: PpEngine(w: frontLayout.sizeW, h: frontLayout.sizeH, s: 26),
-        display: Uint32List(frame.w * frame.h),
         frame: frame,
         cam: cam,
         snapshot: porchSnapshot(),
@@ -574,8 +559,6 @@ void main() {
         roomScript: frontScript,
       );
       bundle.renderFrame(
-        engine: PpEngine(w: frontLayout.sizeW, h: frontLayout.sizeH, s: 26),
-        display: Uint32List(frame.w * frame.h),
         frame: frame,
         cam: cam,
         snapshot: porchSnapshot(),
@@ -604,8 +587,6 @@ void main() {
       // 2D fallback (angledSpritePack: null) uses CreatorDirection.back when backTurned is true.
       final back2dDrawn = <String, TownDrawnFigure>{};
       bundle.renderFrame(
-        engine: PpEngine(w: frontLayout.sizeW, h: frontLayout.sizeH, s: 26),
-        display: Uint32List(frame.w * frame.h),
         frame: frame,
         cam: cam,
         snapshot: porchSnapshot(),
@@ -737,13 +718,11 @@ void main() {
       expect(boxesOverlap(juiceBox, bottleBox), isFalse);
 
       // Held/poured visual diff.
-      final scene =
-          createTown3dRoomScene(
-                'family_house_front',
-                pointPack: pointPack,
-                angledPropPack: angledProps,
-              )!
-              as Town3dSpecRoomScene;
+      final scene = createTown3dRoomScene(
+        'family_house_front',
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      ) as Town3dSpecRoomScene;
       final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
       final proj = bake.projection;
       final fullBuf = await rasterize3dBakeForTest(

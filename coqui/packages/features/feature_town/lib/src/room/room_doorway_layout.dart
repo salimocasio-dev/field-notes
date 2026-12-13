@@ -478,7 +478,7 @@ abstract final class RoomDoorwayLayout {
       return 1.0;
     }
     final scene = bundle.scene3d;
-    if (scene == null || playerWorldPos == null) return 1.0;
+    if (playerWorldPos == null) return 1.0;
     TownPoint? threshold;
     if (scene is Town3dSpecRoomScene) {
       for (final specDoor in scene.spec.doorways) {

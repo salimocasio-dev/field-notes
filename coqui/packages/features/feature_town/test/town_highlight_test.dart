@@ -1,9 +1,9 @@
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,20 +45,16 @@ void main() {
         );
         final base = await draw();
         final b = base.bundle;
+        final bake = b.scene3d.bakeFor(
+          TownTimeBlock.morning,
+          TownRoomCorner.se,
+        );
         final seen = <String>{};
         for (final ta in b.layout.touchAreas) {
           final id = ta.itemId;
           if (id == null) continue;
-          final art = b.plan.touchRects[ta.id]!;
-          // the plan's one answer to "what shows this touch area" is the sprite it was given
-          final it = b.plan.itemFor(ta.id) ?? b.plan.itemFor(id);
-          if (it != null && art.w > 0) {
-            expect(
-              it.rect,
-              art,
-              reason: '$lang ${room.id} ${ta.id} -> wrong sprite',
-            );
-          }
+          final art = bake.touchRects[ta.id];
+          expect(art, isNotNull, reason: '$lang ${room.id} ${ta.id}');
           if (!seen.add(id)) continue;
           void checkHighlight(
             RenderedRoom baseShot,
@@ -88,34 +84,20 @@ void main() {
             );
           }
 
-          if (b.is3dRoom) {
-            final spot = b.standSpotForTouchArea(ta);
-            final frame3d = StoryFrame(b.pictureW, b.pictureH, 1);
-            final baseAt = await draw(const [], spot, frame3d);
-            final lit = await draw([id], spot, frame3d);
-            final cam = b.cameraAt(spot.x, spot.y, zoom: 1, frame: frame3d);
-            final proj = b.projectedRectForItemOrTouchArea(ta.id)!;
-            checkHighlight(
-              baseAt,
-              lit,
-              proj.x - cam[0] - 4,
-              proj.y - cam[1] - 4,
-              proj.x + proj.w - cam[0] + 4,
-              proj.y + proj.h - cam[1] + 4,
-              frameW: frame3d.w,
-            );
-            checked++;
-            continue;
-          }
-          final lit = await draw([id]);
+          final spot = b.standSpotForTouchArea(ta);
+          final frame3d = StoryFrame(b.pictureW, b.pictureH, 1);
+          final baseAt = await draw(const [], spot, frame3d);
+          final lit = await draw([id], spot, frame3d);
+          final cam = b.cameraAt(spot.x, spot.y, zoom: 1, frame: frame3d);
+          final proj = b.projectedRectForItemOrTouchArea(ta.id)!;
           checkHighlight(
-            base,
+            baseAt,
             lit,
-            math.min(art.x, ta.x) - 2,
-            math.min(art.y, ta.y) - 2,
-            math.max(art.x + art.w, ta.x + ta.w) + 2,
-            math.max(art.y + art.h, ta.y + ta.h) + 2,
-            frameW: room.sizeW,
+            proj.x - cam[0] - 4,
+            proj.y - cam[1] - 4,
+            proj.x + proj.w - cam[0] + 4,
+            proj.y + proj.h - cam[1] + 4,
+            frameW: frame3d.w,
           );
           checked++;
         }

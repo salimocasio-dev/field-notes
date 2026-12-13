@@ -1,5 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visuals.dart';

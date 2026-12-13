@@ -1,11 +1,12 @@
 import 'dart:typed_data';
 
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/quests/town_quest_sheet.dart';
+import 'package:feature_town/src/town_sprite.dart';
+import 'package:feature_town/src/town_sprite_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -127,7 +128,7 @@ void main() {
     });
 
     testWidgets(
-      'renders active/done states, max 2 PixelViews, word tap, meaning chip, and zero red',
+      'renders active/done states, max 2 smooth TownSpriteImages, word tap, meaning chip, and zero red',
       (tester) async {
         tester.view.physicalSize = const Size(360, 640);
         tester.view.devicePixelRatio = 1.0;
@@ -220,7 +221,20 @@ void main() {
           find.byKey(TownQuestKeys.questIconKey('done_q', 'item_extra')),
           findsNothing,
         );
-        expect(find.byType(PixelView), findsNWidgets(4));
+        expect(find.byType(PixelView), findsNothing);
+        expect(find.byType(TownSpriteImage), findsNWidgets(4));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+        final rawImages = tester
+            .widgetList<RawImage>(find.byType(RawImage))
+            .toList();
+        expect(rawImages.length, 4);
+        for (final raw in rawImages) {
+          expect(raw.filterQuality, FilterQuality.medium);
+          expect(raw.isAntiAlias, isTrue);
+        }
 
         // 360px width: active long caption fits cleanly in <= 2 rows.
         final wrapBox = tester.renderObject<RenderBox>(

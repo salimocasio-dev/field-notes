@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -597,7 +597,7 @@ void main() {
           find.byType(TownRoomScreen),
         );
         final bundle = state.currentVisualBundle!;
-        final scene = bundle.scene3d!;
+        final scene = bundle.scene3d;
         final frame = state.parts.renderer.frame;
         final fullCam = <int>[0, 0, frame.w, frame.h];
         const openProps = <String, String>{'porch_shutters': 'open'};

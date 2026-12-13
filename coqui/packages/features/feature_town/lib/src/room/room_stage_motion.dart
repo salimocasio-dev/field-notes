@@ -50,8 +50,8 @@ final class RoomStageMotion {
       _walkingBeat = null;
       return const {};
     }
-    final spots = bundle.scene3d?.roomSafeSpots;
-    final from = spots?[state['from']], to = spots?[state['to']];
+    final spots = bundle.scene3d.roomSafeSpots;
+    final from = spots[state['from']], to = spots[state['to']];
     if (from == null || to == null) return const {};
     final curTick = animTickFloat ?? tick.toDouble();
     if (!identical(beat, _walkingBeat)) {
@@ -66,7 +66,7 @@ final class RoomStageMotion {
         (x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction);
     // The straight exit is clear after a ball tap. On a resumed farewell
     // the child can instead be standing in the middle of that path.
-    final via = spots?['patio_passing'];
+    final via = spots['patio_passing'];
     if (via != null &&
         player != null &&
         (player.x - to.x).abs() < 18 &&
@@ -99,7 +99,6 @@ final class RoomStageMotion {
     Map<String, String> props,
   ) {
     final scene = bundle.scene3d;
-    if (scene == null) return null;
     final actor = actors[speaker] ?? actors[guide];
     if (actor != null) {
       return (x: actor.x + actor.w / 2, y: actor.y + actor.h * .42);

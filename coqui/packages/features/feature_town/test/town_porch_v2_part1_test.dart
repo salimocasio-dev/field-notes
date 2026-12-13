@@ -1,9 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -15,6 +13,7 @@ import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -277,9 +276,23 @@ void main() {
           steadyState.roomHost!.script.highlightTargetId,
           PorchRoomScript.livingDoorwayId,
         );
-        final steadyPix1 = Uint32List.fromList(steadyState.currentPixels);
+        final steadyPix1 = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            steadyState.currentFrame3d!,
+            width: steadyState.currentFrame.w,
+            height: steadyState.currentFrame.h,
+            cam: steadyState.currentCamera,
+          ),
+        ))!;
         await tester.pump(const Duration(milliseconds: 300));
-        final steadyPix2 = Uint32List.fromList(steadyState.currentPixels);
+        final steadyPix2 = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            steadyState.currentFrame3d!,
+            width: steadyState.currentFrame.w,
+            height: steadyState.currentFrame.h,
+            cam: steadyState.currentCamera,
+          ),
+        ))!;
         expect(buffersEqual(steadyPix1, steadyPix2), isTrue);
         final mamaDoorSpot =
             familyHouseFrontSafeSpots[PorchRoomScript.mamaDoorSpotId]!;

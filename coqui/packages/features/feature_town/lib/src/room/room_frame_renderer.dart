@@ -2,19 +2,19 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
+import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
-import 'package:feature_town/src/play/room_views.dart';
-import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_stage_motion.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_3d_canvas_feedback.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,8 +22,8 @@ class _RoomFrameNotifier extends ChangeNotifier {
   void notify() => notifyListeners();
 }
 
-/// The room picture: its buffers, camera view, what was drawn last, and the
-/// animation tick. The screen owns the ticker that calls [onTick].
+/// The room picture: its camera view, 3D frame state, what was drawn last, and
+/// the animation tick. The screen owns the ticker that calls [onTick].
 final class RoomFrameRenderer {
   RoomFrameRenderer(
     this.host,
@@ -32,10 +32,8 @@ final class RoomFrameRenderer {
     required this.actors,
     required this.npc,
     required this.companion,
-    required this.ppEngine,
     required this.spritePack,
     required this.angledSpritePack,
-    required this.onFrameRendered,
   });
 
   static const int _frameIntervalMicros = 1000000 ~/ 14;
@@ -51,18 +49,12 @@ final class RoomFrameRenderer {
   /// Target IDs currently showing the calm soft destination outline.
   Set<String> activeSoftOutlineTargetIds = const <String>{};
 
-  /// What the room is drawn with. The parts wire these to the bundle loader.
-  final PpEngine? Function() ppEngine;
   final CreatorSpritePack? Function() spritePack;
   final CreatorSpritePack? Function() angledSpritePack;
-
-  /// Who the screen tells about each picture, if anyone.
-  final ValueChanged<Uint32List>? Function() onFrameRendered;
 
   final _RoomFrameNotifier _repaint = _RoomFrameNotifier();
 
   StoryFrame frame = const StoryFrame(frameMaxW, frameMaxH, 1);
-  Uint32List displayPixels = Uint32List(frameMaxW * frameMaxH);
   Uint32List playerPixels = Uint32List(_spritePixelCount);
   List<int> cam = const [0, 0, frameMaxW, frameMaxH];
   Town3dFrameState? frame3d;
@@ -81,7 +73,6 @@ final class RoomFrameRenderer {
   int _lastElapsedMicros = -1;
   final _motion = RoomStageMotion();
   int _lastTickBucket = -1;
-  bool _frameCallbackScheduled = false;
   double _lastAvailW = 390.0;
   double _lastAvailH = 844.0;
   double _lastDpr = 1.0;
@@ -95,7 +86,7 @@ final class RoomFrameRenderer {
 
   void sync3dFrameForZoom(int zoom) {
     final bundle = host.currentVisualBundle;
-    if (bundle == null || !bundle.is3dRoom) return;
+    if (bundle == null) return;
     frame = Town3dRoomScene.stageFrameForViewport(
       availW: _lastAvailW,
       availH: _lastAvailH,
@@ -106,26 +97,6 @@ final class RoomFrameRenderer {
     );
   }
 
-  /// First picture size of a flat room, before the stage has been measured.
-  void fitFrameForNewRoom(TownRoomLayout layout) {
-    final maxLayW = layout.sizeW >= 6
-        ? layout.sizeW - (layout.sizeW % 6)
-        : layout.sizeW;
-    final maxLayH = layout.sizeH >= 6
-        ? layout.sizeH - (layout.sizeH % 6)
-        : layout.sizeH;
-    final initW = (layout.sizeW <= frameMaxW && layout.sizeH <= frameMaxH)
-        ? maxLayW
-        : math.min(frame.w, maxLayW);
-    final initH = (layout.sizeH <= frameMaxH && layout.sizeW <= frameMaxW)
-        ? maxLayH
-        : math.min(frame.h, maxLayH);
-    if (initW > 0 && initH > 0 && (initW != frame.w || initH != frame.h)) {
-      frame = StoryFrame(initW, initH, 1);
-      displayPixels = Uint32List(initW * initH);
-    }
-  }
-
   void render({
     required bool notifyPaint,
     bool deferFrameCallback = false,
@@ -134,11 +105,7 @@ final class RoomFrameRenderer {
     final snapshot = host.snapshot;
     final pack = host.services.townPack;
     final bundle = host.currentVisualBundle;
-    final engine = ppEngine();
-    if (snapshot == null ||
-        pack == null ||
-        bundle == null ||
-        (!bundle.is3dRoom && engine == null)) {
+    if (snapshot == null || pack == null || bundle == null) {
       return;
     }
 
@@ -165,21 +132,18 @@ final class RoomFrameRenderer {
             suppressBillsNeed: kidMode,
           );
 
-    if (bundle.is3dRoom) {
-      camera.applyPromptZoom(
-        listening: host.effectiveActivePrompt?.kind == TownPromptKind.listening,
-      );
-      sync3dFrameForZoom(camera.zoom);
-    }
-    final view = bundle.is3dRoom
-        ? Town3dRoomScene.cameraViewForViewport(
-            availW: _lastAvailW,
-            availH: _lastAvailH,
-            pictureW: bundle.pictureW,
-            pictureH: bundle.pictureH,
-            cameraZoom: camera.zoom,
-          )
-        : null;
+    camera.applyPromptZoom(
+      listening: host.effectiveActivePrompt?.kind == TownPromptKind.listening,
+    );
+    sync3dFrameForZoom(camera.zoom);
+
+    final view = Town3dRoomScene.cameraViewForViewport(
+      availW: _lastAvailW,
+      availH: _lastAvailH,
+      pictureW: bundle.pictureW,
+      pictureH: bundle.pictureH,
+      cameraZoom: camera.zoom,
+    );
     cam = camera.computeCam(
       bundle: bundle,
       frame: frame,
@@ -188,8 +152,8 @@ final class RoomFrameRenderer {
       block: effectiveSnapshot.timeBlock,
       reduceMotion: host.services.reduceMotion,
       walking: actors.walkTarget != null,
-      viewW: view?.w,
-      viewH: view?.h,
+      viewW: view.w,
+      viewH: view.h,
       focusTargetPic: _motion.focus(
         bundle,
         camera.corner,
@@ -201,11 +165,11 @@ final class RoomFrameRenderer {
         companion.guidedTargetItemId ?? companion.guidedDoorwayId,
         roomScript?.propStates ?? const {},
       ),
-      stepScale: bundle.is3dRoom ? stepScale : 1.0,
+      stepScale: stepScale,
     );
 
     final angled = angledSpritePack();
-    final expectedLen = (bundle.is3dRoom && angled != null && angled.isAngled)
+    final expectedLen = (angled != null && angled.isAngled)
         ? angled.cellWidth * angled.cellHeight
         : _spritePixelCount;
     if (playerPixels.length != expectedLen) {
@@ -254,14 +218,12 @@ final class RoomFrameRenderer {
         _animTick,
         host.services.reduceMotion,
         player: actors.playerPos,
-        animTickFloat: bundle.is3dRoom ? _animTimeSeconds * 14.0 : null,
+        animTickFloat: _animTimeSeconds * 14.0,
       ),
       needBounds: (r) => needBadge = r,
       playerRectOut: (r) => playerHitRect = r,
       npcDrawnOut: npcDrawn,
       npcSpotsOut: npcSpots,
-      engine: engine,
-      display: displayPixels,
       frame: frame,
       cam: cam,
       snapshot: effectiveSnapshot,
@@ -323,41 +285,22 @@ final class RoomFrameRenderer {
     );
 
     if (notifyPaint) _repaint.notify();
-    final rendered = onFrameRendered();
-    if (rendered != null && !bundle.is3dRoom) {
-      if (deferFrameCallback) {
-        if (!_frameCallbackScheduled) {
-          _frameCallbackScheduled = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _frameCallbackScheduled = false;
-            if (host.mounted) onFrameRendered()?.call(displayPixels);
-          });
-        }
-      } else {
-        rendered(displayPixels);
-      }
-    }
   }
 
   void onTick(Duration elapsed) {
     if (!host.mounted || host.services.reduceMotion) return;
     final bundle = host.currentVisualBundle;
+    if (bundle == null) return;
     final bucket = elapsed.inMicroseconds ~/ _frameIntervalMicros;
     final bucketChanged = bucket != _lastTickBucket;
-    if (bundle == null || !bundle.is3dRoom) {
-      if (!bucketChanged) return;
-    }
-    var stepScale = 1.0;
-    if (bundle != null && bundle.is3dRoom) {
-      final nowMicros = elapsed.inMicroseconds;
-      final dtMicros = _lastElapsedMicros < 0
-          ? _frameIntervalMicros
-          : math.max(0, nowMicros - _lastElapsedMicros);
-      _lastElapsedMicros = nowMicros;
-      final dtSec = dtMicros / 1000000.0;
-      _animTimeSeconds += dtSec;
-      stepScale = (dtSec * 14.0).clamp(0.0, 2.0);
-    }
+    final nowMicros = elapsed.inMicroseconds;
+    final dtMicros = _lastElapsedMicros < 0
+        ? _frameIntervalMicros
+        : math.max(0, nowMicros - _lastElapsedMicros);
+    _lastElapsedMicros = nowMicros;
+    final dtSec = dtMicros / 1000000.0;
+    _animTimeSeconds += dtSec;
+    final stepScale = (dtSec * 14.0).clamp(0.0, 2.0);
     if (bucketChanged) {
       _lastTickBucket = bucket;
       _animTick = bucket;
@@ -370,14 +313,12 @@ final class RoomFrameRenderer {
     }
 
     final wasNpcWalking = npc.target != null;
-    if (bundle != null) {
-      actors.tick(bundle, stepScale: stepScale);
-      npc.step(
-        bundle,
-        faceItemId: host.prompts.guidedFaceItemId,
-        stepScale: stepScale,
-      );
-    }
+    actors.tick(bundle, stepScale: stepScale);
+    npc.step(
+      bundle,
+      faceItemId: host.prompts.guidedFaceItemId,
+      stepScale: stepScale,
+    );
     if (wasNpcWalking && npc.target == null) host.notifyActivitySettled();
     if (actors.walkTarget == null &&
         !actors.hasPendingAction &&
@@ -395,39 +336,19 @@ final class RoomFrameRenderer {
     required double dpr,
     required TownRoomVisualBundle bundle,
   }) {
-    final layout = bundle.layout;
-    if (bundle.is3dRoom) {
-      _lastAvailW = availW;
-      _lastAvailH = availH;
-      _lastDpr = dpr;
-      final nextFrame = Town3dRoomScene.stageFrameForViewport(
-        availW: availW,
-        availH: availH,
-        dpr: dpr,
-        pictureW: bundle.pictureW,
-        pictureH: bundle.pictureH,
-        cameraZoom: camera.zoom,
-      );
-      if (nextFrame != frame || frame3d == null) {
-        frame = nextFrame;
-        render(notifyPaint: false, deferFrameCallback: true);
-      }
-      return;
-    }
-    final fitted = StoryFrame.fit(availW * dpr, availH * dpr);
-    final maxLayW = layout.sizeW >= 6
-        ? layout.sizeW - (layout.sizeW % 6)
-        : layout.sizeW;
-    final maxLayH = layout.sizeH >= 6
-        ? layout.sizeH - (layout.sizeH % 6)
-        : layout.sizeH;
-    final useFullRoom = layout.sizeW <= frameMaxW && layout.sizeH <= frameMaxH;
-    final targetW = useFullRoom ? maxLayW : math.min(fitted.w, maxLayW);
-    final targetH = useFullRoom ? maxLayH : math.min(fitted.h, maxLayH);
-    if (targetW <= 0 || targetH <= 0) return;
-    if (targetW != frame.w || targetH != frame.h) {
-      frame = StoryFrame(targetW, targetH, fitted.scale);
-      displayPixels = Uint32List(targetW * targetH);
+    _lastAvailW = availW;
+    _lastAvailH = availH;
+    _lastDpr = dpr;
+    final nextFrame = Town3dRoomScene.stageFrameForViewport(
+      availW: availW,
+      availH: availH,
+      dpr: dpr,
+      pictureW: bundle.pictureW,
+      pictureH: bundle.pictureH,
+      cameraZoom: camera.zoom,
+    );
+    if (nextFrame != frame || frame3d == null) {
+      frame = nextFrame;
       render(notifyPaint: false, deferFrameCallback: true);
     }
   }

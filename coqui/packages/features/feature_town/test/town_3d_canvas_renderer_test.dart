@@ -3,7 +3,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui show Image, SemanticsAction, SemanticsHitTestBehavior;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
@@ -354,8 +355,8 @@ void main() {
       final specWithSunAndLamp = Town3dSpecRoomScene(
         spec: Town3dRoomSpec(
           roomId: 'sun_lamp_on',
-          floorSpace: bundle.scene3d!.roomFloorSpace,
-          safeSpots: bundle.scene3d!.roomSafeSpots,
+          floorSpace: bundle.scene3d.roomFloorSpace,
+          safeSpots: bundle.scene3d.roomSafeSpots,
           shell: const Town3dShell.home(),
           floorSunPatch: const (
             centerX: 0.0,
@@ -369,8 +370,8 @@ void main() {
       final specWithoutSunOrLamp = Town3dSpecRoomScene(
         spec: Town3dRoomSpec(
           roomId: 'sun_lamp_off',
-          floorSpace: bundle.scene3d!.roomFloorSpace,
-          safeSpots: bundle.scene3d!.roomSafeSpots,
+          floorSpace: bundle.scene3d.roomFloorSpace,
+          safeSpots: bundle.scene3d.roomSafeSpots,
           shell: const Town3dShell.home(),
           floorSunPatch: null,
           ceilingLampPool: null,
@@ -516,7 +517,7 @@ void main() {
         angledPropPack: angledProps,
         initialBlock: TownTimeBlock.night,
       );
-      final bedSpot = bundle.scene3d!.roomSafeSpots['bed']!;
+      final bedSpot = bundle.scene3d.roomSafeSpots['bed']!;
       final cam = [0, 0, bundle.pictureW, bundle.pictureH];
       const frameSpec = StoryFrame(1260, 1080, 1);
 
@@ -622,7 +623,7 @@ void main() {
       }
       expect(Town3dCanvasBuilder.uvRasterizeCount, afterFirst);
       // Also verify UV texture cache directly avoids rasterization on repeat planeFace.
-      final bake = bundle.scene3d!.bakeFor(
+      final bake = bundle.scene3d.bakeFor(
         TownTimeBlock.morning,
         TownRoomCorner.se,
       );

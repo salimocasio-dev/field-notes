@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show TownObstacleRect;
+import 'package:feature_town/src/town_floor_navigation.dart'
+    show TownObstacleRect;
 import 'package:feature_town/src/rooms/town_3d_projection.dart';
 import 'package:feature_town/src/town_room_art.dart';
 

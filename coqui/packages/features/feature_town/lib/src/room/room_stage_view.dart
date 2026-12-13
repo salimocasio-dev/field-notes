@@ -1,8 +1,6 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
@@ -15,6 +13,7 @@ import 'package:feature_town/src/room/room_touch_area_targets.dart';
 import 'package:feature_town/src/room/town_3d_room_canvas_view.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_3d_canvas_feedback.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -109,22 +108,20 @@ class RoomStageGeometry {
 @immutable
 class RoomStagePicture {
   const RoomStagePicture({
-    required this.pixels,
     required this.frame,
     required this.cam,
     required this.repaint,
     required this.cornerFadeOpacity,
     required this.reduceMotion,
-    this.frame3d,
+    required this.frame3d,
   });
 
-  final Uint32List pixels;
   final StoryFrame frame;
   final List<int> cam;
   final Listenable repaint;
   final double cornerFadeOpacity;
   final bool reduceMotion;
-  final Town3dFrameState? Function()? frame3d;
+  final Town3dFrameState? Function() frame3d;
 }
 
 /// Live overlay positions, read again on each repaint.
@@ -318,25 +315,13 @@ class RoomStageView extends StatelessWidget {
                                 .toInt();
                         taps.onTapPixel(dx, dy);
                       },
-                      child: bundle.is3dRoom && picture.frame3d != null
-                          ? Town3dRoomCanvasView(
-                              frame3d: picture.frame3d!,
-                              width: displayW,
-                              height: displayH,
-                              repaint: picture.repaint,
-                              semanticLabel: statusSemantic,
-                            )
-                          : FittedBox(
-                              fit: BoxFit.fill,
-                              child: PixelView(
-                                pixels: picture.pixels,
-                                width: frame.w,
-                                height: frame.h,
-                                repaint: picture.repaint,
-                                onTapPixel: null,
-                                semanticLabel: statusSemantic,
-                              ),
-                            ),
+                      child: Town3dRoomCanvasView(
+                        frame3d: picture.frame3d,
+                        width: displayW,
+                        height: displayH,
+                        repaint: picture.repaint,
+                        semanticLabel: statusSemantic,
+                      ),
                     ),
                   ),
                 ),

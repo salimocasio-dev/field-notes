@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 
 /// What a small framed picture on the wall shows.
 enum TownFrameKind { person, sky, night, rain, landscape }

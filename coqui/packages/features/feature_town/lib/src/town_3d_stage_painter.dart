@@ -2,7 +2,8 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/town_light.dart';
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/room_script.dart';
@@ -10,7 +11,6 @@ import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/rooms/town_3d_frame_cache.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_need_icons.dart';

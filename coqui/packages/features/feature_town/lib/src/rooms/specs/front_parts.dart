@@ -1,5 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 
 const double _halfW = 3.0;

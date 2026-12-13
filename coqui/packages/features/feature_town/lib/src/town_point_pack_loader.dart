@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:coqui_pixel/coqui_pixel.dart' show TownPointPack;
+import 'package:feature_town/src/town_point_pack.dart' show TownPointPack;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 

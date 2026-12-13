@@ -53,8 +53,8 @@ abstract final class RoomWalkStep {
     TownPoint to,
   ) {
     if (!bundle.is3dRoom) return null;
-    final w0 = bundle.scene3d!.roomFloorSpace.toWorld(from.x, from.y);
-    final w1 = bundle.scene3d!.roomFloorSpace.toWorld(to.x, to.y);
+    final w0 = bundle.scene3d.roomFloorSpace.toWorld(from.x, from.y);
+    final w1 = bundle.scene3d.roomFloorSpace.toWorld(to.x, to.y);
     final dwx = w1.x - w0.x;
     final dwy = w1.y - w0.y;
     if (dwx * dwx + dwy * dwy > 1e-6) return math.atan2(dwy, dwx);

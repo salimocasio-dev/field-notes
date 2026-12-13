@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Color, Offset, Rect;
 
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';

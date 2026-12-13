@@ -21,7 +21,6 @@ Widget buildRoomStage({
     scene: scene,
     geometry: geometry,
     picture: RoomStagePicture(
-      pixels: renderer.displayPixels,
       frame: renderer.frame,
       cam: renderer.cam,
       repaint: renderer.repaint,
@@ -49,8 +48,7 @@ Widget buildRoomStage({
       doorMode: () =>
           parts.session.activeScript?.doorMode ?? HouseDoorMode.quiet,
       playerWorldPos: () {
-        final space = scene.bundle.scene3d?.roomFloorSpace;
-        if (space == null) return null;
+        final space = scene.bundle.scene3d.roomFloorSpace;
         return space.toWorld(parts.actors.playerX, parts.actors.playerY);
       },
       excludedTouchAreaIds: () =>

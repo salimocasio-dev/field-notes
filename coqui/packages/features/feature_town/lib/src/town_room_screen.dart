@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show TownPointPack;
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -17,6 +16,7 @@ import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_play_time.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -118,7 +118,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
       host: host,
       lifeStage: () => widget.lifeStage,
       roomCache: () => widget.roomCache,
-      onFrameRendered: () => widget.onFrameRendered,
     );
     host.parts = parts;
     return parts;

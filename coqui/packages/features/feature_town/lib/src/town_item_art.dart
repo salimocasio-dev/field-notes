@@ -1,4 +1,4 @@
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/town_drawn_items.dart';
 import 'package:feature_town/src/town_frame_art.dart';
 import 'package:feature_town/src/town_item_sprites.dart';

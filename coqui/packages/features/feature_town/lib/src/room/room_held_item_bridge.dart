@@ -506,7 +506,7 @@ abstract final class RoomHeldItemBridge {
     if (outcome.seatId != null) {
       final bundle = host.currentVisualBundle;
       final occupant = bundle?.scene3d
-          ?.seatById(outcome.seatId!)
+          .seatById(outcome.seatId!)
           ?.occupantActorId;
       if (occupant != null) {
         final worldFlags = session.cachedSave?.worldFlags ?? host.worldFlags;

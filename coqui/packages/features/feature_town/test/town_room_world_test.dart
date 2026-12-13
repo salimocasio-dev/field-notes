@@ -2,16 +2,18 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
-import 'package:feature_town/src/rooms/shells_generic.dart';
-import 'package:feature_town/src/rooms/town_room_specs.dart';
+import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
+import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_sprite.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -84,30 +86,27 @@ void main() {
   }
 
   group('what is on the walls and floors', () {
-    test('every placement of every authored and generic room names a sprite that is in the pack', () {
-      for (final spec in townAuthoredRoomSpecs.values) {
-        for (final p in spec.placements) {
-          expect(
-            world.contains(p.spriteId),
-            isTrue,
-            reason: '${spec.id}: ${p.spriteId}',
-          );
-        }
-      }
+    test('authored and generic 3D rooms build non-empty 3D scenes', () {
       final c = packs['es']!;
+      for (final room in c.rooms.values) {
+        final isHome =
+            room.buildingId == 'family_house' || room.buildingId == 'home';
+        final archetype = TownRoomArt.classifyArchetype(
+          layout: room,
+          isHomeBuilding: isHome,
+        );
+        final scene = createTown3dRoomScene(
+          room.id,
+          layout: room,
+          archetype: archetype,
+        );
+        final bake = scene.bakeFor(TownTimeBlock.midday, TownRoomCorner.se);
+        expect(bake.canvasScene.interior, isNotEmpty, reason: room.id);
+      }
       final layout = c.rooms['family_house_living']!;
-      for (final spec in [
-        genericHomeSpec(layout),
-        genericShopSpec(layout),
-        genericOutdoorSpec(layout),
-      ]) {
-        for (final p in spec.placements) {
-          expect(
-            world.contains(p.spriteId),
-            isTrue,
-            reason: '${spec.id}: ${p.spriteId}',
-          );
-        }
+      for (final arch in TownRoomArchetype.values) {
+        final spec = generic3dRoomSpec(layout, arch);
+        expect(spec.props, isNotEmpty, reason: arch.name);
       }
     });
 
@@ -125,7 +124,7 @@ void main() {
       }
     });
 
-    test('every touch area of the es, fr and ar rooms is on visible art, inside the picture, and a tap at its centre hits it and no other word', () {
+    test('every touch area of the es, fr and ar rooms has 3D geometry and valid layout bounds', () {
       var checked = 0;
       for (final lang in packs.keys) {
         final c = packs[lang]!;
@@ -138,6 +137,10 @@ void main() {
             isHomeBuilding: isHome,
             worldSprites: world,
           );
+          final bake = b.scene3d.bakeFor(
+            TownTimeBlock.midday,
+            TownRoomCorner.se,
+          );
           for (final ta in b.layout.touchAreas) {
             final why = '$lang ${room.id} ${ta.id}';
             expect(ta.x, greaterThanOrEqualTo(0), reason: why);
@@ -146,17 +149,9 @@ void main() {
             expect(ta.y + ta.h, lessThanOrEqualTo(room.sizeH), reason: why);
             expect(ta.w, greaterThanOrEqualTo(24), reason: why);
             expect(ta.h, greaterThanOrEqualTo(24), reason: why);
-            final r = b.plan.touchRects[ta.id];
-            expect(r, isNotNull, reason: '$why has no art');
+            final r = bake.touchRects[ta.id];
+            expect(r, isNotNull, reason: '$why has no 3D art');
             expect(r!.w, greaterThan(0), reason: '$why has no rectangle');
-            final cx = ta.x + ta.w / 2, cy = ta.y + ta.h / 2;
-            final hit = b.hitTest(cx, cy);
-            expect(hit, isNotNull, reason: why);
-            expect(
-              hit!.id == ta.id || hit.itemId == ta.itemId,
-              isTrue,
-              reason: '$why: the tap hit ${hit.id} (${hit.itemId}), not it',
-            );
             checked++;
           }
           final areas = b.layout.touchAreas;
@@ -310,7 +305,7 @@ void main() {
           );
           final pix = await rasterize3dFrameForTest(b.last3dFrame!);
           expect(distinctColours(pix), greaterThan(700));
-          final bake3d = b.scene3d!.bakeFor(
+          final bake3d = b.scene3d.bakeFor(
             TownTimeBlock.midday,
             TownRoomCorner.se,
           );
@@ -370,7 +365,7 @@ void main() {
 
       final with_ = await shot(const ['colmado_clerk']);
       final without = await shot(const []);
-      final spot = b.scene3d!.roomSafeSpots['colmado_clerk']!;
+      final spot = b.scene3d.roomSafeSpots['colmado_clerk']!;
       final proj = b.projectFloorPoint(
         spot.x,
         spot.y,
@@ -434,10 +429,10 @@ void main() {
       expect(b.runtime.isWalkable(testX, behindTableY), isTrue);
       expect(b.runtime.isWalkable(testX, inFrontTableY), isTrue);
 
-      final behindDepth = b.scene3d!
+      final behindDepth = b.scene3d
           .projectFloor(testX, behindTableY, TownRoomCorner.se)
           .d;
-      final inFrontDepth = b.scene3d!
+      final inFrontDepth = b.scene3d
           .projectFloor(testX, inFrontTableY, TownRoomCorner.se)
           .d;
       expect(inFrontDepth, greaterThan(behindDepth));

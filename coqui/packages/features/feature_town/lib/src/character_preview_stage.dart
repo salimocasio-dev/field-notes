@@ -1,18 +1,14 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
-
-class _FrameNotifier extends ChangeNotifier {
-  void notify() => notifyListeners();
-}
 
 class _StageGroundPainter extends CustomPainter {
   const _StageGroundPainter({required this.color});
@@ -41,7 +37,8 @@ class _StageGroundPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// Live 14 fps pixel-art Character Creator stage using [PixelView].
+/// Live GPU-rendered Character Creator stage supporting both HD 144×192
+/// 8-direction packs and 48×64 4-direction packs.
 class CharacterPreviewStage extends StatefulWidget {
   const CharacterPreviewStage({
     super.key,
@@ -87,22 +84,20 @@ class CharacterPreviewStage extends StatefulWidget {
 
 class CharacterPreviewStageState extends State<CharacterPreviewStage>
     with SingleTickerProviderStateMixin {
-  static const int _spriteW = 48;
-  static const int _spriteH = 64;
-  static const int _frameIntervalMicros = 1000000 ~/ 14;
   static const int _idleFrameMicros = 250000;
   static const int _walkFrameMicros = 100000;
   static const double _dragTurnThresholdPx = 36.0;
 
-  final Uint32List _pixels = Uint32List(_spriteW * _spriteH);
-  final _FrameNotifier _repaint = _FrameNotifier();
+  Uint32List _pixels = Uint32List(0);
+  ui.Image? _gpuImage;
+  int _decodeGen = 0;
+  bool _inLifecycle = false;
   late final Ticker _ticker;
-  int _lastTickBucket = -1;
   int _lastFrameIndex = -1;
   bool _hasRendered = false;
   double _dragAccumX = 0.0;
 
-  /// Current composited `0xAABBGGRR` buffer (48 × 64) for inspection in tests.
+  /// Current composited `0xAABBGGRR` buffer for inspection in tests.
   @visibleForTesting
   Uint32List get currentPixels => _pixels;
 
@@ -116,7 +111,12 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_hasRendered) {
-      _renderFrame(elapsedMicros: 0, force: true);
+      _inLifecycle = true;
+      try {
+        _renderFrame(elapsedMicros: 0, force: true);
+      } finally {
+        _inLifecycle = false;
+      }
     }
     _syncTicker();
   }
@@ -132,21 +132,27 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
         oldWidget.reduceMotion != widget.reduceMotion;
     if (changed) {
       if (oldWidget.pose != widget.pose) {
-        _lastTickBucket = -1;
         _lastFrameIndex = -1;
         if (_ticker.isActive) {
           _ticker.stop();
         }
       }
-      _renderFrame(elapsedMicros: 0, force: true);
+      _inLifecycle = true;
+      try {
+        _renderFrame(elapsedMicros: 0, force: true);
+      } finally {
+        _inLifecycle = false;
+      }
       _syncTicker();
     }
   }
 
   @override
   void dispose() {
+    _decodeGen++;
     _ticker.dispose();
-    _repaint.dispose();
+    _gpuImage?.dispose();
+    _gpuImage = null;
     super.dispose();
   }
 
@@ -170,11 +176,7 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
   }
 
   void _onTick(Duration elapsed) {
-    final elapsedMicros = elapsed.inMicroseconds;
-    final bucket = elapsedMicros ~/ _frameIntervalMicros;
-    if (bucket == _lastTickBucket && _hasRendered) return;
-    _lastTickBucket = bucket;
-    _renderFrame(elapsedMicros: elapsedMicros, force: false);
+    _renderFrame(elapsedMicros: elapsed.inMicroseconds, force: false);
   }
 
   void _renderFrame({required int elapsedMicros, required bool force}) {
@@ -195,16 +197,62 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
     _lastFrameIndex = frameIndex;
     _hasRendered = true;
 
-    CharacterCompositor.compose(
-      pack: pack,
-      rawAppearance: widget.appearance,
-      direction: widget.direction,
-      pose: widget.pose,
-      frameIndex: frameIndex,
-      out: _pixels,
-    );
-    _repaint.notify();
+    final w = pack.cellWidth;
+    final h = pack.cellHeight;
+    final pixelCount = w * h;
+    if (_pixels.length != pixelCount) {
+      _pixels = Uint32List(pixelCount);
+    }
+
+    if (pack.isAngled) {
+      CharacterCompositor.compose8(
+        pack: pack,
+        rawAppearance: widget.appearance,
+        direction: CharacterDirection8.fromCardinal(widget.direction),
+        pose: widget.pose,
+        frameIndex: frameIndex,
+        out: _pixels,
+      );
+    } else {
+      CharacterCompositor.compose(
+        pack: pack,
+        rawAppearance: widget.appearance,
+        direction: widget.direction,
+        pose: widget.pose,
+        frameIndex: frameIndex,
+        out: _pixels,
+      );
+    }
+
+    _decodeGpuImage(w, h);
     widget.onFrameRendered?.call(_pixels);
+  }
+
+  void _decodeGpuImage(int width, int height) {
+    if (width <= 0 || height <= 0 || _pixels.length < width * height) return;
+    final gen = ++_decodeGen;
+    final bytes = Uint8List.fromList(
+      Uint8List.view(_pixels.buffer, _pixels.offsetInBytes, width * height * 4),
+    );
+    ui.decodeImageFromPixels(bytes, width, height, ui.PixelFormat.rgba8888, (
+      ui.Image img,
+    ) {
+      if (!mounted || gen != _decodeGen) {
+        img.dispose();
+        return;
+      }
+      final prev = _gpuImage;
+      if (_inLifecycle) {
+        _gpuImage = img;
+      } else {
+        setState(() => _gpuImage = img);
+      }
+      if (prev != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          prev.dispose();
+        });
+      }
+    });
   }
 
   void _handleDragStart(DragStartDetails details) {
@@ -258,19 +306,20 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
             child: SizedBox(
               width: 144,
               height: 192,
-              child: widget.spritePack == null
-                  ? Semantics(
-                      image: true,
-                      label: semanticSummary,
-                      child: const SizedBox.expand(),
-                    )
-                  : PixelView(
-                      pixels: _pixels,
-                      width: _spriteW,
-                      height: _spriteH,
-                      repaint: _repaint,
-                      semanticLabel: semanticSummary,
-                    ),
+              child: Semantics(
+                image: true,
+                label: semanticSummary,
+                child: _gpuImage == null
+                    ? const SizedBox.expand()
+                    : RawImage(
+                        image: _gpuImage,
+                        width: 144,
+                        height: 192,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                        isAntiAlias: true,
+                      ),
+              ),
             ),
           ),
         ),

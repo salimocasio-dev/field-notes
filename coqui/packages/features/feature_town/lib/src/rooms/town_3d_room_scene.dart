@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_3d_shell.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/town_3d_bubbles.dart';
+import 'package:feature_town/src/town_floor_navigation.dart';
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_sprite.dart';
 
 /// Resolved 3D picture-space placement and orientation for a stage actor.
 final class Town3dActorPlacement {
@@ -206,25 +206,6 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
       worldZ: 0.0,
     );
   }
-
-  /// Paints actor thought bubbles using [Town3dBubbles.paintThoughtBubbles].
-  static void paintThoughtBubbles(
-    PpEngine engine, {
-    required Map<String, String> wantItemByActor,
-    required Map<String, TownPicRect> actorRects,
-    required Map<String, Sprite> itemSprites,
-    required int animTick,
-    int scale = 3,
-    Set<String> goldActorIds = const {},
-  }) => Town3dBubbles.paintThoughtBubbles(
-    engine,
-    wantItemByActor: wantItemByActor,
-    actorRects: actorRects,
-    itemSprites: itemSprites,
-    animTick: animTick,
-    scale: scale,
-    goldActorIds: goldActorIds,
-  );
 
   @override
   void buildRoomGeometry(

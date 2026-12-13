@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' show Color, Offset, Rect;
 
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 
 /// Rendering layer buckets for a 3D Town room scene.
 enum Town3dDrawLayer { slab, floor, shadow, backWall, interior, overlay }

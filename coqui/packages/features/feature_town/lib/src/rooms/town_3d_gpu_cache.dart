@@ -3,7 +3,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 final Expando<String> _spritePixelHashCache = Expando<String>(

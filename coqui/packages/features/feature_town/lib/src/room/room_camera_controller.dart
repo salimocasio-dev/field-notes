@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
@@ -98,7 +98,7 @@ class RoomCameraController {
     if (!bundle.is3dRoom || !bundle.supportsCornerTurn || _cornerPinnedByUser) {
       return null;
     }
-    final suggested = bundle.scene3d!.suggestCornerForPlayer(lx, ly, _corner);
+    final suggested = bundle.scene3d.suggestCornerForPlayer(lx, ly, _corner);
     return suggested == _corner ? null : suggested;
   }
 
@@ -199,14 +199,14 @@ class RoomCameraController {
       baseAt: base[0],
       view: base[2],
       picture: bundle.pictureW,
-      margin: bundle.scene3d!.marginX,
+      margin: bundle.scene3d.marginX,
     );
     _panPicY = _clampPan(
       _panPicY,
       baseAt: base[1],
       view: base[3],
       picture: bundle.pictureH,
-      margin: bundle.scene3d!.marginY,
+      margin: bundle.scene3d.marginY,
     );
     // The pan starts at the centre of the clamped view, not at the follow focus,
     // which can lie past the margins.

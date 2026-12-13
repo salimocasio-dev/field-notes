@@ -1,7 +1,6 @@
 import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
@@ -12,6 +11,7 @@ import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -51,7 +51,6 @@ final class RoomBundleLoader {
   TownPointPack? pointPack;
   TownAngledPropPack? angledPropPack;
   TownRoomVisualBundle? bundle;
-  PpEngine? ppEngine;
   String? loadedRoomKey;
   String? currentRoomId;
 
@@ -131,7 +130,6 @@ final class RoomBundleLoader {
   /// No room on screen.
   void clear() {
     bundle = null;
-    ppEngine = null;
     loadedRoomKey = null;
     currentRoomId = null;
   }
@@ -169,9 +167,6 @@ final class RoomBundleLoader {
             angledPropPack: angledPropPack,
             initialBlock: snapshot.timeBlock,
           );
-    ppEngine = bundle!.is3dRoom
-        ? null
-        : PpEngine(w: layout.sizeW, h: layout.sizeH, s: 26);
     final spawn = bundle!.layout.spots['spawn'];
     // the same room built again (the sprites arrived): the player and the companion stay where they were, before
     // the first picture of the new bundle is drawn
@@ -221,11 +216,7 @@ final class RoomBundleLoader {
       }
     }
 
-    if (bundle!.is3dRoom) {
-      renderer.sync3dFrameForZoom(camera.zoom);
-    } else {
-      renderer.fitFrameForNewRoom(layout);
-    }
+    renderer.sync3dFrameForZoom(camera.zoom);
     if (enteredRoomPlay) session.roomHost?.enter();
     companion.syncCompanionInRoom(
       preserveExisting: keepScene,

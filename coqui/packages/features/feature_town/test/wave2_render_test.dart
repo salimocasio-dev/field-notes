@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'dart:ui' show Offset, Rect;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
@@ -16,10 +15,11 @@ import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_stage_motion.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_art.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_sprite.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -96,7 +96,7 @@ void main() {
         pack: pack,
         isHomeBuilding: true,
       );
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
       final player = front
           ? TownNpcPoses.find3dHitTarget(
@@ -160,7 +160,7 @@ void main() {
           pack: pack,
           isHomeBuilding: true,
           worldSprites: world,
-        ).scene3d!;
+        ).scene3d;
         final seat = scene.seatById(view.seatId!)!;
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
         final origin = bake.projectWorld(seat.wx, seat.wy, seat.seatZ);
@@ -245,7 +245,7 @@ void main() {
         layout: pack.rooms['family_house_front']!,
         pack: pack,
         isHomeBuilding: true,
-      ).scene3d!;
+      ).scene3d;
       const corner = TownRoomCorner.se;
       final bake = scene.bakeFor(TownTimeBlock.morning, corner);
       final small = CreatorSpritePack.decode(
@@ -321,7 +321,7 @@ void main() {
         pack: pack,
         isHomeBuilding: true,
       );
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       final player = scene
           .bakeFor(TownTimeBlock.morning, TownRoomCorner.se)
           .floorSpace
@@ -349,24 +349,6 @@ void main() {
       expect(focus(0), left);
     },
   );
-  test('only empty pillarbox pixels fade into Noche ground', () {
-    final e = PpEngine(w: 48, h: 48, s: 12);
-    e.zb.fillRange(0, e.zb.length, -100);
-    e.zb[e.W] = 1;
-    final foreground = e.rgb(90, 80, 70);
-    e.pix.fillRange(0, e.pix.length, foreground);
-    TownRoomFx.blendPillarboxEdges(e);
-    const ground = NocheColors.ground;
-    final color = e.rgb(
-      (ground.r * 255).round(),
-      (ground.g * 255).round(),
-      (ground.b * 255).round(),
-    );
-    expect(e.pix.first, color);
-    expect(e.pix.last, color);
-    expect(e.pix[e.W], foreground);
-    expect(e.pix[e.W ~/ 2], foreground);
-  });
   test('floor plan and goal use the current step', () {
     final kitchen = at('kitchen', FamilyHouseStep.q10PickGuineo);
     expect(kitchen.unlockedRoomIds, contains('family_house_living'));
@@ -385,28 +367,13 @@ void main() {
     }
     expect(kitchen.unlockedRoomIds, contains('family_house_bedroom'));
   });
-  test('foreground pixels occlude both hard and soft target outlines', () {
-    final e = PpEngine(w: 48, h: 48, s: 12);
-    for (final soft in [false, true]) {
-      e.pix.fillRange(0, e.pix.length, 0xff101010);
-      e.zb.fillRange(0, e.zb.length, 0);
-      e.zb[12 * 48 + 18] = 2;
-      if (soft) {
-        TownRoomFx.softOutline(e, 12, 12, 24, 24, frontDepth: 1);
-      } else {
-        TownRoomFx.glowRim(e, 12, 12, 24, 24, breath: 1, frontDepth: 1);
-      }
-      expect(e.pix[12 * 48 + 18], 0xff101010);
-      expect(e.pix[12 * 48 + 19], isNot(0xff101010));
-    }
-  });
   test('portrait camera frames both the learner and the speaking guest', () {
     final bundle = TownRoomVisualBundle.build(
       layout: pack.rooms['family_house_front']!,
       pack: pack,
       isHomeBuilding: true,
     );
-    final scene = bundle.scene3d!;
+    final scene = bundle.scene3d;
     final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
     final player = bake.floorSpace.toLayout(1.78, -.20);
     final learner = bake.projectFloor(player.x, player.y);
@@ -567,7 +534,7 @@ void main() {
         isHomeBuilding: true,
         worldSprites: world,
       );
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       final script = FamilyHouseScript(roomId: id, pack: pack);
       script.restore(
         (FamilyHouseState()
@@ -586,7 +553,6 @@ void main() {
       );
       for (final corner in TownRoomCorner.values) {
         final frame = StoryFrame(scene.width, scene.height, 1);
-        final display = Uint32List(frame.w * frame.h);
         final drawn = <String, TownDrawnFigure>{};
         final player = room == 'bedroom'
             ? scene.roomSafeSpots['bed']!
@@ -596,8 +562,6 @@ void main() {
         final hits = bundle.renderFrame(
           npcSpotsOut: origins,
           playerRectOut: (r) => learner = r,
-          engine: PpEngine(w: 216, h: 384, s: 26),
-          display: display,
           frame: frame,
           cam: [0, 0, scene.width, scene.height],
           snapshot: porchSnapshot(roomId: id),

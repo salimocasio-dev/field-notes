@@ -3,11 +3,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
@@ -246,7 +246,6 @@ RenderedRoom renderRoom({
     },
   );
   final f = frame ?? StoryFrame(room.sizeW, room.sizeH, 1);
-  final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
   final display = Uint32List(f.w * f.h);
   final spawn = bundle.layout.spots['spawn']!;
   final flags = {
@@ -262,8 +261,6 @@ RenderedRoom renderRoom({
   final py = playerAt?.y ?? spawn.y;
   final cam = bundle.cameraAt(px, py, zoom: 1, frame: f);
   bundle.renderFrame(
-    engine: engine,
-    display: display,
     frame: f,
     cam: cam,
     snapshot: snap,

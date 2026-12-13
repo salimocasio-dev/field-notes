@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_script.dart';
@@ -13,6 +12,7 @@ import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -145,10 +145,7 @@ extension TownRoomScreenProbe on TownRoomScreenState {
   /// Scheduled visit plan that triggered an arrival encounter in this room.
   TownPlan? get activeArrivalPlan => parts.host.activeArrivalPlan;
 
-  /// Current `frame: 2` rendered display pixel buffer (`0xAABBGGRR`).
-  Uint32List get currentPixels => parts.renderer.displayPixels;
-
-  /// Current GPU Canvas 3D frame state for 3D rooms, or `null` in 2D rooms.
+  /// Current GPU Canvas 3D frame state for the room.
   Town3dFrameState? get currentFrame3d => parts.renderer.frame3d;
 
   /// Current 48 × 64 composited player sprite buffer (`0xAABBGGRR`).

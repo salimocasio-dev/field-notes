@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
@@ -12,9 +11,10 @@ import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
-import 'package:feature_town/src/town_3d_bubbles.dart';
 import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -81,20 +81,16 @@ void main() {
 
   group('Town3dRoomSpec & Town3dSpecRoomScene', () {
     test('4-corner bakes, deterministic pixel hashes, and dynamic propStates without rebake', () async {
-      final sceneA =
-          createTown3dRoomScene(
-                'family_house_front',
-                pointPack: pointPack,
-                angledPropPack: angledProps,
-              )!
-              as Town3dSpecRoomScene;
-      final sceneB =
-          createTown3dRoomScene(
-                'family_house_front',
-                pointPack: pointPack,
-                angledPropPack: angledProps,
-              )!
-              as Town3dSpecRoomScene;
+      final sceneA = createTown3dRoomScene(
+        'family_house_front',
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      ) as Town3dSpecRoomScene;
+      final sceneB = createTown3dRoomScene(
+        'family_house_front',
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      ) as Town3dSpecRoomScene;
 
       final cornerMs = <TownRoomCorner, int>{};
       for (final corner in TownRoomCorner.values) {
@@ -135,7 +131,7 @@ void main() {
         'family_house_front',
         pointPack: pointPack,
         angledPropPack: angledProps,
-      )!;
+      );
       final bake = frontScene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
       final ids = bake.hitTargets.map((t) => t.id).toSet();
       expect(ids, isNot(contains('decor_mailbox')));
@@ -200,7 +196,7 @@ void main() {
 
     test('seated actors bypass clampToWalkable and project to elevated seat coords', () async {
       final bundle = buildFrontBundle();
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
       final kidSeat = scene.seatById('porch_chair_kid')!;
       final mamaSeat = scene.seatById('porch_chair_mama')!;
@@ -250,13 +246,8 @@ void main() {
         zoom: 1,
         frame: frame,
       );
-      final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
-
-      final seatedExplicitDisplay = Uint32List(frame.w * frame.h);
       final drawnExplicit = <String, TownDrawnFigure>{};
       bundle.renderFrame(
-        engine: engine,
-        display: seatedExplicitDisplay,
         frame: frame,
         cam: cam,
         snapshot: snap,
@@ -286,7 +277,6 @@ void main() {
       final seated = porchHost(pack)
         ..tapChair(PorchRoomScript.kidChairFixtureId);
       bundle.renderFrame(
-        engine: engine,
         frame: frame,
         cam: cam,
         snapshot: snap,
@@ -310,7 +300,6 @@ void main() {
         cam: cam,
       );
       bundle.renderFrame(
-        engine: engine,
         frame: frame,
         cam: cam,
         snapshot: snap,
@@ -341,7 +330,7 @@ void main() {
       'occupied seat does not snap idle player or NPC back after walking away',
       () async {
         final bundle = buildFrontBundle();
-        final scene = bundle.scene3d!;
+        final scene = bundle.scene3d;
         final kidSeat = scene.seatById('porch_chair_kid')!;
         final mamaSeat = scene.seatById('porch_chair_mama')!;
         final room = content.rooms['family_house_front']!;
@@ -413,10 +402,8 @@ void main() {
         );
         final frame = StoryFrame(scene.width, scene.height, 1);
         final cam = bundle.cameraAt(spawn.x, spawn.y, zoom: 1, frame: frame);
-        final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
 
         bundle.renderFrame(
-          engine: engine,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -443,7 +430,6 @@ void main() {
         );
 
         bundle.renderFrame(
-          engine: engine,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -470,7 +456,6 @@ void main() {
         );
 
         bundle.renderFrame(
-          engine: engine,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -503,7 +488,7 @@ void main() {
 
     test('window opening + shutter flanks hit-test cleanly in SE and SW with Abuela visible', () {
       final bundle = buildFrontBundle();
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       final winSpec = scene.windowOpening!;
       final room = content.rooms['family_house_front']!;
       final pack = content.castPack(
@@ -525,7 +510,6 @@ void main() {
         appearance: CreatorCatalog.defaultKidAppearance,
       );
       final frame = StoryFrame(scene.width, scene.height, 1);
-      final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
 
       for (final corner in const [TownRoomCorner.se, TownRoomCorner.sw]) {
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
@@ -561,11 +545,8 @@ void main() {
         );
 
         final cam = [0, 0, scene.width, scene.height];
-        final display = Uint32List(frame.w * frame.h);
         final npcDrawn = <String, TownDrawnFigure>{};
         final npcHits = bundle.renderFrame(
-          engine: engine,
-          display: display,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -637,13 +618,7 @@ void main() {
       'thought bubbles render visibly above actors without invalidating bakes',
       () async {
         final bundle = buildFrontBundle();
-        final scene = bundle.scene3d!;
-        final juiceIcon = bundle.itemSprites['item_juice']!;
-        final bubbleSprite = Town3dBubbles.buildThoughtBubbleSprite(
-          itemIcon: juiceIcon,
-        );
-        expect(bubbleSprite.w, greaterThan(60));
-        expect(bubbleSprite.h, greaterThan(60));
+        final scene = bundle.scene3d;
 
         final room = content.rooms['family_house_front']!;
         final pack = content.castPack(room, const ['mama']);
@@ -657,10 +632,8 @@ void main() {
         );
         final frame = StoryFrame(scene.width, scene.height, 1);
         final cam = [0, 0, scene.width, scene.height];
-        final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
 
         bundle.renderFrame(
-          engine: engine,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -685,7 +658,6 @@ void main() {
         final bakesBefore = scene.debugBakeCount;
 
         bundle.renderFrame(
-          engine: engine,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -738,7 +710,7 @@ void main() {
           'family_house_front',
           pointPack: pointPack,
           angledPropPack: angledProps,
-        )!;
+        );
 
         final porchSpot = Town3dStagePainter.resolveNpcSpot(
           npc: abuela,
@@ -797,12 +769,8 @@ void main() {
           appearance: CreatorCatalog.defaultKidAppearance,
         );
         final frame = StoryFrame(scene.width, scene.height, 1);
-        final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
-        final display = Uint32List(frame.w * frame.h);
         final npcDrawn = <String, TownDrawnFigure>{};
         bundle.renderFrame(
-          engine: engine,
-          display: display,
           frame: frame,
           cam: [0, 0, scene.width, scene.height],
           snapshot: snap,

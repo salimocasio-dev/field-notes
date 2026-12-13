@@ -1,5 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_room_runtime.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:flutter_test/flutter_test.dart';
 

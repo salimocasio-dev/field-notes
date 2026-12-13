@@ -1,11 +1,11 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/first_quest_help.dart';
 import 'package:feature_town/src/room/first_quest_tips.dart';
 import 'package:feature_town/src/town_item_icons.dart';
+import 'package:feature_town/src/town_sprite.dart';
+import 'package:feature_town/src/town_sprite_image.dart';
 import 'package:feature_town/src/town_word_lookup.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/foundation.dart';
@@ -586,15 +586,7 @@ class _QuestPropThumbnail extends StatelessWidget {
         border: Border.all(color: NocheColors.line, width: 1),
       ),
       child: sprite != null
-          ? SizedBox(
-              width: 18,
-              height: 18,
-              child: PixelView(
-                pixels: sprite!.px,
-                width: sprite!.w,
-                height: sprite!.h,
-              ),
-            )
+          ? TownSpriteImage(sprite: sprite!, width: 18, height: 18)
           : NocheIcon(
               switch (itemId) {
                 'replay' => NocheIcons.replay,

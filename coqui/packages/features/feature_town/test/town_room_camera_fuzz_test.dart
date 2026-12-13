@@ -93,8 +93,8 @@ void main() {
       expect(bundle.is3dRoom, isTrue);
       expect(state.cameraZoom, 2);
       final block = engine.state.timeBlock;
-      final marginX = bundle.scene3d!.marginX;
-      final marginY = bundle.scene3d!.marginY;
+      final marginX = bundle.scene3d.marginX;
+      final marginY = bundle.scene3d.marginY;
       final stage = find.byKey(TownRoomKeys.stagePixelViewKey);
 
       final rng = math.Random(1015);

@@ -99,10 +99,17 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     );
     _spritePack = widget.spritePack;
     if (_spritePack == null) {
-      CreatorSpritePack.load().then((pack) {
-        if (!mounted || _spritePack != null) return;
-        setState(() => _spritePack = pack);
-      });
+      final cached = CreatorSpritePack.loadedAngledOrNull;
+      if (cached != null) {
+        _spritePack = cached;
+      } else {
+        CreatorSpritePack.loadAngled()
+            .catchError((Object _) => CreatorSpritePack.load())
+            .then((pack) {
+              if (!mounted || _spritePack != null) return;
+              setState(() => _spritePack = pack);
+            });
+      }
     }
   }
 

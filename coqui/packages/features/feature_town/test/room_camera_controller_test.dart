@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -73,7 +73,7 @@ void main() {
   );
 
   void expectInsideMargins(List<int> cam, {String? reason}) {
-    final scene = bundle.scene3d!;
+    final scene = bundle.scene3d;
     expect(cam[0], greaterThanOrEqualTo(scene.marginX), reason: reason);
     expect(cam[1], greaterThanOrEqualTo(scene.marginY), reason: reason);
     expect(
@@ -215,8 +215,8 @@ void main() {
           );
           final cam = camFor(camera, player: p);
           final (min, max) = axis == 0
-              ? legal(cam[2], bundle.pictureW, bundle.scene3d!.marginX)
-              : legal(cam[3], bundle.pictureH, bundle.scene3d!.marginY);
+              ? legal(cam[2], bundle.pictureW, bundle.scene3d.marginX)
+              : legal(cam[3], bundle.pictureH, bundle.scene3d.marginY);
           expect(max, greaterThan(min), reason: 'there is room to pan');
           expectInsideMargins(cam);
           tried++;

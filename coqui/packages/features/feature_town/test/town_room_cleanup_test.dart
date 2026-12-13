@@ -1,9 +1,9 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' show SemanticsAction, SemanticsHitTestBehavior;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -503,7 +503,6 @@ void main() {
             animTick: 0,
             spritePack: creators,
           );
-          final pixels = Uint32List(0);
           final repaint = ChangeNotifier();
           addTearDown(repaint.dispose);
           final recordedTaps = <(int, int)>[];
@@ -532,7 +531,6 @@ void main() {
                     topHudClearPicY: 0,
                   ),
                   picture: RoomStagePicture(
-                    pixels: pixels,
                     frame: frame,
                     cam: const [0, 0, 1260, 1080],
                     repaint: repaint,

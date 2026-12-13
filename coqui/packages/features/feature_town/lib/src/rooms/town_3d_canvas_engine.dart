@@ -5,7 +5,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color, Offset, Rect;
 
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_point_pack.dart'
+    show TownPointBounds, TownPointProp;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
 import 'package:feature_town/src/rooms/town_3d_projection.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_room_runtime.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 

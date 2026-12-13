@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_compositor.dart';
@@ -1036,7 +1037,7 @@ void main() {
         }
 
         // Spatial hysteresis keeps current corner inside center deadband and switches near far corners.
-        final scene = bundle.scene3d!;
+        final scene = bundle.scene3d;
         expect(
           scene.suggestCornerForPlayer(108, 280, TownRoomCorner.se),
           TownRoomCorner.se,
