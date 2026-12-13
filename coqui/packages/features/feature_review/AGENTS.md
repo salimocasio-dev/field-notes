@@ -64,8 +64,8 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
   the minutes), the end. `repaso_words.dart`: folding and finding a word in a sentence.
 - The feature's own storage space `review` keeps two things: the last sentence each word was asked in (`repaso.last`, so
   two reviews running never repeat one) and where the play kinds' turn stands (`repaso.kind`).
-- `lib/src/ui/repaso_screen.dart` (the start, each game, the end, Dilo's mic), `book_image.dart` (a book picture at a
-  whole scale; a local copy of Biblioteca's).
+- `lib/src/ui/repaso_screen.dart` (the start, each game, the end, Dilo's mic), `book_image.dart` (the first decoded
+  frame, drawn with smooth filtering in a logical display box that keeps its size while loading).
 - The readers' fixes (page 15's lines for them are in the page; the tests of each are named for its letter): the one rule
   for which words Repaso can serve is `RepasoServing` in coqui_contracts (the plan delegates to it; Palabras and the map
   count by it). The screen has one fixed layout from the moment an item is asked: (1) the instruction line, and the
@@ -87,8 +87,9 @@ Page 15 (docs/proyecto/15-repaso-juegos.md) is the design; where it and page 10 
   answers again), drawn with a white outline. Speakers on ¿Qué oyes? tiles only when every tile has a clip of its word
   alone (`HearItem.speakers`; all 156 words have one now, in a story or in `historia/cuentos/palabras-solas.json`, so
   every item shows them); the session preloads those clips with the sentences when it is prepared (`prepare`), so a touch
-  on a tile's speaker plays at once, and does not answer. ¿Dónde? stacks its pictures at the largest whole scale that fits and has two when three
-  could not be 150 px wide each (`ui/repaso_layout.dart`, `WhereItem.picturesFor`, `RepasoSession.wherePictures`).
+  on a tile's speaker plays at once, and does not answer. ¿Cuál? and ¿Dónde? size their stacked choices to the space
+  available in logical pixels. ¿Dónde? uses 196:216 slots and shows two choices when three could not fit at 150 px wide
+  each (`ui/repaso_layout.dart`, `WhereItem.picturesFor`, `RepasoSession.wherePictures`).
   Arma la frase: an empty answer line with a baseline, no slots (their widths gave the answer away); the next word of the
   sentence he touches goes onto the line, from the left, green at once (`RepasoSession.placed`), any other tile stays in
   the bank red-orange with the X for about a second and the item counts as missed, a placed tile cannot be taken back; the

@@ -29,7 +29,6 @@ class RepasoGameArea extends StatelessWidget {
     required this.startIdx,
     required this.width,
     required this.budget,
-    required this.dpr,
     required this.onChoice,
     required this.onPictureChoice,
     required this.onSpeaker,
@@ -45,7 +44,6 @@ class RepasoGameArea extends StatelessWidget {
   final int startIdx;
   final double width;
   final double budget;
-  final double dpr;
   final ValueChanged<int> onChoice;
   final void Function(QueueEntry entry, int index) onPictureChoice;
   final ValueChanged<int> onSpeaker;
@@ -68,7 +66,6 @@ class RepasoGameArea extends StatelessWidget {
   static final TextStyle _meaningPromptStyle = NocheType.pageTitle.copyWith(
     color: NocheColors.text,
   );
-  static const int _wordPictureSize = 128;
 
   TextStyle _courseStyle(TextStyle style) =>
       NocheType.forScript(style, language.script);
@@ -84,14 +81,12 @@ class RepasoGameArea extends StatelessWidget {
     final SayItem item => _say(item),
   };
 
-  Widget _scoredPicture(String path, int scale) {
+  Widget _scoredPicture(String path, Size size) {
     final provider = snap.pictureProviders[path];
-    if (provider == null) return const SizedBox.shrink();
+    if (provider == null) return SizedBox.fromSize(size: size);
     return BookImage(
       provider: provider,
-      k: scale,
-      placeholderWidth: _wordPictureSize,
-      placeholderHeight: _wordPictureSize,
+      size: size,
       onResolved: (ok) => onPictureResolved(snap.entry, path, ok),
     );
   }
@@ -143,24 +138,26 @@ class RepasoGameArea extends StatelessWidget {
     );
   }
 
-  // ¿Cuál?: the word's two dedicated single-word pictures, one above the other, at the largest whole scale that fits.
+  // ¿Cuál?: the word's two dedicated single-word pictures, stacked in square slots.
   // Never falls back to ScenePictures story crops (#10).
   Widget _cual(CualItem it) {
     final asset = it.asset;
     if (asset == null || !asset.isUsable) {
       return const SizedBox.shrink();
     }
-    final kw = (width * dpr / _wordPictureSize).floor();
-    final kh = ((budget - repasoGap) / 2 * dpr / _wordPictureSize).floor();
-    final k = math.max(1, math.min(kw, kh));
-    final side = _wordPictureSize * k / dpr;
+    final size = Size.square(
+      pictureChoiceWidth(
+        count: 2,
+        width: width,
+        height: budget,
+        gap: repasoGap,
+        aspectRatio: 1,
+      ),
+    );
     Widget pic(int i) {
       final c = snap.choices[i];
       final path = (c.right ? asset.yesAsset : asset.noAsset).trim();
-      final picture = SizedBox.square(
-        dimension: side,
-        child: _scoredPicture(path, k),
-      );
+      final picture = _scoredPicture(path, size);
       // each item's pictures are their own (a new picture is never an old one handed another pair)
       return NocheRiseIn(
         key: ValueKey('review_item_row_${startIdx + i}'),
@@ -463,10 +460,14 @@ class RepasoGameArea extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final n = snap.choices.length;
-    final k = math.max(
-      1,
-      whereScaleFor(n: n, width: width, height: budget, dpr: dpr),
+    final pictureWidth = pictureChoiceWidth(
+      count: n,
+      width: width,
+      height: budget,
+      gap: whereGap,
+      aspectRatio: wherePictureAspectRatio,
     );
+    final size = Size(pictureWidth, pictureWidth / wherePictureAspectRatio);
     return Column(
       children: [
         for (var i = 0; i < n; i++) ...[
@@ -475,7 +476,10 @@ class RepasoGameArea extends StatelessWidget {
             key: ValueKey((snap.entry, i)),
             child: _choicePicture(
               i,
-              BookImage(provider: bookProvider(snap.choices[i].label), k: k),
+              BookImage(
+                provider: bookProvider(snap.choices[i].label),
+                size: size,
+              ),
             ),
           ),
         ],
