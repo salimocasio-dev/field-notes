@@ -21,7 +21,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tool/support/scripted_clips.dart';
 import '../tool/support/virtual_time.dart';
-import 'support/lab.dart';
 import 'support/recording_store.dart';
 import 'support/repaso_course.dart';
 import 'support/repaso_screen_rig.dart';
@@ -1033,19 +1032,5 @@ void main() {
         expect(sc.store.streak, 0);
       },
     );
-
-    testWidgets('LevelCheckScreen exposes its start, close, and end keys', (
-      t,
-    ) async {
-      setPhone(t, 412, 915, 2.625);
-      final levelLab = Lab(t, db: dbJson([]));
-      await levelLab.openLevel();
-      expect(find.byKey(const Key('review-start-disc')), findsOneWidget);
-      expect(find.byKey(NocheLessonFrame.closeKey), findsOneWidget);
-      await t.tap(find.byKey(const Key('review-start-disc')));
-      await levelLab.settle();
-      await levelLab.driveLevel((s, k) => s <= 1);
-      expect(find.byKey(const Key('level-check-end-action')), findsOneWidget);
-    });
   });
 }

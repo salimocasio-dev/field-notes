@@ -5,10 +5,9 @@
 /// from the catalog.
 library;
 
-/// Single source of truth for review and level-check English wording.
+/// Single source of truth for Repaso English wording.
 abstract final class ReviewStrings {
   // cual.js: cualArranca
-  static const startHint = 'Listen, then touch the picture that fits.';
   static const nothingToReview = 'Nothing to review yet.';
   static const nothingToReviewSub =
       'Play in the Town to meet your first words.';
@@ -33,20 +32,6 @@ abstract final class ReviewStrings {
   static const rightHeading = 'Right';
   static const missedHeading = 'Missed';
   static String backToWords(String wordsTabName) => 'Back to $wordsTabName';
-  // nivel.js
-  static const levelTitle = 'Level check';
-  static const levelDoneTitle = 'Level check done';
-  static const levelStart = 'You start at the beginning.';
-  static const levelRetakeKept = 'Your earlier progress stays.';
-  static const toTheMap = 'To the map';
-  static String levelStoriesUnderstood(int count) =>
-      'You already understand the first $count ${count == 1 ? 'story' : 'stories'}.';
-  static String levelScore(int right, int total) => '$right of $total right';
-  static const levelScoreLabel = 'Score';
-  static const levelLevelLabel = 'Level';
-  static const levelStartPlaceLabel = 'Starting place';
-  static const levelCurrentPlaceLabel = 'Current place';
-  static const levelCompletedThroughLabel = 'Completed through';
 }
 
 /// The page's own English lines (menus and labels; nothing in a game is English but these).

@@ -1,5 +1,5 @@
 // The expected values of test/js_sort_test.dart: what Node 22's Array.prototype.sort does with the comparisons the
-// old pages use (`() => Math.random() - .5`, cual.js and nivel.js) and with consistent comparisons on data with runs.
+// the old review page uses (`() => Math.random() - .5`, cual.js) and with consistent comparisons on data with runs.
 //
 //   node tool/diff/sort_probe.mjs > test/fixtures/sort.json        (from this package; byte-identical every run)
 //

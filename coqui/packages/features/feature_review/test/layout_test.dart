@@ -1,10 +1,6 @@
 // The layout arithmetic (lib/src/ui/block_layout.dart) against the old page's own functions run in Node: juego.js
 // `fit`, cual.js `cualSize` / `placeOpts` / `cualGrid`, for 16 phone sizes (made by tool/diff/make_fixture.mjs).
-// Also nivel.js `nivelFrontera` on 405 answer logs (the page's own function, called from Node).
-import 'package:coqui_testing/coqui_testing.dart' show FakeClock;
-import 'package:feature_review/src/logic/level_check.dart';
 import 'package:feature_review/src/ui/block_layout.dart';
-import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fixture_catalog.dart';
@@ -23,10 +19,10 @@ void main() {
 
   test('the fixture has the phones', () {
     expect(cases.where((c) => c['grid'] != null).length, 16);
-    expect(cases.where((c) => c['block'] != null).length, 32);
+    expect(cases.where((c) => c['block'] != null).length, 16);
   });
 
-  test('juego.js fit(): the whole-number scale, the gap, the block, the room under it and each frame, on 16 phones (both blocks)', () {
+  test('juego.js fit(): the whole-number scale, the gap, the block, the room under it and each frame, on 16 phones', () {
     for (final c in cases.where((c) => c['block'] != null)) {
       final ph = c['phone'] as Map<String, dynamic>;
       final b = c['block'] as Map<String, dynamic>;
@@ -109,37 +105,4 @@ void main() {
       }
     },
   );
-
-  test('nivel.js nivelFrontera(): the same S0 as the old function on 405 answer logs (the edges at three in four too)', () {
-    final fixture = readFixture('frontier.json');
-    final course = FixtureCatalog();
-    var positive = 0;
-    for (final c in fixture['cases'] as List) {
-      final m = c as Map<String, dynamic>;
-      final log = [
-        for (final x in m['h'] as List)
-          LevelAnswer(
-            i: (x as Map)['i'] as int,
-            word: x['w'] as String,
-            story: x['s'] as int,
-            ok: x['ok'] as bool,
-            ms: x['ms'] as int,
-          ),
-      ];
-      // Checks the legacy nivel.js baseline; level_check_guessing_test.dart
-      // tests the default anti-guessing rule (guardGuessing: true).
-      final s0 = LevelCheckSession.frontier(
-        log,
-        course.levelItems,
-        guardGuessing: false,
-      );
-      expect(s0, m['S0'], reason: jsonOf(m['h']));
-      if (s0 > 0) positive++;
-    }
-    expect(positive, greaterThan(100));
-    expect(FakeClock().nowMs(), isNonZero); // (keeps the import honest)
-    expect(Mulberry32(1).next(), isNotNull);
-  });
 }
-
-String jsonOf(Object? x) => x.toString();

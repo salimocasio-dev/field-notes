@@ -1,9 +1,9 @@
 # feature_review
 
-Repaso (¿Cuál?) and the level check.
+Repaso review games.
 
 - Kind: Flutter package.
-- Replaces: cual.js, cual.html, nivel.js, nivel.html.
+- Replaces: cual.js, cual.html.
 - One package is one lane. Branch: `lane/feature_review/<order number>`.
 - Work orders: 23.
 - The runbook is `../../../AGENTS.md`. Read it first.
@@ -23,28 +23,25 @@ Repaso (¿Cuál?) and the level check.
 
 - `lib/feature_review.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
-- It holds one thing: its module, `ReviewModule`, a `FeatureModule` (boundary rule 4). Since order 23 it answers `ReviewRoute` (Repaso) and `LevelCheckRoute` (the level check), full-screen lessons, and has no tab. `ReviewRoute.practice` is not read: like cual.js, the screen decides from the store whether anything is due.
+- It holds one thing: its module, `ReviewModule`, a `FeatureModule` (boundary rule 4). It answers `ReviewRoute` (Repaso) as a full-screen lesson and has no tab. `ReviewRoute.practice` is not read: like cual.js, the screen decides from the store whether anything is due.
 - The dev entry is `tool/dev_main.dart`: `flutter run -d chrome -t tool/dev_main.dart`; `web/` is there for it.
 
 ## Stable widget keys
 
 The following keys are standing contracts relied on by cross-package and shell tests; keep them intact:
 
-- `Key('review-start-disc')` — start `NochePlayDisc` on `RepasoScreen` and `LevelCheckScreen`.
+- `Key('review-start-disc')` — start `NochePlayDisc` on `RepasoScreen`.
 - `NocheLessonFrame.closeKey` — close `NocheLessonCloseButton` in `NocheLessonFrame`.
 - `Key('review-next-button')` — Next `NochePrimaryButton` in `RepasoScreen`.
 - `Key('review-end-action')` — end-screen `NochePrimaryButton` in `RepasoScreen`.
-- `Key('level-check-end-action')` — end-screen `NochePrimaryButton` in `LevelCheckScreen`.
-- `Key('level-check-replay-button')` — replay `NocheRoundSpeaker` in `LevelCheckScreen`.
 
-## What is where (order 23)
+## What is where
 
-- `lib/src/logic/`: the lessons as plain Dart taking `Rng`, `Clock`, the catalog, the store, a clip player and the host's `wait`: `repaso_session.dart`, `level_check.dart` (nivel.js), `lesson_base.dart` (the voice, captions and sounds of juego.js), `js_sort.dart` (V8's `Array.prototype.sort`, so that `list.sort(() => Math.random() - .5)` draws as the old page does).
-- `lib/src/ui/`: the feature screens (`repaso_screen.dart`, `level_check_screen.dart`) built with the Noche lesson and game widgets from `coqui_ui`, the page's layout arithmetic (`block_layout.dart`), local stand-ins that stay local (`lesson_parts.dart`: the lesson's text screen, the choice that takes the touch when the finger goes down; the Repaso end list): the answer to order 23's requests. The level check's cells are `PictureRef.ofLevel` pictures, asked for 96 x 106 (`test/level_picture_ref_test.dart` checks that ref against the crop this package made itself, over every item of `historia/datos/nivel.json`).
-- `test/`: the differential tests (`*_differential_test.dart`, `js_sort_test.dart`, `layout_test.dart`) against the old code run in Node, and the widget tests (`repaso_screen_test.dart`, `repaso_done_screen_test.dart`, `level_screen_test.dart`, `strings_test.dart`), one for each check of `repaso_check.py`, `cual_check.py` and `nivel_check.py`.
-- `tool/diff/`: the Node scripts that run nivel.js (`old_harness.mjs`, `runs.mjs`) and write `test/fixtures/` (`make_fixture.mjs`, `sort_probe.mjs`). Re-run: `node tool/diff/make_fixture.mjs`; the files come out byte for byte the same.
-- Level check dev entry: `tool/dev_main.dart`, `dev_states.dart`, `dev_data.g.dart` (made by `node tool/embed_dev_data.mjs` from `historia/` and `ref/pantallas/seeds/`), `support/`: the dev entry. Its address parameters are in the file's header (`?screen=level&seed=vacio&state=explicacion`).
-- `tool/shots.mjs` (screenshots of every reference state on both phones, side by side with the old pictures, `pairs.json`) and `tool/compare.mjs` (the same numbers measured from both pictures).
+- `lib/src/logic/`: the Repaso planner and session, the shared lesson timing and audio, and the V8-compatible shuffle in `js_sort.dart`.
+- `lib/src/ui/`: Repaso screens, lesson components, and layout. `test/layout_test.dart` checks the old review layout against Node fixtures.
+- `tool/diff/`: Node scripts for the review and layout fixtures (`node tool/diff/make_fixture.mjs`) and the sorting fixture (`node tool/diff/sort_probe.mjs`).
+- `tool/dev_main.dart`: Repaso on the fakes. Run `node tool/embed_dev_data.mjs` to regenerate its embedded course data and seeds. The dev entry defaults to the `curso` seed and accepts `?seed=<name>`.
+- `tool/noche_shots_test.dart`: Repaso screenshots for both phone sizes, including Arabic.
 
 ## Repaso as games (order 27)
 
