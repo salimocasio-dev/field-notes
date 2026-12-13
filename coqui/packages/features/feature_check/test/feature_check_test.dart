@@ -1857,9 +1857,10 @@ void main() {
         expect(clips.preloaded, isEmpty);
         expect(find.text(ExamWording.pictureNotLoaded), findsOneWidget);
         final choiceImage = tester.widget<Image>(find.byType(Image));
-        expect(choiceImage.filterQuality, FilterQuality.none);
-        expect(choiceImage.width, 128);
-        expect(choiceImage.height, 128);
+        expect(choiceImage.filterQuality, FilterQuality.medium);
+        expect(choiceImage.isAntiAlias, isTrue);
+        expect(choiceImage.width, 130);
+        expect(choiceImage.height, 130);
         expect(paths.toSet(), {option.picture});
         expect(urls.toSet(), {'example.test/level/${option.picture}'});
         expect(pictures.shown, isEmpty);
@@ -1869,7 +1870,10 @@ void main() {
         await _tapKey(tester, 'speaking-choice-0');
         await _tapKey(tester, 'speaking-choice-continue');
         final contextImage = tester.widget<Image>(find.byType(Image));
-        expect(contextImage.width, 128);
+        expect(contextImage.filterQuality, FilterQuality.medium);
+        expect(contextImage.isAntiAlias, isTrue);
+        expect(contextImage.width, 160);
+        expect(contextImage.height, 160);
         expect(paths.toSet(), {option.picture});
         expect(urls.toSet(), {'example.test/level/${option.picture}'});
         expect(pictures.shown, isEmpty);

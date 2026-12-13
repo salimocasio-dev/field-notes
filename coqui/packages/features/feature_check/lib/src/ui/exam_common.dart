@@ -44,8 +44,7 @@ class ExamTicker {
   }
 }
 
-/// A word picture (`word_assets/…`) at a whole number of device pixels per
-/// picture pixel when it fits, else contained; any other id is a scene picture.
+/// A word picture (`word_assets/…`) scaled to fit, or a scene picture by id.
 /// Its label for a screen reader is `Picture A`, never the file name.
 class ExamPicture extends StatelessWidget {
   const ExamPicture({

@@ -534,10 +534,12 @@ void main() {
       });
       final images = tester.widgetList<Image>(find.byType(Image));
       expect(images, hasLength(3));
+      // The example answer's thicker border leaves less room for its picture.
+      expect(images.map((image) => image.width), unorderedEquals([88, 90, 90]));
       for (final image in images) {
-        expect(image.filterQuality, FilterQuality.none);
-        expect(image.width, 64);
-        expect(image.height, 64);
+        expect(image.filterQuality, FilterQuality.medium);
+        expect(image.isAntiAlias, isTrue);
+        expect(image.height, image.width);
       }
       handle.dispose();
     });
