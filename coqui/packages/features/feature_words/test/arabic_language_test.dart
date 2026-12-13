@@ -4,6 +4,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_words/feature_words.dart';
 import 'package:feature_words/src/text_rules.dart';
+import 'package:feature_words/src/word_parts.dart' show WordPicture;
 import 'package:feature_words/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -69,8 +70,14 @@ void main() {
   });
 
   group('Noche WordsTab and WordSheet in Arabic (RTL)', () {
-    Future<Rig> arabicRig({FakeClipPlayer? clips}) async {
-      final rig = Rig(course: FakeCourseCatalog.arabic(), clips: clips);
+    Future<Rig> arabicRig({
+      FakeClipPlayer? clips,
+      List<WordPictureEntry> wordPictures = const [],
+    }) async {
+      final rig = Rig(
+        course: WordPictureTestCourse.arabic(wordPictures: wordPictures),
+        clips: clips,
+      );
       await rig.playSampleStories();
       rig.word('بيت', ear: 4, mouth: 2, mouthN: 2, due: 21, mouthDue: 1);
       rig.word('باب', ear: 2, mouth: 1, mouthN: 1, due: 0, mouthDue: 0);
@@ -177,11 +184,26 @@ void main() {
     );
 
     testWidgets(
-      'WordSheet for Arabic pair word renders RTL word & Heard in, keeps picture LTR, bolds matches, and plays/stops clip',
+      'WordSheet for Arabic dedicated word picture renders RTL word & Heard in, keeps picture LTR, bolds matches, and plays/stops clip',
       (tester) async {
+        final requested = <String>[];
         final clips = GateClips();
-        final rig = await arabicRig(clips: clips);
-        await pumpTab(tester, rig);
+        final rig = await arabicRig(
+          clips: clips,
+          wordPictures: const [
+            WordPictureEntry(
+              word: 'بيت',
+              place: 'a',
+              picturable: true,
+              image: 'word_assets/bayt.png',
+            ),
+          ],
+        );
+        await pumpTab(
+          tester,
+          rig,
+          imageProvider: fakeWordImageProvider(requested),
+        );
         await tapWordRow(tester, 'بيت');
         expect(tester.takeException(), isNull);
         expect(sheet, findsOneWidget);
@@ -202,15 +224,25 @@ void main() {
         expect(bigWord.locale, const Locale('ar'));
         expect(bigWord.style?.fontFamily, endsWith(nocheFontNotoSansArabic));
 
-        // Pixel picture inside ClipRRect stays LTR so scenes never mirror.
+        // Dedicated word picture inside ClipRRect stays LTR so illustrations never mirror.
+        expect(inSheet(find.byType(WordPicture)), findsOneWidget);
         final clipRectFinder = inSheet(find.byType(ClipRRect));
         expect(clipRectFinder, findsWidgets);
         final pictureDir = inSheet(
-          find.byWidgetPredicate(
-            (w) => w is Directionality && w.textDirection == TextDirection.ltr,
+          find.descendant(
+            of: find.byType(WordPicture),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Directionality && w.textDirection == TextDirection.ltr,
+            ),
           ),
         );
-        expect(pictureDir, findsWidgets);
+        expect(pictureDir, findsOneWidget);
+        final image = tester.widget<Image>(inSheet(find.byType(Image)));
+        expect(image.filterQuality, FilterQuality.medium);
+        expect(image.isAntiAlias, isTrue);
+        expect(requested, ['libros/word_assets/bayt.png?v=39']);
+        expect(rig.pictures.shown, isEmpty);
 
         // Every 'Heard in' RichText line preserves original text and bolds 'بيت'.
         final expectedLines = await rig.course.linesWith('بيت', [

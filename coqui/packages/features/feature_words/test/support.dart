@@ -2,6 +2,7 @@
 // builder, seeding, and widget finders for Noche Words.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -209,12 +210,54 @@ class Rig {
   }
 }
 
+/// Valid 1x1 PNG bytes for fake word picture providers in widget tests.
+final Uint8List testWordImageBytes = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
+
+/// Fake [WordImageProvider] returning an in-memory 1x1 PNG while optionally
+/// recording requested URLs into [requested].
+WordImageProvider fakeWordImageProvider([List<String>? requested]) => (url) {
+  requested?.add(url);
+  return MemoryImage(testWordImageBytes);
+};
+
+/// A [FakeCourseCatalog] that also implements [WordPictureCatalog] with
+/// configurable dedicated word pictures.
+class WordPictureTestCourse extends FakeCourseCatalog
+    implements WordPictureCatalog {
+  WordPictureTestCourse({
+    super.fetch,
+    super.fixedClips,
+    super.goodbyeWords,
+    super.repaso,
+    super.language,
+    super.minApp,
+    List<WordPictureEntry> wordPictures = const [],
+  }) : wordPictureIndex = WordPictureIndex(entries: wordPictures);
+
+  WordPictureTestCourse.arabic({
+    super.fetch,
+    super.fixedClips,
+    super.goodbyeWords,
+    super.repaso,
+    super.language,
+    super.minApp,
+    List<WordPictureEntry> wordPictures = const [],
+  }) : wordPictureIndex = WordPictureIndex(entries: wordPictures),
+       super.arabic();
+
+  @override
+  final WordPictureIndex wordPictureIndex;
+}
+
 /// A custom course catalog for tests.
-FakeCourseCatalog madeCourse({
+WordPictureTestCourse madeCourse({
   required List<Map<String, Object?>> places,
   Map<String, Map<String, Object?>> stories = const {},
   List<String> pairs = const [],
   Map<String, List<num>> marks = const {},
+  List<WordPictureEntry> wordPictures = const [],
 }) {
   final files = <String, String>{
     'datos/curso.json': jsonEncode({
@@ -248,8 +291,9 @@ FakeCourseCatalog madeCourse({
     for (final e in stories.entries)
       'cuentos/${e.key}.json': jsonEncode(e.value),
   };
-  return FakeCourseCatalog(
+  return WordPictureTestCourse(
     fetch: (p) async => files[p] ?? (throw StateError('no file $p')),
+    wordPictures: wordPictures,
   );
 }
 
@@ -268,13 +312,21 @@ Future<void> pumpTab(
   double ratio = 3,
   int? stageMax,
   WordsSkill initialSkill = WordsSkill.listening,
+  WordImageUrl? imageUrl,
+  WordImageProvider? imageProvider,
 }) async {
   tester.view.physicalSize = size * ratio;
   tester.view.devicePixelRatio = ratio;
   addTearDown(tester.view.reset);
   if (stageMax == null && initialSkill == WordsSkill.listening) {
+    final module = (imageUrl == null && imageProvider == null)
+        ? const WordsModule()
+        : WordsModule(
+            imageUrl: imageUrl ?? defaultWordImageUrl,
+            imageProvider: imageProvider ?? networkWordImage,
+          );
     await tester.pumpWidget(
-      FeatureDevApp(module: const WordsModule(), services: rig.services),
+      FeatureDevApp(module: module, services: rig.services),
     );
   } else {
     await tester.pumpWidget(
@@ -286,6 +338,8 @@ Future<void> pumpTab(
             services: rig.services,
             stageMax: stageMax,
             initialSkill: initialSkill,
+            imageUrl: imageUrl ?? defaultWordImageUrl,
+            imageProvider: imageProvider ?? networkWordImage,
           ),
         ),
       ),
@@ -421,6 +475,7 @@ Rig addedRig({
   FakeClipPlayer? clips,
   PhoneVoice? phoneVoice,
   WordDictionary? dictionary,
+  List<WordPictureEntry>? wordPictures,
 }) {
   final pairs = [...dueWords, 'casa', 'pájaro', if (zapatoInCourse) 'zapato'];
   final course = madeCourse(
@@ -440,6 +495,17 @@ Rig addedRig({
     marks: {
       'solo-zapato': [0, 500, 500],
     },
+    wordPictures:
+        wordPictures ??
+        [
+          if (zapatoInCourse)
+            const WordPictureEntry(
+              word: 'zapato',
+              place: 'casa',
+              picturable: true,
+              image: 'word_assets/zapato.png',
+            ),
+        ],
   );
   course.repaso = RepasoData(
     sentences: [],

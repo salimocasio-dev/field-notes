@@ -5,16 +5,11 @@
 //   the old pictures were taken at, so that "Comes back in 1 day" and the due words are the same;
 // - the course is the sample course's catalog fed with every course file the old app reads (tool/dev_data/): the
 //   sample course holds three stories, so most words of a reference state would fall under "More words";
-// - a clip plays for its own length (the fake plays at once, and a line would never show as playing);
-// - a picture is a grey box of the size the real picture source gives (`width` x `height` picture pixels, at the
-//   whole number of device pixels per picture pixel that the width offered holds), with the scene and the camera
-//   written on it (a stand-in, see the package's AGENTS.md).
+// - a clip plays for its own length (the fake plays at once, and a line would never show as playing).
 import 'dart:async';
 
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:material_ui/material_ui.dart';
 
 import 'dev_data/course.g.dart';
 import 'dev_data/seeds.g.dart';
@@ -46,7 +41,6 @@ Services devServices({String? state}) {
         return c == null ? null : c.endMs - c.startMs;
       },
     ),
-    pictures: DevPictures(),
   );
 }
 
@@ -81,46 +75,4 @@ class DevClips extends FakeClipPlayer {
     _running = null;
     if (c != null && !c.isCompleted) c.complete(toTheEnd);
   }
-}
-
-/// Grey boxes with the geometry of the real picture source: `width` x `height` picture pixels, laid out as
-/// `PixelView` lays a picture out (as many device pixels to a picture pixel as the width offered holds), the
-/// scene and the camera written on them.
-class DevPictures implements PictureSource {
-  @override
-  Widget of(
-    PictureRef ref, {
-    int width = 196,
-    int height = 104,
-    bool animated = false,
-  }) => LayoutBuilder(
-    builder: (context, c) {
-      final dpr = MediaQuery.devicePixelRatioOf(context);
-      final k = pixelViewScale(
-        availableWidth: c.hasBoundedWidth ? c.maxWidth : width.toDouble(),
-        devicePixelRatio: dpr,
-        width: width,
-      );
-      return SizedBox(
-        width: width * k / dpr,
-        height: height * k / dpr,
-        child: ColoredBox(
-          color: NocheColors.chip,
-          child: Center(
-            child: Text(
-              '${ref.scene} ${ref.cam.join(',')}',
-              textDirection: TextDirection.ltr,
-              style: NocheType.bodySmall.copyWith(
-                fontSize: 10,
-                color: NocheColors.label,
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
-
-  @override
-  Future<void> warm(Iterable<PictureRef> refs) async {}
 }

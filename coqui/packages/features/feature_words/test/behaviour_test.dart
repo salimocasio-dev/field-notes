@@ -6,7 +6,6 @@ import 'dart:async';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/feature_words.dart';
 import 'package:feature_words/src/word_parts.dart';
 import 'package:feature_words/src/wording.dart';
@@ -1036,7 +1035,21 @@ void main() {
   });
 
   group('WordSheet: picture, meters, closing, comesBack, and audio', () {
-    Future<Rig> rigged(WidgetTester tester, {FakeClipPlayer? clips}) async {
+    Future<Rig> rigged(
+      WidgetTester tester, {
+      FakeClipPlayer? clips,
+      List<WordPictureEntry> wordPictures = const [
+        WordPictureEntry(
+          word: 'casa',
+          place: 'a',
+          picturable: true,
+          image: 'word_assets/casa.png',
+        ),
+      ],
+      List<String> focus = const ['casa', 'con'],
+      List<String> pairs = const ['casa'],
+      List<String>? requestedUrls,
+    }) async {
       final rig = Rig(
         clips: clips,
         course: madeCourse(
@@ -1046,17 +1059,27 @@ void main() {
           stories: {
             's1': story(
               'S1',
-              focus: ['casa', 'con'],
+              focus: focus,
               lines: {'a1': 'Una casa.', 'a2': 'Con la casa.'},
             ),
           },
-          pairs: ['casa'],
+          pairs: pairs,
+          wordPictures: wordPictures,
         ),
       );
       rig.played('s1');
-      rig.word('casa', ear: 3, mouth: 1, mouthN: 1, due: 2);
-      rig.word('con', ear: 1, due: 1);
-      await pumpTab(tester, rig);
+      for (final w in focus) {
+        if (w == 'casa') {
+          rig.word('casa', ear: 3, mouth: 1, mouthN: 1, due: 2);
+        } else {
+          rig.word(w, ear: 1, due: 1);
+        }
+      }
+      await pumpTab(
+        tester,
+        rig,
+        imageProvider: fakeWordImageProvider(requestedUrls),
+      );
       return rig;
     }
 
@@ -1071,21 +1094,64 @@ void main() {
       },
     );
 
-    testWidgets('pair word shows yes picture; plain word shows no picture', (
-      tester,
-    ) async {
-      final rig = await rigged(tester);
-      final pair = rig.course.pairs.single;
-      rig.pictures.shown.clear();
-      await tapWordRow(tester, 'casa');
-      expect(rig.pictures.shown.map((r) => r.toString()).toSet(), {
-        PictureRef.of(pair, pair.yes).toString(),
-      });
-      await closeSheet(tester);
-      rig.pictures.shown.clear();
-      await tapWordRow(tester, 'con');
-      expect(rig.pictures.shown, isEmpty);
-    });
+    testWidgets(
+      'dedicated word_assets picture renders smoothly; missing, non-picturable, or invalid paths fall back to tile without ScenePictures',
+      (tester) async {
+        final requested = <String>[];
+        final rig = await rigged(
+          tester,
+          focus: const ['casa', 'con', 'puerta', 'mesa', 'silla'],
+          pairs: const ['casa', 'con', 'puerta', 'mesa'],
+          wordPictures: const [
+            WordPictureEntry(
+              word: 'casa',
+              place: 'a',
+              picturable: true,
+              image: 'word_assets/casa.png',
+            ),
+            WordPictureEntry(
+              word: 'puerta',
+              place: 'a',
+              picturable: false,
+              image: 'word_assets/puerta.png',
+            ),
+            WordPictureEntry(
+              word: 'mesa',
+              place: 'a',
+              picturable: true,
+              image: 'img/story.png',
+            ),
+          ],
+          requestedUrls: requested,
+        );
+        rig.pictures.shown.clear();
+
+        await tapWordRow(tester, 'casa');
+        expect(inSheet(find.byType(WordPicture)), findsOneWidget);
+        expect(inSheet(find.byKey(const Key('word-sheet-tile'))), findsNothing);
+        final image = tester.widget<Image>(inSheet(find.byType(Image)));
+        expect(image.filterQuality, FilterQuality.medium);
+        expect(image.isAntiAlias, isTrue);
+        expect(requested, ['libros/word_assets/casa.png?v=39']);
+        expect(rig.pictures.shown, isEmpty);
+        await closeSheet(tester);
+
+        for (final word in const ['con', 'puerta', 'mesa', 'silla']) {
+          requested.clear();
+          rig.pictures.shown.clear();
+          await tapWordRow(tester, word);
+          expect(inSheet(find.byType(WordPicture)), findsNothing, reason: word);
+          expect(
+            inSheet(find.byKey(const Key('word-sheet-tile'))),
+            findsOneWidget,
+            reason: word,
+          );
+          expect(requested, isEmpty, reason: word);
+          expect(rig.pictures.shown, isEmpty, reason: word);
+          await closeSheet(tester);
+        }
+      },
+    );
 
     testWidgets('close button, scrim tap, and downward drag close the sheet', (
       tester,
