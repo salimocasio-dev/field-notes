@@ -15,6 +15,11 @@ Uri contentBaseOf(Uri appBase) => appBase.resolve('../historia/');
 /// The split content tree's base: `../content/` from the app's base address ([appBase]), a sibling of `historia/`.
 Uri splitContentBaseOf(Uri appBase) => appBase.resolve('../content/');
 
+/// Where a check clip's `audioPath` is relative to, written relative to the content base ([contentBaseOf], where the
+/// app's clip player resolves every clip url): `content/check/<languageCode>/`, a sibling tree of `historia/`.
+String checkClipUrlPrefix(String languageCode) =>
+    '../content/check/$languageCode/';
+
 /// The Town packs' base: `../content/town/` from the app's base address ([appBase]).
 Uri townContentBaseOf(Uri appBase) => appBase.resolve('../content/town/');
 

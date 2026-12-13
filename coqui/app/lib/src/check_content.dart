@@ -1,15 +1,19 @@
 /// The level check's and the stage exam's content, read at the start and handed to `CheckModule`.
 ///
 /// The files are `check/<language>/level_check_form1.json` and `check/<language>/stage_exam_a1_form1.json` in the split
-/// content tree. No audio is fetched here: only those two JSON files. A paper whose recordings do not all exist yet is
+/// content tree. No audio is fetched here: only those two JSON files (and their scripts and audio manifests). The metadata
+/// of the recorded clips is kept ([CheckContent.clips]) so the app's clip player can play them, course clips first
+/// ([courseThenCheckClips]). A paper whose recordings do not all exist yet is
 /// left out ([playablePapersOnly]), so the level check's start screen shows "Coming soon" for it instead of a paper
 /// that cannot be played. Anything that fails to load leaves its test out and never fails the app.
 library;
 
 import 'dart:async';
 
+import 'package:app/src/content.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_platform/coqui_platform.dart' show ClipLookup;
 
 /// The stages whose exam is loaded. Adding a stage whose exam content exists is one line here.
 const List<CheckLevel> _examStages = [CheckLevel.a1];
@@ -21,6 +25,7 @@ class CheckContent {
     this.soundTestClipId,
     this.stageExams = const {},
     this.stageExamSoundTestClipId,
+    this.clips = const {},
   });
 
   /// No check content: the module shows its own "not ready" screens.
@@ -30,7 +35,17 @@ class CheckContent {
   final String? soundTestClipId;
   final Map<CheckLevel, CheckTest> stageExams;
   final String? stageExamSoundTestClipId;
+
+  /// The playable recorded clips of the kept tests, by clip id, their urls relative to the content base.
+  final Map<String, ClipInfo> clips;
+
+  /// The playable recorded clip [id], or null.
+  ClipInfo? clip(String id) => clips[id];
 }
+
+/// The app's clip lookup: the course's clip first, then the level check's and stage exams' recorded clips.
+ClipLookup courseThenCheckClips(ClipLookup course, CheckContent check) =>
+    (id) => course(id) ?? check.clip(id);
 
 /// [test] with only the papers a learner can sit now, in their original order. A paper stays when none of the clips it
 /// names is in [missingClipIds] and, if it needs the sound test, the sound test exists and is not missing.
@@ -81,11 +96,13 @@ Future<CheckContent> loadCheckContent(
   if (fetchSplit == null) return const CheckContent.none();
   final loader = LevelCheckLoader(fetchSplit, basePath: 'check');
 
-  Future<(CheckTest, String?)?> attempt(
-    Future<(CheckTest, String?, List<String>)> Function() read,
+  Future<(CheckTest, String?, Map<String, ClipInfo>)?> attempt(
+    Future<(CheckTest, String?, List<String>, Map<String, CheckAudioClip>)>
+    Function()
+    read,
   ) async {
     try {
-      final (test, sound, missing) = await read();
+      final (test, sound, missing, audio) = await read();
       final missingSet = missing.toSet();
       final filtered = playablePapersOnly(
         test,
@@ -93,7 +110,14 @@ Future<CheckContent> loadCheckContent(
         soundTestClipId: sound,
       );
       final soundOk = sound != null && !missingSet.contains(sound);
-      return (filtered, soundOk ? sound : null);
+      final playable = <String, ClipInfo>{};
+      for (final clip in audio.values) {
+        final info = clip.toClipInfo(
+          urlPrefix: checkClipUrlPrefix(languageCode),
+        );
+        if (info != null) playable[clip.clipId] = info;
+      }
+      return (filtered, soundOk ? sound : null, playable);
     } catch (_) {
       return null;
     }
@@ -101,28 +125,33 @@ Future<CheckContent> loadCheckContent(
 
   final level = attempt(() async {
     final r = await loader.load(languageCode);
-    return (r.test, r.soundTestClipId, r.missingRecordedClipIds);
+    return (r.test, r.soundTestClipId, r.missingRecordedClipIds, r.clips);
   });
   final exams = [
     for (final stage in _examStages)
       attempt(() async {
         final r = await loader.loadStageExam(languageCode, stage: stage);
-        return (r.test, r.soundTestClipId, r.missingRecordedClipIds);
+        return (r.test, r.soundTestClipId, r.missingRecordedClipIds, r.clips);
       }).then((v) => (stage, v)),
   ];
   final levelResult = await level;
   final examResults = await Future.wait(exams);
   final stageExams = <CheckLevel, CheckTest>{};
+  final clips = <String, ClipInfo>{...?levelResult?.$3};
   String? examSound;
   for (final (stage, v) in examResults) {
     if (v == null) continue;
     stageExams[stage] = v.$1;
     examSound ??= v.$2;
+    for (final e in v.$3.entries) {
+      clips.putIfAbsent(e.key, () => e.value);
+    }
   }
   return CheckContent(
     levelCheck: levelResult?.$1,
     soundTestClipId: levelResult?.$2,
     stageExams: stageExams,
     stageExamSoundTestClipId: examSound,
+    clips: clips,
   );
 }
