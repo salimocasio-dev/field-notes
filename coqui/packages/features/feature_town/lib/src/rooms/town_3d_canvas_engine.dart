@@ -1,5 +1,6 @@
 // ignore_for_file: non_constant_identifier_names, constant_identifier_names
 
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color, Offset, Rect;
@@ -7,6 +8,29 @@ import 'dart:ui' show Color, Offset, Rect;
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
 import 'package:feature_town/src/rooms/town_3d_projection.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
+/// Returns `1` if [a] must draw before [b], `-1` if [b] before [a], else `0`.
+int _isometricOrderRelation(Town3dDrawOp a, Town3dDrawOp b) {
+  if (a.maxSx <= b.minSx ||
+      b.maxSx <= a.minSx ||
+      a.maxSy <= b.minSy ||
+      b.maxSy <= a.minSy) {
+    return 0;
+  }
+  const eps = 1e-4;
+  final aBeforeB =
+      a.maxCx <= b.minCx + eps ||
+      a.maxCy <= b.minCy + eps ||
+      a.maxZ <= b.minZ + eps;
+  final bBeforeA =
+      b.maxCx <= a.minCx + eps ||
+      b.maxCy <= a.minCy + eps ||
+      b.maxZ <= a.minZ + eps;
+  if (aBeforeB && !bBeforeA) return 1;
+  if (bBeforeA && !aBeforeB) return -1;
+  return 0;
+}
 
 /// Deterministic Kahn topological sort for isometric 3D draw ops, prioritizing
 /// `(sortDepth, order)` and breaking rare cycles cleanly without looping.
@@ -15,31 +39,16 @@ List<Town3dDrawOp> sortIsometricOps(List<Town3dDrawOp> ops) {
   if (n <= 1) return List<Town3dDrawOp>.of(ops);
 
   final adj = List<List<int>>.generate(n, (_) => <int>[]);
-  final inDegree = List<int>.filled(n, 0);
-  const eps = 1e-4;
+  final inDegree = Int32List(n);
 
   for (var i = 0; i < n; i++) {
     final a = ops[i];
     for (var j = i + 1; j < n; j++) {
-      final b = ops[j];
-      if (a.maxSx <= b.minSx ||
-          b.maxSx <= a.minSx ||
-          a.maxSy <= b.minSy ||
-          b.maxSy <= a.minSy) {
-        continue;
-      }
-      final aBeforeB =
-          a.maxCx <= b.minCx + eps ||
-          a.maxCy <= b.minCy + eps ||
-          a.maxZ <= b.minZ + eps;
-      final bBeforeA =
-          b.maxCx <= a.minCx + eps ||
-          b.maxCy <= a.minCy + eps ||
-          b.maxZ <= a.minZ + eps;
-      if (aBeforeB && !bBeforeA) {
+      final rel = _isometricOrderRelation(a, ops[j]);
+      if (rel > 0) {
         adj[i].add(j);
         inDegree[j]++;
-      } else if (bBeforeA && !aBeforeB) {
+      } else if (rel < 0) {
         adj[j].add(i);
         inDegree[i]++;
       }
@@ -92,14 +101,14 @@ List<Town3dDrawOp> sortIsometricOps(List<Town3dDrawOp> ops) {
     if (inDegree[i] == 0) pushReady(i);
   }
 
-  final done = List<bool>.filled(n, false);
+  final done = Uint8List(n);
   final out = <Town3dDrawOp>[];
 
   while (out.length < n) {
     if (ready.isEmpty) {
       var bestIdx = -1;
       for (var i = 0; i < n; i++) {
-        if (done[i]) continue;
+        if (done[i] != 0) continue;
         if (bestIdx < 0 || compareIndices(i, bestIdx) < 0) {
           bestIdx = i;
         }
@@ -110,14 +119,175 @@ List<Town3dDrawOp> sortIsometricOps(List<Town3dDrawOp> ops) {
     }
 
     final cur = popReady();
-    if (done[cur]) continue;
-    done[cur] = true;
+    if (done[cur] != 0) continue;
+    done[cur] = 1;
     out.add(ops[cur]);
     for (final nxt in adj[cur]) {
-      if (done[nxt]) continue;
+      if (done[nxt] != 0) continue;
       inDegree[nxt]--;
       if (inDegree[nxt] == 0) {
         pushReady(nxt);
+      }
+    }
+  }
+
+  return out;
+}
+
+/// Incrementally merges [dynamicOps] into [preSortedStatic] in `O(N * K + K^2)`
+/// without re-checking the `O(N^2)` static-vs-static occlusion pairs.
+List<Town3dDrawOp> mergeDynamicOpsIntoSorted(
+  List<Town3dDrawOp> preSortedStatic,
+  List<Town3dDrawOp> dynamicOps,
+) {
+  final n = preSortedStatic.length;
+  final k = dynamicOps.length;
+  if (k == 0) return preSortedStatic;
+  if (n == 0) return sortIsometricOps(dynamicOps);
+
+  final total = n + k;
+  final adj = List<List<int>>.generate(total, (_) => <int>[]);
+  final inDegree = Int32List(total);
+
+  for (var i = 0; i < n; i++) {
+    final s = preSortedStatic[i];
+    for (var j = 0; j < k; j++) {
+      final rel = _isometricOrderRelation(s, dynamicOps[j]);
+      if (rel > 0) {
+        adj[i].add(n + j);
+        inDegree[n + j]++;
+      } else if (rel < 0) {
+        adj[n + j].add(i);
+        inDegree[i]++;
+      }
+    }
+  }
+  for (var i = 0; i < k; i++) {
+    final a = dynamicOps[i];
+    for (var j = i + 1; j < k; j++) {
+      final rel = _isometricOrderRelation(a, dynamicOps[j]);
+      if (rel > 0) {
+        adj[n + i].add(n + j);
+        inDegree[n + j]++;
+      } else if (rel < 0) {
+        adj[n + j].add(n + i);
+        inDegree[n + i]++;
+      }
+    }
+  }
+
+  Town3dDrawOp opAt(int idx) =>
+      idx < n ? preSortedStatic[idx] : dynamicOps[idx - n];
+
+  int compareIndices(int i, int j) {
+    final a = opAt(i);
+    final b = opAt(j);
+    final cmp = a.sortDepth.compareTo(b.sortDepth);
+    if (cmp != 0) return cmp;
+    final oCmp = a.order.compareTo(b.order);
+    return oCmp != 0 ? oCmp : i.compareTo(j);
+  }
+
+  final ready = <int>[];
+  final inReady = Uint8List(total);
+  void pushReady(int idx) {
+    if (inReady[idx] != 0) return;
+    inReady[idx] = 1;
+    ready.add(idx);
+    var pos = ready.length - 1;
+    while (pos > 0) {
+      final p = (pos - 1) >> 1;
+      if (compareIndices(ready[pos], ready[p]) >= 0) break;
+      final tmp = ready[pos];
+      ready[pos] = ready[p];
+      ready[p] = tmp;
+      pos = p;
+    }
+  }
+
+  int popReady() {
+    final res = ready[0];
+    final last = ready.removeLast();
+    if (ready.isNotEmpty) {
+      ready[0] = last;
+      var pos = 0;
+      final len = ready.length;
+      while (true) {
+        final l = pos * 2 + 1;
+        final r = l + 1;
+        var best = pos;
+        if (l < len && compareIndices(ready[l], ready[best]) < 0) best = l;
+        if (r < len && compareIndices(ready[r], ready[best]) < 0) best = r;
+        if (best == pos) break;
+        final tmp = ready[pos];
+        ready[pos] = ready[best];
+        ready[best] = tmp;
+        pos = best;
+      }
+    }
+    return res;
+  }
+
+  var staticHead = 0;
+  if (inDegree[0] == 0) pushReady(0);
+  for (var j = 0; j < k; j++) {
+    if (inDegree[n + j] == 0) pushReady(n + j);
+  }
+
+  final done = Uint8List(total);
+  final out = <Town3dDrawOp>[];
+
+  while (out.length < total) {
+    if (ready.isEmpty) {
+      // Break a cycle: first look for an undone static op past staticHead
+      // that has no dynamic blockers and no earlier static occlusion edge.
+      var bestIdx = -1;
+      for (var s = staticHead + 1; s < n; s++) {
+        if (done[s] != 0 || inDegree[s] != 0) continue;
+        var occludedByEarlierStatic = false;
+        for (var u = staticHead; u < s; u++) {
+          if (done[u] != 0) continue;
+          if (_isometricOrderRelation(preSortedStatic[u], preSortedStatic[s]) >
+              0) {
+            occludedByEarlierStatic = true;
+            break;
+          }
+        }
+        if (!occludedByEarlierStatic) {
+          bestIdx = s;
+          break;
+        }
+      }
+      if (bestIdx < 0) {
+        for (var i = staticHead; i < total; i++) {
+          if (done[i] != 0) continue;
+          if (bestIdx < 0 || compareIndices(i, bestIdx) < 0) {
+            bestIdx = i;
+          }
+        }
+      }
+      if (bestIdx < 0) break;
+      inDegree[bestIdx] = 0;
+      pushReady(bestIdx);
+    }
+
+    final cur = popReady();
+    if (done[cur] != 0) continue;
+    done[cur] = 1;
+    out.add(opAt(cur));
+    for (final nxt in adj[cur]) {
+      if (done[nxt] != 0) continue;
+      inDegree[nxt]--;
+      if (inDegree[nxt] == 0 && (nxt >= n || nxt == staticHead)) {
+        pushReady(nxt);
+      }
+    }
+    if (cur < n) {
+      while (staticHead < n && done[staticHead] != 0) {
+        staticHead++;
+      }
+      if (staticHead < n && inDegree[staticHead] == 0) {
+        pushReady(staticHead);
       }
     }
   }
@@ -169,12 +339,20 @@ final class Town3dCanvasScene {
 
 /// GPU draw-op collector wrapping [Town3dProjection] (zero pixel buffers).
 final class Town3dCanvasEngine {
-  Town3dCanvasEngine(this.projection, {this.animTime = 0.0});
+  Town3dCanvasEngine(this.projection, {this.rawAnimTime = 0.0});
 
   final Town3dProjection projection;
-  final double animTime;
+  final double rawAnimTime;
+  bool _usedAnimTime = false;
   final List<Town3dDrawOp> _ops = [];
   int _order = 0;
+
+  double get animTime {
+    _usedAnimTime = true;
+    return rawAnimTime;
+  }
+
+  bool get usedAnimTime => _usedAnimTime;
 
   int get W => projection.W;
   int get H => projection.H;
@@ -301,6 +479,21 @@ final class Town3dCanvasEngine {
 /// Smooth GPU geometry builder replacing `PpBuild` in all 3D room specs.
 final class Town3dCanvasBuilder {
   Town3dCanvasBuilder(this.e);
+
+  static const int uvCacheMaxEntries = 128;
+  static final LinkedHashMap<String, Town3dUvTexture?> _uvTextureCache =
+      LinkedHashMap<String, Town3dUvTexture?>();
+
+  /// Total CPU UV texel rasterizations performed across `planeFace` calls.
+  @visibleForTesting
+  static int uvRasterizeCount = 0;
+
+  /// Clears the static UV texture LRU cache and resets [uvRasterizeCount].
+  @visibleForTesting
+  static void resetUvCacheForTest() {
+    _uvTextureCache.clear();
+    uvRasterizeCount = 0;
+  }
 
   final Town3dCanvasEngine e;
 
@@ -644,6 +837,8 @@ final class Town3dCanvasBuilder {
     bool markGround = false,
     int kind = 0,
     Town3dDrawLayer? layerOverride,
+    String? cacheKey,
+    bool allowUniformShortcut = true,
   }) {
     final ox = p0[0].toDouble();
     final oy = p0[1].toDouble();
@@ -691,31 +886,63 @@ final class Town3dCanvasBuilder {
             ? Town3dDrawLayer.slab
             : Town3dDrawLayer.interior);
 
-    // Probe a 7x7 grid + exact corners to detect uniform opaque faces.
-    final first = fn(0.5, 0.5, 0, 0);
-    var uniformOpaque = (first >>> 24) == 0xFF;
+    final duX = s1.sx - s0.sx;
+    final duY = s1.sy - s0.sy;
+    final dvX = s2.sx - s0.sx;
+    final dvY = s2.sy - s0.sy;
+    final projU = math.sqrt(duX * duX + duY * duY);
+    final projV = math.sqrt(dvX * dvX + dvY * dvY);
+    final texW = projU.ceil().clamp(16, 512).toInt();
+    final texH = projV.ceil().clamp(16, 512).toInt();
+
+    final fullCacheKey = cacheKey != null ? '$cacheKey|$texW|$texH' : null;
+    if (fullCacheKey != null && _uvTextureCache.containsKey(fullCacheKey)) {
+      final cachedTex = _uvTextureCache.remove(fullCacheKey);
+      _uvTextureCache[fullCacheKey] = cachedTex;
+      if (cachedTex != null) {
+        e.addOp(
+          Town3dTexturedQuadOp(
+            layer: layer,
+            minCx: aabb.minCx,
+            maxCx: aabb.maxCx,
+            minCy: aabb.minCy,
+            maxCy: aabb.maxCy,
+            minZ: aabb.minZ,
+            maxZ: aabb.maxZ,
+            minSx: minSx,
+            maxSx: maxSx,
+            minSy: minSy,
+            maxSy: maxSy,
+            sortDepth: center.d,
+            order: e.nextOrder(),
+            texture: cachedTex,
+            s0: Offset(s0.sx, s0.sy),
+            s1: Offset(s1.sx, s1.sy),
+            s2: Offset(s2.sx, s2.sy),
+          ),
+        );
+      }
+      return;
+    }
+
+    // Probe a dense 11x11 grid (exact channel equality, >= 24 px faces) to
+    // emit pure vector quads for genuinely uniform opaque faces.
+    var first = 0;
+    var uniformOpaque = allowUniformShortcut && projU >= 24.0 && projV >= 24.0;
     if (uniformOpaque) {
-      final fr = first & 0xFF;
-      final fg = (first >> 8) & 0xFF;
-      final fb = (first >> 16) & 0xFF;
-      outer:
-      for (var gy = 0; gy < 7; gy++) {
-        final pv = gy / 6.0;
-        for (var gx = 0; gx < 7; gx++) {
-          final pu = gx / 6.0;
-          final c = fn(pu, pv, 0, 0);
-          if ((c >>> 24) != 0xFF) {
-            uniformOpaque = false;
-            break outer;
-          }
-          if ((c & 0xFF) - fr > 2 ||
-              fr - (c & 0xFF) > 2 ||
-              ((c >> 8) & 0xFF) - fg > 2 ||
-              fg - ((c >> 8) & 0xFF) > 2 ||
-              ((c >> 16) & 0xFF) - fb > 2 ||
-              fb - ((c >> 16) & 0xFF) > 2) {
-            uniformOpaque = false;
-            break outer;
+      first = fn(0.5, 0.5, 0, 0);
+      uniformOpaque = (first >>> 24) == 0xFF;
+      if (uniformOpaque) {
+        outer:
+        for (var gy = 0; gy < 11; gy++) {
+          final pv = gy / 10.0;
+          for (var gx = 0; gx < 11; gx++) {
+            final pu = gx / 10.0;
+            final c = fn(pu, pv, 0, 0);
+            if ((c >>> 24) != 0xFF || c != first) {
+              uniformOpaque = false;
+              break outer;
+            }
           }
         }
       }
@@ -747,14 +974,7 @@ final class Town3dCanvasBuilder {
       return;
     }
 
-    final duX = s1.sx - s0.sx;
-    final duY = s1.sy - s0.sy;
-    final dvX = s2.sx - s0.sx;
-    final dvY = s2.sy - s0.sy;
-    final projU = math.sqrt(duX * duX + duY * duY);
-    final projV = math.sqrt(dvX * dvX + dvY * dvY);
-    final texW = projU.ceil().clamp(16, 512).toInt();
-    final texH = projV.ceil().clamp(16, 512).toInt();
+    uvRasterizeCount++;
     final pixels = Uint32List(texW * texH);
     var anyOpaque = false;
     var h = 0x811c9dc5;
@@ -769,7 +989,16 @@ final class Town3dCanvasBuilder {
         h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF;
       }
     }
-    if (!anyOpaque) return;
+    if (!anyOpaque) {
+      if (fullCacheKey != null) {
+        _uvTextureCache.remove(fullCacheKey);
+        _uvTextureCache[fullCacheKey] = null;
+        while (_uvTextureCache.length > uvCacheMaxEntries) {
+          _uvTextureCache.remove(_uvTextureCache.keys.first);
+        }
+      }
+      return;
+    }
 
     final texture = Town3dUvTexture(
       key: 'uv_${texW}x${texH}_${h.toRadixString(16)}',
@@ -777,6 +1006,13 @@ final class Town3dCanvasBuilder {
       height: texH,
       pixels: pixels,
     );
+    if (fullCacheKey != null) {
+      _uvTextureCache.remove(fullCacheKey);
+      _uvTextureCache[fullCacheKey] = texture;
+      while (_uvTextureCache.length > uvCacheMaxEntries) {
+        _uvTextureCache.remove(_uvTextureCache.keys.first);
+      }
+    }
     e.addOp(
       Town3dTexturedQuadOp(
         layer: layer,

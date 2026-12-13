@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' show SemanticsAction, SemanticsHitTestBehavior;
+import 'dart:ui' as ui show Image, SemanticsAction, SemanticsHitTestBehavior;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
@@ -16,6 +16,7 @@ import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
+import 'package:feature_town/src/town_room_art.dart' show TownNpcPose;
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -143,7 +144,7 @@ void main() {
           expect(sem.properties.image, isTrue);
           expect(
             sem.properties.hitTestBehavior,
-            SemanticsHitTestBehavior.transparent,
+            ui.SemanticsHitTestBehavior.transparent,
           );
           expect(sem.properties.onTap, isNull);
           expect(sem.properties.label, isNotEmpty);
@@ -151,7 +152,7 @@ void main() {
           final node = tester.getSemantics(canvasFinder);
           expect(node.getSemanticsData().flagsCollection.isImage, isTrue);
           expect(
-            node.getSemanticsData().hasAction(SemanticsAction.tap),
+            node.getSemanticsData().hasAction(ui.SemanticsAction.tap),
             isFalse,
           );
         } finally {
@@ -402,6 +403,312 @@ void main() {
         height: 270,
       );
       expect(Object.hashAll(lampOn), isNot(Object.hashAll(lampOff)));
+    });
+
+    test('pointing Mamá in family_house_kitchen keeps identical cacheKey across consecutive frames and decodes once in Town3dGpuImageCache', () async {
+      final room = content.rooms['family_house_kitchen']!;
+      final pack = content.castPack(room, const ['mama']);
+      final bundle = TownRoomVisualBundle.build(
+        layout: room,
+        pack: pack,
+        isHomeBuilding: true,
+        worldSprites: world,
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+        initialBlock: TownTimeBlock.morning,
+      );
+      final spawn = room.spots['spawn']!;
+      final cam = [0, 0, bundle.pictureW, bundle.pictureH];
+      const frameSpec = StoryFrame(1260, 1080, 1);
+
+      final keys = <String>[];
+      final ops = <Town3dSpriteOp>[];
+      for (var i = 0; i < 3; i++) {
+        bundle.renderFrame(
+          frame: frameSpec,
+          cam: cam,
+          snapshot: TownSnapshot(
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+          ),
+          pack: pack,
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: spawn.x,
+          playerY: spawn.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          animTimeSeconds: i * 0.016,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          companionNpcId: 'mama',
+          companionPose: TownNpcPose.pointing,
+          guidedTargetItemId: 'ta_fh_kitchen_pot',
+        );
+        final mamaOp = bundle.last3dFrame!.actorOps
+            .whereType<Town3dSpriteOp>()
+            .firstWhere((op) => op.cacheKey.startsWith('n3d|mama|'));
+        keys.add(mamaOp.cacheKey);
+        ops.add(mamaOp);
+      }
+
+      expect(keys[0], isNotEmpty);
+      expect(keys[1], keys[0]);
+      expect(keys[2], keys[0]);
+
+      final gpuCache = Town3dGpuImageCache();
+      var notifications = 0;
+      gpuCache.addListener(() => notifications++);
+      try {
+        expect(
+          gpuCache.imageFor(
+            ops[0].cacheKey,
+            ops[0].sprite.w,
+            ops[0].sprite.h,
+            ops[0].sprite.px,
+          ),
+          isNull,
+        );
+        // Pump event loop until the single async decode completes.
+        for (var i = 0; i < 20 && gpuCache.cachedCount == 0; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(gpuCache.cachedCount, 1);
+        expect(notifications, 1);
+
+        final ui.Image? hit1 = gpuCache.imageFor(
+          ops[1].cacheKey,
+          ops[1].sprite.w,
+          ops[1].sprite.h,
+          ops[1].sprite.px,
+        );
+        final ui.Image? hit2 = gpuCache.imageFor(
+          ops[2].cacheKey,
+          ops[2].sprite.w,
+          ops[2].sprite.h,
+          ops[2].sprite.px,
+        );
+        expect(hit1, isNotNull);
+        expect(hit2, isNotNull);
+        expect(identical(hit1, hit2), isTrue);
+        expect(gpuCache.cachedCount, 1);
+        expect(notifications, 1);
+      } finally {
+        gpuCache.dispose();
+      }
+    });
+
+    test('lying player on bedroom bed produces distinct cacheKeys for tuckedIn toggle and camera corner turn', () {
+      final room = content.rooms['family_house_bedroom']!;
+      final pack = content.castPack(room, const ['mama']);
+      final bundle = TownRoomVisualBundle.build(
+        layout: room,
+        pack: pack,
+        isHomeBuilding: true,
+        worldSprites: world,
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+        initialBlock: TownTimeBlock.night,
+      );
+      final bedSpot = bundle.scene3d!.roomSafeSpots['bed']!;
+      final cam = [0, 0, bundle.pictureW, bundle.pictureH];
+      const frameSpec = StoryFrame(1260, 1080, 1);
+
+      String playerKeyFor({
+        required TownRoomCorner corner,
+        required bool tuckedIn,
+      }) {
+        bundle.renderFrame(
+          frame: frameSpec,
+          cam: cam,
+          snapshot: TownSnapshot(
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+            timeBlock: TownTimeBlock.night,
+            townDay: 1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+          ),
+          pack: pack,
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: bedSpot.x,
+          playerY: bedSpot.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: 0,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          corner: corner,
+          playerSeatId: 'bedroom_bed_seat',
+          propStates: tuckedIn ? const {'bedroom_bed': 'tucked_in'} : const {},
+        );
+        return bundle.last3dFrame!.actorOps
+            .whereType<Town3dSpriteOp>()
+            .firstWhere((op) => op.cacheKey.startsWith('p3d|'))
+            .cacheKey;
+      }
+
+      final seUntucked = playerKeyFor(
+        corner: TownRoomCorner.se,
+        tuckedIn: false,
+      );
+      final seTucked = playerKeyFor(corner: TownRoomCorner.se, tuckedIn: true);
+      final nwUntucked = playerKeyFor(
+        corner: TownRoomCorner.nw,
+        tuckedIn: false,
+      );
+      expect(seUntucked, contains('|lie|tuck0|'));
+      expect(seTucked, contains('|lie|tuck1|'));
+      expect(seTucked, isNot(seUntucked));
+      expect(nwUntucked, isNot(seUntucked));
+    });
+
+    test('unchanged family_house_front frames perform zero repeated UV texel rasterizations and preserve thin probe details', () {
+      final room = content.rooms['family_house_front']!;
+      final pack = content.castPack(room, const ['mama']);
+      final bundle = TownRoomVisualBundle.build(
+        layout: room,
+        pack: pack,
+        isHomeBuilding: true,
+        worldSprites: world,
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+        initialBlock: TownTimeBlock.morning,
+      );
+      final spawn = room.spots['spawn']!;
+      final cam = [0, 0, bundle.pictureW, bundle.pictureH];
+      const frameSpec = StoryFrame(1260, 1080, 1);
+
+      Town3dCanvasBuilder.resetUvCacheForTest();
+      late int afterFirst;
+      for (var i = 0; i < 10; i++) {
+        bundle.renderFrame(
+          frame: frameSpec,
+          cam: cam,
+          snapshot: TownSnapshot(
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+          ),
+          pack: pack,
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: spawn.x,
+          playerY: spawn.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: i,
+          animTimeSeconds: i * 0.016,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          propStates: const {'porch_door': 'closed', 'porch_shutters': 'open'},
+        );
+        if (i == 0) {
+          afterFirst = Town3dCanvasBuilder.uvRasterizeCount;
+          expect(afterFirst, greaterThan(0));
+        }
+      }
+      expect(Town3dCanvasBuilder.uvRasterizeCount, afterFirst);
+      // Also verify UV texture cache directly avoids rasterization on repeat planeFace.
+      final bake = bundle.scene3d!.bakeFor(
+        TownTimeBlock.morning,
+        TownRoomCorner.se,
+      );
+      final testEng = Town3dCanvasEngine(bake.projection);
+      final testBuilder = Town3dCanvasBuilder(testEng);
+      testBuilder.planeFace(
+        [-0.62, -2.62, 0.0],
+        [1.24, 0.0, 0.0],
+        [0.0, 0.0, 2.13],
+        (u, v, _, _) => testEng.rgb(120 + u * 40, 80, 50),
+        cacheKey: 'fh_front_door_closed|se',
+      );
+      expect(Town3dCanvasBuilder.uvRasterizeCount, afterFirst);
+
+      // Verify hardened uniform probe does NOT flatten a 1-channel gradient or tiny star.
+      testBuilder.planeFace(
+        [-0.62, -2.62, 0.0],
+        [1.24, 0.0, 0.0],
+        [0.0, 0.0, 2.13],
+        (u, v, _, _) =>
+            u < 0.5 ? testEng.rgb(100, 100, 100) : testEng.rgb(101, 100, 100),
+      );
+      expect(testEng.ops.last, isA<Town3dTexturedQuadOp>());
+    });
+
+    test('60 consecutive 3D renderFrame calls stay well under 16.6 ms median budget', () {
+      final room = content.rooms['family_house_kitchen']!;
+      final pack = content.castPack(room, const ['mama']);
+      final bundle = TownRoomVisualBundle.build(
+        layout: room,
+        pack: pack,
+        isHomeBuilding: true,
+        worldSprites: world,
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+        initialBlock: TownTimeBlock.morning,
+      );
+      final spawn = room.spots['spawn']!;
+      final cam = [0, 0, bundle.pictureW, bundle.pictureH];
+      const frameSpec = StoryFrame(1260, 1080, 1);
+
+      void step(int i) {
+        bundle.renderFrame(
+          frame: frameSpec,
+          cam: cam,
+          snapshot: TownSnapshot(
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: CreatorCatalog.defaultKidAppearance,
+          ),
+          pack: pack,
+          isHomeBuilding: true,
+          activeFlags: const {},
+          activeHomeItemToggles: const {},
+          playerX: spawn.x,
+          playerY: spawn.y,
+          playerDirection: CreatorDirection.front,
+          playerPose: CreatorPose.idle,
+          animTick: i ~/ 4,
+          animTimeSeconds: i * 0.016,
+          spritePack: creators,
+          angledSpritePack: angledCreators,
+          companionNpcId: 'mama',
+          companionPose: TownNpcPose.pointing,
+          guidedTargetItemId: 'ta_fh_kitchen_pot',
+        );
+      }
+
+      // Warm caches on frame 0, then time 60 consecutive 60 fps frames.
+      step(0);
+      final timesUs = <int>[];
+      final sw = Stopwatch();
+      for (var i = 1; i <= 60; i++) {
+        sw
+          ..reset()
+          ..start();
+        step(i);
+        sw.stop();
+        timesUs.add(sw.elapsedMicroseconds);
+      }
+      timesUs.sort();
+      final medianMs = timesUs[timesUs.length ~/ 2] / 1000.0;
+      expect(medianMs, lessThan(16.6));
     });
   });
 }

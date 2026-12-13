@@ -60,11 +60,13 @@ void drawPatioRoomPreActors(
   final swapped = propStates['patio_balls_swapped'] == 'true';
   final bigPos = swapped ? patioBallPosB : patioBallPosA;
   final smallPos = swapped ? patioBallPosA : patioBallPosB;
-  final t = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
-  final bigBounceZ = propStates['patio_ball_big'] == 'bouncing'
-      ? 0.14 + 0.12 * math.sin(t * 0.9).abs()
+  final bigBouncing = propStates['patio_ball_big'] == 'bouncing';
+  final smallBouncing = propStates['patio_ball_small'] == 'bouncing';
+  final t = (bigBouncing || smallBouncing)
+      ? (e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble())
       : 0.0;
-  final smallBounceZ = propStates['patio_ball_small'] == 'bouncing'
+  final bigBounceZ = bigBouncing ? 0.14 + 0.12 * math.sin(t * 0.9).abs() : 0.0;
+  final smallBounceZ = smallBouncing
       ? 0.12 + 0.10 * math.sin(t * 0.9).abs()
       : 0.0;
 

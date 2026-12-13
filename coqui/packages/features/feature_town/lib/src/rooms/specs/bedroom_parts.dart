@@ -735,18 +735,22 @@ void _drawTimeFrame(
   }
 
   if (e.cameraFacing(0, 1) > 0) {
-    b.planeFace([cx - hw, cy + hd + 0.006, z0], [hw * 2, 0.0, 0.0], [
-      0.0,
-      0.0,
-      h,
-    ], (u, v, _, _) => paintScene(u, v));
+    b.planeFace(
+      [cx - hw, cy + hd + 0.006, z0],
+      [hw * 2, 0.0, 0.0],
+      [0.0, 0.0, h],
+      (u, v, _, _) => paintScene(u, v),
+      allowUniformShortcut: false,
+    );
   }
   if (e.cameraFacing(0, -1) > 0) {
-    b.planeFace([cx + hw, cy - hd - 0.006, z0], [-hw * 2, 0.0, 0.0], [
-      0.0,
-      0.0,
-      h,
-    ], (u, v, _, _) => paintScene(u, v));
+    b.planeFace(
+      [cx + hw, cy - hd - 0.006, z0],
+      [-hw * 2, 0.0, 0.0],
+      [0.0, 0.0, h],
+      (u, v, _, _) => paintScene(u, v),
+      allowUniformShortcut: false,
+    );
   }
   _box(
     e,

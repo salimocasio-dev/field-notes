@@ -4,6 +4,7 @@ import 'dart:ui' show Color, Offset, Rect;
 import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
+import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_3d_renderer.dart';
 import 'package:feature_town/src/rooms/town_3d_room_spec.dart';
 
@@ -404,9 +405,7 @@ void blitWindowGuestInQuad3d(
       maxSy: maxSy,
       sortDepth: pBot.d,
       order: e.nextOrder(),
-      cacheKey:
-          cacheKey ??
-          'winguest|${guest.w}x${guest.h}|${identityHashCode(guest)}',
+      cacheKey: cacheKey ?? 'winguest|${spritePixelHash(guest)}',
       sprite: guest,
       sx: sx,
       sy: sy,

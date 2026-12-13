@@ -3,7 +3,31 @@ import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
+
+final Expando<String> _spritePixelHashCache = Expando<String>(
+  'townSpritePixelHash',
+);
+
+/// Deterministic FNV-1a 32-bit content key (`'${w}x${h}_<hex>'`) for [sprite].
+///
+/// Results are cached per [Sprite] instance via [Expando] so static sprites
+/// resolve in O(1) without re-scanning pixels every frame.
+String spritePixelHash(Sprite sprite) {
+  final cached = _spritePixelHashCache[sprite];
+  if (cached != null) return cached;
+  final px = sprite.px;
+  var h = 0x811c9dc5;
+  h = ((h ^ sprite.w) * 0x01000193) & 0xFFFFFFFF;
+  h = ((h ^ sprite.h) * 0x01000193) & 0xFFFFFFFF;
+  for (var i = 0; i < px.length; i++) {
+    h = ((h ^ px[i]) * 0x01000193) & 0xFFFFFFFF;
+  }
+  final token = '${sprite.w}x${sprite.h}_${h.toRadixString(16)}';
+  _spritePixelHashCache[sprite] = token;
+  return token;
+}
 
 /// Bounded LRU cache of decoded GPU [ui.Image]s for 3D room sprites and
 /// custom-authored UV textures.

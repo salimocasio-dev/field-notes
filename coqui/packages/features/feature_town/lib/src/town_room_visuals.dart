@@ -3,12 +3,12 @@ import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart';
-import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
+import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/rooms/town_room_baker.dart';
@@ -1000,36 +1000,16 @@ class TownRoomVisualBundle {
     final frameIndex = playerPose == CreatorPose.walk
         ? (animTick ~/ 2) % 6
         : (animTick ~/ 3) % 2;
-    final Uint32List composedPlayer;
-    CharacterDirection8? playerDir8;
-    if (useAngled3d) {
-      playerDir8 = playerSeat?.isLying == true
-          ? CharacterDirection8.front
-          : effectivePlayerYaw != null
-          ? CharacterDirection8.fromWorldYaw(
-              characterFacingYaw: effectivePlayerYaw,
-              cameraCornerYaw: corner.yaw,
-            )
-          : CharacterDirection8.fromCardinal(playerDirection);
-      composedPlayer = TownRoomArt.composeCharacter8(
-        spritePack: angledSpritePack,
-        appearance: snapshot.appearance,
-        direction: playerDir8,
-        pose: playerPose,
-        frameIndex: frameIndex,
-        out: playerSpriteOut,
-      );
-    } else {
-      composedPlayer = TownRoomArt.composeCharacter(
-        spritePack: spritePack,
-        appearance: snapshot.appearance,
-        direction: playerDirection,
-        pose: playerPose,
-        frameIndex: frameIndex,
-        out: playerSpriteOut,
-      );
-    }
-
+    final CharacterDirection8? playerDir8 = useAngled3d
+        ? (playerSeat?.isLying == true
+              ? CharacterDirection8.front
+              : effectivePlayerYaw != null
+              ? CharacterDirection8.fromWorldYaw(
+                  characterFacingYaw: effectivePlayerYaw,
+                  cameraCornerYaw: corner.yaw,
+                )
+              : CharacterDirection8.fromCardinal(playerDirection))
+        : null;
     final hasJuiceMoustache =
         roomScript?.playerCosmetics.contains('juice_moustache') ?? false;
     final canDrawMoustache =
@@ -1037,50 +1017,6 @@ class TownRoomVisualBundle {
         (useAngled3d
             ? !playerDir8!.isRearFacing
             : playerDirection != CreatorDirection.back);
-    if (canDrawMoustache) {
-      final cellW = useAngled3d ? angledSpritePack.cellWidth : 48;
-      final cellH = useAngled3d ? angledSpritePack.cellHeight : 64;
-      final bodyFrame = useAngled3d
-          ? CharacterCompositor.resolveBodyFrame8(
-              pack: angledSpritePack,
-              rawAppearance: snapshot.appearance,
-              direction: playerDir8!,
-              pose: playerPose,
-              frameIndex: frameIndex,
-            )
-          : (spritePack != null && spritePack.bodies.isNotEmpty
-                ? CharacterCompositor.resolveBodyFrame(
-                    pack: spritePack,
-                    rawAppearance: snapshot.appearance,
-                    direction: playerDirection,
-                    pose: playerPose,
-                    frameIndex: frameIndex,
-                  )
-                : null);
-      final double bias;
-      if (useAngled3d) {
-        bias = switch (playerDir8!) {
-          CharacterDirection8.right || CharacterDirection8.frontRight => 1.0,
-          CharacterDirection8.left || CharacterDirection8.frontLeft => -1.0,
-          _ => 0.0,
-        };
-      } else {
-        bias = switch (playerDirection) {
-          CreatorDirection.right => 1.0,
-          CreatorDirection.left => -1.0,
-          _ => 0.0,
-        };
-      }
-      TownRoomArt.paintJuiceMoustache(
-        composedPlayer,
-        w: cellW,
-        h: cellH,
-        headX: bodyFrame?.headX ?? (cellW * 0.5),
-        headY: bodyFrame?.headY ?? (cellH * 0.28),
-        headRadiusPx: bodyFrame?.headRadiusPx ?? (cellH * 0.095),
-        horizontalBias: bias,
-      );
-    }
 
     final slumpOffsetY = switch (snapshot.slumpTier) {
       SlumpTier.none => 0,
@@ -1092,20 +1028,21 @@ class TownRoomVisualBundle {
         ? slumpOffsetY * 3
         : slumpOffsetY;
 
-    final resolvedPlayer = TownNpcPoses.resolvePlayerPoseSprite(
-      composedPlayer: composedPlayer,
+    final resolvedPlayer = TownNpcPoses.composeAndResolvePlayerSprite(
+      appearance: snapshot.appearance,
+      spritePack: spritePack,
+      angledSpritePack: angledSpritePack,
+      useAngled3d: useAngled3d,
+      playerDir8: playerDir8,
+      playerDirection: playerDirection,
+      playerPose: playerPose,
+      frameIndex: frameIndex,
+      canDrawMoustache: canDrawMoustache,
       bake3d: bake3d,
       playerSeat: playerSeat,
       slumpTier: snapshot.slumpTier,
       tuckedIn: tuckedIn,
-      useAngled3d: useAngled3d,
-      angledSpritePack: angledSpritePack,
-      appearanceKey: _appearanceKey(snapshot.appearance),
-      directionId: playerDir8?.id ?? playerDirection.id,
-      poseId: playerPose.id,
-      frameIndex: frameIndex,
-      bodyId: snapshot.appearance.bodyId,
-      canDrawMoustache: canDrawMoustache,
+      playerSpriteOut: playerSpriteOut,
     );
     var playerRoomSprite = bake3d == null
         ? TownRoomFx.lit(resolvedPlayer.sprite, light)
@@ -1249,7 +1186,6 @@ class TownRoomVisualBundle {
         liquidId: held.liquidId,
       );
       if (playerPlace != null) {
-        final scaledHeld = TownRoomFx.scaleNearest(rawHeld, 3);
         final handSide =
             (playerDir8 == CharacterDirection8.left ||
                 playerDir8 == CharacterDirection8.frontLeft ||
@@ -1258,7 +1194,7 @@ class TownRoomVisualBundle {
             : 1.0;
         actors3d.add(
           Town3dStageActor.fromPlacement(
-            scaledHeld,
+            rawHeld,
             clampedPlayer,
             playerPlace,
             sxOffset: handSide * playerRoomSprite.w * 0.34,
@@ -1266,7 +1202,10 @@ class TownRoomVisualBundle {
             d: playerPlace.d + 0.04,
             shadowR: 0.0,
             seated: true,
-            cacheKey: 'held|${held.itemId}|${held.poursLeft}|${held.liquidId}',
+            dstW: rawHeld.w * 3.0,
+            dstH: rawHeld.h * 3.0,
+            cacheKey:
+                'held3d|${held.itemId}|${held.poursLeft}|${held.maxPours}|${held.liquidId}',
           ),
         );
       } else {
@@ -1371,41 +1310,44 @@ class TownRoomVisualBundle {
           !isWalkingNpc &&
           npcSeat == null &&
           (npcStageView?.backTurned ?? false);
-      Sprite compose(TownPoint origin, {bool measuring = false}) =>
-          TownNpcPoses.composeRoomNpcSprite(
-            measuring: measuring,
-            walkingGuest: walkingGuest,
-            actorSpots: positions.spots,
-            actorBodies: positions.bodies,
-            inHouse: useAngled3d && layout.id.startsWith('family_house_'),
-            npc: npc,
-            npcStageView: npcStageView,
-            isCompanion: isCompanion,
-            isGuest: roomPlayGuestById.containsKey(npc.id),
-            companionPose: companionPose,
-            companionWarmReaction: companionWarmReaction,
-            companionDirection: companionDirection,
-            companionWorldYaw: companionWorldYaw,
-            npcWorldYaws: npcWorldYaws,
-            isBackTurned: isBackTurned,
-            npcSeat: npcSeat,
-            npcFrameIdx: npcFrameIdx,
-            useAngled3d: useAngled3d,
-            scene3d: scene3d,
-            bake3d: bake3d,
-            corner: corner,
-            clampedPlayer: clampedPlayer,
-            initialSpot: origin,
-            spritePack: spritePack,
-            angledSpritePack: angledSpritePack,
-            guidedTargetItemId: guidedTargetItemId,
-            guidedDoorwayId: guidedDoorwayId,
-            playerRect3d: playerRect3d,
-            npcHitRects: npcHitRects,
-            rect2d: (k) => _rectForItemOrTouchArea(k) ?? _rectForTouchAreaId(k),
-            propStates: effectivePropStates,
-          );
+      ({Sprite sprite, String cacheKey}) composeWithKey(
+        TownPoint origin, {
+        bool measuring = false,
+      }) => TownNpcPoses.composeRoomNpcSpriteWithKey(
+        measuring: measuring,
+        walkingGuest: walkingGuest,
+        actorSpots: positions.spots,
+        actorBodies: positions.bodies,
+        inHouse: useAngled3d && layout.id.startsWith('family_house_'),
+        npc: npc,
+        npcStageView: npcStageView,
+        isCompanion: isCompanion,
+        isGuest: roomPlayGuestById.containsKey(npc.id),
+        companionPose: companionPose,
+        companionWarmReaction: companionWarmReaction,
+        companionDirection: companionDirection,
+        companionWorldYaw: companionWorldYaw,
+        npcWorldYaws: npcWorldYaws,
+        isBackTurned: isBackTurned,
+        npcSeat: npcSeat,
+        npcFrameIdx: npcFrameIdx,
+        useAngled3d: useAngled3d,
+        scene3d: scene3d,
+        bake3d: bake3d,
+        corner: corner,
+        clampedPlayer: clampedPlayer,
+        initialSpot: origin,
+        spritePack: spritePack,
+        angledSpritePack: angledSpritePack,
+        guidedTargetItemId: guidedTargetItemId,
+        guidedDoorwayId: guidedDoorwayId,
+        playerRect3d: playerRect3d,
+        npcHitRects: npcHitRects,
+        rect2d: (k) => _rectForItemOrTouchArea(k) ?? _rectForTouchAreaId(k),
+        propStates: effectivePropStates,
+      );
       Sprite npcSprite;
+      String npcCacheKey;
       var hop = 0.0;
       if (animalSpriteId != null) {
         if (world != null && world!.contains(animalSpriteId)) {
@@ -1418,9 +1360,13 @@ class TownRoomVisualBundle {
         } else {
           npcSprite = TownNpcPoses.buildAnimalPlaceholderSprite();
         }
+        npcCacheKey =
+            'npc3d|${npc.id}|$animalSpriteId|${spritePixelHash(npcSprite)}';
         hop = (animTick % 12) < 2 ? (bake3d != null ? -3.0 : -1.0) : 0.0;
       } else {
-        npcSprite = compose(initialSpot, measuring: useAngled3d);
+        final composed = composeWithKey(initialSpot, measuring: useAngled3d);
+        npcSprite = composed.sprite;
+        npcCacheKey = composed.cacheKey;
       }
       final double hitW;
       final double hitH;
@@ -1514,7 +1460,9 @@ class TownRoomVisualBundle {
                       stageView: npcStageView,
                     ),
                   ))) {
-            npcSprite = compose(spot);
+            final finalComposed = composeWithKey(spot);
+            npcSprite = finalComposed.sprite;
+            npcCacheKey = finalComposed.cacheKey;
           }
           npcDrawnOut?[npc.id] = (
             sprite: npcSprite,
@@ -1528,7 +1476,7 @@ class TownRoomVisualBundle {
               npcPlace,
               syOffset: hop,
               anchorY: npcAnchorY,
-              cacheKey: 'npc3d|${npc.id}|${identityHashCode(npcSprite)}',
+              cacheKey: npcCacheKey,
             ),
           );
         });
@@ -1563,8 +1511,8 @@ class TownRoomVisualBundle {
     }
 
     // Window guest (e.g., Abuela behind the open colonial window).
-    final windowGuestSprite = bake3d != null
-        ? Town3dStagePainter.composeWindowGuest(
+    final windowGuest = bake3d != null
+        ? TownNpcPoses.composeWindowGuestWithKey(
             scene3d: scene3d!,
             bake: bake3d,
             pack: pack,
@@ -1625,10 +1573,8 @@ class TownRoomVisualBundle {
         playerRect: playerRect3d,
         actorWantItemIds: actorWantItemIds,
         goldActorIds: goldActorIds,
-        windowGuestSprite: windowGuestSprite,
-        windowGuestCacheKey: windowGuestSprite == null
-            ? null
-            : 'wg|${identityHashCode(windowGuestSprite)}',
+        windowGuestSprite: windowGuest?.sprite,
+        windowGuestCacheKey: windowGuest?.cacheKey,
         musicNoteRect: showMamaMusicNote ? companionHitRect : null,
         reduceMotion: reduceMotion,
         idleEscalationStage: idleEscalationStage,
@@ -2156,9 +2102,6 @@ class TownRoomVisualBundle {
     }
     return out;
   }
-
-  String _appearanceKey(CharacterAppearance a) =>
-      '${a.bodyId}|${a.skinToneId}|${a.hairId}|${a.hairColorId}|${a.primaryColorId}|${a.accentColorId}|${a.gearIds.join(',')}';
 
   /// A 1 px rim round what shows [key] (a touch area id or an item id): its sprite's outline, else its rectangle.
   void _rimFor(PpEngine engine, String key, TownPicRect rect, int color) {

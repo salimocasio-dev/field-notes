@@ -82,6 +82,7 @@ void drawFrontPorchPreActors(
           final c = panel ? const [116, 60, 36] : const [140, 74, 44];
           return TownRoom3dRenderer.shade(e, c, 2.3, u * 4, v * 4, 0.08);
         },
+        cacheKey: 'fh_front_door_closed|${bake.corner.name}',
       );
       b.fastBlock(
         0.42,
@@ -102,6 +103,7 @@ void drawFrontPorchPreActors(
           final glow = 0.86 + 0.14 * (1.0 - v);
           return e.rgb(252 * glow, 214 * glow, 134 * glow);
         },
+        cacheKey: 'fh_front_door_open|${bake.corner.name}',
       );
       b.fastBlock(
         -0.62,
@@ -131,7 +133,7 @@ void drawFrontPorchPreActors(
     ) {
       final f = 1.0 - v * 0.4;
       return e.rgb(248 * f, 206 * f, 122 * f);
-    });
+    }, cacheKey: 'fh_front_door_floor_glow|${bake.corner.name}');
   }
 
   if (northVisible) {
@@ -415,6 +417,7 @@ void _drawDynamicWindowAndShutters(
       final warm = 0.84 + 0.16 * (1.0 - v);
       return e.rgb(238 * warm, 212 * warm, 166 * warm);
     },
+    cacheKey: 'fh_front_win_open|${bake.corner.name}|${bake.block.name}',
   );
 
   if (windowGuestSprite != null &&

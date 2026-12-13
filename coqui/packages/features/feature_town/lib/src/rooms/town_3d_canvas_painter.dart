@@ -78,21 +78,8 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
       }
     }
 
-    // 5. Topologically depth-sorted interior geometry, dynamic props & actors.
-    final interiorOps = <Town3dDrawOp>[
-      ...scene.interior,
-      for (final op in frame.dynamicPreOps)
-        if (op.layer != Town3dDrawLayer.shadow &&
-            op.layer != Town3dDrawLayer.floor &&
-            op.layer != Town3dDrawLayer.slab &&
-            op.layer != Town3dDrawLayer.overlay)
-          op,
-      ...frame.actorOps,
-      for (final op in frame.dynamicPostOps)
-        if (op.layer != Town3dDrawLayer.overlay) op,
-    ];
-    final sortedInterior = sortIsometricOps(interiorOps);
-    for (final op in sortedInterior) {
+    // 5. Pre-sorted interior geometry, dynamic props & actors.
+    for (final op in frame.sortedInteriorOps) {
       _paintOp(canvas, op, light);
     }
 
@@ -771,6 +758,7 @@ Future<Uint32List> rasterize3dFrameForTest(
           dynamicPreOps: frame.dynamicPreOps,
           actorOps: frame.actorOps,
           dynamicPostOps: frame.dynamicPostOps,
+          sortedInteriorOps: frame.sortedInteriorOps,
           dimLonely: frame.dimLonely,
           feedback: frame.feedback,
         );
@@ -835,13 +823,29 @@ Future<Uint32List> rasterize3dBakeForTest(
       propStates: propStates,
     );
   }
+  final preOps = preE.ops;
+  final postOps = postE.ops;
+  final dynamicInterior = <Town3dDrawOp>[
+    for (final op in preOps)
+      if (op.layer != Town3dDrawLayer.shadow &&
+          op.layer != Town3dDrawLayer.floor &&
+          op.layer != Town3dDrawLayer.slab &&
+          op.layer != Town3dDrawLayer.overlay)
+        op,
+    for (final op in postOps)
+      if (op.layer != Town3dDrawLayer.overlay) op,
+  ];
   final frame = Town3dFrameState(
     bake: bake,
     scene3d: scene,
     cam: cam ?? [0, 0, bake.width, bake.height],
-    dynamicPreOps: preE.ops,
+    dynamicPreOps: preOps,
     actorOps: const [],
-    dynamicPostOps: postE.ops,
+    dynamicPostOps: postOps,
+    sortedInteriorOps: mergeDynamicOpsIntoSorted(
+      bake.canvasScene.interior,
+      dynamicInterior,
+    ),
     dimLonely: activeFlags.contains('need_lonely'),
     feedback: const Town3dFeedbackState(
       itemSprites: {},

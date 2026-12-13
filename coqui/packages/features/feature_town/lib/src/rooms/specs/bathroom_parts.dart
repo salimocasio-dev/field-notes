@@ -48,8 +48,8 @@ void drawBathroomRoomPreActors(
 ) {
   // Animated water stream & soap suds when washing hands at sink (drawn before
   // actors so the kid in SE/SW always sorts in front of the basin).
-  final animT = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
   if (propStates['bathroom_sink'] == 'washing') {
+    final animT = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
     for (var i = 0; i < 6; i++) {
       final t = ((i / 5.0 + ((animT % 4.0) * 0.08))).clamp(0.0, 1.0);
       b.drawWaterDrop(

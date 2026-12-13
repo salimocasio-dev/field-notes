@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart' show NeedArea;
 import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:coqui_ui/coqui_ui.dart' show NocheColors;
 import 'package:feature_town/src/play/room_views.dart'
     show RoomNeedCue, RoomNeedIcon;
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
@@ -99,6 +100,7 @@ final class Town3dFrameState {
     required this.dynamicPreOps,
     required this.actorOps,
     required this.dynamicPostOps,
+    required this.sortedInteriorOps,
     required this.dimLonely,
     required this.feedback,
   });
@@ -109,6 +111,7 @@ final class Town3dFrameState {
   final List<Town3dDrawOp> dynamicPreOps;
   final List<Town3dDrawOp> actorOps;
   final List<Town3dDrawOp> dynamicPostOps;
+  final List<Town3dDrawOp> sortedInteriorOps;
   final bool dimLonely;
   final Town3dFeedbackState feedback;
 
@@ -189,25 +192,49 @@ final class Town3dFrameState {
 
 /// Anti-aliased GPU vector stage coaching overlays, thought clouds, and cues.
 abstract final class Town3dCanvasFeedback {
-  static const Color _gold = Color.fromARGB(255, 230, 159, 0);
-  static const Color _goldSoft = Color.fromARGB(255, 255, 209, 102);
-  static const Color _goldWarm = Color.fromARGB(255, 255, 214, 108);
-  static const Color _sky = Color.fromARGB(255, 86, 180, 233);
-  static const Color _teal = Color.fromARGB(255, 164, 224, 214);
-  static const Color _cream = Color.fromARGB(255, 243, 236, 224);
-  static const Color _creamShade = Color.fromARGB(255, 212, 201, 184);
-  static const Color _outline = Color.fromARGB(255, 16, 24, 42);
-  static const Color _woodDark = Color.fromARGB(255, 82, 53, 34);
-  static const Color _rose = Color.fromARGB(255, 204, 121, 167);
-  static const Color _waterBlue = Color.fromARGB(255, 76, 155, 214);
-  static const Color _waterLight = Color.fromARGB(255, 140, 208, 245);
-  static const Color _juiceOrange = Color.fromARGB(255, 246, 150, 32);
-  static const Color _ceramic = Color.fromARGB(255, 230, 226, 216);
-  static const Color _ceramicShade = Color.fromARGB(255, 182, 176, 164);
+  static const Color _gold = NocheColors.next;
+  static final Color _goldSoft = Color.lerp(
+    NocheColors.next,
+    NocheColors.text,
+    0.42,
+  )!;
+  static final Color _goldWarm = Color.lerp(
+    NocheColors.next,
+    NocheColors.text,
+    0.45,
+  )!;
+  static const Color _sky = NocheColors.listening;
+  static final Color _teal = Color.lerp(
+    NocheColors.right,
+    NocheColors.text,
+    0.58,
+  )!;
+  static const Color _cream = NocheColors.sepiaPage;
+  static const Color _creamShade = NocheColors.sepiaRule;
+  static const Color _outline = NocheColors.sepiaText;
+  static const Color _woodDark = NocheColors.sepiaLabel;
+  static const Color _rose = NocheColors.other;
+  static final Color _waterBlue = Color.lerp(
+    NocheColors.listening,
+    NocheColors.bar,
+    0.35,
+  )!;
+  static final Color _waterLight = Color.lerp(
+    NocheColors.listening,
+    NocheColors.text,
+    0.45,
+  )!;
+  static final Color _juiceOrange = Color.lerp(
+    NocheColors.next,
+    NocheColors.sepiaPage,
+    0.08,
+  )!;
+  static const Color _ceramic = NocheColors.dayLit;
+  static const Color _ceramicShade = NocheColors.dayRule;
 
   /// Stable GPU cache key for an item icon sprite.
   static String itemCacheKey(String itemId, Sprite s) =>
-      'item_icon|$itemId|${s.w}x${s.h}|${identityHashCode(s)}';
+      'item_icon|$itemId|${spritePixelHash(s)}';
 
   static double _animT(Town3dFeedbackState fb) => fb.animTimeSeconds > 0
       ? fb.animTimeSeconds * 14.0
@@ -235,14 +262,11 @@ abstract final class Town3dCanvasFeedback {
       canvas.drawRRect(
         rr,
         Paint()
-          ..color = Color.fromARGB(
-            (72 * math.sin(fb.tapBounceProgress * math.pi)).round().clamp(
-              0,
-              255,
+          ..color = NocheColors.sepiaPage.withValues(
+            alpha: (0.28 * math.sin(fb.tapBounceProgress * math.pi)).clamp(
+              0.0,
+              1.0,
             ),
-            255,
-            248,
-            225,
           ),
       );
     }
@@ -351,7 +375,7 @@ abstract final class Town3dCanvasFeedback {
       _drawCornerBrackets(
         canvas,
         Rect.fromLTWH(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0),
-        Color.fromARGB(165, _creamShade.r8, _creamShade.g8, _creamShade.b8),
+        _creamShade.withValues(alpha: 0.65),
       );
     }
 
@@ -430,12 +454,12 @@ abstract final class Town3dCanvasFeedback {
       if (fb.idleEscalationStage >= 3) {
         final phase = fb.reduceMotion ? 0.4 : (t * 0.05) % 1.0;
         final radius = (12.0 + phase * 16.0) * 2.2;
-        final alpha = (0.65 * (1.0 - phase * 0.6) * 255).round().clamp(0, 255);
+        final alpha = (0.65 * (1.0 - phase * 0.6)).clamp(0.0, 1.0);
         canvas.drawCircle(
           Offset(r.x + r.w * 0.5, r.y + r.h * 0.5),
           radius,
           Paint()
-            ..color = Color.fromARGB(alpha, 255, 224, 128)
+            ..color = _goldWarm.withValues(alpha: alpha)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 4.0,
         );
@@ -453,12 +477,11 @@ abstract final class Town3dCanvasFeedback {
     // 9. Touch-down tap ring.
     if (fb.tapRingPos != null && fb.tapRingProgress > 0.0) {
       final p = fb.tapRingProgress.clamp(0.0, 1.0);
-      final alpha = (0.85 * (1.0 - p * 0.7) * 255).round().clamp(0, 255);
+      final alpha = (0.85 * (1.0 - p * 0.7)).clamp(0.0, 1.0);
       final rx = (10.0 + p * 20.0) * 2.2;
       final ry = fb.tapRingIsInteractive ? rx : rx * 0.55;
-      final color = fb.tapRingIsInteractive
-          ? Color.fromARGB(alpha, 255, 214, 102)
-          : Color.fromARGB(alpha, 228, 242, 255);
+      final color = (fb.tapRingIsInteractive ? _goldWarm : NocheColors.text)
+          .withValues(alpha: alpha);
       canvas.drawOval(
         Rect.fromCenter(center: fb.tapRingPos!, width: rx * 2, height: ry * 2),
         Paint()
@@ -517,7 +540,7 @@ abstract final class Town3dCanvasFeedback {
       canvas.drawRRect(
         rr,
         Paint()
-          ..color = Color.fromARGB(145, _teal.r8, _teal.g8, _teal.b8)
+          ..color = _teal.withValues(alpha: 0.57)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3.0,
       );
@@ -545,15 +568,7 @@ abstract final class Town3dCanvasFeedback {
       ..shader = ui.Gradient.radial(
         Offset.zero,
         r,
-        [
-          Color.fromARGB(
-            (strength * 255).round().clamp(0, 255),
-            _goldWarm.r8,
-            _goldWarm.g8,
-            _goldWarm.b8,
-          ),
-          Color.fromARGB(0, _goldWarm.r8, _goldWarm.g8, _goldWarm.b8),
-        ],
+        [_goldWarm.withValues(alpha: strength), _goldWarm.withValues(alpha: 0)],
         const [0.0, 1.0],
       );
     canvas.drawCircle(Offset.zero, r, paint);
@@ -569,12 +584,11 @@ abstract final class Town3dCanvasFeedback {
     canvas.drawRRect(
       rrOuter,
       Paint()
-        ..color = Color.fromARGB(
-          ((0.34 + 0.20 * b) * 255).round().clamp(0, 255),
-          255,
-          198,
-          86,
-        )
+        ..color = Color.lerp(
+          _gold,
+          _goldWarm,
+          0.45,
+        )!.withValues(alpha: (0.34 + 0.20 * b).clamp(0.0, 1.0))
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6.0,
     );
@@ -582,12 +596,11 @@ abstract final class Town3dCanvasFeedback {
     canvas.drawRRect(
       rrInner,
       Paint()
-        ..color = Color.fromARGB(
-          ((0.76 + 0.24 * b) * 255).round().clamp(0, 255),
-          255,
-          (212 + 24 * b).round().clamp(0, 255),
-          (102 + 46 * b).round().clamp(0, 255),
-        )
+        ..color = Color.lerp(
+          _goldWarm,
+          NocheColors.text,
+          0.25 * b,
+        )!.withValues(alpha: (0.76 + 0.24 * b).clamp(0.0, 1.0))
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.2,
     );
@@ -719,12 +732,7 @@ abstract final class Town3dCanvasFeedback {
       canvas.drawPath(
         path,
         Paint()
-          ..color = Color.fromARGB(
-            alpha,
-            _goldSoft.r8,
-            _goldSoft.g8,
-            _goldSoft.b8,
-          )
+          ..color = _goldSoft.withValues(alpha: (alpha / 255.0).clamp(0.0, 1.0))
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3.2
           ..strokeCap = StrokeCap.round
@@ -749,7 +757,7 @@ abstract final class Town3dCanvasFeedback {
     canvas.drawPath(
       path,
       Paint()
-        ..color = Color.fromARGB(90, color.r8, color.g8, color.b8)
+        ..color = color.withValues(alpha: 0.35)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 7.0
         ..strokeCap = StrokeCap.round,
@@ -910,7 +918,7 @@ abstract final class Town3dCanvasFeedback {
     );
     canvas.drawRRect(
       rr.shift(const Offset(0.0, 2.0)),
-      Paint()..color = const Color.fromARGB(80, 0, 0, 0),
+      Paint()..color = NocheColors.ground.withValues(alpha: 0.31),
     );
     canvas.drawRRect(rr, Paint()..color = _cream);
     canvas.drawRRect(
@@ -1183,10 +1191,4 @@ abstract final class Town3dCanvasFeedback {
         ..strokeWidth = 1.3 * s,
     );
   }
-}
-
-extension on Color {
-  int get r8 => (r * 255.0).round().clamp(0, 255);
-  int get g8 => (g * 255.0).round().clamp(0, 255);
-  int get b8 => (b * 255.0).round().clamp(0, 255);
 }

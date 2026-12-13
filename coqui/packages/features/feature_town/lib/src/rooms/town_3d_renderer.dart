@@ -5,6 +5,7 @@ import 'dart:ui' show Color, Offset;
 import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
+import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_3d_portraits.dart';
 import 'package:feature_town/src/rooms/town_3d_projection.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
@@ -100,9 +101,7 @@ abstract final class TownRoom3dRenderer {
         maxSy: p.sy - ay + dstH,
         sortDepth: p.d + depthBias,
         order: e.nextOrder(),
-        cacheKey:
-            cacheKey ??
-            'angled|${prop.sprite.w}x${prop.sprite.h}|${identityHashCode(prop.sprite)}',
+        cacheKey: cacheKey ?? 'angled|${spritePixelHash(prop.sprite)}',
         sprite: prop.sprite,
         sx: p.sx,
         sy: p.sy,
@@ -606,7 +605,7 @@ abstract final class TownRoom3dRenderer {
   }) {
     final subB = xSlice != null ? _sliceBounds(prop, xSlice) : prop.bounds;
     final cacheKey =
-        'pt|${identityHashCode(prop)}|${yaw.toStringAsFixed(3)}|${scale.toStringAsFixed(3)}|${e.yaw.toStringAsFixed(3)}|${e.S}|$xSlice';
+        'pt|${prop.assetId}|${prop.pointCount}|${yaw.toStringAsFixed(3)}|${scale.toStringAsFixed(3)}|${e.yaw.toStringAsFixed(3)}|${e.S}|$xSlice';
 
     var entry = _pointPropSpriteCache[cacheKey];
     if (entry == null) {

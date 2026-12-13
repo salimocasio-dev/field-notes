@@ -4,6 +4,9 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_pixel/coqui_pixel.dart'
     show Sprite, StoryFrame, TownObstacleRect, TownPointPack;
 import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
+import 'package:feature_town/src/rooms/town_3d_frame_cache.dart';
+import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_3d_projection.dart';
 import 'package:feature_town/src/rooms/town_3d_renderer.dart';
 import 'package:feature_town/src/rooms/town_3d_room_spec.dart';
@@ -163,6 +166,10 @@ abstract class Town3dRoomScene {
 
   final TownPointPack? pointPack;
   final TownAngledPropPack? angledPropPack;
+  final Town3dDynamicOpsCache _preOpsCache = Town3dDynamicOpsCache();
+  final Town3dDynamicOpsCache _postOpsCache = Town3dDynamicOpsCache();
+  Sprite? _windowGuestSprite;
+  String? _windowGuestCacheKey;
 
   int get width => defaultWidth;
   int get height => defaultHeight;
@@ -195,8 +202,19 @@ abstract class Town3dRoomScene {
   /// Projected screen rectangle of this room's window glass opening, if visible.
   TownPicRect? windowOpeningScreenRect(Town3dCornerBake bake) => null;
 
+  /// Transient guest sprite to draw inside the window opening.
+  @protected
+  Sprite? get windowGuestSprite => _windowGuestSprite;
+
+  /// Cache key for [windowGuestSprite].
+  @protected
+  String? get windowGuestCacheKey => _windowGuestCacheKey;
+
   /// Supplies a transient guest sprite to draw inside the window opening.
-  void setWindowGuestSprite(Sprite? sprite, {String? cacheKey}) {}
+  void setWindowGuestSprite(Sprite? sprite, {String? cacheKey}) {
+    _windowGuestSprite = sprite;
+    _windowGuestCacheKey = cacheKey;
+  }
 
   /// Script target aliases mapping quest/script IDs to room touchArea/item IDs.
   Map<String, String> get highlightTargetAliases => const {};
@@ -258,6 +276,58 @@ abstract class Town3dRoomScene {
     int animTick, {
     Map<String, String> propStates = const {},
   }) => drawDynamicPostActors(e, bake, activeFlags, animTick);
+
+  String? get _effectiveGuestKey {
+    final guest = _windowGuestSprite;
+    if (guest == null) return null;
+    return _windowGuestCacheKey ?? spritePixelHash(guest);
+  }
+
+  /// Resolves cached dynamic pre-actor draw ops for one frame.
+  List<Town3dDrawOp> resolveDynamicPreOps(
+    Town3dCornerBake bake,
+    Set<String> activeFlags,
+    int animTick, {
+    double animTimeSeconds = 0.0,
+    Map<String, String> propStates = const {},
+  }) => _preOpsCache.resolve(
+    bake: bake,
+    activeFlags: activeFlags,
+    propStates: propStates,
+    guestKey: _effectiveGuestKey,
+    animTick: animTick,
+    animTime: animTimeSeconds,
+    build: (e) => renderDynamicPreActors(
+      e,
+      bake,
+      activeFlags,
+      animTick,
+      propStates: propStates,
+    ),
+  );
+
+  /// Resolves cached dynamic post-actor draw ops for one frame.
+  List<Town3dDrawOp> resolveDynamicPostOps(
+    Town3dCornerBake bake,
+    Set<String> activeFlags,
+    int animTick, {
+    double animTimeSeconds = 0.0,
+    Map<String, String> propStates = const {},
+  }) => _postOpsCache.resolve(
+    bake: bake,
+    activeFlags: activeFlags,
+    propStates: propStates,
+    guestKey: _effectiveGuestKey,
+    animTick: animTick,
+    animTime: animTimeSeconds,
+    build: (e) => renderDynamicPostActors(
+      e,
+      bake,
+      activeFlags,
+      animTick,
+      propStates: propStates,
+    ),
+  );
 
   /// Optional floor sunlight patch during daytime blocks.
   ({double centerX, double centerY, double radiusX, double radiusY})?

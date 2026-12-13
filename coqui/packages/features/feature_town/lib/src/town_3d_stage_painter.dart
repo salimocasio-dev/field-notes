@@ -7,6 +7,8 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/rooms/town_3d_frame_cache.dart';
+import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_3d_canvas_feedback.dart';
@@ -32,6 +34,8 @@ final class Town3dStageActor {
     this.worldX,
     this.worldY,
     this.worldZ = 0.0,
+    this.dstW,
+    this.dstH,
   });
 
   factory Town3dStageActor.fromPlacement(
@@ -45,6 +49,8 @@ final class Town3dStageActor {
     bool? seated,
     int? anchorY,
     String cacheKey = '',
+    double? dstW,
+    double? dstH,
   }) => Town3dStageActor(
     sprite: sprite,
     lx: floor.x,
@@ -59,6 +65,8 @@ final class Town3dStageActor {
     worldX: p.worldX,
     worldY: p.worldY,
     worldZ: p.worldZ,
+    dstW: dstW,
+    dstH: dstH,
   );
 
   final Sprite sprite;
@@ -74,10 +82,15 @@ final class Town3dStageActor {
   final double? worldX;
   final double? worldY;
   final double worldZ;
+  final double? dstW;
+  final double? dstH;
 }
 
 /// Polymorphic 3D stage painter, seat/spot resolver, and window-guest compositor.
 abstract final class Town3dStagePainter {
+  static final Town3dSortedInteriorCache _sortedInteriorCache =
+      Town3dSortedInteriorCache();
+
   /// Resolves an NPC's spot, preferring [scene3d.roomSafeSpots] over [layout.spots].
   static TownPoint? resolveNpcSpot({
     required TownNpc npc,
@@ -328,30 +341,34 @@ abstract final class Town3dStagePainter {
     final pw = bake.width.toDouble();
     final ph = bake.height.toDouble();
 
-    final preEngine = Town3dCanvasEngine(
-      bake.projection,
-      animTime: animTimeSeconds,
-    );
     scene3d.setWindowGuestSprite(
       windowGuestSprite,
       cacheKey: windowGuestCacheKey,
     );
-    scene3d.renderDynamicPreActors(
-      preEngine,
+    final scenePreOps = scene3d.resolveDynamicPreOps(
       bake,
       activeFlags,
       animTick,
+      animTimeSeconds: animTimeSeconds,
       propStates: propStates,
     );
     scene3d.setWindowGuestSprite(null);
 
+    Town3dCanvasEngine? shadowEngine;
     for (final a in actors3d) {
       if (a.seated || a.shadowR <= 0.0) continue;
+      shadowEngine ??= Town3dCanvasEngine(bake.projection);
       final w = bake.floorSpace.toWorld(a.lx, a.ly);
-      preEngine.castShadow(a.worldX ?? w.x, a.worldY ?? w.y, 0.0, a.shadowR);
+      shadowEngine.castShadow(a.worldX ?? w.x, a.worldY ?? w.y, 0.0, a.shadowR);
     }
+    final dynamicPreOps = shadowEngine == null
+        ? scenePreOps
+        : List<Town3dDrawOp>.unmodifiable([
+            ...scenePreOps,
+            ...shadowEngine.ops,
+          ]);
 
-    final actorOps = <Town3dDrawOp>[];
+    final actorOps = <Town3dSpriteOp>[];
     for (var i = 0; i < actors3d.length; i++) {
       final a = actors3d[i];
       final w = bake.floorSpace.toWorld(a.lx, a.ly);
@@ -359,12 +376,14 @@ abstract final class Town3dStagePainter {
       final wy = a.worldY ?? w.y;
       final wz = a.worldZ;
       final c = bake.projection.toCameraSpace(wx, wy, wz);
-      final ay = (a.anchorY ?? a.sprite.h - 1).toDouble();
-      final ax = a.sprite.w * 0.5;
+      final dw = a.dstW ?? a.sprite.w.toDouble();
+      final dh = a.dstH ?? a.sprite.h.toDouble();
+      final ay = (a.anchorY ?? (dh - 1.0)).toDouble();
+      final ax = dw * 0.5;
       final halfSpan = math.max(0.18, a.shadowR > 0 ? a.shadowR : 0.24);
       final cacheKey = a.cacheKey.isNotEmpty
           ? a.cacheKey
-          : 'actor|${a.sprite.w}x${a.sprite.h}|${identityHashCode(a.sprite)}';
+          : 'actor|${spritePixelHash(a.sprite)}';
       actorOps.add(
         Town3dSpriteOp(
           layer: Town3dDrawLayer.interior,
@@ -373,11 +392,11 @@ abstract final class Town3dStagePainter {
           minCy: c.cy - halfSpan,
           maxCy: c.cy + halfSpan,
           minZ: wz,
-          maxZ: wz + math.max(0.45, a.sprite.h / bake.scale),
+          maxZ: wz + math.max(0.45, dh / bake.scale),
           minSx: a.sx - ax,
-          maxSx: a.sx - ax + a.sprite.w,
+          maxSx: a.sx - ax + dw,
           minSy: a.sy - ay,
-          maxSy: a.sy - ay + a.sprite.h,
+          maxSy: a.sy - ay + dh,
           sortDepth: a.d,
           order: i,
           cacheKey: cacheKey,
@@ -386,22 +405,25 @@ abstract final class Town3dStagePainter {
           sy: a.sy,
           anchorX: ax,
           anchorY: ay,
-          dstW: a.sprite.w.toDouble(),
-          dstH: a.sprite.h.toDouble(),
+          dstW: dw,
+          dstH: dh,
         ),
       );
     }
 
-    final postEngine = Town3dCanvasEngine(
-      bake.projection,
-      animTime: animTimeSeconds,
-    );
-    scene3d.renderDynamicPostActors(
-      postEngine,
+    final dynamicPostOps = scene3d.resolveDynamicPostOps(
       bake,
       activeFlags,
       animTick,
+      animTimeSeconds: animTimeSeconds,
       propStates: propStates,
+    );
+
+    final sortedInteriorOps = _sortedInteriorCache.resolve(
+      bake: bake,
+      scenePreOps: scenePreOps,
+      actorOps: actorOps,
+      dynamicPostOps: dynamicPostOps,
     );
 
     TownPicRect? rect3d(String key) => TownNpcPoses.rect3d(
@@ -607,9 +629,10 @@ abstract final class Town3dStagePainter {
       bake: bake,
       scene3d: scene3d,
       cam: cam,
-      dynamicPreOps: preEngine.ops,
+      dynamicPreOps: dynamicPreOps,
       actorOps: actorOps,
-      dynamicPostOps: postEngine.ops,
+      dynamicPostOps: dynamicPostOps,
+      sortedInteriorOps: sortedInteriorOps,
       dimLonely: activeFlags.contains(TownVisualFlags.needLonely),
       feedback: Town3dFeedbackState(
         itemSprites: neededItemSprites,

@@ -34,8 +34,6 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   });
 
   final Town3dRoomSpec spec;
-  Sprite? _windowGuestSprite;
-  String? _windowGuestCacheKey;
 
   @override
   String get roomId => spec.roomId;
@@ -109,12 +107,6 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     final hook = spec.customDynamicTargets;
     if (hook == null) return bake.hitTargets;
     return hook(bake, propStates, bake.hitTargets);
-  }
-
-  @override
-  void setWindowGuestSprite(Sprite? sprite, {String? cacheKey}) {
-    _windowGuestSprite = sprite;
-    _windowGuestCacheKey = cacheKey;
   }
 
   @override
@@ -431,12 +423,12 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     Map<String, String> propStates = const {},
   }) {
     final w = spec.windowOpening;
-    final guest = _windowGuestSprite;
+    final guest = windowGuestSprite;
     if (w != null &&
         !w.customRendered &&
         guest != null &&
         w.visibleCorners.contains(bake.corner)) {
-      blitWindowGuestInOpening(e, guest, w, cacheKey: _windowGuestCacheKey);
+      blitWindowGuestInOpening(e, guest, w, cacheKey: windowGuestCacheKey);
     }
     spec.customPreActors?.call(
       e,
@@ -463,7 +455,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     activeFlags,
     propStates,
     animTick,
-    _windowGuestSprite,
+    windowGuestSprite,
   );
 
   @override
