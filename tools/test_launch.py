@@ -196,7 +196,7 @@ class T3Command(unittest.TestCase):
         self.assertIn("claude-opus-5-5", claude)
         self.assertIn("effort=high", claude)
         self.assertIn("codex", codex)
-        self.assertIn("gpt-6.2-astra", codex)
+        self.assertIn("gpt-6.3-astra", codex)
         self.assertIn("reasoningEffort=high", codex)
         self.assertIn("gemini-4-neon", gemini)
         self.assertIn("thought_level=high", gemini)
@@ -213,7 +213,7 @@ class T3Command(unittest.TestCase):
         discover.assert_called_once_with()
         run.assert_called_once()
         self.assertEqual(run.call_args.args[0][-7:], [
-            "--provider", "codex_example", "--model", "gpt-6.2-astra", "--json",
+            "--provider", "codex_example", "--model", "gpt-6.3-astra", "--json",
             "--option", "reasoningEffort=high",
         ])
 
@@ -642,10 +642,10 @@ class OptimalMainDisplay(unittest.TestCase):
         self.assertIn("WAVE for optimal: 3 stories can run at the same time", out)
         self.assertIn("[gemini/gemini-4-neon]", out)
         self.assertIn("[claude/claude-opus-5-5]", out)
-        self.assertIn("[codex/gpt-6.2-astra]", out)
+        self.assertIn("[codex/gpt-6.3-astra]", out)
         self.assertIn("#10  ->  new gemini thread [gemini/gemini-4-neon]", out)
         self.assertIn("#20  ->  new claude thread [claude/claude-opus-5-5]", out)
-        self.assertIn("#30  ->  new codex thread [codex/gpt-6.2-astra]", out)
+        self.assertIn("#30  ->  new codex thread [codex/gpt-6.3-astra]", out)
 
     @patch.object(launch, "project_dir", return_value="/repo")
     @patch.object(launch, "t3_reachable", return_value=(True, None))
@@ -674,7 +674,7 @@ class OptimalMainDisplay(unittest.TestCase):
         self.assertEqual(launch.starting_models_summary("claude", wave), "claude-opus-5-5")
         self.assertEqual(
             launch.starting_models_summary("optimal", wave),
-            "2x gemini-4-neon, 1x claude-opus-5-5, 1x gpt-6.2-astra",
+            "2x gemini-4-neon, 1x claude-opus-5-5, 1x gpt-6.3-astra",
         )
 
 

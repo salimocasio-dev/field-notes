@@ -8,7 +8,7 @@
 Options:
   --agent claude|codex|gemini|optimal
                            who works the wave. claude (default): Opus high plans and decides,
-                           a Sonnet executor does the work. codex: GPT-6.2 Astra high plans
+                           a Sonnet executor does the work. codex: GPT-6.3 Astra high plans
                            and decides, a GPT-6.2 Sol executor does the work. gemini: Neon
                            high plans and decides, a Hydrogen high executor does the work.
                            optimal: route each story to its optimal runner across all three
@@ -53,13 +53,13 @@ PROMPTS_DIR = _TOOLS_DIR / "prompts"
 # Which T3 provider and model runs each agent's planner thread.
 RUNNERS = {
     "claude": {"provider": "claudeAgent", "model": "claude-opus-5-5", "options": ["effort=high"]},
-    "codex": {"provider": "codex", "model": "gpt-6.2-astra", "options": ["reasoningEffort=high"]},
+    "codex": {"provider": "codex", "model": "gpt-6.3-astra", "options": ["reasoningEffort=high"]},
     "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"]},
 }
 
 # Three-vendor optimal routing (--agent optimal):
 # - Claude (Opus + Sonnet): architecture, contracts, platform/security boundaries, CODEOWNERS/CI, app/docs owners (AGENTS.md), Noche UI.
-# - Codex (GPT-6.2 Astra + Sol): deterministic engines, data/validators, pixel math, testing, wiring, tooling.
+# - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, pixel math, testing, wiring, tooling.
 # - Gemini (Neon + Hydrogen): default fallback for UI feature packages, content, and scenes.
 OPTIMAL_CLAUDE_LANES = {"coqui_contracts", "coqui_platform", "github", "app", "docs", "design", "coqui_ui"}
 OPTIMAL_CODEX_LANES = {
