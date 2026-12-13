@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:app/src/home_chips.dart';
 import 'package:app/src/home_speech.dart';
 import 'package:app/src/loading.dart';
+import 'package:app/src/no_pictures.dart';
 import 'package:app/src/platform.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/switches.dart';
@@ -16,7 +17,6 @@ import 'package:app/src/wording.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
-import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/feature_town.dart';
@@ -335,11 +335,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       rng: widget.rng,
       haptics: p.haptics,
       info: p.info,
-      pictures: ScenePictures(
-        pairs: const {},
-        bundle: p.bundle,
-        still: reduceMotion,
-      ),
+      pictures: const NoPictures(),
       storage: (space) => space == townPrefsStorageSpace
           ? _TownSpaceStore(
               loaded.storage.space(townPackStorageSpace(loaded.packCode)),

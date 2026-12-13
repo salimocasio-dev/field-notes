@@ -14,11 +14,12 @@ dependencies:
   coqui_pixel: any
   coqui_platform: any
   coqui_progress: any
-  # only for ScenePictures (the old level check's and the course books' pictures); goes when the new level check replaces the old one
+  # no longer imported by the app; stays only until its package is deleted
   coqui_scenes: any
   coqui_ui: any
   coqui_wiring: any
   coqui_world: any
+  feature_check: any
   feature_library: any
   feature_profile: any
   feature_review: any

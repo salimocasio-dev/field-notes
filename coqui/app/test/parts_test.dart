@@ -395,12 +395,12 @@ void main() {
 
   group('module wiring', () {
     test(
-      'coquiModules lists the seven modules and enables shortCallsEnabled',
+      'coquiModules lists the eight modules and enables shortCallsEnabled',
       () {
         final modules = coquiModules(
           bookImageUrl: (path) => 'https://example.com/$path',
         );
-        expect(modules, hasLength(7));
+        expect(modules, hasLength(8));
         expect(
           modules.whereType<SpeakingModule>().single.shortCallsEnabled,
           isTrue,

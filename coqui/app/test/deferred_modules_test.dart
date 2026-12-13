@@ -3,12 +3,14 @@
 import 'dart:async';
 
 import 'package:app/src/addresses.dart';
+import 'package:app/src/check_content.dart';
 import 'package:app/src/deferred_modules.dart';
 import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_check/feature_check.dart';
 import 'package:feature_library/feature_library.dart';
 import 'package:feature_review/feature_review.dart';
 import 'package:feature_video/feature_video.dart';
@@ -142,6 +144,16 @@ void main() {
         ('library', deferredLibrary(never()), const LibraryModule(), 'library'),
         ('words', deferredWords(never()), const WordsModule(), 'words'),
         (
+          'check',
+          deferredCheck(
+            never(),
+            check: const CheckContent.none(),
+            imageUrl: (p) => p,
+          ),
+          const CheckModule(),
+          null,
+        ),
+        (
           'review',
           deferredReview(never(), bookImageUrl: (p) => p),
           const ReviewModule(),
@@ -151,17 +163,40 @@ void main() {
       ];
       for (final (name, wrapper, real, tabId) in cases) {
         for (final r in _samples) {
-          expect(
-            wrapper.screenFor(r, s) != null,
-            real.screenFor(r, s) != null,
-            reason: '$name $r',
-          );
+          // The real ReviewModule still answers the level check, but the shell hands that route to CheckModule: the
+          // review wrapper must not answer it (the old picture quiz is unreachable).
+          final expected = name == 'review' && r is LevelCheckRoute
+              ? false
+              : real.screenFor(r, s) != null;
+          expect(wrapper.screenFor(r, s) != null, expected, reason: '$name $r');
         }
         expect(wrapper.tab(s)?.id, real.tab(s)?.id, reason: name);
         expect(wrapper.tabId, tabId, reason: name);
       }
     });
   }
+
+  test('the review wrapper does not answer the level check, the check wrapper does', () async {
+    final s = await services();
+    DeferredPart never() => DeferredPart(() => Completer<void>().future);
+    final review = deferredReview(never(), bookImageUrl: (p) => p);
+    final check = deferredCheck(
+      never(),
+      check: const CheckContent.none(),
+      imageUrl: (p) => p,
+    );
+    expect(review.screenFor(const LevelCheckRoute(), s), isNull);
+    expect(review.screenFor(const ReviewRoute(), s), isNotNull);
+    expect(check.screenFor(const LevelCheckRoute(), s), isNotNull);
+    expect(check.screenFor(const StageExamRoute(CheckLevel.a1), s), isNotNull);
+    expect(check.screenFor(const ReviewRoute(), s), isNull);
+  });
+
+  test('coquiModules puts the check module before Repaso', () {
+    final ids = [for (final m in coquiModules(bookImageUrl: (p) => p)) m.id];
+    expect(ids, contains('check'));
+    expect(ids.indexOf('check'), lessThan(ids.indexOf('review')));
+  });
 
   testWidgets('shows the loading surface, then the real screen', (
     tester,
