@@ -1,10 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
@@ -118,11 +116,9 @@ void main() {
   }
 
   for (final block in TownTimeBlock.values) {
-    test('town map ${block.name} renders 14-node layout at 216x384', () {
+    test('town map ${block.name} renders 14-node layout at 216x384', () async {
       TownMapArt.clearCacheForTest();
       final layout = content.pack.layout;
-      final engine = PpEngine(w: 216, h: 384, s: 26);
-      final display = Uint32List(216 * 384);
       final snap = TownSnapshot(
         currentBuildingId: 'home',
         currentRoomId: 'home_living',
@@ -141,33 +137,35 @@ void main() {
       );
 
       final bakeSw = Stopwatch()..start();
-      final hitRects = TownMapArt.renderTownFrame(
-        engine: engine,
-        display: display,
+      final frame0 = TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
         layout: layout,
         snapshot: snap,
-        animTick: 0,
+        animSeconds: 0.0,
         spritePack: creators,
         worldSprites: world,
         pack: content.pack,
       );
+      final display = await TownMapArt.rasterizeFrameForTest(frame0);
       bakeSw.stop();
 
       expect(distinctColours(display), greaterThan(80));
-      verifyHitRects(hitRects, layout);
+      verifyHitRects(frame0.hitRects, layout);
       expect(TownMapArt.bakeCountForTest, 1);
 
       final tickSw = Stopwatch()..start();
-      TownMapArt.renderTownFrame(
-        engine: engine,
-        display: display,
+      final frame1 = TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
         layout: layout,
         snapshot: snap,
-        animTick: 2,
+        animSeconds: 0.14,
         spritePack: creators,
         worldSprites: world,
         pack: content.pack,
       );
+      await TownMapArt.rasterizeFrameForTest(frame1);
       tickSw.stop();
       expect(TownMapArt.bakeCountForTest, 1);
       expect(tickSw.elapsedMilliseconds, lessThan(200));
@@ -191,120 +189,122 @@ void main() {
     });
   }
 
-  test('town map active travel frames render car, bus, and bicycle routes', () {
-    final layout = content.pack.layout;
-    final engine = PpEngine(w: 216, h: 384, s: 26);
+  test(
+    'town map active travel frames render car, bus, and bicycle routes',
+    () async {
+      final layout = content.pack.layout;
 
-    final carRoute = TownStreetRouter.shortestPath(
-      layout,
-      'node_home',
-      'node_town_square',
-      learnerLevel: CefrLevel.a2,
-    );
-    expect(carRoute.mode, TownTravelMode.drive);
-    final carDisplay = Uint32List(216 * 384);
-    final carRects = TownMapArt.renderTownFrame(
-      engine: engine,
-      display: carDisplay,
-      layout: layout,
-      snapshot: TownSnapshot(
-        currentBuildingId: 'home',
-        currentRoomId: 'home_living',
-        timeBlock: TownTimeBlock.afternoon,
-        townDay: 1,
+      final carRoute = TownStreetRouter.shortestPath(
+        layout,
+        'node_home',
+        'node_town_square',
         learnerLevel: CefrLevel.a2,
-        money: 30,
-        appearance: CreatorCatalog.defaultAppearance,
-        unlockedBuildingIds: a1OpenBuildings,
-      ),
-      animTick: 4,
-      spritePack: creators,
-      worldSprites: world,
-      activeRoute: carRoute,
-      travelProgress: 0.48,
-      pack: content.pack,
-      travelVehicleOverride: 'veh_car_sedan',
-    );
-    expect(distinctColours(carDisplay), greaterThan(80));
-    verifyHitRects(carRects, layout);
-
-    final busRoute = TownStreetRouter.shortestPath(
-      layout,
-      'node_home',
-      'node_grocery_store',
-      learnerLevel: CefrLevel.a1,
-    );
-    expect(busRoute.mode, TownTravelMode.drive);
-    expect(busRoute.streetIds, contains('street_market_main'));
-    final busDisplay = Uint32List(216 * 384);
-    final busRects = TownMapArt.renderTownFrame(
-      engine: engine,
-      display: busDisplay,
-      layout: layout,
-      snapshot: TownSnapshot(
-        currentBuildingId: 'home',
-        currentRoomId: 'home_living',
-        timeBlock: TownTimeBlock.midday,
-        townDay: 1,
-        learnerLevel: CefrLevel.a1,
-        money: 20,
-        appearance: CreatorCatalog.defaultKidAppearance,
-        unlockedBuildingIds: a1OpenBuildings,
-      ),
-      animTick: 2,
-      spritePack: creators,
-      worldSprites: world,
-      activeRoute: busRoute,
-      travelProgress: 0.62,
-      pack: content.pack,
-    );
-    expect(distinctColours(busDisplay), greaterThan(80));
-    verifyHitRects(busRects, layout);
-
-    final bikeRoute = TownStreetRouter.shortestPath(
-      layout,
-      'node_family_house',
-      'node_town_park',
-      learnerLevel: CefrLevel.a1,
-      gearIds: const ['acc_bike_helmet'],
-    );
-    expect(bikeRoute.mode, TownTravelMode.ride);
-    final bikeDisplay = Uint32List(216 * 384);
-    final bikeRects = TownMapArt.renderTownFrame(
-      engine: engine,
-      display: bikeDisplay,
-      layout: layout,
-      snapshot: TownSnapshot(
-        currentBuildingId: 'family_house',
-        currentRoomId: 'family_house_front',
-        timeBlock: TownTimeBlock.morning,
-        townDay: 1,
-        learnerLevel: CefrLevel.a1,
-        money: 20,
-        appearance: CreatorCatalog.defaultKidAppearance.copyWith(
-          gearIds: const ['acc_bike_helmet'],
+      );
+      expect(carRoute.mode, TownTravelMode.drive);
+      final carFrame = TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
+        layout: layout,
+        snapshot: TownSnapshot(
+          currentBuildingId: 'home',
+          currentRoomId: 'home_living',
+          timeBlock: TownTimeBlock.afternoon,
+          townDay: 1,
+          learnerLevel: CefrLevel.a2,
+          money: 30,
+          appearance: CreatorCatalog.defaultAppearance,
+          unlockedBuildingIds: a1OpenBuildings,
         ),
-        unlockedBuildingIds: a1OpenBuildings,
-      ),
-      animTick: 1,
-      spritePack: creators,
-      worldSprites: world,
-      activeRoute: bikeRoute,
-      travelProgress: 0.50,
-      pack: content.pack,
-    );
-    expect(distinctColours(bikeDisplay), greaterThan(80));
-    verifyHitRects(bikeRects, layout);
+        animSeconds: 0.28,
+        spritePack: creators,
+        worldSprites: world,
+        activeRoute: carRoute,
+        travelProgress: 0.48,
+        pack: content.pack,
+        travelVehicleOverride: 'veh_car_sedan',
+      );
+      final carDisplay = await TownMapArt.rasterizeFrameForTest(carFrame);
+      expect(distinctColours(carDisplay), greaterThan(80));
+      verifyHitRects(carFrame.hitRects, layout);
 
-    if (reviewDir != null) {
-      File('$reviewDir/town_map_travel_car.png')
-          .writeAsBytesSync(encodePng(carDisplay, 216, 384, scale: 2));
-      File('$reviewDir/town_map_travel_bus.png')
-          .writeAsBytesSync(encodePng(busDisplay, 216, 384, scale: 2));
-      File('$reviewDir/town_map_travel_bicycle.png')
-          .writeAsBytesSync(encodePng(bikeDisplay, 216, 384, scale: 2));
-    }
-  });
+      final busRoute = TownStreetRouter.shortestPath(
+        layout,
+        'node_home',
+        'node_grocery_store',
+        learnerLevel: CefrLevel.a1,
+      );
+      expect(busRoute.mode, TownTravelMode.drive);
+      expect(busRoute.streetIds, contains('street_market_main'));
+      final busFrame = TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
+        layout: layout,
+        snapshot: TownSnapshot(
+          currentBuildingId: 'home',
+          currentRoomId: 'home_living',
+          timeBlock: TownTimeBlock.midday,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 20,
+          appearance: CreatorCatalog.defaultKidAppearance,
+          unlockedBuildingIds: a1OpenBuildings,
+        ),
+        animSeconds: 0.14,
+        spritePack: creators,
+        worldSprites: world,
+        activeRoute: busRoute,
+        travelProgress: 0.62,
+        pack: content.pack,
+      );
+      final busDisplay = await TownMapArt.rasterizeFrameForTest(busFrame);
+      expect(distinctColours(busDisplay), greaterThan(80));
+      verifyHitRects(busFrame.hitRects, layout);
+
+      final bikeRoute = TownStreetRouter.shortestPath(
+        layout,
+        'node_family_house',
+        'node_town_park',
+        learnerLevel: CefrLevel.a1,
+        gearIds: const ['acc_bike_helmet'],
+      );
+      expect(bikeRoute.mode, TownTravelMode.ride);
+      final bikeFrame = TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
+        layout: layout,
+        snapshot: TownSnapshot(
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_house_front',
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 20,
+          appearance: CreatorCatalog.defaultKidAppearance.copyWith(
+            gearIds: const ['acc_bike_helmet'],
+          ),
+          unlockedBuildingIds: a1OpenBuildings,
+        ),
+        animSeconds: 0.07,
+        spritePack: creators,
+        worldSprites: world,
+        activeRoute: bikeRoute,
+        travelProgress: 0.50,
+        pack: content.pack,
+      );
+      final bikeDisplay = await TownMapArt.rasterizeFrameForTest(bikeFrame);
+      expect(distinctColours(bikeDisplay), greaterThan(80));
+      verifyHitRects(bikeFrame.hitRects, layout);
+
+      if (reviewDir != null) {
+        File('$reviewDir/town_map_travel_car.png')
+            .writeAsBytesSync(encodePng(carDisplay, 216, 384, scale: 2));
+        File('$reviewDir/town_map_travel_bus.png')
+            .writeAsBytesSync(encodePng(busDisplay, 216, 384, scale: 2));
+        File('$reviewDir/town_map_travel_bicycle.png')
+            .writeAsBytesSync(encodePng(bikeDisplay, 216, 384, scale: 2));
+      }
+    },
+  );
 
   group('Real 390x844 phone-width TownMapScreen screenshots', () {
     Future<void> capturePhoneMapShot(
