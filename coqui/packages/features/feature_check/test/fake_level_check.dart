@@ -141,7 +141,11 @@ CheckTest buildPictureAndExampleCheckTest() {
                 id: 'pr1-i1',
                 prompt: 'Item 1: morning coffee.',
                 options: const [
-                  CheckOption(id: 'p0', label: 'A', picture: 'cafe'),
+                  CheckOption(
+                    id: 'p0',
+                    label: 'A',
+                    picture: 'word_assets/cafe.png',
+                  ),
                   CheckOption(id: 'p1', label: 'B', picture: 'park'),
                   CheckOption(id: 'p2', label: 'C', picture: 'train'),
                 ],

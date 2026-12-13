@@ -1058,8 +1058,6 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
             selected: chosenId == items[i].id,
             picture: items[i].picture,
             text: items[i].text,
-            pictureSource: widget.services.pictures,
-            course: widget.services.course,
             onTap: () {
               setState(() => _choices[choiceKey] = items[i].id);
               _persistProgress();
@@ -1109,11 +1107,7 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
         ),
         if (passage != null) ...[
           const SizedBox(height: 12),
-          CheckContextCard(
-            passage: passage,
-            pictureSource: widget.services.pictures,
-            course: widget.services.course,
-          ),
+          CheckContextCard(passage: passage),
         ],
       ],
     );
@@ -1319,8 +1313,6 @@ class _SpeakingRunnerScreenState extends State<SpeakingRunnerScreen> {
             text: chosenOption == null && passage == null && !hasPic && !hasClip
                 ? item.prompt
                 : null,
-            pictureSource: widget.services.pictures,
-            course: widget.services.course,
           ),
         ],
       ],

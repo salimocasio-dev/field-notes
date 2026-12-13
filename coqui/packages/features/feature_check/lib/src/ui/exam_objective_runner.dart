@@ -496,7 +496,6 @@ class _ExamObjectiveRunnerState extends State<ExamObjectiveRunner> {
         title: byPassage ? stripOwnLabel(passage!.title ?? '', letter) : null,
         text: text,
         picture: option.picture,
-        services: widget.services,
         imageUrl: widget.imageUrl,
         imageProvider: widget.imageProvider,
         selected: _item.isExample
@@ -629,7 +628,6 @@ class _ExamObjectiveRunnerState extends State<ExamObjectiveRunner> {
                   option: options[i],
                   letter: _letter(options, i),
                   selected: chosen == options[i].id,
-                  services: widget.services,
                   imageUrl: widget.imageUrl,
                   imageProvider: widget.imageProvider,
                   onTap: () => _select(options[i]),
@@ -659,8 +657,6 @@ class _ExamObjectiveRunnerState extends State<ExamObjectiveRunner> {
               letter: _letter(options, i),
               selected: chosen == options[i].id,
               compact: false,
-              pictureSource: widget.services.pictures,
-              course: widget.services.course,
               onTap: () => _select(options[i]),
             ),
           ],
@@ -771,7 +767,6 @@ class _OptionCard extends StatelessWidget {
     required this.title,
     required this.text,
     required this.picture,
-    required this.services,
     required this.imageUrl,
     required this.imageProvider,
     required this.selected,
@@ -783,7 +778,6 @@ class _OptionCard extends StatelessWidget {
   final String? title;
   final String? text;
   final String? picture;
-  final Services services;
   final CheckImageUrl imageUrl;
   final CheckImageProvider imageProvider;
   final bool selected;
@@ -809,7 +803,6 @@ class _OptionCard extends StatelessWidget {
                 ExamPicture(
                   picture: pic,
                   letter: letter,
-                  services: services,
                   imageUrl: imageUrl,
                   imageProvider: imageProvider,
                 ),
@@ -884,7 +877,6 @@ class _PictureTile extends StatelessWidget {
     required this.option,
     required this.letter,
     required this.selected,
-    required this.services,
     required this.imageUrl,
     required this.imageProvider,
     required this.onTap,
@@ -893,7 +885,6 @@ class _PictureTile extends StatelessWidget {
   final CheckOption option;
   final String letter;
   final bool selected;
-  final Services services;
   final CheckImageUrl imageUrl;
   final CheckImageProvider imageProvider;
   final VoidCallback onTap;
@@ -924,7 +915,6 @@ class _PictureTile extends StatelessWidget {
               ExamPicture(
                 picture: option.picture!,
                 letter: letter,
-                services: services,
                 imageUrl: imageUrl,
                 imageProvider: imageProvider,
                 maxHeight: 112,

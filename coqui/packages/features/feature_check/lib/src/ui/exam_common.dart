@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_check/src/logic/exam_controller.dart';
 import 'package:feature_check/src/motion.dart';
 import 'package:feature_check/src/ui/check_icons.dart';
@@ -44,14 +43,13 @@ class ExamTicker {
   }
 }
 
-/// A word picture (`word_assets/…`) scaled to fit, or a scene picture by id.
+/// A word picture (`word_assets/…`) scaled to fit.
 /// Its label for a screen reader is `Picture A`, never the file name.
 class ExamPicture extends StatelessWidget {
   const ExamPicture({
     super.key,
     required this.picture,
     required this.letter,
-    required this.services,
     required this.imageUrl,
     required this.imageProvider,
     this.maxHeight = 96,
@@ -59,7 +57,6 @@ class ExamPicture extends StatelessWidget {
 
   final String picture;
   final String letter;
-  final Services services;
   final CheckImageUrl imageUrl;
   final CheckImageProvider imageProvider;
   final double maxHeight;
@@ -67,8 +64,6 @@ class ExamPicture extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CheckPictureBox(
     picture: picture,
-    pictureSource: services.pictures,
-    course: services.course,
     height: maxHeight,
     semanticLabel: ExamWording.pictureLabel(letter),
     imageUrl: imageUrl,
