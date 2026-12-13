@@ -134,7 +134,7 @@ class RoomActorsController {
   void aimTowardFocusedProp(TownRoomVisualBundle bundle) {
     final key = facePropKey;
     if (!bundle.is3dRoom || key == null) return;
-    final scene = bundle.scene3d!;
+    final scene = bundle.scene3d;
     final actor = host.npcOrigin(key);
     if (actor != null) {
       _updateWorldYaw(bundle, playerPos, actor);
@@ -146,7 +146,7 @@ class RoomActorsController {
     );
     for (final t in targets) {
       if (t.touchAreaId == key || t.itemId == key || t.id == key) {
-        final pw = bundle.scene3d!.roomFloorSpace.toWorld(playerX, playerY);
+        final pw = bundle.scene3d.roomFloorSpace.toWorld(playerX, playerY);
         final dwx = t.worldCenter.x - pw.x;
         final dwy = t.worldCenter.y - pw.y;
         if (dwx * dwx + dwy * dwy > 1e-6) playerWorldYaw = math.atan2(dwy, dwx);

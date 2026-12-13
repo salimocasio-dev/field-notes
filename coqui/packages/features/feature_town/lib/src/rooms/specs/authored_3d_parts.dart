@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_sprite.dart';
 
 /// Shared architectural geometry and dynamic lighting/animation hooks for the
 /// 5 authored Town 3D rooms (`colmado_interior`, `plaza_square`, `home_living`,
@@ -554,7 +554,7 @@ void drawHomeLivingGeometry(
 }
 
 final Sprite _billsStackSprite =
-    (Buf(14, 10)
+    (TownSpriteDrawer(14, 10)
           ..rect(1, 5, 11, 4, 0xFFE2D6BC)
           ..rect(2, 3, 11, 4, 0xFFF2E8D0)
           ..rect(1, 1, 11, 4, 0xFFFAF4E4)
@@ -564,7 +564,7 @@ final Sprite _billsStackSprite =
         .done();
 
 final Sprite _foldedBlanketSprite =
-    (Buf(20, 11)
+    (TownSpriteDrawer(20, 11)
           ..rect(1, 4, 18, 6, 0xFF3A7B8C)
           ..rect(2, 2, 16, 4, 0xFF5298AA)
           ..rect(2, 6, 16, 1, 0xFFF0DFBE)

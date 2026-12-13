@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_floor_navigation.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -184,7 +186,10 @@ void main() {
         ),
         isA<Town3dSpecRoomScene>(),
       );
-      expect(createTown3dRoomScene('corner_shop_interior'), isNull);
+      expect(
+        createTown3dRoomScene('corner_shop_interior'),
+        isA<Town3dSpecRoomScene>(),
+      );
     });
 
     test('front, living, patio, bedroom, and bathroom bound LRU bake cache to maxCachedCorners (4) and reuse engines', () {
@@ -199,7 +204,7 @@ void main() {
           roomId,
           pointPack: pointPack,
           angledPropPack: angledProps,
-        )!;
+        );
         expect(scene.debugBakeCount, 0);
         final cornerMs = <TownRoomCorner, int>{};
         Town3dCornerBake? seBake;
@@ -330,7 +335,7 @@ void main() {
             angledPropPack: angledProps,
           );
           expect(bundle.is3dRoom, isTrue);
-          final scene = bundle.scene3d!;
+          final scene = bundle.scene3d;
 
           // Verify solid obstacle footprints are mutually non-overlapping.
           for (var i = 0; i < scene.obstacles.length; i++) {
@@ -539,7 +544,7 @@ void main() {
               state.setRoomCorner(corner, pin: true);
               await tester.pump();
               expect(state.activeRoomCorner, corner);
-              final bake = bundle.scene3d!.bakeFor(
+              final bake = bundle.scene3d.bakeFor(
                 TownTimeBlock.morning,
                 corner,
               );

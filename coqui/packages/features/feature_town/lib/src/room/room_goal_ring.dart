@@ -2,12 +2,12 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_script_host.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/quests/town_quest_sheet.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/town_sprite_image.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -93,14 +93,7 @@ abstract final class RoomGoalRing {
           : TownWording.goalRingSemantic(sentence),
       onPressed: onPressed,
       child: sprite != null
-          ? SizedBox.square(
-              dimension: 20,
-              child: PixelView(
-                pixels: sprite.px,
-                width: sprite.w,
-                height: sprite.h,
-              ),
-            )
+          ? TownSpriteImage(sprite: sprite, width: 20, height: 20)
           : NocheIcon(
               switch (first) {
                 'need_hungry' => TownIcons.hungry,

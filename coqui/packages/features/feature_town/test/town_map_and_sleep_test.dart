@@ -3,12 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 import 'package:feature_town/src/motion.dart';
@@ -700,14 +700,12 @@ void main() {
         );
         Future<Uint32List> capture() => tester
             .runAsync(() async {
-              return roomState.currentFrame3d != null
-                  ? await rasterize3dFrameForTest(
-                      roomState.currentFrame3d!,
-                      width: roomState.currentFrame.w,
-                      height: roomState.currentFrame.h,
-                      cam: roomState.currentCamera,
-                    )
-                  : Uint32List.fromList(roomState.currentPixels);
+              return rasterize3dFrameForTest(
+                roomState.currentFrame3d!,
+                width: roomState.currentFrame.w,
+                height: roomState.currentFrame.h,
+                cam: roomState.currentCamera,
+              );
             })
             .then((v) => v!);
         final plazaFrame0 = await capture();
@@ -793,14 +791,6 @@ void main() {
             );
             final w = bundle.pictureW;
             final h = bundle.pictureH;
-            final pp = PpEngine(
-              w: w,
-              h: h,
-              s: bundle.scene3d?.scale ?? 26,
-              originX: bundle.scene3d?.originX ?? 0,
-              originY: bundle.scene3d?.originY ?? 0,
-            );
-            final display = Uint32List(w * h);
             final frame = StoryFrame(w, h, 1);
             final flags = TownVisualFlags.computeFlags(
               layout: layout,
@@ -809,8 +799,6 @@ void main() {
               activeHomeItemToggles: const {},
             );
             bundle.renderFrame(
-              engine: pp,
-              display: display,
               frame: frame,
               cam: [0, 0, w, h],
               snapshot: snap,
@@ -825,11 +813,9 @@ void main() {
               animTick: 0,
               spritePack: spritePack,
             );
-            roomBuffers[block] = bundle.is3dRoom
-                ? (await tester.runAsync(
-                    () => rasterize3dFrameForTest(bundle.last3dFrame!),
-                  ))!
-                : display;
+            roomBuffers[block] = (await tester.runAsync(
+              () => rasterize3dFrameForTest(bundle.last3dFrame!),
+            ))!;
           }
           for (var i = 0; i < blocks.length; i++) {
             for (var j = i + 1; j < blocks.length; j++) {
@@ -885,16 +871,14 @@ void main() {
         final roomState = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        final nightPixels = roomState.currentFrame3d != null
-            ? (await tester.runAsync(
-                () => rasterize3dFrameForTest(
-                  roomState.currentFrame3d!,
-                  width: roomState.currentFrame.w,
-                  height: roomState.currentFrame.h,
-                  cam: roomState.currentCamera,
-                ),
-              ))!
-            : Uint32List.fromList(roomState.currentPixels);
+        final nightPixels = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            roomState.currentFrame3d!,
+            width: roomState.currentFrame.w,
+            height: roomState.currentFrame.h,
+            cam: roomState.currentCamera,
+          ),
+        ))!;
 
         // Bed touchArea is (x: 24, y: 190, w: 56, h: 48) -> center (52, 214).
         // When not tired, first tap names the bed without sleeping.
@@ -916,16 +900,14 @@ void main() {
         expect(find.byKey(TownRoomKeys.sleepTransitionKey), findsOneWidget);
         expect(find.text(TownWording.dayLabel(2)), findsOneWidget);
         expect(find.text(TownWording.sleepingMessage), findsOneWidget);
-        final morningPixels = roomState.currentFrame3d != null
-            ? (await tester.runAsync(
-                () => rasterize3dFrameForTest(
-                  roomState.currentFrame3d!,
-                  width: roomState.currentFrame.w,
-                  height: roomState.currentFrame.h,
-                  cam: roomState.currentCamera,
-                ),
-              ))!
-            : roomState.currentPixels;
+        final morningPixels = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            roomState.currentFrame3d!,
+            width: roomState.currentFrame.w,
+            height: roomState.currentFrame.h,
+            cam: roomState.currentCamera,
+          ),
+        ))!;
         expect(buffersEqual(nightPixels, morningPixels), isFalse);
 
         // Transition completes cleanly.

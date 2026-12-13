@@ -2,11 +2,11 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
+import 'package:feature_town/src/town_sprite.dart';
 
 /// Picture-space bounding rectangle (`x`, `y`, `w`, `h`).
 typedef TownPicRect = ({double x, double y, double w, double h});
@@ -153,7 +153,7 @@ abstract final class TownRoomArt {
   static int stableHash(String input) {
     var h = 0x811c9dc5;
     for (var i = 0; i < input.length; i++) {
-      h = imul(h ^ input.codeUnitAt(i), 0x01000193) & 0xFFFFFFFF;
+      h = imul32(h ^ input.codeUnitAt(i), 0x01000193) & 0xFFFFFFFF;
     }
     return h;
   }
@@ -352,41 +352,8 @@ abstract final class TownRoomArt {
         _closetPropAndItemIds.contains(lowerItemId);
   }
 
-  /// Alpha-blends [sprite] onto [engine.pix] at `(x, y)`.
-  static void blitSprite(PpEngine engine, Sprite sprite, int x, int y) {
-    final xStart = math.max(0, x);
-    final xEnd = math.min(engine.W, x + sprite.w);
-    final yStart = math.max(0, y);
-    final yEnd = math.min(engine.H, y + sprite.h);
-    if (xStart >= xEnd || yStart >= yEnd) return;
-    for (var py = yStart; py < yEnd; py++) {
-      final srcRow = (py - y) * sprite.w;
-      final dstRow = py * engine.W;
-      for (var px = xStart; px < xEnd; px++) {
-        final src = sprite.px[srcRow + (px - x)];
-        final a = (src >> 24) & 0xFF;
-        if (a == 0) continue;
-        if (a == 255) {
-          engine.pix[dstRow + px] =
-              (0xFF000000 | (src & 0x00FFFFFF)) & 0xFFFFFFFF;
-          continue;
-        }
-        final dst = engine.pix[dstRow + px];
-        final inv = 255 - a;
-        final r = ((src & 0xFF) * a + (dst & 0xFF) * inv + 127) ~/ 255;
-        final g =
-            (((src >> 8) & 0xFF) * a + ((dst >> 8) & 0xFF) * inv + 127) ~/ 255;
-        final bb =
-            (((src >> 16) & 0xFF) * a + ((dst >> 16) & 0xFF) * inv + 127) ~/
-            255;
-        engine.pix[dstRow + px] =
-            (0xFF000000 | (bb << 16) | (g << 8) | r) & 0xFFFFFFFF;
-      }
-    }
-  }
-
   static Sprite buildItemIconSprite(TownItem item) {
-    final b = Buf(18, 18);
+    final b = TownSpriteDrawer(18, 18);
     switch (item.id) {
       case 'item_door':
         b.rect(4, 2, 10, 14, cream);
@@ -483,7 +450,7 @@ abstract final class TownRoomArt {
   }
 
   static Sprite buildNeedIconSprite(NeedArea area) {
-    final b = Buf(14, 14);
+    final b = TownSpriteDrawer(14, 14);
     switch (area) {
       case NeedArea.hungry:
         b.ell(7, 9, 5, 3, [amber, amberSoft]);
@@ -521,7 +488,19 @@ abstract final class TownRoomArt {
     required int frameIndex,
     Uint32List? out,
   }) {
-    final dst = out ?? Uint32List(48 * 64);
+    if (spritePack != null && spritePack.isAngled) {
+      return composeCharacter8(
+        spritePack: spritePack,
+        appearance: appearance,
+        direction: CharacterDirection8.fromCardinal(direction),
+        pose: pose,
+        frameIndex: frameIndex,
+        out: out,
+      );
+    }
+    final w = spritePack?.cellWidth ?? 48;
+    final h = spritePack?.cellHeight ?? 64;
+    final dst = out ?? Uint32List(w * h);
     if (spritePack != null && spritePack.bodies.isNotEmpty) {
       return CharacterCompositor.compose(
         pack: spritePack,
@@ -549,6 +528,19 @@ abstract final class TownRoomArt {
     bool warmReaction = false,
     double? pointAngleRad,
   }) {
+    if (spritePack != null && spritePack.isAngled) {
+      return composeNpcSprite8(
+        spritePack: spritePack,
+        appearance: appearance,
+        frameIndex: frameIndex,
+        direction: CharacterDirection8.fromCardinal(direction),
+        pose: pose,
+        warmReaction: warmReaction,
+        pointAngleRad: pointAngleRad,
+      );
+    }
+    final w = spritePack?.cellWidth ?? 48;
+    final h = spritePack?.cellHeight ?? 64;
     final Uint32List basePx;
     if (spritePack != null && spritePack.bodies.isNotEmpty) {
       basePx = CharacterCompositor.compose(
@@ -560,20 +552,27 @@ abstract final class TownRoomArt {
       );
     } else {
       basePx = drawProceduralCharacter(
-        dst: Uint32List(48 * 64),
+        dst: Uint32List(w * h),
         isClerk: true,
         frameIndex: frameIndex,
       );
     }
 
     if (pose == TownNpcPose.kneeling) {
-      return applyKneelingPoseToSpriteCopy(basePx, warmReaction: warmReaction);
+      return applyKneelingPoseToSpriteCopy(
+        basePx,
+        w: w,
+        h: h,
+        warmReaction: warmReaction,
+      );
     }
 
     if (pose == TownNpcPose.pointing || pose == TownNpcPose.kneelingPoint) {
       return TownNpcPoses.applyPointingPoseToSpriteCopy(
         basePx,
         appearance: appearance,
+        w: w,
+        h: h,
         kneeling: pose == TownNpcPose.kneelingPoint,
         pointAngleRad: pointAngleRad,
         facingLeft: direction == CreatorDirection.left,
@@ -584,15 +583,17 @@ abstract final class TownRoomArt {
     if (pose == TownNpcPose.scoldingWarm) {
       return applyScoldingWarmPoseToSpriteCopy(
         basePx,
+        w: w,
+        h: h,
         warmReaction: warmReaction,
       );
     }
 
     if (pose == TownNpcPose.waving || warmReaction) {
-      return composeWarmAccentCopy(basePx);
+      return composeWarmAccentCopy(basePx, w: w, h: h);
     }
 
-    return Sprite(48, 64, basePx);
+    return Sprite(w, h, basePx);
   }
 
   static Uint32List composeCharacter8({
@@ -1025,7 +1026,7 @@ abstract final class TownRoomArt {
     required bool isClerk,
     required int frameIndex,
   }) {
-    final b = Buf(48, 64);
+    final b = TownSpriteDrawer(48, 64);
     final bob = frameIndex % 2 == 1 ? 1 : 0;
     final shirt = isClerk ? mint : teal;
     final hair = isClerk ? creamShade : woodDark;
@@ -1085,7 +1086,7 @@ abstract final class TownRoomArt {
     final thick = 2 * s;
     final bw = math.max(8 * s, w);
     final bh = math.max(8 * s, h);
-    final b = Buf(bw, bh);
+    final b = TownSpriteDrawer(bw, bh);
     // Top-left, top-right, bottom-left, bottom-right L-brackets.
     b.rect(0, 0, arm, thick, color);
     b.rect(0, 0, thick, arm, color);
@@ -1099,7 +1100,7 @@ abstract final class TownRoomArt {
   }
 
   static Sprite buildHeldItemBadgeSprite(Sprite itemSprite) {
-    final b = Buf(22, 22);
+    final b = TownSpriteDrawer(22, 22);
     b.ell(11, 11, 10, 10, [amberSoft, cream]);
     final out = b.outline(outline).done();
     // Composite 18x18 itemSprite centered inside 22x22 badge.
@@ -1117,7 +1118,7 @@ abstract final class TownRoomArt {
   static Sprite buildSparkleBurstSprite(int w, int h, {required int animTick}) {
     final bw = math.max(12, w);
     final bh = math.max(12, h);
-    final b = Buf(bw, bh);
+    final b = TownSpriteDrawer(bw, bh);
     final phase = animTick % 2;
     void star(int cx, int cy) {
       b.px(cx, cy, cream);
@@ -1185,7 +1186,7 @@ abstract final class TownRoomArt {
     String? liquidId,
   }) {
     if (itemId == 'item_water' && maxPours == null && liquidId == 'water') {
-      final b = Buf(10, 12);
+      final b = TownSpriteDrawer(10, 12);
       b.rect(2, 2, 6, 8, creamShade);
       b.rect(3, 3, 4, 6, cream);
       b.rect(3, 4, 4, 5, waterBlue);
@@ -1193,7 +1194,7 @@ abstract final class TownRoomArt {
       return b.outline(outline).done();
     }
     if (itemId == 'item_water') {
-      final b = Buf(12, 16);
+      final b = TownSpriteDrawer(12, 16);
       // Cap & neck
       b.rect(4, 1, 4, 2, waterBlue);
       b.rect(4, 3, 4, 2, cream);
@@ -1211,7 +1212,7 @@ abstract final class TownRoomArt {
       return b.outline(outline).done();
     }
     if (itemId == 'item_banana' || itemId == 'kitchen_guineo') {
-      final b = Buf(12, 12);
+      final b = TownSpriteDrawer(12, 12);
       b.rect(3, 7, 6, 2, amberSoft);
       b.rect(2, 5, 2, 3, amberSoft);
       b.rect(8, 5, 2, 3, amberSoft);
@@ -1220,7 +1221,7 @@ abstract final class TownRoomArt {
       return b.outline(outline).done();
     }
     if (itemId == 'item_umbrella' || itemId == 'porch_umbrella') {
-      final b = Buf(12, 14);
+      final b = TownSpriteDrawer(12, 14);
       b.rect(2, 3, 8, 3, teal);
       b.rect(3, 2, 6, 2, tealLight);
       b.rect(5, 6, 2, 6, woodMid);
@@ -1229,7 +1230,7 @@ abstract final class TownRoomArt {
     }
 
     // Glass (empty, water, or orange juice)
-    final b = Buf(10, 12);
+    final b = TownSpriteDrawer(10, 12);
     b.rect(2, 2, 6, 8, creamShade);
     b.rect(3, 3, 4, 6, cream);
     if (liquidId == 'juice') {
@@ -1244,7 +1245,7 @@ abstract final class TownRoomArt {
 
   /// Builds a crisp pixel musical note (`♪`) for Mamá's Busy state.
   static Sprite buildMusicNoteSprite() {
-    final b = Buf(10, 12);
+    final b = TownSpriteDrawer(10, 12);
     b.rect(5, 2, 2, 7, amberSoft);
     b.rect(7, 2, 2, 2, amber);
     b.rect(7, 3, 1, 1, cream);

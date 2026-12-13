@@ -1,5 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
@@ -19,7 +19,7 @@ final class RoomTapProp extends RoomTap {
   final TownPoint? standPoint;
 }
 
-/// A placed home item outside the touch areas (2D rooms only).
+/// A placed home item outside static 3D touch areas.
 final class RoomTapHomeItem extends RoomTap {
   const RoomTapHomeItem(this.itemId, this.rect);
   final String itemId;
@@ -152,30 +152,6 @@ abstract final class RoomTapRouter {
     );
   }
 
-  /// The doorway whose sign rectangle holds ([px], [py]), nearest centre.
-  static TownRoomDoorway? hitTestDoorway(
-    double px,
-    double py,
-    TownRoomVisualBundle bundle,
-  ) {
-    TownRoomDoorway? best;
-    var bestDist = double.infinity;
-    for (final d in bundle.layout.doorways) {
-      final r = bundle.doorwayRect(d);
-      if (px < r.x || px >= r.x + r.w || py < r.y || py >= r.y + r.h) {
-        continue;
-      }
-      final dx = px - (r.x + r.w / 2);
-      final dy = py - (r.y + r.h / 2);
-      final dist = dx * dx + dy * dy;
-      if (dist <= bestDist) {
-        bestDist = dist;
-        best = d;
-      }
-    }
-    return best;
-  }
-
   /// Classifies the tap at display pixel ([dx], [dy]).
   ///
   /// [surfacePropIds] are the ids of the script's surfaces and the things on them.
@@ -204,8 +180,7 @@ abstract final class RoomTapRouter {
     bool preferSelfTap = false,
   }) {
     final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
-    final is3d = bundle.is3dRoom;
-    final drawnPad = is3d ? 6 : 2;
+    const drawnPad = 6;
 
     RoomTapNpc? npcDrawnAt() {
       for (final e in npcDrawn.entries) {
@@ -267,150 +242,140 @@ abstract final class RoomTapRouter {
       return null;
     }
 
-    if (is3d) {
-      // 1. Listening: front-to-back hit test restricted to prompt options.
-      if ((targets == null || targets.isEmpty) && listeningOptionIds != null) {
-        final hit = bundle.hitTest3d(
-          p.x,
-          p.y,
-          corner: corner,
-          block: block,
-          allowedItemIds: listeningOptionIds,
-          excludedTouchAreaIds: excludedTouchAreaIds,
-          includeDoorways: false,
-          propStates: propStates,
-        );
-        final pick = hit != null ? touchAreaForHit(bundle, hit) : null;
-        if (pick != null) return RoomTapProp(pick, listeningPick: true);
-      }
-      // 1b. Active glowing priority prop beats overlapping NPC boxes/sprites.
-      final priorityHit = TownNpcPoses.hitPriority3dTarget(
-        bundle,
-        p.x,
-        p.y,
-        priorityHighlightTargetId: priorityHighlightTargetId,
-        corner: corner,
-        block: block,
-        npcHitRects: npcHitRects,
-        excludedTouchAreaIds: excludedTouchAreaIds,
-        propStates: propStates,
-        targets: targets,
-      );
-      if (priorityHit != null) {
-        final resolved = resolve3dHit(priorityHit, allowNpcBox: false);
-        if (resolved != null) return resolved;
-      }
-      // 2. People, by their drawn pixels.
-      final drawn = npcDrawnAt();
-      if (drawn != null) return drawn;
-      // 2b. Preferred self-tap (e.g. eating held banana with no drop targets)
-      // beats overlapping props like the kitchen table.
-      if (holdingThing && preferSelfTap) {
-        final kid = bundle.projectFloorPoint(
-          kidPos.x,
-          kidPos.y,
-          corner: corner,
-          block: block,
-        );
-        if ((p.x - kid.x).abs() <= 44 &&
-            p.y >= kid.y - 124 &&
-            p.y <= kid.y + 12) {
-          return const RoomTapSelf();
-        }
-      }
-      // 3. Projected props and doorways, front to back.
+    // 1. Listening: front-to-back hit test restricted to prompt options.
+    if ((targets == null || targets.isEmpty) && listeningOptionIds != null) {
       final hit = bundle.hitTest3d(
         p.x,
         p.y,
         corner: corner,
         block: block,
+        allowedItemIds: listeningOptionIds,
         excludedTouchAreaIds: excludedTouchAreaIds,
-        includeDoorways: true,
+        includeDoorways: false,
         propStates: propStates,
       );
-      if (hit != null) {
-        final resolved = resolve3dHit(hit, allowNpcBox: true);
-        if (resolved != null) return resolved;
-      }
-      // 4. A person, anywhere in their box.
-      final box = npcBoxAt();
-      if (box != null) return box;
-      // 5. The kid's own sprite while holding something, only when nothing
-      // else is under the tap: a prop, surface or person beats it.
-      if (holdingThing) {
-        final kid = bundle.projectFloorPoint(
-          kidPos.x,
-          kidPos.y,
-          corner: corner,
-          block: block,
-        );
-        if ((p.x - kid.x).abs() <= 38 &&
-            p.y >= kid.y - 120 &&
-            p.y <= kid.y + 8) {
-          return const RoomTapSelf();
-        }
-      }
-      // A tap on the walkable mat is an explicit doorway action too.
-      final floor = bundle.unprojectFloor(
-        p.x,
-        p.y,
+      final pick = hit != null ? touchAreaForHit(bundle, hit) : null;
+      if (pick != null) return RoomTapProp(pick, listeningPick: true);
+    }
+    // 1b. Active glowing priority prop beats overlapping NPC boxes/sprites.
+    final priorityHit = TownNpcPoses.hitPriority3dTarget(
+      bundle,
+      p.x,
+      p.y,
+      priorityHighlightTargetId: priorityHighlightTargetId,
+      corner: corner,
+      block: block,
+      npcHitRects: npcHitRects,
+      excludedTouchAreaIds: excludedTouchAreaIds,
+      propStates: propStates,
+      targets: targets,
+    );
+    if (priorityHit != null) {
+      final resolved = resolve3dHit(priorityHit, allowNpcBox: false);
+      if (resolved != null) return resolved;
+    }
+    // 2. People, by their drawn pixels.
+    final drawn = npcDrawnAt();
+    if (drawn != null) return drawn;
+    // 2b. Preferred self-tap (e.g. eating held banana with no drop targets)
+    // beats overlapping props like the kitchen table.
+    if (holdingThing && preferSelfTap) {
+      final kid = bundle.projectFloorPoint(
+        kidPos.x,
+        kidPos.y,
         corner: corner,
         block: block,
       );
-      if (targets != null) {
-        for (final door in bundle.layout.doorways) {
-          if (door.targetKind == TownDoorwayTargetKind.room &&
-              bundle.isInDoorwayTriggerZone(floor, door)) {
-            return RoomTapDoor(door);
+      if ((p.x - kid.x).abs() <= 44 &&
+          p.y >= kid.y - 124 &&
+          p.y <= kid.y + 12) {
+        return const RoomTapSelf();
+      }
+    }
+    // 3. Projected props and doorways, front to back.
+    final hit = bundle.hitTest3d(
+      p.x,
+      p.y,
+      corner: corner,
+      block: block,
+      excludedTouchAreaIds: excludedTouchAreaIds,
+      includeDoorways: true,
+      propStates: propStates,
+    );
+    if (hit != null) {
+      final resolved = resolve3dHit(hit, allowNpcBox: true);
+      if (resolved != null) return resolved;
+    }
+    // 4. A person, anywhere in their box.
+    final box = npcBoxAt();
+    if (box != null) return box;
+    // 5. The kid's own sprite while holding something, only when nothing
+    // else is under the tap: a prop, surface or person beats it.
+    if (holdingThing) {
+      final kid = bundle.projectFloorPoint(
+        kidPos.x,
+        kidPos.y,
+        corner: corner,
+        block: block,
+      );
+      if ((p.x - kid.x).abs() <= 38 && p.y >= kid.y - 120 && p.y <= kid.y + 8) {
+        return const RoomTapSelf();
+      }
+    }
+    // 6. Placed functional home items (projected 3D sprite rect first),
+    // doorway walk-through mat, then floor-slot fallback.
+    if (isHome && bundle.placedItemRects.isNotEmpty) {
+      String? bestId;
+      TownPicRect? bestSlot;
+      var bestDistSq = double.infinity;
+      for (final e in bundle.placedItemRects.entries) {
+        if (homeItemStates[e.key] != true) continue;
+        final projRect = bundle.projectedPlacedHomeItemRect(
+          e.key,
+          corner: corner,
+          block: block,
+        );
+        if (projRect == null) continue;
+        if (p.x >= projRect.x &&
+            p.x < projRect.x + projRect.w &&
+            p.y >= projRect.y &&
+            p.y < projRect.y + projRect.h) {
+          final dx = p.x - (projRect.x + projRect.w * 0.5);
+          final dy = p.y - (projRect.y + projRect.h * 0.5);
+          final d2 = dx * dx + dy * dy;
+          if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestId = e.key;
+            bestSlot = e.value;
           }
         }
       }
-      return RoomTapFloor(floor);
+      if (bestId != null && bestSlot != null) {
+        return RoomTapHomeItem(bestId, bestSlot);
+      }
     }
-
-    // 1. Listening: inside an option's touch area, nearest centre.
-    if (listeningOptionIds != null) {
-      TownTouchArea? pick;
-      var best = double.infinity;
-      for (final a in bundle.layout.touchAreas) {
-        if (a.itemId == null || !listeningOptionIds.contains(a.itemId)) {
-          continue;
-        }
-        if (p.x < a.x || p.x >= a.x + a.w || p.y < a.y || p.y >= a.y + a.h) {
-          continue;
-        }
-        final cx = p.x - (a.x + a.w / 2), cy = p.y - (a.y + a.h / 2);
-        if (cx * cx + cy * cy < best) {
-          best = cx * cx + cy * cy;
-          pick = a;
+    final floor = bundle.unprojectFloor(p.x, p.y, corner: corner, block: block);
+    if (targets != null) {
+      for (final door in bundle.layout.doorways) {
+        if (door.targetKind == TownDoorwayTargetKind.room &&
+            bundle.isInDoorwayTriggerZone(floor, door)) {
+          return RoomTapDoor(door);
         }
       }
-      if (pick != null) return RoomTapProp(pick, listeningPick: true);
     }
-    // 2. A person, on their drawn pixels.
-    final drawn = npcDrawnAt();
-    if (drawn != null) return drawn;
-    // 3. In-world doorways.
-    final doorway = hitTestDoorway(p.x, p.y, bundle);
-    if (doorway != null) return RoomTapDoor(doorway);
-    // 4. Room touch areas.
-    final area = bundle.hitTest(p.x, p.y);
-    if (area != null) return RoomTapProp(area);
-    // 5. A person, anywhere in their box.
-    final box = npcBoxAt();
-    if (box != null) return box;
-    // 6. Placed functional home items that may sit outside the touch areas.
     if (isHome) {
       for (final e in bundle.placedItemRects.entries) {
         if (homeItemStates[e.key] != true) continue;
         final r = e.value;
-        if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
+        if (floor.x >= r.x &&
+            floor.x < r.x + r.w &&
+            floor.y >= r.y &&
+            floor.y < r.y + r.h) {
           return RoomTapHomeItem(e.key, r);
         }
       }
     }
-    // 7. Empty floor.
-    return RoomTapFloor((x: p.x, y: p.y));
+    return RoomTapFloor(floor);
   }
 
   /// The tap for [target]; `null` for a door the layout does not have.

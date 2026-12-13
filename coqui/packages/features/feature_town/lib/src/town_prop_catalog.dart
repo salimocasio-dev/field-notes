@@ -1,4 +1,5 @@
-import 'package:coqui_pixel/coqui_pixel.dart' show TownObstacleRect;
+import 'package:feature_town/src/town_floor_navigation.dart'
+    show TownObstacleRect;
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 /// The size a sprite is shown at: the opaque bbox height or width in picture pixels. Both null: native size.

@@ -8,8 +8,8 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:material_ui/material_ui.dart' show Color;
 
-/// Pure-Dart layered 48×64 pixel-art compositor producing `0xAABBGGRR` pixels
-/// for `PixelView` with O(1) palette swaps and Porter-Duff alpha-over blending.
+/// Pure-Dart layered sprite compositor producing `0xAABBGGRR` pixels
+/// with O(1) palette swaps and Porter-Duff alpha-over blending.
 abstract final class CharacterCompositor {
   static const int _skinSlotStart = 2;
   static const int _hairSlotStart = 6;

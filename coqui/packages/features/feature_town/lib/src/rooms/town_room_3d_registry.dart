@@ -1,5 +1,4 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
 import 'package:feature_town/src/rooms/specs/bathroom.dart';
 import 'package:feature_town/src/rooms/specs/bedroom.dart';
@@ -14,10 +13,12 @@ import 'package:feature_town/src/rooms/specs/patio.dart';
 import 'package:feature_town/src/rooms/specs/plaza_square.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_room_art.dart';
 
-/// Builds the true 3D 4-corner diorama scene for [roomId], or `null` for 2D rooms.
-Town3dRoomScene? createTown3dRoomScene(
+/// Builds the true 3D 4-corner diorama scene for [roomId], falling back to
+/// the archetype-based [generic3dRoomSpec] for all non-authored room IDs.
+Town3dRoomScene createTown3dRoomScene(
   String roomId, {
   TownPointPack? pointPack,
   TownAngledPropPack? angledPropPack,
@@ -94,32 +95,29 @@ Town3dRoomScene? createTown3dRoomScene(
         angledPropPack: angledPropPack,
       );
   }
-  if (generic3dTownRoomIds.contains(roomId)) {
-    final effectiveLayout =
-        layout ??
-        TownRoomLayout(
-          id: roomId,
-          buildingId: roomId,
-          level: CefrLevel.a1,
-          sizeW: 216,
-          sizeH: 384,
-        );
-    final effectiveArchetype =
-        archetype ??
-        TownRoomArt.classifyArchetype(
-          layout: effectiveLayout,
-          isHomeBuilding: false,
-        );
-    return Town3dSpecRoomScene(
-      spec: generic3dRoomSpec(
-        effectiveLayout,
-        effectiveArchetype,
-        itemsById: itemsById,
-        propIdOverrides: propIdOverrides,
-      ),
-      pointPack: pointPack,
-      angledPropPack: angledPropPack,
-    );
-  }
-  return null;
+  final effectiveLayout =
+      layout ??
+      TownRoomLayout(
+        id: roomId,
+        buildingId: roomId,
+        level: CefrLevel.a1,
+        sizeW: 216,
+        sizeH: 384,
+      );
+  final effectiveArchetype =
+      archetype ??
+      TownRoomArt.classifyArchetype(
+        layout: effectiveLayout,
+        isHomeBuilding: false,
+      );
+  return Town3dSpecRoomScene(
+    spec: generic3dRoomSpec(
+      effectiveLayout,
+      effectiveArchetype,
+      itemsById: itemsById,
+      propIdOverrides: propIdOverrides,
+    ),
+    pointPack: pointPack,
+    angledPropPack: angledPropPack,
+  );
 }

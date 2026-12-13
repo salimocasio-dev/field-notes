@@ -32,26 +32,18 @@ List<Widget> buildRoomTouchAreaTargets({
 
   final rects = <String, TownPicRect>{};
   final scene3d = bundle.scene3d;
-  if (scene3d != null) {
-    final bake = scene3d.bakeFor(timeBlock, corner);
-    if (propStates.isEmpty) {
-      for (final entry in bake.touchRects.entries) {
-        if (!excludedTouchAreaIds.contains(entry.key)) {
-          rects[entry.key] = entry.value;
-        }
-      }
-    } else {
-      for (final t in scene3d.resolveHitTargets(bake, propStates: propStates)) {
-        final id = t.touchAreaId;
-        if (id != null && !excludedTouchAreaIds.contains(id)) {
-          rects[id] = t.screenRect(bake.width, bake.height);
-        }
+  final bake = scene3d.bakeFor(timeBlock, corner);
+  if (propStates.isEmpty) {
+    for (final entry in bake.touchRects.entries) {
+      if (!excludedTouchAreaIds.contains(entry.key)) {
+        rects[entry.key] = entry.value;
       }
     }
   } else {
-    for (final area in bundle.layout.touchAreas) {
-      if (!excludedTouchAreaIds.contains(area.id)) {
-        rects[area.id] = (x: area.x, y: area.y, w: area.w, h: area.h);
+    for (final t in scene3d.resolveHitTargets(bake, propStates: propStates)) {
+      final id = t.touchAreaId;
+      if (id != null && !excludedTouchAreaIds.contains(id)) {
+        rects[id] = t.screenRect(bake.width, bake.height);
       }
     }
   }

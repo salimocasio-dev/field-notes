@@ -1,18 +1,25 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:feature_town/src/rooms/shells_generic.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
-import 'package:feature_town/src/rooms/town_room_specs.dart';
-import 'package:feature_town/src/town_room_art.dart' show TownRoomArchetype;
+import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
+import 'package:feature_town/src/rooms/outdoor_kind.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
+import 'package:feature_town/src/town_room_art.dart'
+    show TownRoomArchetype, TownRoomArt;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'town_shots_support.dart';
 
-TownRoomLayout named(String id) => TownRoomLayout(
+TownRoomLayout _named(
+  String id, {
+  String buildingId = 'x',
+  Map<String, TownPoint> spots = const {},
+}) => TownRoomLayout(
   id: id,
-  buildingId: 'x',
+  buildingId: buildingId,
   level: CefrLevel.a1,
   sizeW: 216,
   sizeH: 384,
+  spots: spots,
 );
 
 void main() {
@@ -34,142 +41,101 @@ void main() {
       expect(namedOutdoorKind(id), isNull, reason: id);
       expect(outdoorKindOf(id), OutdoorKind.plaza, reason: id);
     }
-    final shop = resolveSpecFor(
-      named('parking_shop'),
-      TownRoomArchetype.shop,
-      townAuthoredRoomSpecs,
+    final shop = TownRoomArt.classifyArchetype(
+      layout: _named('corner_shop', spots: const {'counter': (x: 108, y: 200)}),
+      isHomeBuilding: false,
     );
-    expect(shop.overlay, isNotNull, reason: 'a shop, not an open-air place');
+    expect(shop, TownRoomArchetype.shop);
   });
 
   test(
-    'no NaN spot, no overlapping generic rows, no hole in the doorstep door',
+    'all authored and generic 3D rooms have finite spots and non-empty bakes',
     () {
-      final home = genericHomeSpec(content.rooms['family_house_bedroom']!);
-      final slots = home.slots;
-      for (var i = 0; i < slots.length; i++) {
-        for (var j = i + 1; j < slots.length; j++) {
-          final overlap =
-              (slots[i].x - slots[j].x).abs() < 12 &&
-              (slots[i].y - slots[j].y).abs() < 12;
-          expect(overlap, isFalse, reason: 'slots $i and $j overlap');
+      final layouts = <TownRoomLayout>[
+        ...content.rooms.values,
+        _named('beach_shore'),
+        _named('park_path'),
+        _named('fort_wall'),
+        _named('bus_stop_platform'),
+        _named('town_plaza'),
+      ];
+      for (final lay in layouts) {
+        final isHome =
+            lay.buildingId == 'family_house' || lay.buildingId == 'home';
+        final archetype = TownRoomArt.classifyArchetype(
+          layout: lay,
+          isHomeBuilding: isHome,
+        );
+        final scene = createTown3dRoomScene(
+          lay.id,
+          layout: lay,
+          archetype: archetype,
+        );
+        for (final e in scene.roomSafeSpots.entries) {
+          expect(e.value.x.isNaN, isFalse, reason: '${lay.id} ${e.key}');
+          expect(e.value.y.isNaN, isFalse, reason: '${lay.id} ${e.key}');
         }
-      }
-      for (final spec in [
-        ...townAuthoredRoomSpecs.values,
-        genericShopSpec(content.rooms['colmado_interior']!),
-      ]) {
-        for (final e in spec.spots.entries) {
-          expect(e.value.x?.isNaN ?? false, isFalse, reason: spec.id);
-          expect(e.value.y.isNaN, isFalse, reason: spec.id);
-        }
-      }
-      final k = TownRoomKit(TownTimeBlock.midday);
-      townAuthoredRoomSpecs['home_doorstep']!.shell(k);
-      k.shellDone();
-      // the balcony door's lower pane: wall pixels, not a hole
-      for (var h = 107; h < 111; h++) {
-        for (var a = 124; a < 148; a++) {
-          final iy = (k.y0 - h).round();
-          expect(
-            k.e.zb[iy * TownRoomKit.W + a] > -1e8,
-            isTrue,
-            reason: '$a,$h',
-          );
-        }
+        final bake = scene.bakeFor(TownTimeBlock.midday, TownRoomCorner.se);
+        expect(
+          bake.canvasScene.floor.isNotEmpty ||
+              bake.canvasScene.interior.isNotEmpty,
+          isTrue,
+          reason: '${lay.id} baked canvas ops',
+        );
       }
     },
   );
 
-  test('no outdoor shell leaves a hole row', () {
-    final specs = [
-      for (final id in const [
-        'family_house_front',
-        'family_house_patio',
-        'home_doorstep',
-        'plaza_square',
-      ])
-        townAuthoredRoomSpecs[id]!,
-      for (final id in const [
-        'beach_shore',
-        'park_path',
-        'fort_wall',
-        'bus_stop_platform',
-        'town_plaza',
-      ])
-        genericOutdoorSpec(named(id)),
-    ];
-    for (final spec in specs) {
+  test('generic 3D template kinds match room archetypes cleanly', () {
+    expect(
+      generic3dTemplateKind(_named('beach_shore'), TownRoomArchetype.plaza),
+      Town3dShellKind.outdoor,
+    );
+    expect(
+      generic3dTemplateKind(_named('corner_shop'), TownRoomArchetype.shop),
+      Town3dShellKind.shop,
+    );
+    expect(
+      generic3dTemplateKind(_named('x_bedroom'), TownRoomArchetype.home),
+      Town3dShellKind.home,
+    );
+    final livingSpec = generic3dRoomSpec(
+      content.rooms['home_living']!,
+      TownRoomArchetype.home,
+    );
+    expect(livingSpec.props, isNotEmpty);
+  });
+
+  test('outdoor scenes across time blocks bake cleanly with ground & sky', () {
+    for (final id in const [
+      'family_house_front',
+      'family_house_patio',
+      'home_doorstep',
+      'plaza_square',
+      'beach_shore',
+      'park_path',
+      'fort_wall',
+      'bus_stop_platform',
+    ]) {
+      final lay = content.rooms[id] ?? _named(id);
+      final scene = createTown3dRoomScene(
+        id,
+        layout: lay,
+        archetype: TownRoomArt.classifyArchetype(
+          layout: lay,
+          isHomeBuilding:
+              id.startsWith('family_house') || id == 'home_doorstep',
+        ),
+      );
       for (final block in TownTimeBlock.values) {
-        final k = TownRoomKit(
-          block,
-          y0: spec.y0,
-          xl: spec.xl,
-          xr: spec.xr,
-          vpY: spec.vpY,
-          topY: spec.topY,
+        final bake = scene.bakeFor(block, TownRoomCorner.se);
+        expect(
+          bake.canvasScene.floor.isNotEmpty ||
+              bake.canvasScene.interior.isNotEmpty,
+          isTrue,
+          reason: '$id $block',
         );
-        spec.shell(k);
-        for (
-          var y = (spec.floorTop ?? spec.y0).ceil();
-          y < TownRoomKit.H;
-          y++
-        ) {
-          expect(
-            k.e.zb[y * TownRoomKit.W + 108] > -1e8,
-            isTrue,
-            reason: '${spec.id} $block: row $y is empty',
-          );
-        }
       }
     }
   });
-
-  test('a generic home has a bed and a fridge only where they belong', () {
-    Set<String> objects(TownRoomLayout l) => {
-      for (final p in genericHomeSpec(l).placements) p.spriteId,
-    };
-    for (final lang in const ['fr', 'ar']) {
-      final one = TownShotContent.load(lang).rooms['home_living']!;
-      expect(
-        objects(one),
-        containsAll(['prop_bed', 'prop_fridge']),
-        reason: lang,
-      );
-    }
-    expect(objects(named('x_bedroom')), contains('prop_bed'));
-    expect(objects(named('x_bedroom')), isNot(contains('prop_fridge')));
-    expect(objects(named('x_kitchen')), contains('prop_fridge'));
-    expect(objects(named('x_kitchen')), isNot(contains('prop_bed')));
-    expect(objects(named('x_bathroom')), isNot(contains('prop_bed')));
-    expect(objects(named('x_bathroom')), isNot(contains('prop_fridge')));
-  });
-
-  test(
-    'a room named for another room is not the entry room; a shop stays a shop',
-    () {
-      Set<String> objs(String id) => {
-        for (final p in genericHomeSpec(named(id)).placements) p.spriteId,
-      };
-      const both = ['prop_bed', 'prop_fridge'];
-      expect(objs('home_living'), containsAll(both));
-      expect(objs('home'), containsAll(both));
-      expect(
-        objs('home_bathroom'),
-        isNot(anyOf(contains('prop_bed'), contains('prop_fridge'))),
-      );
-      expect(objs('home_bedroom'), contains('prop_bed'));
-      expect(objs('home_bedroom'), isNot(contains('prop_fridge')));
-      expect(objs('home_kitchen'), contains('prop_fridge'));
-      expect(objs('home_kitchen'), isNot(contains('prop_bed')));
-      for (final id in const ['beach_shop', 'park_kiosk', 'bus_snack_shop']) {
-        final spec = resolveSpecFor(
-          named(id),
-          TownRoomArchetype.shop,
-          townAuthoredRoomSpecs,
-        );
-        expect(spec.overlay, isNotNull, reason: '$id stays a shop');
-      }
-    },
-  );
 }

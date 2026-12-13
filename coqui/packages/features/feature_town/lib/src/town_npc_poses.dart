@@ -2,7 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/town_light.dart';
+import 'package:feature_town/src/town_sprite.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
@@ -11,7 +12,6 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_actor_sprite_cache.dart';
 import 'package:feature_town/src/town_npc_layout.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -28,7 +28,7 @@ abstract final class TownNpcPoses {
 
   /// Placeholder sprite for animal NPCs when world sprites are not loaded yet.
   static Sprite buildAnimalPlaceholderSprite() {
-    final b = Buf(16, 16);
+    final b = TownSpriteDrawer(16, 16);
     b.ell(8, 10, 5.5, 4, [TownRoomArt.mint, TownRoomArt.tealLight]);
     b.ell(6, 6, 2, 2, [TownRoomArt.cream]);
     b.ell(10, 6, 2, 2, [TownRoomArt.cream]);
@@ -161,7 +161,7 @@ abstract final class TownNpcPoses {
     String targetId,
     Map<String, RoomTarget>? targets,
   ) {
-    final mapped = bundle.scene3d?.highlightTargetAliases[targetId] ?? targetId;
+    final mapped = bundle.scene3d.highlightTargetAliases[targetId] ?? targetId;
     bool matches(String? value) => value == targetId || value == mapped;
     if (matches(hit.id) ||
         matches(hit.touchAreaId) ||
@@ -210,7 +210,6 @@ abstract final class TownNpcPoses {
     }
     if (priorityHighlightTargetId == 'ta_fh_front_house') return null;
     final scene3d = bundle.scene3d;
-    if (scene3d == null) return null;
     final bake = scene3d.bakeFor(block, corner);
     final pad = 4.0 * (bake.scale / 46.0);
     final resolved = propStates.isEmpty
@@ -250,18 +249,16 @@ abstract final class TownNpcPoses {
     required TownTimeBlock block,
   }) {
     final scene3d = bundle.scene3d;
-    if (scene3d != null) {
-      // A seated actor's origin lies inside a solid chair. Approach its
-      // walkable side, never an arbitrary edge of the footprint.
-      for (final seat in scene3d.seats) {
-        final centre = scene3d.roomFloorSpace.toLayout(seat.wx, seat.wy);
-        if (centre != anchor) continue;
-        final stand = seat.standPoint;
-        final approach = bundle.runtime.clampToWalkable(stand.x, stand.y);
-        final path = bundle.runtime.findPath(player, approach);
-        if (player == approach || path.isNotEmpty && path.last == approach) {
-          return approach;
-        }
+    // A seated actor's origin lies inside a solid chair. Approach its
+    // walkable side, never an arbitrary edge of the footprint.
+    for (final seat in scene3d.seats) {
+      final centre = scene3d.roomFloorSpace.toLayout(seat.wx, seat.wy);
+      if (centre != anchor) continue;
+      final stand = seat.standPoint;
+      final approach = bundle.runtime.clampToWalkable(stand.x, stand.y);
+      final path = bundle.runtime.findPath(player, approach);
+      if (player == approach || path.isNotEmpty && path.last == approach) {
+        return approach;
       }
     }
     anchor = bundle.runtime.clampToWalkable(anchor.x, anchor.y);
@@ -299,7 +296,7 @@ abstract final class TownNpcPoses {
       final rawX = anchor.x + ox;
       final rawY = anchor.y + oy;
       final cand = bundle.runtime.clampToWalkable(rawX, rawY);
-      if (scene3d != null && scene3d.isDisfavoredApproachPoint(cand)) {
+      if (scene3d.isDisfavoredApproachPoint(cand)) {
         continue;
       }
       if (!bundle.runtime.isSegmentWalkable(anchor, cand)) continue;

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -11,6 +10,9 @@ import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_floor_navigation.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -112,7 +114,10 @@ void main() {
         );
         expect(scene, isA<Town3dSpecRoomScene>(), reason: roomId);
       }
-      expect(createTown3dRoomScene('corner_shop_interior'), isNull);
+      expect(
+        createTown3dRoomScene('corner_shop_interior'),
+        isA<Town3dSpecRoomScene>(),
+      );
     });
 
     test('all 5 rooms bake cleanly across all 4 corners and morning/evening/night, with zero obstacle overlap and 100% hitTest/walkability coverage', () async {
@@ -134,7 +139,7 @@ void main() {
           angledPropPack: angledProps,
         );
         expect(bundle.is3dRoom, isTrue, reason: label);
-        final scene = bundle.scene3d!;
+        final scene = bundle.scene3d;
 
         // Non-overlapping obstacles.
         for (var i = 0; i < scene.obstacles.length; i++) {
@@ -303,7 +308,7 @@ void main() {
         pointPack: pointPack,
         angledPropPack: angledProps,
       );
-      final scene = bundle.scene3d!;
+      final scene = bundle.scene3d;
       for (final corner in TownRoomCorner.values) {
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
         for (final ta in room.touchAreas) {
@@ -416,11 +421,6 @@ void main() {
           corner: TownRoomCorner.se,
           overview: true,
         );
-        final engine = PpEngine(
-          w: bundle.pictureW,
-          h: bundle.pictureH,
-          s: bundle.scene3d!.scale,
-        );
         final flags = {
           ...TownVisualFlags.computeFlags(
             layout: bundle.layout,
@@ -431,7 +431,6 @@ void main() {
           ...extraFlags,
         };
         bundle.renderFrame(
-          engine: engine,
           frame: frame,
           cam: cam,
           snapshot: snap,
@@ -560,11 +559,6 @@ void main() {
           corner: corner,
           overview: zoom == 1,
         );
-        final engine = PpEngine(
-          w: bundle.pictureW,
-          h: bundle.pictureH,
-          s: bundle.scene3d!.scale,
-        );
         final flags = TownVisualFlags.computeFlags(
           layout: bundle.layout,
           snapshot: snap,
@@ -572,7 +566,6 @@ void main() {
           activeHomeItemToggles: const {},
         );
         bundle.renderFrame(
-          engine: engine,
           frame: frame,
           cam: cam,
           snapshot: snap,

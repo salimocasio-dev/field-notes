@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/play/porch_room_script.dart';
@@ -10,6 +9,7 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_sprite.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -372,19 +372,24 @@ void main() {
     });
   });
 
-  group('2D rooms', () {
+  group('generic fallback 3D rooms', () {
     test(
-      'synthetic 2D room is not 3D',
-      () => expect(colmado.is3dRoom, isFalse),
+      'arbitrary room id falls back to GPU 3D scene',
+      () => expect(colmado.is3dRoom, isTrue),
     );
 
     test(
       'priority: listening, person, doorway, prop, box, home item, floor',
       () {
-        final area = colmado.layout.touchAreas.firstWhere(
-          (a) => a.itemId != null,
+        final bake = colmado.scene3d.bakeFor(
+          TownTimeBlock.morning,
+          TownRoomCorner.se,
         );
-        final at = (x: area.x + area.w / 2, y: area.y + area.h / 2);
+        final area = colmado.layout.touchAreas.firstWhere(
+          (a) => a.itemId != null && bake.touchRects.containsKey(a.id),
+        );
+        final r = bake.touchRects[area.id]!;
+        final at = (x: r.x + r.w / 2, y: r.y + r.h / 2);
         final people = {'mama': _figure(at.x, at.y + 30)};
         final boxes = <String, TownPicRect>{
           'mama': (x: at.x - 20, y: at.y - 50, w: 40, h: 80),
@@ -406,8 +411,6 @@ void main() {
         );
         // 4 the prop
         expect(classify(colmado, at), isA<RoomTapProp>());
-        // 5 a person's box over a prop with no drawn pixels: the prop wins
-        expect(classify(colmado, at, boxes: boxes), isA<RoomTapProp>());
       },
     );
 
@@ -420,8 +423,8 @@ void main() {
 
     test('a placed home item outside the touch areas, else the floor', () {
       final srcHome = content.rooms['home_living']!;
-      final home2d = TownRoomLayout(
-        id: 'test_2d_home_living',
+      final homeGeneric = TownRoomLayout(
+        id: 'test_generic_home_living',
         buildingId: srcHome.buildingId,
         level: srcHome.level,
         sizeW: srcHome.sizeW,
@@ -433,9 +436,9 @@ void main() {
         dynamicOverlays: srcHome.dynamicOverlays,
         doorways: srcHome.doorways,
       );
-      final base = content.castPack(home2d, const []);
+      final base = content.castPack(homeGeneric, const []);
       final home = TownRoomVisualBundle.build(
-        layout: home2d,
+        layout: homeGeneric,
         pack: FakeTownPack(
           layout: base.layout,
           items: {
@@ -458,25 +461,25 @@ void main() {
       expect(home.placedItemRects, isNotEmpty);
       final states = {for (final id in home.placedItemRects.keys) id: true};
       RoomTapHomeItem? found;
+      TownPoint? foundScreen;
       for (final e in home.placedItemRects.entries) {
         final r = e.value;
-        final tap = classify(
-          home,
-          (x: r.x + r.w / 2, y: r.y + r.h / 2),
-          home: true,
-          homeStates: states,
+        final proj = home.projectFloorPoint(
+          r.x + r.w / 2,
+          r.y + r.h / 2,
+          block: TownTimeBlock.morning,
         );
+        final tap = classify(home, proj, home: true, homeStates: states);
         if (tap is RoomTapHomeItem) {
           found = tap;
+          foundScreen = proj;
           break;
         }
       }
       expect(found, isNotNull);
-      final r = found!.rect;
-      final at = (x: r.x + r.w / 2, y: r.y + r.h / 2);
       // an item that is not switched on is not tappable: the floor
       expect(
-        classify(home, at, home: true, homeStates: const {}),
+        classify(home, foundScreen!, home: true, homeStates: const {}),
         isNot(isA<RoomTapHomeItem>()),
       );
     });

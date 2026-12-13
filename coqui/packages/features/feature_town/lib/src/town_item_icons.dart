@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/town_item_art.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_sprite_scaler.dart';

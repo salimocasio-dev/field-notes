@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -79,16 +77,14 @@ void main() {
           state.setCameraZoom(1);
           await tester.pump();
         }
-        final beforeTapPixels = state.currentFrame3d != null
-            ? (await tester.runAsync(
-                () => rasterize3dFrameForTest(
-                  state.currentFrame3d!,
-                  width: state.currentFrame.w,
-                  height: state.currentFrame.h,
-                  cam: state.currentCamera,
-                ),
-              ))!
-            : Uint32List.fromList(state.currentPixels);
+        final beforeTapPixels = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            state.currentFrame3d!,
+            width: state.currentFrame.w,
+            height: state.currentFrame.h,
+            cam: state.currentCamera,
+          ),
+        ))!;
 
         // Tap 'pan' touch area.
         await tapScenePixel(tester, 52, 192, area: 'colmado_pan');
@@ -98,16 +94,14 @@ void main() {
           contains(const TapObject('colmado_pan', itemId: 'pan')),
         );
         expect(state.lastReactedTouchAreaId, 'colmado_pan');
-        final afterTapPixels = state.currentFrame3d != null
-            ? (await tester.runAsync(
-                () => rasterize3dFrameForTest(
-                  state.currentFrame3d!,
-                  width: state.currentFrame.w,
-                  height: state.currentFrame.h,
-                  cam: state.currentCamera,
-                ),
-              ))!
-            : Uint32List.fromList(state.currentPixels);
+        final afterTapPixels = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            state.currentFrame3d!,
+            width: state.currentFrame.w,
+            height: state.currentFrame.h,
+            cam: state.currentCamera,
+          ),
+        ))!;
         expect(buffersEqual(beforeTapPixels, afterTapPixels), isFalse);
         expect(clips.tones, isNotEmpty);
         expect(clips.played, isEmpty);

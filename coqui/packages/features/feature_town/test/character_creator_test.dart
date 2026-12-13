@@ -11,10 +11,14 @@ import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/character_preview_stage.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/room/room_hand_badge.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_save_store.dart';
+import 'package:feature_town/src/town_sprite.dart';
+import 'package:feature_town/src/town_sprite_image.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,11 +69,14 @@ Future<void> _tapMirrorProp(WidgetTester tester) async {
   await tester.pump();
   final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
   final bundle = state.currentVisualBundle!;
-  final area = bundle.layout.touchAreas.firstWhere(
-    (t) => t.id == 'ta_home_mirror',
-  );
-  final picX = area.x + area.w / 2;
-  final picY = area.y + area.h / 2;
+  final block = state.snapshot?.timeBlock ?? TownTimeBlock.morning;
+  final rect = bundle.projectedRectForItemOrTouchArea(
+    'ta_home_mirror',
+    corner: state.activeRoomCorner,
+    block: block,
+  )!;
+  final picX = rect.x + rect.w / 2;
+  final picY = rect.y + rect.h / 2;
   final cam = state.currentCamera;
   final topLeft = tester.getTopLeft(finder);
   final size = tester.getSize(finder);
@@ -1416,6 +1423,117 @@ void main() {
         expect(await tester.binding.handlePopRoute(), isTrue);
         await tester.pump();
         expect(growUpBackCalls, 2);
+      },
+    );
+
+    testWidgets(
+      'CharacterPreviewStage renders smooth GPU RawImage with HD 144x192 pack and 48x64 fallback without PixelView',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+        expect(angledPack!.isAngled, isTrue);
+        expect(angledPack.cellWidth, 144);
+        expect(angledPack.cellHeight, 192);
+
+        for (final activePack in [angledPack, pack]) {
+          await tester.pumpWidget(
+            _wrapApp(
+              SizedBox(
+                width: 144,
+                height: 192,
+                child: CharacterPreviewStage(
+                  appearance: CreatorCatalog.defaultKidAppearance,
+                  direction: CreatorDirection.front,
+                  pose: CreatorPose.idle,
+                  spritePack: activePack,
+                  reduceMotion: true,
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+
+          final state = tester.state<CharacterPreviewStageState>(
+            find.byType(CharacterPreviewStage),
+          );
+          expect(
+            state.currentPixels.length,
+            activePack.cellWidth * activePack.cellHeight,
+          );
+          expect(find.byType(PixelView), findsNothing);
+
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump();
+
+          final raw = tester.widget<RawImage>(find.byType(RawImage));
+          expect(raw.filterQuality, FilterQuality.medium);
+          expect(raw.isAntiAlias, isTrue);
+        }
+
+        // Clearing spritePack back to null clears currentPixels and GPU image.
+        await tester.pumpWidget(
+          _wrapApp(
+            SizedBox(
+              width: 144,
+              height: 192,
+              child: CharacterPreviewStage(
+                appearance: CreatorCatalog.defaultKidAppearance,
+                direction: CreatorDirection.front,
+                pose: CreatorPose.idle,
+                spritePack: null,
+                reduceMotion: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final clearedState = tester.state<CharacterPreviewStageState>(
+          find.byType(CharacterPreviewStage),
+        );
+        expect(clearedState.currentPixels, isEmpty);
+        expect(find.byType(RawImage), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'RoomHandBadge and TownSpriteImage render smooth GPU RawImage without PixelView',
+      (tester) async {
+        final testSprite = Sprite(
+          18,
+          18,
+          Uint32List(18 * 18)..fillRange(0, 18 * 18, 0xFF3366AA),
+        );
+        await tester.pumpWidget(
+          _wrapApp(
+            RoomHandBadge(
+              held: const HeldItemView(
+                id: 'item_apple',
+                itemId: 'item_apple',
+                liquidId: null,
+              ),
+              pack: FakeTownPack(),
+              sprite: testSprite,
+              glowing: false,
+              reduceMotion: true,
+              onDrink: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(PixelView), findsNothing);
+        expect(find.byType(TownSpriteImage), findsOneWidget);
+
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+
+        final raw = tester.widget<RawImage>(find.byType(RawImage));
+        expect(raw.filterQuality, FilterQuality.medium);
+        expect(raw.isAntiAlias, isTrue);
       },
     );
   });

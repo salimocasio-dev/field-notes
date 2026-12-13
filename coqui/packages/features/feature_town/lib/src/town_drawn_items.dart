@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 
 /// A tiny drawing surface for the hand-made item sprites: shaded ellipses and rectangles, then a 1 px dark outline.
 class _Cv {

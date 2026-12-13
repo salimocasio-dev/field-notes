@@ -204,7 +204,7 @@ final class RoomScriptBridge {
     final guidedDoorId = script.guidedDoorwayId;
     final hasMamaSpot =
         bundle.layout.spots.containsKey('mama_spot') ||
-        (bundle.scene3d?.roomSafeSpots.containsKey('mama_spot') ?? false);
+        bundle.scene3d.roomSafeSpots.containsKey('mama_spot');
     final guideSpotId =
         (guidedDoorId != null &&
             (companionView?.spotId == null ||
@@ -221,7 +221,7 @@ final class RoomScriptBridge {
         guideSpotId ??
         companionView?.spotId ??
         (seatId != null
-            ? (bundle.scene3d?.seatById(seatId)?.standPoint != null
+            ? (bundle.scene3d.seatById(seatId)?.standPoint != null
                   ? 'seat:$seatId'
                   : null)
             : null);
@@ -229,7 +229,7 @@ final class RoomScriptBridge {
     if (initialEntry && !host.services.reduceMotion) {
       final entrySpotKey = '${roomHost.script.companionId}_spot';
       final entrySpot =
-          bundle.scene3d?.roomSafeSpots[entrySpotKey] ??
+          bundle.scene3d.roomSafeSpots[entrySpotKey] ??
           bundle.layout.spots[entrySpotKey];
       if (entrySpot != null &&
           targetSpotId != null &&
@@ -244,9 +244,9 @@ final class RoomScriptBridge {
       targetSpotId,
       (spotId) {
         if (spotId.startsWith('seat:')) {
-          return bundle.scene3d?.seatById(spotId.substring(5))?.standPoint;
+          return bundle.scene3d.seatById(spotId.substring(5))?.standPoint;
         }
-        return bundle.scene3d?.roomSafeSpots[spotId] ??
+        return bundle.scene3d.roomSafeSpots[spotId] ??
             bundle.layout.spots[spotId];
       },
       snap: effectiveSnap,

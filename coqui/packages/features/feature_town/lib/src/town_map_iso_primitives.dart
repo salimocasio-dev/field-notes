@@ -5,7 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart' show TownTimeBlock;
 import 'package:coqui_ui/coqui_ui.dart' show NocheColors;
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart' show TownLight;
+import 'package:feature_town/src/rooms/town_light.dart' show TownLight;
 import 'package:feature_town/src/town_map_bake.dart';
 import 'package:feature_town/src/town_street_router.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';

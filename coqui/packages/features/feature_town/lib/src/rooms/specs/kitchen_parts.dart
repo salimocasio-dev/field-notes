@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 
 const double kitchenHalfW = 3.0;

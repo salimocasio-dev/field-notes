@@ -1,16 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -152,12 +151,8 @@ void main() {
           worldSprites: world,
           initialBlock: TownTimeBlock.morning,
         );
-        final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
-        final display = Uint32List(room.sizeW * room.sizeH);
         final spawn = bundle.layout.spots['spawn']!;
         final hitRects = bundle.renderFrame(
-          engine: engine,
-          display: display,
           frame: StoryFrame(room.sizeW, room.sizeH, 1),
           cam: [0, 0, room.sizeW, room.sizeH],
           snapshot: snapshot,
@@ -365,8 +360,6 @@ void main() {
               expect(ids, isNot(contains('vecina')), reason: label);
             }
 
-            final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
-            final display = Uint32List(room.sizeW * room.sizeH);
             final drawn = <String, TownDrawnFigure>{};
             final companion = TownA1Layer.activeCompanionForRoom(
               pack: esPack,
@@ -377,8 +370,6 @@ void main() {
               worldFlags: profile.flags,
             );
             final hitRects = bundle.renderFrame(
-              engine: engine,
-              display: display,
               frame: StoryFrame(room.sizeW, room.sizeH, 1),
               cam: [0, 0, room.sizeW, room.sizeH],
               snapshot: snapshot,
@@ -478,13 +469,9 @@ void main() {
         worldSprites: world,
         initialBlock: TownTimeBlock.morning,
       );
-      final engine = PpEngine(w: room.sizeW, h: room.sizeH, s: 26);
-      final display = Uint32List(room.sizeW * room.sizeH);
       final drawn = <String, TownDrawnFigure>{};
       final spawn = bundle.layout.spots['spawn']!;
       bundle.renderFrame(
-        engine: engine,
-        display: display,
         frame: StoryFrame(room.sizeW, room.sizeH, 1),
         cam: [0, 0, room.sizeW, room.sizeH],
         snapshot: snapshot,

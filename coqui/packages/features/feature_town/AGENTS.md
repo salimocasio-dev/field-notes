@@ -8,7 +8,7 @@ The Town feature screens and character creator.
 
 ## May depend on
 
-- Coquí packages: `coqui_contracts`, `coqui_pixel`, `coqui_ui`, `coqui_wiring`.
+- Coquí packages: `coqui_contracts`, `coqui_ui`, `coqui_wiring`.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK), and `coqui_testing` (the fakes).
 - Never import `coqui_world` or any other `feature_*` package.

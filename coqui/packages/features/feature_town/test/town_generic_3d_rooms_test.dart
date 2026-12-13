@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_floor_navigation.dart';
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
@@ -78,24 +80,24 @@ void main() {
   });
 
   group('1. All 14 Generic 3D Rooms', () {
-    test(
-      'registry resolves all 14 generic rooms and keeps unknown rooms null',
-      () {
-        expect(generic3dTownRoomIds.length, 14);
-        for (final roomId in generic3dTownRoomIds) {
-          final room = content.rooms[roomId]!;
-          final scene = createTown3dRoomScene(
-            roomId,
-            pointPack: pointPack,
-            angledPropPack: angledProps,
-            layout: room,
-            itemsById: content.pack.items,
-          );
-          expect(scene, isA<Town3dSpecRoomScene>(), reason: roomId);
-        }
-        expect(createTown3dRoomScene('corner_shop_interior'), isNull);
-      },
-    );
+    test('registry resolves all 14 generic rooms and falls back to generic Town3dSpecRoomScene for unknown rooms', () {
+      expect(generic3dTownRoomIds.length, 14);
+      for (final roomId in generic3dTownRoomIds) {
+        final room = content.rooms[roomId]!;
+        final scene = createTown3dRoomScene(
+          roomId,
+          pointPack: pointPack,
+          angledPropPack: angledProps,
+          layout: room,
+          itemsById: content.pack.items,
+        );
+        expect(scene, isA<Town3dSpecRoomScene>(), reason: roomId);
+      }
+      expect(
+        createTown3dRoomScene('corner_shop_interior'),
+        isA<Town3dSpecRoomScene>(),
+      );
+    });
 
     test('all 14 rooms bake validly in 4 corners with non-overlapping obstacles, reachable spots, touchAreas, and doorways', () async {
       for (final roomId in generic3dTownRoomIds) {
@@ -109,7 +111,7 @@ void main() {
         );
 
         expect(bundle.is3dRoom, isTrue, reason: roomId);
-        final scene = bundle.scene3d!;
+        final scene = bundle.scene3d;
 
         // All solid obstacles must be mutually non-overlapping.
         for (var i = 0; i < scene.obstacles.length; i++) {
@@ -205,7 +207,7 @@ void main() {
           angledPropPack: angledProps,
           layout: room,
           itemsById: content.pack.items,
-        )!;
+        );
         final seRepeat = repeatScene.bakeFor(
           TownTimeBlock.morning,
           TownRoomCorner.se,

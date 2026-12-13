@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/creator_catalog.dart';

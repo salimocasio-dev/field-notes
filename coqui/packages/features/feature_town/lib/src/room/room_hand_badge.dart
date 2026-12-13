@@ -1,12 +1,12 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/town_sprite.dart';
+import 'package:feature_town/src/town_sprite_image.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -67,11 +67,7 @@ class RoomHandBadge extends StatelessWidget {
           : ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 28, maxHeight: 28),
               child: Center(
-                child: PixelView(
-                  pixels: sprite!.px,
-                  width: sprite!.w,
-                  height: sprite!.h,
-                ),
+                child: TownSpriteImage(sprite: sprite!, width: 28, height: 28),
               ),
             ),
     );

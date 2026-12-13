@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -65,15 +65,15 @@ Future<void> _settleLines(WidgetTester tester) async {
   final corner = state.activeRoomCorner;
   final rects = [
     bundle.projectedRectForItemOrTouchArea(id, corner: corner)!,
-    if (bundle.scene3d != null) ...[
-      for (final t in bundle.scene3d!.resolveHitTargets(
-        bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner),
+    ...[
+      for (final t in bundle.scene3d.resolveHitTargets(
+        bundle.scene3d.bakeFor(TownTimeBlock.morning, corner),
         propStates: state.roomHost?.script.propStates ?? const {},
       ))
         if (t.touchAreaId == id && t.id != id)
           t.screenRect(
-            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).width,
-            bundle.scene3d!.bakeFor(TownTimeBlock.morning, corner).height,
+            bundle.scene3d.bakeFor(TownTimeBlock.morning, corner).width,
+            bundle.scene3d.bakeFor(TownTimeBlock.morning, corner).height,
           ),
     ],
   ];

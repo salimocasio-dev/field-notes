@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
@@ -44,7 +42,6 @@ final class RoomScreenParts {
     required this.host,
     required this.lifeStage,
     required this.roomCache,
-    required this.onFrameRendered,
   });
 
   final RoomScreenHost host;
@@ -52,7 +49,6 @@ final class RoomScreenParts {
   /// Values of the screen's configuration, read when they are needed.
   final String? Function() lifeStage;
   final TownRoomVisualCache? Function() roomCache;
-  final void Function(Uint32List pixels)? Function() onFrameRendered;
 
   /// State the controllers share.
   final RoomSession session = RoomSession();
@@ -214,10 +210,8 @@ final class RoomScreenParts {
     actors: actors,
     npc: npc,
     companion: companion,
-    ppEngine: () => loader.ppEngine,
     spritePack: () => loader.spritePack,
     angledSpritePack: () => loader.angledSpritePack,
-    onFrameRendered: onFrameRendered,
   );
   late final RoomCornerSwitch corner = RoomCornerSwitch(
     host,
@@ -288,9 +282,9 @@ final class RoomScreenParts {
     final guest = session.activeScript?.npcs[id];
     final seat = guest?.seatId == null
         ? null
-        : bundle.scene3d?.seatById(guest!.seatId!);
+        : bundle.scene3d.seatById(guest!.seatId!);
     if (seat != null) {
-      return bundle.scene3d!.roomFloorSpace.toLayout(seat.wx, seat.wy);
+      return bundle.scene3d.roomFloorSpace.toLayout(seat.wx, seat.wy);
     }
     return Town3dStagePainter.resolveNpcSpot(
       npc: data,
@@ -304,7 +298,7 @@ final class RoomScreenParts {
   TownPoint? _npcStandSpot(String npcId) {
     final bundle = loader.bundle;
     if (bundle == null || !bundle.is3dRoom) return null;
-    final scene3d = bundle.scene3d!;
+    final scene3d = bundle.scene3d;
     final script = session.activeScript;
     final guest = script?.npcs[npcId];
     if (guest?.location == 'at_window' && scene3d.windowOpening != null) {
@@ -368,7 +362,7 @@ final class RoomScreenParts {
     isScriptDoorway: (id) =>
         session.activeScript?.routesAllDoors == true ||
         bridge.doorTargetTouchId(id) != null,
-    spotById: (id) => loader.bundle?.scene3d?.roomSafeSpots[id],
+    spotById: (id) => loader.bundle?.scene3d.roomSafeSpots[id],
     npcStandSpot: _npcStandSpot,
     npcOrigin: _npcOrigin,
     propStates: () => session.activeScript?.propStates ?? const {},

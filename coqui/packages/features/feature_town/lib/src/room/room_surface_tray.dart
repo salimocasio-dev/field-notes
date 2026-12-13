@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_actors_host.dart';
 import 'package:feature_town/src/room/room_script_bridge.dart';
@@ -11,6 +10,7 @@ import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+import 'package:feature_town/src/town_sprite_image.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -159,7 +159,7 @@ final class RoomSurfaceTray {
       if (a.id == touchId) itemId = a.itemId;
     }
     final scene = bundle.scene3d;
-    if (itemId == null && scene != null) {
+    if (itemId == null) {
       final bake = scene.bakeFor(
         host.snapshot?.timeBlock ?? TownTimeBlock.morning,
         host.activeRoomCorner,
@@ -185,14 +185,7 @@ final class RoomSurfaceTray {
               highlighted ? Icons.touch_app : Icons.category,
               color: NocheColors.text,
             )
-          : SizedBox.square(
-              dimension: 40,
-              child: PixelView(
-                pixels: sprite.px,
-                width: sprite.w,
-                height: sprite.h,
-              ),
-            ),
+          : TownSpriteImage(sprite: sprite, width: 40, height: 40),
       badge: pours == null
           ? null
           : Container(

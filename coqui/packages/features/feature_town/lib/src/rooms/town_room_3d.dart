@@ -1,8 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart'
-    show Sprite, StoryFrame, TownObstacleRect, TownPointPack;
 import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
 import 'package:feature_town/src/rooms/town_3d_frame_cache.dart';
@@ -11,9 +9,14 @@ import 'package:feature_town/src/rooms/town_3d_projection.dart';
 import 'package:feature_town/src/rooms/town_3d_renderer.dart';
 import 'package:feature_town/src/rooms/town_3d_room_spec.dart';
 import 'package:feature_town/src/rooms/town_3d_types.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
+import 'package:feature_town/src/rooms/town_light.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_floor_navigation.dart'
+    show TownObstacleRect;
+import 'package:feature_town/src/town_frame.dart' show StoryFrame;
+import 'package:feature_town/src/town_point_pack.dart' show TownPointPack;
 import 'package:feature_town/src/town_room_art.dart';
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:flutter/foundation.dart' show protected, visibleForTesting;
 
 export 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';

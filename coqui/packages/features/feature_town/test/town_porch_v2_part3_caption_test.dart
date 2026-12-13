@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:coqui_pixel/coqui_pixel.dart' show TownPointPack;
+import 'package:feature_town/src/town_point_pack.dart' show TownPointPack;
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';

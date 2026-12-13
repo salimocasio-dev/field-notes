@@ -65,9 +65,10 @@ void main() {
           '| $id | touch | ${t.id} | ${n(t.x)} | ${n(t.y)} | ${n(t.w)} | ${n(t.h)} |',
         );
       }
-      for (final d in bundle.doorways) {
+      for (final d in bundle.layout.doorways) {
+        final r = bundle.doorwayRect(d);
         b.writeln(
-          '| $id | doorway | ${d.id} | ${d.x} | ${d.y} | ${d.w} | ${d.h} |',
+          '| $id | doorway | ${d.id} | ${n(r.x)} | ${n(r.y)} | ${n(r.w)} | ${n(r.h)} |',
         );
       }
       for (final e in bundle.layout.spots.entries) {

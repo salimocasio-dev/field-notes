@@ -72,6 +72,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
   StreamSubscription<TownSnapshot>? _engineSub;
   StreamSubscription<void>? _progressSub;
   CreatorSpritePack? _spritePack;
+  CreatorSpritePack? _angledSpritePack;
   TownWorldSpritePack? _worldSprites;
   late final TownRoomVisualCache _ownedRoomCache = TownRoomVisualCache();
   TownPlan? _pendingArrivalPlan;
@@ -144,6 +145,17 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
         if (!mounted || _spritePack != null) return;
         setState(() => _spritePack = pack);
       });
+      _angledSpritePack = CreatorSpritePack.loadedAngledOrNull;
+      if (_angledSpritePack == null) {
+        CreatorSpritePack.loadAngled()
+            .catchError((Object _) => CreatorSpritePack.load())
+            .then((pack) {
+              if (!mounted || _angledSpritePack != null) return;
+              setState(() => _angledSpritePack = pack);
+            });
+      }
+    } else {
+      _angledSpritePack = widget.spritePack;
     }
     _worldSprites = widget.worldSprites ?? TownWorldSpritePack.loadedOrNull;
     if (_worldSprites == null) {
@@ -174,6 +186,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
     if (!identical(oldWidget.spritePack, widget.spritePack) &&
         widget.spritePack != null) {
       _spritePack = widget.spritePack;
+      _angledSpritePack = widget.spritePack;
     }
   }
 
@@ -437,7 +450,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
                         appearance: _appearance,
                         direction: CreatorDirection.front,
                         pose: CreatorPose.idle,
-                        spritePack: _spritePack,
+                        spritePack: _angledSpritePack ?? _spritePack,
                         showControls: false,
                         reduceMotion: widget.services.reduceMotion,
                         onFrameRendered: widget.onFrameRendered,
@@ -519,7 +532,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           learnerLevel: _effectiveCreatorLevel,
           initialAppearance: _appearance,
           isEditMode: false,
-          spritePack: _spritePack,
+          spritePack: _angledSpritePack ?? _spritePack,
           onSaved: _handleCreatorSaved,
           onFrameRendered: widget.onFrameRendered,
         );
@@ -529,7 +542,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           learnerLevel: _effectiveCreatorLevel,
           initialAppearance: _appearance,
           isEditMode: true,
-          spritePack: _spritePack,
+          spritePack: _angledSpritePack ?? _spritePack,
           onSaved: _handleCreatorSaved,
           onBack: () => setState(_enterRoom),
           onFrameRendered: widget.onFrameRendered,
@@ -553,7 +566,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
           confirmButtonLabel: TownWording.growUpMoveOutButton,
           errorText: _growUpErrorText,
           errorBannerKey: TownEntryScreen.growUpErrorKey,
-          spritePack: _spritePack,
+          spritePack: _angledSpritePack ?? _spritePack,
           onSaved: _handleGrowUpSaved,
           onBack: () => setState(() {
             _growUpErrorText = null;
@@ -586,6 +599,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
               key: TownEntryScreen.homeScreenKey,
               services: widget.services,
               spritePack: _spritePack,
+              angledSpritePack: _angledSpritePack,
               worldSprites: _worldSprites,
               roomCache: _effectiveRoomCache,
               lifeStage: _lifeStage,
@@ -639,7 +653,7 @@ class _TownEntryScreenState extends State<TownEntryScreen> {
                           appearance: _appearance,
                           direction: CreatorDirection.front,
                           pose: CreatorPose.idle,
-                          spritePack: _spritePack,
+                          spritePack: _angledSpritePack ?? _spritePack,
                           showControls: false,
                           reduceMotion: widget.services.reduceMotion,
                           onFrameRendered: widget.onFrameRendered,

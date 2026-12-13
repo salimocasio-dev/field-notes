@@ -3,13 +3,16 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart' show NeedArea;
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:coqui_ui/coqui_ui.dart' show NocheColors;
 import 'package:feature_town/src/play/room_views.dart'
     show RoomNeedCue, RoomNeedIcon;
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/town_room_art.dart' show TownPicRect;
+import 'package:feature_town/src/town_3d_bubbles.dart';
+import 'package:feature_town/src/town_need_icons.dart';
+import 'package:feature_town/src/town_room_art.dart'
+    show TownPicRect, TownPropKind;
+import 'package:feature_town/src/town_sprite.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Immutable UI/coaching feedback geometry & animation state for one 3D frame.
@@ -50,6 +53,7 @@ final class Town3dFeedbackState {
     required this.idleEscalationStage,
     required this.animTick,
     required this.animTimeSeconds,
+    this.activePlacedItems = const [],
   });
 
   final Map<String, Sprite> itemSprites;
@@ -89,6 +93,8 @@ final class Town3dFeedbackState {
   final int idleEscalationStage;
   final int animTick;
   final double animTimeSeconds;
+  final List<({String itemId, TownPropKind kind, TownPicRect rect})>
+  activePlacedItems;
 }
 
 /// Complete immutable GPU render payload for one 3D room frame.
@@ -212,25 +218,6 @@ abstract final class Town3dCanvasFeedback {
   static const Color _cream = NocheColors.sepiaPage;
   static const Color _creamShade = NocheColors.sepiaRule;
   static const Color _outline = NocheColors.sepiaText;
-  static const Color _woodDark = NocheColors.sepiaLabel;
-  static const Color _rose = NocheColors.other;
-  static final Color _waterBlue = Color.lerp(
-    NocheColors.listening,
-    NocheColors.bar,
-    0.35,
-  )!;
-  static final Color _waterLight = Color.lerp(
-    NocheColors.listening,
-    NocheColors.text,
-    0.45,
-  )!;
-  static final Color _juiceOrange = Color.lerp(
-    NocheColors.next,
-    NocheColors.sepiaPage,
-    0.08,
-  )!;
-  static const Color _ceramic = NocheColors.dayLit;
-  static const Color _ceramicShade = NocheColors.dayRule;
 
   /// Stable GPU cache key for an item icon sprite.
   static String itemCacheKey(String itemId, Sprite s) =>
@@ -308,7 +295,7 @@ abstract final class Town3dCanvasFeedback {
           icon.h,
           icon.px,
         );
-        _drawThoughtCloud(
+        Town3dBubbles.paintThoughtCloud(
           canvas,
           Rect.fromLTWH(bx, by, bw, bh),
           gold: want.gold,
@@ -333,10 +320,10 @@ abstract final class Town3dCanvasFeedback {
         b.w,
         b.h,
       );
-      _drawThoughtCloud(
+      Town3dBubbles.paintThoughtCloud(
         canvas,
         rect,
-        content: (inner) => _drawNeedVectorIcon(
+        content: (inner) => TownNeedIcons.paintNeedIcon(
           canvas,
           fb.activeNeedCueBubble!.cue.icon,
           inner,
@@ -353,17 +340,17 @@ abstract final class Town3dCanvasFeedback {
         b.w,
         b.h,
       );
-      _drawThoughtCloud(
+      Town3dBubbles.paintThoughtCloud(
         canvas,
         rect,
-        content: (inner) => _drawMicVectorIcon(canvas, inner),
+        content: (inner) => TownNeedIcons.paintMicIcon(canvas, inner),
       );
     } else if (fb.topNeed != null) {
       final icon = _needIconForArea(fb.topNeed!);
       final cx = fb.playerProjX.clamp(24.0, pw - 24.0);
       final cy = (fb.playerProjY - fb.playerSpriteH - 28.0 + fb.slumpOffsetY)
           .clamp(24.0, ph - 24.0);
-      _drawNeedVectorIcon(
+      TownNeedIcons.paintNeedIcon(
         canvas,
         icon,
         Rect.fromCenter(center: Offset(cx, cy), width: 38.0, height: 38.0),
@@ -549,6 +536,107 @@ abstract final class Town3dCanvasFeedback {
     // 12. Free-tap sparkle ticks.
     if (fb.sparkleRect != null) {
       _drawSparkleBurst(canvas, fb.sparkleRect!, t);
+    }
+
+    // 13. Active placed home items (lamp glow, spinning fan, radio notes, etc.).
+    for (final entry in fb.activePlacedItems) {
+      final r = entry.rect;
+      switch (entry.kind) {
+        case TownPropKind.lamp:
+          final center = Offset(r.x + r.w * 0.5, r.y + r.h * 0.5);
+          final radius = math.max(r.w, r.h) * 0.85;
+          canvas.drawCircle(
+            center,
+            radius,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                center,
+                radius,
+                [_gold.withValues(alpha: 0.48), _gold.withValues(alpha: 0.0)],
+                const [0.0, 1.0],
+              ),
+          );
+        case TownPropKind.fan:
+          final center = Offset(r.x + r.w * 0.5, r.y + r.h * 0.42);
+          final bladeR = math.min(r.w, r.h) * 0.34;
+          final spin = fb.reduceMotion ? 0.35 : t * 0.45;
+          canvas.save();
+          canvas.translate(center.dx, center.dy);
+          for (var i = 0; i < 3; i++) {
+            final ang = spin + i * (2.0 * math.pi / 3.0);
+            canvas.save();
+            canvas.rotate(ang);
+            final blade = RRect.fromRectAndRadius(
+              Rect.fromLTWH(2.0, -4.0, bladeR, 8.0),
+              const Radius.circular(4.0),
+            );
+            canvas.drawRRect(
+              blade,
+              Paint()..color = _cream.withValues(alpha: 0.85),
+            );
+            canvas.drawRRect(
+              blade,
+              Paint()
+                ..color = _sky.withValues(alpha: 0.72)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.6,
+            );
+            canvas.restore();
+          }
+          canvas.drawCircle(Offset.zero, 4.2, Paint()..color = _gold);
+          canvas.restore();
+          final arcR = bladeR + 10.0;
+          final breezeAlpha = fb.reduceMotion
+              ? 0.55
+              : (0.45 + 0.30 * math.sin(t * 1.4)).clamp(0.0, 1.0);
+          canvas.drawArc(
+            Rect.fromCenter(
+              center: Offset(center.dx + bladeR * 0.5, center.dy),
+              width: arcR * 1.4,
+              height: arcR * 1.1,
+            ),
+            -0.65,
+            1.30,
+            false,
+            Paint()
+              ..color = _sky.withValues(alpha: breezeAlpha)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.6
+              ..strokeCap = StrokeCap.round,
+          );
+        case TownPropKind.radio:
+          final bobA = fb.reduceMotion
+              ? 0.0
+              : -4.0 * (0.5 + 0.5 * math.sin(t * 1.2));
+          final bobB = fb.reduceMotion
+              ? 0.0
+              : -4.0 * (0.5 + 0.5 * math.cos(t * 1.1));
+          _drawMusicNote(
+            canvas,
+            Offset(
+              (r.x + r.w * 0.32).clamp(16.0, pw - 20.0),
+              (r.y - 10.0 + bobA).clamp(18.0, ph - 16.0),
+            ),
+          );
+          _drawMusicNote(
+            canvas,
+            Offset(
+              (r.x + r.w * 0.72).clamp(16.0, pw - 20.0),
+              (r.y - 18.0 + bobB).clamp(18.0, ph - 16.0),
+            ),
+          );
+        default:
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(r.x, r.y, r.w, r.h).inflate(3.0),
+              const Radius.circular(10.0),
+            ),
+            Paint()
+              ..color = _gold.withValues(alpha: 0.78)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3.2,
+          );
+      }
     }
   }
 
@@ -811,93 +899,6 @@ abstract final class Town3dCanvasFeedback {
     canvas.drawPath(note, paint);
   }
 
-  static void _drawThoughtCloud(
-    Canvas canvas,
-    Rect bounds, {
-    bool gold = false,
-    required void Function(Rect inner) content,
-  }) {
-    final fill = gold ? _goldSoft : _cream;
-    final shade = gold ? _gold : _creamShade;
-    final border = gold ? _gold : _outline;
-    final cx = bounds.center.dx;
-    final cloudBottom = bounds.bottom - 16.0;
-    final cloudRect = Rect.fromLTRB(
-      bounds.left + 2.0,
-      bounds.top + 2.0,
-      bounds.right - 2.0,
-      cloudBottom,
-    );
-    final cloudCy = cloudRect.center.dy;
-    final cw = cloudRect.width;
-    final ch = cloudRect.height;
-
-    final cloud = Path()
-      ..addOval(
-        Rect.fromCenter(
-          center: Offset(cx, cloudCy + 1.0),
-          width: cw * 0.88,
-          height: ch * 0.84,
-        ),
-      )
-      ..addOval(
-        Rect.fromCenter(
-          center: Offset(cx - cw * 0.24, cloudCy - 2.0),
-          width: cw * 0.48,
-          height: ch * 0.62,
-        ),
-      )
-      ..addOval(
-        Rect.fromCenter(
-          center: Offset(cx + cw * 0.24, cloudCy - 2.0),
-          width: cw * 0.48,
-          height: ch * 0.62,
-        ),
-      )
-      ..addOval(
-        Rect.fromCenter(
-          center: Offset(cx, cloudCy - ch * 0.14),
-          width: cw * 0.56,
-          height: ch * 0.62,
-        ),
-      );
-    final dot1 = Rect.fromCenter(
-      center: Offset(cx - 5.0, bounds.bottom - 10.0),
-      width: 9.0,
-      height: 7.0,
-    );
-    final dot2 = Rect.fromCenter(
-      center: Offset(cx - 12.0, bounds.bottom - 3.5),
-      width: 5.5,
-      height: 5.0,
-    );
-
-    final borderPaint = Paint()
-      ..color = border
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0;
-    canvas.drawPath(cloud, Paint()..color = shade);
-    canvas.save();
-    canvas.clipPath(cloud);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(cx, cloudCy - 3.0),
-        width: cw * 0.92,
-        height: ch * 0.82,
-      ),
-      Paint()..color = fill,
-    );
-    canvas.restore();
-    canvas.drawPath(cloud, borderPaint);
-
-    for (final dot in [dot1, dot2]) {
-      canvas.drawOval(dot, Paint()..color = fill);
-      canvas.drawOval(dot, borderPaint);
-    }
-
-    content(cloudRect.deflate(6.0));
-  }
-
   static void _drawItemBadge(
     Canvas canvas,
     Offset topLeft,
@@ -958,237 +959,4 @@ abstract final class Town3dCanvasFeedback {
     NeedArea.messyHome => RoomNeedIcon.messy,
     NeedArea.bills => RoomNeedIcon.talk,
   };
-
-  static void _drawMicVectorIcon(Canvas canvas, Rect inner) {
-    final cx = inner.center.dx;
-    final cy = inner.center.dy;
-    final s = math.min(inner.width, inner.height) / 18.0;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(cx, cy - 2.5 * s),
-          width: 5.5 * s,
-          height: 8.5 * s,
-        ),
-        Radius.circular(2.7 * s),
-      ),
-      Paint()..color = _sky,
-    );
-    final cradle = Path()
-      ..addArc(
-        Rect.fromCenter(
-          center: Offset(cx, cy - 1.5 * s),
-          width: 9.0 * s,
-          height: 8.0 * s,
-        ),
-        0,
-        math.pi,
-      )
-      ..moveTo(cx, cy + 2.5 * s)
-      ..lineTo(cx, cy + 5.8 * s)
-      ..moveTo(cx - 3.5 * s, cy + 5.8 * s)
-      ..lineTo(cx + 3.5 * s, cy + 5.8 * s);
-    canvas.drawPath(
-      cradle,
-      Paint()
-        ..color = _woodDark
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8 * s
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  static void _drawNeedVectorIcon(
-    Canvas canvas,
-    RoomNeedIcon icon,
-    Rect inner,
-  ) {
-    final cx = inner.center.dx;
-    final cy = inner.center.dy;
-    final s = math.min(inner.width, inner.height) / 18.0;
-
-    switch (icon) {
-      case RoomNeedIcon.talk:
-        final bubble = Rect.fromCenter(
-          center: Offset(cx, cy - 1.0 * s),
-          width: 13.0 * s,
-          height: 10.0 * s,
-        );
-        canvas.drawOval(bubble, Paint()..color = _cream);
-        canvas.drawOval(
-          bubble,
-          Paint()
-            ..color = _outline
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4 * s,
-        );
-        final heart = Path()
-          ..moveTo(cx, cy + 1.8 * s)
-          ..cubicTo(
-            cx - 4.2 * s,
-            cy - 1.0 * s,
-            cx - 3.6 * s,
-            cy - 4.0 * s,
-            cx,
-            cy - 1.8 * s,
-          )
-          ..cubicTo(
-            cx + 3.6 * s,
-            cy - 4.0 * s,
-            cx + 4.2 * s,
-            cy - 1.0 * s,
-            cx,
-            cy + 1.8 * s,
-          )
-          ..close();
-        canvas.drawPath(heart, Paint()..color = _rose);
-      case RoomNeedIcon.thirstWater:
-        _drawVectorGlass(canvas, cx, cy, s, _waterBlue, _waterLight);
-      case RoomNeedIcon.thirstJuice:
-        _drawVectorGlass(canvas, cx, cy, s, _juiceOrange, _goldSoft);
-      case RoomNeedIcon.thirstGrey:
-        _drawVectorGlass(canvas, cx, cy, s, _ceramicShade, _ceramic);
-      case RoomNeedIcon.hungry:
-        final fork = Paint()
-          ..color = _ceramicShade
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4 * s
-          ..strokeCap = StrokeCap.round;
-        canvas.drawLine(
-          Offset(cx - 5.6 * s, cy - 5.0 * s),
-          Offset(cx - 5.6 * s, cy - 1.5 * s),
-          fork,
-        );
-        canvas.drawLine(
-          Offset(cx - 3.8 * s, cy - 5.0 * s),
-          Offset(cx - 3.8 * s, cy - 1.5 * s),
-          fork,
-        );
-        canvas.drawLine(
-          Offset(cx - 4.7 * s, cy - 1.5 * s),
-          Offset(cx - 4.7 * s, cy + 5.5 * s),
-          fork,
-        );
-        final plateCenter = Offset(cx + 2.5 * s, cy + 0.5 * s);
-        canvas.drawCircle(plateCenter, 5.2 * s, Paint()..color = _cream);
-        canvas.drawCircle(
-          plateCenter,
-          5.2 * s,
-          Paint()
-            ..color = _ceramicShade
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4 * s,
-        );
-        canvas.drawCircle(
-          plateCenter,
-          2.8 * s,
-          Paint()
-            ..color = _ceramicShade
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0 * s,
-        );
-      case RoomNeedIcon.tired:
-        canvas.drawCircle(Offset(cx, cy), 6.2 * s, Paint()..color = _goldSoft);
-        canvas.drawCircle(
-          Offset(cx, cy),
-          6.2 * s,
-          Paint()
-            ..color = _gold
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4 * s,
-        );
-        final eye = Paint()
-          ..color = _woodDark
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.3 * s
-          ..strokeCap = StrokeCap.round;
-        canvas.drawLine(
-          Offset(cx - 3.6 * s, cy - 1.5 * s),
-          Offset(cx - 1.2 * s, cy - 1.5 * s),
-          eye,
-        );
-        canvas.drawLine(
-          Offset(cx + 1.2 * s, cy - 1.5 * s),
-          Offset(cx + 3.6 * s, cy - 1.5 * s),
-          eye,
-        );
-        canvas.drawCircle(
-          Offset(cx, cy + 2.4 * s),
-          2.0 * s,
-          Paint()..color = _rose,
-        );
-      case RoomNeedIcon.messy:
-        canvas.save();
-        canvas.translate(cx - 1.5 * s, cy - 1.5 * s);
-        canvas.rotate(0.45);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(
-              center: Offset.zero,
-              width: 6.0 * s,
-              height: 5.0 * s,
-            ),
-            Radius.circular(1.0 * s),
-          ),
-          Paint()..color = _ceramic,
-        );
-        canvas.restore();
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(cx + 2.5 * s, cy + 4.2 * s),
-            width: 7.0 * s,
-            height: 3.0 * s,
-          ),
-          Paint()..color = _waterBlue,
-        );
-        canvas.drawCircle(
-          Offset(cx + 3.5 * s, cy + 1.0 * s),
-          1.4 * s,
-          Paint()..color = _waterLight,
-        );
-    }
-  }
-
-  static void _drawVectorGlass(
-    Canvas canvas,
-    double cx,
-    double cy,
-    double s,
-    Color fill,
-    Color glint,
-  ) {
-    final outer = Rect.fromCenter(
-      center: Offset(cx, cy),
-      width: 8.5 * s,
-      height: 11.5 * s,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(outer, Radius.circular(1.5 * s)),
-      Paint()..color = _cream,
-    );
-    canvas.drawRRect(
-      RRect.fromLTRBR(
-        outer.left + 1.2 * s,
-        outer.top + 4.2 * s,
-        outer.right - 1.2 * s,
-        outer.bottom - 1.2 * s,
-        Radius.circular(1.0 * s),
-      ),
-      Paint()..color = fill,
-    );
-    canvas.drawLine(
-      Offset(outer.left + 1.6 * s, outer.top + 4.8 * s),
-      Offset(outer.right - 1.6 * s, outer.top + 4.8 * s),
-      Paint()
-        ..color = glint
-        ..strokeWidth = 1.4 * s,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(outer, Radius.circular(1.5 * s)),
-      Paint()
-        ..color = _outline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.3 * s,
-    );
-  }
 }

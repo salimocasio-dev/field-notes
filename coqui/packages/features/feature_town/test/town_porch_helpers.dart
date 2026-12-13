@@ -110,16 +110,14 @@ Future<void> tapShutterFlank(WidgetTester tester) async {
   final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
   final bundle = state.currentVisualBundle!;
   final scene3d = bundle.scene3d;
-  if (scene3d != null) {
-    final bake = scene3d.bakeFor(TownTimeBlock.morning, state.activeRoomCorner);
-    final propStates = state.roomHost?.script.propStates ?? const {};
-    final resolved = scene3d.resolveHitTargets(bake, propStates: propStates);
-    for (final t in resolved) {
-      if (t.id == 'ta_fh_front_window_shutter_left') {
-        final r = t.screenRect(bake.width, bake.height);
-        await tapScenePixel(tester, r.x + r.w * 0.5, r.y + r.h * 0.5);
-        return;
-      }
+  final bake = scene3d.bakeFor(TownTimeBlock.morning, state.activeRoomCorner);
+  final propStates = state.roomHost?.script.propStates ?? const {};
+  final resolved = scene3d.resolveHitTargets(bake, propStates: propStates);
+  for (final t in resolved) {
+    if (t.id == 'ta_fh_front_window_shutter_left') {
+      final r = t.screenRect(bake.width, bake.height);
+      await tapScenePixel(tester, r.x + r.w * 0.5, r.y + r.h * 0.5);
+      return;
     }
   }
   final rect = bundle.projectedRectForItemOrTouchArea(

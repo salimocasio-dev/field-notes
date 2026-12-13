@@ -2,7 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart' show Sprite, StoryFrame;
+import 'package:feature_town/src/town_frame.dart' show StoryFrame;
+import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';

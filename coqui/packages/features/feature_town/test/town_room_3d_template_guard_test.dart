@@ -241,7 +241,6 @@ void main() {
         layout: layout,
         itemsById: itemsById,
       );
-      if (scene == null) return;
 
       final legacyClass = _legacyHandWrittenRooms[roomId];
       if (legacyClass != null) {
@@ -303,7 +302,10 @@ void main() {
           'Every legacy allowlist entry must still resolve to its legacy '
           'scene; remove any retired entry.',
     );
-    expect(createTown3dRoomScene('unknown_room_id'), isNull);
+    expect(
+      createTown3dRoomScene('unknown_room_id'),
+      isA<Town3dSpecRoomScene>(),
+    );
   });
 
   test('no new hand-written Town3dRoomScene subclass exists in feature_town/lib', () {
