@@ -10,7 +10,8 @@ import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_3d_bubbles.dart';
 import 'package:feature_town/src/town_need_icons.dart';
-import 'package:feature_town/src/town_room_art.dart' show TownPicRect;
+import 'package:feature_town/src/town_room_art.dart'
+    show TownPicRect, TownPropKind;
 import 'package:feature_town/src/town_sprite.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,6 +53,7 @@ final class Town3dFeedbackState {
     required this.idleEscalationStage,
     required this.animTick,
     required this.animTimeSeconds,
+    this.activePlacedItems = const [],
   });
 
   final Map<String, Sprite> itemSprites;
@@ -91,6 +93,8 @@ final class Town3dFeedbackState {
   final int idleEscalationStage;
   final int animTick;
   final double animTimeSeconds;
+  final List<({String itemId, TownPropKind kind, TownPicRect rect})>
+  activePlacedItems;
 }
 
 /// Complete immutable GPU render payload for one 3D room frame.
@@ -532,6 +536,107 @@ abstract final class Town3dCanvasFeedback {
     // 12. Free-tap sparkle ticks.
     if (fb.sparkleRect != null) {
       _drawSparkleBurst(canvas, fb.sparkleRect!, t);
+    }
+
+    // 13. Active placed home items (lamp glow, spinning fan, radio notes, etc.).
+    for (final entry in fb.activePlacedItems) {
+      final r = entry.rect;
+      switch (entry.kind) {
+        case TownPropKind.lamp:
+          final center = Offset(r.x + r.w * 0.5, r.y + r.h * 0.5);
+          final radius = math.max(r.w, r.h) * 0.85;
+          canvas.drawCircle(
+            center,
+            radius,
+            Paint()
+              ..shader = ui.Gradient.radial(
+                center,
+                radius,
+                [_gold.withValues(alpha: 0.48), _gold.withValues(alpha: 0.0)],
+                const [0.0, 1.0],
+              ),
+          );
+        case TownPropKind.fan:
+          final center = Offset(r.x + r.w * 0.5, r.y + r.h * 0.42);
+          final bladeR = math.min(r.w, r.h) * 0.34;
+          final spin = fb.reduceMotion ? 0.35 : t * 0.45;
+          canvas.save();
+          canvas.translate(center.dx, center.dy);
+          for (var i = 0; i < 3; i++) {
+            final ang = spin + i * (2.0 * math.pi / 3.0);
+            canvas.save();
+            canvas.rotate(ang);
+            final blade = RRect.fromRectAndRadius(
+              Rect.fromLTWH(2.0, -4.0, bladeR, 8.0),
+              const Radius.circular(4.0),
+            );
+            canvas.drawRRect(
+              blade,
+              Paint()..color = _cream.withValues(alpha: 0.85),
+            );
+            canvas.drawRRect(
+              blade,
+              Paint()
+                ..color = _sky.withValues(alpha: 0.72)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.6,
+            );
+            canvas.restore();
+          }
+          canvas.drawCircle(Offset.zero, 4.2, Paint()..color = _gold);
+          canvas.restore();
+          final arcR = bladeR + 10.0;
+          final breezeAlpha = fb.reduceMotion
+              ? 0.55
+              : (0.45 + 0.30 * math.sin(t * 1.4)).clamp(0.0, 1.0);
+          canvas.drawArc(
+            Rect.fromCenter(
+              center: Offset(center.dx + bladeR * 0.5, center.dy),
+              width: arcR * 1.4,
+              height: arcR * 1.1,
+            ),
+            -0.65,
+            1.30,
+            false,
+            Paint()
+              ..color = _sky.withValues(alpha: breezeAlpha)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.6
+              ..strokeCap = StrokeCap.round,
+          );
+        case TownPropKind.radio:
+          final bobA = fb.reduceMotion
+              ? 0.0
+              : -4.0 * (0.5 + 0.5 * math.sin(t * 1.2));
+          final bobB = fb.reduceMotion
+              ? 0.0
+              : -4.0 * (0.5 + 0.5 * math.cos(t * 1.1));
+          _drawMusicNote(
+            canvas,
+            Offset(
+              (r.x + r.w * 0.32).clamp(16.0, pw - 20.0),
+              (r.y - 10.0 + bobA).clamp(18.0, ph - 16.0),
+            ),
+          );
+          _drawMusicNote(
+            canvas,
+            Offset(
+              (r.x + r.w * 0.72).clamp(16.0, pw - 20.0),
+              (r.y - 18.0 + bobB).clamp(18.0, ph - 16.0),
+            ),
+          );
+        default:
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(r.x, r.y, r.w, r.h).inflate(3.0),
+              const Radius.circular(10.0),
+            ),
+            Paint()
+              ..color = _gold.withValues(alpha: 0.78)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3.2,
+          );
+      }
     }
   }
 

@@ -3,7 +3,8 @@ import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:feature_town/src/town_sprite.dart' show Sprite;
+import 'package:feature_town/src/town_sprite.dart'
+    show Sprite, premultiplyRgbaBytes;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 final Expando<String> _spritePixelHashCache = Expando<String>(
@@ -59,13 +60,7 @@ class Town3dGpuImageCache extends ChangeNotifier {
     if (_inFlight.contains(key)) return null;
     _inFlight.add(key);
 
-    final bytes = Uint8List.fromList(
-      Uint8List.view(
-        rgbaPixels.buffer,
-        rgbaPixels.offsetInBytes,
-        width * height * 4,
-      ),
-    );
+    final bytes = premultiplyRgbaBytes(rgbaPixels, width, height);
     ui.decodeImageFromPixels(bytes, width, height, ui.PixelFormat.rgba8888, (
       ui.Image img,
     ) {
@@ -109,12 +104,10 @@ class Town3dGpuImageCache extends ChangeNotifier {
         _cache[entry.key] = hit;
         continue;
       }
-      final bytes = Uint8List.fromList(
-        Uint8List.view(
-          entry.pixels.buffer,
-          entry.pixels.offsetInBytes,
-          entry.width * entry.height * 4,
-        ),
+      final bytes = premultiplyRgbaBytes(
+        entry.pixels,
+        entry.width,
+        entry.height,
       );
       final completer = Completer<void>();
       ui.decodeImageFromPixels(

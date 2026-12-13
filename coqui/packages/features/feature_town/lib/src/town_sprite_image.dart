@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart'
@@ -76,9 +75,7 @@ class _TownSpriteImageState extends State<TownSpriteImage> {
       return;
     }
 
-    final bytes = Uint8List.fromList(
-      Uint8List.view(s.px.buffer, s.px.offsetInBytes, s.w * s.h * 4),
-    );
+    final bytes = premultiplyRgbaBytes(s.px, s.w, s.h);
     ui.decodeImageFromPixels(bytes, s.w, s.h, ui.PixelFormat.rgba8888, (
       ui.Image img,
     ) {

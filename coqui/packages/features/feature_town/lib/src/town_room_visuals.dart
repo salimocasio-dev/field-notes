@@ -14,6 +14,7 @@ import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_item_art.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_npc_layout.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
@@ -55,6 +56,7 @@ class TownRoomVisualBundle {
   TownRoomVisualBundle._({
     required this.layout,
     required this.sourceLayout,
+    required this.pack,
     required this.isHomeBuilding,
     required this.runtime,
     required this.placedItemRects,
@@ -70,6 +72,7 @@ class TownRoomVisualBundle {
 
   /// The layout the room was built from.
   final TownRoomLayout sourceLayout;
+  final TownPack pack;
   final bool isHomeBuilding;
   final TownRoomRuntime runtime;
   final Map<String, TownPicRect> placedItemRects;
@@ -204,6 +207,7 @@ class TownRoomVisualBundle {
     return TownRoomVisualBundle._(
       layout: effective,
       sourceLayout: layout,
+      pack: pack,
       isHomeBuilding: isHomeBuilding,
       runtime: TownRoomRuntime(layout: effective, obstacles: scaledObstacles),
       placedItemRects: placedItemRects,
@@ -434,6 +438,51 @@ class TownRoomVisualBundle {
     return bake.touchRects[key] ??
         bake.itemRects[key] ??
         bake.doorwayRects[key];
+  }
+
+  Sprite? _placedHomeItemSprite(String itemId, TownPack pack) {
+    final item = pack.items[itemId];
+    final choice = TownItemArt.choose(
+      itemId,
+      has: world?.contains ?? (_) => false,
+      tags: item?.tags ?? const <String>{},
+    );
+    return switch (choice.kind) {
+      TownItemArtKind.meshy when choice.spriteId != null =>
+        world?.sprite(choice.spriteId!) ?? itemSprites[itemId],
+      TownItemArtKind.drawn => choice.drawn ?? itemSprites[itemId],
+      _ => itemSprites[itemId] ?? choice.drawn,
+    };
+  }
+
+  ({double dstW, double dstH}) _placedHomeItemDisplaySize(Sprite? sprite) {
+    const dstH = 68.0;
+    final dstW = (sprite != null && sprite.h > 0)
+        ? (dstH * sprite.w / sprite.h).clamp(44.0, 96.0).toDouble()
+        : dstH;
+    return (dstW: dstW, dstH: dstH);
+  }
+
+  /// Projected picture-space bounding box of a dynamically placed home item
+  /// (outside static 3D `itemRects`), matching its rendered 3D sprite rect.
+  TownPicRect? projectedPlacedHomeItemRect(
+    String itemId, {
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+  }) {
+    final r = placedItemRects[itemId];
+    if (r == null) return null;
+    final bake = scene3d.bakeFor(block, corner);
+    if (bake.itemRects.containsKey(itemId)) return null;
+    final sprite = _placedHomeItemSprite(itemId, pack);
+    final size = _placedHomeItemDisplaySize(sprite);
+    final proj = bake.projectFloor(r.x + r.w * 0.5, r.y + r.h * 0.5);
+    return (
+      x: proj.x - size.dstW * 0.5,
+      y: proj.y - size.dstH,
+      w: size.dstW,
+      h: size.dstH,
+    );
   }
 
   TownPicRect _layoutDoorwayRect(TownRoomDoorway d) =>
@@ -1148,6 +1197,61 @@ class TownRoomVisualBundle {
     for (final paint in paintActors) {
       paint();
     }
+
+    final activePlacedItems =
+        <({String itemId, TownPropKind kind, TownPicRect rect})>[];
+    if (isHomeBuilding && placedItemRects.isNotEmpty) {
+      final sortedIds = placedItemRects.keys.toList()..sort();
+      for (final itemId in sortedIds) {
+        if (snapshot.homeItemStates[itemId] != true) continue;
+        if (bake3d.itemRects.containsKey(itemId)) continue;
+        final r = placedItemRects[itemId]!;
+        final sprite = _placedHomeItemSprite(itemId, pack);
+        if (sprite == null) continue;
+        final cx = r.x + r.w * 0.5;
+        final cy = r.y + r.h * 0.5;
+        final wPos = bake3d.floorSpace.toWorld(cx, cy);
+        final proj = bake3d.projectFloor(cx, cy);
+        final size = _placedHomeItemDisplaySize(sprite);
+        actors3d.add(
+          Town3dStageActor(
+            sprite: sprite,
+            lx: cx,
+            ly: cy,
+            sx: proj.x,
+            sy: proj.y,
+            d: proj.d,
+            shadowR: 0.24,
+            worldX: wPos.x,
+            worldY: wPos.y,
+            worldZ: 0.0,
+            dstW: size.dstW,
+            dstH: size.dstH,
+            cacheKey: 'placed_home|$itemId|${spritePixelHash(sprite)}',
+          ),
+        );
+        final isActive =
+            activeHomeItemToggles.contains(itemId) ||
+            effectiveFlags.contains(TownVisualFlags.homeItemActiveFlag(itemId));
+        if (isActive) {
+          activePlacedItems.add((
+            itemId: itemId,
+            kind: TownRoomArt.classifyProp(
+              id: itemId,
+              itemId: itemId,
+              item: pack.items[itemId],
+            ),
+            rect: (
+              x: proj.x - size.dstW * 0.5,
+              y: proj.y - size.dstH,
+              w: size.dstW,
+              h: size.dstH,
+            ),
+          ));
+        }
+      }
+    }
+
     final showMamaMusicNote =
         effectiveCompanionId != null &&
         (roomScript?.npcs[roomScript.companionId]?.showsMusicNote ?? false);
@@ -1199,6 +1303,7 @@ class TownRoomVisualBundle {
       needBounds: needBounds,
       showEmptyKidMicBubble: showMicBubble,
       softOutlineTargetIds: softOutlineTargetIds,
+      activePlacedItems: activePlacedItems,
     );
     last3dFrame = frame3d;
     on3dFrame?.call(frame3d);

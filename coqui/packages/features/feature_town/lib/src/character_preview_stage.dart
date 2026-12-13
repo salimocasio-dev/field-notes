@@ -6,6 +6,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/town_sprite.dart' show premultiplyRgbaBytes;
 import 'package:feature_town/src/wording.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
@@ -248,9 +249,7 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
   void _decodeGpuImage(int width, int height) {
     if (width <= 0 || height <= 0 || _pixels.length < width * height) return;
     final gen = ++_decodeGen;
-    final bytes = Uint8List.fromList(
-      Uint8List.view(_pixels.buffer, _pixels.offsetInBytes, width * height * 4),
-    );
+    final bytes = premultiplyRgbaBytes(_pixels, width, height);
     ui.decodeImageFromPixels(bytes, width, height, ui.PixelFormat.rgba8888, (
       ui.Image img,
     ) {

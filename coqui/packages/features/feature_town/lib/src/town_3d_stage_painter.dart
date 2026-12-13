@@ -337,6 +337,9 @@ abstract final class Town3dStagePainter {
     void Function(TownPicRect)? needBounds,
     bool showEmptyKidMicBubble = false,
     Set<String> softOutlineTargetIds = const {},
+    List<({String itemId, TownPropKind kind, TownPicRect rect})>
+        activePlacedItems =
+        const [],
   }) {
     final pw = bake.width.toDouble();
     final ph = bake.height.toDouble();
@@ -670,6 +673,7 @@ abstract final class Town3dStagePainter {
         idleEscalationStage: idleEscalationStage,
         animTick: animTick,
         animTimeSeconds: animTimeSeconds,
+        activePlacedItems: activePlacedItems,
       ),
     );
   }

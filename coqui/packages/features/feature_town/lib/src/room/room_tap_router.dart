@@ -19,7 +19,7 @@ final class RoomTapProp extends RoomTap {
   final TownPoint? standPoint;
 }
 
-/// A placed home item outside the touch areas (2D rooms only).
+/// A placed home item outside static 3D touch areas.
 final class RoomTapHomeItem extends RoomTap {
   const RoomTapHomeItem(this.itemId, this.rect);
   final String itemId;
@@ -322,8 +322,38 @@ abstract final class RoomTapRouter {
         return const RoomTapSelf();
       }
     }
-    // 6. A tap on the walkable mat is an explicit doorway action, or a placed
-    // functional home item outside the 3D touch areas.
+    // 6. Placed functional home items (projected 3D sprite rect first),
+    // doorway walk-through mat, then floor-slot fallback.
+    if (isHome && bundle.placedItemRects.isNotEmpty) {
+      String? bestId;
+      TownPicRect? bestSlot;
+      var bestDistSq = double.infinity;
+      for (final e in bundle.placedItemRects.entries) {
+        if (homeItemStates[e.key] != true) continue;
+        final projRect = bundle.projectedPlacedHomeItemRect(
+          e.key,
+          corner: corner,
+          block: block,
+        );
+        if (projRect == null) continue;
+        if (p.x >= projRect.x &&
+            p.x < projRect.x + projRect.w &&
+            p.y >= projRect.y &&
+            p.y < projRect.y + projRect.h) {
+          final dx = p.x - (projRect.x + projRect.w * 0.5);
+          final dy = p.y - (projRect.y + projRect.h * 0.5);
+          final d2 = dx * dx + dy * dy;
+          if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestId = e.key;
+            bestSlot = e.value;
+          }
+        }
+      }
+      if (bestId != null && bestSlot != null) {
+        return RoomTapHomeItem(bestId, bestSlot);
+      }
+    }
     final floor = bundle.unprojectFloor(p.x, p.y, corner: corner, block: block);
     if (targets != null) {
       for (final door in bundle.layout.doorways) {

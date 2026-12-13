@@ -5,6 +5,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -311,31 +312,173 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
+        state.setCameraZoom(1);
+        await tester.pump();
 
-        for (final id in ['mesa', 'radio', 'fan']) {
+        final bundle = state.currentVisualBundle!;
+        final fixedCam = <int>[0, 0, bundle.pictureW, bundle.pictureH];
+        final fixedPlayerPos = state.playerPosition;
+        Future<Uint32List> captureFixed() {
+          bundle.renderFrame(
+            frame: StoryFrame(bundle.pictureW, bundle.pictureH, 1),
+            cam: fixedCam,
+            snapshot: state.snapshot!,
+            pack: pack,
+            isHomeBuilding: true,
+            activeFlags: state.activeVisualFlags,
+            activeHomeItemToggles: state.activeHomeItemToggles,
+            playerX: fixedPlayerPos.x,
+            playerY: fixedPlayerPos.y,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+            corner: state.activeRoomCorner,
+          );
+          return tester
+              .runAsync(
+                () => rasterize3dFrameForTest(
+                  bundle.last3dFrame!,
+                  width: bundle.pictureW,
+                  height: bundle.pictureH,
+                  cam: fixedCam,
+                ),
+              )
+              .then((v) => v!);
+        }
+
+        var prevPixels = await captureFixed();
+        // 'mesa' is already a static 3D prop in FakeTownPack's home_room
+        // (touchAreas contains home_table/mesa), so its dynamic placed rect is null.
+        engine.dispatch(const PlaceHomeItem('mesa'));
+        await tester.pump();
+        expect(
+          state.activeVisualFlags,
+          contains(TownVisualFlags.homeItemPlacedFlag('mesa')),
+        );
+        expect(
+          bundle.projectedPlacedHomeItemRect(
+            'mesa',
+            corner: state.activeRoomCorner,
+            block: state.snapshot!.timeBlock,
+          ),
+          isNull,
+        );
+
+        for (final id in ['radio', 'fan']) {
           engine.dispatch(PlaceHomeItem(id));
           await tester.pump();
           expect(
             state.activeVisualFlags,
             contains(TownVisualFlags.homeItemPlacedFlag(id)),
           );
+          final nextPixels = await captureFixed();
+          expect(
+            buffersEqual(prevPixels, nextPixels),
+            isFalse,
+            reason: 'placing $id should visibly change the rasterized 3D frame',
+          );
+          prevPixels = nextPixels;
         }
 
-        // Tap placed radio & fan in-world -> live state updates immediately.
+        // Verify placing 'mesa' visibly renders in 3D when a room lacks a
+        // static 'mesa' touchArea.
+        final baseHome = pack.rooms['home_room']!;
+        final bareHome = TownRoomLayout(
+          id: 'bare_home_test',
+          buildingId: baseHome.buildingId,
+          level: baseHome.level,
+          sizeW: baseHome.sizeW,
+          sizeH: baseHome.sizeH,
+          spots: baseHome.spots,
+          touchAreas: const [],
+          signAnchors: baseHome.signAnchors,
+          walkablePolygon: baseHome.walkablePolygon,
+          dynamicOverlays: baseHome.dynamicOverlays,
+          doorways: baseHome.doorways,
+        );
+        final bareBundle = TownRoomVisualBundle.build(
+          layout: bareHome,
+          pack: pack,
+          isHomeBuilding: true,
+        );
+        Future<Uint32List> captureBare(Map<String, bool> homeStates) {
+          final snap = copyTownSnapshot(
+            state.snapshot!,
+            currentRoomId: bareHome.id,
+            homeItemStates: homeStates,
+          );
+          bareBundle.renderFrame(
+            frame: StoryFrame(bareBundle.pictureW, bareBundle.pictureH, 1),
+            cam: fixedCam,
+            snapshot: snap,
+            pack: pack,
+            isHomeBuilding: true,
+            activeFlags: TownVisualFlags.computeFlags(
+              layout: bareHome,
+              snapshot: snap,
+              isHomeBuilding: true,
+              activeHomeItemToggles: const {},
+            ),
+            activeHomeItemToggles: const {},
+            playerX: fixedPlayerPos.x,
+            playerY: fixedPlayerPos.y,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: spritePack,
+          );
+          return tester
+              .runAsync(
+                () => rasterize3dFrameForTest(
+                  bareBundle.last3dFrame!,
+                  width: bareBundle.pictureW,
+                  height: bareBundle.pictureH,
+                  cam: fixedCam,
+                ),
+              )
+              .then((v) => v!);
+        }
+
+        expect(
+          bareBundle.projectedPlacedHomeItemRect(
+            'mesa',
+            corner: TownRoomCorner.se,
+            block: TownTimeBlock.morning,
+          ),
+          isNotNull,
+        );
+        final bareBefore = await captureBare(const {});
+        final bareWithMesa = await captureBare(const {'mesa': true});
+        expect(buffersEqual(bareBefore, bareWithMesa), isFalse);
+
+        // Tap placed radio & fan via their projected 3D rendered rects -> live
+        // state toggles on and active vector feedback renders visibly.
         for (final id in ['radio', 'fan']) {
-          final rect = state.currentVisualBundle!.placedItemRects[id]!;
-          final proj = state.currentVisualBundle!.projectFloorPoint(
-            rect.x + rect.w / 2,
-            rect.y + rect.h / 2,
+          final projRect = bundle.projectedPlacedHomeItemRect(
+            id,
             corner: state.activeRoomCorner,
             block: state.snapshot!.timeBlock,
           );
-          await tapScenePixel(tester, proj.x, proj.y);
+          expect(projRect, isNotNull);
+          await tapScenePixel(
+            tester,
+            projRect!.x + projRect.w * 0.5,
+            projRect.y + projRect.h * 0.5,
+          );
           expect(state.activeHomeItemToggles, contains(id));
           expect(
             state.activeVisualFlags,
             contains(TownVisualFlags.homeItemActiveFlag(id)),
           );
+          final activePixels = await captureFixed();
+          expect(
+            buffersEqual(prevPixels, activePixels),
+            isFalse,
+            reason:
+                'toggling $id active should visibly render 3D vector feedback',
+          );
+          prevPixels = activePixels;
         }
       },
     );
@@ -775,16 +918,21 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        // Activate placed radio & fan in Home by tapping them in-world.
+        // Activate placed radio & fan in Home by tapping their projected 3D rects.
+        state.setCameraZoom(1);
+        await tester.pump();
         for (final id in ['radio', 'fan']) {
-          final rect = state.currentVisualBundle!.placedItemRects[id]!;
-          final proj = state.currentVisualBundle!.projectFloorPoint(
-            rect.x + rect.w / 2,
-            rect.y + rect.h / 2,
-            corner: state.activeRoomCorner,
-            block: state.snapshot!.timeBlock,
+          final projRect = state.currentVisualBundle!
+              .projectedPlacedHomeItemRect(
+                id,
+                corner: state.activeRoomCorner,
+                block: state.snapshot!.timeBlock,
+              )!;
+          await tapScenePixel(
+            tester,
+            projRect.x + projRect.w * 0.5,
+            projRect.y + projRect.h * 0.5,
           );
-          await tapScenePixel(tester, proj.x, proj.y);
         }
         expect(
           state.activeVisualFlags,

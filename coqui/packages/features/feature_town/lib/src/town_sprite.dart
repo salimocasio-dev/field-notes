@@ -10,6 +10,35 @@ class Sprite {
   final Uint32List px;
 }
 
+/// Converts packed `0xAABBGGRR` straight-alpha pixels into premultiplied
+/// RGBA8888 bytes suitable for `ui.decodeImageFromPixels(..., ui.PixelFormat.rgba8888, ...)`.
+Uint8List premultiplyRgbaBytes(Uint32List pixels, int width, int height) {
+  if (width <= 0 || height <= 0) return Uint8List(0);
+  final count = math.min<int>(pixels.length, width * height);
+  final out = Uint8List(count * 4);
+  for (var i = 0; i < count; i++) {
+    final c = pixels[i];
+    final a = (c >> 24) & 0xFF;
+    if (a == 0) continue;
+    final r = c & 0xFF;
+    final g = (c >> 8) & 0xFF;
+    final b = (c >> 16) & 0xFF;
+    final off = i * 4;
+    if (a == 255) {
+      out[off] = r;
+      out[off + 1] = g;
+      out[off + 2] = b;
+      out[off + 3] = 255;
+    } else {
+      out[off] = (r * a + 127) ~/ 255;
+      out[off + 1] = (g * a + 127) ~/ 255;
+      out[off + 2] = (b * a + 127) ~/ 255;
+      out[off + 3] = a;
+    }
+  }
+  return out;
+}
+
 /// Converts `"#RRGGBB"` to packed `0xFFBBGGRR` little-endian RGBA integer.
 int hexColour(String h) {
   final r = int.parse(h.substring(1, 3), radix: 16);

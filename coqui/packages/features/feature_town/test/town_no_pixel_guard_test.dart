@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:feature_town/src/town_sprite.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Directory _resolvePackageRoot() {
@@ -49,4 +51,20 @@ void main() {
       }
     }
   });
+
+  test(
+    'premultiplyRgbaBytes converts alpha=0, alpha=255, and translucent RGBA',
+    () {
+      final px = Uint32List.fromList([0x00ABCDEF, 0xFF123456, 0x99E0ECF3]);
+      final out = premultiplyRgbaBytes(px, 3, 1);
+      expect(out, [
+        // alpha = 0 -> zeroed RGB + 0 alpha
+        0, 0, 0, 0,
+        // alpha = 255 -> exact R, G, B, 255
+        0x56, 0x34, 0x12, 255,
+        // 0x99E0ECF3 (a=153, r=243, g=236, b=224)
+        146, 142, 134, 153,
+      ]);
+    },
+  );
 }
