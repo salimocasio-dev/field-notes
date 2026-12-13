@@ -84,15 +84,11 @@ void main() {
     'Y2 other stored values (minutes rounding, pills, switches, level check)',
     () {
       for (final v in (oldExpected['yoVariants'] as List).map(m)) {
-        testWidgets('${v['label']}', (tester) async {
+        final label = v['label'] as String;
+        testWidgets(label, (tester) async {
           final f = fixture(json: v['stored'] as String);
           await pumpYo(tester, f);
           final want = m(v['facts']);
-          final expectedTexts = strings(want['texts']);
-          final levelHelpWant = expectedTexts.firstWhere(
-            (t) =>
-                t.startsWith('For people who already understand some Spanish'),
-          );
 
           expect(pillsOf(tester), yoMinutePills(want['pills']));
           expect(switchesOf(tester), hablaOnlySwitch(want['switches']));
@@ -102,20 +98,26 @@ void main() {
             tester.widget<Text>(find.byKey(const Key('me-total-minutes'))).data,
             '${jsRound(f.progress.minutes)}',
           );
-          if (v['label'] == 'nivel without historias') {
+          if (label.startsWith('nivel historias ')) {
+            expect(
+              find.text('$yoLevelCheckHelp ${meLevelCheckDoneSuffix('A1')}'),
+              findsOneWidget,
+            );
+          } else {
             expect(
               find.text('$yoLevelCheckHelp $yoLevelCheckNotDone'),
               findsOneWidget,
             );
-            expect(find.textContaining('undefined'), findsNothing);
-          } else {
-            expect(find.text(levelHelpWant), findsOneWidget);
           }
+          expect(find.textContaining('undefined'), findsNothing);
+          expect(find.textContaining('3 minutes'), findsNothing);
+          expect(find.textContaining('four pictures'), findsNothing);
+          expect(find.textContaining('stories skipped'), findsNothing);
         });
       }
 
       testWidgets(
-        'stored CEFR without placement check renders not-done help without Done: or undefined',
+        'stored CEFR without placement check renders not-done help without Level:, Done:, or undefined',
         (tester) async {
           final f = fixture(
             json: jsonEncode({
@@ -128,13 +130,14 @@ void main() {
             find.text('$yoLevelCheckHelp $yoLevelCheckNotDone'),
             findsOneWidget,
           );
+          expect(find.textContaining('Level:'), findsNothing);
           expect(find.textContaining('Done:'), findsNothing);
           expect(find.textContaining('undefined'), findsNothing);
         },
       );
 
       testWidgets(
-        'fort check passed without placement check renders not-done help and A2 level',
+        'stage exam passed without placement check renders not-done help and A2 level',
         (tester) async {
           final f = fixture(
             json: jsonEncode({
@@ -148,13 +151,60 @@ void main() {
             findsOneWidget,
           );
           expect(find.text('A2 · place 1 of 10'), findsOneWidget);
+          expect(find.textContaining('Level:'), findsNothing);
           expect(find.textContaining('Done:'), findsNothing);
-          expect(find.textContaining('undefined'), findsNothing);
         },
       );
 
       testWidgets(
-        'placement check with historias renders Done: N stories skipped.',
+        'legacy placement check with historias renders CEFR level and never stories skipped',
+        (tester) async {
+          for (final cefr in ['A1', 'A2']) {
+            final f = fixture(
+              json: jsonEncode({
+                'nivel': {
+                  't': 1795104000000,
+                  'log': <Object?>[],
+                  'historias': 3,
+                  'cefr': cefr,
+                },
+              }),
+            );
+            await pumpYo(tester, f);
+
+            expect(
+              find.text('$yoLevelCheckHelp Level: $cefr.'),
+              findsOneWidget,
+            );
+            expect(find.textContaining('stories skipped'), findsNothing);
+          }
+        },
+      );
+
+      testWidgets(
+        '4-skill level check in progress with 0 completed skills renders In progress.',
+        (tester) async {
+          final f = fixture(seed: 'vacio');
+          f.progress.saveSkillCheckInProgress(
+            SkillCheckInProgress(
+              skill: CheckSkill.reading,
+              testId: 'siele-reading-1',
+              taskIndex: 1,
+              startedAtMs: referenceNowMs,
+              updatedAtMs: referenceNowMs,
+            ),
+          );
+          await pumpYo(tester, f);
+
+          expect(
+            find.text('$yoLevelCheckHelp $yoLevelCheckInProgress'),
+            findsOneWidget,
+          );
+        },
+      );
+
+      testWidgets(
+        'partial 4-skill check renders X of 4 skills done. and overrides legacy historias',
         (tester) async {
           final f = fixture(
             json: jsonEncode({
@@ -166,12 +216,144 @@ void main() {
               },
             }),
           );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.reading,
+              points: 120,
+              level: CheckLevel.b1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.listening,
+              points: 70,
+              level: CheckLevel.a2,
+              completedAtMs: referenceNowMs,
+            ),
+          );
           await pumpYo(tester, f);
 
           expect(
-            find.text('$yoLevelCheckHelp Done: 3 stories skipped.'),
+            find.text('$yoLevelCheckHelp 2 of 4 skills done.'),
             findsOneWidget,
           );
+          expect(find.textContaining('Level:'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'completing all 4 skills live-updates YoScreen to the placed CEFR level and language card level',
+        (tester) async {
+          final f = fixture(seed: 'vacio');
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.reading,
+              points: 120,
+              level: CheckLevel.b1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.listening,
+              points: 70,
+              level: CheckLevel.a2,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.writing,
+              points: 40,
+              level: CheckLevel.a1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          await pumpYo(tester, f);
+
+          expect(
+            find.text('$yoLevelCheckHelp 3 of 4 skills done.'),
+            findsOneWidget,
+          );
+          expect(find.text('A1 · place 1 of 10'), findsOneWidget);
+
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.speaking,
+              points: 45,
+              level: CheckLevel.a1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          await settle(tester);
+
+          expect(find.text('$yoLevelCheckHelp Level: A2.'), findsOneWidget);
+          expect(find.text('A2 · place 1 of 10'), findsOneWidget);
+        },
+      );
+
+      testWidgets('all 4 skills below A1 renders Level: A1.', (tester) async {
+        final f = fixture(seed: 'vacio');
+        for (final skill in CheckSkill.values) {
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: skill,
+              points: 10,
+              level: CheckLevel.belowA1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+        }
+        await pumpYo(tester, f);
+
+        expect(find.text('$yoLevelCheckHelp Level: A1.'), findsOneWidget);
+      });
+
+      testWidgets(
+        'higher existing CEFR (B1) never lowers when 4-skill placement is A2',
+        (tester) async {
+          final f = fixture(
+            json: jsonEncode({
+              'nivel': {'cefr': 'B1'},
+            }),
+          );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.reading,
+              points: 120,
+              level: CheckLevel.b1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.listening,
+              points: 70,
+              level: CheckLevel.a2,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.writing,
+              points: 40,
+              level: CheckLevel.a1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          f.progress.saveSkillCheckResult(
+            SkillCheckResult(
+              skill: CheckSkill.speaking,
+              points: 45,
+              level: CheckLevel.a1,
+              completedAtMs: referenceNowMs,
+            ),
+          );
+          await pumpYo(tester, f);
+
+          expect(find.text('$yoLevelCheckHelp Level: B1.'), findsOneWidget);
+          expect(find.text('B1 · place 1 of 10'), findsOneWidget);
         },
       );
     },

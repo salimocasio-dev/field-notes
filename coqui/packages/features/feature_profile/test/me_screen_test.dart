@@ -70,6 +70,102 @@ class _CustomLanguageProgressStore extends FakeProgressStore {
       minutesOnOverride?.call(day) ?? super.minutesOn(day);
 }
 
+class _CheckOnlyProgressStore implements ProgressStore, CheckProgressStore {
+  _CheckOnlyProgressStore({FakeProgressStore? inner})
+    : _inner = inner ?? FakeProgressStore(clock: FakeClock(_boardMondayUtcMs));
+
+  final FakeProgressStore _inner;
+
+  @override
+  Stream<void> get changes => _inner.changes;
+  @override
+  Map<String, dynamic> get raw => _inner.raw;
+  @override
+  Iterable<WordRecord> get words => _inner.words;
+  @override
+  WordRecord? word(String w) => _inner.word(w);
+  @override
+  StoryRecord? story(String id) => _inner.story(id);
+  @override
+  bool played(String id) => _inner.played(id);
+  @override
+  List<String> due(Skill skill, {int? at}) => _inner.due(skill, at: at);
+  @override
+  WordRecord heard(String w) => _inner.heard(w);
+  @override
+  SkillRecord answer(
+    String w,
+    Skill skill, {
+    required bool ok,
+    int? ms,
+    bool intro = false,
+  }) => _inner.answer(w, skill, ok: ok, ms: ms, intro: intro);
+  @override
+  void storyFinished(StoryResult r) => _inner.storyFinished(r);
+  @override
+  void presume(List<String> words, List<String> stories, List<Object?> log) =>
+      _inner.presume(words, stories, log);
+  @override
+  void listened(String id) => _inner.listened(id);
+  @override
+  bool hasRead(String id) => _inner.hasRead(id);
+  @override
+  void markRead(String id) => _inner.markRead(id);
+  @override
+  void addMinutes(double m) => _inner.addMinutes(m);
+  @override
+  double get minutes => _inner.minutes;
+  @override
+  int get streak => _inner.streak;
+  @override
+  bool openForSpeaking(String w) => _inner.openForSpeaking(w);
+  @override
+  Object? setting(String key) => _inner.setting(key);
+  @override
+  void setSetting(String key, Object value) => _inner.setSetting(key, value);
+  @override
+  List<String> get added => _inner.added;
+  @override
+  void add(String wordOrGoal) => _inner.add(wordOrGoal);
+  @override
+  Map<String, dynamic>? get levelResult => _inner.levelResult;
+  @override
+  String export() => _inner.export();
+  @override
+  void import(String json) => _inner.import(json);
+  @override
+  void reset() => _inner.reset();
+
+  @override
+  Map<CheckSkill, SkillCheckResult> get skillCheckResults =>
+      _inner.skillCheckResults;
+  @override
+  SkillCheckResult? skillCheckResult(CheckSkill skill) =>
+      _inner.skillCheckResult(skill);
+  @override
+  void saveSkillCheckResult(SkillCheckResult result) =>
+      _inner.saveSkillCheckResult(result);
+  @override
+  SkillCheckInProgress? skillCheckInProgress(CheckSkill skill) =>
+      _inner.skillCheckInProgress(skill);
+  @override
+  void saveSkillCheckInProgress(SkillCheckInProgress progress) =>
+      _inner.saveSkillCheckInProgress(progress);
+  @override
+  void clearSkillCheckInProgress(CheckSkill skill) =>
+      _inner.clearSkillCheckInProgress(skill);
+  @override
+  List<StageExamResult> get stageExamResults => _inner.stageExamResults;
+  @override
+  StageExamResult? latestStageExamResult(CheckLevel stage) =>
+      _inner.latestStageExamResult(stage);
+  @override
+  bool stageExamPassed(CheckLevel stage) => _inner.stageExamPassed(stage);
+  @override
+  void saveStageExamResult(StageExamResult result) =>
+      _inner.saveStageExamResult(result);
+}
+
 /// Seeds a learner matching the shape of `Noche-Yo.dc.html`:
 /// 212 total minutes, 6-day streak, 7 days of minutes `[28, 35, 30, 41, 36, 30, 12]`,
 /// goal 30, 2 places done (currently on place 3, La cocina), 96 words heard
@@ -897,6 +993,160 @@ void main() {
       expect(after.speakingGood, 1);
       expect(after.listeningFraction, 0.5);
       expect(after.speakingFraction, 0.5);
+    });
+
+    test('levelCheckHelpText and MeViewData.levelCheckHelp cover all 4-skill and legacy states', () {
+      final fresh = fixture(seed: 'vacio', nowMs: _boardMondayUtcMs);
+      expect(
+        levelCheckHelpText(fresh.progress, resolvedLevel: 'A1'),
+        '$yoLevelCheckHelp $yoLevelCheckNotDone',
+      );
+      expect(
+        buildMeViewData(services: fresh.services).levelCheckHelp,
+        '$yoLevelCheckHelp $yoLevelCheckNotDone',
+      );
+
+      // Blank testId checkpoint is ignored.
+      fresh.progress.saveSkillCheckInProgress(
+        SkillCheckInProgress(
+          skill: CheckSkill.reading,
+          testId: '   ',
+          taskIndex: 0,
+          startedAtMs: _boardMondayUtcMs,
+          updatedAtMs: _boardMondayUtcMs,
+        ),
+      );
+      expect(
+        levelCheckHelpText(fresh.progress, resolvedLevel: 'A1'),
+        '$yoLevelCheckHelp $yoLevelCheckNotDone',
+      );
+
+      // Non-blank in-progress checkpoint shows In progress.
+      fresh.progress.saveSkillCheckInProgress(
+        SkillCheckInProgress(
+          skill: CheckSkill.reading,
+          testId: 'siele-reading-1',
+          taskIndex: 1,
+          startedAtMs: _boardMondayUtcMs,
+          updatedAtMs: _boardMondayUtcMs,
+        ),
+      );
+      expect(
+        buildMeViewData(services: fresh.services).levelCheckHelp,
+        '$yoLevelCheckHelp $yoLevelCheckInProgress',
+      );
+
+      // Partial completion: 1, 2, 3 of 4.
+      final skills = [
+        (CheckSkill.reading, 120, CheckLevel.b1),
+        (CheckSkill.listening, 70, CheckLevel.a2),
+        (CheckSkill.writing, 40, CheckLevel.a1),
+      ];
+      for (var i = 0; i < skills.length; i++) {
+        final (skill, points, level) = skills[i];
+        fresh.progress.saveSkillCheckResult(
+          SkillCheckResult(
+            skill: skill,
+            points: points,
+            level: level,
+            completedAtMs: _boardMondayUtcMs,
+          ),
+        );
+        expect(
+          buildMeViewData(services: fresh.services).levelCheckHelp,
+          '$yoLevelCheckHelp ${i + 1} of 4 skills done.',
+        );
+      }
+
+      // All 4 done -> placed CEFR level.
+      fresh.progress.saveSkillCheckResult(
+        SkillCheckResult(
+          skill: CheckSkill.speaking,
+          points: 45,
+          level: CheckLevel.a1,
+          completedAtMs: _boardMondayUtcMs,
+        ),
+      );
+      expect(
+        buildMeViewData(services: fresh.services).levelCheckHelp,
+        '$yoLevelCheckHelp Level: A2.',
+      );
+
+      // Non-downgrade when existing CEFR is higher than 4-skill placement.
+      expect(
+        levelCheckHelpText(fresh.progress, resolvedLevel: 'B1'),
+        '$yoLevelCheckHelp Level: B1.',
+      );
+      expect(
+        buildMeViewData(services: fresh.services, level: 'B1').levelCheckHelp,
+        '$yoLevelCheckHelp Level: B1.',
+      );
+
+      // Custom ProgressStore implementing CheckProgressStore without LevelProgressStore.
+      final checkOnly = _CheckOnlyProgressStore();
+      expect(checkOnly, isNot(isA<LevelProgressStore>()));
+      checkOnly.saveSkillCheckResult(
+        SkillCheckResult(
+          skill: CheckSkill.reading,
+          points: 120,
+          level: CheckLevel.b1,
+          completedAtMs: _boardMondayUtcMs,
+        ),
+      );
+      final checkOnlyServices = fakeServices(
+        progress: checkOnly,
+        clock: FakeClock(_boardMondayUtcMs),
+      );
+      expect(
+        buildMeViewData(services: checkOnlyServices).levelCheckHelp,
+        '$yoLevelCheckHelp 1 of 4 skills done.',
+      );
+      checkOnly.saveSkillCheckResult(
+        SkillCheckResult(
+          skill: CheckSkill.listening,
+          points: 70,
+          level: CheckLevel.a2,
+          completedAtMs: _boardMondayUtcMs,
+        ),
+      );
+      checkOnly.saveSkillCheckResult(
+        SkillCheckResult(
+          skill: CheckSkill.writing,
+          points: 40,
+          level: CheckLevel.a1,
+          completedAtMs: _boardMondayUtcMs,
+        ),
+      );
+      checkOnly.saveSkillCheckResult(
+        SkillCheckResult(
+          skill: CheckSkill.speaking,
+          points: 45,
+          level: CheckLevel.a1,
+          completedAtMs: _boardMondayUtcMs,
+        ),
+      );
+      expect(
+        buildMeViewData(services: checkOnlyServices).levelCheckHelp,
+        '$yoLevelCheckHelp Level: A2.',
+      );
+
+      // Legacy historias shows CEFR level, never story count.
+      final legacy = fixture(
+        nowMs: _boardMondayUtcMs,
+        json: jsonEncode({
+          'nivel': {
+            't': _boardMondayUtcMs,
+            'log': <Object?>[],
+            'historias': 3,
+            'cefr': 'A2',
+          },
+        }),
+      );
+      final legacyHelp = buildMeViewData(services: legacy.services)
+          .levelCheckHelp;
+      expect(legacyHelp, '$yoLevelCheckHelp Level: A2.');
+      expect(legacyHelp, isNot(contains('stories')));
+      expect(legacyHelp, isNot(contains('3')));
     });
   });
 

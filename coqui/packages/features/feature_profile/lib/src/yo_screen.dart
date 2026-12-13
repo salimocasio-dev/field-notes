@@ -240,7 +240,6 @@ class _YoScreenState extends State<YoScreen> {
   Widget build(BuildContext context) {
     final progress = _progress;
     final canSpeak = _speechAvailable == true;
-    final levelResult = progress.levelResult;
     final data = buildMeViewData(
       services: _s,
       minutesOn: widget.minutesOn,
@@ -249,14 +248,6 @@ class _YoScreenState extends State<YoScreen> {
     );
     final courseLocale = Locale(data.language.code);
     final pad = MediaQuery.paddingOf(context);
-    final rawHistorias = levelResult?['historias'];
-    final levelSuffix = rawHistorias is num && rawHistorias.isFinite
-        ? meLevelCheckDoneSuffix(
-            jsString(rawHistorias),
-            plural(rawHistorias, 'story', 'stories'),
-          )
-        : yoLevelCheckNotDone;
-    final levelHelp = '$yoLevelCheckHelp $levelSuffix';
 
     return ColoredBox(
       color: NocheColors.ground,
@@ -404,7 +395,7 @@ class _YoScreenState extends State<YoScreen> {
                                 ),
                               ),
                             _LevelCheckRow(
-                              help: levelHelp,
+                              help: data.levelCheckHelp,
                               onStart: () {
                                 _s.haptics.tick();
                                 _s.nav.go(const LevelCheckRoute());
