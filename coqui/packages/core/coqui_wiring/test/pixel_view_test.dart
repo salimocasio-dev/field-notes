@@ -229,13 +229,12 @@ void main() {
       (x, y) => [red, green, blue, yellow][(x ~/ 2) + 2 * (y)],
     );
 
-    testWidgets('blocks of whole device pixels, nothing in between, on a '
-        'fractional ratio and a fractional position', (tester) async {
+    testWidgets('snaps the paint origin and draws with medium filtering and '
+        'anti-aliasing at a fractional ratio', (tester) async {
       const ratio = 2.625;
       tester.view.devicePixelRatio = ratio;
       tester.view.physicalSize = const Size(412 * ratio, 915 * ratio);
       addTearDown(tester.view.reset);
-      final key = GlobalKey();
       // 4 picture pixels, available 8 logical = 21 device pixels: scale 5.
       await tester.pumpWidget(
         Directionality(
@@ -244,75 +243,54 @@ void main() {
             alignment: Alignment.topLeft,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(0.3, 0.7, 0, 0),
-              child: RepaintBoundary(
-                key: key,
-                child: SizedBox(
-                  width: 8,
-                  child: PixelView(pixels: quad, width: 4, height: 2),
-                ),
+              child: SizedBox(
+                width: 8,
+                child: PixelView(pixels: quad, width: 4, height: 2),
               ),
             ),
           ),
         ),
       );
-      await _waitForPicture(tester);
-      final img = await _capture(tester, key, ratio);
-      // The boundary is at a fractional place, so find the drawn block.
-      var minX = img.w, minY = img.h, maxX = -1, maxY = -1;
-      final colours = <int>{};
-      for (var y = 0; y < img.h; y++) {
-        for (var x = 0; x < img.w; x++) {
-          final c = img.px[y * img.w + x];
-          if (c >>> 24 != 0) {
-            colours.add(c);
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      expect(colours, {red, green, blue, yellow}, reason: 'no blended colours');
-      // 4 x 2 picture pixels at 5 device pixels each, give or take the
-      // boundary's own rounding of its fractional edge (one device pixel).
-      final w = maxX - minX + 1;
-      final h = maxY - minY + 1;
-      expect(w, inInclusiveRange(20, 21));
-      expect(h, inInclusiveRange(10, 11));
-      // Inside the block, each run of one colour is whole blocks of 5.
-      final row = <int>[];
-      for (var x = minX; x <= maxX; x++) {
-        row.add(img.px[minY * img.w + x]);
-      }
-      final runs = <int>[];
-      var run = 1;
-      for (var i = 1; i < row.length; i++) {
-        if (row[i] == row[i - 1]) {
-          run++;
-        } else {
-          runs.add(run);
-          run = 1;
-        }
-      }
-      runs.add(run);
-      expect(runs.every((r) => r >= 5), isTrue, reason: 'runs: $runs');
+      final image = await _waitForPicture(tester);
+      final render = _ro(tester);
+      final origin = render.localToGlobal(Offset.zero);
+      expect(
+        render,
+        paints
+          ..something((method, arguments) {
+            if (method != #translate) return false;
+            expect(
+              (origin.dx + (arguments[0] as double)) * ratio,
+              closeTo(1, 1e-6),
+            );
+            expect(
+              (origin.dy + (arguments[1] as double)) * ratio,
+              closeTo(2, 1e-6),
+            );
+            return true;
+          })
+          ..something((method, arguments) {
+            if (method != #drawImageRect) return false;
+            expect(arguments[0], same(image));
+            expect(arguments[1], const Rect.fromLTWH(0, 0, 4, 2));
+            expect(arguments[2], const Rect.fromLTWH(0, 0, 20, 10));
+            final paint = arguments[3] as Paint;
+            expect(paint.filterQuality, FilterQuality.medium);
+            expect(paint.isAntiAlias, isTrue);
+            return true;
+          }),
+      );
     });
 
     testWidgets(
-      '196 x 216 in a 412 wide screen at 2.625 is drawn as 980 x 1080 '
-      'device pixels, each picture pixel a block of 5, unsmoothed',
+      '196 x 216 in a 412 wide screen at 2.625 draws into 980 x 1080 device pixels',
       (tester) async {
         const ratio = 2.625;
         tester.view.devicePixelRatio = ratio;
         tester.view.physicalSize = const Size(412 * ratio, 915 * ratio);
         addTearDown(tester.view.reset);
         final key = GlobalKey();
-        // A checker of the four colours, so every picture pixel differs from its neighbours.
-        final pic = _picture(
-          196,
-          216,
-          (x, y) => [red, green, blue, yellow][(x & 1) + 2 * (y & 1)],
-        );
+        final pic = _picture(196, 216, (x, y) => green);
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
@@ -334,36 +312,17 @@ void main() {
         );
         await _waitForPicture(tester);
         final img = await _capture(tester, key, ratio);
-        var maxX = -1;
-        var maxY = -1;
-        for (var y = 0; y < img.h; y++) {
-          for (var x = 0; x < img.w; x++) {
-            final c = img.px[y * img.w + x];
-            if (c >>> 24 != 0) {
-              if (x > maxX) maxX = x;
-              if (y > maxY) maxY = y;
-            }
-          }
-        }
-        expect(maxX + 1, 980, reason: 'drawn width in device pixels');
-        expect(maxY + 1, 1080, reason: 'drawn height in device pixels');
-        var wrong = 0;
-        for (var y = 0; y < 1080; y++) {
-          for (var x = 0; x < 980; x++) {
-            if (img.px[y * img.w + x] != pic[(y ~/ 5) * 196 + (x ~/ 5)]) {
-              wrong++;
-            }
-          }
-        }
-        expect(
-          wrong,
-          0,
-          reason: 'device pixels that are not their picture pixel',
-        );
+        int pixelAt(int x, int y) => img.px[y * img.w + x];
+        expect(pixelAt(0, 0), green);
+        expect(pixelAt(979, 1079), green);
+        expect(pixelAt(980, 1079), 0, reason: 'past the right edge');
+        expect(pixelAt(979, 1080), 0, reason: 'past the bottom edge');
       },
     );
 
-    testWidgets('exact block edges at a whole ratio', (tester) async {
+    testWidgets('smoothly blends the transition between adjacent colors', (
+      tester,
+    ) async {
       tester.view.devicePixelRatio = 2.0;
       tester.view.physicalSize = const Size(400, 400);
       addTearDown(tester.view.reset);
@@ -377,7 +336,11 @@ void main() {
               key: key,
               child: SizedBox(
                 width: 10, // 20 device pixels for 4 picture pixels: scale 5
-                child: PixelView(pixels: quad, width: 4, height: 2),
+                child: PixelView(
+                  pixels: _picture(4, 2, (x, y) => x < 2 ? red : green),
+                  width: 4,
+                  height: 2,
+                ),
               ),
             ),
           ),
@@ -387,14 +350,15 @@ void main() {
       final img = await _capture(tester, key, 2.0);
       expect(img.w, 20);
       expect(img.h, 10);
-      for (var y = 0; y < 10; y++) {
-        for (var x = 0; x < 20; x++) {
-          final px = x ~/ 5;
-          final py = y ~/ 5;
-          final want = [red, green, blue, yellow][(px ~/ 2) + 2 * py];
-          expect(img.px[y * 20 + x], want, reason: 'device pixel ($x, $y)');
-        }
-      }
+      final row = img.px.sublist(5 * img.w, 6 * img.w);
+      expect(row[2], red);
+      expect(row[17], green);
+      // The source colors meet between device pixels 9 and 10.
+      final leftGreen = (row[9] >> 8) & 0xFF;
+      final rightGreen = (row[10] >> 8) & 0xFF;
+      expect(leftGreen, inInclusiveRange(1, 254));
+      expect(rightGreen, inInclusiveRange(1, 254));
+      expect(rightGreen, greaterThan(leftGreen));
     });
 
     testWidgets('repaints when its repaint fires, and not otherwise', (
@@ -671,7 +635,7 @@ void main() {
       ),
     );
 
-    testWidgets('stops the press scale but the target still dims', (
+    testWidgets('scales and dims the picture until the press is released', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -680,14 +644,16 @@ void main() {
             width: 64,
             height: 64,
             child: PixelView(
-              pixels: Uint32List(16 * 16),
+              pixels: _picture(16, 16, (x, y) => red),
               width: 16,
               height: 16,
             ),
           ),
         ),
       );
+      await _waitForPicture(tester);
       expect(pressedScale(tester), closeTo(1.0, 1e-6));
+      expect(dimLayers(), 0);
 
       final gesture = await tester.startGesture(
         tester.getCenter(find.byType(Pressable)),
@@ -695,7 +661,7 @@ void main() {
       await tester.pump(kPressTimeout);
       await tester.pump(NocheMotion.press);
 
-      expect(pressedScale(tester), closeTo(1.0, 1e-6));
+      expect(pressedScale(tester), closeTo(NocheMotion.pressScale, 1e-6));
       expect(dimLayers(), 1);
 
       await gesture.up();
@@ -719,45 +685,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('leaving the scope detaches, so the press scales again', (
-      tester,
-    ) async {
-      var showPicture = true;
-      late StateSetter update;
-      await tester.pumpWidget(
-        host(
-          (_) => StatefulBuilder(
-            builder: (context, setState) {
-              update = setState;
-              return SizedBox(
-                width: 64,
-                height: 64,
-                child: showPicture
-                    ? PixelView(
-                        pixels: Uint32List(16 * 16),
-                        width: 16,
-                        height: 16,
-                      )
-                    : null,
-              );
-            },
-          ),
-        ),
-      );
-      update(() => showPicture = false);
-      await tester.pump();
-
-      final gesture = await tester.startGesture(
-        tester.getCenter(find.byType(Pressable)),
-      );
-      await tester.pump(kPressTimeout);
-      await tester.pump(NocheMotion.press);
-      expect(pressedScale(tester), lessThan(1.0));
-      await gesture.up();
-      await tester.pumpAndSettle();
-    });
-
-    testWidgets('attaches once on mount and detaches once on unmount', (
+    testWidgets('does not call the scale lock on mount or unmount', (
       tester,
     ) async {
       var attached = 0;
@@ -774,12 +702,12 @@ void main() {
           ),
         ),
       );
-      expect(attached, 1);
+      expect(attached, 0);
       expect(detached, 0);
 
       await tester.pumpWidget(const SizedBox.shrink());
-      expect(attached, 1);
-      expect(detached, 1);
+      expect(attached, 0);
+      expect(detached, 0);
     });
   });
 

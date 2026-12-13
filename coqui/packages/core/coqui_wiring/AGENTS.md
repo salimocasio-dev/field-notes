@@ -21,7 +21,7 @@ Widget-level service contracts (`PictureRef`, `PictureSource`, `Services`, `Feat
 - Nobody imports another package's `src/`.
 - Exports `PictureRef`, `PictureSource`, `Services`, `FeatureTab`, `FeatureModule`, `PixelFrameMetrics`, `PixelFrameMetricsCallback`, `PixelView`, and `pixelViewScale`, plus the layout extensions `LanguageLayout`, `LanguageDirectionLayout`, `NeedAreaLayout` and `NeedSeverityLayout` (contract values to the plain inputs `coqui_ui` takes).
 - `Services.videoShelf` supplies the read-only Videos shelf (`VideoShelfSource`), and `Services.openExternalUrl` opens links outside Coquí (`ExternalUrlOpener`). Both default to `null`.
-- `PixelView` attaches to `coqui_ui`'s `PressScaleLock`, so a `Pressable` around a picture stops its press scale and still dims.
+- `PixelView` draws with smooth filtering and anti-aliasing while preserving whole-number device-pixel sizing. A surrounding `Pressable` controls its own press scale and dimming.
 
 ## Run and test it alone
 
