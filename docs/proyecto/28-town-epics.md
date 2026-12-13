@@ -5,6 +5,9 @@ Derived from Drive doc **`20 The Town (A1–B2): draft spec`** (Dec 1, 2026) and
 > [!IMPORTANT]
 > **Approved by Salim (Dec 1, 2026; A1-First Override Dec 2, 2026).** Live tracking lives exclusively on GitHub Issues (`salimocasio-dev/field-notes`). Issue numbers are written next to each epic and story below.
 
+> [!NOTE]
+> **Rendering superseded (Dec 13, 2026, Epic #1393):** Salim removed pixelation and `coqui_pixel` (*"I'd like to remove it completely. its useless"*). Wherever this page prescribes `coqui_pixel`, `PpEngine`, `PixelView`, `frame: 2`, 14 fps, whole-number scaling or pixel sprites for the Town, read smooth, anti-aliased GPU Flutter `Canvas` rendering at up to 60 fps with the existing HD sprites and props (page 34, §0.7). The T2 engine stories below are kept as history.
+
 ---
 
 ## Part 1: Standing Town Rules (Every PR Must Hold These)
@@ -41,9 +44,9 @@ Derived from Drive doc **`20 The Town (A1–B2): draft spec`** (Dec 1, 2026) and
    - **Receptive vs. productive tiering:** Target **100% listening & reading** across all 426 new A2 items and **60%–70% active speaking** (`SpeakingTier.active`: **256–298** items including all 34 active irregular verb forms, all 43 kept set phrases, all 24 S2 small words/connectors, core verbs, and high-frequency concrete nouns); keep the remaining **30%–40%** (`SpeakingTier.receptiveFirst`: **128–170** items including the 14 receptive-first verb forms + specialized/late-A2 nouns) in listening/reading before prompting spoken production. Default for non-A2 items when omitted in JSON: `speakingTier = SpeakingTier.active`, `isFalseFriend = false`.
    - Synonym pairs (`espejuelos`/`gafas`, `traje`/`vestido`, plus the 45 `PR Confirm = Yes` pairs in page 30) accept either spoken variant (townspeople use PR defaults); `cabello` stands alone; 33 false friends carry `isFalseFriend: true`. B1/B2 draw from Instituto Cervantes *Plan curricular* adapted to everyday PR Spanish.
 7. **Visuals & Noche conformance.**
-   - Built on `coqui_pixel` (`frame: 2`, integer scaling, 14 fps) **gated on passing the Phone Speed Test (`T2.3`)**.
+   - Drawn on Flutter's GPU `Canvas` at up to 60 fps (Dec 13, 2026; was `coqui_pixel` `frame: 2`, integer scaling, 14 fps) **gated on passing the Phone Speed Test (`T2.3`)**.
    - Nothing new builds on legacy `coqui_scenes` or the old 3,100-line Sheet reader. Rooms are data-driven files (spots, touch areas, sign anchors, walkable floor).
-   - Sign text is rendered as sharp Flutter text (`NocheType.forScript` + RTL `Directionality`) overlaid on the pixel canvas — never the pixel font.
+   - Sign text is rendered as sharp Flutter text (`NocheType.forScript` + RTL `Directionality`) overlaid on the room picture — never a pixel font.
    - Zero raw `Color(0x...)`, `fontFamily:`, or `fontSize:` outside `coqui_ui`; use `package:material_ui/material_ui.dart` (never `package:flutter/material.dart`).
 8. **Lane & spend guardrails.**
    - One story = one package/lane (`check_boundaries.dart`, `dart format`, `flutter analyze`, `bash tool/test_all.sh`).
@@ -62,7 +65,7 @@ Matches Coquí's existing boundary architecture: features never import `coqui_wo
 | Package | Kind | May depend on | Dev only | New Lane |
 | --- | --- | --- | --- | --- |
 | `coqui_world` | pure Dart | `coqui_contracts`, `collection` | `lints`, `test`, `coqui_progress` *(test-only for 30-day sim!)* | `lane:coqui_world` |
-| `feature_town` | Flutter | `coqui_contracts`, `coqui_ui`, `coqui_pixel`, `coqui_wiring`, `material_ui` | `coqui_testing`, `flutter_lints`, `flutter_test` | `lane:feature_town` |
+| `feature_town` | Flutter | `coqui_contracts`, `coqui_ui`, `coqui_wiring`, `material_ui` (`coqui_pixel` until `#1400` removes it) | `coqui_testing`, `flutter_lints`, `flutter_test` | `lane:feature_town` |
 
 > [!NOTE]
 > Keeping `coqui_progress` as a **`dev_dependency` only** on `coqui_world` lets the 30-day simulation (`T1.3`) test `coqui_world` directly against the **real** `PalabrasStore` scheduler while keeping `coqui_world/lib/` strictly coupled only to `coqui_contracts`'s `ProgressStore` interface.

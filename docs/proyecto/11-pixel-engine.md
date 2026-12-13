@@ -1,5 +1,10 @@
 # 11 · Pixel engine: the map and the scene sets (for the Flutter build)
 
+> [!WARNING]
+> **Superseded (Dec 13, 2026).** Salim decided to remove pixelation and `coqui_pixel` completely: *"the pixelation of the engine, it is required and does it increase performance? i feel like its pointless and just makes the game harder to use"* and *"I'd like to remove it completely. its useless"*. Town rooms, the Town Map and the Character Creator are drawn with smooth, anti-aliased GPU Flutter `Canvas` rendering at up to 60 fps, using the existing HD sprites and props (Epic #1393; the Town rendering rules are page 34, §0.7).
+>
+> Nothing on this page binds new work. Its decisions (fixed `Uint32List` buffers, Bayer dither, 5-step colour ramps, whole-number scaling with `FilterQuality.none`, `PixelView`, stepped 8 or 14 fps motion) are retired. `PixelView` is being deleted (#1402) and `coqui_pixel` with it (#1403). This page and the JavaScript reference in `pixel/` stay only as the history of the Nov 19, 2026 choice. Pages that still cite its decisions (11-flutter-plan, 12-flutter-contracts, 26-story-frame) describe the Classic story scenes, which are leaving the app.
+
 Written Nov 19 2026 from the Nov 14 chat. Read with 00, 03, 08 and 09. Where this page and 08 differ about the map or scene pictures, this page wins.
 
 ## What happened
