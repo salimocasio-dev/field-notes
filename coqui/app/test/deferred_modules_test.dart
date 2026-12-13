@@ -142,7 +142,12 @@ void main() {
       DeferredPart never() => DeferredPart(() => Completer<void>().future);
       final cases = <(String, DeferredModule, FeatureModule, String?)>[
         ('library', deferredLibrary(never()), const LibraryModule(), 'library'),
-        ('words', deferredWords(never()), const WordsModule(), 'words'),
+        (
+          'words',
+          deferredWords(never(), bookImageUrl: (p) => p),
+          const WordsModule(),
+          'words',
+        ),
         (
           'check',
           deferredCheck(
@@ -196,6 +201,17 @@ void main() {
     final ids = [for (final m in coquiModules(bookImageUrl: (p) => p)) m.id];
     expect(ids, contains('check'));
     expect(ids.indexOf('check'), lessThan(ids.indexOf('review')));
+  });
+
+  test('coquiModules gives Palabras the book image address', () async {
+    String url(String p) => 'base/$p';
+    final m = coquiModules(
+      bookImageUrl: url,
+    ).firstWhere((m) => m.id == 'words') as DeferredModule;
+    await m.load();
+    final real = m.real as WordsModule;
+    expect(identical(real.imageUrl, url), isTrue);
+    expect(real.imageUrl('word_assets/casa.png'), 'base/word_assets/casa.png');
   });
 
   testWidgets('shows the loading surface, then the real screen', (

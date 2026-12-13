@@ -151,7 +151,7 @@ bool _videoOwns(AppRoute route, Services s) => switch (route) {
 };
 
 /// The modules. [check] is the level check's and the stage exam's content (none: the module shows "not ready"). [bookImageUrl] turns a book page's picture (`img/<file>`) into its
-/// address (the moments of Repaso's games; Biblioteca shows no pictures since its rewrite of Nov 23, 2026); [voiceTest] is the voice test's content (null when its file could not be read).
+/// address (the moments of Repaso's games, and Palabras' word pictures; Biblioteca shows no pictures since its rewrite of Nov 23, 2026); [voiceTest] is the voice test's content (null when its file could not be read).
 /// [phoneVoice] is the phone's own voice, the same one as `Services.phoneVoice`, which Repaso uses to say a learner's
 /// added word that has no recording (null: no voice).
 List<FeatureModule> coquiModules({
@@ -174,7 +174,7 @@ List<FeatureModule> coquiModules({
   }
   return [
     deferredLibrary(_libraryPart),
-    deferredWords(_wordsPart),
+    deferredWords(_wordsPart, bookImageUrl: bookImageUrl),
     speakingModule(voiceTest: voiceTest),
     const ProfileModule(),
     deferredCheck(_checkPart, check: check, imageUrl: bookImageUrl),
@@ -198,13 +198,16 @@ DeferredModule deferredLibrary(DeferredPart part) => DeferredModule(
   owns: _libraryOwns,
 );
 
-/// Palabras: the tab `words` and [AddWordRoute].
+/// Palabras: the tab `words` and [AddWordRoute]. [bookImageUrl] turns a word picture's path (`word_assets/<slug>.png`) into its address.
 @visibleForTesting
-DeferredModule deferredWords(DeferredPart part) => DeferredModule(
+DeferredModule deferredWords(
+  DeferredPart part, {
+  required String Function(String path) bookImageUrl,
+}) => DeferredModule(
   id: 'words',
   tabId: 'words',
   part: part,
-  make: () => words_feature.WordsModule(),
+  make: () => words_feature.WordsModule(imageUrl: bookImageUrl),
   owns: _wordsOwns,
 );
 
