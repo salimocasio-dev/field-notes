@@ -434,7 +434,7 @@ void main() {
   group('ReadingHome in FakeCourseCatalog.arabic()', () {
     for (final size in const [Size(390, 844), Size(412, 915)]) {
       testWidgets(
-        'renders RTL bookcase, English menus, NocheLtr progress, Arabic pair picture (LTR), and RTL prompt field at ${size.width.toInt()}x${size.height.toInt()}',
+        'renders RTL bookcase, English menus, NocheLtr progress, clean Noche story cover without ScenePictures, and RTL prompt field at ${size.width.toInt()}x${size.height.toInt()}',
         (tester) async {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = size;
@@ -530,14 +530,16 @@ void main() {
             TextDirection.ltr,
           );
 
-          // Story tile resolved the Arabic ReviewPair ('بيت') and kept its picture LTR.
-          expect(pictures.shown, isNotEmpty);
-          final pictureOverflow = find.byType(OverflowBox);
-          expect(pictureOverflow, findsOneWidget);
-          expect(
-            Directionality.of(tester.element(pictureOverflow)),
-            TextDirection.ltr,
+          // Story tile renders clean Noche book-cover card without ScenePictures.
+          expect(pictures.shown, isEmpty);
+          expect(find.byType(OverflowBox), findsNothing);
+          final storyTile = find.byKey(ValueKey('library-book:${story.id}'));
+          final storyIcon = find.descendant(
+            of: storyTile,
+            matching: find.byType(NocheIcon),
           );
+          expect(storyIcon, findsOneWidget);
+          expect(tester.widget<NocheIcon>(storyIcon).data, NocheIcons.library);
 
           // Open "Write my story" sheet from the open slot: English chrome, RTL input.
           await tester.tap(find.byKey(const Key('library-write-story')));

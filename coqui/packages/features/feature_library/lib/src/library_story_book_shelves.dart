@@ -2,7 +2,6 @@ import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/src/library_shelf_widgets.dart';
 import 'package:feature_library/src/motion.dart';
 import 'package:feature_library/src/reading.dart';
@@ -20,8 +19,6 @@ class LibraryStoriesShelf extends StatelessWidget {
     required this.insertController,
     required this.insertMotion,
     required this.lang,
-    required this.pictures,
-    required this.storyPair,
     required this.isRead,
     required this.onGenerate,
     required this.onOpen,
@@ -36,8 +33,6 @@ class LibraryStoriesShelf extends StatelessWidget {
   final Animation<double> insertController;
   final NocheMotionData insertMotion;
   final Language lang;
-  final PictureSource pictures;
-  final ReviewPair? Function(ReadingText text) storyPair;
   final bool Function(String id) isRead;
   final VoidCallback? onGenerate;
   final ValueChanged<ReadingText>? onOpen;
@@ -89,8 +84,6 @@ class LibraryStoriesShelf extends StatelessWidget {
                               child: _StoryShelfItem(
                                 text: story,
                                 lang: lang,
-                                pair: storyPair(story),
-                                pictures: pictures,
                                 isRead: isRead(story.id),
                                 onPressed: onOpen == null
                                     ? null
@@ -103,8 +96,6 @@ class LibraryStoriesShelf extends StatelessWidget {
                             _StoryShelfItem(
                               text: story,
                               lang: lang,
-                              pair: storyPair(story),
-                              pictures: pictures,
                               isRead: isRead(story.id),
                               onPressed: onOpen == null
                                   ? null
@@ -567,8 +558,6 @@ class _StoryShelfItem extends StatelessWidget {
   const _StoryShelfItem({
     required this.text,
     required this.lang,
-    required this.pair,
-    required this.pictures,
     required this.isRead,
     required this.onPressed,
     required this.onLongPress,
@@ -576,13 +565,11 @@ class _StoryShelfItem extends StatelessWidget {
 
   final ReadingText text;
   final Language lang;
-  final ReviewPair? pair;
-  final PictureSource pictures;
   final bool isRead;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
 
-  static const _pictureRadius = BorderRadiusDirectional.only(
+  static const _coverRadius = BorderRadiusDirectional.only(
     topStart: Radius.circular(12),
     topEnd: Radius.circular(12),
     bottomStart: Radius.circular(2),
@@ -597,53 +584,25 @@ class _StoryShelfItem extends StatelessWidget {
       lang.script,
     ).copyWith(color: NocheColors.text);
 
-    final Widget visual;
-    final matchedPair = pair;
-    if (matchedPair != null) {
-      visual = ExcludeSemantics(
-        child: NocheLtr(
-          child: SizedBox(
-            width: 104,
-            height: 120,
-            child: ClipRRect(
-              borderRadius: _pictureRadius,
-              child: ColoredBox(
-                color: NocheColors.panel,
-                child: OverflowBox(
-                  minWidth: 226,
-                  maxWidth: 226,
-                  minHeight: 120,
-                  maxHeight: 120,
-                  child: pictures.of(
-                    PictureRef.of(matchedPair, matchedPair.yes),
-                  ),
-                ),
-              ),
-            ),
+    final visual = ExcludeSemantics(
+      child: Container(
+        width: 104,
+        height: 120,
+        decoration: const BoxDecoration(
+          color: NocheColors.panel,
+          border: Border.fromBorderSide(
+            BorderSide(color: NocheColors.line, width: 1),
           ),
+          borderRadius: _coverRadius,
         ),
-      );
-    } else {
-      visual = ExcludeSemantics(
-        child: Container(
-          width: 104,
-          height: 120,
-          decoration: const BoxDecoration(
-            color: NocheColors.panel,
-            border: Border.fromBorderSide(
-              BorderSide(color: NocheColors.line, width: 1),
-            ),
-            borderRadius: _pictureRadius,
-          ),
-          alignment: AlignmentDirectional.center,
-          child: const NocheIcon(
-            NocheIcons.library,
-            size: 28,
-            color: NocheColors.label,
-          ),
+        alignment: AlignmentDirectional.center,
+        child: const NocheIcon(
+          NocheIcons.library,
+          size: 28,
+          color: NocheColors.label,
         ),
-      );
-    }
+      ),
+    );
 
     final tileVisual = Stack(
       children: [

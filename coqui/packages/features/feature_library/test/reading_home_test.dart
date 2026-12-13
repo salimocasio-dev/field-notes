@@ -934,7 +934,7 @@ void main() {
   );
 
   testWidgets(
-    'RTL course mirrors bookcase, shows englishName, keeps page line NocheLtr and scene picture LTR',
+    'RTL course mirrors bookcase, shows englishName, keeps page line NocheLtr, and renders clean Noche story cover without ScenePictures',
     (tester) async {
       final rtlLang = _arabicLanguage();
       final course = _RtlCatalog(language: rtlLang);
@@ -990,14 +990,92 @@ void main() {
         TextDirection.ltr,
       );
 
-      // Scene picture inside the story tile stays LTR.
-      final pictureOverflow = find.byType(OverflowBox);
-      expect(pictureOverflow, findsOneWidget);
-      expect(
-        Directionality.of(tester.element(pictureOverflow)),
-        TextDirection.ltr,
+      // Story tile renders clean Noche book-cover card without ScenePictures.
+      expect(pictures.shown, isEmpty);
+      expect(find.byType(OverflowBox), findsNothing);
+      final storyTile = find.byKey(ValueKey('library-book:${story.id}'));
+      final storyIcon = find.descendant(
+        of: storyTile,
+        matching: find.byType(NocheIcon),
       );
-      expect(pictures.shown, isNotEmpty);
+      expect(storyIcon, findsOneWidget);
+      expect(tester.widget<NocheIcon>(storyIcon).data, NocheIcons.library);
+      final coverContainer = find.descendant(
+        of: storyTile,
+        matching: find.ancestor(
+          of: storyIcon,
+          matching: find.byType(Container),
+        ),
+      );
+      expect(coverContainer, findsOneWidget);
+      final decoration =
+          tester.widget<Container>(coverContainer).decoration as BoxDecoration;
+      expect(decoration.color, NocheColors.panel);
+      expect(
+        decoration.border,
+        const Border.fromBorderSide(
+          BorderSide(color: NocheColors.line, width: 1),
+        ),
+      );
+    },
+  );
+
+  testWidgets(
+    'story tile matching a course ReviewPair renders clean 104x120 Noche book-cover card without ScenePictures',
+    (tester) async {
+      final pictures = FakePictureSource();
+      final services = fakeServices(course: TestCourse(), pictures: pictures);
+      final store = ReadingStore(services.storage(ReadingStore.space));
+      final story = await store.add(
+        now: 100,
+        title: 'La casa',
+        body: 'La casa es azul.',
+        generated: true,
+      );
+      await store.markOpened(story.id, 100);
+
+      await _pumpHome(
+        tester,
+        services: services,
+        size: _viewports.first,
+        generator: _simpleGenerator(),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(pictures.shown, isEmpty);
+      expect(find.byType(OverflowBox), findsNothing);
+      final storiesShelf = find.byKey(const Key('library-stories-shelf'));
+      expect(
+        find.descendant(of: storiesShelf, matching: find.byType(Image)),
+        findsNothing,
+      );
+
+      final storyTile = find.byKey(ValueKey('library-book:${story.id}'));
+      final storyIcon = find.descendant(
+        of: storyTile,
+        matching: find.byType(NocheIcon),
+      );
+      expect(storyIcon, findsOneWidget);
+      expect(tester.widget<NocheIcon>(storyIcon).data, NocheIcons.library);
+
+      final coverContainer = find.descendant(
+        of: storyTile,
+        matching: find.ancestor(
+          of: storyIcon,
+          matching: find.byType(Container),
+        ),
+      );
+      expect(coverContainer, findsOneWidget);
+      expect(tester.getSize(coverContainer), const Size(104, 120));
+      final decoration =
+          tester.widget<Container>(coverContainer).decoration as BoxDecoration;
+      expect(decoration.color, NocheColors.panel);
+      expect(
+        decoration.border,
+        const Border.fromBorderSide(
+          BorderSide(color: NocheColors.line, width: 1),
+        ),
+      );
     },
   );
 
@@ -1504,13 +1582,19 @@ void main() {
           ),
           findsNothing,
         );
-        expect(
-          find.descendant(
-            of: find.byKey(ValueKey('library-book:${newStory.id}')),
-            matching: find.byType(OverflowBox),
-          ),
-          findsOneWidget,
+        final newStoryTile = find.byKey(
+          ValueKey('library-book:${newStory.id}'),
         );
+        expect(
+          find.descendant(of: newStoryTile, matching: find.byType(OverflowBox)),
+          findsNothing,
+        );
+        final newStoryIcon = find.descendant(
+          of: newStoryTile,
+          matching: find.byType(NocheIcon),
+        );
+        expect(newStoryIcon, findsOneWidget);
+        expect(tester.widget<NocheIcon>(newStoryIcon).data, NocheIcons.library);
 
         final slotRect = tester.getRect(
           find.byKey(const Key('library-write-story')),
