@@ -942,7 +942,6 @@ class CheckPictureBox extends StatelessWidget {
   final CheckImageUrl? imageUrl;
   final CheckImageProvider? imageProvider;
 
-  static const _picturePixels = 128;
   static final _assetLike = RegExp(
     r'[/\\]|^word_assets(?:$|[%?#])|\.(?:png|jpe?g|gif|webp|svg|avif|bmp)(?:$|[?#])',
     caseSensitive: false,
@@ -959,9 +958,9 @@ class CheckPictureBox extends StatelessWidget {
       );
       final provider =
           imageProvider ?? inherited?.imageProvider ?? networkCheckImage;
-      return _wordPicture(context, provider(url));
+      return _wordPicture(provider(url));
     }
-    if (_assetLike.hasMatch(path)) return _wordPicture(context, null);
+    if (_assetLike.hasMatch(path)) return _wordPicture(null);
 
     final pair = course.pairFor(picture);
     final ref = pair != null
@@ -985,16 +984,13 @@ class CheckPictureBox extends StatelessWidget {
     return Semantics(image: true, label: semanticLabel, child: box);
   }
 
-  Widget _wordPicture(BuildContext context, ImageProvider? image) {
-    final dpr = MediaQuery.devicePixelRatioOf(context);
+  Widget _wordPicture(ImageProvider? image) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final room = math.min(
-          constraints.hasBoundedWidth ? constraints.maxWidth : height,
+        final side = math.min(
           height,
+          math.min(constraints.maxWidth, constraints.maxHeight),
         );
-        final scale = (room * dpr / _picturePixels).floor();
-        final side = scale >= 1 ? _picturePixels * scale / dpr : room;
         return Semantics(
           image: true,
           label: semanticLabel,
@@ -1009,7 +1005,8 @@ class CheckPictureBox extends StatelessWidget {
                       width: side,
                       height: side,
                       fit: BoxFit.contain,
-                      filterQuality: FilterQuality.none,
+                      filterQuality: FilterQuality.medium,
+                      isAntiAlias: true,
                       gaplessPlayback: true,
                       errorBuilder: (context, error, stack) =>
                           _pictureNotLoaded(),
