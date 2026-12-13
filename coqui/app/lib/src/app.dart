@@ -5,10 +5,12 @@ library;
 import 'dart:async';
 
 import 'package:app/src/addresses.dart';
+import 'package:app/src/check_content.dart';
 import 'package:app/src/content.dart';
 import 'package:app/src/home_chips.dart';
 import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
+import 'package:app/src/no_pictures.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/platform.dart';
 import 'package:app/src/progress_backup.dart';
@@ -23,7 +25,6 @@ import 'package:app/src/welcome_once.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
-import 'package:coqui_scenes/coqui_scenes.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/feature_profile.dart';
@@ -85,6 +86,7 @@ class _Loaded {
     this.storage,
     this.call,
     this.voiceTest,
+    this.check,
   );
 
   final CourseCatalog course;
@@ -93,6 +95,7 @@ class _Loaded {
   final AppStorage storage;
   final CallSession call;
   final VoiceTestData? voiceTest;
+  final CheckContent check;
 }
 
 /// The app on [platform], for the address switches [switches]. [initialLocation]: the address to open when the platform
@@ -387,7 +390,7 @@ class _CoquiRunState extends State<_CoquiRun> {
       rng: _rng,
       haptics: p.haptics,
       info: p.info,
-      pictures: ScenePictures(bundle: p.bundle, still: still),
+      pictures: const NoPictures(),
       storage: _openStorage!.space,
       reduceMotion: still,
       entitlements: p.entitlements,
@@ -497,6 +500,15 @@ class _CoquiRunState extends State<_CoquiRun> {
     _nav.answers = (_) => true;
   }
 
+  // The level check's and stage exam's files; a failure gives no check content (the module then shows "not ready").
+  Future<CheckContent> _loadCheck(String languageCode) async {
+    try {
+      return await loadCheckContent(widget.platform.fetchSplit, languageCode);
+    } catch (_) {
+      return const CheckContent.none();
+    }
+  }
+
   // The parts' start (and language switch): the storage, ProgressStores on it, the chosen course (before their first
   // screen, which needs it), the voice test's lines, the call, and the language's own progress store and clip player.
   Future<void> _load() async {
@@ -520,6 +532,8 @@ class _CoquiRunState extends State<_CoquiRun> {
         course = await _loadCourse(Language.spanish.code);
       }
       if (!mounted || ticket != _loadTicket) return;
+      // The level check and stage exam files are read while the voice test is.
+      final checkFuture = _loadCheck(course.language.code);
       VoiceTestData? voiceTest;
       try {
         voiceTest = VoiceTestData.parse(
@@ -529,6 +543,7 @@ class _CoquiRunState extends State<_CoquiRun> {
         voiceTest =
             null; // the voice test only: everything else works without it
       }
+      final check = await checkFuture;
       if (!mounted || ticket != _loadTicket) return;
       // CallSession is language-agnostic: each start(CallBrief) takes its agentId from the course.
       final call = await _ensureCallSession();
@@ -562,7 +577,15 @@ class _CoquiRunState extends State<_CoquiRun> {
         create: widget.platform.clipPlayer,
       );
       if (_unlocked) unawaited(clips.unlock());
-      _loaded = _Loaded(course, progress, clips, storage, call, voiceTest);
+      _loaded = _Loaded(
+        course,
+        progress,
+        clips,
+        storage,
+        call,
+        voiceTest,
+        check,
+      );
       _start.value = _Start.ready;
       _showLanguage();
     } catch (_) {
@@ -643,11 +666,7 @@ class _CoquiRunState extends State<_CoquiRun> {
       rng: _rng,
       haptics: p.haptics,
       info: p.info,
-      pictures: ScenePictures(
-        pairs: l.course.pairs,
-        bundle: p.bundle,
-        still: reduce,
-      ),
+      pictures: const NoPictures(),
       storage: l.storage.space,
       reduceMotion: reduce,
       entitlements: p.entitlements,
@@ -670,6 +689,7 @@ class _CoquiRunState extends State<_CoquiRun> {
     final modules = coquiModules(
       bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
       voiceTest: l.voiceTest,
+      check: l.check,
       phoneVoice: p.phoneVoice,
     );
     _modules = modules;

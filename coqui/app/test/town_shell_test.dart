@@ -932,7 +932,7 @@ void main() {
   testWidgets(
     'the welcome\'s "I understand some Spanish" opens the level check, and its X returns to the Town',
     (tester) async {
-      final app = TestApp(tester);
+      final app = TestApp(tester)..split = true;
       final history = FakeBrowserHistory(tester);
       app.historyBack = history.back;
       await _open(app);
@@ -948,11 +948,12 @@ void main() {
       await app.settle(rounds: 5);
       expect(history.stack, ['/town', '/nivel']);
 
-      await app.tap(
-        find.byWidgetPredicate(
-          (w) => w is NocheIcon && w.data == NocheIcons.close,
-        ),
+      // the new level check's start screen, and its own back button
+      await app.until(
+        () => _on(find.byKey(const Key('check-start-back'))),
+        what: 'the level check start screen',
       );
+      await app.tap(find.byKey(const Key('check-start-back')));
       await _land(app);
       expect(history.stack, ['/town']);
       expect(find.byKey(_creator), findsOneWidget);

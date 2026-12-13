@@ -8,6 +8,7 @@
 /// | Repaso                         | `#/repaso`                          | `ReviewRoute()`                      |
 /// | Repaso, practice               | `#/repaso?practica=1`               | `ReviewRoute(practice: true)`        |
 /// | the level check                | `#/nivel`                           | `LevelCheckRoute()`                  |
+/// | a stage exam                   | `#/examen/<stage>`                  | `StageExamRoute(stage)`              |
 /// | a book                         | `#/libro/<id>`                      | `BookRoute(id)`                      |
 /// | the call for a place           | `#/llamada/<placeId>`               | `CallRoute(placeId)`                 |
 /// | a specific call for a place    | `#/llamada/<placeId>?call=<callId>` | `CallRoute(placeId, callId: callId)` |
