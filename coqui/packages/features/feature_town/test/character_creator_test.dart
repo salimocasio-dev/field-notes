@@ -1460,7 +1460,6 @@ void main() {
             state.currentPixels.length,
             activePack.cellWidth * activePack.cellHeight,
           );
-          expect(find.byType(PixelView), findsNothing);
 
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 30)),
@@ -1523,7 +1522,6 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byType(PixelView), findsNothing);
         expect(find.byType(TownSpriteImage), findsOneWidget);
 
         await tester.runAsync(

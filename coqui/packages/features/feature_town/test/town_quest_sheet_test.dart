@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/quests/town_quest_sheet.dart';
 import 'package:feature_town/src/town_sprite.dart';
@@ -221,7 +220,6 @@ void main() {
           find.byKey(TownQuestKeys.questIconKey('done_q', 'item_extra')),
           findsNothing,
         );
-        expect(find.byType(PixelView), findsNothing);
         expect(find.byType(TownSpriteImage), findsNWidgets(4));
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 30)),

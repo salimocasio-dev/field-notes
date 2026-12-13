@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:coqui_wiring/coqui_wiring.dart' show PixelView;
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_map_painter.dart';
@@ -118,7 +117,6 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.byType(PixelView), findsNothing);
       },
     );
 

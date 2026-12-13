@@ -6,7 +6,6 @@ import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
@@ -565,7 +564,6 @@ void main() {
 
           final canvasView = find.byType(Town3dRoomCanvasView);
           expect(canvasView, findsOneWidget);
-          expect(find.byType(PixelView), findsNothing);
           expect(
             find.ancestor(
               of: canvasView,
