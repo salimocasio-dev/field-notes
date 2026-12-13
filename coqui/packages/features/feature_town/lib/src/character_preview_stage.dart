@@ -181,7 +181,24 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
 
   void _renderFrame({required int elapsedMicros, required bool force}) {
     final pack = widget.spritePack;
-    if (pack == null) return;
+    if (pack == null) {
+      _decodeGen++;
+      _pixels = Uint32List(0);
+      _hasRendered = false;
+      _lastFrameIndex = -1;
+      final prev = _gpuImage;
+      if (prev != null) {
+        if (_inLifecycle) {
+          _gpuImage = null;
+        } else {
+          setState(() => _gpuImage = null);
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          prev.dispose();
+        });
+      }
+      return;
+    }
 
     final int frameCount = widget.pose == CreatorPose.walk ? 6 : 2;
     final int frameStepMicros = widget.pose == CreatorPose.walk

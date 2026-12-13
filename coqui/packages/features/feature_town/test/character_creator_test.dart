@@ -1471,6 +1471,29 @@ void main() {
           expect(raw.filterQuality, FilterQuality.medium);
           expect(raw.isAntiAlias, isTrue);
         }
+
+        // Clearing spritePack back to null clears currentPixels and GPU image.
+        await tester.pumpWidget(
+          _wrapApp(
+            SizedBox(
+              width: 144,
+              height: 192,
+              child: CharacterPreviewStage(
+                appearance: CreatorCatalog.defaultKidAppearance,
+                direction: CreatorDirection.front,
+                pose: CreatorPose.idle,
+                spritePack: null,
+                reduceMotion: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final clearedState = tester.state<CharacterPreviewStageState>(
+          find.byType(CharacterPreviewStage),
+        );
+        expect(clearedState.currentPixels, isEmpty);
+        expect(find.byType(RawImage), findsNothing);
       },
     );
 
