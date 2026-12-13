@@ -18,8 +18,7 @@ final _day = DateTime.utc(2026, 12, 3);
 Directory _findRealRepoRoot() {
   var dir = Directory.current.absolute;
   while (true) {
-    if (Directory('${dir.path}/coqui/packages/core/coqui_scenes')
-        .existsSync()) {
+    if (Directory('${dir.path}/coqui/packages/core/coqui_pixel').existsSync()) {
       return dir;
     }
     final parent = dir.parent;

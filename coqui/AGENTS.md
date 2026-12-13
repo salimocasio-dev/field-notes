@@ -27,7 +27,7 @@ coqui/
   ref/                reference data made from the old code
   app/                the shell
   packages/core/      coqui_contracts, coqui_progress, coqui_content, coqui_platform,
-                      coqui_pixel, coqui_scenes, coqui_ui, coqui_testing, coqui_world
+                      coqui_pixel, coqui_ui, coqui_testing, coqui_world
   packages/features/  feature_review, feature_words,
                       feature_library, feature_speaking, feature_profile, feature_town,
                       feature_check
@@ -53,7 +53,6 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | coqui_content | pure Dart | contracts | - |
 | coqui_platform | Flutter | contracts, plugins | - |
 | coqui_pixel | pure Dart | contracts | - |
-| coqui_scenes | Flutter | pixel, contracts, ui | coqui_testing |
 | coqui_ui | Flutter | Flutter only | - |
 | coqui_wiring | Flutter | contracts, ui | - |
 | coqui_testing | Flutter | contracts, ui | - |
@@ -71,7 +70,7 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 
 `coqui_progress` is a dev-only dependency of `coqui_world` (tests and `tool/` only, never `lib/`), matching `coqui_testing`'s dev-only rule.
 
-The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only", then "contracts, Flutter" for page 12, section 3; it is "Flutter only" again: coqui_ui depends on no Coquí package, and `coqui_wiring` (contracts, ui) depends on `coqui_ui`. `coqui_testing` is a dev dependency of the seven features, coqui_scenes and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`.
+The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only", then "contracts, Flutter" for page 12, section 3; it is "Flutter only" again: coqui_ui depends on no Coquí package, and `coqui_wiring` (contracts, ui) depends on `coqui_ui`. `coqui_testing` is a dev dependency of the seven features and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`.
 
 ## The boundary rules
 
@@ -105,7 +104,7 @@ The check script enforces these too, with the plan's rules 1 to 5.
 - **Gallery and picture tests for `coqui_ui`:** Design is judged in the gallery (`coqui_ui/tool/gallery/`), not inside a running feature. Every new or changed piece in `coqui_ui` appears in the gallery with a picture test (`matchesGoldenFile`) beside it.
 - **Noche token & `fontSize:` guard (`.github/scripts/check_noche_tokens.py`):** No raw `Color(0x...)`, `fontFamily:`, or raw `fontSize:` outside `coqui_ui` (use `NocheColors` and `NocheType`). Feature `lib/` and `app/lib/` files are checked whole-file for raw `Color(0x...)` and `fontFamily:`; added lines in Dart files outside `coqui_ui` are checked for `Color(0x...)`, `fontFamily:`, and raw `fontSize:`.
 - **Feature screen wording:** A feature's screen wording lives in one file in that feature (`lib/src/wording.dart`); screens and that feature's tests both read from it; no other package's tests look for a feature's wording.
-- **File-size budget (`[j]`):** `tool/check_boundaries.dart` (`[j]`) fails any production `lib/` Dart file over 1,500 lines, and any `part`-joined library whose root plus all its `part` files total over 1,500 lines (`coqui_scenes/lib/src/` and generated `*.g.dart`/`*.freezed.dart` are exempt). Ceilings in `tool/file_size_ratchet.json` may only shrink, never grow, and a lane branch may not add or raise one. Extract a cohesive module, widget, or controller with explicit inputs and outputs; never satisfy `[j]` by slicing a class into arbitrary `part`/`part of` chunks or `*_part2.dart` files. If one cohesive file genuinely belongs above 1,500 lines, request a CODEOWNERS-approved ratchet exception instead of forcing an artificial split.
+- **File-size budget (`[j]`):** `tool/check_boundaries.dart` (`[j]`) fails any production `lib/` Dart file over 1,500 lines, and any `part`-joined library whose root plus all its `part` files total over 1,500 lines (generated `*.g.dart`/`*.freezed.dart` are exempt). Ceilings in `tool/file_size_ratchet.json` may only shrink, never grow, and a lane branch may not add or raise one. Extract a cohesive module, widget, or controller with explicit inputs and outputs; never satisfy `[j]` by slicing a class into arbitrary `part`/`part of` chunks or `*_part2.dart` files. If one cohesive file genuinely belongs above 1,500 lines, request a CODEOWNERS-approved ratchet exception instead of forcing an artificial split.
 
 ## Requests
 
@@ -134,7 +133,7 @@ When you need something from a package you may not touch, or a package that is n
 | archive | ^4.7.1 | feature_library only |
 | xml | ^7.1.0 | feature_library only |
 | youtube_player_iframe | ^6.0.4 | feature_video only |
-| material_ui | ^1.11.1 | every Flutter package that draws widgets: coqui_wiring, coqui_ui, coqui_testing, coqui_scenes, the features (including feature_video, feature_town, feature_check), app. Not the pure Dart packages, not coqui_platform |
+| material_ui | ^1.11.1 | every Flutter package that draws widgets: coqui_wiring, coqui_ui, coqui_testing, the features (including feature_video, feature_town, feature_check), app. Not the pure Dart packages, not coqui_platform |
 | collection | ^1.19.1 | any package |
 | flutter_lints | ^6.0.0 | Flutter packages, dev only |
 | lints | ^6.0.0 | pure Dart packages, dev only |

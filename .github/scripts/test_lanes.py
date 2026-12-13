@@ -88,8 +88,8 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertEqual(lanes.validate_lane_map(self.lane_map), [])
         pkgs = [l for l in self.lane_map.lanes.values() if l.kind == "package"]
         scenes = [l for l in self.lane_map.lanes.values() if l.kind == "scene"]
-        self.assertEqual(len(pkgs), 19)
-        self.assertEqual(len(scenes), 40)
+        self.assertEqual(len(pkgs), 18)
+        self.assertEqual(len(scenes), 0)
         self.assertIn("coqui_wiring", self.lane_map.lanes)
         self.assertIn("wiring_move", self.lane_map.lanes)
         self.assertIn("coqui_world", self.lane_map.lanes)
@@ -99,16 +99,6 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertFalse(lanes.lanes_conflict(self.lane_map, "coqui_world", "feature_town"))
         self.assertFalse(lanes.lanes_conflict(self.lane_map, "feature_check", "feature_review"))
         self.assertFalse(lanes.lanes_conflict(self.lane_map, "feature_check", "feature_town"))
-        self.assertIn("scene.sala", self.lane_map.lanes)
-        self.assertIn("scene.sala_dia", self.lane_map.lanes)
-        self.assertFalse(lanes.lanes_conflict(self.lane_map, "scene.sala", "scene.sala_dia"))
-
-        # Every scene in coqui/tool/scene_places.json exists in tools/lanes.json.
-        places_path = REPO_ROOT / "coqui" / "tool" / "scene_places.json"
-        places_data = json.loads(places_path.read_text(encoding="utf-8"))
-        for place in places_data["places"]:
-            for scene_id in place["scenes"]:
-                self.assertIn(f"scene.{scene_id}", self.lane_map.lanes)
 
     def test_pattern_validation_rejects_malformed_patterns(self) -> None:
         bad_patterns = [
@@ -196,22 +186,19 @@ class LaneMapCoreTests(unittest.TestCase):
     def test_mutual_exclusion_and_concurrency_matrix(self) -> None:
         lm = self.lane_map
         # Concurrent sub-lanes
-        self.assertFalse(lanes.lanes_conflict(lm, "scene.entrada", "scene.pedido"))
-        self.assertFalse(lanes.lanes_conflict(lm, "scene.entrada", "feature_review"))
+        self.assertFalse(lanes.lanes_conflict(lm, "feature_library.reader", "feature_review"))
         self.assertFalse(lanes.lanes_conflict(lm, "feature_library.reader", "feature_library.shelf"))
         self.assertFalse(lanes.lanes_conflict(lm, "content.lines.es", "content.lines.fr"))
         self.assertFalse(lanes.lanes_conflict(lm, "content.lines.es", "content.games"))
 
         # Mutually exclusive parent/child and spans
-        self.assertTrue(lanes.lanes_conflict(lm, "scene.entrada", "coqui_scenes"))
-        self.assertTrue(lanes.lanes_conflict(lm, "scene.entrada", "scene_port"))
         self.assertTrue(lanes.lanes_conflict(lm, "feature_library.reader", "feature_library"))
         self.assertTrue(lanes.lanes_conflict(lm, "feature_library.shelf", "feature_library"))
         self.assertTrue(lanes.lanes_conflict(lm, "content.lines.ar", "content"))
         self.assertTrue(lanes.lanes_conflict(lm, "design", "coqui_ui"))
         self.assertTrue(lanes.lanes_conflict(lm, "design", "docs"))
         self.assertFalse(lanes.lanes_conflict(lm, "coqui_wiring", "coqui_ui"))
-        for other in ("coqui_wiring", "coqui_ui", "design", "github", "scene.entrada", "scene_port"):
+        for other in ("coqui_wiring", "coqui_ui", "design", "github", "scene_port"):
             self.assertTrue(lanes.lanes_conflict(lm, "wiring_move", other), other)
         for untouched in (
             "coqui_contracts",
@@ -235,7 +222,6 @@ class LaneMapCoreTests(unittest.TestCase):
 
     def test_touched_packages_and_branch_for_lanes(self) -> None:
         lm = self.lane_map
-        self.assertEqual(lanes.touched_packages(lm, "scene.entrada"), {"coqui_scenes"})
         self.assertEqual(lanes.touched_packages(lm, "feature_library.reader"), {"feature_library"})
         self.assertEqual(lanes.touched_packages(lm, "design"), {"coqui_ui"})
         self.assertEqual(lanes.touched_packages(lm, "tool"), set())
@@ -395,16 +381,16 @@ class BoardTests(unittest.TestCase):
 
     def test_cmd_ready_filters_conflicting_sublanes_and_parents(self) -> None:
         held_claimed = [
-            _make_issue(10, "Entrada scene", ["type:story", "status:claimed", "agent:codex", "lane:scene.entrada"]),
+            _make_issue(10, "Spanish lines", ["type:story", "status:claimed", "agent:codex", "lane:content.lines.es"]),
             _make_issue(11, "Design pass", ["type:story", "status:claimed", "agent:claude", "lane:design"]),
         ]
         held_review = [
             _make_issue(12, "Whole library", ["type:story", "status:in-review", "agent:codex", "lane:feature_library"]),
         ]
         ready_pool = [
-            _make_issue(20, "Pedido scene", ["type:story", "status:ready", "agent:gemini", "lane:scene.pedido"]),
-            _make_issue(21, "Whole scenes", ["type:story", "status:ready", "agent:gemini", "lane:coqui_scenes"]),
-            _make_issue(22, "Scene port", ["type:story", "status:ready", "agent:any", "lane:scene_port"]),
+            _make_issue(20, "French lines", ["type:story", "status:ready", "agent:gemini", "lane:content.lines.fr"]),
+            _make_issue(21, "Whole content", ["type:story", "status:ready", "agent:gemini", "lane:content"]),
+            _make_issue(22, "More Spanish lines", ["type:story", "status:ready", "agent:any", "lane:content.lines.es"]),
             _make_issue(23, "Reader polish", ["type:story", "status:ready", "agent:gemini", "lane:feature_library.reader"]),
             _make_issue(24, "UI tokens", ["type:story", "status:ready", "agent:gemini", "lane:coqui_ui"]),
             _make_issue(25, "Docs update", ["type:story", "status:ready", "agent:any", "lane:docs"]),
@@ -431,14 +417,14 @@ class BoardTests(unittest.TestCase):
             self.assertNotIn(blocked_id, out)
 
     def test_cmd_claim_blocks_conflict_unknown_lane_and_missing_multi_package_label(self) -> None:
-        held = [_make_issue(10, "Entrada", ["type:story", "status:claimed", "agent:codex", "lane:scene.entrada"])]
+        held = [_make_issue(10, "Reader", ["type:story", "status:claimed", "agent:codex", "lane:feature_library.reader"])]
 
         # Parent blocked by sub-lane
-        parent_issue = _make_issue(21, "Whole scenes", ["type:story", "status:ready", "agent:gemini", "lane:coqui_scenes"])
+        parent_issue = _make_issue(21, "Whole library", ["type:story", "status:ready", "agent:gemini", "lane:feature_library"])
         branch, err = board.evaluate_claim(self.lane_map, parent_issue, "gemini", held)
         self.assertIsNone(branch)
         assert err is not None
-        self.assertIn("conflicts with lane:scene.entrada", err)
+        self.assertIn("conflicts with lane:feature_library.reader", err)
 
         # Unknown lane rejected
         unknown_issue = _make_issue(22, "Fake", ["type:story", "status:ready", "agent:gemini", "lane:madeup_lane"])
@@ -467,10 +453,10 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(branch, "lane/app+coqui_platform/72")
 
     def test_cmd_claim_cross_sublane_race_resolution(self) -> None:
-        # #102 (scene.entrada) is claimed by gemini while #101 (coqui_scenes) wins the race simultaneously.
-        issue_102 = _make_issue(102, "Entrada", ["type:story", "status:ready", "agent:gemini", "lane:scene.entrada"])
-        claimed_101 = _make_issue(101, "Whole scenes", ["type:story", "status:claimed", "agent:claude", "lane:coqui_scenes"])
-        claimed_102 = _make_issue(102, "Entrada", ["type:story", "status:claimed", "agent:gemini", "lane:scene.entrada"])
+        # #102 (feature_library.reader) is claimed by gemini while #101 (feature_library) wins the race simultaneously.
+        issue_102 = _make_issue(102, "Reader", ["type:story", "status:ready", "agent:gemini", "lane:feature_library.reader"])
+        claimed_101 = _make_issue(101, "Whole library", ["type:story", "status:claimed", "agent:claude", "lane:feature_library"])
+        claimed_102 = _make_issue(102, "Reader", ["type:story", "status:claimed", "agent:gemini", "lane:feature_library.reader"])
 
         calls: list[tuple[str, str]] = []
         claimed_state = {"after_claim": False}
@@ -490,9 +476,9 @@ class BoardTests(unittest.TestCase):
             if method == "POST" and path == "issues/102/comments":
                 return {}
             if method == "GET" and path == "issues/101/comments?per_page=100":
-                return [{"created_at": "2026-11-27T10:00:00Z", "id": 1, "body": "CLAIM claude\nBranch: `lane/coqui_scenes/101`"}]
+                return [{"created_at": "2026-11-27T10:00:00Z", "id": 1, "body": "CLAIM claude\nBranch: `lane/feature_library/101`"}]
             if method == "GET" and path == "issues/102/comments?per_page=100":
-                return [{"created_at": "2026-11-27T10:00:01Z", "id": 2, "body": "CLAIM gemini\nBranch: `lane/scene.entrada/102`"}]
+                return [{"created_at": "2026-11-27T10:00:01Z", "id": 2, "body": "CLAIM gemini\nBranch: `lane/feature_library.reader/102`"}]
             raise AssertionError(f"unexpected gh({method!r}, {path!r})")
 
         with mock.patch.object(board, "gh", side_effect=fake_gh):
@@ -513,7 +499,6 @@ class BoardTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         self.assertIn("dry-run: ok", res.stdout)
-        self.assertIn("lane/scene.entrada/301", res.stdout)
         self.assertIn("lane/feature_library.reader/401", res.stdout)
         self.assertIn("lane/feature_library.shelf/402", res.stdout)
 
@@ -543,21 +528,19 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
     def test_valid_and_straying_lane_branches(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = TempGitRepo(Path(tmp))
-            repo.branch("lane/scene.entrada/301")
-            repo.write("coqui/packages/core/coqui_scenes/lib/src/entrada/scene.dart", "// entrada\n")
-            repo.write("coqui/packages/core/coqui_scenes/tool/dev_main.dart", "// generated manifest\n")
-            repo.write("coqui/ref/pp/index.json", "{}\n")
-            repo.write("coqui/requests/301-note.md", "# req\n")
-            repo.commit("valid entrada work")
-            res = self._run_check_lanes(repo, "lane/scene.entrada/301")
+            repo.branch("lane/feature_library.reader/401")
+            repo.write("coqui/packages/features/feature_library/lib/src/reader_page.dart", "// reader\n")
+            repo.write("coqui/requests/401-note.md", "# req\n")
+            repo.commit("valid reader work")
+            res = self._run_check_lanes(repo, "lane/feature_library.reader/401")
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
-            # Straying into another scene fails
-            repo.write("coqui/packages/core/coqui_scenes/lib/src/pedido/scene.dart", "// stray\n")
-            repo.commit("stray into pedido")
-            res = self._run_check_lanes(repo, "lane/scene.entrada/301")
+            # Straying into the sibling screen fails
+            repo.write("coqui/packages/features/feature_library/lib/src/reading_home.dart", "// stray\n")
+            repo.commit("stray into shelf")
+            res = self._run_check_lanes(repo, "lane/feature_library.reader/401")
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("::error file=coqui/packages/core/coqui_scenes/lib/src/pedido/scene.dart::", res.stdout)
+            self.assertIn("::error file=coqui/packages/features/feature_library/lib/src/reading_home.dart::", res.stdout)
 
     def test_madeup_lane_branch_rejected_by_pr_guardrails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -573,7 +556,6 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = TempGitRepo(Path(tmp))
             repo.branch("story/42")
-            repo.write("coqui/packages/core/coqui_scenes/lib/src/plaza/a.dart", "// a\n")
             repo.write("coqui/ref/pp/plaza/sheet.json", "{}\n")
             repo.write("coqui/requests/42.md", "req\n")
             repo.commit("valid story")
