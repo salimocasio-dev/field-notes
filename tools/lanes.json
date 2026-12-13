@@ -28,44 +28,8 @@
     ],
     "contracts_max_conformance_changed_lines": 6
   },
-  "generated_path_groups": {
-    "scene_manifests": [
-      "coqui/packages/core/coqui_scenes/tool/dev_main.dart",
-      "coqui/packages/core/coqui_scenes/tool/make_set_fixture.dart",
-      "coqui/ref/pp/index.json"
-    ]
-  },
+  "generated_path_groups": {},
   "templates": {
-    "scene": {
-      "kind": "scene",
-      "parents": [
-        "coqui_scenes"
-      ],
-      "generated_group": "scene_manifests",
-      "paths": [
-        "coqui/packages/core/coqui_scenes/lib/src/{id}/**",
-        "coqui/packages/core/coqui_scenes/assets/sheets/{id}-sheet.json",
-        "coqui/packages/core/coqui_scenes/test/{id}_acts_test.dart",
-        "coqui/packages/core/coqui_scenes/test/{id}_asks_test.dart",
-        "coqui/packages/core/coqui_scenes/test/{id}_boxes_test.dart",
-        "coqui/packages/core/coqui_scenes/test/{id}_pictures_test.dart",
-        "coqui/packages/core/coqui_scenes/test/{id}_preview_test.dart",
-        "coqui/packages/core/coqui_scenes/test/{id}_set_test.dart",
-        "coqui/packages/core/coqui_scenes/test/{id}_sprites_test.dart",
-        "coqui/packages/core/coqui_scenes/test/support/{id}_preview_remap.dart",
-        "coqui/packages/core/coqui_scenes/test/support/fixtures/{id}/**",
-        "coqui/packages/core/coqui_scenes/test/support/fixtures/{id}_set_refs.dart",
-        "coqui/packages/core/coqui_scenes/test/support/fixtures/{id}_sprite_refs.dart",
-        "coqui/packages/core/coqui_scenes/test/support/fixtures/{id}_preview_fixture.dart",
-        "coqui/packages/core/coqui_scenes/tool/{id}_frames_test.dart",
-        "coqui/packages/core/coqui_scenes/tool/{id}_sprites_test.dart",
-        "coqui/packages/core/coqui_scenes/tool/{id}_bake_parts_test.dart",
-        "coqui/packages/core/coqui_scenes/tool/{id}_asks_ref.mjs",
-        "coqui/packages/core/coqui_scenes/tool/make_{id}_sprites_test.dart",
-        "coqui/packages/core/coqui_scenes/tool/make_{id}_still.dart",
-        "coqui/ref/pp/{id}/**"
-      ]
-    },
     "content_lines": {
       "kind": "language",
       "parents": [
@@ -92,16 +56,6 @@
         [
           "app",
           "coqui_platform"
-        ]
-      ],
-      "branch_style": "lane",
-      "requires_label": "multi-package-ok"
-    },
-    "scenes_app": {
-      "combinations": [
-        [
-          "app",
-          "coqui_scenes"
         ]
       ],
       "branch_style": "lane",
@@ -137,12 +91,6 @@
       "kind": "package",
       "paths": [
         "coqui/packages/core/coqui_pixel/**"
-      ]
-    },
-    "coqui_scenes": {
-      "kind": "package",
-      "paths": [
-        "coqui/packages/core/coqui_scenes/**"
       ]
     },
     "coqui_wiring": {
@@ -327,260 +275,16 @@
         "lang": "ar"
       }
     },
-    "scene.frente": {
-      "template": "scene",
-      "params": {
-        "id": "frente"
-      }
-    },
-    "scene.balcon": {
-      "template": "scene",
-      "params": {
-        "id": "balcon"
-      }
-    },
-    "scene.sala": {
-      "template": "scene",
-      "params": {
-        "id": "sala"
-      }
-    },
-    "scene.patio": {
-      "template": "scene",
-      "params": {
-        "id": "patio"
-      }
-    },
-    "scene.camino": {
-      "template": "scene",
-      "params": {
-        "id": "camino"
-      }
-    },
-    "scene.campo": {
-      "template": "scene",
-      "params": {
-        "id": "campo"
-      }
-    },
-    "scene.lago": {
-      "template": "scene",
-      "params": {
-        "id": "lago"
-      }
-    },
-    "scene.banco": {
-      "template": "scene",
-      "params": {
-        "id": "banco"
-      }
-    },
-    "scene.mesa": {
-      "template": "scene",
-      "params": {
-        "id": "mesa"
-      }
-    },
-    "scene.estufa": {
-      "template": "scene",
-      "params": {
-        "id": "estufa"
-      }
-    },
-    "scene.nevera": {
-      "template": "scene",
-      "params": {
-        "id": "nevera"
-      }
-    },
-    "scene.comer": {
-      "template": "scene",
-      "params": {
-        "id": "comer"
-      }
-    },
-    "scene.mostrador": {
-      "template": "scene",
-      "params": {
-        "id": "mostrador"
-      }
-    },
-    "scene.estantes": {
-      "template": "scene",
-      "params": {
-        "id": "estantes"
-      }
-    },
-    "scene.frutas": {
-      "template": "scene",
-      "params": {
-        "id": "frutas"
-      }
-    },
-    "scene.caja": {
-      "template": "scene",
-      "params": {
-        "id": "caja"
-      }
-    },
-    "scene.esquina": {
-      "template": "scene",
-      "params": {
-        "id": "esquina"
-      }
-    },
-    "scene.parada": {
-      "template": "scene",
-      "params": {
-        "id": "parada"
-      }
-    },
-    "scene.tiendas": {
-      "template": "scene",
-      "params": {
-        "id": "tiendas"
-      }
-    },
-    "scene.cruce": {
-      "template": "scene",
-      "params": {
-        "id": "cruce"
-      }
-    },
-    "scene.plaza": {
-      "template": "scene",
-      "params": {
-        "id": "plaza"
-      }
-    },
-    "scene.reloj": {
-      "template": "scene",
-      "params": {
-        "id": "reloj"
-      }
-    },
-    "scene.quiosco": {
-      "template": "scene",
-      "params": {
-        "id": "quiosco"
-      }
-    },
-    "scene.calendario": {
-      "template": "scene",
-      "params": {
-        "id": "calendario"
-      }
-    },
-    "scene.orilla": {
-      "template": "scene",
-      "params": {
-        "id": "orilla"
-      }
-    },
-    "scene.sombrilla": {
-      "template": "scene",
-      "params": {
-        "id": "sombrilla"
-      }
-    },
-    "scene.ropa": {
-      "template": "scene",
-      "params": {
-        "id": "ropa"
-      }
-    },
-    "scene.cielo": {
-      "template": "scene",
-      "params": {
-        "id": "cielo"
-      }
-    },
-    "scene.entrada": {
-      "template": "scene",
-      "params": {
-        "id": "entrada"
-      }
-    },
-    "scene.pedido": {
-      "template": "scene",
-      "params": {
-        "id": "pedido"
-      }
-    },
-    "scene.comida": {
-      "template": "scene",
-      "params": {
-        "id": "comida"
-      }
-    },
-    "scene.cuenta": {
-      "template": "scene",
-      "params": {
-        "id": "cuenta"
-      }
-    },
-    "scene.cuarto": {
-      "template": "scene",
-      "params": {
-        "id": "cuarto"
-      }
-    },
-    "scene.bano": {
-      "template": "scene",
-      "params": {
-        "id": "bano"
-      }
-    },
-    "scene.sala_dia": {
-      "template": "scene",
-      "params": {
-        "id": "sala_dia"
-      }
-    },
-    "scene.noche": {
-      "template": "scene",
-      "params": {
-        "id": "noche"
-      }
-    },
-    "scene.subida": {
-      "template": "scene",
-      "params": {
-        "id": "subida"
-      }
-    },
-    "scene.musica": {
-      "template": "scene",
-      "params": {
-        "id": "musica"
-      }
-    },
-    "scene.regalos": {
-      "template": "scene",
-      "params": {
-        "id": "regalos"
-      }
-    },
-    "scene.muralla": {
-      "template": "scene",
-      "params": {
-        "id": "muralla"
-      }
-    },
     "scene_port": {
       "kind": "multi_package",
-      "spans": [
-        "coqui_scenes"
-      ],
+      "spans": [],
       "paths": [
-        "coqui/packages/core/coqui_scenes/**",
         "coqui/ref/pp/**"
       ]
     },
     "wiring_move": {
       "kind": "multi_package",
       "spans": [
-        "coqui_scenes",
         "coqui_wiring",
         "coqui_ui",
         "coqui_testing",
@@ -594,7 +298,6 @@
       ],
       "multi_package_ok": true,
       "paths": [
-        "coqui/packages/core/coqui_scenes/**",
         "coqui/packages/core/coqui_wiring/**",
         "coqui/packages/core/coqui_ui/**",
         "coqui/packages/core/coqui_testing/**",
@@ -641,7 +344,8 @@
     "classic_out": {
       "kind": "multi_package",
       "spans": [
-        "tool"
+        "tool",
+        "app"
       ],
       "multi_package_ok": true,
       "paths": [
@@ -653,7 +357,13 @@
         "coqui/tool/**",
         "tools/**",
         "coqui/AGENTS.md",
-        ".github/scripts/test_lanes.py"
+        ".github/scripts/test_lanes.py",
+        "coqui/packages/core/coqui_scenes/**",
+        "coqui/app/pubspec.yaml",
+        "coqui/app/AGENTS.md",
+        "coqui/app/tool/repaso_shots_test.dart",
+        ".github/workflows/coqui-android.yml",
+        ".github/workflows/coqui-ios.yml"
       ],
       "conflicts_with": [
         "docs",

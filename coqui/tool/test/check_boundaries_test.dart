@@ -501,23 +501,25 @@ import 'package:feature_words/feature_words.dart';
       expect(problems.join('\n'), contains('coqui_wiring lists coqui_testing'));
     });
 
-    test('fails: coqui_scenes and coqui_testing reject coqui_ui', () async {
-      package('coqui_scenes', deps: ['coqui_contracts', 'coqui_ui']);
+    test('fails: coqui_pixel and coqui_testing reject coqui_ui', () async {
+      package('coqui_pixel', deps: ['coqui_contracts', 'coqui_ui']);
       package('coqui_testing', deps: ['coqui_contracts', 'coqui_ui']);
       final problems = await check();
       expect(problems, hasLength(2));
-      expect(problems.join('\n'), contains('coqui_scenes lists coqui_ui'));
+      expect(problems.join('\n'), contains('coqui_pixel lists coqui_ui'));
       expect(problems.join('\n'), contains('coqui_testing lists coqui_ui'));
     });
 
-    test('passes: material_ui in a feature, coqui_ui, coqui_wiring, scenes and app', () async {
-      package('feature_words', deps: ['coqui_ui', 'material_ui']);
-      package('coqui_ui', deps: ['material_ui']);
-      package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
-      package('coqui_scenes', deps: ['coqui_wiring', 'material_ui']);
-      package('app', deps: ['coqui_ui', 'material_ui']);
-      expect(await check(), isEmpty);
-    });
+    test(
+      'passes: material_ui in a feature, coqui_ui, coqui_wiring and app',
+      () async {
+        package('feature_words', deps: ['coqui_ui', 'material_ui']);
+        package('coqui_ui', deps: ['material_ui']);
+        package('coqui_wiring', deps: ['coqui_contracts', 'material_ui']);
+        package('app', deps: ['coqui_ui', 'material_ui']);
+        expect(await check(), isEmpty);
+      },
+    );
 
     test('fails: material_ui in a pure Dart package', () async {
       package('coqui_pixel', deps: ['coqui_contracts', 'material_ui']);
@@ -540,11 +542,6 @@ import 'package:feature_words/feature_words.dart';
         package(
           'feature_words',
           deps: ['coqui_ui'],
-          devDeps: ['coqui_testing'],
-        );
-        package(
-          'coqui_scenes',
-          deps: ['coqui_wiring'],
           devDeps: ['coqui_testing'],
         );
         package('app', deps: ['coqui_ui'], devDeps: ['coqui_testing']);
@@ -824,20 +821,20 @@ import 'package:material_ui/material_ui.dart';
       },
     );
 
-    test('fails: lane/tool rejects coqui_scenes/tool/, ref/pp/, coqui_scenes/lib/, ref/other/, and ref/pp_extra/', () async {
+    test('fails: lane/tool rejects coqui_pixel/tool/, ref/pp/, coqui_pixel/lib/, ref/other/, and ref/pp_extra/', () async {
       git.branch('lane/tool/263');
-      write('packages/core/coqui_scenes/tool/dev_main.dart', '// dev main\n');
+      write('packages/core/coqui_pixel/tool/dev_main.dart', '// dev main\n');
       write('ref/pp/orilla/index.json', '{}\n');
-      write('packages/core/coqui_scenes/lib/src/x.dart', '// disallowed\n');
+      write('packages/core/coqui_pixel/lib/src/x.dart', '// disallowed\n');
       write('ref/other/x.json', '{}\n');
       write('ref/pp_extra/x.json', '{}\n');
       git.commit('disallowed paths on lane/tool');
       final problems = await check(branch: null);
       expect(problems, hasLength(5));
       for (final path in [
-        'coqui/packages/core/coqui_scenes/tool/dev_main.dart',
+        'coqui/packages/core/coqui_pixel/tool/dev_main.dart',
         'coqui/ref/pp/orilla/index.json',
-        'coqui/packages/core/coqui_scenes/lib/src/x.dart',
+        'coqui/packages/core/coqui_pixel/lib/src/x.dart',
         'coqui/ref/other/x.json',
         'coqui/ref/pp_extra/x.json',
       ]) {
@@ -918,18 +915,13 @@ import 'package:material_ui/material_ui.dart';
       expect(problems.join('\n'), contains('docs/note.md'));
     });
 
-    test(
-      'passes: story/<n> changes coqui_scenes, ref/pp, and requests/',
-      () async {
-        git.branch('story/42');
-        package('coqui_scenes', deps: ['coqui_wiring']);
-        src('coqui_scenes', 'lib/src/scene.dart', '// scene\n');
-        write('ref/pp/plaza/sheet.json', '{}\n');
-        write('requests/42-story-needs-thing.md', 'please\n');
-        git.commit('scene port');
-        expect(await check(branch: null), isEmpty);
-      },
-    );
+    test('passes: story/<n> changes ref/pp and requests/', () async {
+      git.branch('story/42');
+      write('ref/pp/plaza/sheet.json', '{}\n');
+      write('requests/42-story-needs-thing.md', 'please\n');
+      git.commit('scene port');
+      expect(await check(branch: null), isEmpty);
+    });
 
     test('fails: story/<n> changes coqui_contracts or app/', () async {
       git.branch('story/42');
@@ -944,7 +936,6 @@ import 'package:material_ui/material_ui.dart';
       expect(joined, contains('coqui/packages/core/coqui_contracts/'));
       expect(joined, contains('coqui/app/'));
       expect(joined, contains('[d] branch story/42 may change only'));
-      expect(joined, contains('coqui/packages/core/coqui_scenes/'));
       expect(joined, contains('coqui/ref/pp/'));
       expect(joined, contains('coqui/requests/'));
     });
@@ -1057,78 +1048,6 @@ import 'package:material_ui/material_ui.dart';
       );
       expect(explicit, hasLength(1));
       expect(explicit.single, contains('[d] missing lane map'));
-    });
-
-    test('per-scene lane allows owned paths, generated_paths, and requests/, and rejects other scenes', () async {
-      git.branch('lane/scene.entrada/301');
-      write('packages/core/coqui_scenes/lib/src/entrada/scene.dart', '// ok\n');
-      write(
-        'packages/core/coqui_scenes/assets/sheets/entrada-sheet.json',
-        '{}\n',
-      );
-      write(
-        'packages/core/coqui_scenes/test/entrada_acts_test.dart',
-        '// ok\n',
-      );
-      write('ref/pp/entrada/frame.png', 'png\n');
-      write('packages/core/coqui_scenes/tool/dev_main.dart', '// generated\n');
-      write(
-        'packages/core/coqui_scenes/tool/make_set_fixture.dart',
-        '// gen\n',
-      );
-      write('ref/pp/index.json', '{}\n');
-      write('requests/301-entrada.md', 'req\n');
-      git.commit('valid entrada work');
-      expect(await check(branch: null), isEmpty);
-
-      write(
-        'packages/core/coqui_scenes/lib/src/pedido/scene.dart',
-        '// stray\n',
-      );
-      git.commit('stray into pedido');
-      final problems = await check(branch: null);
-      expect(problems, hasLength(1));
-      expect(
-        problems.single,
-        startsWith(
-          'coqui/packages/core/coqui_scenes/lib/src/pedido/scene.dart: [d]',
-        ),
-      );
-    });
-
-    test('scene.sala and scene.sala_dia are strictly disjoint', () async {
-      git.branch('lane/scene.sala/10');
-      write('packages/core/coqui_scenes/test/sala_acts_test.dart', '// ok\n');
-      write('packages/core/coqui_scenes/lib/src/sala/a.dart', '// ok\n');
-      git.commit('sala');
-      expect(await check(branch: null), isEmpty);
-
-      write(
-        'packages/core/coqui_scenes/test/sala_dia_acts_test.dart',
-        '// stray\n',
-      );
-      git.commit('stray sala_dia');
-      final salaProblems = await check(branch: null);
-      expect(salaProblems, hasLength(1));
-      expect(salaProblems.single, contains('sala_dia_acts_test.dart'));
-
-      git.run(['checkout', '-q', 'main']);
-      git.branch('lane/scene.sala_dia/11');
-      write(
-        'packages/core/coqui_scenes/test/sala_dia_acts_test.dart',
-        '// ok\n',
-      );
-      git.commit('sala_dia');
-      expect(await check(branch: null), isEmpty);
-
-      write(
-        'packages/core/coqui_scenes/test/sala_acts_test.dart',
-        '// stray\n',
-      );
-      git.commit('stray sala');
-      final salaDiaProblems = await check(branch: null);
-      expect(salaDiaProblems, hasLength(1));
-      expect(salaDiaProblems.single, contains('sala_acts_test.dart'));
     });
 
     test('feature_library.reader and feature_library.shelf enforce screen boundaries', () async {
@@ -1753,10 +1672,6 @@ import 'package:material_ui/material_ui.dart';
     setUp(() {
       installRealLaneMap();
       package('coqui_ui', deps: []);
-      package(
-        'coqui_scenes',
-        deps: ['coqui_pixel', 'coqui_contracts', 'coqui_wiring'],
-      );
       package('coqui_pixel', deps: ['coqui_contracts']);
       package('feature_words', deps: ['coqui_ui']);
       package('app', deps: ['coqui_ui', 'feature_words']);
@@ -1916,27 +1831,19 @@ final keepLine = 1;
       },
     );
 
-    test(
-      'passes: coqui_scenes, coqui_pixel, app, and tool are exempt',
-      () async {
-        git.branch('orden/55');
-        src('coqui_scenes', 'lib/src/scene.dart', '''
-final a = EdgeInsets.fromLTRB(1, 2, 3, 4);
-final b = Alignment.centerLeft;
-final c = Positioned(left: 10, child: x);
-''');
-        src('coqui_pixel', 'lib/src/pixel.dart', '''
+    test('passes: coqui_pixel, app, and tool are exempt', () async {
+      git.branch('orden/55');
+      src('coqui_pixel', 'lib/src/pixel.dart', '''
 final a = EdgeInsets.only(left: 4);
 final b = Alignment.topLeft;
 ''');
-        src('app', 'lib/src/shell.dart', '''
+      src('app', 'lib/src/shell.dart', '''
 final a = EdgeInsets.only(left: 4);
 ''');
-        write('tool/script.dart', 'final a = Alignment.centerLeft;\n');
-        git.commit('exempt packages');
-        expect(await check(branch: null), isEmpty);
-      },
-    );
+      write('tool/script.dart', 'final a = Alignment.centerLeft;\n');
+      git.commit('exempt packages');
+      expect(await check(branch: null), isEmpty);
+    });
 
     test('passes: ignores comments and string literals (including raw and triple-quoted)', () async {
       git.branch('lane/feature_words/55');
@@ -2198,13 +2105,12 @@ final s = 'value: \${Alignment.centerLeft}';
       ]);
     });
 
-    test('excludes generated suffixes, the scene subtree and non-library paths', () async {
-      package('coqui_scenes', deps: []);
+    test('excludes generated suffixes and non-library paths', () async {
+      package('coqui_pixel', deps: []);
       package('feature_words', deps: []);
       const words = 'packages/features/feature_words';
       final oversized = '// line\n' * 1501;
       for (final path in [
-        'packages/core/coqui_scenes/lib/src/nested/scene.dart',
         'app/lib/direct.g.dart',
         'app/lib/nested/deep/model.freezed.dart',
         '$words/lib/deep/model.g.dart',
@@ -2222,7 +2128,7 @@ final s = 'value: \${Alignment.centerLeft}';
       // Ordinary Dart files anywhere inside the specified library globs count.
       final checkedPaths = [
         'app/lib/example.freezed.dart.copy.dart',
-        'packages/core/coqui_scenes/lib/direct.dart',
+        'packages/core/coqui_pixel/lib/direct.dart',
         '$words/lib/.dart_tool/model.dart',
         '$words/lib/generated/model.dart',
         '$words/lib/work/model.dart',
@@ -2989,7 +2895,7 @@ void writeFileSizePolicy([
   'tool/file_size_ratchet.json',
   '${const JsonEncoder.withIndent('  ').convert({
     'default_max_lines': 1500,
-    'exempt_globs': ['packages/core/coqui_scenes/lib/src/**', '**/*.g.dart', '**/*.freezed.dart'],
+    'exempt_globs': ['**/*.g.dart', '**/*.freezed.dart'],
     'ratchet': ratchet,
     'library_ratchet': libraries,
   })}\n',

@@ -140,7 +140,7 @@ class _Shots {
   /// The layout of the item on screen when it was asked (null between items).
   List<(String, Rect)>? baseline;
 
-  /// An `ErrorWidget` in the tree, or a picture that could not be drawn (coqui_scenes puts its own red box, a
+  /// An `ErrorWidget` in the tree, or a picture that could not be drawn (a picture source's red box, a
   /// `ColoredBox` of 0xFF3A1E24 with the error's text, where a picture failed): the run fails.
   void checkNoErrorBoxes(String where) {
     errorChecks++;

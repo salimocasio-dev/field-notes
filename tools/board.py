@@ -280,30 +280,19 @@ def cmd_dry_run(lane_map_path=None):
 
     print(f"Lane map: {lane_map.source_path} ({len(lane_map.lanes)} lanes validated, 0 overlaps)")
 
-    print("\n1. La fonda: 4 scenes concurrently + whole-package / duplicate mutual exclusion")
-    held_fonda = []
-    expect_ok(held_fonda, _mock_issue(301, "La fonda: entrada", ["scene.entrada"]), "gemini")
-    expect_ok(held_fonda, _mock_issue(302, "La fonda: pedido", ["scene.pedido"]), "codex")
-    expect_ok(held_fonda, _mock_issue(303, "La fonda: comida", ["scene.comida"]), "claude")
-    expect_ok(held_fonda, _mock_issue(304, "La fonda: cuenta", ["scene.cuenta"]), "gemini")
-    expect_blocked(held_fonda, _mock_issue(305, "Whole coqui_scenes", ["coqui_scenes"]), "claude")
-    expect_blocked(held_fonda, _mock_issue(306, "Whole coqui_story_checks", ["coqui_story_checks"]), "codex")
-    expect_blocked(held_fonda, _mock_issue(307, "Whole scene_port", ["scene_port"]), "gemini")
-    expect_blocked(held_fonda, _mock_issue(308, "Duplicate entrada", ["scene.entrada"]), "codex")
-
-    print("\n2a. feature_library: concurrent reader + shelf screens block whole package")
+    print("\n1a. feature_library: concurrent reader + shelf screens block whole package")
     held_lib = []
     expect_ok(held_lib, _mock_issue(401, "Library reader polish", ["feature_library.reader"]), "gemini")
     expect_ok(held_lib, _mock_issue(402, "Library shelf layout", ["feature_library.shelf"]), "codex")
     expect_blocked(held_lib, _mock_issue(403, "Whole feature_library refactor", ["feature_library"]), "claude")
 
-    print("\n2b. feature_library: whole package blocks both screen sub-lanes")
+    print("\n1b. feature_library: whole package blocks both screen sub-lanes")
     held_lib_whole = []
     expect_ok(held_lib_whole, _mock_issue(410, "Whole feature_library refactor", ["feature_library"]), "claude")
     expect_blocked(held_lib_whole, _mock_issue(411, "Library reader polish", ["feature_library.reader"]), "gemini")
     expect_blocked(held_lib_whole, _mock_issue(412, "Library shelf layout", ["feature_library.shelf"]), "codex")
 
-    print("\n3. Concurrent language lanes + content parent, and design vs coqui_ui/docs")
+    print("\n2. Concurrent language lanes + content parent, and design vs coqui_ui/docs")
     held_content = []
     expect_ok(held_content, _mock_issue(501, "Spanish lines", ["content.lines.es"]), "gemini")
     expect_ok(held_content, _mock_issue(502, "French lines", ["content.lines.fr"]), "codex")

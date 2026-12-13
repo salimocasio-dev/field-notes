@@ -462,7 +462,6 @@ def plan_from_paths(
         key=lambda p: len(p.rel_dir),
         reverse=True,
     )
-    scenes_pkg = next((p for p in packages if p.name == "coqui_scenes"), None)
     pixel_pkg = next((p for p in packages if p.name == "coqui_pixel"), None)
 
     full_triggers: list[str] = []
@@ -516,16 +515,11 @@ def plan_from_paths(
                 changed_packages_set.add(matched_member.name)
             continue
 
-        # 3. Scene & pixel-engine reference paths (`coqui/ref/pp/*`)
+        # 3. Pixel-engine reference paths (`coqui/ref/pp/*`)
         if _matches_prefix(p, "coqui/ref/pp"):
-            seeded = False
             if pixel_pkg is not None:
                 changed_packages_set.add(pixel_pkg.name)
-                seeded = True
-            if scenes_pkg is not None:
-                changed_packages_set.add(scenes_pkg.name)
-                seeded = True
-            if not seeded:
+            else:
                 add_full_trigger(p)
             continue
 
@@ -834,7 +828,7 @@ def format_human_dict(data: Mapping[str, Any]) -> str:
     will_run_steps: list[str] = []
     if data.get("run_dart_checks"):
         will_run_steps.append(
-            "dart_checks (pinned Flutter, pub get, make_scenes, check_boundaries, dart format, flutter analyze)"
+            "dart_checks (pinned Flutter, pub get, check_boundaries, dart format, flutter analyze)"
         )
     elif data.get("run_boundaries_only"):
         will_run_steps.append("boundaries_only (pinned Flutter, check_boundaries)")

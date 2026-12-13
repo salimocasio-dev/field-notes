@@ -26,8 +26,8 @@
 //       tests and tool/ only)
 // Added in #55:
 //   [h] added lines in feature packages or coqui_ui introduce non-directional
-//       left/right Flutter layout calls (coqui_scenes and coqui_pixel are
-//       exempt; unchanged existing lines are not flagged)
+//       left/right Flutter layout calls (coqui_pixel is exempt; unchanged
+//       existing lines are not flagged)
 // Added in #257:
 //   [i] added lines in a package or app AGENTS.md (`coqui/**/AGENTS.md`,
 //       excluding `coqui/AGENTS.md`) contain an issue reference (`#<digits>`);
@@ -61,8 +61,8 @@ class PackageRule {
   final Set<String> devWorkspace;
 }
 
-/// coqui_testing (the fakes): a dev dependency of the seven features,
-/// coqui_scenes and app. Never under dependencies, never imported from lib/.
+/// coqui_testing (the fakes): a dev dependency of the seven features
+/// and app. Never under dependencies, never imported from lib/.
 const _testingDev = {'coqui_testing'};
 
 const _everything = {
@@ -71,7 +71,6 @@ const _everything = {
   'coqui_content',
   'coqui_platform',
   'coqui_pixel',
-  'coqui_scenes',
   'coqui_wiring',
   'coqui_ui',
   'coqui_world',
@@ -94,7 +93,7 @@ const _everything = {
 /// needed the contracts) and is now "Flutter only" again: coqui_ui depends on no
 /// Coquí package. coqui_wiring depends on coqui_ui (`PixelView` attaches to
 /// coqui_ui's `PressScaleLock`). coqui_testing is a dev dependency of the
-/// features, coqui_scenes and app.
+/// features and app.
 const packageRules = <String, PackageRule>{
   'coqui_contracts': PackageRule(
     'packages/core/coqui_contracts',
@@ -119,12 +118,6 @@ const packageRules = <String, PackageRule>{
     'packages/core/coqui_pixel',
     flutter: false,
     workspace: {'coqui_contracts'},
-  ),
-  'coqui_scenes': PackageRule(
-    'packages/core/coqui_scenes',
-    flutter: true,
-    workspace: {'coqui_pixel', 'coqui_contracts', 'coqui_wiring'},
-    devWorkspace: _testingDev,
   ),
   'coqui_wiring': PackageRule(
     'packages/core/coqui_wiring',
@@ -227,7 +220,6 @@ const thirdPartyOnly = <String, Set<String>>{
     'coqui_wiring',
     'coqui_ui',
     'coqui_testing',
-    'coqui_scenes',
     'feature_review',
     'feature_words',
     'feature_library',
@@ -2637,11 +2629,7 @@ Future<List<String>> _checkAgentsIssueRefs(
 
 const _fileSizePolicyPath = 'tool/file_size_ratchet.json';
 const _defaultMaxLines = 1500;
-const _fileSizeExemptGlobs = [
-  'packages/core/coqui_scenes/lib/src/**',
-  '**/*.g.dart',
-  '**/*.freezed.dart',
-];
+const _fileSizeExemptGlobs = ['**/*.g.dart', '**/*.freezed.dart'];
 
 bool _fileSizeExempt(String path) => _fileSizeExemptGlobs.any(
   (glob) => glob.startsWith('**/')
@@ -2665,7 +2653,7 @@ _SizeBudgets _readFileSizeRatchet(String source) {
   if (globs is! List ||
       globs.length != _fileSizeExemptGlobs.length ||
       !_fileSizeExemptGlobs.every(globs.contains)) {
-    throw const FormatException('expected the scene and generated exemptions');
+    throw const FormatException('expected the generated exemptions');
   }
   return (
     files: _readCeilings(policy['ratchet']),

@@ -7,8 +7,6 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-import '../make_scenes.dart';
-
 const _portedScenes = [
   'frente',
   'balcon',
@@ -57,8 +55,7 @@ const _keys = {'id', 'kind', 'page', 'query'};
 Directory _findRealRepoRoot() {
   var dir = Directory.current.absolute;
   while (true) {
-    if (Directory('${dir.path}/coqui/packages/core/coqui_scenes')
-        .existsSync()) {
+    if (Directory('${dir.path}/coqui/packages/core/coqui_pixel').existsSync()) {
       return dir;
     }
     final parent = dir.parent;
@@ -142,13 +139,5 @@ void main() {
         if (!prefixes.contains(scene)) scene,
     ];
     expect(missing, isEmpty);
-  });
-
-  // Not the other way round: a scene port may not edit coqui/tool/, so a newly
-  // discovered scene without states must not turn its pull request red.
-  test('names no scene that is not in coqui_scenes', () {
-    final scenes = {for (final s in discoverScenes(repoRoot)) s.id};
-    final stale = ids().map(_prefix).toSet().difference({...scenes, 'map'});
-    expect(stale, isEmpty);
   });
 }

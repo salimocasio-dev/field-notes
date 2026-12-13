@@ -47,7 +47,7 @@ class SyntheticWorkspaceTests(unittest.TestCase):
         self,
         root: Path,
         *,
-        scenes_depends_on_ui: bool = True,
+        wiring_depends_on_ui: bool = True,
     ) -> Path:
         coqui = root / "coqui"
         _write(
@@ -59,7 +59,7 @@ workspace:
   - app
   - packages/core/coqui_contracts # inline comment
   - 'packages/core/coqui_ui'
-  - "packages/core/coqui_scenes"
+  - "packages/core/coqui_wiring"
   - packages/core/coqui_testing
   - packages/features/feature_alpha
   - packages/features/feature_beta
@@ -114,11 +114,11 @@ dependencies:
         )
         (coqui / "packages/core/coqui_ui/test").mkdir(parents=True, exist_ok=True)
 
-        scenes_ui_line = "  coqui_ui: any\n" if scenes_depends_on_ui else ""
+        wiring_ui_line = "  coqui_ui: any\n" if wiring_depends_on_ui else ""
         _write(
-            coqui / "packages/core/coqui_scenes/pubspec.yaml",
+            coqui / "packages/core/coqui_wiring/pubspec.yaml",
             f"""
-name: coqui_scenes
+name: coqui_wiring
 environment:
   sdk: ^3.14.0
   flutter: 3.50.0
@@ -126,11 +126,11 @@ dependencies:
   flutter:
     sdk: flutter
   coqui_contracts: any
-{scenes_ui_line}dev_dependencies:
+{wiring_ui_line}dev_dependencies:
   coqui_testing: any
 """,
         )
-        (coqui / "packages/core/coqui_scenes/test").mkdir(parents=True, exist_ok=True)
+        (coqui / "packages/core/coqui_wiring/test").mkdir(parents=True, exist_ok=True)
 
         _write(
             coqui / "packages/core/coqui_testing/pubspec.yaml",
@@ -152,7 +152,7 @@ environment:
   sdk: ^3.14.0
 dependencies:
   coqui_ui: any
-  coqui_scenes: any
+  coqui_wiring: any
 dev_dependencies:
   coqui_testing: any
 """,
@@ -185,7 +185,7 @@ dependencies:
 
     def test_dynamic_pubspec_parsing_and_reverse_graph_reacts_to_edge_removal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            coqui = self._create_workspace(Path(tmp), scenes_depends_on_ui=True)
+            coqui = self._create_workspace(Path(tmp), wiring_depends_on_ui=True)
             pkgs = plan_tests.discover_workspace_packages(coqui)
             by_name = {p.name: p for p in pkgs}
 
@@ -195,7 +195,7 @@ dependencies:
                     "app",
                     "coqui_contracts",
                     "coqui_ui",
-                    "coqui_scenes",
+                    "coqui_wiring",
                     "coqui_testing",
                     "feature_alpha",
                     "feature_beta",
@@ -207,20 +207,20 @@ dependencies:
             self.assertFalse(by_name["coqui_contracts"].is_flutter)
             self.assertFalse(by_name["coqui_testing"].is_flutter)
             self.assertFalse(by_name["no_tests_pkg"].has_test_dir)
-            self.assertIn("coqui_testing", by_name["coqui_scenes"].dev_dependencies)
+            self.assertIn("coqui_testing", by_name["coqui_wiring"].dev_dependencies)
 
-            # With coqui_scenes -> coqui_ui edge present: coqui_ui change selects coqui_scenes
+            # With coqui_wiring -> coqui_ui edge present: coqui_ui change selects coqui_wiring
             plan_with_edge = plan_tests.plan_from_paths(
                 coqui, ["coqui/packages/core/coqui_ui/lib/a.dart"]
             )
             self.assertEqual(plan_with_edge.mode, "selective")
             self.assertEqual(
                 [p.name for p in plan_with_edge.packages_to_test],
-                ["app", "coqui_ui", "coqui_scenes", "feature_alpha"],
+                ["app", "coqui_ui", "coqui_wiring", "feature_alpha"],
             )
 
-            # Remove edge coqui_scenes -> coqui_ui in pubspec.yaml; coqui_scenes must disappear!
-            self._create_workspace(Path(tmp), scenes_depends_on_ui=False)
+            # Remove edge coqui_wiring -> coqui_ui in pubspec.yaml; coqui_wiring must disappear!
+            self._create_workspace(Path(tmp), wiring_depends_on_ui=False)
             plan_without_edge = plan_tests.plan_from_paths(
                 coqui, ["coqui/packages/core/coqui_ui/lib/a.dart"]
             )
@@ -230,22 +230,22 @@ dependencies:
                 ["app", "coqui_ui", "feature_alpha"],
             )
             self.assertIn(
-                "coqui_scenes",
+                "coqui_wiring",
                 [s.name for s in plan_without_edge.skipped_packages],
             )
 
-            # dev_dependencies edge: changing coqui_testing selects coqui_scenes, feature_alpha, app
+            # dev_dependencies edge: changing coqui_testing selects coqui_wiring, feature_alpha, app
             plan_dev = plan_tests.plan_from_paths(
                 coqui, ["coqui/packages/core/coqui_testing/lib/fakes.dart"]
             )
             self.assertEqual(
                 [p.name for p in plan_dev.packages_to_test],
-                ["app", "coqui_scenes", "coqui_testing", "feature_alpha"],
+                ["app", "coqui_wiring", "coqui_testing", "feature_alpha"],
             )
 
 
 def _expected_pixel_dependents() -> set[str]:
-    expected = {"coqui_pixel", "coqui_scenes", "app"}
+    expected = {"coqui_pixel", "app"}
     town_manifest = COQUI_DIR / "packages/features/feature_town/pubspec.yaml"
     lines = town_manifest.read_text(encoding="utf-8").splitlines()
     if any(line.lstrip().startswith("coqui_pixel:") for line in lines):
@@ -271,7 +271,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
             ["app", "feature_words"],
         )
         skipped_names = {p.name for p in plan.skipped_packages}
-        self.assertIn("coqui_scenes", skipped_names)
+        self.assertIn("coqui_pixel", skipped_names)
         self.assertNotIn("feature_words", skipped_names)
         self.assertNotIn("app", skipped_names)
         for sp in plan.skipped_packages:
@@ -283,7 +283,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
         human = plan_tests.format_human(plan)
         self.assertIn("Mode: selective", human)
         self.assertIn("Skipped packages", human)
-        self.assertIn("coqui_scenes", human)
+        self.assertIn("coqui_pixel", human)
         self.assertIn("web_build", human)
 
     def test_coqui_pixel_dependents(self) -> None:
@@ -309,7 +309,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {
                 "coqui_ui",
                 "coqui_wiring",
-                "coqui_scenes",
                 "coqui_testing",
                 "feature_review",
                 "feature_words",
@@ -334,7 +333,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {
                 "coqui_wiring",
                 "coqui_testing",
-                "coqui_scenes",
                 "feature_review",
                 "feature_words",
                 "feature_library",
@@ -355,7 +353,6 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertEqual(plan.mode, "selective")
         selected = {p.name for p in plan.packages_to_test}
         self.assertIn("coqui_testing", selected)
-        self.assertIn("coqui_scenes", selected)
         self.assertIn("feature_words", selected)
         self.assertIn("feature_town", selected)
         self.assertIn("feature_check", selected)
@@ -375,7 +372,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {"coqui_progress", "coqui_world", "app"},
         )
 
-    def test_ref_pp_maps_to_coqui_pixel_and_coqui_scenes(self) -> None:
+    def test_ref_pp_maps_to_coqui_pixel(self) -> None:
         for ref_path in ("coqui/ref/pp/unit/unit.json", "coqui/ref/pp/frente/set.json"):
             with self.subTest(ref_path=ref_path):
                 plan = plan_tests.plan_from_paths(COQUI_DIR, [ref_path])

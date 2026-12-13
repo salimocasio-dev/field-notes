@@ -24,7 +24,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
 - `lib/main.dart` starts it: the address switches, read once, and the real platform (`lib/src/real_platform.dart`).
 - `lib/src/modules.dart` is the one list of feature modules: Biblioteca, Palabras, Hablar, Yo, Repaso / the level check, the Town (`TownModule`), then the YouTube video module (`VideoModule`, feature_video), opened by `VideoRoute`. Biblioteca, Palabras, Repaso / the level check and the video module are deferred (`lib/src/deferred_modules.dart`). A route opens the first module whose `screenFor` answers it. Removing YouTube from the app is removing that one line and the dependency.
 - Startup JavaScript (web): only what the Town needs at startup is imported eagerly. Every other feature module goes through `deferred as` in `lib/src/modules.dart`, wrapped by `DeferredModule`. A new eager import of a feature must fit under the 5,000,000-byte first-download cap that `tool/check_sitio.mjs` checks.
-- `coqui_scenes` is a dependency only for `ScenePictures`, the pictures of the old level check and of the course books in Biblioteca. `#/cuento/...` and `#/lugar/...` open the Town like any unknown address.
+- `#/cuento/...` and `#/lugar/...` open the Town like any unknown address.
 - `lib/src/app.dart`: `CoquiApp` on an `AppPlatform` (`lib/src/platform.dart`: fetch, content base, storage, clip
   player, speech, call, haptics, `AppInfo`, clock, the browser's back, optional `loadCourse` per language, the split content's
   fetch (`fetchSplit`, a path under `content/`), the Town's
@@ -42,7 +42,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   and clip player. After a language's course loads, and after a profile import, the course's words in the old `db.extra`
   list are migrated to added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay. Parts'
   `Services`: `Mulberry32` seeded once from the clock; `reduceMotion` from `MediaQuery.disableAnimations` when the
-  app first shows (fixed for the session, as `ScenePictures(still:)` is); `ScenePictures(pairs: course.pairs)` as the
+  app first shows (fixed for the session); `NoPictures()` as the
   picture source; storage spaces by name; `progressStores` and `availableCourses`.
 - `lib/src/town_host_screen.dart`, `town_runtime.dart`: the Town (below). `lib/src/home_chips.dart`: the two chips over
   it. `lib/src/home_speech.dart`: the Town's recogniser. `lib/src/welcome_once.dart`: the welcome is asked once per
@@ -146,7 +146,7 @@ flutter test tool/repaso_shots_test.dart --dart-define=OUT=<dir>   # 390 x 844 a
 
 It plays sessions until every game has been answered once right and once wrong, with at least two words missed in the
 first, a returned item, a Parejas slip, Dilo's listening and not-heard tries, and the end screens (top and bottom of the
-list). It fails the run if any picture has an `ErrorWidget` or a picture that failed to draw (coqui_scenes' own red box),
+list). It fails the run if any picture has an `ErrorWidget` or a picture that failed to draw (a picture source's red error box),
 if a game's layout moved between the moment it was asked and a later one, if an end screen leaves out a scored word, or if
 a "Touch the word you heard" item is asked with a tile that has no speaker (every word has a clip of itself said alone).
 
@@ -222,7 +222,7 @@ flutter build web --no-web-resources-cdn
 ```
 
 The tests run the real modules, the real `PalabrasStore`, the real `ContentCatalog` on the files of `historia/` read
-from disk and the real `ScenePictures`; fakes only for sound, speech, the call, the clock, haptics, `AppInfo`, the import
+from disk; fakes only for sound, speech, the call, the clock, haptics, `AppInfo`, the import
 file picker, the book file store and the web page fetcher (`test/support/harness.dart`).
 
 The build the live site gets, and the browser checks of it:
