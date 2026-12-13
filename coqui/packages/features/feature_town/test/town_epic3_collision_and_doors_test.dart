@@ -8,6 +8,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -898,7 +899,7 @@ void main() {
   });
 
   group('8. Targeted floor chevron arrow', () {
-    test('living room pulses floor chevron ONLY on guidedDoorwayId and draws zero chevrons when unguided', () {
+    test('living room pulses floor chevron ONLY on guidedDoorwayId and draws zero chevrons when unguided', () async {
       final room = esPack.rooms['family_house_living']!;
       final bundle = TownRoomVisualBundle.build(
         layout: room,
@@ -911,18 +912,8 @@ void main() {
       final w = bundle.pictureW;
       final h = bundle.pictureH;
 
-      Uint32List render(int tick, String? guidedDoorwayId) {
-        final engine = PpEngine(
-          w: w,
-          h: h,
-          s: bundle.scene3d?.scale ?? 26,
-          originX: bundle.scene3d?.originX ?? 0,
-          originY: bundle.scene3d?.originY ?? 0,
-        );
-        final out = Uint32List(w * h);
+      Future<Uint32List> render(int tick, String? guidedDoorwayId) {
         bundle.renderFrame(
-          engine: engine,
-          display: out,
           frame: StoryFrame(w, h, 1),
           cam: [0, 0, w, h],
           snapshot: TownSnapshot(
@@ -942,10 +933,11 @@ void main() {
           playerDirection: CreatorDirection.front,
           playerPose: CreatorPose.idle,
           animTick: tick,
+          animTimeSeconds: tick / 14.0,
           spritePack: creators,
           guidedDoorwayId: guidedDoorwayId,
         );
-        return out;
+        return rasterize3dFrameForTest(bundle.last3dFrame!);
       }
 
       int movedNear(Uint32List a, Uint32List b, double cx, double cy) {
@@ -961,10 +953,10 @@ void main() {
         return n;
       }
 
-      final g0 = render(0, 'door_to_kitchen');
-      final g2 = render(2, 'door_to_kitchen');
-      final u0 = render(0, null);
-      final u2 = render(2, null);
+      final g0 = await render(0, 'door_to_kitchen');
+      final g2 = await render(2, 'door_to_kitchen');
+      final u0 = await render(0, null);
+      final u2 = await render(2, null);
 
       for (final d in room.doorways) {
         final tp = bundle.doorwayThresholdPoint(d);

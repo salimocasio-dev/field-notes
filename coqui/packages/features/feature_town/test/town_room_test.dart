@@ -7,6 +7,7 @@ import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
@@ -78,7 +79,16 @@ void main() {
           state.setCameraZoom(1);
           await tester.pump();
         }
-        final beforeTapPixels = Uint32List.fromList(state.currentPixels);
+        final beforeTapPixels = state.currentFrame3d != null
+            ? (await tester.runAsync(
+                () => rasterize3dFrameForTest(
+                  state.currentFrame3d!,
+                  width: state.currentFrame.w,
+                  height: state.currentFrame.h,
+                  cam: state.currentCamera,
+                ),
+              ))!
+            : Uint32List.fromList(state.currentPixels);
 
         // Tap 'pan' touch area.
         await tapScenePixel(tester, 52, 192, area: 'colmado_pan');
@@ -88,7 +98,17 @@ void main() {
           contains(const TapObject('colmado_pan', itemId: 'pan')),
         );
         expect(state.lastReactedTouchAreaId, 'colmado_pan');
-        expect(buffersEqual(beforeTapPixels, state.currentPixels), isFalse);
+        final afterTapPixels = state.currentFrame3d != null
+            ? (await tester.runAsync(
+                () => rasterize3dFrameForTest(
+                  state.currentFrame3d!,
+                  width: state.currentFrame.w,
+                  height: state.currentFrame.h,
+                  cam: state.currentCamera,
+                ),
+              ))!
+            : Uint32List.fromList(state.currentPixels);
+        expect(buffersEqual(beforeTapPixels, afterTapPixels), isFalse);
         expect(clips.tones, isNotEmpty);
         expect(clips.played, isEmpty);
         expect(clips.noises, isEmpty);

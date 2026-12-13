@@ -1,14 +1,14 @@
 import 'dart:math' as math;
 
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
 
 /// Procedural 3D framed portrait painter for family and friend portraits.
 abstract final class Town3dPortraits {
   /// Draws a crisp 3D wooden picture frame (wall-mounted or freestanding) with
   /// a recognizable stylized portrait inside for [itemId].
   static void drawFramedPortrait(
-    PpEngine e,
-    PpBuild b, {
+    Town3dCanvasEngine e,
+    Town3dCanvasBuilder b, {
     required String itemId,
     required double cx,
     required double cy,
@@ -66,7 +66,7 @@ abstract final class Town3dPortraits {
   }
 
   static int _portraitPixel(
-    PpEngine e,
+    Town3dCanvasEngine e,
     String itemId,
     double u,
     double v,

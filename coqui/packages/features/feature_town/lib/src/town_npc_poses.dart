@@ -9,15 +9,23 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart';
+import 'package:feature_town/src/town_actor_sprite_cache.dart';
+import 'package:feature_town/src/town_npc_layout.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_visuals.dart'
     show TownDrawnFigure, TownRoomVisualBundle;
+import 'package:feature_town/src/town_sprite_scaler.dart';
 
 /// Rigged pointing-arm sprite composition and script pose resolution for NPCs.
 abstract final class TownNpcPoses {
+  /// Canonical semantic key for [a].
+  static String appearanceKey(CharacterAppearance a) =>
+      TownActorSpriteCache.appearanceKey(a);
+
   /// Placeholder sprite for animal NPCs when world sprites are not loaded yet.
   static Sprite buildAnimalPlaceholderSprite() {
     final b = Buf(16, 16);
@@ -122,14 +130,14 @@ abstract final class TownNpcPoses {
       final resolved = scene3d.resolveHitTargets(bake, propStates: propStates);
       for (final t in resolved) {
         if (t.id == mapped || t.id == key) {
-          return t.screenRect(bake.engine.W, bake.engine.H);
+          return t.screenRect(bake.width, bake.height);
         }
       }
       for (final t in resolved) {
         if (t.touchAreaId == mapped ||
             t.itemId == mapped ||
             t.doorwayId == mapped) {
-          return t.screenRect(bake.engine.W, bake.engine.H);
+          return t.screenRect(bake.width, bake.height);
         }
       }
       final wasStaticProp =
@@ -204,7 +212,7 @@ abstract final class TownNpcPoses {
     final scene3d = bundle.scene3d;
     if (scene3d == null) return null;
     final bake = scene3d.bakeFor(block, corner);
-    final pad = 4.0 * (bake.engine.S / 46.0);
+    final pad = 4.0 * (bake.scale / 46.0);
     final resolved = propStates.isEmpty
         ? bake.hitTargets
         : scene3d.resolveHitTargets(bake, propStates: propStates);
@@ -219,7 +227,7 @@ abstract final class TownNpcPoses {
       if (t.box.frontDepthAt(px, py) != null) return t;
       final matchRect = t.isSmall;
       if (matchRect) {
-        final r = t.screenRect(bake.engine.W, bake.engine.H);
+        final r = t.screenRect(bake.width, bake.height);
         final effPad = t.isSmall ? pad : 0.0;
         if (px >= r.x - effPad &&
             px <= r.x + r.w + effPad &&
@@ -523,8 +531,9 @@ abstract final class TownNpcPoses {
     return Sprite(w, h, baseCopy);
   }
 
-  /// Composes, poses, points, seats, and scales one room NPC sprite for 3D or 2D.
-  static Sprite composeRoomNpcSprite({
+  /// Composes, poses, points, seats, and scales one room NPC sprite for 3D or 2D,
+  /// returning both the cached [Sprite] and a deterministic semantic [cacheKey].
+  static ({Sprite sprite, String cacheKey}) composeRoomNpcSpriteWithKey({
     required TownNpc npc,
     bool measuring = false,
     bool walkingGuest = false,
@@ -586,11 +595,7 @@ abstract final class TownNpcPoses {
           )
         : null;
     final bodyId = npc.appearance.bodyId;
-    final seatSuffix = npcSeat != null
-        ? (npcSeat.isLying ? '|lie' : '|seat')
-        : '';
     final heldItemId = received ?? npcStageView?.heldItemId;
-    final heldSuffix = heldItemId != null ? '|held:$heldItemId' : '';
     final warm = isCompanion && companionWarmReaction;
 
     if (useAngled3d && scene3d != null && bake3d != null) {
@@ -717,64 +722,99 @@ abstract final class TownNpcPoses {
           ? (right ? CharacterDirection8.right : CharacterDirection8.left)
           : null;
       final kneeling = npcPose == TownNpcPose.kneelingPoint;
-      var sprite = TownRoomArt.composeNpcSprite8(
-        spritePack: angledSpritePack,
-        appearance: appearance,
-        frameIndex: npcFrameIdx,
-        direction: npcDir8,
-        stance: stance,
-        pose: isPointing
-            ? (kneeling ? TownNpcPose.kneeling : TownNpcPose.idle)
-            : npcPose,
-        warmReaction: warm,
-      );
-      if (npcSeat != null) {
-        sprite = npcSeat.isLying
-            ? TownRoomArt.applyLyingPoseToSpriteCopy(
-                sprite.px,
-                w: sprite.w,
-                h: sprite.h,
-              )
-            : TownRoomArt.applySeatedPoseToSpriteCopy(
-                sprite.px,
-                direction: stance ?? npcDir8,
-                w: sprite.w,
-                h: sprite.h,
-              );
-      }
-      if (heldItemId != null && !npcDir8.isRearFacing) {
-        final frame = angledSpritePack == null
-            ? null
-            : CharacterCompositor.resolveBodyFrame8(
-                pack: angledSpritePack,
-                rawAppearance: appearance,
-                direction: npcDir8,
-                pose: CreatorPose.idle,
-                frameIndex: npcFrameIdx,
-              );
-        sprite = applyOfferedItemToSpriteCopy(
-          sprite.px,
-          itemId: heldItemId,
-          w: sprite.w,
-          h: sprite.h,
-          facingLeft: npcDir8.isLeftFacing,
-          handX: received != null && frame != null
-              ? frame.headX +
-                    (npcDir8.isLeftFacing ? -1 : 1) * frame.headRadiusPx
-              : frame?.handX,
-          handY: received != null && frame != null
-              ? frame.headY + frame.headRadiusPx * 1.8
-              : npcPose == TownNpcPose.kneeling
+      final lyingHeadLeft = npcSeat != null && npcSeat.isLying
+          ? TownNpcLayout.headOnLeft(bake3d, npcSeat)
+          : true;
+      final seatSuffix3d = npcSeat != null
+          ? (npcSeat.isLying
+                ? '|lie|hl${lyingHeadLeft ? 1 : 0}'
+                : '|seat|${(stance ?? npcDir8).id}')
+          : '';
+      final heldSuffix3d = heldItemId != null && !npcDir8.isRearFacing
+          ? '|held:$heldItemId|${received != null ? 1 : 0}'
+          : '';
+      final bodyCacheKey =
+          'n3d|${npc.id}|${appearanceKey(appearance)}|${inHouse ? 1 : 0}|${npcDir8.id}|${stance?.id ?? ''}|${npcPose.name}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix3d$heldSuffix3d';
+
+      final cachedBody = TownActorSpriteCache.npc3dCache[bodyCacheKey];
+      final Sprite body;
+      final String bodyGpuKey;
+      if (cachedBody != null && identical(cachedBody.pack, angledSpritePack)) {
+        TownActorSpriteCache.npc3dCache.remove(bodyCacheKey);
+        TownActorSpriteCache.npc3dCache[bodyCacheKey] = cachedBody;
+        body = cachedBody.sprite;
+        bodyGpuKey = cachedBody.cacheKey;
+      } else {
+        var sprite = TownRoomArt.composeNpcSprite8(
+          spritePack: angledSpritePack,
+          appearance: appearance,
+          frameIndex: npcFrameIdx,
+          direction: npcDir8,
+          stance: stance,
+          pose: isPointing
+              ? (kneeling ? TownNpcPose.kneeling : TownNpcPose.idle)
+              : npcPose,
+          warmReaction: warm,
+        );
+        if (npcSeat != null) {
+          sprite = npcSeat.isLying
+              ? TownRoomArt.applyLyingPoseToSpriteCopy(
+                  sprite.px,
+                  headLeft: lyingHeadLeft,
+                  w: sprite.w,
+                  h: sprite.h,
+                )
+              : TownRoomArt.applySeatedPoseToSpriteCopy(
+                  sprite.px,
+                  direction: stance ?? npcDir8,
+                  w: sprite.w,
+                  h: sprite.h,
+                );
+        }
+        if (heldItemId != null && !npcDir8.isRearFacing) {
+          final frame = angledSpritePack == null
               ? null
-              : frame?.handY,
+              : CharacterCompositor.resolveBodyFrame8(
+                  pack: angledSpritePack,
+                  rawAppearance: appearance,
+                  direction: npcDir8,
+                  pose: CreatorPose.idle,
+                  frameIndex: npcFrameIdx,
+                );
+          sprite = applyOfferedItemToSpriteCopy(
+            sprite.px,
+            itemId: heldItemId,
+            w: sprite.w,
+            h: sprite.h,
+            facingLeft: npcDir8.isLeftFacing,
+            handX: received != null && frame != null
+                ? frame.headX +
+                      (npcDir8.isLeftFacing ? -1 : 1) * frame.headRadiusPx
+                : frame?.handX,
+            handY: received != null && frame != null
+                ? frame.headY + frame.headRadiusPx * 1.8
+                : npcPose == TownNpcPose.kneeling
+                ? null
+                : frame?.handY,
+          );
+        }
+        body = TownRoomFx.cropAndSmoothScale(
+          sprite,
+          bodyCacheKey,
+          factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
+        );
+        bodyGpuKey = '$bodyCacheKey|${body.w}x${body.h}';
+        TownActorSpriteCache.lruInsert(
+          TownActorSpriteCache.npc3dCache,
+          bodyCacheKey,
+          (sprite: body, cacheKey: bodyGpuKey, pack: angledSpritePack),
         );
       }
-      final body = TownRoomFx.cropAndSmoothScale(
-        sprite,
-        'n3d|${npc.id}|${npcDir8.id}|${npcPose.name}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix$heldSuffix',
-        factor: TownRoomFx.isKidBody(bodyId) ? 1.02 : 1.32,
-      );
-      if (measuring || !isPointing) return body;
+
+      if (measuring || !isPointing) {
+        return (sprite: body, cacheKey: bodyGpuKey);
+      }
+
       final shoulder = _shoulder(
         body,
         right: right,
@@ -790,6 +830,16 @@ abstract final class TownNpcPoses {
         fromY: origin.y - anchorY + shoulder.y,
         targetRect: target,
       );
+      final pointCacheKey =
+          '$bodyCacheKey|pt:${right ? 1 : 0}:${kneeling ? 1 : 0}:${npcSeat != null ? 1 : 0}:${angleCacheKey(angle)}';
+      final cachedPoint = TownActorSpriteCache.npc3dCache[pointCacheKey];
+      if (cachedPoint != null &&
+          identical(cachedPoint.pack, angledSpritePack)) {
+        TownActorSpriteCache.npc3dCache.remove(pointCacheKey);
+        TownActorSpriteCache.npc3dCache[pointCacheKey] = cachedPoint;
+        return (sprite: cachedPoint.sprite, cacheKey: cachedPoint.cacheKey);
+      }
+
       // Pad both sides so extending a hand cannot recenter the torso.
       final pad = pointingPadding(body.h);
       final width = body.w + 2 * pad;
@@ -798,7 +848,7 @@ abstract final class TownNpcPoses {
         final start = y * width + pad;
         padded.setRange(start, start + body.w, body.px, y * body.w);
       }
-      return applyPointingPoseToSpriteCopy(
+      final pointed = applyPointingPoseToSpriteCopy(
         padded,
         appearance: appearance,
         w: width,
@@ -811,8 +861,19 @@ abstract final class TownNpcPoses {
         pointAngleRad: angle,
         facingLeft: !right,
       );
+      final pointedGpuKey = '$pointCacheKey|${pointed.w}x${pointed.h}';
+      TownActorSpriteCache.lruInsert(
+        TownActorSpriteCache.npc3dCache,
+        pointCacheKey,
+        (sprite: pointed, cacheKey: pointedGpuKey, pack: angledSpritePack),
+      );
+      return (sprite: pointed, cacheKey: pointedGpuKey);
     }
 
+    final seatSuffix = npcSeat != null
+        ? (npcSeat.isLying ? '|lie' : '|seat')
+        : '';
+    final heldSuffix = heldItemId != null ? '|held:$heldItemId' : '';
     final targetRect2d = pointTargetKey != null ? rect2d(pointTargetKey) : null;
     final pointAngle = isPointing
         ? resolvePointAngleRad(
@@ -855,14 +916,80 @@ abstract final class TownNpcPoses {
         facingLeft: npcDir2d == CreatorDirection.left,
       );
     }
+    final key2d =
+        'n|${npc.id}|${npcDir2d.id}|${npcPose.name}|${angleCacheKey(pointAngle)}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix$heldSuffix';
     if (TownRoomFx.isKidBody(bodyId)) {
-      sprite = TownRoomFx.kidSprite(
-        sprite,
-        'n|${npc.id}|${npcDir2d.id}|${npcPose.name}|${angleCacheKey(pointAngle)}|$npcFrameIdx|${warm ? 1 : 0}$seatSuffix$heldSuffix',
-      );
+      sprite = TownRoomFx.kidSprite(sprite, key2d);
     }
-    return sprite;
+    return (sprite: sprite, cacheKey: '$key2d|${spritePixelHash(sprite)}');
   }
+
+  /// Composes, poses, points, seats, and scales one room NPC sprite for 3D or 2D.
+  static Sprite composeRoomNpcSprite({
+    required TownNpc npc,
+    bool measuring = false,
+    bool walkingGuest = false,
+    bool inHouse = false,
+    Map<String, TownPoint> actorSpots = const {},
+    Map<String, TownPicRect> actorBodies = const {},
+    required NpcStageView? npcStageView,
+    required bool isCompanion,
+    required bool isGuest,
+    required TownNpcPose companionPose,
+    required bool companionWarmReaction,
+    required CreatorDirection companionDirection,
+    required double? companionWorldYaw,
+    required Map<String, double> npcWorldYaws,
+    required bool isBackTurned,
+    required Town3dSeatSpec? npcSeat,
+    required int npcFrameIdx,
+    required bool useAngled3d,
+    required Town3dRoomScene? scene3d,
+    required Town3dCornerBake? bake3d,
+    required TownRoomCorner corner,
+    required ({double x, double y}) clampedPlayer,
+    required ({double x, double y}) initialSpot,
+    required CreatorSpritePack? spritePack,
+    required CreatorSpritePack? angledSpritePack,
+    required String? guidedTargetItemId,
+    required String? guidedDoorwayId,
+    required TownPicRect? playerRect3d,
+    required Map<String, TownPicRect> npcHitRects,
+    required TownPicRect? Function(String key) rect2d,
+    Map<String, String> propStates = const {},
+  }) => composeRoomNpcSpriteWithKey(
+    npc: npc,
+    measuring: measuring,
+    walkingGuest: walkingGuest,
+    inHouse: inHouse,
+    actorSpots: actorSpots,
+    actorBodies: actorBodies,
+    npcStageView: npcStageView,
+    isCompanion: isCompanion,
+    isGuest: isGuest,
+    companionPose: companionPose,
+    companionWarmReaction: companionWarmReaction,
+    companionDirection: companionDirection,
+    companionWorldYaw: companionWorldYaw,
+    npcWorldYaws: npcWorldYaws,
+    isBackTurned: isBackTurned,
+    npcSeat: npcSeat,
+    npcFrameIdx: npcFrameIdx,
+    useAngled3d: useAngled3d,
+    scene3d: scene3d,
+    bake3d: bake3d,
+    corner: corner,
+    clampedPlayer: clampedPlayer,
+    initialSpot: initialSpot,
+    spritePack: spritePack,
+    angledSpritePack: angledSpritePack,
+    guidedTargetItemId: guidedTargetItemId,
+    guidedDoorwayId: guidedDoorwayId,
+    playerRect3d: playerRect3d,
+    npcHitRects: npcHitRects,
+    rect2d: rect2d,
+    propStates: propStates,
+  ).sprite;
 
   /// Composites an offered/held item into the NPC's outstretched hand inside `[w] x [h]`.
   static Sprite applyOfferedItemToSpriteCopy(
@@ -883,7 +1010,17 @@ abstract final class TownNpcPoses {
           : (itemId == 'item_water' ? 'water' : null),
     );
     final itemScale = math.max(1, (h / 84.0).round());
-    final itemSprite = TownRoomFx.scaleNearest(raw, itemScale);
+    final Sprite itemSprite;
+    if (itemScale <= 1) {
+      itemSprite = raw;
+    } else {
+      final scaled = TownSpriteScaler.smoothScale(
+        TownPixels(raw.w, raw.h, raw.px),
+        raw.w * itemScale,
+        raw.h * itemScale,
+      );
+      itemSprite = Sprite(scaled.w, scaled.h, scaled.px);
+    }
     var minX = w, maxX = -1, minY = h, maxY = -1;
     for (var y = 0; y < h; y++) {
       final row = y * w;
@@ -973,8 +1110,8 @@ abstract final class TownNpcPoses {
   }
 
   /// Composes the guest sprite inside [scene3d.windowOpening] when visible
-  /// and shutters are open, including rigged pointing poses toward targets.
-  static Sprite? composeWindowGuest({
+  /// and shutters are open, returning both [Sprite] and deterministic [cacheKey].
+  static ({Sprite sprite, String cacheKey})? composeWindowGuestWithKey({
     required Town3dRoomScene scene3d,
     required Town3dCornerBake bake,
     required TownPack pack,
@@ -990,6 +1127,7 @@ abstract final class TownNpcPoses {
     Map<String, TownDrawnFigure>? npcDrawnOut,
     Map<String, String> propStates = const {},
     bool forceWindowGuest = false,
+    bool applyLight = true,
   }) {
     final w = scene3d.windowOpening;
     final script = roomScript;
@@ -1051,71 +1189,194 @@ abstract final class TownNpcPoses {
               ) ??
               0.55)
         : null;
-    var raw = useAngled3d
-        ? TownRoomArt.composeNpcSprite8(
-            spritePack: angledSpritePack,
-            appearance: houseAppearance(guestNpc.appearance),
-            frameIndex: frame,
-            direction: CharacterDirection8.front,
-            pose: guestPose,
-            pointAngleRad: pointAngleRad,
-          )
-        : TownRoomArt.composeNpcSprite(
-            spritePack: spritePack,
-            appearance: houseAppearance(guestNpc.appearance),
-            frameIndex: frame,
-            direction: CreatorDirection.front,
-            pose: guestPose,
-            pointAngleRad: pointAngleRad,
-          );
     final received = propStates['receiving'] == guest.npcId
         ? propStates['received']
         : null;
-    if (received != null) {
-      final head = angledSpritePack == null || !useAngled3d
-          ? null
-          : CharacterCompositor.resolveBodyFrame8(
-              pack: angledSpritePack,
-              rawAppearance: guestNpc.appearance,
-              direction: CharacterDirection8.front,
-              pose: CreatorPose.idle,
+    final activePack = useAngled3d ? angledSpritePack : spritePack;
+    final winSemanticKey =
+        'wg|${guest.npcId}|${appearanceKey(guestNpc.appearance)}|${corner.name}|${useAngled3d ? 1 : 0}|$frame|$received|${guestPose.name}|${angleCacheKey(pointAngleRad)}';
+    final cached = !applyLight
+        ? TownActorSpriteCache.windowGuestCache[winSemanticKey]
+        : null;
+    final Sprite unlit;
+    final String gpuKey;
+    if (cached != null && identical(cached.pack, activePack)) {
+      TownActorSpriteCache.windowGuestCache.remove(winSemanticKey);
+      TownActorSpriteCache.windowGuestCache[winSemanticKey] = cached;
+      unlit = cached.sprite;
+      gpuKey = cached.cacheKey;
+    } else {
+      var raw = useAngled3d
+          ? TownRoomArt.composeNpcSprite8(
+              spritePack: angledSpritePack,
+              appearance: houseAppearance(guestNpc.appearance),
               frameIndex: frame,
+              direction: CharacterDirection8.front,
+              pose: guestPose,
+              pointAngleRad: pointAngleRad,
+            )
+          : TownRoomArt.composeNpcSprite(
+              spritePack: spritePack,
+              appearance: houseAppearance(guestNpc.appearance),
+              frameIndex: frame,
+              direction: CreatorDirection.front,
+              pose: guestPose,
+              pointAngleRad: pointAngleRad,
             );
-      raw = applyOfferedItemToSpriteCopy(
-        raw.px,
-        itemId: received,
-        w: raw.w,
-        h: raw.h,
-        handX: head == null ? raw.w * .62 : head.headX + head.headRadiusPx,
-        handY: head == null
-            ? raw.h * .39
-            : head.headY + head.headRadiusPx * 1.55,
-      );
-    } else if (guestPose == TownNpcPose.waving) {
-      final shoulder = _liftWindowArm(raw, guestNpc.appearance);
-      raw = applyPointingPoseToSpriteCopy(
-        raw.px,
-        w: raw.w,
-        h: raw.h,
-        appearance: guestNpc.appearance,
-        shoulder: shoulder,
-        pointAngleRad: frame == 0 ? -.93 : -1.12,
-      );
+      if (received != null) {
+        final head = angledSpritePack == null || !useAngled3d
+            ? null
+            : CharacterCompositor.resolveBodyFrame8(
+                pack: angledSpritePack,
+                rawAppearance: guestNpc.appearance,
+                direction: CharacterDirection8.front,
+                pose: CreatorPose.idle,
+                frameIndex: frame,
+              );
+        raw = applyOfferedItemToSpriteCopy(
+          raw.px,
+          itemId: received,
+          w: raw.w,
+          h: raw.h,
+          handX: head == null ? raw.w * .62 : head.headX + head.headRadiusPx,
+          handY: head == null
+              ? raw.h * .39
+              : head.headY + head.headRadiusPx * 1.55,
+        );
+      } else if (guestPose == TownNpcPose.waving) {
+        final shoulder = _liftWindowArm(raw, guestNpc.appearance);
+        raw = applyPointingPoseToSpriteCopy(
+          raw.px,
+          w: raw.w,
+          h: raw.h,
+          appearance: guestNpc.appearance,
+          shoulder: shoulder,
+          pointAngleRad: frame == 0 ? -.93 : -1.12,
+        );
+      }
+      unlit = TownRoomFx.cropAndSmoothScale(raw, winSemanticKey, factor: 1.0);
+      gpuKey = '$winSemanticKey|${unlit.w}x${unlit.h}';
+      if (!applyLight) {
+        TownActorSpriteCache.lruInsert(
+          TownActorSpriteCache.windowGuestCache,
+          winSemanticKey,
+          (sprite: unlit, cacheKey: gpuKey, pack: activePack),
+          maxEntries: TownActorSpriteCache.maxWindowGuestEntries,
+        );
+      }
     }
-    final lit = TownRoomFx.lit(
-      TownRoomFx.cropAndSmoothScale(
-        raw,
-        'win|${guest.npcId}|${corner.name}|$frame|$received|${guestPose.name}|${angleCacheKey(pointAngleRad)}',
-        factor: 1.0,
-      ),
-      light,
-    );
+    final lit = applyLight ? TownRoomFx.lit(unlit, light) : unlit;
     npcHitRects[guest.npcId] = winRect;
     npcDrawnOut?[guest.npcId] = (
       sprite: lit,
       x: winRect.x + winRect.w * 0.5,
       y: winRect.y + winRect.h,
     );
-    return lit;
+    return (sprite: lit, cacheKey: gpuKey);
   }
+
+  /// Composes the guest sprite inside [scene3d.windowOpening] when visible
+  /// and shutters are open, including rigged pointing poses toward targets.
+  static Sprite? composeWindowGuest({
+    required Town3dRoomScene scene3d,
+    required Town3dCornerBake bake,
+    required TownPack pack,
+    required RoomScript? roomScript,
+    required Set<String> activeFlags,
+    required TownRoomCorner corner,
+    required int animTick,
+    required TownLight light,
+    required bool useAngled3d,
+    required CreatorSpritePack? spritePack,
+    required CreatorSpritePack? angledSpritePack,
+    required Map<String, TownPicRect> npcHitRects,
+    Map<String, TownDrawnFigure>? npcDrawnOut,
+    Map<String, String> propStates = const {},
+    bool forceWindowGuest = false,
+    bool applyLight = true,
+  }) => composeWindowGuestWithKey(
+    scene3d: scene3d,
+    bake: bake,
+    pack: pack,
+    roomScript: roomScript,
+    activeFlags: activeFlags,
+    corner: corner,
+    animTick: animTick,
+    light: light,
+    useAngled3d: useAngled3d,
+    spritePack: spritePack,
+    angledSpritePack: angledSpritePack,
+    npcHitRects: npcHitRects,
+    npcDrawnOut: npcDrawnOut,
+    propStates: propStates,
+    forceWindowGuest: forceWindowGuest,
+    applyLight: applyLight,
+  )?.sprite;
+
+  /// Composes and pose-resolves the player sprite with full semantic CPU caching,
+  /// avoiding per-frame pixel allocation and hashing across 60 fps ticks.
+  static ({Sprite sprite, int? anchorY, String cacheKey})
+  composeAndResolvePlayerSprite({
+    required CharacterAppearance appearance,
+    required CreatorSpritePack? spritePack,
+    required CreatorSpritePack? angledSpritePack,
+    required bool useAngled3d,
+    required CharacterDirection8? playerDir8,
+    required CreatorDirection playerDirection,
+    required CreatorPose playerPose,
+    required int frameIndex,
+    required bool canDrawMoustache,
+    required Town3dCornerBake? bake3d,
+    required Town3dSeatSpec? playerSeat,
+    required SlumpTier slumpTier,
+    required bool tuckedIn,
+    Uint32List? playerSpriteOut,
+  }) => TownActorSpriteCache.composeAndResolvePlayerSprite(
+    appearance: appearance,
+    spritePack: spritePack,
+    angledSpritePack: angledSpritePack,
+    useAngled3d: useAngled3d,
+    playerDir8: playerDir8,
+    playerDirection: playerDirection,
+    playerPose: playerPose,
+    frameIndex: frameIndex,
+    canDrawMoustache: canDrawMoustache,
+    bake3d: bake3d,
+    playerSeat: playerSeat,
+    slumpTier: slumpTier,
+    tuckedIn: tuckedIn,
+    playerSpriteOut: playerSpriteOut,
+  );
+
+  /// Applies slump and optional seat/lie pose adjustments plus 3D scaling to the player sprite.
+  static ({Sprite sprite, int? anchorY, String cacheKey})
+  resolvePlayerPoseSprite({
+    required Uint32List composedPlayer,
+    required Town3dCornerBake? bake3d,
+    required Town3dSeatSpec? playerSeat,
+    required SlumpTier slumpTier,
+    required bool tuckedIn,
+    required bool useAngled3d,
+    required CreatorSpritePack? angledSpritePack,
+    required String appearanceKey,
+    required String directionId,
+    required String poseId,
+    required int frameIndex,
+    required String bodyId,
+    required bool canDrawMoustache,
+  }) => TownActorSpriteCache.resolvePlayerPoseSprite(
+    composedPlayer: composedPlayer,
+    bake3d: bake3d,
+    playerSeat: playerSeat,
+    slumpTier: slumpTier,
+    tuckedIn: tuckedIn,
+    useAngled3d: useAngled3d,
+    angledSpritePack: angledSpritePack,
+    appearanceKey: appearanceKey,
+    directionId: directionId,
+    poseId: poseId,
+    frameIndex: frameIndex,
+    bodyId: bodyId,
+    canDrawMoustache: canDrawMoustache,
+  );
 }

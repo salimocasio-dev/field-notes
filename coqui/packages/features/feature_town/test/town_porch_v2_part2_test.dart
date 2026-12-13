@@ -12,9 +12,9 @@ import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_doorway_signs.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -151,7 +151,7 @@ void main() {
   );
 
   group('1. Abuela-in-window quad clipping & cutaway suppression', () {
-    test('Abuela clips strictly inside 30-deg window quad with zero stucco spill and cutawayBox suppressed in NW/NE', () {
+    test('Abuela clips strictly inside 30-deg window quad with zero stucco spill and cutawayBox suppressed in NW/NE', () async {
       final scene =
           createTown3dRoomScene(
                 'family_house_front',
@@ -181,29 +181,21 @@ void main() {
 
       for (final corner in const [TownRoomCorner.se, TownRoomCorner.sw]) {
         final bake = scene.bakeFor(TownTimeBlock.morning, corner);
-        final e = bake.engine;
+        final p = bake.projection;
 
-        bake.baked.restoreInto(e);
-        scene.renderDynamicPreActors(
-          e,
+        final withoutGuest = await rasterize3dBakeForTest(
           bake,
-          const {},
-          0,
+          scene,
           propStates: const {'porch_shutters': 'open'},
         );
-        final withoutGuest = Uint32List.fromList(e.pix);
 
-        bake.baked.restoreInto(e);
-        scene.setWindowGuestSprite(guest);
-        scene.renderDynamicPreActors(
-          e,
+        scene.setWindowGuestSprite(guest, cacheKey: 'test_win_guest');
+        final withGuest = await rasterize3dBakeForTest(
           bake,
-          const {},
-          0,
+          scene,
           propStates: const {'porch_shutters': 'open'},
         );
         scene.setWindowGuestSprite(null);
-        final withGuest = Uint32List.fromList(e.pix);
 
         // Compute inverse affine mapping of the exact interior glass quad.
         const minX = -2.42 + 0.04;
@@ -211,9 +203,9 @@ void main() {
         const y = -2.6 - 0.07;
         const minZ = 1.05 + 0.04;
         const maxZ = 2.20 - 0.04;
-        final s0 = e.project(minX, y, minZ);
-        final s1 = e.project(maxX, y, minZ);
-        final s2 = e.project(minX, y, maxZ);
+        final s0 = p.project(minX, y, minZ);
+        final s1 = p.project(maxX, y, minZ);
+        final s2 = p.project(minX, y, maxZ);
         final dsxU = s1.sx - s0.sx;
         final dsyU = s1.sy - s0.sy;
         final dsxV = s2.sx - s0.sx;
@@ -222,9 +214,9 @@ void main() {
 
         var changedInside = 0;
         var changedOutside = 0;
-        for (var py = 0; py < e.H; py++) {
-          final row = py * e.W;
-          for (var px = 0; px < e.W; px++) {
+        for (var py = 0; py < bake.height; py++) {
+          final row = py * bake.width;
+          for (var px = 0; px < bake.width; px++) {
             final idx = row + px;
             if (withGuest[idx] == withoutGuest[idx]) continue;
             final rx = px + 0.5 - s0.sx;
@@ -353,7 +345,7 @@ void main() {
   group(
     '3. Dynamic open/closed front door & Abuela anchored at holding_door',
     () {
-      test('static bake omits door leaf/knob, open doorway renders warm glow & inward leaf, and Abuela stays anchored', () {
+      test('static bake omits door leaf/knob, open doorway renders warm glow & inward leaf, and Abuela stays anchored', () async {
         final scene =
             createTown3dRoomScene(
                   'family_house_front',
@@ -362,13 +354,18 @@ void main() {
                 )!
                 as Town3dSpecRoomScene;
         final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
-        final e = bake.engine;
+        final proj = bake.projection;
 
         // Sample center of closed doorway & brass knob position in static bake:
         // static bake must NOT contain brown door leaf or brass knob.
-        final pDoorMid = e.project(0.0, -2.62, 1.0);
+        final staticBuf = await rasterize3dBakeForTest(
+          bake,
+          scene,
+          includeDynamic: false,
+        );
+        final pDoorMid = proj.project(0.0, -2.62, 1.0);
         final staticPx =
-            bake.baked.pix[pDoorMid.sy.round() * e.W + pDoorMid.sx.round()];
+            staticBuf[pDoorMid.sy.round() * bake.width + pDoorMid.sx.round()];
         final staticR = staticPx & 0xFF;
         final staticG = (staticPx >> 8) & 0xFF;
         final staticB = (staticPx >> 16) & 0xFF;
@@ -378,32 +375,26 @@ void main() {
         expect(staticB, lessThan(60));
 
         // Closed state draws brown door & brass knob.
-        bake.baked.restoreInto(e);
-        scene.renderDynamicPreActors(
-          e,
+        final closedBuf = await rasterize3dBakeForTest(
           bake,
-          const {},
-          0,
+          scene,
           propStates: const {'porch_door': 'closed'},
         );
-        final closedBuf = Uint32List.fromList(e.pix);
-        final pKnob = e.project(0.45, -2.56, 1.0);
-        final knobPx = closedBuf[pKnob.sy.round() * e.W + pKnob.sx.round()];
+        final pKnob = proj.project(0.45, -2.56, 1.0);
+        final knobPx =
+            closedBuf[pKnob.sy.round() * bake.width + pKnob.sx.round()];
         expect(knobPx & 0xFF, greaterThan(110));
         expect((knobPx >> 8) & 0xFF, greaterThan(90));
         expect((knobPx >> 16) & 0xFF, lessThan(80));
 
         // Open state draws warm doorway glow and no closed-door knob.
-        bake.baked.restoreInto(e);
-        scene.renderDynamicPreActors(
-          e,
+        final openBuf = await rasterize3dBakeForTest(
           bake,
-          const {},
-          0,
+          scene,
           propStates: const {'porch_door': 'open'},
         );
-        final openBuf = Uint32List.fromList(e.pix);
-        final openKnobPx = openBuf[pKnob.sy.round() * e.W + pKnob.sx.round()];
+        final openKnobPx =
+            openBuf[pKnob.sy.round() * bake.width + pKnob.sx.round()];
         // Warm interior glow: high R and G, moderate B.
         expect(openKnobPx & 0xFF, greaterThan(200));
         expect((openKnobPx >> 8) & 0xFF, greaterThan(170));
@@ -632,14 +623,11 @@ void main() {
         npcDrawnOut: back2dDrawn,
         roomScript: backScript,
       );
-      final expectedBack2d = TownRoomFx.lit(
-        TownRoomArt.composeNpcSprite(
-          spritePack: creators,
-          appearance: esPack.npcs['mama']!.appearance,
-          frameIndex: 0,
-          direction: CreatorDirection.back,
-        ),
-        TownLight.of(TownTimeBlock.morning),
+      final expectedBack2d = TownRoomArt.composeNpcSprite(
+        spritePack: creators,
+        appearance: esPack.npcs['mama']!.appearance,
+        frameIndex: 0,
+        direction: CreatorDirection.back,
       );
       expect(
         buffersEqual(back2dDrawn['mama']!.sprite.px, expectedBack2d.px),
@@ -720,7 +708,7 @@ void main() {
   });
 
   group('5. Enlarged drinks, grounded shadows, roof clamp, pot 2 & doorway signs', () {
-    test('drinks are enlarged/non-overlapping, front_parts has no shadowBox, roof is clamped, pot 2 is in SE crop, and screenDirectionForCorner rotates all 4 corners', () {
+    test('drinks are enlarged/non-overlapping, front_parts has no shadowBox, roof is clamped, pot 2 is in SE crop, and screenDirectionForCorner rotates all 4 corners', () async {
       // Drinks hitBoxes: bottle taller than glasses, non-overlapping.
       final glassBox = familyHouseFront3dSpec.props
           .firstWhere((p) => p.id == 'ta_fh_front_drinking_glass')
@@ -757,31 +745,23 @@ void main() {
               )!
               as Town3dSpecRoomScene;
       final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
-      final e = bake.engine;
-      bake.baked.restoreInto(e);
-      scene.renderDynamicPreActors(
-        e,
+      final proj = bake.projection;
+      final fullBuf = await rasterize3dBakeForTest(
         bake,
-        const {},
-        0,
+        scene,
         propStates: const {
           'porch_water_bottle': 'pours:3',
           'porch_water_glass': 'empty',
         },
       );
-      final fullBuf = Uint32List.fromList(e.pix);
-      bake.baked.restoreInto(e);
-      scene.renderDynamicPreActors(
-        e,
+      final heldBuf = await rasterize3dBakeForTest(
         bake,
-        const {},
-        0,
+        scene,
         propStates: const {
           'porch_water_bottle': 'held',
           'porch_water_glass': 'water',
         },
       );
-      final heldBuf = Uint32List.fromList(e.pix);
       expect(_pixelDiff(fullBuf, heldBuf), greaterThan(200));
 
       // No shadowBox calls remain in front_parts.dart.
@@ -790,12 +770,13 @@ void main() {
       expect(frontPartsSrc.contains('shadowBox'), isFalse);
 
       // Roof clamped to _halfW (-3.0..3.0): outside x=-3.12/+3.12 at z=2.48 is NOT painted roof.
+      final staticBuf = await rasterize3dBakeForTest(bake, scene);
       for (final ox in const [-3.12, 3.12]) {
-        final pOut = e.project(ox, -2.68, 2.48);
+        final pOut = proj.project(ox, -2.68, 2.48);
         final ix = pOut.sx.round();
         final iy = pOut.sy.round();
-        if (ix >= 0 && ix < e.W && iy >= 0 && iy < e.H) {
-          final px = bake.baked.pix[iy * e.W + ix];
+        if (ix >= 0 && ix < bake.width && iy >= 0 && iy < bake.height) {
+          final px = staticBuf[iy * bake.width + ix];
           final r = px & 0xFF;
           // Terracotta roof has high red (~174-198); ambient backdrop is <= 40.
           expect(

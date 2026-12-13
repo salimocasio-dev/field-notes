@@ -7,6 +7,7 @@ import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
@@ -96,7 +97,7 @@ void main() {
       },
     );
 
-    test('all 14 rooms bake validly in 4 corners with non-overlapping obstacles, reachable spots, touchAreas, and doorways', () {
+    test('all 14 rooms bake validly in 4 corners with non-overlapping obstacles, reachable spots, touchAreas, and doorways', () async {
       for (final roomId in generic3dTownRoomIds) {
         final room = content.rooms[roomId]!;
         final bundle = TownRoomVisualBundle.build(
@@ -152,12 +153,13 @@ void main() {
         final cornerHashes = <TownRoomCorner, int>{};
         for (final corner in TownRoomCorner.values) {
           final bake = scene.bakeFor(TownTimeBlock.morning, corner);
+          final pix = await rasterize3dBakeForTest(bake, scene);
           expect(
-            _nonBackdropRatio(bake.baked.pix),
+            _nonBackdropRatio(pix),
             greaterThan(0.15),
             reason: '$roomId $corner non-backdrop ratio',
           );
-          cornerHashes[corner] = _pixelHash(bake.baked.pix);
+          cornerHashes[corner] = _pixelHash(pix);
 
           for (final ta in bundle.layout.touchAreas) {
             final rect = bake.touchRects[ta.id];
@@ -209,7 +211,7 @@ void main() {
           TownRoomCorner.se,
         );
         expect(
-          _pixelHash(seRepeat.baked.pix),
+          _pixelHash(await rasterize3dBakeForTest(seRepeat, repeatScene)),
           cornerHashes[TownRoomCorner.se],
           reason: '$roomId SE bake must be deterministic',
         );
@@ -259,7 +261,7 @@ void main() {
   });
 
   group('2. Archetype Templates, Multi-Doorways, Overrides & Custom Sizes', () {
-    test('generic3dTemplateKind and generic3dRoomSpec support all 3 archetypes, multi-direction doorways, propIdOverrides, and custom dimensions', () {
+    test('generic3dTemplateKind and generic3dRoomSpec support all 3 archetypes, multi-direction doorways, propIdOverrides, and custom dimensions', () async {
       final homeLayout = TownRoomLayout(
         id: 'custom_home_study',
         buildingId: 'family_house',
@@ -384,7 +386,9 @@ void main() {
         for (final corner in TownRoomCorner.values) {
           final bake = scene.bakeFor(TownTimeBlock.morning, corner);
           if (corner == TownRoomCorner.se) {
-            hashes[arch] = _pixelHash(bake.baked.pix);
+            hashes[arch] = _pixelHash(
+              await rasterize3dBakeForTest(bake, scene),
+            );
           }
           for (final d in homeLayout.doorways) {
             final rect = bake.doorwayRects[d.id]!;
@@ -415,7 +419,7 @@ void main() {
   group('3. Proof PNG Export (gated on TOWN_GENERIC_3D_PROOF_DIR)', () {
     test(
       'exports archetype proof PNGs when TOWN_GENERIC_3D_PROOF_DIR is set',
-      () {
+      () async {
         final outDir = Platform.environment['TOWN_GENERIC_3D_PROOF_DIR'] ?? '';
         if (outDir.isEmpty) return;
         Directory(outDir).createSync(recursive: true);
@@ -496,17 +500,18 @@ void main() {
           ('home_archetype_sw.png', TownRoomCorner.sw),
         ]) {
           final bake = homeScene.bakeFor(TownTimeBlock.morning, pair.$2);
-          File('$outDir/${pair.$1}').writeAsBytesSync(
-            encodePng(bake.baked.pix, homeScene.width, homeScene.height),
-          );
+          final pix = await rasterize3dBakeForTest(bake, homeScene);
+          File(
+            '$outDir/${pair.$1}',
+          ).writeAsBytesSync(encodePng(pix, homeScene.width, homeScene.height));
         }
 
         // 2. Real generic rooms rendered via TownRoomVisualBundle (overview 1260x1080)
-        void exportRoomShot(
+        Future<void> exportRoomShot(
           String filename,
           String roomId,
           TownRoomCorner corner,
-        ) {
+        ) async {
           final room = content.rooms[roomId]!;
           final castIds = [
             for (final k in room.spots.keys)
@@ -535,18 +540,10 @@ void main() {
             money: 100,
             appearance: CreatorCatalog.defaultKidAppearance,
           );
-          final engine = PpEngine(
-            w: bundle.pictureW,
-            h: bundle.pictureH,
-            s: bundle.scene3d!.scale,
-          );
           const frame = StoryFrame(1260, 1080, 1);
           final cam = [0, 0, bundle.pictureW, bundle.pictureH];
           final spawn = bundle.layout.spots['spawn']!;
-          final buf = Uint32List(frame.w * frame.h);
           bundle.renderFrame(
-            engine: engine,
-            display: buf,
             frame: frame,
             cam: cam,
             snapshot: snap,
@@ -565,37 +562,42 @@ void main() {
             isA1KidMode: true,
             corner: corner,
           );
+          final buf = await rasterize3dFrameForTest(bundle.last3dFrame!);
           File('$outDir/$filename')
               .writeAsBytesSync(encodePng(buf, frame.w, frame.h));
         }
 
-        exportRoomShot(
+        await exportRoomShot(
           'shop_diner_se.png',
           'diner_interior',
           TownRoomCorner.se,
         );
-        exportRoomShot(
+        await exportRoomShot(
           'shop_diner_nw.png',
           'diner_interior',
           TownRoomCorner.nw,
         );
-        exportRoomShot('shop_bank_se.png', 'bank_lobby', TownRoomCorner.se);
-        exportRoomShot(
+        await exportRoomShot(
+          'shop_bank_se.png',
+          'bank_lobby',
+          TownRoomCorner.se,
+        );
+        await exportRoomShot(
           'outdoor_beach_shade_se.png',
           'beach_shade',
           TownRoomCorner.se,
         );
-        exportRoomShot(
+        await exportRoomShot(
           'outdoor_park_path_se.png',
           'park_path',
           TownRoomCorner.se,
         );
-        exportRoomShot(
+        await exportRoomShot(
           'outdoor_fort_approach_se.png',
           'fort_approach',
           TownRoomCorner.se,
         );
-        exportRoomShot(
+        await exportRoomShot(
           'outdoor_bus_stop_se.png',
           'bus_stop_platform',
           TownRoomCorner.se,

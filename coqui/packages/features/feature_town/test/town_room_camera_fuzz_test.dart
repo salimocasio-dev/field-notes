@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/room/town_3d_room_canvas_view.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
@@ -183,7 +183,10 @@ void main() {
       bool reachesStage(Offset at) {
         if (!(Offset.zero & viewport).contains(at)) return false;
         final picture = tester.renderObject(
-          find.descendant(of: stage, matching: find.byType(PixelView)),
+          find.descendant(
+            of: stage,
+            matching: find.byType(Town3dRoomCanvasView),
+          ),
         );
         return tester
             .hitTestOnBinding(at)

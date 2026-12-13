@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 
 const double patioHalfW = 3.0;
@@ -19,8 +19,8 @@ const ({double x, double y}) patioBallPosB = (x: -2.15, y: 0.42);
 
 /// Static geometry hook for `family_house_patio`.
 void drawPatioRoomGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -44,8 +44,8 @@ void drawPatioRoomGeometry(
 
 /// Dynamic pre-actor hook for `family_house_patio` (flowers + 2 scaled balls).
 void drawPatioRoomPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -60,11 +60,14 @@ void drawPatioRoomPreActors(
   final swapped = propStates['patio_balls_swapped'] == 'true';
   final bigPos = swapped ? patioBallPosB : patioBallPosA;
   final smallPos = swapped ? patioBallPosA : patioBallPosB;
-  final bigBounceZ = propStates['patio_ball_big'] == 'bouncing'
-      ? 0.14 + 0.12 * math.sin(animTick * 0.9).abs()
+  final bigBouncing = propStates['patio_ball_big'] == 'bouncing';
+  final smallBouncing = propStates['patio_ball_small'] == 'bouncing';
+  final t = (bigBouncing || smallBouncing)
+      ? (e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble())
       : 0.0;
-  final smallBounceZ = propStates['patio_ball_small'] == 'bouncing'
-      ? 0.12 + 0.10 * math.sin(animTick * 0.9).abs()
+  final bigBounceZ = bigBouncing ? 0.14 + 0.12 * math.sin(t * 0.9).abs() : 0.0;
+  final smallBounceZ = smallBouncing
+      ? 0.12 + 0.10 * math.sin(t * 0.9).abs()
       : 0.0;
 
   _drawScaledPatioBall(
@@ -84,7 +87,7 @@ void drawPatioRoomPreActors(
 }
 
 void _drawScaledPatioBall(
-  PpEngine e, {
+  Town3dCanvasEngine e, {
   required double cx,
   required double cy,
   required double scale,
@@ -120,8 +123,8 @@ void _drawScaledPatioBall(
 }
 
 void _drawFlowerBlooms(
-  PpEngine e,
-  PpBuild b, {
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
   required bool thirsty,
   required bool watered,
 }) {
@@ -234,8 +237,8 @@ void _drawFlowerBlooms(
   }
 }
 
-void _drawFloor(PpEngine e) {
-  final b = PpBuild(e);
+void _drawFloor(Town3dCanvasEngine e) {
+  final b = Town3dCanvasBuilder(e);
   b.planeFace(
     [-patioHalfW, -patioHalfD, 0.0],
     [patioHalfW * 2, 0.0, 0.0],
@@ -269,7 +272,11 @@ void _drawFloor(PpEngine e) {
   );
 }
 
-void _drawWallsAndBackdrop(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawWallsAndBackdrop(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   const outerW = patioHalfW + patioWallT;
   const outerD = patioHalfD + patioWallT;
   const stucco = [242, 224, 192];
@@ -461,7 +468,11 @@ void _drawWallsAndBackdrop(PpEngine e, PpBuild b, TownTimeBlock block) {
   }
 }
 
-void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawSouthDoorway(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   TownRoom3dRenderer.drawDoorwayMat(
     e,
     b,
@@ -518,8 +529,8 @@ void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
 }
 
 void _drawPatioFeatures(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownTimeBlock block,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
@@ -563,7 +574,7 @@ void _drawPatioFeatures(
     ),
   );
 
-  out.addAll(patioBallTargets(e, spec.floorSpace, const {}));
+  out.addAll(patioBallTargets(e.projection, spec.floorSpace, const {}));
 
   _drawPhotoGardenShelf(
     e,
@@ -576,8 +587,8 @@ void _drawPatioFeatures(
 }
 
 void _drawTropicalTree(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   List<Town3dHitTarget> out,
   TownPoint standPoint,
   double smallThreshold,
@@ -654,8 +665,8 @@ void _drawTropicalTree(
 }
 
 void _drawSunAndPedestal(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownTimeBlock block,
   bool northVisible,
   List<Town3dHitTarget> out,
@@ -715,8 +726,8 @@ void _drawSunAndPedestal(
 }
 
 void _drawPhotoGardenShelf(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   List<Town3dHitTarget> out,
   TownPoint standPoint,
   double smallThreshold,
@@ -782,7 +793,7 @@ void _drawPhotoGardenShelf(
   }
 }
 
-void _drawPatioTable(PpEngine e, PpBuild b) {
+void _drawPatioTable(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const legOak = [132, 86, 50];
   const topOak = [184, 130, 82];
   const topSurf = [202, 148, 96];
@@ -836,7 +847,7 @@ void _drawPatioTable(PpEngine e, PpBuild b) {
 
 /// Rendering, movement, facing and picking use identical ball geometry.
 List<Town3dHitTarget> patioBallTargets(
-  PpEngine e,
+  Town3dProjection p,
   Town3dFloorSpace floor,
   Map<String, String> states,
 ) {
@@ -854,13 +865,13 @@ List<Town3dHitTarget> patioBallTargets(
       id: key,
       touchAreaId: key,
       itemId: big ? 'item_ball' : 'item_ball_small',
-      box: e.projectBox(
+      box: p.projectBox(
         (x: pos.x - r, y: pos.y - r, z: z - .08),
         (x: pos.x + r, y: pos.y + r, z: z + 2 * radius + .08),
       ),
       worldCenter: (x: pos.x, y: pos.y, z: z + radius),
       standPoint: atA ? floor.toLayout(-.68, .56) : floor.toLayout(-2.18, -.48),
-      smallThreshold: 22.0 * (e.S / 46.0),
+      smallThreshold: 22.0 * (p.S / 46.0),
     );
   }
 

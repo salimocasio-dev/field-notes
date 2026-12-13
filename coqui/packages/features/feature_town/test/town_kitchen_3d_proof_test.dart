@@ -10,6 +10,7 @@ import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/specs/kitchen.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
@@ -326,7 +327,7 @@ void main() {
       TownAngledPropPack.resetCacheForTest();
     });
 
-    test('all 4 corner views render 1260x1080 at scale 138 within bake budget with deterministic bake counts, zero clipping, non-empty prop rects, and disjoint solid obstacles', () {
+    test('all 4 corner views render 1260x1080 at scale 138 within bake budget with deterministic bake counts, zero clipping, non-empty prop rects, and disjoint solid obstacles', () async {
       final scene = Town3dSpecRoomScene(
         spec: familyHouseKitchen3dSpec,
         pointPack: pointPack,
@@ -397,31 +398,36 @@ void main() {
         expectedBakes++;
         cornerMs[corner] = sw.elapsedMilliseconds;
         expect(scene.debugBakeCount, expectedBakes);
-        expect(distinctColours(bake.baked.pix), greaterThan(120));
+        final pix = await rasterize3dBakeForTest(bake, scene);
+        expect(distinctColours(pix), greaterThan(120));
         expect(bake.doorwayRects['door_to_living'], isNotNull);
 
-        // Verify zero diorama clipping on all 4 outer edges.
+        // Verify zero diorama clipping on all 4 outer edges (backdrop-only).
+        bool isBackdropPx(int c) =>
+            (c & 0xFF) < 48 &&
+            ((c >> 8) & 0xFF) < 48 &&
+            ((c >> 16) & 0xFF) < 48;
         for (var x = 0; x < scene.width; x++) {
           expect(
-            bake.baked.zb[x],
-            lessThanOrEqualTo(-50.0),
+            isBackdropPx(pix[x]),
+            isTrue,
             reason: 'Top edge clipped at x=$x in ${corner.name}',
           );
           expect(
-            bake.baked.zb[(scene.height - 1) * scene.width + x],
-            lessThanOrEqualTo(-50.0),
+            isBackdropPx(pix[(scene.height - 1) * scene.width + x]),
+            isTrue,
             reason: 'Bottom edge clipped at x=$x in ${corner.name}',
           );
         }
         for (var y = 0; y < scene.height; y++) {
           expect(
-            bake.baked.zb[y * scene.width],
-            lessThanOrEqualTo(-50.0),
+            isBackdropPx(pix[y * scene.width]),
+            isTrue,
             reason: 'Left edge clipped at y=$y in ${corner.name}',
           );
           expect(
-            bake.baked.zb[y * scene.width + scene.width - 1],
-            lessThanOrEqualTo(-50.0),
+            isBackdropPx(pix[y * scene.width + scene.width - 1]),
+            isTrue,
             reason: 'Right edge clipped at y=$y in ${corner.name}',
           );
         }
@@ -496,7 +502,7 @@ void main() {
       }
     });
 
-    test('family_house_kitchen Town3dSpecRoomScene bounds LRU bake cache to maxCachedCorners (4) and reuses engines across time blocks', () {
+    test('family_house_kitchen Town3dSpecRoomScene bounds LRU bake cache to maxCachedCorners (4) and reuses projections across time blocks', () async {
       final scene = Town3dSpecRoomScene(
         spec: familyHouseKitchen3dSpec,
         pointPack: pointPack,
@@ -515,7 +521,9 @@ void main() {
       final nightSe = scene.bakeFor(TownTimeBlock.night, TownRoomCorner.se);
       expect(scene.debugBakeCount, 2);
       expect(scene.cachedBakeCount, 1);
-      expect(buffersEqual(morningSe.baked.pix, nightSe.baked.pix), isFalse);
+      final morningSePix = await rasterize3dBakeForTest(morningSe, scene);
+      final nightSePix = await rasterize3dBakeForTest(nightSe, scene);
+      expect(buffersEqual(morningSePix, nightSePix), isFalse);
 
       final refetchedMorningSe = scene.bakeFor(
         TownTimeBlock.morning,
@@ -523,14 +531,12 @@ void main() {
       );
       expect(scene.debugBakeCount, 3);
       expect(scene.cachedBakeCount, 1);
-      expect(
-        buffersEqual(refetchedMorningSe.baked.pix, morningSe.baked.pix),
-        isTrue,
+      final refetchedPix = await rasterize3dBakeForTest(
+        refetchedMorningSe,
+        scene,
       );
-      expect(
-        buffersEqual(refetchedMorningSe.baked.pix, nightSe.baked.pix),
-        isFalse,
-      );
+      expect(buffersEqual(refetchedPix, morningSePix), isTrue);
+      expect(buffersEqual(refetchedPix, nightSePix), isFalse);
 
       final cachedMorningSe = scene.bakeFor(
         TownTimeBlock.morning,
@@ -556,13 +562,13 @@ void main() {
       expect(scene.debugBakeCount, 18);
       expect(scene.cachedBakeCount, Town3dRoomScene.maxCachedCorners);
 
-      // Reusing a corner across time blocks reuses the same PpEngine.
+      // Reusing a corner across time blocks reuses the same Town3dProjection.
       final afternoonSe = scene.bakeFor(
         TownTimeBlock.afternoon,
         TownRoomCorner.se,
       );
       expect(scene.debugBakeCount, 19);
-      expect(afternoonSe.engine, same(morningSe.engine));
+      expect(afternoonSe.projection, same(morningSe.projection));
     });
   });
 
@@ -968,7 +974,7 @@ void main() {
             corner: corner,
           )!;
           final px = corner == TownRoomCorner.sw
-              ? plateRect.x + plateRect.w * 0.72
+              ? plateRect.x + plateRect.w * 0.65
               : plateRect.x + plateRect.w * 0.5;
           final py = plateRect.y + plateRect.h * 0.5;
           await tapScenePixel(tester, px, py);
@@ -999,7 +1005,7 @@ void main() {
           final cw = state.currentCamera[2];
           final ch = state.currentCamera[3];
           final px = corner == TownRoomCorner.sw
-              ? plateRect.x + plateRect.w * 0.72
+              ? plateRect.x + plateRect.w * 0.65
               : plateRect.x + plateRect.w * 0.5;
           final py = plateRect.y + plateRect.h * 0.5;
           if (px >= cx && px < cx + cw && py >= cy && py < cy + ch) {
@@ -1222,7 +1228,7 @@ void main() {
   });
 
   group('4. Visual Proof PNG Export Hook', () {
-    test('exports 5 phone-viewport (390x844 @2x) proof PNGs with >= 85% non-backdrop room coverage when EXPORT_KITCHEN_3D_SHOTS is set', () {
+    test('exports 5 phone-viewport (390x844 @2x) proof PNGs with >= 85% non-backdrop room coverage when EXPORT_KITCHEN_3D_SHOTS is set', () async {
       const defineDir = String.fromEnvironment('EXPORT_KITCHEN_3D_SHOTS');
       final envDir = Platform.environment['EXPORT_KITCHEN_3D_SHOTS'] ?? '';
       final outDir = defineDir.isNotEmpty ? defineDir : envDir;
@@ -1254,11 +1260,6 @@ void main() {
         isHomeBuilding: true,
         activeHomeItemToggles: const {},
       );
-      final engine = PpEngine(
-        w: bundle.pictureW,
-        h: bundle.pictureH,
-        s: bundle.scene3d!.scale,
-      );
       final spawn = bundle.layout.spots['spawn']!;
       final playFrame = Town3dRoomScene.stageFrameForViewport(
         availW: 390,
@@ -1279,7 +1280,7 @@ void main() {
       expect(playFrame, const StoryFrame(780, 1062, 1));
       expect(overviewFrame, const StoryFrame(780, 666, 1));
 
-      Uint32List renderPlayShot({
+      Future<Uint32List> renderPlayShot({
         required String filename,
         required TownRoomCorner corner,
         required TownPoint playerPos,
@@ -1288,7 +1289,7 @@ void main() {
         double? companionWorldYaw,
         TownNpcPose companionPose = TownNpcPose.idle,
         String? guidedTargetItemId,
-      }) {
+      }) async {
         final pProj = bundle.projectFloorPoint(
           playerPos.x,
           playerPos.y,
@@ -1305,10 +1306,7 @@ void main() {
           focusPicX: focusX,
           focusPicY: focusY,
         );
-        final buf = Uint32List(playFrame.w * playFrame.h);
         bundle.renderFrame(
-          engine: engine,
-          display: buf,
           frame: playFrame,
           cam: cam,
           snapshot: snap,
@@ -1331,6 +1329,12 @@ void main() {
           guidedTargetItemId: guidedTargetItemId,
           isA1KidMode: true,
           corner: corner,
+        );
+        final buf = await rasterize3dFrameForTest(
+          bundle.last3dFrame!,
+          width: playFrame.w,
+          height: playFrame.h,
+          cam: cam,
         );
         expect(distinctColours(buf), greaterThan(120));
         expect(
@@ -1355,7 +1359,7 @@ void main() {
       }
 
       // 1. Play SE (spawn + Mamá + Abuela near stove/counters)
-      renderPlayShot(
+      await renderPlayShot(
         filename: 'kitchen_v3_play_se.png',
         corner: TownRoomCorner.se,
         playerPos: spawn,
@@ -1363,7 +1367,7 @@ void main() {
       );
 
       // 2. Play SW (rotated 90 degrees, 8-angle characters turned naturally)
-      renderPlayShot(
+      await renderPlayShot(
         filename: 'kitchen_v3_play_sw.png',
         corner: TownRoomCorner.sw,
         playerPos: spawn,
@@ -1371,7 +1375,7 @@ void main() {
       );
 
       // 3. Play NE (looking toward South living-room doorway)
-      renderPlayShot(
+      await renderPlayShot(
         filename: 'kitchen_v3_play_ne.png',
         corner: TownRoomCorner.ne,
         playerPos: spawn,
@@ -1381,7 +1385,7 @@ void main() {
       // 4. Play walked up near Abuela & stove/fridge/counters
       final nearStove = familyHouseKitchenFloorSpace.toLayout(-0.92, -0.50);
       final mamaNearStove = familyHouseKitchenFloorSpace.toLayout(-1.62, -0.35);
-      renderPlayShot(
+      await renderPlayShot(
         filename: 'kitchen_v3_play_stove_abuela.png',
         corner: TownRoomCorner.se,
         playerPos: nearStove,
@@ -1402,10 +1406,7 @@ void main() {
         focusPicY: bundle.pictureH * 0.5,
         overview: true,
       );
-      final overviewBuf = Uint32List(overviewFrame.w * overviewFrame.h);
       bundle.renderFrame(
-        engine: engine,
-        display: overviewBuf,
         frame: overviewFrame,
         cam: overviewCam,
         snapshot: snap,
@@ -1424,6 +1425,12 @@ void main() {
         companionNpcId: 'mama',
         isA1KidMode: true,
         corner: TownRoomCorner.se,
+      );
+      final overviewBuf = await rasterize3dFrameForTest(
+        bundle.last3dFrame!,
+        width: overviewFrame.w,
+        height: overviewFrame.h,
+        cam: overviewCam,
       );
       expect(distinctColours(overviewBuf), greaterThan(140));
       if (outDir.isNotEmpty) {

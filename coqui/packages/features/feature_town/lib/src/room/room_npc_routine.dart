@@ -52,11 +52,15 @@ class RoomNpcRoutine {
   }
 
   /// One tick toward [target]; faces [faceItemId] (or the front) on arrival.
-  void step(TownRoomVisualBundle bundle, {String? faceItemId}) {
+  void step(
+    TownRoomVisualBundle bundle, {
+    String? faceItemId,
+    double stepScale = 1.0,
+  }) {
     final t = target;
-    if (t == null || x == null || y == null) return;
+    if (t == null || x == null || y == null || stepScale <= 0.0) return;
     final from = (x: x!, y: y!);
-    final step = RoomWalkStep.stepToward(bundle, from, t, speed);
+    final step = RoomWalkStep.stepToward(bundle, from, t, speed * stepScale);
     x = step.pos.x;
     y = step.pos.y;
     final negligibleMove =

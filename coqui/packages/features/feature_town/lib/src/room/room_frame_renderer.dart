@@ -14,6 +14,7 @@ import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_stage_motion.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -64,29 +65,21 @@ final class RoomFrameRenderer {
   Uint32List displayPixels = Uint32List(frameMaxW * frameMaxH);
   Uint32List playerPixels = Uint32List(_spritePixelCount);
   List<int> cam = const [0, 0, frameMaxW, frameMaxH];
+  Town3dFrameState? frame3d;
 
   TownPicRect? needBadge;
   Map<String, TownPicRect> npcHitRects = const {};
-
-  /// Where the kid is drawn in a 3D room, in picture px.
   TownPicRect? playerHitRect;
-
-  /// The people as drawn last frame.
   final Map<String, TownDrawnFigure> npcDrawn = {};
   final Map<String, TownPoint> npcSpots = {};
-
-  /// Visual overlay flags applied in the last picture.
   Set<String> activeVisualFlags = const {};
-
-  /// Top need shown over the player in the last picture.
   NeedArea? displayedTopNeed;
-
-  /// Where a tap on a person's overlay went down.
   Offset? pendingNpcOverlayTap;
 
   int _animTick = 0;
+  double _animTimeSeconds = 0.0;
+  int _lastElapsedMicros = -1;
   final _motion = RoomStageMotion();
-
   int _lastTickBucket = -1;
   bool _frameCallbackScheduled = false;
   double _lastAvailW = 390.0;
@@ -103,7 +96,7 @@ final class RoomFrameRenderer {
   void sync3dFrameForZoom(int zoom) {
     final bundle = host.currentVisualBundle;
     if (bundle == null || !bundle.is3dRoom) return;
-    final nextFrame = Town3dRoomScene.stageFrameForViewport(
+    frame = Town3dRoomScene.stageFrameForViewport(
       availW: _lastAvailW,
       availH: _lastAvailH,
       dpr: _lastDpr,
@@ -111,10 +104,6 @@ final class RoomFrameRenderer {
       pictureH: bundle.pictureH,
       cameraZoom: zoom,
     );
-    if (nextFrame != frame) {
-      frame = nextFrame;
-      displayPixels = Uint32List(nextFrame.w * nextFrame.h);
-    }
   }
 
   /// First picture size of a flat room, before the stage has been measured.
@@ -137,38 +126,27 @@ final class RoomFrameRenderer {
     }
   }
 
-  void render({required bool notifyPaint, bool deferFrameCallback = false}) {
+  void render({
+    required bool notifyPaint,
+    bool deferFrameCallback = false,
+    double stepScale = 1.0,
+  }) {
     final snapshot = host.snapshot;
     final pack = host.services.townPack;
     final bundle = host.currentVisualBundle;
     final engine = ppEngine();
-    if (snapshot == null || pack == null || bundle == null || engine == null) {
+    if (snapshot == null ||
+        pack == null ||
+        bundle == null ||
+        (!bundle.is3dRoom && engine == null)) {
       return;
     }
 
     final roomScript = session.activeScript;
-    final effectiveSnapshot =
-        (roomScript?.isEveningLight == true &&
-            snapshot.timeBlock != TownTimeBlock.evening)
-        ? TownSnapshot(
-            currentBuildingId: snapshot.currentBuildingId,
-            currentRoomId: snapshot.currentRoomId,
-            timeBlock: TownTimeBlock.evening,
-            townDay: snapshot.townDay,
-            learnerLevel: snapshot.learnerLevel,
-            areaNeeds: snapshot.areaNeeds,
-            buildingNeeds: snapshot.buildingNeeds,
-            slumpTier: snapshot.slumpTier,
-            activePrompt: snapshot.activePrompt,
-            homeItemStates: snapshot.homeItemStates,
-            ownedHomeItems: snapshot.ownedHomeItems,
-            activePlans: snapshot.activePlans,
-            money: snapshot.money,
-            appearance: snapshot.appearance,
-            unlockedBuildingIds: snapshot.unlockedBuildingIds,
-            quietMode: snapshot.quietMode,
-          )
-        : snapshot;
+    final effectiveSnapshot = RoomStageMotion.effectiveSnapshot(
+      snapshot,
+      roomScript,
+    );
 
     final isHome = host.isHomeBuilding(snapshot, pack);
     final kidMode = host.isA1KidMode;
@@ -202,15 +180,6 @@ final class RoomFrameRenderer {
             cameraZoom: camera.zoom,
           )
         : null;
-    final focusTargetPic = _motion.focus(
-      bundle,
-      camera.corner,
-      effectiveSnapshot.timeBlock,
-      npcHitRects,
-      roomScript?.routesAllDoors == true ? host.audio.current?.speakerId : null,
-      companion.guidedTargetItemId ?? companion.guidedDoorwayId,
-      roomScript?.propStates ?? const {},
-    );
     cam = camera.computeCam(
       bundle: bundle,
       frame: frame,
@@ -221,7 +190,18 @@ final class RoomFrameRenderer {
       walking: actors.walkTarget != null,
       viewW: view?.w,
       viewH: view?.h,
-      focusTargetPic: focusTargetPic,
+      focusTargetPic: _motion.focus(
+        bundle,
+        camera.corner,
+        effectiveSnapshot.timeBlock,
+        npcHitRects,
+        roomScript?.routesAllDoors == true
+            ? host.audio.current?.speakerId
+            : null,
+        companion.guidedTargetItemId ?? companion.guidedDoorwayId,
+        roomScript?.propStates ?? const {},
+      ),
+      stepScale: bundle.is3dRoom ? stepScale : 1.0,
     );
 
     final angled = angledSpritePack();
@@ -254,11 +234,9 @@ final class RoomFrameRenderer {
     );
     activeSoftOutlineTargetIds = cachedState.softOutlineTargetIds;
     final playingLineKey = host.audio.current?.lineKey;
-    final propOverrides =
-        roomScript?.propStateOverridesForBeat(playingLineKey) ?? const {};
     final activePropStates = _motion.overrides(
       cachedState.propStates,
-      propOverrides,
+      roomScript?.propStateOverridesForBeat(playingLineKey) ?? const {},
       pack,
       roomScript?.heldItem == null ? null : actors.facePropKey,
     );
@@ -276,6 +254,7 @@ final class RoomFrameRenderer {
         _animTick,
         host.services.reduceMotion,
         player: actors.playerPos,
+        animTickFloat: bundle.is3dRoom ? _animTimeSeconds * 14.0 : null,
       ),
       needBounds: (r) => needBadge = r,
       playerRectOut: (r) => playerHitRect = r,
@@ -295,6 +274,8 @@ final class RoomFrameRenderer {
       playerDirection: actors.playerDirection,
       playerPose: actors.playerPose,
       animTick: _animTick,
+      animTimeSeconds: _animTimeSeconds,
+      on3dFrame: (f) => frame3d = f,
       spritePack: spritePack(),
       angledSpritePack: angled,
       playerSpriteOut: playerPixels,
@@ -341,18 +322,15 @@ final class RoomFrameRenderer {
       forceWindowGuest: forceWindowGuest,
     );
 
-    if (notifyPaint) {
-      _repaint.notify();
-    }
+    if (notifyPaint) _repaint.notify();
     final rendered = onFrameRendered();
-    if (rendered != null) {
+    if (rendered != null && !bundle.is3dRoom) {
       if (deferFrameCallback) {
         if (!_frameCallbackScheduled) {
           _frameCallbackScheduled = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _frameCallbackScheduled = false;
-            if (!host.mounted) return;
-            onFrameRendered()?.call(displayPixels);
+            if (host.mounted) onFrameRendered()?.call(displayPixels);
           });
         }
       } else {
@@ -363,47 +341,54 @@ final class RoomFrameRenderer {
 
   void onTick(Duration elapsed) {
     if (!host.mounted || host.services.reduceMotion) return;
-    final bucket = elapsed.inMicroseconds ~/ _frameIntervalMicros;
-    if (bucket == _lastTickBucket) return;
-    _lastTickBucket = bucket;
-    _animTick = bucket;
-
     final bundle = host.currentVisualBundle;
-    final wasNpcWalking = npc.target != null;
-    if (bundle != null) {
-      actors.tick(bundle);
-      npc.step(bundle, faceItemId: host.prompts.guidedFaceItemId);
+    final bucket = elapsed.inMicroseconds ~/ _frameIntervalMicros;
+    final bucketChanged = bucket != _lastTickBucket;
+    if (bundle == null || !bundle.is3dRoom) {
+      if (!bucketChanged) return;
     }
-    if (wasNpcWalking && npc.target == null) {
-      host.notifyActivitySettled();
+    var stepScale = 1.0;
+    if (bundle != null && bundle.is3dRoom) {
+      final nowMicros = elapsed.inMicroseconds;
+      final dtMicros = _lastElapsedMicros < 0
+          ? _frameIntervalMicros
+          : math.max(0, nowMicros - _lastElapsedMicros);
+      _lastElapsedMicros = nowMicros;
+      final dtSec = dtMicros / 1000000.0;
+      _animTimeSeconds += dtSec;
+      stepScale = (dtSec * 14.0).clamp(0.0, 2.0);
     }
-
-    if (session.sparkleTicks > 0) {
-      session.sparkleTicks--;
-    }
-    if (session.companionWarmTicks > 0) {
-      session.companionWarmTicks--;
-    }
-    if (session.tapRingTicks > 0) {
-      session.tapRingTicks--;
-    }
-    if (session.tapBounceTicks > 0) {
-      session.tapBounceTicks--;
-      if (session.tapBounceTicks == 0) {
+    if (bucketChanged) {
+      _lastTickBucket = bucket;
+      _animTick = bucket;
+      if (session.sparkleTicks > 0) session.sparkleTicks--;
+      if (session.companionWarmTicks > 0) session.companionWarmTicks--;
+      if (session.tapRingTicks > 0) session.tapRingTicks--;
+      if (session.tapBounceTicks > 0 && --session.tapBounceTicks == 0) {
         session.tapBounceTargetId = null;
       }
     }
+
+    final wasNpcWalking = npc.target != null;
+    if (bundle != null) {
+      actors.tick(bundle, stepScale: stepScale);
+      npc.step(
+        bundle,
+        faceItemId: host.prompts.guidedFaceItemId,
+        stepScale: stepScale,
+      );
+    }
+    if (wasNpcWalking && npc.target == null) host.notifyActivitySettled();
     if (actors.walkTarget == null &&
         !actors.hasPendingAction &&
         session.tapRingTicks == 0) {
       session.tappedTargetHighlightId = null;
     }
 
-    render(notifyPaint: true);
+    render(notifyPaint: true, stepScale: stepScale);
   }
 
-  /// Sizes the picture for the stage the screen just measured, and draws it
-  /// when the size changed.
+  /// Sizes the picture for the stage and triggers an initial draw when resized.
   void ensureFrameForStage({
     required double availW,
     required double availH,
@@ -423,9 +408,8 @@ final class RoomFrameRenderer {
         pictureH: bundle.pictureH,
         cameraZoom: camera.zoom,
       );
-      if (nextFrame != frame) {
+      if (nextFrame != frame || frame3d == null) {
         frame = nextFrame;
-        displayPixels = Uint32List(nextFrame.w * nextFrame.h);
         render(notifyPaint: false, deferFrameCallback: true);
       }
       return;

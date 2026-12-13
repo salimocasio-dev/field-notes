@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_pixel/coqui_pixel.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/town_room_fx.dart';
 
 const double kitchenHalfW = 3.0;
 const double kitchenHalfD = 2.6;
@@ -18,8 +17,8 @@ const double kitchenTableTopZ = 0.86;
 
 /// Static geometry hook for `family_house_kitchen`.
 void drawKitchenRoomGeometry(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   TownRoomCorner corner,
   TownTimeBlock block,
   Town3dRoomSpec spec,
@@ -57,8 +56,8 @@ bool isKitchenGuineoVisible(Map<String, String> propStates) =>
 
 /// Dynamic pre-actor hook for `family_house_kitchen` (dirty dishes & guineo).
 void drawKitchenRoomPreActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -76,8 +75,8 @@ void drawKitchenRoomPreActors(
 
 /// Dynamic post-actor hook for `family_house_kitchen` (pot steam).
 void drawKitchenRoomPostActors(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dCornerBake bake,
   Set<String> activeFlags,
   Map<String, String> propStates,
@@ -86,17 +85,12 @@ void drawKitchenRoomPostActors(
 ) {
   final potRect = bake.touchRects['ta_fh_kitchen_pot'];
   if (potRect != null) {
-    TownRoomFx.steam(
-      e,
-      potRect.x + potRect.w * 0.5,
-      potRect.y + 6.0,
-      animTick,
-      scale: 3,
-    );
+    final t = e.animTime > 0 ? e.animTime * 14.0 : animTick.toDouble();
+    b.drawSteam(potRect.x + potRect.w * 0.5, potRect.y + 6.0, t, scale: 3.0);
   }
 }
 
-void _drawDirtyDishes(PpEngine e, PpBuild b) {
+void _drawDirtyDishes(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   // Stacked bowls/plates on right counter next to sink.
   TownRoom3dRenderer.drawFastDrum(e, b, 0.96, -2.16, 0.92, 0.97, 0.16, const [
     232,
@@ -115,7 +109,11 @@ void _drawDirtyDishes(PpEngine e, PpBuild b) {
   ]);
 }
 
-void _drawTableGuineo(PpEngine e, PpBuild b, {int count = 2}) {
+void _drawTableGuineo(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b, {
+  int count = 2,
+}) {
   if (count <= 0) return;
   final n = count.clamp(1, 4);
   const yellow = [246, 214, 62];
@@ -165,7 +163,7 @@ void _drawTableGuineo(PpEngine e, PpBuild b, {int count = 2}) {
   }
 }
 
-void _drawFloor(PpEngine e, PpBuild b) {
+void _drawFloor(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   b.planeFace(
     [-kitchenHalfW, -kitchenHalfD, 0.0],
     [kitchenHalfW * 2, 0.0, 0.0],
@@ -191,8 +189,8 @@ void _drawFloor(PpEngine e, PpBuild b) {
 }
 
 int _wallSurfaceColor(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   double along,
   double z,
   double shadeBias,
@@ -243,7 +241,11 @@ int _wallSurfaceColor(
   );
 }
 
-void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawWalls(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   const outerW = kitchenHalfW + kitchenWallT;
   const outerD = kitchenHalfD + kitchenWallT;
   const capColor = [164, 126, 94];
@@ -340,7 +342,11 @@ void _drawWalls(PpEngine e, PpBuild b, TownTimeBlock block) {
   }
 }
 
-void _drawNorthWindow(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawNorthWindow(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   const wx0 = 0.18;
   const wx1 = 1.52;
   const wz0 = 1.18;
@@ -368,7 +374,14 @@ void _drawNorthWindow(PpEngine e, PpBuild b, TownTimeBlock block) {
       final leafLine =
           0.24 + 0.10 * math.sin(u * 9.0) + 0.06 * math.cos(u * 17);
       if (v < leafLine) {
-        return b.shade(const [72, 134, 68], 2.6, u * 4, v * 4, 0.4);
+        return TownRoom3dRenderer.shade(
+          e,
+          const [72, 134, 68],
+          2.6,
+          u * 4,
+          v * 4,
+          0.4,
+        );
       }
       return e.rgb(
         e.lerp(184, 118, v),
@@ -437,7 +450,11 @@ void _drawNorthWindow(PpEngine e, PpBuild b, TownTimeBlock block) {
   );
 }
 
-void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
+void _drawSouthDoorway(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  TownTimeBlock block,
+) {
   TownRoom3dRenderer.drawDoorwayMat(
     e,
     b,
@@ -494,7 +511,7 @@ void _drawSouthDoorway(PpEngine e, PpBuild b, TownTimeBlock block) {
   }
 }
 
-void _drawCountersAndShelves(PpEngine e, PpBuild b) {
+void _drawCountersAndShelves(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const cabBody = [226, 224, 206];
   const woodTop = [196, 146, 98];
 
@@ -520,7 +537,7 @@ void _drawCountersAndShelves(PpEngine e, PpBuild b) {
       if (z > 0.70 && z < 0.76 && (panelSep - 0.26).abs() < 0.05) {
         return e.rgb(142, 134, 122);
       }
-      return b.shade(cabBody, 1.5 + v * 0.4, u, v);
+      return TownRoom3dRenderer.shade(e, cabBody, 1.5 + v * 0.4, u, v);
     });
     b.fastBlock(x0 - 0.02, -2.60, 0.84, x1 + 0.02, -1.74, 0.92, woodTop);
     b.planeFace(
@@ -568,8 +585,8 @@ void _drawCountersAndShelves(PpEngine e, PpBuild b) {
 }
 
 void _drawAppliancesAndFurniture(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   Town3dRoomSpec spec,
   List<Town3dHitTarget> out,
 ) {
@@ -671,8 +688,8 @@ void _drawAppliancesAndFurniture(
 }
 
 void _draw3dFridge(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   List<Town3dHitTarget> out,
   TownPoint standPoint,
   double smallThreshold,
@@ -712,7 +729,7 @@ void _draw3dFridge(
   );
 }
 
-void _draw3dStove(PpEngine e, PpBuild b) {
+void _draw3dStove(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const kick = [78, 76, 74];
   const body = [234, 228, 214];
   const cooktop = [56, 58, 62];
@@ -739,7 +756,7 @@ void _draw3dStove(PpEngine e, PpBuild b) {
       final sheen = (u - v).abs() < 0.08;
       return sheen ? e.rgb(62, 70, 80) : e.rgb(42, 48, 56);
     }
-    return b.shade(body, 2.2, u, v, 0.04);
+    return TownRoom3dRenderer.shade(e, body, 2.2, u, v, 0.04);
   });
 
   b.fastBlock(-0.78, -1.76, 0.68, -0.22, -1.71, 0.72, silver);
@@ -765,8 +782,8 @@ void _draw3dStove(PpEngine e, PpBuild b) {
 }
 
 void _draw3dDiningTable(
-  PpEngine e,
-  PpBuild b,
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
   List<Town3dHitTarget> out,
   TownPoint standPoint,
   double smallThreshold,
@@ -838,7 +855,7 @@ void _draw3dDiningTable(
   );
 }
 
-void _draw3dBistroChair(PpEngine e, PpBuild b) {
+void _draw3dBistroChair(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   const iron = [52, 56, 64];
   const seatWood = [176, 124, 78];
   const seatBevel = [192, 138, 90];

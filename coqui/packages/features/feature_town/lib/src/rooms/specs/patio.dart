@@ -38,7 +38,7 @@ List<Town3dHitTarget> _resolvePatioTargets(
   Map<String, String> propStates,
   List<Town3dHitTarget> staticTargets,
 ) {
-  final balls = patioBallTargets(bake.engine, bake.floorSpace, propStates);
+  final balls = patioBallTargets(bake.projection, bake.floorSpace, propStates);
   return [
     for (final t in staticTargets)
       switch (t.touchAreaId) {

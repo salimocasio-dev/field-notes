@@ -10,6 +10,7 @@ import 'package:feature_town/src/room/room_audio_channel.dart';
 import 'package:feature_town/src/room/room_prompt_controller.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_art.dart';
@@ -146,6 +147,9 @@ extension TownRoomScreenProbe on TownRoomScreenState {
 
   /// Current `frame: 2` rendered display pixel buffer (`0xAABBGGRR`).
   Uint32List get currentPixels => parts.renderer.displayPixels;
+
+  /// Current GPU Canvas 3D frame state for 3D rooms, or `null` in 2D rooms.
+  Town3dFrameState? get currentFrame3d => parts.renderer.frame3d;
 
   /// Current 48 × 64 composited player sprite buffer (`0xAABBGGRR`).
   Uint32List get currentPlayerPixels => parts.renderer.playerPixels;

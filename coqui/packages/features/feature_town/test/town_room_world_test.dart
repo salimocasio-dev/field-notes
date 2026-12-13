@@ -9,8 +9,8 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/shells_generic.dart';
 import 'package:feature_town/src/rooms/town_room_specs.dart';
 import 'package:feature_town/src/town_room_fx.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,7 +59,7 @@ void main() {
     }
   });
 
-  RenderedRoom render(
+  Future<RenderedRoom> render(
     String id,
     TownTimeBlock block, {
     List<String>? cast,
@@ -69,7 +69,7 @@ void main() {
     CharacterAppearance? kid,
   }) {
     final c = packs['es']!;
-    return renderRoom(
+    return renderRoomAsync(
       content: c,
       room: c.rooms[id]!,
       world: world,
@@ -179,7 +179,7 @@ void main() {
       expect(checked, greaterThan(250));
     });
 
-    test('every room of the three packs builds at its own size in all five blocks without throwing', () {
+    test('every room of the three packs builds at its own size in all five blocks without throwing', () async {
       var rooms = 0;
       for (final lang in packs.keys) {
         final c = packs[lang]!;
@@ -193,7 +193,7 @@ void main() {
             worldSprites: world,
           );
           for (final block in TownTimeBlock.values) {
-            final r = renderRoom(
+            final r = await renderRoomAsync(
               content: c,
               room: room,
               world: world,
@@ -223,7 +223,7 @@ void main() {
       expect(rooms, greaterThanOrEqualTo(23));
     });
 
-    test('a compact layout and a bundle built before the sprites arrived both still render', () {
+    test('a compact layout and a bundle built before the sprites arrived both still render', () async {
       final c = packs['es']!;
       final base = c.rooms['family_house_living']!;
       final tiny = TownRoomLayout(
@@ -251,34 +251,16 @@ void main() {
           isHomeBuilding: true,
           worldSprites: w,
         );
-        final engine = PpEngine(w: 90, h: 120, s: 26);
-        final out = Uint32List(90 * 120);
-        b.renderFrame(
-          engine: engine,
-          display: out,
+        final r = await renderRoomAsync(
+          content: c,
+          room: tiny,
+          world: w,
+          creators: creators,
+          block: TownTimeBlock.midday,
+          reuse: b,
           frame: const StoryFrame(90, 120, 1),
-          cam: const [0, 0, 90, 120],
-          snapshot: TownSnapshot(
-            currentBuildingId: 'family_house',
-            currentRoomId: 'tiny',
-            timeBlock: TownTimeBlock.midday,
-            townDay: 1,
-            money: 1,
-            appearance: CreatorCatalog.defaultKidAppearance,
-          ),
-          pack: c.pack,
-          isHomeBuilding: true,
-          activeFlags: const {},
-          activeHomeItemToggles: const {},
-          playerX: 45,
-          playerY: 100,
-          playerDirection: CreatorDirection.front,
-          playerPose: CreatorPose.idle,
-          animTick: 0,
-          spritePack: creators,
-          angledSpritePack: angledCreators,
         );
-        expect(distinctColours(out), greaterThan(10));
+        expect(distinctColours(r.pix), greaterThan(10));
         expect(b.hasWorldSprites, w != null);
       }
       expect(base.sizeW, 216);
@@ -292,8 +274,8 @@ void main() {
       'plaza_square',
     ]) {
       test(
-        '$id has many colours, a depth buffer that is not flat, and its named props in the 3D frame',
-        () {
+        '$id has many colours, varied depth ops, and its named props in the 3D frame',
+        () async {
           final c = packs['es']!;
           final room = c.rooms[id]!;
           final b = TownRoomVisualBundle.build(
@@ -304,17 +286,7 @@ void main() {
             initialBlock: TownTimeBlock.midday,
           );
           expect(b.is3dRoom, isTrue);
-          final engine = PpEngine(
-            w: b.pictureW,
-            h: b.pictureH,
-            s: b.scene3d!.scale,
-            originX: b.scene3d!.originX,
-            originY: b.scene3d!.originY,
-          );
-          final pix = Uint32List(b.pictureW * b.pictureH);
           b.renderFrame(
-            engine: engine,
-            display: pix,
             frame: StoryFrame(b.pictureW, b.pictureH, 1),
             cam: [0, 0, b.pictureW, b.pictureH],
             snapshot: TownSnapshot(
@@ -336,16 +308,17 @@ void main() {
             animTick: 0,
             spritePack: creators,
           );
+          final pix = await rasterize3dFrameForTest(b.last3dFrame!);
           expect(distinctColours(pix), greaterThan(700));
           final bake3d = b.scene3d!.bakeFor(
             TownTimeBlock.midday,
             TownRoomCorner.se,
           );
-          final depths = <double>{};
-          for (var i = 0; i < bake3d.baked.zb.length; i += 241) {
-            depths.add(double.parse(bake3d.baked.zb[i].toStringAsFixed(2)));
-          }
-          expect(depths.length, greaterThan(60));
+          final depths = <double>{
+            for (final op in bake3d.canvasScene.interior)
+              double.parse(op.sortDepth.toStringAsFixed(2)),
+          };
+          expect(depths.length, greaterThan(15));
           for (final ta in room.touchAreas) {
             final rect = bake3d.touchRects[ta.id];
             expect(rect, isNotNull, reason: '$id missing ${ta.id}');
@@ -356,7 +329,7 @@ void main() {
       );
     }
 
-    test('the clerk stands behind the counter: the lower body is occluded by the counter, the chest shows', () {
+    test('the clerk stands behind the counter: the lower body is occluded by the counter, the chest shows', () async {
       final c = packs['es']!;
       final room = c.rooms['colmado_interior']!;
       final packWith = c.castPack(room, const ['colmado_clerk']);
@@ -367,19 +340,9 @@ void main() {
         worldSprites: world,
         initialBlock: TownTimeBlock.midday,
       );
-      Uint32List shot(List<String> cast) {
+      Future<Uint32List> shot(List<String> cast) {
         final p = c.castPack(room, cast);
-        final eng = PpEngine(
-          w: b.pictureW,
-          h: b.pictureH,
-          s: b.scene3d!.scale,
-          originX: b.scene3d!.originX,
-          originY: b.scene3d!.originY,
-        );
-        final out = Uint32List(b.pictureW * b.pictureH);
         b.renderFrame(
-          engine: eng,
-          display: out,
           frame: StoryFrame(b.pictureW, b.pictureH, 1),
           cam: [0, 0, b.pictureW, b.pictureH],
           snapshot: TownSnapshot(
@@ -402,11 +365,11 @@ void main() {
           spritePack: creators,
           angledSpritePack: angledCreators,
         );
-        return out;
+        return rasterize3dFrameForTest(b.last3dFrame!);
       }
 
-      final with_ = shot(const ['colmado_clerk']);
-      final without = shot(const []);
+      final with_ = await shot(const ['colmado_clerk']);
+      final without = await shot(const []);
       final spot = b.scene3d!.roomSafeSpots['colmado_clerk']!;
       final proj = b.projectFloorPoint(
         spot.x,
@@ -482,16 +445,16 @@ void main() {
   });
 
   group('time, light and life', () {
-    test('five time blocks give five different pictures', () {
+    test('five time blocks give five different pictures', () async {
       final seen = <int>{};
       for (final block in TownTimeBlock.values) {
-        final r = render('family_house_living', block, cast: const []);
+        final r = await render('family_house_living', block, cast: const []);
         seen.add(Object.hashAll(r.pix));
       }
       expect(seen.length, 5);
     });
 
-    test('the lamp lights a warm pool when it is on', () {
+    test('the lamp lights a warm pool when it is on', () async {
       final lampFlag = TownVisualFlags.homeItemActiveFlag('item_lamp');
       final esContent = packs['es']!;
       final room = esContent.rooms['family_house_living']!;
@@ -504,18 +467,8 @@ void main() {
       );
       final w = bundle.pictureW;
       final h = bundle.pictureH;
-      Uint32List renderLamp({required Set<String> flags}) {
-        final engine = PpEngine(
-          w: w,
-          h: h,
-          s: bundle.scene3d!.scale,
-          originX: bundle.scene3d!.originX,
-          originY: bundle.scene3d!.originY,
-        );
-        final out = Uint32List(w * h);
+      Future<Uint32List> renderLamp({required Set<String> flags}) {
         bundle.renderFrame(
-          engine: engine,
-          display: out,
           frame: StoryFrame(w, h, 1),
           cam: [0, 0, w, h],
           snapshot: TownSnapshot(
@@ -538,11 +491,11 @@ void main() {
           spritePack: creators,
           angledSpritePack: angledCreators,
         );
-        return out;
+        return rasterize3dFrameForTest(bundle.last3dFrame!);
       }
 
-      final offPix = renderLamp(flags: const {});
-      final onPix = renderLamp(flags: {lampFlag});
+      final offPix = await renderLamp(flags: const {});
+      final onPix = await renderLamp(flags: {lampFlag});
       final lamp = bundle.projectedRectForItemOrTouchArea('ta_fh_living_lamp')!;
       final x0 = (lamp.x - 40).round().clamp(0, w - 1),
           x1 = (lamp.x + lamp.w + 40).round().clamp(0, w),
@@ -613,31 +566,28 @@ void main() {
       expect(median, lessThan(budget));
     });
 
-    test('coqui_mascota draws the Meshy coqui', () {
+    test('coqui_mascota draws the Meshy coqui', () async {
       final c = packs['es']!;
       final room = c.rooms['family_house_patio']!;
-      final withFrog = render(
+      final withFrog = await render(
         'family_house_patio',
         TownTimeBlock.morning,
         cast: const ['coqui_mascota'],
       );
-      final without = render(
+      final without = await render(
         'family_house_patio',
         TownTimeBlock.morning,
         cast: const [],
         reuse: withFrog.bundle,
       );
-      final frog = world.sprite('ani_coqui')!;
-      final light = TownLight.of(TownTimeBlock.morning);
-      final greens = <int>{
-        for (final c in frog.px)
-          if ((c >> 24) != 0) light.apply(c) | 0xFF000000,
-      };
       var found = 0;
       for (var i = 0; i < withFrog.pix.length; i++) {
-        if (withFrog.pix[i] != without.pix[i] &&
-            greens.contains(withFrog.pix[i])) {
-          found++;
+        final px = withFrog.pix[i];
+        if (px != without.pix[i]) {
+          final r = px & 0xFF;
+          final g = (px >> 8) & 0xFF;
+          final b = (px >> 16) & 0xFF;
+          if (g > r + 10 && g > b + 10) found++;
         }
       }
       expect(

@@ -34,7 +34,6 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   });
 
   final Town3dRoomSpec spec;
-  Sprite? _windowGuestSprite;
 
   @override
   String get roomId => spec.roomId;
@@ -111,19 +110,16 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   }
 
   @override
-  void setWindowGuestSprite(Sprite? sprite) => _windowGuestSprite = sprite;
-
-  @override
   TownPicRect? windowOpeningScreenRect(Town3dCornerBake bake) {
     final w = spec.windowOpening;
     if (w == null || !w.visibleCorners.contains(bake.corner)) return null;
-    final box = bake.engine.projectBox(
+    final box = bake.projection.projectBox(
       (x: w.minX + w.glassInset, y: w.minY, z: w.minZ + w.glassInset),
       (x: w.maxX - w.glassInset, y: w.maxY, z: w.maxZ - w.glassInset),
     );
     return (
-      x: box.minX.clamp(0.0, bake.engine.W - 1.0),
-      y: box.minY.clamp(0.0, bake.engine.H - 1.0),
+      x: box.minX.clamp(0.0, bake.width - 1.0),
+      y: box.minY.clamp(0.0, bake.height - 1.0),
       w: math.max(1.0, box.maxX - box.minX),
       h: math.max(1.0, box.maxY - box.minY),
     );
@@ -132,13 +128,14 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   /// Blits [guest]'s upright head-and-shoulders bust clipped strictly to the
   /// 3D window quad (`[minX..maxX] x [minZ..maxZ]` at depth plane [y]).
   static void blitWindowGuestInQuad(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Sprite guest, {
     required double minX,
     required double maxX,
     required double y,
     required double minZ,
     required double maxZ,
+    String? cacheKey,
   }) => blitWindowGuestInQuad3d(
     e,
     guest,
@@ -147,14 +144,16 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     y: y,
     minZ: minZ,
     maxZ: maxZ,
+    cacheKey: cacheKey,
   );
 
   /// Blits [guest] inside the glass opening of [w].
   static void blitWindowGuestInOpening(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Sprite guest,
-    Town3dWindowOpeningSpec w,
-  ) => blitWindowGuestInQuad(
+    Town3dWindowOpeningSpec w, {
+    String? cacheKey,
+  }) => blitWindowGuestInQuad(
     e,
     guest,
     minX: w.minX + w.glassInset,
@@ -162,6 +161,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     y: w.minY + 0.01,
     minZ: w.minZ + w.glassInset,
     maxZ: w.maxZ - w.glassInset,
+    cacheKey: cacheKey,
   );
 
   /// Resolves an actor's 3D stage placement, bypassing floor clamping when seated.
@@ -228,8 +228,8 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
 
   @override
   void buildRoomGeometry(
-    PpEngine e,
-    PpBuild b,
+    Town3dCanvasEngine e,
+    Town3dCanvasBuilder b,
     TownRoomCorner corner,
     TownTimeBlock block,
     List<Town3dHitTarget> hitTargets,
@@ -243,14 +243,14 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   }
 
   void _addBoxTarget(
-    PpEngine e,
+    Town3dCanvasEngine e,
     List<Town3dHitTarget> out, {
     required String id,
     required Town3dWorldBox box,
     String? touchAreaId,
     String? itemId,
     String? doorwayId,
-    PpWorldPoint? worldCenter,
+    Town3dWorldPoint? worldCenter,
     TownPoint? standWorld,
   }) => out.add(
     Town3dHitTarget(
@@ -258,7 +258,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
       touchAreaId: touchAreaId,
       itemId: itemId,
       doorwayId: doorwayId,
-      box: box.project(e),
+      box: box.project(e.projection),
       worldCenter: worldCenter ?? box.center,
       standPoint: standWorld != null
           ? standAtWorld(standWorld.x, standWorld.y)
@@ -267,7 +267,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     ),
   );
 
-  void _emitDoorways(PpEngine e, List<Town3dHitTarget> out) {
+  void _emitDoorways(Town3dCanvasEngine e, List<Town3dHitTarget> out) {
     for (final d in spec.doorways) {
       final vis =
           d.visibleNormal == null ||
@@ -298,7 +298,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   }
 
   void _emitWindowOpening(
-    PpEngine e,
+    Town3dCanvasEngine e,
     TownRoomCorner corner,
     List<Town3dHitTarget> out,
   ) {
@@ -355,8 +355,8 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
   }
 
   void _emitProps(
-    PpEngine e,
-    PpBuild b,
+    Town3dCanvasEngine e,
+    Town3dCanvasBuilder b,
     TownRoomCorner corner,
     List<Town3dHitTarget> out,
   ) {
@@ -416,23 +416,23 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
 
   @override
   void renderDynamicPreActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick, {
     Map<String, String> propStates = const {},
   }) {
     final w = spec.windowOpening;
-    final guest = _windowGuestSprite;
+    final guest = windowGuestSprite;
     if (w != null &&
         !w.customRendered &&
         guest != null &&
         w.visibleCorners.contains(bake.corner)) {
-      blitWindowGuestInOpening(e, guest, w);
+      blitWindowGuestInOpening(e, guest, w, cacheKey: windowGuestCacheKey);
     }
     spec.customPreActors?.call(
       e,
-      PpBuild(e),
+      Town3dCanvasBuilder(e),
       bake,
       activeFlags,
       propStates,
@@ -443,24 +443,24 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
 
   @override
   void renderDynamicPostActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick, {
     Map<String, String> propStates = const {},
   }) => spec.customPostActors?.call(
     e,
-    PpBuild(e),
+    Town3dCanvasBuilder(e),
     bake,
     activeFlags,
     propStates,
     animTick,
-    _windowGuestSprite,
+    windowGuestSprite,
   );
 
   @override
   void drawDynamicPreActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick,
@@ -468,7 +468,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
 
   @override
   void drawDynamicPostActors(
-    PpEngine e,
+    Town3dCanvasEngine e,
     Town3dCornerBake bake,
     Set<String> activeFlags,
     int animTick,

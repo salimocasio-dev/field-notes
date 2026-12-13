@@ -1,12 +1,40 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 
 /// Per-room playback state for staged walks, hand-offs and framing.
 final class RoomStageMotion {
+  /// Returns [snapshot] switched to evening lighting when required by [script].
+  static TownSnapshot effectiveSnapshot(
+    TownSnapshot snapshot,
+    RoomScript? script,
+  ) =>
+      (script?.isEveningLight == true &&
+          snapshot.timeBlock != TownTimeBlock.evening)
+      ? TownSnapshot(
+          currentBuildingId: snapshot.currentBuildingId,
+          currentRoomId: snapshot.currentRoomId,
+          timeBlock: TownTimeBlock.evening,
+          townDay: snapshot.townDay,
+          learnerLevel: snapshot.learnerLevel,
+          areaNeeds: snapshot.areaNeeds,
+          buildingNeeds: snapshot.buildingNeeds,
+          slumpTier: snapshot.slumpTier,
+          activePrompt: snapshot.activePrompt,
+          homeItemStates: snapshot.homeItemStates,
+          ownedHomeItems: snapshot.ownedHomeItems,
+          activePlans: snapshot.activePlans,
+          money: snapshot.money,
+          appearance: snapshot.appearance,
+          unlockedBuildingIds: snapshot.unlockedBuildingIds,
+          quietMode: snapshot.quietMode,
+        )
+      : snapshot;
+
   Object? _walkingBeat;
-  int _walkStart = 0;
+  double _walkStart = 0.0;
 
   Map<String, TownPoint> walk(
     TownRoomVisualBundle bundle,
@@ -15,6 +43,7 @@ final class RoomStageMotion {
     int tick,
     bool reduceMotion, {
     TownPoint? player,
+    double? animTickFloat,
   }) {
     final id = state['walking'];
     if (id == null) {
@@ -24,11 +53,14 @@ final class RoomStageMotion {
     final spots = bundle.scene3d?.roomSafeSpots;
     final from = spots?[state['from']], to = spots?[state['to']];
     if (from == null || to == null) return const {};
+    final curTick = animTickFloat ?? tick.toDouble();
     if (!identical(beat, _walkingBeat)) {
       _walkingBeat = beat;
-      _walkStart = tick;
+      _walkStart = curTick;
     }
-    final t = reduceMotion ? 1.0 : ((tick - _walkStart) / 10).clamp(0.0, 1.0);
+    final t = reduceMotion
+        ? 1.0
+        : ((curTick - _walkStart) / 10.0).clamp(0.0, 1.0);
     if (t >= 1) return state['arriving'] == id ? const {} : {id: to};
     TownPoint between(TownPoint a, TownPoint b, double fraction) =>
         (x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction);

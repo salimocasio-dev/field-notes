@@ -164,13 +164,18 @@ class RoomActorsController {
   }
 
   /// The kid's half of one frame: the walk, the doorways, a waiting action.
-  void tick(TownRoomVisualBundle bundle) {
+  void tick(TownRoomVisualBundle bundle, {double stepScale = 1.0}) {
     final prevX = playerX;
     final prevY = playerY;
     var arrived = false;
-    if (walkTarget != null) {
+    if (walkTarget != null && stepScale > 0.0) {
       final from = playerPos;
-      final step = RoomWalkStep.stepToward(bundle, from, walkTarget!, speed);
+      final step = RoomWalkStep.stepToward(
+        bundle,
+        from,
+        walkTarget!,
+        speed * stepScale,
+      );
       playerX = step.pos.x;
       playerY = step.pos.y;
       if (step.arrived) {

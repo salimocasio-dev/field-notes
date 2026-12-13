@@ -8,9 +8,9 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
-import 'package:feature_town/src/rooms/town_room_kit.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -91,15 +91,14 @@ final class _BackdropProbeScene extends Town3dRoomScene {
 
   @override
   void buildRoomGeometry(
-    PpEngine e,
-    PpBuild b,
+    Town3dCanvasEngine e,
+    Town3dCanvasBuilder b,
     TownRoomCorner corner,
     TownTimeBlock block,
     List<Town3dHitTarget> hitTargets,
-  ) {}
-
-  void renderBackdrop(PpEngine e, TownTimeBlock block) =>
-      fillAmbientBackdrop(e, block);
+  ) {
+    const Town3dShell.home().draw(e, b, const []);
+  }
 }
 
 void main() {
@@ -215,8 +214,8 @@ void main() {
             seBake = bake;
           }
           expect(scene.debugBakeCount, expectedBakes);
-          expect(bake.engine.W, 1260);
-          expect(bake.engine.H, 1080);
+          expect(bake.width, 1260);
+          expect(bake.height, 1080);
           expect(
             scene.cachedBakeCount,
             lessThanOrEqualTo(Town3dRoomScene.maxCachedCorners),
@@ -235,159 +234,57 @@ void main() {
           TownRoomCorner.se,
         );
         expect(scene.debugBakeCount, 5);
-        expect(identical(morningSe.engine, eveningSe.engine), isTrue);
+        expect(identical(morningSe.projection, eveningSe.projection), isTrue);
         expect(scene.cachedBakeCount, Town3dRoomScene.maxCachedCorners);
       }
     });
 
-    test('LUT time grading, constant-interval shading, and cached ambient backdrop match reference formulas bit-for-bit', () {
-      for (final block in TownTimeBlock.values) {
-        final light = TownLight.of(block);
-        final e = PpEngine(w: 256, h: 4, s: 1, originX: 0, originY: 0);
-        final expected = Uint32List(e.pix.length);
-        for (var i = 0; i < 256; i++) {
-          final rows = [
-            0xFF000000 | (i << 16) | (i << 8) | i,
-            0xFF000000 |
-                (((i * 179) & 255) << 16) |
-                (((i * 73) & 255) << 8) |
-                i,
-            0xFF000000 |
-                (((255 - i * 3) & 255) << 16) |
-                (i << 8) |
-                ((i * 13) & 255),
-            0xFF000000 | (i << 16) | ((255 - i) << 8) | ((i * 29) & 255),
-          ];
-          for (var row = 0; row < 4; row++) {
-            final idx = row * 256 + i;
-            e.pix[idx] = rows[row];
-            e.zb[idx] = row < 3 ? 0.0 : -100.0;
-            expected[idx] = row < 3 ? light.apply(rows[row]) : rows[row];
-          }
-        }
-        TownRoom3dRenderer.applyTimeGrading(e, block);
-        expect(
-          buffersEqual(e.pix, expected),
-          isTrue,
-          reason: 'applyTimeGrading mismatch for $block',
-        );
-      }
-
-      final shadeEngine = PpEngine(
+    test('smooth continuous shading and GPU time-of-day grading & backdrop rasterize cleanly', () async {
+      final proj = Town3dProjection(
         w: 64,
         h: 64,
         s: 46,
         originX: 32,
         originY: 32,
       );
-      final build = PpBuild(shadeEngine);
       const colors = [
         [246, 242, 234],
         [224, 206, 230],
         [150, 196, 222],
         [118, 72, 54],
       ];
-      const bases = [2.55, 2.40, 2.25, 2.20, 2.75, 1.40, 3.0, 2.2, 1.8, 2.1];
-      const grains = [0.04, 0.06, 0.08, 0.10, 0.35];
       for (final color in colors) {
-        final ramp = shadeEngine.rampOf(color);
-        for (final base in bases) {
-          for (final grain in grains) {
-            for (var ia = -2; ia <= 2; ia++) {
-              for (var ib = -2; ib <= 2; ib++) {
-                final a = ia * 0.73;
-                final b = ib * 0.41;
-                final ref = build.shade(color, base, a, b, grain);
-                expect(
-                  TownRoom3dRenderer.shade(
-                    shadeEngine,
-                    color,
-                    base,
-                    a,
-                    b,
-                    grain,
-                  ),
-                  ref,
-                );
-                expect(
-                  TownRoom3dRenderer.shadeRamp(
-                    shadeEngine,
-                    ramp,
-                    base,
-                    a,
-                    b,
-                    grain,
-                  ),
-                  ref,
-                );
-              }
-            }
-          }
-        }
+        final s0 = proj.shadeRgb(color, 0.8, 0, 0, 0.0);
+        final s1 = proj.shadeRgb(color, 1.8, 0, 0, 0.0);
+        final s2 = proj.shadeRgb(color, 2.8, 0, 0, 0.0);
+        final sMid = proj.shadeRgb(color, 1.3, 0, 0, 0.0);
+        expect(s0 != s1 && s1 != s2, isTrue);
+        expect(sMid != s0 && sMid != s1, isTrue);
+        final e = Town3dCanvasEngine(proj);
+        expect(TownRoom3dRenderer.shade(e, color, 1.3, 0, 0, 0.0), sMid);
       }
 
       final probe = _BackdropProbeScene();
-      final bgEngine = PpEngine(
-        w: probe.width,
-        h: probe.height,
-        s: probe.scale,
-        originX: probe.originX,
-        originY: probe.originY,
+      final mPix = await rasterize3dBakeForTest(
+        probe.bakeFor(TownTimeBlock.morning, TownRoomCorner.se),
+        probe,
+        width: 320,
+        height: 270,
       );
-      final refEngine = PpEngine(
-        w: probe.width,
-        h: probe.height,
-        s: probe.scale,
-        originX: probe.originX,
-        originY: probe.originY,
+      final ePix = await rasterize3dBakeForTest(
+        probe.bakeFor(TownTimeBlock.evening, TownRoomCorner.se),
+        probe,
+        width: 320,
+        height: 270,
       );
-      for (final block in const [
-        TownTimeBlock.morning,
-        TownTimeBlock.evening,
-        TownTimeBlock.night,
-      ]) {
-        final (centerRgb, edgeRgb) = switch (block) {
-          TownTimeBlock.evening => (const [26, 23, 30], const [17, 15, 22]),
-          TownTimeBlock.night => (const [18, 20, 30], const [12, 14, 22]),
-          _ => (const [38, 33, 36], const [24, 21, 26]),
-        };
-        final w = probe.width;
-        final h = probe.height;
-        final cxBg = w * 0.5;
-        final cyBg = h * 0.46;
-        for (var py = 0; py < h; py++) {
-          final dy = (py - cyBg) / (h * 0.58);
-          final vert = 1.0 - (py / math.max(1, h - 1)) * 0.25;
-          final rowOff = py * w;
-          for (var px = 0; px < w; px++) {
-            final dx = (px - cxBg) / (w * 0.58);
-            final r2 = (dx * dx + dy * dy).clamp(0.0, 1.0);
-            final t = ((1.0 - r2) * vert).clamp(0.0, 1.0);
-            refEngine.pix[rowOff + px] = refEngine.rgb(
-              refEngine.lerp(edgeRgb[0], centerRgb[0], t),
-              refEngine.lerp(edgeRgb[1], centerRgb[1], t),
-              refEngine.lerp(edgeRgb[2], centerRgb[2], t),
-            );
-          }
-        }
-
-        Town3dRoomScene.resetBackdropCacheForTest();
-        bgEngine.pix.fillRange(0, bgEngine.pix.length, 0);
-        probe.renderBackdrop(bgEngine, block);
-        expect(
-          buffersEqual(bgEngine.pix, refEngine.pix),
-          isTrue,
-          reason: 'cold backdrop mismatch for $block',
-        );
-
-        bgEngine.pix.fillRange(0, bgEngine.pix.length, 0);
-        probe.renderBackdrop(bgEngine, block);
-        expect(
-          buffersEqual(bgEngine.pix, refEngine.pix),
-          isTrue,
-          reason: 'warm cached backdrop mismatch for $block',
-        );
-      }
+      final nPix = await rasterize3dBakeForTest(
+        probe.bakeFor(TownTimeBlock.night, TownRoomCorner.se),
+        probe,
+        width: 320,
+        height: 270,
+      );
+      expect(Object.hashAll(mPix) != Object.hashAll(ePix), isTrue);
+      expect(Object.hashAll(ePix) != Object.hashAll(nPix), isTrue);
     });
   });
 
@@ -492,7 +389,7 @@ void main() {
                 reason: '${spec.roomId} $corner missing touchRect ${ta.id}',
               );
               final wallPt = ta.id == 'ta_fh_front_house'
-                  ? bake.engine.project(-2.72, -2.75, 2.30)
+                  ? bake.projection.project(-2.72, -2.75, 2.30)
                   : null;
               final cx = wallPt != null ? wallPt.sx : r!.x + r.w * 0.5;
               final cy = wallPt != null ? wallPt.sy : r!.y + r.h * 0.5;
@@ -667,7 +564,7 @@ void main() {
 
     test(
       'front door open flag and living lamp/fan overlays render cleanly',
-      () {
+      () async {
         final frontRoom = content.rooms['family_house_front']!;
         final frontBundle = TownRoomVisualBundle.build(
           layout: frontRoom,
@@ -677,9 +574,6 @@ void main() {
           pointPack: pointPack,
           angledPropPack: angledProps,
         );
-        final fEngine = PpEngine(w: 1260, h: 1080, s: 138);
-        final closedBuf = Uint32List(1260 * 1080);
-        final openBuf = Uint32List(1260 * 1080);
         final snapFront = TownSnapshot(
           currentBuildingId: 'family_house',
           currentRoomId: 'family_house_front',
@@ -689,8 +583,6 @@ void main() {
           appearance: CreatorCatalog.defaultKidAppearance,
         );
         frontBundle.renderFrame(
-          engine: fEngine,
-          display: closedBuf,
           frame: const StoryFrame(1260, 1080, 1),
           cam: [0, 0, 1260, 1080],
           snapshot: snapFront,
@@ -706,9 +598,10 @@ void main() {
           spritePack: creators,
           angledSpritePack: angledCreators,
         );
+        final closedBuf = await rasterize3dFrameForTest(
+          frontBundle.last3dFrame!,
+        );
         frontBundle.renderFrame(
-          engine: fEngine,
-          display: openBuf,
           frame: const StoryFrame(1260, 1080, 1),
           cam: [0, 0, 1260, 1080],
           snapshot: snapFront,
@@ -724,6 +617,7 @@ void main() {
           spritePack: creators,
           angledSpritePack: angledCreators,
         );
+        final openBuf = await rasterize3dFrameForTest(frontBundle.last3dFrame!);
         expect(buffersEqual(closedBuf, openBuf), isFalse);
       },
     );
@@ -819,7 +713,7 @@ void main() {
     );
   });
 
-  void renderRoomShot(
+  Future<void> renderRoomShot(
     String outDir,
     String filename,
     String roomId, {
@@ -829,7 +723,7 @@ void main() {
     bool overview = false,
     double playerWorldYaw = 0.0,
     Set<String> activeFlags = const {},
-  }) {
+  }) async {
     final room = content.rooms[roomId]!, pack = content.castPack(room, cast);
     final bundle = TownRoomVisualBundle.build(
       layout: room,
@@ -859,11 +753,6 @@ void main() {
       ),
       ...activeFlags,
     };
-    final engine = PpEngine(
-      w: bundle.pictureW,
-      h: bundle.pictureH,
-      s: bundle.scene3d!.scale,
-    );
     final spawn = bundle.layout.spots['spawn']!;
     final frame = Town3dRoomScene.stageFrameForViewport(
       availW: 390,
@@ -891,10 +780,7 @@ void main() {
       block: block,
       overview: overview,
     );
-    final buf = Uint32List(frame.w * frame.h);
     bundle.renderFrame(
-      engine: engine,
-      display: buf,
       frame: frame,
       cam: cam,
       snapshot: snap,
@@ -913,6 +799,12 @@ void main() {
       companionNpcId: cast.isNotEmpty ? cast.first : null,
       isA1KidMode: true,
       corner: corner,
+    );
+    final buf = await rasterize3dFrameForTest(
+      bundle.last3dFrame!,
+      width: frame.w,
+      height: frame.h,
+      cam: cam,
     );
     expect(distinctColours(buf), greaterThan(120), reason: filename);
     if (!overview) {
@@ -946,13 +838,13 @@ void main() {
   }
 
   group('4. Visual Proof PNG Export Hook (4B-1)', () {
-    test('exports 9 phone-viewport (390x844 @2x) proof PNGs across front, living, and patio', () {
+    test('exports 9 phone-viewport (390x844 @2x) proof PNGs across front, living, and patio', () async {
       const def = String.fromEnvironment('EXPORT_HOUSE_3D_4B1_SHOTS');
       final outDir = def.isNotEmpty
           ? def
           : (Platform.environment['EXPORT_HOUSE_3D_4B1_SHOTS'] ?? '');
       const liv = ['mama', 'papa'], pat = ['hermana', 'coqui_mascota'];
-      void s(
+      Future<void> s(
         String f,
         String r, {
         TownTimeBlock b = TownTimeBlock.morning,
@@ -972,32 +864,42 @@ void main() {
         playerWorldYaw: yaw,
         activeFlags: fl,
       );
-      s('front_play_se.png', 'family_house_front');
-      s('front_overview_se.png', 'family_house_front', ov: true);
-      s(
+      await s('front_play_se.png', 'family_house_front');
+      await s('front_overview_se.png', 'family_house_front', ov: true);
+      await s(
         'front_play_nw.png',
         'family_house_front',
         c: TownRoomCorner.nw,
         yaw: math.pi,
       );
-      s(
+      await s(
         'living_play_se.png',
         'family_house_living',
         b: TownTimeBlock.evening,
         cast: liv,
         fl: const {'home_item_active_item_lamp'},
       );
-      s('living_overview_se.png', 'family_house_living', cast: liv, ov: true);
-      s(
+      await s(
+        'living_overview_se.png',
+        'family_house_living',
+        cast: liv,
+        ov: true,
+      );
+      await s(
         'living_play_sw.png',
         'family_house_living',
         cast: liv,
         c: TownRoomCorner.sw,
         yaw: math.pi * 0.5,
       );
-      s('patio_play_se.png', 'family_house_patio', cast: pat);
-      s('patio_overview_se.png', 'family_house_patio', cast: pat, ov: true);
-      s(
+      await s('patio_play_se.png', 'family_house_patio', cast: pat);
+      await s(
+        'patio_overview_se.png',
+        'family_house_patio',
+        cast: pat,
+        ov: true,
+      );
+      await s(
         'patio_play_ne.png',
         'family_house_patio',
         cast: pat,
@@ -1008,13 +910,17 @@ void main() {
   });
 
   group('5. Visual Proof PNG Export Hook (4B-2)', () {
-    test('exports 4 phone-viewport (390x844 @2x) proof PNGs across bedroom and bathroom', () {
+    test('exports 4 phone-viewport (390x844 @2x) proof PNGs across bedroom and bathroom', () async {
       const def = String.fromEnvironment('EXPORT_HOUSE_3D_4B2_SHOTS');
       final outDir = def.isNotEmpty
           ? def
           : (Platform.environment['EXPORT_HOUSE_3D_4B2_SHOTS'] ?? '');
-      renderRoomShot(outDir, 'bedroom_play_se.png', 'family_house_bedroom');
-      renderRoomShot(
+      await renderRoomShot(
+        outDir,
+        'bedroom_play_se.png',
+        'family_house_bedroom',
+      );
+      await renderRoomShot(
         outDir,
         'bedroom_overview_sw.png',
         'family_house_bedroom',
@@ -1022,8 +928,12 @@ void main() {
         overview: true,
         playerWorldYaw: math.pi * 0.5,
       );
-      renderRoomShot(outDir, 'bathroom_play_se.png', 'family_house_bathroom');
-      renderRoomShot(
+      await renderRoomShot(
+        outDir,
+        'bathroom_play_se.png',
+        'family_house_bathroom',
+      );
+      await renderRoomShot(
         outDir,
         'bathroom_overview_sw.png',
         'family_house_bathroom',

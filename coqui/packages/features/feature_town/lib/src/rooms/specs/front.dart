@@ -64,7 +64,7 @@ List<Town3dHitTarget> _resolveFrontTargets(
       !shuttersClosed) {
     return staticTargets;
   }
-  final smallThreshold = 22.0 * (bake.engine.S / 46.0);
+  final smallThreshold = 22.0 * (bake.projection.S / 46.0);
   const standChair = (x: 0.42, y: -0.40);
   final standPoint = familyHouseFrontFloorSpace.toLayout(
     standChair.x,
@@ -84,7 +84,7 @@ List<Town3dHitTarget> _resolveFrontTargets(
         id: 'ta_fh_front_umbrella',
         touchAreaId: 'ta_fh_front_umbrella',
         itemId: 'item_umbrella',
-        box: bake.engine.projectBox(
+        box: bake.projection.projectBox(
           const (x: 0.72, y: -1.16, z: 0.42),
           const (x: 1.08, y: -0.78, z: 0.78),
         ),
@@ -97,7 +97,7 @@ List<Town3dHitTarget> _resolveFrontTargets(
         id: 'ta_fh_front_chair_empty_glass',
         touchAreaId: 'ta_fh_front_chair_empty_glass',
         itemId: 'item_drinking_glass',
-        box: bake.engine.projectBox(
+        box: bake.projection.projectBox(
           const (x: 0.78, y: -0.84, z: 0.42),
           const (x: 1.02, y: -0.62, z: 0.76),
         ),

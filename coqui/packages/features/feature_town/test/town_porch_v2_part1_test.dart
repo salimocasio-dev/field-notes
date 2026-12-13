@@ -12,6 +12,7 @@ import 'package:feature_town/src/play/porch_room_script.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/rooms/specs/front.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
@@ -729,7 +730,14 @@ void main() {
         clips.played.clear();
         final floorPt = familyHouseFrontFloorSpace.toLayout(-0.4, -0.8);
         final floorProj = bundle.projectFloorPoint(floorPt.x, floorPt.y);
-        final beforeDown = Uint32List.fromList(state.currentPixels);
+        final beforeDown = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            state.currentFrame3d!,
+            width: cam[2],
+            height: cam[3],
+            cam: cam,
+          ),
+        ))!;
         final floorScreen = toScreen(floorProj.x, floorProj.y);
         final downFloor = await tester.startGesture(floorScreen);
         await tester.pump();
@@ -737,7 +745,15 @@ void main() {
         expect(state.activeSession.tapRingIsInteractive, isFalse);
         expect(clips.tones.map((t) => t.hz), contains(330.0));
         expect(haptics.ticks, 0);
-        expect(buffersEqual(beforeDown, state.currentPixels), isFalse);
+        final afterDown = (await tester.runAsync(
+          () => rasterize3dFrameForTest(
+            state.currentFrame3d!,
+            width: state.currentCamera[2],
+            height: state.currentCamera[3],
+            cam: state.currentCamera,
+          ),
+        ))!;
+        expect(buffersEqual(beforeDown, afterDown), isFalse);
         await downFloor.up();
         await tester.pump();
 

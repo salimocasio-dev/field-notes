@@ -8,6 +8,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
+import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 
 import 'package:feature_town/src/motion.dart';
@@ -672,13 +673,26 @@ void main() {
         expect(cache.buildCount, buildCountDuringTravel);
         expect(cache.cacheHitCount, greaterThanOrEqualTo(1));
 
-        // Plaza ticks forward at 14fps cleanly.
+        // Plaza ticks forward cleanly (GPU 3D Canvas or 2D).
         final roomState = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        final plazaFrame0 = Uint32List.fromList(roomState.currentPixels);
+        Future<Uint32List> capture() => tester
+            .runAsync(() async {
+              return roomState.currentFrame3d != null
+                  ? await rasterize3dFrameForTest(
+                      roomState.currentFrame3d!,
+                      width: roomState.currentFrame.w,
+                      height: roomState.currentFrame.h,
+                      cam: roomState.currentCamera,
+                    )
+                  : Uint32List.fromList(roomState.currentPixels);
+            })
+            .then((v) => v!);
+        final plazaFrame0 = await capture();
         await tester.pump(const Duration(milliseconds: 280));
-        expect(buffersEqual(plazaFrame0, roomState.currentPixels), isFalse);
+        final plazaFrame1 = await capture();
+        expect(buffersEqual(plazaFrame0, plazaFrame1), isFalse);
       },
     );
   });
@@ -790,7 +804,11 @@ void main() {
               animTick: 0,
               spritePack: spritePack,
             );
-            roomBuffers[block] = display;
+            roomBuffers[block] = bundle.is3dRoom
+                ? (await tester.runAsync(
+                    () => rasterize3dFrameForTest(bundle.last3dFrame!),
+                  ))!
+                : display;
           }
           for (var i = 0; i < blocks.length; i++) {
             for (var j = i + 1; j < blocks.length; j++) {
@@ -846,7 +864,16 @@ void main() {
         final roomState = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        final nightPixels = Uint32List.fromList(roomState.currentPixels);
+        final nightPixels = roomState.currentFrame3d != null
+            ? (await tester.runAsync(
+                () => rasterize3dFrameForTest(
+                  roomState.currentFrame3d!,
+                  width: roomState.currentFrame.w,
+                  height: roomState.currentFrame.h,
+                  cam: roomState.currentCamera,
+                ),
+              ))!
+            : Uint32List.fromList(roomState.currentPixels);
 
         // Bed touchArea is (x: 24, y: 190, w: 56, h: 48) -> center (52, 214).
         // When not tired, first tap names the bed without sleeping.
@@ -868,7 +895,17 @@ void main() {
         expect(find.byKey(TownRoomKeys.sleepTransitionKey), findsOneWidget);
         expect(find.text(TownWording.dayLabel(2)), findsOneWidget);
         expect(find.text(TownWording.sleepingMessage), findsOneWidget);
-        expect(buffersEqual(nightPixels, roomState.currentPixels), isFalse);
+        final morningPixels = roomState.currentFrame3d != null
+            ? (await tester.runAsync(
+                () => rasterize3dFrameForTest(
+                  roomState.currentFrame3d!,
+                  width: roomState.currentFrame.w,
+                  height: roomState.currentFrame.h,
+                  cam: roomState.currentCamera,
+                ),
+              ))!
+            : roomState.currentPixels;
+        expect(buffersEqual(nightPixels, morningPixels), isFalse);
 
         // Transition completes cleanly.
         await tester.pump(TownMotion.sleepTransition);
@@ -1142,7 +1179,7 @@ void main() {
   });
 
   group('Review Regression Tests — Sky Mask, Travel Guard & Arrival Room', () {
-    test('7. the plaza sky is baked per time block: five blocks give five different skies', () {
+    test('7. the plaza sky is baked per time block: five blocks give five different skies', () async {
       final base = _makeCoherentTownPack();
       final basePlaza = base.rooms['plaza_square']!;
       final plazaWithSkyProps = TownRoomLayout(
@@ -1218,14 +1255,6 @@ void main() {
         );
         final w = bundle.pictureW;
         final h = bundle.pictureH;
-        final pp = PpEngine(
-          w: w,
-          h: h,
-          s: bundle.scene3d?.scale ?? 26,
-          originX: bundle.scene3d?.originX ?? 0,
-          originY: bundle.scene3d?.originY ?? 0,
-        );
-        final display = Uint32List(w * h);
         final flags = TownVisualFlags.computeFlags(
           layout: plazaWithSkyProps,
           snapshot: snap,
@@ -1233,8 +1262,6 @@ void main() {
           activeHomeItemToggles: const {},
         );
         bundle.renderFrame(
-          engine: pp,
-          display: display,
           frame: StoryFrame(w, h, 1),
           cam: [0, 0, w, h],
           snapshot: snap,
@@ -1249,6 +1276,7 @@ void main() {
           animTick: 0,
           spritePack: spritePack,
         );
+        final display = await rasterize3dFrameForTest(bundle.last3dFrame!);
         final sampleRect = bundle.projectedRectForItemOrTouchArea(
           'ta_plaza_cloud',
           block: block,
