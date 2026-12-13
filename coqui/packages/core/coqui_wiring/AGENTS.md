@@ -1,6 +1,6 @@
 # coqui_wiring
 
-Widget-level service contracts (`PictureRef`, `PictureSource`, `Services`, `FeatureTab`, `FeatureModule`) and `PixelView`.
+Widget-level service contracts and layout extensions for Coquí.
 
 - Kind: Flutter package.
 - One package is one lane. Branch: `lane/coqui_wiring/<order number>`.
@@ -19,9 +19,8 @@ Widget-level service contracts (`PictureRef`, `PictureSource`, `Services`, `Feat
 
 - `lib/coqui_wiring.dart` is the one public file. Everything else is under `lib/src/`.
 - Nobody imports another package's `src/`.
-- Exports `PictureRef`, `PictureSource`, `Services`, `FeatureTab`, `FeatureModule`, `PixelFrameMetrics`, `PixelFrameMetricsCallback`, `PixelView`, and `pixelViewScale`, plus the layout extensions `LanguageLayout`, `LanguageDirectionLayout`, `NeedAreaLayout` and `NeedSeverityLayout` (contract values to the plain inputs `coqui_ui` takes).
+- Exports the service contracts `PictureRef`, `PictureSource`, `Services`, `FeatureTab`, and `FeatureModule`, plus the layout extensions `LanguageLayout`, `LanguageDirectionLayout`, `NeedAreaLayout` and `NeedSeverityLayout` (contract values to the plain inputs `coqui_ui` takes).
 - `Services.videoShelf` supplies the read-only Videos shelf (`VideoShelfSource`), and `Services.openExternalUrl` opens links outside Coquí (`ExternalUrlOpener`). Both default to `null`.
-- `PixelView` draws with smooth filtering and anti-aliasing while preserving whole-number device-pixel sizing. A surrounding `Pressable` controls its own press scale and dimming.
 
 ## Run and test it alone
 
