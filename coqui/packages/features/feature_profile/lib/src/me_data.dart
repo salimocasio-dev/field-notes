@@ -20,6 +20,45 @@ const int meChartDays = 7;
 
 const Set<String> _a2AndUp = {'A2', 'B1', 'B2', 'C1', 'C2'};
 
+const List<String> _cefrOrder = <String>['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+String _higherCefr(String a, String b) {
+  final rankA = _cefrOrder.indexOf(a.trim().toUpperCase());
+  final rankB = _cefrOrder.indexOf(b.trim().toUpperCase());
+  if (rankA < 0 && rankB < 0) return a;
+  if (rankA < 0) return b;
+  if (rankB < 0) return a;
+  return rankB > rankA ? b : a;
+}
+
+/// Computes the help text for the Me Level check row from [progress] and
+/// [resolvedLevel].
+String levelCheckHelpText(
+  ProgressStore progress, {
+  required String resolvedLevel,
+}) {
+  final placement = progress.checkPlacementStage;
+  if (placement != null) {
+    return '$yoLevelCheckHelp ${meLevelCheckDoneSuffix(_higherCefr(resolvedLevel, placement.stageCode))}';
+  }
+  final results = progress.skillCheckResults;
+  if (results.isNotEmpty) {
+    return '$yoLevelCheckHelp ${meLevelCheckPartialSuffix(results.length, CheckSkill.values.length)}';
+  }
+  final hasInProgress = CheckSkill.values.any((skill) {
+    final p = progress.skillCheckInProgress(skill);
+    return p != null && p.testId.trim().isNotEmpty;
+  });
+  if (hasInProgress) {
+    return '$yoLevelCheckHelp $yoLevelCheckInProgress';
+  }
+  final rawHistorias = progress.levelResult?['historias'];
+  if (rawHistorias is num && rawHistorias.isFinite) {
+    return '$yoLevelCheckHelp ${meLevelCheckDoneSuffix(resolvedLevel)}';
+  }
+  return '$yoLevelCheckHelp $yoLevelCheckNotDone';
+}
+
 /// Calendar date label (`YYYY-MM-DD`) formatted directly from [day]'s year,
 /// month, and day fields, matching `coqui_progress`'s `civilDayKey`.
 String civilIsoDay(DateTime day) {
@@ -114,6 +153,7 @@ class MeViewData {
     required this.listeningGood,
     required this.speakingGood,
     required this.stageMax,
+    required this.levelCheckHelp,
   });
 
   final int totalMinutes;
@@ -136,6 +176,7 @@ class MeViewData {
   final int listeningGood;
   final int speakingGood;
   final int stageMax;
+  final String levelCheckHelp;
 
   double get listeningFraction =>
       totalWords <= 0 ? 0 : (listeningGood / totalWords).clamp(0.0, 1.0);
@@ -281,5 +322,6 @@ MeViewData buildMeViewData({
     listeningGood: listeningGood,
     speakingGood: speakingGood,
     stageMax: resolvedStageMax,
+    levelCheckHelp: levelCheckHelpText(progress, resolvedLevel: resolvedLevel),
   );
 }

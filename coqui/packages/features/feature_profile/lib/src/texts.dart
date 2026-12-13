@@ -1,7 +1,7 @@
-/// The English lines of the Me tab and the welcome. Welcome and daily-goal copy
-/// describe the Town; legacy Me settings copy still comes from
-/// historia/app.html (v=39). Nothing here is Spanish; every place name on
-/// screen comes from the catalog.
+/// The English lines of the Me tab and the welcome. Welcome, daily-goal, and
+/// level-check copy describe the Town and the four-skill CEFR level check;
+/// remaining legacy Me settings copy comes from historia/app.html (v=39).
+/// Nothing here is Spanish; every place name on screen comes from the catalog.
 library;
 
 // ---- yo (app.html:471-480) ----
@@ -18,8 +18,9 @@ const String yoSpeechNote =
 const String yoSpeechUnavailable = 'Unavailable on this device right now.';
 const String yoLevelCheck = 'Level check';
 const String yoLevelCheckHelp =
-    'For people who already understand some Spanish. About 3 minutes, touch only.';
-const String yoLevelCheckNotDone = 'Covers the stories built so far.';
+    'Four tests: reading, listening, writing and speaking, one at a time.';
+const String yoLevelCheckNotDone = 'Finds your level from A1 to C1.';
+const String yoLevelCheckInProgress = 'In progress.';
 const String yoStart = 'Start';
 
 String minutePillLabel(int minutes) => '$minutes min';
@@ -35,9 +36,10 @@ const String welcomeP3 = 'Words come back just before you would forget them.';
 const String welcomeP4 = 'Tap any word on screen to see its meaning.';
 const String welcomeLevelCheck = 'Level check';
 
-/// app.html:483 (`NIVELTXT`), updated for the Town.
+/// Explains the four-skill CEFR level check in "How Coquí works"
+/// (`docs/proyecto/noche/Noche-Nivel.dc.html`).
 const String levelCheckText =
-    'The words you already understand are yours to keep: each gets one cold check tomorrow, and they are open for speaking now.';
+    'Four tests: reading, listening, writing and speaking, one at a time. Each starts easy and gets harder, then tells you your level from A1 to C1. You can do them on different days.';
 const String welcomeBack = 'Back';
 const String welcomeNext = 'Next';
 const String welcomeDone = 'Done';
@@ -46,7 +48,7 @@ const String welcomeTimeHelp =
     'Set your daily goal. Minutes count for everything you do, and you can change this anytime in Me.';
 const String welcomeStartTitle = 'Where do you start?';
 const String welcomeStartHelp =
-    'Start from day one at home in town, or take the level check to jump ahead if you already know some Spanish.';
+    'Start from day one at home in town, or take the level check: four tests (reading, listening, writing and speaking), one at a time, to find your level from A1 to C1.';
 const String welcomeNew = "I'm new to Spanish";
 const String welcomeSome = 'I understand some Spanish';
 
@@ -117,8 +119,10 @@ String meSkillGoodLabel(int good, int total) => '$good of $total good';
 String meSkillGoodSemanticLabel(int good, int total) =>
     '$good of $total words good';
 
-String meLevelCheckDoneSuffix(String skippedText, String storyWord) =>
-    'Done: $skippedText $storyWord skipped.';
+String meLevelCheckPartialSuffix(int done, int total) =>
+    '$done of $total skills done.';
+
+String meLevelCheckDoneSuffix(String level) => 'Level: $level.';
 
 String meBuildLabel(String build) => 'build $build';
 

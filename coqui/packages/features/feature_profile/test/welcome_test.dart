@@ -129,6 +129,11 @@ void main() {
           'open every place',
           'your plan',
           'course + calls',
+          'four pictures',
+          'touch only',
+          'stories skipped',
+          'covers the stories',
+          'cold check',
         ];
         final allCopy = [
           welcomeTitle,
@@ -142,6 +147,11 @@ void main() {
           welcomeStartTitle,
           welcomeStartHelp,
           yoPlanSized,
+          yoLevelCheckHelp,
+          yoLevelCheckNotDone,
+          yoLevelCheckInProgress,
+          meLevelCheckPartialSuffix(2, 4),
+          meLevelCheckDoneSuffix('A2'),
         ];
         for (final line in allCopy) {
           final lower = line.toLowerCase();
@@ -151,6 +161,20 @@ void main() {
         }
       },
     );
+
+    test('welcome and Me level-check copy describe the four-skill CEFR check without legacy phrasing', () {
+      for (final line in [welcomeStartHelp, levelCheckText, yoLevelCheckHelp]) {
+        final lower = line.toLowerCase();
+        expect(lower, contains('four tests'));
+        expect(lower, contains('reading'));
+        expect(lower, contains('listening'));
+        expect(lower, contains('writing'));
+        expect(lower, contains('speaking'));
+        expect(lower, contains('one at a time'));
+        expect(lower, isNot(contains('3 minutes')));
+        expect(lower, isNot(contains('four pictures')));
+      }
+    });
 
     testWidgets(
       'step 2 minutes choice renders min unit pills and Town daily-goal help',
