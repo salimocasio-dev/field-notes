@@ -3,6 +3,7 @@
 - **Story:** `#759` (`lane:docs`)
 - **Parent Epic:** `#517` (`T5 — Playable Town v1`)
 - **Updated:** `#934` (Dec 5, 2026 — Salim's Town redesign decisions, §0; parent epics `#517`, `#785`)
+- **Updated:** `#1394` (Dec 13, 2026 — rendering: smooth 60 fps GPU Flutter `Canvas` replaces the pixel engine, §0.7; parent epic `#1393`)
 - **Feeds:** `#757` (`feature_town` 3D rooms), `#758` (`feature_town` 3D Town Map), `content/town/es/` room/NPC placement cleanup, `coqui_contracts`/`coqui_world` schedule gating, and `feature_town` gameplay
 - **Reconciled Against:**
   - [`docs/proyecto/32-a1-in-town-spec.md`](32-a1-in-town-spec.md)
@@ -11,7 +12,7 @@
   - [`content/town/es/npcs.json`](../../content/town/es/npcs.json)
   - [`content/town/es/rooms/*.json`](../../content/town/es/rooms/)
   - [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/packages/core/coqui_contracts/lib/src/town.dart)
-  - [`coqui/packages/core/coqui_pixel/`](../../coqui/packages/core/coqui_pixel/) (`PpEngine`, `PpBuild`, `PpPalette`, `BakedSet`, `DynamicOverlaySet`)
+  - `coqui/packages/features/feature_town/` GPU `Canvas` room, map and creator painters (`#1398`, `#1399`, `#1400`; `coqui_pixel` is being removed, `#1403`)
   - [`coqui/packages/core/coqui_scenes/`](../../coqui/packages/core/coqui_scenes/) (`ColmadoDentro`, `CasaBase`, `CocinaK` visual quality bar — zero runtime import of `coqui_scenes`)
   - `/Users/salimocasio/coqui-qwen/town-assets/baked/manifest.json` (`137` baked assets: `14` bodies, `10` hair, `14` accessories, `79` props, `8` exteriors, `7` vehicles, `5` animals)
   - Contract fields from section 2.1 (added in #760): [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/packages/core/coqui_contracts/lib/src/town.dart)
@@ -30,7 +31,7 @@
 > - **Zero machine-translated lesson pages:** No machine-translated lesson pages or English translation walls on Town screens (max **1 due word per graded line**; on-demand single-word tap audio/meaning preserved per root `AGENTS.md` / `#434`).
 > - **Zero numeric need meters/counters on Town HUD:** Needs show as compact wordless `TownNeedBadge`s, only when actionable (§0.2).
 > - **French (`content/town/fr/`) & Arabic (`content/town/ar/`) proof packs untouched:** All new `TownNpc` schedule/sprite fields and `TownRoomDoorway` fields are optional and backwards-compatible when omitted.
-> - **Zero `coqui_scenes` runtime dependency:** `feature_town` renders directly with `coqui_pixel` (`PpEngine`, `PpBuild`, `BakedSet`, `DynamicOverlaySet`) + baked Meshy sprite packs (`town_world_sprites.bin` + `creator_sprites.bin`) and never imports `coqui_scenes` or `SceneSheet`.
+> - **Zero `coqui_scenes` runtime dependency:** `feature_town` draws rooms, the Town Map and the Character Creator directly on Flutter's GPU `Canvas` (§0.7) with the existing HD sprite packs (`128×128` angled props, `144×192` angled characters) and never imports `coqui_scenes` or `SceneSheet` (nor `coqui_pixel`, once `#1400` lands).
 
 ---
 
@@ -90,13 +91,31 @@
 
 ### 0.6 Real 3D Rooms, Solid Furniture, Walk-Through Doors
 
-- **One camera for every room:** the angled corner view of the 3D Town Map (`PpEngine` + `PpBuild`, two walls meeting at the back corner). It replaces the front-cut camera wherever this page says front-cut.
-- **First build, proved on the kitchen:** 4 corner views + a camera that follows the kid + 2 whole-number zoom steps (the close step when the kid stands at a thing or Mamá shows one). The view is chosen from where the kid stands and changes with a short fade only after the kid has crossed well past the middle, so it never flickers. Proof for Salim on his phone: pictures from each corner at both zoom steps plus a short screen recording of a turn, before any other room. A live smooth turn is benchmarked on the kitchen before deciding between smooth turning and quarter-turn steps.
-- **Meshy models are real 3D:** furniture is drawn from the models' 3D data by the pixel engine, so tops and sides show, not flattened at fixed angles. Bigger props, cast shadows, whole-number scale. `$0`, no Meshy credits. Characters use pictures at eight angles until their skeleton and walk motion reach the app.
+- **One camera for every room:** the angled corner view of the 3D Town Map (two walls meeting at the back corner), drawn on Flutter's GPU `Canvas` (§0.7). It replaces the front-cut camera wherever this page says front-cut.
+- **First build, proved on the kitchen:** 4 corner views + a camera that follows the kid + 2 zoom steps (the close step when the kid stands at a thing or Mamá shows one). The view is chosen from where the kid stands and changes with a short fade only after the kid has crossed well past the middle, so it never flickers. Proof for Salim on his phone: pictures from each corner at both zoom steps plus a short screen recording of a turn, before any other room. A live smooth turn is benchmarked on the kitchen before deciding between smooth turning and quarter-turn steps.
+- **Meshy models are real 3D:** furniture uses the HD angled pictures made from the models' 3D data (one per corner view), so tops and sides show, not flattened at fixed angles. Bigger props, soft shadows, smooth scaling (§0.7). `$0`, no Meshy credits. Characters use pictures at eight angles until their skeleton and walk motion reach the app.
 - **Taps:** things and doors are hit-tested against their projected 3D bounding box, front to back. Floor unprojection is used only to walk on empty floor.
 - **Collision:** each prop has a real footprint on the floor; path-finding runs on a floor grid around footprints; tapping a thing walks the kid to the free spot in front of it. Every tappable thing and every door is reachable, and no spawn or spot is inside a footprint.
 - **Doors:** walking into a door goes through it; tapping a door walks the kid there and through; the kid arrives at the matching door of the next room. Each door has a small sign: an icon plus its Spanish name. A floor arrow shows only on the door Mamá is leading to. The front gate is the way to the map. No invisible exits.
-- **Where the floor plan lives** (Planner decision, `#934`): footprints, wall planes and door positions in floor coordinates live in Dart (`feature_town` room specs, `coqui_pixel` path-finding and camera). Room JSON keeps ids and metadata. No `coqui_contracts` change; the `fr`/`ar` packs stay untouched.
+- **Where the floor plan lives** (Planner decision, `#934`): footprints, wall planes and door positions in floor coordinates live in Dart (`feature_town` room specs, path-finding and camera; the path-finding and camera code moves from `coqui_pixel` into `feature_town` in `#1400`). Room JSON keeps ids and metadata. No `coqui_contracts` change; the `fr`/`ar` packs stay untouched.
+
+### 0.7 Dec 13, 2026 Rendering: Smooth 60 fps GPU Flutter Canvas (Overrides Any Pixel-Engine Text on This Page)
+
+> **Salim's Words (Dec 13, 2026, Verbatim):**
+> - `"the pixelation of the engine, it is required and does it increase performance? i feel like its pointless and just makes the game harder to use"`
+> - `"I'd like to remove it completely. its useless"`
+
+Decision (Dec 13, 2026, Epic `#1393`): the Town stops using the pixel engine. Page 11-pixel-engine is superseded.
+
+- **Renderer:** every room, the Town Map and the Character Creator preview are drawn directly on Flutter's GPU `Canvas` by a `CustomPainter`, at the phone's own resolution, animating at up to 60 fps. No `PpEngine`, no `Uint32List` pixel buffer, no `PixelView`, no per-frame `decodeImageFromPixels` upload, no `216 × 384` bake, no 14 fps cap.
+- **No pixelation anywhere:** zero Bayer dithering, zero 5-step colour ramps, zero nearest-neighbour or whole-number-only scaling, zero `FilterQuality.none`. Floors, walls, slab sides, windows, doors, streets and buildings are anti-aliased Flutter paths with smooth gradients; time-of-day grading, sunlight patches and lamp glows are smooth radial gradients.
+- **Sprites:** the existing HD pictures stay: angled props (`128 × 128`, `TownAngledPropPack`) and angled characters (`144 × 192`, `CreatorSpritePack` from `creator_angled_hd_sprites.bin`). Each is decoded once into a cached GPU `ui.Image` (disposed on teardown), sorted back to front, and drawn with `FilterQuality.medium` and `isAntiAlias = true`, with a soft oval floor shadow. No new Meshy spend.
+- **Cues and feedback:** the guided glow rim, floor glow, tap ring, bounce, sparkles, music notes, need and thought cues are smooth vector shapes or crisp native Flutter widgets, never scaled-up pixel bitmaps. Signs stay crisp Flutter text (`TownSignOverlay`).
+- **Unchanged:** the corner camera with its 4 corner views, camera follow and 2 zoom steps (§0.6), front-to-back hit-testing on projected 3D boxes, walk-through doors, footprints and path-finding, cast caps, quests, audio, and every HUD rule on this page. Zoom steps are no longer tied to whole-number scales.
+- **Reduced motion:** when the OS asks for reduced motion (`MediaQuery.disableAnimations`), idle animation stands still, as before.
+- **Coordinates:** positions on this page such as `(108, 332)` are logical positions in the `216 × 384` room design space. They scale smoothly to the phone; they are not pixel-buffer pixels.
+- **Reading older text:** wherever this page names pixel-engine helpers (`PpEngine`, `PpBuild`, `PpPalette`, `BakedSet`, `DynamicOverlaySet`, `castShadow`, `applyShadows`, `windowOn`, `flatRoof`, `planeFace`, `bayerAt`, `drawGlints`, `e.leaves`, `e.tufts`, `KIND_GRASS`), it describes *what* to draw, not *how*: draw it as smooth GPU `Canvas` geometry with soft shadows. Words such as "dithered", "pixel", "`1px`", "`14 fps`" or "whole-number scale" read as smooth, anti-aliased and up to 60 fps.
+- **Delivery:** rooms `#1398`, Town Map `#1399`, Character Creator and badges `#1400` (removes `coqui_pixel` from `feature_town`), then `coqui_ui` `#1401`, `coqui_wiring` `#1402`, and deleting `coqui_pixel` `#1403`.
 
 ---
 
@@ -133,7 +152,7 @@ Every Town v1 element exists to deliver a calm, legible, rewarding Spanish immer
 
 #### Beat 0: Character Creator (`a1_kid` Mode)
 - Presents **only** kid bodies: `body_child`, `body_kid_overalls`, `body_kid_dress` and `body_kid_hoodie`, which the app ships today, and the optional `body_toddler_romper` once it is packed (§4.1).
-- Exposes all 10 `hair_*` options, 5 skin ramps, shirt/accent palettes, and kid-safe starter accessories only: `acc_backpack`, `acc_cap`, `acc_glasses_round`, `acc_glasses_rect`, `acc_sunhat`.
+- Exposes all 10 `hair_*` options, 5 skin tones, shirt/accent palettes, and kid-safe starter accessories only: `acc_backpack`, `acc_cap`, `acc_glasses_round`, `acc_glasses_rect`, `acc_sunhat`.
 - Adult suits/dresses/coats (`body_formal_suit`, `body_formal_dress`, `body_coat_medical`, `body_apron`, `body_work_shirt`) and adult gear (`acc_beard_short`, `acc_mustache`, `acc_briefcase`, `acc_helmet_moto`, `acc_bouquet`) are **hidden** in `a1_kid` mode.
 - Confirming initializes `TownSave.worldFlags['lifeStage'] = 'a1_kid'`, `movedOut = false`, `currentBuildingId = 'family_house'`, `currentRoomId = 'family_house_front'`, `timeBlock = TownTimeBlock.morning`, `townDay = 1`.
 - Later changes open only from the mirror or clothes props (never by tapping the kid).
@@ -141,13 +160,13 @@ Every Town v1 element exists to deliver a calm, legible, rewarding Spanish immer
 #### Beat 1: `family_house_front` (*El frente*)
 - **Cast:** Strictly `mama` (Elena) — `1` NPC.
 - **Staging:** Player spawns at `(108, 332)` on the sunlit tiled porch; Mamá stands at `mama_spot (68, 326)` and drops into her baked `mama_kneeling` pose (`body_casual_skirt` -> `mama_kneeling`) when addressing the kid.
-- **Moment:** Mamá greets (`¡Buenos días!`, zero pet names), walks to the porch table, kneels and points; the juice bounces as she names it. A soft 1px gold rim + 14fps glint draws attention to `prop_glass_juice` and `prop_water_bottle` on the porch table and to the front doorway (`ov_family_front_door`). Tapping an object plays a 180ms squash-bounce, gold sparkle ring, native `es-PR` pronunciation, and a brief Spanish word echo (`freeTapEchoKey`).
+- **Moment:** Mamá greets (`¡Buenos días!`, zero pet names), walks to the porch table, kneels and points; the juice bounces as she names it. A soft, smooth gold rim glow + gentle glint draws attention to `prop_glass_juice` and `prop_water_bottle` on the porch table and to the front doorway (`ov_family_front_door`). Tapping an object plays a 180ms squash-bounce, gold sparkle ring, native `es-PR` pronunciation, and a brief Spanish word echo (`freeTapEchoKey`).
 - **Exit:** The front door: first tap names "la puerta" and opens it; walking through enters `family_house_living`.
 
 #### Beat 2: `family_house_living` (*La sala*)
 - **Cast:** On Day 1 `morning`, `mama` only (`1` NPC; `papa` appears here strictly in `evening`).
 - **Staging:** Corner-view 3D living room with sofa (`prop_sofa`), coffee/side table (`prop_dining_table`), reading lamp (`prop_desk_lamp`), radio (`prop_radio`), phone (`prop_phone`), potted plant (`prop_houseplant`), and framed family portrait.
-- **Moment:** Mamá leads to the sofa, table, lamp and radio, then calls "Ven." toward the patio door. Tapping `prop_desk_lamp` toggles a warm dithered floor light cone; tapping `prop_radio` spawns floating pixel music notes; tapping `prop_sofa` invites a brief rest/sit beat (`seated` pose). Only one prompt/bubble is active at a time.
+- **Moment:** Mamá leads to the sofa, table, lamp and radio, then calls "Ven." toward the patio door. Tapping `prop_desk_lamp` toggles a warm, smooth radial floor light glow; tapping `prop_radio` spawns floating music notes; tapping `prop_sofa` invites a brief rest/sit beat (`seated` pose). Only one prompt/bubble is active at a time.
 - **Exits:** Walk-through doors with icon + Spanish signs (§0.6): kitchen (`door_to_kitchen`), garden glass door (`door_to_patio`), hallway (`door_to_bedroom` / `door_to_bathroom`), and front (`door_to_front`).
 
 #### Beat 3: `family_house_patio` (*El patio*)
@@ -165,7 +184,7 @@ The kitchen's words come with Stage A1-3. Town places open by the page 32 gate (
 
 ### 1.3 Interactive Feel & Anti-Clutter Rules (Mandatory Across All Rooms)
 
-1. **Clear Visual Affordances:** Active interactive Meshy props show a subtle `1px` warm gold (`#FFD166`) or sky (`#56B4E9`) rim pulse + gentle `14 fps` idle glint/breath when highlighted or due. Never draw flat debug rectangles or sterile grid overlays.
+1. **Clear Visual Affordances:** Active interactive Meshy props show a subtle, anti-aliased warm gold (`#FFD166`) or sky (`#56B4E9`) rim glow pulse + gentle idle glint/breath, animated smoothly at up to 60 fps (still under reduced motion), when highlighted or due. Never draw flat debug rectangles or sterile grid overlays.
 2. **One Clear Moment at a Time:** One caption line (max 2 rows, §0.2); one thing asked at a time (**max 1 due word per graded line**); Mamá kneels beside the kid (`mama_kneeling`) when she shows something. Never stack banners, tooltips, or modals.
 3. **Rewarding Tap & Speech Feedback:**
    - **Tap:** `180 ms` scale-bounce micro-pulse + warm gold sparkle ring + soft chime + native `es-PR` audio + crisp Spanish echo chip (`freeTapEchoKey`). Tapping a Spanish word in the echo chip or dialogue bubble preserves on-demand single-word meaning (per Salim's Nov 30 / `#434` rule in root `AGENTS.md`), while never showing machine-translated lesson pages or full-screen English translation walls. Zero wrong-tap penalty during free exploration.
@@ -271,21 +290,19 @@ In [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/package
 
 ---
 
-## 3. Room-by-Room 3D `PpBuild` Architecture & Real Meshy Sprite Placement Spec
+## 3. Room-by-Room 3D GPU Canvas Architecture & Real Meshy Sprite Placement Spec
 
-### 3.1 Shared 3D `PpBuild` Rendering Standard (Matching `ColmadoDentro` / `CasaBase` / `CocinaK`)
+### 3.1 Shared 3D GPU Canvas Rendering Standard (§0.7)
 
-All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`coqui_pixel`** (`PpEngine`, `PpBuild`, `PpPalette`, `BakedSet`, `DynamicOverlaySet`) with **zero runtime dependency on `coqui_scenes`**:
+All Town v1 interiors (`#757`, re-rendered by `#1398`) and the Town Map (`#758`, re-rendered by `#1399`) are drawn directly on Flutter's GPU `Canvas`, with **zero runtime dependency on `coqui_scenes`** and, once `#1400` lands, none on `coqui_pixel`:
 
-1. **Resolution & Frame Rate:** Logical buffer `216 × 384`, `PpEngine(w: 216, h: 384, s: 26)`, `PixelView(..., frame: 2)` (`14 fps` baked motion, reduced-motion safe).
+1. **Resolution & Frame Rate:** A `CustomPainter` draws at the phone's own resolution and animates at up to 60 fps; reduced motion stands idle animation still. Room positions on this page are logical positions in the `216 × 384` design space, scaled smoothly (§0.7). No pixel buffer, no `PixelView`, no `FilterQuality.none`.
 2. **True 3D Geometry:**
-   - **Corner camera for every room (§0.6)** (`PpBuild.FACE = math.pi / 4`, matching `ColmadoDentro` & `CocinaK`): two standing 3D walls meet at the far corner `(0, 0)` — back wall `y = 0` facing `+y` (lit), left wall `x = 0` facing `+x` (shaded) — built with `PpBuild.planeFace`, `fastBlock`, `block`, `windowOn`, `onWall`, `shadowBox`, `castShadow`, `applyShadows`, `bakeOcclusion`, and `shadeEdges`.
+   - **Corner camera for every room (§0.6):** two standing 3D walls meet at the far corner `(0, 0)` — back wall `y = 0` facing `+y` (lit), left wall `x = 0` facing `+x` (shaded) — with cutaway walls, slab sides, baseboards, windows and doors drawn as anti-aliased Flutter paths, plus soft shadows.
    - **One camera for every room:** the angled corner camera of §0.6 (no front-cut camera).
-   - **Surface Detail:** Dithered plaster, wainscot/dado moldings, ceramic tile grout, and perspective plank seams via `PpBuild.toneOf` / `bayerAt` / `shade` — never flat `fillRect()` solids.
-3. **5-Time-Block Lighting:** `BakedSet` caches each `(roomId, timeBlock)` architectural bake (`lightPass`-style channel modulation, lit vs. daylight windows, warm `prop_desk_lamp` / street-lamp glow cones in `evening`/`night`, and darkened shuttered exterior windows when locked).
-4. **Baked Meshy Sprite Blitting (superseded for furniture):** furniture is drawn from the Meshy 3D data per §0.6; characters keep eight-angle pictures meanwhile. Older text:
-   - World sprites (`prop_*` `48×48`, `ani_*` `48×48`, `ext_*` `96×64`, `veh_*` `96×64`) come from `town_world_sprites.bin`; characters (`body_*`, `hair_*`, `acc_*` `48×64`) come from `creator_sprites.bin`.
-   - Blit using manifest foot/bottom anchors (`feet.x, feet.y`), sorted strictly back-to-front by ground `y` (`depthSortY`), with a subtle `1px` contact ellipse shadow beneath every standing actor and grounded prop.
+   - **Surface Detail:** plaster, wainscot/dado moldings, ceramic tile grout and perspective plank seams drawn with smooth gradients and anti-aliased lines — never Bayer dither, never 5-step colour ramps, never flat placeholder `fillRect()` solids.
+3. **5-Time-Block Lighting:** smooth time-of-day colour grading per `(roomId, timeBlock)`, lit vs. daylight windows, smooth radial sunlight patches, warm radial `prop_desk_lamp` / street-lamp glows in `evening`/`night`, and darkened shuttered exterior windows when locked.
+4. **HD Sprite Compositing:** furniture and props use the HD angled prop pictures (`128 × 128`, `TownAngledPropPack`) and characters the HD angled character pictures (`144 × 192`, `CreatorSpritePack`), each decoded once into a cached GPU `ui.Image`, drawn with `FilterQuality.medium` and `isAntiAlias = true`, placed by their foot anchors, sorted strictly back-to-front by ground depth, with a soft oval contact shadow beneath every standing actor and grounded prop. The older `48×48` / `48×64` packs (`town_world_sprites.bin`, `creator_sprites.bin`) are only a fallback where a test passes the base pack alone.
 5. **Cleanup of `content/town/es/rooms/*.json`:** Taps now hit-test projected 3D boxes (§0.6); doorway rectangles come off the walkable floor; stale 4-column grid rects are dropped.
 
 ---
@@ -293,6 +310,8 @@ All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`co
 ### 3.2 Room-by-Room Shot List (All 11 v1 Rooms)
 
 > **Note (Dec 5, §0.6):** rooms marked "Front-cut" below are rebuilt as corner rooms. Shell materials, lighting, cast spots and prop lists stay. Doorway rectangles listed below are pre-Dec 5 picture coordinates and become floor-plan doors (§0.6).
+
+> **Note (Dec 13, §0.7):** shell descriptions below that name pixel-engine helpers (`PpBuild`, `castShadow`, `windowOn`, `flatRoof`, `planeFace`, `drawGlints`, `e.leaves`, `e.tufts`, `KIND_GRASS`) say what to draw; each is drawn as smooth GPU `Canvas` geometry with soft shadows, at up to 60 fps.
 
 #### Room 1: `family_house_front` — *El frente (Casa de la Familia)*
 - **Camera & Shell:** Front-cut tropical porch (`CasaBase` elevation + `flatRoof` overhang). Warm cream/coral stucco wall (`z: 0..3.0`), terracotta porch tile floor (`0.5` world tile grid with grout lines), two square wooden porch pillars casting morning shadows (`castShadow`), shuttered front window (`windowOn`), raised front doorway arch at center-top.
@@ -335,11 +354,11 @@ All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`co
 | `prop_dining_table` | `(104, 256)` | `front` | `ta_fh_living_table` (`item_table`) | Low living-room coffee table |
 | `prop_bistro_chair` | `(156, 232)` | `left` | `ta_fh_living_chair` (`item_chair`) | Papá's reading chair |
 | `prop_desk_lamp` | `(168, 202)` | `front` | `ta_fh_living_lamp` (`item_lamp`) | Toggles warm floor light cone |
-| `prop_radio` | `(44, 198)` | `right` | `ta_fh_living_radio` (`item_music`) | Emits pixel notes when tapped |
+| `prop_radio` | `(44, 198)` | `right` | `ta_fh_living_radio` (`item_music`) | Emits music notes when tapped |
 | `prop_phone` | `(104, 242)` | `front` | `ta_fh_living_phone` (`item_phone`) | Family phone on coffee table |
 | `prop_laptop` | `(150, 214)` | `left` | `ta_fh_living_laptop` (`item_computer`) | Side table study laptop |
 | `prop_folders` | `(46, 244)` | `front` | `ta_fh_living_book` (`item_book`) | Story papers / folders |
-| `prop_fan` | `(32, 276)` | `right` | `ta_fh_living_fan` (`item_fan`) | Spinning floor fan (`14 fps`) |
+| `prop_fan` | `(32, 276)` | `right` | `ta_fh_living_fan` (`item_fan`) | Spinning floor fan (smooth) |
 | `prop_houseplant` | `(174, 184)` | `front` | `ta_fh_living_plant` (`item_flower`) | Corner fern beside patio door |
 
 #### Room 3: `family_house_kitchen` — *La cocina*
@@ -452,7 +471,7 @@ All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`co
 | `prop_dining_table` | `(136, 250)` | `front` | `ta_living_table` (`item_table`) | Small dining/work table |
 | `prop_bistro_chair` | `(166, 260)` | `left` | `ta_living_chair` (`item_chair`) | Chair beside table |
 | `prop_desk_lamp` | `(148, 232)` | `front` | `ta_living_lamp` (`item_lamp`) | Toggles `home_lamp_on` glow |
-| `prop_fan` | `(182, 212)` | `left` | `ta_living_fan` (`item_fan`) | `14 fps` animated fan |
+| `prop_fan` | `(182, 212)` | `left` | `ta_living_fan` (`item_fan`) | Smoothly animated fan |
 | `prop_radio` | `(124, 234)` | `front` | `ta_living_radio` (`item_radio`) | Music toggle |
 | `prop_keys` | `(136, 238)` | `front` | `ta_living_key` (`item_key`) | Apartment keys from Doña Carmen |
 | `prop_bills_mail` | `(114, 242)` | `front` | `ta_living_bills` (`item_utility_bill`) | Shown when `need_bills` active |
@@ -536,7 +555,7 @@ All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`co
 | `prop_water_bottle` | `(170, 280)` | `left` | `ta_colmado_water` (`item_water`) | Cooler water |
 | `prop_glass_juice` | `(170, 296)` | `left` | `ta_colmado_juice` (`item_juice`) | Cooler juice |
 | `prop_iced_drink` | `(170, 312)` | `left` | `ta_colmado_soda` (`item_soda`) | Cooler cold soda |
-| `prop_fan` | `(184, 166)` | `left` | `ta_colmado_fan` (`item_fan`) | Corner wall fan (`14 fps`) |
+| `prop_fan` | `(184, 166)` | `left` | `ta_colmado_fan` (`item_fan`) | Corner wall fan (smooth) |
 
 #### Room 11: `plaza_square` — *La plaza (Town Square)*
 - **Camera & Shell:** Open-air colonial town square built on `PpBuild` cobblestone/terracotta plaza pavers (`planeFace` with radial stone joint pattern), tropical sky backdrop (`0..84 px`), perimeter low stone planters, central fountain basin with `Glint` water sparkles (`drawGlints`), and swaying `ext_tree_shade` foliage (`e.leaves`).
@@ -565,15 +584,15 @@ All Town v1 interiors (`#757`) and the Town Map (`#758`) build directly on **`co
 
 ### 3.3 3D Exterior Town Map (`town_map`) Spec (For `#758`)
 
-The Town Map replaces all `fillRect()` flat building facades in `town_map_art.dart` with a true **`PpEngine` + `PpBuild` 3D neighborhood block map** (`216 × 384`, `frame: 2`, `14 fps`):
+The Town Map replaces all `fillRect()` flat building facades in `town_map_art.dart` with a true **3D neighborhood block map drawn on Flutter's GPU `Canvas`** (`CustomPainter`, up to 60 fps, `#1399`; §0.7):
 
 1. **3D Ground Plane & Streets:**
-   - Asphalt streets (`PpPalette.asphalt`) with perspective lane markings, raised concrete sidewalks/curbs (`PpPalette.pave`), sandy/coastal eastern edge (`PpPalette.sand`, `PpPalette.sea`) beside `node_town_beach` and `node_town_fort`, and grassy park quadrant (`PpPalette.leaf`, `KIND_GRASS` tufts) around `node_town_park` and `node_family_house`.
-   - `PpBuild.castShadow` + `applyShadows` across all blocks, buildings, and trees; 5-`TownTimeBlock` sky horizon & warm glowing `ext_street_lamp` pools in `evening`/`night`.
+   - Asphalt streets with anti-aliased perspective lane markings, raised concrete sidewalks/curbs, a sandy coastal eastern edge and sea with a smooth animated shimmer beside `node_town_beach` and `node_town_fort`, and a grassy park quadrant around `node_town_park` and `node_family_house`.
+   - Soft shadows across all blocks, buildings, and trees; a smooth 5-`TownTimeBlock` sky horizon gradient & warm radial `ext_street_lamp` glows in `evening`/`night`.
 2. **15-Node `town_layout.json` Mapping to Verified `ext_*` Sprites:**
    - **Residential & Home Blocks:** `family_house` (`node_family_house`) & `home` (`node_home`) render `ext_apartment_home` paired with `ext_sidewalk_planter` and `ext_tree_shade` (distinct warm cream vs. terracotta trim tint + `TownSignOverlay`).
    - **Commercial & Civic Corners:** `grocery_store` (`node_grocery_store`), `diner` (`node_diner`), `clothing_shop` (`node_clothing_shop`), `bank` (`node_bank`), `clinic` (`node_clinic`), `pharmacy` (`node_pharmacy`), `garage` (`node_garage`), and `workplace` (`node_workplace`) render `ext_corner_shop` / `ext_street_set` structures with distinct roof/awning palettes and `TownSignOverlay` labels.
-   - **Plaza, Park, Beach & Fort:** `town_square` (`node_town_square`) renders `ext_plaza_fountain` + `ext_park_bench` + `veh_food_cart`; `town_park` (`node_town_park`) renders `ext_tree_shade` + `ext_park_bench`; `bus_stop` (`node_bus_stop`) renders `ext_street_lamp` + `ext_park_bench` + `veh_bus`; `town_beach` (`node_town_beach`) & `town_fort` (`node_town_fort`) render coastal `PpBuild.palm` + `PpPalette.sea` (`drawGlints`) + `PpBuild.flatRoof` stone fort parapet (`PpPalette.fort`).
+   - **Plaza, Park, Beach & Fort:** `town_square` (`node_town_square`) renders `ext_plaza_fountain` + `ext_park_bench` + `veh_food_cart`; `town_park` (`node_town_park`) renders `ext_tree_shade` + `ext_park_bench`; `bus_stop` (`node_bus_stop`) renders `ext_street_lamp` + `ext_park_bench` + `veh_bus`; `town_beach` (`node_town_beach`) & `town_fort` (`node_town_fort`) render coastal palms, the shimmering sea, and a flat-roofed stone fort parapet.
    - **Closed-Place Treatment (every place not open yet, Dec 5, §0.1):** A2+/B1 buildings and A1 places before their stage gate show closed dark wooden shutters, muted desaturated wall tint, and a `prop_padlock` badge sprite on the door — visibly part of the living town from Day 1 (`a1_kid`), never hidden behind an empty void.
 3. **All 7 `veh_*` Sprites in Town Motion & Travel:**
    - `veh_bus`: parked/arriving at `bus_stop` (`node_bus_stop`) and transit animation along `street_market_main` / `street_residential_west`.
@@ -583,8 +602,8 @@ The Town Map replaces all `fillRect()` flat building facades in `town_map_art.da
    - `veh_delivery_van`: parked outside `grocery_store` / `workplace` supply bay.
    - `veh_food_cart`: stationed in `town_square` (`node_town_square`) by Don Pedro.
 4. **Wordless Live Need Cues & Travel Pre-Baking:**
-   - Open buildings with active needs display wordless animated pixel cues (`14 fps` rising bread steam above `grocery_store`/`diner`, raised mailbox flag / envelope glint at `home`, friendly waving silhouette at `family_house`/`town_square`) plus wordless `TownNeedBadge` icons — **strictly zero numeric meters or counts**.
-   - Pre-baked street route highlight (a generic active travel route cue) pulses along the active `TownStreet` path during walking/riding travel (`BakedSet` restored per tick, `< 1 ms` per frame).
+   - Open buildings with active needs display wordless, smoothly animated cues (rising bread steam above `grocery_store`/`diner`, raised mailbox flag / envelope glint at `home`, friendly waving silhouette at `family_house`/`town_square`) plus wordless `TownNeedBadge` icons — **strictly zero numeric meters or counts**.
+   - A street route highlight (a generic active travel route cue) pulses smoothly along the active `TownStreet` path during walking/riding travel, drawn as a GPU `Canvas` path (no per-tick re-bake).
 
 ---
 
@@ -617,14 +636,14 @@ Every Town implementation PR (`#757`, `#758`, `content/town/es/`, `coqui_world`,
 
 | # | Gate | Exact Pass Criterion |
 | --- | --- | --- |
-| 1 | **Zero `fillRect` Slop** | Zero `fillRect()` placeholder furniture, props, trees, or buildings in `town_room_art.dart`, `town_room_visuals.dart`, and `town_map_art.dart`. All room shells and map ground use 3D `PpBuild` + baked `BakedSet`; all props/exteriors/vehicles/animals blit verified sprites. |
+| 1 | **Zero `fillRect` Slop** | Zero `fillRect()` placeholder furniture, props, trees, or buildings in `town_room_art.dart`, `town_room_visuals.dart`, and `town_map_art.dart`. All room shells and map ground are smooth 3D GPU `Canvas` geometry (§0.7); all props/exteriors/vehicles/animals draw verified HD sprite images. |
 | 2 | **100% Sprite ID Validity** | Every sprite ID referenced in `content/town/es/` and `feature_town` exists in `manifest.json` / `town_world_sprites.bin` / `creator_sprites.bin`. |
 | 3 | **Animal Sprite Gate (`ani_coqui`)** | `coqui_mascota` (and any NPC with non-null `spriteId` / `ani_*`) renders via `town_world_sprites.bin` (`48×48`), never via human `CharacterCompositor`. |
 | 4 | **Hard Cast Cap (`<= 2` Interior)** | Automated test across all 11 v1 rooms × all 5 `TownTimeBlock`s × (`a1_kid`, `a2_adult`, `b2`) asserts actor count `<= 2`, `== 0` in `family_house_bedroom`, `family_house_bathroom`, `home_living`, `home_kitchen`, and `== ['mama']` in Day-1 `family_house_front`. |
 | 5 | **CEFR & Life-Stage Gates** | `spouse_f` / `spouse_m` never appear below `b2` or in `a1_kid` (and at most 1 matching `chosenSpouseId`); `duena` / `vecino` / `vecina` never appear in `a1_kid` or inside any bedroom/living/kitchen. |
 | 6 | **Actor Separation & Bounds** | All active actor foot anchors inside `walkablePolygon` (or clerk counter strip) with `>= 28 px` Euclidean and `>= 34 px` same-band horizontal separation. |
 | 7 | **Zero Grid `touchAreas` Slop** | Zero 4-column grid `touchAreas` in v1 `content/town/es/rooms/*.json`; every tappable thing and door hit-tests against its projected 3D bounding box in the active view (§0.6), and every room has walk-through doors. |
-| 8 | **Engine & Repo Checks** | `14 fps` (`frame: 2`) `BakedSet` budget respected; `dart run tool/check_boundaries.dart`, `check_noche_tokens.py`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, and `bash coqui/tool/test_all.sh` all pass. |
+| 8 | **Engine & Repo Checks** | Smooth GPU `Canvas` rendering at up to 60 fps on the phone, with zero `PpEngine`, `PixelView`, `FilterQuality.none`, Bayer dither or 5-step ramps in `feature_town` (§0.7); `dart run tool/check_boundaries.dart`, `check_noche_tokens.py`, `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, and `bash coqui/tool/test_all.sh` all pass. |
 | 9 | **Pedagogical & UX Guardrails** | Zero numeric need meters/counts, zero pet names, zero honor-system buttons, zero machine-translated lesson pages or English translation walls (while preserving on-demand single-word tap meaning per root `AGENTS.md` / `#434`), max 1 due word per graded line, no scaffold allowlist or one-new-word-per-line rule (§0.4), FR/AR proof packs intact. |
 | 10 | **ES Cast & Schedule Migration** | `content/town/es/npcs.json` MUST be migrated to populate `homeRoomId`, `roomSchedule`, `minLifeStage`, `spriteId`, and `requiresFlag` before Town v1 ships (enforced by a CI/unit test rejecting any unscheduled `es` NPC; fallback to `homeBuildingId` + `spots` is strictly limited to minimal `content/town/fr/` and `content/town/ar/` proof packs). |
 | 11 | **Clean HUD** | The room screen shows only the §0.2 controls; the caption never reaches a 3rd row at 360 px; the mic-off toggle is absent without a speaking turn. |
@@ -651,7 +670,7 @@ Before merging `#757` or `#758`, the PR must attach real rendered `216×384` (an
    - `town_map` active travel frame showing `veh_bus` / `veh_car_sedan` / `veh_bicycle` moving cleanly along a street edge.
 
 #### 8-Point Human Visual Inspection Rubric
-1. **3D Perspective Depth:** Walls, floors, counters, and curbs read as solid `PpBuild` 3D geometry with cast shadows (matching `ColmadoDentro` / `CasaBase` / `CocinaK`), never flat 2D boxes.
+1. **3D Perspective Depth:** Walls, floors, counters, and curbs read as solid 3D geometry drawn on the GPU `Canvas` with soft shadows (matching `ColmadoDentro` / `CasaBase` / `CocinaK`), never flat 2D boxes.
 2. **Crisp Meshy Sprites:** Every prop, vehicle, exterior, and animal renders cleanly at proper anchor scale without clipping walls or floating in mid-air.
 3. **Zero Clown-Car Crowding:** Every interior looks breathable (`0–2` actors) with clear floor space and distinct silhouettes.
 4. **Coquí Is a Frog:** `ani_coqui` visibly renders as the green tree frog, never a human placeholder.

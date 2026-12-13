@@ -18,12 +18,13 @@
 > 4. Natural parent-to-toddler talk; no scaffold, no one-new-word rule; non-object words taught in real moments. ([§0.4](34-town-v1-game-design.md))
 > 5. Whole-recorded line bank with many variations per family voice, shuffled-deck picking, up to `$1.00`. ([§0.5](34-town-v1-game-design.md))
 > 6. True 3D corner rooms, solid furniture, walk-through doors. ([§0.6](34-town-v1-game-design.md))
+> 7. Dec 13, 2026: smooth GPU Flutter `Canvas` rendering at up to 60 fps replaces the pixel engine; no pixelation, existing HD sprites and props. ([§0.7](34-town-v1-game-design.md))
 
 > [!CAUTION]
 > **Standing Guardrails (Non-Negotiable):**
 > - **Spend:** every paid call needs Salim's yes to its exact figure. Approved: Wave 1 Town voice recording up to `$1.00` cumulative (Dec 5, page 34 §0.5); `$0.2962` already spent on the first 860 clips. Zero Voice Design, Azure, ElevenLabs, or Meshy credit calls. (Re-drawing the Meshy models we already have costs `$0`.)
 > - **`historia/cuentos/` untouched:** Never modify or push under `historia/cuentos/`.
-> - **Zero legacy A1 coupling:** Zero `coqui_scenes`, `SceneSheet`, or `feature_story` dependencies. Everything runs on `coqui_world`, `coqui_pixel` (`frame: 2`, 14 fps), `coqui_content`, `coqui_ui`, and `feature_town`.
+> - **Zero legacy A1 coupling:** Zero `coqui_scenes`, `SceneSheet`, or `feature_story` dependencies. Everything runs on `coqui_world`, `coqui_content`, `coqui_ui`, and `feature_town`, drawn with smooth GPU Flutter `Canvas` rendering at up to 60 fps (page 34 §0.7).
 > - **Zero pet names:** `mi amor`, `nene`, `nena`, `cariño` are strictly banned for every character (including Mamá, Papá, Abuela, and Abuelo).
 > - **Zero dating framing & zero religious phrasing:** No dating mechanics or vocabulary anywhere.
 > - **Puerto Rican Spanish everywhere (`es-PR` default):** Always *ustedes* (never *vosotros*); everyday PR lexical defaults with accepted dialect synonyms.
@@ -113,7 +114,7 @@ Every A1 room file (`content/town/es/rooms/*.json`) conforms strictly to `TownRo
 - **Portrait frame:** `sizeW: 216`, `sizeH: 384`, `level: "a1"`, `buildingId` matching `town_layout.json`.
 - **`spots`:** Named coordinates (`spawn`, `mama_spot`, `npc_*`, prop anchors) inside `216x384`.
 - **`touchAreas`:** ids and metadata (`id`, `itemId`, and legacy rects) for every tappable object in that room; taps hit-test projected 3D boxes (page 34 §0.6).
-- **`signAnchors`:** `TownSignAnchor` rects (`id`, `textKey`, `x`, `y`, `w`, `h`) mapped in `signs.json` and rendered via crisp Flutter `TownSignOverlay` (`NocheType.forScript` + RTL `Directionality`) — never baked in the pixel font.
+- **`signAnchors`:** `TownSignAnchor` rects (`id`, `textKey`, `x`, `y`, `w`, `h`) mapped in `signs.json` and rendered via crisp Flutter `TownSignOverlay` (`NocheType.forScript` + RTL `Directionality`) — never baked into the picture.
 - **`walkablePolygon`:** Non-empty polygon of `TownPoint`s still clamping player & Mamá movement without `coqui_scenes` or `SceneSheet`; the Dart floor plan adds prop footprints and grid path-finding (page 34 §0.6).
 - **Doorways:** walk-through doors with icon + Spanish sign (page 34 §0.6).
 - **`dynamicOverlays`:** Lightweight `TownOverlaySpec` layers (doors open/closed, lights/time-of-day tints, toys/dishes/bed state) composited on top of cached `BakedSet`s in `< 1 ms`.
