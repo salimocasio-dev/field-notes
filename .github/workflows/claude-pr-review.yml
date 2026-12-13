@@ -1,8 +1,8 @@
-# Runs on `pull_request_target`, so GitHub always uses main's copy of this file and of the review
-# script, whatever a branch changes. The job reads its API key from the `ai-review` environment,
-# which only `main` may use, so a workflow on a branch cannot read the key.
-# Safe only because the pull request's code is never checked out, installed or run: the trusted base
-# commit is checked out, and the head is fetched as data for `git diff`. Keep it that way.
+# Automatic `pull_request_target` runs are paused; this workflow currently runs via `workflow_dispatch`
+# only (reading its API key from `ai-review`, which only `main` may use). If `pull_request_target` is
+# re-enabled, GitHub uses main's copy of this file and the review script—safe only because PR code is
+# never checked out, installed, or run: the trusted base commit is checked out, and the head is fetched
+# as data for `git diff`. Keep it that way.
 name: Claude API Independent PR Review
 
 on:

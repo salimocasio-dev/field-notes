@@ -955,7 +955,8 @@ class MainEndToEndCacheAndSkipTests(unittest.TestCase):
             Path(__file__).resolve().parents[1] / "workflows" / "claude-pr-review.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("vars.CLAUDE_MODEL || 'claude-opus-5-5'", wf)
-        self.assertIn("ready_for_review", wf)
+        self.assertIn("workflow_dispatch:", wf)
+        self.assertNotIn("pull_request_target:", wf)
         self.assertIn("!github.event.pull_request.draft", wf)
         self.assertIn("issues: read", wf)
         self.assertIn("GITHUB_EVENT_NAME:", wf)
