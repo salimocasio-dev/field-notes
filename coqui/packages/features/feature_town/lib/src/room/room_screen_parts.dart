@@ -53,7 +53,11 @@ final class RoomScreenParts {
   /// State the controllers share.
   final RoomSession session = RoomSession();
   final ringAnchor = GlobalKey();
+  final handAnchor = GlobalKey();
   final subtitleAnchor = GlobalKey();
+
+  Widget? anchorHandBadge(Widget? badge) =>
+      badge == null ? null : KeyedSubtree(key: handAnchor, child: badge);
 
   Widget? goalRing() {
     final room = session.roomHost;
@@ -189,6 +193,7 @@ final class RoomScreenParts {
     npc: npc,
     actors: actors,
     speech: () => speech,
+    liveFrame3d: () => renderer.frame3d,
   );
   late final RoomCompanionSync companion = RoomCompanionSync(
     host,

@@ -27,6 +27,8 @@ abstract final class FirstQuestCard {
       FirstQuestTip.need => TownWording.needTip(name),
       FirstQuestTip.ring => TownWording.ringTip,
       FirstQuestTip.ownNeed => TownWording.ownNeedTip,
+      FirstQuestTip.useHeld => TownWording.useHeldTip,
+      FirstQuestTip.cleanup => TownWording.cleanupTip,
       FirstQuestTip.bed => TownWording.bedTip,
       null => (TownWording.tipsOff, '', ''),
     };
@@ -36,13 +38,18 @@ abstract final class FirstQuestCard {
       FirstQuestTip.need => 210.0,
       FirstQuestTip.ring => 130.0,
       FirstQuestTip.ownNeed => 150.0,
+      FirstQuestTip.useHeld => 172.0,
+      FirstQuestTip.cleanup => 140.0,
       FirstQuestTip.bed => 220.0,
       _ => 222.0,
     };
     final note = tip == null;
     final scaler = MediaQuery.textScalerOf(context);
     // Leave both map and ring exposed when the note shares their row.
-    final maxWidth = note ? target.left - viewport.left - 68 : viewport.width;
+    final freeLeft = target.left - viewport.left;
+    final freeRight = viewport.right - target.right;
+    final noteEdge = freeLeft >= freeRight ? _Edge.end : _Edge.start;
+    final maxWidth = note ? math.max(freeLeft, freeRight) - 68 : viewport.width;
     final width = math.min(maxWidth, math.max(ideal, scaler.scale(130)));
     if (width < 130) return null;
     // The bundled font lacks the arrow. Keep this note fully offline.
@@ -110,14 +117,19 @@ abstract final class FirstQuestCard {
     if (height > viewport.height) return null;
     final directions = switch (tip) {
       FirstQuestTip.greeting ||
-      FirstQuestTip.ownNeed => [_Edge.end, _Edge.start, _Edge.bottom],
+      FirstQuestTip.ownNeed ||
+      FirstQuestTip.cleanup => [_Edge.end, _Edge.start, _Edge.bottom],
+      FirstQuestTip.useHeld => [
+        _Edge.top,
+        target.center.dx > viewport.center.dx ? _Edge.end : _Edge.start,
+      ],
       FirstQuestTip.ring => [_Edge.top],
-      null => [_Edge.end],
+      null => [noteEdge],
       _ => [_Edge.bottom],
     };
     for (final edge in directions) {
       final center = target.center;
-      final dx = switch (edge) {
+      var dx = switch (edge) {
         _Edge.end => target.left - 12 - width,
         _Edge.start => target.right + 12,
         _ => (center.dx - width / 2).clamp(
@@ -128,13 +140,19 @@ abstract final class FirstQuestCard {
       var dy = switch (edge) {
         _Edge.top => target.bottom + 10,
         _Edge.bottom => target.top - 12 - height,
+        _ when tip == FirstQuestTip.useHeld => target.top.clamp(
+          viewport.top,
+          viewport.bottom - height,
+        ),
         _ => (center.dy - height / 2).clamp(
           viewport.top,
           viewport.bottom - height,
         ),
       };
       // A narrow phone may need the row below the room title.
-      if (edge == _Edge.top && dx < viewport.center.dx + scaler.scale(54)) {
+      if (tip == FirstQuestTip.ring &&
+          edge == _Edge.top &&
+          dx < viewport.center.dx + scaler.scale(54)) {
         dy += NocheSize.touch + 4;
       }
       // If neither side fits, point down from above the bubble and actors.
@@ -145,6 +163,21 @@ abstract final class FirstQuestCard {
             dy = rect.top - 10 - height;
           }
         }
+      }
+      if (edge == _Edge.bottom && tip == FirstQuestTip.cleanup) {
+        final lo = math.max(viewport.left, center.dx - (width - 16));
+        final hi = math.min(viewport.right - width, center.dx - 16);
+        bool free(double x) => !avoid.any(
+          (r) => Rect.fromLTWH(x, dy, width, height).overlaps(r.inflate(3)),
+        );
+        final places =
+            [
+                dx,
+                for (final r in avoid) ...[r.right + 3, r.left - 3 - width],
+              ].where((x) => x >= lo && x <= hi && free(x)).toList()
+              ..sort((a, b) => (a - dx).abs().compareTo((b - dx).abs()));
+        if (places.isEmpty) continue;
+        dx = places.first;
       }
       final box = Rect.fromLTWH(dx, dy, width, height);
       if (box.intersect(viewport) != box ||

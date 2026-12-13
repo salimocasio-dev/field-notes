@@ -59,14 +59,21 @@ final class RoomFrameRenderer {
   List<int> cam = const [0, 0, frameMaxW, frameMaxH];
   Town3dFrameState? frame3d;
 
-  TownPicRect? needBadge;
+  TownPicRect? get needBadge {
+    final live = frame3d;
+    if (live == null) return null;
+    final rect = Town3dCanvasFeedback.activeNeedCueRect(live);
+    return rect == null
+        ? null
+        : (x: rect.left, y: rect.top, w: rect.width, h: rect.height);
+  }
+
   Map<String, TownPicRect> npcHitRects = const {};
   TownPicRect? playerHitRect;
   final Map<String, TownDrawnFigure> npcDrawn = {};
   final Map<String, TownPoint> npcSpots = {};
   Set<String> activeVisualFlags = const {};
   NeedArea? displayedTopNeed;
-  Offset? pendingNpcOverlayTap;
 
   int _animTick = 0;
   double _animTimeSeconds = 0.0;
@@ -209,7 +216,6 @@ final class RoomFrameRenderer {
     npcDrawn.clear();
     npcSpots.clear();
     playerHitRect = null;
-    needBadge = null;
     npcHitRects = bundle.renderFrame(
       walkingGuests: _motion.walk(
         bundle,
@@ -220,7 +226,6 @@ final class RoomFrameRenderer {
         player: actors.playerPos,
         animTickFloat: _animTimeSeconds * 14.0,
       ),
-      needBounds: (r) => needBadge = r,
       playerRectOut: (r) => playerHitRect = r,
       npcDrawnOut: npcDrawn,
       npcSpotsOut: npcSpots,

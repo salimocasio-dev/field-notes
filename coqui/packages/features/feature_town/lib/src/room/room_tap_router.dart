@@ -100,7 +100,7 @@ abstract final class RoomTapRouter {
   /// The picture point of display pixel ([dx], [dy]).
   static TownPoint toPicture(
     TownRoomVisualBundle bundle,
-    List<int> cam,
+    List<num> cam,
     int dx,
     int dy, {
     required int frameW,
@@ -160,7 +160,7 @@ abstract final class RoomTapRouter {
     required TownRoomVisualBundle bundle,
     required int dx,
     required int dy,
-    required List<int> cam,
+    required List<num> cam,
     required int frameW,
     required int frameH,
     required TownRoomCorner corner,
@@ -178,6 +178,8 @@ abstract final class RoomTapRouter {
     Map<String, String> propStates = const {},
     String? priorityHighlightTargetId,
     bool preferSelfTap = false,
+    String? overlayNpcId,
+    TownPoint? priorityPoint,
   }) {
     final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
     const drawnPad = 6;
@@ -201,7 +203,11 @@ abstract final class RoomTapRouter {
       return null;
     }
 
-    RoomTap? resolve3dHit(Town3dHitTarget hit, {required bool allowNpcBox}) {
+    RoomTap? resolve3dHit(
+      Town3dHitTarget hit, {
+      required bool allowNpcBox,
+      TownPoint? at,
+    }) {
       final hitDoor = doorwayById(bundle, hit.doorwayId);
       if (hitDoor != null) return RoomTapDoor(hitDoor);
       final area = touchAreaForHit(bundle, hit);
@@ -231,7 +237,12 @@ abstract final class RoomTapRouter {
           touchId!,
           target,
           area,
-          bundle.unprojectFloor(p.x, p.y, corner: corner, block: block),
+          bundle.unprojectFloor(
+            at?.x ?? p.x,
+            at?.y ?? p.y,
+            corner: corner,
+            block: block,
+          ),
           standPoint: hit.standPoint,
         );
         if (bound != null) return bound;
@@ -257,22 +268,53 @@ abstract final class RoomTapRouter {
       final pick = hit != null ? touchAreaForHit(bundle, hit) : null;
       if (pick != null) return RoomTapProp(pick, listeningPick: true);
     }
+    Town3dHitTarget? priorityHitAt(TownPoint point) =>
+        TownNpcPoses.hitPriority3dTarget(
+          bundle,
+          point.x,
+          point.y,
+          priorityHighlightTargetId: priorityHighlightTargetId,
+          corner: corner,
+          block: block,
+          npcHitRects: npcHitRects,
+          excludedTouchAreaIds: excludedTouchAreaIds,
+          propStates: propStates,
+          targets: targets,
+        );
+
+    if (priorityPoint != null) {
+      final hit = priorityHitAt(priorityPoint);
+      if (hit != null && hit.touchAreaId == priorityHighlightTargetId) {
+        final tap = resolve3dHit(hit, allowNpcBox: false, at: priorityPoint);
+        if (tap is RoomTapScript) return tap;
+      }
+    }
+
     // 1b. Active glowing priority prop beats overlapping NPC boxes/sprites.
-    final priorityHit = TownNpcPoses.hitPriority3dTarget(
-      bundle,
-      p.x,
-      p.y,
-      priorityHighlightTargetId: priorityHighlightTargetId,
-      corner: corner,
-      block: block,
-      npcHitRects: npcHitRects,
-      excludedTouchAreaIds: excludedTouchAreaIds,
-      propStates: propStates,
-      targets: targets,
-    );
+    final priorityHit = priorityHitAt(p);
     if (priorityHit != null) {
       final resolved = resolve3dHit(priorityHit, allowNpcBox: false);
       if (resolved != null) return resolved;
+    }
+    late final hit = bundle.hitTest3d(
+      p.x,
+      p.y,
+      corner: corner,
+      block: block,
+      excludedTouchAreaIds: excludedTouchAreaIds,
+      includeDoorways: true,
+      propStates: propStates,
+    );
+    // An actor overlay takes the tap unless it misses the figure and a 3D
+    // fixture lies beneath the point. Priority props already had first pick.
+    final overlayRect = npcHitRects[overlayNpcId];
+    if (overlayNpcId != null && overlayRect != null) {
+      final figure = npcDrawn[overlayNpcId];
+      if (figure == null ||
+          townFigureNear(figure, p.x, p.y, pad: drawnPad) ||
+          hit == null) {
+        return RoomTapNpc(overlayNpcId, overlayRect);
+      }
     }
     // 2. People, by their drawn pixels.
     final drawn = npcDrawnAt();
@@ -293,15 +335,6 @@ abstract final class RoomTapRouter {
       }
     }
     // 3. Projected props and doorways, front to back.
-    final hit = bundle.hitTest3d(
-      p.x,
-      p.y,
-      corner: corner,
-      block: block,
-      excludedTouchAreaIds: excludedTouchAreaIds,
-      includeDoorways: true,
-      propStates: propStates,
-    );
     if (hit != null) {
       final resolved = resolve3dHit(hit, allowNpcBox: true);
       if (resolved != null) return resolved;

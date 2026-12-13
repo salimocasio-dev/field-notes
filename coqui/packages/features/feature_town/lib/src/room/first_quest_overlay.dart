@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/first_quest_tip.dart';
+import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/first_quest_card.dart';
 import 'package:feature_town/src/room/first_quest_tips.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,7 +34,7 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
   Duration _untilTip = TownMotion.greetingTipDelay;
   int? _started;
   bool _ready = false;
-  Rect? _ring, _subtitle;
+  Rect? _ring, _subtitle, _hand;
 
   @override
   void initState() {
@@ -123,10 +125,12 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
 
       final ring = bounds(parts.ringAnchor);
       final subtitle = bounds(parts.subtitleAnchor);
-      if (ring == _ring && subtitle == _subtitle) return;
+      final hand = bounds(parts.handAnchor);
+      if (ring == _ring && subtitle == _subtitle && hand == _hand) return;
       setState(() {
         _ring = ring;
         _subtitle = subtitle;
+        _hand = hand;
       });
     });
   }
@@ -221,10 +225,22 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
       );
     }
 
+    Rect? liveProp(String id) {
+      final scene = bundle.scene3d;
+      return project(
+        TownNpcPoses.rect3d(
+          scene,
+          scene.bakeFor(parts.visit.snapshot!.timeBlock, parts.camera.corner),
+          id,
+          propStates: script.propStates,
+        ),
+      );
+    }
+
     String? nameOf(String? id) =>
         room.pack.npcs[id]?.name.split(' (').first.trim();
     String? name = '';
-    Rect? target;
+    Rect? target, lit;
     switch (tip) {
       case FirstQuestTip.greeting:
         if (!_ready || badge == null || !stage.contains(badge.center)) {
@@ -263,6 +279,20 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
           return null;
         }
         target = badge;
+      case FirstQuestTip.useHeld:
+        if (script.heldItem?.canConsume != true) return null;
+        target = _hand;
+      case FirstQuestTip.cleanup:
+        final cue = script.activeNeedCue;
+        final id = script.highlightTargetId;
+        if (cue?.icon != RoomNeedIcon.messy ||
+            id == null ||
+            cue!.targetId != id) {
+          return null;
+        }
+        lit = liveProp(id);
+        if (lit == null || !stage.contains(lit.center)) return null;
+        target = badge;
       case FirstQuestTip.bed:
         target = litProp();
       case FirstQuestTip.ring:
@@ -275,6 +305,7 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
       return null;
     }
     if (tip == FirstQuestTip.need ||
+        tip == FirstQuestTip.cleanup ||
         tip == FirstQuestTip.ownNeed ||
         tip == FirstQuestTip.greeting ||
         tip == FirstQuestTip.bed) {
@@ -288,7 +319,11 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
       viewport: tip == null ? viewport : stage,
       avoid: [
         ?badge,
-        if (tip == FirstQuestTip.ownNeed || tip == FirstQuestTip.greeting) ...[
+        ?lit,
+        if (tip == FirstQuestTip.ownNeed ||
+            tip == FirstQuestTip.greeting ||
+            tip == FirstQuestTip.useHeld ||
+            tip == FirstQuestTip.cleanup) ...[
           ?project(renderer.playerHitRect),
           for (final actor in renderer.npcHitRects.values) ?project(actor),
         ],

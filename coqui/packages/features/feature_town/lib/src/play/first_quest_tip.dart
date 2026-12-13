@@ -11,6 +11,8 @@ enum FirstQuestTip {
   need(FamilyHouseStep.q3PickWater1, 'q03_1_u2'),
   ring(FamilyHouseStep.q4PickJuice, 'q04_1_u2'),
   ownNeed(FamilyHouseStep.q6NeedThirst),
+  useHeld(FamilyHouseStep.q6DrinkWater),
+  cleanup(FamilyHouseStep.q7PickGlass, 'q07_1_u1'),
   bed(FamilyHouseStep.q15SleepBed, 'q15_5_u1');
 
   const FirstQuestTip(this.step, [this.line]);
@@ -32,6 +34,11 @@ enum FirstQuestTip {
       FamilyHouseStep.q4PickJuice => ring,
       // This step is entered by completion of q05_5_u3, including on resume.
       FamilyHouseStep.q6NeedThirst when !s.helpShown => ownNeed,
+      FamilyHouseStep.q6DrinkWater
+          when s.heldItemId == 'item_water' && s.heldCanDrink =>
+        useHeld,
+      FamilyHouseStep.q7PickGlass when s.porchChairEmptyGlass == 'on_chair' =>
+        cleanup,
       _ => null,
     };
   }

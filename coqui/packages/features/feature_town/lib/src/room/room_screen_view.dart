@@ -317,7 +317,7 @@ class RoomScreenView extends StatelessWidget {
                     ],
                     selectedNeed: prompts.guidanceBeat?.activeNeed,
                     goalRing: parts.goalRing(),
-                    handBadge: handBadge,
+                    handBadge: parts.anchorHandBadge(handBadge),
                   ),
                   cues: hudCues,
                   text: RoomHudText(
