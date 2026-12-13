@@ -227,6 +227,29 @@ abstract final class Town3dCanvasFeedback {
       ? fb.animTimeSeconds * 14.0
       : fb.animTick.toDouble();
 
+  /// Picture-space bounds of the active cue, after the same bob and clamp
+  /// used by the GPU painter.
+  static Rect? activeNeedCueRect(Town3dFrameState frame) {
+    final bounds = frame.feedback.activeNeedCueBubble?.bounds;
+    return bounds == null ? null : _cueRect(frame, bounds);
+  }
+
+  static Rect _cueRect(Town3dFrameState frame, TownPicRect bounds) {
+    final fb = frame.feedback;
+    final bob = fb.reduceMotion
+        ? 0.0
+        : -3.0 * (0.5 + 0.5 * math.sin(_animT(fb) * 0.9));
+    return Rect.fromLTWH(
+      bounds.x,
+      (bounds.y + bob).clamp(
+        2.0,
+        math.max(2.0, frame.bake.height - bounds.h - 2.0),
+      ),
+      bounds.w,
+      bounds.h,
+    );
+  }
+
   /// Paints all un-tinted vector stage feedback above the 3D scene.
   static void paint(
     Canvas canvas,
@@ -309,17 +332,7 @@ abstract final class Town3dCanvasFeedback {
     }
 
     // 4. Active need cue / empty kid mic thought bubble / topNeed icon.
-    if (fb.activeNeedCueBubble != null) {
-      final b = fb.activeNeedCueBubble!.bounds;
-      final bob = fb.reduceMotion
-          ? 0.0
-          : -3.0 * (0.5 + 0.5 * math.sin(t * 0.9));
-      final rect = Rect.fromLTWH(
-        b.x,
-        (b.y + bob).clamp(2.0, math.max(2.0, ph - b.h - 2.0)),
-        b.w,
-        b.h,
-      );
+    if (activeNeedCueRect(frame) case final rect?) {
       Town3dBubbles.paintThoughtCloud(
         canvas,
         rect,
@@ -329,20 +342,10 @@ abstract final class Town3dCanvasFeedback {
           inner,
         ),
       );
-    } else if (fb.kidMicBubbleBounds != null) {
-      final b = fb.kidMicBubbleBounds!;
-      final bob = fb.reduceMotion
-          ? 0.0
-          : -3.0 * (0.5 + 0.5 * math.sin(t * 0.9));
-      final rect = Rect.fromLTWH(
-        b.x,
-        (b.y + bob).clamp(2.0, math.max(2.0, ph - b.h - 2.0)),
-        b.w,
-        b.h,
-      );
+    } else if (fb.kidMicBubbleBounds case final bounds?) {
       Town3dBubbles.paintThoughtCloud(
         canvas,
-        rect,
+        _cueRect(frame, bounds),
         content: (inner) => TownNeedIcons.paintMicIcon(canvas, inner),
       );
     } else if (fb.topNeed != null) {

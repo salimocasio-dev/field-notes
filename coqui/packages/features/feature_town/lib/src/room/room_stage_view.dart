@@ -14,10 +14,10 @@ import 'package:feature_town/src/room/town_3d_room_canvas_view.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
+import 'package:flutter/gestures.dart' show computeHitSlop, kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
 
 /// How far a 2D room wider than the screen is slid: by hand if the learner has
@@ -108,16 +108,12 @@ class RoomStageGeometry {
 @immutable
 class RoomStagePicture {
   const RoomStagePicture({
-    required this.frame,
-    required this.cam,
     required this.repaint,
     required this.cornerFadeOpacity,
     required this.reduceMotion,
     required this.frame3d,
   });
 
-  final StoryFrame frame;
-  final List<int> cam;
   final Listenable repaint;
   final double cornerFadeOpacity;
   final bool reduceMotion;
@@ -134,7 +130,6 @@ class RoomStageLive {
     required this.panX,
     required this.topHudHeight,
     required this.npcHitRects,
-    required this.npcDrawn,
     required this.hiddenDoorwayIds,
     required this.guidedDoorwayId,
     this.excludedTouchAreaIds = _emptySet,
@@ -143,7 +138,6 @@ class RoomStageLive {
     this.hideTownMapDoorways = _no,
     this.doorMode = _quietDoorMode,
     this.playerWorldPos = _noWorldPos,
-    this.priorityHighlightTargetId = _noString,
     this.propStates = _emptyMap,
     this.scriptTargets = _noTargets,
   });
@@ -153,7 +147,6 @@ class RoomStageLive {
   static TownPoint? _noWorldPos() => null;
   static bool _no() => false;
   static HouseDoorMode _quietDoorMode() => HouseDoorMode.quiet;
-  static String? _noString() => null;
   static Map<String, String> _emptyMap() => const <String, String>{};
   static Map<String, RoomTarget>? _noTargets() => null;
 
@@ -165,7 +158,6 @@ class RoomStageLive {
   final double Function(double maxPanX) panX;
   final double Function() topHudHeight;
   final Map<String, TownPicRect> Function() npcHitRects;
-  final TownDrawnFigure? Function(String npcId) npcDrawn;
   final Set<String> Function() hiddenDoorwayIds;
   final String? Function() guidedDoorwayId;
   final Set<String> Function() excludedTouchAreaIds;
@@ -173,7 +165,6 @@ class RoomStageLive {
   final bool Function() hideTownMapDoorways;
   final HouseDoorMode Function() doorMode;
   final TownPoint? Function() playerWorldPos;
-  final String? Function() priorityHighlightTargetId;
   final Map<String, String> Function() propStates;
   final Map<String, RoomTarget>? Function() scriptTargets;
 }
@@ -182,26 +173,22 @@ class RoomStageLive {
 @immutable
 class RoomStageTaps {
   const RoomStageTaps({
-    required this.onTapPixel,
-    this.onPointerDownPixel,
-    required this.onNpcTapDown,
-    required this.takeNpcTapDown,
+    required this.onPointerDownPixel,
+    required this.onGestureTap,
+    required this.cancelGestureTap,
+    required this.validateGestureTap,
     required this.onRoomTap,
   });
 
-  final void Function(int dx, int dy) onTapPixel;
-  final void Function(int dx, int dy)? onPointerDownPixel;
-
-  /// Remembers where on a person the finger went down.
-  final ValueChanged<Offset> onNpcTapDown;
-
-  /// The remembered place, which is then forgotten.
-  final Offset? Function() takeNpcTapDown;
+  final void Function(int dx, int dy, String? overlayNpcId) onPointerDownPixel;
+  final VoidCallback onGestureTap;
+  final VoidCallback cancelGestureTap;
+  final VoidCallback validateGestureTap;
   final ValueChanged<RoomTap> onRoomTap;
 }
 
 /// The room picture, tap targets, signs and sleep transition.
-class RoomStageView extends StatelessWidget {
+class RoomStageView extends StatefulWidget {
   const RoomStageView({
     super.key,
     required this.scene,
@@ -222,6 +209,73 @@ class RoomStageView extends StatelessWidget {
   final bool sleepTransitionActive;
 
   @override
+  State<RoomStageView> createState() => _RoomStageViewState();
+}
+
+class _RoomStageViewState extends State<RoomStageView> {
+  final _stage = GlobalKey();
+  final _pointers = <int>{};
+  Offset? _down;
+
+  RoomStageScene get scene => widget.scene;
+  RoomStageGeometry get geometry => widget.geometry;
+  RoomStagePicture get picture => widget.picture;
+  RoomStageLive get live => widget.live;
+  RoomStageTaps get taps => widget.taps;
+
+  @override
+  void initState() {
+    super.initState();
+    picture.repaint.addListener(_validateTap);
+  }
+
+  @override
+  void didUpdateWidget(RoomStageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (picture.repaint != oldWidget.picture.repaint) {
+      oldWidget.picture.repaint.removeListener(_validateTap);
+      oldWidget.taps.cancelGestureTap();
+      picture.repaint.addListener(_validateTap);
+    }
+    _validateTap();
+  }
+
+  @override
+  void dispose() {
+    picture.repaint.removeListener(_validateTap);
+    taps.cancelGestureTap();
+    super.dispose();
+  }
+
+  void _validateTap() => taps.validateGestureTap();
+
+  Widget _tapSurface({required Widget child, String? npcId}) => Listener(
+    onPointerDown: (event) {
+      // This listener is hit before the ancestor that tracks all pointers.
+      if (_pointers.isNotEmpty || event.buttons != kPrimaryButton) return;
+      final stage = _stage.currentContext!.findRenderObject()! as RenderBox;
+      final local = stage.globalToLocal(event.position);
+      final frame = live.frame();
+      final dx = (local.dx * frame.w / stage.size.width).floor().clamp(
+        0,
+        math.max(0, frame.w - 1),
+      );
+      final dy = (local.dy * frame.h / stage.size.height).floor().clamp(
+        0,
+        math.max(0, frame.h - 1),
+      );
+      taps.onPointerDownPixel(dx.toInt(), dy.toInt(), npcId);
+    },
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTapUp: (_) => taps.onGestureTap(),
+      onTapCancel: taps.cancelGestureTap,
+      child: child,
+    ),
+  );
+
+  @override
   Widget build(BuildContext context) {
     final RoomStageScene(:snapshot, :pack, :bundle, :locale, :topNeed) = scene;
     final RoomStageGeometry(:displayW, :displayH) = geometry;
@@ -236,85 +290,75 @@ class RoomStageView extends StatelessWidget {
       if (topNeed != null) TownWording.needVisualSemantic(topNeed),
     ].join('. ');
 
-    final frame = picture.frame;
-    return SizedBox(
-      width: displayW,
-      height: displayH,
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            AnimatedBuilder(
-              animation: picture.repaint,
-              builder: (context, child) {
-                final liveFrame = live.frame();
-                final signPlacements = placeRoomSigns(
-                  visibleSigns: visibleRoomSigns(
-                    bundle: bundle,
-                    cam: live.cam(),
-                    frameW: liveFrame.w,
+    return Listener(
+      onPointerDown: (event) {
+        if (_pointers.isEmpty) _down = event.position;
+        _pointers.add(event.pointer);
+        if (_pointers.length > 1) taps.cancelGestureTap();
+      },
+      onPointerMove: (event) {
+        final down = _down;
+        if (down != null &&
+            (event.position - down).distance >
+                computeHitSlop(
+                  event.kind,
+                  MediaQuery.maybeGestureSettingsOf(context),
+                )) {
+          taps.cancelGestureTap();
+          _down = null;
+        }
+      },
+      onPointerUp: (event) => _pointers.remove(event.pointer),
+      onPointerCancel: (event) {
+        _pointers.remove(event.pointer);
+        taps.cancelGestureTap();
+      },
+      child: SizedBox(
+        key: _stage,
+        width: displayW,
+        height: displayH,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedBuilder(
+                animation: picture.repaint,
+                builder: (context, child) {
+                  final liveFrame = live.frame();
+                  final signPlacements = placeRoomSigns(
+                    visibleSigns: visibleRoomSigns(
+                      bundle: bundle,
+                      cam: live.cam(),
+                      frameW: liveFrame.w,
+                      frameH: liveFrame.h,
+                    ),
+                    anchors: bundle.layout.signAnchors,
+                    signs: pack.signs,
+                    topHudClearPicY: geometry.topHudClearPicY,
                     frameH: liveFrame.h,
-                  ),
-                  anchors: bundle.layout.signAnchors,
-                  signs: pack.signs,
-                  topHudClearPicY: geometry.topHudClearPicY,
-                  frameH: liveFrame.h,
-                );
-                return TownSignOverlay(
-                  key: TownRoomKeys.signOverlayKey,
-                  sceneWidth: liveFrame.w,
-                  sceneHeight: liveFrame.h,
-                  signs: signPlacements,
-                  textDirection: pack.language.uiTextDirection,
-                  script: pack.language.script,
-                  locale: locale,
-                  child: child!,
-                );
-              },
-              child: SizedBox(
-                key: TownRoomKeys.stagePixelViewKey,
-                width: displayW,
-                height: displayH,
-                child: AnimatedOpacity(
-                  opacity: bundle.is3dRoom ? picture.cornerFadeOpacity : 1.0,
-                  duration: (picture.reduceMotion || !bundle.is3dRoom)
-                      ? Duration.zero
-                      : TownMotion.cornerSwitchFade,
-                  child: Listener(
-                    behavior: HitTestBehavior.translucent,
-                    onPointerDown: taps.onPointerDownPixel == null
-                        ? null
-                        : (event) {
-                            final dx =
-                                (event.localPosition.dx * frame.w / displayW)
-                                    .floor()
-                                    .clamp(0, math.max(0, frame.w - 1))
-                                    .toInt();
-                            final dy =
-                                (event.localPosition.dy * frame.h / displayH)
-                                    .floor()
-                                    .clamp(0, math.max(0, frame.h - 1))
-                                    .toInt();
-                            taps.onPointerDownPixel!(dx, dy);
-                          },
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      excludeFromSemantics: true,
-                      onTapUp: (details) {
-                        final liveFrame = live.frame();
-                        final dx =
-                            (details.localPosition.dx * liveFrame.w / displayW)
-                                .floor()
-                                .clamp(0, math.max(0, liveFrame.w - 1))
-                                .toInt();
-                        final dy =
-                            (details.localPosition.dy * liveFrame.h / displayH)
-                                .floor()
-                                .clamp(0, math.max(0, liveFrame.h - 1))
-                                .toInt();
-                        taps.onTapPixel(dx, dy);
-                      },
+                  );
+                  return TownSignOverlay(
+                    key: TownRoomKeys.signOverlayKey,
+                    sceneWidth: liveFrame.w,
+                    sceneHeight: liveFrame.h,
+                    signs: signPlacements,
+                    textDirection: pack.language.uiTextDirection,
+                    script: pack.language.script,
+                    locale: locale,
+                    child: child!,
+                  );
+                },
+                child: SizedBox(
+                  key: TownRoomKeys.stagePixelViewKey,
+                  width: displayW,
+                  height: displayH,
+                  child: AnimatedOpacity(
+                    opacity: bundle.is3dRoom ? picture.cornerFadeOpacity : 1.0,
+                    duration: (picture.reduceMotion || !bundle.is3dRoom)
+                        ? Duration.zero
+                        : TownMotion.cornerSwitchFade,
+                    child: _tapSurface(
                       child: Town3dRoomCanvasView(
                         frame3d: picture.frame3d,
                         width: displayW,
@@ -326,14 +370,14 @@ class RoomStageView extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-            AnimatedBuilder(
-              animation: picture.repaint,
-              builder: (context, _) => _tapLayer(),
-            ),
-            if (sleepTransitionActive)
-              TownRoomSleepOverlay(townDay: snapshot.townDay),
-          ],
+              AnimatedBuilder(
+                animation: picture.repaint,
+                builder: (context, _) => _tapLayer(),
+              ),
+              if (widget.sleepTransitionActive)
+                TownRoomSleepOverlay(townDay: snapshot.townDay),
+            ],
+          ),
         ),
       ),
     );
@@ -373,7 +417,7 @@ class RoomStageView extends StatelessWidget {
       locale: scene.locale,
       corner: live.corner(),
       block: snapshot.timeBlock,
-      canOpenMap: canOpenMap,
+      canOpenMap: widget.canOpenMap,
       hiddenDoorwayIds: live.hiddenDoorwayIds(),
       guidedDoorwayId: live.guidedDoorwayId(),
       ignoreTaps: scene.isListeningPrompt,
@@ -415,69 +459,21 @@ class RoomStageView extends StatelessWidget {
                 child: Semantics(
                   button: true,
                   label: TownWording.tapNpcSemantic(pack.npcs[entry.key]!.name),
-                  child: GestureDetector(
+                  onTap: scene.isListeningPrompt
+                      ? null
+                      : () =>
+                            taps.onRoomTap(RoomTapNpc(entry.key, entry.value)),
+                  child: KeyedSubtree(
                     key: TownRoomKeys.npcKey(entry.key),
-                    behavior: HitTestBehavior.translucent,
-                    onTapDown: bundle.is3dRoom
-                        ? (details) => taps.onNpcTapDown(details.localPosition)
-                        : null,
-                    onTap: () => _tapNpc(entry.key, entry.value, camW, camH),
+                    child: _tapSurface(
+                      npcId: entry.key,
+                      child: const SizedBox.expand(),
+                    ),
                   ),
                 ),
               ),
             ),
       ],
     );
-  }
-
-  /// A tap on a person's box. In a 3D room a tap that misses the drawn figure
-  /// and lands on something else goes to that thing.
-  void _tapNpc(String npcId, TownPicRect rect, double camW, double camH) {
-    final bundle = scene.bundle;
-    final localTap = taps.takeNpcTapDown();
-    if (bundle.is3dRoom && localTap != null) {
-      final px = rect.x + localTap.dx * camW / geometry.displayW;
-      final py = rect.y + localTap.dy * camH / geometry.displayH;
-      final cam = live.cam();
-      final frame = live.frame();
-      void forwardPixelTap() => taps.onTapPixel(
-        ((px - cam[0]) * frame.w / camW).round(),
-        ((py - cam[1]) * frame.h / camH).round(),
-      );
-      final propStates = live.propStates();
-      final excluded = live.excludedTouchAreaIds();
-      final priorityHit = TownNpcPoses.hitPriority3dTarget(
-        bundle,
-        px,
-        py,
-        priorityHighlightTargetId: live.priorityHighlightTargetId(),
-        corner: live.corner(),
-        block: scene.snapshot.timeBlock,
-        npcHitRects: live.npcHitRects(),
-        excludedTouchAreaIds: excluded,
-        propStates: propStates,
-        targets: live.scriptTargets(),
-      );
-      if (priorityHit != null) {
-        forwardPixelTap();
-        return;
-      }
-      final drawn = live.npcDrawn(npcId);
-      if (drawn != null &&
-          !townFigureNear(drawn, px, py, pad: 6) &&
-          bundle.hitTest3d(
-                px,
-                py,
-                corner: live.corner(),
-                block: scene.snapshot.timeBlock,
-                excludedTouchAreaIds: excluded,
-                propStates: propStates,
-              ) !=
-              null) {
-        forwardPixelTap();
-        return;
-      }
-    }
-    taps.onRoomTap(RoomTapNpc(npcId, rect));
   }
 }

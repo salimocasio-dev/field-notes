@@ -6,7 +6,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_point_pack.dart' show TownPointPack;
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart'
-    show NocheColors, NocheIcon, NocheMicState;
+    show NocheColors, NocheIcon, NocheMicState, coquiTheme;
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
@@ -22,12 +22,14 @@ import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold;
 
 import '../repo_root.dart';
 import '../town_porch_helpers.dart';
 import '../town_room_test_helpers.dart';
 import '../town_shots_support.dart';
 import 'first_quest_tip_cases.dart';
+import 'first_quest_addition_cases.dart';
 
 final class _EsV4Pack implements TownPack, HouseTurnsTownPack {
   _EsV4Pack._({
@@ -35,9 +37,10 @@ final class _EsV4Pack implements TownPack, HouseTurnsTownPack {
     required this.dialogueRules,
     required this.signs,
     required this.houseTurns,
+    required this.language,
   });
 
-  static _EsV4Pack load() {
+  static _EsV4Pack load({Language? language}) {
     final base = TownShotContent.load('es');
     final dir = '${repoRoot().path}/content/town/es';
     Map<String, dynamic> readJson(String name) =>
@@ -59,6 +62,7 @@ final class _EsV4Pack implements TownPack, HouseTurnsTownPack {
       dialogueRules: rules,
       signs: signs,
       houseTurns: turns,
+      language: language ?? base.pack.language,
     );
   }
 
@@ -71,7 +75,7 @@ final class _EsV4Pack implements TownPack, HouseTurnsTownPack {
   final HouseTurns houseTurns;
 
   @override
-  Language get language => base.language;
+  final Language language;
   @override
   TownLayout get layout => base.layout;
   @override
@@ -183,48 +187,79 @@ void main() {
     int frames = 4,
     FakeClipPlayer? clips,
     CreatorSpritePack? angledSpritePack,
+    Size? phoneSize,
+    int? zoom = 1,
+    bool reduceMotion = true,
+    TextDirection direction = TextDirection.ltr,
+    Language? packLanguage,
+    double textScale = 1,
+    GlobalKey? captureRoot,
+    Map<String, Object?>? scriptState,
   }) async {
     setPhoneViewport(tester);
+    if (phoneSize != null) tester.view.physicalSize = phoneSize;
     final store = storage ?? FakeKeyValueStore();
     await TownSaveStore.persistWorldFlags(
       store: store,
       worldFlags: {
         HouseLoopSave.worldFlagKey: HouseLoopSave(
           questNumber: houseState.quest,
-          scriptState: houseState.toJson(),
+          scriptState: scriptState ?? houseState.toJson(),
         ).toJson(),
       },
       clock: FakeClock(),
     );
-    await tester.pumpWidget(
-      wrapRoom(
-        TownRoomScreen(
-          key: UniqueKey(),
-          services: makeRoomServices(
-            engine: engine ?? FakeTownEngine(initialState: porchSnapshot()),
-            pack: pack,
-            clips: clips ?? FakeClipPlayer(),
-            speech: speech,
-            townStore: store,
-            progress: progress,
-            clock: clock,
-            reduceMotion: true,
-          ),
-          spritePack: creators,
-          angledSpritePack: angledSpritePack,
-          worldSprites: world,
-          pointPack: pointPack,
-          angledPropPack: angledProps,
-          lifeStage: TownSaveStore.lifeStageKid,
-          onOpenMap: () {},
-        ),
+    final room = TownRoomScreen(
+      key: UniqueKey(),
+      services: makeRoomServices(
+        engine: engine ?? FakeTownEngine(initialState: porchSnapshot()),
+        pack: packLanguage == null
+            ? pack
+            : _EsV4Pack.load(language: packLanguage),
+        clips: clips ?? FakeClipPlayer(),
+        speech: speech,
+        townStore: store,
+        progress: progress,
+        clock: clock,
+        reduceMotion: reduceMotion,
       ),
+      spritePack: creators,
+      angledSpritePack: phoneSize == null ? angledSpritePack : angledCreators,
+      worldSprites: world,
+      pointPack: pointPack,
+      angledPropPack: angledProps,
+      lifeStage: TownSaveStore.lifeStageKid,
+      onOpenMap: () {},
+    );
+    await tester.pumpWidget(
+      phoneSize == null
+          ? wrapRoom(room)
+          : MaterialApp(
+              theme: coquiTheme(),
+              builder: (context, child) => RepaintBoundary(
+                key: captureRoot,
+                child: MediaQuery(
+                  data: MediaQueryData(
+                    size: phoneSize,
+                    padding: const EdgeInsets.only(top: 24, bottom: 16),
+                    viewPadding: const EdgeInsets.only(top: 24, bottom: 16),
+                    textScaler: TextScaler.linear(textScale),
+                    disableAnimations: reduceMotion,
+                  ),
+                  child: Directionality(
+                    textDirection: direction,
+                    child: child!,
+                  ),
+                ),
+              ),
+              home: Scaffold(body: room),
+            ),
     );
     await tester.pump();
     final state = tester.state<TownRoomScreenState>(
       find.byType(TownRoomScreen),
     );
-    state.setCameraZoom(1, pin: true);
+    if (zoom != null) state.setCameraZoom(zoom, pin: true);
     for (var i = 0; i < frames; i++) {
       await tester.pump(const Duration(milliseconds: 500));
     }
@@ -903,5 +938,14 @@ void main() {
       expect(state.parts.renderer.displayedTopNeed, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
+  );
+  group(
+    'first quest tutorial additions',
+    () => firstQuestAdditionCases(
+      pumpFrontWithState,
+      (beat) => pack.dialogueRules
+          .singleWhere((r) => r.criteria['beat'] == beat)
+          .clipId!,
+    ),
   );
 }

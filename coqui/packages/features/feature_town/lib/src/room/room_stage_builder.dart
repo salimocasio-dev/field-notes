@@ -21,8 +21,6 @@ Widget buildRoomStage({
     scene: scene,
     geometry: geometry,
     picture: RoomStagePicture(
-      frame: renderer.frame,
-      cam: renderer.cam,
       repaint: renderer.repaint,
       cornerFadeOpacity: parts.corner.fadeOpacity,
       reduceMotion: reduceMotion,
@@ -35,7 +33,6 @@ Widget buildRoomStage({
       panX: panXFor,
       topHudHeight: () => topHudHeight,
       npcHitRects: () => renderer.npcHitRects,
-      npcDrawn: (id) => renderer.npcDrawn[id],
       playerRect: () => renderer.playerHitRect,
       needBadge: () => renderer.needBadge,
       hideTownMapDoorways: () {
@@ -55,8 +52,6 @@ Widget buildRoomStage({
           RoomTouchFeedback.excludedTouchAreaIdsForScript(
             parts.session.activeScript,
           ),
-      priorityHighlightTargetId: () =>
-          parts.session.activeScript?.highlightTargetId,
       propStates: () {
         final script = parts.session.activeScript;
         if (script != null) return script.propStates;
@@ -67,18 +62,14 @@ Widget buildRoomStage({
       scriptTargets: () => parts.session.activeScript?.targets,
     ),
     taps: RoomStageTaps(
-      onTapPixel: (dx, dy) {
-        parts.titles.noteStageTap();
-        parts.stageTaps.handleTapPixel(dx, dy);
-      },
       onPointerDownPixel: parts.stageTaps.handlePointerDownPixel,
-      onNpcTapDown: (at) => renderer.pendingNpcOverlayTap = at,
-      takeNpcTapDown: () {
-        final at = renderer.pendingNpcOverlayTap;
-        renderer.pendingNpcOverlayTap = null;
-        return at;
-      },
+      onGestureTap: () => parts.stageTaps.finishPointerTap(
+        onAccepted: parts.titles.noteStageTap,
+      ),
+      cancelGestureTap: parts.stageTaps.cancelPointerTap,
+      validateGestureTap: parts.stageTaps.validatePointerTap,
       onRoomTap: (tap) {
+        parts.stageTaps.cancelPointerTap();
         parts.titles.noteStageTap();
         parts.stageTaps.handleRoomTap(tap, scene.bundle);
       },

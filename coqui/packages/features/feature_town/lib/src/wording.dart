@@ -18,7 +18,8 @@ abstract final class TownWording {
     'Tap the mic to speak. Headphones: quiet mode.',
     'Tap a word for its meaning.',
     'A bubble shows a need. Over you? It’s your need.',
-    'To drink, tap the glass you’re holding.',
+    'To clean up, tap the item, then its place.',
+    'To eat or drink, tap what you’re holding.',
     'The ring shows progress. Tap it for tasks.',
     'Tap the bed to end the day.',
   ];
@@ -33,6 +34,12 @@ abstract final class TownWording {
       ('The bubble shows what ', '$name needs.', '');
   static const ringTip = ('', 'Tap the ring', ' to see your tasks.');
   static const ownNeedTip = ('Over you? ', 'It’s your need.', '');
+  static const useHeldTip = ('You’re holding this. ', 'Tap it', ' to drink.');
+  static const cleanupTip = (
+    '',
+    'Clean up.',
+    ' Tap this, then listen for what’s next.',
+  );
   static const bedTip = ('', 'Tap the bed', ' to end the day.');
 
   static const String tabLabel = 'Town';

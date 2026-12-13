@@ -2,7 +2,6 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_home_actions.dart';
@@ -14,10 +13,12 @@ import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_script_bridge.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_speech_turn.dart';
+import 'package:feature_town/src/room/room_stage_hit_test.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/room/room_teacher_guidance.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
 import 'package:feature_town/src/room/room_word_meaning.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -35,8 +36,9 @@ final class RoomStageTapHandler {
     required this.mamaBeats,
     required this.npc,
     required this.actors,
+    required Town3dFrameState? Function() liveFrame3d,
     this.speech,
-  });
+  }) : _hits = RoomStageHitTest(host, session, actors, liveFrame3d);
 
   final RoomScreenHost host;
   final RoomSession session;
@@ -48,9 +50,11 @@ final class RoomStageTapHandler {
   final RoomNpcRoutine npc;
   final RoomActorsController actors;
   final RoomSpeechTurn Function()? speech;
+  final RoomStageHitTest _hits;
+
+  ({RoomTap tap, TownRoomVisualBundle bundle, Object identity})? _capture;
 
   RoomPromptController get _prompts => host.prompts;
-  TownSnapshot? get _snapshot => host.snapshot;
   TownRoomVisualBundle? get _bundle => host.currentVisualBundle;
 
   void handleTapNpc(String npcId) => dispatchTapNpc(npcId, canSetState: true);
@@ -281,72 +285,6 @@ final class RoomStageTapHandler {
     }
   }
 
-  RoomTap _classifyPixel(
-    int dx,
-    int dy,
-    TownSnapshot snapshot,
-    TownPack pack,
-    TownRoomVisualBundle bundle,
-  ) {
-    final prompt = host.effectiveActivePrompt;
-    final script = session.activeScript;
-    final effectiveHeld = RoomHeldItemBridge.resolveHeldView(
-      script: script,
-      save: session.cachedSave,
-      pack: pack,
-      roomId: bundle.layout.id,
-    );
-    return RoomTapRouter.classify(
-      bundle: bundle,
-      dx: dx,
-      dy: dy,
-      cam: host.currentCamera,
-      frameW: host.currentFrame.w,
-      frameH: host.currentFrame.h,
-      corner: host.activeRoomCorner,
-      block: snapshot.timeBlock,
-      npcDrawn: host.npcDrawn,
-      npcHitRects: host.npcHitRects,
-      listeningOptionIds: prompt?.kind == TownPromptKind.listening
-          ? {for (final opt in prompt!.options) opt.itemId ?? opt.id}
-          : null,
-      targets: script?.targets,
-      holdingThing: effectiveHeld != null,
-      kidPos: actors.playerPos,
-      isHome: host.isHomeBuilding(snapshot, pack),
-      homeItemStates: snapshot.homeItemStates,
-      excludedTouchAreaIds: RoomTouchFeedback.excludedTouchAreaIdsForScript(
-        script,
-      ),
-      surfacePropIds: script?.surfacePropIds ?? const {},
-      propStates:
-          script?.propStates ??
-          (HouseFloorPlanGraph.isHouseRoom(bundle.layout.id)
-              ? session.houseProps.propStates
-              : const {}),
-      priorityHighlightTargetId: script?.highlightTargetId,
-      preferSelfTap: RoomHeldItemBridge.preferSelfTapForHeldItem(
-        script: script,
-        held: effectiveHeld,
-        pack: pack,
-        snapshot: snapshot,
-        layout: bundle.layout,
-        isA1KidMode: host.isA1KidMode,
-        lifeStage: host.resolvedLifeStage(),
-        worldFlags: host.worldFlags,
-      ),
-    );
-  }
-
-  (RoomTap, TownRoomVisualBundle)? _classifyReadyTap(int dx, int dy) {
-    if (session.replayStarting) return null;
-    final s = _snapshot;
-    final p = host.services.townPack;
-    final b = _bundle;
-    if (s == null || p == null || b == null) return null;
-    return (_classifyPixel(dx, dy, s, p, b), b);
-  }
-
   void _applyTouchDown(RoomTap t, int dx, int dy, TownRoomVisualBundle b) =>
       RoomTouchFeedback.applyTouchDownFeedback(
         host: host,
@@ -357,15 +295,49 @@ final class RoomStageTapHandler {
         bundle: b,
       );
 
-  void handlePointerDownPixel(int dx, int dy) {
-    if (_classifyReadyTap(dx, dy) case (final tap, final bundle)?) {
+  void handlePointerDownPixel(int dx, int dy, String? overlayNpcId) {
+    cancelPointerTap();
+    if (_hits.classify(dx, dy, overlayNpcId: overlayNpcId)
+        case (final tap, final bundle)?) {
+      _capture = (
+        tap: tap,
+        bundle: bundle,
+        identity: _hits.identity(tap, bundle),
+      );
       _applyTouchDown(tap, dx, dy, bundle);
     }
   }
 
+  void cancelPointerTap() {
+    _capture = null;
+    session.tapAckPlayedOnDown = false;
+  }
+
+  void validatePointerTap() {
+    final capture = _capture;
+    if (capture == null) return;
+    if (session.replayStarting ||
+        !identical(_bundle, capture.bundle) ||
+        _hits.identity(capture.tap, capture.bundle) != capture.identity) {
+      cancelPointerTap();
+    }
+  }
+
+  /// Dispatches only the accepted gesture's finger-down result.
+  void finishPointerTap({required VoidCallback onAccepted}) {
+    validatePointerTap();
+    final capture = _capture;
+    if (capture == null) return;
+    _capture = null;
+    onAccepted();
+    handleRoomTap(capture.tap, capture.bundle);
+  }
+
+  /// Standalone pixel taps have no preceding gesture to acknowledge them.
   void handleTapPixel(int dx, int dy) {
-    if (_classifyReadyTap(dx, dy) case (final tap, final bundle)?) {
-      if (!session.tapAckPlayedOnDown) _applyTouchDown(tap, dx, dy, bundle);
+    cancelPointerTap();
+    if (_hits.classify(dx, dy) case (final tap, final bundle)?) {
+      _applyTouchDown(tap, dx, dy, bundle);
       handleRoomTap(tap, bundle);
     }
   }

@@ -473,7 +473,7 @@ void main() {
 
   group('RoomStageView non-blocking GPU Canvas semantics', () {
     testWidgets(
-      'exposes statusSemantic directly via Town3dRoomCanvasView without ExcludeSemantics or PixelView and preserves onTapPixel',
+      'exposes statusSemantic directly via Town3dRoomCanvasView without ExcludeSemantics or PixelView and preserves capture and tap-up',
       (tester) async {
         final semanticsHandle = tester.ensureSemantics();
         try {
@@ -506,6 +506,7 @@ void main() {
           final repaint = ChangeNotifier();
           addTearDown(repaint.dispose);
           final recordedTaps = <(int, int)>[];
+          var acceptedTaps = 0;
 
           await tester.pumpWidget(
             wrapRoom(
@@ -531,8 +532,6 @@ void main() {
                     topHudClearPicY: 0,
                   ),
                   picture: RoomStagePicture(
-                    frame: frame,
-                    cam: const [0, 0, 1260, 1080],
                     repaint: repaint,
                     cornerFadeOpacity: 1.0,
                     reduceMotion: true,
@@ -545,14 +544,15 @@ void main() {
                     panX: (_) => 0.0,
                     topHudHeight: () => 48.0,
                     npcHitRects: () => const <String, TownPicRect>{},
-                    npcDrawn: (_) => null,
                     hiddenDoorwayIds: () => const <String>{},
                     guidedDoorwayId: () => null,
                   ),
                   taps: RoomStageTaps(
-                    onTapPixel: (dx, dy) => recordedTaps.add((dx, dy)),
-                    onNpcTapDown: (_) {},
-                    takeNpcTapDown: () => null,
+                    onPointerDownPixel: (dx, dy, _) =>
+                        recordedTaps.add((dx, dy)),
+                    onGestureTap: () => acceptedTaps++,
+                    cancelGestureTap: () {},
+                    validateGestureTap: () {},
                     onRoomTap: (_) {},
                   ),
                   canOpenMap: true,
@@ -594,6 +594,7 @@ void main() {
 
           await tester.tap(find.byKey(TownRoomKeys.stagePixelViewKey));
           await tester.pump();
+          expect(acceptedTaps, 1);
           expect(recordedTaps, isNotEmpty);
         } finally {
           semanticsHandle.dispose();

@@ -13,7 +13,19 @@ final class FirstQuestTips {
   FirstQuestTips(this._store, this._write);
   final void Function(KeyValueStore, String) _write;
   final KeyValueStore _store;
+  static const _version = 2;
+  static const _flags = [
+    'enabled',
+    'openedTasks',
+    'tappedWord',
+    'firstShown',
+    'retryPending',
+    'retired',
+  ];
   final _used = <FirstQuestTip>{};
+  Map<String, Object?> _stored = const {};
+  List<Object?> _unknownMarks = const [];
+  bool _readOnlyHistory = false;
   bool _loaded = false;
   bool enabled = true;
   bool _openedTasks = false;
@@ -148,23 +160,6 @@ final class FirstQuestTips {
   }
 
   void _load(RoomScriptHost room, FamilyHouseScript script) {
-    try {
-      final json = jsonDecode(_store.read(TownSaveStore.tipsKey) ?? 'null');
-      if (json is Map && json['used'] is List) {
-        enabled = json['enabled'] != false;
-        _openedTasks = json['openedTasks'] == true;
-        _tappedWord = json['tappedWord'] == true;
-        _firstShown = json['firstShown'] == true;
-        _retryPending = json['retryPending'] == true;
-        _retired = json['retired'] == true;
-        for (final tip in FirstQuestTip.values) {
-          if ((json['used'] as List).contains(tip.name)) _used.add(tip);
-        }
-        return;
-      }
-    } on Object {
-      // Unreadable settings: recover from the actual visit below.
-    }
     final raw = room.houseSave.scriptState;
     final finished =
         script.laterVisit ||
@@ -173,14 +168,57 @@ final class FirstQuestTips {
             (raw['completedQuests'] as List).contains(
               FamilyHouseBeats.questDefs.last.id,
             ));
+    bool past(FirstQuestTip tip) =>
+        finished ||
+        script.currentStep.index > tip.step.index ||
+        room.houseSave.questNumber > tip.step.questNumber;
+
+    Object? decoded;
+    try {
+      decoded = jsonDecode(_store.read(TownSaveStore.tipsKey) ?? 'null');
+    } on FormatException {
+      // Recover from the actual visit when the history cannot be decoded.
+    }
+    final data = decoded;
+    if (data is Map<String, dynamic>) {
+      final version = data['v'];
+      final marks = data['used'];
+      final future = version is num && version > _version;
+      if (future &&
+          (marks is! List ||
+              _flags.any(
+                (key) => data.containsKey(key) && data[key] is! bool,
+              ))) {
+        _readOnlyHistory = true;
+        return;
+      }
+      if (marks is List) {
+        _stored = data;
+        enabled = data['enabled'] != false;
+        _openedTasks = data['openedTasks'] == true;
+        _tappedWord = data['tappedWord'] == true;
+        _firstShown = data['firstShown'] == true;
+        _retryPending = data['retryPending'] == true;
+        _retired = data['retired'] == true;
+        final byName = FirstQuestTip.values.asNameMap();
+        _unknownMarks = [
+          for (final mark in marks)
+            if (!byName.containsKey(mark)) mark,
+        ];
+        _used.addAll(marks.map((mark) => byName[mark]).nonNulls);
+        if (version == null || version == 1) {
+          _used.addAll(
+            [FirstQuestTip.useHeld, FirstQuestTip.cleanup].where(past),
+          );
+          _save();
+        }
+        return;
+      }
+    }
     for (final tip in FirstQuestTip.values) {
-      final past =
-          finished ||
-          script.currentStep.index > tip.step.index ||
-          room.houseSave.questNumber > tip.step.questNumber;
       if (tip.isWord) {
-        if (past) _retireWord();
-      } else if (past ||
+        if (past(tip)) _retireWord();
+      } else if (past(tip) ||
           (tip == FirstQuestTip.greeting &&
               raw['introSpokenForStep'] == true) ||
           (tip == FirstQuestTip.microphone &&
@@ -196,9 +234,15 @@ final class FirstQuestTips {
   }
 
   void _save() {
+    if (_readOnlyHistory) return;
+    final storedVersion = _stored['v'];
     final value = jsonEncode({
+      ..._stored,
+      'v': storedVersion is num && storedVersion > _version
+          ? storedVersion
+          : _version,
       'enabled': enabled,
-      'used': _used.map((t) => t.name).toList(),
+      'used': [..._used.map((t) => t.name), ..._unknownMarks],
       'openedTasks': _openedTasks,
       'tappedWord': _tappedWord,
       'firstShown': _firstShown,
