@@ -244,6 +244,15 @@ dependencies:
             )
 
 
+def _expected_pixel_dependents() -> set[str]:
+    expected = {"coqui_pixel", "coqui_scenes", "app"}
+    town_manifest = COQUI_DIR / "packages/features/feature_town/pubspec.yaml"
+    lines = town_manifest.read_text(encoding="utf-8").splitlines()
+    if any(line.lstrip().startswith("coqui_pixel:") for line in lines):
+        expected.add("feature_town")
+    return expected
+
+
 class RealWorkspacePlanTests(unittest.TestCase):
     def test_feature_words_single_file_runs_only_feature_words_and_app(self) -> None:
         plan = plan_tests.plan_from_paths(
@@ -285,12 +294,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertEqual(plan.mode, "selective")
         self.assertEqual(
             {p.name for p in plan.packages_to_test},
-            {
-                "coqui_pixel",
-                "coqui_scenes",
-                "feature_town",
-                "app",
-            },
+            _expected_pixel_dependents(),
         )
         self.assertNotIn("feature_check", {p.name for p in plan.packages_to_test})
 
@@ -378,12 +382,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
                 self.assertEqual(plan.mode, "selective")
                 self.assertEqual(
                     {p.name for p in plan.packages_to_test},
-                    {
-                        "coqui_pixel",
-                        "coqui_scenes",
-                        "feature_town",
-                        "app",
-                    },
+                    _expected_pixel_dependents(),
                 )
 
     def test_feature_words_plus_requests_and_docs_stays_selective(self) -> None:
