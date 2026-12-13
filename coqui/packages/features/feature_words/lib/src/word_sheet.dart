@@ -23,7 +23,9 @@ class WordSheet {
   WordSheet({
     required this.services,
     required this.record,
-    required this.pair,
+    this.picturePath,
+    this.imageUrl = defaultWordImageUrl,
+    this.imageProvider = networkWordImage,
     required this.lines,
     this.stageMax = defaultStageMax,
   }) : loop = ClipLoop(
@@ -34,7 +36,9 @@ class WordSheet {
 
   final Services services;
   final WordRecord record;
-  final ReviewPair? pair;
+  final String? picturePath;
+  final WordImageUrl imageUrl;
+  final WordImageProvider imageProvider;
   final List<HeardLine> lines;
   final int stageMax;
 
@@ -169,7 +173,11 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
   @override
   Widget build(BuildContext context) {
     final r = _sheet.record;
-    final pair = _sheet.pair;
+    final rawPath = _sheet.picturePath?.trim();
+    final picturePath =
+        rawPath != null && WordPictureEntry.isValidAssetPath(rawPath)
+        ? rawPath
+        : null;
     final lang = _s.course.language;
     final courseDir = courseDirection(lang);
     final courseLocale = Locale(lang.code);
@@ -218,7 +226,7 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (isAdded) _originRow(_sheet.added!),
-          if (pair != null) ...[
+          if (picturePath != null) ...[
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 16),
               child: Center(
@@ -226,7 +234,11 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
                 // top end corner.
                 child: Stack(
                   children: [
-                    WordPicture(services: _s, pair: pair),
+                    WordPicture(
+                      path: picturePath,
+                      imageUrl: _sheet.imageUrl,
+                      imageProvider: _sheet.imageProvider,
+                    ),
                     if (speaker != null)
                       PositionedDirectional(top: 8, end: 8, child: speaker),
                   ],

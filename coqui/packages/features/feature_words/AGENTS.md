@@ -56,7 +56,7 @@ What this package carries because the shared packages do not have it. The reques
 
 - `NocheField` (`lib/src/word_parts.dart`): the text field of the add sheet and of the word sheet's meaning, a Material `TextField` set to the Noche look (56 high, `bar` ring, `text` ring when focused, radius 16). coqui_ui has no text field; `coquiTheme()` gives the standard density.
 - The full sample course (`tool/make_dev_data.mjs`, `tool/dev_data/`): the whole of `historia/` behind `FakeCourseCatalog(fetch:)` and the seeds of `coqui/ref/pantallas/seeds/`, so that the dev entry shows every reference state. coqui_testing's sample course holds three stories.
-- `DevPictures` and `DevClips` (`tool/dev_services.dart`): grey pictures with the real source's geometry and a clip player whose clips play for their own length, for the dev entry and the screenshots. `GateClips` (`test/support.dart`) is the player of the tests: its clips end when the test says.
+- `DevClips` (`tool/dev_services.dart`): a clip player whose clips play for their own length, for the dev entry and the screenshots. `GateClips` (`test/support.dart`) is the player of the tests: its clips end when the test says.
 
 The word sheet is not one of them: it opens with `showNocheSheet`, and its title (the word) stays in the sheet's own header while the big word scrolls.
 
@@ -85,7 +85,7 @@ node tool/make_dev_data.mjs && dart format tool    # after a change in coqui/ref
 ```
 
 - `?state=` is the stored progress it starts in: a seed of `coqui/ref/pantallas/seeds/`, loaded through the fake store's `import`. The clock stands at 19 Nov 2026, 12:00 in Puerto Rico, as in the old pictures.
-- The fakes are set up in `tool/dev_services.dart`: the whole course of `historia/` behind `FakeCourseCatalog(fetch:)`, a clip that plays for its length, grey pictures with the real source's geometry (see "Stand-ins").
+- The fakes are set up in `tool/dev_services.dart`: the whole course of `historia/` behind `FakeCourseCatalog(fetch:)` and a clip that plays for its length (see "Stand-ins").
 - `tool/shots.mjs` takes each picture of `coqui/ref/pantallas/` that order 21 uses on both phones, drives the page through its accessibility tree, and writes the pictures, a side by side with each reference, and `pairs.json`.
 
 ## Run and test it alone

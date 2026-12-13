@@ -25,6 +25,8 @@ class AddBoxSheetBody extends StatefulWidget {
     required this.close,
     required this.onAdded,
     required this.onSee,
+    this.imageUrl = defaultWordImageUrl,
+    this.imageProvider = networkWordImage,
   });
 
   final Services services;
@@ -37,6 +39,8 @@ class AddBoxSheetBody extends StatefulWidget {
   /// records the word (or swaps inline) without opening a second sheet
   /// underneath.
   final ValueChanged<String> onSee;
+  final WordImageUrl imageUrl;
+  final WordImageProvider imageProvider;
 
   @override
   State<AddBoxSheetBody> createState() => _AddBoxSheetBodyState();
@@ -271,9 +275,14 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
           ),
         ];
       case LookupKnown():
+        final rawPath = lookup.picturePath?.trim();
+        final picturePath =
+            rawPath != null && WordPictureEntry.isValidAssetPath(rawPath)
+            ? rawPath
+            : null;
         final note = WordsWording.courseBrings(
           meaning: lookup.meaning != null,
-          picture: lookup.pair != null,
+          picture: picturePath != null,
           sound: lookup.soloClip != null,
         );
         return [
@@ -281,7 +290,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
             lang: lang,
             word: lookup.word,
             meaning: lookup.meaning,
-            pair: lookup.pair,
+            picturePath: picturePath,
             soloClip: lookup.soloClip,
             tag: const WordTag(WordsWording.tagInCourse),
           ),
@@ -364,7 +373,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
             lang: lang,
             word: lookup.word,
             meaning: lookup.meaning,
-            pair: null,
+            picturePath: null,
             soloClip: lookup.soloClip,
             tag: const WordTag(WordsWording.tagAlready),
           ),
@@ -400,7 +409,7 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
     required Language lang,
     required String word,
     required String? meaning,
-    required ReviewPair? pair,
+    required String? picturePath,
     required String? soloClip,
     required Widget tag,
   }) {
@@ -408,19 +417,12 @@ class _AddBoxSheetBodyState extends State<AddBoxSheetBody> {
       padding: const EdgeInsetsDirectional.all(12),
       child: Row(
         children: [
-          if (pair != null) ...[
-            SizedBox(
-              width: 88,
-              height: 88,
-              child: ColoredBox(
-                color: NocheColors.ground,
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: WordPicture(services: _s, pair: pair),
-                  ),
-                ),
-              ),
+          if (picturePath != null) ...[
+            WordPicture(
+              path: picturePath,
+              imageUrl: widget.imageUrl,
+              imageProvider: widget.imageProvider,
+              size: 88,
             ),
             const SizedBox(width: 12),
           ],
@@ -467,10 +469,14 @@ class AddWordSheet extends StatefulWidget {
     super.key,
     required this.services,
     this.respectSafeArea = true,
+    this.imageUrl = defaultWordImageUrl,
+    this.imageProvider = networkWordImage,
   });
 
   final Services services;
   final bool respectSafeArea;
+  final WordImageUrl imageUrl;
+  final WordImageProvider imageProvider;
 
   @override
   State<AddWordSheet> createState() => _AddWordSheetState();
@@ -520,7 +526,9 @@ class _AddWordSheetState extends State<AddWordSheet> {
       _wordSheet = WordSheet(
         services: _s,
         record: r,
-        pair: pairsByWord(_s.course)[w],
+        picturePath: wordPicturePathOf(_s.course, w),
+        imageUrl: widget.imageUrl,
+        imageProvider: widget.imageProvider,
         lines: lines,
       );
     });
@@ -550,6 +558,8 @@ class _AddWordSheetState extends State<AddWordSheet> {
                 close: _closeFromBody,
                 onAdded: (_) {},
                 onSee: _see,
+                imageUrl: widget.imageUrl,
+                imageProvider: widget.imageProvider,
               ),
             )
           : NocheSheet(

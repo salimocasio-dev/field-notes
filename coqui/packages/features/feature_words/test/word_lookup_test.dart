@@ -51,7 +51,7 @@ void main() {
       final k = r as LookupKnown;
       expect(k.word, 'zapato');
       expect(k.meaning, 'shoe');
-      expect(k.pair?.word, 'zapato');
+      expect(k.picturePath, 'word_assets/zapato.png');
       expect(k.soloClip, 'solo-zapato');
       expect(k.suggested, isFalse);
     });
@@ -72,10 +72,10 @@ void main() {
       final k = lookUpWord(rig.services, 'zapato') as LookupKnown;
       expect(k.soloClip, isNull);
       expect(k.meaning, isNull);
-      expect(k.pair, isNotNull);
+      expect(k.picturePath, 'word_assets/zapato.png');
     });
 
-    test('with no games data the course is its picture pairs: no meaning, no sound', () async {
+    test('with no games data the course is its picture pairs: no meaning, no sound, and dedicated picturePath only when present', () async {
       final course = madeCourse(
         places: [
           place('casa', 1, 'La casa', ['s1']),
@@ -84,6 +84,14 @@ void main() {
           's1': {'title': 'S1', 'focus_words': <String>[], 'clips': {}},
         },
         pairs: ['casa'],
+        wordPictures: const [
+          WordPictureEntry(
+            word: 'casa',
+            place: 'casa',
+            picturable: true,
+            image: 'word_assets/casa.png',
+          ),
+        ],
       );
       final rig = Rig(course: course);
       await course.load();
@@ -91,8 +99,38 @@ void main() {
       expect(k.word, 'casa');
       expect(k.meaning, isNull);
       expect(k.soloClip, isNull);
-      expect(k.pair?.word, 'casa');
+      expect(k.picturePath, 'word_assets/casa.png');
     });
+
+    test(
+      'picturable false and invalid img/... paths resolve picturePath to null',
+      () async {
+        final rig = addedRig(
+          zapatoInCourse: true,
+          wordPictures: const [
+            WordPictureEntry(
+              word: 'zapato',
+              place: 'casa',
+              picturable: false,
+              image: 'word_assets/zapato.png',
+            ),
+            WordPictureEntry(
+              word: 'pájaro',
+              place: 'casa',
+              picturable: true,
+              image: 'img/story.png',
+            ),
+          ],
+        );
+        await rig.course.load();
+        final zapato = lookUpWord(rig.services, 'zapato') as LookupKnown;
+        expect(zapato.picturePath, isNull);
+        final pajaro = lookUpWord(rig.services, 'pájaro') as LookupKnown;
+        expect(pajaro.picturePath, isNull);
+        final casa = lookUpWord(rig.services, 'casa') as LookupAlready;
+        expect(casa.picturePath, isNull);
+      },
+    );
 
     test(
       'a record with only Mouth progress still lets a course word be added',
@@ -125,7 +163,7 @@ void main() {
       expect(a.meaning, 'shoe');
       expect(a.back, WordsWording.comesBackToday);
       expect(a.record, isNotNull);
-      expect(a.pair, isNull);
+      expect(a.picturePath, isNull);
       expect(a.soloClip, isNull);
     });
 

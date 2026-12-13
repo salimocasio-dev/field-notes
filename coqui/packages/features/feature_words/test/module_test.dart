@@ -24,8 +24,35 @@ void main() {
       final tab = m.tab(s)!;
       expect(tab.id, 'words');
       expect(tab.label, Language.spanish.tabNames['words']);
+      expect(
+        m.imageUrl('word_assets/casa.png'),
+        'libros/word_assets/casa.png?v=39',
+      );
+      expect(
+        m.imageProvider('libros/word_assets/casa.png?v=39'),
+        isA<NetworkImage>(),
+      );
     },
   );
+
+  test('WordsModule forwards custom imageUrl and imageProvider to tab and screenFor', () {
+    String customUrl(String path) => 'https://cdn.example/$path';
+    final customProvider = fakeWordImageProvider();
+    final m = WordsModule(imageUrl: customUrl, imageProvider: customProvider);
+    final s = fakeServices();
+
+    final tabWidget = m.tab(s)!.builder(_FakeBuildContext()) as WordsTab;
+    expect(tabWidget.imageUrl, same(customUrl));
+    expect(tabWidget.imageProvider, same(customProvider));
+
+    final routeTab = m.screenFor(const TabRoute('words'), s) as WordsTab;
+    expect(routeTab.imageUrl, same(customUrl));
+    expect(routeTab.imageProvider, same(customProvider));
+
+    final addSheet = m.screenFor(const AddWordRoute(), s) as AddWordSheet;
+    expect(addSheet.imageUrl, same(customUrl));
+    expect(addSheet.imageProvider, same(customProvider));
+  });
 
   testWidgets('screenFor answers its own tab, AddWordRoute, and nothing else', (
     tester,
@@ -165,6 +192,11 @@ class _PlainProgressStore implements ProgressStore {
   @override
   void add(String wordOrGoal) {}
 
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeBuildContext implements BuildContext {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

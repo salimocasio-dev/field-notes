@@ -3,9 +3,10 @@
 /// button, the word's picture.
 library;
 
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/src/clip_loop.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -417,19 +418,84 @@ class StageDots extends StatelessWidget {
   }
 }
 
-/// The word's picture (its "yes" picture), LTR so a scene never mirrors.
-class WordPicture extends StatelessWidget {
-  const WordPicture({super.key, required this.services, required this.pair});
+/// Turns a word picture path (`word_assets/<slug>.png`) into the address of
+/// the file.
+typedef WordImageUrl = String Function(String path);
 
-  final Services services;
-  final ReviewPair pair;
+/// Turns an address into the picture to load.
+typedef WordImageProvider = ImageProvider Function(String url);
+
+/// `libros/` + the path + `?v=39`, matching `ReviewModule` / `CheckModule`.
+String defaultWordImageUrl(String path) => 'libros/$path?v=39';
+
+/// The picture at [url], over the network.
+ImageProvider networkWordImage(String url) => NetworkImage(url);
+
+/// Validated dedicated `word_assets/<slug>.png` path for [word], or null when
+/// the course has no valid dedicated picture for it.
+String? wordPicturePathOf(CourseCatalog course, String word) {
+  final exact = course.wordPicture(word);
+  if (exact != null) return exact.picturePath;
+  final key = addedWordKey(word);
+  for (final entry in course.wordPictureIndex.entries) {
+    if (addedWordKey(entry.word) == key) {
+      return entry.picturePath;
+    }
+  }
+  return null;
+}
+
+/// The word's dedicated `word_assets/<slug>.png` picture, rendered smoothly
+/// and kept LTR so an illustration never mirrors.
+class WordPicture extends StatelessWidget {
+  const WordPicture({
+    super.key,
+    required this.path,
+    this.imageUrl = defaultWordImageUrl,
+    this.imageProvider = networkWordImage,
+    this.size = 192,
+  });
+
+  final String path;
+  final WordImageUrl imageUrl;
+  final WordImageProvider imageProvider;
+  final double size;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-    child: Directionality(
-      textDirection: TextDirection.ltr,
-      child: services.pictures.of(PictureRef.of(pair, pair.yes)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final trimmed = path.trim();
+    if (!WordPictureEntry.isValidAssetPath(trimmed)) {
+      return const SizedBox.shrink();
+    }
+    final provider = imageProvider(imageUrl(trimmed));
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final side = constraints.hasBoundedWidth
+                ? math.min(size, constraints.maxWidth)
+                : size;
+            return SizedBox.square(
+              dimension: side,
+              child: ColoredBox(
+                color: NocheColors.ground,
+                child: Image(
+                  image: provider,
+                  width: side,
+                  height: side,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                  isAntiAlias: true,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

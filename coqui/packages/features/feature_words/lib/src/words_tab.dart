@@ -13,7 +13,14 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/src/add_box.dart';
 import 'package:feature_words/src/clip_loop.dart';
 import 'package:feature_words/src/motion.dart';
-import 'package:feature_words/src/word_parts.dart' show addedGood;
+import 'package:feature_words/src/word_parts.dart'
+    show
+        WordImageProvider,
+        WordImageUrl,
+        addedGood,
+        defaultWordImageUrl,
+        networkWordImage,
+        wordPicturePathOf;
 import 'package:feature_words/src/word_sheet.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_view.dart';
@@ -28,6 +35,8 @@ class WordsTab extends StatefulWidget {
     required this.services,
     this.stageMax,
     this.initialSkill = WordsSkill.listening,
+    this.imageUrl = defaultWordImageUrl,
+    this.imageProvider = networkWordImage,
   });
 
   final Services services;
@@ -38,6 +47,8 @@ class WordsTab extends StatefulWidget {
 
   /// Initial skill tab (defaults to [WordsSkill.listening]).
   final WordsSkill initialSkill;
+  final WordImageUrl imageUrl;
+  final WordImageProvider imageProvider;
 
   @override
   State<WordsTab> createState() => _WordsTabState();
@@ -158,13 +169,15 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
     try {
       unawaited(_s.clips.stop()); // paraLeer()
       stopPhoneVoice(_s.phoneVoice);
-      final pair = pairsByWord(_s.course)[w];
+      final picturePath = wordPicturePathOf(_s.course, w);
       final lines = await _s.course.linesWith(w, playedStories(_s));
       if (!mounted) return;
       final sheet = WordSheet(
         services: _s,
         record: r,
-        pair: pair,
+        picturePath: picturePath,
+        imageUrl: widget.imageUrl,
+        imageProvider: widget.imageProvider,
         lines: lines,
         stageMax: _view?.stageMax ?? widget.stageMax ?? defaultStageMax,
       );
@@ -193,6 +206,8 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
             _showListening();
           },
           onSee: (word) => see = word,
+          imageUrl: widget.imageUrl,
+          imageProvider: widget.imageProvider,
         ),
       );
     } finally {

@@ -6,6 +6,7 @@ library;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_words/src/text_rules.dart';
+import 'package:feature_words/src/word_parts.dart' show wordPicturePathOf;
 import 'package:feature_words/src/words_view.dart';
 
 /// The answer of [lookUpWord].
@@ -25,7 +26,7 @@ final class LookupAlready extends WordLookup {
     required this.meaning,
     required this.back,
     required this.record,
-    required this.pair,
+    required this.picturePath,
     required this.soloClip,
     required this.suggested,
   });
@@ -40,7 +41,7 @@ final class LookupAlready extends WordLookup {
 
   /// The learner's record for the word, or null when there is none.
   final WordRecord? record;
-  final ReviewPair? pair;
+  final String? picturePath;
   final String? soloClip;
 
   /// Found by a looser match than the exact text.
@@ -52,7 +53,7 @@ final class LookupKnown extends WordLookup {
   const LookupKnown({
     required this.word,
     required this.meaning,
-    required this.pair,
+    required this.picturePath,
     required this.soloClip,
     required this.suggested,
   });
@@ -60,7 +61,7 @@ final class LookupKnown extends WordLookup {
   /// The course's own spelling: this is what gets added.
   final String word;
   final String? meaning;
-  final ReviewPair? pair;
+  final String? picturePath;
   final String? soloClip;
   final bool suggested;
 }
@@ -142,14 +143,14 @@ WordLookup _suggest(WordLookup r) => switch (r) {
     meaning: r.meaning,
     back: r.back,
     record: r.record,
-    pair: r.pair,
+    picturePath: r.picturePath,
     soloClip: r.soloClip,
     suggested: true,
   ),
   LookupKnown() => LookupKnown(
     word: r.word,
     meaning: r.meaning,
-    pair: r.pair,
+    picturePath: r.picturePath,
     soloClip: r.soloClip,
     suggested: true,
   ),
@@ -221,7 +222,7 @@ class _Finder {
         addedWord != null || (record != null && hasEarProgress(record));
     final spelling = already ? (record?.w ?? addedWord!.word) : courseSpelling;
     if (!already && !inCourse) return null;
-    final pair = _byKey(s.course.pairs, addedWordKey(spelling!), (p) => p.word);
+    final picturePath = wordPicturePathOf(s.course, spelling!);
     final course = view.serving?.courseWord(spelling);
     final courseMeaning = course?.meaning?.trim();
     final meaning = (courseMeaning != null && courseMeaning.isNotEmpty)
@@ -239,7 +240,7 @@ class _Finder {
           nowMs: s.clock.nowMs(),
         ),
         record: record,
-        pair: pair,
+        picturePath: picturePath,
         soloClip: soloClip,
         suggested: suggested,
       );
@@ -247,7 +248,7 @@ class _Finder {
     return LookupKnown(
       word: spelling,
       meaning: meaning,
-      pair: pair,
+      picturePath: picturePath,
       soloClip: soloClip,
       suggested: suggested,
     );

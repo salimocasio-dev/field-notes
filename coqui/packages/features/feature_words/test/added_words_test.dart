@@ -8,7 +8,8 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_words/src/add_box.dart';
 import 'package:feature_words/src/motion.dart';
 import 'package:feature_words/src/word_sheet.dart';
-import 'package:feature_words/src/word_parts.dart' show GameChip, WordPicture;
+import 'package:feature_words/src/word_parts.dart'
+    show GameChip, WordPicture, wordPicturePathOf;
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_tab.dart';
 import 'package:feature_words/src/words_view.dart';
@@ -149,8 +150,13 @@ void main() {
     testWidgets(
       'a course word brings its meaning, picture and sound before it is added, and is added by its own spelling',
       (tester) async {
+        final requested = <String>[];
         final rig = addedRig(zapatoInCourse: true);
-        await pumpTab(tester, rig);
+        await pumpTab(
+          tester,
+          rig,
+          imageProvider: fakeWordImageProvider(requested),
+        );
         final before = _listeningTotal(rig);
         await _openAdd(tester);
         await _type(tester, _wordField, 'ZAPATO');
@@ -158,7 +164,12 @@ void main() {
         expect(inSheet(find.text('zapato')), findsOneWidget);
         expect(inSheet(find.text('shoe')), findsOneWidget);
         expect(find.text(WordsWording.tagInCourse), findsOneWidget);
-        expect(rig.pictures.shown, isNotEmpty);
+        expect(inSheet(find.byType(WordPicture)), findsOneWidget);
+        final image = tester.widget<Image>(inSheet(find.byType(Image)));
+        expect(image.filterQuality, FilterQuality.medium);
+        expect(image.isAntiAlias, isTrue);
+        expect(requested, ['libros/word_assets/zapato.png?v=39']);
+        expect(rig.pictures.shown, isEmpty);
         expect(
           find.text(
             WordsWording.courseBrings(
@@ -197,6 +208,85 @@ void main() {
           find.text('zapato${WordsWording.noticeInReviewTail}'),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'a course word with a ReviewPair or non-dedicated/non-picturable entry omits WordPicture and picture from courseBrings',
+      (tester) async {
+        final requested = <String>[];
+        final rig = addedRig(
+          zapatoInCourse: true,
+          wordPictures: const [
+            WordPictureEntry(
+              word: 'zapato',
+              place: 'casa',
+              picturable: false,
+              image: 'word_assets/zapato.png',
+            ),
+            WordPictureEntry(
+              word: 'pájaro',
+              place: 'casa',
+              picturable: true,
+              image: 'img/story.png',
+            ),
+          ],
+        );
+        await rig.course.load();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: Scaffold(
+              body: NocheSheet(
+                title: WordsWording.addSheetTitle,
+                onClose: () {},
+                closeLabel: NocheA11y.label(NocheA11y.closeSheet),
+                child: AddBoxSheetBody(
+                  services: rig.services,
+                  close: () {},
+                  onAdded: (_) {},
+                  onSee: (_) {},
+                  imageProvider: fakeWordImageProvider(requested),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await _type(tester, _wordField, 'zapato');
+        expect(inSheet(find.byType(WordPicture)), findsNothing);
+        expect(
+          inSheet(
+            find.text(
+              WordsWording.courseBrings(
+                meaning: true,
+                picture: false,
+                sound: true,
+              )!,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(requested, isEmpty);
+        expect(rig.pictures.shown, isEmpty);
+
+        await _type(tester, _wordField, 'pájaro');
+        expect(inSheet(find.byType(WordPicture)), findsNothing);
+        expect(
+          inSheet(
+            find.text(
+              WordsWording.courseBrings(
+                meaning: true,
+                picture: false,
+                sound: false,
+              )!,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(requested, isEmpty);
+        expect(rig.pictures.shown, isEmpty);
       },
     );
 
@@ -441,7 +531,7 @@ void main() {
     ) async {
       final clips = GateClips();
       final rig = addedRig(zapatoInCourse: true, clips: clips);
-      await pumpTab(tester, rig);
+      await pumpTab(tester, rig, imageProvider: fakeWordImageProvider());
       await _openAdd(tester);
       await _type(tester, _wordField, 'zapato');
       await tester.tap(
@@ -504,7 +594,7 @@ void main() {
 
     testWidgets('Enter in the word field adds a course word', (tester) async {
       final rig = addedRig(zapatoInCourse: true);
-      await pumpTab(tester, rig);
+      await pumpTab(tester, rig, imageProvider: fakeWordImageProvider());
       await _openAdd(tester);
       await tester.tap(_wordField);
       await tester.enterText(_wordField, 'zapato');
@@ -852,15 +942,25 @@ void main() {
     testWidgets(
       'a course word shows what the course says: its meaning, not editable',
       (tester) async {
+        final requested = <String>[];
         final rig = addedRig(zapatoInCourse: true);
         _store(rig, 'zapato');
-        await pumpTab(tester, rig);
+        await pumpTab(
+          tester,
+          rig,
+          imageProvider: fakeWordImageProvider(requested),
+        );
         await tapWordRow(tester, 'zapato');
         expect(inSheet(find.text(WordsWording.means)), findsOneWidget);
         expect(inSheet(find.text('shoe')), findsOneWidget);
         expect(inSheet(find.byType(TextField)), findsNothing);
         expect(inSheet(find.text(WordsWording.yourMeaning)), findsNothing);
-        expect(rig.pictures.shown, isNotEmpty);
+        expect(inSheet(find.byType(WordPicture)), findsOneWidget);
+        final image = tester.widget<Image>(inSheet(find.byType(Image)));
+        expect(image.filterQuality, FilterQuality.medium);
+        expect(image.isAntiAlias, isTrue);
+        expect(requested, ['libros/word_assets/zapato.png?v=39']);
+        expect(rig.pictures.shown, isEmpty);
         // One speaker for the word's own sound.
         await tester.tap(
           inSheet(find.byKey(const ValueKey('speaker:solo-zapato'))),
@@ -1149,6 +1249,7 @@ void main() {
           close: close,
           onAdded: (_) {},
           onSee: (_) {},
+          imageProvider: fakeWordImageProvider(),
         ),
         title: WordsWording.addSheetTitle,
       );
@@ -1165,7 +1266,8 @@ void main() {
       final sheetOf = WordSheet(
         services: rig.services,
         record: rig.progress.word(w)!,
-        pair: pairsByWord(rig.course)[w],
+        picturePath: wordPicturePathOf(rig.course, w),
+        imageProvider: fakeWordImageProvider(),
         lines: await rig.course.linesWith(w, playedStories(rig.services)),
       );
       await openSheet(tester, sheetOf.build, title: w);
@@ -1247,7 +1349,6 @@ void main() {
       final sheetOf = WordSheet(
         services: rig.services,
         record: rig.progress.word('قطة')!,
-        pair: null,
         lines: const [],
       );
       await openSheet(tester, sheetOf.build, title: 'قطة');
@@ -1265,12 +1366,13 @@ void main() {
       String w,
       String clip,
       Finder box, {
-      bool withPair = true,
+      bool withPicture = true,
     }) async {
       final sheetOf = WordSheet(
         services: rig.services,
         record: rig.progress.word(w)!,
-        pair: withPair ? pairsByWord(rig.course)[w] : null,
+        picturePath: withPicture ? wordPicturePathOf(rig.course, w) : null,
+        imageProvider: fakeWordImageProvider(),
         lines: const [],
       );
       await openSheet(tester, sheetOf.build, title: w);
@@ -1358,7 +1460,7 @@ void main() {
         );
         rig.word('بيت', ear: 1, due: -1);
         final tile = inSheet(find.byKey(const Key('word-sheet-tile')));
-        await speakerInside(tester, rig, 'بيت', clip, tile, withPair: false);
+        await speakerInside(tester, rig, 'بيت', clip, tile, withPicture: false);
         final s = tester.getRect(
           inSheet(find.byKey(ValueKey('speaker:$clip'))),
         );
@@ -1551,7 +1653,7 @@ void main() {
           },
         );
         final rig = addedRig(zapatoInCourse: true, dictionary: dict);
-        await pumpTab(tester, rig);
+        await pumpTab(tester, rig, imageProvider: fakeWordImageProvider());
         await _openAdd(tester);
         await _type(tester, _wordField, 'zapato');
 
