@@ -542,32 +542,49 @@ void main() {
       'renders pictureOptions and isExample without scoring examples',
       (tester) async {
         final progress = _TestCheckProgressStore();
-        final pictures = FakePictureSource();
+        final paths = <String>[];
+        final urls = <String>[];
         final testModel = buildPictureAndExampleCheckTest();
-        final services = fakeServices(progress: progress, pictures: pictures);
 
-        await tester.pumpWidget(
-          FeatureDevApp(
-            module: CheckModule(levelCheck: testModel),
-            services: services,
-            route: const LevelCheckRoute(),
-          ),
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(progress: progress),
+          testModel,
+          imageUrl: (path) {
+            paths.add(path);
+            return 'example.test/level/$path';
+          },
+          imageProvider: (url) {
+            urls.add(url);
+            return MemoryImage(examPng);
+          },
         );
 
         await tester.tap(find.byKey(const Key('check-start-primary')));
         await tester.pumpAndSettle();
 
-        // Example callout visible, and pictures were requested via PictureSource.
         expect(
           find.text(CheckWording.exampleLabel.toUpperCase()),
           findsOneWidget,
         );
-        expect(pictures.shown, isNotEmpty);
+        expect(find.text(ExamWording.pictureNotLoaded), findsNWidgets(2));
+        expect(
+          tester.widget<Image>(find.byType(Image)).image,
+          MemoryImage(examPng),
+        );
+        expect(paths.toSet(), {'word_assets/cafe.png'});
+        expect(urls.toSet(), {'example.test/level/word_assets/cafe.png'});
 
         final task = testModel.paperFor(CheckSkill.reading)!.tasks.first;
         await _tapCorrectOptionForItem(tester, task, task.scoredItems[0]);
+        paths.clear();
+        urls.clear();
         await tester.tap(find.byKey(const Key('check-next-item')));
         await tester.pump();
+        expect(find.text(ExamWording.pictureNotLoaded), findsNWidgets(3));
+        expect(find.byType(Image), findsNothing);
+        expect(paths, isEmpty);
+        expect(urls, isEmpty);
         await _tapCorrectOptionForItem(tester, task, task.scoredItems[1]);
         await _finishCurrentTaskViaSheet(tester);
 
@@ -1823,7 +1840,6 @@ void main() {
         addTearDown(tester.view.reset);
         final paths = <String>[];
         final urls = <String>[];
-        final pictures = FakePictureSource();
         final clips = FakeClipPlayer();
         final progress = _TestCheckProgressStore()
           ..saveSkillCheckInProgress(
@@ -1840,7 +1856,7 @@ void main() {
           );
         await _pumpLevelCheck(
           tester,
-          fakeServices(progress: progress, pictures: pictures, clips: clips),
+          fakeServices(progress: progress, clips: clips),
           test,
           soundTestClipId: 'mic-check',
           imageUrl: (path) {
@@ -1863,7 +1879,6 @@ void main() {
         expect(choiceImage.height, 130);
         expect(paths.toSet(), {option.picture});
         expect(urls.toSet(), {'example.test/level/${option.picture}'});
-        expect(pictures.shown, isEmpty);
 
         paths.clear();
         urls.clear();
@@ -1876,7 +1891,6 @@ void main() {
         expect(contextImage.height, 160);
         expect(paths.toSet(), {option.picture});
         expect(urls.toSet(), {'example.test/level/${option.picture}'});
-        expect(pictures.shown, isEmpty);
       },
     );
 

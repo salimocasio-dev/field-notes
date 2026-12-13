@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_check/src/logic/check_store.dart';
 import 'package:feature_check/src/motion.dart';
 import 'package:feature_check/src/wording.dart';
@@ -703,8 +702,6 @@ class CheckContextCard extends StatelessWidget {
     this.option,
     this.picture,
     this.text,
-    required this.pictureSource,
-    required this.course,
     this.pictureHeight = 160,
     this.includePictureSemanticLabel = true,
     this.footer,
@@ -714,8 +711,6 @@ class CheckContextCard extends StatelessWidget {
   final CheckOption? option;
   final String? picture;
   final String? text;
-  final PictureSource pictureSource;
-  final CourseCatalog course;
   final double pictureHeight;
   final bool includePictureSemanticLabel;
   final Widget? footer;
@@ -743,10 +738,7 @@ class CheckContextCard extends StatelessWidget {
           if (hasPic) ...[
             CheckPictureBox(
               picture: pic,
-              pictureSource: pictureSource,
-              course: course,
               height: pictureHeight,
-              borderRadius: 12,
               semanticLabel: includePictureSemanticLabel
                   ? (body ?? title ?? pic)
                   : null,
@@ -785,8 +777,6 @@ class CheckChoiceCard extends StatelessWidget {
   const CheckChoiceCard({
     super.key,
     required this.label,
-    required this.pictureSource,
-    required this.course,
     required this.onTap,
     this.selected,
     this.picture,
@@ -799,8 +789,6 @@ class CheckChoiceCard extends StatelessWidget {
   final String? picture;
   final String? title;
   final String? text;
-  final PictureSource pictureSource;
-  final CourseCatalog course;
   final VoidCallback onTap;
 
   @override
@@ -861,10 +849,7 @@ class CheckChoiceCard extends StatelessWidget {
               SizedBox(height: isSelectable ? 10 : 8),
               CheckPictureBox(
                 picture: picture!,
-                pictureSource: pictureSource,
-                course: course,
                 height: isSelectable ? 130 : 120,
-                borderRadius: 12,
                 semanticLabel: isSelectable ? (hasText ? text : picture) : null,
               ),
             ],
@@ -919,33 +904,22 @@ class CheckPictureImages extends InheritedWidget {
       imageProvider != oldWidget.imageProvider;
 }
 
-/// Renders dedicated word pictures or ordinary pair and scene references.
+/// Renders a word picture or a placeholder when the picture is unavailable.
 class CheckPictureBox extends StatelessWidget {
   const CheckPictureBox({
     super.key,
     required this.picture,
-    required this.pictureSource,
-    required this.course,
     this.height = 64,
-    this.borderRadius = 10,
     this.semanticLabel,
     this.imageUrl,
     this.imageProvider,
   });
 
   final String picture;
-  final PictureSource pictureSource;
-  final CourseCatalog course;
   final double height;
-  final double borderRadius;
   final String? semanticLabel;
   final CheckImageUrl? imageUrl;
   final CheckImageProvider? imageProvider;
-
-  static final _assetLike = RegExp(
-    r'[/\\]|^word_assets(?:$|[%?#])|\.(?:png|jpe?g|gif|webp|svg|avif|bmp)(?:$|[?#])',
-    caseSensitive: false,
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -960,28 +934,7 @@ class CheckPictureBox extends StatelessWidget {
           imageProvider ?? inherited?.imageProvider ?? networkCheckImage;
       return _wordPicture(provider(url));
     }
-    if (_assetLike.hasMatch(path)) return _wordPicture(null);
-
-    final pair = course.pairFor(picture);
-    final ref = pair != null
-        ? PictureRef.of(pair, pair.yes)
-        : PictureRef(
-            scene: picture,
-            cam: const [0, 0, 196, 104],
-            name: picture,
-          );
-    final box = SizedBox(
-      height: height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: FittedBox(
-          fit: BoxFit.contain,
-          child: pictureSource.of(ref, width: 196, height: 104),
-        ),
-      ),
-    );
-    if (semanticLabel == null || semanticLabel!.isEmpty) return box;
-    return Semantics(image: true, label: semanticLabel, child: box);
+    return _wordPicture(null);
   }
 
   Widget _wordPicture(ImageProvider? image) {

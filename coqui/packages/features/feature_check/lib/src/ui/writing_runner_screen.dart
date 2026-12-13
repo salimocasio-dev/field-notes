@@ -402,8 +402,6 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
                       picture: task.passages[i].picture,
                       title: task.passages[i].title,
                       text: task.passages[i].text,
-                      pictureSource: widget.services.pictures,
-                      course: widget.services.course,
                       onTap: () => _selectPromptChoice(task, task.passages[i]),
                     ),
                   ],
@@ -412,8 +410,6 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
                     const SizedBox(height: 12),
                     CheckContextCard(
                       passage: selectedPassage,
-                      pictureSource: widget.services.pictures,
-                      course: widget.services.course,
                       pictureHeight: 140,
                       includePictureSemanticLabel: false,
                       footer: needsChoice

@@ -756,8 +756,6 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
           answeredCount: answeredCount,
           totalToAnswer: totalToAnswer,
           isSingleMultiSelect: isSingleMulti,
-          pictureSource: widget.services.pictures,
-          course: widget.services.course,
           onSelectOption: (option) {
             if (currentItem != null) {
               _selectOption(task, currentItem, option);
@@ -1433,8 +1431,6 @@ class _QuestionDock extends StatelessWidget {
     required this.answeredCount,
     required this.totalToAnswer,
     required this.isSingleMultiSelect,
-    required this.pictureSource,
-    required this.course,
     required this.onSelectOption,
     required this.onPrev,
     required this.onNext,
@@ -1450,8 +1446,6 @@ class _QuestionDock extends StatelessWidget {
   final int answeredCount;
   final int totalToAnswer;
   final bool isSingleMultiSelect;
-  final PictureSource pictureSource;
-  final CourseCatalog course;
   final ValueChanged<CheckOption> onSelectOption;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
@@ -1567,8 +1561,6 @@ class _QuestionDock extends StatelessWidget {
                 : _letterFor(i, uppercase: uppercase),
             selected: _isSelected(options[i]),
             compact: options.length >= 5,
-            pictureSource: pictureSource,
-            course: course,
             onTap: () => onSelectOption(options[i]),
           ),
         ],
@@ -1596,8 +1588,6 @@ class _QuestionDock extends StatelessWidget {
                       : _letterFor(i, uppercase: uppercase),
                   selected: _isSelected(leftOpt),
                   compact: true,
-                  pictureSource: pictureSource,
-                  course: course,
                   onTap: () => onSelectOption(leftOpt),
                 ),
               ),
@@ -1613,8 +1603,6 @@ class _QuestionDock extends StatelessWidget {
                             : _letterFor(i + 1, uppercase: uppercase),
                         selected: _isSelected(rightOpt),
                         compact: true,
-                        pictureSource: pictureSource,
-                        course: course,
                         onTap: () => onSelectOption(rightOpt),
                       ),
               ),
@@ -1637,8 +1625,6 @@ class _OptionTile extends StatelessWidget {
     required this.letter,
     required this.selected,
     required this.compact,
-    required this.pictureSource,
-    required this.course,
     required this.onTap,
   });
 
@@ -1646,8 +1632,6 @@ class _OptionTile extends StatelessWidget {
   final String? letter;
   final bool selected;
   final bool compact;
-  final PictureSource pictureSource;
-  final CourseCatalog course;
   final VoidCallback onTap;
 
   @override
@@ -1657,12 +1641,10 @@ class _OptionTile extends StatelessWidget {
 
     Widget? pictureWidget;
     if (picture != null && picture.isNotEmpty) {
-      pictureWidget = CheckPictureBox(
-        picture: picture,
-        pictureSource: pictureSource,
-        course: course,
+      // IntrinsicHeight measures the slot without querying its LayoutBuilder.
+      pictureWidget = SizedBox(
         height: 64,
-        borderRadius: 10,
+        child: Center(child: CheckPictureBox(picture: picture)),
       );
     }
 
