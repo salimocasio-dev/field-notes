@@ -132,6 +132,9 @@ final class TownMapLamp {
   final double headSy;
 }
 
+/// Palette tone for a curbside parked vehicle's vector fallback.
+enum TownMapVehicleTone { orange, teal, yellow }
+
 /// Static curbside parked vehicle or vendor cart.
 final class TownMapParkedVehicle {
   const TownMapParkedVehicle({
@@ -142,7 +145,7 @@ final class TownMapParkedVehicle {
     required this.y,
     required this.u,
     required this.v,
-    required this.fallbackColorRgb,
+    required this.fallbackTone,
   });
 
   final String spriteId;
@@ -152,7 +155,7 @@ final class TownMapParkedVehicle {
   final double y;
   final double u;
   final double v;
-  final List<int> fallbackColorRgb;
+  final TownMapVehicleTone fallbackTone;
 }
 
 /// Pure-Dart immutable static Town Map scene graph for GPU Canvas rendering.
@@ -763,7 +766,7 @@ abstract final class TownMapBake {
       int height,
       double du,
       double dv,
-      List<int> fallbackColor,
+      TownMapVehicleTone fallbackTone,
     ) {
       final b = layout.buildingById(buildingId);
       if (b == null) return;
@@ -785,7 +788,7 @@ abstract final class TownMapBake {
           y: wp.y,
           u: pu,
           v: pv,
-          fallbackColorRgb: fallbackColor,
+          fallbackTone: fallbackTone,
         ),
       );
     }
@@ -798,7 +801,7 @@ abstract final class TownMapBake {
         15,
         1.75,
         -0.55,
-        const [236, 134, 58],
+        TownMapVehicleTone.orange,
       );
     }
     if (ids.contains('garage')) {
@@ -809,7 +812,7 @@ abstract final class TownMapBake {
         13,
         1.25,
         0.55,
-        const [52, 148, 152],
+        TownMapVehicleTone.teal,
       );
     } else if (ids.contains('home')) {
       parkAt(
@@ -819,7 +822,7 @@ abstract final class TownMapBake {
         13,
         1.35,
         0.55,
-        const [52, 148, 152],
+        TownMapVehicleTone.teal,
       );
     }
     if (ids.contains('bus_stop')) {
@@ -830,7 +833,7 @@ abstract final class TownMapBake {
         15,
         -1.45,
         0.45,
-        const [234, 186, 64],
+        TownMapVehicleTone.yellow,
       );
     }
     return result;

@@ -82,6 +82,9 @@ final class TownMapFrameState {
 abstract final class TownMapArt {
   static const int _maxCachedBakes = 8;
 
+  static final Expando<String> _layoutKeyCache = Expando<String>(
+    'townMapLayoutKey',
+  );
   static final LinkedHashMap<_BakeCacheKey, BakedMapEntry> _bakeCache =
       LinkedHashMap<_BakeCacheKey, BakedMapEntry>();
   static int _bakeCount = 0;
@@ -225,28 +228,31 @@ abstract final class TownMapArt {
   }
 
   static String _computeLayoutKey(TownLayout layout, TownPack? pack) {
-    final buf = StringBuffer();
-    for (final n in layout.nodes) {
-      buf.write('${n.id}:${n.x},${n.y};');
-    }
-    buf.write('|');
-    for (final s in layout.streets) {
-      buf.write('${s.id}:${s.fromNodeId}->${s.toNodeId}:');
-      for (final wp in s.waypoints) {
-        buf.write('${wp.x},${wp.y},');
+    var base = _layoutKeyCache[layout];
+    if (base == null) {
+      final buf = StringBuffer();
+      for (final n in layout.nodes) {
+        buf.write('${n.id}:${n.x},${n.y};');
       }
-      buf.write(';');
+      buf.write('|');
+      for (final s in layout.streets) {
+        buf.write('${s.id}:${s.fromNodeId}->${s.toNodeId}:');
+        for (final wp in s.waypoints) {
+          buf.write('${wp.x},${wp.y},');
+        }
+        buf.write(';');
+      }
+      buf.write('|');
+      for (final b in layout.buildings) {
+        buf.write(
+          '${b.id}@${b.nodeId}:${b.entryRoomId}:${b.primaryArea?.index};',
+        );
+      }
+      base = buf.toString();
+      _layoutKeyCache[layout] = base;
     }
-    buf.write('|');
-    for (final b in layout.buildings) {
-      buf.write(
-        '${b.id}@${b.nodeId}:${b.entryRoomId}:${b.primaryArea?.index};',
-      );
-    }
-    if (pack != null) {
-      buf.write('|${identityHashCode(pack)}:${pack.rooms.keys.length}');
-    }
-    return buf.toString();
+    if (pack == null) return base;
+    return '$base|${identityHashCode(pack)}:${pack.rooms.keys.length}';
   }
 
   /// Rasterizes [frame] offscreen via [TownMapCanvasPainter] to RGBA `Uint32List`

@@ -122,7 +122,7 @@ void main() {
       },
     );
 
-    test('2. Town Map GPU pipeline source files contain zero PpEngine, PixelView, coqui_pixel, or bayerAt', () {
+    test('2. Town Map GPU pipeline source files contain zero PpEngine, PixelView, coqui_pixel, bayerAt, or hardcoded palette literals', () {
       const files = [
         'lib/src/town_street_router.dart',
         'lib/src/town_map_bake.dart',
@@ -134,6 +134,8 @@ void main() {
         'lib/src/town_map_screen.dart',
       ];
       const forbidden = ['PpEngine', 'PixelView', 'coqui_pixel', 'bayerAt'];
+      final rawColorRe = RegExp(r'Color\s*\(\s*0x', caseSensitive: false);
+      final literalArgbRe = RegExp(r'Color\.fromARGB\s*\(\s*\d');
       for (final path in files) {
         final src = File(path).readAsStringSync();
         for (final token in forbidden) {
@@ -143,6 +145,17 @@ void main() {
             reason: '$path must not contain $token',
           );
         }
+        expect(
+          rawColorRe.hasMatch(src),
+          isFalse,
+          reason: '$path must not contain raw Color(0x...) literals',
+        );
+        expect(
+          literalArgbRe.hasMatch(src),
+          isFalse,
+          reason:
+              '$path must not contain hardcoded Color.fromARGB(<num>, ...) palette literals',
+        );
       }
     });
 
@@ -209,6 +222,27 @@ void main() {
             .currentFrameState!
             .animSeconds;
         expect(frozen1, frozen0);
+
+        // Toggling reduceMotion -> false resumes smoothly without resetting to 0.0.
+        await tester.pumpWidget(
+          wrapRoom(
+            TownMapScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: pack,
+                reduceMotion: false,
+              ),
+              spritePack: spritePack,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 17));
+        final resumed = tester
+            .state<TownMapScreenState>(find.byType(TownMapScreen))
+            .currentFrameState!
+            .animSeconds;
+        expect(resumed, greaterThan(frozen1));
       },
     );
 

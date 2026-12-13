@@ -215,30 +215,6 @@ final class _IsoPen {
 
 /// GPU Canvas isometric vector renderer for all 14+ Town Map buildings & landmarks.
 abstract final class TownMapBuildingsPainter {
-  static const Color _cPeach = TownMapIsoPrimitives.cPeach;
-  static const Color _cTerracotta = Color.fromARGB(255, 204, 134, 72);
-  static const Color _cTeal = TownMapIsoPrimitives.cTeal;
-  static const Color _cYellow = Color.fromARGB(255, 244, 204, 108);
-  static const Color _cOrange = TownMapIsoPrimitives.cOrange;
-  static const Color _cWhite = TownMapIsoPrimitives.cWhite;
-  static const Color _cStone = Color.fromARGB(255, 204, 196, 182);
-  static const Color _cPave = Color.fromARGB(255, 178, 170, 156);
-  static const Color _cGrey = Color.fromARGB(255, 136, 144, 156);
-  static const Color _cDark = TownMapIsoPrimitives.cDark;
-  static const Color _cWood = TownMapIsoPrimitives.cWood;
-  static const Color _cWoodD = TownMapIsoPrimitives.cWoodD;
-  static const Color _cLilac = Color.fromARGB(255, 212, 186, 224);
-  static const Color _cPink = Color.fromARGB(255, 232, 126, 152);
-  static const Color _cGreen = Color.fromARGB(255, 68, 162, 92);
-  static const Color _cMintWall = Color.fromARGB(255, 222, 240, 226);
-  static const Color _cClinicBlue = Color.fromARGB(255, 126, 186, 226);
-  static const Color _cDinerSand = Color.fromARGB(255, 232, 178, 118);
-  static const Color _cGarageGrey = Color.fromARGB(255, 188, 194, 204);
-  static const Color _cOfficeSteel = Color.fromARGB(255, 174, 184, 198);
-  static const Color _cBusGlass = Color.fromARGB(255, 160, 200, 224);
-  static const Color _cPondWater = Color.fromARGB(255, 92, 184, 212);
-  static const Color _cFlamboyan = Color.fromARGB(255, 240, 128, 48);
-
   /// Draws a single building or landmark spec with smooth 60 fps animations.
   static void drawBuilding(
     Canvas canvas, {
@@ -268,7 +244,7 @@ abstract final class TownMapBuildingsPainter {
     switch (spec.building.id) {
       case 'family_house':
         const hx = 1.4, hy = 1.1, hz = 2.0;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cPeach);
+        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.peach);
         p.gable(
           cx - hx - 0.18,
           cy - hy - 0.18,
@@ -276,10 +252,18 @@ abstract final class TownMapBuildingsPainter {
           cy + hy + 0.18,
           hz,
           0.95,
-          _cTerracotta,
-          _cPeach,
+          TownMapPalette.terracotta,
+          TownMapPalette.peach,
         );
-        p.box(cx - 1.1, cy + hy, 0, cx + 1.1, cy + hy + 0.65, 0.16, _cWood);
+        p.box(
+          cx - 1.1,
+          cy + hy,
+          0,
+          cx + 1.1,
+          cy + hy + 0.65,
+          0.16,
+          TownMapPalette.wood,
+        );
         for (final px in [cx - 0.95, cx + 0.95]) {
           p.box(
             px - 0.07,
@@ -288,7 +272,7 @@ abstract final class TownMapBuildingsPainter {
             px + 0.07,
             cy + hy + 0.64,
             1.25,
-            _cWoodD,
+            TownMapPalette.woodDark,
             outline: false,
           );
         }
@@ -299,7 +283,7 @@ abstract final class TownMapBuildingsPainter {
           cx + 1.15,
           cy + hy + 0.68,
           1.38,
-          _cTerracotta,
+          TownMapPalette.terracotta,
         );
         p.door(true, cy + hy + 0.01, cx + 0.25, 0.62, 1.15);
         p.win(true, cy + hy + 0.01, cx - 0.65, 1.05, 0.55, 0.55);
@@ -311,14 +295,21 @@ abstract final class TownMapBuildingsPainter {
           x: cx - hx - 0.45,
           y: cy + 0.5,
           size: 0.34,
-          color: const Color.fromARGB(255, 242, 194, 78),
+          color: TownMapPalette.yellow,
         );
         p.padlock(cx + 0.25, cy + hy + 0.85, 0.2);
 
       case 'home':
         const hx = 1.3, hy = 1.05, hz = 1.9;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cTeal);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cWhite);
+        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.teal);
+        p.flatRoof(
+          cx - hx,
+          cy - hy,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.white,
+        );
         p.rawBox(
           cx - 0.35,
           cy + hy,
@@ -326,7 +317,7 @@ abstract final class TownMapBuildingsPainter {
           cx + 0.45,
           cy + hy + 0.45,
           0.14,
-          _cStone,
+          TownMapPalette.stone,
         );
         p.door(true, cy + hy + 0.01, cx + 0.05, 0.60, 1.18);
         p.win(true, cy + hy + 0.01, cx - 0.72, 1.05, 0.52, 0.55);
@@ -338,27 +329,42 @@ abstract final class TownMapBuildingsPainter {
           x: cx + hx + 0.4,
           y: cy - 0.35,
           size: 0.32,
-          color: const Color.fromARGB(255, 96, 156, 72),
+          color: TownMapPalette.leaf,
         );
         p.padlock(cx + 0.05, cy + hy + 0.65, 0.2);
 
       case 'grocery_store':
       case 'corner_shop':
         const hx = 1.5, hy = 1.15, hz = 2.0;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cYellow);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cWhite);
+        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.yellow);
+        p.flatRoof(
+          cx - hx,
+          cy - hy,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.white,
+        );
         p.yPanel(
           cy + hy + 0.01,
           cx - 1.25,
           cx + 1.25,
           1.62,
           1.92,
-          p.t(_cOrange),
+          p.t(TownMapPalette.orange),
         );
         p.door(true, cy + hy + 0.01, cx, 0.68, 1.22);
         p.win(true, cy + hy + 0.01, cx - 0.92, 1.02, 0.62, 0.58);
         p.win(true, cy + hy + 0.01, cx + 0.92, 1.02, 0.62, 0.58);
-        p.awning(cx - 1.45, cx + 1.45, cy + hy, 0.62, 1.52, _cOrange, _cWhite);
+        p.awning(
+          cx - 1.45,
+          cx + 1.45,
+          cy + hy,
+          0.62,
+          1.52,
+          TownMapPalette.orange,
+          TownMapPalette.white,
+        );
         p.box(
           cx - 1.35,
           cy + hy + 0.28,
@@ -366,14 +372,14 @@ abstract final class TownMapBuildingsPainter {
           cx - 0.85,
           cy + hy + 0.72,
           0.32,
-          _cWood,
+          TownMapPalette.wood,
         );
         canvas.drawCircle(
           p.pt(cx - 1.1, cy + hy + 0.5, 0.38),
           proj.mapScale * 0.14,
           Paint()
             ..isAntiAlias = true
-            ..color = light.tint(const Color.fromARGB(255, 242, 148, 42)),
+            ..color = light.tint(TownMapPalette.orange),
         );
         p.box(
           cx + 0.75,
@@ -382,24 +388,47 @@ abstract final class TownMapBuildingsPainter {
           cx + 1.25,
           cy + hy + 0.72,
           0.32,
-          _cWood,
+          TownMapPalette.wood,
         );
         canvas.drawCircle(
           p.pt(cx + 1.0, cy + hy + 0.5, 0.38),
           proj.mapScale * 0.14,
           Paint()
             ..isAntiAlias = true
-            ..color = light.tint(const Color.fromARGB(255, 124, 186, 62)),
+            ..color = light.tint(TownMapPalette.leafLight),
         );
         p.padlock(cx, cy + hy + 0.85, 0.2);
 
       case 'diner':
         const hx = 1.45, hy = 1.1, hz = 1.9;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cDinerSand);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cWhite);
+        p.box(
+          cx - hx,
+          cy - hy,
+          0,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.dinerSand,
+        );
+        p.flatRoof(
+          cx - hx,
+          cy - hy,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.white,
+        );
         p.door(true, cy + hy + 0.01, cx - 0.5, 0.62, 1.2);
         p.win(true, cy + hy + 0.01, cx + 0.55, 1.04, 0.86, 0.62);
-        p.awning(cx - 1.35, cx + 1.35, cy + hy, 0.56, 1.48, _cTeal, _cYellow);
+        p.awning(
+          cx - 1.35,
+          cx + 1.35,
+          cy + hy,
+          0.56,
+          1.48,
+          TownMapPalette.teal,
+          TownMapPalette.yellow,
+        );
         final tblBase = p.pt(cx + 0.85, cy + hy + 0.8, 0);
         final tblTop = p.pt(cx + 0.85, cy + hy + 0.8, 0.55);
         canvas.drawLine(
@@ -408,7 +437,7 @@ abstract final class TownMapBuildingsPainter {
           Paint()
             ..isAntiAlias = true
             ..strokeWidth = 1.5
-            ..color = light.tint(_cDark),
+            ..color = light.tint(TownMapPalette.darkInk),
         );
         canvas.drawOval(
           Rect.fromCenter(
@@ -418,7 +447,7 @@ abstract final class TownMapBuildingsPainter {
           ),
           Paint()
             ..isAntiAlias = true
-            ..color = light.tint(p.t(_cWhite)),
+            ..color = light.tint(p.t(TownMapPalette.white)),
         );
         final umbTip = p.pt(cx + 0.85, cy + hy + 0.8, 1.30);
         canvas.drawLine(
@@ -427,14 +456,14 @@ abstract final class TownMapBuildingsPainter {
           Paint()
             ..isAntiAlias = true
             ..strokeWidth = 1.2
-            ..color = light.tint(_cDark),
+            ..color = light.tint(TownMapPalette.darkInk),
         );
         TownMapIsoPrimitives.drawUmbrellaCanopy(
           canvas,
           umbTip,
           proj.mapScale * 0.58,
-          light.tint(p.t(_cOrange)),
-          light.tint(p.t(_cWhite)),
+          light.tint(p.t(TownMapPalette.orange)),
+          light.tint(p.t(TownMapPalette.white)),
         );
         p.padlock(cx - 0.5, cy + hy + 0.85, 0.2);
 
@@ -466,23 +495,57 @@ abstract final class TownMapBuildingsPainter {
           cx + 0.85,
           cy + 0.85,
           0.36,
-          _cStone,
-          top: isOpen ? _cPondWater : _cGrey,
+          TownMapPalette.stone,
+          top: isOpen ? TownMapPalette.pondWater : TownMapPalette.grey,
         );
-        p.box(cx - 0.32, cy - 0.32, 0.36, cx + 0.32, cy + 0.32, 1.05, _cStone);
-        p.box(cx - 0.45, cy - 0.45, 1.05, cx + 0.45, cy + 0.45, 1.22, _cWhite);
+        p.box(
+          cx - 0.32,
+          cy - 0.32,
+          0.36,
+          cx + 0.32,
+          cy + 0.32,
+          1.05,
+          TownMapPalette.stone,
+        );
+        p.box(
+          cx - 0.45,
+          cy - 0.45,
+          1.05,
+          cx + 0.45,
+          cy + 0.45,
+          1.22,
+          TownMapPalette.white,
+        );
         canvas.drawCircle(
           p.pt(cx, cy, 1.38),
           proj.mapScale * 0.22,
           Paint()
             ..isAntiAlias = true
-            ..color = light.tint(isOpen ? _cPondWater : _cGrey),
+            ..color = light.tint(
+              isOpen ? TownMapPalette.pondWater : TownMapPalette.grey,
+            ),
         );
         if (isOpen) {
           _drawSmoothFountainJets(canvas, proj, light, cx, cy, 1.55, t);
         }
-        p.box(cx - 1.9, cy + 0.4, 0.24, cx - 1.15, cy + 0.75, 0.34, _cWood);
-        p.box(cx + 1.15, cy + 0.4, 0.24, cx + 1.9, cy + 0.75, 0.34, _cWood);
+        p.box(
+          cx - 1.9,
+          cy + 0.4,
+          0.24,
+          cx - 1.15,
+          cy + 0.75,
+          0.34,
+          TownMapPalette.wood,
+        );
+        p.box(
+          cx + 1.15,
+          cy + 0.4,
+          0.24,
+          cx + 1.9,
+          cy + 0.75,
+          0.34,
+          TownMapPalette.wood,
+        );
         p.padlock(cx, cy + 1.0, 0.15);
 
       case 'town_park':
@@ -514,7 +577,7 @@ abstract final class TownMapBuildingsPainter {
             ..isAntiAlias = true
             ..strokeWidth = proj.mapScale * 0.28
             ..strokeCap = StrokeCap.round
-            ..color = light.tint(TownMapIsoPrimitives.cBark),
+            ..color = light.tint(TownMapPalette.bark),
         );
         final crownCenter = p.pt(cx + 0.1, cy - 1.5, 1.75) + Offset(sway, 0);
         final crownR = proj.mapScale * 0.85;
@@ -530,12 +593,20 @@ abstract final class TownMapBuildingsPainter {
               crownCenter - Offset(crownR * 0.25, crownR * 0.25),
               crownR * 1.2,
               [
-                light.shade(p.t(_cFlamboyan), 1.12),
-                light.shade(p.t(const Color.fromARGB(255, 204, 66, 36)), 0.85),
+                light.shade(p.t(TownMapPalette.flamboyan), 1.12),
+                light.shade(p.t(TownMapPalette.flamboyanDeep), 0.85),
               ],
             ),
         );
-        p.box(cx - 0.55, cy + 0.75, 0.22, cx + 0.45, cy + 1.1, 0.32, _cWood);
+        p.box(
+          cx - 0.55,
+          cy + 0.75,
+          0.22,
+          cx + 0.45,
+          cy + 1.1,
+          0.32,
+          TownMapPalette.wood,
+        );
         TownMapIsoPrimitives.drawBush(
           canvas,
           proj,
@@ -543,7 +614,7 @@ abstract final class TownMapBuildingsPainter {
           x: cx - 1.35,
           y: cy + 0.85,
           size: 0.34,
-          color: const Color.fromARGB(255, 188, 148, 224),
+          color: TownMapPalette.plumFlower,
         );
         TownMapIsoPrimitives.drawBush(
           canvas,
@@ -556,8 +627,24 @@ abstract final class TownMapBuildingsPainter {
         p.padlock(cx, cy + 1.2, 0.15);
 
       case 'bus_stop':
-        p.box(cx - 0.9, cy - 0.65, 0, cx + 0.9, cy - 0.50, 1.35, _cBusGlass);
-        p.box(cx - 0.7, cy - 0.42, 0.28, cx + 0.7, cy - 0.10, 0.38, _cWood);
+        p.box(
+          cx - 0.9,
+          cy - 0.65,
+          0,
+          cx + 0.9,
+          cy - 0.50,
+          1.35,
+          TownMapPalette.busGlass,
+        );
+        p.box(
+          cx - 0.7,
+          cy - 0.42,
+          0.28,
+          cx + 0.7,
+          cy - 0.10,
+          0.38,
+          TownMapPalette.wood,
+        );
         for (final px in [cx - 0.85, cx + 0.80]) {
           p.rawBox(
             px,
@@ -566,25 +653,33 @@ abstract final class TownMapBuildingsPainter {
             px + 0.08,
             cy + 0.30,
             1.35,
-            _cDark,
+            TownMapPalette.darkInk,
             outline: false,
           );
         }
-        p.box(cx - 1.0, cy - 0.75, 1.35, cx + 1.0, cy + 0.35, 1.50, _cTeal);
+        p.box(
+          cx - 1.0,
+          cy - 0.75,
+          1.35,
+          cx + 1.0,
+          cy + 0.35,
+          1.50,
+          TownMapPalette.teal,
+        );
         canvas.drawLine(
           p.pt(cx + 1.25, cy + 0.35, 0),
           p.pt(cx + 1.25, cy + 0.35, 1.45),
           Paint()
             ..isAntiAlias = true
             ..strokeWidth = 1.6
-            ..color = light.tint(_cDark),
+            ..color = light.tint(TownMapPalette.darkInk),
         );
         canvas.drawCircle(
           p.pt(cx + 1.25, cy + 0.35, 1.52),
           proj.mapScale * 0.20,
           Paint()
             ..isAntiAlias = true
-            ..color = light.tint(p.t(_cYellow)),
+            ..color = light.tint(p.t(TownMapPalette.yellow)),
         );
         p.padlock(cx, cy + 0.55, 0.15);
 
@@ -623,8 +718,8 @@ abstract final class TownMapBuildingsPainter {
           animSeconds: t,
         );
         for (final umb in [
-          (ux: cx - 0.45, uy: cy + 0.45, col: _cOrange),
-          (ux: cx + 0.85, uy: cy + 0.65, col: _cTeal),
+          (ux: cx - 0.45, uy: cy + 0.45, col: TownMapPalette.orange),
+          (ux: cx + 0.85, uy: cy + 0.65, col: TownMapPalette.teal),
         ]) {
           p.box(
             umb.ux - 0.35,
@@ -633,7 +728,7 @@ abstract final class TownMapBuildingsPainter {
             umb.ux + 0.25,
             umb.uy + 0.95,
             0.05,
-            _cYellow,
+            TownMapPalette.yellow,
             outline: false,
           );
           final pb = p.pt(umb.ux, umb.uy, 0);
@@ -644,42 +739,79 @@ abstract final class TownMapBuildingsPainter {
             Paint()
               ..isAntiAlias = true
               ..strokeWidth = 1.4
-              ..color = light.tint(_cWhite),
+              ..color = light.tint(TownMapPalette.white),
           );
           TownMapIsoPrimitives.drawUmbrellaCanopy(
             canvas,
             pt,
             proj.mapScale * 0.62,
             light.tint(p.t(umb.col)),
-            light.tint(p.t(_cWhite)),
+            light.tint(p.t(TownMapPalette.white)),
           );
         }
         p.padlock(cx, cy + 0.95, 0.15);
 
       case 'clothing_shop':
         const hx = 1.35, hy = 1.05, hz = 2.0;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cLilac);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cWhite);
+        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.lilac);
+        p.flatRoof(
+          cx - hx,
+          cy - hy,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.white,
+        );
         p.door(true, cy + hy + 0.01, cx - 0.45, 0.58, 1.2);
         p.win(true, cy + hy + 0.01, cx + 0.55, 1.05, 0.65, 0.62);
-        p.awning(cx - 1.25, cx + 1.25, cy + hy, 0.55, 1.52, _cPink, _cWhite);
+        p.awning(
+          cx - 1.25,
+          cx + 1.25,
+          cy + hy,
+          0.55,
+          1.52,
+          TownMapPalette.pink,
+          TownMapPalette.white,
+        );
         p.padlock(cx - 0.45, cy + hy + 0.85, 0.2);
 
       case 'pharmacy':
         const hx = 1.35, hy = 1.05, hz = 2.0;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cMintWall);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cGreen);
+        p.box(
+          cx - hx,
+          cy - hy,
+          0,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.mintWall,
+        );
+        p.flatRoof(
+          cx - hx,
+          cy - hy,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.green,
+        );
         p.door(true, cy + hy + 0.01, cx - 0.45, 0.58, 1.18);
         p.win(true, cy + hy + 0.01, cx + 0.55, 0.96, 0.62, 0.56);
-        final crossC = p.t(_cGreen);
+        final crossC = p.t(TownMapPalette.green);
         p.yPanel(cy + hy + 0.02, cx - 0.14, cx + 0.14, 1.48, 1.62, crossC);
         p.yPanel(cy + hy + 0.02, cx - 0.06, cx + 0.06, 1.36, 1.74, crossC);
         p.padlock(cx - 0.45, cy + hy + 0.85, 0.2);
 
       case 'clinic':
         const hx = 1.5, hy = 1.1, hz = 2.5;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cWhite);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cClinicBlue);
+        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.white);
+        p.flatRoof(
+          cx - hx,
+          cy - hy,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.clinicBlue,
+        );
         p.door(true, cy + hy + 0.01, cx, 0.62, 1.15);
         for (final px in [cx - 0.55, cx + 0.48]) {
           p.box(
@@ -689,7 +821,7 @@ abstract final class TownMapBuildingsPainter {
             px + 0.1,
             cy + hy + 0.44,
             1.25,
-            _cWhite,
+            TownMapPalette.white,
             outline: false,
           );
         }
@@ -700,20 +832,28 @@ abstract final class TownMapBuildingsPainter {
           cx + 0.65,
           cy + hy + 0.45,
           1.42,
-          _cClinicBlue,
+          TownMapPalette.clinicBlue,
         );
         p.win(true, cy + hy + 0.01, cx - 0.95, 1.82, 0.48, 0.48);
         p.win(true, cy + hy + 0.01, cx + 0.95, 1.82, 0.48, 0.48);
-        final medC = p.t(_cTeal);
+        final medC = p.t(TownMapPalette.teal);
         p.yPanel(cy + hy + 0.02, cx - 0.16, cx + 0.16, 1.82, 1.98, medC);
         p.yPanel(cy + hy + 0.02, cx - 0.07, cx + 0.07, 1.68, 2.12, medC);
         p.padlock(cx, cy + hy + 0.85, 0.2);
 
       case 'bank':
         const hx = 1.5, hy = 1.1, hz = 2.4;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cStone);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cPave);
-        p.box(cx - 0.95, cy + hy, 0, cx + 0.95, cy + hy + 0.45, 0.18, _cStone);
+        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.stone);
+        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, TownMapPalette.pave);
+        p.box(
+          cx - 0.95,
+          cy + hy,
+          0,
+          cx + 0.95,
+          cy + hy + 0.45,
+          0.18,
+          TownMapPalette.stone,
+        );
         p.door(true, cy + hy + 0.01, cx, 0.56, 1.25);
         for (final px in [cx - 0.78, cx, cx + 0.78]) {
           p.box(
@@ -723,7 +863,7 @@ abstract final class TownMapBuildingsPainter {
             px + 0.08,
             cy + hy + 0.38,
             1.95,
-            _cWhite,
+            TownMapPalette.white,
             outline: false,
           );
         }
@@ -733,15 +873,23 @@ abstract final class TownMapBuildingsPainter {
 
       case 'garage':
         const hx = 1.45, hy = 1.15, hz = 1.9;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cGarageGrey);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cGrey);
+        p.box(
+          cx - hx,
+          cy - hy,
+          0,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.garageGrey,
+        );
+        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, TownMapPalette.grey);
         p.yPanel(
           cy + hy + 0.01,
           cx - hx + 0.06,
           cx + hx - 0.06,
           1.45,
           1.66,
-          p.t(_cOrange),
+          p.t(TownMapPalette.orange),
         );
         p.yPanel(
           cy + hy + 0.01,
@@ -749,7 +897,7 @@ abstract final class TownMapBuildingsPainter {
           cx + 0.85,
           0.0,
           1.22,
-          const Color.fromARGB(255, 48, 52, 62),
+          TownMapPalette.bayDark,
         );
         for (var rz = 0.25; rz < 1.15; rz += 0.28) {
           p.yPanel(
@@ -758,15 +906,30 @@ abstract final class TownMapBuildingsPainter {
             cx + 0.82,
             rz,
             rz + 0.06,
-            const Color.fromARGB(255, 74, 78, 92),
+            TownMapPalette.bayRib,
           );
         }
         p.padlock(cx, cy + hy + 0.85, 0.2);
 
       case 'workplace':
         const hx = 1.45, hy = 1.1, hz = 3.1;
-        p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cOfficeSteel);
-        p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cStone);
+        p.box(
+          cx - hx,
+          cy - hy,
+          0,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.officeSteel,
+        );
+        p.flatRoof(
+          cx - hx,
+          cy - hy,
+          cx + hx,
+          cy + hy,
+          hz,
+          TownMapPalette.stone,
+        );
         p.box(
           cx - 0.5,
           cy - 0.4,
@@ -774,7 +937,7 @@ abstract final class TownMapBuildingsPainter {
           cx + 0.3,
           cy + 0.3,
           hz + 0.56,
-          _cGrey,
+          TownMapPalette.grey,
         );
         p.door(true, cy + hy + 0.01, cx, 0.62, 1.15);
         for (final wz in [1.45, 2.35]) {
@@ -803,8 +966,8 @@ abstract final class TownMapBuildingsPainter {
         cx + 0.85,
         cy + 0.85,
         0.34,
-        _cStone,
-        top: _cPondWater,
+        TownMapPalette.stone,
+        top: TownMapPalette.pondWater,
       );
       TownMapIsoPrimitives.drawBush(
         p.canvas,
@@ -827,7 +990,7 @@ abstract final class TownMapBuildingsPainter {
     }
     if (spec.archetype == TownRoomArchetype.home) {
       const hx = 1.35, hy = 1.05, hz = 1.95;
-      p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cPeach);
+      p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.peach);
       p.gable(
         cx - hx - 0.16,
         cy - hy - 0.16,
@@ -835,8 +998,8 @@ abstract final class TownMapBuildingsPainter {
         cy + hy + 0.16,
         hz,
         0.88,
-        _cTerracotta,
-        _cPeach,
+        TownMapPalette.terracotta,
+        TownMapPalette.peach,
       );
       p.door(true, cy + hy + 0.01, cx + 0.25, 0.56, 1.12);
       p.win(true, cy + hy + 0.01, cx - 0.6, 1.02, 0.52, 0.52);
@@ -844,11 +1007,19 @@ abstract final class TownMapBuildingsPainter {
       return;
     }
     const hx = 1.4, hy = 1.05, hz = 1.95;
-    p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, _cYellow);
-    p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, _cWhite);
+    p.box(cx - hx, cy - hy, 0, cx + hx, cy + hy, hz, TownMapPalette.yellow);
+    p.flatRoof(cx - hx, cy - hy, cx + hx, cy + hy, hz, TownMapPalette.white);
     p.door(true, cy + hy + 0.01, cx, 0.60, 1.15);
     p.win(true, cy + hy + 0.01, cx - 0.8, 1.0, 0.50, 0.50);
-    p.awning(cx - 1.3, cx + 1.3, cy + hy, 0.52, 1.48, _cTeal, _cWhite);
+    p.awning(
+      cx - 1.3,
+      cx + 1.3,
+      cy + hy,
+      0.52,
+      1.48,
+      TownMapPalette.teal,
+      TownMapPalette.white,
+    );
     p.padlock(cx, cy + hy + 0.8, 0.2);
   }
 
@@ -861,8 +1032,8 @@ abstract final class TownMapBuildingsPainter {
     double zBase,
     double t,
   ) {
-    final spoutCol = light.tint(const Color.fromARGB(230, 228, 248, 255));
-    final dropCol = light.tint(const Color.fromARGB(200, 138, 214, 240));
+    final spoutCol = light.tint(TownMapPalette.white.withValues(alpha: 0.90));
+    final dropCol = light.tint(TownMapPalette.skyPale.withValues(alpha: 0.78));
     for (var k = 0; k < 5; k++) {
       final phase = (t * 1.8 + k * 0.2) % 1.0;
       final angle = k * 1.256 + t * 0.5;

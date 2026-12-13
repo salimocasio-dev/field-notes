@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart' show TownTimeBlock;
+import 'package:coqui_ui/coqui_ui.dart' show NocheColors;
 import 'package:feature_town/src/town_map_art.dart';
 import 'package:feature_town/src/town_map_bake.dart';
 import 'package:feature_town/src/town_map_iso_primitives.dart';
@@ -22,29 +23,37 @@ abstract final class TownMapTerrainPainter {
     final block = baked.block;
     final (Color hi, Color mid, Color lo) = switch (block) {
       TownTimeBlock.morning => (
-        const Color.fromARGB(255, 114, 174, 224),
-        const Color.fromARGB(255, 194, 206, 220),
-        const Color.fromARGB(255, 252, 222, 184),
+        TownMapPalette.mix(NocheColors.listening, NocheColors.bar, 0.20),
+        TownMapPalette.mix(NocheColors.listening, NocheColors.sepiaPage, 0.50),
+        TownMapPalette.mix(NocheColors.sepiaPage, NocheColors.next, 0.22),
       ),
       TownTimeBlock.midday => (
-        const Color.fromARGB(255, 58, 142, 220),
-        const Color.fromARGB(255, 118, 184, 236),
-        const Color.fromARGB(255, 174, 218, 246),
+        NocheColors.listening,
+        TownMapPalette.mix(NocheColors.listening, NocheColors.text, 0.30),
+        TownMapPalette.mix(NocheColors.listening, NocheColors.text, 0.55),
       ),
       TownTimeBlock.afternoon => (
-        const Color.fromARGB(255, 88, 154, 212),
-        const Color.fromARGB(255, 178, 188, 192),
-        const Color.fromARGB(255, 248, 210, 146),
+        TownMapPalette.mix(NocheColors.listening, NocheColors.bar, 0.35),
+        TownMapPalette.mix(NocheColors.listening, NocheColors.sepiaPage, 0.45),
+        TownMapPalette.mix(NocheColors.next, NocheColors.sepiaPage, 0.45),
       ),
       TownTimeBlock.evening => (
-        const Color.fromARGB(255, 62, 54, 122),
-        const Color.fromARGB(255, 146, 98, 126),
-        const Color.fromARGB(255, 242, 148, 108),
+        TownMapPalette.mix(
+          NocheColors.coverPlum.spine,
+          NocheColors.panel,
+          0.40,
+        ),
+        TownMapPalette.mix(
+          NocheColors.coverPlum.spine,
+          NocheColors.other,
+          0.45,
+        ),
+        TownMapPalette.mix(NocheColors.other, NocheColors.next, 0.52),
       ),
       TownTimeBlock.night => (
-        const Color.fromARGB(255, 12, 16, 46),
-        const Color.fromARGB(255, 26, 32, 74),
-        const Color.fromARGB(255, 42, 48, 104),
+        NocheColors.ground,
+        TownMapPalette.mix(NocheColors.ground, NocheColors.chip, 0.50),
+        NocheColors.chip,
       ),
     };
 
@@ -84,12 +93,7 @@ abstract final class TownMapTerrainPainter {
           i % 4 == 0 ? 1.05 : 0.75,
           Paint()
             ..isAntiAlias = true
-            ..color = Color.fromARGB(
-              (twinkle * 245).round().clamp(0, 255),
-              242,
-              246,
-              255,
-            ),
+            ..color = NocheColors.text.withValues(alpha: twinkle * 0.96),
         );
       }
       final moonCenter = Offset(sunX, sunY);
@@ -97,9 +101,9 @@ abstract final class TownMapTerrainPainter {
         moonCenter,
         11.0,
         Paint()
-          ..shader = ui.Gradient.radial(moonCenter, 11.0, const [
-            Color.fromARGB(95, 180, 188, 240),
-            Color.fromARGB(0, 150, 156, 210),
+          ..shader = ui.Gradient.radial(moonCenter, 11.0, [
+            NocheColors.label.withValues(alpha: 0.37),
+            NocheColors.label.withValues(alpha: 0.0),
           ]),
       );
       final crescent = Path.combine(
@@ -116,18 +120,18 @@ abstract final class TownMapTerrainPainter {
         crescent,
         Paint()
           ..isAntiAlias = true
-          ..color = const Color.fromARGB(255, 246, 244, 226),
+          ..color = TownMapPalette.cream,
       );
     } else {
       final isEve = block == TownTimeBlock.evening;
       final haloR = isEve ? 16.0 : 14.0;
       final discR = isEve ? 5.2 : 4.8;
       final discCol = isEve
-          ? const Color.fromARGB(255, 255, 224, 152)
-          : const Color.fromARGB(255, 255, 250, 220);
+          ? TownMapPalette.amberWarm
+          : TownMapPalette.goldBright;
       final haloCol = isEve
-          ? const Color.fromARGB(145, 252, 168, 114)
-          : const Color.fromARGB(135, 255, 242, 192);
+          ? TownMapPalette.orange.withValues(alpha: 0.57)
+          : TownMapPalette.goldBright.withValues(alpha: 0.53);
       final center = Offset(sunX, sunY);
       canvas.drawCircle(
         center,
@@ -135,7 +139,7 @@ abstract final class TownMapTerrainPainter {
         Paint()
           ..shader = ui.Gradient.radial(center, haloR, [
             haloCol,
-            haloCol.withAlpha(0),
+            haloCol.withValues(alpha: 0.0),
           ]),
       );
       canvas.drawCircle(
@@ -149,8 +153,8 @@ abstract final class TownMapTerrainPainter {
       final cloudPaint = Paint()
         ..isAntiAlias = true
         ..color = isEve
-            ? const Color.fromARGB(165, 250, 190, 170)
-            : const Color.fromARGB(190, 252, 253, 255);
+            ? TownMapPalette.peach.withValues(alpha: 0.65)
+            : TownMapPalette.white.withValues(alpha: 0.75);
       for (var c = 0; c < 4; c++) {
         final cx =
             ((c * 58.0 + 26.0 + t * (1.8 + c * 0.35)) % (w + 48.0)) - 24.0;
@@ -191,8 +195,8 @@ abstract final class TownMapTerrainPainter {
       freqB: 0.11,
       yB: 4.0,
       ampB: 2.0,
-      topColor: light.tint(const Color.fromARGB(255, 114, 158, 146)),
-      botColor: light.tint(const Color.fromARGB(255, 88, 128, 118)),
+      topColor: light.tint(TownMapPalette.headlandFarTop),
+      botColor: light.tint(TownMapPalette.headlandFarBot),
     );
     _paintHeadlandRidge(
       canvas,
@@ -206,8 +210,8 @@ abstract final class TownMapTerrainPainter {
       freqB: 0.14,
       yB: 7.0,
       ampB: 1.5,
-      topColor: light.tint(const Color.fromARGB(255, 84, 136, 106)),
-      botColor: light.tint(const Color.fromARGB(255, 64, 108, 84)),
+      topColor: light.tint(TownMapPalette.headlandNearTop),
+      botColor: light.tint(TownMapPalette.headlandNearBot),
     );
   }
 
@@ -295,9 +299,9 @@ abstract final class TownMapTerrainPainter {
           Offset(0, hY),
           Offset(0, h * 0.58),
           [
-            light.tint(const Color.fromARGB(255, 42, 138, 168)),
-            light.tint(const Color.fromARGB(255, 68, 174, 186)),
-            light.tint(const Color.fromARGB(255, 114, 206, 204)),
+            light.tint(TownMapPalette.oceanDeep),
+            light.tint(TownMapPalette.oceanMid),
+            light.tint(TownMapPalette.oceanShallow),
           ],
           const [0.0, 0.55, 1.0],
         ),
@@ -315,9 +319,9 @@ abstract final class TownMapTerrainPainter {
       for (double wx = -16.0 + shift; wx < w + 16.0; wx += 32.0) {
         final len = 7.0 + (row % 3) * 3.5;
         final alpha =
-            (0.35 + 0.35 * math.sin(t * 2.2 + wx * 0.08 + row)) * 200.0;
+            (0.35 + 0.35 * math.sin(t * 2.2 + wx * 0.08 + row)) * 0.78;
         wavePaint.color = light.tint(
-          Color.fromARGB(alpha.round().clamp(0, 255), 184, 234, 232),
+          TownMapPalette.skyPale.withValues(alpha: alpha),
         );
         canvas.drawLine(Offset(wx, wy), Offset(wx + len, wy), wavePaint);
       }
@@ -337,7 +341,7 @@ abstract final class TownMapTerrainPainter {
         Paint()
           ..isAntiAlias = true
           ..color = light.tint(
-            Color.fromARGB((glint * 210).round().clamp(0, 255), 240, 252, 255),
+            TownMapPalette.white.withValues(alpha: glint * 0.82),
           ),
       );
     }
@@ -361,7 +365,7 @@ abstract final class TownMapTerrainPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0
         ..strokeCap = StrokeCap.round
-        ..color = light.tint(const Color.fromARGB(215, 242, 248, 244)),
+        ..color = light.tint(TownMapPalette.white.withValues(alpha: 0.84)),
     );
   }
 
@@ -401,9 +405,9 @@ abstract final class TownMapTerrainPainter {
           Offset(0, hY),
           Offset(0, h),
           [
-            light.tint(const Color.fromARGB(255, 114, 174, 86)),
-            light.tint(const Color.fromARGB(255, 96, 156, 74)),
-            light.tint(const Color.fromARGB(255, 82, 138, 66)),
+            light.tint(TownMapPalette.grassTop),
+            light.tint(TownMapPalette.grassMid),
+            light.tint(TownMapPalette.grassDeep),
           ],
           const [0.0, 0.5, 1.0],
         ),
@@ -414,15 +418,15 @@ abstract final class TownMapTerrainPainter {
       final cy = hY + 12.0 + TownMapBake.hash2d(i, 43) * (h - hY - 12.0);
       final r = 24.0 + TownMapBake.hash2d(i, 47) * 26.0;
       final tintCol = i.isEven
-          ? light.tint(const Color.fromARGB(45, 146, 202, 98))
-          : light.tint(const Color.fromARGB(40, 62, 114, 54));
+          ? light.tint(TownMapPalette.leafLight.withValues(alpha: 0.18))
+          : light.tint(TownMapPalette.grassTuft.withValues(alpha: 0.16));
       canvas.drawCircle(
         Offset(cx, cy),
         r,
         Paint()
           ..shader = ui.Gradient.radial(Offset(cx, cy), r, [
             tintCol,
-            tintCol.withAlpha(0),
+            tintCol.withValues(alpha: 0.0),
           ]),
       );
     }
@@ -443,8 +447,8 @@ abstract final class TownMapTerrainPainter {
         Paint()
           ..isAntiAlias = true
           ..shader = ui.Gradient.linear(Offset(0, hY), Offset(0, h * 0.65), [
-            light.tint(const Color.fromARGB(255, 224, 198, 144)),
-            light.tint(const Color.fromARGB(255, 240, 218, 166)),
+            light.tint(TownMapPalette.sandWet),
+            light.tint(TownMapPalette.sandWarm),
           ]),
       );
       if (baked.beachUv case final buv?) {
@@ -462,9 +466,9 @@ abstract final class TownMapTerrainPainter {
               Offset(bCenter.x, bCenter.y),
               coveRx,
               [
-                light.tint(const Color.fromARGB(255, 240, 218, 166)),
-                light.tint(const Color.fromARGB(255, 232, 206, 152)),
-                light.tint(const Color.fromARGB(0, 232, 206, 152)),
+                light.tint(TownMapPalette.sandWarm),
+                light.tint(TownMapPalette.sandWet),
+                light.tint(TownMapPalette.sandWet.withValues(alpha: 0.0)),
               ],
               const [0.0, 0.72, 1.0],
             ),
@@ -492,7 +496,7 @@ abstract final class TownMapTerrainPainter {
         plazaPath,
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(const Color.fromARGB(255, 186, 178, 164)),
+          ..color = light.tint(TownMapPalette.pave),
       );
       canvas.drawPath(
         plazaPath,
@@ -500,12 +504,12 @@ abstract final class TownMapTerrainPainter {
           ..isAntiAlias = true
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0
-          ..color = light.tint(const Color.fromARGB(255, 154, 146, 134)),
+          ..color = light.tint(TownMapPalette.shutter),
       );
       final gridPaint = Paint()
         ..isAntiAlias = true
         ..strokeWidth = 0.6
-        ..color = light.tint(const Color.fromARGB(90, 124, 118, 108));
+        ..color = light.tint(NocheColors.lessonBorder.withValues(alpha: 0.35));
       for (double u = sq.u - 3.2; u <= sq.u + 3.2; u += 1.2) {
         canvas.drawLine(isoPt(u, cy - pv), isoPt(u, cy + pv), gridPaint);
       }
@@ -535,7 +539,7 @@ abstract final class TownMapTerrainPainter {
           ..strokeWidth = proj.mapScale * 1.1
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
-          ..color = light.tint(const Color.fromARGB(255, 214, 194, 152)),
+          ..color = light.tint(TownMapPalette.parkPath),
       );
     }
 
@@ -544,7 +548,7 @@ abstract final class TownMapTerrainPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = proj.mapScale * 1.35
       ..strokeCap = StrokeCap.round
-      ..color = light.tint(const Color.fromARGB(255, 178, 170, 156));
+      ..color = light.tint(TownMapPalette.pave);
     for (final ap in baked.aprons) {
       final pa = proj.projectWorld(ap.ax, ap.ay, 0.0);
       final pb = proj.projectWorld(ap.bx, ap.by, 0.0);
@@ -556,7 +560,7 @@ abstract final class TownMapTerrainPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.85
       ..strokeCap = StrokeCap.round
-      ..color = light.tint(const Color.fromARGB(120, 62, 114, 48));
+      ..color = light.tint(TownMapPalette.grassTuft.withValues(alpha: 0.47));
     for (var i = 0; i < 18; i++) {
       final tx = TownMapBake.hash2d(i, 83) * (w - 16.0) + 8.0;
       final ty = hY + 18.0 + TownMapBake.hash2d(i, 89) * (h - hY - 26.0);
@@ -600,21 +604,21 @@ abstract final class TownMapTerrainPainter {
       }
     }
 
-    strokeAll(s * 2.3, const Color.fromARGB(255, 184, 176, 164));
-    strokeAll(s * 1.65, const Color.fromARGB(255, 206, 198, 186));
-    strokeAll(s * 1.32, const Color.fromARGB(255, 68, 72, 82));
+    strokeAll(s * 2.3, TownMapPalette.sidewalk);
+    strokeAll(s * 1.65, TownMapPalette.curb);
+    strokeAll(s * 1.32, TownMapPalette.asphalt);
 
     final dashPaint = Paint()
       ..isAntiAlias = true
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(0.8, s * 0.13)
       ..strokeCap = StrokeCap.round
-      ..color = light.tint(const Color.fromARGB(230, 232, 206, 128));
+      ..color = light.tint(TownMapPalette.goldBright.withValues(alpha: 0.90));
     final walkPaint = Paint()
       ..isAntiAlias = true
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(1.0, s * 0.14)
-      ..color = light.tint(const Color.fromARGB(235, 238, 232, 216));
+      ..color = light.tint(TownMapPalette.cream.withValues(alpha: 0.92));
 
     for (final seg in baked.streetSegments) {
       if (seg.len > 2.4) {
@@ -696,13 +700,15 @@ abstract final class TownMapTerrainPainter {
         ),
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(const Color.fromARGB(52, 16, 24, 38)),
+          ..color = light.tint(
+            TownMapPalette.shadowInk.withValues(alpha: 0.20),
+          ),
       );
     }
 
     if (isDark) {
-      void drawPool(Offset center, double radius, int maxAlpha) {
-        final c = Color.fromARGB(maxAlpha, 255, 212, 112);
+      void drawPool(Offset center, double radius, double maxAlpha) {
+        final c = TownMapPalette.goldBright.withValues(alpha: maxAlpha);
         canvas.save();
         canvas.translate(center.dx, center.dy);
         canvas.scale(1.0, 0.62);
@@ -712,18 +718,18 @@ abstract final class TownMapTerrainPainter {
           Paint()
             ..shader = ui.Gradient.radial(Offset.zero, radius, [
               c,
-              c.withAlpha(0),
+              c.withValues(alpha: 0.0),
             ]),
         );
         canvas.restore();
       }
 
       for (final lamp in baked.lamps) {
-        drawPool(Offset(lamp.baseSx, lamp.baseSy), proj.mapScale * 2.8, 125);
+        drawPool(Offset(lamp.baseSx, lamp.baseSy), proj.mapScale * 2.8, 0.49);
       }
       for (final door in baked.openDoorGlows) {
         final p = proj.projectWorld(door.x, door.y, 0.0);
-        drawPool(Offset(p.x, p.y), proj.mapScale * 1.7, 92);
+        drawPool(Offset(p.x, p.y), proj.mapScale * 1.7, 0.36);
       }
     }
 
@@ -750,7 +756,7 @@ abstract final class TownMapTerrainPainter {
           ..strokeWidth = 3.4
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
-          ..color = const Color.fromARGB(215, 86, 180, 233),
+          ..color = TownMapPalette.skyBlue.withValues(alpha: 0.84),
       );
       final totalDist = _polylineLength(pts);
       if (totalDist > 1e-3) {
@@ -761,17 +767,17 @@ abstract final class TownMapTerrainPainter {
             1.7,
             Paint()
               ..isAntiAlias = true
-              ..color = const Color.fromARGB(245, 255, 209, 102),
+              ..color = TownMapPalette.goldBright.withValues(alpha: 0.96),
           );
         }
       }
     } else if (baked.hitRects[frame.snapshot.currentBuildingId] case final r?) {
       final pulse = 0.5 + 0.5 * math.sin(t * 4.0);
-      final col = Color.lerp(
-        const Color.fromARGB(255, 86, 180, 233),
-        const Color.fromARGB(255, 255, 209, 102),
+      final col = TownMapPalette.mix(
+        TownMapPalette.skyBlue,
+        TownMapPalette.goldBright,
         pulse,
-      )!;
+      );
       final x0 = (r.x - 2.0).clamp(1.0, proj.canvasW - 10.0);
       final y0 = (r.y - 2.0).clamp(1.0, proj.canvasH - 10.0);
       final x1 = (r.x + r.w + 2.0).clamp(x0 + 8.0, proj.canvasW - 1.0);

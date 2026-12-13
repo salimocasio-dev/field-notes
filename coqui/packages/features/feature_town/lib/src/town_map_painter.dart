@@ -242,8 +242,8 @@ final class TownMapCanvasPainter extends CustomPainter {
                 y: f.y,
                 size: f.size,
                 color: f.accentVariant == 1
-                    ? const Color.fromARGB(255, 76, 148, 66)
-                    : const Color.fromARGB(255, 96, 150, 70),
+                    ? TownMapPalette.leaf
+                    : TownMapPalette.leafLight,
               );
           }
         },
@@ -532,7 +532,7 @@ final class TownMapCanvasPainter extends CustomPainter {
       ),
       Paint()
         ..isAntiAlias = true
-        ..color = light.tint(const Color.fromARGB(85, 16, 24, 38)),
+        ..color = light.tint(TownMapPalette.shadowInk.withValues(alpha: 0.33)),
     );
 
     final key = _charCacheKey(
@@ -588,9 +588,9 @@ final class TownMapCanvasPainter extends CustomPainter {
       cone,
       Paint()
         ..isAntiAlias = true
-        ..shader = ui.Gradient.linear(tip, far, const [
-          Color.fromARGB(145, 255, 236, 168),
-          Color.fromARGB(0, 255, 214, 112),
+        ..shader = ui.Gradient.linear(tip, far, [
+          TownMapPalette.goldBright.withValues(alpha: 0.57),
+          TownMapPalette.goldGlow.withValues(alpha: 0.0),
         ]),
     );
   }
@@ -605,7 +605,7 @@ final class TownMapCanvasPainter extends CustomPainter {
       path,
       Paint()
         ..isAntiAlias = true
-        ..color = const Color.fromARGB(245, 255, 209, 102),
+        ..color = TownMapPalette.goldBright.withValues(alpha: 0.96),
     );
     canvas.drawPath(
       path,
@@ -613,7 +613,7 @@ final class TownMapCanvasPainter extends CustomPainter {
         ..isAntiAlias = true
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.9
-        ..color = const Color.fromARGB(245, 42, 46, 56),
+        ..color = TownMapPalette.darkInk.withValues(alpha: 0.96),
     );
   }
 
@@ -645,7 +645,6 @@ final class TownMapCanvasPainter extends CustomPainter {
                   rect.x +
                   rect.w * 0.5 +
                   math.sin(phase * math.pi * 2.0 + i * 1.4) * 2.8;
-              final alpha = ((1.0 - phase) * 185).round().clamp(0, 255);
               canvas.drawOval(
                 Rect.fromCenter(
                   center: Offset(px, py),
@@ -654,7 +653,11 @@ final class TownMapCanvasPainter extends CustomPainter {
                 ),
                 Paint()
                   ..isAntiAlias = true
-                  ..color = light.tint(Color.fromARGB(alpha, 247, 241, 227)),
+                  ..color = light.tint(
+                    TownMapPalette.cream.withValues(
+                      alpha: (1.0 - phase) * 0.72,
+                    ),
+                  ),
               );
             }
 
@@ -693,7 +696,7 @@ final class TownMapCanvasPainter extends CustomPainter {
                 Paint()
                   ..isAntiAlias = true
                   ..strokeWidth = 1.4
-                  ..color = light.tint(const Color.fromARGB(255, 82, 56, 36)),
+                  ..color = light.tint(TownMapPalette.shutter),
               );
               canvas.drawRRect(
                 RRect.fromRectAndRadius(
@@ -702,7 +705,7 @@ final class TownMapCanvasPainter extends CustomPainter {
                 ),
                 Paint()
                   ..isAntiAlias = true
-                  ..color = light.tint(const Color.fromARGB(255, 76, 134, 186)),
+                  ..color = light.tint(TownMapPalette.mailboxBlue),
               );
             }
             final flagPulse = 0.5 + 0.5 * math.sin(t * 5.0);
@@ -713,11 +716,11 @@ final class TownMapCanvasPainter extends CustomPainter {
                 ..isAntiAlias = true
                 ..strokeWidth = 1.4
                 ..strokeCap = StrokeCap.round
-                ..color = Color.lerp(
-                  const Color.fromARGB(255, 230, 159, 0),
-                  const Color.fromARGB(255, 255, 209, 102),
+                ..color = TownMapPalette.mix(
+                  TownMapPalette.goldGlow,
+                  TownMapPalette.goldBright,
                   flagPulse,
-                )!,
+                ),
             );
 
           case NeedArea.lonely:
@@ -767,7 +770,7 @@ final class TownMapCanvasPainter extends CustomPainter {
               ),
               Paint()
                 ..isAntiAlias = true
-                ..color = const Color.fromARGB(245, 255, 209, 102),
+                ..color = TownMapPalette.goldBright.withValues(alpha: 0.96),
             );
 
           case NeedArea.messyHome:
@@ -781,9 +784,9 @@ final class TownMapCanvasPainter extends CustomPainter {
                 1.1,
                 Paint()
                   ..isAntiAlias = true
-                  ..color = m.isEven
-                      ? const Color.fromARGB(215, 247, 241, 227)
-                      : const Color.fromARGB(215, 216, 200, 174),
+                  ..color =
+                      (m.isEven ? TownMapPalette.cream : TownMapPalette.pave)
+                          .withValues(alpha: 0.84),
               );
             }
         }

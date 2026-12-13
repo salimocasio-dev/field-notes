@@ -67,6 +67,9 @@ class TownMapScreen extends StatefulWidget {
   final VoidCallback? onBackToRoom;
   final void Function(String buildingId, TownPlan? resolvedPlan)?
   onTravelCompleted;
+
+  /// Retained for [TownEntryScreen] API compatibility until #1400; unused by
+  /// the GPU Canvas renderer.
   final ValueChanged<Uint32List>? onFrameRendered;
   final String? lifeStage;
 
@@ -100,6 +103,7 @@ class TownMapScreenState extends State<TownMapScreen>
   TownMapFrameState? _currentFrameState;
   Map<String, TownPicRect> _buildingHitRects = const {};
 
+  double _animBaseSeconds = 0.0;
   double _animSeconds = 0.0;
 
   bool _isTravelling = false;
@@ -237,8 +241,10 @@ class TownMapScreenState extends State<TownMapScreen>
     if (oldWidget.services.reduceMotion != widget.services.reduceMotion) {
       if (widget.services.reduceMotion) {
         if (_ticker.isActive) _ticker.stop();
+        _animBaseSeconds = _animSeconds;
         _renderCurrentFrame(notifyPaint: true);
       } else {
+        _animBaseSeconds = _animSeconds;
         if (!_ticker.isActive) _ticker.start();
       }
     }
@@ -362,7 +368,7 @@ class TownMapScreenState extends State<TownMapScreen>
 
   void _onTick(Duration elapsed) {
     if (!mounted || widget.services.reduceMotion) return;
-    _animSeconds = elapsed.inMicroseconds / 1000000.0;
+    _animSeconds = _animBaseSeconds + (elapsed.inMicroseconds / 1000000.0);
     _renderCurrentFrame(notifyPaint: true);
   }
 

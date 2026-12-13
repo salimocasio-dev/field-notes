@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart' show TownTimeBlock;
+import 'package:coqui_ui/coqui_ui.dart' show NocheColors;
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_kit.dart' show TownLight;
@@ -9,6 +10,171 @@ import 'package:feature_town/src/town_map_bake.dart';
 import 'package:feature_town/src/town_street_router.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Noche-derived color tokens for the Town Map GPU Canvas scene.
+abstract final class TownMapPalette {
+  static Color mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+  static final Color goldGlow = NocheColors.next;
+  static final Color goldBright = mix(
+    NocheColors.next,
+    NocheColors.dayPage,
+    0.45,
+  );
+  static final Color amberWarm = mix(
+    NocheColors.next,
+    NocheColors.sepiaPage,
+    0.35,
+  );
+  static final Color skyBlue = NocheColors.listening;
+  static final Color skyPale = mix(
+    NocheColors.listening,
+    NocheColors.dayPage,
+    0.45,
+  );
+  static final Color glassDay = mix(
+    NocheColors.listening,
+    NocheColors.dayPage,
+    0.35,
+  );
+  static final Color glassDeep = mix(
+    NocheColors.listening,
+    NocheColors.chip,
+    0.42,
+  );
+  static final Color darkInk = NocheColors.lessonGround;
+  static final Color shadowInk = NocheColors.ground;
+  static final Color white = NocheColors.dayPage;
+  static final Color cream = NocheColors.sepiaPage;
+  static final Color stone = NocheColors.dayRule;
+  static final Color pave = NocheColors.sepiaRule;
+  static final Color grey = NocheColors.lessonLabel;
+  static final Color asphalt = NocheColors.lessonPanel;
+  static final Color curb = NocheColors.dayLit;
+  static final Color sidewalk = NocheColors.dayRule;
+  static final Color wood = mix(NocheColors.sepiaLabel, NocheColors.next, 0.25);
+  static final Color woodDark = NocheColors.sepiaText;
+  static final Color bark = NocheColors.callHalo;
+  static final Color shutter = NocheColors.sepiaLabel;
+  static final Color shutterSlat = NocheColors.sepiaText;
+  static final Color leaf = NocheColors.right;
+  static final Color leafLight = mix(NocheColors.right, NocheColors.next, 0.32);
+  static final Color grassTop = mix(NocheColors.right, NocheColors.next, 0.34);
+  static final Color grassMid = mix(NocheColors.right, NocheColors.next, 0.24);
+  static final Color grassDeep = mix(
+    NocheColors.right,
+    NocheColors.ground,
+    0.25,
+  );
+  static final Color grassTuft = mix(
+    NocheColors.right,
+    NocheColors.ground,
+    0.45,
+  );
+  static final Color peach = mix(NocheColors.sepiaPage, NocheColors.next, 0.28);
+  static final Color terracotta = mix(
+    NocheColors.next,
+    NocheColors.sepiaText,
+    0.30,
+  );
+  static final Color teal = NocheColors.right;
+  static final Color tealBright = mix(
+    NocheColors.right,
+    NocheColors.listening,
+    0.35,
+  );
+  static final Color yellow = mix(NocheColors.next, NocheColors.dayPage, 0.35);
+  static final Color orange = mix(NocheColors.next, NocheColors.other, 0.38);
+  static final Color flamboyan = mix(NocheColors.next, NocheColors.other, 0.46);
+  static final Color flamboyanDeep = mix(
+    NocheColors.other,
+    NocheColors.sepiaText,
+    0.35,
+  );
+  static final Color lilac = mix(NocheColors.other, NocheColors.dayPage, 0.35);
+  static final Color pink = NocheColors.other;
+  static final Color plumFlower = NocheColors.coverPlum.mark;
+  static final Color green = NocheColors.right;
+  static final Color mintWall = mix(
+    NocheColors.right,
+    NocheColors.dayPage,
+    0.78,
+  );
+  static final Color clinicBlue = mix(
+    NocheColors.listening,
+    NocheColors.dayPage,
+    0.30,
+  );
+  static final Color dinerSand = mix(
+    NocheColors.sepiaPage,
+    NocheColors.next,
+    0.38,
+  );
+  static final Color garageGrey = NocheColors.label;
+  static final Color officeSteel = mix(
+    NocheColors.bar,
+    NocheColors.dayPage,
+    0.42,
+  );
+  static final Color busGlass = mix(
+    NocheColors.listening,
+    NocheColors.dayPage,
+    0.45,
+  );
+  static final Color pondWater = mix(
+    NocheColors.listening,
+    NocheColors.right,
+    0.35,
+  );
+  static final Color oceanDeep = mix(
+    NocheColors.chip,
+    NocheColors.listening,
+    0.35,
+  );
+  static final Color oceanMid = mix(
+    NocheColors.listening,
+    NocheColors.right,
+    0.40,
+  );
+  static final Color oceanShallow = mix(
+    NocheColors.listening,
+    NocheColors.dayPage,
+    0.45,
+  );
+  static final Color sandWet = NocheColors.sepiaRule;
+  static final Color sandWarm = mix(
+    NocheColors.sepiaLit,
+    NocheColors.next,
+    0.20,
+  );
+  static final Color parkPath = NocheColors.sepiaLit;
+  static final Color headlandFarTop = mix(
+    NocheColors.right,
+    NocheColors.bar,
+    0.50,
+  );
+  static final Color headlandFarBot = mix(
+    NocheColors.right,
+    NocheColors.chip,
+    0.55,
+  );
+  static final Color headlandNearTop = mix(
+    NocheColors.right,
+    NocheColors.panel,
+    0.32,
+  );
+  static final Color headlandNearBot = mix(
+    NocheColors.right,
+    NocheColors.ground,
+    0.45,
+  );
+  static final Color shackleMetal = NocheColors.nightText;
+  static final Color brass = NocheColors.next;
+  static final Color bayDark = NocheColors.lessonGround;
+  static final Color bayRib = NocheColors.lessonLine;
+  static final Color mailboxBlue = NocheColors.bar;
+  static final Color lockedTint = NocheColors.label;
+}
 
 /// Immutable GPU lighting & directional shading transform matching [TownLight].
 final class TownMapLightTransform {
@@ -36,7 +202,7 @@ final class TownMapLightTransform {
 
   Color tint(Color c) {
     final a = (c.a * 255.0).round().clamp(0, 255);
-    if (a == 0) return const Color.fromARGB(0, 0, 0, 0);
+    if (a == 0) return c.withValues(alpha: 0.0);
     final r = ((c.r * 255.0) * mr + ar).round().clamp(0, 255);
     final g = ((c.g * 255.0) * mg + ag).round().clamp(0, 255);
     final b = ((c.b * 255.0) * mb + ab).round().clamp(0, 255);
@@ -45,7 +211,7 @@ final class TownMapLightTransform {
 
   Color shade(Color c, double factor, {double coolBias = 0.0}) {
     final a = (c.a * 255.0).round().clamp(0, 255);
-    if (a == 0) return const Color.fromARGB(0, 0, 0, 0);
+    if (a == 0) return c.withValues(alpha: 0.0);
     final r = ((c.r * 255.0) * factor * mr + ar).round().clamp(0, 255);
     final g = ((c.g * 255.0) * factor * mg + ag).round().clamp(0, 255);
     final b = ((c.b * 255.0) * (factor + coolBias) * mb + ab).round().clamp(
@@ -58,19 +224,6 @@ final class TownMapLightTransform {
 
 /// Shared GPU isometric vector primitives, foliage, street lamps, and vehicles.
 abstract final class TownMapIsoPrimitives {
-  static const Color cPeach = Color.fromARGB(255, 240, 198, 162);
-  static const Color cTeal = Color.fromARGB(255, 58, 152, 156);
-  static const Color cOrange = Color.fromARGB(255, 232, 128, 54);
-  static const Color cWhite = Color.fromARGB(255, 246, 242, 234);
-  static const Color cDark = Color.fromARGB(255, 42, 46, 56);
-  static const Color cWood = Color.fromARGB(255, 154, 102, 62);
-  static const Color cWoodD = Color.fromARGB(255, 102, 66, 38);
-  static const Color cLeaf = Color.fromARGB(255, 76, 148, 66);
-  static const Color cLeafLight = Color.fromARGB(255, 114, 178, 84);
-  static const Color cBark = Color.fromARGB(255, 122, 86, 54);
-  static const Color cGlassDay = Color.fromARGB(255, 148, 206, 236);
-  static const Color cGlassDeep = Color.fromARGB(255, 92, 154, 198);
-
   static Offset pt(TownLayoutProjection proj, double x, double y, double z) {
     final p = proj.projectWorld(x, y, z);
     return Offset(p.x, p.y);
@@ -108,13 +261,8 @@ abstract final class TownMapIsoPrimitives {
     );
   }
 
-  static Color tone(Color c, bool isOpen) {
-    if (isOpen) return c;
-    final r = ((c.r * 255.0) * 0.60 + 62.0).round().clamp(0, 255);
-    final g = ((c.g * 255.0) * 0.62 + 64.0).round().clamp(0, 255);
-    final b = ((c.b * 255.0) * 0.68 + 70.0).round().clamp(0, 255);
-    return Color.fromARGB((c.a * 255.0).round().clamp(0, 255), r, g, b);
-  }
+  static Color tone(Color c, bool isOpen) =>
+      isOpen ? c : TownMapPalette.mix(c, TownMapPalette.lockedTint, 0.38);
 
   static void drawSoftGroundShadow(
     Canvas canvas,
@@ -141,12 +289,11 @@ abstract final class TownMapIsoPrimitives {
       ..lineTo(p2.dx, p2.dy)
       ..lineTo(p4.dx, p4.dy)
       ..close();
-    final a = (alpha * 255.0).round().clamp(0, 255);
     canvas.drawPath(
       path,
       Paint()
         ..isAntiAlias = true
-        ..color = light.tint(Color.fromARGB(a, 16, 24, 38)),
+        ..color = light.tint(TownMapPalette.shadowInk.withValues(alpha: alpha)),
     );
   }
 
@@ -339,7 +486,7 @@ abstract final class TownMapIsoPrimitives {
         ),
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(const Color.fromARGB(255, 82, 56, 36)),
+          ..color = light.tint(TownMapPalette.shutter),
       );
       canvas.drawPath(
         wallQuad(
@@ -353,7 +500,7 @@ abstract final class TownMapIsoPrimitives {
         ),
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(const Color.fromARGB(255, 54, 36, 22)),
+          ..color = light.tint(TownMapPalette.shutterSlat),
       );
       return;
     }
@@ -369,7 +516,7 @@ abstract final class TownMapIsoPrimitives {
       ),
       Paint()
         ..isAntiAlias = true
-        ..color = light.tint(cWhite),
+        ..color = light.tint(TownMapPalette.white),
     );
     final pane = wallQuad(
       proj,
@@ -387,9 +534,9 @@ abstract final class TownMapIsoPrimitives {
         center,
         glowR,
         Paint()
-          ..shader = ui.Gradient.radial(center, glowR, const [
-            Color.fromARGB(95, 255, 214, 108),
-            Color.fromARGB(0, 255, 190, 80),
+          ..shader = ui.Gradient.radial(center, glowR, [
+            TownMapPalette.goldBright.withValues(alpha: 0.37),
+            TownMapPalette.goldGlow.withValues(alpha: 0.0),
           ]),
       );
       canvas.drawPath(
@@ -399,10 +546,7 @@ abstract final class TownMapIsoPrimitives {
           ..shader = ui.Gradient.linear(
             center - Offset(0, proj.mapScale * wh * 0.4),
             center + Offset(0, proj.mapScale * wh * 0.4),
-            const [
-              Color.fromARGB(255, 255, 236, 158),
-              Color.fromARGB(255, 255, 184, 74),
-            ],
+            [TownMapPalette.goldBright, TownMapPalette.goldGlow],
           ),
       );
     } else {
@@ -413,7 +557,10 @@ abstract final class TownMapIsoPrimitives {
           ..shader = ui.Gradient.linear(
             center - Offset(0, proj.mapScale * wh * 0.4),
             center + Offset(0, proj.mapScale * wh * 0.4),
-            [light.tint(cGlassDay), light.tint(cGlassDeep)],
+            [
+              light.tint(TownMapPalette.glassDay),
+              light.tint(TownMapPalette.glassDeep),
+            ],
           ),
       );
     }
@@ -442,7 +589,10 @@ abstract final class TownMapIsoPrimitives {
       ),
       Paint()
         ..isAntiAlias = true
-        ..color = light.shade(isOpen ? cWood : cWoodD, 0.94),
+        ..color = light.shade(
+          isOpen ? TownMapPalette.wood : TownMapPalette.woodDark,
+          0.94,
+        ),
     );
     if (isOpen) {
       final knobPt = isYFace
@@ -453,7 +603,7 @@ abstract final class TownMapIsoPrimitives {
         math.max(0.9, proj.mapScale * 0.08),
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(const Color.fromARGB(255, 240, 208, 96)),
+          ..color = light.tint(TownMapPalette.goldBright),
       );
     }
   }
@@ -484,7 +634,7 @@ abstract final class TownMapIsoPrimitives {
       ),
       Paint()
         ..isAntiAlias = true
-        ..color = light.tint(const Color.fromARGB(55, 16, 20, 32)),
+        ..color = light.tint(TownMapPalette.shadowInk.withValues(alpha: 0.22)),
     );
     for (var i = 0; i < stripes; i++) {
       final sx0 = x0 + i * step;
@@ -548,7 +698,7 @@ abstract final class TownMapIsoPrimitives {
         ..isAntiAlias = true
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(1.2, s * 0.25)
-        ..color = light.tint(const Color.fromARGB(255, 210, 214, 224)),
+        ..color = light.tint(TownMapPalette.shackleMetal),
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -557,7 +707,7 @@ abstract final class TownMapIsoPrimitives {
       ),
       Paint()
         ..isAntiAlias = true
-        ..color = light.tint(const Color.fromARGB(255, 232, 170, 38)),
+        ..color = light.tint(TownMapPalette.brass),
     );
   }
 
@@ -618,7 +768,7 @@ abstract final class TownMapIsoPrimitives {
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(1.6, proj.mapScale * 0.22)
         ..strokeCap = StrokeCap.round
-        ..color = light.tint(cBark),
+        ..color = light.tint(TownMapPalette.bark),
     );
     final frondPaint = Paint()
       ..isAntiAlias = true
@@ -634,7 +784,9 @@ abstract final class TownMapIsoPrimitives {
       final fPath = Path()
         ..moveTo(pTop.dx, pTop.dy)
         ..quadraticBezierTo(ctrl.dx, ctrl.dy, tip.dx, tip.dy);
-      frondPaint.color = light.tint(i.isEven ? cLeafLight : cLeaf);
+      frondPaint.color = light.tint(
+        i.isEven ? TownMapPalette.leafLight : TownMapPalette.leaf,
+      );
       canvas.drawPath(fPath, frondPaint);
     }
   }
@@ -658,7 +810,7 @@ abstract final class TownMapIsoPrimitives {
         ..isAntiAlias = true
         ..strokeWidth = math.max(1.6, proj.mapScale * 0.24)
         ..strokeCap = StrokeCap.round
-        ..color = light.tint(cBark),
+        ..color = light.tint(TownMapPalette.bark),
     );
     final center = pt(proj, x, y, size * 2.8) + Offset(sway, 0);
     final r = proj.mapScale * size * 1.45;
@@ -669,7 +821,10 @@ abstract final class TownMapIsoPrimitives {
         ..shader = ui.Gradient.radial(
           center - Offset(r * 0.25, r * 0.25),
           r * 1.25,
-          [light.shade(cLeafLight, 1.06), light.shade(cLeaf, 0.80)],
+          [
+            light.shade(TownMapPalette.leafLight, 1.06),
+            light.shade(TownMapPalette.leaf, 0.80),
+          ],
         ),
     );
   }
@@ -681,8 +836,9 @@ abstract final class TownMapIsoPrimitives {
     required double x,
     required double y,
     required double size,
-    Color color = cLeaf,
+    Color? color,
   }) {
+    final baseCol = color ?? TownMapPalette.leaf;
     final c = pt(proj, x, y, size * 0.55);
     final r = proj.mapScale * size * 1.15;
     canvas.drawOval(
@@ -690,8 +846,8 @@ abstract final class TownMapIsoPrimitives {
       Paint()
         ..isAntiAlias = true
         ..shader = ui.Gradient.radial(c - Offset(r * 0.25, r * 0.2), r * 1.2, [
-          light.shade(color, 1.12),
-          light.shade(color, 0.78),
+          light.shade(baseCol, 1.12),
+          light.shade(baseCol, 0.78),
         ]),
     );
   }
@@ -714,7 +870,7 @@ abstract final class TownMapIsoPrimitives {
         ..isAntiAlias = true
         ..strokeWidth = math.max(1.2, proj.mapScale * 0.14)
         ..strokeCap = StrokeCap.round
-        ..color = light.tint(cDark),
+        ..color = light.tint(TownMapPalette.darkInk),
     );
     final isDark =
         block == TownTimeBlock.evening || block == TownTimeBlock.night;
@@ -727,9 +883,9 @@ abstract final class TownMapIsoPrimitives {
         head,
         haloR,
         Paint()
-          ..shader = ui.Gradient.radial(head, haloR, const [
-            Color.fromARGB(160, 255, 224, 128),
-            Color.fromARGB(0, 255, 198, 92),
+          ..shader = ui.Gradient.radial(head, haloR, [
+            TownMapPalette.goldBright.withValues(alpha: 0.63),
+            TownMapPalette.goldGlow.withValues(alpha: 0.0),
           ]),
       );
       canvas.drawCircle(
@@ -737,7 +893,7 @@ abstract final class TownMapIsoPrimitives {
         globeR,
         Paint()
           ..isAntiAlias = true
-          ..color = const Color.fromARGB(255, 255, 232, 138),
+          ..color = TownMapPalette.goldBright,
       );
     } else {
       canvas.drawCircle(
@@ -745,7 +901,7 @@ abstract final class TownMapIsoPrimitives {
         globeR,
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(const Color.fromARGB(255, 232, 228, 214)),
+          ..color = light.tint(TownMapPalette.cream),
       );
     }
   }
@@ -778,8 +934,11 @@ abstract final class TownMapIsoPrimitives {
         return;
       }
     }
-    final rgb = v.fallbackColorRgb;
-    final bodyCol = Color.fromARGB(255, rgb[0], rgb[1], rgb[2]);
+    final bodyCol = switch (v.fallbackTone) {
+      TownMapVehicleTone.orange => TownMapPalette.orange,
+      TownMapVehicleTone.teal => TownMapPalette.teal,
+      TownMapVehicleTone.yellow => TownMapPalette.yellow,
+    };
     drawIsoBox(
       canvas,
       proj,
@@ -802,7 +961,7 @@ abstract final class TownMapIsoPrimitives {
       v.x + 0.28,
       v.y + 0.28,
       0.74,
-      cGlassDay,
+      TownMapPalette.glassDay,
       topColor: bodyCol,
     );
   }
@@ -820,7 +979,7 @@ abstract final class TownMapIsoPrimitives {
         dir == CreatorDirection.left || dir == CreatorDirection.right;
     final rx = isRide ? 0.35 : (horizontal ? 0.72 : 0.46);
     final ry = isRide ? 0.35 : (horizontal ? 0.46 : 0.72);
-    final bodyColor = isRide ? cOrange : cTeal;
+    final bodyColor = isRide ? TownMapPalette.orange : TownMapPalette.teal;
     drawIsoBox(
       canvas,
       proj,
@@ -839,7 +998,7 @@ abstract final class TownMapIsoPrimitives {
         proj.mapScale * 0.24,
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(cPeach),
+          ..color = light.tint(TownMapPalette.peach),
       );
     } else {
       drawIsoBox(
@@ -852,7 +1011,7 @@ abstract final class TownMapIsoPrimitives {
         wx + rx * 0.56,
         wy + ry * 0.56,
         0.92,
-        cGlassDay,
+        TownMapPalette.glassDay,
         topColor: bodyColor,
       );
     }
@@ -862,7 +1021,7 @@ abstract final class TownMapIsoPrimitives {
         proj.mapScale * 0.16,
         Paint()
           ..isAntiAlias = true
-          ..color = light.tint(cDark),
+          ..color = light.tint(TownMapPalette.darkInk),
       );
     }
   }
