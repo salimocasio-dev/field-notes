@@ -10,6 +10,7 @@ import 'package:feature_review/src/logic/lesson_base.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
+import 'package:feature_review/src/ui/repaso_layout.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:feature_review/src/wording.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
@@ -44,12 +45,14 @@ class _HeldFrame extends ImageStreamCompleter {
   void failDecode() =>
       reportError(exception: StateError('image failed to decode'));
 
-  void resolveImage() {
+  ui.Image resolveImage({int width = 128, int height = 128}) {
     final recorder = ui.PictureRecorder();
     Canvas(recorder).drawColor(NocheColors.right, BlendMode.src);
     final picture = recorder.endRecording();
-    setImage(ImageInfo(image: picture.toImageSync(128, 128)));
+    final image = picture.toImageSync(width, height);
     picture.dispose();
+    setImage(ImageInfo(image: image));
+    return image;
   }
 }
 
@@ -160,6 +163,61 @@ void main() {
     expect(planner.cualLines(realRepaso.word('ventana')!), isEmpty);
   });
 
+  testWidgets(
+    'BookImage keeps its box and paints only the first decoded frame',
+    (t) async {
+      final initial = _HeldPicture();
+      final replacement = _HeldPicture();
+      final results = <bool>[];
+      const size = Size(190.25, 209.75);
+      Future<void> show(_HeldPicture provider) => t.pumpWidget(
+        Center(
+          child: BookImage(
+            provider: provider,
+            size: size,
+            onResolved: results.add,
+          ),
+        ),
+      );
+      final book = find.byType(BookImage);
+      final raw = find.descendant(of: book, matching: find.byType(RawImage));
+
+      await show(initial);
+      expect(t.getSize(book), size);
+      expect(raw, findsNothing);
+      expect(results, isEmpty);
+
+      final frame = initial.frame.resolveImage(width: 96, height: 128);
+      await t.pump();
+      final image = t.widget<RawImage>(raw);
+      expect(image.image!.isCloneOf(frame), isTrue);
+      expect(image.fit, BoxFit.contain);
+      expect(image.filterQuality, FilterQuality.medium);
+      expect(image.isAntiAlias, isTrue);
+      expect(t.getSize(raw), size);
+      expect(t.getSize(book), size);
+      expect(results, [true]);
+
+      initial.frame.resolveImage(width: 64);
+      await t.pump();
+      expect(t.widget<RawImage>(raw).image, same(image.image));
+      expect(results, [true]);
+
+      await show(replacement);
+      expect(t.getSize(book), size);
+      expect(raw, findsNothing);
+      initial.frame.resolveImage();
+      await t.pump();
+      expect(raw, findsNothing);
+      expect(results, [true]);
+
+      replacement.frame.failDecode();
+      await t.pump();
+      expect(t.getSize(book), size);
+      expect(results, [true, false]);
+    },
+  );
+
   for (final mode in ['decode error', 'timeout']) {
     testWidgets(
       'Cual item with $mode cannot score and late frames cannot enable the next item',
@@ -168,6 +226,9 @@ void main() {
         final outgoing = _HeldPicture();
         final incoming = _HeldPicture();
         await screen.open(
+          w: 280.5,
+          h: 1400,
+          dpr: 2.625,
           imageProvider: (url) {
             if (url.contains('window.png')) return outgoing;
             if (url.contains('window_second.png')) return incoming;
@@ -186,10 +247,8 @@ void main() {
           isNull,
         );
         expect(t.widgetList<BookImage>(find.byType(BookImage)), hasLength(2));
-        for (final image in find.byType(BookImage).evaluate()) {
-          final widget = image.widget as BookImage;
-          final side = 128 * widget.k / MediaQuery.devicePixelRatioOf(image);
-          expect(t.getSize(find.byWidget(widget)), Size.square(side));
+        for (final image in t.widgetList<BookImage>(find.byType(BookImage))) {
+          expect(t.getSize(find.byWidget(image)), const Size.square(248.5));
         }
         await screen.down(find.byType(NochePictureChoice).first);
         await screen.vt.advance(5500);
@@ -213,10 +272,15 @@ void main() {
         expect(screen.s.yourTurn, isFalse);
         expect(screen.clips.plays, isEmpty);
 
-        incoming.frame.resolveImage();
+        final loading = find.byWidgetPredicate(
+          (widget) => widget is BookImage && widget.provider == incoming,
+        );
+        final loadingBounds = t.getRect(loading);
+        incoming.frame.resolveImage(width: 96);
         await screen.vt.runUntil(() => screen.s.yourTurn);
         await screen.settle();
         expect(screen.s.yourTurn, isTrue);
+        expect(t.getRect(loading), loadingBounds);
         expect(
           t.widget<NocheRoundSpeaker>(find.byType(NocheRoundSpeaker)).onTap,
           isNotNull,
@@ -226,6 +290,55 @@ void main() {
         expect(screen.s.canNext, isTrue);
       },
     );
+  }
+
+  for (final (height, count) in [(300.0, 2), (500.0, 2), (1100.0, 3)]) {
+    testWidgets('Where fits $count dedicated choices at height $height', (
+      t,
+    ) async {
+      final screen = Screen(t);
+      final picture = _HeldPicture();
+      await screen.open(w: 412.25, h: height, dpr: 2.625, bookPicture: picture);
+      final paths = ['door', 'window', 'chair'].map(_path).toList();
+      screen.s.queue = [
+        QueueEntry.play(
+          WhereItem(
+            word: 'puerta',
+            sentence: realRepaso.sentences.first,
+            pictures: paths,
+            answer: 0,
+            farthest: paths.last,
+          ),
+        ),
+      ];
+      await t.tap(find.byKey(const Key('review-start-disc')));
+      await screen.vt.runUntil(() => screen.s.yourTurn);
+      await screen.settle();
+      expect(
+        screen.s.choices.map((choice) => choice.label),
+        count == 3 ? paths : [paths.first, paths.last],
+      );
+      final books = find.byType(BookImage);
+      expect(books, findsNWidgets(count));
+      final bounds = [for (var i = 0; i < count; i++) t.getRect(books.at(i))];
+      for (final box in bounds) {
+        expect(box.width / box.height, closeTo(196 / 216, 1e-9));
+        expect(box.width, inInclusiveRange(48, 380.25));
+        if (height == 300) expect(box.width, closeTo(48, 1e-9));
+        if (count == 3) expect(box.width, greaterThanOrEqualTo(whereMinWidth));
+      }
+      expect(bounds[1].top - bounds[0].bottom, closeTo(whereGap, 1e-9));
+
+      picture.frame.resolveImage();
+      await screen.settle();
+      expect([for (var i = 0; i < count; i++) t.getRect(books.at(i))], bounds);
+      final answer = find.byType(NochePictureChoice).first;
+      await t.ensureVisible(answer);
+      await screen.settle();
+      await screen.down(answer);
+      await screen.vt.runUntil(() => screen.s.canNext);
+      expect(screen.s.barMarks.single, DashMark.right);
+    });
   }
 
   testWidgets('X closes a pending image item and returns to its caller', (

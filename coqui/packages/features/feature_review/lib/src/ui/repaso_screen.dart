@@ -267,7 +267,7 @@ class RepasoScreenState extends State<RepasoScreen> {
             ])
           : null;
       // before the first item is asked: how many pictures a ¿Dónde? item can have on this screen
-      s.wherePictures = _wherePlan(context, box, constraints).count;
+      s.wherePictures = _whereChoiceCount(context, box);
       final Object contentKey = start
           ? LessonScreen.start
           : end
@@ -421,14 +421,14 @@ class RepasoScreenState extends State<RepasoScreen> {
         context,
         RepasoStrings.addWordNote,
         _addNoteStyle,
-        _width(box, c),
+        _width(box, c.maxWidth),
       ) +
       24 +
       repasoGap;
 
-  double _width(LessonBox box, BoxConstraints c) {
+  double _width(LessonBox box, double availableWidth) {
     final side = box.landscape ? 0.0 : 16.0;
-    return math.min(NocheLessonFrame.columnMax, c.maxWidth - 2 * side);
+    return (availableWidth - 2 * side).clamp(0.0, NocheLessonFrame.columnMax);
   }
 
   double _textH(
@@ -450,7 +450,7 @@ class RepasoScreenState extends State<RepasoScreen> {
 
   /// The line that says what to do, with the chip's place at its end: as high as the tallest of the six lines, so that
   /// what stands under it (the round speaker) is in the same place in every game.
-  double _headerH(BuildContext context, GameKind kind, double width) => [
+  double _headerH(BuildContext context, double width) => [
     NocheStreakChip.height,
     for (final line in [
       for (final k in GameKind.values) gameInstruction(k),
@@ -469,7 +469,7 @@ class RepasoScreenState extends State<RepasoScreen> {
   /// What stands above the game's own area: the top, the line and its chip, the round speaker.
   double _above(BuildContext context, GameItem it, double width) =>
       _topPad +
-      _headerH(context, it.kind, width) +
+      _headerH(context, width) +
       repasoGap +
       (_hasRound(it) ? NocheRoundSpeaker.size + repasoGap : 0);
 
@@ -483,18 +483,12 @@ class RepasoScreenState extends State<RepasoScreen> {
     SayItem() => const _Reveal(null, null),
   };
 
-  /// ¿Dónde?'s pictures on this screen: how many, and how big. The room is what is left under the line and the
-  /// round speaker when the reveal has three lines of text.
-  ({int count, int k}) _wherePlan(
-    BuildContext context,
-    LessonBox box,
-    BoxConstraints c,
-  ) {
-    final width = _width(box, c);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
+  /// How many ¿Dónde? pictures fit when the reveal has three lines of text.
+  int _whereChoiceCount(BuildContext context, LessonBox box) {
+    final width = _width(box, box.mainWidth);
     final above =
         _topPad +
-        _headerH(context, GameKind.where, width) +
+        _headerH(context, width) +
         repasoGap +
         NocheRoundSpeaker.size +
         repasoGap;
@@ -508,7 +502,7 @@ class RepasoScreenState extends State<RepasoScreen> {
           textDirection: _lang.uiTextDirection,
         );
     final room = box.mainHeight - _foot - above - repasoGap - text - _bottomPad;
-    return planWhere(available: 3, width: width, height: room, dpr: dpr);
+    return whereChoiceCount(width: width, height: room);
   }
 
   // ---- a game
@@ -518,8 +512,7 @@ class RepasoScreenState extends State<RepasoScreen> {
         builder: (context, c) {
           final it = snap.item;
           final side = box.landscape ? 0.0 : 16.0;
-          final width = _width(box, c);
-          final dpr = MediaQuery.devicePixelRatioOf(context);
+          final width = _width(box, c.maxWidth);
           final reveal = _reveal(it);
           final textH = reveal.text == null
               ? 0.0
@@ -546,7 +539,6 @@ class RepasoScreenState extends State<RepasoScreen> {
             startIdx: areaStartIdx,
             width: width,
             budget: budget,
-            dpr: dpr,
             onChoice: session.touch,
             onPictureChoice: _touchPicture,
             onSpeaker: session.touchSpeaker,
@@ -586,7 +578,7 @@ class RepasoScreenState extends State<RepasoScreen> {
                       key: const ValueKey('review_item_row_0'),
                       delay: rowDelay(0),
                       child: SizedBox(
-                        height: _headerH(context, it.kind, width),
+                        height: _headerH(context, width),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
