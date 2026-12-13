@@ -1,4 +1,4 @@
-// The course the differential tests run on: the review pairs, their clip lines, the level-check items, the places
+// The course the differential tests run on: the review pairs, their clip lines, the places
 // and each story's focus words, as tool/diff/make_fixture.mjs copied them from historia/.
 import 'dart:convert';
 import 'dart:io';
@@ -23,10 +23,6 @@ class FixtureCatalog implements CourseCatalog {
       for (final l in _c['places'] as List)
         Place.fromJson(l as Map<String, dynamic>),
     ];
-    _levels = [
-      for (final q in _c['levelItems'] as List)
-        LevelItem.fromJson(q as Map<String, dynamic>),
-    ];
     _clips = {
       for (final e in (_c['clips'] as Map<String, dynamic>).entries)
         e.key: e.value as Map<String, dynamic>,
@@ -36,7 +32,6 @@ class FixtureCatalog implements CourseCatalog {
   final Map<String, dynamic> _c;
   late final List<ReviewPair> _pairs;
   late final List<Place> _places;
-  late final List<LevelItem> _levels;
   late final Map<String, Map<String, dynamic>> _clips;
 
   @override
@@ -49,7 +44,7 @@ class FixtureCatalog implements CourseCatalog {
   List<ReviewPair> get pairs => _pairs;
 
   @override
-  List<LevelItem> get levelItems => _levels;
+  List<LevelItem> get levelItems => const [];
 
   @override
   ClipInfo? clip(String id) {

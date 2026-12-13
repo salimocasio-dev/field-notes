@@ -1,9 +1,5 @@
-// Runs the OLD pages' session logic (historia/cual.js, historia/nivel.js, with the real historia/palabras.js and
-// historia/curso.js) in Node, outside the page, and records what it does. The expected values of the differential
-// tests (test/review_differential_test.dart, test/level_differential_test.dart) come from here.
-//
-// What is real: cual.js and nivel.js whole (cualArranca, cualLista, cualRun, cualItem, cualFin, nivelRun, nivelItem,
-// nivelFrontera, nivelPanel ...); palabras.js (PAL: vence, responde, presume); curso.js; and, cut out of juego.js
+// Runs the old review page (historia/cual.js) in Node for the layout fixtures.
+// What is real: cual.js, palabras.js, curso.js, and, cut out of juego.js
 // BY PATTERN (cutBlock below: the line that starts a definition, and the lines under it that are indented), the
 // voice and caption code: say, wait, bien, hush, playClip, letras, letrasFin, muestra, borra, callaLetras, the SFX
 // table. What is stubbed: the page (document, canvas, the scenes' drawing), the audio context (a clip "plays" for a
@@ -167,7 +163,7 @@ export async function newOldPage(opts) {
   g('performance', { now: () => vt.now });
   g('setTimeout', (fn, ms) => vt.setTimeout(fn, ms));
   g('clearTimeout', (id) => vt.clear(id));
-  // the 70 ms redraw loops of cual.js and nivel.js only draw: they are left out (they would never end)
+  // the 70 ms redraw loop of cual.js is left out (it would never end)
   g('setInterval', (fn, ms) => (ms === 70 ? 0 : vt.setInterval(fn, ms)));
   g('clearInterval', (id) => vt.clear(id));
   g('addEventListener', () => {});
@@ -312,7 +308,6 @@ function salir(url){__log.exits.push(url);}
   run('Math.random = __rnd; Date.now = () => window.__PAL_NOW;', 'random');
   // the pages themselves
   run(read('cual.js'), 'cual.js');
-  if (opts.nivel) run(read('nivel.js'), 'nivel.js');
 
   return {
     vt,

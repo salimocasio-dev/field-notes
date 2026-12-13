@@ -7,7 +7,7 @@ library;
 
 import 'package:coqui_ui/coqui_ui.dart' show NocheMotion;
 
-/// Named screen-local waits and durations for review and level-check screens.
+/// Named screen-local waits and durations for Repaso.
 abstract final class ReviewMotion {
   /// Converts a millisecond wait from session timing logic into a [Duration].
   static Duration ms(int milliseconds) => NocheMotion.ms(milliseconds);

@@ -1,19 +1,9 @@
-// Embeds, for the dev entry's web build, the course and the progress seeds it runs on (a dev entry cannot read
-// files at run time on the web, and `coqui_testing`'s sample course is too small: the Repaso pairs of the whole
-// course and the level-check items are what the reference pictures were taken with).
+// Embeds the Repaso course and progress seeds for the standalone web build.
+// Run from the package with node tool/embed_dev_data.mjs.
 //
-//   cd coqui/packages/features/feature_review && node tool/embed_dev_data.mjs
-//
-// Writes tool/dev_data.g.dart:
-//   devCourseFiles   the files coqui_testing's FakeCourseCatalog reads, from historia/: datos/curso.json (with one
-//                    extra "story", cual-clips, that carries the clip lines of every cual-*.json, so that the
-//                    catalog can give a clip's text), datos/nivel.json, datos/fijos.json, datos/llamadas.json,
-//                    cuentos/cual-*.json (byte for byte), cuentos/<story>.json reduced to its focus_words (what
-//                    the level check reads), audio/marcas.json (a mark for each cual clip)
-//   devSeeds         coqui/ref/pantallas/seeds/*.json, byte for byte: the progress states the reference pictures
-//                    were taken in (the dev entry loads one into the fake store through `import`)
-//
-// Nothing in historia/ or ref/ is changed.
+// FakeCourseCatalog reads the course metadata, Repaso data, review pairs and
+// clip lines. Other story files are stubs, and its required level item list
+// is empty. Progress seeds come from coqui/ref/pantallas/seeds/.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -34,7 +24,8 @@ const CURSO = JSON.parse(JSON.stringify(ctx.CURSO));
 const files = {};
 files['datos/fijos.json'] = read('datos/fijos.json');
 files['datos/llamadas.json'] = read('datos/llamadas.json');
-files['datos/nivel.json'] = read('datos/nivel.json');
+files['datos/nivel.json'] = '[]';
+files['datos/repaso.json'] = JSON.stringify(JSON.parse(read('datos/repaso.json')));
 const clips = {};
 const marcas = {};
 for (const f of CURSO.cual) {
@@ -51,15 +42,7 @@ const cuentos = {};
 for (const l of CURSO.lugares) {
   for (const id of l.cuentos || []) {
     cuentos[id] = CURSO.cuentos[id] || { t: id, min: 1 };
-    let focus = [];
-    try {
-      focus = JSON.parse(read(`cuentos/${id}.json`)).focus_words || [];
-    } catch (e) {
-      // no file: the level check skips the story, as nivel.js does
-      delete cuentos[id];
-      continue;
-    }
-    files[`cuentos/${id}.json`] = JSON.stringify({ focus_words: focus, clips: {} });
+    files[`cuentos/${id}.json`] = '{}';
   }
 }
 cuentos['cual-clips'] = { t: 'cual-clips', min: 1 };

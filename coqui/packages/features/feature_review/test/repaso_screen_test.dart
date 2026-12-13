@@ -1,6 +1,8 @@
-// Repaso's games on screen: the module's choice (the games, or today's ¿Cuál? when the data is missing), and a whole
+// Repaso's games on screen: route handling, the unavailable state, and a whole
 // session played by touches on both phone sizes, with reduced motion and a larger text size: nothing overflows,
 // every target is where a finger finds it.
+import 'dart:convert';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -35,10 +37,7 @@ void main() {
         m.screenFor(const ReviewRoute(), fakeServices()),
         isA<RepasoUnavailable>(),
       );
-      expect(
-        m.screenFor(const LevelCheckRoute(), withData).runtimeType.toString(),
-        'LevelCheckScreen',
-      );
+      expect(m.screenFor(const LevelCheckRoute(), withData), isNull);
       // the picture's address goes through as LibraryModule's does
       final r =
           ReviewModule(
@@ -49,6 +48,41 @@ void main() {
       expect(r.imageUrl('img/a.png'), 'x/img/a.png');
     },
   );
+
+  testWidgets('opening Repaso preserves progress from the old level check', (
+    t,
+  ) async {
+    final json = seedJson('nivel');
+    final saved = jsonDecode(json) as Map<String, dynamic>;
+    final level = saved['nivel'] as Map<String, dynamic>;
+    expect(level, isNot(contains('cefr')));
+    expect(level['log'], isNotEmpty);
+
+    final clock = FakeClock(curseNow);
+    final store = FakeProgressStore(clock: clock, json: json);
+    final services = fakeServices(
+      clock: clock,
+      progress: store,
+      course: RepasoTestCourse(),
+    );
+    final screen = const ReviewModule().screenFor(
+      const ReviewRoute(),
+      services,
+    );
+    await t.pumpWidget(MaterialApp(home: screen));
+    await t.pumpAndSettle();
+
+    expect(find.byType(RepasoScreen), findsOneWidget);
+    expect(find.text(CoquiLabels.review), findsOneWidget);
+    expect(store.levelResult?['historias'], level['historias']);
+    expect(store.levelResult?['log'], level['log']);
+    expect(store.story('la-lluvia')?.presunto, 1);
+    expect(store.word('casa')?.ear.presunta, 1);
+    expect(store.word('casa')?.ear.etapa, 3);
+    final after = jsonDecode(store.export()) as Map<String, dynamic>;
+    expect(after['cuentos'], saved['cuentos']);
+    expect(after['palabras'], saved['palabras']);
+  });
 
   testWidgets('the start screen: Repaso, its line, the words and minutes', (
     t,

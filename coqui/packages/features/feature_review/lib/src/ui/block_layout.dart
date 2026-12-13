@@ -1,4 +1,4 @@
-/// Where the pictures of a Repaso ask or a level-check item go, and how big: the layout arithmetic of the old page,
+/// Where the pictures of a Repaso ask go, and how big: the layout arithmetic of the old page,
 /// ported by reading and checked against the old code's own functions run in Node (test/layout_test.dart):
 /// juego.js `fit` (the whole-number scale, the room under the block), cual.js `gapFor`, `cualSize` (blockDim,
 /// blockFit), `placeOpts` (where each frame sits) and `cualGrid` (the end screen's grid).
@@ -20,9 +20,6 @@ class BlockSpec {
 
   /// Repaso: two pictures, one above the other.
   static const review = BlockSpec(1, 2, pictureWidth, pictureHeight);
-
-  /// The level check: four pictures, two by two (nivel.js: CW, CH).
-  static const level = BlockSpec(2, 2, 96, 106);
 }
 
 /// A frame's place: kept as the page gives it (a Flutter Rect keeps the right and bottom edges, so its width
@@ -127,81 +124,6 @@ BlockFit fitBlock(
     width: d[0],
     height: d[1],
     marginBottom: landscape ? 0 : math.max(0, d[1] + 112 - z),
-    cells: cells,
-  );
-}
-
-/// Spacing between the four cells of the level-check 2x2 grid (CSS px).
-const double levelGridGap = 12.0;
-
-// Chrome dimensions mirrored from the shared NocheLessonFrame in coqui_ui,
-// kept here so block_layout.dart stays pure Dart with no Flutter imports.
-/// Total horizontal stage padding (`start: 16` + `end: 16`) in `NocheLessonFrame._portrait`.
-const double _portraitHorizontalInset = 32.0;
-
-/// Bottom foot reserve mirrored from `NocheLessonFrame.footReserve` in `NocheLessonFrame._portrait`.
-const double _portraitFootReserve = 112.0;
-
-/// Vertical slack inside `NocheLessonFrame._portrait`'s stage.
-const double _portraitVerticalMargin = 24.0;
-
-/// Outer padding (`EdgeInsetsDirectional.all(16)` on opposite edges) in `NocheLessonFrame._landscape`.
-const double _landscapeOuterInset = 32.0;
-
-/// Minimum width reserved for the right-hand caption/controls column in `NocheLessonFrame._landscape`.
-const double _landscapeCaptionMinWidth = 240.0;
-
-/// Trailing `end: 16` padding of the caption column in `NocheLessonFrame._landscape`.
-const double _landscapeColumnGap = 16.0;
-
-/// Fits the 2x2 level-check picture grid to fill the available answer area while
-/// preserving each cell's `BlockSpec.level` (`96 x 106`) aspect ratio.
-BlockFit fitLevelBlock({
-  required double mainWidth,
-  required double mainHeight,
-  required bool landscape,
-  double gap = levelGridGap,
-}) {
-  final double availW;
-  final double availH;
-  if (landscape) {
-    availW = math.max(
-      0.0,
-      math.min(
-        mainWidth * 0.5,
-        mainWidth -
-            _landscapeOuterInset -
-            _landscapeCaptionMinWidth -
-            _landscapeColumnGap,
-      ),
-    );
-    availH = math.max(0.0, mainHeight - _landscapeOuterInset);
-  } else {
-    availW = math.max(0.0, mainWidth - _portraitHorizontalInset);
-    availH = math.max(
-      0.0,
-      mainHeight - _portraitFootReserve - _portraitVerticalMargin,
-    );
-  }
-  final maxCellW = math.max(0.0, (availW - gap) / 2);
-  final maxCellH = math.max(0.0, (availH - gap) / 2);
-  final cellW = math.min(
-    maxCellW,
-    maxCellH * (BlockSpec.level.pw / BlockSpec.level.ph),
-  );
-  final cellH = cellW * (BlockSpec.level.ph / BlockSpec.level.pw);
-  final totalW = cellW * 2 + gap;
-  final totalH = cellH * 2 + gap;
-  final cells = [
-    for (var k = 0; k < 4; k++)
-      CellRect((k % 2) * (cellW + gap), (k ~/ 2) * (cellH + gap), cellW, cellH),
-  ];
-  return BlockFit(
-    scale: 1,
-    gap: gap.round(),
-    width: totalW,
-    height: totalH,
-    marginBottom: 0,
     cells: cells,
   );
 }

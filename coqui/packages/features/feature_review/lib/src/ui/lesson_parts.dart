@@ -1,5 +1,4 @@
-/// The pieces cual.html and nivel.html share, built from coqui_ui: the block of pictures with a frame each, the
-/// words of a start or end screen (`#fin`), and the one-line semantics of an option.
+/// Repaso layout, start-screen text, and picture choice interactions.
 library;
 
 import 'package:coqui_ui/coqui_ui.dart';
@@ -14,39 +13,6 @@ ChoiceRing choiceRing(OptionRing r) => switch (r) {
   OptionRing.bad => ChoiceRing.wrong,
   OptionRing.sel => ChoiceRing.selected,
 };
-
-/// The block of pictures (`#stage`): [fit] says how big it is and where each frame is. [cell] draws one.
-class PictureBlock extends StatelessWidget {
-  const PictureBlock({super.key, required this.fit, required this.cell});
-
-  final BlockFit fit;
-  final Widget Function(BuildContext context, int k, CellRect r) cell;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsetsDirectional.only(bottom: fit.marginBottom),
-    child: SizedBox(
-      width: fit.width,
-      height: fit.height,
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            for (var k = 0; k < fit.cells.length; k++)
-              PositionedDirectional(
-                start: fit.cells[k].left,
-                top: fit.cells[k].top,
-                width: fit.cells[k].width,
-                height: fit.cells[k].height,
-                child: cell(context, k, fit.cells[k]),
-              ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
 
 /// One option: a picture that takes the touch the moment a finger goes down (cual.js: `pointerdown`),
 /// with Noche Rule 1 press feedback (`press` / `pressBack`, `pressScale`, `pressDim`).
@@ -252,12 +218,6 @@ class LessonBox {
   BlockFit fit(BlockSpec spec) => fitBlock(
     spec,
     dpr: dpr,
-    mainWidth: mainWidth,
-    mainHeight: mainHeight,
-    landscape: landscape,
-  );
-
-  BlockFit fitLevel() => fitLevelBlock(
     mainWidth: mainWidth,
     mainHeight: mainHeight,
     landscape: landscape,

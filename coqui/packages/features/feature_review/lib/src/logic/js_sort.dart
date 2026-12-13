@@ -1,7 +1,7 @@
 /// `Array.prototype.sort` as V8 runs it (Node 22 and Chrome): TimSort, with the same calls of the comparison
 /// function in the same order.
 ///
-/// The old pages shuffle with `list.sort(() => Math.random() - .5)` (cual.js `cualLista`, nivel.js `nivelItem`).
+/// The old review page shuffles with `list.sort(() => Math.random() - .5)` (cual.js `cualLista`).
 /// That comparison is not consistent, so what comes out, and how many random numbers it eats, depends on the
 /// sorting algorithm itself. To make a seeded session the same session, the algorithm is ported too: V8's
 /// `third_party/v8/builtins/array-sort.tq` (a port of CPython's listsort), call for call. Dart's own `List.sort`

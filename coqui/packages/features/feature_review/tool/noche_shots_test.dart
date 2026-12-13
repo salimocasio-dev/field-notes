@@ -1,4 +1,4 @@
-// Captures 24 Noche screenshots of every screen of feature_review across 390x844 and 412x915 at dpr 2,
+// Captures 18 Noche screenshots of Repaso across 390x844 and 412x915 at dpr 2,
 // including Arabic RTL Repaso, with real Roboto and Noche fonts loaded from coqui_ui.
 //
 //   flutter test tool/noche_shots_test.dart --dart-define=OUT=/tmp/coqui_108_after
@@ -300,40 +300,7 @@ void main() {
           await _saveShot(t, dir, 'repaso_end_$tag.png', w, h);
         }
 
-        // 11, 12. LevelCheckScreen start screen & during play with 1 selected
-        {
-          setPhone(t, w, h, 2);
-          final lab = Lab(t, db: dbJson([]));
-          await lab.openLevel();
-          expect(lab.lv.screen, LessonScreen.start);
-          await _saveShot(t, dir, 'level_start_$tag.png', w, h);
-
-          await lab.start();
-          await lab.until(() => lab.lv.ready);
-          await lab.touchPicture(1);
-          await lab.advance(100);
-          expect(lab.choices, hasLength(4));
-          expect(lab.choices[1].ring, ChoiceRing.selected);
-          await _saveShot(t, dir, 'level_play_$tag.png', w, h);
-        }
-
-        // 13. LevelCheckScreen end screen (right for s <= 11)
-        {
-          setPhone(t, w, h, 2);
-          final lab = Lab(t, db: dbJson([]));
-          await lab.openLevel();
-          await lab.start();
-          await lab.driveLevel((s, k) => s <= 11);
-          expect(lab.lv.screen, LessonScreen.end);
-          expect(
-            find.text('You already understand the first 11 stories.'),
-            findsOneWidget,
-          );
-          expect(find.text('To the map'), findsOneWidget);
-          await _saveShot(t, dir, 'level_end_$tag.png', w, h);
-        }
-
-        // 14. Arabic RTL RepasoScreen (¿Qué oyes? answered with reveal)
+        // 9. Arabic RTL RepasoScreen (¿Qué oyes? answered with reveal)
         {
           setPhone(t, w, h, 2);
           final data = _arabicRepasoData();

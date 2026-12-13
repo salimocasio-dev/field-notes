@@ -1,4 +1,4 @@
-/// Repaso (¿Cuál?) and the level check.
+/// Repaso.
 library;
 
 export 'package:feature_review/src/module.dart';

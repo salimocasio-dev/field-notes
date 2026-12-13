@@ -1,4 +1,4 @@
-/// What cual.html and nivel.html take from juego.js: the voice (say, wait, bien, hush, playClip), the captions under
+/// What cual.html takes from juego.js: the voice (say, wait, bien, hush, playClip), the captions under
 /// the pictures (muestra, borra, letras, letrasFin, callaLetras), the sound effects, and the three screens of a
 /// lesson (start, play, end).
 library;
@@ -57,14 +57,7 @@ abstract class LessonBase extends ChangeNotifier {
   /// juego.js: speaking: how many clips are sounding.
   int _speaking = 0;
   int get speaking => _speaking;
-  int _silentTok = 0;
   int _playGen = 0;
-  Completer<void>? _silentCancel;
-
-  /// juego.js: VOICE, CLIPS: which clips came ready. Before the load has finished none is.
-  bool _voiceLoaded = false;
-  Set<String> _notReady = {};
-  Future<void> voiceReady = Future<void>.value();
 
   // ---- the screen
   LessonScreen screen = LessonScreen.start;
@@ -73,9 +66,8 @@ abstract class LessonBase extends ChangeNotifier {
   String screenTitle = '';
   List<String> screenLines = const [];
 
-  /// mkDots / step: how many segments the bar has, and how many are lit.
+  /// mkDots: how many segments the bar has.
   int barSegments = 0;
-  int barLit = 0;
 
   // ---- the caption under the picture
   String _captionText = '';
@@ -89,12 +81,6 @@ abstract class LessonBase extends ChangeNotifier {
 
   void changed() {
     if (!_disposed) notifyListeners();
-  }
-
-  // juego.js: step(n)
-  void step(int n) {
-    barLit = n;
-    changed();
   }
 
   // juego.js: mkDots(n)
@@ -116,21 +102,8 @@ abstract class LessonBase extends ChangeNotifier {
     changed();
   }
 
-  // ---- loading the voice (juego.js: loadVoice)
-
-  /// Makes the clips ready. [voiceReady] completes when they are (or could not be).
-  void loadVoice(Iterable<String> clipIds) {
-    voiceReady = () async {
-      final failed = await clips.preload(clipIds);
-      _notReady = failed.toSet();
-      _voiceLoaded = true;
-    }();
-  }
-
-  bool _clipReady(String id) => _voiceLoaded && !_notReady.contains(id);
-
   /// Whether clip [id] is loaded and ready to play.
-  bool clipReady(String id) => _clipReady(id);
+  bool clipReady(String id);
 
   // ---- time
 
@@ -172,34 +145,8 @@ abstract class LessonBase extends ChangeNotifier {
     return v;
   }
 
-  /// Replays [id]: plays the recording if ready, or shows its caption for the
-  /// spoken duration when no recording is ready (matching [say]'s fallback).
-  Future<bool> replayClip(String id) async {
-    if (clipReady(id)) return playClip(id);
-    final my = _runId;
-    final gen = ++_playGen;
-    final tok = ++_silentTok;
-    final cancel = Completer<void>();
-    _silentCancel = cancel;
-    _speaking++;
-    _letras(id);
-    try {
-      await Future.any<void>([sleep(360 * _words(id) + 300), cancel.future]);
-    } finally {
-      if (identical(_silentCancel, cancel)) _silentCancel = null;
-      _speaking = _speaking > 0 ? _speaking - 1 : 0;
-    }
-    if (my != _runId || tok != _silentTok || gen != _playGen) return false;
-    _letrasFin(id, true);
-    return true;
-  }
-
   /// juego.js: hush: every sound stops.
   void hush() {
-    _silentTok++;
-    final cancel = _silentCancel;
-    _silentCancel = null;
-    if (cancel != null && !cancel.isCompleted) cancel.complete();
     unawaited(clips.stop());
   }
 

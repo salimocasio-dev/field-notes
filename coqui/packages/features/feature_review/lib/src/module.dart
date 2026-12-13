@@ -3,12 +3,11 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_review/src/logic/phone_voice.dart';
 import 'package:feature_review/src/logic/word_picture.dart';
 import 'package:feature_review/src/ui/book_image.dart';
-import 'package:feature_review/src/ui/level_check_screen.dart';
 import 'package:feature_review/src/ui/repaso_screen.dart';
 import 'package:feature_review/src/ui/repaso_unavailable.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// feature_review's module: Repaso and the level check. Both are full-screen lessons: no tab.
+/// Repaso opens as a full-screen lesson.
 ///
 /// Repaso is the games of page 15 (docs/proyecto/15-repaso-juegos.md) when the course has read
 /// `datos/repaso.json` (a catalog that is a `RepasoCatalog` with its data).
@@ -64,7 +63,6 @@ class ReviewModule implements FeatureModule {
       ),
       null => RepasoUnavailable(services: s),
     },
-    LevelCheckRoute() => LevelCheckScreen(services: s),
     _ => null,
   };
 
