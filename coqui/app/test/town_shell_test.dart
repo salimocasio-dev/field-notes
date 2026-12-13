@@ -72,7 +72,9 @@ Map<String, String> _breadToSay() {
   };
 }
 
-const _closet = ValueKey<String>('town_mirror_closet_button');
+const _bedroomClothes = ValueKey<String>(
+  'town_room_touch_area_ta_fh_bedroom_clothes',
+);
 const _closetAction = ValueKey<String>('town_room_closet_action_button');
 const _roomMap = ValueKey<String>('town_room_map_button');
 
@@ -126,9 +128,8 @@ Future<void> _makeCharacter(TestApp app) async {
   await app.until(() => _on(find.byKey(_room)), what: 'the room');
 }
 
-// The Creator opens from a mirror/clothes prop's chip, never from the player.
-// False when the test cannot reach the prop in this room: nothing was tapped.
-Future<bool> _openCreatorFromBedroomClothes(
+// The Creator opens from the bedroom clothes rack's closet action (its keyed touch target, #1343), never from the player.
+Future<void> _openCreatorFromBedroomClothes(
   WidgetTester tester,
   TestApp app,
 ) async {
@@ -142,39 +143,11 @@ Future<bool> _openCreatorFromBedroomClothes(
   expect(town.townEngine!.state.currentRoomId, 'family_house_bedroom');
   expect(find.byKey(_closetAction), findsNothing);
 
-  final stage = find.byKey(const ValueKey<String>('town_room_pixel_view'));
-  final zoomButton = find.byKey(
-    const ValueKey<String>('town_room_camera_zoom_button'),
-  );
-  if (_on(zoomButton)) {
-    // 3D bedroom (#994): switch to Overview (1260x1080 SE) and tap the projected
-    // clothes rack (`ta_fh_bedroom_clothes`, world (2.28, -0.42, 0.74)).
-    await _tapShown(app, zoomButton);
-    await app.settle(rounds: 5);
-    await tester.ensureVisible(stage);
-    await tester.pump();
-    final size = tester.getSize(stage);
-    final point =
-        tester.getTopLeft(stage) +
-        Offset(size.width * (893.5 / 1260.0), size.height * (692.3 / 1080.0));
-    await tester.tapAt(point);
-    await app.settle(rounds: 5);
-  } else {
-    // The app test cannot find the clothes rack in a 3D room with no zoom button.
-    // coqui/requests/1271-app-needs-feature-town-closet-target-3d-room.md asks
-    // feature_town for a keyed target.
-    return false;
-  }
+  expect(find.byKey(_bedroomClothes), findsOneWidget);
+  await _tapShown(app, find.byKey(_bedroomClothes));
 
-  if (_on(find.byKey(_closetAction))) {
-    await _tapShown(app, find.byKey(_closetAction));
-  } else {
-    // Only for builds before #917, where room props are still stage-locked and the player sprite opens the Creator.
-    // Once #917 lands props are never locked and _closet is only the chip's outer key, so this cannot pass by accident.
-    expect(find.byKey(_closet), findsOneWidget);
-    await _tapShown(app, find.byKey(_closet));
-  }
-  return true;
+  expect(find.byKey(_closetAction), findsOneWidget);
+  await _tapShown(app, find.byKey(_closetAction));
 }
 
 Future<void> _finishWelcome(TestApp app) async {
@@ -885,14 +858,13 @@ void main() {
       expect(pops, isEmpty);
 
       await _makeCharacter(app);
-      if (await _openCreatorFromBedroomClothes(tester, app)) {
-        await app.until(() => _on(find.byKey(_creator)), what: 'the creator');
-        expect(await tester.binding.handlePopRoute(), isTrue);
-        await _land(app);
-        expect(find.byKey(_room), findsOneWidget);
-        expect(find.byKey(_creator), findsNothing);
-        expect(pops, isEmpty);
-      }
+      await _openCreatorFromBedroomClothes(tester, app);
+      await app.until(() => _on(find.byKey(_creator)), what: 'the creator');
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await _land(app);
+      expect(find.byKey(_room), findsOneWidget);
+      expect(find.byKey(_creator), findsNothing);
+      expect(pops, isEmpty);
 
       if (app.townInRoom) {
         expect(await tester.binding.handlePopRoute(), isTrue);
