@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_map_art.dart';
+import 'package:feature_town/src/town_map_painter.dart';
 import 'package:feature_town/src/town_play_time.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
@@ -76,7 +76,10 @@ class TownMapScreen extends StatefulWidget {
 
 class TownMapScreenState extends State<TownMapScreen>
     with TickerProviderStateMixin {
-  static const int _frameIntervalMicros = 1000000 ~/ 14;
+  static const int _logicalW = 216;
+  static const int _logicalH = 384;
+  static const double _minZoom = 1.0;
+  static const double _maxZoom = 1.8;
 
   final _MapFrameNotifier _repaint = _MapFrameNotifier();
   late final Ticker _ticker;
@@ -93,29 +96,28 @@ class TownMapScreenState extends State<TownMapScreen>
   TownSnapshot? _effectiveSnapshot;
   CreatorSpritePack? _spritePack;
   TownWorldSpritePack? _worldSprites;
-  PpEngine? _ppEngine;
 
-  final StoryFrame _frame = const StoryFrame(frameMaxW, frameMaxH, 1);
-  Uint32List _displayPixels = Uint32List(frameMaxW * frameMaxH);
+  TownMapFrameState? _currentFrameState;
   Map<String, TownPicRect> _buildingHitRects = const {};
 
-  int _animTick = 0;
-  int _lastTickBucket = -1;
-  bool _frameCallbackScheduled = false;
+  double _animSeconds = 0.0;
 
   bool _isTravelling = false;
   TownRoutePath? _activeRoute;
   String? _travellingToBuildingId;
   double _travelProgress = 0.0;
   double _panX = 0.0;
+  double _panY = 0.0;
+  double _zoom = 1.0;
+  double _zoomAtScaleStart = 1.0;
   bool _targetRoomPrebaked = false;
   String? _mapHint;
 
-  /// Current `frame: 2` rendered Town Map pixel buffer (`0xAABBGGRR`).
-  Uint32List get currentPixels => _displayPixels;
+  /// Current immutable GPU Town Map frame state.
+  TownMapFrameState? get currentFrameState => _currentFrameState;
 
-  /// Current [StoryFrame] dimensions and scale.
-  StoryFrame get currentFrame => _frame;
+  /// Current logical map stage dimensions (`216x384`).
+  ({int w, int h}) get currentFrame => const (w: _logicalW, h: _logicalH);
 
   /// Whether a street/drive travel animation is currently in progress.
   bool get isTravelling => _isTravelling;
@@ -179,8 +181,7 @@ class TownMapScreenState extends State<TownMapScreen>
     _bindEngine(widget.services.townEngine);
     _bindProgress(widget.services.progress);
     _refreshEffectiveMapState();
-    _rebuildEngineForFrame();
-    _renderCurrentFrame(notifyPaint: false, deferFrameCallback: true);
+    _renderCurrentFrame(notifyPaint: false);
     _syncPlayTimeVisibility();
     if (!widget.services.reduceMotion) {
       _ticker.start();
@@ -359,17 +360,9 @@ class TownMapScreenState extends State<TownMapScreen>
     );
   }
 
-  void _rebuildEngineForFrame() {
-    _ppEngine = PpEngine(w: _frame.w, h: _frame.h, s: 26);
-    _displayPixels = Uint32List(_frame.w * _frame.h);
-  }
-
   void _onTick(Duration elapsed) {
     if (!mounted || widget.services.reduceMotion) return;
-    final bucket = elapsed.inMicroseconds ~/ _frameIntervalMicros;
-    if (bucket == _lastTickBucket) return;
-    _lastTickBucket = bucket;
-    _animTick = bucket;
+    _animSeconds = elapsed.inMicroseconds / 1000000.0;
     _renderCurrentFrame(notifyPaint: true);
   }
 
@@ -424,47 +417,31 @@ class TownMapScreenState extends State<TownMapScreen>
     }
   }
 
-  void _renderCurrentFrame({
-    required bool notifyPaint,
-    bool deferFrameCallback = false,
-  }) {
+  void _renderCurrentFrame({required bool notifyPaint}) {
     final effectiveSnapshot = _effectiveSnapshot;
     final pack = widget.services.townPack;
-    final engine = _ppEngine;
-    if (effectiveSnapshot == null || pack == null || engine == null) {
+    if (effectiveSnapshot == null || pack == null) {
       return;
     }
 
-    _buildingHitRects = TownMapArt.renderTownFrame(
-      engine: engine,
-      display: _displayPixels,
+    final frameState = TownMapArt.prepareFrame(
+      width: _logicalW,
+      height: _logicalH,
       layout: pack.layout,
       snapshot: effectiveSnapshot,
-      animTick: _animTick,
+      animSeconds: _animSeconds,
+      reduceMotion: widget.services.reduceMotion,
       spritePack: _spritePack,
       worldSprites: _worldSprites,
       activeRoute: _activeRoute,
       travelProgress: _travelProgress,
       pack: pack,
     );
+    _currentFrameState = frameState;
+    _buildingHitRects = frameState.hitRects;
 
     if (notifyPaint) {
       _repaint.notify();
-    }
-    final onFrameRendered = widget.onFrameRendered;
-    if (onFrameRendered != null) {
-      if (deferFrameCallback) {
-        if (!_frameCallbackScheduled) {
-          _frameCallbackScheduled = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _frameCallbackScheduled = false;
-            if (!mounted) return;
-            widget.onFrameRendered?.call(_displayPixels);
-          });
-        }
-      } else {
-        onFrameRendered(_displayPixels);
-      }
     }
   }
 
@@ -619,11 +596,11 @@ class TownMapScreenState extends State<TownMapScreen>
     _travelController.forward(from: 0.0);
   }
 
-  void _handleTapPixel(int dx, int dy) {
+  void _handleTapLogical(double lx, double ly) {
     final entries = _buildingHitRects.entries.toList().reversed;
     for (final entry in entries) {
       final r = entry.value;
-      if (dx >= r.x && dx < r.x + r.w && dy >= r.y && dy < r.y + r.h) {
+      if (lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h) {
         _selectBuilding(entry.key);
         return;
       }
@@ -671,15 +648,18 @@ class TownMapScreenState extends State<TownMapScreen>
                 ? constraints.maxHeight
                 : 844.0;
             final isPortrait = maxH >= maxW;
-            final stageScale = isPortrait
-                ? math.max(maxW / _frame.w, maxH / _frame.h)
-                : math.min(maxW / _frame.w, maxH / _frame.h);
-            final stageW = _frame.w * stageScale;
-            final stageH = _frame.h * stageScale;
+            final baseScale = isPortrait
+                ? math.max(maxW / _logicalW, maxH / _logicalH)
+                : math.min(maxW / _logicalW, maxH / _logicalH);
+            final stageScale = baseScale * _zoom;
+            final stageW = _logicalW * stageScale;
+            final stageH = _logicalH * stageScale;
             final stageOffsetX = (maxW - stageW) * 0.5;
             final stageOffsetY = (maxH - stageH) * 0.5;
             final maxPanX = math.max(0.0, (stageW - maxW) * 0.5);
+            final maxPanY = math.max(0.0, (stageH - maxH) * 0.5);
             final panX = _panX.clamp(-maxPanX, maxPanX);
+            final panY = _panY.clamp(-maxPanY, maxPanY);
 
             final stageWidget = _buildMapStage(
               snapshot: snapshot,
@@ -690,6 +670,7 @@ class TownMapScreenState extends State<TownMapScreen>
               stageOffsetX: stageOffsetX,
               stageOffsetY: stageOffsetY,
               panX: panX,
+              panY: panY,
               viewW: maxW,
               viewH: maxH,
               pad: pad,
@@ -703,16 +684,33 @@ class TownMapScreenState extends State<TownMapScreen>
                 Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
-                    onHorizontalDragUpdate: maxPanX > 0.5
-                        ? (details) {
-                            setState(() {
-                              _panX = (panX + details.delta.dx).clamp(
-                                -maxPanX,
-                                maxPanX,
-                              );
-                            });
-                          }
-                        : null,
+                    onScaleStart: (_) {
+                      _zoomAtScaleStart = _zoom;
+                    },
+                    onScaleUpdate: (details) {
+                      setState(() {
+                        final nextZoom = (_zoomAtScaleStart * details.scale)
+                            .clamp(_minZoom, _maxZoom);
+                        final nextStageScale = baseScale * nextZoom;
+                        final nextMaxPanX = math.max(
+                          0.0,
+                          (_logicalW * nextStageScale - maxW) * 0.5,
+                        );
+                        final nextMaxPanY = math.max(
+                          0.0,
+                          (_logicalH * nextStageScale - maxH) * 0.5,
+                        );
+                        _zoom = nextZoom;
+                        _panX = (panX + details.focalPointDelta.dx).clamp(
+                          -nextMaxPanX,
+                          nextMaxPanX,
+                        );
+                        _panY = (panY + details.focalPointDelta.dy).clamp(
+                          -nextMaxPanY,
+                          nextMaxPanY,
+                        );
+                      });
+                    },
                     child: Directionality(
                       textDirection: TextDirection.ltr,
                       child: Stack(
@@ -720,7 +718,7 @@ class TownMapScreenState extends State<TownMapScreen>
                         children: [
                           PositionedDirectional(
                             start: stageOffsetX + panX,
-                            top: stageOffsetY,
+                            top: stageOffsetY + panY,
                             width: stageW,
                             height: stageH,
                             child: stageWidget,
@@ -934,6 +932,7 @@ class TownMapScreenState extends State<TownMapScreen>
     required double stageOffsetX,
     required double stageOffsetY,
     required double panX,
+    required double panY,
     required double viewW,
     required double viewH,
     required EdgeInsets pad,
@@ -943,8 +942,8 @@ class TownMapScreenState extends State<TownMapScreen>
     final layout = TownStreetRouter.mapLayout(pack.layout);
     final projection = TownLayoutProjection.fromLayout(
       layout,
-      canvasW: _frame.w,
-      canvasH: _frame.h,
+      canvasW: _logicalW,
+      canvasH: _logicalH,
     );
 
     return SizedBox(
@@ -955,21 +954,16 @@ class TownMapScreenState extends State<TownMapScreen>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            SizedBox(
+            TownMapCanvasView(
               key: TownMapKeys.pixelViewKey,
+              frameState: () => _currentFrameState,
               width: stageW,
               height: stageH,
-              child: FittedBox(
-                fit: BoxFit.fill,
-                child: PixelView(
-                  pixels: _displayPixels,
-                  width: _frame.w,
-                  height: _frame.h,
-                  repaint: _repaint,
-                  onTapPixel: _handleTapPixel,
-                  semanticLabel: TownWording.townMapButton,
-                ),
-              ),
+              logicalWidth: _logicalW.toDouble(),
+              logicalHeight: _logicalH.toDouble(),
+              repaint: _repaint,
+              onTapLogical: _handleTapLogical,
+              semanticLabel: TownWording.townMapButton,
             ),
             for (final b in layout.buildings)
               ..._buildBuildingOverlays(
@@ -985,6 +979,7 @@ class TownMapScreenState extends State<TownMapScreen>
                 stageOffsetX: stageOffsetX,
                 stageOffsetY: stageOffsetY,
                 panX: panX,
+                panY: panY,
                 viewW: viewW,
                 viewH: viewH,
                 pad: pad,
@@ -1022,6 +1017,7 @@ class TownMapScreenState extends State<TownMapScreen>
     required double stageOffsetX,
     required double stageOffsetY,
     required double panX,
+    required double panY,
     required double viewW,
     required double viewH,
     required EdgeInsets pad,
@@ -1042,10 +1038,10 @@ class TownMapScreenState extends State<TownMapScreen>
       stageW - 4.0,
       -stageOffsetX - panX + viewW - 4.0,
     );
-    final minStageY = math.max(2.0, -stageOffsetY + pad.top + 48.0);
+    final minStageY = math.max(2.0, -stageOffsetY - panY + pad.top + 48.0);
     final maxStageY = math.min(
       stageH - 4.0,
-      -stageOffsetY + viewH - pad.bottom - 8.0,
+      -stageOffsetY - panY + viewH - pad.bottom - 8.0,
     );
 
     double clampX(double x, double w) {

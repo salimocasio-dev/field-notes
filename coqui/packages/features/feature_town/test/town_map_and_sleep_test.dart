@@ -541,15 +541,20 @@ void main() {
           );
         }
 
-        // Live 14fps animations mutate pixel buffer across ticks.
+        // Live 60fps animations mutate rendered frame across ticks.
         final state = tester.state<TownMapScreenState>(
           find.byType(TownMapScreen),
         );
-        final frame0 = Uint32List.fromList(state.currentPixels);
+        final frame0 = (await tester.runAsync(
+          () => TownMapArt.rasterizeFrameForTest(state.currentFrameState!),
+        ))!;
         await tester.pump(const Duration(milliseconds: 280));
-        expect(buffersEqual(frame0, state.currentPixels), isFalse);
+        final frame1 = (await tester.runAsync(
+          () => TownMapArt.rasterizeFrameForTest(state.currentFrameState!),
+        ))!;
+        expect(buffersEqual(frame0, frame1), isFalse);
 
-        // reduceMotion keeps pixel buffer static across ticks.
+        // reduceMotion keeps rendered frame static across ticks.
         await tester.pumpWidget(
           wrapRoom(
             TownMapScreen(
@@ -566,9 +571,16 @@ void main() {
         final staticState = tester.state<TownMapScreenState>(
           find.byType(TownMapScreen),
         );
-        final static0 = Uint32List.fromList(staticState.currentPixels);
+        final static0 = (await tester.runAsync(
+          () =>
+              TownMapArt.rasterizeFrameForTest(staticState.currentFrameState!),
+        ))!;
         await tester.pump(const Duration(milliseconds: 420));
-        expect(buffersEqual(static0, staticState.currentPixels), isTrue);
+        final static1 = (await tester.runAsync(
+          () =>
+              TownMapArt.rasterizeFrameForTest(staticState.currentFrameState!),
+        ))!;
+        expect(buffersEqual(static0, static1), isTrue);
       },
     );
 
@@ -657,10 +669,10 @@ void main() {
         );
         final buildCountDuringTravel = cache.buildCount;
 
-        // Mid-travel frame mutates pixels along the street route.
-        final midFrame0 = Uint32List.fromList(mapState.currentPixels);
+        // Capture immutable mid-travel frame states before arrival.
+        final midFrameState0 = mapState.currentFrameState!;
         await tester.pump(const Duration(milliseconds: 220));
-        expect(buffersEqual(midFrame0, mapState.currentPixels), isFalse);
+        final midFrameState1 = mapState.currentFrameState!;
 
         // Complete travel animation -> enters La plaza with zero re-bake.
         await tester.pump(const Duration(milliseconds: 500));
@@ -672,6 +684,15 @@ void main() {
         expect(find.text('La plaza'), findsWidgets);
         expect(cache.buildCount, buildCountDuringTravel);
         expect(cache.cacheHitCount, greaterThanOrEqualTo(1));
+
+        // Verify mid-travel frames mutated pixels along the street route.
+        final midFrame0 = (await tester.runAsync(
+          () => TownMapArt.rasterizeFrameForTest(midFrameState0),
+        ))!;
+        final midFrame1 = (await tester.runAsync(
+          () => TownMapArt.rasterizeFrameForTest(midFrameState1),
+        ))!;
+        expect(buffersEqual(midFrame0, midFrame1), isFalse);
 
         // Plaza ticks forward cleanly (GPU 3D Canvas or 2D).
         final roomState = tester.state<TownRoomScreenState>(
@@ -707,11 +728,9 @@ void main() {
         // Check all 5 time blocks produce pairwise distinct TownMapArt buffers.
         final mapBuffers = <TownTimeBlock, Uint32List>{};
         for (final block in TownTimeBlock.values) {
-          final engine = PpEngine(w: 216, h: 288, s: 26);
-          final display = Uint32List(216 * 288);
-          TownMapArt.renderTownFrame(
-            engine: engine,
-            display: display,
+          final frameState = TownMapArt.prepareFrame(
+            width: 216,
+            height: 288,
             layout: pack.layout,
             snapshot: TownSnapshot(
               currentBuildingId: 'home',
@@ -726,10 +745,12 @@ void main() {
                 'town_square',
               },
             ),
-            animTick: 0,
+            animSeconds: 0.0,
             spritePack: spritePack,
           );
-          mapBuffers[block] = display;
+          mapBuffers[block] = (await tester.runAsync(
+            () => TownMapArt.rasterizeFrameForTest(frameState),
+          ))!;
         }
         final blocks = TownTimeBlock.values;
         for (var i = 0; i < blocks.length; i++) {
@@ -1549,33 +1570,34 @@ void main() {
         },
       );
 
-      final worldPix = Uint32List(216 * 384);
-      final worldRects = TownMapArt.renderTownFrame(
-        engine: PpEngine(w: 216, h: 384, s: 26),
-        display: worldPix,
+      final worldFrame = TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
         layout: richLayout,
         snapshot: snap,
-        animTick: 0,
+        animSeconds: 0.0,
         spritePack: spritePack,
         worldSprites: world,
         pack: base,
       );
+      final worldRects = worldFrame.hitRects;
+      final worldPix = await TownMapArt.rasterizeFrameForTest(worldFrame);
       expect(worldRects.length, richLayout.buildings.length);
 
       // Verify fallback renders distinctly when worldSprites is explicitly null
       // and root cache is cleared.
       TownWorldSpritePack.resetCacheForTest();
-      final fallbackPix = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: PpEngine(w: 216, h: 384, s: 26),
-        display: fallbackPix,
+      final fallbackFrame = TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
         layout: richLayout,
         snapshot: snap,
-        animTick: 0,
+        animSeconds: 0.0,
         spritePack: spritePack,
         worldSprites: null,
         pack: base,
       );
+      final fallbackPix = await TownMapArt.rasterizeFrameForTest(fallbackFrame);
       expect(buffersEqual(worldPix, fallbackPix), isFalse);
 
       // Re-prime root cache for other tests.
@@ -1682,15 +1704,16 @@ void main() {
         },
       );
 
-      final idlePix = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: PpEngine(w: 216, h: 384, s: 26),
-        display: idlePix,
-        layout: crossLayout,
-        snapshot: snap,
-        animTick: 0,
-        spritePack: spritePack,
-        worldSprites: world,
+      final idlePix = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: crossLayout,
+          snapshot: snap,
+          animSeconds: 0.0,
+          spritePack: spritePack,
+          worldSprites: world,
+        ),
       );
 
       final dirBuffers = <String, Uint32List>{};
@@ -1712,18 +1735,19 @@ void main() {
             target.node,
           );
           expect(route.directionAt(0.5), target.dir);
-          final pix = Uint32List(216 * 384);
-          TownMapArt.renderTownFrame(
-            engine: PpEngine(w: 216, h: 384, s: 26),
-            display: pix,
-            layout: crossLayout,
-            snapshot: snap,
-            animTick: 0,
-            spritePack: spritePack,
-            worldSprites: world,
-            activeRoute: route,
-            travelProgress: 0.5,
-            travelVehicleOverride: vehicle,
+          final pix = await TownMapArt.rasterizeFrameForTest(
+            TownMapArt.prepareFrame(
+              width: 216,
+              height: 384,
+              layout: crossLayout,
+              snapshot: snap,
+              animSeconds: 0.0,
+              spritePack: spritePack,
+              worldSprites: world,
+              activeRoute: route,
+              travelProgress: 0.5,
+              travelVehicleOverride: vehicle,
+            ),
           );
           expect(
             buffersEqual(idlePix, pix),
@@ -1757,8 +1781,6 @@ void main() {
       expect(TownMapArt.bakeCountForTest, 0);
 
       final pack = _makeCoherentTownPack();
-      final engine = PpEngine(w: 216, h: 384, s: 26);
-      final display = Uint32List(216 * 384);
 
       TownSnapshot makeSnap(TownTimeBlock block) => TownSnapshot(
         currentBuildingId: 'home',
@@ -1771,12 +1793,12 @@ void main() {
       );
 
       for (var tick = 0; tick < 6; tick++) {
-        TownMapArt.renderTownFrame(
-          engine: engine,
-          display: display,
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
           layout: pack.layout,
           snapshot: makeSnap(TownTimeBlock.morning),
-          animTick: tick,
+          animSeconds: tick / 60.0,
           spritePack: spritePack,
           worldSprites: world,
           pack: pack,
@@ -1785,24 +1807,24 @@ void main() {
       expect(TownMapArt.bakeCountForTest, 1);
 
       // Switching timeBlock triggers one new bake, then ticks reuse it.
-      TownMapArt.renderTownFrame(
-        engine: engine,
-        display: display,
+      TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
         layout: pack.layout,
         snapshot: makeSnap(TownTimeBlock.evening),
-        animTick: 0,
+        animSeconds: 0.0,
         spritePack: spritePack,
         worldSprites: world,
         pack: pack,
       );
       expect(TownMapArt.bakeCountForTest, 2);
 
-      TownMapArt.renderTownFrame(
-        engine: engine,
-        display: display,
+      TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
         layout: pack.layout,
         snapshot: makeSnap(TownTimeBlock.evening),
-        animTick: 3,
+        animSeconds: 0.05,
         spritePack: spritePack,
         worldSprites: world,
         pack: pack,
@@ -1810,12 +1832,12 @@ void main() {
       expect(TownMapArt.bakeCountForTest, 2);
 
       // Switching back to morning hits the LRU cache without re-baking.
-      TownMapArt.renderTownFrame(
-        engine: engine,
-        display: display,
+      TownMapArt.prepareFrame(
+        width: 216,
+        height: 384,
         layout: pack.layout,
         snapshot: makeSnap(TownTimeBlock.morning),
-        animTick: 4,
+        animSeconds: 0.07,
         spritePack: spritePack,
         worldSprites: world,
         pack: pack,
@@ -1872,30 +1894,31 @@ void main() {
         appearance: CreatorCatalog.defaultAppearance,
         unlockedBuildingIds: const {'home', 'grocery_store'},
       );
-      final engine = PpEngine(w: 216, h: 384, s: 26);
 
-      final pixA = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: engine,
-        display: pixA,
-        layout: makeBentLayout(140.0),
-        snapshot: snap,
-        animTick: 0,
-        spritePack: spritePack,
-        worldSprites: world,
+      final pixA = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: makeBentLayout(140.0),
+          snapshot: snap,
+          animSeconds: 0.0,
+          spritePack: spritePack,
+          worldSprites: world,
+        ),
       );
       expect(TownMapArt.bakeCountForTest, 1);
 
       // Same node count and waypoint count (1), different waypoint y-coordinate.
-      final pixB = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: engine,
-        display: pixB,
-        layout: makeBentLayout(240.0),
-        snapshot: snap,
-        animTick: 0,
-        spritePack: spritePack,
-        worldSprites: world,
+      final pixB = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: makeBentLayout(240.0),
+          snapshot: snap,
+          animSeconds: 0.0,
+          spritePack: spritePack,
+          worldSprites: world,
+        ),
       );
       expect(TownMapArt.bakeCountForTest, 2);
       expect(buffersEqual(pixA, pixB), isFalse);
@@ -1955,30 +1978,32 @@ void main() {
         mode: TownTravelMode.walk,
       );
 
-      final drivePix = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: PpEngine(w: 216, h: 384, s: 26),
-        display: drivePix,
-        layout: layout,
-        snapshot: snap,
-        animTick: 0,
-        spritePack: spritePack,
-        worldSprites: null,
-        activeRoute: baseRoute,
-        travelProgress: 0.5,
+      final drivePix = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: layout,
+          snapshot: snap,
+          animSeconds: 0.0,
+          spritePack: spritePack,
+          worldSprites: null,
+          activeRoute: baseRoute,
+          travelProgress: 0.5,
+        ),
       );
 
-      final walkPix = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: PpEngine(w: 216, h: 384, s: 26),
-        display: walkPix,
-        layout: layout,
-        snapshot: snap,
-        animTick: 0,
-        spritePack: spritePack,
-        worldSprites: null,
-        activeRoute: walkRoute,
-        travelProgress: 0.5,
+      final walkPix = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: layout,
+          snapshot: snap,
+          animSeconds: 0.0,
+          spritePack: spritePack,
+          worldSprites: null,
+          activeRoute: walkRoute,
+          travelProgress: 0.5,
+        ),
       );
 
       expect(buffersEqual(drivePix, walkPix), isFalse);
@@ -2110,18 +2135,16 @@ void main() {
 
       for (final block in TownTimeBlock.values) {
         final baked = TownMapBake.bake(
-          engine: PpEngine(w: 216, h: 384, s: 26, still: true),
           layout: esPack.layout,
           projection: proj,
           block: block,
           openBuildingIds: openIds,
-          worldSprites: world,
           pack: esPack,
         );
-        expect(baked.waterPix, isNotEmpty);
+        expect(baked.hasOcean, isTrue);
         expect(baked.hitRects, isNot(contains('town_fort')));
         expect(baked.fountainTops, isNotEmpty);
-        expect(baked.lampWorlds, isNotEmpty);
+        expect(baked.lamps, isNotEmpty);
         expect(baked.hitRects.length, 14);
         for (final entry in baked.hitRects.entries) {
           final r = entry.value;
@@ -2150,17 +2173,17 @@ void main() {
           appearance: CreatorCatalog.defaultAppearance,
           unlockedBuildingIds: openIds,
         );
-        final pix = Uint32List(216 * 384);
-        TownMapArt.renderTownFrame(
-          engine: PpEngine(w: 216, h: 384, s: 26),
-          display: pix,
-          layout: esPack.layout,
-          snapshot: snap,
-          animTick: 0,
-          spritePack: spritePack,
-          worldSprites: world,
+        blockPix[block] = await TownMapArt.rasterizeFrameForTest(
+          TownMapArt.prepareFrame(
+            width: 216,
+            height: 384,
+            layout: esPack.layout,
+            snapshot: snap,
+            animSeconds: 0.0,
+            spritePack: spritePack,
+            worldSprites: world,
+          ),
         );
-        blockPix[block] = pix;
       }
 
       // All 5 times of day produce distinct atmospheric renders.
@@ -2193,12 +2216,10 @@ void main() {
           expect(c.y.isFinite, isTrue);
         }
         final baked = TownMapBake.bake(
-          engine: PpEngine(w: 216, h: 384, s: 26, still: true),
           layout: p.layout,
           projection: fProj,
           block: TownTimeBlock.morning,
           openBuildingIds: {for (final b in p.layout.buildings) b.id},
-          worldSprites: world,
           pack: p,
         );
         expect(baked.hitRects.length, p.layout.buildings.length);
@@ -2708,7 +2729,7 @@ void main() {
       },
     );
 
-    test('19. Pooled PpEngine reuses buffer between travel and idle frames with zero stale z-buffer/pixel bleed', () async {
+    test('19. GPU TownMapCanvasPainter renders travel and idle frames with zero stale state bleed', () async {
       TownWorldSpritePack.resetCacheForTest();
       TownMapArt.clearCacheForTest();
 
@@ -2740,45 +2761,48 @@ void main() {
         },
       );
 
-      final pooled = PpEngine(w: 216, h: 384, s: 26);
-      final travelPix = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: pooled,
-        display: travelPix,
-        layout: esPack.layout,
-        snapshot: snap,
-        animTick: 3,
-        spritePack: spritePack,
-        worldSprites: world,
-        activeRoute: route,
-        travelProgress: 0.55,
-        pack: esPack,
+      final travelPix = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: esPack.layout,
+          snapshot: snap,
+          animSeconds: 0.2,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: route,
+          travelProgress: 0.55,
+          pack: esPack,
+        ),
       );
 
-      final idleAfterTravel = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: pooled,
-        display: idleAfterTravel,
-        layout: esPack.layout,
-        snapshot: snap,
-        animTick: 0,
-        spritePack: spritePack,
-        worldSprites: world,
-        activeRoute: null,
-        pack: esPack,
+      final idleAfterTravel = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: esPack.layout,
+          snapshot: snap,
+          animSeconds: 0.0,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: null,
+          pack: esPack,
+        ),
       );
 
-      final freshIdle = Uint32List(216 * 384);
-      TownMapArt.renderTownFrame(
-        engine: PpEngine(w: 216, h: 384, s: 26),
-        display: freshIdle,
-        layout: esPack.layout,
-        snapshot: snap,
-        animTick: 0,
-        spritePack: spritePack,
-        worldSprites: world,
-        activeRoute: null,
-        pack: esPack,
+      TownMapArt.clearCacheForTest();
+      final freshIdle = await TownMapArt.rasterizeFrameForTest(
+        TownMapArt.prepareFrame(
+          width: 216,
+          height: 384,
+          layout: esPack.layout,
+          snapshot: snap,
+          animSeconds: 0.0,
+          spritePack: spritePack,
+          worldSprites: world,
+          activeRoute: null,
+          pack: esPack,
+        ),
       );
 
       expect(buffersEqual(travelPix, idleAfterTravel), isFalse);

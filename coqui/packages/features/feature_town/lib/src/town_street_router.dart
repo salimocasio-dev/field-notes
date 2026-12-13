@@ -2,7 +2,6 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/town_room_art.dart';
 
@@ -305,8 +304,8 @@ abstract final class TownStreetRouter {
   }
 }
 
-/// Projects arbitrary [TownLayout] world coordinates into a true 3D isometric
-/// `PpEngine` world space with coastal tilt and pixel-canvas camera projection.
+/// Projects arbitrary [TownLayout] world coordinates into a 3D isometric
+/// world space with coastal tilt and logical-canvas camera projection.
 final class TownLayoutProjection {
   factory TownLayoutProjection.fromLayout(
     TownLayout layout, {
@@ -395,36 +394,24 @@ final class TownLayoutProjection {
   final double spanX;
   final double spanY;
 
-  /// Isometric `PpEngine` world-to-pixel scale.
+  /// Isometric world-to-logical-canvas scale.
   double get mapScale =>
       math.min(canvasW / 28.0, canvasH / 50.0).clamp(4.0, 12.0);
 
   /// Alias preserved for callers reading `projection.scale`.
   double get scale => mapScale;
 
-  /// Horizontal origin offset passed to `PpEngine`.
+  /// Horizontal origin offset.
   double get originX => 0.0;
 
-  /// Vertical origin offset passed to `PpEngine` (`OY = canvasH * 0.54`).
+  /// Vertical origin offset (`OY = canvasH * 0.54`).
   double get originY => canvasH * 0.04;
 
-  /// Creates a `PpEngine` configured with this projection's isometric camera.
-  PpEngine createIsoEngine({bool still = false}) => PpEngine(
-    w: canvasW,
-    h: canvasH,
-    s: mapScale,
-    originX: originX,
-    originY: originY,
-    shadowX: 0.9,
-    shadowY: -0.1,
-    still: still,
-  );
-
-  /// Converts isometric `(u, v)` coordinates to `PpEngine` world `(x, y)`.
+  /// Converts isometric `(u, v)` coordinates to world `(x, y)`.
   static ({double x, double y}) uvToWorld(double u, double v) =>
       (x: (v + u) / math.sqrt2, y: (v - u) / math.sqrt2);
 
-  /// Converts `PpEngine` world `(x, y)` coordinates to isometric `(u, v)`.
+  /// Converts world `(x, y)` coordinates to isometric `(u, v)`.
   static ({double u, double v}) worldToUv(double x, double y) =>
       (u: (x - y) / math.sqrt2, v: (x + y) / math.sqrt2);
 
@@ -453,7 +440,7 @@ final class TownLayoutProjection {
     return (x: world.x, y: world.y, u: u, v: v);
   }
 
-  /// Projects world `(wx, wy, wz)` into pixel-canvas `(x, y)` matching `PpEngine.project`.
+  /// Projects world `(wx, wy, wz)` into logical-canvas `(x, y)`.
   TownPoint projectWorld(double wx, double wy, [double wz = 0.0]) {
     final uv = worldToUv(wx, wy);
     final ox = canvasW * 0.5 + originX;
@@ -463,6 +450,23 @@ final class TownLayoutProjection {
       y: oy + (uv.v * 0.5 - wz * _cos30) * mapScale,
     );
   }
+
+  /// Inverse of [projectWorld] on the ground plane (`wz = 0`).
+  ({double x, double y, double u, double v}) unprojectCanvas(
+    double sx,
+    double sy,
+  ) {
+    final ox = canvasW * 0.5 + originX;
+    final oy = canvasH * 0.5 + originY;
+    final u = (sx - ox) / mapScale;
+    final v = ((sy - oy) / mapScale) * 2.0;
+    final xy = uvToWorld(u, v);
+    return (x: xy.x, y: xy.y, u: u, v: v);
+  }
+
+  /// Isometric camera depth value for world `(wx, wy, wz)`.
+  double worldDepth(double wx, double wy, [double wz = 0.0]) =>
+      (wx + wy) / math.sqrt2 * _cos30 + wz * 0.5;
 
   /// Projects a layout-space point [pt] into pixel-canvas coordinates.
   TownPoint layoutToCanvas(TownPoint pt) {
