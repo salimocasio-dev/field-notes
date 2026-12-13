@@ -1,5 +1,5 @@
 name: coqui_wiring
-description: "Widget-level service contracts, FeatureModule, PictureSource, and PixelView."
+description: "Widget-level service contracts and layout extensions for Coquí."
 version: 0.0.1
 publish_to: none
 resolution: workspace
