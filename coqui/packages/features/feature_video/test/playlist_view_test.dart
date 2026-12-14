@@ -585,6 +585,41 @@ void main() {
         expect(find.text(VideoWording.youTubeLinkCopied), findsOneWidget);
       },
     );
+
+    for (final size in const [Size(1280, 800), Size(390, 844)]) {
+      testWidgets(
+        'regional subtitle renders in full without truncation at ${size.width.toInt()}x${size.height.toInt()}',
+        (t) async {
+          final p = _nineVideoPlaylist();
+          t.view.physicalSize = size;
+          t.view.devicePixelRatio = 1;
+          addTearDown(t.view.reset);
+
+          await t.pumpWidget(
+            MaterialApp(
+              home: PlaylistScreen(
+                services: s,
+                playlistId: p.id,
+                playlists: [p],
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+
+          final subtitleFinder = find.byKey(const Key('playlist-level-accent'));
+          expect(subtitleFinder, findsOneWidget);
+          final subtitle = t.widget<Text>(subtitleFinder);
+          expect(subtitle.data, 'Level A1 · Mexico (Guanajuato)');
+          expect(subtitle.maxLines, isNull);
+          expect(subtitle.overflow, isNull);
+
+          final rect = t.getRect(subtitleFinder);
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(size.width));
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
   });
 
   group('Pinned player, back navigation, and failed state', () {

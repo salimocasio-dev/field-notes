@@ -461,6 +461,7 @@ class _VideosScreenState extends State<VideosScreen> {
                     ),
                     Text(
                       VideoWording.levelAccent(p.cefrLevel, p.accent),
+                      key: Key('videos-card-level-accent-${p.id}'),
                       style: NocheType.bodySmall.copyWith(
                         color: NocheColors.label,
                       ),

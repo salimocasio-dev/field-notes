@@ -244,6 +244,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                         ),
                         Text(
                           VideoWording.levelAccent(p.cefrLevel, p.accent),
+                          key: const Key('playlist-level-accent'),
                           style: NocheType.body.copyWith(
                             color: NocheColors.label,
                           ),
