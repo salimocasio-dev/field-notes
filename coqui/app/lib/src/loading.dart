@@ -1,5 +1,5 @@
 /// The shell's own surfaces for waiting and for a failed load: the loading surface ([ShellLoading]) and the failed
-/// surface ([LoadFailed], one line over "Try again"). Used for the course at the start and for a story's place code.
+/// surface ([LoadFailed], one line over "Try again"). Used for the course at the start and for the parts.
 library;
 
 import 'package:app/src/motion.dart';
@@ -8,6 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 /// The line shown under the pulsing dots while the course loads.
 const String loadingCourseLine = 'Getting your course';
+
+/// What a screen reader says of [ShellLoading.part], which has no line.
+const String loadingPartLabel = 'Loading';
 
 /// The one line the app shows when the course cannot be loaded, over a "Try again" button.
 const String loadFailedLine = 'Coquí could not load. Check your connection.';
@@ -21,16 +24,31 @@ const String backToTownLabel = 'Back to Town';
 /// Stable shell-owned key for the boot loading surface.
 const ValueKey<String> shellLoadingKey = ValueKey('shell-loading');
 
+/// Stable shell-owned key for the loading surface of a part ([ShellLoading.part]).
+const ValueKey<String> shellPartLoadingKey = ValueKey('shell-part-loading');
+
 /// Stable shell-owned key for the loading dots row on [ShellLoading].
 const ValueKey<String> shellLoadingDotsKey = ValueKey('shell-loading-dots');
 
 /// Stable shell-owned key for the loading status line on [ShellLoading].
 const ValueKey<String> shellLoadingLineKey = ValueKey('shell-loading-line');
 
-/// The boot loading surface: silent for [ShellMotion.loadSilentDelay], then
-/// fades in three staggered pulsing dots and [loadingCourseLine].
+/// The loading surface. The boot one is silent for
+/// [ShellMotion.loadSilentDelay], then fades in three staggered pulsing dots
+/// and [loadingCourseLine].
+///
+/// [ShellLoading.part] is for a tab or a screen whose part is still on its way:
+/// the dots alone, there from the first frame, so that one such surface taking
+/// over from another leaves no blank. They pulse while the tickers run and
+/// stand at full opacity when they do not, or under reduced motion. They are
+/// centred in the whole box, the media padding ignored.
 class ShellLoading extends StatefulWidget {
-  const ShellLoading({super.key});
+  const ShellLoading({super.key}) : part = false;
+
+  const ShellLoading.part({super.key}) : part = true;
+
+  /// Whether this is the loading surface of a part, not of the start.
+  final bool part;
 
   @override
   State<ShellLoading> createState() => _ShellLoadingState();
@@ -58,9 +76,10 @@ class _ShellLoadingState extends State<ShellLoading>
     if (!_started) {
       _started = true;
       _motion = nextMotion;
-      final total = ShellMotion.loadSilentDelay + _motion.move;
-      _enterController.duration = total;
-      _enterController.forward(from: 0.0);
+      if (!widget.part) {
+        _enterController.duration = ShellMotion.loadSilentDelay + _motion.move;
+        _enterController.forward(from: 0.0);
+      }
       if (_motion.loops) {
         _dotsController.repeat();
       } else {
@@ -115,75 +134,86 @@ class _ShellLoadingState extends State<ShellLoading>
     return 0.35;
   }
 
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    key: shellLoadingKey,
-    color: NocheColors.ground,
-    child: SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: NocheSize.grid * 3,
-          ),
-          child: AnimatedBuilder(
-            animation: _enterController,
-            builder: (context, child) {
-              final enterOpacity = _enterOpacity();
-              return ExcludeSemantics(
-                excluding: enterOpacity == 0.0,
-                child: Opacity(opacity: enterOpacity, child: child),
-              );
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ExcludeSemantics(
-                  key: shellLoadingDotsKey,
-                  child: AnimatedBuilder(
-                    animation: _dotsController,
-                    builder: (context, _) => Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < 3; i++) ...[
-                          if (i > 0)
-                            const SizedBox(width: ShellMotion.loadDotGap),
-                          Opacity(
-                            opacity: _dotOpacity(i),
-                            child: const DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: NocheColors.label,
-                                shape: BoxShape.circle,
-                              ),
-                              child: SizedBox(
-                                width: ShellMotion.loadDotSize,
-                                height: ShellMotion.loadDotSize,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+  // The three dots; [still] draws them all at full opacity.
+  Widget _dots({required bool still}) => ExcludeSemantics(
+    key: shellLoadingDotsKey,
+    child: AnimatedBuilder(
+      animation: _dotsController,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < 3; i++) ...[
+            if (i > 0) const SizedBox(width: ShellMotion.loadDotGap),
+            Opacity(
+              opacity: still ? 1.0 : _dotOpacity(i),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  color: NocheColors.label,
+                  shape: BoxShape.circle,
                 ),
-                const SizedBox(height: ShellMotion.loadLineGap),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    loadingCourseLine,
-                    key: shellLoadingLineKey,
-                    style: NocheType.bodyLarge.copyWith(
-                      color: NocheColors.label,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
+                child: SizedBox(
+                  width: ShellMotion.loadDotSize,
+                  height: ShellMotion.loadDotSize,
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
+          ],
+        ],
       ),
     ),
   );
+
+  Widget _partContent(BuildContext context) => Semantics(
+    liveRegion: true,
+    label: loadingPartLabel,
+    child: _dots(still: !TickerMode.valuesOf(context).enabled),
+  );
+
+  Widget _bootContent() => AnimatedBuilder(
+    animation: _enterController,
+    builder: (context, child) {
+      final enterOpacity = _enterOpacity();
+      return ExcludeSemantics(
+        excluding: enterOpacity == 0.0,
+        child: Opacity(opacity: enterOpacity, child: child),
+      );
+    },
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _dots(still: false),
+        const SizedBox(height: ShellMotion.loadLineGap),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            loadingCourseLine,
+            key: shellLoadingLineKey,
+            style: NocheType.bodyLarge.copyWith(color: NocheColors.label),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final centred = Center(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: NocheSize.grid * 3,
+        ),
+        child: widget.part ? _partContent(context) : _bootContent(),
+      ),
+    );
+    return ColoredBox(
+      key: widget.part ? shellPartLoadingKey : shellLoadingKey,
+      color: NocheColors.ground,
+      // A part's surface takes the whole box, whatever the media padding says: the cover is told of the tab bar and
+      // the screen that takes over from it is not, and their dots must stand in the same place.
+      child: widget.part ? centred : SafeArea(child: centred),
+    );
+  }
 }
 
 /// The course could not be loaded (no network): one line and "Try again", on the page colour. With [onHome], a second

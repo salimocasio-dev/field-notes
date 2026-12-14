@@ -6,9 +6,15 @@
 /// ([courseThenCheckClips]). A paper whose recordings do not all exist yet is
 /// left out ([playablePapersOnly]), so the level check's start screen shows "Coming soon" for it instead of a paper
 /// that cannot be played. Anything that fails to load leaves its test out and never fails the app.
+///
+/// A test's scripts file is read when the loader reaches the optional files, never before the required test file: a
+/// test whose required file is missing asks for nothing else. When the scripts say `"recorded": false`, that test's
+/// audio manifest is not asked for (it is not there yet, and asking would log a failed request); otherwise the manifest
+/// is read. A file is asked for once in a load.
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app/src/content.dart';
 import 'package:coqui_content/coqui_content.dart';
@@ -17,6 +23,16 @@ import 'package:coqui_platform/coqui_platform.dart' show ClipLookup;
 
 /// The stages whose exam is loaded. Adding a stage whose exam content exists is one line here.
 const List<CheckLevel> _examStages = [CheckLevel.a1];
+
+/// The form of the level check and of the stage exams that the app loads.
+const String _form = 'form1';
+
+/// The level check's audio manifest, in the language's check folder.
+const String _levelManifestFile = 'audio_manifest.json';
+
+/// The [stage] exam's own audio manifest, in the language's check folder.
+String _examManifestFile(CheckLevel stage) =>
+    'stage_exam_${stage.name}_${_form}_audio_manifest.json';
 
 /// What the app gives `CheckModule`.
 class CheckContent {
@@ -94,7 +110,29 @@ Future<CheckContent> loadCheckContent(
   String languageCode,
 ) async {
   if (fetchSplit == null) return const CheckContent.none();
-  final loader = LevelCheckLoader(fetchSplit, basePath: 'check');
+  final asked = <String, Future<String>>{};
+  Future<String> once(String path) =>
+      asked[path] ??= Future<String>.sync(() => fetchSplit(path));
+
+  // The loader for one test: when it asks for [manifestFile], that file counts
+  // as absent, unasked, if [scriptsFile] says the test is not recorded.
+  LevelCheckLoader loaderFor(String scriptsFile, String manifestFile) {
+    final manifestPath = 'check/$languageCode/$manifestFile';
+    return LevelCheckLoader((path) async {
+      if (path != manifestPath) return once(path);
+      var unrecorded = false;
+      try {
+        final scripts = jsonDecode(
+          await once('check/$languageCode/$scriptsFile'),
+        );
+        unrecorded = scripts is Map && scripts['recorded'] == false;
+      } catch (_) {
+        // no readable scripts file: the manifest is asked for
+      }
+      if (unrecorded) throw StateError('$path is not recorded');
+      return once(path);
+    }, basePath: 'check');
+  }
 
   Future<(CheckTest, String?, Map<String, ClipInfo>)?> attempt(
     Future<(CheckTest, String?, List<String>, Map<String, CheckAudioClip>)>
@@ -124,13 +162,31 @@ Future<CheckContent> loadCheckContent(
   }
 
   final level = attempt(() async {
-    final r = await loader.load(languageCode);
+    final loader = loaderFor(
+      'level_check_${_form}_scripts.json',
+      _levelManifestFile,
+    );
+    final r = await loader.load(
+      languageCode,
+      form: _form,
+      audioManifestFile: _levelManifestFile,
+    );
     return (r.test, r.soundTestClipId, r.missingRecordedClipIds, r.clips);
   });
   final exams = [
     for (final stage in _examStages)
       attempt(() async {
-        final r = await loader.loadStageExam(languageCode, stage: stage);
+        final manifestFile = _examManifestFile(stage);
+        final loader = loaderFor(
+          'stage_exam_${stage.name}_${_form}_scripts.json',
+          manifestFile,
+        );
+        final r = await loader.loadStageExam(
+          languageCode,
+          stage: stage,
+          form: _form,
+          audioManifestFile: manifestFile,
+        );
         return (r.test, r.soundTestClipId, r.missingRecordedClipIds, r.clips);
       }).then((v) => (stage, v)),
   ];

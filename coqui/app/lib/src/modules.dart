@@ -56,6 +56,20 @@ final DeferredPart _checkPart = DeferredPart(check_feature.loadLibrary);
 final DeferredPart _reviewPart = DeferredPart(review_feature.loadLibrary);
 final DeferredPart _videoPart = DeferredPart(video_feature.loadLibrary);
 
+/// For a widget test: when set, [coquiModules] makes its own deferred parts, and
+/// each waits for this before it loads its library. Null in the app.
+@visibleForTesting
+Future<void> Function()? debugHoldDeferred;
+
+DeferredPart _held(DeferredPart shared, Future<void> Function() load) {
+  final hold = debugHoldDeferred;
+  if (hold == null) return shared;
+  return DeferredPart(() async {
+    await hold();
+    await load();
+  });
+}
+
 // Which routes each deferred module answers. Each is a switch over every route with no default, so a new route type
 // is a compile error here: say whether the module owns it. They match the real modules' `screenFor`.
 bool _libraryOwns(AppRoute route, Services s) => switch (route) {
@@ -160,31 +174,26 @@ List<FeatureModule> coquiModules({
   CheckContent check = const CheckContent.none(),
   PhoneVoice? phoneVoice,
 }) {
+  final library = _held(_libraryPart, library_feature.loadLibrary);
+  final words = _held(_wordsPart, words_feature.loadLibrary);
+  final checkPart = _held(_checkPart, check_feature.loadLibrary);
+  final review = _held(_reviewPart, review_feature.loadLibrary);
+  final video = _held(_videoPart, video_feature.loadLibrary);
   // Splitting does nothing outside the web: load all five at once, so they are there before the first tap.
   if (!kIsWeb) {
-    for (final part in [
-      _libraryPart,
-      _wordsPart,
-      _checkPart,
-      _reviewPart,
-      _videoPart,
-    ]) {
+    for (final part in [library, words, checkPart, review, video]) {
       unawaited(part.load());
     }
   }
   return [
-    deferredLibrary(_libraryPart),
-    deferredWords(_wordsPart, bookImageUrl: bookImageUrl),
+    deferredLibrary(library),
+    deferredWords(words, bookImageUrl: bookImageUrl),
     speakingModule(voiceTest: voiceTest),
     const ProfileModule(),
-    deferredCheck(_checkPart, check: check, imageUrl: bookImageUrl),
-    deferredReview(
-      _reviewPart,
-      bookImageUrl: bookImageUrl,
-      phoneVoice: phoneVoice,
-    ),
+    deferredCheck(checkPart, check: check, imageUrl: bookImageUrl),
+    deferredReview(review, bookImageUrl: bookImageUrl, phoneVoice: phoneVoice),
     const TownModule(),
-    deferredVideo(_videoPart),
+    deferredVideo(video),
   ];
 }
 

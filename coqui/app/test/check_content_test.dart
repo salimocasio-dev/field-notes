@@ -51,6 +51,12 @@ List<String> _ids(CheckTest t) => [for (final p in t.papers) p.id];
 
 String _read(String path) => repoFile('content/$path');
 
+/// The repository's scripts file [path] with its "recorded" set to [recorded].
+String _withRecorded(String path, bool recorded) => jsonEncode({
+  ...jsonDecode(_read(path)) as Map<String, dynamic>,
+  'recorded': recorded,
+});
+
 void main() {
   group('playablePapersOnly', () {
     test('a paper that names a missing clip is dropped, wherever it is', () {
@@ -207,6 +213,100 @@ void main() {
     });
   });
 
+  group('the audio manifests are asked for only when there may be one', () {
+    const levelScripts = 'check/es/level_check_form1_scripts.json';
+    const examScripts = 'check/es/stage_exam_a1_form1_scripts.json';
+    const levelManifest = 'check/es/audio_manifest.json';
+    const examManifest = 'check/es/stage_exam_a1_form1_audio_manifest.json';
+
+    Future<List<String>> askedWith(String? Function(String path) read) async {
+      final asked = <String>[];
+      final c = await loadCheckContent((path) async {
+        asked.add(path);
+        final text = read(path);
+        if (text == null) throw StateError('404 $path');
+        return text;
+      }, 'es');
+      expect(c.levelCheck, isNotNull);
+      expect(c.stageExams.keys, [CheckLevel.a1]);
+      return asked;
+    }
+
+    int times(List<String> asked, String path) =>
+        asked.where((p) => p == path).length;
+
+    test('no required test files: nothing else is asked for', () async {
+      final asked = <String>[];
+      final c = await loadCheckContent((path) async {
+        asked.add(path);
+        throw StateError('404 $path');
+      }, 'fr');
+      expect(c.levelCheck, isNull);
+      expect(c.stageExams, isEmpty);
+      expect(
+        asked,
+        unorderedEquals([
+          'check/fr/level_check_form1.json',
+          'check/fr/stage_exam_a1_form1.json',
+        ]),
+      );
+    });
+
+    test('recorded false: no manifest is asked for', () async {
+      final asked = await askedWith(
+        (path) => path.endsWith('_scripts.json')
+            ? _withRecorded(path, false)
+            : _read(path),
+      );
+      expect(times(asked, levelManifest), 0);
+      expect(times(asked, examManifest), 0);
+      expect(times(asked, levelScripts), 1);
+      expect(times(asked, examScripts), 1);
+      expect(asked.toSet().length, asked.length, reason: '$asked');
+    });
+
+    test('recorded true: the manifests are asked for, once each', () async {
+      final asked = await askedWith((path) {
+        if (path == levelManifest || path == examManifest) return null;
+        return path.endsWith('_scripts.json')
+            ? _withRecorded(path, true)
+            : _read(path);
+      });
+      expect(times(asked, levelManifest), 1);
+      expect(times(asked, examManifest), 1);
+      expect(times(asked, levelScripts), 1);
+      expect(times(asked, examScripts), 1);
+    });
+
+    test('no scripts file: the manifests are asked for', () async {
+      final asked = await askedWith((path) {
+        if (path.endsWith('_scripts.json') ||
+            path.endsWith('audio_manifest.json')) {
+          return null;
+        }
+        return _read(path);
+      });
+      expect(times(asked, levelManifest), 1);
+      expect(times(asked, examManifest), 1);
+    });
+
+    test('scripts that do not say: the manifests are asked for', () async {
+      for (final scripts in ['{', '[]', '{}']) {
+        final asked = <String>[];
+        await loadCheckContent((path) async {
+          asked.add(path);
+          if (path.endsWith('_scripts.json')) return scripts;
+          if (path.endsWith('audio_manifest.json')) {
+            throw StateError('404 $path');
+          }
+          return _read(path);
+        }, 'es');
+        expect(times(asked, levelManifest), 1, reason: scripts);
+        expect(times(asked, examManifest), 1, reason: scripts);
+      }
+    });
+  });
+
   group('recorded check clips reach the app\'s clip player', () {
     const prefix = '../content/check/es/';
     Future<String> repoFetch(String path) async => _read(path);
@@ -234,6 +334,11 @@ void main() {
       });
       return loadCheckContent((path) async {
         if (path == 'check/es/audio_manifest.json') return manifest;
+        // the repository's scripts still say "recorded": false, which leaves
+        // the manifest unasked: these are the recorded ones
+        if (path == 'check/es/level_check_form1_scripts.json') {
+          return _withRecorded(path, true);
+        }
         return _read(path);
       }, 'es');
     }

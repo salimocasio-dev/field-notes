@@ -20,8 +20,10 @@ void main() {
       final app = TestApp(tester)..loadCourse = (_) => courseCompleter.future;
 
       await app.open(stored: seed('curso'));
-      expect(find.byKey(shellLoadingKey), findsOneWidget);
-      final loadingBox = tester.widget<ColoredBox>(find.byKey(shellLoadingKey));
+      expect(find.byKey(shellPartLoadingKey), findsOneWidget);
+      final loadingBox = tester.widget<ColoredBox>(
+        find.byKey(shellPartLoadingKey),
+      );
       expect(loadingBox.color, NocheColors.ground);
       expect(app.tabBarShown, isTrue);
       expect(app.selectedTab, 'me');
@@ -32,7 +34,7 @@ void main() {
       courseCompleter.complete(FakeCourseCatalog());
       await app.settle(rounds: 10);
 
-      expect(find.byKey(shellLoadingKey), findsNothing);
+      expect(find.byKey(shellPartLoadingKey), findsNothing);
       expect(app.tabBarShown, isTrue);
       expect(app.selectedTab, 'me');
       expect(findShellTab('me'), findsOneWidget);

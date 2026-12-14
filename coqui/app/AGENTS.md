@@ -70,7 +70,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   opens the voice test (no entry to it on a tab: v=39 links it from nowhere).
 - `web/index.html` carries `translate="no"`, `<meta name="google" content="notranslate">`, the old app's viewport,
   Noche `theme-color` (`#0C1926`), the Apple web-app tags, the title "Coquí", and `NocheColors.ground` (`#0C1926`) behind
-  everything until the first frame. Its Content-Security-Policy allows `https://*.ytimg.com` in `img-src` and `connect-src` (video thumbnails load by `fetch` under CanvasKit). `web/manifest.json` and `web/icons/` are the home-screen app. The Flutter engine
+  everything until the first frame. Its Content-Security-Policy allows `https://*.ytimg.com` in `img-src` and `connect-src` (video thumbnails load by `fetch` under CanvasKit). `connect-src` also allows `https://fonts.gstatic.com`, because CanvasKit fetches its Noto fallback fonts (emoji, symbols) from there by `fetch`; CanvasKit itself still comes from our own site. `web/manifest.json` and `web/icons/` are the home-screen app. The Flutter engine
   rewrites the page's `lang` and viewport when it starts. There is no service worker in `web/`; the site build
   (`../tool/build_sitio.sh`) adds a network-only `sw.js` and `sw-register.js` so that Android offers to install the
   app. It caches nothing.
@@ -157,7 +157,8 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
 - The Town is built the first time its tab shows and then kept, through every language change. Off the stage its tickers
   are stopped, it is out of focus and its clips stop. When it comes back on, the parts' clips stop.
 - The parts are the other four tabs and every screen. While their course loads, and when it cannot be loaded, their
-  place shows the shell's loading surface (`lib/src/loading.dart`) or one line, "Coquí could not load. Check your
+  place shows the loading surface of a part (`ShellLoading.part` in `lib/src/loading.dart`: the three dots alone, there
+  from the first frame) or one line, "Coquí could not load. Check your
   connection.", with "Try again" and "Back to Town", above the bar. The Town and the languages sheet need no part.
 - The languages sheet, the welcome and the chips run on `Services` made from storage alone (the chosen language's store,
   a catalog that holds only the language, no sound, no call), so they work before a course is loaded, with no network

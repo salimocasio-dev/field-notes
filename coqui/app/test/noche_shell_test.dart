@@ -627,7 +627,18 @@ void main() {
       expect(indexHtml, contains('wss://*.elevenlabs.io'));
       expect(indexHtml, isNot(contains('cdn.jsdelivr.net')));
       expect(indexHtml, isNot(contains('unpkg.com')));
-      expect(indexHtml, isNot(contains('gstatic.com')));
+      // CanvasKit fetches its Noto fallback fonts (emoji, symbols) by `fetch`:
+      // that one gstatic host, in connect-src only. CanvasKit itself is ours.
+      expect(directives['connect-src'], contains('https://fonts.gstatic.com'));
+      for (final MapEntry(:key, :value) in directives.entries) {
+        expect(
+          value.where((t) => t.contains('gstatic')),
+          key == 'connect-src' ? ['https://fonts.gstatic.com'] : isEmpty,
+          reason: key,
+        );
+      }
+      expect(indexHtml, isNot(contains('www.gstatic.com')));
+      expect(indexHtml, isNot(contains('flutter-canvaskit')));
 
       // S9: Android release signing fails closed without silently falling back to debug.keystore.
       final gradle = repoFile('coqui/app/android/app/build.gradle.kts');
