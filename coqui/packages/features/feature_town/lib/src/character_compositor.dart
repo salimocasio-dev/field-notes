@@ -288,6 +288,7 @@ abstract final class CharacterCompositor {
       hairRgb: hairRgb,
       primaryRgb: primaryRgb,
       accentRgb: accentRgb,
+      splitOverallsDenim: appearance.bodyId == 'body_kid_overalls',
     );
     cleanShoeWhiteHalo(
       dst,
@@ -616,6 +617,7 @@ abstract final class CharacterCompositor {
         : profile[frameIndex % profile.length];
     final neck = (bodyFrame.headY + bodyFrame.headRadiusPx).round().clamp(0, h);
     final split = identical(torso, bodyFrame) ? 0 : neck * w;
+    final splitOverallsDenim = appearance.bodyId == 'body_kid_overalls';
     if (split > 0) {
       _blitBodyCell(
         dst: dst,
@@ -626,6 +628,7 @@ abstract final class CharacterCompositor {
         hairRgb: hairRgb,
         primaryRgb: primaryRgb,
         accentRgb: accentRgb,
+        splitOverallsDenim: splitOverallsDenim,
       );
     }
     _blitBodyCell(
@@ -638,6 +641,7 @@ abstract final class CharacterCompositor {
       hairRgb: hairRgb,
       primaryRgb: primaryRgb,
       accentRgb: accentRgb,
+      splitOverallsDenim: splitOverallsDenim,
     );
     cleanShoeWhiteHalo(
       dst,
@@ -818,6 +822,7 @@ abstract final class CharacterCompositor {
     required SmoothRgb hairRgb,
     required SmoothRgb primaryRgb,
     required SmoothRgb accentRgb,
+    bool splitOverallsDenim = false,
   }) {
     if (cell.isSmooth) {
       final px = recolorSmoothCell(
@@ -827,6 +832,7 @@ abstract final class CharacterCompositor {
         hair: hairRgb,
         primary: primaryRgb,
         accent: accentRgb,
+        splitOverallsDenim: splitOverallsDenim,
       );
       blitRgbaFullCell(
         dst: dst,

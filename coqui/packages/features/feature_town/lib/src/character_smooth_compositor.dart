@@ -7,6 +7,12 @@ import 'package:material_ui/material_ui.dart' show Color;
 /// 8-bit RGB target color for band recoloring in v2 smooth sprite cells.
 typedef SmoothRgb = ({int r, int g, int b});
 
+/// Smooth mask band ids (`R` channel of `band_light_rgba8` masks).
+const int smoothSkinBand = 1;
+const int smoothHairBand = 2;
+const int smoothPrimaryBand = 3;
+const int smoothAccentBand = 4;
+
 /// Extracts clamped 8-bit RGB channels from a Flutter [Color].
 SmoothRgb smoothRgbFromColor(Color color) => (
   r: (color.r * 255).round().clamp(0, 255),
@@ -21,7 +27,10 @@ SmoothRgb smoothRgbFromColor(Color color) => (
 /// [translucentGlass] is true (for round/rect glasses), already-translucent
 /// baked lens pixels (`alpha < 220`) are preserved and any opaque bright fixed
 /// lens pixel (`band == 0 && alpha >= 220 && r,g,b >= 70`) is tinted to cool
-/// translucent glass (`alpha = 72`).
+/// translucent glass (`alpha = 72`). When [splitOverallsDenim] is true, blue
+/// denim pixels (`b > r + 12`) in [smoothPrimaryBand] are routed to
+/// [smoothAccentBand] (`accent` / Bottom swatch) while warm shirt pixels remain
+/// in [smoothPrimaryBand] (`primary` / Top swatch).
 Uint32List recolorSmoothCell({
   required Uint32List colorPixels,
   required Uint8List maskRgba,
@@ -30,6 +39,7 @@ Uint32List recolorSmoothCell({
   SmoothRgb? primary,
   SmoothRgb? accent,
   bool translucentGlass = false,
+  bool splitOverallsDenim = false,
 }) {
   final count = colorPixels.length;
   final out = Uint32List(count);
@@ -42,7 +52,15 @@ Uint32List recolorSmoothCell({
     if (a == 0) continue;
 
     final maskBase = i * 4;
-    final band = maskRgba[maskBase];
+    var band = maskRgba[maskBase];
+
+    if (splitOverallsDenim && band == smoothPrimaryBand) {
+      final r = colorPx & 0xFF;
+      final b = (colorPx >>> 16) & 0xFF;
+      if (b > r + 12) {
+        band = smoothAccentBand;
+      }
+    }
 
     if (translucentGlass && band == 0) {
       if (a < 220) {
@@ -62,10 +80,10 @@ Uint32List recolorSmoothCell({
     }
 
     final SmoothRgb? target = switch (band) {
-      1 => skin,
-      2 => hair,
-      3 => primary,
-      4 => accent,
+      smoothSkinBand => skin,
+      smoothHairBand => hair,
+      smoothPrimaryBand => primary,
+      smoothAccentBand => accent,
       _ => null,
     };
     if (target == null) {

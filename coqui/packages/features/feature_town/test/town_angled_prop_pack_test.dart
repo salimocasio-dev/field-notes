@@ -9,10 +9,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _TestAngledPropBundle extends CachingAssetBundle {
-  _TestAngledPropBundle({this.fail = false, this.yieldOnLoad = false});
+  _TestAngledPropBundle({
+    this.fail = false,
+    this.yieldOnLoad = false,
+    this.invalidManifestCalls = 0,
+  });
 
   final bool fail;
   final bool yieldOnLoad;
+  int invalidManifestCalls;
   int loadStringCalls = 0;
   int loadCalls = 0;
 
@@ -21,6 +26,10 @@ class _TestAngledPropBundle extends CachingAssetBundle {
     loadStringCalls++;
     if (yieldOnLoad) await Future<void>.delayed(Duration.zero);
     if (fail) throw FlutterError('missing asset: $key');
+    if (invalidManifestCalls > 0) {
+      invalidManifestCalls--;
+      return '{"sprites":{}}';
+    }
     return File('assets/town_world_smooth_angled_manifest.json')
         .readAsStringSync();
   }
@@ -299,6 +308,43 @@ void main() {
         reason: 'angled $id',
       );
     }
+
+    TownWorldSpritePack.resetCacheForTest();
+    TownAngledPropPack.resetCacheForTest();
+  });
+
+  test('invalidates shared cache when manifest validation fails so concurrent and retry loads succeed', () async {
+    TownWorldSpritePack.resetCacheForTest();
+    TownAngledPropPack.resetCacheForTest();
+
+    final bundle = _TestAngledPropBundle(
+      yieldOnLoad: true,
+      invalidManifestCalls: 1,
+    );
+
+    final firstResults = await Future.wait([
+      TownWorldSpritePack.loadCachedForTest(bundle)
+          .then<Object?>((pack) => pack, onError: (Object e) => e),
+      TownAngledPropPack.loadCachedForTest(bundle)
+          .then<Object?>((pack) => pack, onError: (Object e) => e),
+    ]);
+    expect(firstResults[0], isA<FormatException>());
+    expect(firstResults[1], isA<FormatException>());
+    expect(TownWorldSpritePack.loadedOrNull, isNull);
+    expect(TownAngledPropPack.loadedOrNull, isNull);
+    expect(bundle.loadStringCalls, 1);
+
+    final retryResults = await Future.wait([
+      TownWorldSpritePack.loadCachedForTest(bundle),
+      TownAngledPropPack.loadCachedForTest(bundle),
+    ]);
+    final worldPack = retryResults[0] as TownWorldSpritePack;
+    final angledPack = retryResults[1] as TownAngledPropPack;
+    expect(worldPack.ids.length, 99);
+    expect(angledPack.length, 99);
+    expect(TownWorldSpritePack.loadedOrNull, same(worldPack));
+    expect(TownAngledPropPack.loadedOrNull, same(angledPack));
+    expect(bundle.loadStringCalls, 2);
 
     TownWorldSpritePack.resetCacheForTest();
     TownAngledPropPack.resetCacheForTest();

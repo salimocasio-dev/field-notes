@@ -146,25 +146,35 @@ class TownAngledPropPack {
       _cachedLoad(bundle);
 
   static Future<TownAngledPropPack> _cachedLoad(AssetBundle bundle) {
-    return _cachedRootPack ??= _loadFromBundle(bundle, sharedCache: true).then(
-      (pack) {
-        _loadedRoot = pack;
-        return pack;
-      },
-      onError: (Object err, StackTrace st) {
-        _cachedRootPack = null;
-        Error.throwWithStackTrace(err, st);
-      },
-    );
+    final existing = _cachedRootPack;
+    if (existing != null) return existing;
+    late final Future<TownAngledPropPack> pending;
+    pending = _loadFromBundle(bundle, sharedCache: true)
+        .then((pack) {
+          _loadedRoot = pack;
+          return pack;
+        })
+        .catchError((Object err, StackTrace st) {
+          if (identical(_cachedRootPack, pending)) {
+            _cachedRootPack = null;
+          }
+          Error.throwWithStackTrace(err, st);
+        });
+    _cachedRootPack = pending;
+    return pending;
   }
 
   static Future<TownAngledPropPack> _loadFromBundle(
     AssetBundle bundle, {
     required bool sharedCache,
   }) async {
-    final assets = sharedCache
-        ? await TownWorldSmoothAssetCache.loadCached(bundle)
-        : await TownWorldSmoothAssetCache.load(bundle: bundle);
+    if (sharedCache) {
+      return TownWorldSmoothAssetCache.loadAndDecodeCached(
+        bundle,
+        decodeParsed,
+      );
+    }
+    final assets = await TownWorldSmoothAssetCache.load(bundle: bundle);
     return decodeParsed(assets.manifest, assets.binBytes);
   }
 

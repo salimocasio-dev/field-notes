@@ -1866,7 +1866,7 @@ void main() {
         final pDiffs = _diffIndices(baseBuf, topSwap);
         final aDiffs = _diffIndices(baseBuf, bottomSwap);
         expect(pDiffs.length, greaterThan(100));
-        expect(aDiffs, isNotEmpty);
+        expect(aDiffs.length, greaterThan(400));
         expect(pDiffs.intersection(aDiffs), isEmpty);
 
         // Multi-band adult/kid bodies with >400 pixels in both primary (band 3)

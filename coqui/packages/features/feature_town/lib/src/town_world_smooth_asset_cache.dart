@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
 /// Decoded manifest map and raw sprite binary shared by `TownWorldSpritePack`
@@ -36,9 +35,14 @@ abstract final class TownWorldSmoothAssetCache {
     _cachedRootAssets = null;
   }
 
-  /// Clears the cached default [rootBundle] assets (for unit tests).
-  @visibleForTesting
-  static void resetForTest() => resetCache();
+  /// Clears the cached root assets only if it still points to [failed],
+  /// allowing downstream manifest validation errors to force a fresh reload on
+  /// retry without evicting a newer in-flight load.
+  static void invalidateIfIdentical(Future<TownWorldSmoothAssets> failed) {
+    if (identical(_cachedRootAssets, failed)) {
+      _cachedRootAssets = null;
+    }
+  }
 
   /// Loads the parsed manifest and binary bytes from [bundle] (or [rootBundle],
   /// cached after the first load). A failed load clears the cache so the next
@@ -53,19 +57,32 @@ abstract final class TownWorldSmoothAssetCache {
   /// Loads and caches the shared bundle through [bundle] (used by
   /// `TownWorldSpritePack` and `TownAngledPropPack` cached loaders).
   static Future<TownWorldSmoothAssets> loadCached(AssetBundle bundle) {
-    return _cachedRootAssets ??= _loadFromBundle(bundle).then(
-      (assets) => assets,
-      onError: (Object err, StackTrace st) {
-        _cachedRootAssets = null;
-        Error.throwWithStackTrace(err, st);
-      },
-    );
+    final existing = _cachedRootAssets;
+    if (existing != null) return existing;
+    late final Future<TownWorldSmoothAssets> pending;
+    pending = _loadFromBundle(bundle).catchError((Object err, StackTrace st) {
+      invalidateIfIdentical(pending);
+      Error.throwWithStackTrace(err, st);
+    });
+    _cachedRootAssets = pending;
+    return pending;
   }
 
-  /// Exercises the cached root-bundle loader against [bundle] in tests.
-  @visibleForTesting
-  static Future<TownWorldSmoothAssets> loadSharedForTest(AssetBundle bundle) =>
-      loadCached(bundle);
+  /// Loads the shared bundle through [bundle] and passes it to [decode],
+  /// invalidating the shared cache entry if [decode] throws so retries reload.
+  static Future<T> loadAndDecodeCached<T>(
+    AssetBundle bundle,
+    T Function(Map<String, dynamic> manifest, Uint8List binBytes) decode,
+  ) async {
+    final sharedFuture = loadCached(bundle);
+    final assets = await sharedFuture;
+    try {
+      return decode(assets.manifest, assets.binBytes);
+    } on Object {
+      invalidateIfIdentical(sharedFuture);
+      rethrow;
+    }
+  }
 
   static Future<TownWorldSmoothAssets> _loadFromBundle(
     AssetBundle bundle,
