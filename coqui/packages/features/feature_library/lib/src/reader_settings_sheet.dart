@@ -85,13 +85,15 @@ class _ReaderSettingsSheetRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    final sheetChild = _DraggableSheetDismiss(
-      onDismiss: _close,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
-        ),
-        child: NocheSheet(child: Builder(builder: (c) => builder(c, _close))),
+    final sheetChild = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight:
+            MediaQuery.sizeOf(context).height * NocheSheet.maxHeightFraction,
+      ),
+      child: NocheSheet(
+        onClose: _close,
+        showCloseButton: false,
+        child: Builder(builder: (c) => builder(c, _close)),
       ),
     );
 
@@ -133,63 +135,49 @@ class _ReaderSettingsSheetRoute<T> extends PopupRoute<T> {
               );
             }
 
+            // Taps above and beside the sheet close it without reaching the
+            // reader underneath. The above-area closer stays the single screen
+            // reader close button; the side gutter catcher is hidden from
+            // semantics.
+            Widget catcher(Key key, {bool side = false}) {
+              final closer = GestureDetector(
+                key: key,
+                behavior: HitTestBehavior.opaque,
+                onTap: _close,
+                child: const SizedBox.expand(),
+              );
+              return IgnorePointer(
+                ignoring: isReverse,
+                child: side
+                    ? ExcludeSemantics(child: closer)
+                    : Semantics(
+                        button: true,
+                        label: closeLabel,
+                        onTap: _close,
+                        child: closer,
+                      ),
+              );
+            }
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: IgnorePointer(
-                    ignoring: isReverse,
-                    child: Semantics(
-                      button: true,
-                      label: closeLabel,
-                      onTap: _close,
-                      child: GestureDetector(
-                        key: const Key('reader-settings-closer'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _close,
-                        child: const SizedBox.expand(),
+                Expanded(child: catcher(const Key('reader-settings-closer'))),
+                Stack(
+                  children: [
+                    Positioned.fill(
+                      child: catcher(
+                        const Key('reader-settings-side-closer'),
+                        side: true,
                       ),
                     ),
-                  ),
+                    sheetTransition,
+                  ],
                 ),
-                sheetTransition,
               ],
             );
           },
         ),
-      ),
-    );
-  }
-}
-
-class _DraggableSheetDismiss extends StatefulWidget {
-  const _DraggableSheetDismiss({required this.onDismiss, required this.child});
-
-  final VoidCallback onDismiss;
-  final Widget child;
-
-  @override
-  State<_DraggableSheetDismiss> createState() => _DraggableSheetDismissState();
-}
-
-class _DraggableSheetDismissState extends State<_DraggableSheetDismiss> {
-  double _drag = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Transform.translate(
-      offset: Offset(0, _drag),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onVerticalDragUpdate: (d) =>
-            setState(() => _drag = (_drag + d.delta.dy).clamp(0, 2000)),
-        onVerticalDragEnd: (_) {
-          final close = _drag > 72;
-          setState(() => _drag = 0);
-          if (close) widget.onDismiss();
-        },
-        onVerticalDragCancel: () => setState(() => _drag = 0),
-        child: widget.child,
       ),
     );
   }
