@@ -52,6 +52,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     canvas.translate(-camX, -camY);
 
     final scene = frame.bake.canvasScene;
+    final shuttersClosed = _isWindowShuttersClosed(frame);
     imageCache.paintBackground(
       canvas,
       (
@@ -62,6 +63,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
         camH,
         frame.scene3d.floorSunPatch,
         frame.scene3d.windowOpening,
+        shuttersClosed,
         light.key,
       ),
       (background) {
@@ -72,7 +74,13 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
         for (final op in scene.floor) {
           _paintOp(background, op, light);
         }
-        _paintFloorSunPatch(background, frame, scene, light);
+        _paintFloorSunPatch(
+          background,
+          frame,
+          scene,
+          light,
+          shuttersClosed: shuttersClosed,
+        );
         final floorClip = _floorClipPath(scene);
         final fallbackRect = floorClip == null ? scene.floorBounds : null;
         final canClip = floorClip != null || fallbackRect != null;
@@ -232,15 +240,24 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     );
   }
 
+  bool _isWindowShuttersClosed(Town3dFrameState frame) {
+    final win = frame.scene3d.windowOpening;
+    if (win == null) return false;
+    return frame.windowShuttersClosed ||
+        win.areShuttersClosed(frame.propStates, const {});
+  }
+
   void _paintFloorSunPatch(
     Canvas canvas,
     Town3dFrameState frame,
     Town3dCanvasScene scene,
-    _CombinedLight light,
-  ) {
+    _CombinedLight light, {
+    required bool shuttersClosed,
+  }) {
     final block = frame.bake.block;
     if (block == TownTimeBlock.evening || block == TownTimeBlock.night) return;
     final win = frame.scene3d.windowOpening;
+    if (win != null && shuttersClosed) return;
     final sun = frame.scene3d.floorSunPatch;
     if (win == null && sun == null) return;
 
@@ -1023,12 +1040,18 @@ Future<Uint32List> rasterize3dFrameForTest(
           bake: frame.bake,
           scene3d: frame.scene3d,
           cam: cam,
+          propStates: frame.propStates,
+          windowGuestNpcId: frame.windowGuestNpcId,
+          windowShuttersClosed: frame.windowShuttersClosed,
           dynamicPreOps: frame.dynamicPreOps,
           actorOps: frame.actorOps,
           dynamicPostOps: frame.dynamicPostOps,
           sortedInteriorOps: frame.sortedInteriorOps,
           dimLonely: frame.dimLonely,
           feedback: frame.feedback,
+          dynamicOpsDependOnTime: frame.dynamicOpsDependOnTime,
+          hasIdleNpcFrames: frame.hasIdleNpcFrames,
+          hasAnimalHops: frame.hasAnimalHops,
         );
   final cache = Town3dGpuImageCache();
   ui.Picture? picture;
@@ -1107,6 +1130,10 @@ Future<Uint32List> rasterize3dBakeForTest(
     bake: bake,
     scene3d: scene,
     cam: cam ?? [0, 0, bake.width, bake.height],
+    propStates: propStates,
+    windowShuttersClosed:
+        scene.windowOpening?.areShuttersClosed(propStates, activeFlags) ??
+        false,
     dynamicPreOps: preOps,
     actorOps: const [],
     dynamicPostOps: postOps,

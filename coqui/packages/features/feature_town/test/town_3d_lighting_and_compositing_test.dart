@@ -9,6 +9,10 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
+import 'package:feature_town/src/town_angled_prop_pack.dart';
+import 'package:feature_town/src/town_point_pack.dart';
+import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -104,11 +108,20 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late CreatorSpritePack angledCreators;
+  late TownPointPack pointPack;
+  late TownAngledPropPack angledProps;
 
   setUpAll(() {
     angledCreators = CreatorSpritePack.decode(
       File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
       File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
+    );
+    pointPack = TownPointPackLoader.decode(
+      File('assets/town_props.tpp').readAsBytesSync(),
+    );
+    angledProps = TownAngledPropPack.decode(
+      File('assets/town_props_angled_manifest.json').readAsStringSync(),
+      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
     );
   });
 
@@ -546,17 +559,26 @@ void main() {
         winScene,
         TownTimeBlock.afternoon,
       );
-      final nightWin = await paintFloorOnly(winScene, TownTimeBlock.night);
-      final nightNoWin = await paintFloorOnly(noWinScene, TownTimeBlock.night);
+      final morningNoWin = await paintFloorOnly(
+        noWinScene,
+        TownTimeBlock.morning,
+      );
       final middayNoWin = await paintFloorOnly(
         noWinScene,
         TownTimeBlock.midday,
       );
+      final afternoonNoWin = await paintFloorOnly(
+        noWinScene,
+        TownTimeBlock.afternoon,
+      );
+      final nightWin = await paintFloorOnly(winScene, TownTimeBlock.night);
+      final nightNoWin = await paintFloorOnly(noWinScene, TownTimeBlock.night);
 
       // Night omits window sun patch completely.
       expect(nightWin, orderedEquals(nightNoWin));
 
-      // Midday differs from no-window floor, and stays strictly inside floor polygon.
+      // Compare each time block against its own same-time no-window baseline and
+      // verify sunlit deltas stay inside floor polygon and shift centroids.
       final floorPoly = winScene
           .bakeFor(TownTimeBlock.midday, TownRoomCorner.se)
           .canvasScene
@@ -564,27 +586,220 @@ void main() {
           .whereType<Town3dTiledFloorOp>()
           .single
           .floorCorners;
-      var sunlitInside = 0;
-      var sunlitOutside = 0;
-      for (var y = 0; y < 420; y++) {
-        for (var x = 0; x < 480; x++) {
-          final i = y * 480 + x;
-          if (middayWin[i] == middayNoWin[i]) continue;
+
+      Offset sunlitCentroid(
+        Uint32List withWin,
+        Uint32List withoutWin,
+        String label,
+      ) {
+        var sunlitInside = 0;
+        var sunlitOutside = 0;
+        var sumX = 0.0;
+        var sumY = 0.0;
+        for (var y = 0; y < 420; y++) {
+          for (var x = 0; x < 480; x++) {
+            final i = y * 480 + x;
+            if (withWin[i] == withoutWin[i]) continue;
+            final pt = Offset(x + 0.5, y + 0.5);
+            if (_pointInPoly(pt, floorPoly)) {
+              sunlitInside++;
+              sumX += pt.dx;
+              sumY += pt.dy;
+            } else if (_minDistToPolyEdge(pt, floorPoly) > 1.5) {
+              sunlitOutside++;
+            }
+          }
+        }
+        expect(sunlitInside, greaterThan(100), reason: '$label inside floor');
+        expect(sunlitOutside, 0, reason: '$label outside floor');
+        return Offset(sumX / sunlitInside, sumY / sunlitInside);
+      }
+
+      final morningCentroid = sunlitCentroid(
+        morningWin,
+        morningNoWin,
+        'morning',
+      );
+      final middayCentroid = sunlitCentroid(middayWin, middayNoWin, 'midday');
+      final afternoonCentroid = sunlitCentroid(
+        afternoonWin,
+        afternoonNoWin,
+        'afternoon',
+      );
+
+      // Morning, midday, and afternoon project sunlit panes to distinct floor positions.
+      expect((morningCentroid - middayCentroid).distance, greaterThan(5.0));
+      expect((afternoonCentroid - middayCentroid).distance, greaterThan(5.0));
+      expect((morningCentroid - afternoonCentroid).distance, greaterThan(10.0));
+    });
+
+    test('family_house_front shutters block window light shaft and invalidate shared Town3dGpuImageCache across closed -> open -> closed, wrong_reset, and flag fallback', () async {
+      final frontScene = createTown3dRoomScene(
+        'family_house_front',
+        pointPack: pointPack,
+        angledPropPack: angledProps,
+      );
+      final bake = frontScene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+      final win = frontScene.windowOpening!;
+      final w = bake.width;
+      final h = bake.height;
+
+      // Project the shutters' max screen Y and floor polygon so we sample strictly
+      // floor pixels below the north wall/shutter silhouette where the window light lands.
+      final shutterMaxSy = [
+        for (final box in [win.leftShutterBox, win.rightShutterBox])
+          for (final x in [box.minX, box.maxX])
+            for (final y in [box.minY, box.maxY])
+              for (final z in [box.minZ, box.maxZ])
+                bake.projection.project(x, y, z).sy,
+      ].reduce((a, b) => a > b ? a : b);
+      final floorOp = bake.canvasScene.floor.reduce(
+        (a, b) =>
+            ((a.maxSx - a.minSx) * (a.maxSy - a.minSy)) >=
+                ((b.maxSx - b.minSx) * (b.maxSy - b.minSy))
+            ? a
+            : b,
+      );
+      final floorPoly = switch (floorOp) {
+        Town3dTiledFloorOp op => op.floorCorners,
+        Town3dTexturedQuadOp op => [
+          op.s0,
+          op.s1,
+          Offset(
+            op.s1.dx + op.s2.dx - op.s0.dx,
+            op.s1.dy + op.s2.dy - op.s0.dy,
+          ),
+          op.s2,
+        ],
+        Town3dQuadOp op => [op.p0, op.p1, op.p2, op.p3],
+        _ => throw StateError('Unexpected floor op: $floorOp'),
+      };
+
+      // Sample the projected morning floor-shaft region in front of the north wall
+      // (well below shutterMaxSy and clear of wall/shutter geometry).
+      Offset projFloor(double wx, double wy) {
+        final p = bake.projection.project(wx, wy, 0.0);
+        return Offset(p.sx, p.sy);
+      }
+
+      final shaftBand = [
+        projFloor(-2.7, -1.5),
+        projFloor(-1.5, -1.5),
+        projFloor(-1.5, -0.5),
+        projFloor(-2.7, -0.5),
+      ];
+      final sampleIndices = <int>[];
+      for (var y = shutterMaxSy.ceil() + 8; y < h; y++) {
+        for (var x = 0; x < w; x++) {
           final pt = Offset(x + 0.5, y + 0.5);
-          if (_pointInPoly(pt, floorPoly)) {
-            sunlitInside++;
-          } else if (_minDistToPolyEdge(pt, floorPoly) > 1.5) {
-            sunlitOutside++;
+          if (_pointInPoly(pt, floorPoly) && _pointInPoly(pt, shaftBand)) {
+            sampleIndices.add(y * w + x);
           }
         }
       }
-      expect(sunlitInside, greaterThan(100));
-      expect(sunlitOutside, 0);
+      expect(sampleIndices, isNotEmpty);
 
-      // Morning, midday, and afternoon produce distinct angled window projections.
-      expect(morningWin, isNot(orderedEquals(middayWin)));
-      expect(afternoonWin, isNot(orderedEquals(middayWin)));
-      expect(morningWin, isNot(orderedEquals(afternoonWin)));
+      final cache = Town3dGpuImageCache();
+      addTearDown(cache.dispose);
+      Future<Uint32List> paintFront({
+        required Map<String, String> propStates,
+        required Set<String> activeFlags,
+      }) async {
+        final preE = Town3dCanvasEngine(bake.projection);
+        frontScene.renderDynamicPreActors(
+          preE,
+          bake,
+          activeFlags,
+          0,
+          propStates: propStates,
+        );
+        final preOps = preE.ops;
+        final dynInterior = [
+          for (final op in preOps)
+            if (op.layer != Town3dDrawLayer.shadow &&
+                op.layer != Town3dDrawLayer.floor &&
+                op.layer != Town3dDrawLayer.slab &&
+                op.layer != Town3dDrawLayer.overlay)
+              op,
+        ];
+        final frame = Town3dFrameState(
+          bake: bake,
+          scene3d: frontScene,
+          cam: [0, 0, w, h],
+          propStates: propStates,
+          windowShuttersClosed: win.areShuttersClosed(propStates, activeFlags),
+          dynamicPreOps: preOps,
+          actorOps: const [],
+          dynamicPostOps: const [],
+          sortedInteriorOps: mergeDynamicOpsIntoSorted(
+            bake.canvasScene.interior,
+            dynInterior,
+          ),
+          dimLonely: false,
+          feedback: _emptyFeedback,
+        );
+        await cache.prewarm(frame.requiredGpuImages);
+        final recorder = ui.PictureRecorder();
+        Town3dRoomCanvasPainter(
+          frame3d: () => frame,
+          imageCache: cache,
+        ).paint(Canvas(recorder), Size(w.toDouble(), h.toDouble()));
+        final picture = recorder.endRecording();
+        try {
+          final image = await picture.toImage(w, h);
+          try {
+            final bd = await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            final bytes = bd!.buffer.asUint8List(
+              bd.offsetInBytes,
+              bd.lengthInBytes,
+            );
+            return Uint8List.fromList(bytes).buffer.asUint32List(0, w * h);
+          } finally {
+            image.dispose();
+          }
+        } finally {
+          picture.dispose();
+        }
+      }
+
+      final closed1 = await paintFront(
+        propStates: const {'porch_shutters': 'closed'},
+        activeFlags: const {'porch_shutters_closed'},
+      );
+      final open = await paintFront(
+        propStates: const {'porch_shutters': 'open'},
+        activeFlags: const {},
+      );
+      final closed2 = await paintFront(
+        propStates: const {'porch_shutters': 'closed'},
+        activeFlags: const {'porch_shutters_closed'},
+      );
+      final wrongReset = await paintFront(
+        propStates: const {'porch_shutters': 'wrong_reset'},
+        activeFlags: const {},
+      );
+      final flagOnlyClosed = await paintFront(
+        propStates: const {},
+        activeFlags: const {'porch_shutters_closed'},
+      );
+
+      int floorRedSum(Uint32List px) =>
+          sampleIndices.fold<int>(0, (sum, i) => sum + (px[i] & 0xFF));
+
+      // Open shutters cast a brighter sunlit shaft onto the sampled floor region.
+      expect(floorRedSum(open), greaterThan(floorRedSum(closed1) + 500));
+
+      // Transitioning closed -> open -> closed on one shared cache restores exact floor pixels.
+      final closedSample1 = [for (final i in sampleIndices) closed1[i]];
+      final closedSample2 = [for (final i in sampleIndices) closed2[i]];
+      final wrongResetSample = [for (final i in sampleIndices) wrongReset[i]];
+      final flagSample = [for (final i in sampleIndices) flagOnlyClosed[i]];
+
+      expect(closedSample2, orderedEquals(closedSample1));
+      expect(wrongResetSample, orderedEquals(closedSample1));
+      expect(flagSample, orderedEquals(closedSample1));
     });
 
     test(
@@ -717,6 +932,33 @@ void main() {
       paintOnce();
       expect(cache.cachedBackground, same(firstBg));
     });
+
+    test(
+      'Town3dShell guards non-positive and non-finite tileSize without hanging',
+      () {
+        for (final badSize in const [0.0, -0.5, double.nan]) {
+          for (final shell in [
+            Town3dShell.home(tileSize: badSize),
+            Town3dShell.shop(tileSize: badSize),
+            Town3dShell.outdoor(tileSize: badSize),
+          ]) {
+            final scene = Town3dSpecRoomScene(
+              spec: Town3dRoomSpec(
+                roomId: 'bad_tile_size',
+                floorSpace: _defaultFloorSpace,
+                safeSpots: const {},
+                shell: shell,
+              ),
+            );
+            final bake = scene.bakeFor(TownTimeBlock.midday, TownRoomCorner.se);
+            final floorOp = bake.canvasScene.floor
+                .whereType<Town3dTiledFloorOp>()
+                .single;
+            expect(floorOp.floorCorners, hasLength(4));
+          }
+        }
+      },
+    );
   });
 
   group('CharacterCompositor premultiplied bilinear sampling', () {

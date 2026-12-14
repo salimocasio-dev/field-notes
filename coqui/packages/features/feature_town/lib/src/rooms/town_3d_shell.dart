@@ -136,6 +136,7 @@ final class Town3dShell {
     final colorA = e.projection.shadeColor(floorColorA, baseShade, 0, 0, 0.0);
     final colorB = e.projection.shadeColor(floorColorB, baseShade, 0, 0, 0.0);
 
+    final hasTileGrid = tileSize.isFinite && tileSize > 1e-4;
     if (kind == Town3dShellKind.outdoor) {
       final pathHw = math.min(0.85, hw);
       overlays.add((
@@ -147,11 +148,16 @@ final class Town3dShell {
         ],
         color: colorB,
       ));
-      final rows = ((hd * 2) / tileSize).ceil();
-      for (var ty = 1; ty < rows; ty++) {
-        final wy = -hd + ty * tileSize;
-        if (wy < hd - 1e-4) {
-          groutLines.add((a: proj(-pathHw, wy, 0.0), b: proj(pathHw, wy, 0.0)));
+      if (hasTileGrid) {
+        final rows = ((hd * 2) / tileSize).ceil();
+        for (var ty = 1; ty < rows; ty++) {
+          final wy = -hd + ty * tileSize;
+          if (wy < hd - 1e-4) {
+            groutLines.add((
+              a: proj(-pathHw, wy, 0.0),
+              b: proj(pathHw, wy, 0.0),
+            ));
+          }
         }
       }
       groutLines.add((a: proj(-pathHw, -hd, 0.0), b: proj(-pathHw, hd, 0.0)));
@@ -160,7 +166,7 @@ final class Town3dShell {
           .shadeColor(floorColorB, 1.45, 0, 0, 0.0)
           .withAlpha(64);
       groutWidth = 0.9;
-    } else {
+    } else if (hasTileGrid) {
       final cols = ((hw * 2) / tileSize).ceil();
       final rows = ((hd * 2) / tileSize).ceil();
       for (var ty = 0; ty < rows; ty++) {
