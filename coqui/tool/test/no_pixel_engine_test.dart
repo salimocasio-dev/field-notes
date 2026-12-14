@@ -16,11 +16,14 @@ final _forbidden = <RegExp>[
   RegExp(r'FilterQuality\.none'),
 ];
 
-// comment-only; the coqui_contracts lane rewords it via the request
-// 1403-pixel-out-needs-coqui-contracts-mulberry32-comment.md
-const _allowed = {
-  'coqui/packages/core/coqui_contracts/lib/src/mulberry32.dart',
-};
+// The one line still allowed: a comment that the coqui_contracts lane rewords
+// via the request 1403-pixel-out-needs-coqui-contracts-mulberry32-comment.md.
+const _allowedFile =
+    'coqui/packages/core/coqui_contracts/lib/src/mulberry32.dart';
+// Two pieces, so that this file does not match itself.
+const _allowedLine =
+    "// kept private here. The public imul is order 10's, in coqui"
+    '_pixel, and';
 
 // Two pieces, so that this file does not match itself.
 const _package =
@@ -79,7 +82,6 @@ void main() {
     expect(files, isNotEmpty);
     final hits = <String>[];
     for (final path in files) {
-      if (_allowed.contains(path)) continue;
       final file = File('${root.path}/$path');
       // A file deleted in the working tree is still listed until staged.
       if (!file.existsSync()) continue;
@@ -87,6 +89,7 @@ void main() {
       if (text == null) continue;
       final lines = const LineSplitter().convert(text);
       for (var i = 0; i < lines.length; i++) {
+        if (path == _allowedFile && lines[i].trim() == _allowedLine) continue;
         if (_forbidden.any((pattern) => pattern.hasMatch(lines[i]))) {
           hits.add('$path:${i + 1}');
         }
