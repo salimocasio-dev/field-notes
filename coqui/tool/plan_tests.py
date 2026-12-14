@@ -462,8 +462,6 @@ def plan_from_paths(
         key=lambda p: len(p.rel_dir),
         reverse=True,
     )
-    pixel_pkg = next((p for p in packages if p.name == "coqui_pixel"), None)
-
     full_triggers: list[str] = []
     full_triggers_seen: set[str] = set()
     changed_packages_set: set[str] = set()
@@ -494,10 +492,7 @@ def plan_from_paths(
         if (
             _matches_prefix(p, "coqui/tool")
             or p in FULL_TRIGGER_EXACT_PATHS
-            or (
-                _matches_prefix(p, "coqui/ref")
-                and not _matches_prefix(p, "coqui/ref/pp")
-            )
+            or _matches_prefix(p, "coqui/ref")
         ):
             add_full_trigger(p)
             continue
@@ -515,30 +510,22 @@ def plan_from_paths(
                 changed_packages_set.add(matched_member.name)
             continue
 
-        # 3. Pixel-engine reference paths (`coqui/ref/pp/*`)
-        if _matches_prefix(p, "coqui/ref/pp"):
-            if pixel_pkg is not None:
-                changed_packages_set.add(pixel_pkg.name)
-            else:
-                add_full_trigger(p)
-            continue
-
-        # 4. Coquí metadata paths
+        # 3. Coquí metadata paths
         if _matches_prefix(p, "coqui/requests") or p == "coqui/AGENTS.md":
             has_coqui_meta_changes = True
             continue
 
-        # 5. Fail-safe: any other path under `coqui/` or equal to `coqui`
+        # 4. Fail-safe: any other path under `coqui/` or equal to `coqui`
         if _matches_prefix(p, "coqui"):
             add_full_trigger(p)
             continue
 
-        # 6. Content paths
+        # 5. Content paths
         if _matches_prefix(p, "content"):
             has_content_changes = True
             continue
 
-        # 7. Historia data paths (also exercised by coqui_content's real_tree_test.dart)
+        # 6. Historia data paths (also exercised by coqui_content's real_tree_test.dart)
         if any(_matches_prefix(p, prefix) for prefix in HISTORIA_DATA_PREFIXES):
             has_historia_data_changes = True
             content_pkg = next((m for m in packages if m.name == "coqui_content"), None)
@@ -546,7 +533,7 @@ def plan_from_paths(
                 changed_packages_set.add(content_pkg.name)
             continue
 
-        # 8. Other repo paths (docs/*, README.md, AGENTS.md, other .github/*): ignored
+        # 7. Other repo paths (docs/*, README.md, AGENTS.md, other .github/*): ignored
 
     changed_packages = [p.name for p in packages if p.name in changed_packages_set]
 

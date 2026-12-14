@@ -55,7 +55,8 @@ const _keys = {'id', 'kind', 'page', 'query'};
 Directory _findRealRepoRoot() {
   var dir = Directory.current.absolute;
   while (true) {
-    if (Directory('${dir.path}/coqui/packages/core/coqui_pixel').existsSync()) {
+    if (File('${dir.path}/coqui/pubspec.yaml').existsSync() &&
+        File('${dir.path}/coqui/tool/check_boundaries.dart').existsSync()) {
       return dir;
     }
     final parent = dir.parent;
