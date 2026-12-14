@@ -5,6 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_check/src/logic/check_store.dart';
 import 'package:feature_check/src/motion.dart';
+import 'package:feature_check/src/ui/level_check_frame.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -170,6 +171,7 @@ class CheckRunnerScaffold extends StatelessWidget {
     required this.currentTask,
     required this.onClose,
     required this.child,
+    this.centerBody = false,
   });
 
   final String skillUpper;
@@ -179,28 +181,25 @@ class CheckRunnerScaffold extends StatelessWidget {
   final int currentTask;
   final VoidCallback onClose;
   final Widget child;
+  final bool centerBody;
 
   @override
   Widget build(BuildContext context) {
-    return NocheScreen(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CheckRunnerTopBar(
-            skillUpper: skillUpper,
-            subtitle: subtitle,
-            clock: clock,
-            onClose: onClose,
-          ),
-          CheckSegmentedTaskProgress(
-            total: totalTasks,
-            currentTask: currentTask,
-          ),
-          const SizedBox(height: 4),
-          Expanded(child: child),
-        ],
-      ),
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CheckRunnerTopBar(
+          skillUpper: skillUpper,
+          subtitle: subtitle,
+          clock: clock,
+          onClose: onClose,
+        ),
+        CheckSegmentedTaskProgress(total: totalTasks, currentTask: currentTask),
+        const SizedBox(height: 4),
+        Expanded(child: child),
+      ],
     );
+    return NocheScreen(body: centerBody ? LevelCheckFrame(child: body) : body);
   }
 }
 
@@ -704,7 +703,7 @@ class CheckContextCard extends StatelessWidget {
     this.text,
     this.pictureHeight = 160,
     this.includePictureSemanticLabel = true,
-    this.footer,
+    this.header,
   });
 
   final CheckPassage? passage;
@@ -713,7 +712,7 @@ class CheckContextCard extends StatelessWidget {
   final String? text;
   final double pictureHeight;
   final bool includePictureSemanticLabel;
-  final Widget? footer;
+  final Widget? header;
 
   @override
   Widget build(BuildContext context) {
@@ -735,6 +734,7 @@ class CheckContextCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (header != null) ...[header!, const SizedBox(height: 8)],
           if (hasPic) ...[
             CheckPictureBox(
               picture: pic,
@@ -765,7 +765,6 @@ class CheckContextCard extends StatelessWidget {
               style: NocheType.body.copyWith(color: NocheColors.label),
             ),
           ],
-          if (footer != null) ...[const SizedBox(height: 6), footer!],
         ],
       ),
     );

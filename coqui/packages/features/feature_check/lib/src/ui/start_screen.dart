@@ -4,6 +4,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_check/src/logic/check_store.dart';
 import 'package:feature_check/src/ui/check_icons.dart';
+import 'package:feature_check/src/ui/level_check_frame.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -76,69 +77,66 @@ class LevelCheckStartScreen extends StatelessWidget {
     final showSkip = doneCount == 0 && inProgressMap.isEmpty;
     final showNotNow = !showSkip && !allDone;
 
-    return NocheScreen(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _StartHeader(onBack: onBack),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    CheckWording.startIntro(languageName),
-                    style: NocheType.transcript.copyWith(
-                      color: NocheColors.text,
-                    ),
-                  ),
-                  if (bannerText != null) ...[
-                    const SizedBox(height: 14),
-                    _StatusBanner(text: bannerText),
-                  ],
-                  const SizedBox(height: 20),
-                  const NocheSectionLabel(
-                    CheckWording.theFourSkills,
-                    bottomGap: 10,
-                  ),
-                  for (var i = 0; i < CheckSkill.values.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 8),
-                    _SkillCard(
-                      skill: CheckSkill.values[i],
-                      paper: test.paperFor(CheckSkill.values[i]),
-                      result: results[CheckSkill.values[i]],
-                      inProgress: inProgressMap[CheckSkill.values[i]],
-                      retakeMode: retakeMode,
-                      onTap: () => _handleSkillTap(
-                        context,
-                        CheckSkill.values[i],
-                        test.paperFor(CheckSkill.values[i]),
-                        results[CheckSkill.values[i]],
-                        inProgressMap[CheckSkill.values[i]],
-                      ),
-                    ),
-                  ],
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _StartHeader(onBack: onBack),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  CheckWording.startIntro(languageName),
+                  style: NocheType.transcript.copyWith(color: NocheColors.text),
+                ),
+                if (bannerText != null) ...[
                   const SizedBox(height: 14),
-                  Text(
-                    CheckWording.startNote,
-                    style: NocheType.body.copyWith(color: NocheColors.label),
+                  _StatusBanner(text: bannerText),
+                ],
+                const SizedBox(height: 20),
+                const NocheSectionLabel(
+                  CheckWording.theFourSkills,
+                  bottomGap: 10,
+                ),
+                for (var i = 0; i < CheckSkill.values.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  _SkillCard(
+                    skill: CheckSkill.values[i],
+                    paper: test.paperFor(CheckSkill.values[i]),
+                    result: results[CheckSkill.values[i]],
+                    inProgress: inProgressMap[CheckSkill.values[i]],
+                    retakeMode: retakeMode,
+                    onTap: () => _handleSkillTap(
+                      context,
+                      CheckSkill.values[i],
+                      test.paperFor(CheckSkill.values[i]),
+                      results[CheckSkill.values[i]],
+                      inProgressMap[CheckSkill.values[i]],
+                    ),
                   ),
                 ],
-              ),
+                const SizedBox(height: 14),
+                Text(
+                  CheckWording.startNote,
+                  style: NocheType.body.copyWith(color: NocheColors.label),
+                ),
+              ],
             ),
           ),
-          _StartFooter(
-            primaryLabel: primaryLabel,
-            onPrimaryPressed: primaryAction,
-            quietLabel: showSkip
-                ? CheckWording.skipNewToLanguage(languageName)
-                : (showNotNow ? CheckWording.notNow : null),
-            onQuietPressed: (showSkip || showNotNow) ? onBack : null,
-          ),
-        ],
-      ),
+        ),
+        _StartFooter(
+          primaryLabel: primaryLabel,
+          onPrimaryPressed: primaryAction,
+          quietLabel: showSkip
+              ? CheckWording.skipNewToLanguage(languageName)
+              : (showNotNow ? CheckWording.notNow : null),
+          onQuietPressed: (showSkip || showNotNow) ? onBack : null,
+        ),
+      ],
     );
+    return NocheScreen(body: LevelCheckFrame(child: body));
   }
 
   String? _bannerText({

@@ -197,6 +197,7 @@ abstract final class CheckWording {
   static String taskLabel(int n) => 'Task $n';
   static const String taskSwitcherLabel = 'Tasks';
   static String promptChoiceLabel(int n) => 'Option $n';
+  static String selectedPromptChoice(int n) => 'Option $n selected';
   static const String chooseTheOtherOne = 'Choose the other one';
   static String yourAnswerIn(String languageName) =>
       'Your answer, in $languageName';
