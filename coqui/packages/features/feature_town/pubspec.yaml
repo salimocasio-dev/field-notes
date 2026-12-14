@@ -24,12 +24,7 @@ dev_dependencies:
 
 flutter:
   assets:
-    - assets/creator_manifest.json
-    - assets/creator_sprites.bin
-    - assets/creator_angled_hd_manifest.json
-    - assets/creator_angled_hd_sprites.bin
-    - assets/town_world_manifest.json
-    - assets/town_world_sprites.bin
-    - assets/town_props.tpp
-    - assets/town_props_angled_manifest.json
-    - assets/town_props_angled_sprites.bin
+    - assets/creator_smooth_angled_manifest.json
+    - assets/creator_smooth_angled_sprites.bin
+    - assets/town_world_smooth_angled_manifest.json
+    - assets/town_world_smooth_angled_sprites.bin

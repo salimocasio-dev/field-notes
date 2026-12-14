@@ -14,7 +14,6 @@ import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_floor_navigation.dart'
     show TownObstacleRect;
 import 'package:feature_town/src/town_frame.dart' show StoryFrame;
-import 'package:feature_town/src/town_point_pack.dart' show TownPointPack;
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:flutter/foundation.dart' show protected, visibleForTesting;
@@ -156,7 +155,7 @@ final class Town3dCornerBake {
 
 /// Shared native-resolution (1260x1080) 4-corner 3D diorama room builder & LRU cache.
 abstract class Town3dRoomScene {
-  Town3dRoomScene({this.pointPack, this.angledPropPack});
+  Town3dRoomScene({this.angledPropPack});
 
   static const int defaultWidth = 1260;
   static const int defaultHeight = 1080;
@@ -167,7 +166,6 @@ abstract class Town3dRoomScene {
   static const int defaultRoomMarginY = 72;
   static const int maxCachedCorners = 4;
 
-  final TownPointPack? pointPack;
   final TownAngledPropPack? angledPropPack;
   final Town3dDynamicOpsCache _preOpsCache = Town3dDynamicOpsCache();
   final Town3dDynamicOpsCache _postOpsCache = Town3dDynamicOpsCache();
@@ -512,7 +510,7 @@ abstract class Town3dRoomScene {
   @protected
   double get smallHitThreshold => 22.0 * (scale / 46.0);
 
-  /// Places a prop using `angledPropPack` -> `pointPack` -> `turnedBox` fallback
+  /// Places a prop using `angledPropPack` (falling back to `turnedBox`)
   /// and optionally registers a [Town3dHitTarget] in [out].
   @protected
   void placeProp(
@@ -538,15 +536,14 @@ abstract class Town3dRoomScene {
     List<num> fallbackColor = const [184, 154, 122],
     (double, double)? xSlice,
   }) {
-    final pack = pointPack;
     final angled = angledPropPack;
-    final prop = pack?[propId];
+    TownAngledPropSprite? angledSprite;
     if (angled != null && angled.contains(propId)) {
       final propCorner = TownAngledPropCorner.fromWorldYaw(
         propFacingYaw: facingYaw,
         cameraCornerYaw: corner.yaw,
       );
-      final angledSprite = angled.sprite(
+      angledSprite = angled.sprite(
         propId,
         corner: propCorner,
         height: angledHeightPx,
@@ -564,19 +561,8 @@ abstract class Town3dRoomScene {
           cacheKey: 'angled|$propId|${propCorner.name}|${xSlice ?? ''}',
         );
       }
-    } else if (prop != null) {
-      TownRoom3dRenderer.drawPointPropSolid(
-        e,
-        prop,
-        wx,
-        wy,
-        floorZ,
-        yaw: yaw,
-        scale: propScale,
-        castShadow: castShadow,
-        xSlice: xSlice,
-      );
-    } else {
+    }
+    if (angledSprite == null) {
       final fb = fallbackSize ?? (w: 0.35, d: 0.35, h: 0.35);
       b.turnedBox(
         wx,
@@ -592,14 +578,12 @@ abstract class Town3dRoomScene {
     if (touchAreaId != null || itemId != null) {
       final box = TownRoom3dRenderer.propBox(
         e.projection,
-        prop,
         wx,
         wy,
         floorZ,
-        scale: propScale,
         yaw: yaw,
         fallbackSize: fallbackSize,
-        xSlice: xSlice,
+        angledSprite: angledSprite,
       );
       out.add(
         Town3dHitTarget(

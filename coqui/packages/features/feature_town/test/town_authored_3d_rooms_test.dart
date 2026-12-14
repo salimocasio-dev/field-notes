@@ -13,8 +13,6 @@ import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_floor_navigation.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_art.dart' show TownNpcPose;
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -69,7 +67,6 @@ void main() {
 
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late TownShotContent esContent;
   late TownShotContent arContent;
@@ -77,19 +74,16 @@ void main() {
 
   setUpAll(() {
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     esContent = TownShotContent.load('es');
     arContent = TownShotContent.load('ar');
@@ -102,7 +96,6 @@ void main() {
       for (final entry in esContent.rooms.entries) {
         final scene = createTown3dRoomScene(
           entry.key,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           layout: entry.value,
           itemsById: esContent.pack.items,
@@ -112,7 +105,6 @@ void main() {
       for (final roomId in _newlyAuthored3dRoomIds) {
         final scene = createTown3dRoomScene(
           roomId,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           layout: esContent.rooms[roomId],
           itemsById: esContent.pack.items,
@@ -140,7 +132,6 @@ void main() {
           layout: room,
           pack: c.pack,
           isHomeBuilding: isHome,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         expect(bundle.is3dRoom, isTrue, reason: label);
@@ -310,7 +301,6 @@ void main() {
         layout: room,
         pack: fakePack,
         isHomeBuilding: false,
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       final scene = bundle.scene3d;
@@ -362,7 +352,6 @@ void main() {
                 ),
                 spritePack: creators,
                 angledSpritePack: angledCreators,
-                pointPack: pointPack,
                 angledPropPack: angledProps,
               ),
             ),
@@ -411,7 +400,6 @@ void main() {
               spritePack: creators,
               angledSpritePack: angledCreators,
               angledPropPack: angledProps,
-              pointPack: pointPack,
               onOpenMap: () {},
             ),
           ),
@@ -544,7 +532,6 @@ void main() {
           layout: room,
           pack: pack,
           isHomeBuilding: isHome,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         const frame = StoryFrame(1260, 1080, 1);
@@ -674,7 +661,6 @@ void main() {
           layout: room,
           pack: pack,
           isHomeBuilding: isHome,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         final frame = zoom > 1

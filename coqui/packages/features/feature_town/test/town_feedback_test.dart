@@ -19,12 +19,12 @@ void main() {
 
   setUpAll(() {
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
@@ -186,7 +186,7 @@ void main() {
     }
     expect(
       feet.y.round() - lowest,
-      inInclusiveRange(44, 68),
+      inInclusiveRange(130, 175),
       reason: 'icon bottom $lowest vs feet ${feet.y}',
     );
     expect(highest, lessThan(lowest));

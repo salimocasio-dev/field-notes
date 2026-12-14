@@ -2,8 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color, Offset;
 
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/rooms/town_3d_canvas_engine.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_ops.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
@@ -13,9 +11,6 @@ import 'package:feature_town/src/town_angled_prop_pack.dart';
 
 /// Shared GPU-vector 3D room rendering, continuous shading, and prop placement helpers.
 abstract final class TownRoom3dRenderer {
-  static final Map<String, ({Sprite sprite, int anchorX, int anchorY})>
-  _pointPropSpriteCache = {};
-
   /// Continuous cool-to-warm shaded packed `0xFFBBGGRR` color.
   static int shade(
     Town3dCanvasEngine e,
@@ -522,150 +517,37 @@ abstract final class TownRoom3dRenderer {
     );
   }
 
-  static TownPointBounds _sliceBounds(
-    TownPointProp prop,
-    (double, double) xSlice,
-  ) {
-    final b = prop.bounds;
-    final spanX = b.maxX - b.minX;
-    if (spanX <= 0) return b;
-    var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
-    var maxX = double.negativeInfinity,
-        maxY = double.negativeInfinity,
-        maxZ = double.negativeInfinity;
-    var found = false;
-    for (var i = 0; i < prop.pointCount; i++) {
-      final p = prop.pointAt(i);
-      final frac = (p.x - b.minX) / spanX;
-      if (frac < xSlice.$1 || frac > xSlice.$2) continue;
-      found = true;
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.z < minZ) minZ = p.z;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
-      if (p.z > maxZ) maxZ = p.z;
-    }
-    return found
-        ? (
-            minX: minX,
-            minY: minY,
-            minZ: minZ,
-            maxX: maxX,
-            maxY: maxY,
-            maxZ: maxZ,
-          )
-        : b;
-  }
-
-  /// Computes a projected 3D bounding box matching [prop]'s glTF bounds (or [fallbackSize] when null).
+  /// Computes a projected 3D bounding box matching [fallbackSize] (or derived
+  /// from [angledSprite] when null, else `0.35 × 0.35 × 0.35`).
   static Town3dProjectedBox propBox(
     Town3dProjection projection,
-    TownPointProp? prop,
     double wx,
     double wy,
     double floorZ, {
-    required double scale,
     double yaw = 0,
     ({double w, double d, double h})? fallbackSize,
-    (double, double)? xSlice,
+    TownAngledPropSprite? angledSprite,
   }) {
-    final double halfW;
-    final double halfD;
-    final double h;
-    if (prop != null) {
-      final b = xSlice != null ? _sliceBounds(prop, xSlice) : prop.bounds;
-      halfW = math.max(0.03, (b.maxX - b.minX) * scale * 0.5);
-      halfD = math.max(0.03, (b.maxZ - b.minZ) * scale * 0.5);
-      h = math.max(0.04, (b.maxY - b.minY) * scale);
+    final ({double w, double d, double h}) fb;
+    if (fallbackSize != null) {
+      fb = fallbackSize;
+    } else if (angledSprite != null) {
+      final spanW = angledSprite.dstW / projection.S;
+      final spanH = angledSprite.dstH / projection.S;
+      fb = (
+        w: math.max(0.06, spanW * 0.68),
+        d: math.max(0.06, spanW * 0.55),
+        h: math.max(0.08, spanH * 0.68),
+      );
     } else {
-      final fb = fallbackSize ?? (w: 0.35, d: 0.35, h: 0.35);
-      halfW = fb.w * 0.5;
-      halfD = fb.d * 0.5;
-      h = fb.h;
+      fb = (w: 0.35, d: 0.35, h: 0.35);
     }
+    final halfW = fb.w * 0.5;
+    final halfD = fb.d * 0.5;
     return projection.projectBox(
       (x: wx - halfW, y: wy - halfD, z: floorZ),
-      (x: wx + halfW, y: wy + halfD, z: floorZ + h),
+      (x: wx + halfW, y: wy + halfD, z: floorZ + fb.h),
       yaw: yaw,
-    );
-  }
-
-  /// Rasterizes [prop] into a compact local cached sprite (when angled prop art
-  /// is absent) and emits a [Town3dSpriteOp] + optional shadow.
-  static void drawPointPropSolid(
-    Town3dCanvasEngine e,
-    TownPointProp prop,
-    double wx,
-    double wy,
-    double floorZ, {
-    required double scale,
-    double yaw = 0,
-    bool castShadow = true,
-    (double, double)? xSlice,
-  }) {
-    final subB = xSlice != null ? _sliceBounds(prop, xSlice) : prop.bounds;
-    final cacheKey =
-        'pt|${prop.assetId}|${prop.pointCount}|${yaw.toStringAsFixed(3)}|${scale.toStringAsFixed(3)}|${e.yaw.toStringAsFixed(3)}|${e.S}|$xSlice';
-
-    var entry = _pointPropSpriteCache[cacheKey];
-    if (entry == null) {
-      entry = rasterizePointPropSprite(
-        e.projection,
-        prop,
-        subB,
-        xSlice: xSlice,
-        yaw: yaw,
-        scale: scale,
-      );
-      if (_pointPropSpriteCache.length > 240) {
-        _pointPropSpriteCache.clear();
-      }
-      _pointPropSpriteCache[cacheKey] = entry;
-    }
-
-    if (castShadow) {
-      final r = math.max(
-        0.06,
-        math.max(subB.maxX - subB.minX, subB.maxZ - subB.minZ) * scale * 0.45,
-      );
-      e.castShadow(wx, wy, floorZ, r);
-    }
-
-    final p = e.project(wx, wy, floorZ);
-    final c = e.projection.toCameraSpace(wx, wy, floorZ);
-    final halfW = math.max(0.03, (subB.maxX - subB.minX) * scale * 0.5);
-    final halfD = math.max(0.03, (subB.maxZ - subB.minZ) * scale * 0.5);
-    final h = math.max(0.04, (subB.maxY - subB.minY) * scale);
-    final dstW = entry.sprite.w.toDouble();
-    final dstH = entry.sprite.h.toDouble();
-    final ax = entry.anchorX.toDouble();
-    final ay = entry.anchorY.toDouble();
-
-    e.addOp(
-      Town3dSpriteOp(
-        layer: Town3dDrawLayer.interior,
-        minCx: c.cx - halfW,
-        maxCx: c.cx + halfW,
-        minCy: c.cy - halfD,
-        maxCy: c.cy + halfD,
-        minZ: floorZ,
-        maxZ: floorZ + h,
-        minSx: p.sx - ax,
-        maxSx: p.sx - ax + dstW,
-        minSy: p.sy - ay,
-        maxSy: p.sy - ay + dstH,
-        sortDepth: p.d,
-        order: e.nextOrder(),
-        cacheKey: cacheKey,
-        sprite: entry.sprite,
-        sx: p.sx,
-        sy: p.sy,
-        anchorX: ax,
-        anchorY: ay,
-        dstW: dstW,
-        dstH: dstH,
-      ),
     );
   }
 

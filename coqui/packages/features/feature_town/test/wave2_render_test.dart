@@ -29,12 +29,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final pack = loadPorchEsPack();
   final angled = CreatorSpritePack.decode(
-    File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-    File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
+    File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+    File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
   );
   final world = TownWorldSpritePack.decode(
-    File('assets/town_world_manifest.json').readAsStringSync(),
-    File('assets/town_world_sprites.bin').readAsBytesSync(),
+    File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+    File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
   );
   FamilyHouseScript at(String room, FamilyHouseStep step) {
     final script = FamilyHouseScript(roomId: 'family_house_$room', pack: pack);
@@ -249,8 +249,8 @@ void main() {
       const corner = TownRoomCorner.se;
       final bake = scene.bakeFor(TownTimeBlock.morning, corner);
       final small = CreatorSpritePack.decode(
-        File('assets/creator_manifest.json').readAsStringSync(),
-        File('assets/creator_sprites.bin').readAsBytesSync(),
+        File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+        File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
       );
       for (final (id, step) in [
         ('abuela', FamilyHouseStep.q1MeetAbuela),
@@ -264,9 +264,27 @@ void main() {
         final appearance = TownNpcPoses.houseAppearance(
           pack.npcs[id]!.appearance,
         );
-        final skin = CharacterCompositor.rampFromColor(
-          TownCharacterSwatches.byId(appearance.skinToneId)!.color,
-        ).map(bake.light.apply).toSet();
+        final skinSwatch = TownCharacterSwatches.byId(appearance.skinToneId)!
+            .color;
+        final litBaseSkin = bake.light.apply(
+          0xFF000000 |
+              (((skinSwatch.b * 255).round() & 0xFF) << 16) |
+              (((skinSwatch.g * 255).round() & 0xFF) << 8) |
+              ((skinSwatch.r * 255).round() & 0xFF),
+        );
+        final sr = litBaseSkin & 0xFF;
+        final sg = (litBaseSkin >> 8) & 0xFF;
+        final sb = (litBaseSkin >> 16) & 0xFF;
+        bool isSkinPixel(int c) {
+          if ((c >>> 24) < 200) return false;
+          final r = c & 0xFF;
+          final g = (c >> 8) & 0xFF;
+          final b = (c >> 16) & 0xFF;
+          if (r < sr * 0.55 || r <= g || g < b || (r - b) < 12) return false;
+          return (r * sg - g * sr).abs() < 12 * math.max(1, sr + sg) &&
+              (g * sb - b * sg).abs() < 12 * math.max(1, sg + sb);
+        }
+
         for (final hd in [true, false]) {
           for (final frame in [0, 1]) {
             final wave = TownNpcPoses.composeWindowGuest(
@@ -288,7 +306,7 @@ void main() {
             // should be visible to the right of the torso.
             final hands = [
               for (final (i, c) in wave.px.indexed)
-                if (skin.contains(c)) (x: i % wave.w, y: i ~/ wave.w),
+                if (isSkinPixel(c)) (x: i % wave.w, y: i ~/ wave.w),
             ];
             final low = hands.where((p) => p.y > wave.h * .52);
             expect(low, isNotEmpty, reason: reason);
@@ -415,27 +433,23 @@ void main() {
       'body_child',
     ]) {
       final body = angled.bodies[id]!;
-      final whites = <int>{
-        for (final (index, c) in body.palette.indexed)
-          if (c >>> 24 > 240 &&
-              c & 255 > 240 &&
-              (c >> 8) & 255 > 240 &&
-              (c >> 16) & 255 > 240)
-            index,
-      };
       var shoes = 0;
       for (final frames in [body.idleFrames8!, body.walkFrames8!]) {
         for (final frame in frames.values.expand((cells) => cells)) {
           checked++;
-          final pixels = frame.indices;
+          final colors = frame.smoothColorPixels;
           final foot =
-              pixels.lastIndexWhere((i) => body.palette[i] >>> 24 > 0) ~/
-              angled.cellWidth;
+              colors.lastIndexWhere((c) => (c >>> 24) > 0) ~/ angled.cellWidth;
           final top =
-              pixels.indexWhere((i) => body.palette[i] >>> 24 > 0) ~/
-              angled.cellWidth;
-          for (var i = 0; i < pixels.length; i++) {
-            if (!whites.contains(pixels[i])) continue;
+              colors.indexWhere((c) => (c >>> 24) > 0) ~/ angled.cellWidth;
+          for (var i = 0; i < colors.length; i++) {
+            final c = colors[i];
+            if ((c >>> 24) <= 240 ||
+                (c & 255) <= 240 ||
+                ((c >> 8) & 255) <= 240 ||
+                ((c >> 16) & 255) <= 240) {
+              continue;
+            }
             final row = i ~/ angled.cellWidth;
             // A rear foot lifts to knee level mid-stride.
             final shoeBand = frames == body.idleFrames8 ? .76 : .61;
@@ -448,7 +462,7 @@ void main() {
       }
       expect(shoes, greaterThan(0), reason: id);
     }
-    expect(checked, 320);
+    expect(checked, 480);
   });
   test(
     'pointing leaves the lower garment intact and uses the catalog swatch',

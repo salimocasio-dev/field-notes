@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_floor_navigation.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -14,7 +13,6 @@ import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_save_store.dart';
@@ -109,29 +107,25 @@ void main() {
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late TownShotContent content;
 
   setUpAll(() {
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
@@ -141,7 +135,6 @@ void main() {
       expect(
         createTown3dRoomScene(
           'family_house_kitchen',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         ),
         isA<Town3dSpecRoomScene>(),
@@ -149,7 +142,6 @@ void main() {
       expect(
         createTown3dRoomScene(
           'family_house_front',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         ),
         isA<Town3dSpecRoomScene>(),
@@ -157,7 +149,6 @@ void main() {
       expect(
         createTown3dRoomScene(
           'family_house_living',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         ),
         isA<Town3dSpecRoomScene>(),
@@ -165,7 +156,6 @@ void main() {
       expect(
         createTown3dRoomScene(
           'family_house_patio',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         ),
         isA<Town3dSpecRoomScene>(),
@@ -173,7 +163,6 @@ void main() {
       expect(
         createTown3dRoomScene(
           'family_house_bedroom',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         ),
         isA<Town3dSpecRoomScene>(),
@@ -181,7 +170,6 @@ void main() {
       expect(
         createTown3dRoomScene(
           'family_house_bathroom',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         ),
         isA<Town3dSpecRoomScene>(),
@@ -202,7 +190,6 @@ void main() {
       ]) {
         final scene = createTown3dRoomScene(
           roomId,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         expect(scene.debugBakeCount, 0);
@@ -331,7 +318,6 @@ void main() {
             pack: pack,
             isHomeBuilding: true,
             worldSprites: world,
-            pointPack: pointPack,
             angledPropPack: angledProps,
           );
           expect(bundle.is3dRoom, isTrue);
@@ -517,7 +503,6 @@ void main() {
                 spritePack: creators,
                 angledSpritePack: angledCreators,
                 worldSprites: world,
-                pointPack: pointPack,
                 angledPropPack: angledProps,
                 lifeStage: TownSaveStore.lifeStageAdult,
               ),
@@ -576,7 +561,6 @@ void main() {
           pack: content.castPack(frontRoom, const ['mama']),
           isHomeBuilding: true,
           worldSprites: world,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         final snapFront = TownSnapshot(
@@ -687,7 +671,6 @@ void main() {
               spritePack: creators,
               angledSpritePack: angledCreators,
               worldSprites: world,
-              pointPack: pointPack,
               angledPropPack: angledProps,
               lifeStage: TownSaveStore.lifeStageKid,
             ),
@@ -735,7 +718,6 @@ void main() {
       pack: pack,
       isHomeBuilding: true,
       worldSprites: world,
-      pointPack: pointPack,
       angledPropPack: angledProps,
       initialBlock: block,
     );

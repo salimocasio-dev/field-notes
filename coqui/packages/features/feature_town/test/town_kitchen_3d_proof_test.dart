@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_compositor.dart';
@@ -14,7 +13,6 @@ import 'package:feature_town/src/rooms/specs/kitchen.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -28,19 +26,6 @@ import 'package:material_ui/material_ui.dart';
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
 
-class _TestPointBundle extends CachingAssetBundle {
-  _TestPointBundle({this.fail = false});
-
-  final bool fail;
-
-  @override
-  Future<ByteData> load(String key) async {
-    if (fail) throw FlutterError('missing asset: $key');
-    final bytes = File('assets/town_props.tpp').readAsBytesSync();
-    return ByteData.sublistView(Uint8List.fromList(bytes));
-  }
-}
-
 class _TestAngledBundle extends CachingAssetBundle {
   _TestAngledBundle({this.fail = false});
 
@@ -49,13 +34,14 @@ class _TestAngledBundle extends CachingAssetBundle {
   @override
   Future<String> loadString(String key, {bool cache = true}) async {
     if (fail) throw FlutterError('missing asset: $key');
-    return File('assets/creator_angled_hd_manifest.json').readAsStringSync();
+    return File('assets/creator_smooth_angled_manifest.json')
+        .readAsStringSync();
   }
 
   @override
   Future<ByteData> load(String key) async {
     if (fail) throw FlutterError('missing asset: $key');
-    final bytes = File('assets/creator_angled_hd_sprites.bin')
+    final bytes = File('assets/creator_smooth_angled_sprites.bin')
         .readAsBytesSync();
     return ByteData.sublistView(Uint8List.fromList(bytes));
   }
@@ -69,13 +55,14 @@ class _TestAngledPropBundle extends CachingAssetBundle {
   @override
   Future<String> loadString(String key, {bool cache = true}) async {
     if (fail) throw FlutterError('missing asset: $key');
-    return File('assets/town_props_angled_manifest.json').readAsStringSync();
+    return File('assets/town_world_smooth_angled_manifest.json')
+        .readAsStringSync();
   }
 
   @override
   Future<ByteData> load(String key) async {
     if (fail) throw FlutterError('missing asset: $key');
-    final bytes = File('assets/town_props_angled_sprites.bin')
+    final bytes = File('assets/town_world_smooth_angled_sprites.bin')
         .readAsBytesSync();
     return ByteData.sublistView(Uint8List.fromList(bytes));
   }
@@ -133,69 +120,38 @@ void main() {
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late TownShotContent content;
 
   setUpAll(() {
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
-    angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
-    );
+    angledCreators = creators;
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
 
   group('1. Assets, Angled Pack & 4-Corner 3D Kitchen Baking', () {
-    test('town_props.tpp loads 79 props under 1.5 MB and loader caches & recovers on failure', () async {
-      final file = File('assets/town_props.tpp');
-      expect(file.lengthSync(), lessThan(1500000));
-      expect(pointPack.assetIds.length, 79);
-
-      TownPointPackLoader.resetCacheForTest();
-      expect(TownPointPackLoader.loadedOrNull, isNull);
-
-      Object? err;
-      try {
-        await TownPointPackLoader.loadCachedForTest(
-          _TestPointBundle(fail: true),
-        );
-      } on Object catch (e) {
-        err = e;
-      }
-      expect(err, isNotNull);
-      expect(TownPointPackLoader.loadedOrNull, isNull);
-
-      final good = _TestPointBundle();
-      final loaded = await TownPointPackLoader.loadCachedForTest(good);
-      expect(loaded.assetIds.length, 79);
-      expect(TownPointPackLoader.loadedOrNull, same(loaded));
-      expect(
-        await TownPointPackLoader.loadCachedForTest(
-          _TestPointBundle(fail: true),
-        ),
-        same(loaded),
-      );
-      TownPointPackLoader.resetCacheForTest();
+    test('town_world_smooth_angled_sprites.bin loads 99 world sprites under 20 MB and caches cleanly', () async {
+      final file = File('assets/town_world_smooth_angled_sprites.bin');
+      expect(file.lengthSync(), lessThan(20 * 1024 * 1024));
+      expect(world.ids.length, 99);
+      expect(angledProps.length, 99);
     });
 
     test('angled character pack decodes 144x192 8 directions, 14 bodies, 10 hairs, 11 gears and loadAngled caches & recovers', () async {
-      expect(creators.isAngled, isFalse);
-      expect(creators.supportedDirections.length, 4);
+      expect(creators.isSmooth, isTrue);
+      expect(creators.isAngled, isTrue);
+      expect(creators.supportedDirections.length, 8);
 
       expect(angledCreators.isAngled, isTrue);
       expect(angledCreators.cellWidth, 144);
@@ -251,8 +207,8 @@ void main() {
       CreatorSpritePack.resetCacheForTest();
     });
 
-    test('angled prop pack decodes 79 props with 4 corners, preserves alpha & anchors, slices cutlery, and caches/recovers', () async {
-      expect(angledProps.length, 79);
+    test('angled prop pack decodes 99 world sprites with 4 corners, preserves alpha & anchors, slices cutlery, and caches/recovers', () async {
+      expect(angledProps.length, 99);
       expect(angledProps.contains('prop_cooking_pot'), isTrue);
       expect(angledProps.contains('prop_cutlery'), isTrue);
 
@@ -263,7 +219,7 @@ void main() {
           height: 54,
         );
         expect(pot, isNotNull);
-        expect((pot!.sprite.w, pot.sprite.h), (86, 77));
+        expect((pot!.sprite.w, pot.sprite.h), (176, 158));
         expect((pot.dstW, pot.dstH), (60, 54));
         expect((pot.anchorX, pot.anchorY), (30, 43));
         expect(pot.anchorX, inInclusiveRange(0, pot.dstW - 1));
@@ -320,7 +276,7 @@ void main() {
       final loaded = await TownAngledPropPack.loadCachedForTest(
         _TestAngledPropBundle(),
       );
-      expect(loaded.length, 79);
+      expect(loaded.length, 99);
       expect(TownAngledPropPack.loadedOrNull, same(loaded));
       expect(
         await TownAngledPropPack.loadCachedForTest(
@@ -334,7 +290,6 @@ void main() {
     test('all 4 corner views render 1260x1080 at scale 138 within bake budget with deterministic bake counts, zero clipping, non-empty prop rects, and disjoint solid obstacles', () async {
       final scene = Town3dSpecRoomScene(
         spec: familyHouseKitchen3dSpec,
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       expect(scene.debugBakeCount, 0);
@@ -345,11 +300,9 @@ void main() {
         pack: pack,
         isHomeBuilding: true,
         worldSprites: world,
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       expect(bundle.is3dRoom, isTrue);
-      expect(bundle.hasPointPack, isTrue);
       expect(bundle.hasAngledPropPack, isTrue);
       expect(bundle.pictureW, 1260);
       expect(bundle.pictureH, 1080);
@@ -509,7 +462,6 @@ void main() {
     test('family_house_kitchen Town3dSpecRoomScene bounds LRU bake cache to maxCachedCorners (4) and reuses projections across time blocks', () async {
       final scene = Town3dSpecRoomScene(
         spec: familyHouseKitchen3dSpec,
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       expect(scene.debugBakeCount, 0);
@@ -580,7 +532,6 @@ void main() {
     test('front-to-back hitTest resolves tall props & tabletop props over table, and unprojectFloor recovers walkable spots in all 4 yaws', () {
       final scene = Town3dSpecRoomScene(
         spec: familyHouseKitchen3dSpec,
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       final room = content.rooms['family_house_kitchen']!;
@@ -590,7 +541,6 @@ void main() {
         pack: pack,
         isHomeBuilding: true,
         worldSprites: world,
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
 
@@ -727,16 +677,13 @@ void main() {
           .first;
       final hx = bodyFront.headX.round();
       final hy = bodyFront.headY.round();
-      final skinColor = TownCharacterSwatches.skinTones
-          .firstWhere((s) => s.id == abuela.appearance.skinToneId)
-          .color;
-      final skinRamp = CharacterCompositor.rampFromColor(skinColor).toSet();
       var visibleSkinInFace = 0;
       for (var py = hy - 9; py <= hy + 15; py++) {
         for (var px = hx - 12; px <= hx + 12; px++) {
-          if (skinRamp.contains(
-            frontWith[py * angledCreators.cellWidth + px],
-          )) {
+          final i = py * angledCreators.cellWidth + px;
+          if (bodyFront.smoothMaskRgba[i * 4] == 1 &&
+              (frontWith[i] >>> 24) > 200 &&
+              frontWith[i] == frontWithout[i]) {
             visibleSkinInFace++;
           }
         }
@@ -874,7 +821,6 @@ void main() {
                 spritePack: creators,
                 angledSpritePack: angledCreators,
                 worldSprites: world,
-                pointPack: pointPack,
                 angledPropPack: angledProps,
                 lifeStage: TownSaveStore.lifeStageKid,
               ),
@@ -1173,7 +1119,6 @@ void main() {
                 spritePack: creators,
                 angledSpritePack: angledCreators,
                 worldSprites: world,
-                pointPack: pointPack,
                 angledPropPack: angledProps,
                 lifeStage: TownSaveStore.lifeStageKid,
               ),
@@ -1244,7 +1189,6 @@ void main() {
         pack: pack,
         isHomeBuilding: true,
         worldSprites: world,
-        pointPack: pointPack,
         angledPropPack: angledProps,
         initialBlock: TownTimeBlock.morning,
       );

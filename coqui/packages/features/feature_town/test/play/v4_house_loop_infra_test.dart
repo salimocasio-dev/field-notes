@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
@@ -34,7 +33,6 @@ import 'package:feature_town/src/town_a1_line_deck.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -449,20 +447,16 @@ void main() {
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
   late TownWorldSpritePack world;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledPack;
 
   setUpAll(() async {
     esPack = _loadEsPack();
     creators = await CreatorSpritePack.load();
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     world = await TownWorldSpritePack.load();
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
-    );
     angledPack = await TownAngledPropPack.load();
   });
 
@@ -583,7 +577,6 @@ void main() {
               spritePack: creators,
               angledSpritePack: angledCreators,
               worldSprites: world,
-              pointPack: pointPack,
               angledPropPack: angledPack,
               lifeStage: TownSaveStore.lifeStageKid,
               onOpenMap: () {},
@@ -1201,7 +1194,6 @@ void main() {
               spritePack: creators,
               angledSpritePack: angledCreators,
               worldSprites: world,
-              pointPack: pointPack,
               angledPropPack: angledPack,
               lifeStage: TownSaveStore.lifeStageKid,
               onOpenMap: () {},
@@ -1412,7 +1404,6 @@ void main() {
               spritePack: creators,
               angledSpritePack: angledCreators,
               worldSprites: world,
-              pointPack: pointPack,
               angledPropPack: angledPack,
               lifeStage: TownSaveStore.lifeStageKid,
               onOpenMap: () {},
@@ -1521,7 +1512,6 @@ void main() {
               spritePack: creators,
               angledSpritePack: angledCreators,
               worldSprites: world,
-              pointPack: pointPack,
               angledPropPack: angledPack,
               lifeStage: TownSaveStore.lifeStageKid,
               onOpenMap: () {},
@@ -1782,7 +1772,6 @@ void main() {
               spritePack: creators,
               angledSpritePack: angledCreators,
               worldSprites: world,
-              pointPack: pointPack,
               angledPropPack: angledPack,
               lifeStage: TownSaveStore.lifeStageKid,
               onOpenMap: () {},

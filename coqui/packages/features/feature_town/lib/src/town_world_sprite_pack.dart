@@ -1,12 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:feature_town/src/town_png_decoder.dart';
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/town_sprite_scaler.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
-/// The four directions the world sprites are baked in.
+/// The four directions exposed by [TownWorldSpritePack].
 enum TownSpriteFacing {
   front('front'),
   right('right'),
@@ -16,6 +17,13 @@ enum TownSpriteFacing {
   const TownSpriteFacing(this.id);
 
   final String id;
+
+  String get angledId => switch (this) {
+    TownSpriteFacing.front => 'front_right',
+    TownSpriteFacing.right => 'back_right',
+    TownSpriteFacing.back => 'back_left',
+    TownSpriteFacing.left => 'front_left',
+  };
 }
 
 /// Where one direction of a sprite lives in the binary, and its opaque bounding box inside the cell.
@@ -46,29 +54,37 @@ final class TownWorldSpriteAsset {
     required this.rgba,
     required this.palette,
     required this.directions,
+    this.isSmooth = false,
   });
 
   final String id;
   final int cellWidth;
   final int cellHeight;
 
-  /// True for the `rgba_rle` encoding, false for `indexed_rle`.
+  /// True for the `rgba_rle` encoding, false for `indexed_rle` or `rgba_png`.
   final bool rgba;
+
+  /// True for v2 `rgba_png` smooth HD sprites (preserving full 8-bit alpha).
+  final bool isSmooth;
   final Uint32List palette;
   final Map<TownSpriteFacing, TownSpriteDirection> directions;
 }
 
-/// Pure-Dart loader and RLE decoder for the packed Meshy world sprites (`town_world_manifest.json` +
-/// `town_world_sprites.bin`), with a scaled-sprite cache.
+/// Pure-Dart loader and decoder for the unified v2 smooth HD world sprites
+/// (`town_world_smooth_angled_manifest.json` +
+/// `town_world_smooth_angled_sprites.bin`), also supporting legacy v1 RLE
+/// bundles for synthetic unit tests.
 class TownWorldSpritePack {
   TownWorldSpritePack._(this._bin, this._assets);
 
   static const String _pkgManifestKey =
-      'packages/feature_town/assets/town_world_manifest.json';
-  static const String _localManifestKey = 'assets/town_world_manifest.json';
+      'packages/feature_town/assets/town_world_smooth_angled_manifest.json';
+  static const String _localManifestKey =
+      'assets/town_world_smooth_angled_manifest.json';
   static const String _pkgBinKey =
-      'packages/feature_town/assets/town_world_sprites.bin';
-  static const String _localBinKey = 'assets/town_world_sprites.bin';
+      'packages/feature_town/assets/town_world_smooth_angled_sprites.bin';
+  static const String _localBinKey =
+      'assets/town_world_smooth_angled_sprites.bin';
 
   static Future<TownWorldSpritePack>? _cachedRootPack;
   static TownWorldSpritePack? _loadedRoot;
@@ -141,13 +157,17 @@ class TownWorldSpritePack {
     if (raw.isEmpty) {
       throw const FormatException('World manifest must define a sprite');
     }
+    final rootEncoding = root['encoding'] as String?;
     final assets = <String, TownWorldSpriteAsset>{};
     for (final entry in raw.entries) {
       final j = entry.value as Map<String, dynamic>;
-      final encoding = j['encoding'] as String;
-      if (encoding != 'indexed_rle' && encoding != 'rgba_rle') {
+      final encoding = (j['encoding'] as String?) ?? rootEncoding ?? '';
+      if (encoding != 'indexed_rle' &&
+          encoding != 'rgba_rle' &&
+          encoding != 'rgba_png') {
         throw FormatException('Unknown world sprite encoding "$encoding"');
       }
+      final isSmooth = encoding == 'rgba_png';
       final pal = (j['palette'] as List<dynamic>?) ?? const [];
       final palette = Uint32List(pal.length);
       for (var i = 0; i < pal.length; i++) {
@@ -159,7 +179,10 @@ class TownWorldSpritePack {
       final dirsJson = pose['directions'] as Map<String, dynamic>;
       final dirs = <TownSpriteFacing, TownSpriteDirection>{};
       for (final f in TownSpriteFacing.values) {
-        final list = dirsJson[f.id] as List<dynamic>?;
+        final rawList = isSmooth
+            ? (dirsJson[f.angledId] ?? dirsJson[f.id])
+            : dirsJson[f.id];
+        final list = rawList as List<dynamic>?;
         if (list == null || list.isEmpty) continue;
         final c = list.first as Map<String, dynamic>;
         final bbox = c['bbox'] as Map<String, dynamic>;
@@ -172,6 +195,24 @@ class TownWorldSpritePack {
           bboxH: (bbox['h'] as num).toInt(),
         );
       }
+      if (isSmooth && dirs[TownSpriteFacing.front] == null) {
+        final fallback =
+            (dirsJson['front_right'] ??
+                    (dirsJson.values.isNotEmpty ? dirsJson.values.first : null))
+                as List<dynamic>?;
+        if (fallback != null && fallback.isNotEmpty) {
+          final c = fallback.first as Map<String, dynamic>;
+          final bbox = c['bbox'] as Map<String, dynamic>;
+          dirs[TownSpriteFacing.front] = TownSpriteDirection(
+            offset: (c['offset'] as num).toInt(),
+            length: (c['length'] as num).toInt(),
+            bboxX: (bbox['x'] as num).toInt(),
+            bboxY: (bbox['y'] as num).toInt(),
+            bboxW: (bbox['w'] as num).toInt(),
+            bboxH: (bbox['h'] as num).toInt(),
+          );
+        }
+      }
       if (dirs[TownSpriteFacing.front] == null) {
         throw FormatException('World sprite ${entry.key} has no front facing');
       }
@@ -180,6 +221,7 @@ class TownWorldSpritePack {
         cellWidth: (j['cellWidth'] as num).toInt(),
         cellHeight: (j['cellHeight'] as num).toInt(),
         rgba: encoding == 'rgba_rle',
+        isSmooth: isSmooth,
         palette: palette,
         directions: Map.unmodifiable(dirs),
       );
@@ -207,18 +249,22 @@ class TownWorldSpritePack {
         : TownSpriteFacing.front;
     return _cells.putIfAbsent('$id|${usedFacing.id}', () {
       final cell = _decodeCell(asset, dir);
-      // Alpha is made all-or-nothing, then the cell is cropped to its true opaque bounding box.
       final cw = asset.cellWidth, ch = asset.cellHeight;
       var x0 = cw, y0 = ch, x1 = -1, y1 = -1;
       for (var y = 0; y < ch; y++) {
         for (var x = 0; x < cw; x++) {
           final i = y * cw + x;
           final c = cell[i];
-          if (((c >> 24) & 0xFF) < 128) {
-            cell[i] = 0;
-            continue;
+          final alpha = (c >>> 24) & 0xFF;
+          if (asset.isSmooth) {
+            if (alpha == 0) continue;
+          } else {
+            if (alpha < 128) {
+              cell[i] = 0;
+              continue;
+            }
+            cell[i] = c | 0xFF000000;
           }
-          cell[i] = c | 0xFF000000;
           if (x < x0) x0 = x;
           if (x > x1) x1 = x;
           if (y < y0) y0 = y;
@@ -257,14 +303,19 @@ class TownWorldSpritePack {
     final key = '$id|${facing.id}|${height ?? ''}|${width ?? ''}';
     final hit = _scaled[key];
     if (hit != null) return hit;
+    final asset = _assets[id];
     final src = native(id, facing);
-    if (src == null) return null;
+    if (asset == null || src == null) return null;
     TownPixels out = src;
     if (height != null || width != null) {
       final f = height != null ? height / src.h : width! / src.w;
       final tw = height != null ? (src.w * f).round() : width!;
       final th = height ?? (src.h * f).round();
-      out = TownSpriteScaler.scale(src, tw < 1 ? 1 : tw, th < 1 ? 1 : th);
+      final targetW = tw < 1 ? 1 : tw;
+      final targetH = th < 1 ? 1 : th;
+      out = asset.isSmooth
+          ? TownSpriteScaler.smoothScale(src, targetW, targetH)
+          : TownSpriteScaler.scale(src, targetW, targetH);
     }
     final s = Sprite(out.w, out.h, out.px);
     _scaled[key] = s;
@@ -276,8 +327,17 @@ class TownWorldSpritePack {
     final bin = _bin;
     if (d.offset < 0 || d.length < 0 || d.offset + d.length > bin.length) {
       throw RangeError(
-        'RLE slice [${d.offset}..${d.offset + d.length}) out of bounds (${bin.length})',
+        'Cell slice [${d.offset}..${d.offset + d.length}) out of bounds (${bin.length})',
       );
+    }
+    if (a.isSmooth) {
+      final slice = Uint8List.sublistView(bin, d.offset, d.offset + d.length);
+      final decoded = decodeRgbaPng(
+        slice,
+        expectedWidth: a.cellWidth,
+        expectedHeight: a.cellHeight,
+      );
+      return rgbaBytesToAbgr32(decoded.rgba);
     }
     final out = Uint32List(size);
     var pos = 0;
@@ -294,11 +354,12 @@ class TownWorldSpritePack {
           throw FormatException('Invalid RGBA RLE run $count at $pos ($size)');
         }
         final v =
-            (bin[i + 4] << 24) |
-            (bin[i + 3] << 16) |
-            (bin[i + 2] << 8) |
-            bin[i + 1];
-        out.fillRange(pos, pos + count, v & 0xFFFFFFFF);
+            ((bin[i + 4] << 24) |
+                (bin[i + 3] << 16) |
+                (bin[i + 2] << 8) |
+                bin[i + 1]) &
+            0xFFFFFFFF;
+        out.fillRange(pos, pos + count, v);
         pos += count;
       }
     } else {

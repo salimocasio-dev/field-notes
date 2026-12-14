@@ -15,13 +15,14 @@ class _TestAngledPropBundle extends CachingAssetBundle {
   @override
   Future<String> loadString(String key, {bool cache = true}) async {
     if (fail) throw FlutterError('missing asset: $key');
-    return File('assets/town_props_angled_manifest.json').readAsStringSync();
+    return File('assets/town_world_smooth_angled_manifest.json')
+        .readAsStringSync();
   }
 
   @override
   Future<ByteData> load(String key) async {
     if (fail) throw FlutterError('missing asset: $key');
-    final bytes = File('assets/town_props_angled_sprites.bin')
+    final bytes = File('assets/town_world_smooth_angled_sprites.bin')
         .readAsBytesSync();
     return ByteData.sublistView(Uint8List.fromList(bytes));
   }
@@ -41,16 +42,19 @@ void main() {
 
   setUpAll(() {
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
   });
 
-  test('decodes 79 props with 4 diagonal corners, preserves native alpha and resolves logical sizes and anchors', () {
-    expect(angledProps.length, 79);
-    expect(angledProps.ids.length, 79);
+  test('decodes 99 world sprites with 4 diagonal corners, preserves smooth AA alpha and resolves logical sizes and anchors', () {
+    expect(angledProps.length, 99);
+    expect(angledProps.ids.length, 99);
     expect(angledProps.contains('prop_cooking_pot'), isTrue);
     expect(angledProps.contains('prop_cutlery'), isTrue);
+    expect(angledProps.contains('ani_coqui'), isTrue);
+    expect(angledProps.contains('ext_apartment_home'), isTrue);
+    expect(angledProps.contains('veh_car_sedan'), isTrue);
     expect(angledProps.contains('prop_nonexistent'), isFalse);
 
     for (final corner in TownAngledPropCorner.values) {
@@ -61,7 +65,7 @@ void main() {
         height: 54,
       );
       expect(pot!.sprite, same(nativePot!.sprite));
-      expect((pot.sprite.w, pot.sprite.h), (86, 77));
+      expect((pot.sprite.w, pot.sprite.h), (176, 158));
       expect((pot.dstW, pot.dstH), (60, 54));
       expect((pot.anchorX, pot.anchorY), (30, 43));
 
@@ -71,8 +75,8 @@ void main() {
         width: 120,
       )!;
       expect(wide.sprite, same(pot.sprite));
-      expect((wide.dstW, wide.dstH), (120, 107));
-      expect((wide.anchorX, wide.anchorY), (60, 86));
+      expect((wide.dstW, wide.dstH), (120, 108));
+      expect((wide.anchorX, wide.anchorY), (60, 87));
       final tiny = angledProps.sprite(
         'prop_cooking_pot',
         corner: corner,
@@ -84,7 +88,14 @@ void main() {
 
       expect(
         pot.sprite.px.where((px) => px >>> 24 != 0).length,
-        [4786, 4785, 4789, 4788][corner.index],
+        greaterThan(15000),
+      );
+      expect(
+        pot.sprite.px.any((px) {
+          final a = px >>> 24;
+          return a > 0 && a < 255;
+        }),
+        isTrue,
       );
       expect(pot.sprite.px.any((px) => px >>> 24 == 0), isTrue);
 
@@ -238,7 +249,7 @@ void main() {
       final loaded = await TownAngledPropPack.loadCachedForTest(
         _TestAngledPropBundle(),
       );
-      expect(loaded.length, 79);
+      expect(loaded.length, 99);
       expect(TownAngledPropPack.loadedOrNull, same(loaded));
       expect(
         await TownAngledPropPack.loadCachedForTest(

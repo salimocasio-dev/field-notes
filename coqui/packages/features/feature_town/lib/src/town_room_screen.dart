@@ -16,7 +16,6 @@ import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_entry_screen.dart';
 import 'package:feature_town/src/town_play_time.dart';
-import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -37,7 +36,6 @@ class TownRoomScreen extends StatefulWidget {
     this.spritePack,
     this.angledSpritePack,
     this.worldSprites,
-    this.pointPack,
     this.angledPropPack,
     this.roomCache,
     this.onOpenCloset,
@@ -57,9 +55,6 @@ class TownRoomScreen extends StatefulWidget {
 
   /// The Meshy world sprites; loaded by the screen when null. Until they are there the room shows its 3D shell only.
   final TownWorldSpritePack? worldSprites;
-
-  /// Packed 3D point props (`assets/town_props.tpp`); loaded by the screen when null.
-  final TownPointPack? pointPack;
 
   /// Packed 4-corner 30°-pitched high-res props; loaded by the screen when null.
   final TownAngledPropPack? angledPropPack;
@@ -176,7 +171,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
       givenSprites: widget.spritePack,
       givenAngledSprites: widget.angledSpritePack,
       givenWorldSprites: widget.worldSprites,
-      givenPointPack: widget.pointPack,
       givenAngledPropPack: widget.angledPropPack,
     );
 
@@ -243,11 +237,6 @@ class TownRoomScreenState extends State<TownRoomScreen>
     if (!identical(oldWidget.worldSprites, widget.worldSprites) &&
         widget.worldSprites != null) {
       p.loader.worldSprites = widget.worldSprites;
-      p.visit.reloadBundleKeepingPlayer();
-    }
-    if (!identical(oldWidget.pointPack, widget.pointPack) &&
-        widget.pointPack != null) {
-      p.loader.pointPack = widget.pointPack;
       p.visit.reloadBundleKeepingPlayer();
     }
     if (!identical(oldWidget.angledPropPack, widget.angledPropPack) &&

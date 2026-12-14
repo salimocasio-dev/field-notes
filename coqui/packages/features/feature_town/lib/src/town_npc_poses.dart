@@ -1115,7 +1115,24 @@ abstract final class TownNpcPoses {
     final colors = CreatorCatalog.normalizeAppearance(appearance);
     final skin = _rampForId(colors.skinToneId);
     final sleeve = _rampForId(colors.primaryColorId);
-    bool armColor(int c) => skin.contains(c) || sleeve.contains(c);
+    bool matchesSwatch(int c, String swatchId) {
+      if ((c >>> 24) < 128) return false;
+      final sw = TownCharacterSwatches.byId(swatchId)!.color;
+      final sr = (sw.r * 255).round();
+      final sg = (sw.g * 255).round();
+      final sb = (sw.b * 255).round();
+      final r = c & 0xFF;
+      final g = (c >>> 8) & 0xFF;
+      final b = (c >>> 16) & 0xFF;
+      return (r * sg - g * sr).abs() <= 20 * math.max(1, sr + sg) &&
+          (g * sb - b * sg).abs() <= 20 * math.max(1, sg + sb);
+    }
+
+    bool armColor(int c) =>
+        skin.contains(c) ||
+        sleeve.contains(c) ||
+        matchesSwatch(c, colors.skinToneId) ||
+        matchesSwatch(c, colors.primaryColorId);
     final flank = w ~/ 2 + (height * .07).round();
     if (flank >= w) return null;
     int? seam;
@@ -1250,7 +1267,13 @@ abstract final class TownNpcPoses {
     final guestNpc = pack.npcs[guest.npcId];
     if (guestNpc == null) return null;
 
-    final frame = (animTick ~/ 5) % 2;
+    final activePack = useAngled3d ? angledSpritePack : spritePack;
+    final frame = CreatorAnimationTiming.npcFrameIndex(
+      activePack,
+      walking: false,
+      animTick: animTick,
+      bodyId: guestNpc.appearance.bodyId,
+    );
     final held = propStates['receiving'] == guest.npcId
         ? propStates['received'] ?? guest.heldItemId
         : guest.heldItemId;
@@ -1278,7 +1301,6 @@ abstract final class TownNpcPoses {
               ) ??
               0.55)
         : null;
-    final activePack = useAngled3d ? angledSpritePack : spritePack;
     final winSemanticKey =
         'wg|${guest.npcId}|${appearanceKey(guestNpc.appearance)}|${corner.name}|${useAngled3d ? 1 : 0}|$frame|$held|${guestPose.name}|${angleCacheKey(pointAngleRad)}';
     final cached = !applyLight

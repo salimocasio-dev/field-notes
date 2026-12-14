@@ -139,20 +139,20 @@ void main() {
     test('a sprite is cropped to its opaque bbox and scaled to the catalogue height', () {
       final fridge = pack.sprite('prop_fridge', height: 58)!;
       expect(fridge.h, 58);
-      // bottom-centre anchored: the last row is opaque
-      var bottomOpaque = 0;
+      // bottom-centre anchored: the last row has visible pixels (with smooth AA alpha)
+      var bottomVisible = 0;
       for (var x = 0; x < fridge.w; x++) {
-        if ((fridge.px[(fridge.h - 1) * fridge.w + x] >> 24) == 255) {
-          bottomOpaque++;
+        if ((fridge.px[(fridge.h - 1) * fridge.w + x] >>> 24) > 0) {
+          bottomVisible++;
         }
       }
-      expect(bottomOpaque, greaterThan(0));
+      expect(bottomVisible, greaterThan(0));
       final sofa = pack.sprite('prop_sofa', width: 70)!;
       expect(sofa.w, 70);
       expect(identical(pack.sprite('prop_sofa', width: 70), sofa), isTrue);
     });
 
-    test('a scaled sprite is all-or-nothing in alpha: no halo, no blur', () {
+    test('v2 smooth sprites preserve anti-aliased alpha through scaling', () {
       for (final id in const [
         'prop_apple',
         'prop_sofa',
@@ -161,10 +161,14 @@ void main() {
       ]) {
         final size = TownPropCatalog.sizeOf(id);
         final s = pack.sprite(id, height: size.height, width: size.width)!;
-        for (final c in s.px) {
-          final a = c >> 24;
-          expect(a == 0 || a == 255, isTrue, reason: '$id has alpha $a');
-        }
+        expect(
+          s.px.any((c) {
+            final a = c >>> 24;
+            return a > 0 && a < 255;
+          }),
+          isTrue,
+          reason: '$id should preserve partial AA alpha',
+        );
       }
     });
 
@@ -192,7 +196,7 @@ void main() {
         42,
       );
       final frog = pack.sprite('ani_coqui')!;
-      expect((frog.w, frog.h), (28, 22));
+      expect((frog.w, frog.h), (163, 129));
       expect(TownPropCatalog.sizeOf('ani_coqui').height, isNull);
     });
 

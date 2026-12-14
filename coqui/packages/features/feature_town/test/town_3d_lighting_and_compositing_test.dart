@@ -11,8 +11,6 @@ import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -108,20 +106,16 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late CreatorSpritePack angledCreators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
 
   setUpAll(() {
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
   });
 
@@ -636,7 +630,6 @@ void main() {
     test('family_house_front shutters block window light shaft and invalidate shared Town3dGpuImageCache across closed -> open -> closed, wrong_reset, and flag fallback', () async {
       final frontScene = createTown3dRoomScene(
         'family_house_front',
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       final bake = frontScene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);

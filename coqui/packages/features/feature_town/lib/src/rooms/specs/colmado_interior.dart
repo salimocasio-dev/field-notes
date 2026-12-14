@@ -309,7 +309,7 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
         angledHeightPx: 42,
         castShadow: false,
         standWorld: const (x: -1.72, y: -1.10),
-        fallbackSize: const (w: 0.24, d: 0.24, h: 0.24),
+        fallbackSize: const (w: 0.28, d: 0.28, h: 0.40),
       ),
       Town3dPropSpec(
         id: 'ta_colmado_orange',

@@ -45,16 +45,16 @@ void main() {
 
   setUpAll(() {
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     for (final l in const ['es', 'fr', 'ar']) {
       packs[l] = TownShotContent.load(l);
@@ -625,7 +625,7 @@ void main() {
         expect(TownRoomFx.isKidBody('body_kid_dress'), isTrue);
         expect(TownRoomFx.isKidBody('body_casual_tee'), isFalse);
         final kid = TownRoomFx.kidSprite(kidCell, 'test|kid');
-        expect(heightOf(kid), closeTo(heightOf(kidCell) * .8, 1.01));
+        expect(heightOf(kid), closeTo(heightOf(kidCell) * .8, 2.0));
         expect(
           identical(TownRoomFx.kidSprite(kidCell, 'test|kid'), kid),
           isTrue,

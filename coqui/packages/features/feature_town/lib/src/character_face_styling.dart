@@ -70,10 +70,11 @@ final Expando<LensOpeningBounds> _lensBoundsCache = Expando<LensOpeningBounds>(
   'lensOpeningBounds',
 );
 
-/// Computes and caches the bounding box of non-zero pixels in [cell].
+/// Computes and caches the bounding box of visible pixels in [cell].
 GearContentBounds gearContentBounds(CreatorSpriteCell cell, int w, int h) {
   final cached = _gearBoundsCache[cell];
   if (cached != null) return cached;
+  final smoothPixels = cell.isSmooth ? cell.smoothColorPixels : null;
   final indices = cell.indices;
   var minX = w;
   var maxX = -1;
@@ -82,7 +83,10 @@ GearContentBounds gearContentBounds(CreatorSpriteCell cell, int w, int h) {
   for (var y = 0; y < h; y++) {
     final row = y * w;
     for (var x = 0; x < w; x++) {
-      if (indices[row + x] == 0) continue;
+      final visible = smoothPixels != null
+          ? ((smoothPixels[row + x] >>> 24) & 0xFF) >= 16
+          : indices[row + x] != 0;
+      if (!visible) continue;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
@@ -102,7 +106,7 @@ GearContentBounds gearContentBounds(CreatorSpriteCell cell, int w, int h) {
 }
 
 /// Computes and caches the bounding box of translucent lens interior pixels
-/// (`idx >= 22`, `a > 0`, `r,g,b >= 80`) in a glasses [cell].
+/// in a glasses [cell].
 LensOpeningBounds lensOpeningBounds(
   CreatorSpriteCell cell,
   Uint32List rawPalette,
@@ -111,6 +115,8 @@ LensOpeningBounds lensOpeningBounds(
 ) {
   final cached = _lensBoundsCache[cell];
   if (cached != null) return cached;
+  final smoothPixels = cell.isSmooth ? cell.smoothColorPixels : null;
+  final smoothMask = cell.isSmooth ? cell.smoothMaskRgba : null;
   final indices = cell.indices;
   var minX = w;
   var maxX = -1;
@@ -119,15 +125,30 @@ LensOpeningBounds lensOpeningBounds(
   for (var y = 0; y < h; y++) {
     final row = y * w;
     for (var x = 0; x < w; x++) {
-      final idx = indices[row + x];
-      if (idx < 22 || idx >= rawPalette.length) continue;
-      final col = rawPalette[idx];
-      final a = (col >>> 24) & 0xFF;
-      if (a == 0) continue;
-      final r = col & 0xFF;
-      final g = (col >>> 8) & 0xFF;
-      final b = (col >>> 16) & 0xFF;
-      if (r >= 80 && g >= 80 && b >= 80) {
+      final offset = row + x;
+      final bool isLens;
+      if (smoothPixels != null && smoothMask != null) {
+        final maskBand = smoothMask[offset * 4];
+        if (maskBand != 0) continue;
+        final col = smoothPixels[offset];
+        final a = (col >>> 24) & 0xFF;
+        if (a == 0) continue;
+        final r = col & 0xFF;
+        final g = (col >>> 8) & 0xFF;
+        final b = (col >>> 16) & 0xFF;
+        isLens = a < 240 || (r >= 80 && g >= 80 && b >= 80);
+      } else {
+        final idx = indices[offset];
+        if (idx < 22 || idx >= rawPalette.length) continue;
+        final col = rawPalette[idx];
+        final a = (col >>> 24) & 0xFF;
+        if (a == 0) continue;
+        final r = col & 0xFF;
+        final g = (col >>> 8) & 0xFF;
+        final b = (col >>> 16) & 0xFF;
+        isLens = r >= 80 && g >= 80 && b >= 80;
+      }
+      if (isLens) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -156,7 +177,52 @@ HeadFaceMetrics faceMetricsForCell(
   );
   final cached = dirCache[direction.index];
   if (cached != null) return cached;
+
+  final isSmooth = cell.isSmooth;
+  final smoothPixels = isSmooth ? cell.smoothColorPixels : null;
+  final smoothMask = isSmooth ? cell.smoothMaskRgba : null;
   final indices = cell.indices;
+
+  bool isSkin(int offset) {
+    if (smoothPixels != null && smoothMask != null) {
+      return smoothMask[offset * 4] == 1 &&
+          ((smoothPixels[offset] >>> 24) & 0xFF) > 128;
+    }
+    final idx = indices[offset];
+    return idx >= 2 && idx <= 5;
+  }
+
+  bool isEyeCandidate(int offset) {
+    if (smoothPixels != null && smoothMask != null) {
+      if (smoothMask[offset * 4] == 1) return false;
+      final col = smoothPixels[offset];
+      final a = (col >>> 24) & 0xFF;
+      final red = col & 0xFF;
+      final green = (col >>> 8) & 0xFF;
+      final blue = (col >>> 16) & 0xFF;
+      return a > 200 && red < 65 && green < 65 && blue < 65;
+    }
+    final idx = indices[offset];
+    if (idx == 0 || (idx >= 2 && idx <= 5) || idx >= basePalette.length) {
+      return false;
+    }
+    final col = basePalette[idx];
+    final a = (col >>> 24) & 0xFF;
+    final red = col & 0xFF;
+    final green = (col >>> 8) & 0xFF;
+    final blue = (col >>> 16) & 0xFF;
+    return a > 200 && red < 65 && green < 65 && blue < 65;
+  }
+
+  bool isTorsoPrimary(int offset) {
+    if (smoothPixels != null && smoothMask != null) {
+      return smoothMask[offset * 4] == 3 &&
+          ((smoothPixels[offset] >>> 24) & 0xFF) > 128;
+    }
+    final idx = indices[offset];
+    return idx >= 10 && idx <= 13;
+  }
+
   final r = math.max(1.0, cell.headRadiusPx);
   final hx = cell.headX;
   final hy = cell.headY;
@@ -170,8 +236,7 @@ HeadFaceMetrics faceMetricsForCell(
   for (var y = topScanStart; y <= topScanEnd; y++) {
     final row = y * w;
     for (var x = leftScanStart; x <= rightScanEnd; x++) {
-      final idx = indices[row + x];
-      if (idx >= 2 && idx <= 5) {
+      if (isSkin(row + x)) {
         detectedHeadTop = y;
         break;
       }
@@ -194,8 +259,7 @@ HeadFaceMetrics faceMetricsForCell(
     for (var dy = 1; dy <= maxDy; dy++) {
       final ny = y + dir * dy;
       if (ny < 0 || ny >= h) break;
-      final idx = indices[ny * w + x];
-      if (idx >= 2 && idx <= 5) return true;
+      if (isSkin(ny * w + x)) return true;
     }
     return false;
   }
@@ -218,8 +282,7 @@ HeadFaceMetrics faceMetricsForCell(
       var minSkinX = w;
       var maxSkinX = -1;
       for (var x = 0; x < w; x++) {
-        final idx = indices[row + x];
-        if (idx >= 2 && idx <= 5) {
+        if (isSkin(row + x)) {
           if (x < minSkinX) minSkinX = x;
           if (x > maxSkinX) maxSkinX = x;
         }
@@ -227,16 +290,7 @@ HeadFaceMetrics faceMetricsForCell(
       if (maxSkinX - minSkinX < 4) continue;
       for (var x = minSkinX + inset; x <= maxSkinX - inset; x++) {
         if (!acceptEyeX(x)) continue;
-        final idx = indices[row + x];
-        if (idx == 0 || (idx >= 2 && idx <= 5) || idx >= basePalette.length) {
-          continue;
-        }
-        final col = basePalette[idx];
-        final a = (col >>> 24) & 0xFF;
-        final red = col & 0xFF;
-        final green = (col >>> 8) & 0xFF;
-        final blue = (col >>> 16) & 0xFF;
-        if (a <= 200 || red >= 65 || green >= 65 || blue >= 65) continue;
+        if (!isEyeCandidate(row + x)) continue;
         if (!hasSkinVertical(x, y, -1) || !hasSkinVertical(x, y, 1)) continue;
         detectedPixels.add((x: x, y: y));
       }
@@ -347,8 +401,7 @@ HeadFaceMetrics faceMetricsForCell(
   for (var y = 0; y < h; y++) {
     final row = y * w;
     for (var x = 0; x < w; x++) {
-      final idx = indices[row + x];
-      if (idx >= 10 && idx <= 13) {
+      if (isTorsoPrimary(row + x)) {
         if (y < torsoTop) torsoTop = y;
         if (y > torsoBot) torsoBot = y;
         break;
@@ -405,8 +458,10 @@ void cleanShoeWhiteHalo(
   Uint32List basePalette,
   Uint32List bodyPalette,
   int w,
-  int h,
-) {
+  int h, {
+  CreatorSpriteCell? bodyCell,
+}) {
+  if (bodyCell != null && bodyCell.isSmooth) return;
   if (bodyPalette.length <= 1) return;
   final startY = (h * 0.78).floor().clamp(0, h);
   final outlineColor = bodyPalette[1];
@@ -477,23 +532,57 @@ void applySexAppearance({
   required Uint32List bodyPalette,
   required double headX,
   required double headRadiusPx,
+  CreatorSpriteCell? headCell,
+  CreatorSpriteCell? torsoCell,
 }) {
   final isLarge = w >= 100;
   final r = math.max(1.0, headRadiusPx);
+  final headSmoothPx = headCell != null && headCell.isSmooth
+      ? headCell.smoothColorPixels
+      : null;
+  final headSmoothMask = headCell != null && headCell.isSmooth
+      ? headCell.smoothMaskRgba
+      : null;
+  final torsoSmoothPx = torsoCell != null && torsoCell.isSmooth
+      ? torsoCell.smoothColorPixels
+      : null;
+  final torsoSmoothMask = torsoCell != null && torsoCell.isSmooth
+      ? torsoCell.smoothMaskRgba
+      : null;
 
   void blendOnNonZero(int px, int py, int color) {
     if (px < 0 || px >= w || py < 0 || py >= h) return;
     final i = py * w + px;
-    if (headIndices[i] == 0) return;
+    if (headSmoothPx != null) {
+      if (((headSmoothPx[i] >>> 24) & 0xFF) < 16) return;
+    } else if (headIndices[i] == 0) {
+      return;
+    }
     blendPixelOver(dst, i, color);
   }
 
   void blendOnSkin(int px, int py, int color) {
     if (px < 0 || px >= w || py < 0 || py >= h) return;
     final i = py * w + px;
-    final idx = headIndices[i];
-    if (idx < 2 || idx > 5) return;
+    if (headSmoothPx != null && headSmoothMask != null) {
+      if (headSmoothMask[i * 4] != 1 ||
+          ((headSmoothPx[i] >>> 24) & 0xFF) <= 128) {
+        return;
+      }
+    } else {
+      final idx = headIndices[i];
+      if (idx < 2 || idx > 5) return;
+    }
     blendPixelOver(dst, i, color);
+  }
+
+  bool isTorsoPrimary(int i) {
+    if (torsoSmoothPx != null && torsoSmoothMask != null) {
+      return torsoSmoothMask[i * 4] == 3 &&
+          ((torsoSmoothPx[i] >>> 24) & 0xFF) > 128;
+    }
+    final idx = torsoIndices[i];
+    return idx >= 10 && idx <= 13;
   }
 
   if (sex == CharacterSex.male) {
@@ -598,8 +687,7 @@ void applySexAppearance({
       for (var dx = -hw; dx <= hw; dx++) {
         final x = cx + dx;
         if (x < 0 || x >= w) continue;
-        final idx = torsoIndices[row + x];
-        if (idx >= 10 && idx <= 13) {
+        if (isTorsoPrimary(row + x)) {
           dst[row + x] = color;
         }
       }
@@ -607,31 +695,30 @@ void applySexAppearance({
   }
 
   final torsoH = face.torsoBotY - face.torsoTopY;
-  if (torsoH < (isLarge ? 10 : 4) || bodyPalette.length <= 1) return;
+  final isSmoothTorso = torsoSmoothPx != null && torsoSmoothMask != null;
+  if (torsoH < (isLarge ? 10 : 4) ||
+      (!isSmoothTorso && bodyPalette.length <= 1)) {
+    return;
+  }
   final waistY0 = face.torsoTopY + (torsoH * 0.28).round();
   final waistY1 = face.torsoTopY + (torsoH * 0.72).round();
   final minSpanW = isLarge ? 12 : 5;
-  final outlineColor = bodyPalette[1];
+  final outlineColor = isSmoothTorso ? 0 : bodyPalette[1];
   final centerX = headX.round().clamp(0, w - 1);
 
   for (var y = waistY0; y <= waistY1; y++) {
     if (y < 0 || y >= h) continue;
     final row = y * w;
     var anchorX = -1;
-    if (torsoIndices[row + centerX] >= 10 &&
-        torsoIndices[row + centerX] <= 13) {
+    if (isTorsoPrimary(row + centerX)) {
       anchorX = centerX;
     } else {
       for (var d = 1; d <= (isLarge ? 8 : 3); d++) {
-        if (centerX - d >= 0 &&
-            torsoIndices[row + centerX - d] >= 10 &&
-            torsoIndices[row + centerX - d] <= 13) {
+        if (centerX - d >= 0 && isTorsoPrimary(row + centerX - d)) {
           anchorX = centerX - d;
           break;
         }
-        if (centerX + d < w &&
-            torsoIndices[row + centerX + d] >= 10 &&
-            torsoIndices[row + centerX + d] <= 13) {
+        if (centerX + d < w && isTorsoPrimary(row + centerX + d)) {
           anchorX = centerX + d;
           break;
         }
@@ -640,39 +727,54 @@ void applySexAppearance({
     if (anchorX < 0) continue;
 
     var spanL = anchorX;
-    while (spanL > 0 &&
-        torsoIndices[row + spanL - 1] >= 10 &&
-        torsoIndices[row + spanL - 1] <= 13) {
+    while (spanL > 0 && isTorsoPrimary(row + spanL - 1)) {
       spanL--;
     }
     var spanR = anchorX;
-    while (spanR < w - 1 &&
-        torsoIndices[row + spanR + 1] >= 10 &&
-        torsoIndices[row + spanR + 1] <= 13) {
+    while (spanR < w - 1 && isTorsoPrimary(row + spanR + 1)) {
       spanR++;
     }
     if (spanR - spanL + 1 < minSpanW) continue;
 
-    if (spanL >= 2 &&
-        torsoIndices[row + spanL - 1] == 1 &&
-        torsoIndices[row + spanL - 2] == 0) {
-      dst[row + spanL - 1] = 0;
-      if (isLarge) {
+    if (isSmoothTorso) {
+      if (spanL >= 2 &&
+          (torsoSmoothPx[row + spanL - 2] >>> 24) <= 16 &&
+          ((torsoSmoothPx[row + spanL - 1] >>> 24) <= 128 ||
+              torsoSmoothMask[(row + spanL - 1) * 4] == 3)) {
+        dst[row + spanL - 1] = 0;
         dst[row + spanL] = 0;
-        dst[row + spanL + 1] = outlineColor;
-      } else {
-        dst[row + spanL] = outlineColor;
+        if (isLarge) dst[row + spanL + 1] = 0;
       }
-    }
-    if (spanR <= w - 3 &&
-        torsoIndices[row + spanR + 1] == 1 &&
-        torsoIndices[row + spanR + 2] == 0) {
-      dst[row + spanR + 1] = 0;
-      if (isLarge) {
+      if (spanR <= w - 3 &&
+          (torsoSmoothPx[row + spanR + 2] >>> 24) <= 16 &&
+          ((torsoSmoothPx[row + spanR + 1] >>> 24) <= 128 ||
+              torsoSmoothMask[(row + spanR + 1) * 4] == 3)) {
+        dst[row + spanR + 1] = 0;
         dst[row + spanR] = 0;
-        dst[row + spanR - 1] = outlineColor;
-      } else {
-        dst[row + spanR] = outlineColor;
+        if (isLarge) dst[row + spanR - 1] = 0;
+      }
+    } else {
+      if (spanL >= 2 &&
+          torsoIndices[row + spanL - 1] == 1 &&
+          torsoIndices[row + spanL - 2] == 0) {
+        dst[row + spanL - 1] = 0;
+        if (isLarge) {
+          dst[row + spanL] = 0;
+          dst[row + spanL + 1] = outlineColor;
+        } else {
+          dst[row + spanL] = outlineColor;
+        }
+      }
+      if (spanR <= w - 3 &&
+          torsoIndices[row + spanR + 1] == 1 &&
+          torsoIndices[row + spanR + 2] == 0) {
+        dst[row + spanR + 1] = 0;
+        if (isLarge) {
+          dst[row + spanR] = 0;
+          dst[row + spanR - 1] = outlineColor;
+        } else {
+          dst[row + spanR] = outlineColor;
+        }
       }
     }
   }

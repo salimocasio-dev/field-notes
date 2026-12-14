@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:feature_town/src/town_png_decoder.dart';
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
-/// The four 30°-pitched diagonal viewing corners baked in `town_props_angled`.
+/// The four 30°-pitched diagonal viewing corners baked in the unified angled
+/// world bundle.
 enum TownAngledPropCorner {
   frontRight('front_right'),
   backRight('back_right'),
@@ -46,6 +48,8 @@ final class TownAngledPropSprite {
   final int anchorY;
 }
 
+enum _PropCellEncoding { indexedRle, rgbaRle, rgbaPng }
+
 final class _AngledCornerCell {
   const _AngledCornerCell({
     required this.offset,
@@ -65,7 +69,7 @@ final class _AngledPropAsset {
     required this.id,
     required this.cellWidth,
     required this.cellHeight,
-    required this.rgba,
+    required this.encoding,
     required this.palette,
     required this.corners,
   });
@@ -73,7 +77,7 @@ final class _AngledPropAsset {
   final String id;
   final int cellWidth;
   final int cellHeight;
-  final bool rgba;
+  final _PropCellEncoding encoding;
   final Uint32List palette;
   final Map<TownAngledPropCorner, _AngledCornerCell> corners;
 }
@@ -90,19 +94,21 @@ final class _CroppedAngledCell {
   final double ay;
 }
 
-/// Pure-Dart loader and RLE decoder for the 4-corner 30°-pitched high-res
-/// prop bundle (`town_props_angled_manifest.json` +
-/// `town_props_angled_sprites.bin`).
+/// Pure-Dart loader and decoder for the 4-corner 30°-pitched smooth HD world
+/// bundle (`town_world_smooth_angled_manifest.json` +
+/// `town_world_smooth_angled_sprites.bin`), also supporting legacy RLE bundles
+/// for synthetic unit tests.
 class TownAngledPropPack {
   TownAngledPropPack._(this._bin, this._assets);
 
   static const String _pkgManifestKey =
-      'packages/feature_town/assets/town_props_angled_manifest.json';
+      'packages/feature_town/assets/town_world_smooth_angled_manifest.json';
   static const String _localManifestKey =
-      'assets/town_props_angled_manifest.json';
+      'assets/town_world_smooth_angled_manifest.json';
   static const String _pkgBinKey =
-      'packages/feature_town/assets/town_props_angled_sprites.bin';
-  static const String _localBinKey = 'assets/town_props_angled_sprites.bin';
+      'packages/feature_town/assets/town_world_smooth_angled_sprites.bin';
+  static const String _localBinKey =
+      'assets/town_world_smooth_angled_sprites.bin';
 
   static Future<TownAngledPropPack>? _cachedRootPack;
   static TownAngledPropPack? _loadedRoot;
@@ -177,8 +183,8 @@ class TownAngledPropPack {
     );
   }
 
-  /// Decodes a pack from manifest JSON text and RLE binary bytes. Only the
-  /// index is parsed here; corner cells decode and crop lazily on demand.
+  /// Decodes a pack from manifest JSON text and binary bytes. Only the index is
+  /// parsed here; corner cells decode and crop lazily on demand.
   static TownAngledPropPack decode(String manifestJson, Uint8List binBytes) {
     final root = jsonDecode(manifestJson) as Map<String, dynamic>;
     final raw = root['sprites'] as Map<String, dynamic>?;
@@ -187,13 +193,19 @@ class TownAngledPropPack {
         'Angled prop manifest must define at least one sprite',
       );
     }
+    final rootEncoding = root['encoding'] as String?;
     final assets = <String, _AngledPropAsset>{};
     for (final entry in raw.entries) {
       final j = entry.value as Map<String, dynamic>;
-      final encoding = j['encoding'] as String;
-      if (encoding != 'indexed_rle' && encoding != 'rgba_rle') {
-        throw FormatException('Unknown angled prop encoding "$encoding"');
-      }
+      final encodingStr = (j['encoding'] as String?) ?? rootEncoding ?? '';
+      final encoding = switch (encodingStr) {
+        'rgba_png' => _PropCellEncoding.rgbaPng,
+        'rgba_rle' => _PropCellEncoding.rgbaRle,
+        'indexed_rle' => _PropCellEncoding.indexedRle,
+        _ => throw FormatException(
+          'Unknown angled prop encoding "$encodingStr"',
+        ),
+      };
       final pal = (j['palette'] as List<dynamic>?) ?? const [];
       final palette = Uint32List(pal.length);
       for (var i = 0; i < pal.length; i++) {
@@ -226,7 +238,7 @@ class TownAngledPropPack {
         id: entry.key,
         cellWidth: (j['cellWidth'] as num).toInt(),
         cellHeight: (j['cellHeight'] as num).toInt(),
-        rgba: encoding == 'rgba_rle',
+        encoding: encoding,
         palette: palette,
         corners: Map.unmodifiable(corners),
       );
@@ -442,13 +454,23 @@ class TownAngledPropPack {
     final bin = _bin;
     if (c.offset < 0 || c.length < 0 || c.offset + c.length > bin.length) {
       throw RangeError(
-        'RLE slice [${c.offset}..${c.offset + c.length}) out of bounds (${bin.length})',
+        'Cell slice [${c.offset}..${c.offset + c.length}) out of bounds (${bin.length})',
       );
     }
+    if (a.encoding == _PropCellEncoding.rgbaPng) {
+      final slice = Uint8List.sublistView(bin, c.offset, c.offset + c.length);
+      final decoded = decodeRgbaPng(
+        slice,
+        expectedWidth: a.cellWidth,
+        expectedHeight: a.cellHeight,
+      );
+      return rgbaBytesToAbgr32(decoded.rgba);
+    }
+
     final out = Uint32List(size);
     var pos = 0;
     final end = c.offset + c.length;
-    if (a.rgba) {
+    if (a.encoding == _PropCellEncoding.rgbaRle) {
       if (c.length % 5 != 0) {
         throw FormatException(
           'RGBA RLE slice length ${c.length} at ${c.offset} is not a multiple of 5',
@@ -460,11 +482,12 @@ class TownAngledPropPack {
           throw FormatException('Invalid RGBA RLE run $count at $pos ($size)');
         }
         final v =
-            (bin[i + 4] << 24) |
-            (bin[i + 3] << 16) |
-            (bin[i + 2] << 8) |
-            bin[i + 1];
-        out.fillRange(pos, pos + count, v & 0xFFFFFFFF);
+            ((bin[i + 4] << 24) |
+                (bin[i + 3] << 16) |
+                (bin[i + 2] << 8) |
+                bin[i + 1]) &
+            0xFFFFFFFF;
+        out.fillRange(pos, pos + count, v);
         pos += count;
       }
     } else {

@@ -2904,8 +2904,8 @@ void main() {
         expect(rightCamX, greaterThan(pannedCam[0] + 150));
 
         final leftWalkPt = bundle.projectFloorPoint(
-          35.0,
-          266.0,
+          65.0,
+          320.0,
           corner: state.activeRoomCorner,
         );
         for (var step = 0; step < 3; step++) {

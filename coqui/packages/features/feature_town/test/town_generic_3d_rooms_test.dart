@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_floor_navigation.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
@@ -13,7 +12,6 @@ import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,25 +54,21 @@ void main() {
 
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late TownShotContent content;
 
   setUpAll(() {
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
@@ -86,7 +80,6 @@ void main() {
         final room = content.rooms[roomId]!;
         final scene = createTown3dRoomScene(
           roomId,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           layout: room,
           itemsById: content.pack.items,
@@ -106,7 +99,6 @@ void main() {
           layout: room,
           pack: content.pack,
           isHomeBuilding: false,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
 
@@ -203,7 +195,6 @@ void main() {
         // Verify deterministic bake on a fresh scene instance.
         final repeatScene = createTown3dRoomScene(
           roomId,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           layout: room,
           itemsById: content.pack.items,
@@ -382,7 +373,6 @@ void main() {
 
         final scene = Town3dSpecRoomScene(
           spec: spec,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         for (final corner in TownRoomCorner.values) {
@@ -494,7 +484,6 @@ void main() {
             TownRoomArchetype.home,
             itemsById: content.pack.items,
           ),
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         for (final pair in const [
@@ -527,7 +516,6 @@ void main() {
             layout: room,
             pack: pack,
             isHomeBuilding: false,
-            pointPack: pointPack,
             angledPropPack: angledProps,
           );
           final snap = TownSnapshot(

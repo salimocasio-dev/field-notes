@@ -138,8 +138,8 @@ abstract final class TownActorSpriteCache {
       );
     }
     if (canDrawMoustache) {
-      final cellW = useAngled3d ? angledSpritePack!.cellWidth : 48;
-      final cellH = useAngled3d ? angledSpritePack!.cellHeight : 64;
+      final cellW = activePack?.cellWidth ?? 48;
+      final cellH = activePack?.cellHeight ?? 64;
       final bodyFrame = useAngled3d
           ? CharacterCompositor.resolveBodyFrame8(
               pack: angledSpritePack!,
@@ -233,8 +233,8 @@ abstract final class TownActorSpriteCache {
     var sprite = TownRoomArt.applySlumpToSpriteCopy(
       composedPlayer,
       slumpTier,
-      w: useAngled3d ? angledSpritePack!.cellWidth : 48,
-      h: useAngled3d ? angledSpritePack!.cellHeight : 64,
+      w: angledSpritePack?.cellWidth ?? 48,
+      h: angledSpritePack?.cellHeight ?? 64,
     );
     if (playerSeat != null) {
       sprite = playerSeat.isLying
