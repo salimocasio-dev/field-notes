@@ -29,15 +29,26 @@ void drawColmadoGeometry(
   const wood = [152, 98, 56];
   const woodTop = [184, 128, 78];
   const woodDark = [114, 70, 38];
+  // Keep the entire rack in front of its backing. Intersecting the backing
+  // lets the taller panel paint over the cabinet top beneath the groceries.
+  const rackBack = -2.62;
   if (northVis) {
-    b.fastBlock(-2.54, -2.68, 0.14, 1.72, -2.62, 2.38, woodDark);
+    b.fastBlock(-2.54, -2.68, 0.14, 1.72, rackBack, 2.38, woodDark);
   }
   for (final xPost in const [-2.54, -0.84, 0.04, 0.92, 1.70]) {
-    b.fastBlock(xPost - 0.04, -2.64, 0.0, xPost + 0.04, -2.30, 2.38, woodDark);
+    b.fastBlock(
+      xPost - 0.04,
+      rackBack,
+      0.0,
+      xPost + 0.04,
+      -2.30,
+      2.38,
+      woodDark,
+    );
   }
-  b.fastBlock(-2.54, -2.66, 0.0, 1.72, -2.26, 0.76, wood, woodTop);
+  b.fastBlock(-2.54, rackBack, 0.0, 1.72, -2.26, 0.76, wood, woodTop);
   for (final zShelf in const [1.34, 1.96]) {
-    b.fastBlock(-2.54, -2.64, zShelf, 1.72, -2.28, zShelf + 0.06, woodTop);
+    b.fastBlock(-2.54, rackBack, zShelf, 1.72, -2.28, zShelf + 0.06, woodTop);
   }
   b.fastBlock(-2.56, -2.68, 2.52, 1.74, -2.26, 2.64, const [186, 54, 48]);
 

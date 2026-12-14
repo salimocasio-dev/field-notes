@@ -159,6 +159,28 @@ void main() {
     }
   });
 
+  test('the colmado backing cannot cover the three grocery shelves', () {
+    final shop = scene('colmado_interior');
+    for (final corner in [TownRoomCorner.se, TownRoomCorner.sw]) {
+      final ops = shop.bakeFor(_block, corner).canvasScene.interior;
+      final boxes = ops.whereType<Town3dBoxOp>();
+      final backing = boxes.singleWhere(
+        (op) => _at(op.minZ, .14) && _at(op.maxZ, 2.38),
+      );
+      for (final height in [.76, 1.40, 2.02]) {
+        final shelf = boxes.singleWhere(
+          (op) => _at(op.maxZ, height) && op.maxSx - op.minSx > 300,
+        );
+        expect(overlaps(backing, shelf), isTrue);
+        expect(
+          ops.indexOf(shelf),
+          greaterThan(ops.indexOf(backing)),
+          reason: '$corner shelf at $height',
+        );
+      }
+    }
+  });
+
   test('a transient occlusion cycle cannot change the baked order', () {
     final bake = scene('family_house_front').bakeFor(_block, TownRoomCorner.se);
     final engine = Town3dCanvasEngine(bake.projection);
