@@ -28,14 +28,23 @@ double _painted(Element element) {
   return opacity;
 }
 
-/// Whether some loading dot, offstage surfaces aside, can be seen.
-bool _dotsSeen() => find
+/// The loading dots that can be seen, offstage surfaces aside.
+Iterable<Element> _seenDots() => find
     .descendant(
       of: find.byKey(shellLoadingDotsKey),
       matching: find.byType(DecoratedBox),
     )
     .evaluate()
-    .any((e) => _painted(e) > 0);
+    .where((e) => _painted(e) > 0);
+
+/// The centre y of every dots row that has a dot to be seen.
+Set<double> _dotRowCentres() => {
+  for (final dot in _seenDots())
+    () {
+      final box = dot.renderObject! as RenderBox;
+      return box.localToGlobal(box.size.center(Offset.zero)).dy;
+    }(),
+};
 
 void main() {
   for (final (tab, still) in const [
@@ -71,9 +80,19 @@ void main() {
       await tester.pump();
 
       var frames = 0;
+      // where the dots have stood, over every frame watched
+      final centres = <double>{};
       Future<void> watch(int count) async {
         for (var i = 0; i < count; i++) {
-          expect(_dotsSeen(), isTrue, reason: 'frame $frames');
+          final now = _dotRowCentres();
+          expect(now, isNotEmpty, reason: 'frame $frames');
+          expect(now, hasLength(1), reason: 'two rows of dots, frame $frames');
+          centres.addAll(now);
+          expect(
+            centres,
+            hasLength(1),
+            reason: 'the dots moved, frame $frames',
+          );
           expect(find.text(loadingCourseLine), findsNothing);
           frames++;
           await tester.pump(_frame);

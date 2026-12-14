@@ -40,7 +40,8 @@ const ValueKey<String> shellLoadingLineKey = ValueKey('shell-loading-line');
 /// [ShellLoading.part] is for a tab or a screen whose part is still on its way:
 /// the dots alone, there from the first frame, so that one such surface taking
 /// over from another leaves no blank. They pulse while the tickers run and
-/// stand at full opacity when they do not, or under reduced motion.
+/// stand at full opacity when they do not, or under reduced motion. They are
+/// centred in the whole box, the media padding ignored.
 class ShellLoading extends StatefulWidget {
   const ShellLoading({super.key}) : part = false;
 
@@ -196,20 +197,23 @@ class _ShellLoadingState extends State<ShellLoading>
   );
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    key: widget.part ? shellPartLoadingKey : shellLoadingKey,
-    color: NocheColors.ground,
-    child: SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: NocheSize.grid * 3,
-          ),
-          child: widget.part ? _partContent(context) : _bootContent(),
+  Widget build(BuildContext context) {
+    final centred = Center(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: NocheSize.grid * 3,
         ),
+        child: widget.part ? _partContent(context) : _bootContent(),
       ),
-    ),
-  );
+    );
+    return ColoredBox(
+      key: widget.part ? shellPartLoadingKey : shellLoadingKey,
+      color: NocheColors.ground,
+      // A part's surface takes the whole box, whatever the media padding says: the cover is told of the tab bar and
+      // the screen that takes over from it is not, and their dots must stand in the same place.
+      child: widget.part ? centred : SafeArea(child: centred),
+    );
+  }
 }
 
 /// The course could not be loaded (no network): one line and "Try again", on the page colour. With [onHome], a second
