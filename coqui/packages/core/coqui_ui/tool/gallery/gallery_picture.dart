@@ -1,12 +1,10 @@
-/// A stand-in for a pixel picture in the gallery and the tests: draws
-/// `0xAABBGGRR` pixels on whole device pixels, and keeps a [Pressable] around
-/// it from scaling (it attaches to [PressScaleLock], as the real picture does).
+/// A stand-in for a picture in the gallery and the tests: draws `0xAABBGGRR`
+/// pixels at a whole-number scale with smooth filtering.
 library;
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:coqui_ui/coqui_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 class GalleryPicture extends StatefulWidget {
@@ -27,7 +25,6 @@ class GalleryPicture extends StatefulWidget {
 
 class _GalleryPictureState extends State<GalleryPicture> {
   ui.Image? _image;
-  PressScaleLock? _lock;
 
   @override
   void initState() {
@@ -46,20 +43,7 @@ class _GalleryPictureState extends State<GalleryPicture> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final next = PressScaleLock.maybeOf(context);
-    if (next?.owner != _lock?.owner) {
-      _lock?.detach();
-      _lock = next;
-      _lock?.attach();
-    }
-  }
-
-  @override
   void dispose() {
-    _lock?.detach();
-    _lock = null;
     _image?.dispose();
     super.dispose();
   }
@@ -101,7 +85,7 @@ class _GalleryPictureState extends State<GalleryPicture> {
           child: RawImage(
             image: _image,
             fit: BoxFit.fill,
-            filterQuality: FilterQuality.none,
+            filterQuality: FilterQuality.medium,
           ),
         );
       },
