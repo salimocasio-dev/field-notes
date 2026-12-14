@@ -118,7 +118,7 @@ void main() {
     );
 
     testWidgets(
-      'the sheet shows Contact, Privacy, Licences, the credit line, the licence text, and the dictionary credit under it',
+      'the sheet shows Contact, Privacy, Licenses, the credit line, the licence text, and the dictionary credit under it',
       (tester) async {
         final f = fixture(seed: 'curso');
         await pumpYo(tester, f, about: true);
@@ -128,10 +128,13 @@ void main() {
           aboutContactBody,
           aboutPrivacyHeading,
           aboutPrivacyBody,
-          aboutLicencesHeading,
+          aboutLicensesHeading,
           credit,
           licenceParagraphs().first,
         ]);
+        expect(aboutLicensesHeading, 'Licenses');
+        expect(find.text('Licenses'), findsOneWidget);
+        expect(find.text('Licences'), findsNothing);
         expect(texts.skip(6).toList(), [
           ...licenceParagraphs(),
           aboutDictionaryCredit,

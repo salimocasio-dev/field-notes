@@ -10,7 +10,7 @@ List<String> licenceParagraphs([String text = pixelPlaysLicence]) => [
     p.split('\n').map((l) => l.trim()).join(' '),
 ];
 
-/// The About sheet body in Noche tokens: Contact, Privacy, and Licences
+/// The About sheet body in Noche tokens: Contact, Privacy, and Licenses
 /// sections, opened inside [showNocheSheet].
 Widget aboutSheetBody() => Column(
   key: const ValueKey('about'),
@@ -40,7 +40,7 @@ Widget aboutSheetBody() => Column(
     ),
     const SizedBox(height: 16),
     Text(
-      aboutLicencesHeading,
+      aboutLicensesHeading,
       style: NocheType.rowTitle.copyWith(color: NocheColors.text),
     ),
     const SizedBox(height: 8),

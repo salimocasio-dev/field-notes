@@ -5,6 +5,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
+import 'package:feature_profile/src/progress_backup_sheets.dart';
 import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/wording.dart';
 import 'package:feature_profile/src/yo_screen.dart';
@@ -82,6 +83,34 @@ Future<void> _pumpYoWithServices(
       home: Scaffold(
         backgroundColor: NocheColors.ground,
         body: YoScreen(services: services),
+      ),
+    ),
+  );
+  await settle(tester);
+}
+
+Future<void> _pumpMoveSheetTrigger(
+  WidgetTester tester,
+  Services services, {
+  required Size size,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: coquiTheme(),
+      home: Scaffold(
+        backgroundColor: NocheColors.ground,
+        body: Builder(
+          builder: (context) => Center(
+            child: NochePrimaryButton(
+              key: const Key('open-move-sheet'),
+              label: backupMoveTitle,
+              onPressed: () => showMoveProgressSheet(context, services),
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -503,6 +532,159 @@ void main() {
         expect(sheetOpen(tester), isTrue);
         expect(find.byKey(const Key('move-progress-sheet')), findsOneWidget);
         expect(find.text(backupErrorWriteFailed), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'showMoveProgressSheet at 390x844 keeps Save and Open buttons reachable and tappable with zero overflow',
+      (tester) async {
+        final clock = FakeClock(
+          DateTime(2026, 12, 8, 14, 3).millisecondsSinceEpoch,
+        );
+        const backupText = '{"format":"coqui-progress","version":1}';
+        final backup = FakeProgressBackup();
+        final saver = FakeBackupFileSaver(place: 'Downloads');
+        final picker = FakeImportFilePicker([
+          PickedImportFile(
+            name: 'coqui-progress-2026-12-08.json',
+            bytes: Uint8List.fromList(utf8.encode(backupText)),
+          ),
+        ]);
+        final services = _buildServices(
+          clock: clock,
+          progressBackup: backup,
+          backupFileSaver: saver,
+          filePicker: picker,
+        );
+
+        await _pumpMoveSheetTrigger(
+          tester,
+          services,
+          size: const Size(390, 844),
+        );
+
+        await tester.tap(find.byKey(const Key('open-move-sheet')));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('move-progress-scroll')), findsOneWidget);
+
+        final saveButton = find.byKey(const Key('backup-save-button'));
+        final openButton = find.byKey(const Key('backup-open-button'));
+        expect(saveButton, findsOneWidget);
+        expect(openButton, findsOneWidget);
+        expect(find.text(backupSaveButton), findsOneWidget);
+        expect(find.text(backupOpenButton), findsOneWidget);
+
+        final saveRect = tester.getRect(saveButton);
+        expect(saveRect.top, greaterThanOrEqualTo(0));
+        expect(saveRect.bottom, lessThanOrEqualTo(844));
+        expect(saveRect.left, greaterThanOrEqualTo(0));
+        expect(saveRect.right, lessThanOrEqualTo(390));
+        expect(saveButton.hitTestable(), findsOneWidget);
+
+        final openRect = tester.getRect(openButton);
+        expect(openRect.top, greaterThanOrEqualTo(0));
+        expect(openRect.bottom, lessThanOrEqualTo(844));
+        expect(openRect.left, greaterThanOrEqualTo(0));
+        expect(openRect.right, lessThanOrEqualTo(390));
+        expect(openButton.hitTestable(), findsOneWidget);
+
+        await tester.tap(saveButton);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(saver.saveAttempts.length, 1);
+        expect(find.byKey(const Key('backup-status-message')), findsOneWidget);
+        final openRectAfterSave = tester.getRect(openButton);
+        expect(openRectAfterSave.top, greaterThanOrEqualTo(0));
+        expect(openRectAfterSave.bottom, lessThanOrEqualTo(844));
+        expect(openButton.hitTestable(), findsOneWidget);
+
+        await tester.tap(openButton);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(picker.asked, [
+          ['json'],
+        ]);
+        expect(
+          find.byKey(const Key('backup-restore-confirm-view')),
+          findsOneWidget,
+        );
+
+        final confirmButton = find.byKey(const Key('backup-restore-confirm'));
+        final cancelButton = find.byKey(const Key('backup-restore-cancel'));
+        final confirmRect = tester.getRect(confirmButton);
+        final cancelRect = tester.getRect(cancelButton);
+        expect(confirmRect.top, greaterThanOrEqualTo(0));
+        expect(confirmRect.bottom, lessThanOrEqualTo(844));
+        expect(confirmButton.hitTestable(), findsOneWidget);
+        expect(cancelRect.top, greaterThanOrEqualTo(0));
+        expect(cancelRect.bottom, lessThanOrEqualTo(844));
+        expect(cancelButton.hitTestable(), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'showMoveProgressSheet scrolls cleanly on compact phone viewport with status banner and zero overflow',
+      (tester) async {
+        final clock = FakeClock(
+          DateTime(2026, 12, 8, 14, 3).millisecondsSinceEpoch,
+        );
+        const backupText = '{"format":"coqui-progress","version":1}';
+        final backup = FakeProgressBackup();
+        final saver = FakeBackupFileSaver(place: 'Downloads');
+        final picker = FakeImportFilePicker([
+          PickedImportFile(
+            name: 'coqui-progress-2026-12-08.json',
+            bytes: Uint8List.fromList(utf8.encode(backupText)),
+          ),
+        ]);
+        final services = _buildServices(
+          clock: clock,
+          progressBackup: backup,
+          backupFileSaver: saver,
+          filePicker: picker,
+        );
+
+        await _pumpMoveSheetTrigger(
+          tester,
+          services,
+          size: const Size(390, 260),
+        );
+
+        await tester.tap(find.byKey(const Key('open-move-sheet')));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+
+        await tester.ensureVisible(find.byKey(const Key('backup-save-button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('backup-save-button')));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(saver.saveAttempts.length, 1);
+        expect(find.byKey(const Key('backup-status-message')), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('backup-open-button')));
+        await tester.pumpAndSettle();
+        final openRect = tester.getRect(
+          find.byKey(const Key('backup-open-button')),
+        );
+        expect(openRect.top, greaterThanOrEqualTo(0));
+        expect(openRect.bottom, lessThanOrEqualTo(260));
+        expect(
+          find.byKey(const Key('backup-open-button')).hitTestable(),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('backup-open-button')));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(picker.asked, [
+          ['json'],
+        ]);
+        expect(
+          find.byKey(const Key('backup-restore-confirm-view')),
+          findsOneWidget,
+        );
       },
     );
   });
