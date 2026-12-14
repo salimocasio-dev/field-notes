@@ -462,48 +462,33 @@ void main() {
     );
   });
 
-  test('6. Silence timeout: 6 s replays solo; tapping round speaker resets 6 s timer; 6 s more shows hand, records auto miss, returns 3 items later', () async {
+  test('6. The round speaker resets the quiet replay and the meaning stays answerable', () async {
     final b = Bench(seed: 3);
     final at = b.s.queue.indexWhere((q) => q.item is MeaningItem);
     expect(at, isNot(-1));
     await b.reach(at);
     final item = b.s.item! as MeaningItem;
-    final clip = item.solo;
-    final before = b.clips.plays.where((p) => p['id'] == clip).length;
+    int plays() => b.clips.plays.where((p) => p['id'] == item.solo).length;
+    final before = plays();
+    final writes = b.answersOf(Skill.ear).length;
 
-    // Tap round speaker at 4 s -> resets the 6 s silence timer.
     await b.vt.advance(4000);
     b.s.replay();
     await b.vt.settle();
-    expect(b.clips.plays.where((p) => p['id'] == clip).length, before + 1);
-
-    // 4 s after speaker tap (8 s total): still no silence replay yet because speaker reset it.
-    await b.vt.advance(4000);
-    expect(b.clips.plays.where((p) => p['id'] == clip).length, before + 1);
+    expect(plays(), before + 1);
+    await b.vt.advance(5999);
+    expect(plays(), before + 1);
+    await b.vt.advance(1);
+    expect(plays(), before + 2);
+    await b.vt.advance(15000);
+    expect(plays(), before + 2);
     expect(b.s.choices.any((c) => c.sign), isFalse);
+    expect(b.answersOf(Skill.ear), hasLength(writes));
 
-    // Next silence check cycle (at tEnd + 12 s) -> silence replay triggers.
-    await b.vt.advance(4100);
-    expect(b.clips.plays.where((p) => p['id'] == clip).length, before + 2);
-
-    // 6 s more without touch -> answer shown + auto miss recorded.
-    await b.vt.runUntil(() => b.s.choices.any((c) => c.sign));
-    final r = b.s.choices.indexWhere((c) => c.right);
-    expect(b.s.choices[r].sign, isTrue);
-    final ans = b.s.answers.last;
-    expect(
-      (ans.word, ans.kind, ans.ok, ans.auto),
-      (item.word, GameKind.meaning, false, true),
-    );
-    // Touch the shown answer and advance -> returns 3 items later.
-    b.s.touch(r);
+    b.s.touch(item.answer);
     await b.vt.runUntil(() => b.s.canNext);
-    b.s.pressNext();
-    await b.vt.settle();
-    expect(
-      b.s.queue.where((q) => q.again && q.item!.word == item.word),
-      hasLength(1),
-    );
+    expect(b.s.answers.last.ok, isTrue);
+    expect(b.s.queue.any((q) => q.again), isFalse);
     await b.leave();
   });
 

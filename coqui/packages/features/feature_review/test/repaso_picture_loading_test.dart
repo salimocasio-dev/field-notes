@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'repaso_fixes_test.dart' show shotOf;
 import 'support/repaso_course.dart';
 import 'support/repaso_screen_rig.dart';
 
@@ -65,7 +66,7 @@ CualItem _pictureItem(Screen screen, {String suffix = ''}) {
   return CualItem(
     word: word,
     pair: screen.services.course.pairFor(word)!,
-    line: RepasoPairLine(clip: 'cue$suffix', text: word),
+    line: RepasoPairLine(clip: 'cue$suffix', text: 'Es la puerta.'),
     rightPanel: 0,
     asset: WordPictureAsset(word: word, yesAsset: yes, noAsset: no),
   );
@@ -114,6 +115,151 @@ void main() {
           codec.dispose();
         }
       }
+    },
+  );
+
+  testWidgets(
+    'desktop Cual shows rounded pictures during read-in and takes a late first tap',
+    (t) async {
+      final screen = Screen(t, reduceMotion: false);
+      final picture = _HeldPicture();
+      await screen.open(w: 1280, h: 800, dpr: 1, bookPicture: picture);
+      final item = _pictureItem(screen);
+      screen.s.queue = [QueueEntry.scored(item)];
+      screen.s.makeDots(1);
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.byKey(const Key('review-start-disc')));
+      await screen.vt.settle();
+      await t.pump();
+      final cards = find.byType(NochePictureChoice);
+      expect(cards, findsNWidgets(2));
+      final left = t.getRect(cards.first);
+      final right = t.getRect(cards.last);
+      expect(left.size, right.size);
+      expect(left.width, greaterThan(300));
+      expect(left.width, left.height);
+      expect(left.top, right.top);
+      expect(right.left - left.right, closeTo(repasoGap, .01));
+      final clip = find
+          .ancestor(of: cards.first, matching: find.byType(ClipPath))
+          .first;
+      final path = t.widget<ClipPath>(clip).clipper!.getClip(left.size);
+      expect(path.contains(const Offset(1, 1)), isFalse);
+      expect(path.contains(const Offset(NocheSize.cardRadius, 1)), isTrue);
+      expect(path.contains(Offset(-2, left.height / 2)), isTrue);
+      final row = find.byKey(const ValueKey('review_item_row_2'));
+      expect(
+        t
+            .widget<Opacity>(
+              find.descendant(of: row, matching: find.byType(Opacity)).first,
+            )
+            .opacity,
+        1,
+      );
+      expect(find.byType(RawImage), findsNothing);
+      await t.pump(const Duration(milliseconds: 400));
+      final placeholder = await shotOf(t);
+      expect(
+        placeholder.at(left.center.dx, left.center.dy),
+        NocheColors.lessonPanel,
+      );
+      expect(
+        placeholder.at(left.left + .25, left.center.dy),
+        NocheColors.lessonBorder,
+      );
+      expect(
+        placeholder.at(left.left + 1, left.top + 1),
+        NocheColors.lessonGround,
+      );
+
+      final instruction = find.byKey(const ValueKey('game-instruction'));
+      final speaker = find.byType(NocheRoundSpeaker);
+      expect(t.widget<Text>(instruction).textAlign, TextAlign.center);
+      expect(t.getCenter(instruction).dx, closeTo(640, .01));
+      expect(t.getCenter(speaker).dx, closeTo(640, .01));
+      expect((left.left + right.right) / 2, closeTo(640, .01));
+
+      picture.frame.resolveImage();
+      await t.pump();
+      await screen.vt.runUntil(() => screen.s.sentencePlaying);
+      await t.pump();
+      expect(screen.s.yourTurn, isFalse);
+      expect(find.byType(RawImage), findsNWidgets(2));
+      final readIn = await shotOf(t);
+      expect(readIn.at(left.center.dx, left.center.dy), NocheColors.right);
+      await t.tapAt(right.center);
+      await screen.vt.runUntil(() => screen.s.yourTurn);
+      await screen.vt.advance(25000);
+      await t.pump();
+      expect(screen.s.entry?.item, same(item));
+      expect(screen.s.barMarks, [DashMark.none]);
+      expect(screen.s.answers, isEmpty);
+      expect(
+        screen.store.calls.where((call) => call['op'] == 'responde'),
+        isEmpty,
+      );
+      expect(find.byType(NocheTouchSign), findsNothing);
+      expect(find.text('Es la puerta.', findRichText: true), findsNothing);
+      expect(find.byKey(const Key('review-next-button')), findsNothing);
+
+      await t.tapAt(left.center);
+      await screen.vt.runUntil(() => screen.s.canNext);
+      await t.pump(const Duration(milliseconds: 400));
+      expect(screen.s.answers.single.ok, isTrue);
+      expect(screen.s.barMarks, [DashMark.right]);
+      expect(
+        screen.store.calls.where((call) => call['op'] == 'responde'),
+        hasLength(1),
+      );
+      expect(find.text('Es la puerta.', findRichText: true), findsOneWidget);
+      expect(find.byType(NocheTouchSign), findsNothing);
+      expect(t.getRect(cards.first), left);
+      expect(t.getRect(cards.last), right);
+    },
+  );
+
+  testWidgets(
+    'desktop Where lays out three available choices in a centered row',
+    (t) async {
+      final screen = Screen(t, reduceMotion: false);
+      await screen.open(w: 1280, h: 800, dpr: 1);
+      final paths = ['door', 'window', 'chair'].map(_path).toList();
+      screen.s.queue = [
+        QueueEntry.play(
+          WhereItem(
+            word: 'puerta',
+            sentence: realRepaso.sentences.first,
+            pictures: paths,
+            answer: 0,
+            farthest: paths.last,
+          ),
+        ),
+      ];
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.byKey(const Key('review-start-disc')));
+      await screen.vt.settle();
+      await t.pump();
+      final cards = find.byType(NochePictureChoice);
+      expect(cards, findsNWidgets(3));
+      final boxes = [for (var i = 0; i < 3; i++) t.getRect(cards.at(i))];
+      for (final box in boxes) {
+        expect(box.width / box.height, closeTo(wherePictureAspectRatio, .01));
+        expect(box.width, greaterThanOrEqualTo(whereMinWidth));
+        expect(box.top, boxes.first.top);
+      }
+      expect(boxes[1].center.dx, closeTo(640, .01));
+      expect(boxes[1].left - boxes[0].right, closeTo(whereGap, .01));
+      expect(boxes[2].left - boxes[1].right, closeTo(whereGap, .01));
+      await screen.vt.runUntil(() => screen.s.sentencePlaying);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(t.widget<NochePictureChoice>(cards.first).dim, ChoiceDim.none);
+      await t.tapAt(boxes.last.center);
+      await screen.vt.runUntil(() => screen.s.yourTurn);
+      expect(
+        screen.s.choices.every((choice) => !choice.cross && !choice.sign),
+        isTrue,
+      );
+      expect(screen.s.canNext, isFalse);
     },
   );
 

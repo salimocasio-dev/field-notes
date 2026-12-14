@@ -1,7 +1,7 @@
 /// Repaso as games on screen (docs/proyecto/15-repaso-juegos.md): the start, each game, the end. The session
 /// (logic/repaso_session.dart) decides everything; this draws it and passes touches on.
 ///
-/// The Noche lesson frame: dark lesson ground, the close X, the dashes (one for each item of the session), the sound
+/// The Noche lesson frame: dark lesson ground, the close X, the dashes (one for each word of the session), the sound
 /// button. Each game has one fixed layout from the moment it is asked, and nothing moves when he touches: (1) the
 /// English line saying what to do, and the place of the "N in a row" chip (kept whether it shows or not); (2) the
 /// round speaker, the same size and place in every game that plays a sentence; (3) the game's own area; (4) the
@@ -450,7 +450,9 @@ class RepasoScreenState extends State<RepasoScreen> {
 
   /// The line that says what to do, with the chip's place at its end: as high as the tallest of the six lines, so that
   /// what stands under it (the round speaker) is in the same place in every game.
-  double _headerH(BuildContext context, double width) => [
+  static const double _streakRoom = NocheStreakChip.reservedWidth + 12;
+
+  double _headerH(BuildContext context, double width, {required bool wide}) => [
     NocheStreakChip.height,
     for (final line in [
       for (final k in GameKind.values) gameInstruction(k),
@@ -460,18 +462,23 @@ class RepasoScreenState extends State<RepasoScreen> {
         context,
         line,
         _instructionStyle,
-        width - NocheStreakChip.reservedWidth - 12,
+        math.max(0, width - _streakRoom * (wide ? 2 : 1)),
       ),
   ].reduce(math.max);
 
   bool _hasRound(GameItem it) => it is! MatchItem;
 
   /// What stands above the game's own area: the top, the line and its chip, the round speaker.
-  double _above(BuildContext context, GameItem it, double width) =>
+  double _above(
+    BuildContext context,
+    double width, {
+    required bool hasRound,
+    required bool wide,
+  }) =>
       _topPad +
-      _headerH(context, width) +
+      _headerH(context, width, wide: wide) +
       repasoGap +
-      (_hasRound(it) ? NocheRoundSpeaker.size + repasoGap : 0);
+      (hasRound ? NocheRoundSpeaker.size + repasoGap : 0);
 
   _Reveal _reveal(GameItem it) => switch (it) {
     CualItem() => _Reveal(it.text, it.word),
@@ -485,13 +492,11 @@ class RepasoScreenState extends State<RepasoScreen> {
 
   /// How many ¿Dónde? pictures fit when the reveal has three lines of text.
   int _whereChoiceCount(BuildContext context, LessonBox box) {
-    final width = _width(box, box.mainWidth);
-    final above =
-        _topPad +
-        _headerH(context, width) +
-        repasoGap +
-        NocheRoundSpeaker.size +
-        repasoGap;
+    // The landscape lesson frame takes 32 px at the start and 16 at the end.
+    final available = box.mainWidth - (box.landscape ? 48 : 0);
+    final wide = available >= repasoWideBreakpoint;
+    final width = wide ? repasoWideColumn : _width(box, box.mainWidth);
+    final above = _above(context, width, hasRound: true, wide: wide);
     final text =
         3 *
         _textH(
@@ -501,8 +506,10 @@ class RepasoScreenState extends State<RepasoScreen> {
           width,
           textDirection: _lang.uiTextDirection,
         );
-    final room = box.mainHeight - _foot - above - repasoGap - text - _bottomPad;
-    return whereChoiceCount(width: width, height: room);
+    final height =
+        box.mainHeight - (wide && box.landscape ? NocheLessonFrame.topBar : 0);
+    final room = height - _foot - above - repasoGap - text - _bottomPad;
+    return whereChoiceCount(width: width, height: room, sideBySide: wide);
   }
 
   // ---- a game
@@ -512,7 +519,10 @@ class RepasoScreenState extends State<RepasoScreen> {
         builder: (context, c) {
           final it = snap.item;
           final side = box.landscape ? 0.0 : 16.0;
-          final width = _width(box, c.maxWidth);
+          final wide = c.maxWidth >= repasoWideBreakpoint;
+          final sideBySide = wide && (it is CualItem || it is WhereItem);
+          final width = sideBySide ? repasoWideColumn : _width(box, c.maxWidth);
+          final headerWidth = wide ? repasoWideColumn : width;
           final reveal = _reveal(it);
           final textH = reveal.text == null
               ? 0.0
@@ -523,9 +533,14 @@ class RepasoScreenState extends State<RepasoScreen> {
                   width,
                   textDirection: _lang.uiTextDirection,
                 );
-          final above = _above(context, it, width);
           final motion = NocheMotion.of(context);
           final hasRound = _hasRound(it);
+          final above = _above(
+            context,
+            headerWidth,
+            hasRound: hasRound,
+            wide: wide,
+          );
           final areaStartIdx = hasRound ? 2 : 1;
           Duration rowDelay(int idx) =>
               ReviewMotion.itemRowsDelay + motion.stagger * math.min(idx, 4);
@@ -539,6 +554,7 @@ class RepasoScreenState extends State<RepasoScreen> {
             startIdx: areaStartIdx,
             width: width,
             budget: budget,
+            sideBySide: sideBySide,
             onChoice: session.touch,
             onPictureChoice: _touchPicture,
             onSpeaker: session.touchSpeaker,
@@ -546,7 +562,7 @@ class RepasoScreenState extends State<RepasoScreen> {
             bookProvider: _book,
             onPictureResolved: _pictureResolved,
           );
-          final areaHasOwnRise =
+          final areaHasOwnRows =
               it is CualItem ||
               it is HearItem ||
               it is MeaningItem ||
@@ -558,6 +574,9 @@ class RepasoScreenState extends State<RepasoScreen> {
             MatchItem() => areaStartIdx + snap.speakers.length,
             _ => areaStartIdx + 1,
           };
+          Widget centered(Widget child) => Center(
+            child: SizedBox(width: width, child: child),
+          );
           return SingleChildScrollView(
             padding: EdgeInsetsDirectional.fromSTEB(
               side,
@@ -567,7 +586,7 @@ class RepasoScreenState extends State<RepasoScreen> {
             ),
             child: Center(
               child: SizedBox(
-                width: width,
+                width: headerWidth,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -578,15 +597,17 @@ class RepasoScreenState extends State<RepasoScreen> {
                       key: const ValueKey('review_item_row_0'),
                       delay: rowDelay(0),
                       child: SizedBox(
-                        height: _headerH(context, width),
+                        height: _headerH(context, headerWidth, wide: wide),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (wide) const SizedBox(width: _streakRoom),
                             Expanded(
                               child: Text(
                                 itemInstruction(it),
                                 key: const ValueKey('game-instruction'),
                                 style: _instructionStyle,
+                                textAlign: wide ? TextAlign.center : null,
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -610,22 +631,26 @@ class RepasoScreenState extends State<RepasoScreen> {
                       const SizedBox(height: repasoGap),
                     ],
                     // (3) the game's own area
-                    if (areaHasOwnRise)
-                      area
-                    else
-                      NocheRiseIn(
-                        key: ValueKey('review_item_row_$areaStartIdx'),
-                        delay: rowDelay(areaStartIdx),
-                        child: area,
-                      ),
+                    centered(
+                      areaHasOwnRows
+                          ? area
+                          : NocheRiseIn(
+                              key: ValueKey('review_item_row_$areaStartIdx'),
+                              delay: rowDelay(areaStartIdx),
+                              animate: it is SayItem,
+                              child: area,
+                            ),
+                    ),
                     const SizedBox(height: repasoGap),
                     // (4) the reveal
                     NocheRiseIn(
                       key: const ValueKey('review_item_row_reveal'),
                       delay: rowDelay(revealIdx),
-                      child: KeyedSubtree(
-                        key: const ValueKey('reveal'),
-                        child: _revealArea(snap, reveal, textH),
+                      child: centered(
+                        KeyedSubtree(
+                          key: const ValueKey('reveal'),
+                          child: _revealArea(snap, reveal, textH),
+                        ),
                       ),
                     ),
                   ],

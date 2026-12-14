@@ -29,6 +29,7 @@ class RepasoGameArea extends StatelessWidget {
     required this.startIdx,
     required this.width,
     required this.budget,
+    required this.sideBySide,
     required this.onChoice,
     required this.onPictureChoice,
     required this.onSpeaker,
@@ -44,6 +45,7 @@ class RepasoGameArea extends StatelessWidget {
   final int startIdx;
   final double width;
   final double budget;
+  final bool sideBySide;
   final ValueChanged<int> onChoice;
   final void Function(QueueEntry entry, int index) onPictureChoice;
   final ValueChanged<int> onSpeaker;
@@ -91,8 +93,7 @@ class RepasoGameArea extends StatelessWidget {
     );
   }
 
-  TileLook _look(ChoiceSnap c) =>
-      c.dim ? TileLook.dim : (c.pre ? TileLook.waiting : TileLook.normal);
+  TileLook _look(ChoiceSnap c) => c.dim ? TileLook.dim : TileLook.normal;
 
   /// A picture of a picture game with the sign inside its bottom-end corner when it is the one to touch: 12 px from
   /// both edges, so that it never covers what the picture is about. Pictures stay unmirrored LTR.
@@ -115,22 +116,44 @@ class RepasoGameArea extends StatelessWidget {
 
   Widget _choicePicture(int i, Widget picture) {
     final c = snap.choices[i];
+    final ring = choiceRing(c.ring);
+    final radius = BorderRadius.circular(NocheSize.cardRadius);
+    final frameColor = switch (ring) {
+      ChoiceRing.none => NocheColors.lessonBorder,
+      ChoiceRing.right => NocheColors.right,
+      ChoiceRing.wrong || ChoiceRing.selected => NocheColors.text,
+    };
     return _signed(
       IgnorePointer(
         ignoring: c.pre,
         child: OptionTouch(
           index: i,
           onTouch: (k) => onPictureChoice(snap.entry, k),
-          child: NochePictureChoice(
-            ring: choiceRing(c.ring),
-            dim: c.dim
-                ? ChoiceDim.unchosen
-                : (c.pre ? ChoiceDim.whileSentence : ChoiceDim.none),
-            check: c.check,
-            cross: c.cross,
-            // a picture's frame is drawn inside its box: it is the same size marked or not
-            inside: true,
-            child: picture,
+          child: ClipPath(
+            clipper: _PictureFrameClip(radius),
+            child: NochePictureChoice(
+              ring: ring,
+              dim: c.dim ? ChoiceDim.unchosen : ChoiceDim.none,
+              check: c.check,
+              cross: c.cross,
+              inside: true,
+              child: AnimatedContainer(
+                duration: motion.quick,
+                curve: motion.enter,
+                color: NocheColors.lessonPanel,
+                // Draw the curved sections of the inside frame as well as its straight edges.
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: frameColor,
+                    width: ring == ChoiceRing.none
+                        ? NocheLessonFrame.border
+                        : 3,
+                  ),
+                ),
+                child: picture,
+              ),
+            ),
           ),
         ),
       ),
@@ -138,7 +161,19 @@ class RepasoGameArea extends StatelessWidget {
     );
   }
 
-  // ¿Cuál?: the word's two dedicated single-word pictures, stacked in square slots.
+  Widget _pictureChoices(List<Widget> pictures, double gap) => Flex(
+    direction: sideBySide ? Axis.horizontal : Axis.vertical,
+    mainAxisAlignment: MainAxisAlignment.center,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (var i = 0; i < pictures.length; i++) ...[
+        if (i > 0) SizedBox(width: gap, height: gap),
+        pictures[i],
+      ],
+    ],
+  );
+
+  // ¿Cuál?: the word's two dedicated single-word pictures in square slots.
   // Never falls back to ScenePictures story crops (#10).
   Widget _cual(CualItem it) {
     final asset = it.asset;
@@ -152,6 +187,7 @@ class RepasoGameArea extends StatelessWidget {
         height: budget,
         gap: repasoGap,
         aspectRatio: 1,
+        sideBySide: sideBySide,
       ),
     );
     Widget pic(int i) {
@@ -161,9 +197,7 @@ class RepasoGameArea extends StatelessWidget {
       // each item's pictures are their own (a new picture is never an old one handed another pair)
       return NocheRiseIn(
         key: ValueKey('review_item_row_${startIdx + i}'),
-        delay:
-            ReviewMotion.itemRowsDelay +
-            motion.stagger * math.min(startIdx + i, 4),
+        animate: false,
         child: KeyedSubtree(
           key: ValueKey((snap.entry, i)),
           child: _choicePicture(i, picture),
@@ -171,15 +205,9 @@ class RepasoGameArea extends StatelessWidget {
       );
     }
 
-    return Column(
-      children: [
-        if (snap.choices.length == 2) ...[
-          pic(0),
-          const SizedBox(height: repasoGap),
-          pic(1),
-        ],
-      ],
-    );
+    return _pictureChoices([
+      for (var i = 0; i < snap.choices.length; i++) pic(i),
+    ], repasoGap);
   }
 
   // ¿Qué oyes?: three written tiles, each with its speaker when every tile has the word alone
@@ -193,9 +221,7 @@ class RepasoGameArea extends StatelessWidget {
             if (k > 0) const SizedBox(height: repasoGap),
             NocheRiseIn(
               key: ValueKey('review_item_row_${startIdx + k}'),
-              delay:
-                  ReviewMotion.itemRowsDelay +
-                  motion.stagger * math.min(startIdx + k, 4),
+              animate: false,
               child: NocheWordTile(
                 word: snap.choices[k].label,
                 textDirection: language.uiTextDirection,
@@ -276,7 +302,7 @@ class RepasoGameArea extends StatelessWidget {
                 if (k > 0) const SizedBox(height: repasoGap),
                 NocheRiseIn(
                   key: ValueKey('review_item_row_${startIdx + 1 + k}'),
-                  delay: delayFor(startIdx + 1 + k),
+                  animate: false,
                   child: NocheWordTile(
                     word: snap.choices[k].label,
                     expand: true,
@@ -413,9 +439,7 @@ class RepasoGameArea extends StatelessWidget {
             if (i > 0) const SizedBox(height: repasoGap),
             NocheRiseIn(
               key: ValueKey('review_item_row_${startIdx + i}'),
-              delay:
-                  ReviewMotion.itemRowsDelay +
-                  motion.stagger * math.min(startIdx + i, 4),
+              animate: false,
               child: Row(
                 children: [
                   NocheSpeakerTile(
@@ -466,25 +490,22 @@ class RepasoGameArea extends StatelessWidget {
       height: budget,
       gap: whereGap,
       aspectRatio: wherePictureAspectRatio,
+      sideBySide: sideBySide,
     );
     final size = Size(pictureWidth, pictureWidth / wherePictureAspectRatio);
-    return Column(
-      children: [
-        for (var i = 0; i < n; i++) ...[
-          if (i > 0) const SizedBox(height: whereGap),
-          KeyedSubtree(
-            key: ValueKey((snap.entry, i)),
-            child: _choicePicture(
-              i,
-              BookImage(
-                provider: bookProvider(snap.choices[i].label),
-                size: size,
-              ),
+    return _pictureChoices([
+      for (var i = 0; i < n; i++)
+        KeyedSubtree(
+          key: ValueKey((snap.entry, i)),
+          child: _choicePicture(
+            i,
+            BookImage(
+              provider: bookProvider(snap.choices[i].label),
+              size: size,
             ),
           ),
-        ],
-      ],
-    );
+        ),
+    ], whereGap);
   }
 
   // Dilo: the speaking prompt card (target word + sentence with target word highlighted), NocheMic, status, and heard.
@@ -645,4 +666,26 @@ class RepasoGameArea extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Round off the four corners of the card while leaving room for its
+/// expanding answer ring to paint beyond the card.
+class _PictureFrameClip extends CustomClipper<Path> {
+  const _PictureFrameClip(this.radius);
+
+  final BorderRadius radius;
+
+  @override
+  Path getClip(Size size) {
+    final card = Offset.zero & size;
+    return Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(card.inflate(size.longestSide))
+      ..addRect(card)
+      ..addRRect(radius.toRRect(card));
+  }
+
+  @override
+  bool shouldReclip(_PictureFrameClip oldClipper) =>
+      radius != oldClipper.radius;
 }

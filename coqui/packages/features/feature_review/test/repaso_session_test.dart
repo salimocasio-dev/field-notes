@@ -347,37 +347,58 @@ void main() {
     }
   });
 
-  test('silence, scored games only: 6 s after the sentence it plays again, 6 s more and the answer shows: a miss', () async {
+  for (final practice in [false, true]) {
     for (final kind in [GameKind.cual, GameKind.hear, GameKind.meaning]) {
-      final b = Bench(
-        seed: 3,
-        wordAssets: kind == GameKind.cual
-            ? Bench.allDedicatedAssets()
-            : const {},
+      test(
+        '$kind ${practice ? 'practice' : 'due'} accepts the first tap after 25 seconds',
+        () async {
+          final b = Bench(
+            now: practice ? 1700000000000 : curseNow,
+            seed: 3,
+            wordAssets: kind == GameKind.cual
+                ? Bench.allDedicatedAssets()
+                : const {},
+          );
+          expect(b.s.practice, practice);
+          final at = b.s.queue.indexWhere((q) => q.item?.kind == kind);
+          expect(at, greaterThanOrEqualTo(0));
+          await b.reach(at);
+          final entry = b.s.entry;
+          final word = b.s.item!.word;
+          final clip = b.s.item!.clip!;
+          final before = b.clips.plays.where((p) => p['id'] == clip).length;
+          final marks = b.s.barMarks;
+          final writes = b.answersOf(Skill.ear).length;
+          final lastAsked = b.kv.read(LastAsked.key);
+          await b.vt.advance(5900);
+          expect(b.clips.plays.where((p) => p['id'] == clip).length, before);
+          await b.vt.advance(19100);
+          expect(
+            b.clips.plays.where((p) => p['id'] == clip).length,
+            before + 1,
+          );
+          expect(b.s.entry, same(entry));
+          expect(b.s.yourTurn, isTrue);
+          expect(b.s.choices.any((c) => c.sign), isFalse);
+          expect(b.s.showText, isFalse);
+          expect(b.s.canNext, isFalse);
+          expect(b.s.barMarks, marks);
+          expect(b.answersOf(Skill.ear), hasLength(writes));
+          expect(b.kv.read(LastAsked.key), lastAsked);
+          expect(b.s.queue.any((q) => q.again), isFalse);
+
+          b.act('r');
+          await b.vt.runUntil(() => b.s.canNext);
+          final a = b.s.answers.last;
+          expect((a.word, a.ok, a.ms), (word, true, 25000));
+          expect(b.answersOf(Skill.ear), hasLength(writes + 1));
+          expect((b.answersOf(Skill.ear).last['args'] as List)[4], practice);
+          expect(b.s.barMarks[b.s.barCurrent!], DashMark.right);
+          await b.leave();
+        },
       );
-      final at = b.s.queue.indexWhere((q) => q.item?.kind == kind);
-      await b.reach(at);
-      final clip = b.s.item!.clip!;
-      final t0 = b.vt.now;
-      final before = b.clips.plays.where((p) => p['id'] == clip).length;
-      await b.vt.advance(5900);
-      expect(b.clips.plays.where((p) => p['id'] == clip).length, before);
-      await b.vt.advance(200);
-      expect(
-        b.clips.plays.where((p) => p['id'] == clip).length,
-        before + 1,
-        reason: '$kind',
-      );
-      await b.vt.runUntil(() => b.s.choices.any((c) => c.sign));
-      final r = b.s.choices.indexWhere((c) => c.right);
-      expect(b.s.choices[r].sign, isTrue);
-      expect(b.vt.now - t0, greaterThanOrEqualTo(12000));
-      final a = b.s.answers.last;
-      expect((a.word, a.ok, a.auto), (b.s.item!.word, false, true));
-      expect(a.ms, greaterThanOrEqualTo(12000));
-      await b.leave();
     }
-  });
+  }
 
   /// An item with [tiles] and their clips of the word alone; [lacking]: the places of the tiles whose clip is taken away
   /// (every word of the data file has one now, so a word with none is made by hand).
@@ -412,7 +433,11 @@ void main() {
     await b.vt.advance(
       3000,
     ); // 8 s after the sentence, 3 s after the speaker: no replay yet
-    expect(b.s.choices.any((c) => c.sign), isFalse);
+    expect(b.clips.plays.last['id'], b.s.choices[k].clip);
+    final prompt = b.s.item!.clip;
+    final before = b.clips.plays.where((p) => p['id'] == prompt).length;
+    await b.vt.advance(3000); // 6 s since the tile speaker touch
+    expect(b.clips.plays.where((p) => p['id'] == prompt).length, before + 1);
     await b.leave();
   });
 
@@ -983,10 +1008,10 @@ void main() {
     expect(end.of, 10);
   });
 
-  test('F: the bar has one dash for each planned item; each takes the colour of its item\'s first answer at once and keeps it; a return has no dash and repaints nothing; the item on screen is the outlined one', () async {
+  test('F: the bar has one dash for each planned word; each takes the colour of its item\'s first answer at once and keeps it; a return has no dash and repaints nothing; the item on screen is the outlined one', () async {
     final b = Bench(seed: 3);
     expect(b.s.queue.length, 13); // ten scored items and three play places
-    expect(b.s.barSegments, 13);
+    expect(b.s.barSegments, 10);
     expect(b.s.barMarks, everyElement(DashMark.none));
     expect(b.s.barCurrent, isNull, reason: 'the start screen: no item yet');
     // the first scored item: asked, nothing marked yet
@@ -1011,7 +1036,7 @@ void main() {
     await b.vt.runUntil(() => b.s.index == 1 && b.s.yourTurn);
     expect(b.s.barCurrent, 1);
     expect(b.s.barMarks.first, DashMark.wrong);
-    expect(b.s.barSegments, 13);
+    expect(b.s.barSegments, 10);
     // the return, three items later, is the item it answers again: its dash is the outlined one, and it has no dash of
     // its own
     await b.play(
@@ -1021,7 +1046,7 @@ void main() {
           b.s.entry!.again,
     );
     expect(b.s.barCurrent, 0);
-    expect(b.s.barSegments, 13);
+    expect(b.s.barSegments, 10);
     expect(b.s.barMarks.first, DashMark.wrong);
     expect(
       b.s.barMarks.skip(1).take(2),
@@ -1043,62 +1068,49 @@ void main() {
     // the whole session: the first wrong, the rest right; the count never changed, no dash is outlined at the end
     final c = Bench(seed: 3);
     await c.play(plan: (e, n) => n == 0 ? 'w' : 'r', limit: 4000);
-    expect(c.s.barSegments, 13);
-    expect(c.s.barMarks, [DashMark.wrong, ...List.filled(12, DashMark.right)]);
+    expect(c.s.barSegments, 10);
+    expect(c.s.barMarks, [DashMark.wrong, ...List.filled(9, DashMark.right)]);
     expect(c.s.barCurrent, isNull);
   });
 
-  test('F: a miss that has no return (more than five) is red-orange to the end, like the others; the right items stay green', () async {
+  test('F: each missed word keeps its mark, including misses beyond the return limit', () async {
     final b = Bench(seed: 3);
     await b.play(plan: (e, n) => e.item!.scored && !e.again ? 'w' : 'r');
     // five came back; the other five scored items did not
     expect(b.s.played.where((q) => q.again), hasLength(5));
     expect(b.s.barMarks.where((m) => m == DashMark.wrong), hasLength(10));
-    expect(b.s.barMarks.where((m) => m == DashMark.right), hasLength(3));
+    expect(b.s.barMarks.where((m) => m == DashMark.right), isEmpty);
     expect(b.s.barMarks.where((m) => m == DashMark.none), isEmpty);
   });
 
-  test('F: every game marks its dash by its first answer: ¿Qué oyes? by the first touch, Parejas by a wrong pair, Arma la frase by a wrong tile', () async {
-    for (final (kind, wrongFirst) in [
-      (GameKind.hear, true),
-      (GameKind.hear, false),
-      (GameKind.match, true),
-      (GameKind.match, false),
-      (GameKind.build, true),
-      (GameKind.build, false),
-    ]) {
-      final b = Bench(seed: 3);
-      final at = b.s.queue.indexWhere((q) => q.slot);
-      if (kind.index >= GameKind.build.index) {
-        b.s.planner.nextKind = playKinds.indexOf(kind);
+  test(
+    'F: bonus slots have no current dash and do not change word marks',
+    () async {
+      for (final kind in [GameKind.match, GameKind.build]) {
+        for (final wrongFirst in [false, true]) {
+          final b = Bench(seed: 3);
+          b.s.planner.nextKind = playKinds.indexOf(kind);
+          await b.reach(b.s.queue.indexWhere((q) => q.slot));
+          expect(b.s.item!.kind, kind);
+          expect(b.s.barCurrent, isNull);
+          final marks = b.s.barMarks;
+          expect(marks, [
+            ...List.filled(3, DashMark.right),
+            ...List.filled(7, DashMark.none),
+          ]);
+          b.act(wrongFirst ? 'w' : 'r');
+          await b.vt.runUntil(() => b.s.canNext);
+          expect(b.s.streak, wrongFirst ? 0 : 4);
+          expect(b.s.barCurrent, isNull);
+          expect(b.s.barMarks, marks);
+          b.s.pressNext();
+          await b.vt.runUntil(() => b.s.barCurrent == 3 && b.s.yourTurn);
+          expect(b.s.barCurrent, 3);
+          await b.leave();
+        }
       }
-      if (kind == GameKind.hear) {
-        final i = b.s.queue.indexWhere((q) => q.item?.kind == kind);
-        await b.reach(i);
-        b.act(wrongFirst ? 'w' : 'r');
-        await b.vt.settle();
-        expect(
-          b.s.barMarks[i],
-          wrongFirst ? DashMark.wrong : DashMark.right,
-          reason: '$kind $wrongFirst',
-        );
-        await b.leave();
-        continue;
-      }
-      await b.reach(at);
-      expect(b.s.item!.kind, kind);
-      expect(b.s.barMarks[at], DashMark.none, reason: '$kind: asked only');
-      b.act(wrongFirst ? 'w' : 'r');
-      await b.vt.settle();
-      // the whole item was played: it is marked by whether anything was wrong in it
-      expect(
-        b.s.barMarks[at],
-        wrongFirst ? DashMark.wrong : DashMark.right,
-        reason: '$kind $wrongFirst',
-      );
-      await b.leave();
-    }
-  });
+    },
+  );
 
   test('G: a missed item comes back in a different sentence when available (Cual, Hear) or rearranged (Meaning)', () async {
     for (final kind in [GameKind.cual, GameKind.hear, GameKind.meaning]) {
@@ -1230,8 +1242,10 @@ void main() {
 
   test('J: Arma la frase: no places, an empty line; the next word of the sentence goes onto it and is green at once; any other tile stays in the bank, red-orange with an X for about a second, then clears, and the item counts as missed; a tile on the line cannot be taken back', () async {
     final b = Bench(seed: 3);
-    final at = b.s.queue.indexWhere((q) => q.slot);
-    await b.reach(at);
+    b.s.queue = [
+      QueueEntry.play(b.s.planner.playItem(b.s.words, canSay: false)!),
+    ];
+    await b.reach(0);
     final it = b.s.item! as BuildItem;
     expect(b.s.placed, isEmpty);
     expect(b.s.built, isEmpty);
@@ -1246,7 +1260,7 @@ void main() {
     expect(b.s.choices[wrong].done, isFalse);
     expect(b.s.placed, isEmpty);
     expect(
-      b.s.barMarks[at],
+      b.s.barMarks.single,
       DashMark.wrong,
       reason: 'a wrong tile marks the item missed at once',
     );
@@ -1288,14 +1302,16 @@ void main() {
     await b.vt.settle();
     expect((b.s.showText, b.s.canNext), (true, true));
     expect(b.s.streak, 0);
-    expect(b.s.barMarks[at], DashMark.wrong);
+    expect(b.s.barMarks.single, DashMark.wrong);
     await b.leave();
   });
 
   test('J: Arma la frase touched right all the way: every tile green as it goes, the item is green, nothing is red', () async {
     final b = Bench(seed: 3);
-    final at = b.s.queue.indexWhere((q) => q.slot);
-    await b.reach(at);
+    b.s.queue = [
+      QueueEntry.play(b.s.planner.playItem(b.s.words, canSay: false)!),
+    ];
+    await b.reach(0);
     final it = b.s.item! as BuildItem;
     for (var i = 0; i < it.order.length; i++) {
       final k = b.s.choices.indexWhere(
@@ -1306,7 +1322,7 @@ void main() {
       expect(b.s.choices[k].ring, OptionRing.ok);
     }
     await b.vt.settle();
-    expect(b.s.barMarks[at], DashMark.right);
+    expect(b.s.barMarks.single, DashMark.right);
     expect(
       b.s.choices.where((c) => c.cross || c.ring == OptionRing.bad),
       isEmpty,

@@ -318,7 +318,6 @@ void main() {
       b.session.touch(item.answer);
       await b.time.runUntil(() => b.session.canNext);
       expect(b.session.answers.single.ok, isTrue);
-      expect(b.session.answers.single.auto, isFalse);
       expect(b.writes, hasLength(1));
       expect(b.storage.writes, isEmpty);
       b.session.dispose();

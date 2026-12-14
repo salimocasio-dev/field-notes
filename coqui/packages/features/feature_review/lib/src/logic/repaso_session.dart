@@ -143,18 +143,11 @@ class RepasoEnd {
 
 /// A scored answer (as the old session keeps them).
 class RepasoAnswer {
-  RepasoAnswer(
-    this.word,
-    this.kind, {
-    required this.ok,
-    required this.ms,
-    this.auto = false,
-  });
+  RepasoAnswer(this.word, this.kind, {required this.ok, required this.ms});
   final String word;
   final GameKind kind;
   final bool ok;
   final int ms;
-  final bool auto;
 }
 
 class RepasoSession extends LessonBase {
@@ -243,10 +236,10 @@ class RepasoSession extends LessonBase {
   /// the end: a return answers an item that is already marked and repaints nothing.
   final Map<QueueEntry, DashMark> _marks = {};
 
-  /// The planned items of the queue, in order (the bar has one dash for each; a return has none of its own).
+  /// The planned words in queue order. Bonus slots and returns have no dash.
   List<QueueEntry> get _planned => [
     for (final q in queue)
-      if (!q.again) q,
+      if (!q.again && !q.slot) q,
   ];
 
   /// The bar's colours, one for each planned item: green when its first answer was right, red-orange when it was wrong,
@@ -269,7 +262,7 @@ class RepasoSession extends LessonBase {
   /// first answer counts (a wrong touch is not undone by the right one after it), and a return counts for nothing.
   void _mark(DashMark m) {
     final q = entry;
-    if (q == null || q.again || _marks.containsKey(q)) return;
+    if (q == null || q.again || q.slot || _marks.containsKey(q)) return;
     _marks[q] = m;
     changed();
   }
@@ -421,7 +414,7 @@ class RepasoSession extends LessonBase {
   int _t0 = 0;
   bool _started = false;
   bool _minutesAdded = false;
-  int _lastSpeakerTap = -1;
+  int _quietSince = 0;
 
   // ---- the start screen
 
@@ -541,7 +534,7 @@ class RepasoSession extends LessonBase {
     words = ws.words;
     practice = ws.practice;
     queue = planner.queue(words);
-    makeDots(queue.length);
+    makeDots(_planned.length);
     setScreen(LessonScreen.start);
     final n = words.length;
     final items = queue.length;
@@ -601,10 +594,9 @@ class RepasoSession extends LessonBase {
           final recent = _recentFirst(i);
           q.item = planner.playItem(recent, canSay: _canSay);
           if (q.item == null) {
-            // no game has material for this place: it is not asked, and the bar has no dash for it
+            // No game has material for this bonus slot.
             queue.removeAt(i);
             i--;
-            makeDots(_planned.length);
             continue;
           }
           _last.writeKind(planner.nextKind);
@@ -730,14 +722,15 @@ class RepasoSession extends LessonBase {
 
   /// Waits six seconds without an answer or a recent speaker touch.
   Future<void> _quiet(Completer<void> response) async {
+    var delay = reviewSilence;
     for (;;) {
-      await Future.any<void>([response.future, waitMs(reviewSilence)]);
-      if (response.isCompleted ||
-          (_playingId == null &&
-              (_lastSpeakerTap < 0 ||
-                  clock.nowMs() - _lastSpeakerTap >= reviewSilence))) {
+      await Future.any<void>([response.future, waitMs(delay), _stopped.future]);
+      _checkActive();
+      final remaining = reviewSilence - (clock.nowMs() - _quietSince);
+      if (response.isCompleted || (remaining <= 0 && _playingId == null)) {
         return;
       }
+      delay = remaining > 0 ? remaining : reviewSilence;
     }
   }
 
@@ -746,7 +739,6 @@ class RepasoSession extends LessonBase {
     GameItem it, {
     required bool ok,
     required int ms,
-    required bool auto,
     required bool heardPrompt,
   }) {
     // a word of his own removed while its item is on screen: nothing is written (a record would bring it back) and
@@ -759,7 +751,7 @@ class RepasoSession extends LessonBase {
     final rec = progress.answer(key, Skill.ear, ok: ok, ms: ms, intro: !due);
     _stages[it.word] = (before: before, after: rec.etapa);
     if (heardPrompt && it.clip != null) _last.write(it.word, it.clip!);
-    answers.add(RepasoAnswer(it.word, it.kind, ok: ok, ms: ms, auto: auto));
+    answers.add(RepasoAnswer(it.word, it.kind, ok: ok, ms: ms));
   }
 
   /// A wrong touch: the red-orange ring and, at the corner where a right one has its check, the round X badge. It
@@ -834,7 +826,7 @@ class RepasoSession extends LessonBase {
     _replayReady = () => clipReady(clip) && !sentencePlaying && ready();
     _onSentence = () {
       if (!canReplay) return;
-      if (silence) _lastSpeakerTap = clock.nowMs();
+      if (silence) _quietSince = clock.nowMs();
       hush();
       unawaited(_playReplay(clip, onFailed: onFailed));
     };
@@ -927,7 +919,7 @@ class RepasoSession extends LessonBase {
       ms = clock.nowMs() - tEnd;
       response.complete();
     };
-    _lastSpeakerTap = -1;
+    _quietSince = tEnd;
     _onSpeaker = (k) {
       if (response.isCompleted ||
           sentencePlaying ||
@@ -937,7 +929,7 @@ class RepasoSession extends LessonBase {
       }
       final id = choices[k].clip;
       if (id == null || !clipReady(id)) return;
-      _lastSpeakerTap = clock.nowMs();
+      _quietSince = clock.nowMs();
       hush();
       unawaited(playClip(id, prompt: false));
     };
@@ -956,28 +948,23 @@ class RepasoSession extends LessonBase {
     if (audible) {
       await _quiet(response);
       if (audible && !response.isCompleted) {
-        await Future.any([
-          response.future,
-          _playReplay(clip, onFailed: audioFailed),
-        ]);
-        if (audible && !response.isCompleted) await _quiet(response);
+        unawaited(_playReplay(clip, onFailed: audioFailed));
       }
     }
-    if (!audible && textCanStandAlone) await response.future;
+    await Future.any([response.future, _stopped.future]);
     _checkActive();
-    if (!audible && got == null) return _skipItem();
-    final auto = got == null;
-    if (auto) ms = clock.nowMs() - tEnd;
+    final chosen = got;
+    if (chosen == null) return _skipItem();
     if (_playingId != null) hush();
     _onChoice = null;
     _onSpeaker = null;
     _onSentence = null;
     _replayReady = null;
 
-    final right = !auto && got == answer;
+    final right = chosen == answer;
     _mark(right ? DashMark.right : DashMark.wrong);
     if (!again) {
-      _score(it, ok: right, ms: ms, auto: auto, heardPrompt: played);
+      _score(it, ok: right, ms: ms, heardPrompt: played);
     } else if (!planner.isRemoved(it.word)) {
       if (played) _last.write(it.word, clip);
       secondAnswers.add(RepasoAnswer(it.word, it.kind, ok: right, ms: ms));
@@ -993,15 +980,13 @@ class RepasoSession extends LessonBase {
       changed();
     } else {
       _wrong();
-      if (!auto) {
-        sfxBonk();
-        _markWrong(choices[got!]);
-        if (clipReady(clip)) unawaited(_playReplay(clip));
-        await waitMs(500);
-      }
+      sfxBonk();
+      _markWrong(choices[chosen]);
+      if (clipReady(clip)) unawaited(_playReplay(clip));
+      await waitMs(500);
       await _touchShown(answer);
       for (var k = 0; k < choices.length; k++) {
-        if (k != answer && k != got) choices[k].dim = true;
+        if (k != answer && k != chosen) choices[k].dim = true;
       }
     }
     sfxRight();
