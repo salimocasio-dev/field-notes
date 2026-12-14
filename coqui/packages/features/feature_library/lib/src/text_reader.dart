@@ -567,6 +567,7 @@ class _TextReaderState extends State<TextReader>
   }
 
   Future<void> _learnSelectedWord(SelectedWord selected) async {
+    if (selected.meaningPending) return;
     if (!_wordKeeper.canKeep ||
         _wordKeeper.stateOf(selected.token) != ReaderKeepState.notKept) {
       return;
@@ -605,6 +606,7 @@ class _TextReaderState extends State<TextReader>
             typedMeaning: typedMeaning,
           );
           if (added) {
+            _wordTapSeq++;
             _s.haptics.tick();
             if (mounted) {
               setState(() {

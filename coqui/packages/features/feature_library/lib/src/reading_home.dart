@@ -181,8 +181,12 @@ class _ReadingHomeState extends State<ReadingHome>
 
   Future<void> _refreshTextsAsync() async {
     if (_s.bookFiles == null) {
-      if (_loadingTexts && mounted) {
-        setState(() => _loadingTexts = false);
+      if (_loadingTexts) {
+        if (mounted) {
+          setState(() => _loadingTexts = false);
+        } else {
+          _loadingTexts = false;
+        }
       }
       return;
     }
@@ -241,6 +245,10 @@ class _ReadingHomeState extends State<ReadingHome>
     if (servicesChanged || generatorChanged) {
       ++_loadVersion;
       _texts = _store.texts();
+      _loadingTexts =
+          _s.bookFiles != null &&
+          _store.hasBookEntries() &&
+          _texts.every((t) => t.generated);
       final gen = _generator;
       if (gen != null) {
         _canWrite = _evaluateCanWrite(gen);

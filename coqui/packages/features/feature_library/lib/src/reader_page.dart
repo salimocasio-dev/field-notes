@@ -611,6 +611,8 @@ class _ReaderTextBlockState extends State<_ReaderTextBlock>
   final _recognizers = <TapGestureRecognizer?>[];
   late List<WordToken> _tokens;
   late List<WordToken> _fullTokens;
+  late List<WordToken> _paragraphTokens;
+  late List<int> _paragraphTokenIndices;
 
   late final AnimationController _litController = AnimationController(
     vsync: this,
@@ -726,24 +728,27 @@ class _ReaderTextBlockState extends State<_ReaderTextBlock>
     }
     _recognizers.clear();
     _tokens = widget.language.tokens(widget.text);
-    final paragraphTokens = widget.language.tokens(widget.paragraph.text);
+    _paragraphTokens = widget.language.tokens(widget.paragraph.text);
     _fullTokens = <WordToken>[];
+    _paragraphTokenIndices = <int>[];
     var pIdx = 0;
     for (var i = 0; i < _tokens.length; i++) {
       final token = _tokens[i];
       final globalStart = widget.charStart + token.start;
       final globalEnd = widget.charStart + token.end;
-      while (pIdx < paragraphTokens.length &&
-          paragraphTokens[pIdx].end <= globalStart) {
+      while (pIdx < _paragraphTokens.length &&
+          _paragraphTokens[pIdx].end <= globalStart) {
         pIdx++;
       }
-      final full =
-          (pIdx < paragraphTokens.length &&
-              globalStart >= paragraphTokens[pIdx].start &&
-              globalEnd <= paragraphTokens[pIdx].end)
-          ? paragraphTokens[pIdx]
+      final matchesParagraphToken =
+          pIdx < _paragraphTokens.length &&
+          globalStart >= _paragraphTokens[pIdx].start &&
+          globalEnd <= _paragraphTokens[pIdx].end;
+      final full = matchesParagraphToken
+          ? _paragraphTokens[pIdx]
           : WordToken(token.text, globalStart, globalEnd);
       _fullTokens.add(full);
+      _paragraphTokenIndices.add(matchesParagraphToken ? pIdx : -1);
       if (widget.earIndex.markFor(full.text) == WordMarkKind.none) {
         _recognizers.add(null);
       } else {
@@ -999,6 +1004,8 @@ class _ReaderTextBlockState extends State<_ReaderTextBlock>
             text: widget.text,
             tokens: _tokens,
             fullTokens: _fullTokens,
+            paragraphTokens: _paragraphTokens,
+            paragraphTokenIndices: _paragraphTokenIndices,
             hasIndent: widget.hasIndent,
             indentWidth: widget.settings.bodyFontSize * 1.4,
             settings: widget.settings,
@@ -1040,6 +1047,8 @@ class _ReaderTextDecorator extends CustomPainter {
     required this.text,
     required this.tokens,
     required this.fullTokens,
+    required this.paragraphTokens,
+    required this.paragraphTokenIndices,
     required this.hasIndent,
     required this.indentWidth,
     required this.settings,
@@ -1067,6 +1076,8 @@ class _ReaderTextDecorator extends CustomPainter {
   final String text;
   final List<WordToken> tokens;
   final List<WordToken> fullTokens;
+  final List<WordToken> paragraphTokens;
+  final List<int> paragraphTokenIndices;
   final bool hasIndent;
   final double indentWidth;
   final ReaderSettings settings;
@@ -1215,7 +1226,10 @@ class _ReaderTextDecorator extends CustomPainter {
       final underlineAlpha = underlineVisibility * (1.0 - selectionAlpha);
       if (underlineAlpha <= 0.0) continue;
 
-      final mark = earIndex.markForTokenAt(fullTokens, i);
+      final pIndex = paragraphTokenIndices[i];
+      final mark = pIndex >= 0
+          ? earIndex.markForTokenAt(paragraphTokens, pIndex)
+          : earIndex.markForTokenAt(fullTokens, i);
       if (mark == WordMarkKind.none || mark == WordMarkKind.known) continue;
 
       final neverHeardPaint = Paint()

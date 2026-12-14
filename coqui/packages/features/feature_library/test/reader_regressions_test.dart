@@ -6,6 +6,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_library/src/library_shelf_widgets.dart';
+import 'package:feature_library/src/reader_chrome.dart';
 import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reader_page.dart';
 import 'package:feature_library/src/reader_pagination.dart';
@@ -403,6 +404,195 @@ void main() {
     );
 
     testWidgets(
+      'hides Learn this word while dictionary lookup is pending and keeps resolved word in one tap',
+      (tester) async {
+        final abroCompleter = Completer<List<DictionaryMeaning>>();
+        final dict = _FakeWordDictionary(
+          languageCode: 'es',
+          pending: {'abro': abroCompleter},
+        );
+        final progress = FakeProgressStore(language: Language.spanish);
+        final services = _buildServices(progress: progress, dictionary: dict);
+        final store = ReadingStore(services.storage(ReadingStore.space));
+        final book = await store.add(
+          now: 1,
+          title: 'Puerta',
+          body: 'Abro la puerta.',
+          generated: false,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: services, id: book.id),
+          ),
+        );
+        await settle(tester);
+
+        await tester.tapAt(_centerOfRichTextSubstring(tester, 'bro'));
+        await tester.pump();
+        await tester.pump(NocheMotion.quick);
+
+        expect(find.byKey(const Key('reader-word-bubble-learn')), findsNothing);
+        expect(find.text(LibraryWording.wordNoMeaning), findsNothing);
+
+        abroCompleter.complete([
+          const DictionaryMeaning(headword: 'abrir', meaning: 'to open'),
+        ]);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('abrir: to open'), findsOneWidget);
+        expect(
+          find.byKey(const Key('reader-word-bubble-learn')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('reader-word-bubble-learn')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ReaderLearnWordMeaningSheet), findsNothing);
+        expect(
+          find.byKey(const Key('reader-word-bubble-kept')),
+          findsOneWidget,
+        );
+        final kept = progress.addedWords.singleWhere((w) => w.word == 'abro');
+        expect(kept.meaning, 'abrir: to open');
+      },
+    );
+
+    testWidgets(
+      'known multi-word phrases stay free of bright-blue neverHeard underlines across drop-cap and beside/rest boundaries',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        // Case A: Only '¿y tú?' is learned (etapa: 4); 'Y' is the drop-cap and
+        // 'tú' starts the beside text block.
+        final progressA = FakeProgressStore(
+          language: Language.spanish,
+        )..put(WordRecord(w: '¿y tú?', primera: 0, ear: SkillRecord(etapa: 4)));
+        final servicesA = _buildServices(progress: progressA);
+        final storeA = ReadingStore(servicesA.storage(ReadingStore.space));
+        final bookA = await storeA.add(
+          now: 1,
+          title: 'Camino',
+          body: 'Y tú vas a casa conmigo hoy.',
+          generated: false,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: servicesA, id: bookA.id),
+          ),
+        );
+        await settle(tester);
+
+        final blueArgb = NocheColors.listening.toARGB32();
+        final canvasA = _paintPageDecorations(tester);
+        final blueLinesA = canvasA.lines
+            .where((l) => l.argb == blueArgb)
+            .toList();
+        // Only the 5 unknown words ('vas', 'a', 'casa', 'conmigo', 'hoy') get
+        // bright-blue neverHeard underlines; neither drop-cap 'Y' nor 'tú' does.
+        expect(blueLinesA.length, 5);
+
+        // Case B: Only 'tengo sed' is learned (etapa: 4), and 'tengo' / 'sed'
+        // straddle the narrow-beside / rest boundary under the drop-cap.
+        const contentWidth = 390.0 - 56.0;
+        var bodyB = '';
+        var tokenCountB = 0;
+        for (var n = 2; n <= 24; n++) {
+          final filler = List.filled(n, 'casa').join(' ');
+          final candidate = 'Abro $filler tengo sed ahora mismo.';
+          final candidateDoc = ReaderDocument(
+            id: 'b-split',
+            title: 'Sed',
+            hasAudio: false,
+            chapters: [
+              ReaderChapterDoc(
+                title: 'Sed',
+                paragraphs: [
+                  ReaderParagraph([ReaderSentence(id: 's0', text: candidate)]),
+                ],
+              ),
+            ],
+          );
+          final pages = paginateDocument(
+            doc: candidateDoc,
+            contentWidth: contentWidth,
+            contentHeight: 700,
+            settings: const ReaderSettings(),
+            language: Language.spanish,
+            textScaler: TextScaler.noScaling,
+          );
+          final slice = pages.first.slices.first;
+          final besideEnd = slice.dropCapBesideEnd;
+          if (slice.hasDropCap && besideEnd != null) {
+            final besidePart = candidate.substring(0, besideEnd);
+            final restPart = candidate.substring(besideEnd);
+            if (besidePart.trimRight().endsWith('tengo') &&
+                restPart.trimLeft().startsWith('sed')) {
+              bodyB = candidate;
+              tokenCountB = Language.spanish.tokens(candidate).length;
+              break;
+            }
+          }
+        }
+        expect(bodyB, isNotEmpty);
+
+        final progressB = FakeProgressStore(language: Language.spanish)
+          ..put(
+            WordRecord(w: 'tengo sed', primera: 0, ear: SkillRecord(etapa: 4)),
+          );
+        final servicesB = _buildServices(progress: progressB);
+        final storeB = ReadingStore(servicesB.storage(ReadingStore.space));
+        final bookB = await storeB.add(
+          now: 2,
+          title: 'Sed',
+          body: bodyB,
+          generated: false,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(
+              key: const ValueKey('reader-case-b'),
+              services: servicesB,
+              id: bookB.id,
+            ),
+          ),
+        );
+        await settle(tester);
+
+        final pageWidget = tester.widget<ReaderPageView>(
+          find.byType(ReaderPageView),
+        );
+        final firstSlice = pageWidget.page.slices.first;
+        expect(firstSlice.hasDropCap, isTrue);
+        expect(
+          bodyB.substring(0, firstSlice.dropCapBesideEnd!).trimRight(),
+          endsWith('tengo'),
+        );
+        expect(
+          bodyB.substring(firstSlice.dropCapBesideEnd!).trimLeft(),
+          startsWith('sed'),
+        );
+
+        final canvasB = _paintPageDecorations(tester);
+        final blueLinesB = canvasB.lines
+            .where((l) => l.argb == blueArgb)
+            .toList();
+        // Drop-cap 'Abro' contributes 2 lines ('A' + 'bro'), minus 2 tokens for
+        // 'tengo' and 'sed' = (tokenCountB - 1) bright-blue lines.
+        expect(blueLinesB.length, tokenCountB - 1);
+      },
+    );
+
+    testWidgets(
       'learning an unknown word via sheet updates the open bubble meaning immediately',
       (tester) async {
         final services = _buildServices();
@@ -556,6 +746,66 @@ void main() {
           find.byKey(const Key('reader-word-bubble-body')),
         );
         expect(bubbleRectLa.overlaps(dropCapRect), isFalse);
+      },
+    );
+
+    testWidgets(
+      'landscape 844x390 places drop-cap bubble beside word inside viewport with zero overlap on drop-cap',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(844, 390);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final dict = _FakeWordDictionary(
+          entries: {
+            'abro': [
+              const DictionaryMeaning(headword: 'abrir', meaning: 'to open'),
+            ],
+          },
+        );
+        final services = _buildServices(dictionary: dict);
+        final store = ReadingStore(services.storage(ReadingStore.space));
+        final book = await store.add(
+          now: 1,
+          title: 'Puerta',
+          body: 'Abro la puerta grande de la casa amarilla todos los días.',
+          generated: false,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TextReader(services: services, id: book.id),
+          ),
+        );
+        await settle(tester);
+
+        final dropCapTextFinder = find.descendant(
+          of: find.byType(ReaderPageView),
+          matching: find.text('A'),
+        );
+        expect(dropCapTextFinder, findsOneWidget);
+        final dropCapRect = tester.getRect(dropCapTextFinder);
+
+        await tester.tap(dropCapTextFinder);
+        await tester.pump();
+        await tester.pump(NocheMotion.quick);
+        await tester.pump();
+
+        expect(find.byType(ReaderWordBubble), findsOneWidget);
+        expect(find.text('abrir: to open'), findsOneWidget);
+
+        final viewportRect = tester.getRect(find.byType(ReaderPageView));
+        final bubbleRect = tester.getRect(
+          find.byKey(const Key('reader-word-bubble-body')),
+        );
+        expect(bubbleRect.left, greaterThanOrEqualTo(viewportRect.left));
+        expect(bubbleRect.top, greaterThanOrEqualTo(viewportRect.top));
+        expect(bubbleRect.right, lessThanOrEqualTo(viewportRect.right));
+        expect(bubbleRect.bottom, lessThanOrEqualTo(viewportRect.bottom));
+        expect(bubbleRect.overlaps(dropCapRect), isFalse);
       },
     );
 
@@ -846,12 +1096,11 @@ void main() {
 
         final planks = find.byType(LibraryShelfPlank);
         expect(planks, findsNWidgets(4));
-        for (final element in planks.evaluate()) {
-          final col = find.descendant(
-            of: find.byWidget(element.widget),
-            matching: find.byType(Column),
-          );
-          final rect = tester.getRect(col.first);
+        for (var i = 0; i < 4; i++) {
+          final col = find
+              .descendant(of: planks.at(i), matching: find.byType(Column))
+              .first;
+          final rect = tester.getRect(col);
           expect(rect.left, 16.0);
           expect(390.0 - rect.right, 16.0);
         }

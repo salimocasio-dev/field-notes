@@ -14,7 +14,10 @@ typedef WordBubblePlacement = ({
   double bubbleStart,
   double bubbleTop,
   double pointerOffsetFromBubbleStart,
+  double pointerOffsetFromBubbleTop,
   bool placeAbove,
+  bool placeBeside,
+  bool pointerOnStartEdge,
   bool hasClip,
   String meaningText,
   bool hasMeaning,
@@ -242,7 +245,9 @@ class ReaderWordBubble extends StatelessWidget {
         : (selected.meaningPending ? '' : LibraryWording.wordNoMeaning);
     final noAudioText = hasClip ? null : LibraryWording.wordNoRecording;
     final showLearnButton =
-        keepState == ReaderKeepState.notKept && hasLearnCallback;
+        !selected.meaningPending &&
+        keepState == ReaderKeepState.notKept &&
+        hasLearnCallback;
     final statusText = switch (keepState) {
       ReaderKeepState.inRepasoToday => LibraryWording.inRepasoToday,
       ReaderKeepState.inRepaso => LibraryWording.inRepaso,
@@ -278,158 +283,242 @@ class ReaderWordBubble extends StatelessWidget {
     const padEnd = 14.0;
     final padStart = hasClip ? 12.0 : 14.0;
     final maxBubbleWidth = math.max(96.0, viewportSize.width - minInset * 2);
-    final maxContentWidth = math.max(40.0, maxBubbleWidth - padStart - padEnd);
     final speakerWidth = hasClip ? 20.0 + 8.0 : 0.0;
 
-    final wordTp = TextPainter(
-      text: TextSpan(text: selected.token, style: wordStyle),
-      textDirection: wordDirection,
-      locale: locale,
-      maxLines: 1,
-      ellipsis: '…',
-      textScaler: textScaler,
-    )..layout(maxWidth: math.max(16.0, maxContentWidth - speakerWidth));
-
-    final meaningTp = meaningText.isEmpty
-        ? null
-        : (TextPainter(
-            text: TextSpan(text: meaningText, style: meaningStyle),
-            textDirection: TextDirection.ltr,
-            locale: const Locale('en'),
-            maxLines: 3,
-            ellipsis: '…',
-            textScaler: textScaler,
-          )..layout(maxWidth: maxContentWidth));
-
-    final noAudioTp = noAudioText == null
-        ? null
-        : (TextPainter(
-            text: TextSpan(text: noAudioText, style: noAudioStyle),
-            textDirection: TextDirection.ltr,
-            locale: const Locale('en'),
-            maxLines: 2,
-            ellipsis: '…',
-            textScaler: textScaler,
-          )..layout(maxWidth: maxContentWidth));
-
-    var actionWidth = 0.0;
-    var actionHeight = 0.0;
-    if (showLearnButton) {
-      final learnTp = TextPainter(
-        text: TextSpan(
-          text: LibraryWording.learnThisWord,
-          style: NocheType.button,
-        ),
-        textDirection: TextDirection.ltr,
-        locale: const Locale('en'),
-        maxLines: 2,
+    ({double bubbleWidth, double bubbleHeight}) measureForMaxWidth(
+      double widthLimit,
+    ) {
+      final maxContentWidth = math.max(40.0, widthLimit - padStart - padEnd);
+      final wordTp = TextPainter(
+        text: TextSpan(text: selected.token, style: wordStyle),
+        textDirection: wordDirection,
+        locale: locale,
+        maxLines: 1,
         ellipsis: '…',
         textScaler: textScaler,
-      )..layout(maxWidth: math.max(16.0, maxContentWidth - 24.0));
-      actionWidth = math.min(
-        maxContentWidth,
-        learnTp.width.ceilToDouble() + 24.0,
+      )..layout(maxWidth: math.max(16.0, maxContentWidth - speakerWidth));
+
+      final meaningTp = meaningText.isEmpty
+          ? null
+          : (TextPainter(
+              text: TextSpan(text: meaningText, style: meaningStyle),
+              textDirection: TextDirection.ltr,
+              locale: const Locale('en'),
+              maxLines: 3,
+              ellipsis: '…',
+              textScaler: textScaler,
+            )..layout(maxWidth: maxContentWidth));
+
+      final noAudioTp = noAudioText == null
+          ? null
+          : (TextPainter(
+              text: TextSpan(text: noAudioText, style: noAudioStyle),
+              textDirection: TextDirection.ltr,
+              locale: const Locale('en'),
+              maxLines: 2,
+              ellipsis: '…',
+              textScaler: textScaler,
+            )..layout(maxWidth: maxContentWidth));
+
+      var actionWidth = 0.0;
+      var actionHeight = 0.0;
+      if (showLearnButton) {
+        final learnTp = TextPainter(
+          text: TextSpan(
+            text: LibraryWording.learnThisWord,
+            style: NocheType.button,
+          ),
+          textDirection: TextDirection.ltr,
+          locale: const Locale('en'),
+          maxLines: 2,
+          ellipsis: '…',
+          textScaler: textScaler,
+        )..layout(maxWidth: math.max(16.0, maxContentWidth - 24.0));
+        actionWidth = math.min(
+          maxContentWidth,
+          learnTp.width.ceilToDouble() + 24.0,
+        );
+        actionHeight =
+            actionGap + math.max(40.0, learnTp.height.ceilToDouble() + 16.0);
+      } else if (statusText != null) {
+        final statusTp = TextPainter(
+          text: TextSpan(text: statusText, style: statusStyle),
+          textDirection: TextDirection.ltr,
+          locale: const Locale('en'),
+          maxLines: 2,
+          ellipsis: '…',
+          textScaler: textScaler,
+        )..layout(maxWidth: maxContentWidth);
+        actionWidth = statusTp.width.ceilToDouble();
+        actionHeight = actionGap + statusTp.height;
+      }
+
+      final topRowWidth = speakerWidth + wordTp.width.ceilToDouble();
+      final topRowHeight = math.max(hasClip ? 20.0 : 0.0, wordTp.height);
+      final meaningWidth = meaningTp == null
+          ? 0.0
+          : meaningTp.width.ceilToDouble();
+      final meaningHeight = meaningTp == null ? 0.0 : rowGap + meaningTp.height;
+      final noAudioWidth = noAudioTp == null
+          ? 0.0
+          : noAudioTp.width.ceilToDouble();
+      final noAudioHeight = noAudioTp == null ? 0.0 : rowGap + noAudioTp.height;
+      final contentWidth = math.max(
+        math.max(topRowWidth, meaningWidth),
+        math.max(noAudioWidth, actionWidth),
       );
-      actionHeight =
-          actionGap + math.max(40.0, learnTp.height.ceilToDouble() + 16.0);
-    } else if (statusText != null) {
-      final statusTp = TextPainter(
-        text: TextSpan(text: statusText, style: statusStyle),
-        textDirection: TextDirection.ltr,
-        locale: const Locale('en'),
-        maxLines: 2,
-        ellipsis: '…',
-        textScaler: textScaler,
-      )..layout(maxWidth: maxContentWidth);
-      actionWidth = statusTp.width.ceilToDouble();
-      actionHeight = actionGap + statusTp.height;
+      final width = (contentWidth + padStart + padEnd + 2.0)
+          .clamp(72.0, widthLimit)
+          .toDouble();
+      final height =
+          (padTop +
+                  topRowHeight +
+                  meaningHeight +
+                  noAudioHeight +
+                  actionHeight +
+                  padBottom)
+              .ceilToDouble();
+      return (bubbleWidth: width, bubbleHeight: height);
     }
 
-    final topRowWidth = speakerWidth + wordTp.width.ceilToDouble();
-    final topRowHeight = math.max(hasClip ? 20.0 : 0.0, wordTp.height);
-    final meaningWidth = meaningTp == null
-        ? 0.0
-        : meaningTp.width.ceilToDouble();
-    final meaningHeight = meaningTp == null ? 0.0 : rowGap + meaningTp.height;
-    final noAudioWidth = noAudioTp == null
-        ? 0.0
-        : noAudioTp.width.ceilToDouble();
-    final noAudioHeight = noAudioTp == null ? 0.0 : rowGap + noAudioTp.height;
-    final contentWidth = math.max(
-      math.max(topRowWidth, meaningWidth),
-      math.max(noAudioWidth, actionWidth),
-    );
-    final bubbleWidth = (contentWidth + padStart + padEnd + 2.0)
-        .clamp(72.0, maxBubbleWidth)
-        .toDouble();
-    final bubbleHeight =
-        (padTop +
-                topRowHeight +
-                meaningHeight +
-                noAudioHeight +
-                actionHeight +
-                padBottom)
-            .ceilToDouble();
+    var metrics = measureForMaxWidth(maxBubbleWidth);
+    var bubbleWidth = metrics.bubbleWidth;
+    var bubbleHeight = metrics.bubbleHeight;
 
     final wordRect = selected.rectInViewport;
+    final protectedRect = selected.avoidRect != null
+        ? wordRect.expandToInclude(selected.avoidRect!)
+        : wordRect;
     final wordCenterX = wordRect.center.dx;
     final double wordStart;
     final double wordEnd;
     final double wordCenterFromStart;
+    final double protectedStart;
+    final double protectedEnd;
     if (stackDirection == TextDirection.rtl) {
       wordStart = viewportSize.width - wordRect.right;
       wordEnd = viewportSize.width - wordRect.left;
       wordCenterFromStart = viewportSize.width - wordCenterX;
+      protectedStart = viewportSize.width - protectedRect.right;
+      protectedEnd = viewportSize.width - protectedRect.left;
     } else {
       wordStart = wordRect.left;
       wordEnd = wordRect.right;
       wordCenterFromStart = wordCenterX;
+      protectedStart = protectedRect.left;
+      protectedEnd = protectedRect.right;
     }
 
-    final maxStart = math.max(
-      minInset,
-      viewportSize.width - minInset - bubbleWidth,
-    );
-    final centered = wordCenterFromStart - bubbleWidth / 2;
-    final double rawStart;
-    if (centered < pageEdgeInset) {
-      rawStart = wordStart - 4.0;
-    } else if (centered + bubbleWidth > viewportSize.width - pageEdgeInset) {
-      rawStart = wordEnd + 4.0 - bubbleWidth;
-    } else {
-      rawStart = centered;
-    }
-    final bubbleStart = rawStart.clamp(minInset, maxStart).toDouble();
+    final fitsAbove = protectedRect.top >= bubbleHeight + pointerGap + 8.0;
+    final fitsBelow =
+        protectedRect.bottom + pointerGap + bubbleHeight <=
+        viewportSize.height - 8.0;
 
-    final placeAbove = wordRect.top >= bubbleHeight + pointerGap + 8.0;
-    final rawTop = placeAbove
-        ? (wordRect.top - bubbleHeight - pointerGap)
-        : (wordRect.bottom + pointerGap);
-    var bubbleTop = rawTop
-        .clamp(8.0, math.max(8.0, viewportSize.height - bubbleHeight - 8.0))
-        .toDouble();
+    final spaceAfter =
+        viewportSize.width - minInset - (protectedEnd + pointerGap);
+    final spaceBefore = (protectedStart - pointerGap) - minInset;
+    final maxSideSpace = math.max(spaceAfter, spaceBefore);
 
-    if (!placeAbove && selected.avoidRect != null) {
-      final bubbleLeft = stackDirection == TextDirection.rtl
-          ? viewportSize.width - bubbleStart - bubbleWidth
-          : bubbleStart;
-      final candidateRect = Rect.fromLTWH(
-        bubbleLeft,
-        bubbleTop,
-        bubbleWidth,
-        bubbleHeight,
-      );
-      if (candidateRect.overlaps(selected.avoidRect!)) {
-        bubbleTop = (selected.avoidRect!.bottom + pointerGap)
+    var bubbleStart = 0.0;
+    var bubbleTop = 0.0;
+    var placeAbove = false;
+    var placeBeside = false;
+    var pointerOnStartEdge = false;
+    var pointerOffsetFromBubbleStart = 0.0;
+    var pointerOffsetFromBubbleTop = 0.0;
+
+    if (!fitsAbove && !fitsBelow && maxSideSpace >= 140.0) {
+      if (maxSideSpace < bubbleWidth) {
+        metrics = measureForMaxWidth(maxSideSpace);
+        bubbleWidth = metrics.bubbleWidth;
+        bubbleHeight = metrics.bubbleHeight;
+      }
+      if (maxSideSpace >= bubbleWidth) {
+        placeBeside = true;
+        placeAbove = false;
+        final maxStart = math.max(
+          minInset,
+          viewportSize.width - minInset - bubbleWidth,
+        );
+        if (spaceAfter >= bubbleWidth) {
+          bubbleStart = (protectedEnd + pointerGap)
+              .clamp(minInset, maxStart)
+              .toDouble();
+          pointerOnStartEdge = true;
+        } else {
+          bubbleStart = (protectedStart - pointerGap - bubbleWidth)
+              .clamp(minInset, maxStart)
+              .toDouble();
+          pointerOnStartEdge = false;
+        }
+        bubbleTop = (wordRect.center.dy - bubbleHeight / 2)
             .clamp(8.0, math.max(8.0, viewportSize.height - bubbleHeight - 8.0))
+            .toDouble();
+        pointerOffsetFromBubbleTop = (wordRect.center.dy - bubbleTop - 6.0)
+            .clamp(16.0, math.max(16.0, bubbleHeight - 28.0))
             .toDouble();
       }
     }
 
-    final pointerOffsetFromBubbleStart =
-        (wordCenterFromStart - bubbleStart - 6.0)
-            .clamp(16.0, math.max(16.0, bubbleWidth - 28.0))
+    if (!placeBeside) {
+      final maxStart = math.max(
+        minInset,
+        viewportSize.width - minInset - bubbleWidth,
+      );
+      final centered = wordCenterFromStart - bubbleWidth / 2;
+      final double rawStart;
+      if (centered < pageEdgeInset) {
+        rawStart = wordStart - 4.0;
+      } else if (centered + bubbleWidth > viewportSize.width - pageEdgeInset) {
+        rawStart = wordEnd + 4.0 - bubbleWidth;
+      } else {
+        rawStart = centered;
+      }
+      bubbleStart = rawStart.clamp(minInset, maxStart).toDouble();
+
+      if (fitsAbove || fitsBelow) {
+        placeAbove = fitsAbove;
+        final rawTop = placeAbove
+            ? (protectedRect.top - bubbleHeight - pointerGap)
+            : (protectedRect.bottom + pointerGap);
+        bubbleTop = rawTop
+            .clamp(8.0, math.max(8.0, viewportSize.height - bubbleHeight - 8.0))
             .toDouble();
+      } else {
+        placeAbove = wordRect.top >= bubbleHeight + pointerGap + 8.0;
+        final rawTop = placeAbove
+            ? (wordRect.top - bubbleHeight - pointerGap)
+            : (wordRect.bottom + pointerGap);
+        var clampedTop = rawTop
+            .clamp(8.0, math.max(8.0, viewportSize.height - bubbleHeight - 8.0))
+            .toDouble();
+
+        if (!placeAbove && selected.avoidRect != null) {
+          final bubbleLeft = stackDirection == TextDirection.rtl
+              ? viewportSize.width - bubbleStart - bubbleWidth
+              : bubbleStart;
+          final candidateRect = Rect.fromLTWH(
+            bubbleLeft,
+            clampedTop,
+            bubbleWidth,
+            bubbleHeight,
+          );
+          if (candidateRect.overlaps(selected.avoidRect!)) {
+            clampedTop = (selected.avoidRect!.bottom + pointerGap)
+                .clamp(
+                  8.0,
+                  math.max(8.0, viewportSize.height - bubbleHeight - 8.0),
+                )
+                .toDouble();
+          }
+        }
+        bubbleTop = clampedTop;
+      }
+
+      pointerOffsetFromBubbleStart = (wordCenterFromStart - bubbleStart - 6.0)
+          .clamp(16.0, math.max(16.0, bubbleWidth - 28.0))
+          .toDouble();
+    }
 
     return (
       bubbleWidth: bubbleWidth,
@@ -437,7 +526,10 @@ class ReaderWordBubble extends StatelessWidget {
       bubbleStart: bubbleStart,
       bubbleTop: bubbleTop,
       pointerOffsetFromBubbleStart: pointerOffsetFromBubbleStart,
+      pointerOffsetFromBubbleTop: pointerOffsetFromBubbleTop,
       placeAbove: placeAbove,
+      placeBeside: placeBeside,
+      pointerOnStartEdge: pointerOnStartEdge,
       hasClip: hasClip,
       meaningText: meaningText,
       hasMeaning: hasMeaning,
@@ -623,9 +715,14 @@ class ReaderWordBubble extends StatelessWidget {
       children: [
         bubbleBody,
         PositionedDirectional(
-          start: p.pointerOffsetFromBubbleStart,
-          top: p.placeAbove ? null : -5.0,
-          bottom: p.placeAbove ? -5.0 : null,
+          start: p.placeBeside
+              ? (p.pointerOnStartEdge ? -5.0 : null)
+              : p.pointerOffsetFromBubbleStart,
+          end: p.placeBeside && !p.pointerOnStartEdge ? -5.0 : null,
+          top: p.placeBeside
+              ? p.pointerOffsetFromBubbleTop
+              : (p.placeAbove ? null : -5.0),
+          bottom: p.placeBeside ? null : (p.placeAbove ? -5.0 : null),
           child: Transform.rotate(
             angle: math.pi / 4,
             child: Container(
