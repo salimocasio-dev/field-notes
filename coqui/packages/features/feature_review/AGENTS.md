@@ -137,7 +137,12 @@ A dev entry that starts the feature on the fakes comes with order 02. It lives i
 
 ## Lines that apply
 
-Quoted exactly from the pages. Where this file and a page differ, the page wins.
+The following Repaso rules supersede the timed reveal, automatic miss and read-in dimming in pages 09, 10 and 15.
+Keep choices fully visible and locked during the initial prompt. After six quiet seconds, replay once and wait
+for the learner to choose. Show the correction hand only after a wrong tap.
+See the [request to update the design pages](../../../requests/1455-feature-review-needs-docs-repaso-no-timed-reveal.md).
+
+The following excerpts apply subject to that exception. For other differences, the design pages take precedence.
 
 From 10-leer-y-repaso, "Rules that bind this (his)":
 
@@ -171,7 +176,6 @@ From 09-ui-plan, "Where the build differs from the doc, and why (told to him in 
 From 09-ui-plan, "What is built (v=34, Nov 14)":
 
 - Lessons (story, ¿Cuál?, level check) are full screen on calm dark grey, the tab bar hidden: a top bar with a close X (works mid-play and returns to where the lesson began), a thin progress bar and the sound button; pictures whole-number scaled; the start disc in the bottom third; at a story's end its last picture stays, with the title and buttons under it.
-
 
 From 03-requirements, "What the app is":
 
