@@ -212,6 +212,19 @@ class _NocheTabBarState extends State<NocheTabBar>
     return scaler.clamp(maxScaleFactor: cap);
   }
 
+  /// The ends of the bar's tabs draw their ring with the bar's end radius.
+  static BorderRadiusGeometry _rimRadiusFor(String id) {
+    const bar = Radius.circular(NocheSize.tabBarRadius);
+    const tile = Radius.circular(NocheSize.tileRadius);
+    if (id == NocheTabs.order.first) {
+      return const BorderRadiusDirectional.horizontal(start: bar, end: tile);
+    }
+    if (id == NocheTabs.order.last) {
+      return const BorderRadiusDirectional.horizontal(start: tile, end: bar);
+    }
+    return const BorderRadius.all(tile);
+  }
+
   @override
   Widget build(BuildContext context) {
     assert(
@@ -387,6 +400,7 @@ class _NocheTabBarState extends State<NocheTabBar>
                                         selected: widget.selectedId == id,
                                         script: widget.script,
                                         locale: locale,
+                                        rimRadius: _rimRadiusFor(id),
                                         onTap: () => widget.onTap(id),
                                       ),
                                     ),
@@ -413,9 +427,11 @@ class _RegularTab extends StatelessWidget {
     required this.selected,
     required this.script,
     required this.locale,
+    required this.rimRadius,
     required this.onTap,
   });
 
+  final BorderRadiusGeometry rimRadius;
   final NocheIconData icon;
   final String label;
   final bool selected;
@@ -437,6 +453,7 @@ class _RegularTab extends StatelessWidget {
       selected: selected,
       child: Pressable(
         onPressed: onTap,
+        rimRadius: rimRadius,
         semanticLabel: label,
         semanticsButton: false,
         builder: (context, _) => TweenAnimationBuilder<Color?>(
@@ -824,7 +841,17 @@ class NocheSheet extends StatefulWidget {
   final String? closeLabel;
   final bool showCloseButton;
   final bool respectSafeArea;
+
+  /// `true`: the sheet scrolls its body when it is taller than the space.
+  /// `false`: the child is given the bounded space and must scroll itself.
   final bool scrollable;
+
+  /// The readable width of a sheet on a wide screen; the sheet is centred.
+  static const double maxWidth = 640;
+
+  /// The tallest a sheet gets when its parent sets no height limit (screen
+  /// fraction); `showNocheSheet` caps its sheet to the same fraction.
+  static const double maxHeightFraction = 0.88;
 
   @override
   State<NocheSheet> createState() => _NocheSheetState();
@@ -859,6 +886,20 @@ class _NocheSheetState extends State<NocheSheet> {
 
   @override
   Widget build(BuildContext context) {
+    return Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: NocheSheet.maxWidth),
+        child: LimitedBox(
+          maxHeight:
+              MediaQuery.sizeOf(context).height * NocheSheet.maxHeightFraction,
+          child: _surface(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _surface(BuildContext context) {
     final safeBottom = widget.respectSafeArea
         ? MediaQuery.paddingOf(context).bottom
         : 0.0;
@@ -988,7 +1029,7 @@ class _NocheSheetState extends State<NocheSheet> {
                     if (widget.scrollable)
                       Flexible(child: SingleChildScrollView(child: body))
                     else
-                      body,
+                      Flexible(child: body),
                   ],
                 ),
               ),
@@ -1280,7 +1321,8 @@ class _NocheSheetRoute<T> extends PopupRoute<T> {
     ) {
       final sheetChild = ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+          maxHeight:
+              MediaQuery.sizeOf(context).height * NocheSheet.maxHeightFraction,
         ),
         child: NocheSheet(
           title: title,
@@ -1332,35 +1374,51 @@ class _NocheSheetRoute<T> extends PopupRoute<T> {
               );
             }
 
+            // Taps above and beside the sheet: close it, or absorb them while
+            // locked. Beside the sheet the above-area's close button is the
+            // one a screen reader needs, so this one is hidden from it.
+            Widget catcher(String key, {bool side = false}) {
+              if (!canDismiss) {
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  child: const SizedBox.expand(),
+                );
+              }
+              final closer = GestureDetector(
+                key: ValueKey<String>(key),
+                behavior: HitTestBehavior.opaque,
+                onTap: _dismissByUser,
+                child: const SizedBox.expand(),
+              );
+              return IgnorePointer(
+                ignoring: isReverse,
+                child: side
+                    ? ExcludeSemantics(child: closer)
+                    : Semantics(
+                        button: true,
+                        label:
+                            closeLabel ?? NocheA11y.label(NocheA11y.closeSheet),
+                        onTap: _dismissByUser,
+                        child: closer,
+                      ),
+              );
+            }
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: canDismiss
-                      ? IgnorePointer(
-                          ignoring: isReverse,
-                          child: Semantics(
-                            button: true,
-                            label:
-                                closeLabel ??
-                                NocheA11y.label(NocheA11y.closeSheet),
-                            onTap: _dismissByUser,
-                            child: GestureDetector(
-                              key: const ValueKey<String>(
-                                'noche_sheet_scrimless_closer',
-                              ),
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _dismissByUser,
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                        )
-                      : GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          child: const SizedBox.expand(),
-                        ),
+                Expanded(child: catcher('noche_sheet_scrimless_closer')),
+                Stack(
+                  children: [
+                    Positioned.fill(
+                      child: catcher(
+                        'noche_sheet_scrimless_side_closer',
+                        side: true,
+                      ),
+                    ),
+                    sheetTransition,
+                  ],
                 ),
-                sheetTransition,
               ],
             );
           },
