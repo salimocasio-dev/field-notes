@@ -450,7 +450,7 @@ class TownMapScreenState extends State<TownMapScreen>
       activeRoute: _activeRoute,
       travelProgress: _travelProgress,
       pack: pack,
-      isRtl: _isRtl || pack.language.uiTextDirection == TextDirection.rtl,
+      isRtl: _isRtl,
     );
     _currentFrameState = frameState;
     _buildingHitRects = frameState.hitRects;

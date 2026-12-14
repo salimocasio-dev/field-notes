@@ -376,6 +376,7 @@ abstract final class CharacterCompositor {
         direction: dir8,
         face: face,
         minDstY: capVisorBottomY,
+        isAngled: false,
       );
     }
 
@@ -693,6 +694,7 @@ abstract final class CharacterCompositor {
         direction: direction,
         face: face,
         minDstY: capVisorBottomY,
+        isAngled: isAngled,
       );
     }
 
@@ -720,7 +722,7 @@ abstract final class CharacterCompositor {
     required bool isAngled,
   }) => isAngled
       ? (face.eyeY - 0.24 * bodyFrame.headRadiusPx).floor()
-      : (face.eyeY - 1.0).floor();
+      : (face.eyeY - 1.5).floor();
 
   static void _compositeCap({
     required Uint32List dst,
@@ -737,12 +739,16 @@ abstract final class CharacterCompositor {
     final capCell = gear.forDirection8(direction);
     if (capCell == null) return;
     final bounds = gearContentBounds(capCell, w, h);
-    final isSide =
+    final isProfile =
         direction == CharacterDirection8.left ||
-        direction == CharacterDirection8.right ||
+        direction == CharacterDirection8.right;
+    final isSide =
+        isProfile ||
         direction == CharacterDirection8.frontLeft ||
         direction == CharacterDirection8.frontRight;
-    final capScaleMult = isAngled ? (isSide ? 1.10 : 1.06) : 1.0;
+    final capScaleMult = isAngled
+        ? (isSide ? 1.10 : 1.06)
+        : (isProfile ? 1.16 : 1.08);
     final capScale =
         capScaleMult *
         math.max(1.0, bodyFrame.headRadiusPx) /
@@ -786,29 +792,105 @@ abstract final class CharacterCompositor {
     required CharacterDirection8 direction,
     required HeadFaceMetrics face,
     required int minDstY,
+    required bool isAngled,
   }) {
+    final effectiveDir =
+        (!isAngled &&
+            (direction == CharacterDirection8.frontRight ||
+                direction == CharacterDirection8.frontLeft))
+        ? CharacterDirection8.front
+        : direction;
+    final isThreeQuarter =
+        effectiveDir == CharacterDirection8.frontRight ||
+        effectiveDir == CharacterDirection8.frontLeft;
+    final isProfile =
+        effectiveDir == CharacterDirection8.left ||
+        effectiveDir == CharacterDirection8.right;
+
+    int? headSilMinX;
+    int? headSilMaxX;
+    if (isThreeQuarter) {
+      final ey = face.eyeY.round().clamp(0, h - 1);
+      final row = ey * w;
+      var minX = w;
+      var maxX = -1;
+      for (var x = 0; x < w; x++) {
+        if (bodyFrame.indices[row + x] != 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+        }
+      }
+      if (maxX >= minX) {
+        headSilMinX = minX;
+        headSilMaxX = maxX;
+      }
+    }
+
     for (final g in glasses) {
-      final cell = g.forDirection8(direction);
+      final cell = g.forDirection8(effectiveDir);
       if (cell == null) continue;
       final bounds = gearContentBounds(cell, w, h);
+      final lens = lensOpeningBounds(cell, g.palette, w, h);
       final srcMidX = (bounds.minX + bounds.maxX) * 0.5;
       final srcMidY = (bounds.minY + bounds.maxY) * 0.5;
-      final sourceX = switch (direction) {
-        CharacterDirection8.right =>
-          (bounds.maxX - 3.0).clamp(srcMidX, bounds.maxX.toDouble()).toDouble(),
-        CharacterDirection8.left =>
-          (bounds.minX + 3.0).clamp(bounds.minX.toDouble(), srcMidX).toDouble(),
-        _ => srcMidX,
-      };
-      final isProfile =
-          direction == CharacterDirection8.left ||
-          direction == CharacterDirection8.right;
+      final lensMidX = lens.hasLensPixels
+          ? (lens.minX + lens.maxX) * 0.5
+          : srcMidX;
+      final lensMidY = lens.hasLensPixels
+          ? (lens.minY + lens.maxY) * 0.5
+          : srcMidY;
+
+      final double sourceX;
+      double targetX;
+      switch (effectiveDir) {
+        case CharacterDirection8.right:
+          sourceX = (bounds.maxX - 3.0)
+              .clamp(srcMidX, bounds.maxX.toDouble())
+              .toDouble();
+          targetX = face.eyeCenterX;
+        case CharacterDirection8.left:
+          sourceX = (bounds.minX + 3.0)
+              .clamp(bounds.minX.toDouble(), srcMidX)
+              .toDouble();
+          targetX = face.eyeCenterX;
+        case CharacterDirection8.frontRight:
+        case CharacterDirection8.frontLeft:
+          sourceX = lens.hasLensPixels ? lensMidX : cell.headX;
+          final dirSign = effectiveDir == CharacterDirection8.frontRight
+              ? 1.0
+              : -1.0;
+          targetX =
+              bodyFrame.headX +
+              dirSign *
+                  (lens.hasLensPixels
+                      ? 0.50 * math.max(1.0, bodyFrame.headRadiusPx)
+                      : 1.5);
+        default:
+          sourceX = lensMidX;
+          targetX = face.eyeCenterX;
+      }
+
       final wideProfile = isProfile && (bounds.maxX - bounds.minX > 18);
       final scaleMult = wideProfile ? 0.52 : 0.78;
       final scale =
           scaleMult *
           math.max(1.0, bodyFrame.headRadiusPx) /
           math.max(1.0, cell.headRadiusPx);
+
+      if (isThreeQuarter && headSilMinX != null && headSilMaxX != null) {
+        final dstMinX = targetX + (bounds.minX - sourceX) * scale;
+        final dstMaxX = targetX + (bounds.maxX - sourceX) * scale;
+        final gearW = dstMaxX - dstMinX;
+        final headW = (headSilMaxX - headSilMinX).toDouble();
+        if (gearW <= headW) {
+          if (dstMinX < headSilMinX) {
+            targetX += headSilMinX - dstMinX;
+          } else if (dstMaxX > headSilMaxX) {
+            targetX -= dstMaxX - headSilMaxX;
+          }
+        }
+      }
+
       final glassesPalette =
           (g.id == 'acc_glasses_round' || g.id == 'acc_glasses_rect')
           ? translucentGlassPalette(g.palette)
@@ -819,10 +901,10 @@ abstract final class CharacterCompositor {
         h: h,
         srcIndices: cell.indices,
         srcPalette: glassesPalette,
-        targetX: face.eyeCenterX,
+        targetX: targetX,
         targetY: face.eyeY,
         sourceX: sourceX,
-        sourceY: srcMidY,
+        sourceY: lensMidY,
         scale: scale,
         minDstY: minDstY,
       );

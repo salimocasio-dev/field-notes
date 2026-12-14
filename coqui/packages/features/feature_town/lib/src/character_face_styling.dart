@@ -35,6 +35,15 @@ final class HeadFaceMetrics {
 /// Non-transparent content bounds of a gear [CreatorSpriteCell].
 typedef GearContentBounds = ({int minX, int maxX, int minY, int maxY});
 
+/// Bounding box of translucent lens interior pixels in a glasses [CreatorSpriteCell].
+typedef LensOpeningBounds = ({
+  int minX,
+  int maxX,
+  int minY,
+  int maxY,
+  bool hasLensPixels,
+});
+
 const int _eyelashColor = 0xEB26181C;
 const int _catchlightColor = 0xD0FFF8F2;
 const int _cheekBlushColor = 0x587E6EE4;
@@ -55,6 +64,10 @@ final Expando<List<HeadFaceMetrics?>> _faceMetricsCache =
 
 final Expando<GearContentBounds> _gearBoundsCache = Expando<GearContentBounds>(
   'gearContentBounds',
+);
+
+final Expando<LensOpeningBounds> _lensBoundsCache = Expando<LensOpeningBounds>(
+  'lensOpeningBounds',
 );
 
 /// Computes and caches the bounding box of non-zero pixels in [cell].
@@ -85,6 +98,47 @@ GearContentBounds gearContentBounds(CreatorSpriteCell cell, int w, int h) {
     bounds = (minX: minX, maxX: maxX, minY: minY, maxY: maxY);
   }
   _gearBoundsCache[cell] = bounds;
+  return bounds;
+}
+
+/// Computes and caches the bounding box of translucent lens interior pixels
+/// (`idx >= 22`, `a > 0`, `r,g,b >= 80`) in a glasses [cell].
+LensOpeningBounds lensOpeningBounds(
+  CreatorSpriteCell cell,
+  Uint32List rawPalette,
+  int w,
+  int h,
+) {
+  final cached = _lensBoundsCache[cell];
+  if (cached != null) return cached;
+  final indices = cell.indices;
+  var minX = w;
+  var maxX = -1;
+  var minY = h;
+  var maxY = -1;
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    for (var x = 0; x < w; x++) {
+      final idx = indices[row + x];
+      if (idx < 22 || idx >= rawPalette.length) continue;
+      final col = rawPalette[idx];
+      final a = (col >>> 24) & 0xFF;
+      if (a == 0) continue;
+      final r = col & 0xFF;
+      final g = (col >>> 8) & 0xFF;
+      final b = (col >>> 16) & 0xFF;
+      if (r >= 80 && g >= 80 && b >= 80) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  final LensOpeningBounds bounds = (maxX < 0 || maxY < 0)
+      ? (minX: 0, maxX: 0, minY: 0, maxY: 0, hasLensPixels: false)
+      : (minX: minX, maxX: maxX, minY: minY, maxY: maxY, hasLensPixels: true);
+  _lensBoundsCache[cell] = bounds;
   return bounds;
 }
 
@@ -138,8 +192,9 @@ HeadFaceMetrics faceMetricsForCell(
   var leftOuter = w.toDouble();
   var rightOuter = -1.0;
 
+  final maxDy = w <= 64 ? 3 : 5;
   bool hasSkinVertical(int x, int y, int dir) {
-    for (var dy = 1; dy <= 5; dy++) {
+    for (var dy = 1; dy <= maxDy; dy++) {
       final ny = y + dir * dy;
       if (ny < 0 || ny >= h) break;
       final idx = indices[ny * w + x];
@@ -151,8 +206,8 @@ HeadFaceMetrics faceMetricsForCell(
   bool acceptEyeX(int x) => switch (direction) {
     CharacterDirection8.right => x >= hx,
     CharacterDirection8.left => x <= hx,
-    CharacterDirection8.frontRight => x >= hx - 0.15 * r,
-    CharacterDirection8.frontLeft => x <= hx + 0.15 * r,
+    CharacterDirection8.frontRight => x >= hx - 0.15 * r && x <= hx + 0.80 * r,
+    CharacterDirection8.frontLeft => x <= hx + 0.15 * r && x >= hx - 0.80 * r,
     CharacterDirection8.front => true,
     CharacterDirection8.back ||
     CharacterDirection8.backLeft ||
@@ -160,6 +215,7 @@ HeadFaceMetrics faceMetricsForCell(
   };
 
   if (!direction.isRearFacing) {
+    final inset = w <= 64 ? 1 : 2;
     for (var y = eyeScanStart; y <= eyeScanEnd; y++) {
       final row = y * w;
       var minSkinX = w;
@@ -172,7 +228,7 @@ HeadFaceMetrics faceMetricsForCell(
         }
       }
       if (maxSkinX - minSkinX < 4) continue;
-      for (var x = minSkinX + 2; x <= maxSkinX - 2; x++) {
+      for (var x = minSkinX + inset; x <= maxSkinX - inset; x++) {
         if (!acceptEyeX(x)) continue;
         final idx = indices[row + x];
         if (idx == 0 || (idx >= 2 && idx <= 5) || idx >= basePalette.length) {
@@ -259,7 +315,7 @@ HeadFaceMetrics faceMetricsForCell(
   return metrics;
 }
 
-/// Converts opaque bright lens entries (`idx >= 22`, `r,g,b >= 80`) into cool translucent glass.
+/// Converts opaque bright lens entries (`idx >= 22`, `r,g,b >= 70`) into cool translucent glass.
 Uint32List translucentGlassPalette(Uint32List basePalette) {
   final out = Uint32List.fromList(basePalette);
   for (var i = 22; i < out.length; i++) {
@@ -269,7 +325,7 @@ Uint32List translucentGlassPalette(Uint32List basePalette) {
     final r = col & 0xFF;
     final g = (col >>> 8) & 0xFF;
     final b = (col >>> 16) & 0xFF;
-    if (r >= 80 && g >= 80 && b >= 80) {
+    if (r >= 70 && g >= 70 && b >= 70) {
       final nr = (r * 0.85).round().clamp(0, 255);
       final ng = (g * 0.92).round().clamp(0, 255);
       final nb = math.min(255, (b * 1.08 + 16).round());

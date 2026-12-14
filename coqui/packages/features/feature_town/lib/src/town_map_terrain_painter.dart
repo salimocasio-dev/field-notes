@@ -20,19 +20,19 @@ abstract final class TownMapTerrainPainter {
     bool isRtl = false,
   }) {
     final ltrSunX = switch (block) {
-      TownTimeBlock.morning => w * 0.74,
-      TownTimeBlock.midday => w * 0.62,
+      TownTimeBlock.morning => w * 0.76,
+      TownTimeBlock.midday => w * 0.80,
       TownTimeBlock.afternoon => w * 0.78,
       TownTimeBlock.evening => w * 0.80,
-      TownTimeBlock.night => w * 0.80,
+      TownTimeBlock.night => w * 0.82,
     };
     final sunX = isRtl ? w - ltrSunX : ltrSunX;
     final sunY = switch (block) {
-      TownTimeBlock.morning => hY * 0.34,
-      TownTimeBlock.midday => hY * 0.28,
-      TownTimeBlock.afternoon => hY * 0.36,
-      TownTimeBlock.evening => math.max(10.0, hY - 12.0),
-      TownTimeBlock.night => math.max(10.0, hY * 0.34),
+      TownTimeBlock.morning => hY * 0.68,
+      TownTimeBlock.midday => hY * 0.68,
+      TownTimeBlock.afternoon => hY * 0.70,
+      TownTimeBlock.evening => hY * 0.74,
+      TownTimeBlock.night => hY * 0.68,
     };
     final isEve = block == TownTimeBlock.evening;
     final isNight = block == TownTimeBlock.night;

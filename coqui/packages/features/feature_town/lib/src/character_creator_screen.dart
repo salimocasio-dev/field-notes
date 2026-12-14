@@ -446,7 +446,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
               if (constraints.maxWidth >= 760) {
                 final stageHeight = constraints.maxHeight >= 660
                     ? 320.0
-                    : (hasError ? 228.0 : 264.0);
+                    : 264.0;
                 return Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 1120),

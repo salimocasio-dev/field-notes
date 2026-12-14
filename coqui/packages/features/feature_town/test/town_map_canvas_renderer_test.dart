@@ -352,9 +352,13 @@ void main() {
     );
 
     testWidgets(
-      '6. phone 390x844 keeps pharmacy & garage + full parked vehicle inside viewport, morning sun clear of top chrome in LTR and RTL, legible wide labels, clean dashed streets, and single pill lock',
+      '6. phone 390x844 keeps pharmacy & garage + full parked vehicle inside viewport, sun/moon clear of top chrome & host chips across all 5 time blocks in LTR/RTL (incl. RTL language in LTR control shell), legible wide labels, clean dashed streets, and single pill lock',
       (tester) async {
-        setPhoneViewport(tester);
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         final shotContent = TownShotContent.load('es');
         final signsRaw = jsonDecode(
           File('${repoRoot().path}/content/town/es/signs.json')
@@ -363,36 +367,74 @@ void main() {
         final signs = {
           for (final e in signsRaw.entries) e.key: e.value.toString(),
         };
-        final pack = FakeTownPack(
+        final ltrPack = FakeTownPack(
           layout: shotContent.pack.layout,
           items: shotContent.pack.items,
           rooms: shotContent.rooms,
           npcs: shotContent.npcs,
           signs: signs,
         );
-        final engine = FakeTownEngine(
-          initialState: TownSnapshot(
-            currentBuildingId: 'home',
-            currentRoomId: 'home_living',
-            timeBlock: TownTimeBlock.morning,
-            townDay: 1,
-            money: 25,
-            appearance: CreatorCatalog.defaultAppearance,
-            unlockedBuildingIds: const {'home', 'grocery_store', 'town_park'},
-          ),
+        final rtlLanguage = Language(
+          code: 'ar',
+          englishName: 'Arabic',
+          nativeName: 'العربية',
+          recognitionLocale: 'ar-SA',
+          direction: LanguageDirection.rtl,
+          script: 'Arab',
+          partnerName: 'Danny',
+          callAgentId: spanishCallAgentId,
+          micWords: Language.spanish.micWords,
+          tabNames: Language.spanish.tabNames,
+        );
+        final rtlLangPack = FakeTownPack(
+          language: rtlLanguage,
+          layout: shotContent.pack.layout,
+          items: shotContent.pack.items,
+          rooms: shotContent.rooms,
+          npcs: shotContent.npcs,
+          signs: signs,
         );
 
-        for (final textDir in const [TextDirection.ltr, TextDirection.rtl]) {
+        Future<void> pumpAndVerify({
+          required TownTimeBlock block,
+          required TextDirection textDir,
+          required double topPad,
+          required FakeTownPack activePack,
+          bool checkBuildings = false,
+        }) async {
+          final engine = FakeTownEngine(
+            initialState: TownSnapshot(
+              currentBuildingId: 'home',
+              currentRoomId: 'home_living',
+              timeBlock: block,
+              townDay: 1,
+              money: 25,
+              appearance: CreatorCatalog.defaultAppearance,
+              unlockedBuildingIds: const {'home', 'grocery_store', 'town_park'},
+            ),
+          );
           await tester.pumpWidget(
-            wrapRoom(
-              TownMapScreen(
-                services: makeRoomServices(engine: engine, pack: pack),
-                spritePack: spritePack,
-                worldSprites: worldSprites,
-                onBackToRoom: () {},
+            MaterialApp(
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: const Size(390, 844),
+                  padding: EdgeInsets.only(top: topPad),
+                ),
+                child: Directionality(
+                  textDirection: textDir,
+                  child: Scaffold(
+                    body: TownMapScreen(
+                      services: makeRoomServices(
+                        engine: engine,
+                        pack: activePack,
+                      ),
+                      spritePack: spritePack,
+                      worldSprites: worldSprites,
+                      onBackToRoom: () {},
+                    ),
+                  ),
+                ),
               ),
-              textDirection: textDir,
-              surfaceSize: const Size(390, 844),
             ),
           );
           await tester.pump();
@@ -409,7 +451,7 @@ void main() {
           double toScreenX(double lx) => canvasRect.left + lx * scaleX;
           double toScreenY(double ly) => canvasRect.top + ly * scaleY;
 
-          if (textDir == TextDirection.ltr) {
+          if (checkBuildings) {
             final pharmacyRect = frameState.hitRects['pharmacy']!;
             final garageRect = frameState.hitRects['garage']!;
             expect(toScreenX(pharmacyRect.x), greaterThanOrEqualTo(0.0));
@@ -445,9 +487,10 @@ void main() {
             }
           }
 
-          // Top bar Back + Morning pills must sit clear of the morning sun disc in both LTR and RTL.
+          // Top bar Back + Time pills AND host HomeChips (language + streak) must sit
+          // clear of the sun/moon disc across all 5 time blocks in LTR and RTL.
           final sun = TownMapTerrainPainter.sunGeometry(
-            TownTimeBlock.morning,
+            block,
             state.currentFrame.w.toDouble(),
             frameState.baked.horizonY,
             isRtl: frameState.isRtl,
@@ -460,14 +503,72 @@ void main() {
             find.byKey(TownMapKeys.backToRoomKey),
           );
           final timeRect = tester.getRect(find.byKey(TownMapKeys.timeBlockKey));
-          expect(sunRect.overlaps(backRect), isFalse, reason: '$textDir back');
-          expect(sunRect.overlaps(timeRect), isFalse, reason: '$textDir time');
+          final langChipRect = textDir == TextDirection.ltr
+              ? const Rect.fromLTWH(16, 16, 150, 48)
+              : const Rect.fromLTWH(390 - 16 - 150, 16, 150, 48);
+          final streakChipRect = textDir == TextDirection.ltr
+              ? const Rect.fromLTWH(296, 16, 78, 48)
+              : const Rect.fromLTWH(390 - 296 - 78, 16, 78, 48);
+
+          final ctx =
+              '$block $textDir padTop=$topPad lang=${activePack.language.code}';
+          expect(sunRect.overlaps(backRect), isFalse, reason: '$ctx back');
+          expect(sunRect.overlaps(timeRect), isFalse, reason: '$ctx time');
+          expect(
+            sunRect.overlaps(langChipRect),
+            isFalse,
+            reason: '$ctx host lang chip ($sunRect vs $langChipRect)',
+          );
+          expect(
+            sunRect.overlaps(streakChipRect),
+            isFalse,
+            reason: '$ctx host streak chip ($sunRect vs $streakChipRect)',
+          );
           if (textDir == TextDirection.ltr) {
-            expect(timeRect.right, lessThan(sunRect.left));
+            expect(timeRect.right, lessThan(sunRect.left), reason: ctx);
           } else {
-            expect(sunRect.right, lessThan(timeRect.left));
+            expect(sunRect.right, lessThan(timeRect.left), reason: ctx);
           }
         }
+
+        for (final block in TownTimeBlock.values) {
+          // (a) LTR with host HomeChips top inset (pad.top = 64).
+          await pumpAndVerify(
+            block: block,
+            textDir: TextDirection.ltr,
+            topPad: 64.0,
+            activePack: ltrPack,
+          );
+          // (b) LTR with pad.top = 0 and an RTL language pack inside LTR shell.
+          await pumpAndVerify(
+            block: block,
+            textDir: TextDirection.ltr,
+            topPad: 0.0,
+            activePack: rtlLangPack,
+          );
+          // (c) RTL with pad.top = 64 and pad.top = 0.
+          await pumpAndVerify(
+            block: block,
+            textDir: TextDirection.rtl,
+            topPad: 64.0,
+            activePack: ltrPack,
+          );
+          await pumpAndVerify(
+            block: block,
+            textDir: TextDirection.rtl,
+            topPad: 0.0,
+            activePack: ltrPack,
+          );
+        }
+
+        // Verify LTR building/vehicle viewport bounds + wide labels + single pill lock.
+        await pumpAndVerify(
+          block: TownTimeBlock.morning,
+          textDir: TextDirection.ltr,
+          topPad: 0.0,
+          activePack: ltrPack,
+          checkBuildings: true,
+        );
 
         // Long building labels are no longer crushed into a 92px pill.
         for (final id in const ['workplace', 'garage']) {
