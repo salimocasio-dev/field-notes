@@ -350,7 +350,7 @@ class _RoomStageViewState extends State<RoomStageView> {
                   );
                 },
                 child: SizedBox(
-                  key: TownRoomKeys.stagePixelViewKey,
+                  key: TownRoomKeys.stageViewKey,
                   width: displayW,
                   height: displayH,
                   child: AnimatedOpacity(

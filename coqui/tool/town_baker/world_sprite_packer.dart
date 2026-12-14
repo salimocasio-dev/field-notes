@@ -78,7 +78,7 @@ enum PackFormatMode {
 }
 
 /// Packs 8-bit channels into `0xAABBGGRR`, matching `CreatorSpritePack` and
-/// `coqui_pixel` `Picture` buffers.
+/// the old CPU pixel engine's `Picture` buffers.
 int packAbgr(int r, int g, int b, int a) =>
     (((a & 0xFF) << 24) | ((b & 0xFF) << 16) | ((g & 0xFF) << 8) | (r & 0xFF)) &
     0xFFFFFFFF;

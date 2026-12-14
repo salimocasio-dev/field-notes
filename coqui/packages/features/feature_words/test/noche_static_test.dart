@@ -118,9 +118,11 @@ void main() {
     }
   });
 
-  test('no ScenePictures, PictureSource, PictureRef, or FilterQuality.none in feature_words lib/', () {
+  test('no ScenePictures, PictureSource, PictureRef, or nearest-neighbour '
+      'FilterQuality in feature_words lib/', () {
     final forbiddenRe = RegExp(
-      r'\bservices\.pictures\b|\bPictureSource\b|\bPictureRef\b|FilterQuality\.none',
+      r'\bservices\.pictures\b|\bPictureSource\b|\bPictureRef\b|'
+      r'FilterQuality\.none',
     );
     for (final path in libFiles) {
       final content = File(path).readAsStringSync();
@@ -128,7 +130,8 @@ void main() {
         forbiddenRe.allMatches(content),
         isEmpty,
         reason:
-            '$path references forbidden ScenePictures or FilterQuality.none API',
+            '$path references forbidden ScenePictures or nearest-neighbour '
+            'FilterQuality API',
       );
     }
   });

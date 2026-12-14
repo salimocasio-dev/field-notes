@@ -7,7 +7,6 @@
   "ratchet": {
     "packages/core/coqui_content/lib/src/level_check_loader.dart": 1969,
     "packages/core/coqui_contracts/lib/src/check.dart": 1530,
-    "packages/core/coqui_pixel/lib/src/sheet.dart": 3162,
     "packages/core/coqui_ui/lib/src/noche_controls.dart": 2140,
     "packages/features/feature_check/lib/src/ui/skill_runner_screen.dart": 2031,
     "packages/features/feature_library/lib/src/pdf_parser.dart": 2334,

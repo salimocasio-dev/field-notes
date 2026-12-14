@@ -165,19 +165,26 @@ void main() {
       },
     );
 
-    test('the licence text is the file of coqui_pixel, word for word', () {
-      final file = File('../../core/coqui_pixel/LICENSE-pixel-plays.txt');
-      expect(file.existsSync(), isTrue, reason: 'run the test in the package');
-      String words(String s) =>
-          s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
-      expect(pixelPlaysLicence.trim(), file.readAsStringSync().trim());
-      expect(
-        words(licenceParagraphs().join(' ')),
-        words(file.readAsStringSync()),
-      );
-      expect(licenceParagraphs().first, 'MIT License');
-      expect(licenceParagraphs()[1], contains('Amir Mushich'));
-    });
+    test(
+      'the licence text is the file LICENSE-pixel-plays.txt, word for word',
+      () {
+        final file = File('LICENSE-pixel-plays.txt');
+        expect(
+          file.existsSync(),
+          isTrue,
+          reason: 'run the test in the package',
+        );
+        String words(String s) =>
+            s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
+        expect(pixelPlaysLicence.trim(), file.readAsStringSync().trim());
+        expect(
+          words(licenceParagraphs().join(' ')),
+          words(file.readAsStringSync()),
+        );
+        expect(licenceParagraphs().first, 'MIT License');
+        expect(licenceParagraphs()[1], contains('Amir Mushich'));
+      },
+    );
 
     testWidgets('the close button closes the sheet', (tester) async {
       final f = fixture(seed: 'curso');

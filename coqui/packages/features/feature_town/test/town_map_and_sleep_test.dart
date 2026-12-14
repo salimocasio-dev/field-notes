@@ -2329,7 +2329,7 @@ void main() {
         expect(screenRect.bottom, greaterThanOrEqualTo(844.0));
 
         final roomStageRect = tester.getRect(
-          find.byKey(TownRoomKeys.stagePixelViewKey),
+          find.byKey(TownRoomKeys.stageViewKey),
         );
         expect(roomStageRect.left, lessThanOrEqualTo(0.0));
         expect(roomStageRect.right, greaterThanOrEqualTo(390.0));
@@ -2849,7 +2849,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
+        final stageFinder = find.byKey(TownRoomKeys.stageViewKey);
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );

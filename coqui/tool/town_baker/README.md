@@ -18,7 +18,7 @@ It writes `<baked>/manifest.json` and `<baked>/sprites/`. `--contact-sheets` add
 dart run tool/bake_town_sprites.dart --input <models> --output <angled> --angled-characters --contact-sheets
 ```
 
-The sprite baker defaults to four level views. With `--angled-characters`, bodies, hair and accessories use a 30° downward pitch with PpEngine's `SIN = 0.5` and `COS = sqrt(3) / 2`. Their sheet rows follow this order.
+The sprite baker defaults to four level views. With `--angled-characters`, bodies, hair and accessories use a 30° downward pitch with the old CPU pixel engine's `SIN = 0.5` and `COS = sqrt(3) / 2`. Their sheet rows follow this order.
 
 | Yaw (°) | Direction |
 | --- | --- |
@@ -165,7 +165,7 @@ Each payload has exactly `count × 5` bytes. Each point is five uint8 values in 
 
 For each axis, encode `clamp(round(255 × (p - min) / (max - min)), 0, 255)` and use zero when the extent is zero. Decode with `p = min + q × (max - min) / 255`. Palette indices 22–255 refer to opaque entries in the shared file palette. The normal code comes from the dominant signed component of the transformed triangle's winding normal, with ties resolved X, then Y, then Z.
 
-| Code | glTF normal | PpEngine normal at zero yaw |
+| Code | glTF normal | Old CPU pixel engine normal at zero yaw |
 | --- | --- | --- |
 | 0 | +X | +X |
 | 1 | −X | −X |
@@ -176,7 +176,7 @@ For each axis, encode `clamp(round(255 × (p - min) / (max - min)), 0, 255)` and
 
 ### Placement and shadows
 
-Use the glTF ground pivot `((minX + maxX) / 2, minY, (minZ + maxZ) / 2)`. Subtract it from the decoded point and map the relative vector `(x, y, z)` to PpEngine `(x, -z, y)`. This keeps the axes right-handed and puts the pivot at the prop's ground position. Apply the same axis mapping to the decoded normal. Rotate positions and normals about engine +Z at object yaw θ, with positive yaw sending +X toward +Y. For the horizontal axes use `(x cos θ - y sin θ, x sin θ + y cos θ)`. Scale positions to engine units, translate to the placement pivot, and send each point to the engine's camera projection and depth buffer.
+Use the glTF ground pivot `((minX + maxX) / 2, minY, (minZ + maxZ) / 2)`. Subtract it from the decoded point and map the relative vector `(x, y, z)` to the old CPU pixel engine's `(x, -z, y)`. This keeps the axes right-handed and puts the pivot at the prop's ground position. Apply the same axis mapping to the decoded normal. Rotate positions and normals about engine +Z at object yaw θ, with positive yaw sending +X toward +Y. For the horizontal axes use `(x cos θ - y sin θ, x sin θ + y cos θ)`. Scale positions to engine units, translate to the placement pivot, and send each point to the engine's camera projection and depth buffer.
 
 For a floor at `floorZ`, use the four transformed base AABB corners as a conservative footprint. For a cast shadow from a placed point `(x, y, z)`, set `h = z - floorZ` and project `(x + SHADOW_X × h, y + SHADOW_Y × h, floorZ)` into the existing shadow mask. The horizontal footprint and the sampled geometry rotate with the prop.
 

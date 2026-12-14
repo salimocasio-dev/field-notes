@@ -243,7 +243,7 @@ void main() {
         expect(state.currentVisualBundle!.supportsCornerTurn, isTrue);
         expectNoRemovedHud();
 
-        final stage = find.byKey(TownRoomKeys.stagePixelViewKey);
+        final stage = find.byKey(TownRoomKeys.stageViewKey);
         final center = tester.getCenter(stage);
         await tester.dragFrom(center, const Offset(-90, 0));
         await tester.pump();
@@ -725,7 +725,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 75));
         }
 
-        final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
+        final stageFinder = find.byKey(TownRoomKeys.stageViewKey);
         final topLeft = tester.getTopLeft(stageFinder);
         final boxSize = tester.getSize(stageFinder);
         final bundle = state.currentVisualBundle!;

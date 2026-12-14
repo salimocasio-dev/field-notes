@@ -1,6 +1,6 @@
-// Made by tool/make_licence.dart from coqui_pixel/LICENSE-pixel-plays.txt. Do not edit.
+// Made by tool/make_licence.dart from LICENSE-pixel-plays.txt. Do not edit.
 
-/// The Pixel Plays licence (MIT), exactly as the file in coqui_pixel has it.
+/// The Pixel Plays licence (MIT), exactly as the file LICENSE-pixel-plays.txt has it.
 const String pixelPlaysLicence = r'''
 MIT License
 

@@ -334,7 +334,7 @@ void main() {
         await tester.pump();
 
         // Tap stage in initial room, advance 20s (before 30s periodic flush), then leave to map.
-        await tester.tap(find.byKey(TownRoomKeys.stagePixelViewKey));
+        await tester.tap(find.byKey(TownRoomKeys.stageViewKey));
         await tester.pump();
         await advanceClockAndPump(tester, clock, const Duration(seconds: 20));
         expect(progress.minutes, 0.0);
@@ -347,7 +347,7 @@ void main() {
         // Now back to room and unmount directly after 10s of activity.
         await tapWidget(tester, find.byKey(TownMapKeys.backToRoomKey));
         expect(find.byType(TownRoomScreen), findsOneWidget);
-        await tester.tap(find.byKey(TownRoomKeys.stagePixelViewKey));
+        await tester.tap(find.byKey(TownRoomKeys.stageViewKey));
         await tester.pump();
         await advanceClockAndPump(tester, clock, const Duration(seconds: 10));
 

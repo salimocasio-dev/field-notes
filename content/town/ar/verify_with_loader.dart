@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_world/coqui_world.dart';
 
@@ -249,72 +248,6 @@ Future<void> main() async {
     );
   }
 
-  // 1. TownRoomRuntime geometry, hit-testing, walkable floor, and sign display rects.
-  final homeRoom = pack.rooms['home_living']!;
-  final shopRoom = pack.rooms['corner_shop_interior']!;
-  final homeRuntime = TownRoomRuntime(layout: homeRoom);
-  final shopRuntime = TownRoomRuntime(layout: shopRoom);
-
-  final homeCam = homeRuntime.cameraAt(
-    108,
-    192,
-    frame: const StoryFrame(216, 384, 1),
-  );
-  _assert(
-    homeRuntime.hitTestPicture(100, 95)?.id == 'ta_home_window',
-    'home_living hitTestPicture ta_home_window',
-  );
-  _assert(
-    homeRuntime.hitTestPicture(30, 228)?.id == 'ta_home_key',
-    'home_living hitTestPicture ta_home_key',
-  );
-  final homeClamped = homeRuntime.clampToWalkable(10, 10);
-  _assert(
-    homeClamped.x == 20.0 && homeClamped.y == 180.0,
-    'home_living clampToWalkable',
-  );
-  final homeSigns = homeRuntime.signRects(
-    homeCam,
-    frameW: 216,
-    frameH: 384,
-    onlyVisible: true,
-  );
-  _assert(
-    homeSigns.length == 1 && homeSigns.first.textKey == 'sign_home',
-    'home_living signRects',
-  );
-
-  final shopCam = shopRuntime.cameraAt(
-    108,
-    192,
-    frame: const StoryFrame(216, 384, 1),
-  );
-  _assert(
-    shopRuntime.hitTestPicture(100, 134)?.id == 'ta_shop_egg',
-    'corner_shop_interior hitTestPicture ta_shop_egg',
-  );
-  _assert(
-    shopRuntime.hitTestPicture(100, 166)?.id == 'ta_shop_water',
-    'corner_shop_interior hitTestPicture ta_shop_water',
-  );
-  final shopClamped = shopRuntime.clampToWalkable(10, 10);
-  _assert(
-    shopClamped.x == 24.0 && shopClamped.y == 216.0,
-    'corner_shop_interior clampToWalkable',
-  );
-  final shopSigns = shopRuntime.signRects(
-    shopCam,
-    frameW: 216,
-    frameH: 384,
-    onlyVisible: true,
-  );
-  _assert(
-    shopSigns.length == 2 &&
-        shopSigns[0].textKey == 'sign_corner_shop' &&
-        shopSigns[1].textKey == 'sign_shop_special',
-    'corner_shop_interior signRects',
-  );
-
   // 2. Arabic speech normalization & top-1 matching checks.
   _assert(
     normalizeTownSpeech(pack, 'خُبْزٌ') == ' خبز ',
@@ -355,6 +288,7 @@ Future<void> main() async {
     'Eastern Arabic-Indic digit->word normalization on ٥ أرغفة',
   );
 
+  final shopRoom = pack.rooms['corner_shop_interior']!;
   final shopSceneIds = [
     for (final ta in shopRoom.touchAreas)
       if (ta.itemId != null) ta.itemId!,

@@ -14,7 +14,7 @@ Options:
                            optimal: route each story to its optimal runner across all three
                            vendors (respect explicit agent:<runner> labels; else claude for
                            contracts/platform/github/app/docs/design/UI lanes, codex for
-                           engines/data/pixel/testing/wiring/tool/check/review lanes, and
+                           engines/data/testing/wiring/tool/check/review lanes, and
                            gemini for feature/content/scene lanes).
   --max N                  start at most N stories
   --only 355,366           only these stories (still one per lane)
@@ -59,14 +59,13 @@ RUNNERS = {
 
 # Three-vendor optimal routing (--agent optimal):
 # - Claude (Opus + Sonnet): architecture, contracts, platform/security boundaries, CODEOWNERS/CI, app/docs owners (AGENTS.md), Noche UI.
-# - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, pixel math, testing, wiring, tooling.
+# - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, testing, wiring, tooling.
 # - Gemini (Neon + Hydrogen): default fallback for UI feature packages, content, and scenes.
 OPTIMAL_CLAUDE_LANES = {"coqui_contracts", "coqui_platform", "github", "app", "docs", "design", "coqui_ui"}
 OPTIMAL_CODEX_LANES = {
     "coqui_progress",
     "coqui_world",
     "coqui_content",
-    "coqui_pixel",
     "coqui_testing",
     "coqui_wiring",
     "tool",

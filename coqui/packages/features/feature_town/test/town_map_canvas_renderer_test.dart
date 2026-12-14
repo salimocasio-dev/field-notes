@@ -83,7 +83,7 @@ void main() {
 
   group('TownMap GPU Canvas Renderer', () {
     testWidgets(
-      '1. mounts TownMapCanvasView and CustomPaint with zero PixelView, and Semantics does not block taps',
+      '1. mounts TownMapCanvasView and CustomPaint without the old pixel view, and Semantics does not block taps',
       (tester) async {
         setPhoneViewport(tester);
         final pack = _makeMapPack();
@@ -120,7 +120,7 @@ void main() {
       },
     );
 
-    test('2. Town Map GPU pipeline source files contain zero PpEngine, PixelView, coqui_pixel, bayerAt, or hardcoded palette literals', () {
+    test('2. Town Map GPU pipeline source files contain zero bayerAt or hardcoded palette literals', () {
       const files = [
         'lib/src/town_street_router.dart',
         'lib/src/town_map_bake.dart',
@@ -131,7 +131,7 @@ void main() {
         'lib/src/town_map_painter.dart',
         'lib/src/town_map_screen.dart',
       ];
-      const forbidden = ['PpEngine', 'PixelView', 'coqui_pixel', 'bayerAt'];
+      const forbidden = ['bayerAt'];
       final rawColorRe = RegExp(r'Color\s*\(\s*0x', caseSensitive: false);
       final literalArgbRe = RegExp(r'Color\.fromARGB\s*\(\s*\d');
       for (final path in files) {

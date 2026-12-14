@@ -504,7 +504,7 @@ void main() {
           // A doorway pill rests on the kid's head, so the floor point to walk
           // to is one that no pill covers.
           final stageBox = tester.getRect(
-            find.byKey(TownRoomKeys.stagePixelViewKey),
+            find.byKey(TownRoomKeys.stageViewKey),
           );
           final signRects = [
             for (final d in kitchenBundle.layout.doorways)

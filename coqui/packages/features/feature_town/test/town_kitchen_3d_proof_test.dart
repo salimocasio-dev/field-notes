@@ -892,7 +892,7 @@ void main() {
 
         // Play mode fills 390px width edge-to-edge (~60-68% height) with exact integer device pixels per art pixel.
         final playStageSize = tester.getSize(
-          find.byKey(TownRoomKeys.stagePixelViewKey),
+          find.byKey(TownRoomKeys.stageViewKey),
         );
         expect(playStageSize.width, greaterThanOrEqualTo(viewport.width));
         expect(
@@ -957,7 +957,7 @@ void main() {
         expect(state.currentFrame, const StoryFrame(780, 666, 1));
         expect(state.currentCamera, const [0, 0, 1260, 1080]);
         final overviewStageSize = tester.getSize(
-          find.byKey(TownRoomKeys.stagePixelViewKey),
+          find.byKey(TownRoomKeys.stageViewKey),
         );
         final overviewScaleDpr =
             (overviewStageSize.width / state.currentFrame.w) * dpr;

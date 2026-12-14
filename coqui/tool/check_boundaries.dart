@@ -26,8 +26,8 @@
 //       tests and tool/ only)
 // Added in #55:
 //   [h] added lines in feature packages or coqui_ui introduce non-directional
-//       left/right Flutter layout calls (coqui_pixel is exempt; unchanged
-//       existing lines are not flagged)
+//       left/right Flutter layout calls (unchanged existing lines are not
+//       flagged)
 // Added in #257:
 //   [i] added lines in a package or app AGENTS.md (`coqui/**/AGENTS.md`,
 //       excluding `coqui/AGENTS.md`) contain an issue reference (`#<digits>`);
@@ -70,7 +70,6 @@ const _everything = {
   'coqui_progress',
   'coqui_content',
   'coqui_platform',
-  'coqui_pixel',
   'coqui_wiring',
   'coqui_ui',
   'coqui_world',
@@ -91,9 +90,9 @@ const _everything = {
 /// Changes by the orchestrator, Nov 19, 2026: coqui_ui's row was "contracts,
 /// Flutter" for a while (the plan says "Flutter only"; page 12, section 3
 /// needed the contracts) and is now "Flutter only" again: coqui_ui depends on no
-/// Coquí package. coqui_wiring depends on coqui_ui (`PixelView` attaches to
-/// coqui_ui's `PressScaleLock`). coqui_testing is a dev dependency of the
-/// features and app.
+/// Coquí package. coqui_wiring depends on coqui_ui (its layout extensions map
+/// contract values to the plain inputs coqui_ui takes). coqui_testing is a dev
+/// dependency of the features and app.
 const packageRules = <String, PackageRule>{
   'coqui_contracts': PackageRule(
     'packages/core/coqui_contracts',
@@ -112,11 +111,6 @@ const packageRules = <String, PackageRule>{
   'coqui_platform': PackageRule(
     'packages/core/coqui_platform',
     flutter: true,
-    workspace: {'coqui_contracts'},
-  ),
-  'coqui_pixel': PackageRule(
-    'packages/core/coqui_pixel',
-    flutter: false,
     workspace: {'coqui_contracts'},
   ),
   'coqui_wiring': PackageRule(
@@ -177,7 +171,7 @@ const packageRules = <String, PackageRule>{
   'feature_town': PackageRule(
     'packages/features/feature_town',
     flutter: true,
-    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui', 'coqui_pixel'},
+    workspace: {'coqui_contracts', 'coqui_wiring', 'coqui_ui'},
     devWorkspace: _testingDev,
   ),
   'feature_check': PackageRule(

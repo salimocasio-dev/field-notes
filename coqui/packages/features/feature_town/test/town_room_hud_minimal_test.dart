@@ -425,7 +425,7 @@ void main() {
     /// The stage's picture rect to a screen rect.
     Rect screenOf(WidgetTester tester, TownRoomScreenState s, TownPicRect r) {
       final cam = s.currentCamera;
-      final box = tester.getRect(find.byKey(TownRoomKeys.stagePixelViewKey));
+      final box = tester.getRect(find.byKey(TownRoomKeys.stageViewKey));
       return Rect.fromLTWH(
         box.left + (r.x - cam[0]) * box.width / cam[2],
         box.top + (r.y - cam[1]) * box.height / cam[3],

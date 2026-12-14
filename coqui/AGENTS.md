@@ -27,7 +27,7 @@ coqui/
   ref/                reference data made from the old code
   app/                the shell
   packages/core/      coqui_contracts, coqui_progress, coqui_content, coqui_platform,
-                      coqui_pixel, coqui_ui, coqui_testing, coqui_world
+                      coqui_ui, coqui_testing, coqui_world
   packages/features/  feature_review, feature_words,
                       feature_library, feature_speaking, feature_profile, feature_town,
                       feature_check
@@ -52,7 +52,6 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | coqui_progress | pure Dart | contracts | - |
 | coqui_content | pure Dart | contracts | - |
 | coqui_platform | Flutter | contracts, plugins | - |
-| coqui_pixel | pure Dart | contracts | - |
 | coqui_ui | Flutter | Flutter only | - |
 | coqui_wiring | Flutter | contracts, ui | - |
 | coqui_testing | Flutter | contracts, ui | - |
@@ -62,7 +61,7 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | feature_library | Flutter | contracts, ui | coqui_testing |
 | feature_speaking | Flutter | contracts, ui | coqui_testing |
 | feature_profile | Flutter | contracts, ui | coqui_testing |
-| feature_town | Flutter | contracts, wiring, ui, pixel | coqui_testing |
+| feature_town | Flutter | contracts, wiring, ui | coqui_testing |
 | feature_check | Flutter | contracts, wiring, ui | coqui_testing |
 | app | Flutter | everything | coqui_testing |
 
@@ -203,8 +202,8 @@ These are where a port goes wrong without anyone noticing. Pure-Dart packages ru
 
 | JavaScript | Dart, exactly |
 | --- | --- |
-| `x \| 0` | `x.truncate()` for a number in int range. For a hash, `toInt32(x)` from coqui_pixel (wraps to 32 bits) |
-| `Math.imul(a, b)` | `imul(a, b)` from coqui_pixel (16-bit halves). Never `a * b` on 32-bit values: the web loses bits |
+| `x \| 0` | `x.truncate()` for a number in int range. For a hash, wrap to 32 bits: `(x & 0xFFFFFFFF).toSigned(32)` |
+| `Math.imul(a, b)` | multiply by 16-bit halves, as the private `_imul` in coqui_contracts' `mulberry32.dart` does. Never `a * b` on 32-bit values: the web loses bits |
 | `>>>`, `>>`, `<<` on 32-bit values | the same operator, then `& 0xFFFFFFFF`. Check both test platforms |
 | `a % b` with a negative `a` | `a.remainder(b)`. Dart's `%` never returns a negative |
 | `Math.round(x)` | `(x + 0.5).floor()`. Dart's `round()` differs for negative halves |

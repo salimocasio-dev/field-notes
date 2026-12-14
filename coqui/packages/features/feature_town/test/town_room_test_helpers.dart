@@ -206,7 +206,7 @@ Future<void> tapScenePixel(
   String? area,
   String? npc,
 }) async {
-  final finder = find.byKey(TownRoomKeys.stagePixelViewKey);
+  final finder = find.byKey(TownRoomKeys.stageViewKey);
   await tester.ensureVisible(finder);
   await tester.pump();
   final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));

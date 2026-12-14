@@ -16,19 +16,11 @@ Directory _resolvePackageRoot() {
 }
 
 void main() {
-  test('feature_town pubspec.yaml and lib/ contain zero legacy pixel-pipeline references', () {
+  test('feature_town lib/ contains zero legacy pixel-pipeline references', () {
     final root = _resolvePackageRoot();
-    final pubspec = File('${root.path}/pubspec.yaml').readAsStringSync();
-    expect(pubspec.contains('coqui_pixel'), isFalse);
-
-    const forbidden = <String>[
-      'coqui_pixel',
-      'PpEngine',
-      'PixelView(',
-      'FilterQuality.none',
-      'scaleNearest',
-      'bayerAt',
-    ];
+    const forbidden = <String>['scaleNearest', 'bayerAt'];
+    // Selective CI runs skip tool/test, so this package guards it too.
+    final nearestNeighbour = RegExp(r'FilterQuality\.none');
 
     final libDir = Directory('${root.path}/lib');
     final dartFiles =
@@ -49,6 +41,11 @@ void main() {
           reason: '${file.path} must not contain "$needle"',
         );
       }
+      expect(
+        nearestNeighbour.hasMatch(content),
+        isFalse,
+        reason: '${file.path} must not use nearest-neighbour FilterQuality',
+      );
     }
   });
 

@@ -592,9 +592,7 @@ void main() {
         await tester.pump();
 
         // Portrait framing (~60-68% of 844px viewport height).
-        final stageSize = tester.getSize(
-          find.byKey(TownRoomKeys.stagePixelViewKey),
-        );
+        final stageSize = tester.getSize(find.byKey(TownRoomKeys.stageViewKey));
         expect(stageSize.height, greaterThan(844 * 0.60));
         expect(stageSize.height, lessThanOrEqualTo(844 * 0.68));
 
@@ -1487,7 +1485,7 @@ void main() {
         final state = tester.state<TownRoomScreenState>(
           find.byType(TownRoomScreen),
         );
-        final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
+        final stageFinder = find.byKey(TownRoomKeys.stageViewKey);
         final mamaFinder = find.byKey(TownRoomKeys.npcKey('mama'));
         final initialHitRect = state.npcHitRects['mama']!;
         final initialOverlayRect = tester.getRect(mamaFinder);

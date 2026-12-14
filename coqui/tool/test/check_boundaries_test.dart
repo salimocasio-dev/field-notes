@@ -44,11 +44,11 @@ void main() {
     );
 
     test('fails: a feature lists a package outside its row', () async {
-      package('feature_words', deps: ['coqui_ui', 'coqui_pixel']);
+      package('feature_words', deps: ['coqui_ui', 'coqui_world']);
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('[a]'));
-      expect(problems.single, contains('feature_words lists coqui_pixel'));
+      expect(problems.single, contains('feature_words lists coqui_world'));
       expect(
         problems.single,
         startsWith('packages/features/feature_words/pubspec.yaml:'),
@@ -67,7 +67,7 @@ void main() {
     test(
       'fails: a package lists a third-party package not in the list',
       () async {
-        package('coqui_pixel', deps: ['coqui_contracts', 'http']);
+        package('coqui_world', deps: ['coqui_contracts', 'http']);
         final problems = await check();
         expect(problems, hasLength(1));
         expect(problems.single, contains('[a]'));
@@ -257,9 +257,9 @@ import 'package:coqui_contracts/coqui_contracts.dart';
     });
 
     test('fails: a pure Dart package imports Flutter', () async {
-      package('coqui_pixel', deps: ['coqui_contracts']);
+      package('coqui_world', deps: ['coqui_contracts']);
       src(
-        'coqui_pixel',
+        'coqui_world',
         'lib/src/x.dart',
         "import 'package:flutter/widgets.dart';\n",
       );
@@ -284,9 +284,9 @@ export 'package:coqui_contracts/coqui_contracts.dart'
     test('ignores imports in comments', () async {
       package('feature_words', deps: ['coqui_ui']);
       src('feature_words', 'lib/src/words.dart', '''
-// import 'package:coqui_pixel/coqui_pixel.dart';
-/* import 'package:coqui_pixel/coqui_pixel.dart'; */
-/// import 'package:coqui_pixel/src/x.dart';
+// import 'package:coqui_world/coqui_world.dart';
+/* import 'package:coqui_world/coqui_world.dart'; */
+/// import 'package:coqui_world/src/x.dart';
 void main() {}
 ''');
       expect(await check(), isEmpty);
@@ -420,10 +420,10 @@ import 'package:feature_words/feature_words.dart';
     });
 
     test('fails: coqui_ui lists another Coquí package', () async {
-      package('coqui_ui', deps: ['coqui_pixel']);
+      package('coqui_ui', deps: ['coqui_world']);
       final problems = await check();
       expect(problems, hasLength(1));
-      expect(problems.single, contains('coqui_ui lists coqui_pixel'));
+      expect(problems.single, contains('coqui_ui lists coqui_world'));
       expect(problems.single, contains('its row allows no Coquí package'));
     });
 
@@ -489,24 +489,24 @@ import 'package:feature_words/feature_words.dart';
       },
     );
 
-    test('fails: coqui_wiring lists coqui_pixel or coqui_testing', () async {
+    test('fails: coqui_wiring lists coqui_world or coqui_testing', () async {
       package(
         'coqui_wiring',
-        deps: ['coqui_contracts', 'coqui_ui', 'coqui_pixel'],
+        deps: ['coqui_contracts', 'coqui_ui', 'coqui_world'],
         devDeps: ['coqui_testing'],
       );
       final problems = await check();
       expect(problems, hasLength(2));
-      expect(problems.join('\n'), contains('coqui_wiring lists coqui_pixel'));
+      expect(problems.join('\n'), contains('coqui_wiring lists coqui_world'));
       expect(problems.join('\n'), contains('coqui_wiring lists coqui_testing'));
     });
 
-    test('fails: coqui_pixel and coqui_testing reject coqui_ui', () async {
-      package('coqui_pixel', deps: ['coqui_contracts', 'coqui_ui']);
+    test('fails: coqui_world and coqui_testing reject coqui_ui', () async {
+      package('coqui_world', deps: ['coqui_contracts', 'coqui_ui']);
       package('coqui_testing', deps: ['coqui_contracts', 'coqui_ui']);
       final problems = await check();
       expect(problems, hasLength(2));
-      expect(problems.join('\n'), contains('coqui_pixel lists coqui_ui'));
+      expect(problems.join('\n'), contains('coqui_world lists coqui_ui'));
       expect(problems.join('\n'), contains('coqui_testing lists coqui_ui'));
     });
 
@@ -522,11 +522,11 @@ import 'package:feature_words/feature_words.dart';
     );
 
     test('fails: material_ui in a pure Dart package', () async {
-      package('coqui_pixel', deps: ['coqui_contracts', 'material_ui']);
+      package('coqui_world', deps: ['coqui_contracts', 'material_ui']);
       final problems = await check();
       expect(problems, hasLength(1));
       expect(problems.single, contains('[a]'));
-      expect(problems.single, contains('coqui_pixel lists material_ui'));
+      expect(problems.single, contains('coqui_world lists material_ui'));
     });
 
     test('fails: material_ui in coqui_platform', () async {
@@ -578,7 +578,7 @@ import 'package:feature_words/feature_words.dart';
         devDeps: ['coqui_testing'],
       );
       package(
-        'coqui_pixel',
+        'coqui_world',
         deps: ['coqui_contracts'],
         devDeps: ['coqui_testing'],
       );
@@ -592,7 +592,7 @@ import 'package:feature_words/feature_words.dart';
       for (final name in [
         'coqui_ui',
         'coqui_progress',
-        'coqui_pixel',
+        'coqui_world',
         'coqui_platform',
       ]) {
         expect(
@@ -821,20 +821,20 @@ import 'package:material_ui/material_ui.dart';
       },
     );
 
-    test('fails: lane/tool rejects coqui_pixel/tool/, ref/pp/, coqui_pixel/lib/, ref/other/, and ref/pp_extra/', () async {
+    test('fails: lane/tool rejects coqui_world/tool/, ref/pp/, coqui_world/lib/, ref/other/, and ref/pp_extra/', () async {
       git.branch('lane/tool/263');
-      write('packages/core/coqui_pixel/tool/dev_main.dart', '// dev main\n');
+      write('packages/core/coqui_world/tool/dev_main.dart', '// dev main\n');
       write('ref/pp/orilla/index.json', '{}\n');
-      write('packages/core/coqui_pixel/lib/src/x.dart', '// disallowed\n');
+      write('packages/core/coqui_world/lib/src/x.dart', '// disallowed\n');
       write('ref/other/x.json', '{}\n');
       write('ref/pp_extra/x.json', '{}\n');
       git.commit('disallowed paths on lane/tool');
       final problems = await check(branch: null);
       expect(problems, hasLength(5));
       for (final path in [
-        'coqui/packages/core/coqui_pixel/tool/dev_main.dart',
+        'coqui/packages/core/coqui_world/tool/dev_main.dart',
         'coqui/ref/pp/orilla/index.json',
-        'coqui/packages/core/coqui_pixel/lib/src/x.dart',
+        'coqui/packages/core/coqui_world/lib/src/x.dart',
         'coqui/ref/other/x.json',
         'coqui/ref/pp_extra/x.json',
       ]) {
@@ -1672,7 +1672,6 @@ import 'package:material_ui/material_ui.dart';
     setUp(() {
       installRealLaneMap();
       package('coqui_ui', deps: []);
-      package('coqui_pixel', deps: ['coqui_contracts']);
       package('feature_words', deps: ['coqui_ui']);
       package('app', deps: ['coqui_ui', 'feature_words']);
       src('feature_words', 'lib/src/legacy.dart', '''
@@ -1831,12 +1830,8 @@ final keepLine = 1;
       },
     );
 
-    test('passes: coqui_pixel, app, and tool are exempt', () async {
+    test('passes: app and tool are exempt', () async {
       git.branch('orden/55');
-      src('coqui_pixel', 'lib/src/pixel.dart', '''
-final a = EdgeInsets.only(left: 4);
-final b = Alignment.topLeft;
-''');
       src('app', 'lib/src/shell.dart', '''
 final a = EdgeInsets.only(left: 4);
 ''');
@@ -2106,7 +2101,7 @@ final s = 'value: \${Alignment.centerLeft}';
     });
 
     test('excludes generated suffixes and non-library paths', () async {
-      package('coqui_pixel', deps: []);
+      package('coqui_world', deps: []);
       package('feature_words', deps: []);
       const words = 'packages/features/feature_words';
       final oversized = '// line\n' * 1501;
@@ -2128,7 +2123,7 @@ final s = 'value: \${Alignment.centerLeft}';
       // Ordinary Dart files anywhere inside the specified library globs count.
       final checkedPaths = [
         'app/lib/example.freezed.dart.copy.dart',
-        'packages/core/coqui_pixel/lib/direct.dart',
+        'packages/core/coqui_world/lib/direct.dart',
         '$words/lib/.dart_tool/model.dart',
         '$words/lib/generated/model.dart',
         '$words/lib/work/model.dart',
@@ -2538,18 +2533,11 @@ import 'package:flutter/material.dart';
       () async {
         package(
           'feature_town',
-          deps: [
-            'coqui_contracts',
-            'coqui_pixel',
-            'coqui_ui',
-            'coqui_wiring',
-            'material_ui',
-          ],
+          deps: ['coqui_contracts', 'coqui_ui', 'coqui_wiring', 'material_ui'],
           devDeps: ['coqui_testing'],
         );
         src('feature_town', 'lib/src/module.dart', '''
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:coqui_pixel/coqui_pixel.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2729,16 +2717,19 @@ import 'package:material_ui/material_ui.dart';
     test('feature_check fails [a] and [b] when depending on or importing disallowed core packages', () async {
       package(
         'feature_check',
-        deps: ['coqui_contracts', 'coqui_pixel', 'coqui_world'],
+        deps: ['coqui_contracts', 'coqui_content', 'coqui_world'],
       );
       src('feature_check', 'lib/src/module.dart', '''
-import 'package:coqui_pixel/coqui_pixel.dart';
+import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_world/coqui_world.dart';
 ''');
       final problems = await check();
       expect(problems, hasLength(2));
       expect(problems.where((p) => p.contains('[a]')), hasLength(2));
-      expect(problems.join('\n'), contains('feature_check lists coqui_pixel'));
+      expect(
+        problems.join('\n'),
+        contains('feature_check lists coqui_content'),
+      );
       expect(problems.join('\n'), contains('feature_check lists coqui_world'));
 
       package('feature_check', deps: ['coqui_contracts']);
@@ -2747,7 +2738,7 @@ import 'package:coqui_world/coqui_world.dart';
       expect(importProblems.where((p) => p.contains('[b]')), hasLength(2));
       expect(
         importProblems.join('\n'),
-        contains('feature_check imports package:coqui_pixel'),
+        contains('feature_check imports package:coqui_content'),
       );
       expect(
         importProblems.join('\n'),

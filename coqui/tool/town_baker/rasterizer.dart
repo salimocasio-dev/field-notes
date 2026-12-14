@@ -163,7 +163,7 @@ class OrthoCamera {
   final double groundPixelY;
   final bool tilted;
 
-  // PpEngine's corner camera.
+  // The old CPU pixel engine's corner camera.
   static const pitchDegrees = 30;
   static const _pitchSin = 0.5;
   static final _pitchCos = math.sqrt(3) / 2;

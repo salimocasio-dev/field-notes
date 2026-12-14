@@ -244,15 +244,6 @@ dependencies:
             )
 
 
-def _expected_pixel_dependents() -> set[str]:
-    expected = {"coqui_pixel", "app"}
-    town_manifest = COQUI_DIR / "packages/features/feature_town/pubspec.yaml"
-    lines = town_manifest.read_text(encoding="utf-8").splitlines()
-    if any(line.lstrip().startswith("coqui_pixel:") for line in lines):
-        expected.add("feature_town")
-    return expected
-
-
 class RealWorkspacePlanTests(unittest.TestCase):
     def test_feature_words_single_file_runs_only_feature_words_and_app(self) -> None:
         plan = plan_tests.plan_from_paths(
@@ -271,7 +262,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
             ["app", "feature_words"],
         )
         skipped_names = {p.name for p in plan.skipped_packages}
-        self.assertIn("coqui_pixel", skipped_names)
+        self.assertIn("coqui_world", skipped_names)
         self.assertNotIn("feature_words", skipped_names)
         self.assertNotIn("app", skipped_names)
         for sp in plan.skipped_packages:
@@ -283,18 +274,18 @@ class RealWorkspacePlanTests(unittest.TestCase):
         human = plan_tests.format_human(plan)
         self.assertIn("Mode: selective", human)
         self.assertIn("Skipped packages", human)
-        self.assertIn("coqui_pixel", human)
+        self.assertIn("coqui_world", human)
         self.assertIn("web_build", human)
 
-    def test_coqui_pixel_dependents(self) -> None:
+    def test_coqui_world_dependents(self) -> None:
         plan = plan_tests.plan_from_paths(
             COQUI_DIR,
-            ["coqui/packages/core/coqui_pixel/lib/coqui_pixel.dart"],
+            ["coqui/packages/core/coqui_world/lib/coqui_world.dart"],
         )
         self.assertEqual(plan.mode, "selective")
         self.assertEqual(
             {p.name for p in plan.packages_to_test},
-            _expected_pixel_dependents(),
+            {"coqui_world", "app"},
         )
         self.assertNotIn("feature_check", {p.name for p in plan.packages_to_test})
 
@@ -357,7 +348,7 @@ class RealWorkspacePlanTests(unittest.TestCase):
         self.assertIn("feature_town", selected)
         self.assertIn("feature_check", selected)
         self.assertIn("app", selected)
-        self.assertNotIn("coqui_pixel", selected)
+        self.assertNotIn("coqui_content", selected)
         self.assertNotIn("coqui_progress", selected)
         self.assertNotIn("coqui_world", selected)
 
@@ -372,15 +363,12 @@ class RealWorkspacePlanTests(unittest.TestCase):
             {"coqui_progress", "coqui_world", "app"},
         )
 
-    def test_ref_pp_maps_to_coqui_pixel(self) -> None:
+    def test_ref_pp_is_a_full_suite_trigger(self) -> None:
         for ref_path in ("coqui/ref/pp/unit/unit.json", "coqui/ref/pp/frente/set.json"):
             with self.subTest(ref_path=ref_path):
                 plan = plan_tests.plan_from_paths(COQUI_DIR, [ref_path])
-                self.assertEqual(plan.mode, "selective")
-                self.assertEqual(
-                    {p.name for p in plan.packages_to_test},
-                    _expected_pixel_dependents(),
-                )
+                self.assertEqual(plan.mode, "full")
+                self.assertTrue(plan.run_tool_tests)
 
     def test_feature_words_plus_requests_and_docs_stays_selective(self) -> None:
         plan = plan_tests.plan_from_paths(

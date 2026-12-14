@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Shared widget keys for [TownRoomScreen] and its chrome sub-widgets.
 abstract final class TownRoomKeys {
-  static const Key stagePixelViewKey = ValueKey<String>('town_room_pixel_view');
+  static const Key stageViewKey = ValueKey<String>('town_room_pixel_view');
   static const Key signOverlayKey = ValueKey<String>('town_room_sign_overlay');
   static const Key quietToggleKey = ValueKey<String>('town_room_quiet_toggle');
   static const Key repeatButtonKey = ValueKey<String>(

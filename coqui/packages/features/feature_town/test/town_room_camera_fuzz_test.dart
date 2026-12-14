@@ -95,7 +95,7 @@ void main() {
       final block = engine.state.timeBlock;
       final marginX = bundle.scene3d.marginX;
       final marginY = bundle.scene3d.marginY;
-      final stage = find.byKey(TownRoomKeys.stagePixelViewKey);
+      final stage = find.byKey(TownRoomKeys.stageViewKey);
 
       final rng = math.Random(1015);
       var lastTap = _Tap.none;
