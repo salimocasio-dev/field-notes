@@ -6,5 +6,5 @@ The page ran in Chrome in measured 390 × 844 and 412 × 915 CSS-pixel frames at
 
 The `test/goldens/noche_phone_*` images separately test these same phone layouts in Flutter. The tall `noche_dev_*` goldens show all component states.
 
-- `lesson_direction_390x844_es.png` (3x DPR), `lesson_direction_412x915_es.png` (2.625x DPR): `?section=lesson-direction-es` (Spanish LTR `LessonFrame`, `LessonSpeechBubble`, unmirrored `PixelView`).
-- `lesson_direction_390x844_ar.png` (3x DPR), `lesson_direction_412x915_ar.png` (2.625x DPR): `?section=lesson-direction-ar` (Arabic RTL `LessonFrame`, `LessonSpeechBubble`, unmirrored `PixelView`).
+- `lesson_direction_390x844_es.png` (3x DPR), `lesson_direction_412x915_es.png` (2.625x DPR): `?section=lesson-direction-es` (Spanish LTR `LessonFrame`, `LessonSpeechBubble`, unmirrored picture).
+- `lesson_direction_390x844_ar.png` (3x DPR), `lesson_direction_412x915_ar.png` (2.625x DPR): `?section=lesson-direction-ar` (Arabic RTL `LessonFrame`, `LessonSpeechBubble`, unmirrored picture).

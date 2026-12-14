@@ -12,7 +12,7 @@ Widget-level service contracts and layout extensions for Coquí.
 - Third party: `material_ui` ^1.11.1.
 - Dev only: `flutter_lints`, `flutter_test` (from the SDK).
 - Material widgets come from `package:material_ui/material_ui.dart`. Nobody imports `package:flutter/material.dart`.
-- Never depend on `coqui_pixel`, `coqui_scenes`, or `coqui_testing`.
+- Never depend on `coqui_testing`.
 - `dart run tool/check_boundaries.dart` (at `coqui/`) fails the branch otherwise.
 
 ## Public surface
