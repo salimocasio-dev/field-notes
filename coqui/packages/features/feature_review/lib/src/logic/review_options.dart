@@ -1,5 +1,4 @@
-/// cual.js: CAP, SIX: the most words in a session; the silence (ms) after a sentence before it plays again, and
-/// again before the answer is shown.
+/// The most words in a session and the quiet interval before one automatic replay.
 const int reviewCap = 10;
 const int reviewSilence = 6000;
 

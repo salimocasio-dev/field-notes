@@ -1123,13 +1123,16 @@ void main() {
       const off = NocheColors.lessonLine;
       const ok = NocheColors.right;
       const ground = NocheColors.lessonGround;
+      expect(sc.s.queue, hasLength(13));
+      expect(find.text(ReviewStrings.sessionMeta(10, 4)), findsOneWidget);
+      expect(dashes(), hasLength(10));
       await t.tap(find.byType(NochePlayDisc));
       await sc.settle();
       await sc.vt.runUntil(() => sc.s.yourTurn && sc.s.index == 0);
       await t.pump(const Duration(milliseconds: 300));
       expect(dashes(), [
         (off, true, false),
-        ...List.filled(12, (off, false, false)),
+        ...List.filled(9, (off, false, false)),
       ]);
       // the first answer wrong: the dash is lessonGround with white outline (never red) and outlined as current
       final r = sc.s.choices.indexWhere((c) => c.right);
@@ -1147,7 +1150,7 @@ void main() {
       expect(dashes(), [
         (ground, false, true),
         (off, true, false),
-        ...List.filled(11, (off, false, false)),
+        ...List.filled(8, (off, false, false)),
       ]);
       // the next is answered right: green
       await sc.down(choice(sc.s.choices.indexWhere((c) => c.right)));
@@ -1178,7 +1181,7 @@ void main() {
       expect(sc.s.entry?.again, isTrue);
       await t.pump(const Duration(milliseconds: 300));
       final d = dashes();
-      expect(d, hasLength(13));
+      expect(d, hasLength(10));
       expect(d.first, (ground, true, true));
       expect(d.where((x) => x.$2), hasLength(1));
       await sc.down(choice(sc.s.choices.indexWhere((c) => c.right)));

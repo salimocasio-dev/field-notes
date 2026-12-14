@@ -492,7 +492,7 @@ void main() {
 
   group('Item-to-item transition', () {
     testWidgets(
-      'frame holds, old item fades out in quick, new item rows rise by row (8->0) stagger apart',
+      'frame holds, instruction and speaker stagger, incoming choices are visible immediately',
       (t) async {
         final rig = _MotionRig(t, json: everythingJson(realRepaso));
         await rig.open();
@@ -529,6 +529,21 @@ void main() {
         // Frame holds
         expect(t.getRect(find.byType(NocheReviewDashes)), frameBefore);
         expect(find.byKey(NocheLessonFrame.closeKey), findsOneWidget);
+        final incoming = find.byKey(const ValueKey('review_item_incoming'));
+        final incomingTiles = find.descendant(
+          of: incoming,
+          matching: find.byType(NocheWordTile),
+        );
+        final row2 = find.descendant(
+          of: incoming,
+          matching: find.byKey(const ValueKey('review_item_row_2')),
+        );
+        expect(_opacityOf(t, row2), 1);
+        expect(_translateYOf(t, row2), 0);
+        expect(
+          t.widgetList<NocheWordTile>(incomingTiles).map((tile) => tile.look),
+          everyElement(TileLook.normal),
+        );
 
         // Outgoing item starts at opacity ~1.0, mid-way at quick/2, gone after quick
         final outgoing = find.byKey(const ValueKey('review_item_outgoing'));
@@ -540,22 +555,22 @@ void main() {
         expect(midOutOp, greaterThan(0.0));
         expect(midOutOp, lessThan(1.0));
 
-        // At 160 ms (past quick = 140 ms): outgoing unmounted, incoming rows at dy = row (8), opacity = 0
+        // The outgoing item is gone. Instruction and speaker still have their entrance motion.
         await t.pump(const Duration(milliseconds: 90));
         expect(outgoing, findsNothing);
         final row0 = find.byKey(const ValueKey('review_item_row_0'));
-        final row2 = find.byKey(const ValueKey('review_item_row_2'));
+        final row1 = find.byKey(const ValueKey('review_item_row_1'));
         expect(_translateYOf(t, row0), closeTo(NocheMotion.row, 0.1));
         expect(_opacityOf(t, row0), closeTo(0.0, 0.05));
-        expect(_translateYOf(t, row2), closeTo(NocheMotion.row, 0.1));
+        expect(_translateYOf(t, row1), closeTo(NocheMotion.row, 0.1));
 
-        // Mid-rise (160 + 110 = 270 ms): row 0 is ahead of row 2 due to stagger
+        // Mid-rise: the instruction is ahead of the speaker due to stagger.
         await t.pump(const Duration(milliseconds: 110));
         final dy0 = _translateYOf(t, row0);
-        final dy2 = _translateYOf(t, row2);
+        final dy1 = _translateYOf(t, row1);
         expect(dy0, greaterThan(0.0));
         expect(dy0, lessThan(NocheMotion.row));
-        expect(dy2, greaterThan(dy0));
+        expect(dy1, greaterThan(dy0));
 
         // Settled
         await t.pump(const Duration(milliseconds: 400));
@@ -563,6 +578,18 @@ void main() {
         expect(_opacityOf(t, row0), closeTo(1.0, 0.01));
         expect(_translateYOf(t, row2), closeTo(0.0, 0.01));
         expect(_opacityOf(t, row2), closeTo(1.0, 0.01));
+
+        await rig.vt.runUntil(() => rig.s.sentencePlaying);
+        await t.pump();
+        expect(_opacityOf(t, row2), 1);
+        expect(
+          t.widget<NocheWordTile>(incomingTiles.first).look,
+          TileLook.normal,
+        );
+        await t.tap(incomingTiles.at(h1.answer));
+        expect(rig.s.answers, hasLength(1));
+        expect(rig.s.canNext, isFalse);
+        expect(find.byType(NocheTouchSign), findsNothing);
       },
     );
   });
@@ -833,7 +860,7 @@ void main() {
         final row2 = find.byKey(const ValueKey('review_item_row_2'));
         expect(_translateYOf(t, row0), closeTo(0.0, 0.001));
         expect(_translateYOf(t, row2), closeTo(0.0, 0.001));
-        expect(_opacityOf(t, row0), closeTo(_opacityOf(t, row2), 0.001));
+        expect(_opacityOf(t, row2), 1);
 
         // 5) Reduced end-screen schedule: zero stagger and orange button arrives with rows
         final reducedSchedule = ReviewEndSchedule(NocheMotion.reduced, [2, 5]);

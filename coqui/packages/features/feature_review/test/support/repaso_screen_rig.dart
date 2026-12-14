@@ -127,6 +127,7 @@ class Screen {
     SpeechListener? listener,
     this.speakText,
     this.stopSpeaking,
+    this.reduceMotion = true,
   }) : vt = VirtualTime(settler: t.idle)..now = curseNow {
     store = RecordingStore(vt, clock: vt, json: json ?? seedJson('curso'));
     clips = ScriptedClips(vt);
@@ -144,7 +145,7 @@ class Screen {
             isAvailable: speech,
             instant: true,
           ),
-      reduceMotion: true,
+      reduceMotion: reduceMotion,
       pictures: pictures,
     );
   }
@@ -153,6 +154,7 @@ class Screen {
   final PictureSource? pictures;
   final Map<String, WordPictureAsset> wordAssets;
   final ReviewOptions options;
+  final bool reduceMotion;
 
   /// The phone's voice, when the test gives one.
   final SpeakText? speakText;
@@ -178,7 +180,7 @@ class Screen {
     t.view.physicalSize = Size(w * dpr, h * dpr);
     addTearDown(t.view.reset);
     t.platformDispatcher.accessibilityFeaturesTestValue =
-        FakeAccessibilityFeatures(disableAnimations: true);
+        FakeAccessibilityFeatures(disableAnimations: reduceMotion);
     addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await t.pumpWidget(
       MaterialApp(

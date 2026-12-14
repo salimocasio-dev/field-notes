@@ -1,10 +1,13 @@
 // Issue #9: Speaking cards (Dilo) play and show the sentence the learner must say back, with the tested word
 // highlighted from the moment it is asked, across every built place, while preserving real speech verification
 // and zero layout shift.
+import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_review/src/logic/repaso_plan.dart';
 import 'package:feature_review/src/logic/repaso_session.dart';
 import 'package:feature_review/src/logic/repaso_words.dart';
+import 'package:feature_review/src/ui/repaso_text.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderProxyBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,7 +45,7 @@ List<TextSpan> _highlightedSpans(WidgetTester t) {
   final out = <TextSpan>[];
   void walk(InlineSpan span) {
     if (span is TextSpan) {
-      if (span.style?.backgroundColor == NocheColors.litSentence) {
+      if (span.style?.decoration == TextDecoration.underline) {
         out.add(span);
       }
       for (final c in span.children ?? const <InlineSpan>[]) {
@@ -56,6 +59,56 @@ List<TextSpan> _highlightedSpans(WidgetTester t) {
 }
 
 void main() {
+  testWidgets(
+    'sentence highlight has breathing room and stops before the period',
+    (t) async {
+      const sentence = 'Es la puerta.';
+      final widget = repasoLitText(
+        sentence,
+        'puerta',
+        language: Language.spanish,
+        style: NocheType.lessonPrompt,
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+              child: widget,
+            ),
+          ),
+        ),
+      );
+      expect(find.text(sentence, findRichText: true), findsOneWidget);
+      final highlight = t.renderObject<RenderProxyBox>(find.byWidget(widget));
+      final paragraph = highlight.child! as RenderParagraph;
+      Rect glyphs(int start, int end) => paragraph
+          .getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: end),
+          )
+          .single
+          .toRect();
+      final word = glyphs(6, 12);
+      final period = glyphs(12, 13);
+      expect(
+        highlight,
+        paints..rrect(
+          color: NocheColors.litSentence,
+          rrect: RRect.fromLTRBAndCorners(
+            word.left - 3,
+            word.top - 1.5,
+            period.left,
+            word.bottom + 1.5,
+            topLeft: const Radius.circular(3),
+            topRight: const Radius.circular(3),
+            bottomLeft: const Radius.circular(3),
+            bottomRight: const Radius.circular(3),
+          ),
+        ),
+      );
+    },
+  );
+
   testWidgets(
     'every built place (casa, parque, cocina) renders a clear speaking card before speaking and verifies speech',
     (t) async {
@@ -130,11 +183,6 @@ void main() {
         expect(
           highlighted.single.text,
           line.text.substring(at!.start, at.end),
-          reason: place,
-        );
-        expect(
-          highlighted.single.style?.backgroundColor,
-          NocheColors.litSentence,
           reason: place,
         );
         expect(
