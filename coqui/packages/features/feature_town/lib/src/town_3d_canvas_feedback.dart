@@ -97,6 +97,23 @@ final class Town3dFeedbackState {
   final double animTimeSeconds;
   final List<({String itemId, TownPropKind kind, TownPicRect rect})>
   activePlacedItems;
+
+  bool get needsAnimation =>
+      !reduceMotion &&
+      ((!guidedIsGable && guidedRect != null) ||
+          musicNoteRect != null ||
+          listeningRects.isNotEmpty ||
+          activeNeedCueBubble != null ||
+          actorWants.any((want) => itemSprites.containsKey(want.itemId)) ||
+          kidMicBubbleBounds != null ||
+          sparkleRect != null ||
+          tapRingPos != null ||
+          tapBounceRect != null ||
+          activePlacedItems.any(
+            (item) =>
+                item.kind == TownPropKind.fan ||
+                item.kind == TownPropKind.radio,
+          ));
 }
 
 /// Complete immutable GPU render payload for one 3D room frame.
@@ -113,6 +130,9 @@ final class Town3dFrameState {
     required this.sortedInteriorOps,
     required this.dimLonely,
     required this.feedback,
+    this.dynamicOpsDependOnTime = false,
+    this.hasIdleNpcFrames = false,
+    this.hasAnimalHops = false,
   });
 
   final Town3dCornerBake bake;
@@ -126,6 +146,9 @@ final class Town3dFrameState {
   final List<Town3dDrawOp> sortedInteriorOps;
   final bool dimLonely;
   final Town3dFeedbackState feedback;
+  final bool dynamicOpsDependOnTime;
+  final bool hasIdleNpcFrames;
+  final bool hasAnimalHops;
 
   /// Returns the window guest's painted hit, or null for other actors.
   bool? windowGuestHit(String id, double x, double y) {
@@ -273,9 +296,12 @@ abstract final class Town3dCanvasFeedback {
   static String itemCacheKey(String itemId, Sprite s) =>
       'item_icon|$itemId|${spritePixelHash(s)}';
 
-  static double _animT(Town3dFeedbackState fb) => fb.animTimeSeconds > 0
-      ? fb.animTimeSeconds * 14.0
-      : fb.animTick.toDouble();
+  static double _animT(Town3dFeedbackState fb) {
+    if (fb.reduceMotion) return 0.0;
+    return fb.animTimeSeconds > 0
+        ? fb.animTimeSeconds * 14.0
+        : fb.animTick.toDouble();
+  }
 
   /// Picture-space bounds of the active cue, after the same bob and clamp
   /// used by the GPU painter.

@@ -263,17 +263,14 @@ void main() {
           height: 54,
         );
         expect(pot, isNotNull);
-        expect(pot!.sprite.h, 54);
-        expect(pot.anchorX, inInclusiveRange(0, pot.sprite.w - 1));
-        expect(pot.anchorY, inInclusiveRange(0, pot.sprite.h - 1));
+        expect((pot!.sprite.w, pot.sprite.h), (86, 77));
+        expect((pot.dstW, pot.dstH), (60, 54));
+        expect((pot.anchorX, pot.anchorY), (30, 43));
+        expect(pot.anchorX, inInclusiveRange(0, pot.dstW - 1));
+        expect(pot.anchorY, inInclusiveRange(0, pot.dstH - 1));
 
-        // Verify smooth edge anti-aliasing alpha is preserved (not hard binary 0/255 only).
-        var semiAlpha = 0;
-        for (final px in pot.sprite.px) {
-          final a = (px >>> 24) & 0xFF;
-          if (a > 0 && a < 255) semiAlpha++;
-        }
-        expect(semiAlpha, greaterThan(0));
+        expect(pot.sprite.px.any((px) => px >>> 24 == 0), isTrue);
+        expect(pot.sprite.px.any((px) => px >>> 24 == 255), isTrue);
 
         // Verify prop_cutlery slices cleanly into 3 distinct utensils in all 4 corners.
         final fork = angledProps.sprite(
@@ -294,9 +291,15 @@ void main() {
           height: 34,
           xSlice: const (0.65, 1.00),
         )!;
-        expect(fork.sprite.h, 34);
-        expect(knife.sprite.h, 34);
-        expect(spoon.sprite.h, 34);
+        expect(fork.dstH, 34);
+        expect(fork.sprite.h, greaterThan(34));
+        expect(fork.anchorY, 29);
+        expect(knife.dstH, 34);
+        expect(knife.sprite.h, greaterThan(34));
+        expect(knife.anchorY, 29);
+        expect(spoon.dstH, 34);
+        expect(spoon.sprite.h, greaterThan(34));
+        expect(spoon.anchorY, 29);
         expect(buffersEqual(fork.sprite.px, knife.sprite.px), isFalse);
         expect(buffersEqual(knife.sprite.px, spoon.sprite.px), isFalse);
       }

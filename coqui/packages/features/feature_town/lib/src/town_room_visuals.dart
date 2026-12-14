@@ -721,6 +721,8 @@ class TownRoomVisualBundle {
     int tapRingTicks = 0,
     String? tapBounceTargetId,
     int tapBounceTicks = 0,
+    double? tapRingProgress,
+    double? tapBounceProgress,
     String? tappedTargetHighlightId,
     Set<String> softOutlineTargetIds = const {},
     Map<String, String> propStates = const {},
@@ -953,6 +955,8 @@ class TownRoomVisualBundle {
 
     final positions = TownNpcLayout(this, bake3d, clampedPlayer);
     final paintActors = <void Function()>[];
+    var hasIdleNpcFrames = false;
+    var hasAnimalHops = false;
     for (final npc in npcs) {
       final isCompanion = npc.id == effectiveCompanionId;
       final walkingGuest = walkingGuests.containsKey(npc.id);
@@ -1003,7 +1007,11 @@ class TownRoomVisualBundle {
         initialSpot = (x: fx, y: fallbackY);
       }
 
-      final npcFrameIdx = isWalkingNpc
+      final usesWalkFrames =
+          isWalkingNpc &&
+          (!walkingGuest ||
+              explicitSpot != scene3d.roomSafeSpots[effectivePropStates['to']]);
+      final npcFrameIdx = usesWalkFrames
           ? (animTick ~/ 2) % 6
           : (animTick ~/ 5) % 2;
       final bodyId = npc.appearance.bodyId;
@@ -1061,6 +1069,7 @@ class TownRoomVisualBundle {
       String npcCacheKey;
       var hop = 0.0;
       if (animalSpriteId != null) {
+        hasAnimalHops = true;
         if (world != null && world!.contains(animalSpriteId)) {
           final size = TownPropCatalog.sizeOf(animalSpriteId);
           npcSprite = world!.sprite(
@@ -1075,6 +1084,7 @@ class TownRoomVisualBundle {
             'npc3d|${npc.id}|$animalSpriteId|${spritePixelHash(npcSprite)}';
         hop = (animTick % 12) < 2 ? -3.0 : 0.0;
       } else {
+        hasIdleNpcFrames |= !usesWalkFrames;
         final composed = composeWithKey(initialSpot, measuring: useAngled3d);
         npcSprite = composed.sprite;
         npcCacheKey = composed.cacheKey;
@@ -1299,6 +1309,8 @@ class TownRoomVisualBundle {
       actorWantItemIds: actorWantItemIds,
       goldActorIds: goldActorIds,
       windowGuestSprite: windowGuest?.sprite,
+      hasIdleNpcFrames: hasIdleNpcFrames || windowGuest != null,
+      hasAnimalHops: hasAnimalHops,
       windowGuestCacheKey: windowGuest?.cacheKey,
       windowGuestNpcId: windowGuest?.npcId,
       musicNoteRect: showMamaMusicNote ? companionHitRect : null,
@@ -1309,6 +1321,8 @@ class TownRoomVisualBundle {
       tapRingTicks: tapRingTicks,
       tapBounceTargetId: tapBounceTargetId,
       tapBounceTicks: tapBounceTicks,
+      smoothTapRingProgress: tapRingProgress,
+      smoothTapBounceProgress: tapBounceProgress,
       tappedTargetHighlightId: tappedTargetHighlightId,
       activeNeedCue: roomScript?.activeNeedCue,
       needBounds: needBounds,

@@ -33,8 +33,11 @@ final class RoomStageMotion {
         )
       : snapshot;
 
-  Object? _walkingBeat;
+  (String, String, TownPoint, TownPoint, Object?)? _walkKey;
+  bool _isWalking = false;
   double _walkStart = 0.0;
+
+  bool get isWalking => _isWalking;
 
   Map<String, TownPoint> walk(
     TownRoomVisualBundle bundle,
@@ -46,22 +49,27 @@ final class RoomStageMotion {
     double? animTickFloat,
   }) {
     final id = state['walking'];
-    if (id == null) {
-      _walkingBeat = null;
+    final spots = id == null
+        ? const <String, TownPoint>{}
+        : bundle.scene3d.roomSafeSpots;
+    final from = spots[state['from']], to = spots[state['to']];
+    if (id == null || from == null || to == null) {
+      _walkKey = null;
+      _isWalking = false;
       return const {};
     }
-    final spots = bundle.scene3d.roomSafeSpots;
-    final from = spots[state['from']], to = spots[state['to']];
-    if (from == null || to == null) return const {};
     final curTick = animTickFloat ?? tick.toDouble();
-    if (!identical(beat, _walkingBeat)) {
-      _walkingBeat = beat;
+    final key = (bundle.layout.id, id, from, to, beat);
+    if (key != _walkKey) {
+      _walkKey = key;
       _walkStart = curTick;
+      _isWalking = true;
     }
-    final t = reduceMotion
+    final t = reduceMotion || !_isWalking
         ? 1.0
         : ((curTick - _walkStart) / 10.0).clamp(0.0, 1.0);
-    if (t >= 1) return state['arriving'] == id ? const {} : {id: to};
+    _isWalking = t < 1;
+    if (!isWalking) return state['arriving'] == id ? const {} : {id: to};
     TownPoint between(TownPoint a, TownPoint b, double fraction) =>
         (x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction);
     // The straight exit is clear after a ball tap. On a resumed farewell

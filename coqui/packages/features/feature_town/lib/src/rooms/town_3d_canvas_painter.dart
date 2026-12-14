@@ -51,25 +51,33 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     canvas.scale(size.width / camW, size.height / camH);
     canvas.translate(-camX, -camY);
 
-    // 1. Ambient backdrop vignette.
-    _paintBackdrop(canvas, frame, camX, camY, camW, camH, light);
-
-    // 2. Foundation slab & room floor.
     final scene = frame.bake.canvasScene;
-    for (final op in scene.slab) {
-      _paintOp(canvas, op, light);
-    }
-    for (final op in scene.floor) {
-      _paintOp(canvas, op, light);
-    }
-
-    // 3. Smooth daytime sunlight patch clipped to the room floor.
-    _paintFloorSunPatch(canvas, frame, scene, light);
-
-    // 4. Static shadows & standing actor shadows.
-    for (final op in scene.shadow) {
-      _paintOp(canvas, op, light);
-    }
+    imageCache.paintBackground(
+      canvas,
+      (
+        frame.bake,
+        camX,
+        camY,
+        camW,
+        camH,
+        frame.scene3d.floorSunPatch,
+        light.key,
+      ),
+      (background) {
+        _paintBackdrop(background, frame, camX, camY, camW, camH, light);
+        for (final op in scene.slab) {
+          _paintOp(background, op, light);
+        }
+        for (final op in scene.floor) {
+          _paintOp(background, op, light);
+        }
+        _paintFloorSunPatch(background, frame, scene, light);
+        for (final op in scene.shadow) {
+          _paintOp(background, op, light);
+        }
+      },
+    );
+    // Dynamic floor effects and actor shadows follow the static background.
     for (final op in frame.dynamicPreOps) {
       if (op.layer == Town3dDrawLayer.shadow ||
           op.layer == Town3dDrawLayer.floor ||
@@ -233,12 +241,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     Path? clipPath;
     for (final op in scene.floor) {
       if (op is Town3dTiledFloorOp && op.floorCorners.length >= 3) {
-        final p = Path()..moveTo(op.floorCorners[0].dx, op.floorCorners[0].dy);
-        for (var i = 1; i < op.floorCorners.length; i++) {
-          p.lineTo(op.floorCorners[i].dx, op.floorCorners[i].dy);
-        }
-        p.close();
-        clipPath = p;
+        clipPath = _polyPath(op.floorCorners);
         break;
       }
     }
@@ -304,7 +307,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
   void _paintOp(Canvas canvas, Town3dDrawOp op, _CombinedLight light) {
     switch (op) {
       case Town3dQuadOp():
-        final path = _quadPath(op.p0, op.p1, op.p2, op.p3);
+        final path = _quadPaths[op] ??= _quadPath(op);
         final paint = Paint()..isAntiAlias = true;
         if (op.gradientColors != null && op.gradientColors!.length >= 2) {
           final tinted = [for (final c in op.gradientColors!) light.tint(c)];
@@ -340,7 +343,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
         }
 
       case Town3dBoxOp():
-        final hull = _boxHullPath(op);
+        final hull = (_boxHulls[op] ??= (path: _boxHullPath(op))).path;
         if (hull != null) {
           canvas.save();
           canvas.clipPath(hull);
@@ -375,20 +378,10 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
 
       case Town3dDrumOp():
         final top = op.topCenter;
-        final bot = op.botCenter;
         final rx = op.rx;
         final ry = op.ry;
         if (rx > 0 && ry > 0) {
-          final bodyPath = Path()
-            ..moveTo(top.dx - rx, top.dy)
-            ..lineTo(bot.dx - rx, bot.dy)
-            ..arcToPoint(
-              Offset(bot.dx + rx, bot.dy),
-              radius: Radius.elliptical(rx, ry),
-              clockwise: false,
-            )
-            ..lineTo(top.dx + rx, top.dy)
-            ..close();
+          final bodyPath = _drumPaths[op] ??= _drumPath(op);
           final tinted = [for (final c in op.sideGradientColors) light.tint(c)];
           final stops = tinted.length == 3
               ? const [0.0, 0.35, 1.0]
@@ -670,14 +663,33 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     }
   }
 
-  static Path _quadPath(Offset p0, Offset p1, Offset p2, Offset p3) => Path()
-    ..moveTo(p0.dx, p0.dy)
-    ..lineTo(p1.dx, p1.dy)
-    ..lineTo(p2.dx, p2.dy)
-    ..lineTo(p3.dx, p3.dy)
+  static final _quadPaths = Expando<Path>();
+  static final _drumPaths = Expando<Path>();
+  static final _polygons = Expando<Path>();
+  static final _boxHulls = Expando<({Path? path})>();
+
+  static Path _quadPath(Town3dQuadOp op) => Path()
+    ..moveTo(op.p0.dx, op.p0.dy)
+    ..lineTo(op.p1.dx, op.p1.dy)
+    ..lineTo(op.p2.dx, op.p2.dy)
+    ..lineTo(op.p3.dx, op.p3.dy)
     ..close();
 
-  static Path _polyPath(List<Offset> pts) {
+  static Path _drumPath(Town3dDrumOp op) => Path()
+    ..moveTo(op.topCenter.dx - op.rx, op.topCenter.dy)
+    ..lineTo(op.botCenter.dx - op.rx, op.botCenter.dy)
+    ..arcToPoint(
+      Offset(op.botCenter.dx + op.rx, op.botCenter.dy),
+      radius: Radius.elliptical(op.rx, op.ry),
+      clockwise: false,
+    )
+    ..lineTo(op.topCenter.dx + op.rx, op.topCenter.dy)
+    ..close();
+
+  static Path _polyPath(List<Offset> pts) =>
+      _polygons[pts] ??= _buildPolygon(pts);
+
+  static Path _buildPolygon(List<Offset> pts) {
     final p = Path()..moveTo(pts[0].dx, pts[0].dy);
     for (var i = 1; i < pts.length; i++) {
       p.lineTo(pts[i].dx, pts[i].dy);
@@ -717,7 +729,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
       hull.add(p);
     }
     if (hull.length > 1) hull.removeLast();
-    return hull.length >= 3 ? _polyPath(hull) : null;
+    return hull.length >= 3 ? _buildPolygon(hull) : null;
   }
 
   ui.Image? _spriteImage(Town3dSpriteOp op) =>
@@ -739,6 +751,9 @@ final class _CombinedLight {
   });
 
   final double mr, mg, mb, ar, ag, ab;
+
+  (double, double, double, double, double, double) get key =>
+      (mr, mg, mb, ar, ag, ab);
 
   late final ui.ColorFilter colorFilter = ui.ColorFilter.matrix(<double>[
     mr, 0, 0, 0, ar, //

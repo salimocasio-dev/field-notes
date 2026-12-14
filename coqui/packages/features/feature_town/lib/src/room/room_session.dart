@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/play/house_prop_mechanics.dart';
@@ -31,7 +33,9 @@ final class RoomSession {
   int speechGeneration = 0;
 
   /// Remaining ticks of the sparkle reaction.
-  int sparkleTicks = 0;
+  int get sparkleTicks => _sparkle.ticks;
+  set sparkleTicks(int ticks) => _sparkle.restart(ticks);
+  final _sparkle = _RoomFeedbackCountdown();
 
   /// Whether the companion is showing a warm reaction.
   bool companionWarmActive = false;
@@ -158,13 +162,35 @@ final class RoomSession {
   bool tapRingIsInteractive = false;
 
   /// Remaining ticks for the touch-down ring.
-  int tapRingTicks = 0;
+  int get tapRingTicks => _tapRing.ticks;
+  set tapRingTicks(int ticks) => _tapRing.restart(ticks);
+  final _tapRing = _RoomFeedbackCountdown();
+
+  // Start with the same visible ring as the legacy 8- or 6-tick effect.
+  double get tapRingProgress {
+    final start = ((9 - _tapRing.duration) / 8.0).clamp(0.05, 1.0);
+    return start + (1.0 - start) * _tapRing.progress;
+  }
 
   /// Touch-area or prop id currently bouncing from a free tap.
   String? tapBounceTargetId;
 
   /// Remaining ticks for the free-tap bounce animation.
-  int tapBounceTicks = 0;
+  int get tapBounceTicks => _tapBounce.ticks;
+  set tapBounceTicks(int ticks) => _tapBounce.restart(ticks);
+  final _tapBounce = _RoomFeedbackCountdown();
+
+  double get tapBounceProgress => _tapBounce.progress;
+
+  /// Advances the feedback in legacy tick units and reports any change,
+  /// including the tick that expires the last effect.
+  bool advanceFeedback(double ticks) {
+    final sparkle = _sparkle.advance(ticks);
+    final ring = _tapRing.advance(ticks);
+    final bounce = _tapBounce.advance(ticks);
+    if (bounce && tapBounceTicks == 0) tapBounceTargetId = null;
+    return sparkle || ring || bounce;
+  }
 
   /// Target key kept highlighted while walking toward an interactive tap.
   String? tappedTargetHighlightId;
@@ -196,4 +222,23 @@ final class RoomSession {
 
   /// Releases timers held by session-owned prop controllers.
   void dispose() => houseProps.dispose();
+}
+
+final class _RoomFeedbackCountdown {
+  int duration = 0;
+  double _remaining = 0;
+
+  int get ticks => _remaining.ceil();
+  double get progress => duration == 0 ? 0.0 : 1.0 - _remaining / duration;
+
+  void restart(int ticks) {
+    duration = math.max(0, ticks);
+    _remaining = duration.toDouble();
+  }
+
+  bool advance(double ticks) {
+    if (_remaining == 0 || ticks <= 0) return false;
+    _remaining = math.max(0.0, _remaining - ticks);
+    return true;
+  }
 }

@@ -1,6 +1,13 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' as ui show Image, SemanticsAction, SemanticsHitTestBehavior;
+import 'dart:ui'
+    as ui
+    show
+        Image,
+        ImageByteFormat,
+        PictureRecorder,
+        SemanticsAction,
+        SemanticsHitTestBehavior;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_frame.dart';
@@ -94,6 +101,180 @@ void main() {
     });
   });
 
+  test('paint reuses a native GPU prop across sizes and records a complete background', () async {
+    final scene = Town3dSpecRoomScene(
+      angledPropPack: angledProps,
+      spec: Town3dRoomSpec(
+        roomId: 'cache_test',
+        floorSpace: const Town3dFloorSpace(
+          minLx: 0,
+          maxLx: 100,
+          minLy: 0,
+          maxLy: 100,
+          minWx: -2,
+          maxWx: 2,
+          minWy: -2,
+          maxWy: 2,
+        ),
+        safeSpots: const {},
+        shell: const Town3dShell.home(),
+        floorSunPatch: const (centerX: 0, centerY: 0, radiusX: 1.4, radiusY: 1),
+        props: const [
+          Town3dPropSpec(
+            id: 'small',
+            propId: 'prop_cooking_pot',
+            touchAreaId: 'small',
+            wx: 0,
+            wy: 0,
+            floorZ: 0.5,
+            angledHeightPx: 30,
+          ),
+          Town3dPropSpec(
+            id: 'large',
+            propId: 'prop_cooking_pot',
+            touchAreaId: 'large',
+            wx: 0,
+            wy: 0,
+            floorZ: 0.5,
+            angledHeightPx: 120,
+          ),
+        ],
+        customGeometry: (e, b, corner, block, spec, targets) {
+          b.planeFace(
+            [-1, -1, 0.02],
+            [2, 0, 0],
+            [0, 2, 0],
+            (u, v, _, _) => e.rgb(140 + u * 40, 80, 50),
+            layerOverride: Town3dDrawLayer.floor,
+            cacheKey: 'cache_test_floor',
+            allowUniformShortcut: false,
+          );
+        },
+      ),
+    );
+    final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
+    final props = bake.canvasScene.sprites.toList()
+      ..sort((a, b) => a.dstH.compareTo(b.dstH));
+    final [small, large] = props;
+    expect((small.dstW, small.dstH), (34, 30));
+    expect((large.dstW, large.dstH), (134, 120));
+    expect((small.anchorX, small.anchorY), (17, 24));
+    expect((large.anchorX, large.anchorY), (67, 96));
+    expect(small.cacheKey, large.cacheKey);
+    expect(small.sprite, same(large.sprite));
+    expect(small.minSy, small.sy - small.anchorY);
+    expect(small.maxSy - small.minSy, 30);
+    expect(large.maxSy - large.minSy, 120);
+    final hitBoxes = bake.hitTargets.map((target) => target.box).toList();
+    expect(hitBoxes, hasLength(2));
+    expect(hitBoxes.first.minY, hitBoxes.last.minY);
+    expect(hitBoxes.first.maxY, hitBoxes.last.maxY);
+
+    final cache = Town3dGpuImageCache();
+    var disposed = false;
+    addTearDown(() {
+      if (!disposed) cache.dispose();
+    });
+    var notifications = 0;
+    cache.addListener(() => notifications++);
+    final view = [0, 0, bake.width, bake.height];
+
+    Town3dFrameState frame({
+      List<num>? cam,
+      Town3dCornerBake? forBake,
+      bool dim = false,
+    }) => Town3dFrameState(
+      bake: forBake ?? bake,
+      scene3d: scene,
+      cam: cam ?? List.of(view),
+      dynamicPreOps: const [],
+      dynamicPostOps: const [],
+      actorOps: const [],
+      sortedInteriorOps: (forBake ?? bake).canvasScene.interior,
+      dimLonely: dim,
+      feedback: _emptyFeedback,
+    );
+
+    Future<Uint32List> paint(Town3dFrameState frame) async {
+      final recorder = ui.PictureRecorder();
+      Town3dRoomCanvasPainter(
+        frame3d: () => frame,
+        imageCache: cache,
+      ).paint(Canvas(recorder), const Size(320, 270));
+      final picture = recorder.endRecording();
+      try {
+        final image = await picture.toImage(320, 270);
+        try {
+          final bytes = await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          return Uint32List.view(bytes!.buffer, bytes.offsetInBytes, 320 * 270);
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        picture.dispose();
+      }
+    }
+
+    final initial = paint(frame());
+    expect(cache.cachedBackground, isNull);
+    await cache.prewarm(frame().requiredGpuImages);
+    expect(notifications, 2, reason: 'one floor texture and one shared prop');
+    final image = cache.imageFor(
+      small.cacheKey,
+      small.sprite.w,
+      small.sprite.h,
+      small.sprite.px,
+    )!;
+    expect((image.width, image.height), (86, 77));
+    expect(
+      cache.imageFor(
+        large.cacheKey,
+        large.sprite.w,
+        large.sprite.h,
+        large.sprite.px,
+      ),
+      same(image),
+    );
+
+    final completed = await paint(frame());
+    expect(buffersEqual(await initial, completed), isFalse);
+    final original = cache.cachedBackground!;
+    expect(buffersEqual(await paint(frame()), completed), isTrue);
+    expect(cache.cachedBackground, same(original));
+
+    final fromFrameHelper = await rasterize3dFrameForTest(
+      frame(),
+      width: 320,
+      height: 270,
+    );
+    final fromBakeHelper = await rasterize3dBakeForTest(
+      bake,
+      scene,
+      width: 320,
+      height: 270,
+    );
+    expect(buffersEqual(fromFrameHelper, completed), isTrue);
+    expect(buffersEqual(fromBakeHelper, completed), isTrue);
+
+    final panned = [20, 12, bake.width - 20, bake.height - 12];
+    await paint(frame(cam: panned));
+    expect(original.debugDisposed, isTrue);
+    final pannedPicture = cache.cachedBackground!;
+    await paint(frame(cam: List.of(panned), dim: true));
+    expect(pannedPicture.debugDisposed, isTrue);
+    final dimmed = cache.cachedBackground!;
+    final nextBake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.sw);
+    await cache.prewarm(frame(forBake: nextBake).requiredGpuImages);
+    await paint(frame(cam: panned, dim: true, forBake: nextBake));
+    expect(dimmed.debugDisposed, isTrue);
+    final last = cache.cachedBackground!;
+    cache.dispose();
+    disposed = true;
+    expect(last.debugDisposed, isTrue);
+  });
+
   group('Town3d Canvas View, 60 fps Ticker & Rasterizer', () {
     testWidgets(
       '3D room mounts Town3dRoomCanvasView (without the old pixel view) with non-blocking Semantics(image: true)',
@@ -158,14 +339,14 @@ void main() {
     );
 
     testWidgets(
-      '60 fps dt-scaled ticker advances smoothly every 16ms frame and stops on reduceMotion',
+      'steam and walking repaint every 16ms and pause on reduceMotion',
       (tester) async {
         setPhoneViewport(tester);
         final engine = FakeTownEngine(
           initialState: copyTownSnapshot(
             FakeTownEngine.defaultSnapshot(),
             currentBuildingId: 'family_house',
-            currentRoomId: 'family_house_living',
+            currentRoomId: 'family_house_kitchen',
           ),
         );
         final services = makeRoomServices(
@@ -188,7 +369,7 @@ void main() {
         );
 
         final firstFrame = state.parts.renderer.frame3d;
-        expect(firstFrame, isNotNull);
+        expect(firstFrame?.dynamicOpsDependOnTime, isTrue);
         final t0 = firstFrame!.feedback.animTimeSeconds;
         await tester.pump(const Duration(milliseconds: 16));
         final t1 = state.parts.renderer.frame3d!.feedback.animTimeSeconds;
@@ -242,6 +423,159 @@ void main() {
         final staticT1 =
             staticState.parts.renderer.frame3d!.feedback.animTimeSeconds;
         expect(staticT1, staticT0);
+      },
+    );
+
+    testWidgets(
+      'idle frames skip ticks until a sprite phase or visible input changes',
+      (tester) async {
+        setPhoneViewport(tester);
+        final state = await pumpIdleLivingRoom(
+          tester,
+          content,
+          creators,
+          angledCreators,
+        );
+        final renderer = state.parts.renderer;
+        var repaints = 0;
+        renderer.repaint.addListener(() => repaints++);
+        final idle = renderer.frame3d!;
+        expect(idle.dynamicOpsDependOnTime, isFalse);
+        expect(idle.feedback.needsAnimation, isFalse);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(renderer.frame3d, same(idle));
+        expect(repaints, 0);
+
+        await tester.pump(const Duration(milliseconds: 130));
+        expect(renderer.frame3d, isNot(same(idle)));
+        expect(renderer.frame3d!.feedback.animTick, 3);
+        expect(repaints, 1);
+
+        final actors = state.parts.actors;
+        final from = actors.playerPos;
+        actors.walkTarget = (x: from.x, y: from.y - 3.2);
+        await tester.pump(const Duration(milliseconds: 16));
+        final moving = renderer.frame3d!;
+        expect(actors.walkTarget, isNotNull);
+        expect(actors.playerPose, CreatorPose.walk);
+        expect(moving.feedback.animTick, 3);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(actors.walkTarget, isNull);
+        expect(actors.playerPose, CreatorPose.idle);
+        expect(renderer.frame3d, isNot(same(moving)));
+        expect(renderer.frame3d!.feedback.animTick, 3);
+
+        state.parts.session.activeHomeItemToggles.add('item_fan');
+        await tester.pump(const Duration(milliseconds: 16));
+        final fan = renderer.frame3d!;
+        expect(fan.dynamicOpsDependOnTime, isTrue);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          renderer.frame3d!.feedback.animTimeSeconds,
+          greaterThan(fan.feedback.animTimeSeconds),
+        );
+        state.parts.session.activeHomeItemToggles.remove('item_fan');
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(renderer.frame3d!.dynamicOpsDependOnTime, isFalse);
+      },
+    );
+
+    testWidgets(
+      'feedback progresses within one legacy tick, restarts, clears and freezes',
+      (tester) async {
+        setPhoneViewport(tester);
+        final state = await pumpIdleLivingRoom(
+          tester,
+          content,
+          creators,
+          angledCreators,
+        );
+        final session = state.parts.session;
+        const sofa = 'ta_living_sofa';
+
+        void startFeedback() {
+          session.tapRingPicPos = (x: 630, y: 540);
+          session.tapRingTicks = 8;
+          session.tapRingIsInteractive = true;
+          session.tapBounceTargetId = sofa;
+          session.tapBounceTicks = 6;
+          session.lastReactedTouchAreaId = sofa;
+          session.sparkleTicks = 10;
+          session.tappedTargetHighlightId = sofa;
+          state.render();
+        }
+
+        startFeedback();
+        final first = state.currentFrame3d!.feedback;
+        expect(first.tapRingPos, isNotNull);
+        expect(first.tapRingProgress, greaterThan(0));
+        expect(first.tapBounceRect, isNotNull);
+        expect(first.sparkleRect, isNotNull);
+        for (var i = 1; i <= 3; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final fb = state.currentFrame3d!.feedback;
+          expect(fb.animTick, first.animTick);
+          expect(
+            fb.tapRingProgress,
+            closeTo(first.tapRingProgress + .875 * i * .016 * 14 / 8, 1e-8),
+          );
+          expect(fb.tapBounceProgress, closeTo(i * .016 * 14 / 6, 1e-8));
+          expect(
+            fb.animTimeSeconds - first.animTimeSeconds,
+            closeTo(i * .016, 1e-8),
+          );
+        }
+        // All three integer getters still show their initial values.
+        expect(
+          (session.tapRingTicks, session.tapBounceTicks, session.sparkleTicks),
+          (8, 6, 10),
+        );
+        startFeedback();
+        expect(
+          state.currentFrame3d!.feedback.tapRingProgress,
+          first.tapRingProgress,
+        );
+        expect(state.currentFrame3d!.feedback.tapBounceProgress, 0);
+
+        await tester.pump(const Duration(milliseconds: 410));
+        final nearEnd = state.currentFrame3d!.feedback;
+        expect(nearEnd.tapBounceProgress, inExclusiveRange(.9, 1.0));
+        await tester.pump(const Duration(milliseconds: 30));
+        expect(session.tapBounceTargetId, isNull);
+        expect(state.currentFrame3d!.feedback.tapBounceRect, isNull);
+        await tester.pump(const Duration(milliseconds: 145));
+        final ringClear = state.currentFrame3d!.feedback;
+        expect(ringClear.tapRingPos, isNull);
+        expect(ringClear.tappedRect, isNull);
+        expect(ringClear.sparkleRect, isNotNull);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(state.currentFrame3d!.feedback.sparkleRect, isNull);
+
+        startFeedback();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: state.services.townEngine as FakeTownEngine,
+                pack: state.services.townPack,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+            ),
+          ),
+        );
+        await tester.pump();
+        final frozen = state.currentFrame3d!.feedback;
+        expect(frozen.reduceMotion, isTrue);
+        expect(frozen.sparkleRect, isNull);
+        await tester.pump(const Duration(milliseconds: 800));
+        final later = state.currentFrame3d!.feedback;
+        expect(later.tapRingProgress, frozen.tapRingProgress);
+        expect(later.tapBounceProgress, frozen.tapBounceProgress);
+        expect(later.animTimeSeconds, frozen.animTimeSeconds);
       },
     );
 
@@ -727,3 +1061,69 @@ void main() {
     });
   });
 }
+
+Future<TownRoomScreenState> pumpIdleLivingRoom(
+  WidgetTester tester,
+  TownShotContent content,
+  CreatorSpritePack creators,
+  CreatorSpritePack angledCreators,
+) async {
+  final engine = FakeTownEngine(
+    initialState: copyTownSnapshot(
+      FakeTownEngine.defaultSnapshot(),
+      currentBuildingId: 'home',
+      currentRoomId: 'home_living',
+      learnerLevel: CefrLevel.a2,
+      clearPrompt: true,
+    ),
+  );
+  await tester.pumpWidget(
+    wrapRoom(
+      TownRoomScreen(
+        services: makeRoomServices(engine: engine, pack: content.pack),
+        spritePack: creators,
+        angledSpritePack: angledCreators,
+      ),
+    ),
+  );
+  await tester.pump();
+  return tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
+}
+
+const _emptyFeedback = Town3dFeedbackState(
+  itemSprites: {},
+  needSprites: {},
+  topNeed: null,
+  playerProjX: 0,
+  playerProjY: 0,
+  playerSpriteH: 0,
+  slumpOffsetY: 0,
+  lockedRects: [],
+  listeningRects: [],
+  guidedRect: null,
+  guidedPoolCenter: null,
+  guidedPoolRadius: 0,
+  guidedIsDoorway: false,
+  guidedIsGable: false,
+  guidedChevron: null,
+  tappedRect: null,
+  tappedIsGable: false,
+  softOutlineRects: [],
+  softOutlineGable: false,
+  sparkleRect: null,
+  tapBounceRect: null,
+  tapBounceProgress: 0,
+  tapRingPos: null,
+  tapRingIsInteractive: false,
+  tapRingProgress: 0,
+  musicNoteRect: null,
+  actorWants: [],
+  activeNeedCueBubble: null,
+  kidMicBubbleBounds: null,
+  heldCorrection: null,
+  counterPlaced: null,
+  reduceMotion: false,
+  idleEscalationStage: 0,
+  animTick: 0,
+  animTimeSeconds: 0,
+);

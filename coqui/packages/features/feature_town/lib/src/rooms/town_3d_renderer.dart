@@ -56,7 +56,7 @@ abstract final class TownRoom3dRenderer {
       if (floorZ <= 0.01) {
         e.castShadow(wx, wy, 0.0, shadowRadius);
       } else {
-        final rx = math.max(8.0, prop.sprite.w * 0.42);
+        final rx = math.max(8.0, prop.dstW * 0.42);
         final ry = math.max(4.0, rx * 0.44);
         e.addOp(
           Town3dShadowOvalOp(
@@ -82,8 +82,8 @@ abstract final class TownRoom3dRenderer {
       }
     }
 
-    final dstW = prop.sprite.w.toDouble();
-    final dstH = prop.sprite.h.toDouble();
+    final dstW = prop.dstW.toDouble();
+    final dstH = prop.dstH.toDouble();
     final ax = prop.anchorX.toDouble();
     final ay = prop.anchorY.toDouble();
     final halfSpan = math.max(0.12, shadowRadius * 0.5);

@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:feature_town/src/town_sprite.dart'
     show Sprite, premultiplyRgbaBytes;
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 
 final Expando<String> _spritePixelHashCache = Expando<String>(
   'townSpritePixelHash',
@@ -36,7 +36,9 @@ class Town3dGpuImageCache extends ChangeNotifier {
   static const int maxEntries = 320;
 
   final LinkedHashMap<String, ui.Image> _cache = LinkedHashMap();
-  final Set<String> _inFlight = {};
+  final Map<String, Future<void>> _inFlight = {};
+  ({Object key, ui.Picture picture})? _background;
+  int _missingImageReads = 0;
   bool _disposed = false;
 
   /// Number of GPU images currently cached.
@@ -46,33 +48,81 @@ class Town3dGpuImageCache extends ChangeNotifier {
   /// off an asynchronous `ui.decodeImageFromPixels` decode once per in-flight
   /// key and returns `null` until ready.
   ui.Image? imageFor(String key, int width, int height, Uint32List rgbaPixels) {
-    if (_disposed ||
-        width <= 0 ||
-        height <= 0 ||
-        rgbaPixels.length < width * height) {
-      return null;
+    if (!_disposed &&
+        width > 0 &&
+        height > 0 &&
+        rgbaPixels.length >= width * height) {
+      final hit = _takeAndRefresh(key);
+      if (hit != null) return hit;
+      unawaited(_decode(key, width, height, rgbaPixels));
     }
-    final hit = _cache.remove(key);
-    if (hit != null) {
-      _cache[key] = hit;
-      return hit;
-    }
-    if (_inFlight.contains(key)) return null;
-    _inFlight.add(key);
+    _missingImageReads++;
+    return null;
+  }
 
-    final bytes = premultiplyRgbaBytes(rgbaPixels, width, height);
+  ui.Image? _takeAndRefresh(String key) {
+    final hit = _cache.remove(key);
+    if (hit != null) _cache[key] = hit;
+    return hit;
+  }
+
+  Future<void> _decode(String key, int width, int height, Uint32List pixels) {
+    final existing = _inFlight[key];
+    if (existing != null) return existing;
+    final completer = Completer<void>();
+    _inFlight[key] = completer.future;
+    final bytes = premultiplyRgbaBytes(pixels, width, height);
     ui.decodeImageFromPixels(bytes, width, height, ui.PixelFormat.rgba8888, (
       ui.Image img,
     ) {
       _inFlight.remove(key);
       if (_disposed) {
         img.dispose();
-        return;
+      } else {
+        _insert(key, img);
+        notifyListeners();
       }
-      _insert(key, img);
-      notifyListeners();
+      completer.complete();
     });
-    return null;
+    return completer.future;
+  }
+
+  @visibleForTesting
+  ui.Picture? get cachedBackground => _background?.picture;
+
+  /// Replays the room background or records it in picture coordinates.
+  /// A recording that missed an async texture is only used for this paint.
+  void paintBackground(
+    ui.Canvas canvas,
+    Object key,
+    void Function(ui.Canvas canvas) paint,
+  ) {
+    final previous = _background;
+    if (previous != null && previous.key == key) {
+      canvas.drawPicture(previous.picture);
+      return;
+    }
+    _background = null;
+    previous?.picture.dispose();
+    final recorder = ui.PictureRecorder();
+    final recordingCanvas = ui.Canvas(recorder);
+    final missingBefore = _missingImageReads;
+    try {
+      paint(recordingCanvas);
+      final picture = recorder.endRecording();
+      if (_disposed || _missingImageReads != missingBefore) {
+        try {
+          canvas.drawPicture(picture);
+        } finally {
+          picture.dispose();
+        }
+      } else {
+        _background = (key: key, picture: picture);
+        canvas.drawPicture(picture);
+      }
+    } finally {
+      if (recorder.isRecording) recorder.endRecording().dispose();
+    }
   }
 
   void _insert(String key, ui.Image img) {
@@ -92,48 +142,26 @@ class Town3dGpuImageCache extends ChangeNotifier {
     Iterable<({String key, int width, int height, Uint32List pixels})> entries,
   ) async {
     final pending = <Future<void>>[];
+    final seen = <String>{};
     for (final entry in entries) {
       if (_disposed ||
           entry.width <= 0 ||
           entry.height <= 0 ||
-          entry.pixels.length < entry.width * entry.height) {
+          entry.pixels.length < entry.width * entry.height ||
+          !seen.add(entry.key)) {
         continue;
       }
-      final hit = _cache.remove(entry.key);
-      if (hit != null) {
-        _cache[entry.key] = hit;
-        continue;
-      }
-      final bytes = premultiplyRgbaBytes(
-        entry.pixels,
-        entry.width,
-        entry.height,
-      );
-      final completer = Completer<void>();
-      ui.decodeImageFromPixels(
-        bytes,
-        entry.width,
-        entry.height,
-        ui.PixelFormat.rgba8888,
-        (ui.Image img) {
-          if (_disposed) {
-            img.dispose();
-          } else {
-            _insert(entry.key, img);
-          }
-          if (!completer.isCompleted) completer.complete();
-        },
-      );
-      pending.add(completer.future);
+      if (_takeAndRefresh(entry.key) != null) continue;
+      pending.add(_decode(entry.key, entry.width, entry.height, entry.pixels));
     }
-    if (pending.isNotEmpty) {
-      await Future.wait(pending);
-    }
+    await Future.wait(pending);
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _background?.picture.dispose();
+    _background = null;
     for (final img in _cache.values) {
       img.dispose();
     }

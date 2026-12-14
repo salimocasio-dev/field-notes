@@ -2,11 +2,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/creator_catalog.dart' show CreatorPose;
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
+import 'package:feature_town/src/room/room_frame_inputs.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -85,6 +87,9 @@ final class RoomFrameRenderer {
   double _lastDpr = 1.0;
   double _topHudClearY = 0.0;
 
+  Object? _lastFrameInputs;
+  Set<String> _lastHomeItemToggles = const {};
+
   final RoomRenderStateCache _stateCache = RoomRenderStateCache();
 
   /// Repaints the picture when it changes.
@@ -152,6 +157,9 @@ final class RoomFrameRenderer {
       pictureH: bundle.pictureH,
       cameraZoom: camera.zoom,
     );
+    final focusRects = _focusRects(bundle);
+    _lastFrameInputs = _frameInputs(bundle, focusRects);
+    _lastHomeItemToggles = Set.of(session.activeHomeItemToggles);
     cam = camera.computeCam(
       bundle: bundle,
       frame: frame,
@@ -167,10 +175,7 @@ final class RoomFrameRenderer {
         bundle,
         camera.corner,
         effectiveSnapshot.timeBlock,
-        frame3d?.bake.corner == camera.corner &&
-                identical(frame3d?.scene3d, bundle.scene3d)
-            ? npcHitRects
-            : const {},
+        focusRects,
         roomScript?.routesAllDoors == true
             ? host.audio.current?.speakerId
             : null,
@@ -288,6 +293,8 @@ final class RoomFrameRenderer {
       tapRingTicks: session.tapRingTicks,
       tapBounceTargetId: session.tapBounceTargetId,
       tapBounceTicks: session.tapBounceTicks,
+      tapRingProgress: session.tapRingProgress,
+      tapBounceProgress: session.tapBounceProgress,
       tappedTargetHighlightId: session.tappedTargetHighlightId,
       softOutlineTargetIds: activeSoftOutlineTargetIds,
       propStates: activePropStates,
@@ -306,46 +313,97 @@ final class RoomFrameRenderer {
     if (notifyPaint) _repaint.notify();
   }
 
+  Map<String, TownPicRect> _focusRects(TownRoomVisualBundle bundle) =>
+      frame3d?.bake.corner == camera.corner &&
+          identical(frame3d?.scene3d, bundle.scene3d)
+      ? npcHitRects
+      : const {};
+
+  Object _frameInputs(
+    TownRoomVisualBundle bundle,
+    Map<String, TownPicRect> focusRects,
+  ) => roomFrameInputs(
+    host: host,
+    session: session,
+    camera: camera,
+    actors: actors,
+    npc: npc,
+    companion: companion,
+    bundle: bundle,
+    focusRects: focusRects,
+  );
+
+  bool _spritePhaseChanged(Town3dFrameState live) {
+    final prev = live.feedback.animTick;
+    final playerWalking = actors.playerPose == CreatorPose.walk;
+    return (playerWalking
+            ? (prev ~/ 2) % 6 != (_animTick ~/ 2) % 6
+            : (prev ~/ 3) % 2 != (_animTick ~/ 3) % 2) ||
+        (live.hasIdleNpcFrames && (prev ~/ 5) % 2 != (_animTick ~/ 5) % 2) ||
+        (live.hasAnimalHops && (prev % 12 < 2) != (_animTick % 12 < 2));
+  }
+
+  /// A restarted ticker reports elapsed time from a new origin.
+  void resetTickerClock() {
+    _lastElapsedMicros = -1;
+    _lastTickBucket = -1;
+  }
+
   void onTick(Duration elapsed) {
     if (!host.mounted || host.services.reduceMotion) return;
-    final bundle = host.currentVisualBundle;
-    if (bundle == null) return;
-    final bucket = elapsed.inMicroseconds ~/ _frameIntervalMicros;
-    final bucketChanged = bucket != _lastTickBucket;
     final nowMicros = elapsed.inMicroseconds;
     final dtMicros = _lastElapsedMicros < 0
-        ? _frameIntervalMicros
+        ? nowMicros
         : math.max(0, nowMicros - _lastElapsedMicros);
     _lastElapsedMicros = nowMicros;
     final dtSec = dtMicros / 1000000.0;
     _animTimeSeconds += dtSec;
     final stepScale = (dtSec * 14.0).clamp(0.0, 2.0);
-    if (bucketChanged) {
+    final bundle = host.currentVisualBundle;
+    if (bundle == null) return;
+
+    final bucket = nowMicros ~/ _frameIntervalMicros;
+    if (bucket != _lastTickBucket) {
       _lastTickBucket = bucket;
       _animTick = bucket;
-      if (session.sparkleTicks > 0) session.sparkleTicks--;
       if (session.companionWarmTicks > 0) session.companionWarmTicks--;
-      if (session.tapRingTicks > 0) session.tapRingTicks--;
-      if (session.tapBounceTicks > 0 && --session.tapBounceTicks == 0) {
-        session.tapBounceTargetId = null;
-      }
     }
-
-    final wasNpcWalking = npc.target != null;
+    final feedbackChanged = session.advanceFeedback(dtSec * 14.0);
+    final playerWasWalking = actors.walkTarget != null;
+    final npcWasWalking = npc.target != null;
+    final hadPendingAction =
+        actors.hasPendingAction || actors.pendingDoorway != null;
     actors.tick(bundle, stepScale: stepScale);
     npc.step(
       bundle,
       faceItemId: host.prompts.guidedFaceItemId,
       stepScale: stepScale,
     );
-    if (wasNpcWalking && npc.target == null) host.notifyActivitySettled();
+    if (npcWasWalking && npc.target == null) host.notifyActivitySettled();
     if (actors.walkTarget == null &&
         !actors.hasPendingAction &&
         session.tapRingTicks == 0) {
       session.tappedTargetHighlightId = null;
     }
 
-    render(notifyPaint: true, stepScale: stepScale);
+    final live = frame3d;
+    final needsFrame =
+        live == null ||
+        playerWasWalking ||
+        npcWasWalking ||
+        actors.walkTarget != null ||
+        npc.target != null ||
+        hadPendingAction ||
+        camera.isSettling ||
+        _motion.isWalking ||
+        feedbackChanged ||
+        live.dynamicOpsDependOnTime ||
+        live.feedback.needsAnimation ||
+        _spritePhaseChanged(live) ||
+        _lastFrameInputs != _frameInputs(bundle, _focusRects(bundle)) ||
+        _lastHomeItemToggles.length != session.activeHomeItemToggles.length ||
+        !_lastHomeItemToggles.containsAll(session.activeHomeItemToggles);
+    if (needsFrame) render(notifyPaint: true, stepScale: stepScale);
   }
 
   /// Sizes the picture for the stage and triggers an initial draw when resized.
