@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:app/src/app.dart';
 import 'package:app/src/motion.dart';
 import 'package:app/src/shell.dart';
-import 'package:app/src/town_host_screen.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart' show ByteData, FontLoader;
