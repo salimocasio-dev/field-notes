@@ -4,10 +4,11 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_library/src/reader_model.dart';
 import 'package:feature_library/src/reader_pagination.dart';
-import 'package:feature_library/src/reader_word_keeper.dart';
-import 'package:feature_library/src/wording.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+
+export 'package:feature_library/src/reader_word_bubble.dart'
+    show ReaderWordBubble, ReaderWordBubbleOverlay, WordBubblePlacement;
 
 class SelectedWord {
   const SelectedWord({
@@ -19,8 +20,10 @@ class SelectedWord {
     required this.clipId,
     this.audioWord,
     this.meaning,
+    this.meaningPending = false,
     this.sentence,
     this.opensSentence = false,
+    this.avoidRect,
   });
 
   final int chapterIndex;
@@ -31,8 +34,26 @@ class SelectedWord {
   final String? clipId;
   final String? audioWord;
   final String? meaning;
+  final bool meaningPending;
   final String? sentence;
   final bool opensSentence;
+  final Rect? avoidRect;
+
+  SelectedWord copyWith({String? meaning, bool? meaningPending}) =>
+      SelectedWord(
+        chapterIndex: chapterIndex,
+        paragraphIndex: paragraphIndex,
+        charOffset: charOffset,
+        token: token,
+        rectInViewport: rectInViewport,
+        clipId: clipId,
+        audioWord: audioWord,
+        meaning: meaning ?? this.meaning,
+        meaningPending: meaningPending ?? this.meaningPending,
+        sentence: sentence,
+        opensSentence: opensSentence,
+        avoidRect: avoidRect,
+      );
 }
 
 class ReaderPageView extends StatelessWidget {
@@ -64,8 +85,9 @@ class ReaderPageView extends StatelessWidget {
     int paragraphIndex,
     int charOffset,
     String token,
-    Rect rectInViewport,
-  )
+    Rect rectInViewport, {
+    Rect? avoidRect,
+  })
   onWordTap;
 
   @override
@@ -150,102 +172,21 @@ class ReaderPageView extends StatelessWidget {
     PageParagraphSlice slice,
     ReaderPalette activePalette,
   ) {
-    final locale = Locale(language.code);
     final paragraphText = paragraph.text;
 
     if (slice.hasDropCap && slice.dropCapBesideEnd != null) {
-      final firstEnd = firstGraphemeEnd(paragraphText).clamp(1, slice.charEnd);
-      final besideEnd = slice.dropCapBesideEnd!.clamp(firstEnd, slice.charEnd);
-      final firstChar = paragraphText.substring(0, firstEnd);
-      final besideText = paragraphText.substring(firstEnd, besideEnd);
-      final restText = besideEnd < slice.charEnd
-          ? paragraphText.substring(besideEnd, slice.charEnd)
-          : '';
-      final tokens = language.tokens(paragraphText);
-      final firstToken = tokens.isNotEmpty && tokens.first.start == 0
-          ? tokens.first.text
-          : firstChar;
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Builder(
-                builder: (dropContext) => GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    final rect = _contextRectInViewport(
-                      dropContext,
-                      viewportKey,
-                    );
-                    if (rect != null) {
-                      onWordTap(
-                        slice.chapterIndex,
-                        slice.paragraphIndex,
-                        0,
-                        firstToken,
-                        rect,
-                      );
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(top: 4, end: 2),
-                    child: Text(
-                      firstChar,
-                      locale: locale,
-                      style: dropCapStyleFor(
-                        settings,
-                        language,
-                        activePalette.heading,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _ReaderTextBlock(
-                  paragraph: paragraph,
-                  chapterIndex: slice.chapterIndex,
-                  paragraphIndex: slice.paragraphIndex,
-                  charStart: firstEnd,
-                  charEnd: besideEnd,
-                  text: besideText,
-                  hasIndent: false,
-                  hasAudio: document.hasAudio,
-                  settings: settings,
-                  palette: activePalette,
-                  language: language,
-                  earIndex: earIndex,
-                  activeSentenceId: activeSentenceId,
-                  selectedWord: selectedWord,
-                  viewportKey: viewportKey,
-                  onWordTap: onWordTap,
-                ),
-              ),
-            ],
-          ),
-          if (restText.isNotEmpty)
-            _ReaderTextBlock(
-              paragraph: paragraph,
-              chapterIndex: slice.chapterIndex,
-              paragraphIndex: slice.paragraphIndex,
-              charStart: besideEnd,
-              charEnd: slice.charEnd,
-              text: restText,
-              hasIndent: false,
-              hasAudio: document.hasAudio,
-              settings: settings,
-              palette: activePalette,
-              language: language,
-              earIndex: earIndex,
-              activeSentenceId: activeSentenceId,
-              selectedWord: selectedWord,
-              viewportKey: viewportKey,
-              onWordTap: onWordTap,
-            ),
-        ],
+      return _DropCapSlice(
+        paragraph: paragraph,
+        slice: slice,
+        hasAudio: document.hasAudio,
+        settings: settings,
+        palette: activePalette,
+        language: language,
+        earIndex: earIndex,
+        activeSentenceId: activeSentenceId,
+        selectedWord: selectedWord,
+        viewportKey: viewportKey,
+        onWordTap: onWordTap,
       );
     }
 
@@ -270,6 +211,338 @@ class ReaderPageView extends StatelessWidget {
   }
 }
 
+class _DropCapSlice extends StatefulWidget {
+  const _DropCapSlice({
+    required this.paragraph,
+    required this.slice,
+    required this.hasAudio,
+    required this.settings,
+    required this.palette,
+    required this.language,
+    required this.earIndex,
+    required this.activeSentenceId,
+    required this.selectedWord,
+    required this.viewportKey,
+    required this.onWordTap,
+  });
+
+  final ReaderParagraph paragraph;
+  final PageParagraphSlice slice;
+  final bool hasAudio;
+  final ReaderSettings settings;
+  final ReaderPalette palette;
+  final Language language;
+  final ReaderEarIndex earIndex;
+  final String? activeSentenceId;
+  final SelectedWord? selectedWord;
+  final GlobalKey viewportKey;
+  final void Function(
+    int chapterIndex,
+    int paragraphIndex,
+    int charOffset,
+    String token,
+    Rect rectInViewport, {
+    Rect? avoidRect,
+  })
+  onWordTap;
+
+  @override
+  State<_DropCapSlice> createState() => _DropCapSliceState();
+}
+
+class _DropCapSliceState extends State<_DropCapSlice>
+    with TickerProviderStateMixin {
+  final _dropCapKey = GlobalKey();
+  final _besideBlockKey = GlobalKey<_ReaderTextBlockState>();
+
+  late final AnimationController _wordController = AnimationController(
+    vsync: this,
+    value: 1.0,
+  );
+  bool _currentSelected = false;
+  bool _outgoingSelected = false;
+  double _outgoingWordStartAlpha = 0.0;
+
+  late final AnimationController _underlineController = AnimationController(
+    vsync: this,
+    value: widget.settings.underlineWords ? 1.0 : 0.0,
+  );
+
+  bool _isSelectedFor(SelectedWord? sel) =>
+      sel != null &&
+      sel.chapterIndex == widget.slice.chapterIndex &&
+      sel.paragraphIndex == widget.slice.paragraphIndex &&
+      sel.charOffset == 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentSelected = _isSelectedFor(widget.selectedWord);
+    _wordController.value = _currentSelected ? 1.0 : 0.0;
+  }
+
+  @override
+  void didUpdateWidget(_DropCapSlice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final motion = NocheMotion.of(context);
+    final nextSelected = _isSelectedFor(widget.selectedWord);
+    if (nextSelected != _currentSelected) {
+      final prevAlpha = _currentSelected
+          ? motion.enter.transform(_wordController.value)
+          : 0.0;
+      _outgoingSelected = _currentSelected;
+      _outgoingWordStartAlpha = prevAlpha;
+      _currentSelected = nextSelected;
+      _wordController.duration = motion.quick;
+      _wordController.forward(from: 0.0);
+    }
+
+    if (oldWidget.settings.underlineWords != widget.settings.underlineWords) {
+      _underlineController.animateTo(
+        widget.settings.underlineWords ? 1.0 : 0.0,
+        duration: motion.quick,
+        curve: motion.enter,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _wordController.dispose();
+    _underlineController.dispose();
+    super.dispose();
+  }
+
+  Rect? _dropCapRectInViewport() {
+    final ctx = _dropCapKey.currentContext;
+    if (ctx == null) return null;
+    return _contextRectInViewport(ctx, widget.viewportKey);
+  }
+
+  void _handleDropCapTap(String firstToken) {
+    final dropCapRect = _dropCapRectInViewport();
+    final besideFirstRect = _besideBlockKey.currentState?.rectForFullOffset(0);
+    final Rect? unionRect;
+    if (dropCapRect != null && besideFirstRect != null) {
+      unionRect = dropCapRect.expandToInclude(besideFirstRect);
+    } else {
+      unionRect = dropCapRect ?? besideFirstRect;
+    }
+    if (unionRect == null) return;
+    widget.onWordTap(
+      widget.slice.chapterIndex,
+      widget.slice.paragraphIndex,
+      0,
+      firstToken,
+      unionRect,
+      avoidRect: dropCapRect,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = Locale(widget.language.code);
+    final paragraphText = widget.paragraph.text;
+    final firstEnd = firstGraphemeEnd(paragraphText)
+        .clamp(1, widget.slice.charEnd);
+    final besideEnd = widget.slice.dropCapBesideEnd!.clamp(
+      firstEnd,
+      widget.slice.charEnd,
+    );
+    final firstChar = paragraphText.substring(0, firstEnd);
+    final besideText = paragraphText.substring(firstEnd, besideEnd);
+    final restText = besideEnd < widget.slice.charEnd
+        ? paragraphText.substring(besideEnd, widget.slice.charEnd)
+        : '';
+    final tokens = widget.language.tokens(paragraphText);
+    final firstToken = tokens.isNotEmpty && tokens.first.start == 0
+        ? tokens.first.text
+        : firstChar;
+    final mark = tokens.isNotEmpty && tokens.first.start == 0
+        ? widget.earIndex.markForTokenAt(tokens, 0)
+        : widget.earIndex.markFor(firstToken);
+    final motion = NocheMotion.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _handleDropCapTap(firstToken),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  top: 4,
+                  end: dropCapEndGap,
+                ),
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([
+                    _wordController,
+                    _underlineController,
+                  ]),
+                  builder: (context, _) {
+                    final wordT = motion.enter.transform(_wordController.value);
+                    final selectionAlpha = _currentSelected
+                        ? wordT
+                        : (_outgoingSelected
+                              ? _outgoingWordStartAlpha * (1.0 - wordT)
+                              : 0.0);
+                    final textColor = Color.lerp(
+                      widget.palette.heading,
+                      widget.palette.ground,
+                      selectionAlpha,
+                    )!;
+                    return CustomPaint(
+                      key: _dropCapKey,
+                      painter: _DropCapDecorator(
+                        palette: widget.palette,
+                        mark: mark,
+                        selectionAlpha: selectionAlpha,
+                        underlineVisibility: _underlineController.value,
+                      ),
+                      child: Text(
+                        firstChar,
+                        locale: locale,
+                        style: dropCapStyleFor(
+                          widget.settings,
+                          widget.language,
+                          textColor,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            Expanded(
+              child: _ReaderTextBlock(
+                key: _besideBlockKey,
+                paragraph: widget.paragraph,
+                chapterIndex: widget.slice.chapterIndex,
+                paragraphIndex: widget.slice.paragraphIndex,
+                charStart: firstEnd,
+                charEnd: besideEnd,
+                text: besideText,
+                hasIndent: false,
+                hasAudio: widget.hasAudio,
+                settings: widget.settings,
+                palette: widget.palette,
+                language: widget.language,
+                earIndex: widget.earIndex,
+                activeSentenceId: widget.activeSentenceId,
+                selectedWord: widget.selectedWord,
+                viewportKey: widget.viewportKey,
+                onWordTap: (c, p, offset, token, rect, {avoidRect}) {
+                  final dropCapRect = _dropCapRectInViewport();
+                  final effectiveRect = offset == 0 && dropCapRect != null
+                      ? rect.expandToInclude(dropCapRect)
+                      : rect;
+                  widget.onWordTap(
+                    c,
+                    p,
+                    offset,
+                    token,
+                    effectiveRect,
+                    avoidRect: dropCapRect ?? avoidRect,
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+        if (restText.isNotEmpty)
+          _ReaderTextBlock(
+            paragraph: widget.paragraph,
+            chapterIndex: widget.slice.chapterIndex,
+            paragraphIndex: widget.slice.paragraphIndex,
+            charStart: besideEnd,
+            charEnd: widget.slice.charEnd,
+            text: restText,
+            hasIndent: false,
+            hasAudio: widget.hasAudio,
+            settings: widget.settings,
+            palette: widget.palette,
+            language: widget.language,
+            earIndex: widget.earIndex,
+            activeSentenceId: widget.activeSentenceId,
+            selectedWord: widget.selectedWord,
+            viewportKey: widget.viewportKey,
+            onWordTap: widget.onWordTap,
+          ),
+      ],
+    );
+  }
+}
+
+class _DropCapDecorator extends CustomPainter {
+  const _DropCapDecorator({
+    required this.palette,
+    required this.mark,
+    required this.selectionAlpha,
+    required this.underlineVisibility,
+  });
+
+  final ReaderPalette palette;
+  final WordMarkKind mark;
+  final double selectionAlpha;
+  final double underlineVisibility;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (selectionAlpha > 0) {
+      final selectedPaint = Paint()
+        ..color = NocheColors.listening.withValues(
+          alpha: NocheColors.listening.a * selectionAlpha,
+        );
+      final rect = Rect.fromLTWH(-4, 1, size.width + 8, size.height - 2);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(6)),
+        selectedPaint,
+      );
+    }
+
+    final underlineAlpha = underlineVisibility * (1.0 - selectionAlpha);
+    if (underlineAlpha <= 0.0 ||
+        mark == WordMarkKind.none ||
+        mark == WordMarkKind.known) {
+      return;
+    }
+
+    final y = size.height - 2.0;
+    if (mark == WordMarkKind.neverHeard) {
+      final paint = Paint()
+        ..color = NocheColors.listening.withValues(
+          alpha: NocheColors.listening.a * underlineAlpha,
+        )
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.butt;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    } else {
+      final paint = Paint()
+        ..color = palette.label.withValues(
+          alpha: palette.label.a * underlineAlpha,
+        )
+        ..style = PaintingStyle.fill;
+      var x = 0.0;
+      while (x + 1.0 <= size.width) {
+        final dotW = math.min(2.0, size.width - x);
+        canvas.drawRect(Rect.fromLTWH(x, y - 1.0, dotW, 2.0), paint);
+        x += 4.0;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DropCapDecorator old) =>
+      old.palette != palette ||
+      old.mark != mark ||
+      old.selectionAlpha != selectionAlpha ||
+      old.underlineVisibility != underlineVisibility;
+}
+
 Rect? _contextRectInViewport(
   BuildContext targetContext,
   GlobalKey viewportKey,
@@ -284,6 +557,7 @@ Rect? _contextRectInViewport(
 
 class _ReaderTextBlock extends StatefulWidget {
   const _ReaderTextBlock({
+    super.key,
     required this.paragraph,
     required this.chapterIndex,
     required this.paragraphIndex,
@@ -322,8 +596,9 @@ class _ReaderTextBlock extends StatefulWidget {
     int paragraphIndex,
     int charOffset,
     String token,
-    Rect rectInViewport,
-  )
+    Rect rectInViewport, {
+    Rect? avoidRect,
+  })
   onWordTap;
 
   @override
@@ -481,11 +756,11 @@ class _ReaderTextBlockState extends State<_ReaderTextBlock>
     }
   }
 
-  void _handleTokenTap(WordToken token, WordToken full) {
+  Rect? _rectForToken(WordToken token) {
     final box = _blockKey.currentContext?.findRenderObject() as RenderBox?;
     final viewportBox =
         widget.viewportKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || viewportBox == null) return;
+    if (box == null || viewportBox == null) return null;
 
     final span = _buildSpan(includeRecognizers: false);
     final indentWidth = widget.settings.bodyFontSize * 1.4;
@@ -517,18 +792,33 @@ class _ReaderTextBlockState extends State<_ReaderTextBlock>
         extentOffset: prefix + token.end,
       ),
     );
-    if (boxes.isEmpty) return;
+    if (boxes.isEmpty) return null;
     var union = boxes.first.toRect();
     for (final b in boxes.skip(1)) {
       union = union.expandToInclude(b.toRect());
     }
     final topLeft = box.localToGlobal(union.topLeft, ancestor: viewportBox);
+    return topLeft & union.size;
+  }
+
+  Rect? rectForFullOffset(int fullCharStart) {
+    for (var i = 0; i < _fullTokens.length; i++) {
+      if (_fullTokens[i].start == fullCharStart) {
+        return _rectForToken(_tokens[i]);
+      }
+    }
+    return null;
+  }
+
+  void _handleTokenTap(WordToken token, WordToken full) {
+    final rect = _rectForToken(token);
+    if (rect == null) return;
     widget.onWordTap(
       widget.chapterIndex,
       widget.paragraphIndex,
       full.start,
       full.text,
-      topLeft & union.size,
+      rect,
     );
   }
 
@@ -925,7 +1215,7 @@ class _ReaderTextDecorator extends CustomPainter {
       final underlineAlpha = underlineVisibility * (1.0 - selectionAlpha);
       if (underlineAlpha <= 0.0) continue;
 
-      final mark = earIndex.markFor(full.text);
+      final mark = earIndex.markForTokenAt(fullTokens, i);
       if (mark == WordMarkKind.none || mark == WordMarkKind.known) continue;
 
       final neverHeardPaint = Paint()
@@ -988,613 +1278,4 @@ class _ReaderTextDecorator extends CustomPainter {
       old.earIndex != earIndex ||
       old.textDirection != textDirection ||
       old.textScaler != textScaler;
-}
-
-typedef WordBubblePlacement = ({
-  double bubbleWidth,
-  double bubbleHeight,
-  double bubbleStart,
-  double bubbleTop,
-  double pointerOffsetFromBubbleStart,
-  bool placeAbove,
-  bool hasClip,
-  String meaningText,
-  bool hasMeaning,
-  String? noAudioText,
-  bool showLearnButton,
-  String? statusText,
-  TextStyle wordStyle,
-  TextStyle meaningStyle,
-  TextStyle noAudioStyle,
-  TextStyle statusStyle,
-  TextDirection wordDirection,
-  Locale locale,
-});
-
-class ReaderWordBubbleOverlay extends StatefulWidget {
-  const ReaderWordBubbleOverlay({
-    super.key,
-    required this.selected,
-    required this.viewportSize,
-    required this.settings,
-    this.palette,
-    required this.language,
-    required this.onReplay,
-    this.keepState,
-    this.onLearnWord,
-  });
-
-  final SelectedWord? selected;
-  final Size viewportSize;
-  final ReaderSettings settings;
-  final ReaderPalette? palette;
-  final Language language;
-  final ValueChanged<SelectedWord>? onReplay;
-  final ReaderKeepState? keepState;
-  final VoidCallback? onLearnWord;
-
-  @override
-  State<ReaderWordBubbleOverlay> createState() =>
-      _ReaderWordBubbleOverlayState();
-}
-
-class _ReaderWordBubbleOverlayState extends State<ReaderWordBubbleOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(vsync: this)
-    ..addStatusListener(_handleStatus);
-
-  SelectedWord? _displayed;
-  bool _exiting = false;
-
-  static bool _sameWord(SelectedWord a, SelectedWord b) =>
-      a.chapterIndex == b.chapterIndex &&
-      a.paragraphIndex == b.paragraphIndex &&
-      a.charOffset == b.charOffset &&
-      a.token == b.token;
-
-  void _handleStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed &&
-        _exiting &&
-        widget.selected == null &&
-        mounted) {
-      setState(() {
-        _displayed = null;
-        _exiting = false;
-      });
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _displayed = widget.selected;
-    if (_displayed != null) {
-      _controller.value = 1.0;
-    }
-  }
-
-  @override
-  void didUpdateWidget(ReaderWordBubbleOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final next = widget.selected;
-    final motion = NocheMotion.of(context);
-    if (next != null) {
-      if (_displayed == null || _exiting || !_sameWord(_displayed!, next)) {
-        _displayed = next;
-        _exiting = false;
-        _controller.duration = motion.quick;
-        _controller.forward(from: 0.0);
-      } else {
-        _displayed = next;
-      }
-    } else if (_displayed != null && !_exiting) {
-      if (_controller.value <= 0.0) {
-        _displayed = null;
-        _exiting = false;
-        _controller.stop();
-      } else {
-        _exiting = true;
-        _controller.reverseDuration = motion.press;
-        _controller.reverse(from: _controller.value);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller
-      ..removeStatusListener(_handleStatus)
-      ..dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final displayed = _displayed;
-    if (displayed == null) {
-      return const SizedBox.shrink();
-    }
-    final activePalette = widget.palette ?? widget.settings.palette;
-    final effectiveKeepState = _exiting ? null : widget.keepState;
-    final effectiveLearnWord = _exiting ? null : widget.onLearnWord;
-    final placement = ReaderWordBubble.computePlacement(
-      context,
-      selected: displayed,
-      viewportSize: widget.viewportSize,
-      language: widget.language,
-      color: activePalette.bubbleText,
-      keepState: effectiveKeepState,
-      hasLearnCallback: effectiveLearnWord != null,
-    );
-
-    final bubble = ReaderWordBubble(
-      selected: displayed,
-      viewportSize: widget.viewportSize,
-      settings: widget.settings,
-      palette: activePalette,
-      language: widget.language,
-      positioned: false,
-      onTap: _exiting || displayed.clipId == null || widget.onReplay == null
-          ? null
-          : () => widget.onReplay!(displayed),
-      keepState: effectiveKeepState,
-      onLearnWord: effectiveLearnWord,
-    );
-
-    return PositionedDirectional(
-      start: placement.bubbleStart,
-      top: placement.bubbleTop,
-      child: AnimatedBuilder(
-        animation: _controller,
-        child: _exiting
-            ? IgnorePointer(child: ExcludeSemantics(child: bubble))
-            : bubble,
-        builder: (context, child) {
-          final motion = NocheMotion.of(context);
-          final double opacity;
-          final double dy;
-          if (_exiting) {
-            final u = (1.0 - _controller.value).clamp(0.0, 1.0);
-            final easedExit = motion.exit.transform(u);
-            opacity = (1.0 - easedExit).clamp(0.0, 1.0);
-            dy = motion.row * easedExit;
-          } else {
-            final t = motion.enter.transform(_controller.value.clamp(0.0, 1.0));
-            opacity = t.clamp(0.0, 1.0);
-            dy = motion.row * (1.0 - t);
-          }
-          return Transform.translate(
-            key: const Key('reader-word-bubble-motion'),
-            offset: Offset(0, dy),
-            child: Opacity(
-              key: const Key('reader-word-bubble-opacity'),
-              opacity: opacity,
-              child: child,
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class ReaderWordBubble extends StatelessWidget {
-  const ReaderWordBubble({
-    super.key,
-    required this.selected,
-    required this.viewportSize,
-    required this.settings,
-    this.palette,
-    required this.language,
-    required this.onTap,
-    this.positioned = true,
-    this.keepState,
-    this.onLearnWord,
-  });
-
-  final SelectedWord selected;
-  final Size viewportSize;
-  final ReaderSettings settings;
-  final ReaderPalette? palette;
-  final Language language;
-  final VoidCallback? onTap;
-  final bool positioned;
-  final ReaderKeepState? keepState;
-  final VoidCallback? onLearnWord;
-
-  static WordBubblePlacement computePlacement(
-    BuildContext context, {
-    required SelectedWord selected,
-    required Size viewportSize,
-    required Language language,
-    required Color color,
-    ReaderKeepState? keepState,
-    bool hasLearnCallback = false,
-  }) {
-    final hasClip = selected.clipId != null;
-    final trimmedMeaning = selected.meaning?.trim();
-    final hasMeaning = trimmedMeaning != null && trimmedMeaning.isNotEmpty;
-    final meaningText = hasMeaning
-        ? trimmedMeaning
-        : LibraryWording.wordNoMeaning;
-    final noAudioText = hasClip ? null : LibraryWording.wordNoRecording;
-    final showLearnButton =
-        keepState == ReaderKeepState.notKept && hasLearnCallback;
-    final statusText = switch (keepState) {
-      ReaderKeepState.inRepasoToday => LibraryWording.inRepasoToday,
-      ReaderKeepState.inRepaso => LibraryWording.inRepaso,
-      _ => null,
-    };
-    final wordStyle = NocheType.forScript(
-      NocheType.primarySmall,
-      language.script,
-    ).copyWith(color: color);
-    final meaningStyle = NocheType.body.copyWith(
-      color: hasMeaning ? color : color.withValues(alpha: 0.75),
-    );
-    final noAudioStyle = NocheType.bodySmall.copyWith(
-      color: color.withValues(alpha: 0.75),
-    );
-    final statusStyle = NocheType.bodySmall.copyWith(
-      fontWeight: FontWeight.w600,
-      color: color,
-    );
-    final stackDirection = Directionality.of(context);
-    final wordDirection = language.direction == LanguageDirection.rtl
-        ? TextDirection.rtl
-        : TextDirection.ltr;
-    final locale = Locale(language.code);
-    final textScaler = MediaQuery.textScalerOf(context);
-    const pointerGap = 8.0;
-    const minInset = 16.0;
-    const pageEdgeInset = 24.0;
-    const padTop = 10.0;
-    const padBottom = 10.0;
-    const rowGap = 4.0;
-    const actionGap = 8.0;
-    const padEnd = 14.0;
-    final padStart = hasClip ? 12.0 : 14.0;
-    final maxBubbleWidth = math.max(96.0, viewportSize.width - minInset * 2);
-    final maxContentWidth = math.max(40.0, maxBubbleWidth - padStart - padEnd);
-    final speakerWidth = hasClip ? 20.0 + 8.0 : 0.0;
-
-    final wordTp = TextPainter(
-      text: TextSpan(text: selected.token, style: wordStyle),
-      textDirection: wordDirection,
-      locale: locale,
-      maxLines: 1,
-      ellipsis: '…',
-      textScaler: textScaler,
-    )..layout(maxWidth: math.max(16.0, maxContentWidth - speakerWidth));
-
-    final meaningTp = TextPainter(
-      text: TextSpan(text: meaningText, style: meaningStyle),
-      textDirection: TextDirection.ltr,
-      locale: const Locale('en'),
-      maxLines: 3,
-      ellipsis: '…',
-      textScaler: textScaler,
-    )..layout(maxWidth: maxContentWidth);
-
-    final noAudioTp = noAudioText == null
-        ? null
-        : (TextPainter(
-            text: TextSpan(text: noAudioText, style: noAudioStyle),
-            textDirection: TextDirection.ltr,
-            locale: const Locale('en'),
-            maxLines: 2,
-            ellipsis: '…',
-            textScaler: textScaler,
-          )..layout(maxWidth: maxContentWidth));
-
-    var actionWidth = 0.0;
-    var actionHeight = 0.0;
-    if (showLearnButton) {
-      final learnTp = TextPainter(
-        text: TextSpan(
-          text: LibraryWording.learnThisWord,
-          style: NocheType.button,
-        ),
-        textDirection: TextDirection.ltr,
-        locale: const Locale('en'),
-        maxLines: 2,
-        ellipsis: '…',
-        textScaler: textScaler,
-      )..layout(maxWidth: math.max(16.0, maxContentWidth - 24.0));
-      actionWidth = math.min(
-        maxContentWidth,
-        learnTp.width.ceilToDouble() + 24.0,
-      );
-      actionHeight =
-          actionGap + math.max(40.0, learnTp.height.ceilToDouble() + 16.0);
-    } else if (statusText != null) {
-      final statusTp = TextPainter(
-        text: TextSpan(text: statusText, style: statusStyle),
-        textDirection: TextDirection.ltr,
-        locale: const Locale('en'),
-        maxLines: 2,
-        ellipsis: '…',
-        textScaler: textScaler,
-      )..layout(maxWidth: maxContentWidth);
-      actionWidth = statusTp.width.ceilToDouble();
-      actionHeight = actionGap + statusTp.height;
-    }
-
-    final topRowWidth = speakerWidth + wordTp.width.ceilToDouble();
-    final topRowHeight = math.max(hasClip ? 20.0 : 0.0, wordTp.height);
-    final meaningWidth = meaningTp.width.ceilToDouble();
-    final meaningHeight = meaningTp.height;
-    final noAudioWidth = noAudioTp == null
-        ? 0.0
-        : noAudioTp.width.ceilToDouble();
-    final noAudioHeight = noAudioTp == null ? 0.0 : rowGap + noAudioTp.height;
-    final contentWidth = math.max(
-      math.max(topRowWidth, meaningWidth),
-      math.max(noAudioWidth, actionWidth),
-    );
-    final bubbleWidth = (contentWidth + padStart + padEnd + 2.0)
-        .clamp(72.0, maxBubbleWidth)
-        .toDouble();
-    final bubbleHeight =
-        (padTop +
-                topRowHeight +
-                rowGap +
-                meaningHeight +
-                noAudioHeight +
-                actionHeight +
-                padBottom)
-            .ceilToDouble();
-
-    final wordRect = selected.rectInViewport;
-    final wordCenterX = wordRect.center.dx;
-    final double wordStart;
-    final double wordEnd;
-    final double wordCenterFromStart;
-    if (stackDirection == TextDirection.rtl) {
-      wordStart = viewportSize.width - wordRect.right;
-      wordEnd = viewportSize.width - wordRect.left;
-      wordCenterFromStart = viewportSize.width - wordCenterX;
-    } else {
-      wordStart = wordRect.left;
-      wordEnd = wordRect.right;
-      wordCenterFromStart = wordCenterX;
-    }
-
-    final maxStart = math.max(
-      minInset,
-      viewportSize.width - minInset - bubbleWidth,
-    );
-    final centered = wordCenterFromStart - bubbleWidth / 2;
-    final double rawStart;
-    if (centered < pageEdgeInset) {
-      rawStart = wordStart - 4.0;
-    } else if (centered + bubbleWidth > viewportSize.width - pageEdgeInset) {
-      rawStart = wordEnd + 4.0 - bubbleWidth;
-    } else {
-      rawStart = centered;
-    }
-    final bubbleStart = rawStart.clamp(minInset, maxStart).toDouble();
-
-    final placeAbove = wordRect.top >= bubbleHeight + pointerGap + 8.0;
-    final rawTop = placeAbove
-        ? (wordRect.top - bubbleHeight - pointerGap)
-        : (wordRect.bottom + pointerGap);
-    final bubbleTop = rawTop
-        .clamp(8.0, math.max(8.0, viewportSize.height - bubbleHeight - 8.0))
-        .toDouble();
-
-    final pointerOffsetFromBubbleStart =
-        (wordCenterFromStart - bubbleStart - 6.0)
-            .clamp(16.0, math.max(16.0, bubbleWidth - 28.0))
-            .toDouble();
-
-    return (
-      bubbleWidth: bubbleWidth,
-      bubbleHeight: bubbleHeight,
-      bubbleStart: bubbleStart,
-      bubbleTop: bubbleTop,
-      pointerOffsetFromBubbleStart: pointerOffsetFromBubbleStart,
-      placeAbove: placeAbove,
-      hasClip: hasClip,
-      meaningText: meaningText,
-      hasMeaning: hasMeaning,
-      noAudioText: noAudioText,
-      showLearnButton: showLearnButton,
-      statusText: statusText,
-      wordStyle: wordStyle,
-      meaningStyle: meaningStyle,
-      noAudioStyle: noAudioStyle,
-      statusStyle: statusStyle,
-      wordDirection: wordDirection,
-      locale: locale,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final activePalette = palette ?? settings.palette;
-    final p = computePlacement(
-      context,
-      selected: selected,
-      viewportSize: viewportSize,
-      language: language,
-      color: activePalette.bubbleText,
-      keepState: keepState,
-      hasLearnCallback: onLearnWord != null,
-    );
-
-    final replayableHeader = Semantics(
-      key: const Key('reader-word-bubble-header'),
-      container: true,
-      button: p.hasClip,
-      label: p.noAudioText == null
-          ? '${selected.token}, ${p.meaningText}'
-          : '${selected.token}, ${p.meaningText}, ${p.noAudioText}',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (p.hasClip) ...[
-                  NocheIcon(
-                    NocheIcons.speaker,
-                    size: 20,
-                    strokeWidth: 2.2,
-                    color: activePalette.bubbleText,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Flexible(
-                  child: Text(
-                    selected.token,
-                    key: const Key('reader-word-bubble-word'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textDirection: p.wordDirection,
-                    locale: p.locale,
-                    style: p.wordStyle,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              p.meaningText,
-              key: const Key('reader-word-bubble-meaning'),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              textDirection: TextDirection.ltr,
-              locale: const Locale('en'),
-              style: p.meaningStyle,
-            ),
-            if (p.noAudioText != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                p.noAudioText!,
-                key: const Key('reader-word-bubble-no-audio'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textDirection: TextDirection.ltr,
-                locale: const Locale('en'),
-                style: p.noAudioStyle,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-
-    final bubbleBody = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      onTap: () {},
-      child: Container(
-        key: const Key('reader-word-bubble-body'),
-        width: p.bubbleWidth,
-        constraints: BoxConstraints(minHeight: p.bubbleHeight),
-        padding: EdgeInsetsDirectional.fromSTEB(
-          p.hasClip ? 12 : 14,
-          10,
-          14,
-          10,
-        ),
-        decoration: BoxDecoration(
-          color: activePalette.bubbleFill,
-          borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-          boxShadow: [
-            BoxShadow(
-              color: activePalette.bubbleShadowColor.withValues(
-                alpha: activePalette.bubbleShadowAlpha,
-              ),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            replayableHeader,
-            if (p.showLearnButton) ...[
-              const SizedBox(height: 8),
-              Pressable(
-                key: const Key('reader-word-bubble-learn'),
-                onPressed: onLearnWord,
-                semanticLabel: LibraryWording.learnThisWord,
-                builder: (context, _) => Container(
-                  constraints: const BoxConstraints(minHeight: 40),
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: activePalette.bubbleText,
-                    borderRadius: BorderRadius.circular(NocheSize.pillRadius),
-                  ),
-                  child: Text(
-                    LibraryWording.learnThisWord,
-                    textDirection: TextDirection.ltr,
-                    locale: const Locale('en'),
-                    style: NocheType.button.copyWith(
-                      color: activePalette.bubbleFill,
-                    ),
-                  ),
-                ),
-              ),
-            ] else if (p.statusText != null) ...[
-              const SizedBox(height: 8),
-              Semantics(
-                key: const Key('reader-word-bubble-kept'),
-                container: true,
-                liveRegion: true,
-                child: Text(
-                  p.statusText!,
-                  textDirection: TextDirection.ltr,
-                  locale: const Locale('en'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: p.statusStyle,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-
-    final content = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        bubbleBody,
-        PositionedDirectional(
-          start: p.pointerOffsetFromBubbleStart,
-          top: p.placeAbove ? null : -5.0,
-          bottom: p.placeAbove ? -5.0 : null,
-          child: Transform.rotate(
-            angle: math.pi / 4,
-            child: Container(
-              width: 12,
-              height: 12,
-              color: activePalette.bubbleFill,
-            ),
-          ),
-        ),
-      ],
-    );
-
-    if (!positioned) return content;
-    return PositionedDirectional(
-      start: p.bubbleStart,
-      top: p.bubbleTop,
-      child: content,
-    );
-  }
 }

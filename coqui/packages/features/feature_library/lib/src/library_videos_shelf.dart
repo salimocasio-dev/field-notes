@@ -393,11 +393,12 @@ class _VideoShelfCard extends StatelessWidget {
               child: NocheLtr(
                 child: Text(
                   metaLine,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: NocheType.label.copyWith(
                     fontWeight: FontWeight.w500,
                     letterSpacing: 0,
+                    height: 16 / 12,
                     color: NocheColors.label,
                   ),
                 ),

@@ -60,6 +60,7 @@ class _ReadingHomeState extends State<ReadingHome>
   StoryGenerator? _generator;
   bool? _canWrite;
   int _loadVersion = 0;
+  bool _loadingTexts = false;
   bool _busy = false;
   bool _sheetOpen = false;
   String? _pendingInsertStoryId;
@@ -126,6 +127,11 @@ class _ReadingHomeState extends State<ReadingHome>
     super.initState();
     _subscribePlaces();
     _texts = _store.texts();
+    if (_s.bookFiles != null &&
+        _store.hasBookEntries() &&
+        _texts.every((t) => t.generated)) {
+      _loadingTexts = true;
+    }
     _syncVideoShelfSubscription();
     _videoShelf = _resolveVideoShelf();
     _generator = widget.generator;
@@ -174,17 +180,28 @@ class _ReadingHomeState extends State<ReadingHome>
   }
 
   Future<void> _refreshTextsAsync() async {
-    if (_s.bookFiles == null) return;
-    final version = ++_loadVersion;
-    final loaded = await _store.loadTexts();
-    if (!mounted || version != _loadVersion) return;
-    final gen = _generator;
-    setState(() {
-      _texts = loaded;
-      if (gen != null) {
-        _canWrite = _evaluateCanWrite(gen);
+    if (_s.bookFiles == null) {
+      if (_loadingTexts && mounted) {
+        setState(() => _loadingTexts = false);
       }
-    });
+      return;
+    }
+    final version = ++_loadVersion;
+    try {
+      final loaded = await _store.loadTexts();
+      if (!mounted || version != _loadVersion) return;
+      final gen = _generator;
+      setState(() {
+        _texts = loaded;
+        _loadingTexts = false;
+        if (gen != null) {
+          _canWrite = _evaluateCanWrite(gen);
+        }
+      });
+    } on Object {
+      if (!mounted || version != _loadVersion) return;
+      setState(() => _loadingTexts = false);
+    }
   }
 
   void _refreshState() {
@@ -530,77 +547,72 @@ class _ReadingHomeState extends State<ReadingHome>
                   (widget.bottomClearance ?? NocheSize.aboveTabBar) +
                   pad.bottom,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    controller: widget.controller,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        header,
-                        if (keepBook != null)
-                          _ReadingNowShelf(
-                            book: keepBook,
-                            place: _store.place(keepBook.id),
-                            lang: lang,
-                            onContinue: _busy ? null : () => _open(keepBook),
-                          ),
-                        LibraryStoriesShelf(
-                          hasKeepBook: keepBook != null,
-                          scrollController: _storiesScrollController,
-                          canWrite: _canWrite,
-                          stories: stories,
-                          insertingStoryId: _insertingStoryId,
-                          insertController: _insertController,
-                          insertMotion: _insertMotion,
-                          lang: lang,
-                          isRead: _isRead,
-                          onGenerate: _busy ? null : _generate,
-                          onOpen: _busy ? null : _open,
-                          onRemove: _busy ? null : _confirmRemove,
-                        ),
-                        LibraryBooksShelf(
-                          books: books,
-                          lang: lang,
-                          isRead: _isRead,
-                          onOpen: _busy ? null : _open,
-                          onRemove: _busy ? null : _confirmRemove,
-                        ),
-                        LibraryVideosShelf(
-                          videoShelf: videoShelf,
-                          lang: lang,
-                          onOpenAllVideos: _busy
-                              ? null
-                              : () => _s.nav.go(const VideosRoute()),
-                          onOpenVideo: _busy
-                              ? null
-                              : (card) {
-                                  _s.haptics.tick();
-                                  _s.nav.go(card.route);
-                                },
-                        ),
-                        const SizedBox(height: 16),
-                      ],
+            child: SingleChildScrollView(
+              controller: widget.controller,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  if (keepBook != null) ...[
+                    _ReadingNowShelf(
+                      book: keepBook,
+                      place: _store.place(keepBook.id),
+                      lang: lang,
+                      onContinue: _busy ? null : () => _open(keepBook),
                     ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        16,
+                        12,
+                        16,
+                        0,
+                      ),
+                      child: NochePrimaryButton(
+                        label: LibraryWording.continueReading,
+                        small: true,
+                        onPressed: _busy ? null : () => _open(keepBook),
+                      ),
+                    ),
+                  ],
+                  LibraryStoriesShelf(
+                    hasKeepBook: keepBook != null,
+                    scrollController: _storiesScrollController,
+                    canWrite: _canWrite,
+                    stories: stories,
+                    insertingStoryId: _insertingStoryId,
+                    insertController: _insertController,
+                    insertMotion: _insertMotion,
+                    lang: lang,
+                    isRead: _isRead,
+                    onGenerate: _busy ? null : _generate,
+                    onOpen: _busy ? null : _open,
+                    onRemove: _busy ? null : _confirmRemove,
                   ),
-                ),
-                if (keepBook != null)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      16,
-                      12,
-                      16,
-                      0,
-                    ),
-                    child: NochePrimaryButton(
-                      label: LibraryWording.continueReading,
-                      small: true,
-                      onPressed: _busy ? null : () => _open(keepBook),
-                    ),
+                  LibraryBooksShelf(
+                    books: books,
+                    isLoading:
+                        _loadingTexts || (_canWrite == null && books.isEmpty),
+                    lang: lang,
+                    isRead: _isRead,
+                    onOpen: _busy ? null : _open,
+                    onRemove: _busy ? null : _confirmRemove,
                   ),
-              ],
+                  LibraryVideosShelf(
+                    videoShelf: videoShelf,
+                    lang: lang,
+                    onOpenAllVideos: _busy
+                        ? null
+                        : () => _s.nav.go(const VideosRoute()),
+                    onOpenVideo: _busy
+                        ? null
+                        : (card) {
+                            _s.haptics.tick();
+                            _s.nav.go(card.route);
+                          },
+                  ),
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
           ),
         ),
@@ -719,7 +731,9 @@ class _ReadingNowShelf extends StatelessWidget {
                             const SizedBox(height: 10),
                             NocheProgressBar(
                               value: prog.totalPages <= 1
-                                  ? 0.0
+                                  ? (place.finished
+                                        ? 1.0
+                                        : (place.openedAt > 0 ? 0.5 : 0.0))
                                   : (prog.page - 1) / prog.totalPages,
                               color: NocheColors.text,
                               semanticLabel:

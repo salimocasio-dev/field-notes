@@ -454,6 +454,20 @@ class ReadingStore {
     );
   }
 
+  bool hasBookEntries() {
+    final saved = _read('texts');
+    if (saved is! List) return false;
+    for (final entry in saved) {
+      if (entry is Map &&
+          entry['generated'] == false &&
+          entry['id'] is String &&
+          (entry['id'] as String).startsWith(personalBookPrefix)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   List<ReadingText> texts() {
     final saved = _read('texts');
     if (saved is! List) return [];

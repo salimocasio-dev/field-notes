@@ -12,17 +12,18 @@ Future<T?> showReaderSettingsSheet<T>(
   BuildContext context, {
   required Widget Function(BuildContext context, VoidCallback close) builder,
   required String closeLabel,
+  void Function(VoidCallback dismiss)? onDismissReady,
 }) {
   final motion = NocheMotion.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
-  return navigator.push<T>(
-    _ReaderSettingsSheetRoute<T>(
-      builder: builder,
-      closeLabel: closeLabel,
-      themes: InheritedTheme.capture(from: context, to: navigator.context),
-      motion: motion,
-    ),
+  final route = _ReaderSettingsSheetRoute<T>(
+    builder: builder,
+    closeLabel: closeLabel,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    motion: motion,
   );
+  onDismissReady?.call(route._removeImmediately);
+  return navigator.push<T>(route);
 }
 
 class _ReaderSettingsSheetRoute<T> extends PopupRoute<T> {
@@ -65,6 +66,14 @@ class _ReaderSettingsSheetRoute<T> extends PopupRoute<T> {
     } else {
       nav.removeRoute(this);
     }
+  }
+
+  void _removeImmediately() {
+    if (_closing) return;
+    final nav = navigator;
+    if (nav == null || !isActive) return;
+    _closing = true;
+    nav.removeRoute(this);
   }
 
   @override

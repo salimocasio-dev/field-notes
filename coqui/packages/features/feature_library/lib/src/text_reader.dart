@@ -36,7 +36,7 @@ class TextReader extends StatefulWidget {
     required this.id,
     this.initialSettings,
     this.onOpenSettings,
-    this.stageMax = defaultStageMax,
+    this.stageMax,
   });
 
   final Services services;
@@ -47,7 +47,7 @@ class TextReader extends StatefulWidget {
     ValueChanged<ReaderSettings> onChanged,
   )?
   onOpenSettings;
-  final int stageMax;
+  final int? stageMax;
 
   @override
   State<TextReader> createState() => _TextReaderState();
@@ -61,7 +61,11 @@ class _TextReaderState extends State<TextReader>
     bookFiles: _s.bookFiles,
   );
   late final _audio = ReadingAudio(_s.course);
-  late final _meanings = ReaderWordMeanings(_s.course);
+  late final _meanings = ReaderWordMeanings(
+    _s.course,
+    progress: _s.progress,
+    dictionary: _s.dictionary,
+  );
   late final _wordKeeper = ReaderWordKeeper(
     progress: _s.progress,
     course: _s.course,
@@ -81,7 +85,7 @@ class _TextReaderState extends State<TextReader>
     onStateChanged: ({int? turnToPage, bool clearSelectedWord = false}) {
       if (!mounted) return;
       setState(() {
-        if (clearSelectedWord) _selectedWord = null;
+        if (clearSelectedWord) _clearSelectedWord();
         if (turnToPage != null) _setPageWithTurn(turnToPage);
       });
     },
@@ -117,7 +121,15 @@ class _TextReaderState extends State<TextReader>
   ReaderSettings? _lastPaginatedSettings;
 
   SelectedWord? _selectedWord;
+  int _wordTapSeq = 0;
+  VoidCallback? _dismissSettingsSheet;
   bool _missing = false;
+
+  void _clearSelectedWord() {
+    _selectedWord = null;
+    _wordTapSeq++;
+  }
+
   bool _loading = true;
   bool _finished = false;
   bool _showingFin = false;
@@ -242,6 +254,11 @@ class _TextReaderState extends State<TextReader>
 
   @override
   void dispose() {
+    final dismiss = _dismissSettingsSheet;
+    _dismissSettingsSheet = null;
+    if (dismiss != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => dismiss());
+    }
     WidgetsBinding.instance.removeObserver(this);
     _paletteController.dispose();
     _aaController.dispose();
@@ -266,6 +283,10 @@ class _TextReaderState extends State<TextReader>
         _lastPaginatedSettings!.samePaginationAs(_settings) &&
         _pages.isNotEmpty;
     if (unchanged) return;
+
+    if (_selectedWord != null) {
+      _clearSelectedWord();
+    }
 
     final previousAnchor =
         _pages.isNotEmpty &&
@@ -378,7 +399,7 @@ class _TextReaderState extends State<TextReader>
     }
     setState(() {
       _settings = next;
-      _selectedWord = null;
+      _clearSelectedWord();
     });
     _settingsNotifier.value = next;
     _settingsWrites = _settingsWrites
@@ -403,7 +424,7 @@ class _TextReaderState extends State<TextReader>
     _playbackController.stopNarration();
     setState(() {
       _showingFin = false;
-      _selectedWord = null;
+      _clearSelectedWord();
       _playbackController.clearActiveSentence();
       _setPageWithTurn(nextIndex);
     });
@@ -425,7 +446,7 @@ class _TextReaderState extends State<TextReader>
     if (_showingFin) {
       setState(() {
         _showingFin = false;
-        _selectedWord = null;
+        _clearSelectedWord();
         _playbackController.clearActiveSentence();
         _pageTurnSide = NocheFollowSide.start;
         _pageTurnId++;
@@ -444,7 +465,7 @@ class _TextReaderState extends State<TextReader>
     setState(() {
       _finished = true;
       _showingFin = true;
-      _selectedWord = null;
+      _clearSelectedWord();
       _playbackController.clearActiveSentence();
       _pageTurnSide = NocheFollowSide.end;
       _pageTurnId++;
@@ -458,7 +479,7 @@ class _TextReaderState extends State<TextReader>
     _playbackController.stopNarration();
     setState(() {
       _showingFin = false;
-      _selectedWord = null;
+      _clearSelectedWord();
       _playbackController.clearActiveSentence();
       _playbackController.resetLastSentence();
       _pageTurnSide = NocheFollowSide.start;
@@ -472,6 +493,8 @@ class _TextReaderState extends State<TextReader>
   void _leaveReader(VoidCallback navigate) {
     if (_closing) return;
     _closing = true;
+    _dismissSettingsSheet?.call();
+    _dismissSettingsSheet = null;
     _playbackController.stopNarration();
     _savePlace();
     navigate();
@@ -482,15 +505,29 @@ class _TextReaderState extends State<TextReader>
   void _goToLibrary() =>
       _leaveReader(() => _s.nav.go(const TabRoute('library')));
 
+  Future<void> _resolveDictionaryMeaning(int seq, String token) async {
+    final found = await _meanings.lookupMeaning(token);
+    if (!mounted || seq != _wordTapSeq || _selectedWord == null) return;
+    setState(() {
+      _selectedWord = _selectedWord!.copyWith(
+        meaning: found,
+        meaningPending: false,
+      );
+    });
+  }
+
   Future<void> _handleWordTap(
     int chapterIndex,
     int paragraphIndex,
     int charOffset,
     String token,
-    Rect rectInViewport,
-  ) async {
+    Rect rectInViewport, {
+    Rect? avoidRect,
+  }) async {
+    final seq = ++_wordTapSeq;
     final wordMatch = _audio.word(token);
-    final meaning = _meanings.meaningOf(token);
+    final syncMeaning = _meanings.syncMeaningOf(token);
+    final pendingDict = syncMeaning == null && _meanings.hasDictionary;
     final doc = _doc;
     final paragraph =
         doc != null &&
@@ -514,11 +551,17 @@ class _TextReaderState extends State<TextReader>
         rectInViewport: rectInViewport,
         clipId: wordMatch?.clip,
         audioWord: wordMatch?.word,
-        meaning: meaning,
+        meaning: syncMeaning,
+        meaningPending: pendingDict,
         sentence: extracted.sentence,
         opensSentence: extracted.opensSentence,
+        avoidRect: avoidRect,
       );
     });
+
+    if (pendingDict) {
+      unawaited(_resolveDictionaryMeaning(seq, token));
+    }
 
     await _playbackController.playWordClip(wordMatch);
   }
@@ -563,7 +606,18 @@ class _TextReaderState extends State<TextReader>
           );
           if (added) {
             _s.haptics.tick();
-            if (mounted) setState(() {});
+            if (mounted) {
+              setState(() {
+                if (_selectedWord != null &&
+                    _selectedWord!.token == selected.token &&
+                    _selectedWord!.charOffset == selected.charOffset) {
+                  _selectedWord = _selectedWord!.copyWith(
+                    meaning: typedMeaning.trim(),
+                    meaningPending: false,
+                  );
+                }
+              });
+            }
           }
           close();
         },
@@ -577,7 +631,7 @@ class _TextReaderState extends State<TextReader>
     TextDirection textDirection,
   ) {
     if (_selectedWord != null) {
-      setState(() => _selectedWord = null);
+      setState(_clearSelectedWord);
       return;
     }
     if (_showingFin) return;
@@ -620,7 +674,7 @@ class _TextReaderState extends State<TextReader>
     final motion = NocheMotion.of(context);
     setState(() {
       _settingsOpen = true;
-      _selectedWord = null;
+      _clearSelectedWord();
     });
     unawaited(
       _aaController.animateTo(1.0, duration: motion.quick, curve: motion.enter),
@@ -637,6 +691,7 @@ class _TextReaderState extends State<TextReader>
           NocheA11y.closeTextAndPage,
           courseWords: lang.a11yWords,
         ),
+        onDismissReady: (dismiss) => _dismissSettingsSheet = dismiss,
         builder: (context, close) => ValueListenableBuilder<ReaderSettings>(
           valueListenable: _settingsNotifier,
           builder: (context, current, _) => ReaderSettingsSheet(
@@ -647,6 +702,7 @@ class _TextReaderState extends State<TextReader>
         ),
       );
     } finally {
+      _dismissSettingsSheet = null;
       if (mounted) {
         final closeMotion = NocheMotion.of(context);
         setState(() => _settingsOpen = false);
@@ -736,7 +792,8 @@ class _TextReaderState extends State<TextReader>
         final earIndex = ReaderEarIndex(
           _s.progress.words,
           lang,
-          stageMax: widget.stageMax,
+          stageMax: widget.stageMax ?? _s.progress.stageMax,
+          addedWords: _s.progress.addedWords,
         );
 
         return Directionality(
@@ -926,16 +983,23 @@ class _TextReaderState extends State<TextReader>
                                               selectedWord: selected,
                                               viewportKey: _viewportKey,
                                               onWordTap:
-                                                  (c, p, offset, tok, rect) =>
-                                                      unawaited(
-                                                        _handleWordTap(
-                                                          c,
-                                                          p,
-                                                          offset,
-                                                          tok,
-                                                          rect,
-                                                        ),
-                                                      ),
+                                                  (
+                                                    c,
+                                                    p,
+                                                    offset,
+                                                    tok,
+                                                    rect, {
+                                                    avoidRect,
+                                                  }) => unawaited(
+                                                    _handleWordTap(
+                                                      c,
+                                                      p,
+                                                      offset,
+                                                      tok,
+                                                      rect,
+                                                      avoidRect: avoidRect,
+                                                    ),
+                                                  ),
                                             ),
                                     ),
                                   ),

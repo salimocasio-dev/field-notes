@@ -47,6 +47,8 @@ class ReaderPage {
       wordsRemainingInChapter <= 0 ? 1 : (wordsRemainingInChapter + 119) ~/ 120;
 }
 
+const double dropCapEndGap = 4.0;
+
 bool isDropCapEligible({
   required int paragraphIndex,
   required int charStart,
@@ -319,7 +321,7 @@ List<ReaderPage> paginateDocument({
             textScaler: textScaler,
             color: palette.heading,
           );
-          final narrowWidth = (contentWidth - dropCapW - 2.0).clamp(
+          final narrowWidth = (contentWidth - dropCapW - dropCapEndGap).clamp(
             40.0,
             contentWidth,
           );
@@ -372,74 +374,80 @@ List<ReaderPage> paginateDocument({
                   : bodyLineHeight;
             }
             besideEnd = firstEnd + cursor.clamp(0, dropText.length);
-            final besideBlockHeight = math.max(besideHeight, dropCapTotalH);
-            final afterBeside = paragraphText.substring(besideEnd);
+            final tokens = language.tokens(paragraphText);
+            final firstWordEnd = tokens.isNotEmpty && tokens.first.start == 0
+                ? tokens.first.end
+                : firstEnd;
+            if (besideEnd >= firstWordEnd) {
+              final besideBlockHeight = math.max(besideHeight, dropCapTotalH);
+              final afterBeside = paragraphText.substring(besideEnd);
 
-            if (afterBeside.isEmpty) {
+              if (afterBeside.isEmpty) {
+                slices.add(
+                  PageParagraphSlice(
+                    chapterIndex: chapterIdx,
+                    paragraphIndex: pIdx,
+                    charStart: 0,
+                    charEnd: paragraphText.length,
+                    hasDropCap: true,
+                    dropCapBesideEnd: besideEnd,
+                  ),
+                );
+                availableHeight -= besideBlockHeight;
+                pIdx++;
+                charOffset = 0;
+                continue;
+              }
+
+              // Layout remaining text at full contentWidth.
+              final restTp = layoutText(
+                text: afterBeside,
+                maxWidth: contentWidth,
+              );
+              final restLines = restTp.computeLineMetrics();
+              var usedH = besideBlockHeight;
+              var fitRestLines = 0;
+              while (fitRestLines < restLines.length) {
+                final lh = restLines[fitRestLines].height;
+                if (usedH + lh > availableHeight) break;
+                usedH += lh;
+                fitRestLines++;
+              }
+
+              final restEndOffset = fitRestLines == 0
+                  ? 0
+                  : textEndForLineCount(
+                      restTp,
+                      restLines,
+                      fitRestLines,
+                      afterBeside.length,
+                      contentWidth,
+                    );
+              final totalEnd = besideEnd + restEndOffset;
               slices.add(
                 PageParagraphSlice(
                   chapterIndex: chapterIdx,
                   paragraphIndex: pIdx,
                   charStart: 0,
-                  charEnd: paragraphText.length,
+                  charEnd: totalEnd,
                   hasDropCap: true,
                   dropCapBesideEnd: besideEnd,
                 ),
               );
-              availableHeight -= besideBlockHeight;
-              pIdx++;
-              charOffset = 0;
-              continue;
-            }
-
-            // Layout remaining text at full contentWidth.
-            final restTp = layoutText(
-              text: afterBeside,
-              maxWidth: contentWidth,
-            );
-            final restLines = restTp.computeLineMetrics();
-            var usedH = besideBlockHeight;
-            var fitRestLines = 0;
-            while (fitRestLines < restLines.length) {
-              final lh = restLines[fitRestLines].height;
-              if (usedH + lh > availableHeight) break;
-              usedH += lh;
-              fitRestLines++;
-            }
-
-            final restEndOffset = fitRestLines == 0
-                ? 0
-                : textEndForLineCount(
-                    restTp,
-                    restLines,
-                    fitRestLines,
-                    afterBeside.length,
-                    contentWidth,
-                  );
-            final totalEnd = besideEnd + restEndOffset;
-            slices.add(
-              PageParagraphSlice(
-                chapterIndex: chapterIdx,
-                paragraphIndex: pIdx,
-                charStart: 0,
-                charEnd: totalEnd,
-                hasDropCap: true,
-                dropCapBesideEnd: besideEnd,
-              ),
-            );
-            availableHeight -= usedH;
-            if (totalEnd >= paragraphText.length) {
-              pIdx++;
-              charOffset = 0;
-              continue;
-            } else {
-              var nextOffset = totalEnd;
-              while (nextOffset < paragraphText.length &&
-                  paragraphText[nextOffset] == ' ') {
-                nextOffset++;
+              availableHeight -= usedH;
+              if (totalEnd >= paragraphText.length) {
+                pIdx++;
+                charOffset = 0;
+                continue;
+              } else {
+                var nextOffset = totalEnd;
+                while (nextOffset < paragraphText.length &&
+                    paragraphText[nextOffset] == ' ') {
+                  nextOffset++;
+                }
+                charOffset = nextOffset;
+                break;
               }
-              charOffset = nextOffset;
-              break;
             }
           }
         }
