@@ -10,18 +10,12 @@ import 'package:material_ui/material_ui.dart';
 class VideoScreenHeader extends StatelessWidget {
   const VideoScreenHeader({
     super.key,
-    required this.hasPlaylist,
-    required this.playlistSaved,
     required this.backSemanticLabel,
     required this.onBack,
-    required this.onToggleSavePlaylist,
   });
 
-  final bool hasPlaylist;
-  final bool playlistSaved;
   final String backSemanticLabel;
   final VoidCallback onBack;
-  final VoidCallback onToggleSavePlaylist;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -29,7 +23,6 @@ class VideoScreenHeader extends StatelessWidget {
     child: Padding(
       padding: const EdgeInsetsDirectional.only(start: 4, end: 16),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Pressable(
             key: const Key('video-back'),
@@ -49,78 +42,29 @@ class VideoScreenHeader extends StatelessWidget {
               ),
             ),
           ),
-          if (hasPlaylist) Flexible(child: _playlistSaveButton()),
         ],
       ),
     ),
   );
-
-  Widget _playlistSaveButton() {
-    final label = playlistSaved
-        ? VideoWording.savedLabel
-        : VideoWording.savePlaylist;
-    return Pressable(
-      key: const Key('video-playlist-save'),
-      selected: playlistSaved,
-      semanticLabel: label,
-      onPressed: onToggleSavePlaylist,
-      builder: (context, _) => Container(
-        constraints: const BoxConstraints(minHeight: NocheSize.touch),
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: NocheColors.lessonPanel,
-          border: Border.all(
-            color: playlistSaved ? NocheColors.next : NocheColors.lessonLine,
-          ),
-          borderRadius: BorderRadius.circular(NocheSize.pillRadius),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            NocheIcon(
-              playlistSaved ? NocheIcons.check : NocheIcons.bookmark,
-              size: 18,
-              color: playlistSaved ? NocheColors.next : NocheColors.text,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: NocheType.button.copyWith(
-                  color: playlistSaved ? NocheColors.next : NocheColors.text,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class VideoPlaybackControls extends StatelessWidget {
   const VideoPlaybackControls({
     super.key,
-    required this.playing,
     required this.rate,
     required this.loop,
     required this.videoSaved,
     required this.onBack5,
     required this.onNextSpeed,
-    required this.onPlayOrPause,
     required this.onToggleLoop,
     required this.onToggleSaveVideo,
   });
 
-  final bool playing;
   final double rate;
   final bool loop;
   final bool videoSaved;
   final VoidCallback onBack5;
   final VoidCallback onNextSpeed;
-  final VoidCallback onPlayOrPause;
   final VoidCallback onToggleLoop;
   final VoidCallback onToggleSaveVideo;
 
@@ -133,11 +77,15 @@ class VideoPlaybackControls extends StatelessWidget {
         label: VideoWording.playback,
         child: Container(
           key: const Key('video-controls'),
-          height: 88,
+          constraints: const BoxConstraints(minHeight: NocheSize.playBarHeight),
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 6,
+            vertical: 4,
+          ),
           decoration: BoxDecoration(
             color: NocheColors.lessonPanel,
             border: Border.all(color: NocheColors.lessonLine),
-            borderRadius: BorderRadius.circular(44),
+            borderRadius: BorderRadius.circular(NocheSize.playBarRadius),
           ),
           child: Row(
             children: [
@@ -169,20 +117,6 @@ class VideoPlaybackControls extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Center(
-                  child: NochePlayDisc(
-                    key: const Key('video-play'),
-                    size: 52,
-                    onPressed: onPlayOrPause,
-                    semanticLabel: playing
-                        ? VideoWording.pause
-                        : VideoWording.play,
-                    icon: playing ? NocheIcons.pause : NocheIcons.videoPlay,
-                    iconSize: 24,
                   ),
                 ),
               ),
@@ -244,13 +178,18 @@ class _ControlButton extends StatelessWidget {
       onPressed: onPressed,
       semanticLabel: semanticLabel ?? label,
       selected: selected,
-      builder: (context, _) => SizedBox(
-        height: 64,
+      builder: (context, _) => Container(
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 2,
+          vertical: 4,
+        ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             top,
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               label,
               maxLines: 1,

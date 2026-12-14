@@ -3,6 +3,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_video/src/player.dart';
+import 'package:feature_video/src/playlists/playlist_registry.dart';
 import 'package:feature_video/src/video_screen.dart';
 import 'package:feature_video/src/video_shelf.dart';
 import 'package:feature_video/src/wording.dart';
@@ -116,17 +117,19 @@ void main() {
     await close(t);
   });
 
-  testWidgets('play and pause drive the player', (t) async {
-    final p = await open(t);
-    await t.tap(find.byKey(const Key('video-play')));
-    expect(p.commands, ['play']);
-    p.report(playing);
-    await t.pump();
-    expect(find.bySemanticsLabel(VideoWording.pause), findsOneWidget);
-    await t.tap(find.byKey(const Key('video-play')));
-    expect(p.commands, ['play', 'pause']);
-    await close(t);
-  });
+  testWidgets(
+    'portrait VideoScreen omits duplicate play and playlist-save controls and keeps 4 learning buttons',
+    (t) async {
+      await open(t);
+      expect(find.byKey(const Key('video-play')), findsNothing);
+      expect(find.byKey(const Key('video-playlist-save')), findsNothing);
+      expect(find.byKey(const Key('video-back5')), findsOneWidget);
+      expect(find.byKey(const Key('video-speed')), findsOneWidget);
+      expect(find.byKey(const Key('video-loop')), findsOneWidget);
+      expect(find.byKey(const Key('video-save')), findsOneWidget);
+      await close(t);
+    },
+  );
 
   testWidgets('5 s back seeks five seconds back, never before the start', (
     t,
@@ -365,9 +368,13 @@ void main() {
   );
 
   testWidgets(
-    '5 control buttons do not overflow at 320x640 or 320x568 with 2x text',
+    '4 control buttons do not overflow at 320x640 or 320x568 with 2x text',
     (t) async {
       await open(t, size: const Size(320, 640));
+      expect(find.byKey(const Key('video-play')), findsNothing);
+      expect(find.byKey(const Key('video-back5')), findsOneWidget);
+      expect(find.byKey(const Key('video-speed')), findsOneWidget);
+      expect(find.byKey(const Key('video-loop')), findsOneWidget);
       expect(find.byKey(const Key('video-save')), findsOneWidget);
       expect(t.takeException(), isNull);
       await close(t);
@@ -375,9 +382,79 @@ void main() {
       t.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
       await open(t, size: const Size(320, 568));
+      expect(find.byKey(const Key('video-play')), findsNothing);
+      expect(find.byKey(const Key('video-back5')), findsOneWidget);
+      expect(find.byKey(const Key('video-speed')), findsOneWidget);
+      expect(find.byKey(const Key('video-loop')), findsOneWidget);
       expect(find.byKey(const Key('video-save')), findsOneWidget);
       expect(t.takeException(), isNull);
       await close(t);
     },
   );
+
+  for (final size in const [Size(1280, 800), Size(390, 844)]) {
+    testWidgets(
+      'playlist video fits player, 4 controls, and Previous/Next inside ${size.width.toInt()}x${size.height.toInt()}',
+      (t) async {
+        final buenaGente = playlistById('spanish-playground-buena-gente')!;
+        final first = buenaGente.items.first;
+        t.view.physicalSize = size;
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: VideoScreen(
+              services: s,
+              videoId: first.videoId,
+              playlistId: buenaGente.youTubePlaylistId,
+              player: (id, {required captionLanguage, bool autoPlay = false}) =>
+                  player = FakePlayer(
+                    id,
+                    captionLanguage: captionLanguage,
+                    autoPlay: autoPlay,
+                  ),
+            ),
+          ),
+        );
+        await t.pump();
+
+        expect(find.byKey(const Key('video-play')), findsNothing);
+        expect(find.byKey(const Key('video-playlist-save')), findsNothing);
+        expect(find.byKey(const Key('video-save')), findsOneWidget);
+
+        final playerRect = t.getRect(find.byKey(const Key('video-player')));
+        expect(playerRect.width, greaterThanOrEqualTo(200));
+        expect(playerRect.height, greaterThanOrEqualTo(200));
+        expect(playerRect.width / playerRect.height, closeTo(16 / 9, 0.02));
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('video-player')),
+            matching: find.byType(Text),
+          ),
+          findsNothing,
+        );
+
+        final prevRect = t.getRect(find.byKey(const Key('video-prev')));
+        final nextRect = t.getRect(find.byKey(const Key('video-next')));
+        for (final rect in [prevRect, nextRect]) {
+          expect(rect.top, greaterThanOrEqualTo(0));
+          expect(rect.bottom, lessThanOrEqualTo(size.height));
+          expect(rect.left, greaterThanOrEqualTo(0));
+          expect(rect.right, lessThanOrEqualTo(size.width));
+        }
+
+        if (size == const Size(1280, 800)) {
+          final toggleRect = t.getRect(
+            find.byKey(const Key('video-queue-toggle')),
+          );
+          expect(toggleRect.top, greaterThanOrEqualTo(0));
+          expect(toggleRect.bottom, lessThanOrEqualTo(size.height));
+        }
+
+        expect(t.takeException(), isNull);
+        await close(t);
+      },
+    );
+  }
 }

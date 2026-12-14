@@ -261,7 +261,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
     final auto = _controller.autoState;
     final canGenerate = _controller.canGenerate;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
       child: Column(
         key: const Key('transcript-panel'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -286,7 +286,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
               onSave: () =>
                   unawaited(_controller.commit(_controller.field.text)),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ] else if (cues.isNotEmpty) ...[
             TranscriptCueList(
               cues: cues,
@@ -333,7 +333,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 ),
               ],
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ] else if (auto == TranscriptAutoState.loading) ...[
             Semantics(
               liveRegion: true,
@@ -355,7 +355,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ] else if (auto == TranscriptAutoState.failed) ...[
             const TranscriptStatusRow(
               rowKey: Key('transcript-generate-error'),
@@ -377,7 +377,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             ],
             const SizedBox(height: 4),
             _addHereRow(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ] else if (auto == TranscriptAutoState.capReached) ...[
             const TranscriptStatusRow(
               rowKey: Key('transcript-generate-cap'),
@@ -394,7 +394,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             ),
             const SizedBox(height: 4),
             _addHereRow(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ] else ...[
             Text(
               VideoWording.noTranscript,
@@ -414,7 +414,7 @@ class _TranscriptPanelState extends State<TranscriptPanel> {
             ],
             const SizedBox(height: 4),
             _addHereRow(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ],
         ],
       ),

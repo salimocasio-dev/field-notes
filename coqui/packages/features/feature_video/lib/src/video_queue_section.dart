@@ -27,7 +27,7 @@ class VideoInfoSection extends StatelessWidget {
       VideoWording.onYouTube,
     ].join(' · ');
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -68,7 +68,7 @@ class VideoQueueSection extends StatelessWidget {
     final i = currentIndex;
     final last = p.items.length - 1;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
       child: Column(
         key: const Key('video-queue'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -101,15 +101,15 @@ class VideoQueueSection extends StatelessWidget {
             semanticLabel: queueOpen
                 ? VideoWording.hideQueue
                 : VideoWording.showQueue,
-            builder: (context, _) => SizedBox(
-              height: NocheSize.touch,
+            builder: (context, _) => ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: NocheSize.touch),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       '${VideoWording.upNext} · ${p.title} · '
                       '${VideoWording.position(i, p.items.length)}',
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: NocheType.body.copyWith(
                         color: NocheColors.text,

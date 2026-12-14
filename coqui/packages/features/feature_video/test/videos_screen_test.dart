@@ -802,4 +802,52 @@ void main() {
       );
     });
   });
+
+  for (final size in const [Size(1280, 800), Size(390, 844)]) {
+    testWidgets(
+      'regional subtitle wraps cleanly without truncation at ${size.width.toInt()}x${size.height.toInt()}',
+      (t) async {
+        const guanajuato = Playlist(
+          id: 'bg',
+          title: 'Buena Gente, season 1',
+          creator: 'Spanish Playground',
+          language: 'es',
+          cefrLevel: 'A1',
+          accent: 'Mexico (Guanajuato)',
+          licenseStatus: LicenseStatus.ccBy,
+          creatorContact: 'c@example.test',
+          attribution: 'Spanish Playground, spanishplayground.net',
+          enabled: true,
+          items: [
+            VideoItem(videoId: 'aaaaaaaaaaa', title: 'Episode 1', minutes: 6),
+          ],
+        );
+
+        t.view.physicalSize = size;
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: VideosScreen(services: s, playlists: const [guanajuato]),
+          ),
+        );
+        await t.pumpAndSettle();
+
+        final subtitleFinder = find.byKey(
+          const Key('videos-card-level-accent-bg'),
+        );
+        expect(subtitleFinder, findsOneWidget);
+        final subtitle = t.widget<Text>(subtitleFinder);
+        expect(subtitle.data, 'Level A1 · Mexico (Guanajuato)');
+        expect(subtitle.maxLines, isNull);
+        expect(subtitle.overflow, isNull);
+
+        final rect = t.getRect(subtitleFinder);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(size.width));
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
 }

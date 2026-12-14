@@ -65,7 +65,6 @@ abstract final class VideoWording {
   static const open = 'Open';
   static const save = 'Save';
   static const savedLabel = 'Saved';
-  static const savePlaylist = 'Save playlist';
   static const remove = 'Remove';
   static const badLink = 'That is not a YouTube video or playlist link.';
   static const saved = 'Saved.';

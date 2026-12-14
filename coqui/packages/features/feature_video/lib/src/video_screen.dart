@@ -126,9 +126,7 @@ class _VideoScreenState extends State<VideoScreen> {
   final GlobalKey _playerKey = GlobalKey();
   final GlobalKey _transcriptKey = GlobalKey();
   bool _videoSaved = false;
-  bool _playlistSaved = false;
   bool _savingVideo = false;
-  bool _savingPlaylist = false;
   String? _saveFeedback;
   Completer<bool>? _removeCompleter;
   StreamSubscription<VideoPlayback>? _sub;
@@ -282,15 +280,6 @@ class _VideoScreenState extends State<VideoScreen> {
     _videoSaved = items.any(
       (i) => i.kind == SavedKind.video && i.id == _videoId,
     );
-    final p = _playlist;
-    final canonicalId = _playlistSaveId;
-    _playlistSaved =
-        p != null &&
-        items.any(
-          (i) =>
-              i.kind == SavedKind.playlist &&
-              (i.id == canonicalId || i.id == p.id),
-        );
   }
 
   Future<void> _toggleSaveVideo() async {
@@ -323,39 +312,6 @@ class _VideoScreenState extends State<VideoScreen> {
       }
     } finally {
       _savingVideo = false;
-    }
-  }
-
-  Future<void> _toggleSavePlaylist() async {
-    final p = _playlist;
-    if (_savingPlaylist || p == null) return;
-    _savingPlaylist = true;
-    final canonicalId = p.youTubePlaylistId ?? p.id;
-    try {
-      final already = _shelf.read().any(
-        (i) =>
-            i.kind == SavedKind.playlist &&
-            (i.id == canonicalId || i.id == p.id),
-      );
-      final String feedback;
-      if (already) {
-        await _shelf.remove(SavedKind.playlist, canonicalId);
-        if (p.id != canonicalId) {
-          await _shelf.remove(SavedKind.playlist, p.id);
-        }
-        feedback = VideoWording.removed;
-      } else {
-        await _shelf.save(SavedKind.playlist, canonicalId, _s.clock.nowMs());
-        feedback = VideoWording.saved;
-      }
-      if (mounted && _playlist?.id == p.id) {
-        setState(() {
-          _syncSaved();
-          _saveFeedback = feedback;
-        });
-      }
-    } finally {
-      _savingPlaylist = false;
     }
   }
 
@@ -698,16 +654,6 @@ class _VideoScreenState extends State<VideoScreen> {
     duration: _now.duration,
   );
 
-  void _playOrPause() {
-    _wasPlayingBeforeWord = false;
-    _pendingWordPause = false;
-    if (_now.state == VideoPlayState.playing) {
-      unawaited(_player.pause());
-    } else {
-      unawaited(_player.play());
-    }
-  }
-
   void _toggleLoop() => setState(() => _loop = !_loop);
 
   void _selectWordInLandscape(TranscriptOpenCard card) {
@@ -862,7 +808,7 @@ class _VideoScreenState extends State<VideoScreen> {
             final naturalPlayerHeight = math.max(minPlayerSide, width * 9 / 16);
             final maxPinnedHeight = math.max(
               minPlayerSide,
-              availableAboveKeyboard - 120,
+              math.min(availableAboveKeyboard - 120, box.maxHeight * 0.42),
             );
             final playerHeight = canPin
                 ? math.min(naturalPlayerHeight, maxPinnedHeight)
@@ -874,11 +820,8 @@ class _VideoScreenState extends State<VideoScreen> {
               child: buildPlayerBox(playerWidth, playerHeight),
             );
             final header = VideoScreenHeader(
-              hasPlaylist: p != null,
-              playlistSaved: _playlistSaved,
               backSemanticLabel: backSemanticLabel,
               onBack: _goBack,
-              onToggleSavePlaylist: () => unawaited(_toggleSavePlaylist()),
             );
             final scrollableBody = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -888,15 +831,13 @@ class _VideoScreenState extends State<VideoScreen> {
                     onRetry: _retryPlayer,
                     onOpenInYouTube: () => unawaited(_openInYouTube()),
                   ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 VideoPlaybackControls(
-                  playing: _now.state == VideoPlayState.playing,
                   rate: _now.rate,
                   loop: _loop,
                   videoSaved: _videoSaved,
                   onBack5: () => unawaited(_back5()),
                   onNextSpeed: _nextSpeed,
-                  onPlayOrPause: _playOrPause,
                   onToggleLoop: _toggleLoop,
                   onToggleSaveVideo: () => unawaited(_toggleSaveVideo()),
                 ),
