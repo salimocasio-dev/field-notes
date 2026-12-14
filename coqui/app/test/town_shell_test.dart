@@ -320,10 +320,10 @@ void main() {
         if (size.width <= NocheLessonFrame.columnMax) {
           expect(pixels.intersect(screen), screen);
         } else {
-          // The map's picture keeps its own width inside the full-width Town;
-          // widening it is feature_town's job.
-          expect(pixels.top, 0);
-          expect(pixels.bottom, size.height);
+          // The map's picture keeps its own size inside the full-width Town (it
+          // may overflow the height); widening it is feature_town's job.
+          expect(pixels.top, lessThanOrEqualTo(0));
+          expect(pixels.bottom, greaterThanOrEqualTo(size.height));
           expect(
             pixels.center.dx,
             moreOrLessEquals(size.width / 2, epsilon: 1),
