@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -9,7 +10,9 @@ import 'package:feature_town/src/town_map_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'repo_root.dart';
 import 'town_room_test_helpers.dart';
+import 'town_shots_support.dart';
 
 FakeTownPack _makeMapPack() {
   final base = FakeTownPack();
@@ -340,6 +343,188 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '6. phone 390x844 keeps pharmacy & garage + parked vehicle inside viewport, morning sun clear of top-left chrome, legible wide labels, clean dashed streets, and single pill lock',
+      (tester) async {
+        setPhoneViewport(tester);
+        final shotContent = TownShotContent.load('es');
+        final signsRaw = jsonDecode(
+          File('${repoRoot().path}/content/town/es/signs.json')
+              .readAsStringSync(),
+        ) as Map<String, dynamic>;
+        final signs = {
+          for (final e in signsRaw.entries) e.key: e.value.toString(),
+        };
+        final pack = FakeTownPack(
+          layout: shotContent.pack.layout,
+          items: shotContent.pack.items,
+          rooms: shotContent.rooms,
+          npcs: shotContent.npcs,
+          signs: signs,
+        );
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'home_living',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: const {'home', 'grocery_store', 'town_park'},
+          ),
+        );
+
+        await tester.pumpWidget(
+          wrapRoom(
+            TownMapScreen(
+              services: makeRoomServices(engine: engine, pack: pack),
+              spritePack: spritePack,
+              onBackToRoom: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final state = tester.state<TownMapScreenState>(
+          find.byType(TownMapScreen),
+        );
+        final frameState = state.currentFrameState!;
+        final canvasFinder = find.byKey(TownMapKeys.pixelViewKey);
+        final canvasRect = tester.getRect(canvasFinder);
+        final scaleX = canvasRect.width / state.currentFrame.w;
+        double toScreenX(double lx) => canvasRect.left + lx * scaleX;
+
+        final pharmacyRect = frameState.hitRects['pharmacy']!;
+        final garageRect = frameState.hitRects['garage']!;
+        expect(toScreenX(pharmacyRect.x), greaterThanOrEqualTo(0.0));
+        expect(
+          toScreenX(garageRect.x + garageRect.w),
+          lessThanOrEqualTo(390.0),
+        );
+
+        // Garage parked sedan must also sit strictly inside the 390px phone viewport.
+        final garageCars = frameState.baked.parkedVehicles.where(
+          (v) => v.spriteId == 'veh_car_sedan',
+        );
+        expect(garageCars, isNotEmpty);
+        for (final car in garageCars) {
+          final carPt = frameState.baked.projection.projectWorld(
+            car.x,
+            car.y,
+            0,
+          );
+          final carScreenX = toScreenX(carPt.x);
+          expect(carScreenX, greaterThanOrEqualTo(0.0));
+          expect(carScreenX, lessThanOrEqualTo(390.0));
+        }
+
+        // Top-left time/back pills sit well to the left of the morning sun (w * 0.74).
+        final timeRect = tester.getRect(find.byKey(TownMapKeys.timeBlockKey));
+        final sunScreenX = toScreenX(state.currentFrame.w * 0.74);
+        expect(timeRect.right, lessThan(sunScreenX));
+
+        // Long building labels are no longer crushed into a 92px pill.
+        for (final id in const ['workplace', 'garage']) {
+          final cardFinder = find.byKey(TownMapKeys.buildingCardKey(id));
+          final pillContainer = tester.widget<Container>(
+            find
+                .descendant(of: cardFinder, matching: find.byType(Container))
+                .first,
+          );
+          expect(pillContainer.constraints?.maxWidth, greaterThan(92.0));
+          final pillRect = tester.getRect(
+            find
+                .descendant(of: cardFinder, matching: find.byType(Container))
+                .first,
+          );
+          expect(pillRect.width, greaterThan(92.0));
+        }
+
+        // Locked buildings use the single pill lock and zero canvas doorway padlocks.
+        expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsOneWidget);
+        final buildingsPainterSrc = File(
+          'lib/src/town_map_buildings_painter.dart',
+        ).readAsStringSync();
+        expect(buildingsPainterSrc.contains('padlock'), isFalse);
+
+        // Streets remove the continuous zebra-crosswalk stripe blocks.
+        final terrainPainterSrc = File('lib/src/town_map_terrain_painter.dart')
+            .readAsStringSync();
+        expect(terrainPainterSrc.contains('isCrosswalkZone'), isFalse);
+      },
+    );
+
+    testWidgets(
+      '7. desktop 1280x800 expands TownMapKeys.pixelViewKey across desktop width with all building pins visible and inside bounds',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final shotContent = TownShotContent.load('es');
+        final signsRaw = jsonDecode(
+          File('${repoRoot().path}/content/town/es/signs.json')
+              .readAsStringSync(),
+        ) as Map<String, dynamic>;
+        final signs = {
+          for (final e in signsRaw.entries) e.key: e.value.toString(),
+        };
+        final pack = FakeTownPack(
+          layout: shotContent.pack.layout,
+          items: shotContent.pack.items,
+          rooms: shotContent.rooms,
+          npcs: shotContent.npcs,
+          signs: signs,
+        );
+        final engine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'home_living',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 25,
+            appearance: CreatorCatalog.defaultAppearance,
+            unlockedBuildingIds: const {'home', 'grocery_store', 'town_park'},
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(size: Size(1280, 800)),
+              child: TownMapScreen(
+                services: makeRoomServices(engine: engine, pack: pack),
+                spritePack: spritePack,
+                onBackToRoom: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        final state = tester.state<TownMapScreenState>(
+          find.byType(TownMapScreen),
+        );
+        expect(state.currentFrame.w, greaterThan(216));
+
+        final canvasRect = tester.getRect(find.byKey(TownMapKeys.pixelViewKey));
+        expect(canvasRect.width, greaterThanOrEqualTo(1000.0));
+
+        for (final b in pack.layout.buildings) {
+          if (b.id == 'town_fort') continue;
+          final pinFinder = find.byKey(TownMapKeys.buildingCardKey(b.id));
+          expect(pinFinder, findsOneWidget, reason: 'Missing pin for ${b.id}');
+          final pinRect = tester.getRect(pinFinder);
+          expect(pinRect.left, greaterThanOrEqualTo(0.0));
+          expect(pinRect.right, lessThanOrEqualTo(1280.0));
+          expect(pinRect.top, greaterThanOrEqualTo(0.0));
+          expect(pinRect.bottom, lessThanOrEqualTo(800.0));
+        }
       },
     );
   });

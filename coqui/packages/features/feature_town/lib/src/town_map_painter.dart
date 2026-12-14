@@ -198,8 +198,6 @@ final class TownMapCanvasPainter extends CustomPainter {
           isDark: isDark,
           animSeconds: t,
           reduceMotion: frame.reduceMotion,
-          worldSprites: frame.worldSprites,
-          imageCache: imageCache,
         ),
       ));
     }
@@ -885,9 +883,6 @@ final class TownMapCanvasPainter extends CustomPainter {
     }
 
     if (world != null) {
-      if (frame.baked.buildings.any((b) => !b.isOpen)) {
-        addWorld('prop_padlock', TownSpriteFacing.front);
-      }
       for (final v in frame.baked.parkedVehicles) {
         addWorld(v.spriteId, v.facing);
       }

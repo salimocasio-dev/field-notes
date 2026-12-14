@@ -69,11 +69,11 @@ abstract final class TownMapTerrainPainter {
     );
 
     final sunX = switch (block) {
-      TownTimeBlock.morning => w * 0.20,
-      TownTimeBlock.midday => w * 0.50,
+      TownTimeBlock.morning => w * 0.74,
+      TownTimeBlock.midday => w * 0.62,
       TownTimeBlock.afternoon => w * 0.78,
       TownTimeBlock.evening => w * 0.80,
-      TownTimeBlock.night => w * 0.82,
+      TownTimeBlock.night => w * 0.80,
     };
     final sunY = switch (block) {
       TownTimeBlock.morning => hY * 0.34,
@@ -614,16 +614,11 @@ abstract final class TownMapTerrainPainter {
       ..strokeWidth = math.max(0.8, s * 0.13)
       ..strokeCap = StrokeCap.round
       ..color = light.tint(TownMapPalette.goldBright.withValues(alpha: 0.90));
-    final walkPaint = Paint()
-      ..isAntiAlias = true
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1.0, s * 0.14)
-      ..color = light.tint(TownMapPalette.cream.withValues(alpha: 0.92));
 
     for (final seg in baked.streetSegments) {
-      if (seg.len > 2.4) {
-        final endD = seg.len - 1.1;
-        for (double d = 1.1; d < endD; d += 1.25) {
+      if (seg.len > 2.6) {
+        final endD = seg.len - 1.2;
+        for (double d = 1.2; d < endD; d += 1.25) {
           final d2 = math.min(endD, d + 0.55);
           final w1 = TownLayoutProjection.uvToWorld(
             seg.au + seg.du * d,
@@ -636,28 +631,6 @@ abstract final class TownMapTerrainPainter {
           final p1 = proj.projectWorld(w1.x, w1.y, 0.0);
           final p2 = proj.projectWorld(w2.x, w2.y, 0.0);
           canvas.drawLine(Offset(p1.x, p1.y), Offset(p2.x, p2.y), dashPaint);
-        }
-      }
-      if (seg.isCrosswalkZone && seg.len > 2.2) {
-        for (final atDist in [1.35, seg.len - 1.35]) {
-          final cu = seg.au + seg.du * atDist;
-          final cv = seg.av + seg.dv * atDist;
-          final pu = -seg.dv;
-          final pv = seg.du;
-          for (var stripe = -2; stripe <= 2; stripe++) {
-            final off = stripe * 0.24;
-            final w1 = TownLayoutProjection.uvToWorld(
-              cu + pu * off - seg.du * 0.22,
-              cv + pv * off - seg.dv * 0.22,
-            );
-            final w2 = TownLayoutProjection.uvToWorld(
-              cu + pu * off + seg.du * 0.22,
-              cv + pv * off + seg.dv * 0.22,
-            );
-            final p1 = proj.projectWorld(w1.x, w1.y, 0.0);
-            final p2 = proj.projectWorld(w2.x, w2.y, 0.0);
-            canvas.drawLine(Offset(p1.x, p1.y), Offset(p2.x, p2.y), walkPaint);
-          }
         }
       }
     }

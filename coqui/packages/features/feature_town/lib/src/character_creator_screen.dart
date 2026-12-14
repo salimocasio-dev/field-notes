@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -9,6 +11,7 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
 /// Full-screen Noche Character Creator for first-time Town entry and the Home
@@ -49,6 +52,15 @@ class CharacterCreatorScreen extends StatefulWidget {
   static const Key previewStageKey = ValueKey<String>(
     'town_character_creator_preview_stage',
   );
+  static const Key twoColumnLayoutKey = ValueKey<String>(
+    'town_character_creator_two_column',
+  );
+  static const Key controlsScrollKey = ValueKey<String>(
+    'town_character_creator_controls_scroll',
+  );
+
+  static Key horizontalAffordanceKey(CharacterPartCategory category) =>
+      ValueKey<String>('town_creator_row_scroll_${category.name}');
 
   final Services services;
   final CharacterAppearance? initialAppearance;
@@ -75,6 +87,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   CreatorPose _pose = CreatorPose.idle;
   CreatorSpritePack? _spritePack;
   bool _saving = false;
+  late final ScrollController _controlsScrollController;
 
   CefrLevel get _learnerLevel =>
       widget.learnerLevel ??
@@ -88,6 +101,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
   @override
   void initState() {
     super.initState();
+    _controlsScrollController = ScrollController();
     _wasKidStage = _isKidStage;
     final raw =
         widget.initialAppearance ??
@@ -130,6 +144,12 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
         widget.spritePack != null) {
       _spritePack = widget.spritePack;
     }
+  }
+
+  @override
+  void dispose() {
+    _controlsScrollController.dispose();
+    super.dispose();
   }
 
   void _updateAppearance(CharacterAppearance next) {
@@ -226,13 +246,14 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
     ),
   );
 
-  Widget _buildPreviewStage() => CharacterPreviewStage(
+  Widget _buildPreviewStage({double height = 264.0}) => CharacterPreviewStage(
     key: CharacterCreatorScreen.previewStageKey,
     appearance: _appearance,
     direction: _direction,
     pose: _pose,
     spritePack: _spritePack,
     reduceMotion: widget.services.reduceMotion,
+    height: height,
     onTurnLeft: () => setState(() => _direction = _direction.turnLeft()),
     onTurnRight: () => setState(() => _direction = _direction.turnRight()),
     onPoseChanged: (pose) => setState(() => _pose = pose),
@@ -304,32 +325,43 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
             _updateAppearance(_appearance.copyWith(accentColorId: id)),
       ),
       const SizedBox(height: 18),
-      CharacterPartPicker(
-        label: TownWording.outfitLabel,
+      _ScrollAffordancePartRow(
         category: CharacterPartCategory.body,
-        scrollableRow: true,
-        options: CreatorCatalog.bodiesForLevel(_learnerLevel),
-        selectedId: _appearance.bodyId,
-        onSelected: (id) => _updateAppearance(_appearance.copyWith(bodyId: id)),
+        child: CharacterPartPicker(
+          label: TownWording.outfitLabel,
+          category: CharacterPartCategory.body,
+          scrollableRow: true,
+          options: CreatorCatalog.bodiesForLevel(_learnerLevel),
+          selectedId: _appearance.bodyId,
+          onSelected: (id) =>
+              _updateAppearance(_appearance.copyWith(bodyId: id)),
+        ),
       ),
       const SizedBox(height: 18),
-      CharacterPartPicker(
-        label: TownWording.hairStyleLabel,
+      _ScrollAffordancePartRow(
         category: CharacterPartCategory.hairStyle,
-        scrollableRow: true,
-        options: CreatorCatalog.hairStyles,
-        selectedId: _appearance.hairId,
-        onSelected: (id) => _updateAppearance(_appearance.copyWith(hairId: id)),
+        child: CharacterPartPicker(
+          label: TownWording.hairStyleLabel,
+          category: CharacterPartCategory.hairStyle,
+          scrollableRow: true,
+          options: CreatorCatalog.hairStyles,
+          selectedId: _appearance.hairId,
+          onSelected: (id) =>
+              _updateAppearance(_appearance.copyWith(hairId: id)),
+        ),
       ),
       const SizedBox(height: 18),
-      CharacterPartPicker.multi(
-        label: TownWording.gearLabel,
-        hint: TownWording.gearHint,
+      _ScrollAffordancePartRow(
         category: CharacterPartCategory.gear,
-        scrollableRow: true,
-        options: CreatorCatalog.gear,
-        selectedIds: _appearance.gearIds.toSet(),
-        onToggled: _toggleGear,
+        child: CharacterPartPicker.multi(
+          label: TownWording.gearLabel,
+          hint: TownWording.gearHint,
+          category: CharacterPartCategory.gear,
+          scrollableRow: true,
+          options: CreatorCatalog.gear,
+          selectedIds: _appearance.gearIds.toSet(),
+          onToggled: _toggleGear,
+        ),
       ),
     ],
   );
@@ -411,6 +443,72 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                   ),
                 );
               }
+              if (constraints.maxWidth >= 760) {
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1120),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildHeader(),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.fromSTEB(
+                              24,
+                              8,
+                              24,
+                              16,
+                            ),
+                            child: Row(
+                              key: CharacterCreatorScreen.twoColumnLayoutKey,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  width: math.min(
+                                    400.0,
+                                    constraints.maxWidth * 0.36,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      _buildPreviewStage(height: 320),
+                                      if (hasError) _buildErrorBanner(),
+                                      const SizedBox(height: 12),
+                                      _buildConfirmBar(confirmLabel),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 28),
+                                Expanded(
+                                  child: Scrollbar(
+                                    controller: _controlsScrollController,
+                                    thumbVisibility: true,
+                                    child: SingleChildScrollView(
+                                      key: CharacterCreatorScreen
+                                          .controlsScrollKey,
+                                      controller: _controlsScrollController,
+                                      padding:
+                                          const EdgeInsetsDirectional.fromSTEB(
+                                            0,
+                                            4,
+                                            14,
+                                            16,
+                                          ),
+                                      child: _buildPickersContent(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -440,6 +538,140 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ScrollAffordancePartRow extends StatefulWidget {
+  const _ScrollAffordancePartRow({required this.category, required this.child});
+
+  final CharacterPartCategory category;
+  final Widget child;
+
+  @override
+  State<_ScrollAffordancePartRow> createState() =>
+      _ScrollAffordancePartRowState();
+}
+
+class _ScrollAffordancePartRowState extends State<_ScrollAffordancePartRow> {
+  double _maxExtent = 0.0;
+  double _viewportExtent = 0.0;
+  double _pixels = 0.0;
+
+  void _handleMetrics(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.horizontal || !metrics.hasContentDimensions) {
+      return;
+    }
+    final nextMax = metrics.maxScrollExtent;
+    final nextViewport = metrics.viewportDimension;
+    final nextPixels = metrics.pixels
+        .clamp(0.0, math.max(0.0, nextMax))
+        .toDouble();
+    if ((nextMax - _maxExtent).abs() < 0.5 &&
+        (nextViewport - _viewportExtent).abs() < 0.5 &&
+        (nextPixels - _pixels).abs() < 0.5) {
+      return;
+    }
+    void apply() {
+      if (!mounted) return;
+      setState(() {
+        _maxExtent = nextMax;
+        _viewportExtent = nextViewport;
+        _pixels = nextPixels;
+      });
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => apply());
+    } else {
+      apply();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showTrack = _maxExtent > 1.0 && _viewportExtent > 0.0;
+    final total = _maxExtent + _viewportExtent;
+    final thumbFraction = showTrack
+        ? (_viewportExtent / total).clamp(0.16, 1.0).toDouble()
+        : 1.0;
+    final scrollProgress = showTrack
+        ? (_pixels / _maxExtent).clamp(0.0, 1.0).toDouble()
+        : 0.0;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: const {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.trackpad,
+              PointerDeviceKind.stylus,
+            },
+          ),
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (n) {
+              _handleMetrics(n.metrics);
+              return false;
+            },
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (n) {
+                _handleMetrics(n.metrics);
+                return false;
+              },
+              child: widget.child,
+            ),
+          ),
+        ),
+        if (showTrack) ...[
+          const SizedBox(height: 6),
+          ExcludeSemantics(
+            child: SizedBox(
+              key: CharacterCreatorScreen.horizontalAffordanceKey(
+                widget.category,
+              ),
+              height: 4,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final trackW = math.max(1.0, constraints.maxWidth);
+                  final thumbW = (trackW * thumbFraction)
+                      .clamp(16.0, trackW)
+                      .toDouble();
+                  final startOffset = (trackW - thumbW) * scrollProgress;
+                  return Stack(
+                    children: [
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: NocheColors.line,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      PositionedDirectional(
+                        start: startOffset,
+                        top: 0,
+                        bottom: 0,
+                        width: thumbW,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: NocheColors.label,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

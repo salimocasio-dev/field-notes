@@ -457,12 +457,7 @@ void _drawOutdoorArchitecture(
         const [176, 138, 96],
       );
     case OutdoorKind.park:
-      _drawPerimeterCounters(
-        b,
-        plan,
-        const [164, 152, 132],
-        const [196, 186, 164],
-      );
+      _drawParkTemplateScenery(e, b, hw, hd);
     case OutdoorKind.fort:
       if (e.cameraFacing(0, 1) > 0) {
         b.fastBlock(
@@ -542,6 +537,62 @@ void _drawCornerPost(Town3dCanvasBuilder b, double wx, double wy, double topZ) {
     92,
     66,
   ]);
+}
+
+void _drawParkTemplateScenery(
+  Town3dCanvasEngine e,
+  Town3dCanvasBuilder b,
+  double hw,
+  double hd,
+) {
+  for (final corner in [(-hw + 0.34, -hd + 0.34), (hw - 0.34, -hd + 0.34)]) {
+    TownRoom3dRenderer.drawFastDrum(
+      e,
+      b,
+      corner.$1,
+      corner.$2,
+      0.0,
+      1.12,
+      0.13,
+      const [118, 78, 44],
+    );
+    TownRoom3dRenderer.drawFastSphere(e, corner.$1, corner.$2, 1.38, 0.42, (
+      nx,
+      ny,
+      nz,
+    ) {
+      final l = 0.55 + math.max(0.0, nx * 0.25 + nz * 0.55) * 0.48;
+      return e.rgb(
+        (56 * l).clamp(0, 255),
+        (144 * l).clamp(0, 255),
+        (60 * l).clamp(0, 255),
+      );
+    });
+  }
+  // Subtle perimeter bushes and wood park benches (never beige counter slabs).
+  for (final bx in [-1.85, 1.85]) {
+    b.fastBlock(bx - 0.38, -0.30, 0.0, bx + 0.38, 0.30, 0.34, const [
+      154,
+      98,
+      54,
+    ]);
+    TownRoom3dRenderer.drawFastSphere(
+      e,
+      bx,
+      -1.35,
+      0.20,
+      0.24,
+      (nx, ny, nz) => e.rgb(58, 146, 62),
+    );
+    TownRoom3dRenderer.drawFastSphere(
+      e,
+      bx,
+      -1.35,
+      0.46,
+      0.08,
+      (nx, ny, nz) => e.rgb(246, 204, 62),
+    );
+  }
 }
 
 void _drawWovenRug(

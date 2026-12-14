@@ -1,32 +1,20 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/town_map_bake.dart';
 import 'package:feature_town/src/town_map_iso_primitives.dart';
 import 'package:feature_town/src/town_room_art.dart' show TownRoomArchetype;
 import 'package:feature_town/src/town_street_router.dart';
-import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:material_ui/material_ui.dart';
 
 final class _IsoPen {
-  const _IsoPen(
-    this.canvas,
-    this.proj,
-    this.light,
-    this.isOpen,
-    this.isDark,
-    this.worldSprites,
-    this.imageCache,
-  );
+  const _IsoPen(this.canvas, this.proj, this.light, this.isOpen, this.isDark);
 
   final Canvas canvas;
   final TownLayoutProjection proj;
   final TownMapLightTransform light;
   final bool isOpen;
   final bool isDark;
-  final TownWorldSpritePack? worldSprites;
-  final Town3dGpuImageCache imageCache;
 
   Color t(Color c) => TownMapIsoPrimitives.tone(c, isOpen);
 
@@ -197,20 +185,6 @@ final class _IsoPen {
         ..color = light.tint(c),
     );
   }
-
-  void padlock(double px, double py, double pz) {
-    if (isOpen) return;
-    TownMapIsoPrimitives.drawIsoPadlock(
-      canvas,
-      proj,
-      light,
-      px: px,
-      py: py,
-      pz: pz,
-      worldSprites: worldSprites,
-      imageCache: imageCache,
-    );
-  }
 }
 
 /// GPU Canvas isometric vector renderer for all 14+ Town Map buildings & landmarks.
@@ -224,22 +198,12 @@ abstract final class TownMapBuildingsPainter {
     required bool isDark,
     required double animSeconds,
     required bool reduceMotion,
-    required TownWorldSpritePack? worldSprites,
-    required Town3dGpuImageCache imageCache,
   }) {
     final cx = spec.lot.x;
     final cy = spec.lot.y;
     final isOpen = spec.isOpen;
     final t = reduceMotion ? 0.0 : animSeconds;
-    final p = _IsoPen(
-      canvas,
-      proj,
-      light,
-      isOpen,
-      isDark,
-      worldSprites,
-      imageCache,
-    );
+    final p = _IsoPen(canvas, proj, light, isOpen, isDark);
 
     switch (spec.building.id) {
       case 'family_house':
@@ -297,7 +261,6 @@ abstract final class TownMapBuildingsPainter {
           size: 0.34,
           color: TownMapPalette.yellow,
         );
-        p.padlock(cx + 0.25, cy + hy + 0.85, 0.2);
 
       case 'home':
         const hx = 1.3, hy = 1.05, hz = 1.9;
@@ -331,7 +294,6 @@ abstract final class TownMapBuildingsPainter {
           size: 0.32,
           color: TownMapPalette.leaf,
         );
-        p.padlock(cx + 0.05, cy + hy + 0.65, 0.2);
 
       case 'grocery_store':
       case 'corner_shop':
@@ -397,7 +359,6 @@ abstract final class TownMapBuildingsPainter {
             ..isAntiAlias = true
             ..color = light.tint(TownMapPalette.leafLight),
         );
-        p.padlock(cx, cy + hy + 0.85, 0.2);
 
       case 'diner':
         const hx = 1.45, hy = 1.1, hz = 1.9;
@@ -465,7 +426,6 @@ abstract final class TownMapBuildingsPainter {
           light.tint(p.t(TownMapPalette.orange)),
           light.tint(p.t(TownMapPalette.white)),
         );
-        p.padlock(cx - 0.5, cy + hy + 0.85, 0.2);
 
       case 'town_square':
         TownMapIsoPrimitives.drawTropicalTree(
@@ -546,7 +506,6 @@ abstract final class TownMapBuildingsPainter {
           0.34,
           TownMapPalette.wood,
         );
-        p.padlock(cx, cy + 1.0, 0.15);
 
       case 'town_park':
         TownMapIsoPrimitives.drawTropicalTree(
@@ -624,7 +583,6 @@ abstract final class TownMapBuildingsPainter {
           y: cy + 0.75,
           size: 0.30,
         );
-        p.padlock(cx, cy + 1.2, 0.15);
 
       case 'bus_stop':
         p.box(
@@ -681,7 +639,6 @@ abstract final class TownMapBuildingsPainter {
             ..isAntiAlias = true
             ..color = light.tint(p.t(TownMapPalette.yellow)),
         );
-        p.padlock(cx, cy + 0.55, 0.15);
 
       case 'town_beach':
         TownMapIsoPrimitives.drawPalm(
@@ -749,7 +706,6 @@ abstract final class TownMapBuildingsPainter {
             light.tint(p.t(TownMapPalette.white)),
           );
         }
-        p.padlock(cx, cy + 0.95, 0.15);
 
       case 'clothing_shop':
         const hx = 1.35, hy = 1.05, hz = 2.0;
@@ -773,7 +729,6 @@ abstract final class TownMapBuildingsPainter {
           TownMapPalette.pink,
           TownMapPalette.white,
         );
-        p.padlock(cx - 0.45, cy + hy + 0.85, 0.2);
 
       case 'pharmacy':
         const hx = 1.35, hy = 1.05, hz = 2.0;
@@ -799,7 +754,6 @@ abstract final class TownMapBuildingsPainter {
         final crossC = p.t(TownMapPalette.green);
         p.yPanel(cy + hy + 0.02, cx - 0.14, cx + 0.14, 1.48, 1.62, crossC);
         p.yPanel(cy + hy + 0.02, cx - 0.06, cx + 0.06, 1.36, 1.74, crossC);
-        p.padlock(cx - 0.45, cy + hy + 0.85, 0.2);
 
       case 'clinic':
         const hx = 1.5, hy = 1.1, hz = 2.5;
@@ -839,7 +793,6 @@ abstract final class TownMapBuildingsPainter {
         final medC = p.t(TownMapPalette.teal);
         p.yPanel(cy + hy + 0.02, cx - 0.16, cx + 0.16, 1.82, 1.98, medC);
         p.yPanel(cy + hy + 0.02, cx - 0.07, cx + 0.07, 1.68, 2.12, medC);
-        p.padlock(cx, cy + hy + 0.85, 0.2);
 
       case 'bank':
         const hx = 1.5, hy = 1.1, hz = 2.4;
@@ -869,7 +822,6 @@ abstract final class TownMapBuildingsPainter {
         }
         p.win(false, cx + hx + 0.01, cy - 0.35, 1.35, 0.48, 0.85);
         p.win(false, cx + hx + 0.01, cy + 0.35, 1.35, 0.48, 0.85);
-        p.padlock(cx, cy + hy + 0.85, 0.2);
 
       case 'garage':
         const hx = 1.45, hy = 1.15, hz = 1.9;
@@ -909,7 +861,6 @@ abstract final class TownMapBuildingsPainter {
             TownMapPalette.bayRib,
           );
         }
-        p.padlock(cx, cy + hy + 0.85, 0.2);
 
       case 'workplace':
         const hx = 1.45, hy = 1.1, hz = 3.1;
@@ -945,7 +896,6 @@ abstract final class TownMapBuildingsPainter {
           p.win(true, cy + hy + 0.01, cx + 0.72, wz, 0.46, 0.48);
           p.win(false, cx + hx + 0.01, cy - 0.2, wz, 0.46, 0.48);
         }
-        p.padlock(cx, cy + hy + 0.85, 0.2);
 
       default:
         _drawDefaultBuilding(p, spec, cx, cy);
@@ -985,7 +935,6 @@ abstract final class TownMapBuildingsPainter {
         y: cy - 0.4,
         size: 0.35,
       );
-      p.padlock(cx, cy + 0.95, 0.15);
       return;
     }
     if (spec.archetype == TownRoomArchetype.home) {
@@ -1003,7 +952,6 @@ abstract final class TownMapBuildingsPainter {
       );
       p.door(true, cy + hy + 0.01, cx + 0.25, 0.56, 1.12);
       p.win(true, cy + hy + 0.01, cx - 0.6, 1.02, 0.52, 0.52);
-      p.padlock(cx + 0.25, cy + hy + 0.8, 0.2);
       return;
     }
     const hx = 1.4, hy = 1.05, hz = 1.95;
@@ -1020,7 +968,6 @@ abstract final class TownMapBuildingsPainter {
       TownMapPalette.teal,
       TownMapPalette.white,
     );
-    p.padlock(cx, cy + hy + 0.8, 0.2);
   }
 
   static void _drawSmoothFountainJets(

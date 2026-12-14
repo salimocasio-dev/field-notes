@@ -84,6 +84,8 @@ class TownMapScreenState extends State<TownMapScreen>
   static const double _minZoom = 1.0;
   static const double _maxZoom = 1.8;
 
+  int _stageLogicalW = _logicalW;
+
   final _MapFrameNotifier _repaint = _MapFrameNotifier();
   late final Ticker _ticker;
   late final TownPlayTimeTracker _playTime;
@@ -120,8 +122,8 @@ class TownMapScreenState extends State<TownMapScreen>
   /// Current immutable GPU Town Map frame state.
   TownMapFrameState? get currentFrameState => _currentFrameState;
 
-  /// Current logical map stage dimensions (`216x384`).
-  ({int w, int h}) get currentFrame => const (w: _logicalW, h: _logicalH);
+  /// Current logical map stage dimensions (expands horizontally on landscape).
+  ({int w, int h}) get currentFrame => (w: _stageLogicalW, h: _logicalH);
 
   /// Whether a street/drive travel animation is currently in progress.
   bool get isTravelling => _isTravelling;
@@ -431,7 +433,7 @@ class TownMapScreenState extends State<TownMapScreen>
     }
 
     final frameState = TownMapArt.prepareFrame(
-      width: _logicalW,
+      width: _stageLogicalW,
       height: _logicalH,
       layout: pack.layout,
       snapshot: effectiveSnapshot,
@@ -654,11 +656,18 @@ class TownMapScreenState extends State<TownMapScreen>
                 ? constraints.maxHeight
                 : 844.0;
             final isPortrait = maxH >= maxW;
+            final targetLogicalW = isPortrait
+                ? _logicalW
+                : (_logicalH * (maxW / maxH)).round().clamp(_logicalW, 680);
+            if (_stageLogicalW != targetLogicalW) {
+              _stageLogicalW = targetLogicalW;
+              _renderCurrentFrame(notifyPaint: false);
+            }
             final baseScale = isPortrait
-                ? math.max(maxW / _logicalW, maxH / _logicalH)
-                : math.min(maxW / _logicalW, maxH / _logicalH);
+                ? math.max(maxW / _stageLogicalW, maxH / _logicalH)
+                : math.min(maxW / _stageLogicalW, maxH / _logicalH);
             final stageScale = baseScale * _zoom;
-            final stageW = _logicalW * stageScale;
+            final stageW = _stageLogicalW * stageScale;
             final stageH = _logicalH * stageScale;
             final stageOffsetX = (maxW - stageW) * 0.5;
             final stageOffsetY = (maxH - stageH) * 0.5;
@@ -700,7 +709,7 @@ class TownMapScreenState extends State<TownMapScreen>
                         final nextStageScale = baseScale * nextZoom;
                         final nextMaxPanX = math.max(
                           0.0,
-                          (_logicalW * nextStageScale - maxW) * 0.5,
+                          (_stageLogicalW * nextStageScale - maxW) * 0.5,
                         );
                         final nextMaxPanY = math.max(
                           0.0,
@@ -948,7 +957,7 @@ class TownMapScreenState extends State<TownMapScreen>
     final layout = TownStreetRouter.mapLayout(pack.layout);
     final projection = TownLayoutProjection.fromLayout(
       layout,
-      canvasW: _logicalW,
+      canvasW: _stageLogicalW,
       canvasH: _logicalH,
     );
 
@@ -965,7 +974,7 @@ class TownMapScreenState extends State<TownMapScreen>
               frameState: () => _currentFrameState,
               width: stageW,
               height: stageH,
-              logicalWidth: _logicalW.toDouble(),
+              logicalWidth: _stageLogicalW.toDouble(),
               logicalHeight: _logicalH.toDouble(),
               repaint: _repaint,
               onTapLogical: _handleTapLogical,
@@ -1125,10 +1134,10 @@ class TownMapScreenState extends State<TownMapScreen>
           )
         : TownWording.buildingLockedSemantic(label);
 
-    const maxPinW = 92.0;
-    const pinH = 24.0;
-    final estPinW = (pinLabel.length * 6.4 + (isOpen ? 16.0 : 30.0)).clamp(
-      38.0,
+    final maxPinW = viewW >= 720 ? 176.0 : 138.0;
+    const pinH = 26.0;
+    final estPinW = (pinLabel.length * 7.2 + (isOpen ? 18.0 : 34.0)).clamp(
+      44.0,
       maxPinW,
     );
     final hitW = math.max(estPinW, NocheSize.touch);
@@ -1172,14 +1181,14 @@ class TownMapScreenState extends State<TownMapScreen>
               child: Align(
                 alignment: AlignmentDirectional.center,
                 child: Container(
-                  constraints: const BoxConstraints(
+                  constraints: BoxConstraints(
                     minWidth: 36,
                     maxWidth: maxPinW,
-                    minHeight: 20,
+                    minHeight: 22,
                     maxHeight: pinH,
                   ),
                   padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 7,
+                    horizontal: 8,
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(

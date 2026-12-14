@@ -52,6 +52,7 @@ class CharacterPreviewStage extends StatefulWidget {
     this.onPoseChanged,
     this.showControls = true,
     this.reduceMotion = false,
+    this.height = 264.0,
     this.onFrameRendered,
   });
 
@@ -77,6 +78,7 @@ class CharacterPreviewStage extends StatefulWidget {
   final ValueChanged<CreatorPose>? onPoseChanged;
   final bool showControls;
   final bool reduceMotion;
+  final double height;
   final ValueChanged<Uint32List>? onFrameRendered;
 
   @override
@@ -301,21 +303,25 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
         widget.showControls &&
         (widget.onTurnLeft != null || widget.onTurnRight != null);
 
+    final extraH = widget.height - 264.0;
+    final spriteTop = extraH * 0.45 + 10.0;
+    final turnButtonTop = extraH * 0.45 + 84.0;
+
     final stageStack = Stack(
       children: [
-        const PositionedDirectional(
-          top: 195,
+        PositionedDirectional(
+          top: widget.height - 69,
           start: 87,
           end: 87,
           height: 1,
-          child: ExcludeSemantics(
+          child: const ExcludeSemantics(
             child: CustomPaint(
               painter: _StageGroundPainter(color: NocheColors.lessonLine),
             ),
           ),
         ),
         PositionedDirectional(
-          top: 10,
+          top: spriteTop,
           start: 0,
           end: 0,
           child: Center(
@@ -342,7 +348,7 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
         if (widget.showControls) ...[
           PositionedDirectional(
             start: 24,
-            top: 84,
+            top: turnButtonTop,
             child: _StageTurnButton(
               key: CharacterPreviewStage.turnLeftKey,
               semanticLabel: TownWording.turnLeft,
@@ -352,7 +358,7 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
           ),
           PositionedDirectional(
             end: 24,
-            top: 84,
+            top: turnButtonTop,
             child: _StageTurnButton(
               key: CharacterPreviewStage.turnRightKey,
               semanticLabel: TownWording.turnRight,
@@ -393,7 +399,7 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
     );
 
     return Container(
-      height: 264,
+      height: widget.height,
       decoration: BoxDecoration(
         color: NocheColors.lessonGround,
         border: Border.all(color: NocheColors.line, width: 1),

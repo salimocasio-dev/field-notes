@@ -1534,5 +1534,372 @@ void main() {
         expect(raw.isAntiAlias, isTrue);
       },
     );
+
+    testWidgets(
+      'Boy vs Girl and Male vs Female produce clear pixel diffs in compose8 and compose and update live preview',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        for (final pair in const [
+          ('body_child', 40),
+          ('body_casual_tee', 20),
+        ]) {
+          final bodyId = pair.$1;
+          final minAngledDiff = pair.$2;
+          final maleApp = CreatorCatalog.defaultAppearance.copyWith(
+            sex: CharacterSex.male,
+            bodyId: bodyId,
+            hairId: 'hair_short_messy',
+          );
+          final femaleApp = maleApp.copyWith(sex: CharacterSex.female);
+
+          final male8 = CharacterCompositor.compose8(
+            pack: angledPack!,
+            rawAppearance: maleApp,
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final female8 = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: femaleApp,
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          expect(
+            _diffIndices(male8, female8).length,
+            greaterThanOrEqualTo(minAngledDiff),
+            reason:
+                'Expected >= $minAngledDiff changed pixels in compose8 for $bodyId',
+          );
+
+          final male4 = CharacterCompositor.compose(
+            pack: pack,
+            rawAppearance: maleApp,
+            direction: CreatorDirection.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final female4 = CharacterCompositor.compose(
+            pack: pack,
+            rawAppearance: femaleApp,
+            direction: CreatorDirection.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          expect(
+            _diffIndices(male4, female4).length,
+            greaterThanOrEqualTo(8),
+            reason: 'Expected >= 8 changed pixels in compose for $bodyId',
+          );
+        }
+
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(services: services, spritePack: angledPack),
+          ),
+        );
+        await tester.pump();
+
+        final stageState = tester.state<CharacterPreviewStageState>(
+          find.byKey(CharacterCreatorScreen.previewStageKey),
+        );
+        final boyPixels = Uint32List.fromList(stageState.currentPixels);
+        await _tapPicker(tester, find.text(TownWording.sexGirl));
+        final girlPixels = Uint32List.fromList(stageState.currentPixels);
+        expect(
+          _diffIndices(boyPixels, girlPixels).length,
+          greaterThanOrEqualTo(40),
+        );
+        await _tapPicker(tester, find.text(TownWording.sexBoy));
+        final backToBoyPixels = Uint32List.fromList(stageState.currentPixels);
+        expect(_buffersEqual(boyPixels, backToBoyPixels), isTrue);
+      },
+    );
+
+    testWidgets(
+      'angledPack Cap + Hair + Glasses keeps lower hair visible, prevents crown poke-through, keeps glasses visible in front & right, and aligns hair_braids',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        const styles = [
+          'hair_short_messy',
+          'hair_braids',
+          'hair_bob',
+          'hair_curly_afro',
+          'hair_bun',
+        ];
+        final bodyFrame = angledPack!.bodies['body_child']!
+            .framesFor8(CreatorPose.idle, CharacterDirection8.front)
+            .first;
+        // Crown band (rows above mid-forehead cap line) must be identical across
+        // all cap-wearing hairstyles (zero crown poke-through).
+        const crownBandEndRow = 52;
+        Uint32List? capCrownRef;
+        for (final hairId in styles) {
+          final withCap = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+              hairId: hairId,
+              gearIds: const ['acc_cap'],
+            ),
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final crown = withCap.sublist(
+            0,
+            crownBandEndRow * angledPack.cellWidth,
+          );
+          if (capCrownRef == null) {
+            capCrownRef = crown;
+          } else {
+            expect(
+              _buffersEqual(capCrownRef, crown),
+              isTrue,
+              reason: 'Crown hair poked past cap on angledPack for $hairId',
+            );
+          }
+
+          // Lower/side hair remains visible below the cap band vs a bald/short compare.
+          final withoutCap = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+              hairId: 'hair_fade',
+              gearIds: const ['acc_cap'],
+            ),
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          if (hairId != 'hair_fade') {
+            final lowerDiff = _diffIndices(
+              withCap,
+              withoutCap,
+            ).where((idx) => (idx ~/ angledPack.cellWidth) >= crownBandEndRow);
+            expect(
+              lowerDiff,
+              isNotEmpty,
+              reason: 'Lower hair vanished under cap for $hairId',
+            );
+          }
+
+          // Glasses stay visibly rendered over cap in BOTH front and right profiles.
+          for (final dir in const [
+            CharacterDirection8.front,
+            CharacterDirection8.right,
+          ]) {
+            final capOnly = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                hairId: hairId,
+                gearIds: const ['acc_cap'],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final capAndGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                hairId: hairId,
+                gearIds: const ['acc_cap', 'acc_glasses_round'],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            expect(
+              _diffIndices(capOnly, capAndGlasses),
+              isNotEmpty,
+              reason: 'Glasses vanished under cap for $hairId in $dir',
+            );
+          }
+        }
+
+        // hair_braids aligns snugly with skull (top non-zero pixel stays near headTopY,
+        // not floating in a giant double-head oval near row 6).
+        final braidsBuf = CharacterCompositor.compose8(
+          pack: angledPack,
+          rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+            sex: CharacterSex.female,
+            hairId: 'hair_braids',
+            hairColorId: 'hair_blonde',
+          ),
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        var topNonZeroY = angledPack.cellHeight;
+        for (var y = 0; y < angledPack.cellHeight; y++) {
+          for (var x = 0; x < angledPack.cellWidth; x++) {
+            if ((braidsBuf[y * angledPack.cellWidth + x] >>> 24) != 0) {
+              topNonZeroY = y;
+              break;
+            }
+          }
+          if (topNonZeroY < angledPack.cellHeight) break;
+        }
+        expect(topNonZeroY, greaterThanOrEqualTo(18));
+        expect(topNonZeroY, lessThanOrEqualTo(bodyFrame.headY.round()));
+      },
+    );
+
+    testWidgets(
+      'body_kid_overalls in angledPack tints undershirt via primaryColorId and overalls via accentColorId with disjoint pixel sets',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final base = CreatorCatalog.defaultKidAppearance.copyWith(
+          bodyId: 'body_kid_overalls',
+          primaryColorId: 'shirt_teal',
+          accentColorId: 'accent_navy',
+        );
+        final baseBuf = CharacterCompositor.compose8(
+          pack: angledPack!,
+          rawAppearance: base,
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final topSwap = CharacterCompositor.compose8(
+          pack: angledPack,
+          rawAppearance: base.copyWith(primaryColorId: 'shirt_coral'),
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final bottomSwap = CharacterCompositor.compose8(
+          pack: angledPack,
+          rawAppearance: base.copyWith(accentColorId: 'accent_plum'),
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final pDiffs = _diffIndices(baseBuf, topSwap);
+        final aDiffs = _diffIndices(baseBuf, bottomSwap);
+        expect(pDiffs.length, greaterThan(100));
+        expect(aDiffs.length, greaterThan(400));
+        expect(pDiffs.intersection(aDiffs), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'body_child bottom shoe silhouette in angledPack has zero bright white halo fringe pixels',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final w = angledPack!.cellWidth;
+        final h = angledPack.cellHeight;
+        final footStartY = (h * 0.78).floor();
+        for (final dir in const [
+          CharacterDirection8.front,
+          CharacterDirection8.frontRight,
+          CharacterDirection8.right,
+          CharacterDirection8.back,
+        ]) {
+          final frame = angledPack.bodies['body_child']!
+              .framesFor8(CreatorPose.idle, dir)
+              .first;
+          final buf = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance,
+            direction: dir,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          for (var y = footStartY; y < h; y++) {
+            for (var x = 0; x < w; x++) {
+              final idx = frame.indices[y * w + x];
+              if (idx < 22) continue;
+              final col = buf[y * w + x];
+              final r = col & 0xFF;
+              final g = (col >>> 8) & 0xFF;
+              final b = (col >>> 16) & 0xFF;
+              if (r < 210 || g < 210 || b < 210) continue;
+              final bordersEdge =
+                  (y + 1 >= h ||
+                      frame.indices[(y + 1) * w + x] == 0 ||
+                      frame.indices[(y + 1) * w + x] == 1) ||
+                  (x - 1 < 0 ||
+                      frame.indices[y * w + x - 1] == 0 ||
+                      frame.indices[y * w + x - 1] == 1) ||
+                  (x + 1 >= w ||
+                      frame.indices[y * w + x + 1] == 0 ||
+                      frame.indices[y * w + x + 1] == 1);
+              expect(
+                bordersEdge,
+                isFalse,
+                reason: 'White shoe halo pixel remained at ($x,$y) in $dir',
+              );
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Desktop 1280x800 renders 2-column layout with generous controls scroll, horizontal scroll affordances, and zero exceptions in LTR and RTL',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        for (final textDir in const [TextDirection.ltr, TextDirection.rtl]) {
+          final engine = _makeUpdatingEngine();
+          final services = _makeTownServices(engine: engine);
+          await tester.pumpWidget(
+            _wrapApp(
+              CharacterCreatorScreen(services: services, spritePack: pack),
+              textDirection: textDir,
+              surfaceSize: const Size(1280, 800),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          expect(tester.takeException(), isNull);
+          expect(
+            find.byKey(CharacterCreatorScreen.twoColumnLayoutKey),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(CharacterCreatorScreen.controlsScrollKey),
+            findsOneWidget,
+          );
+
+          final previewRect = tester.getRect(
+            find.byKey(CharacterCreatorScreen.previewStageKey),
+          );
+          final controlsRect = tester.getRect(
+            find.byKey(CharacterCreatorScreen.controlsScrollKey),
+          );
+          expect(controlsRect.height, greaterThanOrEqualTo(450.0));
+          if (textDir == TextDirection.ltr) {
+            expect(previewRect.right, lessThanOrEqualTo(controlsRect.left));
+          } else {
+            expect(controlsRect.right, lessThanOrEqualTo(previewRect.left));
+          }
+
+          expect(
+            find.byKey(
+              CharacterCreatorScreen.horizontalAffordanceKey(
+                CharacterPartCategory.hairStyle,
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

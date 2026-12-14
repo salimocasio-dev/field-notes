@@ -422,8 +422,11 @@ final class TownLayoutProjection {
     if (spanX > 1e-6 && spanY > 1e-6) {
       final nx = (pt.x - centerX) / spanX;
       final ny = (pt.y - centerY) / spanY;
-      u = ny * 18.8 + nx * 3.2 + 1.2;
-      v = -nx * 52.0 + ny * 10.0 - 2.0;
+      final wideSpread = canvasW > canvasH
+          ? (canvasW / 260.0).clamp(1.0, 1.85)
+          : 1.0;
+      u = (ny * 14.8 + nx * 2.5 + 0.2) * wideSpread;
+      v = -nx * 50.0 + ny * 9.5 - 1.0;
     } else if (spanX > 1e-6) {
       final nx = (pt.x - centerX) / spanX;
       u = nx * 13.0;
