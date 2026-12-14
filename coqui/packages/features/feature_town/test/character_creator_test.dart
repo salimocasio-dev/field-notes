@@ -447,6 +447,43 @@ void main() {
         );
       },
     );
+
+    test('decode accepts synthetic manifests with an optional run pose', () {
+      final cell = {
+        'offset': 0,
+        'length': 2,
+        'headX': 1,
+        'headY': 1,
+        'headRadiusPx': 1,
+      };
+      final dirs = {
+        'front': [cell],
+        'right': [cell],
+        'back': [cell],
+        'left': [cell],
+      };
+      final synthetic = jsonEncode({
+        'cellWidth': 1,
+        'cellHeight': 1,
+        'bodies': {
+          'body_test': {
+            'palette': [0, 0xFFFFFFFF],
+            'poses': {
+              'idle': {'fps': 2, ...dirs},
+              'walk': {'fps': 10, ...dirs},
+              'run': {'fps': 14, ...dirs},
+            },
+          },
+        },
+        'hairs': <String, dynamic>{},
+        'gears': <String, dynamic>{},
+      });
+      final decoded = CreatorSpritePack.decode(
+        synthetic,
+        Uint8List.fromList([1, 1]),
+      );
+      expect(decoded.bodies.containsKey('body_test'), isTrue);
+    });
   });
 
   group('CharacterCompositor', () {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:feature_town/src/town_png_decoder.dart';
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
 import 'package:feature_town/src/town_sprite_scaler.dart';
+import 'package:feature_town/src/town_world_smooth_asset_cache.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
@@ -77,15 +78,6 @@ final class TownWorldSpriteAsset {
 class TownWorldSpritePack {
   TownWorldSpritePack._(this._bin, this._assets);
 
-  static const String _pkgManifestKey =
-      'packages/feature_town/assets/town_world_smooth_angled_manifest.json';
-  static const String _localManifestKey =
-      'assets/town_world_smooth_angled_manifest.json';
-  static const String _pkgBinKey =
-      'packages/feature_town/assets/town_world_smooth_angled_sprites.bin';
-  static const String _localBinKey =
-      'assets/town_world_smooth_angled_sprites.bin';
-
   static Future<TownWorldSpritePack>? _cachedRootPack;
   static TownWorldSpritePack? _loadedRoot;
 
@@ -97,11 +89,13 @@ class TownWorldSpritePack {
   final Map<String, TownPixels> _cells = {};
   final Map<String, Sprite> _scaled = {};
 
-  /// Clears the cached default [rootBundle] pack (for unit tests).
+  /// Clears the cached default [rootBundle] pack and shared smooth asset
+  /// buffer (for unit tests).
   @visibleForTesting
   static void resetCacheForTest() {
     _cachedRootPack = null;
     _loadedRoot = null;
+    TownWorldSmoothAssetCache.resetCache();
   }
 
   /// Loads and decodes the pack from [bundle] (or [rootBundle], cached after the first load). A load that fails is
@@ -110,7 +104,7 @@ class TownWorldSpritePack {
     if (bundle == null || identical(bundle, rootBundle)) {
       return _cachedLoad(rootBundle);
     }
-    return _loadFromBundle(bundle);
+    return _loadFromBundle(bundle, sharedCache: false);
   }
 
   /// The root-bundle path of [load] with another bundle, so a test can make the first load fail.
@@ -119,7 +113,7 @@ class TownWorldSpritePack {
       _cachedLoad(bundle);
 
   static Future<TownWorldSpritePack> _cachedLoad(AssetBundle bundle) {
-    return _cachedRootPack ??= _loadFromBundle(bundle).then(
+    return _cachedRootPack ??= _loadFromBundle(bundle, sharedCache: true).then(
       (pack) {
         _loadedRoot = pack;
         return pack;
@@ -131,28 +125,25 @@ class TownWorldSpritePack {
     );
   }
 
-  static Future<TownWorldSpritePack> _loadFromBundle(AssetBundle bundle) async {
-    String manifest;
-    try {
-      manifest = await bundle.loadString(_pkgManifestKey);
-    } on Object {
-      manifest = await bundle.loadString(_localManifestKey);
-    }
-    ByteData bin;
-    try {
-      bin = await bundle.load(_pkgBinKey);
-    } on Object {
-      bin = await bundle.load(_localBinKey);
-    }
-    return decode(
-      manifest,
-      bin.buffer.asUint8List(bin.offsetInBytes, bin.lengthInBytes),
-    );
+  static Future<TownWorldSpritePack> _loadFromBundle(
+    AssetBundle bundle, {
+    required bool sharedCache,
+  }) async {
+    final assets = sharedCache
+        ? await TownWorldSmoothAssetCache.loadCached(bundle)
+        : await TownWorldSmoothAssetCache.load(bundle: bundle);
+    return decodeParsed(assets.manifest, assets.binBytes);
   }
 
   /// Decodes a pack from the manifest text and the binary bytes. Only the index is read here; cells decode lazily.
-  static TownWorldSpritePack decode(String manifestJson, Uint8List binBytes) {
-    final root = jsonDecode(manifestJson) as Map<String, dynamic>;
+  static TownWorldSpritePack decode(String manifestJson, Uint8List binBytes) =>
+      decodeParsed(jsonDecode(manifestJson) as Map<String, dynamic>, binBytes);
+
+  /// Decodes a pack from an already-parsed manifest map and binary bytes.
+  static TownWorldSpritePack decodeParsed(
+    Map<String, dynamic> root,
+    Uint8List binBytes,
+  ) {
     final raw = root['sprites'] as Map<String, dynamic>;
     if (raw.isEmpty) {
       throw const FormatException('World manifest must define a sprite');

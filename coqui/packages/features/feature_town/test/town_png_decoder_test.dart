@@ -378,5 +378,74 @@ void main() {
         expect(worldDec.height, 256);
       },
     );
+
+    test('creator_smooth_angled_sprites.bin omits unused run pose and has zero dead bytes', () {
+      final creatorManifest = jsonDecode(
+        File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final creatorBin = File('assets/creator_smooth_angled_sprites.bin')
+          .readAsBytesSync();
+      expect(creatorBin.length, lessThan(25 * 1024 * 1024));
+
+      final directions = (creatorManifest['directions'] as List<dynamic>)
+          .cast<String>();
+      final slices = <({int offset, int length})>[];
+      void collectPair(Map<String, dynamic> cell) {
+        final offset = (cell['offset'] as num).toInt();
+        final length = (cell['length'] as num).toInt();
+        final maskOffset = (cell['maskOffset'] as num).toInt();
+        final maskLength = (cell['maskLength'] as num).toInt();
+        expect(length, greaterThan(0));
+        expect(maskLength, greaterThan(0));
+        slices.add((offset: offset, length: length));
+        slices.add((offset: maskOffset, length: maskLength));
+      }
+
+      final bodies = creatorManifest['bodies'] as Map<String, dynamic>;
+      for (final entry in bodies.entries) {
+        final body = entry.value as Map<String, dynamic>;
+        final poses = body['poses'] as Map<String, dynamic>;
+        expect(
+          poses.containsKey('run'),
+          isFalse,
+          reason: '${entry.key} must not pack unused run pose',
+        );
+        expect(poses.keys.toSet(), {'idle', 'walk'});
+        for (final poseEntry in poses.entries) {
+          final pose = poseEntry.value as Map<String, dynamic>;
+          for (final dir in directions) {
+            final frames = pose[dir] as List<dynamic>;
+            for (final cell in frames) {
+              collectPair(cell as Map<String, dynamic>);
+            }
+          }
+        }
+      }
+
+      final hairs = creatorManifest['hairs'] as Map<String, dynamic>;
+      for (final hair in hairs.values.cast<Map<String, dynamic>>()) {
+        final dirs = hair['directions'] as Map<String, dynamic>;
+        for (final hd in dirs.values.cast<Map<String, dynamic>>()) {
+          collectPair(hd['back'] as Map<String, dynamic>);
+          collectPair(hd['front'] as Map<String, dynamic>);
+        }
+      }
+
+      final gears = creatorManifest['gears'] as Map<String, dynamic>;
+      for (final gear in gears.values.cast<Map<String, dynamic>>()) {
+        final dirs = gear['directions'] as Map<String, dynamic>;
+        for (final cell in dirs.values.cast<Map<String, dynamic>>()) {
+          collectPair(cell);
+        }
+      }
+
+      slices.sort((a, b) => a.offset.compareTo(b.offset));
+      var cursor = 0;
+      for (final slice in slices) {
+        expect(slice.offset, cursor);
+        cursor += slice.length;
+      }
+      expect(cursor, creatorBin.length);
+    });
   });
 }

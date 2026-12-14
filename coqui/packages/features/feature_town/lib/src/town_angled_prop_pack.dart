@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:feature_town/src/town_png_decoder.dart';
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
+import 'package:feature_town/src/town_world_smooth_asset_cache.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
@@ -101,15 +102,6 @@ final class _CroppedAngledCell {
 class TownAngledPropPack {
   TownAngledPropPack._(this._bin, this._assets);
 
-  static const String _pkgManifestKey =
-      'packages/feature_town/assets/town_world_smooth_angled_manifest.json';
-  static const String _localManifestKey =
-      'assets/town_world_smooth_angled_manifest.json';
-  static const String _pkgBinKey =
-      'packages/feature_town/assets/town_world_smooth_angled_sprites.bin';
-  static const String _localBinKey =
-      'assets/town_world_smooth_angled_sprites.bin';
-
   static Future<TownAngledPropPack>? _cachedRootPack;
   static TownAngledPropPack? _loadedRoot;
 
@@ -130,11 +122,13 @@ class TownAngledPropPack {
   >
   _placements = {};
 
-  /// Clears the cached default [rootBundle] pack (for unit tests).
+  /// Clears the cached default [rootBundle] pack and shared smooth asset
+  /// buffer (for unit tests).
   @visibleForTesting
   static void resetCacheForTest() {
     _cachedRootPack = null;
     _loadedRoot = null;
+    TownWorldSmoothAssetCache.resetCache();
   }
 
   /// Loads and decodes the pack from [bundle] (or [rootBundle], cached after
@@ -143,7 +137,7 @@ class TownAngledPropPack {
     if (bundle == null || identical(bundle, rootBundle)) {
       return _cachedLoad(rootBundle);
     }
-    return _loadFromBundle(bundle);
+    return _loadFromBundle(bundle, sharedCache: false);
   }
 
   /// Exercises the cached root-bundle loader against [bundle] in tests.
@@ -152,7 +146,7 @@ class TownAngledPropPack {
       _cachedLoad(bundle);
 
   static Future<TownAngledPropPack> _cachedLoad(AssetBundle bundle) {
-    return _cachedRootPack ??= _loadFromBundle(bundle).then(
+    return _cachedRootPack ??= _loadFromBundle(bundle, sharedCache: true).then(
       (pack) {
         _loadedRoot = pack;
         return pack;
@@ -164,29 +158,26 @@ class TownAngledPropPack {
     );
   }
 
-  static Future<TownAngledPropPack> _loadFromBundle(AssetBundle bundle) async {
-    String manifest;
-    try {
-      manifest = await bundle.loadString(_pkgManifestKey);
-    } on Object {
-      manifest = await bundle.loadString(_localManifestKey);
-    }
-    ByteData bin;
-    try {
-      bin = await bundle.load(_pkgBinKey);
-    } on Object {
-      bin = await bundle.load(_localBinKey);
-    }
-    return decode(
-      manifest,
-      bin.buffer.asUint8List(bin.offsetInBytes, bin.lengthInBytes),
-    );
+  static Future<TownAngledPropPack> _loadFromBundle(
+    AssetBundle bundle, {
+    required bool sharedCache,
+  }) async {
+    final assets = sharedCache
+        ? await TownWorldSmoothAssetCache.loadCached(bundle)
+        : await TownWorldSmoothAssetCache.load(bundle: bundle);
+    return decodeParsed(assets.manifest, assets.binBytes);
   }
 
   /// Decodes a pack from manifest JSON text and binary bytes. Only the index is
   /// parsed here; corner cells decode and crop lazily on demand.
-  static TownAngledPropPack decode(String manifestJson, Uint8List binBytes) {
-    final root = jsonDecode(manifestJson) as Map<String, dynamic>;
+  static TownAngledPropPack decode(String manifestJson, Uint8List binBytes) =>
+      decodeParsed(jsonDecode(manifestJson) as Map<String, dynamic>, binBytes);
+
+  /// Decodes a pack from an already-parsed manifest map and binary bytes.
+  static TownAngledPropPack decodeParsed(
+    Map<String, dynamic> root,
+    Uint8List binBytes,
+  ) {
     final raw = root['sprites'] as Map<String, dynamic>?;
     if (raw == null || raw.isEmpty) {
       throw const FormatException(

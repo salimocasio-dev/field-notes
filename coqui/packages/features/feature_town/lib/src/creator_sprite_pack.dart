@@ -134,11 +134,8 @@ final class CreatorBodyAsset {
     required this.walkFrames,
     this.idleFrames8,
     this.walkFrames8,
-    this.runFrames,
-    this.runFrames8,
     double? idleFrameDurationMs,
     double? walkFrameDurationMs,
-    this.runFrameDurationMs,
   }) : _idleFrameDurationMs = idleFrameDurationMs ?? 0.0,
        _walkFrameDurationMs = walkFrameDurationMs ?? 0.0;
 
@@ -148,13 +145,10 @@ final class CreatorBodyAsset {
   final int walkFps;
   final double _idleFrameDurationMs;
   final double _walkFrameDurationMs;
-  final double? runFrameDurationMs;
   final Map<CreatorDirection, List<CreatorSpriteCell>> idleFrames;
   final Map<CreatorDirection, List<CreatorSpriteCell>> walkFrames;
-  final Map<CreatorDirection, List<CreatorSpriteCell>>? runFrames;
   final Map<CharacterDirection8, List<CreatorSpriteCell>>? idleFrames8;
   final Map<CharacterDirection8, List<CreatorSpriteCell>>? walkFrames8;
-  final Map<CharacterDirection8, List<CreatorSpriteCell>>? runFrames8;
 
   double get idleFrameDurationMs => _idleFrameDurationMs > 0
       ? _idleFrameDurationMs
@@ -560,7 +554,6 @@ class CreatorSpritePack {
       final poses = bJson['poses'] as Map<String, dynamic>;
       final idleJson = poses['idle'] as Map<String, dynamic>;
       final walkJson = poses['walk'] as Map<String, dynamic>;
-      final runJson = poses['run'] as Map<String, dynamic>?;
 
       final idle8 = _decodeBodyPose8(
         idleJson,
@@ -580,21 +573,9 @@ class CreatorSpritePack {
         supportedDirections,
         isSmooth: isSmooth,
       );
-      final run8 = runJson == null
-          ? null
-          : _decodeBodyPose8(
-              runJson,
-              binBytes,
-              cellW,
-              cellH,
-              cellSize,
-              supportedDirections,
-              isSmooth: isSmooth,
-            );
 
       final idleFpsNum = (idleJson['fps'] as num).toDouble();
       final walkFpsNum = (walkJson['fps'] as num).toDouble();
-      final runFpsNum = (runJson?['fps'] as num?)?.toDouble();
 
       final idleDurationMs =
           (idleJson['frameDurationMs'] as num?)?.toDouble() ??
@@ -602,12 +583,6 @@ class CreatorSpritePack {
       final walkDurationMs =
           (walkJson['frameDurationMs'] as num?)?.toDouble() ??
           (walkFpsNum > 0 ? 1000.0 / walkFpsNum : 100.0);
-      final runDurationMs = runJson == null
-          ? null
-          : (runJson['frameDurationMs'] as num?)?.toDouble() ??
-                (runFpsNum != null && runFpsNum > 0
-                    ? 1000.0 / runFpsNum
-                    : null);
 
       bodies[entry.key] = CreatorBodyAsset(
         id: entry.key,
@@ -616,13 +591,10 @@ class CreatorSpritePack {
         walkFps: walkFpsNum.round().clamp(1, 120),
         idleFrameDurationMs: idleDurationMs,
         walkFrameDurationMs: walkDurationMs,
-        runFrameDurationMs: runDurationMs,
         idleFrames: _cardinalMapFrom8(idle8),
         walkFrames: _cardinalMapFrom8(walk8),
-        runFrames: run8 == null ? null : _cardinalMapFrom8(run8),
         idleFrames8: idle8,
         walkFrames8: walk8,
-        runFrames8: run8,
       );
     }
 
