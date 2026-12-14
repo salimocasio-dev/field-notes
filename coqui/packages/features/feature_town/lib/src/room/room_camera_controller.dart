@@ -136,6 +136,7 @@ class RoomCameraController {
     int? viewW,
     int? viewH,
     TownPoint? focusTargetPic,
+    bool portrait = false,
     double stepScale = 1.0,
   }) {
     if (!bundle.is3dRoom) {
@@ -176,9 +177,27 @@ class RoomCameraController {
     );
     final aimX = proj.x;
     final aimY = proj.y - _followLift;
+    final floorBounds = portrait
+        ? bundle.scene3d.bakeFor(block, _corner).canvasScene.floorBounds
+        : null;
     final double targetX;
     final double targetY;
-    if (focusTargetPic != null) {
+    if (floorBounds != null) {
+      targetX = _fitSubjects(
+        floorBounds.center.dx * 0.42 +
+            aimX * 0.38 +
+            (focusTargetPic?.x ?? floorBounds.center.dx) * 0.20,
+        effW,
+        aimX,
+        focusTargetPic?.x ?? aimX,
+      );
+      targetY = _fitSubjects(
+        (aimY + (focusTargetPic?.y ?? floorBounds.center.dy)) / 2,
+        effH,
+        proj.y,
+        focusTargetPic?.y ?? aimY,
+      );
+    } else if (focusTargetPic != null) {
       targetX = ((aimX + focusTargetPic.x) * 0.5)
           .clamp(aimX - effW * 0.36, aimX + effW * 0.36)
           .toDouble();
@@ -189,8 +208,12 @@ class RoomCameraController {
       targetY = aimY * 0.65 + (bundle.pictureH * 0.5) * 0.35;
     }
     _easeFocus(targetX, targetY, snap: reduceMotion, stepScale: stepScale);
-    final focusX = _focusX!;
-    final focusY = _focusY!;
+    final focusX = floorBounds == null
+        ? _focusX!
+        : _fitSubjects(_focusX!, effW, aimX, focusTargetPic?.x ?? aimX);
+    final focusY = floorBounds == null
+        ? _focusY!
+        : _fitSubjects(_focusY!, effH, proj.y, focusTargetPic?.y ?? aimY);
 
     final base = camAt(focusX, focusY, overview: false);
     if (_zoom <= 1) return base;
@@ -227,6 +250,16 @@ class RoomCameraController {
       _panPicY = _easePan(_panPicY, stepScale: stepScale);
     }
     return cam;
+  }
+
+  static double _fitSubjects(double center, int span, double a, double b) {
+    final half = span * 0.47;
+    final left = math.max(a, b) - half;
+    final right = math.min(a, b) + half;
+    if (left <= right) return center.clamp(left, right);
+    // At extreme separation, retain the player and as much of the focus
+    // target's side of the room as the crop allows.
+    return a + (b > a ? half : -half);
   }
 
   void _resetPan() {

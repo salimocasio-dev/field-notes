@@ -83,6 +83,7 @@ final class RoomFrameRenderer {
   double _lastAvailW = 390.0;
   double _lastAvailH = 844.0;
   double _lastDpr = 1.0;
+  double _topHudClearY = 0.0;
 
   final RoomRenderStateCache _stateCache = RoomRenderStateCache();
 
@@ -161,11 +162,15 @@ final class RoomFrameRenderer {
       walking: actors.walkTarget != null,
       viewW: view.w,
       viewH: view.h,
+      portrait: _lastAvailH >= _lastAvailW,
       focusTargetPic: _motion.focus(
         bundle,
         camera.corner,
         effectiveSnapshot.timeBlock,
-        npcHitRects,
+        frame3d?.bake.corner == camera.corner &&
+                identical(frame3d?.scene3d, bundle.scene3d)
+            ? npcHitRects
+            : const {},
         roomScript?.routesAllDoors == true
             ? host.audio.current?.speakerId
             : null,
@@ -287,6 +292,15 @@ final class RoomFrameRenderer {
       softOutlineTargetIds: activeSoftOutlineTargetIds,
       propStates: activePropStates,
       forceWindowGuest: forceWindowGuest,
+      topClearPicY:
+          cam[1] +
+          math.max(
+                0.0,
+                _topHudClearY -
+                    (_lastAvailH - frame.h * frame.scale / _lastDpr) / 2,
+              ) *
+              cam[3] /
+              (frame.h * frame.scale / _lastDpr),
     );
 
     if (notifyPaint) _repaint.notify();
@@ -339,8 +353,15 @@ final class RoomFrameRenderer {
     required double availW,
     required double availH,
     required double dpr,
+    required double topHudClearY,
     required TownRoomVisualBundle bundle,
   }) {
+    final viewportChanged =
+        _lastAvailW != availW ||
+        _lastAvailH != availH ||
+        _lastDpr != dpr ||
+        _topHudClearY != topHudClearY;
+    _topHudClearY = topHudClearY;
     _lastAvailW = availW;
     _lastAvailH = availH;
     _lastDpr = dpr;
@@ -352,7 +373,9 @@ final class RoomFrameRenderer {
       pictureH: bundle.pictureH,
       cameraZoom: camera.zoom,
     );
-    if (nextFrame != frame || frame3d == null) {
+    if (viewportChanged ||
+        nextFrame != frame ||
+        !identical(frame3d?.scene3d, bundle.scene3d)) {
       frame = nextFrame;
       render(notifyPaint: false, deferFrameCallback: true);
     }

@@ -154,6 +154,16 @@ final class Town3dSortedInteriorCache {
       if (a.sx != b.sx ||
           a.sy != b.sy ||
           a.sortDepth != b.sortDepth ||
+          a.order != b.order ||
+          a.sortAtFoot != b.sortAtFoot ||
+          a.minCx != b.minCx ||
+          a.maxCx != b.maxCx ||
+          a.minCy != b.minCy ||
+          a.maxCy != b.maxCy ||
+          a.minZ != b.minZ ||
+          a.maxZ != b.maxZ ||
+          a.anchorX != b.anchorX ||
+          a.anchorY != b.anchorY ||
           a.cacheKey != b.cacheKey ||
           a.dstW != b.dstW ||
           a.dstH != b.dstH ||

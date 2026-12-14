@@ -89,6 +89,10 @@ class TownRoomVisualBundle {
   /// Whether this room supports turning to other isometric corners.
   bool get supportsCornerTurn => scene3d.supportsCornerTurn;
 
+  /// Park cues keep the companion standing while they wait for a response.
+  bool get standingCompanionGuidance =>
+      layout.id == 'park_grounds' || layout.id == 'park_path';
+
   /// Active picture width (1260 for 3D rooms).
   int get pictureW => scene3d.width;
 
@@ -725,6 +729,7 @@ class TownRoomVisualBundle {
     Map<String, TownPoint> walkingGuests = const {},
     void Function(Town3dFrameState)? on3dFrame,
     double animTimeSeconds = 0.0,
+    double topClearPicY = 0.0,
   }) {
     final effectivePropStates = propStates.isNotEmpty
         ? propStates
@@ -974,7 +979,9 @@ class TownRoomVisualBundle {
           companionPosition.y,
         );
       } else if (explicitSpot != null) {
-        initialSpot = explicitSpot;
+        initialSpot = isCompanion && layout.id == 'colmado_interior'
+            ? runtime.clampToWalkable(explicitSpot.x, explicitSpot.y)
+            : explicitSpot;
       } else {
         final double fx;
         if (fallbackCount <= 1) {
@@ -1000,9 +1007,15 @@ class TownRoomVisualBundle {
           ? (animTick ~/ 2) % 6
           : (animTick ~/ 5) % 2;
       final bodyId = npc.appearance.bodyId;
-      final animalSpriteId = (npc.spriteId != null && npc.spriteId!.isNotEmpty)
-          ? npc.spriteId!
-          : (bodyId.startsWith('ani_') ? bodyId : null);
+      final isCounterClerk =
+          npc.role == 'grocer' ||
+          npc.role == 'clerk' ||
+          npc.id == 'colmado_clerk';
+      final animalSpriteId = isCounterClerk
+          ? null
+          : (npc.spriteId?.isNotEmpty == true
+                ? npc.spriteId
+                : (bodyId.startsWith('ani_') ? bodyId : null));
       final npcStageView = roomScript?.npcs[npc.id];
       final isBackTurned =
           !isWalkingNpc &&
@@ -1088,10 +1101,6 @@ class TownRoomVisualBundle {
         );
       }
 
-      final isCounterClerk =
-          npc.role == 'grocer' ||
-          npc.role == 'clerk' ||
-          npc.id == 'colmado_clerk';
       final guestView = roomPlayGuestById[npc.id];
       final isAnchoredScriptGuest =
           guestView != null &&
@@ -1265,6 +1274,7 @@ class TownRoomVisualBundle {
       itemSprites: itemSprites,
       bake: bake3d,
       cam: cam,
+      topClearPicY: topClearPicY,
       activeFlags: effectiveFlags,
       propStates: effectivePropStates,
       animTick: animTick,
@@ -1290,6 +1300,7 @@ class TownRoomVisualBundle {
       goldActorIds: goldActorIds,
       windowGuestSprite: windowGuest?.sprite,
       windowGuestCacheKey: windowGuest?.cacheKey,
+      windowGuestNpcId: windowGuest?.npcId,
       musicNoteRect: showMamaMusicNote ? companionHitRect : null,
       reduceMotion: reduceMotion,
       idleEscalationStage: idleEscalationStage,

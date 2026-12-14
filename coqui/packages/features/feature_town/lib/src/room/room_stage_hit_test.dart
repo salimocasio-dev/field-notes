@@ -33,7 +33,22 @@ final class RoomStageHitTest {
     TownPack pack,
     TownRoomVisualBundle bundle, {
     String? overlayNpcId,
+    TownPoint? picturePoint,
   }) {
+    final frame = host.currentFrame;
+    final rendered = liveFrame3d();
+    final live = identical(rendered?.scene3d, bundle.scene3d) ? rendered : null;
+    final cam = live?.cam ?? host.currentCamera;
+    final point =
+        picturePoint ??
+        RoomTapRouter.toPicture(
+          bundle,
+          cam,
+          dx,
+          dy,
+          frameW: frame.w,
+          frameH: frame.h,
+        );
     final prompt = host.effectiveActivePrompt;
     final script = session.activeScript;
     final effectiveHeld = _heldFor(script, pack, bundle);
@@ -41,11 +56,13 @@ final class RoomStageHitTest {
       bundle: bundle,
       dx: dx,
       dy: dy,
-      cam: host.currentCamera,
-      frameW: host.currentFrame.w,
-      frameH: host.currentFrame.h,
-      corner: host.activeRoomCorner,
-      block: snapshot.timeBlock,
+      cam: cam,
+      frameW: frame.w,
+      frameH: frame.h,
+      corner: live?.bake.corner ?? host.activeRoomCorner,
+      block: live?.bake.block ?? snapshot.timeBlock,
+      picturePoint: point,
+      windowGuestHit: live?.windowGuestHit,
       npcDrawn: host.npcDrawn,
       npcHitRects: host.npcHitRects,
       listeningOptionIds: prompt?.kind == TownPromptKind.listening
@@ -61,13 +78,14 @@ final class RoomStageHitTest {
       ),
       surfacePropIds: script?.surfacePropIds ?? const {},
       propStates:
+          live?.propStates ??
           script?.propStates ??
           (HouseFloorPlanGraph.isHouseRoom(bundle.layout.id)
               ? session.houseProps.propStates
               : const {}),
       priorityHighlightTargetId: script?.highlightTargetId,
       overlayNpcId: overlayNpcId,
-      priorityPoint: _cuePropPoint(dx, dy, bundle, script, snapshot),
+      priorityPoint: _cuePropPoint(point, bundle, script, live),
       preferSelfTap: RoomHeldItemBridge.preferSelfTapForHeldItem(
         script: script,
         held: effectiveHeld,
@@ -93,11 +111,10 @@ final class RoomStageHitTest {
   );
 
   TownPoint? _cuePropPoint(
-    int dx,
-    int dy,
+    TownPoint point,
     TownRoomVisualBundle bundle,
     RoomScript? script,
-    TownSnapshot snapshot,
+    Town3dFrameState? live,
   ) {
     if (script == null ||
         script.isCheckStepActive ||
@@ -111,7 +128,6 @@ final class RoomStageHitTest {
         script.targets[id]?.kind != RoomTargetKind.prop) {
       return null;
     }
-    final live = liveFrame3d();
     final rendered = live?.feedback.activeNeedCueBubble?.cue;
     if (live == null ||
         !identical(live.scene3d, bundle.scene3d) ||
@@ -120,24 +136,15 @@ final class RoomStageHitTest {
       return null;
     }
     final rect = Town3dCanvasFeedback.activeNeedCueRect(live)!;
-    final frame = host.currentFrame;
-    final point = RoomTapRouter.toPicture(
-      bundle,
-      live.cam,
-      dx,
-      dy,
-      frameW: frame.w,
-      frameH: frame.h,
-    );
     if (!Town3dBubbles.thoughtCloudContains(rect, Offset(point.x, point.y))) {
       return null;
     }
     final scene = bundle.scene3d;
     final prop = TownNpcPoses.rect3d(
       scene,
-      scene.bakeFor(snapshot.timeBlock, host.activeRoomCorner),
+      live.bake,
       id,
-      propStates: script.propStates,
+      propStates: live.propStates,
     );
     return prop == null
         ? null
@@ -148,13 +155,25 @@ final class RoomStageHitTest {
     int dx,
     int dy, {
     String? overlayNpcId,
+    TownPoint? picturePoint,
   }) {
     if (session.replayStarting) return null;
     final s = host.snapshot;
     final p = host.services.townPack;
     final b = host.currentVisualBundle;
     if (s == null || p == null || b == null) return null;
-    return (_classifyPixel(dx, dy, s, p, b, overlayNpcId: overlayNpcId), b);
+    return (
+      _classifyPixel(
+        dx,
+        dy,
+        s,
+        p,
+        b,
+        overlayNpcId: overlayNpcId,
+        picturePoint: picturePoint,
+      ),
+      b,
+    );
   }
 
   Object identity(RoomTap tap, TownRoomVisualBundle bundle) {

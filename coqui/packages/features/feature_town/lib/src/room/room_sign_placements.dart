@@ -1,9 +1,36 @@
 import 'dart:math' as math;
+import 'dart:ui' show Offset;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_runtime.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
+
+/// Projects the same floor threshold used when walking through a doorway.
+Offset projectRoomDoorwayThreshold({
+  required TownRoomVisualBundle bundle,
+  required TownRoomDoorway doorway,
+  required TownRoomCorner corner,
+  required TownTimeBlock block,
+  required List<int> cam,
+  required double displayW,
+  required double displayH,
+}) {
+  final floor =
+      bundle.scene3d.doorwayThresholdPoint(doorway.id) ??
+      bundle.doorwayThresholdPoint(doorway);
+  final projected = bundle.projectFloorPoint(
+    floor.x,
+    floor.y,
+    corner: corner,
+    block: block,
+  );
+  return Offset(
+    (projected.x - cam[0]) * displayW / cam[2],
+    (projected.y - cam[1]) * displayH / cam[3],
+  );
+}
 
 /// The sign anchors of [bundle] that the camera [cam] shows, in frame px.
 List<TownDisplayRect> visibleRoomSigns({

@@ -372,15 +372,21 @@ void blitWindowGuestInQuad3d(
   final pTop = e.project(cx, y, maxZ);
   final winScreenW = (s1.sx - s0.sx).abs();
   final winScreenH = (pBot.sy - pTop.sy).abs();
-  final cropH = math.max(1, (guest.h * 0.50).round());
+  final cropH = math.max(1.0, guest.h * 0.56);
   final scale = math.min(
     (winScreenW * 0.78) / math.max(1, guest.w),
-    (winScreenH * 0.90) / cropH,
+    (winScreenH * 0.86) / cropH,
   );
   final dstW = math.max(1.0, guest.w * scale);
-  final dstH = math.max(1.0, cropH * scale);
+  final top = pTop.sy + winScreenH * 0.08;
+  final lowSill = math.max(s0.sy, s1.sy);
+  final naturalH = cropH * scale;
+  final dstH = math.max(naturalH, lowSill - top + 2.0);
+  // Preserve the head and shoulders at their natural scale. The sill masks
+  // the extended shirt below them.
+  const shoulderLine = 0.57;
   final sx = pBot.sx;
-  final sy = pBot.sy - winScreenH * 0.04;
+  final sy = top + dstH;
 
   final c0 = e.projection.toCameraSpace(minX, y, minZ);
   final c1 = e.projection.toCameraSpace(maxX, y, maxZ);
@@ -413,7 +419,10 @@ void blitWindowGuestInQuad3d(
       anchorY: dstH,
       dstW: dstW,
       dstH: dstH,
-      srcRect: Rect.fromLTWH(0, 0, guest.w.toDouble(), cropH.toDouble()),
+      srcRect: Rect.fromLTWH(0, 0, guest.w.toDouble(), cropH),
+      verticalStretch: dstH > naturalH
+          ? (source: shoulderLine, destination: shoulderLine * naturalH / dstH)
+          : null,
       clipQuad: [
         Offset(s0.sx, s0.sy),
         Offset(s1.sx, s1.sy),

@@ -180,13 +180,19 @@ abstract final class RoomTapRouter {
     bool preferSelfTap = false,
     String? overlayNpcId,
     TownPoint? priorityPoint,
+    TownPoint? picturePoint,
+    bool? Function(String id, double x, double y)? windowGuestHit,
   }) {
-    final p = toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
-    const drawnPad = 6;
+    final p =
+        picturePoint ??
+        toPicture(bundle, cam, dx, dy, frameW: frameW, frameH: frameH);
+    bool hitsFigure(String id, TownDrawnFigure figure) =>
+        windowGuestHit?.call(id, p.x, p.y) ??
+        townFigureNear(figure, p.x, p.y, pad: 6);
 
     RoomTapNpc? npcDrawnAt() {
       for (final e in npcDrawn.entries) {
-        if (!townFigureNear(e.value, p.x, p.y, pad: drawnPad)) continue;
+        if (!hitsFigure(e.key, e.value)) continue;
         final r = npcHitRects[e.key];
         if (r != null) return RoomTapNpc(e.key, r);
       }
@@ -196,6 +202,7 @@ abstract final class RoomTapRouter {
     RoomTapNpc? npcBoxAt() {
       for (final e in npcHitRects.entries) {
         final r = e.value;
+        if (windowGuestHit?.call(e.key, p.x, p.y) == false) continue;
         if (p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) {
           return RoomTapNpc(e.key, r);
         }
@@ -305,14 +312,12 @@ abstract final class RoomTapRouter {
       includeDoorways: true,
       propStates: propStates,
     );
-    // An actor overlay takes the tap unless it misses the figure and a 3D
-    // fixture lies beneath the point. Priority props already had first pick.
     final overlayRect = npcHitRects[overlayNpcId];
-    if (overlayNpcId != null && overlayRect != null) {
+    if (overlayNpcId != null &&
+        overlayRect != null &&
+        windowGuestHit?.call(overlayNpcId, p.x, p.y) != false) {
       final figure = npcDrawn[overlayNpcId];
-      if (figure == null ||
-          townFigureNear(figure, p.x, p.y, pad: drawnPad) ||
-          hit == null) {
+      if (figure == null || hitsFigure(overlayNpcId, figure) || hit == null) {
         return RoomTapNpc(overlayNpcId, overlayRect);
       }
     }

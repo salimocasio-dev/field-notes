@@ -26,15 +26,18 @@ abstract final class RoomTouchFeedback {
     required int dx,
     required int dy,
     required TownRoomVisualBundle bundle,
+    TownPoint? picturePoint,
   }) {
-    session.tapRingPicPos = RoomTapRouter.toPicture(
-      bundle,
-      host.currentCamera,
-      dx,
-      dy,
-      frameW: host.currentFrame.w,
-      frameH: host.currentFrame.h,
-    );
+    session.tapRingPicPos =
+        picturePoint ??
+        RoomTapRouter.toPicture(
+          bundle,
+          host.currentCamera,
+          dx,
+          dy,
+          frameW: host.currentFrame.w,
+          frameH: host.currentFrame.h,
+        );
     session.tapRingTicks = host.services.reduceMotion ? 1 : 8;
     session.tapRingIsInteractive = tap is! RoomTapFloor;
     session.tappedTargetHighlightId = switch (tap) {

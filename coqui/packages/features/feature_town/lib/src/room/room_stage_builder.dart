@@ -12,7 +12,6 @@ Widget buildRoomStage({
   required RoomStageScene scene,
   required RoomStageGeometry geometry,
   required double Function(double maxPanX) panXFor,
-  required double topHudHeight,
   required bool reduceMotion,
   required bool canOpenMap,
 }) {
@@ -29,9 +28,8 @@ Widget buildRoomStage({
     live: RoomStageLive(
       frame: () => renderer.frame,
       cam: () => renderer.cam,
-      corner: () => parts.camera.corner,
+      corner: () => renderer.frame3d?.bake.corner ?? parts.camera.corner,
       panX: panXFor,
-      topHudHeight: () => topHudHeight,
       npcHitRects: () => renderer.npcHitRects,
       playerRect: () => renderer.playerHitRect,
       needBadge: () => renderer.needBadge,
@@ -53,6 +51,10 @@ Widget buildRoomStage({
             parts.session.activeScript,
           ),
       propStates: () {
+        final rendered = renderer.frame3d;
+        if (identical(rendered?.scene3d, scene.bundle.scene3d)) {
+          return rendered!.propStates;
+        }
         final script = parts.session.activeScript;
         if (script != null) return script.propStates;
         return HouseFloorPlanGraph.isHouseRoom(scene.bundle.layout.id)

@@ -20,6 +20,21 @@ int _isometricOrderRelation(Town3dDrawOp a, Town3dDrawOp b) {
       b.maxSy <= a.minSy) {
     return 0;
   }
+  if (a.layer == Town3dDrawLayer.backWall &&
+      b.layer != Town3dDrawLayer.backWall) {
+    return 1;
+  }
+  if (b.layer == Town3dDrawLayer.backWall &&
+      a.layer != Town3dDrawLayer.backWall) {
+    return -1;
+  }
+  final aStanding = a is Town3dSpriteOp && a.sortAtFoot;
+  final bStanding = b is Town3dSpriteOp && b.sortAtFoot;
+  if (aStanding && bStanding) {
+    return b.sortDepth.compareTo(a.sortDepth);
+  }
+  if (aStanding) return _footOrder(a, b);
+  if (bStanding) return -_footOrder(b, a);
   const eps = 1e-4;
   final aBeforeB =
       a.maxCx <= b.minCx + eps ||
@@ -32,6 +47,32 @@ int _isometricOrderRelation(Town3dDrawOp a, Town3dDrawOp b) {
   if (aBeforeB && !bBeforeA) return 1;
   if (bBeforeA && !aBeforeB) return -1;
   return 0;
+}
+
+// Compare the actor's contact point with the object's footprint. Along the
+// actor's screen column, each step toward the camera increases both axes by
+// the same amount. Clamp the column to the footprint when only the sides of
+// the silhouette overlap. Height alone cannot put a rear wall in front.
+int _footOrder(Town3dSpriteOp actor, Town3dDrawOp object) {
+  const eps = 1e-4;
+  final x = actor.minCx;
+  final y = actor.minCy;
+  if (object.minZ > actor.maxZ + eps) return 1;
+  final behind = x < object.minCx - eps || y < object.minCy - eps;
+  final ahead = x > object.maxCx + eps || y > object.maxCy + eps;
+  if (behind && !ahead) return 1;
+  if (ahead && !behind) return -1;
+
+  final column = (x - y).clamp(
+    object.minCx - object.maxCy,
+    object.maxCx - object.minCy,
+  );
+  final farX = math.max(object.minCx, object.minCy + column);
+  final nearX = math.min(object.maxCx, object.maxCy + column);
+  final actorCenter = x + y;
+  final objectCenter = farX + nearX - column;
+  if ((actorCenter - objectCenter).abs() <= eps) return 0;
+  return actorCenter < objectCenter ? 1 : -1;
 }
 
 /// Deterministic Kahn topological sort for isometric 3D draw ops, prioritizing
@@ -59,7 +100,9 @@ List<Town3dDrawOp> sortIsometricOps(List<Town3dDrawOp> ops) {
 
   int compareIndices(int i, int j) {
     final cmp = ops[i].sortDepth.compareTo(ops[j].sortDepth);
-    return cmp != 0 ? cmp : ops[i].order.compareTo(ops[j].order);
+    if (cmp != 0) return cmp;
+    final order = ops[i].order.compareTo(ops[j].order);
+    return order != 0 ? order : i.compareTo(j);
   }
 
   final ready = <int>[];
@@ -241,34 +284,19 @@ List<Town3dDrawOp> mergeDynamicOpsIntoSorted(
 
   while (out.length < total) {
     if (ready.isEmpty) {
-      // Break a cycle: first look for an undone static op past staticHead
-      // that has no dynamic blockers and no earlier static occlusion edge.
+      // Static operations already have a baked order. Only release incoming
+      // transient edges, even if they form a cycle through several static ops.
       var bestIdx = -1;
-      for (var s = staticHead + 1; s < n; s++) {
-        if (done[s] != 0 || inDegree[s] != 0) continue;
-        var occludedByEarlierStatic = false;
-        for (var u = staticHead; u < s; u++) {
-          if (done[u] != 0) continue;
-          if (_isometricOrderRelation(preSortedStatic[u], preSortedStatic[s]) >
-              0) {
-            occludedByEarlierStatic = true;
-            break;
-          }
-        }
-        if (!occludedByEarlierStatic) {
-          bestIdx = s;
-          break;
+      for (var i = n; i < total; i++) {
+        if (done[i] != 0) continue;
+        if (bestIdx < 0 ||
+            inDegree[i] < inDegree[bestIdx] ||
+            (inDegree[i] == inDegree[bestIdx] &&
+                compareIndices(i, bestIdx) < 0)) {
+          bestIdx = i;
         }
       }
-      if (bestIdx < 0) {
-        for (var i = staticHead; i < total; i++) {
-          if (done[i] != 0) continue;
-          if (bestIdx < 0 || compareIndices(i, bestIdx) < 0) {
-            bestIdx = i;
-          }
-        }
-      }
-      if (bestIdx < 0) break;
+      assert(bestIdx >= n);
       inDegree[bestIdx] = 0;
       pushReady(bestIdx);
     }
@@ -392,7 +420,14 @@ final class Town3dCanvasEngine {
   }
 
   /// Emits a soft floor shadow oval cast from `(wx, wy, wz)` with radius `r`.
-  void castShadow(num wx, num wy, num wz, num r, [double strength = 0.28]) {
+  void castShadow(
+    num wx,
+    num wy,
+    num wz,
+    num r, [
+    double strength = 0.28,
+    Town3dSpriteOp? sprite,
+  ]) {
     final sx = wx.toDouble() + SHADOW_X * wz.toDouble();
     final sy = wy.toDouble() + SHADOW_Y * wz.toDouble();
     final p = project(sx, sy, 0.0);
@@ -418,6 +453,7 @@ final class Town3dCanvasEngine {
         rx: rx,
         ry: ry,
         strength: strength.clamp(0.05, 0.55),
+        sprite: sprite,
       ),
     );
   }
@@ -614,7 +650,9 @@ final class Town3dCanvasBuilder {
       (x: dx1, y: dy1, z: dz0),
       (x: dx0, y: dy1, z: dz0),
       (x: dx0, y: dy0, z: dz1),
+      (x: dx1, y: dy0, z: dz1),
       (x: dx1, y: dy1, z: dz1),
+      (x: dx0, y: dy1, z: dz1),
     ]);
     final center = e.project(
       (dx0 + dx1) * 0.5,

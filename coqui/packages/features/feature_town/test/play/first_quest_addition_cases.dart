@@ -1094,6 +1094,63 @@ void firstQuestAdditionCases(
   });
 
   testWidgets(
+    'highlighted glass keeps its exact stage hit through viewport and DPR changes',
+    (tester) async {
+      final state = await pump(
+        tester,
+        _withCleanup(),
+        phoneSize: _large,
+        zoom: null,
+      );
+      Town3dFrameState? previous;
+      for (final (size, dpr) in [
+        (_large, 1.0),
+        (const Size(1280, 800), 1.0),
+        (_large, 2.0),
+        (_large, 2.001),
+      ]) {
+        tester.view.devicePixelRatio = dpr;
+        tester.view.physicalSize = size * dpr;
+        await tester.pump();
+        final rendered = state.currentFrame3d!;
+        expect(rendered, isNot(same(previous)));
+        previous = rendered;
+        final target = rendered.feedback.guidedRect!;
+        final point = _onScreen(tester, state, target).center;
+        final gesture = await tester.startGesture(point);
+        expect(
+          state.parts.session.tappedTargetHighlightId,
+          _chairGlass,
+          reason: '$size @ $dpr',
+        );
+        final ring = state.parts.session.tapRingPicPos!;
+        expect(ring.x, closeTo(target.x + target.w / 2, .01));
+        expect(ring.y, closeTo(target.y + target.h / 2, .01));
+        await gesture.cancel();
+      }
+      await _stop(tester);
+    },
+  );
+
+  testWidgets('the porch thought cloud clears the selector and keeps its tap', (
+    tester,
+  ) async {
+    final state = await pump(
+      tester,
+      _withCleanup(),
+      phoneSize: _large,
+      zoom: null,
+    );
+    final bubble = _bubble(tester, state);
+    final selector = find.byKey(TownRoomKeys.roomTitlePlateKey);
+    expect(bubble.top, greaterThan(tester.getRect(selector).bottom));
+    final tap = await tester.startGesture(bubble.center);
+    expect(state.parts.session.tappedTargetHighlightId, _chairGlass);
+    await tap.cancel();
+    await _stop(tester);
+  });
+
+  testWidgets(
     'painted cloud beats actor overlay but transparent corner and tail gaps retain actor and prop routes',
     (tester) async {
       final state = await pump(

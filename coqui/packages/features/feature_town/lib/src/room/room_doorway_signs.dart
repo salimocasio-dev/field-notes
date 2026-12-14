@@ -6,6 +6,7 @@ import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/room/house_floor_plan.dart';
 import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
+import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_walk_step.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -36,6 +37,8 @@ class RoomDoorwaySigns extends StatelessWidget {
     this.hideTownMapDoorways = false,
     this.characterRects = const [],
     this.needBadge,
+    this.bubbleRects = const [],
+    this.propCenters = const [],
     this.doorMode = HouseDoorMode.quiet,
     this.playerWorldPos,
     this.reduceMotion = false,
@@ -71,6 +74,8 @@ class RoomDoorwaySigns extends StatelessWidget {
   /// pills clear of these; house rooms fix 44px plates to door frames.
   final List<Rect> characterRects;
   final Rect? needBadge;
+  final List<Rect> bubbleRects;
+  final List<Rect> propCenters;
 
   @override
   Widget build(BuildContext context) {
@@ -84,10 +89,9 @@ class RoomDoorwaySigns extends StatelessWidget {
     final visTop = math.max(0.0, -stageOffsetY);
     final visBottom = math.min(displayH, availH - stageOffsetY);
     final isHouse = HouseFloorPlan.isHouseRoom(bundle.layout.id);
-    final extraHouseTitleClear = isHouse ? 50.0 : 0.0;
     final hudTopClear = math.max(
       visTop + 4.0,
-      viewport.topClearY + extraHouseTitleClear - stageOffsetY,
+      viewport.topClearY - stageOffsetY,
     );
     final bottomClear = math.max(
       hudTopClear + (isHouse ? RoomDoorwayLayout.housePlateH : 24.0),
@@ -96,8 +100,6 @@ class RoomDoorwaySigns extends StatelessWidget {
         (availH - viewport.bottomOverlayClearY) - stageOffsetY,
       ),
     );
-    final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
-    final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
     final plateH = isHouse ? RoomDoorwayLayout.housePlateH : 24.0;
     final maxSignTop = math.max(hudTopClear, bottomClear - plateH);
     final visibleDoorways = [
@@ -136,7 +138,45 @@ class RoomDoorwaySigns extends StatelessWidget {
     );
 
     final List<DoorwayPillBox> boxes;
-    if (isHouse) {
+    if (bundle.is3dRoom) {
+      boxes = RoomDoorwayLayout.placeAtThresholds(
+        anchors: [
+          for (final door in visibleDoorways)
+            (
+              doorway: door,
+              center: projectRoomDoorwayThreshold(
+                bundle: bundle,
+                doorway: door,
+                corner: corner,
+                block: block,
+                cam: cam,
+                displayW: displayW,
+                displayH: displayH,
+              ),
+              width: isHouse
+                  ? RoomDoorwayLayout.housePlateWidth(
+                      TownDoorwaySign.resolveLabel(door, pack),
+                    )
+                  : RoomDoorwayLayout.pillWidth(
+                      TownDoorwaySign.resolveLabel(door, pack),
+                    ),
+            ),
+        ],
+        safeArea: Rect.fromLTRB(
+          visLeft + 4,
+          hudTopClear,
+          visRight - 4,
+          bottomClear,
+        ),
+        height: plateH,
+        occupied: [
+          ...characterRects,
+          ...bubbleRects,
+          ...propCenters,
+          ?needBadge,
+        ],
+      );
+    } else if (isHouse) {
       boxes = RoomDoorwayLayout.buildHouseOverlayBoxes(
         visibleDoorways: visibleDoorways,
         pack: pack,
@@ -154,59 +194,19 @@ class RoomDoorwaySigns extends StatelessWidget {
         needBadge: needBadge,
       );
     } else {
-      final westSigns = <({TownRoomDoorway doorway, double top, double sx0})>[];
-      final eastSigns = <({TownRoomDoorway doorway, double top, double sx1})>[];
-      final centerSigns =
-          <({TownRoomDoorway doorway, double top, double cx})>[];
-      for (final d in visibleDoorways) {
-        final r = bundle.doorwayRect(d, corner: corner, block: block);
-        final sx0 = (r.x - cam[0]) * displayW / camW;
-        final sy0 = (r.y - cam[1]) * displayH / camH;
-        final sw = r.w * displayW / camW;
-        final sh = r.h * displayH / camH;
-        final screenDir = bundle.is3dRoom
-            ? screenDirectionForCorner(d.direction, corner)
-            : d.direction;
-        switch (screenDir) {
-          case TownDoorwayDirection.west:
-            final top = (sy0 + sh * 0.5 - 12.0).clamp(hudTopClear, maxSignTop);
-            westSigns.add((doorway: d, top: top, sx0: sx0));
-          case TownDoorwayDirection.east:
-            final top = (sy0 + sh * 0.5 - 12.0).clamp(hudTopClear, maxSignTop);
-            eastSigns.add((doorway: d, top: top, sx1: sx0 + sw));
-          case TownDoorwayDirection.north:
-            final top = (sy0 + sh * 0.14).clamp(hudTopClear, maxSignTop);
-            centerSigns.add((doorway: d, top: top, cx: sx0 + sw * 0.5));
-          case TownDoorwayDirection.south || TownDoorwayDirection.exit:
-            final top = (sy0 + 2.0).clamp(hudTopClear, maxSignTop);
-            centerSigns.add((doorway: d, top: top, cx: sx0 + sw * 0.5));
-        }
-      }
-      westSigns.sort((a, b) => a.top.compareTo(b.top));
-      eastSigns.sort((a, b) => a.top.compareTo(b.top));
-      final westTops = RoomDoorwayLayout.deoverlapTops(
-        [for (final s in westSigns) s.top],
-        minTop: hudTopClear,
-        maxTop: maxSignTop,
-      );
-      final eastTops = RoomDoorwayLayout.deoverlapTops(
-        [for (final s in eastSigns) s.top],
-        minTop: hudTopClear,
-        maxTop: maxSignTop,
-      );
-      boxes = RoomDoorwayLayout.place(
-        centers: centerSigns,
-        wests: westSigns,
-        easts: eastSigns,
-        westTops: westTops,
-        eastTops: eastTops,
+      boxes = RoomDoorwayLayout.buildFlatOverlayBoxes(
+        visibleDoorways: visibleDoorways,
+        pack: pack,
+        bundle: bundle,
+        corner: corner,
+        block: block,
+        viewport: viewport,
         visLeft: visLeft,
         visRight: visRight,
-        displayW: displayW,
-        minTop: hudTopClear,
-        rects: [?needBadge, ...characterRects],
-        widthOf: (d) =>
-            RoomDoorwayLayout.pillWidth(TownDoorwaySign.resolveLabel(d, pack)),
+        hudTopClear: hudTopClear,
+        maxSignTop: maxSignTop,
+        characterRects: characterRects,
+        needBadge: needBadge,
       );
     }
 
@@ -218,7 +218,7 @@ class RoomDoorwaySigns extends StatelessWidget {
           PositionedDirectional(
             start: box.left,
             top: box.top,
-            width: RoomDoorwayLayout.pillBoxW,
+            width: box.width ?? RoomDoorwayLayout.pillBoxW,
             child: GestureDetector(
               behavior: scripted && isHouse && !ignoreTaps
                   ? HitTestBehavior.opaque

@@ -39,7 +39,7 @@ void drawColmadoGeometry(
   for (final zShelf in const [1.34, 1.96]) {
     b.fastBlock(-2.54, -2.64, zShelf, 1.72, -2.28, zShelf + 0.06, woodTop);
   }
-  b.fastBlock(-2.56, -2.68, 2.38, 1.74, -2.26, 2.50, const [186, 54, 48]);
+  b.fastBlock(-2.56, -2.68, 2.52, 1.74, -2.26, 2.64, const [186, 54, 48]);
 
   // Central wood-and-tile checkout counter (wx: -1.10..1.10, wy: -1.52..-0.96).
   b.fastBlock(-1.10, -1.52, 0.0, 1.10, -0.96, 0.80, const [68, 134, 122]);
@@ -65,7 +65,7 @@ void drawColmadoGeometry(
   b.fastBlock(2.26, -2.54, 0.0, 3.16, -0.46, 0.56, coolerBody);
   b.fastBlock(2.26, -2.54, 2.16, 3.16, -0.46, 2.34, const [48, 128, 146]);
   for (final yCol in const [-2.54, -1.52, -0.52]) {
-    b.fastBlock(2.26, yCol - 0.04, 0.56, 3.16, yCol + 0.04, 2.16, coolerBody);
+    b.fastBlock(2.26, yCol - 0.025, 0.56, 2.33, yCol + 0.025, 2.16, coolerBody);
   }
   if (eastVis) {
     b.fastBlock(3.04, -2.50, 0.56, 3.16, -0.50, 2.16, coolerInner);
@@ -143,7 +143,7 @@ void _drawColmadoSculptedFoods(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
       e,
       lx,
       -2.47,
-      1.54,
+      1.55,
       0.075,
       (nx, ny, nz) => _litRgb(e, 86, 186, 56, nx, ny, nz),
     );

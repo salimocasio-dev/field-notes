@@ -285,26 +285,37 @@ final class RoomStageTapHandler {
     }
   }
 
-  void _applyTouchDown(RoomTap t, int dx, int dy, TownRoomVisualBundle b) =>
-      RoomTouchFeedback.applyTouchDownFeedback(
-        host: host,
-        session: session,
-        tap: t,
-        dx: dx,
-        dy: dy,
-        bundle: b,
-      );
+  void _applyTouchDown(
+    RoomTap t,
+    int dx,
+    int dy,
+    TownRoomVisualBundle b, {
+    TownPoint? point,
+  }) => RoomTouchFeedback.applyTouchDownFeedback(
+    host: host,
+    session: session,
+    tap: t,
+    dx: dx,
+    dy: dy,
+    bundle: b,
+    picturePoint: point,
+  );
 
-  void handlePointerDownPixel(int dx, int dy, String? overlayNpcId) {
+  void handlePointerDownPixel(
+    int dx,
+    int dy,
+    String? overlayNpcId,
+    TownPoint? point,
+  ) {
     cancelPointerTap();
-    if (_hits.classify(dx, dy, overlayNpcId: overlayNpcId)
+    if (_hits.classify(dx, dy, overlayNpcId: overlayNpcId, picturePoint: point)
         case (final tap, final bundle)?) {
       _capture = (
         tap: tap,
         bundle: bundle,
         identity: _hits.identity(tap, bundle),
       );
-      _applyTouchDown(tap, dx, dy, bundle);
+      _applyTouchDown(tap, dx, dy, bundle, point: point);
     }
   }
 

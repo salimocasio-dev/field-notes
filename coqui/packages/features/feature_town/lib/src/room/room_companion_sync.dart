@@ -104,9 +104,11 @@ final class RoomCompanionSync {
     final speaking =
         p != null &&
         (p.speakerId == companionId || host.prompts.localPrompt != null);
+    final standingGuidance =
+        host.currentVisualBundle?.standingCompanionGuidance == true;
     if (speaking ||
         session.companionWarmActive ||
-        host.prompts.guidanceBeat != null) {
+        (!standingGuidance && host.prompts.guidanceBeat != null)) {
       return TownNpcPose.kneeling;
     }
     return TownNpcPose.idle;

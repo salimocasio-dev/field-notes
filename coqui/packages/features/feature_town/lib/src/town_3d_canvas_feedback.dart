@@ -54,6 +54,7 @@ final class Town3dFeedbackState {
     required this.animTick,
     required this.animTimeSeconds,
     this.activePlacedItems = const [],
+    this.topClearPicY = 0.0,
   });
 
   final Map<String, Sprite> itemSprites;
@@ -86,6 +87,7 @@ final class Town3dFeedbackState {
   actorWants;
   final ({RoomNeedCue cue, TownPicRect bounds})? activeNeedCueBubble;
   final TownPicRect? kidMicBubbleBounds;
+  final double topClearPicY;
   final ({String itemId, Offset pos, TownPicRect? highlightRect})?
   heldCorrection;
   final ({String itemId, Offset pos})? counterPlaced;
@@ -103,6 +105,8 @@ final class Town3dFrameState {
     required this.bake,
     required this.scene3d,
     required this.cam,
+    this.propStates = const {},
+    this.windowGuestNpcId,
     required this.dynamicPreOps,
     required this.actorOps,
     required this.dynamicPostOps,
@@ -114,12 +118,58 @@ final class Town3dFrameState {
   final Town3dCornerBake bake;
   final Town3dRoomScene scene3d;
   final List<num> cam;
+  final Map<String, String> propStates;
+  final String? windowGuestNpcId;
   final List<Town3dDrawOp> dynamicPreOps;
   final List<Town3dDrawOp> actorOps;
   final List<Town3dDrawOp> dynamicPostOps;
   final List<Town3dDrawOp> sortedInteriorOps;
   final bool dimLonely;
   final Town3dFeedbackState feedback;
+
+  /// Returns the window guest's painted hit, or null for other actors.
+  bool? windowGuestHit(String id, double x, double y) {
+    if (id != windowGuestNpcId) return null;
+    for (final op in dynamicPreOps.whereType<Town3dSpriteOp>()) {
+      final corners = op.clipQuad;
+      if (corners == null) continue;
+      final clip = Path()..addPolygon(corners, true);
+      if (!clip.contains(Offset(x, y))) return false;
+      final source =
+          op.srcRect ??
+          Rect.fromLTWH(0, 0, op.sprite.w.toDouble(), op.sprite.h.toDouble());
+      final px =
+          source.left + (x - op.sx + op.anchorX) * source.width / op.dstW;
+      var v = (y - op.sy + op.anchorY) / op.dstH;
+      final stretch = op.verticalStretch;
+      if (stretch != null) {
+        v = v < stretch.destination
+            ? v * stretch.source / stretch.destination
+            : stretch.source +
+                  (v - stretch.destination) *
+                      (1.0 - stretch.source) /
+                      (1.0 - stretch.destination);
+      }
+      final py = source.top + v * source.height;
+      if (!source.contains(Offset(px, py))) return false;
+      // Keep a slightly forgiving tap around the painted head and torso.
+      for (
+        var sy = math.max(0, py.floor() - 2);
+        sy <= math.min(op.sprite.h - 1, py.floor() + 2);
+        sy++
+      ) {
+        for (
+          var sx = math.max(0, px.floor() - 2);
+          sx <= math.min(op.sprite.w - 1, px.floor() + 2);
+          sx++
+        ) {
+          if ((op.sprite.px[sy * op.sprite.w + sx] >>> 24) != 0) return true;
+        }
+      }
+      return false;
+    }
+    return false;
+  }
 
   /// Collects every GPU image texture/sprite entry referenced by this frame
   /// (used by `rasterize3dFrameForTest` to prewarm synchronously).
@@ -239,15 +289,39 @@ abstract final class Town3dCanvasFeedback {
     final bob = fb.reduceMotion
         ? 0.0
         : -3.0 * (0.5 + 0.5 * math.sin(_animT(fb) * 0.9));
+    final maxTop = math.max(2.0, frame.cam[1] + frame.cam[3] - bounds.h - 2.0);
+    final minTop = fb.topClearPicY.clamp(2.0, maxTop);
     return Rect.fromLTWH(
       bounds.x,
-      (bounds.y + bob).clamp(
-        2.0,
-        math.max(2.0, frame.bake.height - bounds.h - 2.0),
-      ),
+      (bounds.y + bob).clamp(minTop, maxTop),
       bounds.w,
       bounds.h,
     );
+  }
+
+  static Rect actorWantRect(Town3dFrameState frame, TownPicRect actor) {
+    const bw = 72.0;
+    const bh = 74.0;
+    return _cueRect(frame, (
+      x: (actor.x + actor.w * 0.5 - bw * 0.5).clamp(
+        4.0,
+        math.max(4.0, frame.bake.width - bw - 4.0),
+      ),
+      y: actor.y - bh - 12.0,
+      w: bw,
+      h: bh,
+    ));
+  }
+
+  static Iterable<Rect> bubbleRects(Town3dFrameState frame) sync* {
+    for (final want in frame.feedback.actorWants) {
+      yield actorWantRect(frame, want.rect);
+    }
+    if (activeNeedCueRect(frame) case final rect?) {
+      yield rect;
+    } else if (frame.feedback.kidMicBubbleBounds case final bounds?) {
+      yield _cueRect(frame, bounds);
+    }
   }
 
   /// Paints all un-tinted vector stage feedback above the 3D scene.
@@ -298,20 +372,9 @@ abstract final class Town3dCanvasFeedback {
 
     // 3. Actor item-want thought bubbles.
     if (fb.actorWants.isNotEmpty) {
-      final bob = fb.reduceMotion
-          ? 0.0
-          : -3.0 * (0.5 + 0.5 * math.sin(t * 0.9));
       for (final want in fb.actorWants) {
         final icon = fb.itemSprites[want.itemId];
         if (icon == null) continue;
-        const bw = 72.0;
-        const bh = 74.0;
-        final bx = (want.rect.x + want.rect.w * 0.5 - bw * 0.5)
-            .clamp(4.0, math.max(4.0, pw - bw - 4.0))
-            .toDouble();
-        final by = (want.rect.y - bh - 12.0 + bob)
-            .clamp(4.0, math.max(4.0, ph - bh - 4.0))
-            .toDouble();
         final img = imageCache.imageFor(
           itemCacheKey(want.itemId, icon),
           icon.w,
@@ -320,7 +383,7 @@ abstract final class Town3dCanvasFeedback {
         );
         Town3dBubbles.paintThoughtCloud(
           canvas,
-          Rect.fromLTWH(bx, by, bw, bh),
+          actorWantRect(frame, want.rect),
           gold: want.gold,
           content: (inner) {
             if (img != null) {

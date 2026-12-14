@@ -7,6 +7,7 @@ import 'package:feature_town/src/town_point_pack.dart' show TownPointPack;
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart'
     show NocheColors, NocheIcon, NocheMicState, coquiTheme;
+import 'package:feature_town/src/room/house_floor_plan.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
@@ -266,6 +267,81 @@ void main() {
     return state;
   }
 
+  testWidgets(
+    'house selector permits visible direct doors and keeps hidden and indirect locks',
+    (tester) async {
+      final pack = _EsV4Pack.load();
+      const room = FamilyHouseBeats.livingRoomId;
+      final chosen = <String>[];
+      var locked = 0;
+      Future<void> open(Set<String> hidden) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HouseFloorPlanOverlay(
+              currentRoomId: room,
+              pack: pack,
+              layout: pack.rooms[room],
+              hiddenDoorwayIds: hidden,
+              unlockedRoomIds: const {room},
+              onDismiss: () {},
+              onLockedTap: () => locked++,
+              onSelectRoom: chosen.add,
+            ),
+          ),
+        ),
+      );
+
+      await open(const {'door_to_bathroom'});
+      for (final id in [
+        FamilyHouseBeats.patioRoomId,
+        FamilyHouseBeats.bedroomRoomId,
+      ]) {
+        await tester.tap(find.byKey(TownRoomKeys.housePlanTileKey(id)));
+      }
+      await tester.tap(
+        find.byKey(
+          TownRoomKeys.housePlanTileKey(FamilyHouseBeats.bathroomRoomId),
+        ),
+      );
+      expect(locked, 1);
+      expect(chosen, [
+        FamilyHouseBeats.patioRoomId,
+        FamilyHouseBeats.bedroomRoomId,
+      ]);
+      await open(const {});
+      await tester.tap(
+        find.byKey(
+          TownRoomKeys.housePlanTileKey(FamilyHouseBeats.bathroomRoomId),
+        ),
+      );
+      expect(chosen.last, FamilyHouseBeats.bathroomRoomId);
+
+      // From the porch, a bathroom route goes through the living room.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HouseFloorPlanOverlay(
+              currentRoomId: FamilyHouseBeats.frontRoomId,
+              pack: pack,
+              layout: pack.rooms[FamilyHouseBeats.frontRoomId],
+              unlockedRoomIds: const {FamilyHouseBeats.frontRoomId},
+              onDismiss: () {},
+              onLockedTap: () => locked++,
+              onSelectRoom: chosen.add,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(
+        find.byKey(
+          TownRoomKeys.housePlanTileKey(FamilyHouseBeats.bathroomRoomId),
+        ),
+      );
+      expect(locked, 2);
+      expect(chosen, hasLength(3));
+    },
+  );
+
   group('first quest tips', () => firstQuestTipCases(pumpFrontWithState));
 
   for (final pot in ['plant_small_pot_1', 'plant_small_pot_2']) {
@@ -391,6 +467,7 @@ void main() {
         tester,
         FamilyHouseState(),
         speech: FakeSpeechListener(isAvailable: false),
+        phoneSize: const Size(1280, 800),
       );
       state.roomHost!.tapNpc('mama');
       for (var i = 0; i < 4; i++) {
@@ -400,7 +477,12 @@ void main() {
       expect(script.debugState.step, FamilyHouseStep.q1TapDoor);
       expect(script.npcs['mama']?.pose, isNot('kneeling_point'));
       expect(script.speechPrompt, isNull);
-      expect(find.text(TownWording.micUnavailable), findsOneWidget);
+      final notice = find.text(TownWording.micUnavailable);
+      expect(notice, findsOneWidget);
+      expect(tester.widget<Text>(notice).style!.color, NocheColors.text);
+      final stage = tester.getRect(find.byKey(TownRoomKeys.stageViewKey));
+      expect(tester.getTopLeft(notice).dx, greaterThanOrEqualTo(stage.left));
+      expect(tester.getTopLeft(notice).dx, closeTo((1280 - 560) / 2 + 8, 1));
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
