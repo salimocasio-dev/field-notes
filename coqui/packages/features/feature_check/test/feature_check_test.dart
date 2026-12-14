@@ -2,10 +2,14 @@ import 'dart:async';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_check/feature_check.dart';
+import 'package:feature_check/src/ui/check_icons.dart';
 import 'package:feature_check/src/ui/check_runner_chrome.dart';
+import 'package:feature_check/src/ui/reading_passage_view.dart';
 import 'package:feature_check/src/wording.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -249,7 +253,11 @@ Future<void> _tapKey(
 }
 
 void _setCompactViewport(WidgetTester tester) {
-  tester.view.physicalSize = const Size(360, 640);
+  _setViewport(tester, const Size(360, 640));
+}
+
+void _setViewport(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
     tester.view.resetPhysicalSize();
@@ -1533,6 +1541,259 @@ void main() {
         expect(progress.skillCheckInProgress(CheckSkill.reading), isNull);
       },
     );
+  });
+
+  group('Level Check phone and desktop layout', () {
+    testWidgets('Reading tabs and passage fit above the phone question dock', (
+      tester,
+    ) async {
+      _setViewport(tester, const Size(390, 844));
+      final form = loadRealSpanishLevelCheck();
+      final task = form.paperFor(CheckSkill.reading)!.tasks.first;
+      final passage = task.passages.first;
+      await _pumpLevelCheck(tester, fakeServices(), form);
+      await _openSkillCard(tester, CheckSkill.reading);
+
+      final label = find.text(passage.title!);
+      final tab = find.ancestor(of: label, matching: find.byType(Pressable));
+      final tabRect = tester.getRect(tab);
+      final labelRender = tester.renderObject<RenderParagraph>(label);
+      final labelBoxes = labelRender.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: passage.title!.length),
+      );
+      expect(labelRender.didExceedMaxLines, isFalse);
+      expect(labelBoxes, hasLength(1));
+      expect(
+        labelRender.localToGlobal(labelBoxes.single.toRect().topLeft).dx,
+        greaterThanOrEqualTo(tabRect.left),
+      );
+      expect(
+        labelRender.localToGlobal(labelBoxes.single.toRect().bottomRight).dx,
+        lessThanOrEqualTo(tabRect.right),
+      );
+      expect(tabRect.height, NocheSize.touch);
+      final tabs = tester.widget<NocheSegmented<int>>(
+        find.byType(NocheSegmented<int>),
+      );
+      expect(tabs.role, NocheSegmentedRole.tabList);
+      expect(tabs.selected, 0);
+
+      final scrollView = find.descendant(
+        of: find.byType(ReadingPassageView),
+        matching: find.byType(SingleChildScrollView),
+      );
+      final scroll = tester.state<ScrollableState>(
+        find.descendant(of: scrollView, matching: find.byType(Scrollable)),
+      );
+      final viewport = tester.getRect(scrollView);
+      final dock = find.byKey(const Key('check-question-dock'));
+      final fade = find.byKey(const Key('check-reading-passage-fade'));
+      expect(viewport.bottom, lessThan(tester.getTopLeft(dock).dy));
+      expect(scroll.position.extentAfter, greaterThan(0));
+      final decoration = tester.widget<DecoratedBox>(fade).decoration;
+      final gradient = (decoration as BoxDecoration).gradient!;
+      expect(gradient.colors.last, NocheColors.ground);
+      expect(tester.getBottomLeft(fade).dy, viewport.bottom);
+      await tester.dragFrom(
+        viewport.bottomCenter - const Offset(0, 4),
+        const Offset(0, -100),
+      );
+      await tester.pumpAndSettle();
+      expect(scroll.position.pixels, greaterThan(0));
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(fade, findsNothing);
+
+      final passageRender = tester.renderObject<RenderParagraph>(
+        find.text(passage.text!),
+      );
+      final lastLine = passageRender
+          .getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: passage.text!.length),
+          )
+          .last
+          .toRect();
+      expect(
+        passageRender.localToGlobal(lastLine.topLeft).dy,
+        greaterThan(viewport.top),
+      );
+      expect(
+        passageRender.localToGlobal(lastLine.bottomRight).dy,
+        lessThan(viewport.bottom - 32),
+      );
+
+      scroll.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(fade, findsOneWidget);
+      tester.view.physicalSize = const Size(1280, 1200);
+      await tester.pumpAndSettle();
+      expect(scroll.position.maxScrollExtent, 0);
+      expect(fade, findsNothing);
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(fade, findsOneWidget);
+      final other = task.passages[1];
+      await tester.tap(find.text(other.title!));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('check-passage-${other.id}')), findsOneWidget);
+      expect(find.byKey(Key('check-passage-${passage.id}')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Writing choices and actions stay usable on a phone', (
+      tester,
+    ) async {
+      _setViewport(tester, const Size(390, 844));
+      final form = loadRealSpanishLevelCheck();
+      final task = form.paperFor(CheckSkill.writing)!.tasks[1];
+      await _pumpLevelCheck(tester, fakeServices(), form);
+      await _openSkillCard(tester, CheckSkill.writing);
+
+      final next = find.byKey(const Key('writing-next-task'));
+      final finish = find.byKey(const Key('writing-finish'));
+      final count = find.byKey(const Key('writing-word-count'));
+      final dock = find.byKey(const Key('writing-dock'));
+      final editor = find.byKey(const Key('writing-input'));
+      Container actionBox(Finder action) => tester.widget<Container>(
+        find.descendant(of: action, matching: find.byType(Container)).first,
+      );
+      void expectAction(Finder action, String label, {required bool primary}) {
+        final decoration = actionBox(action).decoration! as BoxDecoration;
+        expect(
+          decoration.color,
+          primary ? NocheColors.next : NocheColors.ground,
+        );
+        expect(
+          decoration.border,
+          primary ? isNull : Border.all(color: NocheColors.line),
+        );
+        expect(
+          tester.widget<Text>(find.text(label)).style!.color,
+          primary ? NocheColors.onAccent : NocheColors.text,
+        );
+      }
+
+      expectAction(next, CheckWording.goToTask(2), primary: true);
+      expectAction(finish, CheckWording.finishWriting, primary: false);
+      final chevron = tester.widget<NocheIcon>(
+        find.descendant(of: next, matching: find.byType(NocheIcon)),
+      );
+      expect(chevron.data, CheckIcons.chevronForward);
+      expect(chevron.color, NocheColors.onAccent);
+      await tester.enterText(editor, 'Draft');
+      final focus = tester.widget<TextField>(editor).focusNode!;
+      expect(focus.hasFocus, isTrue);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isFalse);
+      expect(next, findsNothing);
+      expectAction(finish, CheckWording.finishWriting, primary: true);
+
+      final scrollView = find.byType(SingleChildScrollView);
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      final instruction = tester.getRect(find.text(task.instructions));
+      final viewport = tester.getRect(scrollView);
+      expect(instruction.top, greaterThanOrEqualTo(viewport.top));
+      expect(instruction.bottom, lessThanOrEqualTo(viewport.bottom));
+      expect(scroll.position.maxScrollExtent, 0);
+      expect(find.byKey(const Key('writing-accent-á')), findsNothing);
+      final finishRect = tester.getRect(finish);
+      expect(finishRect.bottom, lessThanOrEqualTo(844));
+      expect(count.hitTestable(), findsOneWidget);
+      final choice = find.byKey(const Key('writing-choice-1'));
+      for (var i = 0; i < task.passages.length; i++) {
+        final option = find.byKey(Key('writing-choice-$i'));
+        final rect = tester.getRect(option);
+        final headline = find.text(task.passages[i].title!);
+        expect(option.hitTestable(), findsOneWidget);
+        expect(rect.top, greaterThan(instruction.bottom));
+        expect(rect.bottom, lessThan(tester.getTopLeft(dock).dy));
+        expect(tester.getRect(headline).bottom, lessThan(rect.bottom));
+        expect(
+          tester.renderObject<RenderParagraph>(headline).didExceedMaxLines,
+          isFalse,
+        );
+        expect(find.text(task.passages[i].text!), findsNothing);
+      }
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
+      expect(find.text(CheckWording.confirmFinishWritingTitle), findsOneWidget);
+      await tester.tap(find.text(CheckWording.keepWriting));
+      await tester.pumpAndSettle();
+
+      // Tap near the lower edge to exercise the part previously clipped.
+      await tester.tapAt(
+        tester.getRect(choice).bottomCenter - const Offset(0, 4),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(CheckWording.selectedPromptChoice(2)), findsOneWidget);
+      expect(find.text(task.passages[1].text!), findsOneWidget);
+      expect(find.byKey(const Key('writing-accent-á')), findsOneWidget);
+      expect(scroll.position.pixels, 0);
+      final countAfterChoice = tester.getRect(count);
+      final dockAfterChoice = tester.getRect(dock);
+      expect(tester.getRect(finish), finishRect);
+      expect(scroll.position.maxScrollExtent, greaterThan(0));
+      await tester.drag(scrollView, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(scroll.position.pixels, greaterThan(0));
+      expect(tester.getRect(count), countAfterChoice);
+      expect(tester.getRect(finish), finishRect);
+      expect(tester.getRect(dock), dockAfterChoice);
+      expect(finish.hitTestable(), findsOneWidget);
+
+      final change = find.byKey(const Key('writing-change-choice'));
+      await tester.ensureVisible(change);
+      await tester.tap(change);
+      await tester.pumpAndSettle();
+      expect(scroll.position.pixels, 0);
+      expect(tester.getRect(finish), finishRect);
+      expect(choice.hitTestable(), findsOneWidget);
+      await _tapKey(tester, 'writing-choice-0', settle: true);
+      expect(find.text(CheckWording.selectedPromptChoice(1)), findsOneWidget);
+      expect(find.text(task.passages[0].text!), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('hub, Reading and Writing contents are centered on desktop', (
+      tester,
+    ) async {
+      _setViewport(tester, const Size(1280, 800));
+      final form = loadRealSpanishLevelCheck();
+      await _pumpLevelCheck(tester, fakeServices(), form);
+      await tester.pumpAndSettle();
+
+      void expectCentered(Finder finder, {double width = 688}) {
+        final rect = tester.getRect(finder);
+        expect(rect.center.dx, 640);
+        expect(rect.width, width);
+      }
+
+      expectCentered(find.byKey(const Key('skill-card-reading')));
+      expectCentered(find.byKey(const Key('check-start-primary')));
+      final hubBack = find.byKey(const Key('check-start-back'));
+      expect(tester.getTopLeft(hubBack).dx, 284);
+
+      await _openSkillCard(tester, CheckSkill.reading);
+      final passage = form
+          .paperFor(CheckSkill.reading)!
+          .tasks
+          .first
+          .passages
+          .first;
+      expectCentered(find.byKey(Key('check-passage-${passage.id}')));
+      expectCentered(find.byKey(const Key('check-question-dock')), width: 720);
+      final runnerClose = find.byKey(const Key('check-runner-close'));
+      expect(tester.getTopLeft(runnerClose).dx, 284);
+      await _leaveRunnerViaSheet(tester);
+
+      await _openSkillCard(tester, CheckSkill.writing);
+      expectCentered(find.byKey(const Key('writing-task-switcher')));
+      expectCentered(find.byKey(const Key('writing-input')));
+      expectCentered(find.byKey(const Key('writing-dock')), width: 720);
+      expect(tester.getTopLeft(runnerClose).dx, 284);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('Writing runner', () {

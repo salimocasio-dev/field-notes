@@ -9,6 +9,7 @@ import 'package:feature_check/src/logic/check_store.dart';
 import 'package:feature_check/src/motion.dart';
 import 'package:feature_check/src/ui/check_icons.dart';
 import 'package:feature_check/src/ui/check_runner_chrome.dart';
+import 'package:feature_check/src/ui/reading_passage_view.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -673,46 +674,38 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
         : CheckWording.taskOf(displayedTaskNumber, totalTasks);
     final segIndex = _phase == _RunnerPhase.soundTest ? 0 : displayedTaskNumber;
 
-    return NocheScreen(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CheckRunnerTopBar(
-            skillUpper: skillName.toUpperCase(),
-            subtitle: subtitle,
-            clock: _formatClock(),
-            onClose: () {
-              if (_phase == _RunnerPhase.soundTest) {
-                _leaveFromSoundTest();
-              } else if (_phase == _RunnerPhase.end) {
-                widget.onLeave();
-              } else {
-                _openLeaveSheet();
-              }
-            },
-          ),
-          CheckSegmentedTaskProgress(total: totalTasks, currentTask: segIndex),
-          const SizedBox(height: 4),
-          Expanded(
-            child: switch (_phase) {
-              _RunnerPhase.soundTest => _SoundTestView(
-                onStart: _startFromSoundTest,
-                onLeave: _leaveFromSoundTest,
-              ),
-              _RunnerPhase.run => _buildRunView(),
-              _RunnerPhase.jump => _JumpView(
-                finishedTaskNumber: _justFinishedTaskNumber,
-                nextTaskNumber: _taskIndex + 1,
-                totalTasks: totalTasks,
-                nextTask: widget.paper.tasks[_taskIndex],
-                onStartNext: _startNextTaskFromJump,
-                onLeave: _leaveAndSave,
-              ),
-              _RunnerPhase.end => _buildEndView(),
-            },
-          ),
-        ],
-      ),
+    return CheckRunnerScaffold(
+      skillUpper: skillName.toUpperCase(),
+      subtitle: subtitle,
+      clock: _formatClock(),
+      totalTasks: totalTasks,
+      currentTask: segIndex,
+      centerBody: widget.paper.skill == CheckSkill.reading,
+      onClose: () {
+        if (_phase == _RunnerPhase.soundTest) {
+          _leaveFromSoundTest();
+        } else if (_phase == _RunnerPhase.end) {
+          widget.onLeave();
+        } else {
+          _openLeaveSheet();
+        }
+      },
+      child: switch (_phase) {
+        _RunnerPhase.soundTest => _SoundTestView(
+          onStart: _startFromSoundTest,
+          onLeave: _leaveFromSoundTest,
+        ),
+        _RunnerPhase.run => _buildRunView(),
+        _RunnerPhase.jump => _JumpView(
+          finishedTaskNumber: _justFinishedTaskNumber,
+          nextTaskNumber: _taskIndex + 1,
+          totalTasks: totalTasks,
+          nextTask: widget.paper.tasks[_taskIndex],
+          onStartNext: _startNextTaskFromJump,
+          onLeave: _leaveAndSave,
+        ),
+        _RunnerPhase.end => _buildEndView(),
+      },
     );
   }
 
@@ -814,59 +807,19 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      task.instructions,
-                      style: NocheType.bodyLarge.copyWith(
-                        color: NocheColors.label,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (examples.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      _ExampleCallout(
+              child: ReadingPassageView(
+                task: task,
+                activePassageIndex: activePassageIndex,
+                onPassageChanged: (index) => _selectReadingPassage(task, index),
+                example: examples.isEmpty
+                    ? null
+                    : _ExampleCallout(
                         example: examples.first,
                         options: _optionsFor(task, examples.first),
                       ),
-                    ],
-                    if (task.passages.length > 1) ...[
-                      const SizedBox(height: 10),
-                      NocheSegmented<int>(
-                        role: NocheSegmentedRole.tabList,
-                        backgroundColor: NocheColors.chip,
-                        padding: const EdgeInsetsDirectional.all(3),
-                        selected: activePassageIndex,
-                        options: [
-                          for (var i = 0; i < task.passages.length; i++)
-                            NocheSegmentOption<int>(
-                              value: i,
-                              label: task.passages[i].title ?? '${i + 1}',
-                            ),
-                        ],
-                        onChanged: (idx) {
-                          if (task.kind == CheckTaskKind.fillGap) {
-                            final pid = task.passages[idx].id;
-                            final firstGap = scored.indexWhere(
-                              (it) => it.passageId == pid,
-                            );
-                            if (firstGap >= 0) {
-                              _goToItem(firstGap, clearPassageOverride: true);
-                              return;
-                            }
-                          }
-                          setState(() {
-                            _activePassageOverride = idx;
-                          });
-                        },
-                      ),
-                    ],
-                    if (task.passages.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      _PassageCard(
+                passage: task.passages.isEmpty
+                    ? null
+                    : _PassageCard(
                         task: task,
                         passage: task.passages[activePassageIndex],
                         scoredItems: scored,
@@ -877,11 +830,9 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
                         onTapGap: (gapIdx) =>
                             _goToItem(gapIdx, clearPassageOverride: true),
                       ),
-                    ],
-                  ],
-                ),
               ),
             ),
+            const SizedBox(height: 8),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: dockMaxHeight),
               child: dock,
@@ -890,6 +841,20 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
         );
       },
     );
+  }
+
+  void _selectReadingPassage(CheckTask task, int index) {
+    if (task.kind == CheckTaskKind.fillGap) {
+      final passageId = task.passages[index].id;
+      final firstGap = task.scoredItems.indexWhere(
+        (item) => item.passageId == passageId,
+      );
+      if (firstGap >= 0) {
+        _goToItem(firstGap, clearPassageOverride: true);
+        return;
+      }
+    }
+    setState(() => _activePassageOverride = index);
   }
 
   int _resolveActivePassageIndex(CheckTask task, CheckItem? currentItem) {

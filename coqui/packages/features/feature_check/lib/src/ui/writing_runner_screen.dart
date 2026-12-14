@@ -54,6 +54,9 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
 
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController(
+    keepScrollOffset: false,
+  );
   Timer? _skillTimer;
   VoidCallback? _closeActiveSheet;
 
@@ -144,6 +147,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
       _persistProgress();
     }
     _stopSkillTimer();
+    _scrollController.dispose();
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -208,8 +212,10 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
     final clamped = newIndex.clamp(0, widget.paper.tasks.length - 1);
     if (clamped == _taskIndex) return;
     _syncCurrentDraftToAnswers();
+    _focusNode.unfocus();
     setState(() => _taskIndex = clamped);
     _syncControllerFromCurrentTask();
+    _scrollToTop();
     _persistProgress();
   }
 
@@ -219,18 +225,25 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
       _choices[task.id] = passage.id;
       _answers[checkWritingChoicesKey] = Map<String, String>.from(_choices);
     });
+    _scrollToTop();
     _persistProgress();
   }
 
   void _clearPromptChoice(CheckTask task) {
     if (_phase != _WritingPhase.run) return;
+    _focusNode.unfocus();
     setState(() {
       _choices.remove(task.id);
       _answers[checkWritingChoicesKey] = Map<String, String>.from(_choices);
       _answers.remove(_answerKeyForTask(task));
       _controller.clear();
     });
+    _scrollToTop();
     _persistProgress();
+  }
+
+  void _scrollToTop() {
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
   void _leaveAndSave() {
@@ -324,6 +337,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
       clock: formatCheckClock(widget.paper.timeLimitSeconds - _elapsedSeconds),
       totalTasks: totalTasks,
       currentTask: displayedTaskNumber,
+      centerBody: true,
       onClose: () {
         if (_phase == _WritingPhase.end) {
           widget.onLeave();
@@ -381,6 +395,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
           ),
         Expanded(
           child: SingleChildScrollView(
+            controller: _scrollController,
             padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -396,12 +411,10 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
                   const SizedBox(height: 12),
                   for (var i = 0; i < task.passages.length; i++) ...[
                     if (i > 0) const SizedBox(height: 10),
-                    CheckChoiceCard(
+                    _WritingPromptOption(
                       key: Key('writing-choice-$i'),
                       label: CheckWording.promptChoiceLabel(i + 1),
-                      picture: task.passages[i].picture,
-                      title: task.passages[i].title,
-                      text: task.passages[i].text,
+                      passage: task.passages[i],
                       onTap: () => _selectPromptChoice(task, task.passages[i]),
                     ),
                   ],
@@ -412,27 +425,11 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
                       passage: selectedPassage,
                       pictureHeight: 140,
                       includePictureSemanticLabel: false,
-                      footer: needsChoice
-                          ? Pressable(
-                              key: const Key('writing-change-choice'),
-                              onPressed: () => _clearPromptChoice(task),
-                              semanticLabel: CheckWording.chooseTheOtherOne,
-                              builder: (context, _) => ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  minHeight: 44,
-                                ),
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Text(
-                                    CheckWording.chooseTheOtherOne,
-                                    style: NocheType.button.copyWith(
-                                      color: NocheColors.text,
-                                      decoration: TextDecoration.underline,
-                                      decorationColor: NocheColors.text,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                      header: needsChoice
+                          ? _SelectedWritingPrompt(
+                              number:
+                                  task.passages.indexOf(selectedPassage) + 1,
+                              onChange: () => _clearPromptChoice(task),
                             )
                           : null,
                     ),
@@ -452,19 +449,19 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
             ),
           ),
         ),
-        if (!isChoosing)
-          _WritingDock(
-            wordCount: countCheckWords(_controller.text),
-            minWords: minWords,
-            maxWords: maxWords,
-            accentKeys: accentKeysForLanguage(language),
-            onTapAccent: _insertAccent,
-            nextTaskNumber: _taskIndex < widget.paper.tasks.length - 1
-                ? _taskIndex + 2
-                : null,
-            onGoNextTask: () => _switchTask(_taskIndex + 1),
-            onFinish: _openConfirmFinishSheet,
-          ),
+        _WritingDock(
+          key: const Key('writing-dock'),
+          wordCount: countCheckWords(_controller.text),
+          minWords: minWords,
+          maxWords: maxWords,
+          accentKeys: isChoosing ? const [] : accentKeysForLanguage(language),
+          onTapAccent: _insertAccent,
+          nextTaskNumber: _taskIndex < widget.paper.tasks.length - 1
+              ? _taskIndex + 2
+              : null,
+          onGoNextTask: () => _switchTask(_taskIndex + 1),
+          onFinish: _openConfirmFinishSheet,
+        ),
       ],
     );
   }
@@ -525,8 +522,131 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
   }
 }
 
+class _SelectedWritingPrompt extends StatelessWidget {
+  const _SelectedWritingPrompt({required this.number, required this.onChange});
+
+  final int number;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const NocheIcon(NocheIcons.check, size: 18, color: NocheColors.next),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            CheckWording.selectedPromptChoice(number),
+            style: NocheType.labelStrong.copyWith(color: NocheColors.next),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Pressable(
+            key: const Key('writing-change-choice'),
+            onPressed: onChange,
+            semanticLabel: CheckWording.chooseTheOtherOne,
+            builder: (context, _) => ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: NocheSize.touch),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  CheckWording.chooseTheOtherOne,
+                  textAlign: TextAlign.end,
+                  style: NocheType.button.copyWith(
+                    color: NocheColors.text,
+                    decoration: TextDecoration.underline,
+                    decorationColor: NocheColors.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WritingPromptOption extends StatelessWidget {
+  const _WritingPromptOption({
+    super.key,
+    required this.label,
+    required this.passage,
+    required this.onTap,
+  });
+
+  final String label;
+  final CheckPassage passage;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = passage.title;
+    final headline = title != null && title.trim().isNotEmpty
+        ? title
+        : passage.text ?? '';
+    return Semantics(
+      checked: false,
+      inMutuallyExclusiveGroup: true,
+      child: Pressable(
+        onPressed: onTap,
+        semanticsButton: false,
+        semanticLabel: headline.isEmpty ? label : '$label, $headline',
+        builder: (context, _) => ExcludeSemantics(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: NocheSize.touch),
+            padding: const EdgeInsetsDirectional.all(12),
+            decoration: BoxDecoration(
+              color: NocheColors.panel,
+              border: Border.all(color: NocheColors.line),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: NocheColors.label, width: 2),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label.toUpperCase(),
+                        style: NocheType.label.copyWith(
+                          color: NocheColors.label,
+                        ),
+                      ),
+                      if (headline.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          headline,
+                          style: NocheType.primarySmall.copyWith(
+                            color: NocheColors.text,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _WritingDock extends StatelessWidget {
   const _WritingDock({
+    super.key,
     required this.wordCount,
     required this.minWords,
     required this.maxWords,
@@ -657,13 +777,11 @@ class _WritingDock extends StatelessWidget {
                       key: const Key('writing-next-task'),
                       label: CheckWording.goToTask(nextTaskNumber!),
                       onPressed: onGoNextTask,
-                      bg: NocheColors.ground,
-                      fg: NocheColors.text,
-                      bordered: true,
+                      primary: true,
                       trailing: const NocheIcon(
                         CheckIcons.chevronForward,
                         size: 18,
-                        color: NocheColors.text,
+                        color: NocheColors.onAccent,
                       ),
                     ),
                   ),
@@ -674,8 +792,7 @@ class _WritingDock extends StatelessWidget {
                     key: const Key('writing-finish'),
                     label: CheckWording.finishWriting,
                     onPressed: onFinish,
-                    bg: NocheColors.next,
-                    fg: NocheColors.onAccent,
+                    primary: nextTaskNumber == null,
                   ),
                 ),
               ],
@@ -718,11 +835,10 @@ class _WritingDock extends StatelessWidget {
     required Key key,
     required String label,
     required VoidCallback onPressed,
-    required Color bg,
-    required Color fg,
-    bool bordered = false,
+    required bool primary,
     Widget? trailing,
   }) {
+    final fg = primary ? NocheColors.onAccent : NocheColors.text;
     final text = Text(
       label,
       maxLines: 1,
@@ -737,8 +853,8 @@ class _WritingDock extends StatelessWidget {
         height: NocheSize.touch,
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: bg,
-          border: bordered
+          color: primary ? NocheColors.next : NocheColors.ground,
+          border: !primary
               ? Border.all(color: NocheColors.line, width: 1)
               : null,
           borderRadius: BorderRadius.circular(24),
