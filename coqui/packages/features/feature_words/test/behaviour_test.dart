@@ -8,6 +8,7 @@ import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_words/feature_words.dart';
 import 'package:feature_words/src/word_parts.dart';
+import 'package:feature_words/src/word_sheet.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -469,6 +470,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(dueCardCount(tester), '2');
         expect(find.byKey(const Key('words-review-button')), findsNothing);
+        expect(find.byKey(const Key('words-practice-button')), findsNothing);
         expect(reviewDoneText(tester), WordsWording.speakingPracticePrompt);
         expect(find.textContaining(WordsWording.reviewDone), findsNothing);
         final speakingOnlyCard = tester.widget<NocheCard>(
@@ -483,6 +485,33 @@ void main() {
           speakingDue.haptics.ticks,
           1,
         ); // 1 tick from switching to Speaking
+      },
+    );
+
+    testWidgets(
+      'Speaking sub-tab with 0 speaking words omits Practice now below Nothing to review yet at 390x844',
+      (tester) async {
+        final rig = Rig(course: _caseCourse(['casa', 'puerta']));
+        rig.played('s1');
+        rig.word('casa', ear: 2, due: 1);
+        rig.word('puerta', ear: 2, due: 3);
+        await pumpTab(tester, rig, size: const Size(390, 844));
+        expect(find.byKey(const Key('words-practice-button')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('words-practice-button')));
+        await tester.pump();
+        expect(rig.nav.routes, [const ReviewRoute(practice: true)]);
+
+        await tester.tap(find.text(WordsWording.speaking));
+        await tester.pumpAndSettle();
+        expect(find.text(WordsWording.emptySpeaking), findsOneWidget);
+        expect(reviewDoneText(tester), WordsWording.nothingToReview);
+        expect(find.byKey(const Key('words-practice-button')), findsNothing);
+        expect(find.text(WordsWording.practiceNow), findsNothing);
+        expect(find.byKey(const Key('words-review-button')), findsNothing);
+
+        await tester.tap(find.text(WordsWording.listening));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('words-practice-button')), findsOneWidget);
       },
     );
 
@@ -1365,6 +1394,201 @@ void main() {
         await closeSheet(tester);
         expect(clips.stops, greaterThan(stopsBeforeClose));
         expect(clips.open.where((c) => !c.isCompleted), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'no-picture word sheet (toca) avoids duplicate heading and keeps 4-dots legend unclipped at 390x844',
+      (tester) async {
+        final course = madeCourse(
+          places: [
+            place('a', 1, 'Place one', ['s1']),
+          ],
+          stories: {
+            's1': story(
+              'S1',
+              focus: ['toca'],
+              lines: {'w_toca': 'Toca la mesa.'},
+            ),
+          },
+          marks: {
+            'w_toca': [0, 500, 500],
+          },
+        );
+        course.repaso = RepasoData(
+          sentences: const [],
+          words: [
+            RepasoWord(
+              word: 'toca',
+              place: 'a',
+              scoring: RepasoScoring.none,
+              meaning: 'touches',
+              solo: 'w_toca',
+            ),
+          ],
+        );
+        final rig = Rig(course: course);
+        rig.played('s1');
+        rig.word('toca', ear: 2, due: 1);
+        await pumpTab(tester, rig, size: const Size(390, 844));
+        await tapWordRow(tester, 'toca');
+
+        expect(tester.widget<NocheSheet>(sheet).title, 'toca');
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-tile'))),
+          findsOneWidget,
+        );
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-heading'))),
+          findsNothing,
+        );
+        expect(inSheet(find.text('toca')), findsOneWidget);
+        final legend = inSheet(find.byKey(const Key('word-sheet-dots-legend')));
+        expect(legend, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        final legendRect = tester.getRect(legend);
+        final sheetRect = tester.getRect(sheet);
+        expect(legendRect.top, greaterThanOrEqualTo(0));
+        expect(legendRect.bottom, lessThanOrEqualTo(844));
+        expect(legendRect.bottom, lessThanOrEqualTo(sheetRect.bottom));
+      },
+    );
+
+    testWidgets(
+      'tall word sheet scrolls cleanly on 390x844 (both in showNocheSheet and bounded non-scrolling container)',
+      (tester) async {
+        final course = madeCourse(
+          places: [
+            place('a', 1, 'Place one', ['s1']),
+          ],
+          stories: {
+            's1': story(
+              'S1',
+              focus: ['toca'],
+              lines: {
+                'w_toca': 'toca',
+                'l1': 'Toca la puerta.',
+                'l2': 'Toca la mesa.',
+                'l3': 'Toca el vaso.',
+                'l4': 'Toca la silla.',
+                'l5': 'Toca el libro.',
+              },
+            ),
+          },
+          pairs: ['toca'],
+          marks: {
+            'w_toca': [0, 500, 500],
+            'l1': [0, 500, 500],
+            'l2': [0, 500, 500],
+            'l3': [0, 500, 500],
+            'l4': [0, 500, 500],
+            'l5': [0, 500, 500],
+          },
+        );
+        course.repaso = RepasoData(
+          sentences: const [],
+          words: [
+            RepasoWord(
+              word: 'toca',
+              place: 'a',
+              scoring: RepasoScoring.cual,
+              meaning: 'touches',
+              solo: 'w_toca',
+              pairLines: [RepasoPairLine(clip: 'l1', text: 'Toca la puerta.')],
+            ),
+          ],
+        );
+        final rig = Rig(course: course);
+        rig.played('s1');
+        rig.progress.addAddedWord(
+          AddedWord(
+            word: 'toca',
+            meaning: 'touches',
+            sentence: 'Toca la puerta ahora.',
+            source: AddedWordSource.video,
+            sourceTitle: 'Video one',
+            addedAt: rig.now,
+          ),
+        );
+        await pumpTab(tester, rig, size: const Size(390, 844));
+        await tapWordRow(tester, 'toca');
+        expect(tester.takeException(), isNull);
+
+        final legend = inSheet(find.byKey(const Key('word-sheet-dots-legend')));
+        expect(legend, findsOneWidget);
+        final legendRect = tester.getRect(legend);
+        expect(legendRect.top, greaterThanOrEqualTo(0));
+        expect(legendRect.bottom, lessThanOrEqualTo(844));
+
+        final remove = inSheet(find.byKey(const Key('word-sheet-remove')));
+        await tester.scrollUntilVisible(
+          remove,
+          120,
+          scrollable: inSheet(find.byType(Scrollable)).first,
+        );
+        await tester.pumpAndSettle();
+        final removeRect = tester.getRect(remove);
+        expect(removeRect.top, greaterThanOrEqualTo(0));
+        expect(removeRect.bottom, lessThanOrEqualTo(844));
+
+        await closeSheet(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        // Part B: Mount WordSheet directly inside a bounded non-scrolling host.
+        tester.view.physicalSize = const Size(390, 844) * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        await rig.course.load();
+        final lines = await rig.course.linesWith('toca', const ['s1']);
+        final wordSheet = WordSheet(
+          services: rig.services,
+          record: rig.progress.word('toca')!,
+          lines: lines,
+        );
+        const hostKey = Key('bounded-word-sheet-host');
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: Center(
+              child: SizedBox(
+                key: hostKey,
+                width: 390,
+                height: 320,
+                child: Material(
+                  color: NocheColors.panel,
+                  child: Builder(
+                    builder: (context) => wordSheet.build(context, () {}),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final host = find.byKey(hostKey);
+        final hostScrollable = find.descendant(
+          of: host,
+          matching: find.byType(Scrollable),
+        );
+        expect(hostScrollable, findsOneWidget);
+
+        final partBLegendFinder = find.descendant(
+          of: host,
+          matching: find.byKey(const Key('word-sheet-dots-legend')),
+        );
+        await tester.scrollUntilVisible(
+          partBLegendFinder,
+          80,
+          scrollable: hostScrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final partBLegend = tester.getRect(partBLegendFinder);
+        final partBHost = tester.getRect(host);
+        expect(partBLegend.top, greaterThanOrEqualTo(partBHost.top));
+        expect(partBLegend.bottom, lessThanOrEqualTo(partBHost.bottom));
+        wordSheet.closed();
       },
     );
   });

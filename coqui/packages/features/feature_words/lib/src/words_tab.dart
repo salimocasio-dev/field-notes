@@ -278,7 +278,7 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
     _s.nav.go(ReviewRoute(practice: practice));
   }
 
-  Widget? _reviewAction(WordsView v) {
+  Widget? _reviewAction(WordsView v, WordsSkill skill) {
     if (v.hasReviewDue) {
       return NochePrimaryButton(
         key: const Key('words-review-button'),
@@ -286,7 +286,7 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
         onPressed: _review,
       );
     }
-    if (!v.hasReviewWords) return null;
+    if (!v.hasReviewWords || skill == WordsSkill.speaking) return null;
     return NochePrimaryButton(
       key: const Key('words-practice-button'),
       label: WordsWording.practiceNow,
@@ -512,7 +512,7 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
           padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
           child: NocheArrive(
             delay: WordsMotion.reviewActionDelay,
-            next: _reviewAction(v),
+            next: _reviewAction(v, effectiveSkill),
             nextSpacing: 8,
             children: [
               if (!v.hasReviewDue)
