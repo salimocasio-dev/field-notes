@@ -22,9 +22,10 @@ export 'town_baker/creator_sprite_packer.dart';
 
 const _usage =
     'Usage: dart run tool/pack_town_creator_sprites.dart --input <baked> '
-    '[--input <baked> ...] --output <dir> [--exclude <csv>] [--angled]\n'
+    '[--input <baked> ...] --output <dir> [--exclude <csv>] [--angled] [--smooth]\n'
     '  Baked cells must share the same width and height.\n'
-    '  --angled  Pack the eight 30° views baked with --angled-characters.';
+    '  --angled  Pack the eight 30° views baked with --angled-characters.\n'
+    '  --smooth  With --angled, write v2 creator_smooth_angled PNG cells and masks.';
 
 /// Returns the exit code: 0 done, 1 error, 2 usage error.
 int runPackTownCreatorSprites(
@@ -36,6 +37,7 @@ int runPackTownCreatorSprites(
   String? output;
   final exclude = <String>{};
   var angled = false;
+  var smooth = false;
   for (var i = 0; i < args.length; i++) {
     final a = args[i];
     switch (a) {
@@ -44,6 +46,8 @@ int runPackTownCreatorSprites(
         return 0;
       case '--angled':
         angled = true;
+      case '--smooth':
+        smooth = true;
       case '--input' || '--output' || '--exclude':
         if (i + 1 >= args.length) {
           err.writeln('Error: $a needs a value\n$_usage');
@@ -83,13 +87,16 @@ int runPackTownCreatorSprites(
       [for (final p in inputs) Directory(p)],
       exclude: exclude,
       angled: angled,
+      smooth: smooth,
     );
   } on CreatorPackError catch (e) {
     err.writeln('Error: $e');
     return 1;
   }
   outDir.createSync(recursive: true);
-  final prefix = angled ? 'creator_angled' : 'creator';
+  final prefix = smooth
+      ? 'creator_smooth_angled'
+      : (angled ? 'creator_angled' : 'creator');
   File('$output/${prefix}_manifest.json').writeAsStringSync(pack.manifestJson);
   File('$output/${prefix}_sprites.bin').writeAsBytesSync(pack.bin);
   out.writeln(

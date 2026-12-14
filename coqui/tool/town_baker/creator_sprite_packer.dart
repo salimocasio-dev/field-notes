@@ -20,6 +20,7 @@ import 'dart:typed_data';
 
 import 'png_codec.dart';
 import 'rasterizer.dart' show BakeDirection, OrthoCamera;
+import 'smooth_pack.dart';
 import 'world_sprite_packer.dart';
 
 /// The default pack's directions, in cell order.
@@ -145,6 +146,8 @@ class CreatorPack {
   final ({int width, int height}) cellSize;
 }
 
+typedef _CreatorCell = ({Uint8List? indices, SmoothPngCell? png});
+
 class _Source {
   _Source(this.dir, this.entry);
   final Directory dir;
@@ -169,7 +172,29 @@ CreatorPack packCreatorSprites(
   List<Directory> inputs, {
   Set<String> exclude = const {},
   bool angled = false,
+  bool smooth = false,
 }) {
+  try {
+    return _packCreatorSprites(
+      inputs,
+      exclude: exclude,
+      angled: angled,
+      smooth: smooth,
+    );
+  } on FormatException catch (error) {
+    throw CreatorPackError(error.message);
+  }
+}
+
+CreatorPack _packCreatorSprites(
+  List<Directory> inputs, {
+  required Set<String> exclude,
+  required bool angled,
+  required bool smooth,
+}) {
+  if (smooth && !angled) {
+    throw CreatorPackError('--smooth requires --angled');
+  }
   final directions = angled
       ? [for (final yaw in BakeDirection.eightYaws) yaw.id]
       : creatorDirections;
@@ -179,34 +204,42 @@ CreatorPack packCreatorSprites(
     if (!file.existsSync()) {
       throw CreatorPackError('no manifest.json in ${dir.path}');
     }
-    final assets =
-        (jsonDecode(file.readAsStringSync()) as Map)['assets'] as Map;
+    final root = jsonDecode(file.readAsStringSync());
+    if (root is! Map<String, dynamic> ||
+        root['assets'] is! Map<String, dynamic>) {
+      throw CreatorPackError('invalid assets manifest in ${dir.path}');
+    }
+    checkBakeEncoding(root, smooth);
+    final assets = root['assets'] as Map<String, dynamic>;
     for (final e in assets.entries) {
-      final id = (e.key as String).replaceFirst(RegExp(r'_rigged$'), '');
-      sources[id] = _Source(dir, (e.value as Map).cast<String, dynamic>());
+      final id = e.key.replaceFirst(RegExp(r'_rigged$'), '');
+      final entry = e.value;
+      if (entry is! Map<String, dynamic>) {
+        throw CreatorPackError('invalid bake entry for $id in ${dir.path}');
+      }
+      sources[id] = _Source(dir, entry);
     }
   }
 
-  final png = <String, DecodedPng>{};
-  DecodedPng sheet(_Source s, String id, String key) {
+  DecodedPng? sheet(_Source s, String id, String key) {
+    if (smooth) return null;
     final rel = s.entry[key];
     if (rel is! String) throw CreatorPackError('$id has no "$key" in its bake');
-    return png.putIfAbsent('${s.dir.path}/$rel', () {
-      final file = File('${s.dir.path}/$rel');
-      if (!file.existsSync()) {
-        throw CreatorPackError('missing sheet ${file.path}');
-      }
-      final decoded = decodePng(file.readAsBytesSync());
-      if (decoded.indices == null || decoded.paletteRgba == null) {
-        throw CreatorPackError('${file.path} is not an indexed PNG');
-      }
-      return decoded;
-    });
+    final file = File('${s.dir.path}/$rel');
+    if (!file.existsSync()) {
+      throw CreatorPackError('missing sheet ${file.path}');
+    }
+    final decoded = decodePng(file.readAsBytesSync());
+    if (decoded.indices == null || decoded.paletteRgba == null) {
+      throw CreatorPackError('${file.path} is not an indexed PNG');
+    }
+    return decoded;
   }
 
   _Source need(String id) =>
       sources[id] ?? (throw CreatorPackError('missing asset $id'));
 
+  final smoothAssets = <String, SmoothBakeAsset>{};
   ({int width, int height})? sharedSize;
   String? sizeSourceId;
   for (final id in [...creatorBodyIds, ...creatorHairIds, ...creatorGearIds]) {
@@ -229,6 +262,25 @@ CreatorPack packCreatorSprites(
         'the creator bundle needs ${sharedSize.width}x${sharedSize.height} '
         'to match $sizeSourceId',
       );
+    }
+    if (smooth) {
+      final category = id.startsWith('body_')
+          ? 'body'
+          : (id.startsWith('hair_') ? 'hair' : 'accessory');
+      smoothAssets[id] = SmoothBakeAsset(
+        s.dir,
+        id,
+        s.entry,
+        views: BakeDirection.eightYaws,
+        category: category,
+        hasMask: true,
+        hasHairLayers: category == 'hair',
+      );
+      if (category != 'body' &&
+          smoothAssets[id]!.needPose('default').frameCount != 1) {
+        throw CreatorPackError('$id must have one default frame per row');
+      }
+      continue;
     }
     final pitch = s.entry['cameraPitchDegrees'];
     if (angled && pitch != OrthoCamera.pitchDegrees) {
@@ -253,7 +305,25 @@ CreatorPack packCreatorSprites(
   final bin = BytesBuilder(copy: false);
   var maxIndex = 0; // the highest palette index of the asset being packed
 
-  Map<String, Object?> put(Uint8List cell) {
+  Map<String, Object?> put(
+    _CreatorCell source, {
+    bool blank = false,
+    bool face = false,
+  }) {
+    if (source.png case final png?) {
+      return png.append(bin, blank: blank, face: face);
+    }
+    final orig = source.indices;
+    final cell = blank
+        ? Uint8List(cellPixels)
+        : face
+        ? Uint8List.fromList([
+            for (final v in orig!)
+              v >= _accentSlot && v < _accentSlot + _slotCount
+                  ? v - _accentSlot + _hairSlot
+                  : v,
+          ])
+        : orig!;
     for (final v in cell) {
       if (v > maxIndex) maxIndex = v;
     }
@@ -265,7 +335,20 @@ CreatorPack packCreatorSprites(
 
   // The cell of direction [d] at column [col]. The row comes from the asset's
   // own `directions` list, not from an assumed order.
-  Uint8List cellOf(_Source s, String id, DecodedPng p, int col, String d) {
+  _CreatorCell cellOf(
+    _Source s,
+    String id,
+    DecodedPng? sheet,
+    int col,
+    String d, {
+    String pose = 'default',
+    int frame = 0,
+    String layer = 'main',
+  }) {
+    if (smoothAssets[id] case final v2?) {
+      return (indices: null, png: v2.cell(pose, d, frame, layer: layer));
+    }
+    final p = sheet!;
     final row = (s.entry['directions'] as List).indexOf(d);
     if ((col + 1) * cellWidth > p.width || (row + 1) * cellHeight > p.height) {
       throw CreatorPackError(
@@ -278,7 +361,7 @@ CreatorPack packCreatorSprites(
       final from = (row * cellHeight + y) * p.width + col * cellWidth;
       out.setRange(y * cellWidth, (y + 1) * cellWidth, p.indices!, from);
     }
-    return out;
+    return (indices: out, png: null);
   }
 
   List<int> palette(DecodedPng p) {
@@ -316,24 +399,44 @@ CreatorPack packCreatorSprites(
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final poses = <String, Object?>{};
-    for (final pose in creatorPoses) {
+    final bodyPoses = smooth ? [...creatorPoses, 'run'] : creatorPoses;
+    for (final pose in bodyPoses) {
+      final v2 = smoothAssets[id]?.needPose(pose);
       final q = (s.entry['poses'] as Map)[pose] as Map?;
       if (q == null) throw CreatorPackError('$id has no pose $pose');
-      final byDir = <String, Object?>{'fps': q['fps']};
+      final byDir = <String, Object?>{
+        'fps': q['fps'],
+        if (v2 != null) ...{
+          'frameCount': v2.frameCount,
+          'frameDurationMs': v2.frameDurationMs,
+          'loop': v2.loop,
+        },
+      };
       for (final d in directions) {
         final anchors = (q['anchors'] as Map)[d] as List;
         byDir[d] = [
           for (var f = 0; f < (q['frameCount'] as int); f++)
             {
-              ...put(cellOf(s, id, p, (q['startColumn'] as int) + f, d)),
+              ...put(
+                cellOf(
+                  s,
+                  id,
+                  p,
+                  (q['startColumn'] as int) + f,
+                  d,
+                  pose: pose,
+                  frame: f,
+                ),
+              ),
               ...anchor((anchors[f] as Map).cast<String, dynamic>()),
               ...hand((anchors[f] as Map).cast<String, dynamic>(), id),
+              if (smooth) 'anchors': anchors[f],
             },
         ];
       }
       poses[pose] = byDir;
     }
-    return {'palette': palette(p), 'poses': poses};
+    return {if (!smooth) 'palette': palette(p!), 'poses': poses};
   }
 
   Map<String, Object?> hair(String id) {
@@ -356,14 +459,21 @@ CreatorPack packCreatorSprites(
       }
       final hideBack = ponytail && d == 'front';
       // The angled pack requires the row even where the tail is hidden.
-      final backCell = !hideBack || angled ? cellOf(s, id, back, 0, d) : null;
+      final backCell = !hideBack || angled
+          ? cellOf(s, id, back, 0, d, layer: 'back')
+          : (indices: null, png: null);
       dirs[d] = {
-        'back': put(hideBack ? Uint8List(cellPixels) : backCell!),
-        'front': put(cellOf(s, id, front, 0, d)),
+        'back': put(backCell, blank: hideBack),
+        'front': put(cellOf(s, id, front, 0, d, layer: 'front')),
         ...a,
       };
     }
-    return {'palette': palette(front), 'directions': dirs};
+    return {
+      if (!smooth) 'palette': palette(front!),
+      if (smooth && s.entry.containsKey('headMount'))
+        'headMount': s.entry['headMount'],
+      'directions': dirs,
+    };
   }
 
   Map<String, Object?> gear(String id) {
@@ -407,24 +517,24 @@ CreatorPack packCreatorSprites(
             : handRadius != null
             ? 'hand'
             : 'head',
-        'palette': palette(p),
+        if (!smooth) 'palette': palette(p!),
+        if (smooth && s.entry.containsKey('headMount'))
+          'headMount': s.entry['headMount'],
         'directions': dirs,
       };
     }
 
     // Face gear: the accent slots become the hair slots (cells and palette),
     // the back cell is empty, and the anchors place it on the face.
-    final cells = [
-      for (final d in directions)
-        Uint8List.fromList([
-          for (final v in cellOf(s, id, p, 0, d))
-            v >= _accentSlot && v < _accentSlot + _slotCount
-                ? v - _accentSlot + _hairSlot
-                : v,
-        ]),
-    ];
-    // Box (x, y, width, height) of the opaque pixels of a cell.
-    List<int>? box(Uint8List cell) {
+    // Box (x, y, width, height) of the visible pixels of a cell.
+    List<int>? box(_CreatorCell source) {
+      if (source.png case final png?) {
+        final visible = png.visible;
+        if (visible.count == 0) return null;
+        final r = visible.rect;
+        return [r.x, r.y, r.width, r.height];
+      }
+      final cell = source.indices!;
       var x0 = cellWidth, y0 = cellHeight, x1 = -1, y1 = -1;
       for (var i = 0; i < cell.length; i++) {
         if (cell[i] == 0) continue;
@@ -437,12 +547,14 @@ CreatorPack packCreatorSprites(
       return x1 < 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
     }
 
-    final frontBox = box(cells[0]);
+    final frontCell = cellOf(s, id, p, 0, directions.first);
+    final frontBox = box(frontCell);
     if (frontBox == null) throw CreatorPackError('$id has an empty front cell');
     final radius = frontBox[2] / face.widthInRadii;
     for (var r = 0; r < directions.length; r++) {
       final d = directions[r];
-      final b = box(cells[r]) ?? frontBox; // the back cell is blanked below
+      final cell = r == 0 ? frontCell : cellOf(s, id, p, 0, d);
+      final b = box(cell) ?? frontBox; // the back cell is blanked below
       final side = switch (d) {
         'right' => face.side,
         'left' => -face.side,
@@ -452,15 +564,15 @@ CreatorPack packCreatorSprites(
       };
       final cx = b[0] + b[2] / 2 - 0.5;
       final cy = b[1] + b[3] / 2 - 0.5;
-      final cell = d == 'back' ? Uint8List(cellPixels) : cells[r];
       dirs[d] = {
-        ...put(cell),
+        ...put(cell, blank: d == 'back', face: true),
         'headX': round2(cx - side * radius),
         'headY': round2(cy - face.down * radius),
         'headRadiusPx': round2(radius),
       };
     }
-    final pal = palette(p);
+    if (smooth) return {'mount': 'face', 'directions': dirs};
+    final pal = palette(p!);
     for (var i = 0; i < _slotCount; i++) {
       pal[_hairSlot + i] = pal[_accentSlot + i];
     }
@@ -480,7 +592,11 @@ CreatorPack packCreatorSprites(
   final hairs = group(creatorHairIds, hair);
   final gears = group(creatorGearIds, gear);
   final manifest = <String, Object?>{
-    'version': 1,
+    'version': smooth ? 2 : 1,
+    if (smooth) ...{
+      'encoding': smoothPngEncoding,
+      'maskEncoding': smoothMaskEncoding,
+    },
     'cellWidth': cellWidth,
     'cellHeight': cellHeight,
     'directions': directions,

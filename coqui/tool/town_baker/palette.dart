@@ -295,7 +295,61 @@ class BodyColorProfile {
   final List<int> accentRamp;
 }
 
-(int, int, int, int) sampleMaterialColor(GlbMaterial mat, double u, double v) {
+// Preserve fractional alpha through the glTF cutoff and RGB through lighting.
+// Only the color classifier and palette calibration need rounded bytes.
+typedef MaterialSample = (double, double, double, double);
+
+extension MaterialSampleBytes on MaterialSample {
+  (int, int, int, int) get bytes => (
+    $1.round().clamp(0, 255),
+    $2.round().clamp(0, 255),
+    $3.round().clamp(0, 255),
+    $4.round().clamp(0, 255),
+  );
+}
+
+/// Sample repeated GLB UVs with bilinear filtering around texel centers.
+MaterialSample sampleSmoothMaterial(GlbMaterial material, double u, double v) {
+  final tex = material.baseColorTexture;
+  final f = material.baseColorFactor;
+  if (tex == null) return (255 * f.x, 255 * f.y, 255 * f.z, 255 * f.w);
+
+  final x = (u - u.floorToDouble()) * tex.width - 0.5;
+  final y = (v - v.floorToDouble()) * tex.height - 0.5;
+  final x0 = x.floor();
+  final y0 = y.floor();
+  final tx = x - x0;
+  final ty = y - y0;
+  final row0 = (y0 % tex.height) * tex.width;
+  final row1 = ((y0 + 1) % tex.height) * tex.width;
+  final col0 = x0 % tex.width;
+  final col1 = (x0 + 1) % tex.width;
+  final i00 = (row0 + col0) * 4;
+  final i10 = (row0 + col1) * 4;
+  final i01 = (row1 + col0) * 4;
+  final i11 = (row1 + col1) * 4;
+  final bytes = tex.rgba;
+  double channel(int c) {
+    final top = bytes[i00 + c] + (bytes[i10 + c] - bytes[i00 + c]) * tx;
+    final bottom = bytes[i01 + c] + (bytes[i11 + c] - bytes[i01 + c]) * tx;
+    return top + (bottom - top) * ty;
+  }
+
+  return (
+    channel(0) * f.x,
+    channel(1) * f.y,
+    channel(2) * f.z,
+    channel(3) * f.w,
+  );
+}
+
+(int, int, int, int) sampleMaterialColor(
+  GlbMaterial mat,
+  double u,
+  double v, {
+  bool smooth = false,
+}) {
+  if (smooth) return sampleSmoothMaterial(mat, u, v).bytes;
   final tex = mat.baseColorTexture;
   final f = mat.baseColorFactor;
   if (tex == null) {
@@ -370,7 +424,11 @@ List<int> _dominantBucketRgb(List<List<int>> samples, List<int> fallback) {
   ];
 }
 
-BodyColorProfile calibrateBodyColors(GlbModel model, EvaluatedPose restPose) {
+BodyColorProfile calibrateBodyColors(
+  GlbModel model,
+  EvaluatedPose restPose, {
+  bool smooth = false,
+}) {
   final handSamples = <List<int>>[];
   final headBrightSamples = <List<int>>[];
   final torsoSamples = <List<int>>[];
@@ -386,8 +444,8 @@ BodyColorProfile calibrateBodyColors(GlbModel model, EvaluatedPose restPose) {
       final region = boneRegionFromName(sp.dominantBoneNames[v]);
       final u = uvs != null ? uvs[v * 2] : 0.0;
       final vt = uvs != null ? uvs[v * 2 + 1] : 0.0;
-      final (r, g, b, a) = sampleMaterialColor(mat, u, vt);
-      if (a < 128) continue;
+      final (r, g, b, a) = sampleMaterialColor(mat, u, vt, smooth: smooth);
+      if (a < 128 && !(smooth && mat.alphaMode == 'OPAQUE')) continue;
       final c = [r, g, b];
       final luma = _luma(c[0], c[1], c[2]);
       if (region == BoneRegion.hand && luma >= 58) {

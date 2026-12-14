@@ -308,29 +308,42 @@ class SkeletonEvaluator {
     int frameIndex, {
     GlbAnimation? walkAnim,
     GlbAnimation? runAnim,
+    int? frameCount,
   }) {
     if (pose == TownPoseId.walk && walkAnim != null && walkAnim.duration > 0) {
-      final t = (frameIndex / pose.frameCount) * walkAnim.duration;
+      final t =
+          (frameIndex / (frameCount ?? pose.frameCount)) * walkAnim.duration;
       return evaluateAnimation(walkAnim, t);
     }
     if (pose == TownPoseId.run && runAnim != null && runAnim.duration > 0) {
-      final t = (frameIndex / pose.frameCount) * runAnim.duration;
+      final t =
+          (frameIndex / (frameCount ?? pose.frameCount)) * runAnim.duration;
       return evaluateAnimation(runAnim, t);
     }
-    return evaluateProcedural(proceduralSpecForPose(pose, frameIndex));
+    return evaluateProcedural(
+      proceduralSpecForPose(pose, frameIndex, frameCount: frameCount),
+    );
   }
 
-  ProceduralPoseSpec proceduralSpecForPose(TownPoseId pose, int frameIndex) {
+  ProceduralPoseSpec proceduralSpecForPose(
+    TownPoseId pose,
+    int frameIndex, {
+    int? frameCount,
+  }) {
     const deg = math.pi / 180.0;
     Quat rx(double d) => Quat.fromAxisAngle(Vec3.unitX, d * deg);
     Quat ry(double d) => Quat.fromAxisAngle(Vec3.unitY, d * deg);
     Quat rz(double d) => Quat.fromAxisAngle(Vec3.unitZ, d * deg);
 
-    final f = frameIndex % pose.frameCount;
+    final count = frameCount ?? pose.frameCount;
+    final f = frameIndex % count;
+    final phase = f / count;
 
     switch (pose) {
       case TownPoseId.idle:
-        final b = f == 0 ? 0.0 : 1.0;
+        final b = frameCount == null
+            ? (f == 0 ? 0.0 : 1.0)
+            : (1 - math.cos(phase * 2 * math.pi)) * 0.5;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, b * 0.006 * _hipsRestY, 0),
           worldRotDeltas: {
@@ -345,9 +358,8 @@ class SkeletonEvaluator {
           },
         );
       case TownPoseId.walk:
-        final s = math.sin((f / pose.frameCount) * 2 * math.pi);
-        final bob =
-            math.cos((f / pose.frameCount) * 4 * math.pi) * 0.018 * _hipsRestY;
+        final s = math.sin(phase * 2 * math.pi);
+        final bob = math.cos(phase * 4 * math.pi) * 0.018 * _hipsRestY;
         final kA = math.max(0.0, s) * 32 + 8, kB = math.max(0.0, -s) * 32 + 8;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, bob, 0),
@@ -367,9 +379,8 @@ class SkeletonEvaluator {
           },
         );
       case TownPoseId.run:
-        final s = math.sin((f / pose.frameCount) * 2 * math.pi);
-        final bob =
-            -math.cos((f / pose.frameCount) * 4 * math.pi) * 0.032 * _hipsRestY;
+        final s = math.sin(phase * 2 * math.pi);
+        final bob = -math.cos(phase * 4 * math.pi) * 0.032 * _hipsRestY;
         final kA = math.max(0.0, s) * 65 + 18, kB = math.max(0.0, -s) * 65 + 18;
         return ProceduralPoseSpec(
           hipsWorldOffset: Vec3(0, bob, 0),

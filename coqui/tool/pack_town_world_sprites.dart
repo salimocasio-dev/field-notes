@@ -18,6 +18,9 @@ Options:
   --categories <csv>         Comma-separated categories (default: ext,prop,veh,ani)
   --angled                   Pack four 30° diagonal views of props and animals
                              into town_props_angled_manifest.json and town_props_angled_sprites.bin
+  --smooth                   With --angled, pack v2 PNG cells for all selected categories
+                             into town_world_smooth_angled_manifest.json and
+                             town_world_smooth_angled_sprites.bin
   --format <auto|indexed|rgba>
                              Encoding mode (default: auto)
   -h, --help                 Show this help message
@@ -48,6 +51,7 @@ void main(List<String> args) {
   };
   var formatMode = PackFormatMode.auto;
   var angled = false;
+  var smooth = false;
 
   String nextArg(int index, String flag) {
     if (index + 1 >= args.length) {
@@ -72,6 +76,8 @@ void main(List<String> args) {
         manifestPath = nextArg(i++, '--manifest');
       case '--angled':
         angled = true;
+      case '--smooth':
+        smooth = true;
       case '--categories':
         try {
           categories = _parseCategories(nextArg(i++, '--categories'));
@@ -113,6 +119,7 @@ void main(List<String> args) {
         categories: categories,
         formatMode: formatMode,
         angled: angled,
+        smooth: smooth,
       ),
     );
     final countsSummary = WorldSpriteCategory.values
