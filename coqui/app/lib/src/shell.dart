@@ -600,8 +600,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     return false;
   }
 
-  // Keep the map, its HUD and the floating bar in the same column as the
-  // other tabs. Change only the width when a room opens so Town stays mounted.
+  // The Town (home) tab fills the whole width: map, closet/creator and rooms.
+  // The other tabs and the floating bar share the centred column. Only the
+  // width wrapper changes, so the Town stays mounted.
   Widget _tabColumn({
     required Widget child,
     bool fullWidth = false,
@@ -660,9 +661,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
             child: Directionality(
               textDirection: TextDirection.ltr,
               child: _tabColumn(
-                fullWidth:
-                    id == NocheTabs.map &&
-                    (widget.townInRoom || widget.townOnboarding),
+                fullWidth: id == NocheTabs.map,
                 child: KeyedSubtree(
                   key: ShellKeys.tab(id),
                   child: id == NocheTabs.map
