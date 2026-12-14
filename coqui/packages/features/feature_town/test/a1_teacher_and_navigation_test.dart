@@ -377,7 +377,7 @@ void main() {
           await tester.pump();
         }
         final cam = state.currentCamera;
-        final stageFinder = find.byKey(TownRoomKeys.stagePixelViewKey);
+        final stageFinder = find.byKey(TownRoomKeys.stageViewKey);
         final stageTopLeft = tester.getTopLeft(stageFinder);
         final stageSize = tester.getSize(stageFinder);
         final doorRect = state.currentVisualBundle!.doorwayRect(

@@ -30,7 +30,7 @@ void main() {
 
   group('TownRoomScreen — Visuals, 14fps & Signs', () {
     testWidgets(
-      'renders Home & El colmado with frame: 2 PixelView, TownSignOverlay, and 14fps motion',
+      'renders Home & El colmado with the frame: 2 stage view, TownSignOverlay, and 14fps motion',
       (tester) async {
         setPhoneViewport(tester);
         final pack = FakeTownPack();
@@ -62,7 +62,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.stagePixelViewKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.stageViewKey), findsOneWidget);
         expect(find.byKey(TownRoomKeys.signOverlayKey), findsOneWidget);
         expect(find.text('Casa'), findsWidgets);
 
@@ -667,7 +667,7 @@ void main() {
           );
           await tester.pump();
           expect(tester.takeException(), isNull);
-          expect(find.byKey(TownRoomKeys.stagePixelViewKey), findsOneWidget);
+          expect(find.byKey(TownRoomKeys.stageViewKey), findsOneWidget);
           expect(find.text('Casa'), findsWidgets);
         },
       );

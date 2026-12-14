@@ -96,7 +96,7 @@ void main() {
 
   group('Town3d Canvas View, 60 fps Ticker & Rasterizer', () {
     testWidgets(
-      '3D room mounts Town3dRoomCanvasView (zero PixelView) with non-blocking Semantics(image: true)',
+      '3D room mounts Town3dRoomCanvasView (without the old pixel view) with non-blocking Semantics(image: true)',
       (tester) async {
         final semantics = tester.ensureSemantics();
         try {
@@ -124,7 +124,7 @@ void main() {
           );
           await tester.pump();
 
-          final stage = find.byKey(TownRoomKeys.stagePixelViewKey);
+          final stage = find.byKey(TownRoomKeys.stageViewKey);
           expect(stage, findsOneWidget);
           final canvasFinder = find.descendant(
             of: stage,

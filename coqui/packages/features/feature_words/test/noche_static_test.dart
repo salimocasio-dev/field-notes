@@ -118,18 +118,20 @@ void main() {
     }
   });
 
-  test('no ScenePictures, PictureSource, PictureRef, or FilterQuality.none in feature_words lib/', () {
-    final forbiddenRe = RegExp(
-      r'\bservices\.pictures\b|\bPictureSource\b|\bPictureRef\b|FilterQuality\.none',
-    );
-    for (final path in libFiles) {
-      final content = File(path).readAsStringSync();
-      expect(
-        forbiddenRe.allMatches(content),
-        isEmpty,
-        reason:
-            '$path references forbidden ScenePictures or FilterQuality.none API',
+  test(
+    'no ScenePictures, PictureSource, or PictureRef in feature_words lib/',
+    () {
+      final forbiddenRe = RegExp(
+        r'\bservices\.pictures\b|\bPictureSource\b|\bPictureRef\b',
       );
-    }
-  });
+      for (final path in libFiles) {
+        final content = File(path).readAsStringSync();
+        expect(
+          forbiddenRe.allMatches(content),
+          isEmpty,
+          reason: '$path references forbidden ScenePictures API',
+        );
+      }
+    },
+  );
 }

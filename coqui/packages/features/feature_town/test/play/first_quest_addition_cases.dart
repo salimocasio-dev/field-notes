@@ -55,7 +55,7 @@ const _chairGlass = 'ta_fh_front_chair_empty_glass';
 const _useHeld = FamilyHouseStep.q6DrinkWater;
 const _cleanup = FamilyHouseStep.q7PickGlass;
 const _putGlass = FamilyHouseStep.q7PutGlass;
-const _stageKey = TownRoomKeys.stagePixelViewKey;
+const _stageKey = TownRoomKeys.stageViewKey;
 const _captureEvidence = bool.fromEnvironment('COQUI_CAPTURE_TIP_EVIDENCE');
 
 FamilyHouseState _at(FamilyHouseStep step) => FamilyHouseState()

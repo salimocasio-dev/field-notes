@@ -733,7 +733,7 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.byKey(TownRoomKeys.stagePixelViewKey), findsOneWidget);
+        expect(find.byKey(TownRoomKeys.stageViewKey), findsOneWidget);
         expect(clips.calls, hasLength(1));
         expect(clips.completer.isCompleted, isFalse);
 

@@ -472,7 +472,7 @@ void main() {
 
   group('RoomStageView non-blocking GPU Canvas semantics', () {
     testWidgets(
-      'exposes statusSemantic directly via Town3dRoomCanvasView without ExcludeSemantics or PixelView and preserves capture and tap-up',
+      'exposes statusSemantic directly via Town3dRoomCanvasView without ExcludeSemantics or the old pixel view and preserves capture and tap-up',
       (tester) async {
         final semanticsHandle = tester.ensureSemantics();
         try {
@@ -590,7 +590,7 @@ void main() {
           expect(data.flagsCollection.isImage, isTrue);
           expect(data.hasAction(SemanticsAction.tap), isFalse);
 
-          await tester.tap(find.byKey(TownRoomKeys.stagePixelViewKey));
+          await tester.tap(find.byKey(TownRoomKeys.stageViewKey));
           await tester.pump();
           expect(acceptedTaps, 1);
           expect(recordedTaps, isNotEmpty);

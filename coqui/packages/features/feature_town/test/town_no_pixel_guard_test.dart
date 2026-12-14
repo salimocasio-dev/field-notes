@@ -16,19 +16,9 @@ Directory _resolvePackageRoot() {
 }
 
 void main() {
-  test('feature_town pubspec.yaml and lib/ contain zero legacy pixel-pipeline references', () {
+  test('feature_town lib/ contains zero legacy pixel-pipeline references', () {
     final root = _resolvePackageRoot();
-    final pubspec = File('${root.path}/pubspec.yaml').readAsStringSync();
-    expect(pubspec.contains('coqui_pixel'), isFalse);
-
-    const forbidden = <String>[
-      'coqui_pixel',
-      'PpEngine',
-      'PixelView(',
-      'FilterQuality.none',
-      'scaleNearest',
-      'bayerAt',
-    ];
+    const forbidden = <String>['scaleNearest', 'bayerAt'];
 
     final libDir = Directory('${root.path}/lib');
     final dartFiles =

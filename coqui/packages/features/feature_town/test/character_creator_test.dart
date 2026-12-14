@@ -64,7 +64,7 @@ FakeTownPack _packWithMirror() {
 }
 
 Future<void> _tapMirrorProp(WidgetTester tester) async {
-  final finder = find.byKey(TownRoomKeys.stagePixelViewKey);
+  final finder = find.byKey(TownRoomKeys.stageViewKey);
   await tester.ensureVisible(finder);
   await tester.pump();
   final state = tester.state<TownRoomScreenState>(find.byType(TownRoomScreen));
@@ -1427,7 +1427,7 @@ void main() {
     );
 
     testWidgets(
-      'CharacterPreviewStage renders smooth GPU RawImage with HD 144x192 pack and 48x64 fallback without PixelView',
+      'CharacterPreviewStage renders smooth GPU RawImage with HD 144x192 pack and 48x64 fallback without the old pixel view',
       (tester) async {
         final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
         expect(angledPack, isNotNull);
@@ -1497,7 +1497,7 @@ void main() {
     );
 
     testWidgets(
-      'RoomHandBadge and TownSpriteImage render smooth GPU RawImage without PixelView',
+      'RoomHandBadge and TownSpriteImage render smooth GPU RawImage without the old pixel view',
       (tester) async {
         final testSprite = Sprite(
           18,
