@@ -639,6 +639,9 @@ abstract final class Town3dStagePainter {
       bake: bake,
       scene3d: scene3d,
       windowGuestNpcId: windowGuestNpcId,
+      windowShuttersClosed:
+          scene3d.windowOpening?.areShuttersClosed(propStates, activeFlags) ??
+          false,
       cam: List<num>.unmodifiable(cam),
       propStates: Map<String, String>.unmodifiable(propStates),
       dynamicPreOps: dynamicPreOps,

@@ -219,6 +219,21 @@ final class Town3dWindowOpeningSpec {
   final Town3dWorldBox? cutawayBox;
   final TownPoint standWorld;
   final bool customRendered;
+
+  /// Whether this window's shutters currently block daylight and visibility.
+  bool areShuttersClosed(
+    Map<String, String> propStates,
+    Set<String> activeFlags,
+  ) {
+    final fixtureId = shuttersFixtureId;
+    if (fixtureId != null) {
+      final state = propStates[fixtureId];
+      if (state != null) {
+        return state == 'closed' || state == 'wrong_reset';
+      }
+    }
+    return shuttersFlag != null && activeFlags.contains(shuttersFlag);
+  }
 }
 
 typedef Town3dGeometryHook = void Function(

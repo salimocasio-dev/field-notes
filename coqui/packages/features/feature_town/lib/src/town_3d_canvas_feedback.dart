@@ -124,6 +124,7 @@ final class Town3dFrameState {
     required this.cam,
     this.propStates = const {},
     this.windowGuestNpcId,
+    this.windowShuttersClosed = false,
     required this.dynamicPreOps,
     required this.actorOps,
     required this.dynamicPostOps,
@@ -140,6 +141,7 @@ final class Town3dFrameState {
   final List<num> cam;
   final Map<String, String> propStates;
   final String? windowGuestNpcId;
+  final bool windowShuttersClosed;
   final List<Town3dDrawOp> dynamicPreOps;
   final List<Town3dDrawOp> actorOps;
   final List<Town3dDrawOp> dynamicPostOps;

@@ -907,6 +907,7 @@ abstract final class CharacterCompositor {
         sourceY: lensMidY,
         scale: scale,
         minDstY: minDstY,
+        clipOuterHalo: isProfile,
       );
     }
   }
@@ -1172,6 +1173,38 @@ abstract final class CharacterCompositor {
     );
   }
 
+  /// Exposes scaled premultiplied bilinear / nearest-neighbor compositing for unit tests.
+  @visibleForTesting
+  static void compositeScaledForTest({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required Uint8List srcIndices,
+    required Uint32List srcPalette,
+    required double targetX,
+    required double targetY,
+    required double sourceX,
+    required double sourceY,
+    required double scale,
+    int minDstY = 0,
+    bool skipOutlineIndex = false,
+    bool? bilinear,
+  }) => _compositeScaled(
+    dst: dst,
+    w: w,
+    h: h,
+    srcIndices: srcIndices,
+    srcPalette: srcPalette,
+    targetX: targetX,
+    targetY: targetY,
+    sourceX: sourceX,
+    sourceY: sourceY,
+    scale: scale,
+    minDstY: minDstY,
+    skipOutlineIndex: skipOutlineIndex,
+    bilinear: bilinear,
+  );
+
   static void _compositeScaled({
     required Uint32List dst,
     required int w,
@@ -1185,22 +1218,115 @@ abstract final class CharacterCompositor {
     required double scale,
     int minDstY = 0,
     bool skipOutlineIndex = false,
+    bool? bilinear,
+    bool clipOuterHalo = false,
   }) {
+    if (!scale.isFinite || scale <= 0) return;
+    final palLen = srcPalette.length;
+    final srcLen = srcIndices.length;
+    final useBilinear = bilinear ?? (w > 64);
+
+    if (!useBilinear) {
+      for (var py = math.max(0, minDstY); py < h; py++) {
+        final sy = ((py - targetY) / scale + sourceY).round();
+        if (sy < 0 || sy >= h) continue;
+        final srcRow = sy * w;
+        final dstRow = py * w;
+        for (var px = 0; px < w; px++) {
+          final sx = ((px - targetX) / scale + sourceX).round();
+          if (sx < 0 || sx >= w) continue;
+          final offset = srcRow + sx;
+          if (offset >= srcLen) continue;
+          final idx = srcIndices[offset];
+          if (idx == 0 || (skipOutlineIndex && idx == 1) || idx >= palLen) {
+            continue;
+          }
+          blendPixelOver(dst, dstRow + px, srcPalette[idx]);
+        }
+      }
+      return;
+    }
+
+    int sample(int sx, int sy) {
+      if (sx < 0 || sx >= w || sy < 0 || sy >= h) return 0;
+      final offset = sy * w + sx;
+      if (offset >= srcLen) return 0;
+      final idx = srcIndices[offset];
+      if (idx == 0 || (skipOutlineIndex && idx == 1) || idx >= palLen) {
+        return 0;
+      }
+      return srcPalette[idx];
+    }
+
     for (var py = math.max(0, minDstY); py < h; py++) {
-      final sy = ((py - targetY) / scale + sourceY).round();
-      if (sy < 0 || sy >= h) continue;
-      final srcRow = sy * w;
+      final srcY = (py - targetY) / scale + sourceY;
+      final y0 = srcY.floor();
+      final y1 = y0 + 1;
+      if (y1 < 0 || y0 >= h) continue;
+      final fy = srcY - y0;
+      final invFy = 1.0 - fy;
       final dstRow = py * w;
       for (var px = 0; px < w; px++) {
-        final sx = ((px - targetX) / scale + sourceX).round();
-        if (sx < 0 || sx >= w) continue;
-        final idx = srcIndices[srcRow + sx];
-        if (idx == 0 ||
-            (skipOutlineIndex && idx == 1) ||
-            idx >= srcPalette.length) {
+        final srcX = (px - targetX) / scale + sourceX;
+        final x0 = srcX.floor();
+        final x1 = x0 + 1;
+        if (x1 < 0 || x0 >= w) continue;
+        final c00 = sample(x0, y0);
+        final c10 = sample(x1, y0);
+        final c01 = sample(x0, y1);
+        final c11 = sample(x1, y1);
+        if ((c00 | c10 | c01 | c11) == 0) continue;
+        if (c00 == c10 && c00 == c01 && c00 == c11) {
+          blendPixelOver(dst, dstRow + px, c00);
           continue;
         }
-        blendPixelOver(dst, dstRow + px, srcPalette[idx]);
+        final fx = srcX - x0;
+        final invFx = 1.0 - fx;
+        var sumA = 0.0;
+        var sumPr = 0.0;
+        var sumPg = 0.0;
+        var sumPb = 0.0;
+        if (c00 != 0) {
+          final wa = invFx * invFy * ((c00 >>> 24) & 0xFF);
+          sumA += wa;
+          sumPr += wa * (c00 & 0xFF);
+          sumPg += wa * ((c00 >>> 8) & 0xFF);
+          sumPb += wa * ((c00 >>> 16) & 0xFF);
+        }
+        if (c10 != 0) {
+          final wa = fx * invFy * ((c10 >>> 24) & 0xFF);
+          sumA += wa;
+          sumPr += wa * (c10 & 0xFF);
+          sumPg += wa * ((c10 >>> 8) & 0xFF);
+          sumPb += wa * ((c10 >>> 16) & 0xFF);
+        }
+        if (c01 != 0) {
+          final wa = invFx * fy * ((c01 >>> 24) & 0xFF);
+          sumA += wa;
+          sumPr += wa * (c01 & 0xFF);
+          sumPg += wa * ((c01 >>> 8) & 0xFF);
+          sumPb += wa * ((c01 >>> 16) & 0xFF);
+        }
+        if (c11 != 0) {
+          final wa = fx * fy * ((c11 >>> 24) & 0xFF);
+          sumA += wa;
+          sumPr += wa * (c11 & 0xFF);
+          sumPg += wa * ((c11 >>> 8) & 0xFF);
+          sumPb += wa * ((c11 >>> 16) & 0xFF);
+        }
+        final outA = sumA.round().clamp(0, 255);
+        if (outA < 16) continue;
+        if (clipOuterHalo && outA < 144 && (dst[dstRow + px] >>> 24) == 0) {
+          continue;
+        }
+        final outR = (sumPr / sumA).round().clamp(0, 255);
+        final outG = (sumPg / sumA).round().clamp(0, 255);
+        final outB = (sumPb / sumA).round().clamp(0, 255);
+        blendPixelOver(
+          dst,
+          dstRow + px,
+          (outA << 24) | (outB << 16) | (outG << 8) | outR,
+        );
       }
     }
   }

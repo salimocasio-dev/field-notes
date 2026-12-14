@@ -129,10 +129,14 @@ final class Town3dShell {
       proj(-hw, hd, 0.0),
     ];
     final overlays = <({List<Offset> corners, Color color})>[];
+    final groutLines = <({Offset a, Offset b})>[];
+    Color? groutColor;
+    var groutWidth = 0.9;
     final baseShade = kind == Town3dShellKind.outdoor ? 2.4 : 2.5;
     final colorA = e.projection.shadeColor(floorColorA, baseShade, 0, 0, 0.0);
     final colorB = e.projection.shadeColor(floorColorB, baseShade, 0, 0, 0.0);
 
+    final hasTileGrid = tileSize.isFinite && tileSize > 1e-4;
     if (kind == Town3dShellKind.outdoor) {
       final pathHw = math.min(0.85, hw);
       overlays.add((
@@ -144,7 +148,25 @@ final class Town3dShell {
         ],
         color: colorB,
       ));
-    } else {
+      if (hasTileGrid) {
+        final rows = ((hd * 2) / tileSize).ceil();
+        for (var ty = 1; ty < rows; ty++) {
+          final wy = -hd + ty * tileSize;
+          if (wy < hd - 1e-4) {
+            groutLines.add((
+              a: proj(-pathHw, wy, 0.0),
+              b: proj(pathHw, wy, 0.0),
+            ));
+          }
+        }
+      }
+      groutLines.add((a: proj(-pathHw, -hd, 0.0), b: proj(-pathHw, hd, 0.0)));
+      groutLines.add((a: proj(pathHw, -hd, 0.0), b: proj(pathHw, hd, 0.0)));
+      groutColor = e.projection
+          .shadeColor(floorColorB, 1.45, 0, 0, 0.0)
+          .withAlpha(64);
+      groutWidth = 0.9;
+    } else if (hasTileGrid) {
       final cols = ((hw * 2) / tileSize).ceil();
       final rows = ((hd * 2) / tileSize).ceil();
       for (var ty = 0; ty < rows; ty++) {
@@ -166,6 +188,45 @@ final class Town3dShell {
             color: colorB,
           ));
         }
+      }
+      if (kind == Town3dShellKind.shop) {
+        for (var tx = 1; tx < cols; tx++) {
+          final wx = -hw + tx * tileSize;
+          if (wx < hw - 1e-4) {
+            groutLines.add((a: proj(wx, -hd, 0.0), b: proj(wx, hd, 0.0)));
+          }
+        }
+        for (var ty = 1; ty < rows; ty++) {
+          final wy = -hd + ty * tileSize;
+          if (wy < hd - 1e-4) {
+            groutLines.add((a: proj(-hw, wy, 0.0), b: proj(hw, wy, 0.0)));
+          }
+        }
+        groutColor = e.projection
+            .shadeColor(floorColorB, 1.45, 0, 0, 0.0)
+            .withAlpha(76);
+        groutWidth = 0.9;
+      } else {
+        final plankW = tileSize * 0.5;
+        for (var i = 1; ; i++) {
+          final wy = -hd + i * plankW;
+          if (wy >= hd - 1e-4) break;
+          groutLines.add((a: proj(-hw, wy, 0.0), b: proj(hw, wy, 0.0)));
+        }
+        final plankLen = tileSize * 2.0;
+        for (var row = 0; ; row++) {
+          final wy0 = -hd + row * plankW;
+          if (wy0 >= hd - 1e-4) break;
+          final wy1 = math.min(hd, wy0 + plankW);
+          final startX = -hw + (row.isOdd ? plankLen * 0.5 : plankLen);
+          for (var wx = startX; wx < hw - 1e-4; wx += plankLen) {
+            groutLines.add((a: proj(wx, wy0, 0.0), b: proj(wx, wy1, 0.0)));
+          }
+        }
+        groutColor = e.projection
+            .shadeColor(floorColorB, 1.35, 0, 0, 0.0)
+            .withAlpha(72);
+        groutWidth = 0.85;
       }
     }
 
@@ -200,6 +261,9 @@ final class Town3dShell {
         floorCorners: floorCorners,
         baseColor: colorA,
         overlays: overlays,
+        groutLines: groutLines,
+        groutColor: groutColor,
+        groutWidth: groutWidth,
       ),
     );
 
@@ -214,14 +278,15 @@ final class Town3dShell {
       marginTone: slabMarginColor,
     );
 
-    void wallBand(
+    double wallBand(
       List<double> o,
       List<double> u,
       double z0,
       double z1,
-      Color col,
+      Color bottomCol,
+      Color topCol,
     ) {
-      if (z1 <= z0) return;
+      if (z1 <= z0) return double.negativeInfinity;
       final ox = o[0];
       final oy = o[1];
       final ux = u[0];
@@ -237,9 +302,10 @@ final class Town3dShell {
       final c0 = e.projection.toCameraSpace(ox, oy, z0);
       final c1 = e.projection.toCameraSpace(ox + ux, oy + uy, z1);
       final mid = e.project(ox + ux * 0.5, oy + uy * 0.5, (z0 + z1) * 0.5);
+      final grad = _alignedLinearGradient(p0, p1, p3);
       e.addOp(
         Town3dQuadOp(
-          layer: Town3dDrawLayer.interior,
+          layer: Town3dDrawLayer.backWall,
           minCx: math.min(c0.cx, c1.cx),
           maxCx: math.max(c0.cx, c1.cx),
           minCy: math.min(c0.cy, c1.cy),
@@ -256,13 +322,18 @@ final class Town3dShell {
           p1: p1,
           p2: p2,
           p3: p3,
-          color: col,
+          gradientColors: [bottomCol, topCol],
+          gradStart: grad.start,
+          gradEnd: grad.end,
         ),
       );
+      return mid.d;
     }
 
-    final baseCol = e.projection.shadeColor(wallBaseColor, 2.5, 0, 0, 0.0);
-    final upperCol = e.projection.shadeColor(wallColor, 2.5, 0, 0, 0.0);
+    double? visWy;
+    double? visWx;
+    var yWallMaxDepth = double.negativeInfinity;
+    var xWallMaxDepth = double.negativeInfinity;
 
     void wallOrPlinth(
       bool on,
@@ -277,9 +348,106 @@ final class Town3dShell {
     ) {
       if (!on) return;
       if (e.cameraFacing(nx, ny) > 0) {
+        final dirBias = ny != 0 ? 0.08 : -0.08;
+        final dadoBottom = e.projection.shadeColor(
+          wallBaseColor,
+          2.15 + dirBias,
+          0,
+          0,
+          0.0,
+        );
+        final dadoTop = e.projection.shadeColor(
+          wallBaseColor,
+          2.55 + dirBias,
+          0,
+          0,
+          0.0,
+        );
+        final upperBottom = e.projection.shadeColor(
+          wallColor,
+          2.38 + dirBias,
+          0,
+          0,
+          0.0,
+        );
+        final upperTop = e.projection.shadeColor(
+          wallColor,
+          2.88 + dirBias,
+          0,
+          0,
+          0.0,
+        );
         final dadoH = math.min(0.85, wh);
-        wallBand(o, u, 0.0, dadoH, baseCol);
-        wallBand(o, u, dadoH, wh, upperCol);
+        final d1 = wallBand(o, u, 0.0, dadoH, dadoBottom, dadoTop);
+        final d2 = wallBand(o, u, dadoH, wh, upperBottom, upperTop);
+        final maxWallDepth = math.max(d1, d2);
+        if (ny != 0) {
+          visWy = o[1];
+          yWallMaxDepth = maxWallDepth;
+        } else {
+          visWx = o[0];
+          xWallMaxDepth = maxWallDepth;
+        }
+
+        final stripDepth = math.min(0.38, math.min(hw, hd) * 0.25);
+        final ox = o[0];
+        final oy = o[1];
+        final ux = u[0];
+        final uy = u[1];
+        final p0 = proj(ox, oy, 0.0);
+        final p1 = proj(ox + ux, oy + uy, 0.0);
+        final p2 = proj(
+          ox + ux + nx * stripDepth,
+          oy + uy + ny * stripDepth,
+          0.0,
+        );
+        final p3 = proj(ox + nx * stripDepth, oy + ny * stripDepth, 0.0);
+        final grad = _alignedLinearGradient(p0, p1, p3);
+        final c0 = e.projection.toCameraSpace(ox, oy, 0.0);
+        final c1 = e.projection.toCameraSpace(ox + ux, oy + uy, 0.0);
+        final c2 = e.projection.toCameraSpace(
+          ox + ux + nx * stripDepth,
+          oy + uy + ny * stripDepth,
+          0.0,
+        );
+        final c3 = e.projection.toCameraSpace(
+          ox + nx * stripDepth,
+          oy + ny * stripDepth,
+          0.0,
+        );
+        final sMid = e.project(
+          ox + ux * 0.5 + nx * stripDepth * 0.5,
+          oy + uy * 0.5 + ny * stripDepth * 0.5,
+          0.0,
+        );
+        e.addOp(
+          Town3dQuadOp(
+            layer: Town3dDrawLayer.shadow,
+            minCx: math.min(math.min(c0.cx, c1.cx), math.min(c2.cx, c3.cx)),
+            maxCx: math.max(math.max(c0.cx, c1.cx), math.max(c2.cx, c3.cx)),
+            minCy: math.min(math.min(c0.cy, c1.cy), math.min(c2.cy, c3.cy)),
+            maxCy: math.max(math.max(c0.cy, c1.cy), math.max(c2.cy, c3.cy)),
+            minZ: 0.0,
+            maxZ: 0.0,
+            minSx: math.min(math.min(p0.dx, p1.dx), math.min(p2.dx, p3.dx)),
+            maxSx: math.max(math.max(p0.dx, p1.dx), math.max(p2.dx, p3.dx)),
+            minSy: math.min(math.min(p0.dy, p1.dy), math.min(p2.dy, p3.dy)),
+            maxSy: math.max(math.max(p0.dy, p1.dy), math.max(p2.dy, p3.dy)),
+            sortDepth: sMid.d,
+            order: e.nextOrder(),
+            p0: p0,
+            p1: p1,
+            p2: p2,
+            p3: p3,
+            gradientColors: const [
+              Color.fromARGB(46, 18, 16, 28),
+              Color.fromARGB(0, 18, 16, 28),
+            ],
+            gradStart: grad.start,
+            gradEnd: grad.end,
+          ),
+        );
+
         b.fastBlock(x0, y0, wh, x1, y1, wh + 0.08, capColor);
       } else {
         b.fastBlock(x0, y0, 0.0, x1, y1, 0.14, capColor);
@@ -330,6 +498,56 @@ final class Town3dShell {
       hw + wt,
       hd,
     );
+
+    if (visWy != null && visWx != null && wh > 0.0) {
+      final wy = visWy!;
+      final wx = visWx!;
+      final creaseW = math.min(0.55, hw * 0.45);
+      final creaseD = math.min(0.55, hd * 0.45);
+      final signX = wx < 0 ? 1.0 : -1.0;
+      final signY = wy < 0 ? 1.0 : -1.0;
+
+      void emitCreaseAo(double dx, double dy, double wallMaxDepth) {
+        if (!wallMaxDepth.isFinite) return;
+        final p0 = proj(wx, wy, 0.0);
+        final p1 = proj(wx + dx, wy + dy, 0.0);
+        final p2 = proj(wx + dx, wy + dy, wh);
+        final p3 = proj(wx, wy, wh);
+        final midY = (p0.dy + p3.dy) * 0.5;
+        final c0 = e.projection.toCameraSpace(wx, wy, 0.0);
+        final c1 = e.projection.toCameraSpace(wx + dx, wy + dy, wh);
+        e.addOp(
+          Town3dQuadOp(
+            layer: Town3dDrawLayer.backWall,
+            minCx: math.min(c0.cx, c1.cx),
+            maxCx: math.max(c0.cx, c1.cx),
+            minCy: math.min(c0.cy, c1.cy),
+            maxCy: math.max(c0.cy, c1.cy),
+            minZ: 0.0,
+            maxZ: wh,
+            minSx: math.min(math.min(p0.dx, p1.dx), math.min(p2.dx, p3.dx)),
+            maxSx: math.max(math.max(p0.dx, p1.dx), math.max(p2.dx, p3.dx)),
+            minSy: math.min(math.min(p0.dy, p1.dy), math.min(p2.dy, p3.dy)),
+            maxSy: math.max(math.max(p0.dy, p1.dy), math.max(p2.dy, p3.dy)),
+            sortDepth: wallMaxDepth + 1e-4,
+            order: e.nextOrder(),
+            p0: p0,
+            p1: p1,
+            p2: p2,
+            p3: p3,
+            gradientColors: const [
+              Color.fromARGB(56, 18, 16, 28),
+              Color.fromARGB(0, 18, 16, 28),
+            ],
+            gradStart: Offset(p0.dx, midY),
+            gradEnd: Offset(p1.dx, midY),
+          ),
+        );
+      }
+
+      emitCreaseAo(signX * creaseW, 0.0, yWallMaxDepth);
+      emitCreaseAo(0.0, signY * creaseD, xWallMaxDepth);
+    }
 
     for (final d in doorways) {
       final m = d.matRect;
@@ -431,4 +649,22 @@ void blitWindowGuestInQuad3d(
       ],
     ),
   );
+}
+
+({Offset start, Offset end}) _alignedLinearGradient(
+  Offset p0,
+  Offset p1,
+  Offset p3,
+) {
+  final ex = p1.dx - p0.dx;
+  final ey = p1.dy - p0.dy;
+  final len = math.sqrt(ex * ex + ey * ey);
+  if (len < 1e-6) return (start: p0, end: p3);
+  final nx = -ey / len;
+  final ny = ex / len;
+  final vx = p3.dx - p0.dx;
+  final vy = p3.dy - p0.dy;
+  final projLen = vx * nx + vy * ny;
+  if (projLen.abs() < 1e-6) return (start: p0, end: p3);
+  return (start: p0, end: Offset(p0.dx + nx * projLen, p0.dy + ny * projLen));
 }

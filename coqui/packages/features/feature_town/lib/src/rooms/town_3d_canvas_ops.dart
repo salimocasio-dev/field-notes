@@ -98,11 +98,17 @@ final class Town3dTiledFloorOp extends Town3dDrawOp {
     required this.floorCorners,
     required this.baseColor,
     required this.overlays,
+    this.groutLines = const [],
+    this.groutColor,
+    this.groutWidth = 0.9,
   }) : super(layer: Town3dDrawLayer.floor);
 
   final List<Offset> floorCorners;
   final Color baseColor;
   final List<({List<Offset> corners, Color color})> overlays;
+  final List<({Offset a, Offset b})> groutLines;
+  final Color? groutColor;
+  final double groutWidth;
 }
 
 /// Three camera-facing anti-aliased isometric quads (top, sideA, sideB).
@@ -225,6 +231,35 @@ final class Town3dShadowOvalOp extends Town3dDrawOp {
   final double ry;
   final double strength;
   final Town3dSpriteOp? sprite;
+}
+
+/// Soft-edged projected directional polygon shadow on the floor.
+final class Town3dShadowPolyOp extends Town3dDrawOp {
+  const Town3dShadowPolyOp({
+    required super.minCx,
+    required super.maxCx,
+    required super.minCy,
+    required super.maxCy,
+    required super.minZ,
+    required super.maxZ,
+    required super.minSx,
+    required super.maxSx,
+    required super.minSy,
+    required super.maxSy,
+    required super.sortDepth,
+    required super.order,
+    required this.corners,
+    required this.strength,
+    this.blurSigma = 4.0,
+    this.gradStart,
+    this.gradEnd,
+  }) : super(layer: Town3dDrawLayer.shadow);
+
+  final List<Offset> corners;
+  final double strength;
+  final double blurSigma;
+  final Offset? gradStart;
+  final Offset? gradEnd;
 }
 
 /// Custom patterned parallelogram textured via 2D affine transform.
