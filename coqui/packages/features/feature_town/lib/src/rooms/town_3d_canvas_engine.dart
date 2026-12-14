@@ -830,41 +830,123 @@ final class Town3dCanvasBuilder {
     }
   }
 
-  /// Emits a smooth elliptical ground shadow beneath a bounding volume.
+  /// Emits a soft directional projected polygon shadow beneath a bounding volume.
   void shadowBox(num x0, num y0, num x1, num y1, num z1, [num r = 0.5]) {
     final dx0 = math.min(x0.toDouble(), x1.toDouble());
     final dx1 = math.max(x0.toDouble(), x1.toDouble());
     final dy0 = math.min(y0.toDouble(), y1.toDouble());
     final dy1 = math.max(y0.toDouble(), y1.toDouble());
     final dz = z1.toDouble();
-    final wx = (dx0 + dx1) * 0.5 + e.SHADOW_X * dz * 0.45;
-    final wy = (dy0 + dy1) * 0.5 + e.SHADOW_Y * dz * 0.45;
-    final p = e.project(wx, wy, 0.0);
-    final span = math.max(dx1 - dx0, dy1 - dy0) * 0.42 + r.toDouble() * 0.45;
-    final rx = math.max(6.0, span * e.S);
-    final ry = math.max(4.0, rx * e.SIN + 2.0);
-    final c = _p.toCameraSpace(wx, wy, 0.0);
+    final pad = math.min(0.05, math.max(0.0, r.toDouble()) * 0.16);
+    final effDz = math.max(0.0, dz).clamp(0.0, 1.9);
+    final shX = e.SHADOW_X * effDz * 0.42;
+    final shY = e.SHADOW_Y * effDz * 0.42;
+    final bx0 = dx0 - pad;
+    final bx1 = dx1 + pad;
+    final by0 = dy0 - pad;
+    final by1 = dy1 + pad;
+    final hull = _convexHull2d([
+      (x: bx0, y: by0),
+      (x: bx1, y: by0),
+      (x: bx1, y: by1),
+      (x: bx0, y: by1),
+      (x: bx0 + shX, y: by0 + shY),
+      (x: bx1 + shX, y: by0 + shY),
+      (x: bx1 + shX, y: by1 + shY),
+      (x: bx0 + shX, y: by1 + shY),
+    ]);
+    if (hull.length < 3) return;
+    final corners = <Offset>[];
+    var minCx = double.infinity, maxCx = double.negativeInfinity;
+    var minCy = double.infinity, maxCy = double.negativeInfinity;
+    var minSx = double.infinity, maxSx = double.negativeInfinity;
+    var minSy = double.infinity, maxSy = double.negativeInfinity;
+    for (final pt in hull) {
+      final p = e.project(pt.x, pt.y, 0.0);
+      final c = _p.toCameraSpace(pt.x, pt.y, 0.0);
+      corners.add(Offset(p.sx, p.sy));
+      if (c.cx < minCx) minCx = c.cx;
+      if (c.cx > maxCx) maxCx = c.cx;
+      if (c.cy < minCy) minCy = c.cy;
+      if (c.cy > maxCy) maxCy = c.cy;
+      if (p.sx < minSx) minSx = p.sx;
+      if (p.sx > maxSx) maxSx = p.sx;
+      if (p.sy < minSy) minSy = p.sy;
+      if (p.sy > maxSy) maxSy = p.sy;
+    }
+    final cx = (dx0 + dx1) * 0.5;
+    final cy = (dy0 + dy1) * 0.5;
+    final baseCenter = e.project(cx, cy, 0.0);
+    final tipCenter = e.project(cx + shX * 1.15, cy + shY * 1.15, 0.0);
+    final hasDir = effDz > 1e-4;
+    final blurSigma = (math.max(0.15, r.toDouble()) * e.S * 0.11).clamp(
+      2.5,
+      10.0,
+    );
     e.addOp(
-      Town3dShadowOvalOp(
-        layer: Town3dDrawLayer.shadow,
-        minCx: c.cx - span,
-        maxCx: c.cx + span,
-        minCy: c.cy - span,
-        maxCy: c.cy + span,
+      Town3dShadowPolyOp(
+        minCx: minCx,
+        maxCx: maxCx,
+        minCy: minCy,
+        maxCy: maxCy,
         minZ: 0.0,
         maxZ: 0.0,
-        minSx: p.sx - rx,
-        maxSx: p.sx + rx,
-        minSy: p.sy - ry,
-        maxSy: p.sy + ry,
-        sortDepth: p.d,
+        minSx: minSx,
+        maxSx: maxSx,
+        minSy: minSy,
+        maxSy: maxSy,
+        sortDepth: baseCenter.d,
         order: e.nextOrder(),
-        center: Offset(p.sx, p.sy),
-        rx: rx,
-        ry: ry,
-        strength: 0.22,
+        corners: corners,
+        strength: 0.24,
+        blurSigma: blurSigma,
+        gradStart: hasDir ? Offset(baseCenter.sx, baseCenter.sy) : null,
+        gradEnd: hasDir ? Offset(tipCenter.sx, tipCenter.sy) : null,
       ),
     );
+  }
+
+  static List<({double x, double y})> _convexHull2d(
+    List<({double x, double y})> raw,
+  ) {
+    final pts = List<({double x, double y})>.of(raw)
+      ..sort((a, b) {
+        final cmp = a.x.compareTo(b.x);
+        return cmp != 0 ? cmp : a.y.compareTo(b.y);
+      });
+    final unique = <({double x, double y})>[];
+    for (final p in pts) {
+      if (unique.isEmpty ||
+          (p.x - unique.last.x).abs() > 1e-9 ||
+          (p.y - unique.last.y).abs() > 1e-9) {
+        unique.add(p);
+      }
+    }
+    if (unique.length <= 2) return unique;
+    double cross(
+      ({double x, double y}) o,
+      ({double x, double y}) a,
+      ({double x, double y}) b,
+    ) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    final hull = <({double x, double y})>[];
+    for (final p in unique) {
+      while (hull.length >= 2 &&
+          cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) {
+        hull.removeLast();
+      }
+      hull.add(p);
+    }
+    final lowerSize = hull.length + 1;
+    for (var i = unique.length - 2; i >= 0; i--) {
+      final p = unique[i];
+      while (hull.length >= lowerSize &&
+          cross(hull[hull.length - 2], hull[hull.length - 1], p) <= 0) {
+        hull.removeLast();
+      }
+      hull.add(p);
+    }
+    if (hull.length > 1) hull.removeLast();
+    return hull;
   }
 
   /// Emits either a pure vector [Town3dQuadOp] (when uniform opaque) or a

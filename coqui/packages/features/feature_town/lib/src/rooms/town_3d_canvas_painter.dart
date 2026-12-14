@@ -61,6 +61,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
         camW,
         camH,
         frame.scene3d.floorSunPatch,
+        frame.scene3d.windowOpening,
         light.key,
       ),
       (background) {
@@ -72,8 +73,30 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
           _paintOp(background, op, light);
         }
         _paintFloorSunPatch(background, frame, scene, light);
+        final floorClip = _floorClipPath(scene);
+        final fallbackRect = floorClip == null ? scene.floorBounds : null;
+        final canClip = floorClip != null || fallbackRect != null;
+        var isClipped = false;
         for (final op in scene.shadow) {
+          final shouldClip = canClip && op.minZ <= 0.05;
+          if (shouldClip != isClipped) {
+            if (isClipped) {
+              background.restore();
+              isClipped = false;
+            } else {
+              background.save();
+              if (floorClip != null) {
+                background.clipPath(floorClip);
+              } else {
+                background.clipRect(fallbackRect!);
+              }
+              isClipped = true;
+            }
+          }
           _paintOp(background, op, light);
+        }
+        if (isClipped) {
+          background.restore();
         }
       },
     );
@@ -217,34 +240,12 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
   ) {
     final block = frame.bake.block;
     if (block == TownTimeBlock.evening || block == TownTimeBlock.night) return;
+    final win = frame.scene3d.windowOpening;
     final sun = frame.scene3d.floorSunPatch;
-    if (sun == null) return;
+    if (win == null && sun == null) return;
 
     final proj = frame.bake.projection;
-    final c = proj.project(sun.centerX, sun.centerY, 0.0);
-    final rxProj =
-        (proj.project(sun.centerX + sun.radiusX, sun.centerY, 0.0).sx - c.sx)
-            .abs();
-    final ryProj =
-        (proj.project(sun.centerX, sun.centerY + sun.radiusY, 0.0).sy - c.sy)
-            .abs();
-    final rx = math.max(40.0, rxProj + proj.S * sun.radiusX * 0.35);
-    final ry = math.max(24.0, ryProj + proj.S * sun.radiusY * 0.30);
-
-    final rawSun = switch (block) {
-      TownTimeBlock.morning => const Color.fromARGB(58, 255, 226, 154),
-      TownTimeBlock.afternoon => const Color.fromARGB(72, 255, 198, 110),
-      _ => const Color.fromARGB(48, 255, 238, 184),
-    };
-    final sunColor = light.tint(rawSun);
-
-    Path? clipPath;
-    for (final op in scene.floor) {
-      if (op is Town3dTiledFloorOp && op.floorCorners.length >= 3) {
-        clipPath = _polyPath(op.floorCorners);
-        break;
-      }
-    }
+    final clipPath = _floorClipPath(scene);
 
     canvas.save();
     if (clipPath != null) {
@@ -252,19 +253,143 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     } else if (scene.floorBounds != null) {
       canvas.clipRect(scene.floorBounds!);
     }
-    canvas.translate(c.sx, c.sy);
-    canvas.scale(rx, ry);
-    canvas.drawCircle(
-      Offset.zero,
-      1.0,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          Offset.zero,
-          1.0,
-          [sunColor, sunColor.withAlpha(0)],
-          const [0.0, 1.0],
+
+    if (win != null) {
+      final double inX, inY;
+      final ({double x, double y}) u0, u1;
+      if ((win.maxY - win.minY) <= (win.maxX - win.minX)) {
+        final midY = (win.minY + win.maxY) * 0.5;
+        inX = 0.0;
+        inY = midY <= 0.0 ? 1.0 : -1.0;
+        u0 = (x: win.minX + win.glassInset, y: midY);
+        u1 = (x: win.maxX - win.glassInset, y: midY);
+      } else {
+        final midX = (win.minX + win.maxX) * 0.5;
+        inX = midX <= 0.0 ? 1.0 : -1.0;
+        inY = 0.0;
+        u0 = (x: midX, y: win.minY + win.glassInset);
+        u1 = (x: midX, y: win.maxY - win.glassInset);
+      }
+      final tanX = -inY;
+      final tanY = inX;
+      final z0 = math.max(0.05, win.minZ + win.glassInset);
+      final z1 = math.max(z0 + 0.1, win.maxZ - win.glassInset);
+      final (inward, lateral, rawSun) = switch (block) {
+        TownTimeBlock.morning => (
+          1.05,
+          0.42,
+          const Color.fromARGB(70, 255, 226, 150),
         ),
-    );
+        TownTimeBlock.afternoon => (
+          1.15,
+          -0.45,
+          const Color.fromARGB(80, 255, 196, 108),
+        ),
+        _ => (0.62, 0.05, const Color.fromARGB(58, 255, 240, 192)),
+      };
+      final dxPerZ = inX * inward + tanX * lateral;
+      final dyPerZ = inY * inward + tanY * lateral;
+      Offset projFloor(double wx, double wy) {
+        final p = proj.project(wx, wy, 0.0);
+        return Offset(p.sx, p.sy);
+      }
+
+      final q00 = projFloor(u0.x + dxPerZ * z0, u0.y + dyPerZ * z0);
+      final q10 = projFloor(u1.x + dxPerZ * z0, u1.y + dyPerZ * z0);
+      final q11 = projFloor(u1.x + dxPerZ * z1, u1.y + dyPerZ * z1);
+      final q01 = projFloor(u0.x + dxPerZ * z1, u0.y + dyPerZ * z1);
+      Offset bilerp(double u, double v) {
+        final near = Offset.lerp(q00, q10, u)!;
+        final far = Offset.lerp(q01, q11, u)!;
+        return Offset.lerp(near, far, v)!;
+      }
+
+      final sunColor = light.tint(rawSun);
+      final sunAlpha = (sunColor.a * 255.0).round().clamp(0, 255);
+      final center = bilerp(0.5, 0.5);
+      final bounceRadius = math.max(
+        32.0,
+        math.max((q10 - q00).distance, (q01 - q00).distance) * 0.9,
+      );
+      final bounceColor = sunColor.withAlpha((sunAlpha * 0.30).round());
+      canvas.drawCircle(
+        center,
+        bounceRadius,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            center,
+            bounceRadius,
+            [bounceColor, bounceColor.withAlpha(0)],
+            const [0.0, 1.0],
+          ),
+      );
+
+      final gradStart = bilerp(0.5, 0.0);
+      final gradEnd = bilerp(0.5, 1.0);
+      final panePaint = Paint()
+        ..isAntiAlias = true
+        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 4.0);
+      if ((gradEnd - gradStart).distance > 1.0) {
+        panePaint.shader = ui.Gradient.linear(gradStart, gradEnd, [
+          sunColor,
+          sunColor.withAlpha((sunAlpha * 0.42).round()),
+        ]);
+      } else {
+        panePaint.color = sunColor;
+      }
+
+      const uRanges = [(0.0, 0.475), (0.525, 1.0)];
+      const vRanges = [(0.0, 0.47), (0.53, 1.0)];
+      for (final (uStart, uEnd) in uRanges) {
+        for (final (vStart, vEnd) in vRanges) {
+          canvas.drawPath(
+            _buildPolygon([
+              bilerp(uStart, vStart),
+              bilerp(uEnd, vStart),
+              bilerp(uEnd, vEnd),
+              bilerp(uStart, vEnd),
+            ]),
+            panePaint,
+          );
+        }
+      }
+    } else if (sun != null) {
+      final (shiftX, shiftY, rawSun) = switch (block) {
+        TownTimeBlock.morning => (
+          -0.22,
+          -0.06,
+          const Color.fromARGB(58, 255, 226, 154),
+        ),
+        TownTimeBlock.afternoon => (
+          0.24,
+          0.08,
+          const Color.fromARGB(72, 255, 198, 110),
+        ),
+        _ => (0.0, 0.0, const Color.fromARGB(48, 255, 238, 184)),
+      };
+      final cx = sun.centerX + shiftX;
+      final cy = sun.centerY + shiftY;
+      final c = proj.project(cx, cy, 0.0);
+      final rxProj = (proj.project(cx + sun.radiusX, cy, 0.0).sx - c.sx).abs();
+      final ryProj = (proj.project(cx, cy + sun.radiusY, 0.0).sy - c.sy).abs();
+      final rx = math.max(40.0, rxProj + proj.S * sun.radiusX * 0.35);
+      final ry = math.max(24.0, ryProj + proj.S * sun.radiusY * 0.30);
+      final sunColor = light.tint(rawSun);
+
+      canvas.translate(c.sx, c.sy);
+      canvas.scale(rx, ry);
+      canvas.drawCircle(
+        Offset.zero,
+        1.0,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            Offset.zero,
+            1.0,
+            [sunColor, sunColor.withAlpha(0)],
+            const [0.0, 1.0],
+          ),
+      );
+    }
     canvas.restore();
   }
 
@@ -341,6 +466,22 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
               ..color = light.tint(ov.color),
           );
         }
+        if (op.groutLines.isNotEmpty && op.groutColor != null) {
+          final groutPath = _groutPaths[op] ??= _buildGroutPath(op.groutLines);
+          canvas.save();
+          if (op.floorCorners.length >= 3) {
+            canvas.clipPath(_polyPath(op.floorCorners));
+          }
+          canvas.drawPath(
+            groutPath,
+            Paint()
+              ..isAntiAlias = true
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = op.groutWidth
+              ..color = light.tint(op.groutColor!),
+          );
+          canvas.restore();
+        }
 
       case Town3dBoxOp():
         final hull = (_boxHulls[op] ??= (path: _boxHullPath(op))).path;
@@ -373,6 +514,32 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
           );
         }
         if (hull != null) {
+          if (op.topQuad != null &&
+              (op.sideAQuad != null || op.sideBQuad != null) &&
+              (op.maxSx - op.minSx) >= 10.0 &&
+              (op.maxSy - op.minSy) >= 8.0) {
+            final edgePaint = Paint()
+              ..isAntiAlias = true
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.0
+              ..strokeCap = StrokeCap.round;
+            if (op.sideAQuad != null &&
+                op.sideAQuad!.length >= 4 &&
+                (op.sideAQuad![3] - op.sideAQuad![2]).distance >= 4.0) {
+              edgePaint.color = light.tint(
+                const Color.fromARGB(54, 255, 244, 214),
+              );
+              canvas.drawLine(op.sideAQuad![3], op.sideAQuad![2], edgePaint);
+            }
+            if (op.sideBQuad != null &&
+                op.sideBQuad!.length >= 4 &&
+                (op.sideBQuad![3] - op.sideBQuad![2]).distance >= 4.0) {
+              edgePaint.color = light.tint(
+                const Color.fromARGB(34, 255, 244, 214),
+              );
+              canvas.drawLine(op.sideBQuad![3], op.sideBQuad![2], edgePaint);
+            }
+          }
           canvas.restore();
         }
 
@@ -448,6 +615,30 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
               ),
           );
           canvas.restore();
+        }
+
+      case Town3dShadowPolyOp():
+        if (op.corners.length >= 3 && op.strength > 0) {
+          final alpha = (op.strength * 255).round().clamp(0, 220);
+          final dark = light.tint(Color.fromARGB(alpha, 14, 16, 28));
+          final paint = Paint()..isAntiAlias = true;
+          if (op.blurSigma > 0) {
+            paint.maskFilter = ui.MaskFilter.blur(
+              ui.BlurStyle.normal,
+              op.blurSigma,
+            );
+          }
+          if (op.gradStart != null &&
+              op.gradEnd != null &&
+              (op.gradEnd! - op.gradStart!).distance > 1.0) {
+            paint.shader = ui.Gradient.linear(op.gradStart!, op.gradEnd!, [
+              dark,
+              dark.withAlpha((alpha * 0.48).round()),
+            ]);
+          } else {
+            paint.color = dark;
+          }
+          canvas.drawPath(_polyPath(op.corners), paint);
         }
 
       case Town3dTexturedQuadOp():
@@ -667,6 +858,50 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
   static final _drumPaths = Expando<Path>();
   static final _polygons = Expando<Path>();
   static final _boxHulls = Expando<({Path? path})>();
+  static final _groutPaths = Expando<Path>();
+  static final _floorClips = Expando<({Path? path})>();
+
+  static Path? _floorClipPath(Town3dCanvasScene scene) =>
+      (_floorClips[scene] ??= (path: _computeFloorClipPath(scene))).path;
+
+  static Path? _computeFloorClipPath(Town3dCanvasScene scene) {
+    Town3dDrawOp? bestOp;
+    var bestArea = -1.0;
+    for (final op in scene.floor) {
+      final bool isFloorPoly = switch (op) {
+        Town3dTiledFloorOp() => op.floorCorners.length >= 3,
+        Town3dTexturedQuadOp() => true,
+        Town3dQuadOp() => true,
+        _ => false,
+      };
+      if (!isFloorPoly) continue;
+      final area = (op.maxSx - op.minSx) * (op.maxSy - op.minSy);
+      if (area > bestArea) {
+        bestArea = area;
+        bestOp = op;
+      }
+    }
+    return switch (bestOp) {
+      Town3dTiledFloorOp op => _polyPath(op.floorCorners),
+      Town3dTexturedQuadOp op => _buildPolygon([
+        op.s0,
+        op.s1,
+        Offset(op.s1.dx + op.s2.dx - op.s0.dx, op.s1.dy + op.s2.dy - op.s0.dy),
+        op.s2,
+      ]),
+      Town3dQuadOp op => _quadPath(op),
+      _ => null,
+    };
+  }
+
+  static Path _buildGroutPath(List<({Offset a, Offset b})> lines) {
+    final p = Path();
+    for (final line in lines) {
+      p.moveTo(line.a.dx, line.a.dy);
+      p.lineTo(line.b.dx, line.b.dy);
+    }
+    return p;
+  }
 
   static Path _quadPath(Town3dQuadOp op) => Path()
     ..moveTo(op.p0.dx, op.p0.dy)
