@@ -1,7 +1,7 @@
 /// The feature modules the web build loads only when first opened. The Town's startup JavaScript carries only what
 /// the Town needs; a [DeferredModule] stands in for a feature module whose code lives in a deferred library. It
 /// answers the same routes and tab as the module it wraps (its `owns` says which, written over every route), and shows
-/// the loading surface until the library is there.
+/// the part's loading surface until the library is there.
 library;
 
 import 'package:app/src/addresses.dart';
@@ -165,6 +165,6 @@ class _DeferredScreenState extends State<_DeferredScreen> {
       return const SizedBox.shrink();
     }
     if (_failed) return LoadFailed(onRetry: _load, onHome: _home);
-    return const ShellLoading();
+    return const ShellLoading.part();
   }
 }

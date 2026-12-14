@@ -765,13 +765,13 @@ void main() {
       await app.openTab('words');
       await _land(app);
       expect(history.stack, ['/town', '/tab/words']);
-      expect(find.byKey(shellLoadingKey), findsOneWidget);
+      expect(find.byKey(shellPartLoadingKey), findsOneWidget);
       expect(findShellTab('words'), findsNothing);
       expect(find.byType(NocheTabBar), findsOneWidget);
 
       arabic.complete(FakeCourseCatalog.arabic());
       await app.until(
-        () => !_on(find.byKey(shellLoadingKey)),
+        () => !_on(find.byKey(shellPartLoadingKey)),
         what: 'the Arabic parts',
       );
       await _land(app);
@@ -788,7 +788,7 @@ void main() {
       final app = TestApp(tester)..loadCourse = (_) => course.future;
       await _open(app, stored: seed('curso'), location: '/libro/la-familia');
       await _land(app);
-      expect(find.byKey(shellLoadingKey), findsOneWidget);
+      expect(find.byKey(shellPartLoadingKey), findsOneWidget);
       expect(find.byType(NocheTabBar), findsNothing);
       expect(find.byKey(HomeChipKeys.language), findsNothing);
 

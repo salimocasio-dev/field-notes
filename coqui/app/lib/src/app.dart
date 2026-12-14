@@ -41,9 +41,11 @@ export 'package:app/src/loading.dart'
         backToTownLabel,
         loadFailedLine,
         loadingCourseLine,
+        loadingPartLabel,
         shellLoadingDotsKey,
         shellLoadingKey,
         shellLoadingLineKey,
+        shellPartLoadingKey,
         tryAgainLabel;
 export 'package:app/src/town_host_screen.dart'
     show TownHostKeys, TownHostScreen;
@@ -911,7 +913,7 @@ class _ScreensState extends State<_Screens>
   }
 
   Widget? _surface(_Start state) => switch (state) {
-    _Start.loading => ShellLoading(key: _loadingKey),
+    _Start.loading => ShellLoading.part(key: _loadingKey),
     _Start.failed => LoadFailed(
       key: _failedKey,
       onRetry: () => unawaited(widget.app._load()),

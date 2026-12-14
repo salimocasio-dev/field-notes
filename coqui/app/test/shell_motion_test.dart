@@ -810,16 +810,16 @@ void main() {
         await deliver(tester);
         await tester.pump(const Duration(milliseconds: 600));
 
-        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        expect(find.byKey(shellPartLoadingKey), findsOneWidget);
         expect(find.byType(NocheTabBar), findsOneWidget);
         expect(_tabBarDy(tester), 0.0);
 
         course.complete(FakeCourseCatalog());
         await deliver(tester);
-        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        expect(find.byKey(shellPartLoadingKey), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 141));
         await tester.pump();
-        expect(find.byKey(shellLoadingKey), findsNothing);
+        expect(find.byKey(shellPartLoadingKey), findsNothing);
         expect(findShellTab('me'), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 600));
         expect(tester.takeException(), isNull);
@@ -851,7 +851,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 520));
-        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        expect(find.byKey(shellPartLoadingKey), findsOneWidget);
 
         // Fail course load.
         completer.completeError(const SocketException('offline'));
@@ -880,7 +880,7 @@ void main() {
         // At 140ms: outgoing loading dots unmounted; line has started (40ms into 220ms),
         // Try again still waiting until swapAfter + nextDelay = 180ms.
         await tester.pump(const Duration(milliseconds: 140));
-        expect(find.byKey(shellLoadingKey), findsNothing);
+        expect(find.byKey(shellPartLoadingKey), findsNothing);
         expect(itemOpacity(lineItem), greaterThan(0.0));
         expect(itemOpacity(nextItem), 0.0);
 
@@ -900,7 +900,7 @@ void main() {
         completer = Completer<CourseCatalog>();
         await tester.tap(find.byKey(LoadFailed.retryKey));
         await tester.pump();
-        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        expect(find.byKey(shellPartLoadingKey), findsOneWidget);
         expect(find.byKey(LoadFailed.screenKey), findsOneWidget);
 
         await tester.pump(const Duration(milliseconds: 140));
