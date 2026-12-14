@@ -588,7 +588,7 @@ void main() {
     });
   });
 
-  group('Pressable whole-number picture protection', () {
+  group('Pressable picture targets', () {
     testWidgets('scaleOnPress: false keeps scale 1.0 while dimming to 0.90', (
       tester,
     ) async {
@@ -631,7 +631,7 @@ void main() {
     });
 
     testWidgets(
-      'Pressable wrapping a picture keeps scale 1.0, dims, and keeps the picture mounted',
+      'Pressable wrapping a picture scales like any target, dims, and keeps the picture mounted',
       (tester) async {
         final pixels = Uint32List.fromList(
           List<int>.filled(16 * 16, 0xFF112233),
@@ -659,7 +659,7 @@ void main() {
           ),
         );
 
-        final initialPixelViewState = tester.state(find.byType(GalleryPicture));
+        final initialPictureState = tester.state(find.byType(GalleryPicture));
         expect(_pressableScale(tester), closeTo(1.0, 1e-6));
         expect(_collectColorFilterLayers(), isEmpty);
 
@@ -669,14 +669,14 @@ void main() {
         await tester.pump(kPressTimeout);
         await tester.pump(NocheMotion.press);
 
-        expect(_pressableScale(tester), closeTo(1.0, 1e-6));
+        expect(_pressableScale(tester), closeTo(NocheMotion.pressScale, 1e-6));
         final layers = _collectColorFilterLayers();
         expect(layers, hasLength(1));
         expect(layers.single.colorFilter, _expectedDimFilter);
         expect(
           identical(
             tester.state(find.byType(GalleryPicture)),
-            initialPixelViewState,
+            initialPictureState,
           ),
           isTrue,
         );
@@ -690,7 +690,7 @@ void main() {
         expect(
           identical(
             tester.state(find.byType(GalleryPicture)),
-            initialPixelViewState,
+            initialPictureState,
           ),
           isTrue,
         );
@@ -698,7 +698,7 @@ void main() {
     );
 
     testWidgets(
-      'nested Pressable -> Pressable -> picture keeps outer Pressable scale 1.0 too',
+      'nested Pressable -> Pressable -> picture: pressing the outer one scales only the outer',
       (tester) async {
         final pixels = Uint32List.fromList(
           List<int>.filled(16 * 16, 0xFF334455),
@@ -769,7 +769,7 @@ void main() {
 
         expect(
           tester.widget<Transform>(outerTransformFinder).transform.storage[0],
-          closeTo(1.0, 1e-6),
+          closeTo(NocheMotion.pressScale, 1e-6),
         );
         expect(
           tester.widget<Transform>(innerTransformFinder).transform.storage[0],
