@@ -625,9 +625,14 @@ void main() {
         expect(sheet, findsOneWidget);
         expect(tester.widget<NocheSheet>(sheet).title, 'casa');
         expect(
-          inSheet(find.byKey(const Key('word-sheet-heading'))),
+          inSheet(find.byKey(const Key('word-sheet-tile'))),
           findsOneWidget,
         );
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-heading'))),
+          findsNothing,
+        );
+        expect(inSheet(find.text('casa')), findsOneWidget);
       },
     );
 
@@ -1353,11 +1358,33 @@ void main() {
       );
       await openSheet(tester, sheetOf.build, title: 'قطة');
       expect(tester.takeException(), isNull);
-      final heading = tester.widget<Text>(
+      expect(inSheet(find.byKey(const Key('word-sheet-tile'))), findsOneWidget);
+      expect(
         inSheet(find.byKey(const Key('word-sheet-heading'))),
+        findsNothing,
       );
-      expect(heading.textDirection, TextDirection.rtl);
-      expect(heading.locale, const Locale('ar'));
+      expect(inSheet(find.text('قطة')), findsOneWidget);
+      final bodyDir = tester.widget<Directionality>(
+        find
+            .ancestor(
+              of: inSheet(find.byKey(const Key('word-sheet-tile'))),
+              matching: find.byType(Directionality),
+            )
+            .first,
+      );
+      expect(bodyDir.textDirection, TextDirection.rtl);
+      final sentenceText = tester.widget<Text>(
+        inSheet(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                w.textSpan != null &&
+                w.textSpan!.toPlainText() == 'هذه قطة صغيرة.',
+          ),
+        ),
+      );
+      expect(sentenceText.textDirection, TextDirection.rtl);
+      expect(sentenceText.locale, const Locale('ar'));
     });
 
     Future<void> speakerInside(

@@ -110,8 +110,12 @@ void main() {
           findsOneWidget,
         );
         expect(
-          inSheet(find.byKey(const Key('word-sheet-heading'))),
+          inSheet(find.byKey(const Key('word-sheet-tile'))),
           findsOneWidget,
+        );
+        expect(
+          inSheet(find.byKey(const Key('word-sheet-heading'))),
+          findsNothing,
         );
         expect(tester.widget<NocheSheet>(sheet).title, 'casa');
 

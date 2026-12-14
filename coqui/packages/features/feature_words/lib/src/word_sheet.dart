@@ -193,16 +193,10 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     final mouthBack = (r.mouth.etapa == 0 && r.mouth.n == 0)
         ? WordsWording.notSaidYet
         : comesBack(effectiveDueMs(r.mouth, now), now);
-    final wordStyle = NocheType.forScript(
-      NocheType.placeTitle,
-      lang.script,
-    ).copyWith(color: NocheColors.text);
     final solo = _sheet.soloClip;
-    final usesPhoneVoice =
-        solo == null && _sheet.loop.canSpeak(lang.recognitionLocale);
     final speaker = solo != null
         ? SpeakerButton(clipId: solo, loop: _sheet.loop)
-        : usesPhoneVoice
+        : _sheet.loop.canSpeak(lang.recognitionLocale)
         ? PhoneVoiceSpeaker(
             word: r.w,
             locale: lang.recognitionLocale,
@@ -210,125 +204,127 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
           )
         : null;
 
-    final heading = Text(
-      r.w,
-      key: const Key('word-sheet-heading'),
-      textAlign: TextAlign.center,
-      textDirection: courseDir,
-      locale: courseLocale,
-      style: wordStyle,
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isAdded) _originRow(_sheet.added!),
+        if (picturePath != null) ...[
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 16),
+            child: Center(
+              // Shrink-wrapped to the picture: the speaker sits inside its
+              // top end corner.
+              child: Stack(
+                children: [
+                  WordPicture(
+                    path: picturePath,
+                    imageUrl: _sheet.imageUrl,
+                    imageProvider: _sheet.imageProvider,
+                  ),
+                  if (speaker != null)
+                    PositionedDirectional(top: 8, end: 8, child: speaker),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 16),
+            child: Text(
+              r.w,
+              key: const Key('word-sheet-heading'),
+              textAlign: TextAlign.center,
+              textDirection: courseDir,
+              locale: courseLocale,
+              style: NocheType.forScript(
+                NocheType.placeTitle,
+                lang.script,
+              ).copyWith(color: NocheColors.text),
+            ),
+          ),
+        ] else
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 16),
+            child: _tile(
+              caption: _sheet.serving.courseKnows(r.w)
+                  ? WordsWording.noPictureYet
+                  : WordsWording.noPicture,
+              speaker: speaker,
+            ),
+          ),
+        if (_sheet.editable)
+          _meaningField()
+        else if (_sheet.meaning != null)
+          _meansRow(_sheet.meaning!),
+        _stageRow(
+          WordsWording.ear,
+          r.ear.etapa,
+          back,
+          key: const Key('word-sheet-comes-back'),
+        ),
+        _stageRow(WordsWording.mouth, r.mouth.etapa, mouthBack),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: 8, bottom: 4),
+          child: Text(
+            WordsWording.stageDotsLegend(_sheet.stageMax),
+            key: const Key('word-sheet-dots-legend'),
+            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          ),
+        ),
+        if (isAdded && _sheet.added!.sentence != null) ...[
+          const SizedBox(height: 24),
+          const NocheSectionLabel(WordsWording.itsSentence, bottomGap: 12),
+          NocheCard(
+            padding: const EdgeInsetsDirectional.all(16),
+            child: Text.rich(
+              _lineSpan(_sheet.added!.sentence!, tokens, lang),
+              textDirection: courseDir,
+              locale: courseLocale,
+            ),
+          ),
+        ],
+        if (_sheet.lines.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const NocheSectionLabel(WordsWording.heardIn, bottomGap: 12),
+          ListenableBuilder(
+            listenable: _sheet.loop,
+            builder: (context, _) => NocheCard(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < _sheet.lines.length; i++)
+                    _HeardLineRow(
+                      line: _sheet.lines[i],
+                      span: _lineSpan(_sheet.lines[i].text, tokens, lang),
+                      storyStyle: NocheType.forScript(
+                        NocheType.bodySmall,
+                        lang.script,
+                      ).copyWith(color: NocheColors.label),
+                      courseDir: courseDir,
+                      courseLocale: courseLocale,
+                      playing: _sheet.loop.playing == _sheet.lines[i].clipId,
+                      showDivider: i < _sheet.lines.length - 1,
+                      onPlay: () => _sheet.loop.toggle(_sheet.lines[i].clipId),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (isAdded) ...[
+          if (_sheet.games.isNotEmpty) _appearsIn(),
+          const SizedBox(height: 8),
+          _removeArea(r.w, lang, courseLocale),
+        ],
+      ],
     );
 
     return Directionality(
       textDirection: courseDir,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (isAdded) _originRow(_sheet.added!),
-          if (picturePath != null) ...[
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 16),
-              child: Center(
-                // Shrink-wrapped to the picture: the speaker sits inside its
-                // top end corner.
-                child: Stack(
-                  children: [
-                    WordPicture(
-                      path: picturePath,
-                      imageUrl: _sheet.imageUrl,
-                      imageProvider: _sheet.imageProvider,
-                    ),
-                    if (speaker != null)
-                      PositionedDirectional(top: 8, end: 8, child: speaker),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 16),
-              child: heading,
-            ),
-          ] else
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 16),
-              child: _tile(
-                heading: heading,
-                caption: _sheet.serving.courseKnows(r.w)
-                    ? WordsWording.noPictureYet
-                    : WordsWording.noPicture,
-                speaker: speaker,
-                wideSpeaker: usesPhoneVoice,
-              ),
-            ),
-          if (_sheet.editable)
-            _meaningField()
-          else if (_sheet.meaning != null)
-            _meansRow(_sheet.meaning!),
-          _stageRow(
-            WordsWording.ear,
-            r.ear.etapa,
-            back,
-            key: const Key('word-sheet-comes-back'),
-          ),
-          _stageRow(WordsWording.mouth, r.mouth.etapa, mouthBack),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 8),
-            child: Text(
-              WordsWording.stageDotsLegend(_sheet.stageMax),
-              key: const Key('word-sheet-dots-legend'),
-              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-            ),
-          ),
-          if (isAdded && _sheet.added!.sentence != null) ...[
-            const SizedBox(height: 24),
-            const NocheSectionLabel(WordsWording.itsSentence, bottomGap: 12),
-            NocheCard(
-              padding: const EdgeInsetsDirectional.all(16),
-              child: Text.rich(
-                _lineSpan(_sheet.added!.sentence!, tokens, lang),
-                textDirection: courseDir,
-                locale: courseLocale,
-              ),
-            ),
-          ],
-          if (_sheet.lines.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            const NocheSectionLabel(WordsWording.heardIn, bottomGap: 12),
-            ListenableBuilder(
-              listenable: _sheet.loop,
-              builder: (context, _) => NocheCard(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < _sheet.lines.length; i++)
-                      _HeardLineRow(
-                        line: _sheet.lines[i],
-                        span: _lineSpan(_sheet.lines[i].text, tokens, lang),
-                        storyStyle: NocheType.forScript(
-                          NocheType.bodySmall,
-                          lang.script,
-                        ).copyWith(color: NocheColors.label),
-                        courseDir: courseDir,
-                        courseLocale: courseLocale,
-                        playing: _sheet.loop.playing == _sheet.lines[i].clipId,
-                        showDivider: i < _sheet.lines.length - 1,
-                        onPlay: () =>
-                            _sheet.loop.toggle(_sheet.lines[i].clipId),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          if (isAdded) ...[
-            if (_sheet.games.isNotEmpty) _appearsIn(),
-            const SizedBox(height: 8),
-            _removeArea(r.w, lang, courseLocale),
-          ],
-        ],
-      ),
+      child: Scrollable.maybeOf(context) == null
+          ? SingleChildScrollView(child: content)
+          : content,
     );
   }
 
@@ -380,46 +376,28 @@ class _WordSheetBodyState extends State<_WordSheetBody> {
     ).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
   }
 
-  Widget _tile({
-    required Widget heading,
-    required String caption,
-    required Widget? speaker,
-    bool wideSpeaker = false,
-  }) {
+  Widget _tile({required String caption, required Widget? speaker}) {
     return Container(
       key: const Key('word-sheet-tile'),
-      constraints: const BoxConstraints(minHeight: 104),
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 16,
+        vertical: 12,
+      ),
       decoration: BoxDecoration(
         color: NocheColors.ground,
         borderRadius: BorderRadius.circular(NocheSize.tileRadius),
       ),
-      child: Stack(
-        alignment: AlignmentDirectional.center,
+      child: Row(
         children: [
-          Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: speaker == null
-                  ? 16
-                  : wideSpeaker
-                  ? 96
-                  : 64,
-              vertical: 16,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                heading,
-                const SizedBox(height: 4),
-                Text(
-                  caption,
-                  textAlign: TextAlign.center,
-                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-                ),
-              ],
+          Expanded(
+            child: Text(
+              caption,
+              textAlign: speaker == null ? TextAlign.center : TextAlign.start,
+              style: NocheType.bodySmall.copyWith(color: NocheColors.label),
             ),
           ),
-          if (speaker != null)
-            PositionedDirectional(top: 12, end: 12, child: speaker),
+          if (speaker != null) ...[const SizedBox(width: 12), speaker],
         ],
       ),
     );
