@@ -70,7 +70,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   opens the voice test (no entry to it on a tab: v=39 links it from nowhere).
 - `web/index.html` carries `translate="no"`, `<meta name="google" content="notranslate">`, the old app's viewport,
   Noche `theme-color` (`#0C1926`), the Apple web-app tags, the title "Coquí", and `NocheColors.ground` (`#0C1926`) behind
-  everything until the first frame. Its Content-Security-Policy allows `https://*.ytimg.com` in `img-src` and `connect-src` (video thumbnails load by `fetch` under CanvasKit). `web/manifest.json` and `web/icons/` are the home-screen app. The Flutter engine
+  everything until the first frame. Its Content-Security-Policy allows `https://*.ytimg.com` in `img-src` and `connect-src` (video thumbnails load by `fetch` under CanvasKit). `connect-src` also allows `https://fonts.gstatic.com`, because CanvasKit fetches its Noto fallback fonts (emoji, symbols) from there by `fetch`; CanvasKit itself still comes from our own site. `web/manifest.json` and `web/icons/` are the home-screen app. The Flutter engine
   rewrites the page's `lang` and viewport when it starts. There is no service worker in `web/`; the site build
   (`../tool/build_sitio.sh`) adds a network-only `sw.js` and `sw-register.js` so that Android offers to install the
   app. It caches nothing.
