@@ -87,12 +87,6 @@
         "coqui/packages/core/coqui_platform/**"
       ]
     },
-    "coqui_pixel": {
-      "kind": "package",
-      "paths": [
-        "coqui/packages/core/coqui_pixel/**"
-      ]
-    },
     "coqui_wiring": {
       "kind": "package",
       "paths": [
@@ -371,6 +365,52 @@
         "scene_port",
         "wiring_move",
         "town_scaffold"
+      ]
+    },
+    "pixel_out": {
+      "kind": "multi_package",
+      "spans": [
+        "tool",
+        "app"
+      ],
+      "multi_package_ok": true,
+      "paths": [
+        "coqui/packages/core/coqui_pixel/**",
+        "coqui/pubspec.yaml",
+        "coqui/pubspec.lock",
+        "coqui/tool/**",
+        "tools/**",
+        "AGENTS.md",
+        "coqui/AGENTS.md",
+        ".github/scripts/test_lanes.py",
+        "coqui/app/pubspec.yaml",
+        "content/town/ar/verify_with_loader.dart",
+        "content/town/fr/verify_with_loader.dart",
+        "coqui/packages/features/feature_profile/LICENSE-pixel-plays.txt",
+        "coqui/packages/features/feature_profile/lib/src/licence_text.dart",
+        "coqui/packages/features/feature_profile/tool/make_licence.dart",
+        "coqui/packages/features/feature_profile/test/new_things_test.dart",
+        "coqui/packages/features/feature_town/lib/src/town_room_chrome.dart",
+        "coqui/packages/features/feature_town/lib/src/room/room_stage_view.dart",
+        "coqui/packages/features/feature_town/test/**",
+        "coqui/packages/features/feature_words/test/noche_static_test.dart",
+        "coqui/packages/core/coqui_ui/AGENTS.md",
+        "coqui/packages/core/coqui_ui/test/screenshots/README.md",
+        "coqui/packages/core/coqui_wiring/AGENTS.md"
+      ],
+      "conflicts_with": [
+        "docs",
+        "github",
+        "content",
+        "feature_profile",
+        "feature_town",
+        "feature_words",
+        "coqui_ui",
+        "design",
+        "coqui_wiring",
+        "wiring_move",
+        "town_scaffold",
+        "classic_out"
       ]
     }
   }

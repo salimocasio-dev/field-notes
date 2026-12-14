@@ -88,7 +88,7 @@ class LaneMapCoreTests(unittest.TestCase):
         self.assertEqual(lanes.validate_lane_map(self.lane_map), [])
         pkgs = [l for l in self.lane_map.lanes.values() if l.kind == "package"]
         scenes = [l for l in self.lane_map.lanes.values() if l.kind == "scene"]
-        self.assertEqual(len(pkgs), 18)
+        self.assertEqual(len(pkgs), 17)
         self.assertEqual(len(scenes), 0)
         self.assertIn("coqui_wiring", self.lane_map.lanes)
         self.assertIn("wiring_move", self.lane_map.lanes)
@@ -205,7 +205,7 @@ class LaneMapCoreTests(unittest.TestCase):
             "coqui_progress",
             "coqui_content",
             "coqui_platform",
-            "coqui_pixel",
+            "coqui_world",
         ):
             self.assertFalse(lanes.lanes_conflict(lm, "wiring_move", untouched), untouched)
         for other in ("coqui_world", "feature_town", "tool", "docs", "github", "wiring_move"):
@@ -215,7 +215,7 @@ class LaneMapCoreTests(unittest.TestCase):
             "coqui_progress",
             "coqui_content",
             "coqui_platform",
-            "coqui_pixel",
+            "coqui_testing",
             "feature_review",
         ):
             self.assertFalse(lanes.lanes_conflict(lm, "town_scaffold", untouched), untouched)
