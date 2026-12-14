@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'glb_loader.dart';
 import 'math3d.dart';
 import 'palette.dart';
 
@@ -20,45 +19,6 @@ int smoothBandId(PaletteBand band) => switch (band) {
   PaletteBand.accent => smoothAccentBand,
   _ => smoothFixedBand,
 };
-
-/// Sample repeated GLB UVs with bilinear filtering around texel centers.
-(double, double, double, double) sampleSmoothMaterial(
-  GlbMaterial material,
-  double u,
-  double v,
-) {
-  final tex = material.baseColorTexture;
-  final f = material.baseColorFactor;
-  if (tex == null) return (255 * f.x, 255 * f.y, 255 * f.z, 255 * f.w);
-
-  final x = (u - u.floorToDouble()) * tex.width - 0.5;
-  final y = (v - v.floorToDouble()) * tex.height - 0.5;
-  final x0 = x.floor();
-  final y0 = y.floor();
-  final tx = x - x0;
-  final ty = y - y0;
-  final row0 = (y0 % tex.height) * tex.width;
-  final row1 = ((y0 + 1) % tex.height) * tex.width;
-  final col0 = x0 % tex.width;
-  final col1 = (x0 + 1) % tex.width;
-  final i00 = (row0 + col0) * 4;
-  final i10 = (row0 + col1) * 4;
-  final i01 = (row1 + col0) * 4;
-  final i11 = (row1 + col1) * 4;
-  final bytes = tex.rgba;
-  double channel(int c) {
-    final top = bytes[i00 + c] + (bytes[i10 + c] - bytes[i00 + c]) * tx;
-    final bottom = bytes[i01 + c] + (bytes[i11 + c] - bytes[i01 + c]) * tx;
-    return top + (bottom - top) * ty;
-  }
-
-  return (
-    channel(0) * f.x,
-    channel(1) * f.y,
-    channel(2) * f.z,
-    channel(3) * f.w,
-  );
-}
 
 final Vec3 _keyLight = const Vec3(-0.35, 0.72, 0.60).normalized();
 

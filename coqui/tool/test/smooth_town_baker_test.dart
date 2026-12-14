@@ -149,6 +149,13 @@ void main() {
           ]),
         ),
       );
+      expect(sampleMaterialColor(material, 0, 0), (20, 20, 120, 100));
+      expect(sampleMaterialColor(material, 0, 0, smooth: true), (
+        50,
+        35,
+        180,
+        70,
+      ));
       expect(sampleSmoothMaterial(material, 0.25, 0.25), (20, 20, 120, 100));
       expect(sampleSmoothMaterial(material, 0.5, 0.5), (50, 35, 180, 70));
       expect(sampleSmoothMaterial(material, 0, 0), (50, 35, 180, 70));

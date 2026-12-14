@@ -856,14 +856,8 @@ class OrthoPixelRasterizer {
             final texel = smooth == null
                 ? null
                 : sampleSmoothMaterial(mat, u, v);
-            final (cr, cg, cb, ca) = texel == null
-                ? sampleMaterialColor(mat, u, v)
-                : (
-                    texel.$1.round().clamp(0, 255),
-                    texel.$2.round().clamp(0, 255),
-                    texel.$3.round().clamp(0, 255),
-                    texel.$4.round().clamp(0, 255),
-                  );
+            final (cr, cg, cb, ca) =
+                texel?.bytes ?? sampleMaterialColor(mat, u, v);
             final coverage = texel == null
                 ? (materialKeepsAlpha(mat, ca) ? 1.0 : 0.0)
                 : switch (mat.alphaMode) {

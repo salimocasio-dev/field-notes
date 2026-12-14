@@ -556,7 +556,7 @@ _SingleAssetResult _bakeSingleAsset(
         cellHeight: cellH,
       );
     }
-    final profile = calibrateBodyColors(model, idlePose);
+    final profile = calibrateBodyColors(model, idlePose, smooth: config.smooth);
     final classifier = PixelClassifier(
       category: AssetCategory.body,
       assetId: item.id,
