@@ -41,6 +41,7 @@ typedef DoorwayPillBox = ({
   double left,
   double top,
   AlignmentGeometry align,
+  double? width,
 });
 
 /// Candidate screen anchor for a fixed 44px `family_house` door plate.
@@ -340,6 +341,7 @@ abstract final class RoomDoorwayLayout {
         left: bestL,
         top: bestT,
         align: align,
+        width: null,
       ));
     }
     return placed;
@@ -408,6 +410,7 @@ abstract final class RoomDoorwayLayout {
               halfW,
           top: s.top,
           align: AlignmentDirectional.topCenter,
+          width: null,
         ),
       for (var i = 0; i < wests.length; i++)
         (
@@ -421,6 +424,7 @@ abstract final class RoomDoorwayLayout {
               .toDouble(),
           top: westTops[i],
           align: AlignmentDirectional.topStart,
+          width: null,
         ),
       for (var i = 0; i < easts.length; i++)
         (
@@ -440,6 +444,7 @@ abstract final class RoomDoorwayLayout {
               pillBoxW,
           top: eastTops[i],
           align: AlignmentDirectional.topEnd,
+          width: null,
         ),
     ];
     final placed = <DoorwayPillBox>[];
@@ -458,6 +463,7 @@ abstract final class RoomDoorwayLayout {
           left: box.left,
           top: top,
           align: box.align,
+          width: null,
         ));
       }
     }
@@ -496,6 +502,149 @@ abstract final class RoomDoorwayLayout {
     return dist <= HouseDoorGuide.quietFullStrengthMeters
         ? 1.0
         : HouseDoorGuide.quietCalmOpacity;
+  }
+
+  /// Offsets the legacy flat-room signs by their doorway direction.
+  static List<DoorwayPillBox> buildFlatOverlayBoxes({
+    required List<TownRoomDoorway> visibleDoorways,
+    required TownPack pack,
+    required TownRoomVisualBundle bundle,
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+    required RoomDoorwayViewport viewport,
+    required double visLeft,
+    required double visRight,
+    required double hudTopClear,
+    required double maxSignTop,
+    required List<Rect> characterRects,
+    Rect? needBadge,
+  }) {
+    final RoomDoorwayViewport(:displayW, :displayH, :cam) = viewport;
+    final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
+    final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
+    final westSigns = <({TownRoomDoorway doorway, double top, double sx0})>[];
+    final eastSigns = <({TownRoomDoorway doorway, double top, double sx1})>[];
+    final centerSigns = <({TownRoomDoorway doorway, double top, double cx})>[];
+    for (final d in visibleDoorways) {
+      final r = bundle.doorwayRect(d, corner: corner, block: block);
+      final sx0 = (r.x - cam[0]) * displayW / camW;
+      final sy0 = (r.y - cam[1]) * displayH / camH;
+      final sw = r.w * displayW / camW;
+      final sh = r.h * displayH / camH;
+      switch (d.direction) {
+        case TownDoorwayDirection.west:
+          final top = (sy0 + sh * 0.5 - 12.0).clamp(hudTopClear, maxSignTop);
+          westSigns.add((doorway: d, top: top, sx0: sx0));
+        case TownDoorwayDirection.east:
+          final top = (sy0 + sh * 0.5 - 12.0).clamp(hudTopClear, maxSignTop);
+          eastSigns.add((doorway: d, top: top, sx1: sx0 + sw));
+        case TownDoorwayDirection.north:
+          final top = (sy0 + sh * 0.14).clamp(hudTopClear, maxSignTop);
+          centerSigns.add((doorway: d, top: top, cx: sx0 + sw * 0.5));
+        case TownDoorwayDirection.south || TownDoorwayDirection.exit:
+          final top = (sy0 + 2.0).clamp(hudTopClear, maxSignTop);
+          centerSigns.add((doorway: d, top: top, cx: sx0 + sw * 0.5));
+      }
+    }
+    westSigns.sort((a, b) => a.top.compareTo(b.top));
+    eastSigns.sort((a, b) => a.top.compareTo(b.top));
+    final westTops = deoverlapTops(
+      [for (final s in westSigns) s.top],
+      minTop: hudTopClear,
+      maxTop: maxSignTop,
+    );
+    final eastTops = deoverlapTops(
+      [for (final s in eastSigns) s.top],
+      minTop: hudTopClear,
+      maxTop: maxSignTop,
+    );
+    return place(
+      centers: centerSigns,
+      wests: westSigns,
+      easts: eastSigns,
+      westTops: westTops,
+      eastTops: eastTops,
+      visLeft: visLeft,
+      visRight: visRight,
+      displayW: displayW,
+      minTop: hudTopClear,
+      rects: [?needBadge, ...characterRects],
+      widthOf: (d) => pillWidth(TownDoorwaySign.resolveLabel(d, pack)),
+    );
+  }
+
+  /// Finds the closest clear label centre to each projected threshold.
+  static List<DoorwayPillBox> placeAtThresholds({
+    required List<({TownRoomDoorway doorway, Offset center, double width})>
+    anchors,
+    required Rect safeArea,
+    required double height,
+    required List<Rect> occupied,
+  }) {
+    if (safeArea.width <= 0) return const [];
+    final obstacles = [for (final r in occupied) r.inflate(3)];
+    final placed = <DoorwayPillBox>[];
+    for (final anchor in anchors) {
+      final width = math.min(anchor.width, safeArea.width);
+      final minX = safeArea.left + width / 2;
+      final maxX = safeArea.right - width / 2;
+      final minY = safeArea.top + height / 2;
+      final maxY = math.max(minY, safeArea.bottom - height / 2);
+      final x0 = anchor.center.dx.clamp(minX, maxX);
+      final y0 = anchor.center.dy.clamp(minY, maxY);
+      final desired = Rect.fromCenter(
+        center: Offset(x0, y0),
+        width: width,
+        height: height,
+      );
+      var rect = desired;
+      if (obstacles.any(desired.overlaps)) {
+        final xs = <double>{x0};
+        final ys = <double>{y0};
+        for (final other in obstacles) {
+          xs.add((other.left - width / 2).clamp(minX, maxX));
+          xs.add((other.right + width / 2).clamp(minX, maxX));
+          ys.add((other.top - height / 2).clamp(minY, maxY));
+          ys.add((other.bottom + height / 2).clamp(minY, maxY));
+        }
+        var bestOverlap = double.infinity;
+        var bestDistance = double.infinity;
+        for (final x in xs) {
+          for (final y in ys) {
+            final center = Offset(x, y);
+            final distance = (center - anchor.center).distanceSquared;
+            if (bestOverlap == 0.0 && distance >= bestDistance) continue;
+            final candidate = Rect.fromCenter(
+              center: center,
+              width: width,
+              height: height,
+            );
+            var overlap = 0.0;
+            for (final other in obstacles) {
+              if (candidate.overlaps(other)) {
+                final shared = candidate.intersect(other);
+                overlap += shared.width * shared.height;
+              }
+            }
+            if (overlap < bestOverlap ||
+                (overlap == bestOverlap && distance < bestDistance)) {
+              rect = candidate;
+              bestOverlap = overlap;
+              bestDistance = distance;
+            }
+          }
+        }
+      }
+      placed.add((
+        doorway: anchor.doorway,
+        left: rect.left,
+        top: rect.top,
+        align: AlignmentDirectional.topCenter,
+        width: width,
+      ));
+      obstacles.add(rect.inflate(3));
+    }
+    return placed;
   }
 
   /// Builds fixed 44px doorway plate boxes anchored to doorway frames.

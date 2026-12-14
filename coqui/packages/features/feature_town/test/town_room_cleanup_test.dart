@@ -528,7 +528,7 @@ void main() {
                     displayH: 270,
                     padTop: 0,
                     bottomOverlayClearY: 0,
-                    topHudClearPicY: 0,
+                    topHudClearY: 62.0,
                   ),
                   picture: RoomStagePicture(
                     repaint: repaint,
@@ -541,13 +541,12 @@ void main() {
                     cam: () => const [0, 0, 1260, 1080],
                     corner: () => TownRoomCorner.se,
                     panX: (_) => 0.0,
-                    topHudHeight: () => 48.0,
                     npcHitRects: () => const <String, TownPicRect>{},
                     hiddenDoorwayIds: () => const <String>{},
                     guidedDoorwayId: () => null,
                   ),
                   taps: RoomStageTaps(
-                    onPointerDownPixel: (dx, dy, _) =>
+                    onPointerDownPixel: (dx, dy, _, _) =>
                         recordedTaps.add((dx, dy)),
                     onGestureTap: () => acceptedTaps++,
                     cancelGestureTap: () {},

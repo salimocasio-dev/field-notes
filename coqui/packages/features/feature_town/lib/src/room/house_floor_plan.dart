@@ -6,6 +6,7 @@ import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_walk_step.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
@@ -53,6 +54,20 @@ abstract final class HouseFloorPlan {
     return TownWording.roomFallbackLabel(roomId);
   }
 
+  static TownRoomDoorway? directDoorway(
+    TownRoomLayout? layout,
+    String roomId,
+    Set<String> hiddenDoorwayIds,
+  ) => layout?.doorways
+      .where(
+        (d) =>
+            d.targetKind == TownDoorwayTargetKind.room &&
+            d.targetRoomId == roomId &&
+            !hiddenDoorwayIds.contains(d.id) &&
+            RoomWalkStep.isActionableDoorway(d, canOpenMap: false),
+      )
+      .firstOrNull;
+
   /// Mounts the house floor plan overlay and routes room tile taps cleanly.
   static Widget buildOverlay({
     required RoomScreenHost host,
@@ -82,18 +97,19 @@ abstract final class HouseFloorPlan {
             session.plannedRoomQueue.clear();
             return;
           }
-          final path = shortestPath(bundle.layout.id, targetRoomId);
-          if (path.isEmpty) return;
-          final doorId = nextDoorwayId(bundle.layout, path.first);
           final activeHidden =
               session.activeScript?.hiddenDoorwayIds ?? const <String>{};
-          if (doorId == null || activeHidden.contains(doorId)) {
-            session.plannedRoomQueue.clear();
-            return;
-          }
-          final doorway = bundle.layout.doorways
-              .where((d) => d.id == doorId)
-              .firstOrNull;
+          final direct = directDoorway(
+            bundle.layout,
+            targetRoomId,
+            activeHidden,
+          );
+          final path = direct == null
+              ? shortestPath(bundle.layout.id, targetRoomId)
+              : [targetRoomId];
+          if (path.isEmpty) return;
+          final doorway =
+              direct ?? directDoorway(bundle.layout, path.first, activeHidden);
           if (doorway != null) {
             session.plannedRoomQueue = List<String>.of(path);
             session.lastPlannedQueueRoomId = bundle.layout.id;
@@ -143,6 +159,14 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
 
   bool _isRoomDisabled(String roomId) {
     if (roomId == widget.currentRoomId) return false;
+    if (HouseFloorPlan.directDoorway(
+          widget.layout,
+          roomId,
+          widget.hiddenDoorwayIds,
+        ) !=
+        null) {
+      return false;
+    }
     if (widget.unlockedRoomIds?.contains(roomId) == false) return true;
     final String? firstDoorId;
     if (widget.layout != null) {

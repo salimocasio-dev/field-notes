@@ -432,6 +432,7 @@ abstract final class TownNpcPoses {
     double? pointAngleRad,
     bool facingLeft = false,
     bool warmReaction = false,
+    void Function(TownPoint)? raisedPalm,
   }) {
     assert(
       src.length == w * h,
@@ -479,6 +480,19 @@ abstract final class TownNpcPoses {
     final radius = math.max(1.15, bodyH * .033);
     final length = bodyH * .245;
     final tip = length + radius * 1.65;
+    final elbow = (x: sx + side * length * .56, y: sy + length * .48);
+    final palm = (x: sx + side * length * .94, y: sy - length * .36);
+    raisedPalm?.call(palm);
+    double armDistance(double x, double y, TownPoint a, TownPoint b) {
+      final vx = b.x - a.x, vy = b.y - a.y;
+      final t = (((x - a.x) * vx + (y - a.y) * vy) / (vx * vx + vy * vy)).clamp(
+        0.0,
+        1.0,
+      );
+      final ex = x - a.x - t * vx, ey = y - a.y - t * vy;
+      return math.sqrt(ex * ex + ey * ey);
+    }
+
     final reach = (tip + radius + 2).ceil();
     for (
       var y = math.max(0, sy.floor() - reach);
@@ -494,11 +508,19 @@ abstract final class TownNpcPoses {
         final across = ((y - sy) * dx - (x - sx) * dy) * side;
         final end = along.clamp(0.0, length);
         final finger = along.clamp(length, tip);
-        final dist = math.min(
-          math.sqrt(math.pow(along - end, 2) + across * across) - radius,
-          math.sqrt(math.pow(along - finger, 2) + across * across) -
-              radius * .51,
-        );
+        final upper = raisedPalm == null
+            ? 0.0
+            : armDistance(x.toDouble(), y.toDouble(), (x: sx, y: sy), elbow);
+        final forearm = raisedPalm == null
+            ? 0.0
+            : armDistance(x.toDouble(), y.toDouble(), elbow, palm);
+        final dist = raisedPalm == null
+            ? math.min(
+                math.sqrt(math.pow(along - end, 2) + across * across) - radius,
+                math.sqrt(math.pow(along - finger, 2) + across * across) -
+                    radius * .51,
+              )
+            : math.min(upper - radius, forearm - radius * .72);
         final i = y * w + x;
         if (origCopy[i] >>> 24 != 0 &&
             (rearFacing ||
@@ -508,7 +530,10 @@ abstract final class TownNpcPoses {
           continue;
         }
         if (dist <= 0) {
-          final ramp = along < length * .43 ? sleeve : skin;
+          final sleevePixel = raisedPalm == null
+              ? along < length * .43
+              : upper <= forearm;
+          final ramp = sleevePixel ? sleeve : skin;
           baseCopy[i] =
               ramp[across < -radius * .48
                   ? 3
@@ -569,7 +594,8 @@ abstract final class TownNpcPoses {
     final received = propStates['receiving'] == npc.id
         ? propStates['received']
         : null;
-    final npcPose = received != null
+    final drink = _isDrink(received ?? npcStageView?.heldItemId);
+    final npcPose = received != null || drink
         ? TownNpcPose.idle
         : walkingGuest
         ? (initialSpot == scene3d?.roomSafeSpots[propStates['to']]
@@ -659,6 +685,12 @@ abstract final class TownNpcPoses {
         npcWorldYaw = math.atan2(playerW.y - npcW.y, playerW.x - npcW.x);
       } else if (npcSeat != null) {
         npcWorldYaw = npcSeat.facingYaw;
+      } else if (npc.id == 'colmado_clerk' || npc.role == 'grocer') {
+        // Address the aisle across the counter. The reverse cutaway keeps
+        // the clerk's face readable from its own camera.
+        npcWorldYaw = corner == TownRoomCorner.se || corner == TownRoomCorner.sw
+            ? math.pi / 2
+            : corner.yaw + math.pi / 4;
       } else {
         npcWorldYaw = isCompanion
             ? (companionWorldYaw ??
@@ -768,7 +800,15 @@ abstract final class TownNpcPoses {
                   h: sprite.h,
                 );
         }
-        if (heldItemId != null && !npcDir8.isRearFacing) {
+        if (drink && !npcDir8.isRearFacing) {
+          sprite = _holdDrink(
+            sprite,
+            appearance,
+            heldItemId!,
+            left: npcDir8.isLeftFacing,
+            seated: npcSeat != null,
+          );
+        } else if (heldItemId != null && !npcDir8.isRearFacing) {
           final frame = angledSpritePack == null
               ? null
               : CharacterCompositor.resolveBodyFrame8(
@@ -904,7 +944,15 @@ abstract final class TownNpcPoses {
               h: sprite.h,
             );
     }
-    if (heldItemId != null) {
+    if (drink && !isBackTurned) {
+      sprite = _holdDrink(
+        sprite,
+        appearance,
+        heldItemId!,
+        left: npcDir2d == CreatorDirection.left,
+        seated: npcSeat != null,
+      );
+    } else if (heldItemId != null) {
       sprite = applyOfferedItemToSpriteCopy(
         sprite.px,
         itemId: heldItemId,
@@ -1106,9 +1154,44 @@ abstract final class TownNpcPoses {
     return (x: seam.toDouble(), y: shoulderY.toDouble());
   }
 
+  static bool _isDrink(String? id) =>
+      id == 'item_water' || id == 'item_juice' || id == 'item_drinking_glass';
+
+  static Sprite _holdDrink(
+    Sprite body,
+    CharacterAppearance appearance,
+    String itemId, {
+    required bool left,
+    bool seated = false,
+  }) {
+    final shoulder = !left && !seated ? _liftWindowArm(body, appearance) : null;
+    TownPoint? palm;
+    final reaching = applyPointingPoseToSpriteCopy(
+      body.px,
+      appearance: appearance,
+      w: body.w,
+      h: body.h,
+      seated: seated,
+      shoulder: shoulder,
+      facingLeft: left,
+      rightShoulder: !left,
+      raisedPalm: (p) => palm = p,
+    );
+    return applyOfferedItemToSpriteCopy(
+      reaching.px,
+      itemId: itemId,
+      w: body.w,
+      h: body.h,
+      facingLeft: left,
+      handX: palm?.x,
+      handY: palm?.y,
+    );
+  }
+
   /// Composes the guest sprite inside [scene3d.windowOpening] when visible
-  /// and shutters are open, returning both [Sprite] and deterministic [cacheKey].
-  static ({Sprite sprite, String cacheKey})? composeWindowGuestWithKey({
+  /// and shutters are open, returning the sprite and its deterministic key.
+  static ({Sprite sprite, String cacheKey, String npcId})?
+  composeWindowGuestWithKey({
     required Town3dRoomScene scene3d,
     required Town3dCornerBake bake,
     required TownPack pack,
@@ -1168,7 +1251,16 @@ abstract final class TownNpcPoses {
     if (guestNpc == null) return null;
 
     final frame = (animTick ~/ 5) % 2;
-    final guestPose = poseFromScript(guest.pose);
+    final held = propStates['receiving'] == guest.npcId
+        ? propStates['received'] ?? guest.heldItemId
+        : guest.heldItemId;
+    final guestPose = _isDrink(held)
+        ? TownNpcPose.idle
+        : switch (poseFromScript(guest.pose)) {
+            TownNpcPose.kneeling => TownNpcPose.idle,
+            TownNpcPose.kneelingPoint => TownNpcPose.pointing,
+            final pose => pose,
+          };
     final isPointing = isPointingPose(guestPose);
     final pointTargetKey =
         guest.pointTargetId ??
@@ -1186,12 +1278,9 @@ abstract final class TownNpcPoses {
               ) ??
               0.55)
         : null;
-    final received = propStates['receiving'] == guest.npcId
-        ? propStates['received']
-        : null;
     final activePack = useAngled3d ? angledSpritePack : spritePack;
     final winSemanticKey =
-        'wg|${guest.npcId}|${appearanceKey(guestNpc.appearance)}|${corner.name}|${useAngled3d ? 1 : 0}|$frame|$received|${guestPose.name}|${angleCacheKey(pointAngleRad)}';
+        'wg|${guest.npcId}|${appearanceKey(guestNpc.appearance)}|${corner.name}|${useAngled3d ? 1 : 0}|$frame|$held|${guestPose.name}|${angleCacheKey(pointAngleRad)}';
     final cached = !applyLight
         ? TownActorSpriteCache.windowGuestCache[winSemanticKey]
         : null;
@@ -1220,25 +1309,14 @@ abstract final class TownNpcPoses {
               pose: guestPose,
               pointAngleRad: pointAngleRad,
             );
-      if (received != null) {
-        final head = angledSpritePack == null || !useAngled3d
-            ? null
-            : CharacterCompositor.resolveBodyFrame8(
-                pack: angledSpritePack,
-                rawAppearance: guestNpc.appearance,
-                direction: CharacterDirection8.front,
-                pose: CreatorPose.idle,
-                frameIndex: frame,
-              );
+      if (_isDrink(held)) {
+        raw = _holdDrink(raw, guestNpc.appearance, held!, left: false);
+      } else if (held != null) {
         raw = applyOfferedItemToSpriteCopy(
           raw.px,
-          itemId: received,
+          itemId: held,
           w: raw.w,
           h: raw.h,
-          handX: head == null ? raw.w * .62 : head.headX + head.headRadiusPx,
-          handY: head == null
-              ? raw.h * .39
-              : head.headY + head.headRadiusPx * 1.55,
         );
       } else if (guestPose == TownNpcPose.waving) {
         final shoulder = _liftWindowArm(raw, guestNpc.appearance);
@@ -1269,7 +1347,7 @@ abstract final class TownNpcPoses {
       x: winRect.x + winRect.w * 0.5,
       y: winRect.y + winRect.h,
     );
-    return (sprite: lit, cacheKey: gpuKey);
+    return (sprite: lit, cacheKey: gpuKey, npcId: guest.npcId);
   }
 
   /// Composes the guest sprite inside [scene3d.windowOpening] when visible

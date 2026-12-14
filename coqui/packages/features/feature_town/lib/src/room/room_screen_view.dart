@@ -52,9 +52,6 @@ class RoomScreenView extends StatelessWidget {
   /// The caption's widest on a desktop screen.
   static const double desktopCaptionWidth = 560;
 
-  /// Height of the top HUD: one row of 48 px hit areas.
-  static const double topHudHeight = NocheSize.touch;
-
   @override
   Widget build(BuildContext context) {
     final session = parts.session;
@@ -81,27 +78,26 @@ class RoomScreenView extends StatelessWidget {
               ? constraints.maxHeight
               : 844.0;
 
+          final topHudClearY = RoomHudLayer.topClearY(
+            pad.top,
+            house: HouseFloorPlan.isHouseRoom(bundle.layout.id),
+          );
           renderer.ensureFrameForStage(
             availW: maxW,
             availH: maxH,
             dpr: dpr,
+            topHudClearY: topHudClearY,
             bundle: bundle,
           );
-          final isPortrait = maxH >= maxW;
-          final stageScale = bundle.is3dRoom
-              ? renderer.frame.scale / dpr
-              : (isPortrait
-                    ? math.max(maxW / renderer.frame.w, maxH / renderer.frame.h)
-                    : math.min(
-                        maxW / renderer.frame.w,
-                        maxH / renderer.frame.h,
-                      ));
+          final stageScale = roomStageScale(
+            bundle,
+            renderer.frame,
+            dpr,
+            maxW,
+            maxH,
+          );
           final displayW = renderer.frame.w * stageScale;
           final displayH = renderer.frame.h * stageScale;
-          final topHudClearPicY = pad.top > 0
-              ? (pad.top + 8 + topHudHeight + 4 + (displayH - maxH) * 0.5) /
-                    stageScale
-              : 0.0;
 
           final prompt = host.effectiveActivePrompt;
           final kidMode = host.isA1KidMode;
@@ -187,7 +183,6 @@ class RoomScreenView extends StatelessWidget {
             selection: parts.wordMeaning.selection,
           );
           final visibleWordSelection = foot.wordSelection;
-
           final maxPanX = math.max(0.0, (displayW - maxW) * 0.5);
           final isListeningPrompt = prompt?.kind == TownPromptKind.listening;
           final showFloorPlan =
@@ -213,11 +208,10 @@ class RoomScreenView extends StatelessWidget {
             displayH: displayH,
             padTop: pad.top,
             bottomOverlayClearY: foot.clearY,
-            topHudClearPicY: topHudClearPicY,
+            topHudClearY: topHudClearY,
           );
           final stageWidget = buildRoomStage(
             parts: parts,
-            topHudHeight: topHudHeight,
             reduceMotion: services.reduceMotion,
             canOpenMap: onOpenMap != null,
             scene: RoomStageScene(
@@ -487,7 +481,13 @@ class RoomScreenView extends StatelessWidget {
                     geometry: geometry,
                   ),
                 if (activeScript?.showMicUnavailable == true)
-                  RoomHudLayer.micNotice(pad.top),
+                  RoomHudLayer.micNotice(
+                    pad.top,
+                    maxW,
+                    maxW >= desktopWidth
+                        ? math.min(desktopCaptionWidth, displayW)
+                        : null,
+                  ),
                 if (activeScript?.isDimmed == true)
                   RoomBedtimeDimOverlay(onReturnToMap: onOpenMap),
               ],

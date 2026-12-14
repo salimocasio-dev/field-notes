@@ -9,14 +9,19 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
+import 'package:feature_town/src/town_a1_teacher.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_floor_navigation.dart';
 import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_point_pack.dart';
 import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_screen.dart';
+import 'package:feature_town/src/town_room_art.dart' show TownNpcPose;
+import 'package:feature_town/src/town_room_chrome.dart';
+import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Offset, Size, SizedBox;
 
 import 'town_room_test_helpers.dart';
 import 'town_shots_support.dart';
@@ -380,6 +385,147 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'phone shop framing keeps the exit at the threshold and uses a human clerk',
+      (tester) async {
+        setPhoneViewport(tester);
+        tester.view.physicalSize = const Size(390, 844);
+        final room = esContent.rooms['colmado_interior']!;
+        final pack = esContent.castPack(room, const ['colmado_clerk', 'mama']);
+        final engine = FakeTownEngine(
+          initialState: copyTownSnapshot(
+            FakeTownEngine.defaultSnapshot(),
+            currentBuildingId: room.buildingId,
+            currentRoomId: room.id,
+          ),
+        );
+        await tester.pumpWidget(
+          wrapRoom(
+            TownRoomScreen(
+              services: makeRoomServices(
+                engine: engine,
+                pack: pack,
+                reduceMotion: true,
+              ),
+              spritePack: creators,
+              angledSpritePack: angledCreators,
+              angledPropPack: angledProps,
+              pointPack: pointPack,
+              onOpenMap: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+        final state = tester.state<TownRoomScreenState>(
+          find.byType(TownRoomScreen),
+        );
+        final bundle = state.currentVisualBundle!;
+        final frame = state.currentFrame3d!;
+        final stage = tester.getRect(find.byKey(TownRoomKeys.stageViewKey));
+        final floor = frame.bake.canvasScene.floorBounds!;
+        expect(frame.cam[0] + frame.cam[2] * .18, greaterThan(floor.left));
+        expect(frame.cam[0] + frame.cam[2] * .82, lessThan(floor.right));
+        final door = bundle.layout.doorways.firstWhere(
+          (d) => d.targetKind == TownDoorwayTargetKind.townMap,
+        );
+        final threshold =
+            stage.topLeft +
+            projectRoomDoorwayThreshold(
+              bundle: bundle,
+              doorway: door,
+              corner: frame.bake.corner,
+              block: frame.bake.block,
+              cam: state.currentCamera,
+              displayW: stage.width,
+              displayH: stage.height,
+            );
+        final pill = tester.getRect(
+          find.byKey(TownRoomKeys.doorwaySignKey(door.id)),
+        );
+        expect((threshold - pill.center).distance, lessThan(70));
+        final clerk = frame.actorOps.whereType<Town3dSpriteOp>().singleWhere(
+          (op) => op.cacheKey.startsWith('n3d|colmado_clerk|'),
+        );
+        expect(clerk.sprite.h, greaterThan(90));
+        expect(clerk.cacheKey, contains('|front_left|'));
+        final companion = state.parts.renderer.npcSpots['mama'];
+        expect(companion, isNotNull);
+        expect(
+          bundle.runtime.obstacles.any((o) => _pointInObstacle(companion!, o)),
+          isFalse,
+        );
+        final water = frame.bake.hitTargets.singleWhere(
+          (t) => t.itemId == 'item_water',
+        );
+        final rect = water.screenRect(bundle.pictureW, bundle.pictureH);
+        expect(
+          bundle
+              .hitTest3d(
+                rect.x + rect.w / 2,
+                rect.y + rect.h / 2,
+                allowedItemIds: {'item_water'},
+              )
+              ?.id,
+          water.id,
+        );
+        final shadow = frame.dynamicPreOps
+            .whereType<Town3dShadowOvalOp>()
+            .singleWhere((op) => identical(op.sprite, clerk));
+        expect(shadow.sprite!.cacheKey, clerk.cacheKey);
+        expect(
+          Offset(shadow.center.dx, shadow.center.dy),
+          Offset(clerk.sx, clerk.sy),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('park guidance leaves an idle Mamá on her standing frames', (
+      tester,
+    ) async {
+      setPhoneViewport(tester);
+      final room = esContent.rooms['park_grounds']!;
+      final pack = esContent.castPack(room, const ['mama']);
+      final engine = FakeTownEngine(
+        initialState: copyTownSnapshot(
+          FakeTownEngine.defaultSnapshot(),
+          currentBuildingId: room.buildingId,
+          currentRoomId: room.id,
+        ),
+      );
+      await tester.pumpWidget(
+        wrapRoom(
+          TownRoomScreen(
+            services: makeRoomServices(
+              engine: engine,
+              pack: pack,
+              reduceMotion: true,
+            ),
+            spritePack: creators,
+            angledSpritePack: angledCreators,
+          ),
+        ),
+      );
+      await tester.pump();
+      final state = tester.state<TownRoomScreenState>(
+        find.byType(TownRoomScreen),
+      );
+      state.parts.npc.snapToTarget();
+      state.parts.prompts.guidanceBeat = const TownA1GuidanceBeat(
+        mode: TownA1TeachingMode.introduce,
+        text: '',
+        targetItemId: 'item_ball',
+      );
+      state.parts.renderer.render(notifyPaint: true);
+      expect(state.companionPose, TownNpcPose.idle);
+      final mama = state.currentFrame3d!.actorOps
+          .whereType<Town3dSpriteOp>()
+          .singleWhere((op) => op.cacheKey.startsWith('n3d|mama|'));
+      expect(mama.cacheKey, contains('|idle|'));
+      expect(mama.sortAtFoot, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     test('home_kitchen renders measurably different pixels for need_messy_home and need_hungry, home_living/home_doorstep render need cues, and colmado_interior renders counterPlacedItemId', () async {
       Future<Uint32List> renderScene(

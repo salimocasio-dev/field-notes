@@ -435,6 +435,8 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
         }
 
       case Town3dShadowOvalOp():
+        final actor = op.sprite;
+        if (actor != null && _spriteImage(actor) == null) return;
         if (op.rx > 0 && op.ry > 0 && op.strength > 0) {
           final alpha = (op.strength * 255).round().clamp(0, 220);
           final dark = light.tint(Color.fromARGB(alpha, 14, 16, 28));
@@ -503,12 +505,7 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
         canvas.restore();
 
       case Town3dSpriteOp():
-        final img = imageCache.imageFor(
-          op.cacheKey,
-          op.sprite.w,
-          op.sprite.h,
-          op.sprite.px,
-        );
+        final img = _spriteImage(op);
         if (img == null) return;
         final dst = Rect.fromLTWH(
           op.sx - op.anchorX,
@@ -534,7 +531,25 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
         if (op.alpha < 255) {
           paint.color = Color.fromARGB(op.alpha.clamp(0, 255), 255, 255, 255);
         }
-        canvas.drawImageRect(img, src, dst, paint);
+        final stretch = op.verticalStretch;
+        if (stretch == null) {
+          canvas.drawImageRect(img, src, dst, paint);
+        } else {
+          final sourceY = src.top + src.height * stretch.source;
+          final destY = dst.top + dst.height * stretch.destination;
+          canvas.drawImageRect(
+            img,
+            Rect.fromLTRB(src.left, src.top, src.right, sourceY),
+            Rect.fromLTRB(dst.left, dst.top, dst.right, destY),
+            paint,
+          );
+          canvas.drawImageRect(
+            img,
+            Rect.fromLTRB(src.left, sourceY, src.right, src.bottom),
+            Rect.fromLTRB(dst.left, destY, dst.right, dst.bottom),
+            paint,
+          );
+        }
         canvas.restore();
 
       case Town3dLightPoolOp():
@@ -704,6 +719,9 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     if (hull.length > 1) hull.removeLast();
     return hull.length >= 3 ? _polyPath(hull) : null;
   }
+
+  ui.Image? _spriteImage(Town3dSpriteOp op) =>
+      imageCache.imageFor(op.cacheKey, op.sprite.w, op.sprite.h, op.sprite.px);
 
   @override
   bool shouldRepaint(covariant Town3dRoomCanvasPainter oldDelegate) =>

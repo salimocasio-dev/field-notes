@@ -1,4 +1,63 @@
+import 'dart:math' as math;
+
+import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// The logical scale used by the GPU stage or by the flat room layout.
+double roomStageScale(
+  TownRoomVisualBundle bundle,
+  StoryFrame frame,
+  double dpr,
+  double w,
+  double h,
+) {
+  if (bundle.is3dRoom) return frame.scale / dpr;
+  final sx = w / frame.w, sy = h / frame.h;
+  return h >= w ? math.max(sx, sy) : math.min(sx, sy);
+}
+
+/// How far a 2D room wider than the screen is slid: by hand if the learner has
+/// dragged it, else following the kid.
+double computeRoomPanX({
+  required TownRoomVisualBundle bundle,
+  required double maxPanX,
+  required bool isListeningPrompt,
+  required double playerX,
+  required bool hasManualPan,
+  required double manualPanX,
+}) {
+  if (bundle.is3dRoom) return 0.0;
+  double autoPanX = 0.0;
+  if (maxPanX > 0.5 && !isListeningPrompt) {
+    final roomW = bundle.layout.sizeW.toDouble();
+    double walkMinX = 24.0;
+    double walkMaxX = math.max(walkMinX + 1.0, roomW - 24.0);
+    if (bundle.layout.walkablePolygon.isNotEmpty) {
+      var minX = bundle.layout.walkablePolygon.first.x;
+      var maxX = minX;
+      for (final pt in bundle.layout.walkablePolygon) {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.x > maxX) maxX = pt.x;
+      }
+      if (maxX - minX > 1e-3) {
+        walkMinX = minX;
+        walkMaxX = maxX;
+      }
+    }
+    final centerX = roomW * 0.5;
+    if (playerX <= centerX) {
+      final leftSpan = math.max(1.0, centerX - walkMinX);
+      final frac = ((centerX - playerX) / leftSpan).clamp(0.0, 1.0);
+      autoPanX = frac * maxPanX;
+    } else {
+      final rightSpan = math.max(1.0, walkMaxX - centerX);
+      final frac = ((playerX - centerX) / rightSpan).clamp(0.0, 1.0);
+      autoPanX = -frac * maxPanX;
+    }
+  }
+  return (hasManualPan ? manualPanX : autoPanX).clamp(-maxPanX, maxPanX);
+}
 
 /// Places the stage in the screen and takes the drags that slide it.
 class RoomStagePan extends StatefulWidget {

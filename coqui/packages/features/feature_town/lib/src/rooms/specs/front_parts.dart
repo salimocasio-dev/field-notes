@@ -468,17 +468,17 @@ void _drawDynamicPlantWindowBox(
   for (var i = 0; i < 4; i++) {
     final fx = -2.22 + i * 0.26;
     if (drooping) {
-      TownRoom3dRenderer.drawFastSphere(e, fx, -2.42, 0.38, 0.10, (nx, ny, nz) {
+      TownRoom3dRenderer.drawFastSphere(e, fx, -2.42, 0.47, 0.09, (nx, ny, nz) {
         final l = 0.65 + 0.35 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
         return e.rgb(142 * l, 144 * l, 66 * l);
       });
     } else {
-      TownRoom3dRenderer.drawFastSphere(e, fx, -2.44, 0.45, 0.12, (nx, ny, nz) {
+      TownRoom3dRenderer.drawFastSphere(e, fx, -2.44, 0.52, 0.12, (nx, ny, nz) {
         final l = 0.65 + 0.35 * (-0.4 * nx - 0.5 * ny + 0.7 * nz);
         return e.rgb(54 * l, 158 * l, 58 * l);
       });
       final petal = i.isEven ? const [244, 88, 124] : const [250, 202, 58];
-      TownRoom3dRenderer.drawFastSphere(e, fx, -2.42, 0.56, 0.065, (_, _, nz) {
+      TownRoom3dRenderer.drawFastSphere(e, fx, -2.42, 0.63, 0.065, (_, _, nz) {
         final l = 0.72 + 0.28 * nz;
         return e.rgb(petal[0] * l, petal[1] * l, petal[2] * l);
       });
@@ -784,12 +784,12 @@ void _drawArchitecture(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
   b.fastBlock(2.74, -0.56, 0.0, 2.98, -0.32, 0.88, cream);
   b.fastBlock(2.72, -0.58, 0.88, 3.00, -0.30, 0.96, postCap);
 
-  b.fastBlock(-outerW, -0.35, 0.0, -_halfW, outerD, 0.16, const [
-    212,
-    198,
-    174,
-  ]);
-  b.fastBlock(_halfW, -0.35, 0.0, outerW, outerD, 0.16, const [212, 198, 174]);
+  // Make the long edging contact each part of the porch locally.
+  for (final (y0, y1) in const [(-0.35, 0.46), (0.46, 1.54), (1.54, outerD)]) {
+    const trim = [212, 198, 174];
+    b.fastBlock(-outerW, y0, 0.0, -_halfW, y1, 0.16, trim);
+    b.fastBlock(_halfW, y0, 0.0, outerW, y1, 0.16, trim);
+  }
 
   for (final gx in const [-1.04, 1.04]) {
     b.fastBlock(gx - 0.12, 2.34, 0.0, gx + 0.12, 2.58, 0.78, cream);

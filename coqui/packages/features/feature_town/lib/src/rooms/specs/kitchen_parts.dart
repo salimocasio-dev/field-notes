@@ -267,6 +267,7 @@ void _drawWalls(
         if (wx >= 0.18 && wx <= 1.52 && z >= 1.18 && z <= 2.34) return 0;
         return _wallSurfaceColor(e, b, wx, z, 0.05);
       },
+      layerOverride: Town3dDrawLayer.backWall,
     );
     b.planeFace([-outerW, -outerD, kitchenWallH], [outerW * 2, 0.0, 0.0], [
       0.0,
@@ -289,6 +290,7 @@ void _drawWalls(
         if (wx >= -0.72 && wx <= 0.72 && z <= 2.12) return 0;
         return _wallSurfaceColor(e, b, wx, z, -0.10);
       },
+      layerOverride: Town3dDrawLayer.backWall,
     );
     b.planeFace([-outerW, kitchenHalfD, kitchenWallH], [outerW * 2, 0.0, 0.0], [
       0.0,
@@ -310,6 +312,7 @@ void _drawWalls(
         final z = v * kitchenWallH;
         return _wallSurfaceColor(e, b, wy, z, -0.25);
       },
+      layerOverride: Town3dDrawLayer.backWall,
     );
     b.planeFace([-outerW, -outerD, kitchenWallH], [kitchenWallT, 0.0, 0.0], [
       0.0,
@@ -330,6 +333,7 @@ void _drawWalls(
         final z = v * kitchenWallH;
         return _wallSurfaceColor(e, b, wy, z, -0.30);
       },
+      layerOverride: Town3dDrawLayer.backWall,
     );
     b.planeFace(
       [kitchenHalfW, -outerD, kitchenWallH],

@@ -333,6 +333,25 @@ void main() {
         roomScript: script,
         forceWindowGuest: true,
       );
+      final idleGuest = bundle.last3dFrame!.dynamicPreOps
+          .whereType<Town3dSpriteOp>()
+          .singleWhere((op) => op.clipQuad != null);
+      final withDrink = await render3d(
+        propStates: const {
+          'porch_shutters': 'open',
+          'receiving': 'abuela',
+          'received': 'item_water',
+        },
+        roomScript: script,
+        forceWindowGuest: true,
+      );
+      final delivered = bundle.last3dFrame!;
+      final holdingGuest = delivered.dynamicPreOps
+          .whereType<Town3dSpriteOp>()
+          .singleWhere((op) => op.clipQuad != null);
+      expect(delivered.windowGuestNpcId, 'abuela');
+      expect(holdingGuest.cacheKey, isNot(idleGuest.cacheKey));
+      expect(Object.hashAll(withDrink), isNot(Object.hashAll(withGuest)));
       final withoutGuest = await render3d(
         propStates: const {'porch_shutters': 'open'},
         roomScript: script,

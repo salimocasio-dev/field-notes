@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
@@ -148,9 +150,18 @@ class RoomHudActions {
 
 /// The floating top of the room screen: the button row, banners and title.
 class RoomHudLayer extends StatelessWidget {
-  static Widget micNotice(double top) => PositionedDirectional(
+  static double topClearY(double padTop, {required bool house}) =>
+      padTop + 8 + NocheSize.touch + 6 + (house ? 50.0 : 0.0);
+
+  static Widget micNotice(
+    double top,
+    double viewportWidth,
+    double? columnWidth,
+  ) => PositionedDirectional(
     top: top + 68,
-    start: 16,
+    start: columnWidth == null
+        ? 16.0
+        : math.max(16.0, (viewportWidth - columnWidth) / 2),
     child: IgnorePointer(
       child: DecoratedBox(
         decoration: const BoxDecoration(
@@ -159,7 +170,10 @@ class RoomHudLayer extends StatelessWidget {
         ),
         child: Padding(
           padding: const EdgeInsets.all(8),
-          child: Text(TownWording.micUnavailable, style: NocheType.labelStrong),
+          child: Text(
+            TownWording.micUnavailable,
+            style: NocheType.labelStrong.copyWith(color: NocheColors.text),
+          ),
         ),
       ),
     ),

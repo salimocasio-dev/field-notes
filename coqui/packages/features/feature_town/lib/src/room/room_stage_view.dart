@@ -20,48 +20,6 @@ import 'package:feature_town/src/wording.dart';
 import 'package:flutter/gestures.dart' show computeHitSlop, kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
 
-/// How far a 2D room wider than the screen is slid: by hand if the learner has
-/// dragged it, else following the kid.
-double computeRoomPanX({
-  required TownRoomVisualBundle bundle,
-  required double maxPanX,
-  required bool isListeningPrompt,
-  required double playerX,
-  required bool hasManualPan,
-  required double manualPanX,
-}) {
-  if (bundle.is3dRoom) return 0.0;
-  double autoPanX = 0.0;
-  if (maxPanX > 0.5 && !isListeningPrompt) {
-    final roomW = bundle.layout.sizeW.toDouble();
-    double walkMinX = 24.0;
-    double walkMaxX = math.max(walkMinX + 1.0, roomW - 24.0);
-    if (bundle.layout.walkablePolygon.isNotEmpty) {
-      var minX = bundle.layout.walkablePolygon.first.x;
-      var maxX = minX;
-      for (final pt in bundle.layout.walkablePolygon) {
-        if (pt.x < minX) minX = pt.x;
-        if (pt.x > maxX) maxX = pt.x;
-      }
-      if (maxX - minX > 1e-3) {
-        walkMinX = minX;
-        walkMaxX = maxX;
-      }
-    }
-    final centerX = roomW * 0.5;
-    if (playerX <= centerX) {
-      final leftSpan = math.max(1.0, centerX - walkMinX);
-      final frac = ((centerX - playerX) / leftSpan).clamp(0.0, 1.0);
-      autoPanX = frac * maxPanX;
-    } else {
-      final rightSpan = math.max(1.0, walkMaxX - centerX);
-      final frac = ((playerX - centerX) / rightSpan).clamp(0.0, 1.0);
-      autoPanX = -frac * maxPanX;
-    }
-  }
-  return (hasManualPan ? manualPanX : autoPanX).clamp(-maxPanX, maxPanX);
-}
-
 /// The room the stage shows.
 @immutable
 class RoomStageScene {
@@ -92,7 +50,7 @@ class RoomStageGeometry {
     required this.displayH,
     required this.padTop,
     required this.bottomOverlayClearY,
-    required this.topHudClearPicY,
+    required this.topHudClearY,
   });
 
   final double availW;
@@ -101,7 +59,12 @@ class RoomStageGeometry {
   final double displayH;
   final double padTop;
   final double bottomOverlayClearY;
-  final double topHudClearPicY;
+  final double topHudClearY;
+
+  double topHudClearInFrame(int frameHeight) =>
+      math.max(0.0, topHudClearY - (availH - displayH) / 2) *
+      frameHeight /
+      displayH;
 }
 
 /// The picture as it stands at build time.
@@ -128,7 +91,6 @@ class RoomStageLive {
     required this.cam,
     required this.corner,
     required this.panX,
-    required this.topHudHeight,
     required this.npcHitRects,
     required this.hiddenDoorwayIds,
     required this.guidedDoorwayId,
@@ -156,7 +118,6 @@ class RoomStageLive {
   final List<int> Function() cam;
   final TownRoomCorner Function() corner;
   final double Function(double maxPanX) panX;
-  final double Function() topHudHeight;
   final Map<String, TownPicRect> Function() npcHitRects;
   final Set<String> Function() hiddenDoorwayIds;
   final String? Function() guidedDoorwayId;
@@ -180,7 +141,8 @@ class RoomStageTaps {
     required this.onRoomTap,
   });
 
-  final void Function(int dx, int dy, String? overlayNpcId) onPointerDownPixel;
+  final void Function(int dx, int dy, String? overlayNpcId, TownPoint? point)
+  onPointerDownPixel;
   final VoidCallback onGestureTap;
   final VoidCallback cancelGestureTap;
   final VoidCallback validateGestureTap;
@@ -256,6 +218,17 @@ class _RoomStageViewState extends State<RoomStageView> {
       final stage = _stage.currentContext!.findRenderObject()! as RenderBox;
       final local = stage.globalToLocal(event.position);
       final frame = live.frame();
+      final rendered = picture.frame3d();
+      final point = scene.bundle.is3dRoom && rendered != null
+          ? (
+              x:
+                  rendered.cam[0] +
+                  local.dx * rendered.cam[2] / stage.size.width,
+              y:
+                  rendered.cam[1] +
+                  local.dy * rendered.cam[3] / stage.size.height,
+            )
+          : null;
       final dx = (local.dx * frame.w / stage.size.width).floor().clamp(
         0,
         math.max(0, frame.w - 1),
@@ -264,7 +237,7 @@ class _RoomStageViewState extends State<RoomStageView> {
         0,
         math.max(0, frame.h - 1),
       );
-      taps.onPointerDownPixel(dx.toInt(), dy.toInt(), npcId);
+      taps.onPointerDownPixel(dx.toInt(), dy.toInt(), npcId, point);
     },
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -335,7 +308,7 @@ class _RoomStageViewState extends State<RoomStageView> {
                     ),
                     anchors: bundle.layout.signAnchors,
                     signs: pack.signs,
-                    topHudClearPicY: geometry.topHudClearPicY,
+                    topHudClearPicY: geometry.topHudClearInFrame(liveFrame.h),
                     frameH: liveFrame.h,
                   );
                   return TownSignOverlay(
@@ -399,7 +372,32 @@ class _RoomStageViewState extends State<RoomStageView> {
       r.w * scaleX,
       r.h * scaleY,
     );
+    final rendered = picture.frame3d();
     final badge = live.needBadge();
+    final propCenters = <Rect>[];
+    if (rendered != null) {
+      final excluded = live.excludedTouchAreaIds();
+      for (final hit in bundle.scene3d.resolveHitTargets(
+        rendered.bake,
+        propStates: rendered.propStates,
+      )) {
+        if (hit.doorwayId != null ||
+            hit.touchAreaId == null ||
+            excluded.contains(hit.touchAreaId)) {
+          continue;
+        }
+        final box = onStage(
+          hit.screenRect(rendered.bake.width, rendered.bake.height),
+        );
+        propCenters.add(
+          Rect.fromCenter(
+            center: box.center,
+            width: math.min(box.width, 32.0),
+            height: math.min(box.height, 28.0),
+          ),
+        );
+      }
+    }
     return RoomDoorwaySigns(
       scripted: live.scriptTargets() != null,
       viewport: RoomDoorwayViewport(
@@ -408,7 +406,7 @@ class _RoomStageViewState extends State<RoomStageView> {
         displayW: displayW,
         displayH: displayH,
         panX: panX,
-        topClearY: geometry.padTop + 8.0 + live.topHudHeight() + 6.0,
+        topClearY: geometry.topHudClearY,
         bottomOverlayClearY: geometry.bottomOverlayClearY,
         cam: cam,
       ),
@@ -426,6 +424,12 @@ class _RoomStageViewState extends State<RoomStageView> {
       playerWorldPos: live.playerWorldPos(),
       reduceMotion: picture.reduceMotion,
       needBadge: badge == null ? null : onStage(badge),
+      bubbleRects: [
+        if (rendered != null)
+          for (final r in Town3dCanvasFeedback.bubbleRects(rendered))
+            onStage((x: r.left, y: r.top, w: r.width, h: r.height)),
+      ],
+      propCenters: propCenters,
       characterRects: [
         for (final r in [...live.npcHitRects().values, ?live.playerRect()])
           onStage(r),

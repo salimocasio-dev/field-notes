@@ -217,12 +217,14 @@ final class Town3dShadowOvalOp extends Town3dDrawOp {
     required this.rx,
     required this.ry,
     required this.strength,
+    this.sprite,
   });
 
   final Offset center;
   final double rx;
   final double ry;
   final double strength;
+  final Town3dSpriteOp? sprite;
 }
 
 /// Custom patterned parallelogram textured via 2D affine transform.
@@ -279,6 +281,8 @@ final class Town3dSpriteOp extends Town3dDrawOp {
     this.flipX = false,
     this.clipQuad,
     this.srcRect,
+    this.verticalStretch,
+    this.sortAtFoot = false,
   });
 
   final String cacheKey;
@@ -288,6 +292,10 @@ final class Town3dSpriteOp extends Town3dDrawOp {
   final bool flipX;
   final List<Offset>? clipQuad;
   final Rect? srcRect;
+
+  /// Source and destination fractions at the start of a stretched lower band.
+  final ({double source, double destination})? verticalStretch;
+  final bool sortAtFoot;
 }
 
 /// Soft radial light pool overlay.
