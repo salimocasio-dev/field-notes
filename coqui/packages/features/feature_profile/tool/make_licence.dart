@@ -3,10 +3,10 @@
 //   dart run tool/make_licence.dart          (in this package) writes lib/src/licence_text.dart
 //   dart run tool/make_licence.dart --check  says whether that file is the one the licence file gives
 //
-// The text is read from coqui/packages/core/coqui_pixel/LICENSE-pixel-plays.txt and never retyped.
+// The text is read from coqui/packages/features/feature_profile/LICENSE-pixel-plays.txt and never retyped.
 import 'dart:io';
 
-const source = '../../core/coqui_pixel/LICENSE-pixel-plays.txt';
+const source = 'LICENSE-pixel-plays.txt';
 const target = 'lib/src/licence_text.dart';
 
 String render(String text) {
@@ -15,9 +15,9 @@ String render(String text) {
   }
   final body = text.endsWith('\n') ? text : '$text\n';
   return [
-    '// Made by tool/make_licence.dart from coqui_pixel/LICENSE-pixel-plays.txt. Do not edit.',
+    '// Made by tool/make_licence.dart from LICENSE-pixel-plays.txt. Do not edit.',
     '',
-    '/// The Pixel Plays licence (MIT), exactly as the file in coqui_pixel has it.',
+    '/// The Pixel Plays licence (MIT), exactly as the file LICENSE-pixel-plays.txt has it.',
     "const String pixelPlaysLicence = r'''",
     body.trimRight(),
     "''';",
