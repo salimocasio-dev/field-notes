@@ -11,6 +11,8 @@ final class Town3dDynamicOpsCache {
   bool _dependsOnTime = false;
   List<Town3dDrawOp>? _ops;
 
+  bool get dependsOnTime => _dependsOnTime;
+
   /// Returns cached ops if all inputs match (ignoring tick/time when the last
   /// evaluation did not read `e.animTime`), otherwise `null`.
   List<Town3dDrawOp>? hit({

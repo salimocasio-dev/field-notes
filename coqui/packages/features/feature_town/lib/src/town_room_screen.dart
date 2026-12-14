@@ -320,7 +320,10 @@ class TownRoomScreenState extends State<TownRoomScreen>
         p.session.companionWarmTicks = 0;
         p.renderer.render(notifyPaint: true);
       } else {
-        if (!_ticker.isActive) _ticker.start();
+        if (!_ticker.isActive) {
+          p.renderer.resetTickerClock();
+          _ticker.start();
+        }
       }
     }
     _syncPlayTimeVisibility();

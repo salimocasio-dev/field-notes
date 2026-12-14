@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
+import 'package:feature_town/src/room/room_stage_motion.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -265,6 +266,52 @@ void main() {
     camera.setZoom(1);
     camera.applyPromptZoom(listening: false);
     expect(camera.zoom, 1, reason: 'a pinned 1x stays');
+  });
+
+  test('follow easing gives the renderer a final snapped crop', () {
+    final camera = roomCamera();
+    final before = camFor(camera);
+    const next = (x: 175.0, y: 250.0);
+    var crop = camFor(camera, player: next);
+    expect(camera.isSettling, isTrue);
+    expect(crop, isNot(before));
+
+    var frames = 0;
+    while (camera.isSettling && frames++ < 60) {
+      crop = camFor(camera, player: next);
+    }
+    expect(camera.isSettling, isFalse);
+    expect(frames, inInclusiveRange(2, 59));
+    expect(crop, camFor(roomCamera(), player: next, reduceMotion: true));
+  });
+
+  test('staged walks report activity through the destination frame', () {
+    final motion = RoomStageMotion();
+    final spots = bundle.scene3d.roomSafeSpots;
+    final from = spots.keys.first;
+    final to = spots.keys.firstWhere((key) => spots[key] != spots[from]);
+    final state = {'walking': 'guest', 'from': from, 'to': to};
+    expect(motion.walk(bundle, state, null, 100, false), {
+      'guest': spots[from],
+    });
+    expect(motion.isWalking, isTrue);
+    final midway = motion.walk(
+      bundle,
+      state,
+      null,
+      100,
+      false,
+      animTickFloat: 100.25,
+    );
+    expect(midway, isNot({'guest': spots[from]}));
+    expect(motion.isWalking, isTrue);
+    expect(motion.walk(bundle, state, null, 110, false), {'guest': spots[to]});
+    expect(motion.isWalking, isFalse);
+    expect(motion.walk(bundle, const {}, null, 111, false), isEmpty);
+    expect(motion.walk(bundle, state, null, 112, true), {'guest': spots[to]});
+    expect(motion.isWalking, isFalse);
+    expect(motion.walk(bundle, state, null, 113, false), {'guest': spots[to]});
+    expect(motion.isWalking, isFalse);
   });
 
   test('walking out of the dead zone eases the pan back', () {

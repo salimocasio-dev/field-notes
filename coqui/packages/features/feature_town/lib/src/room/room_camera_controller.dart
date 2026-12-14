@@ -25,6 +25,12 @@ class RoomCameraController {
   double _panPicX = 0.0;
   double _panPicY = 0.0;
   bool _instantMove = false;
+  bool _easingFocus = false;
+  bool _easingPan = false;
+  bool _panFramePending = false;
+
+  /// Another camera step is needed, including after the drag offset snaps.
+  bool get isSettling => _easingFocus || _easingPan || _panFramePending;
 
   /// Active 3D diorama corner.
   TownRoomCorner get corner => _corner;
@@ -58,6 +64,7 @@ class RoomCameraController {
   void resetFocus() {
     _focusX = null;
     _focusY = null;
+    _easingFocus = false;
   }
 
   /// Sets the zoom, clamped to 1 or 2. Returns whether it changed.
@@ -117,6 +124,8 @@ class RoomCameraController {
     required List<int> cam,
   }) {
     if (_zoom != 2 || displayW <= 0) return;
+    _easingPan = false;
+    _panFramePending = false;
     final k = cam[2] / displayW;
     // Dragging right shows what is to the left.
     _panPicX -= screenDx * k;
@@ -139,6 +148,10 @@ class RoomCameraController {
     bool portrait = false,
     double stepScale = 1.0,
   }) {
+    final wasEasingPan = _easingPan;
+    _easingPan = false;
+    _panFramePending = false;
+    _easingFocus = false;
     if (!bundle.is3dRoom) {
       return bundle.runtime.cameraAt(playerX, playerY, zoom: 1, frame: frame);
     }
@@ -241,13 +254,19 @@ class RoomCameraController {
 
     final moved = walking || _instantMove;
     _instantMove = false;
-    if (moved && _outsideDeadZone(cam, aimX, aimY)) {
+    if ((moved || wasEasingPan) && _outsideDeadZone(cam, aimX, aimY)) {
       if (reduceMotion) {
         _resetPan();
         return base;
       }
-      _panPicX = _easePan(_panPicX, stepScale: stepScale);
-      _panPicY = _easePan(_panPicY, stepScale: stepScale);
+      final oldX = _panPicX;
+      final oldY = _panPicY;
+      _panPicX = _easePan(oldX, stepScale: stepScale);
+      _panPicY = _easePan(oldY, stepScale: stepScale);
+      _easingPan = _panPicX != 0.0 || _panPicY != 0.0;
+      // This crop used the previous offsets. Publish the new crop even if
+      // the easing just snapped both offsets to zero.
+      _panFramePending = oldX != _panPicX || oldY != _panPicY;
     }
     return cam;
   }
@@ -265,6 +284,8 @@ class RoomCameraController {
   void _resetPan() {
     _panPicX = 0.0;
     _panPicY = 0.0;
+    _easingPan = false;
+    _panFramePending = false;
   }
 
   void _easeFocus(
@@ -284,6 +305,7 @@ class RoomCameraController {
             : (1.0 - math.pow(1.0 - 0.30, stepScale)).toDouble();
         _focusX = fromX + dx * k;
         _focusY = fromY + dy * k;
+        _easingFocus = true;
         return;
       }
     }

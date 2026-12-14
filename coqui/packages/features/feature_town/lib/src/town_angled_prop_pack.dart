@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
-import 'package:feature_town/src/town_sprite_scaler.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
@@ -30,15 +29,19 @@ enum TownAngledPropCorner {
   }
 }
 
-/// Decoded angled prop sprite with its grounded base anchor inside [sprite].
+/// Native cropped texture and its logical draw size and ground anchor.
 final class TownAngledPropSprite {
   const TownAngledPropSprite({
     required this.sprite,
+    required this.dstW,
+    required this.dstH,
     required this.anchorX,
     required this.anchorY,
   });
 
   final Sprite sprite;
+  final int dstW;
+  final int dstH;
   final int anchorX;
   final int anchorY;
 }
@@ -77,12 +80,12 @@ final class _AngledPropAsset {
 
 final class _CroppedAngledCell {
   const _CroppedAngledCell({
-    required this.pixels,
+    required this.sprite,
     required this.ax,
     required this.ay,
   });
 
-  final TownPixels pixels;
+  final Sprite sprite;
   final double ax;
   final double ay;
 }
@@ -110,7 +113,16 @@ class TownAngledPropPack {
   final Uint8List _bin;
   final Map<String, _AngledPropAsset> _assets;
   final Map<String, _CroppedAngledCell> _cropped = {};
-  final Map<String, TownAngledPropSprite> _scaled = {};
+  final Map<
+    (String, TownAngledPropCorner, (double, double)?),
+    _CroppedAngledCell
+  >
+  _native = {};
+  final Map<
+    ((String, TownAngledPropCorner, (double, double)?), int?, int?),
+    TownAngledPropSprite
+  >
+  _placements = {};
 
   /// Clears the cached default [rootBundle] pack (for unit tests).
   @visibleForTesting
@@ -261,7 +273,7 @@ class TownAngledPropPack {
       }
       if (x1 < x0) {
         return _CroppedAngledCell(
-          pixels: TownPixels(1, 1, Uint32List(1)),
+          sprite: Sprite(1, 1, Uint32List(1)),
           ax: 0.0,
           ay: 0.0,
         );
@@ -277,14 +289,14 @@ class TownAngledPropPack {
         }
       }
       return _CroppedAngledCell(
-        pixels: TownPixels(w, h, out),
+        sprite: Sprite(w, h, out),
         ax: cell.ax - x0,
         ay: cell.ay - y0,
       );
     });
   }
 
-  /// Returns the smooth-resampled, anchor-adjusted sprite for [id] at [corner].
+  /// Returns the native texture and logical placement for [id] at [corner].
   ///
   /// When [xSlice] is provided (e.g., to extract one utensil from
   /// `prop_cutlery`), horizontal slice bounds are mirrored on `backRight` /
@@ -297,98 +309,18 @@ class TownAngledPropPack {
     int? width,
     (double, double)? xSlice,
   }) {
-    final sliceKey = xSlice == null ? '' : '${xSlice.$1},${xSlice.$2}';
-    final key = '$id|${corner.id}|${height ?? ''}|${width ?? ''}|$sliceKey';
-    final hit = _scaled[key];
+    final nativeKey = (id, corner, xSlice);
+    final key = (nativeKey, height, width);
+    final hit = _placements[key];
     if (hit != null) return hit;
 
     final cropped = _croppedCell(id, corner);
     if (cropped == null) return null;
-
-    var src = cropped.pixels;
-    var srcAx = cropped.ax;
-    var srcAy = cropped.ay;
-
-    if (xSlice != null) {
-      final (s0, s1) =
-          (corner == TownAngledPropCorner.backRight ||
-              corner == TownAngledPropCorner.backLeft)
-          ? (1.0 - xSlice.$2, 1.0 - xSlice.$1)
-          : xSlice;
-      final bands = <({int x0, int x1})>[];
-      var inBand = false;
-      var bandStart = 0;
-      for (var x = 0; x < src.w; x++) {
-        var colNonEmpty = false;
-        for (var y = 0; y < src.h; y++) {
-          if (((src.px[y * src.w + x] >>> 24) & 0xFF) > 0) {
-            colNonEmpty = true;
-            break;
-          }
-        }
-        if (colNonEmpty && !inBand) {
-          inBand = true;
-          bandStart = x;
-        } else if (!colNonEmpty && inBand) {
-          inBand = false;
-          bands.add((x0: bandStart, x1: x));
-        }
-      }
-      if (inBand) {
-        bands.add((x0: bandStart, x1: src.w));
-      }
-
-      ({int x0, int x1})? pickedBand;
-      if (bands.length > 1) {
-        final targetMid = (s0 + s1) * 0.5;
-        var bestDist = double.infinity;
-        for (final b in bands) {
-          final mid = (b.x0 + b.x1) * 0.5 / src.w;
-          if (mid >= s0 && mid <= s1) {
-            final dist = (mid - targetMid).abs();
-            if (dist < bestDist) {
-              bestDist = dist;
-              pickedBand = b;
-            }
-          }
-        }
-      }
-
-      final sliceX0 =
-          pickedBand?.x0 ?? (s0 * src.w).floor().clamp(0, src.w - 1);
-      final sliceX1 =
-          pickedBand?.x1 ?? (s1 * src.w).ceil().clamp(sliceX0 + 1, src.w);
-      var sx0 = src.w;
-      var sy0 = src.h;
-      var sx1 = -1;
-      var sy1 = -1;
-      for (var y = 0; y < src.h; y++) {
-        final row = y * src.w;
-        for (var x = sliceX0; x < sliceX1; x++) {
-          if (((src.px[row + x] >>> 24) & 0xFF) == 0) continue;
-          if (x < sx0) sx0 = x;
-          if (x > sx1) sx1 = x;
-          if (y < sy0) sy0 = y;
-          if (y > sy1) sy1 = y;
-        }
-      }
-      if (sx1 >= sx0) {
-        final subW = sx1 - sx0 + 1;
-        final subH = sy1 - sy0 + 1;
-        final subPx = Uint32List(subW * subH);
-        for (var y = 0; y < subH; y++) {
-          final srcRow = (sy0 + y) * src.w + sx0;
-          final dstRow = y * subW;
-          for (var x = 0; x < subW; x++) {
-            subPx[dstRow + x] = src.px[srcRow + x];
-          }
-        }
-        src = TownPixels(subW, subH, subPx);
-        srcAx = subW * 0.5;
-        srcAy = subH * 0.86;
-      }
-    }
-
+    final native = _native.putIfAbsent(
+      nativeKey,
+      () => xSlice == null ? cropped : _slice(cropped, corner, xSlice),
+    );
+    final src = native.sprite;
     final int tw;
     final int th;
     if (height != null && width != null) {
@@ -405,16 +337,104 @@ class TownAngledPropPack {
       th = src.h;
     }
 
-    final resampled = TownSpriteScaler.smoothScale(src, tw, th);
-    final anchorX = (srcAx * tw / src.w).round().clamp(0, tw - 1);
-    final anchorY = (srcAy * th / src.h).round().clamp(0, th - 1);
+    final anchorX = (native.ax * tw / src.w).round().clamp(0, tw - 1);
+    final anchorY = (native.ay * th / src.h).round().clamp(0, th - 1);
     final result = TownAngledPropSprite(
-      sprite: Sprite(resampled.w, resampled.h, resampled.px),
+      sprite: src,
+      dstW: tw,
+      dstH: th,
       anchorX: anchorX,
       anchorY: anchorY,
     );
-    _scaled[key] = result;
+    _placements[key] = result;
     return result;
+  }
+
+  static _CroppedAngledCell _slice(
+    _CroppedAngledCell cropped,
+    TownAngledPropCorner corner,
+    (double, double) xSlice,
+  ) {
+    final src = cropped.sprite;
+    final (s0, s1) =
+        (corner == TownAngledPropCorner.backRight ||
+            corner == TownAngledPropCorner.backLeft)
+        ? (1.0 - xSlice.$2, 1.0 - xSlice.$1)
+        : xSlice;
+    final bands = <({int x0, int x1})>[];
+    var inBand = false;
+    var bandStart = 0;
+    for (var x = 0; x < src.w; x++) {
+      var colNonEmpty = false;
+      for (var y = 0; y < src.h; y++) {
+        if (((src.px[y * src.w + x] >>> 24) & 0xFF) > 0) {
+          colNonEmpty = true;
+          break;
+        }
+      }
+      if (colNonEmpty && !inBand) {
+        inBand = true;
+        bandStart = x;
+      } else if (!colNonEmpty && inBand) {
+        inBand = false;
+        bands.add((x0: bandStart, x1: x));
+      }
+    }
+    if (inBand) {
+      bands.add((x0: bandStart, x1: src.w));
+    }
+
+    ({int x0, int x1})? pickedBand;
+    if (bands.length > 1) {
+      final targetMid = (s0 + s1) * 0.5;
+      var bestDist = double.infinity;
+      for (final b in bands) {
+        final mid = (b.x0 + b.x1) * 0.5 / src.w;
+        if (mid >= s0 && mid <= s1) {
+          final dist = (mid - targetMid).abs();
+          if (dist < bestDist) {
+            bestDist = dist;
+            pickedBand = b;
+          }
+        }
+      }
+    }
+
+    final sliceX0 = pickedBand?.x0 ?? (s0 * src.w).floor().clamp(0, src.w - 1);
+    final sliceX1 =
+        pickedBand?.x1 ?? (s1 * src.w).ceil().clamp(sliceX0 + 1, src.w);
+    var sx0 = src.w;
+    var sy0 = src.h;
+    var sx1 = -1;
+    var sy1 = -1;
+    for (var y = 0; y < src.h; y++) {
+      final row = y * src.w;
+      for (var x = sliceX0; x < sliceX1; x++) {
+        if (((src.px[row + x] >>> 24) & 0xFF) == 0) continue;
+        if (x < sx0) sx0 = x;
+        if (x > sx1) sx1 = x;
+        if (y < sy0) sy0 = y;
+        if (y > sy1) sy1 = y;
+      }
+    }
+    if (sx1 >= sx0) {
+      final subW = sx1 - sx0 + 1;
+      final subH = sy1 - sy0 + 1;
+      final subPx = Uint32List(subW * subH);
+      for (var y = 0; y < subH; y++) {
+        final srcRow = (sy0 + y) * src.w + sx0;
+        final dstRow = y * subW;
+        for (var x = 0; x < subW; x++) {
+          subPx[dstRow + x] = src.px[srcRow + x];
+        }
+      }
+      return _CroppedAngledCell(
+        sprite: Sprite(subW, subH, subPx),
+        ax: subW * 0.5,
+        ay: subH * 0.86,
+      );
+    }
+    return cropped;
   }
 
   Uint32List _decodeCell(_AngledPropAsset a, _AngledCornerCell c) {

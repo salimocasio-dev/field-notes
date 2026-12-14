@@ -332,6 +332,10 @@ abstract class Town3dRoomScene {
     ),
   );
 
+  /// Whether either dynamic pass resolved for the frame read animation time.
+  bool get dynamicOpsDependOnTime =>
+      _preOpsCache.dependsOnTime || _postOpsCache.dependsOnTime;
+
   /// Optional floor sunlight patch during daytime blocks.
   ({double centerX, double centerY, double radiusX, double radiusY})?
   get floorSunPatch => null;
@@ -557,8 +561,7 @@ abstract class Town3dRoomScene {
           floorZ,
           castShadow: floorZ <= 0.01 ? castShadow : surfaceContactShadow,
           shadowRadius: floorZ <= 0.01 ? math.max(0.18, propScale * 0.42) : 0.0,
-          cacheKey:
-              'angled|$propId|${propCorner.name}|$angledHeightPx|${xSlice ?? ''}',
+          cacheKey: 'angled|$propId|${propCorner.name}|${xSlice ?? ''}',
         );
       }
     } else if (prop != null) {

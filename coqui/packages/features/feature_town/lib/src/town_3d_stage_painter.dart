@@ -337,6 +337,10 @@ abstract final class Town3dStagePainter {
     int tapRingTicks = 0,
     String? tapBounceTargetId,
     int tapBounceTicks = 0,
+    double? smoothTapRingProgress,
+    double? smoothTapBounceProgress,
+    bool hasIdleNpcFrames = false,
+    bool hasAnimalHops = false,
     String? tappedTargetHighlightId,
     RoomNeedCue? activeNeedCue,
     void Function(TownPicRect)? needBounds,
@@ -621,13 +625,14 @@ abstract final class Town3dStagePainter {
         ? rect3d(tapBounceTargetId)
         : null;
     final tapBounceProgress = tapBounceRect != null
-        ? ((7 - tapBounceTicks) / 6.0).clamp(0.05, 1.0)
+        ? (smoothTapBounceProgress ??
+              ((7 - tapBounceTicks) / 6.0).clamp(0.05, 1.0))
         : 0.0;
     final tapRingPos = (tapRingPicPos != null && tapRingTicks > 0)
         ? Offset(tapRingPicPos.x, tapRingPicPos.y)
         : null;
     final tapRingProgress = tapRingPos != null
-        ? ((9 - tapRingTicks) / 8.0).clamp(0.05, 1.0)
+        ? (smoothTapRingProgress ?? ((9 - tapRingTicks) / 8.0).clamp(0.05, 1.0))
         : 0.0;
 
     return Town3dFrameState(
@@ -637,6 +642,9 @@ abstract final class Town3dStagePainter {
       cam: List<num>.unmodifiable(cam),
       propStates: Map<String, String>.unmodifiable(propStates),
       dynamicPreOps: dynamicPreOps,
+      dynamicOpsDependOnTime: scene3d.dynamicOpsDependOnTime,
+      hasIdleNpcFrames: hasIdleNpcFrames,
+      hasAnimalHops: hasAnimalHops,
       actorOps: actorOps,
       dynamicPostOps: dynamicPostOps,
       sortedInteriorOps: sortedInteriorOps,
