@@ -225,8 +225,9 @@ class _MoveProgressSheetState extends State<_MoveProgressSheet> {
   @override
   Widget build(BuildContext context) {
     final pendingSummary = _pendingSummary;
+    final Widget content;
     if (pendingSummary != null) {
-      return Column(
+      content = Column(
         key: const Key('backup-restore-confirm-view'),
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -261,46 +262,52 @@ class _MoveProgressSheetState extends State<_MoveProgressSheet> {
           ),
         ],
       );
+    } else {
+      content = Column(
+        key: const Key('move-progress-sheet'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            backupMoveIntro,
+            style: NocheType.bodySmall.copyWith(color: NocheColors.label),
+          ),
+          const SizedBox(height: 16),
+          NochePrimaryButton(
+            key: const Key('backup-save-button'),
+            label: backupSaveButton,
+            onPressed: _busy ? null : _saveBackup,
+          ),
+          const SizedBox(height: 12),
+          NocheOutlineButton(
+            key: const Key('backup-open-button'),
+            label: backupOpenButton,
+            onPressed: _busy ? null : _openBackup,
+          ),
+          if (_statusMessage != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _statusMessage!,
+              key: const Key('backup-status-message'),
+              style: NocheType.body.copyWith(color: NocheColors.text),
+            ),
+          ],
+          if (_errorMessage != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _errorMessage!,
+              key: const Key('backup-error-message'),
+              style: NocheType.body.copyWith(color: NocheColors.next),
+            ),
+          ],
+        ],
+      );
     }
 
-    return Column(
-      key: const Key('move-progress-sheet'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          backupMoveIntro,
-          style: NocheType.bodySmall.copyWith(color: NocheColors.label),
-        ),
-        const SizedBox(height: 16),
-        NochePrimaryButton(
-          key: const Key('backup-save-button'),
-          label: backupSaveButton,
-          onPressed: _busy ? null : _saveBackup,
-        ),
-        const SizedBox(height: 12),
-        NocheOutlineButton(
-          key: const Key('backup-open-button'),
-          label: backupOpenButton,
-          onPressed: _busy ? null : _openBackup,
-        ),
-        if (_statusMessage != null) ...[
-          const SizedBox(height: 16),
-          Text(
-            _statusMessage!,
-            key: const Key('backup-status-message'),
-            style: NocheType.body.copyWith(color: NocheColors.text),
-          ),
-        ],
-        if (_errorMessage != null) ...[
-          const SizedBox(height: 16),
-          Text(
-            _errorMessage!,
-            key: const Key('backup-error-message'),
-            style: NocheType.body.copyWith(color: NocheColors.next),
-          ),
-        ],
-      ],
+    return SingleChildScrollView(
+      key: const Key('move-progress-scroll'),
+      primary: false,
+      child: content,
     );
   }
 }

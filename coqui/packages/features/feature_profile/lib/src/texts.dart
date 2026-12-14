@@ -60,7 +60,7 @@ const String aboutContactBody =
 const String aboutPrivacyHeading = 'Privacy';
 const String aboutPrivacyBody =
     'Your progress and settings stay on this device. Coquí does not run ads or track you. Speech recognition and live calls use your microphone only while you use them.';
-const String aboutLicencesHeading = 'Licences';
+const String aboutLicensesHeading = 'Licenses';
 
 /// The About sheet's one line (the order's words).
 const String aboutCredit =
