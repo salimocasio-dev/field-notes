@@ -235,6 +235,23 @@ void main() {
     int times(List<String> asked, String path) =>
         asked.where((p) => p == path).length;
 
+    test('no required test files: nothing else is asked for', () async {
+      final asked = <String>[];
+      final c = await loadCheckContent((path) async {
+        asked.add(path);
+        throw StateError('404 $path');
+      }, 'fr');
+      expect(c.levelCheck, isNull);
+      expect(c.stageExams, isEmpty);
+      expect(
+        asked,
+        unorderedEquals([
+          'check/fr/level_check_form1.json',
+          'check/fr/stage_exam_a1_form1.json',
+        ]),
+      );
+    });
+
     test('recorded false: no manifest is asked for', () async {
       final asked = await askedWith(
         (path) => path.endsWith('_scripts.json')

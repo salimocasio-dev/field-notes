@@ -7,9 +7,10 @@
 /// left out ([playablePapersOnly]), so the level check's start screen shows "Coming soon" for it instead of a paper
 /// that cannot be played. Anything that fails to load leaves its test out and never fails the app.
 ///
-/// Each test's scripts file is read first. When it says `"recorded": false`, that test's audio manifest is not asked
-/// for (it is not there yet, and asking would log a failed request); otherwise the manifest is read. A file is asked
-/// for once in a load.
+/// A test's scripts file is read when the loader reaches the optional files, never before the required test file: a
+/// test whose required file is missing asks for nothing else. When the scripts say `"recorded": false`, that test's
+/// audio manifest is not asked for (it is not there yet, and asking would log a failed request); otherwise the manifest
+/// is read. A file is asked for once in a load.
 library;
 
 import 'dart:async';
@@ -113,26 +114,22 @@ Future<CheckContent> loadCheckContent(
   Future<String> once(String path) =>
       asked[path] ??= Future<String>.sync(() => fetchSplit(path));
 
-  // The loader for one test: [manifestFile] counts as absent, unasked, when
-  // [scriptsFile] says the test is not recorded.
-  Future<LevelCheckLoader> loaderFor(
-    String scriptsFile,
-    String manifestFile,
-  ) async {
-    var unrecorded = false;
-    try {
-      final scripts = jsonDecode(
-        await once('check/$languageCode/$scriptsFile'),
-      );
-      unrecorded = scripts is Map && scripts['recorded'] == false;
-    } catch (_) {
-      // no readable scripts file: the manifest is asked for
-    }
+  // The loader for one test: when it asks for [manifestFile], that file counts
+  // as absent, unasked, if [scriptsFile] says the test is not recorded.
+  LevelCheckLoader loaderFor(String scriptsFile, String manifestFile) {
     final manifestPath = 'check/$languageCode/$manifestFile';
     return LevelCheckLoader((path) async {
-      if (unrecorded && path == manifestPath) {
-        throw StateError('$path is not recorded');
+      if (path != manifestPath) return once(path);
+      var unrecorded = false;
+      try {
+        final scripts = jsonDecode(
+          await once('check/$languageCode/$scriptsFile'),
+        );
+        unrecorded = scripts is Map && scripts['recorded'] == false;
+      } catch (_) {
+        // no readable scripts file: the manifest is asked for
       }
+      if (unrecorded) throw StateError('$path is not recorded');
       return once(path);
     }, basePath: 'check');
   }
@@ -165,7 +162,7 @@ Future<CheckContent> loadCheckContent(
   }
 
   final level = attempt(() async {
-    final loader = await loaderFor(
+    final loader = loaderFor(
       'level_check_${_form}_scripts.json',
       _levelManifestFile,
     );
@@ -180,7 +177,7 @@ Future<CheckContent> loadCheckContent(
     for (final stage in _examStages)
       attempt(() async {
         final manifestFile = _examManifestFile(stage);
-        final loader = await loaderFor(
+        final loader = loaderFor(
           'stage_exam_${stage.name}_${_form}_scripts.json',
           manifestFile,
         );
