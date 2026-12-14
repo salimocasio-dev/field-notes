@@ -2496,7 +2496,7 @@ void main() {
     );
 
     testWidgets(
-      'adult frontal bodies body_hoodie and body_cardigan center glasses cleanly across idle frames and keep both left and right eyes visible through acc_glasses_round',
+      'frontal adult and kid bodies center glasses cleanly across idle frames and keep both left and right eyes visible through acc_glasses_round',
       (tester) async {
         final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
         expect(angledPack, isNotNull);
@@ -2699,6 +2699,127 @@ void main() {
                       'body_cardigan frame $frameIndex cap=$hasCap (76, 54) right eye occluded',
                 );
               }
+            }
+          }
+        }
+
+        const kidPupilRows = <String, ({int minY, int maxY})>{
+          'body_kid_hoodie': (minY: 61, maxY: 63),
+          'body_kid_overalls': (minY: 64, maxY: 66),
+          'body_child': (minY: 73, maxY: 76),
+          'body_kid_dress': (minY: 58, maxY: 61),
+          'body_toddler': (minY: 72, maxY: 75),
+        };
+
+        for (final entry in kidPupilRows.entries) {
+          final bodyId = entry.key;
+          final minY = entry.value.minY;
+          final maxY = entry.value.maxY;
+          final bodyAsset = angledPack.bodies[bodyId]!;
+          final frames = bodyAsset.framesFor8(
+            CreatorPose.idle,
+            CharacterDirection8.front,
+          );
+          expect(frames.length, greaterThanOrEqualTo(2));
+
+          for (var frameIndex = 0; frameIndex < 2; frameIndex++) {
+            final bodyFrame = frames[frameIndex];
+            final hx = bodyFrame.headX;
+            final leftPupilIndices = <int>[];
+            final rightPupilIndices = <int>[];
+
+            for (var y = minY; y <= maxY; y++) {
+              final row = y * w;
+              var minSkinX = w;
+              var maxSkinX = -1;
+              for (var x = 0; x < w; x++) {
+                final idx = bodyFrame.indices[row + x];
+                if (idx >= 2 && idx <= 5) {
+                  if (x < minSkinX) minSkinX = x;
+                  if (x > maxSkinX) maxSkinX = x;
+                }
+              }
+              if (maxSkinX - minSkinX < 4) continue;
+              for (var x = minSkinX + 2; x <= maxSkinX - 2; x++) {
+                final idx = bodyFrame.indices[row + x];
+                if (idx <= 1 ||
+                    (idx >= 2 && idx <= 5) ||
+                    idx >= bodyAsset.palette.length) {
+                  continue;
+                }
+                final c = bodyAsset.palette[idx];
+                final a = (c >>> 24) & 0xFF;
+                final r = c & 0xFF;
+                final g = (c >>> 8) & 0xFF;
+                final b = (c >>> 16) & 0xFF;
+                if (a > 200 && r < 65 && g < 65 && b < 65) {
+                  if (x < hx) {
+                    leftPupilIndices.add(row + x);
+                  } else {
+                    rightPupilIndices.add(row + x);
+                  }
+                }
+              }
+            }
+
+            expect(
+              leftPupilIndices,
+              isNotEmpty,
+              reason:
+                  '$bodyId frame $frameIndex missing source left pupil pixels',
+            );
+            expect(
+              rightPupilIndices,
+              isNotEmpty,
+              reason:
+                  '$bodyId frame $frameIndex missing source right pupil pixels',
+            );
+
+            for (final hasCap in const [false, true]) {
+              final gearIds = hasCap
+                  ? const ['acc_cap', 'acc_glasses_round']
+                  : const ['acc_glasses_round'];
+              final dressed = CharacterCompositor.compose8(
+                pack: angledPack,
+                rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                  bodyId: bodyId,
+                  hairId: 'hair_fade',
+                  gearIds: gearIds,
+                ),
+                direction: CharacterDirection8.front,
+                pose: CreatorPose.idle,
+                frameIndex: frameIndex,
+              );
+
+              bool isVisibleThroughGlass(int pixelIdx) {
+                final col = dressed[pixelIdx];
+                if (opaqueFrameColors.contains(col)) return false;
+                final r = col & 0xFF;
+                final g = (col >>> 8) & 0xFF;
+                final b = (col >>> 16) & 0xFF;
+                return r < 140 && g < 140 && b < 140;
+              }
+
+              final leftVisibleCount = leftPupilIndices
+                  .where(isVisibleThroughGlass)
+                  .length;
+              final rightVisibleCount = rightPupilIndices
+                  .where(isVisibleThroughGlass)
+                  .length;
+              expect(
+                leftVisibleCount * 10,
+                greaterThanOrEqualTo(leftPupilIndices.length * 7),
+                reason:
+                    '$bodyId frame $frameIndex cap=$hasCap left pupil only '
+                    '$leftVisibleCount/${leftPupilIndices.length} visible through glass',
+              );
+              expect(
+                rightVisibleCount * 10,
+                greaterThanOrEqualTo(rightPupilIndices.length * 7),
+                reason:
+                    '$bodyId frame $frameIndex cap=$hasCap right pupil only '
+                    '$rightVisibleCount/${rightPupilIndices.length} visible through glass',
+              );
             }
           }
         }

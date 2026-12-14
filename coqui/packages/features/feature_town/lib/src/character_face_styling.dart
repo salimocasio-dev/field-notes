@@ -244,20 +244,32 @@ HeadFaceMetrics faceMetricsForCell(
   }
 
   var filteredPixels = detectedPixels;
-  if (direction == CharacterDirection8.front && detectedPixels.length > 1) {
-    var minDetectedY = detectedPixels.first.y;
-    var maxDetectedY = detectedPixels.first.y;
-    for (final p in detectedPixels) {
-      if (p.y < minDetectedY) minDetectedY = p.y;
-      if (p.y > maxDetectedY) maxDetectedY = p.y;
+  if (direction == CharacterDirection8.front &&
+      w > 64 &&
+      detectedPixels.length > 2) {
+    // Group candidates by row and select the densest 4-row band (tie-breaking
+    // downward because pupils sit below eyebrows).
+    final byY = <int, List<int>>{};
+    for (final pt in detectedPixels) {
+      (byY[pt.y] ??= []).add(pt.x);
     }
-    final maxClusterSpan = math.max(4, (0.35 * r).round());
-    if (maxDetectedY - minDetectedY > maxClusterSpan) {
-      filteredPixels = [
-        for (final p in detectedPixels)
-          if (p.y <= minDetectedY + maxClusterSpan) p,
-      ];
+    const bandHeight = 4;
+    var bestStartY = detectedPixels.first.y;
+    var bestCount = -1;
+    for (var y = eyeScanStart; y <= eyeScanEnd; y++) {
+      var count = 0;
+      for (var yy = y; yy < y + bandHeight; yy++) {
+        count += byY[yy]?.length ?? 0;
+      }
+      if (count >= bestCount && count > 0) {
+        bestCount = count;
+        bestStartY = y;
+      }
     }
+    filteredPixels = [
+      for (final pt in detectedPixels)
+        if (pt.y >= bestStartY && pt.y < bestStartY + bandHeight) pt,
+    ];
   }
 
   var eyeSumX = 0;
