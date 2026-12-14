@@ -990,6 +990,265 @@ void main() {
         expect(find.textContaining('1 / '), findsNothing);
       },
     );
+
+    testWidgets(
+      'wide screen: tapping beside the sheet closes it without reaching the reader, and side catcher is hidden from screen readers',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1280, 800);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final semantics = tester.ensureSemantics();
+        try {
+          final services = fakeServices();
+          final store = ReadingStore(services.storage(ReadingStore.space));
+          const baseParagraphs = [
+            'Cuando llegamos a Cabo Rojo, ya era de noche. La casa de Abuela estaba al final de la calle, con la luz del balcón encendida.',
+            '—¡Llegaron! —dijo Abuela desde la puerta—. Entren, que la comida está caliente.',
+            'La cocina olía a sofrito y a café. En la estufa había una olla grande de arroz con gandules.',
+            'Después de cenar nos sentamos en el balcón para escuchar las olas y hablar de los paseos del día siguiente.',
+            'Por la mañana el sol subió temprano sobre el puerto y los botes pequeños salieron hacia las aguas claras.',
+            'Caminamos por la orilla buscando caracoles blancos y piedras suaves entre la arena húmeda de la playa.',
+            'Al mediodía compramos fruta fresca en el puesto de la esquina y volvimos caminando por la sombra de las palmas.',
+            'Antes del atardecer subimos hasta el faro viejo para mirar el horizonte rojo y sentir el viento salado.',
+            'Cuando cayó la tarde regresamos despacio a casa sabiendo que el verano apenas comenzaba.',
+          ];
+          final paragraphs = [
+            for (var i = 0; i < 10; i++)
+              for (final p in baseParagraphs) p,
+          ];
+          final book = await store.add(
+            now: 200,
+            title: 'Un verano largo en Cabo Rojo',
+            body: paragraphs.join('\n\n'),
+            generated: false,
+            chapters: [
+              ReadingChapter(
+                label: 'Chapter 1',
+                title: 'La cocina de Abuela',
+                paragraphs: paragraphs,
+              ),
+            ],
+          );
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: TextReader(services: services, id: book.id),
+            ),
+          );
+          await settle(tester);
+
+          String pageCounter() => tester
+              .widget<Text>(find.byKey(const Key('reader-page-counter')))
+              .data!;
+
+          final initialMatch = RegExp(r'^1 / (\d+)$').firstMatch(pageCounter());
+          expect(initialMatch, isNotNull);
+          final totalPages = int.parse(initialMatch!.group(1)!);
+          expect(totalPages, greaterThanOrEqualTo(3));
+
+          // Advance to page 2 so both left-gutter and right-gutter leaks are detectable.
+          await tester.tap(find.byKey(const Key('reader-next-page')));
+          await settle(tester);
+          expect(pageCounter(), '2 / $totalPages');
+
+          await _openSettingsSheet(tester);
+
+          final sheetSurface = find
+              .descendant(
+                of: find.byType(NocheSheet),
+                matching: find.byType(ClipRRect),
+              )
+              .first;
+          final sheetRect = tester.getRect(sheetSurface);
+          expect(sheetRect.width, closeTo(NocheSheet.maxWidth, 0.5));
+          expect(sheetRect.left, greaterThan(300));
+          expect(sheetRect.right, lessThan(980));
+
+          final closeLabel = NocheA11y.label(NocheA11y.closeTextAndPage);
+          expect(find.bySemanticsLabel(closeLabel), findsOneWidget);
+          final sideCloser = find.byKey(
+            const Key('reader-settings-side-closer'),
+          );
+          expect(sideCloser, findsOneWidget);
+          expect(
+            find.ancestor(
+              of: sideCloser,
+              matching: find.byType(ExcludeSemantics),
+            ),
+            findsOneWidget,
+          );
+
+          // Tapping a non-interactive spot inside the sheet keeps it open.
+          await tester.tapAt(Offset(sheetRect.center.dx, sheetRect.top + 14));
+          await settle(tester);
+          expect(find.byType(ReaderSettingsSheet), findsOneWidget);
+
+          // Tapping the right gutter at the sheet's height closes the sheet
+          // without turning the page underneath.
+          final rightGutterTap = Offset(
+            sheetRect.right + 120,
+            sheetRect.center.dy,
+          );
+          expect(rightGutterTap.dx, lessThan(1280));
+          expect(
+            rightGutterTap.dy,
+            inInclusiveRange(sheetRect.top, sheetRect.bottom),
+          );
+          await tester.tapAt(rightGutterTap);
+          await tester.pumpAndSettle();
+          expect(find.byType(ReaderSettingsSheet), findsNothing);
+          expect(find.byType(NocheSheet), findsNothing);
+          expect(pageCounter(), '2 / $totalPages');
+
+          // Re-open and tap the left gutter at the sheet's height.
+          await _openSettingsSheet(tester);
+          final reopenedRect = tester.getRect(sheetSurface);
+          final leftGutterTap = Offset(
+            reopenedRect.left - 120,
+            reopenedRect.center.dy,
+          );
+          expect(leftGutterTap.dx, greaterThan(0));
+          expect(
+            leftGutterTap.dy,
+            inInclusiveRange(reopenedRect.top, reopenedRect.bottom),
+          );
+          await tester.tapAt(leftGutterTap);
+          await tester.pumpAndSettle();
+          expect(find.byType(ReaderSettingsSheet), findsNothing);
+          expect(find.byType(NocheSheet), findsNothing);
+          expect(pageCounter(), '2 / $totalPages');
+
+          // Also verify direct showReaderSettingsSheet over an opaque page catcher.
+          var pageTaps = 0;
+          late BuildContext hostContext;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Builder(
+                builder: (context) {
+                  hostContext = context;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => pageTaps++,
+                    child: const SizedBox.expand(),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          Future<void> openDirectSheet() async {
+            showReaderSettingsSheet<void>(
+              hostContext,
+              closeLabel: closeLabel,
+              builder: (context, close) => const SizedBox(height: 220),
+            );
+            await tester.pumpAndSettle();
+            expect(find.byType(NocheSheet), findsOneWidget);
+          }
+
+          await openDirectSheet();
+          final directRect = tester.getRect(sheetSurface);
+          await tester.tapAt(
+            Offset(directRect.right + 120, directRect.center.dy),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(NocheSheet), findsNothing);
+          expect(pageTaps, 0);
+
+          await openDirectSheet();
+          final directRect2 = tester.getRect(sheetSurface);
+          await tester.tapAt(
+            Offset(directRect2.left - 120, directRect2.center.dy),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(NocheSheet), findsNothing);
+          expect(pageTaps, 0);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'phone 390x844: sheet spans full width, taps inside keep open, drag down and tap above close',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final semantics = tester.ensureSemantics();
+        try {
+          final services = fakeServices();
+          final store = ReadingStore(services.storage(ReadingStore.space));
+          final book = await _addSampleBook(store);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: TextReader(services: services, id: book.id),
+            ),
+          );
+          await settle(tester);
+
+          String pageCounter() => tester
+              .widget<Text>(find.byKey(const Key('reader-page-counter')))
+              .data!;
+
+          expect(pageCounter(), startsWith('1 / '));
+
+          await _openSettingsSheet(tester);
+
+          final sheetSurface = find
+              .descendant(
+                of: find.byType(NocheSheet),
+                matching: find.byType(ClipRRect),
+              )
+              .first;
+          final sheetRect = tester.getRect(sheetSurface);
+          expect(sheetRect.width, closeTo(390, 0.5));
+
+          final closeLabel = NocheA11y.label(NocheA11y.closeTextAndPage);
+          expect(find.bySemanticsLabel(closeLabel), findsOneWidget);
+
+          // Tap inside the sheet -> updates setting and keeps sheet open.
+          await tester.tap(
+            find.bySemanticsLabel(NocheA11y.label(NocheA11y.largerText)),
+          );
+          await settle(tester);
+          expect(find.text('Step 5 of 7'), findsOneWidget);
+          expect(find.byType(ReaderSettingsSheet), findsOneWidget);
+          final counterAtStep5 = pageCounter();
+          expect(counterAtStep5, startsWith('1 / '));
+
+          // Drag down > 72px on the sheet surface -> closes without turning page.
+          await tester.dragFrom(
+            Offset(sheetRect.center.dx, sheetRect.top + 14),
+            const Offset(0, 120),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(ReaderSettingsSheet), findsNothing);
+          expect(find.byType(NocheSheet), findsNothing);
+          expect(pageCounter(), counterAtStep5);
+
+          // Re-open and tap above the sheet -> closes without turning page.
+          await _openSettingsSheet(tester);
+          await tester.tap(find.byKey(const Key('reader-settings-closer')));
+          await tester.pumpAndSettle();
+          expect(find.byType(ReaderSettingsSheet), findsNothing);
+          expect(find.byType(NocheSheet), findsNothing);
+          expect(pageCounter(), counterAtStep5);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
   });
 
   group('Text and page motion (N8.14)', () {
