@@ -18,6 +18,7 @@ abstract final class TownMapTerrainPainter {
     double w,
     double hY, {
     bool isRtl = false,
+    double minTopY = 0.0,
   }) {
     final ltrSunX = switch (block) {
       TownTimeBlock.morning => w * 0.76,
@@ -27,7 +28,7 @@ abstract final class TownMapTerrainPainter {
       TownTimeBlock.night => w * 0.82,
     };
     final sunX = isRtl ? w - ltrSunX : ltrSunX;
-    final sunY = switch (block) {
+    final baseY = switch (block) {
       TownTimeBlock.morning => hY * 0.68,
       TownTimeBlock.midday => hY * 0.68,
       TownTimeBlock.afternoon => hY * 0.70,
@@ -36,9 +37,14 @@ abstract final class TownMapTerrainPainter {
     };
     final isEve = block == TownTimeBlock.evening;
     final isNight = block == TownTimeBlock.night;
+    final discR = isNight || isEve ? 5.2 : 4.8;
+    final sunY = math
+        .max(baseY, minTopY + discR)
+        .clamp(discR + 2.0, math.max(discR + 2.0, hY - discR - 1.0))
+        .toDouble();
     return (
       center: Offset(sunX, sunY),
-      discRadius: isNight || isEve ? 5.2 : 4.8,
+      discRadius: discR,
       haloRadius: isNight ? 11.0 : (isEve ? 16.0 : 14.0),
     );
   }
@@ -50,6 +56,7 @@ abstract final class TownMapTerrainPainter {
     double w,
     double t, {
     bool isRtl = false,
+    double minTopY = 0.0,
   }) {
     final hY = baked.horizonY;
     final block = baked.block;
@@ -100,7 +107,7 @@ abstract final class TownMapTerrainPainter {
         ),
     );
 
-    final sun = sunGeometry(block, w, hY, isRtl: isRtl);
+    final sun = sunGeometry(block, w, hY, isRtl: isRtl, minTopY: minTopY);
 
     if (block == TownTimeBlock.night) {
       for (var i = 0; i < 22; i++) {

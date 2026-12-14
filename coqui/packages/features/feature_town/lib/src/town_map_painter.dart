@@ -155,6 +155,7 @@ final class TownMapCanvasPainter extends CustomPainter {
       logicalW,
       t,
       isRtl: frame.isRtl,
+      minTopY: frame.minSunTopY,
     );
     if (baked.hasOcean) {
       TownMapTerrainPainter.paintOcean(

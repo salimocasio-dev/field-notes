@@ -86,6 +86,7 @@ class TownMapScreenState extends State<TownMapScreen>
 
   int _stageLogicalW = _logicalW;
   bool _isRtl = false;
+  double _minSunTopY = 0.0;
 
   final _MapFrameNotifier _repaint = _MapFrameNotifier();
   late final Ticker _ticker;
@@ -451,6 +452,7 @@ class TownMapScreenState extends State<TownMapScreen>
       travelProgress: _travelProgress,
       pack: pack,
       isRtl: _isRtl,
+      minSunTopY: _minSunTopY,
     );
     _currentFrameState = frameState;
     _buildingHitRects = frameState.hitRects;
@@ -670,16 +672,28 @@ class TownMapScreenState extends State<TownMapScreen>
               final rawW = (_logicalH * (maxW / maxH)).round();
               targetLogicalW = (((rawW + 16) ~/ 32) * 32).clamp(_logicalW, 672);
             }
-            if (_stageLogicalW != targetLogicalW) {
-              _stageLogicalW = targetLogicalW;
-              _renderCurrentFrame(notifyPaint: false);
-            }
-            final baseScale = math.max(maxW / _stageLogicalW, maxH / _logicalH);
+            final baseScale = math.max(maxW / targetLogicalW, maxH / _logicalH);
             final stageScale = baseScale * _zoom;
-            final stageW = _stageLogicalW * stageScale;
+            final stageW = targetLogicalW * stageScale;
             final stageH = _logicalH * stageScale;
             final stageOffsetX = (maxW - stageW) * 0.5;
             final stageOffsetY = (maxH - stageH) * 0.5;
+            final baseStageOffsetY = (maxH - _logicalH * baseScale) * 0.5;
+            final clearanceScreenY = math.max(
+              66.0,
+              math.min(pad.top, 72.0) + 2.0,
+            );
+            final targetMinSunTopY =
+                ((clearanceScreenY - baseStageOffsetY) / baseScale).clamp(
+                  0.0,
+                  (_logicalH * 0.14) - 12.0,
+                );
+            if (_stageLogicalW != targetLogicalW ||
+                (_minSunTopY - targetMinSunTopY).abs() > 0.25) {
+              _stageLogicalW = targetLogicalW;
+              _minSunTopY = targetMinSunTopY;
+              _renderCurrentFrame(notifyPaint: false);
+            }
             final maxPanX = math.max(0.0, (stageW - maxW) * 0.5);
             final maxPanY = math.max(0.0, (stageH - maxH) * 0.5);
             final panX = _panX.clamp(-maxPanX, maxPanX);

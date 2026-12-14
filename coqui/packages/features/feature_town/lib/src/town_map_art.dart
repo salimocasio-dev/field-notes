@@ -59,6 +59,7 @@ final class TownMapFrameState {
     this.pack,
     this.travelVehicleOverride,
     this.isRtl = false,
+    this.minSunTopY = 0.0,
   });
 
   final BakedMapEntry baked;
@@ -74,6 +75,7 @@ final class TownMapFrameState {
   final TownPack? pack;
   final String? travelVehicleOverride;
   final bool isRtl;
+  final double minSunTopY;
 
   Map<String, TownPicRect> get hitRects => baked.hitRects;
   int get width => baked.projection.canvasW;
@@ -119,6 +121,7 @@ abstract final class TownMapArt {
     TownPack? pack,
     String? travelVehicleOverride,
     bool? isRtl,
+    double minSunTopY = 0.0,
   }) {
     layout = TownStreetRouter.mapLayout(layout);
     final resolvedWorld = worldSprites ?? TownWorldSpritePack.loadedOrNull;
@@ -177,6 +180,7 @@ abstract final class TownMapArt {
       pack: pack,
       travelVehicleOverride: travelVehicleOverride,
       isRtl: isRtl ?? (pack?.language.uiTextDirection == TextDirection.rtl),
+      minSunTopY: minSunTopY,
     );
   }
 

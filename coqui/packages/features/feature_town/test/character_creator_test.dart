@@ -2496,6 +2496,216 @@ void main() {
     );
 
     testWidgets(
+      'adult frontal bodies body_hoodie and body_cardigan center glasses cleanly across idle frames and keep both left and right eyes visible through acc_glasses_round',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final w = angledPack!.cellWidth;
+        final h = angledPack.cellHeight;
+        final glassesAsset = angledPack.gears['acc_glasses_round']!;
+        final translucentPal = translucentGlassPalette(glassesAsset.palette);
+        final opaqueFrameColors = <int>{};
+        for (var pi = 1; pi < translucentPal.length; pi++) {
+          final c = translucentPal[pi];
+          if (((c >>> 24) & 0xFF) == 255) {
+            opaqueFrameColors.add(c);
+          }
+        }
+
+        for (final bodyId in const ['body_hoodie', 'body_cardigan']) {
+          final bodyAsset = angledPack.bodies[bodyId]!;
+          final frames = bodyAsset.framesFor8(
+            CreatorPose.idle,
+            CharacterDirection8.front,
+          );
+          expect(frames.length, greaterThanOrEqualTo(2));
+
+          final face0 = faceMetricsForCell(
+            frames[0],
+            bodyAsset.palette,
+            w,
+            h,
+            direction: CharacterDirection8.front,
+          );
+          final face1 = faceMetricsForCell(
+            frames[1],
+            bodyAsset.palette,
+            w,
+            h,
+            direction: CharacterDirection8.front,
+          );
+
+          if (bodyId == 'body_cardigan') {
+            expect(
+              (face0.eyeY - face1.eyeY).abs(),
+              lessThanOrEqualTo(2.0),
+              reason:
+                  'body_cardigan eyeY drifted between frame 0 (${face0.eyeY}) and frame 1 (${face1.eyeY})',
+            );
+          }
+
+          for (var frameIndex = 0; frameIndex < 2; frameIndex++) {
+            final bodyFrame = frames[frameIndex];
+            final face = frameIndex == 0 ? face0 : face1;
+            expect(
+              face.hasDetectedEyes,
+              isTrue,
+              reason: '$bodyId frame $frameIndex should detect eyes',
+            );
+            expect(
+              (face.eyeCenterX - bodyFrame.headX).abs(),
+              lessThanOrEqualTo(2.5),
+              reason:
+                  '$bodyId frame $frameIndex eyeCenterX=${face.eyeCenterX} vs headX=${bodyFrame.headX}',
+            );
+
+            // Find darkest eye pixels independently on left and right sides of the face.
+            final ey = face.eyeY.round();
+            final hx = bodyFrame.headX.round();
+            final leftCandidates = <({int idx, int lum})>[];
+            final rightCandidates = <({int idx, int lum})>[];
+            for (var y = ey - 2; y <= ey + 2; y++) {
+              if (y < 0 || y >= h) continue;
+              final row = y * w;
+              for (var dx = 1; dx <= 8; dx++) {
+                final lx = hx - dx;
+                if (lx >= 0) {
+                  final idx = bodyFrame.indices[row + lx];
+                  if (idx > 1 &&
+                      !(idx >= 2 && idx <= 5) &&
+                      idx < bodyAsset.palette.length) {
+                    final c = bodyAsset.palette[idx];
+                    if (((c >>> 24) & 0xFF) > 200) {
+                      final lum =
+                          (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
+                      if (lum < 360) {
+                        leftCandidates.add((idx: row + lx, lum: lum));
+                      }
+                    }
+                  }
+                }
+                final rx = hx + dx;
+                if (rx < w) {
+                  final idx = bodyFrame.indices[row + rx];
+                  if (idx > 1 &&
+                      !(idx >= 2 && idx <= 5) &&
+                      idx < bodyAsset.palette.length) {
+                    final c = bodyAsset.palette[idx];
+                    if (((c >>> 24) & 0xFF) > 200) {
+                      final lum =
+                          (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
+                      if (lum < 360) {
+                        rightCandidates.add((idx: row + rx, lum: lum));
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            leftCandidates.sort((a, b) => a.lum.compareTo(b.lum));
+            rightCandidates.sort((a, b) => a.lum.compareTo(b.lum));
+            expect(
+              leftCandidates,
+              isNotEmpty,
+              reason: '$bodyId frame $frameIndex missing left eye pixels',
+            );
+            if (frameIndex == 0) {
+              expect(
+                rightCandidates,
+                isNotEmpty,
+                reason: '$bodyId frame $frameIndex missing right eye pixels',
+              );
+            }
+
+            for (final hasCap in const [false, true]) {
+              final gearIds = hasCap
+                  ? const ['acc_cap', 'acc_glasses_round']
+                  : const ['acc_glasses_round'];
+              final dressed = CharacterCompositor.compose8(
+                pack: angledPack,
+                rawAppearance: CreatorCatalog.defaultAppearance.copyWith(
+                  bodyId: bodyId,
+                  hairId: 'hair_fade',
+                  gearIds: gearIds,
+                ),
+                direction: CharacterDirection8.front,
+                pose: CreatorPose.idle,
+                frameIndex: frameIndex,
+              );
+
+              bool isVisibleThroughGlass(int pixelIdx) {
+                final col = dressed[pixelIdx];
+                if (opaqueFrameColors.contains(col)) return false;
+                final r = col & 0xFF;
+                final g = (col >>> 8) & 0xFF;
+                final b = (col >>> 16) & 0xFF;
+                return r < 140 && g < 140 && b < 140;
+              }
+
+              final leftVisible = leftCandidates.any(
+                (p) => isVisibleThroughGlass(p.idx),
+              );
+              final rightVisible = rightCandidates.any(
+                (p) => isVisibleThroughGlass(p.idx),
+              );
+              expect(
+                leftVisible,
+                isTrue,
+                reason:
+                    '$bodyId frame $frameIndex cap=$hasCap left eye occluded by opaque glasses frame',
+              );
+              if (rightCandidates.isNotEmpty) {
+                expect(
+                  rightVisible,
+                  isTrue,
+                  reason:
+                      '$bodyId frame $frameIndex cap=$hasCap right eye occluded by opaque glasses frame',
+                );
+              }
+
+              if (bodyId == 'body_hoodie') {
+                expect(
+                  isVisibleThroughGlass(52 * w + 68),
+                  isTrue,
+                  reason:
+                      'body_hoodie frame $frameIndex cap=$hasCap (68, 52) left eye occluded',
+                );
+                expect(
+                  opaqueFrameColors.contains(dressed[52 * w + 75]),
+                  isFalse,
+                  reason:
+                      'body_hoodie frame $frameIndex cap=$hasCap (75, 52) right eye position overwritten by opaque frame',
+                );
+                if (frameIndex == 0) {
+                  expect(
+                    isVisibleThroughGlass(52 * w + 75),
+                    isTrue,
+                    reason:
+                        'body_hoodie frame 0 cap=$hasCap (75, 52) right eye occluded',
+                  );
+                }
+              } else if (bodyId == 'body_cardigan') {
+                expect(
+                  opaqueFrameColors.contains(dressed[55 * w + 67]),
+                  isFalse,
+                  reason:
+                      'body_cardigan frame $frameIndex cap=$hasCap (67, 55) left eye position overwritten by opaque frame',
+                );
+                expect(
+                  isVisibleThroughGlass(54 * w + 76),
+                  isTrue,
+                  reason:
+                      'body_cardigan frame $frameIndex cap=$hasCap (76, 54) right eye occluded',
+                );
+              }
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
       '760x520 2-column layout with errorText renders without overflow and keeps error banner and confirm button visible',
       (tester) async {
         const size = Size(760, 520);

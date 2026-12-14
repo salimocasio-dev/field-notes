@@ -494,6 +494,7 @@ void main() {
             state.currentFrame.w.toDouble(),
             frameState.baked.horizonY,
             isRtl: frameState.isRtl,
+            minTopY: frameState.minSunTopY,
           );
           final sunRect = Rect.fromCircle(
             center: Offset(toScreenX(sun.center.dx), toScreenY(sun.center.dy)),
@@ -668,6 +669,151 @@ void main() {
           expect(pinRect.right, lessThanOrEqualTo(1280.0));
           expect(pinRect.top, greaterThanOrEqualTo(0.0));
           expect(pinRect.bottom, lessThanOrEqualTo(800.0));
+        }
+      },
+    );
+
+    testWidgets(
+      '8. shorter phones 390x763 and 390x720 with pad.top = 72 clamp sun/moon disc below host HomeChips (y >= 72) and above horizon across all 5 time blocks in LTR and RTL',
+      (tester) async {
+        final shotContent = TownShotContent.load('es');
+        final signsRaw = jsonDecode(
+          File('${repoRoot().path}/content/town/es/signs.json')
+              .readAsStringSync(),
+        ) as Map<String, dynamic>;
+        final signs = {
+          for (final e in signsRaw.entries) e.key: e.value.toString(),
+        };
+        final pack = FakeTownPack(
+          layout: shotContent.pack.layout,
+          items: shotContent.pack.items,
+          rooms: shotContent.rooms,
+          npcs: shotContent.npcs,
+          signs: signs,
+        );
+
+        for (final phoneSize in const [Size(390, 763), Size(390, 720)]) {
+          tester.view.physicalSize = phoneSize;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          for (final block in TownTimeBlock.values) {
+            for (final textDir in const [
+              TextDirection.ltr,
+              TextDirection.rtl,
+            ]) {
+              final engine = FakeTownEngine(
+                initialState: TownSnapshot(
+                  currentBuildingId: 'home',
+                  currentRoomId: 'home_living',
+                  timeBlock: block,
+                  townDay: 1,
+                  money: 25,
+                  appearance: CreatorCatalog.defaultAppearance,
+                  unlockedBuildingIds: const {
+                    'home',
+                    'grocery_store',
+                    'town_park',
+                  },
+                ),
+              );
+              await tester.pumpWidget(
+                MaterialApp(
+                  home: MediaQuery(
+                    data: MediaQueryData(
+                      size: phoneSize,
+                      padding: const EdgeInsets.only(top: 72),
+                    ),
+                    child: Directionality(
+                      textDirection: textDir,
+                      child: Scaffold(
+                        body: TownMapScreen(
+                          services: makeRoomServices(
+                            engine: engine,
+                            pack: pack,
+                          ),
+                          spritePack: spritePack,
+                          worldSprites: worldSprites,
+                          onBackToRoom: () {},
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+              await tester.pump();
+              expect(tester.takeException(), isNull);
+
+              final state = tester.state<TownMapScreenState>(
+                find.byType(TownMapScreen),
+              );
+              final frameState = state.currentFrameState!;
+              final canvasRect = tester.getRect(
+                find.byKey(TownMapKeys.pixelViewKey),
+              );
+              final scaleX = canvasRect.width / state.currentFrame.w;
+              final scaleY = canvasRect.height / state.currentFrame.h;
+              double toScreenX(double lx) => canvasRect.left + lx * scaleX;
+              double toScreenY(double ly) => canvasRect.top + ly * scaleY;
+
+              final sun = TownMapTerrainPainter.sunGeometry(
+                block,
+                state.currentFrame.w.toDouble(),
+                frameState.baked.horizonY,
+                isRtl: frameState.isRtl,
+                minTopY: frameState.minSunTopY,
+              );
+              final sunRect = Rect.fromCircle(
+                center: Offset(
+                  toScreenX(sun.center.dx),
+                  toScreenY(sun.center.dy),
+                ),
+                radius: sun.discRadius * scaleX,
+              );
+              final backRect = tester.getRect(
+                find.byKey(TownMapKeys.backToRoomKey),
+              );
+              final timeRect = tester.getRect(
+                find.byKey(TownMapKeys.timeBlockKey),
+              );
+              final langChipRect = textDir == TextDirection.ltr
+                  ? const Rect.fromLTWH(16, 16, 150, 48)
+                  : const Rect.fromLTWH(390 - 16 - 150, 16, 150, 48);
+              final streakChipRect = textDir == TextDirection.ltr
+                  ? const Rect.fromLTWH(296, 16, 78, 48)
+                  : const Rect.fromLTWH(390 - 296 - 78, 16, 78, 48);
+
+              final ctx = '$phoneSize $block $textDir padTop=72';
+              expect(
+                sunRect.top,
+                greaterThanOrEqualTo(72.0 - 0.5),
+                reason: '$ctx sun top ${sunRect.top} overlapped padTop=72',
+              );
+              expect(
+                sunRect.bottom,
+                lessThan(toScreenY(frameState.baked.horizonY)),
+                reason: '$ctx sun bottom crossed horizon',
+              );
+              expect(sunRect.overlaps(backRect), isFalse, reason: '$ctx back');
+              expect(sunRect.overlaps(timeRect), isFalse, reason: '$ctx time');
+              expect(
+                sunRect.overlaps(langChipRect),
+                isFalse,
+                reason: '$ctx lang chip',
+              );
+              expect(
+                sunRect.overlaps(streakChipRect),
+                isFalse,
+                reason: '$ctx streak chip',
+              );
+              if (textDir == TextDirection.ltr) {
+                expect(timeRect.right, lessThan(sunRect.left), reason: ctx);
+              } else {
+                expect(sunRect.right, lessThan(timeRect.left), reason: ctx);
+              }
+            }
+          }
         }
       },
     );

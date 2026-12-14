@@ -181,16 +181,13 @@ HeadFaceMetrics faceMetricsForCell(
   final headTopY = detectedHeadTop ?? (hy - r).round().clamp(0, h - 1);
 
   final eyeScanStart = math.max(0, (headTopY + 0.45 * r).floor());
-  final eyeScanEnd = math.min(h - 1, (hy + 0.85 * r).ceil());
-  var eyeSumX = 0;
-  var eyeSumY = 0;
-  var eyeCount = 0;
-  var leftSumX = 0;
-  var leftCount = 0;
-  var rightSumX = 0;
-  var rightCount = 0;
-  var leftOuter = w.toDouble();
-  var rightOuter = -1.0;
+  final eyeScanEnd = direction == CharacterDirection8.front
+      ? math.min(
+          h - 1,
+          math.min((hy + 0.65 * r).ceil(), (headTopY + 1.85 * r).ceil()),
+        )
+      : math.min(h - 1, (hy + 0.85 * r).ceil());
+  final detectedPixels = <({int x, int y})>[];
 
   final maxDy = w <= 64 ? 3 : 5;
   bool hasSkinVertical(int x, int y, int dir) {
@@ -241,22 +238,53 @@ HeadFaceMetrics faceMetricsForCell(
         final blue = (col >>> 16) & 0xFF;
         if (a <= 200 || red >= 65 || green >= 65 || blue >= 65) continue;
         if (!hasSkinVertical(x, y, -1) || !hasSkinVertical(x, y, 1)) continue;
-        eyeSumX += x;
-        eyeSumY += y;
-        eyeCount++;
-        final isLeftSide = direction == CharacterDirection8.left
-            ? x <= hx
-            : (direction == CharacterDirection8.right ? false : x < hx);
-        if (isLeftSide) {
-          leftSumX += x;
-          leftCount++;
-          if (x < leftOuter) leftOuter = x.toDouble();
-        } else {
-          rightSumX += x;
-          rightCount++;
-          if (x > rightOuter) rightOuter = x.toDouble();
-        }
+        detectedPixels.add((x: x, y: y));
       }
+    }
+  }
+
+  var filteredPixels = detectedPixels;
+  if (direction == CharacterDirection8.front && detectedPixels.length > 1) {
+    var minDetectedY = detectedPixels.first.y;
+    var maxDetectedY = detectedPixels.first.y;
+    for (final p in detectedPixels) {
+      if (p.y < minDetectedY) minDetectedY = p.y;
+      if (p.y > maxDetectedY) maxDetectedY = p.y;
+    }
+    final maxClusterSpan = math.max(4, (0.35 * r).round());
+    if (maxDetectedY - minDetectedY > maxClusterSpan) {
+      filteredPixels = [
+        for (final p in detectedPixels)
+          if (p.y <= minDetectedY + maxClusterSpan) p,
+      ];
+    }
+  }
+
+  var eyeSumX = 0;
+  var eyeSumY = 0;
+  var eyeCount = 0;
+  var leftSumX = 0;
+  var leftCount = 0;
+  var rightSumX = 0;
+  var rightCount = 0;
+  var leftOuter = w.toDouble();
+  var rightOuter = -1.0;
+
+  for (final p in filteredPixels) {
+    eyeSumX += p.x;
+    eyeSumY += p.y;
+    eyeCount++;
+    final isLeftSide = direction == CharacterDirection8.left
+        ? p.x <= hx
+        : (direction == CharacterDirection8.right ? false : p.x < hx);
+    if (isLeftSide) {
+      leftSumX += p.x;
+      leftCount++;
+      if (p.x < leftOuter) leftOuter = p.x.toDouble();
+    } else {
+      rightSumX += p.x;
+      rightCount++;
+      if (p.x > rightOuter) rightOuter = p.x.toDouble();
     }
   }
 
@@ -269,9 +297,32 @@ HeadFaceMetrics faceMetricsForCell(
     CharacterDirection8.frontLeft => hx - 0.40 * r,
     _ => hx,
   };
-  final eyeCenterX = hasDetectedEyes ? eyeSumX / eyeCount : fallbackEyeCenterX;
-  final leftEyeX = leftCount > 0 ? leftSumX / leftCount : hx - 0.32 * r;
-  final rightEyeX = rightCount > 0 ? rightSumX / rightCount : hx + 0.32 * r;
+  final double leftEyeX;
+  final double rightEyeX;
+  final double eyeCenterX;
+  if (direction == CharacterDirection8.front) {
+    if (leftCount > 0 && rightCount > 0) {
+      leftEyeX = leftSumX / leftCount;
+      rightEyeX = rightSumX / rightCount;
+      eyeCenterX = (leftEyeX + rightEyeX) * 0.5;
+    } else if (leftCount > 0) {
+      leftEyeX = leftSumX / leftCount;
+      rightEyeX = 2 * hx - leftEyeX;
+      eyeCenterX = hx;
+    } else if (rightCount > 0) {
+      rightEyeX = rightSumX / rightCount;
+      leftEyeX = 2 * hx - rightEyeX;
+      eyeCenterX = hx;
+    } else {
+      leftEyeX = hx - 0.32 * r;
+      rightEyeX = hx + 0.32 * r;
+      eyeCenterX = fallbackEyeCenterX;
+    }
+  } else {
+    eyeCenterX = hasDetectedEyes ? eyeSumX / eyeCount : fallbackEyeCenterX;
+    leftEyeX = leftCount > 0 ? leftSumX / leftCount : hx - 0.32 * r;
+    rightEyeX = rightCount > 0 ? rightSumX / rightCount : hx + 0.32 * r;
+  }
   final leftEyeOuterX = leftCount > 0
       ? leftOuter
       : leftEyeX - math.max(1.0, 0.12 * r);
