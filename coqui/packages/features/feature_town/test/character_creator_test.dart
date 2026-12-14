@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointerDeviceKind, Tristate;
 
@@ -8,6 +9,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/character_creator_screen.dart';
+import 'package:feature_town/src/character_face_styling.dart';
 import 'package:feature_town/src/character_preview_stage.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -1532,6 +1534,1345 @@ void main() {
         final raw = tester.widget<RawImage>(find.byType(RawImage));
         expect(raw.filterQuality, FilterQuality.medium);
         expect(raw.isAntiAlias, isTrue);
+      },
+    );
+
+    testWidgets(
+      'Boy vs Girl and Male vs Female produce clear pixel diffs in compose8 and compose and update live preview',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        for (final pair in const [
+          ('body_child', 40),
+          ('body_casual_tee', 20),
+        ]) {
+          final bodyId = pair.$1;
+          final minAngledDiff = pair.$2;
+          final maleApp = CreatorCatalog.defaultAppearance.copyWith(
+            sex: CharacterSex.male,
+            bodyId: bodyId,
+            hairId: 'hair_short_messy',
+          );
+          final femaleApp = maleApp.copyWith(sex: CharacterSex.female);
+
+          final male8 = CharacterCompositor.compose8(
+            pack: angledPack!,
+            rawAppearance: maleApp,
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final female8 = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: femaleApp,
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          expect(
+            _diffIndices(male8, female8).length,
+            greaterThanOrEqualTo(minAngledDiff),
+            reason:
+                'Expected >= $minAngledDiff changed pixels in compose8 for $bodyId',
+          );
+
+          final male4 = CharacterCompositor.compose(
+            pack: pack,
+            rawAppearance: maleApp,
+            direction: CreatorDirection.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final female4 = CharacterCompositor.compose(
+            pack: pack,
+            rawAppearance: femaleApp,
+            direction: CreatorDirection.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          expect(
+            _diffIndices(male4, female4).length,
+            greaterThanOrEqualTo(8),
+            reason: 'Expected >= 8 changed pixels in compose for $bodyId',
+          );
+        }
+
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(services: services, spritePack: angledPack),
+          ),
+        );
+        await tester.pump();
+
+        final stageState = tester.state<CharacterPreviewStageState>(
+          find.byKey(CharacterCreatorScreen.previewStageKey),
+        );
+        final boyPixels = Uint32List.fromList(stageState.currentPixels);
+        await _tapPicker(tester, find.text(TownWording.sexGirl));
+        final girlPixels = Uint32List.fromList(stageState.currentPixels);
+        expect(
+          _diffIndices(boyPixels, girlPixels).length,
+          greaterThanOrEqualTo(40),
+        );
+        await _tapPicker(tester, find.text(TownWording.sexBoy));
+        final backToBoyPixels = Uint32List.fromList(stageState.currentPixels);
+        expect(_buffersEqual(boyPixels, backToBoyPixels), isTrue);
+      },
+    );
+
+    testWidgets(
+      'angledPack Cap + Hair + Glasses keeps lower hair visible, prevents crown poke-through, keeps glasses visible in front & right, and aligns hair_braids',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        const styles = [
+          'hair_short_messy',
+          'hair_braids',
+          'hair_bob',
+          'hair_curly_afro',
+          'hair_bun',
+        ];
+        final bodyFrame = angledPack!.bodies['body_child']!
+            .framesFor8(CreatorPose.idle, CharacterDirection8.front)
+            .first;
+        // Crown band (rows above mid-forehead cap line) must be identical across
+        // all cap-wearing hairstyles (zero crown poke-through).
+        const crownBandEndRow = 52;
+        Uint32List? capCrownRef;
+        for (final hairId in styles) {
+          final withCap = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+              hairId: hairId,
+              gearIds: const ['acc_cap'],
+            ),
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final crown = withCap.sublist(
+            0,
+            crownBandEndRow * angledPack.cellWidth,
+          );
+          if (capCrownRef == null) {
+            capCrownRef = crown;
+          } else {
+            expect(
+              _buffersEqual(capCrownRef, crown),
+              isTrue,
+              reason: 'Crown hair poked past cap on angledPack for $hairId',
+            );
+          }
+
+          // Lower/side hair remains visible below the cap band vs a bald/short compare.
+          final withoutCap = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+              hairId: 'hair_fade',
+              gearIds: const ['acc_cap'],
+            ),
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          if (hairId != 'hair_fade') {
+            final lowerDiff = _diffIndices(
+              withCap,
+              withoutCap,
+            ).where((idx) => (idx ~/ angledPack.cellWidth) >= crownBandEndRow);
+            expect(
+              lowerDiff,
+              isNotEmpty,
+              reason: 'Lower hair vanished under cap for $hairId',
+            );
+          }
+
+          // Glasses stay visibly rendered over cap in BOTH front and right profiles.
+          for (final dir in const [
+            CharacterDirection8.front,
+            CharacterDirection8.right,
+          ]) {
+            final capOnly = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                hairId: hairId,
+                gearIds: const ['acc_cap'],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final capAndGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                hairId: hairId,
+                gearIds: const ['acc_cap', 'acc_glasses_round'],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            expect(
+              _diffIndices(capOnly, capAndGlasses),
+              isNotEmpty,
+              reason: 'Glasses vanished under cap for $hairId in $dir',
+            );
+          }
+        }
+
+        // hair_braids aligns snugly with skull (top non-zero pixel stays near headTopY,
+        // not floating in a giant double-head oval near row 6).
+        final braidsBuf = CharacterCompositor.compose8(
+          pack: angledPack,
+          rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+            sex: CharacterSex.female,
+            hairId: 'hair_braids',
+            hairColorId: 'hair_blonde',
+          ),
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        var topNonZeroY = angledPack.cellHeight;
+        for (var y = 0; y < angledPack.cellHeight; y++) {
+          for (var x = 0; x < angledPack.cellWidth; x++) {
+            if ((braidsBuf[y * angledPack.cellWidth + x] >>> 24) != 0) {
+              topNonZeroY = y;
+              break;
+            }
+          }
+          if (topNonZeroY < angledPack.cellHeight) break;
+        }
+        expect(topNonZeroY, greaterThanOrEqualTo(18));
+        expect(topNonZeroY, lessThanOrEqualTo(bodyFrame.headY.round()));
+      },
+    );
+
+    testWidgets(
+      'body_kid_overalls in angledPack tints undershirt via primaryColorId and overalls via accentColorId with disjoint pixel sets',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final base = CreatorCatalog.defaultKidAppearance.copyWith(
+          bodyId: 'body_kid_overalls',
+          primaryColorId: 'shirt_teal',
+          accentColorId: 'accent_navy',
+        );
+        final baseBuf = CharacterCompositor.compose8(
+          pack: angledPack!,
+          rawAppearance: base,
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final topSwap = CharacterCompositor.compose8(
+          pack: angledPack,
+          rawAppearance: base.copyWith(primaryColorId: 'shirt_coral'),
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final bottomSwap = CharacterCompositor.compose8(
+          pack: angledPack,
+          rawAppearance: base.copyWith(accentColorId: 'accent_plum'),
+          direction: CharacterDirection8.front,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final pDiffs = _diffIndices(baseBuf, topSwap);
+        final aDiffs = _diffIndices(baseBuf, bottomSwap);
+        expect(pDiffs.length, greaterThan(100));
+        expect(aDiffs.length, greaterThan(400));
+        expect(pDiffs.intersection(aDiffs), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'body_child bottom shoe silhouette in angledPack has zero bright white halo fringe pixels',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final w = angledPack!.cellWidth;
+        final h = angledPack.cellHeight;
+        final footStartY = (h * 0.78).floor();
+        for (final dir in const [
+          CharacterDirection8.front,
+          CharacterDirection8.frontRight,
+          CharacterDirection8.right,
+          CharacterDirection8.back,
+        ]) {
+          final frame = angledPack.bodies['body_child']!
+              .framesFor8(CreatorPose.idle, dir)
+              .first;
+          final buf = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance,
+            direction: dir,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          for (var y = footStartY; y < h; y++) {
+            for (var x = 0; x < w; x++) {
+              final idx = frame.indices[y * w + x];
+              if (idx < 22) continue;
+              final col = buf[y * w + x];
+              final r = col & 0xFF;
+              final g = (col >>> 8) & 0xFF;
+              final b = (col >>> 16) & 0xFF;
+              if (r < 210 || g < 210 || b < 210) continue;
+              final bordersEdge =
+                  (y + 1 >= h ||
+                      frame.indices[(y + 1) * w + x] == 0 ||
+                      frame.indices[(y + 1) * w + x] == 1) ||
+                  (x - 1 < 0 ||
+                      frame.indices[y * w + x - 1] == 0 ||
+                      frame.indices[y * w + x - 1] == 1) ||
+                  (x + 1 >= w ||
+                      frame.indices[y * w + x + 1] == 0 ||
+                      frame.indices[y * w + x + 1] == 1);
+              expect(
+                bordersEdge,
+                isFalse,
+                reason: 'White shoe halo pixel remained at ($x,$y) in $dir',
+              );
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Desktop 1280x800 renders 2-column layout with generous controls scroll, horizontal scroll affordances, and zero exceptions in LTR and RTL',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        for (final textDir in const [TextDirection.ltr, TextDirection.rtl]) {
+          final engine = _makeUpdatingEngine();
+          final services = _makeTownServices(engine: engine);
+          await tester.pumpWidget(
+            _wrapApp(
+              CharacterCreatorScreen(services: services, spritePack: pack),
+              textDirection: textDir,
+              surfaceSize: const Size(1280, 800),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+
+          expect(tester.takeException(), isNull);
+          expect(
+            find.byKey(CharacterCreatorScreen.twoColumnLayoutKey),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(CharacterCreatorScreen.controlsScrollKey),
+            findsOneWidget,
+          );
+
+          final previewRect = tester.getRect(
+            find.byKey(CharacterCreatorScreen.previewStageKey),
+          );
+          final controlsRect = tester.getRect(
+            find.byKey(CharacterCreatorScreen.controlsScrollKey),
+          );
+          expect(controlsRect.height, greaterThanOrEqualTo(450.0));
+          if (textDir == TextDirection.ltr) {
+            expect(previewRect.right, lessThanOrEqualTo(controlsRect.left));
+          } else {
+            expect(controlsRect.right, lessThanOrEqualTo(previewRect.left));
+          }
+
+          expect(
+            find.byKey(
+              CharacterCreatorScreen.horizontalAffordanceKey(
+                CharacterPartCategory.hairStyle,
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'angledPack profile glasses align to visible eyeCenterX/eyeY and capVisorBottomY prevents glasses from overwriting cap brim in 3/4 views',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final w = angledPack!.cellWidth;
+        final h = angledPack.cellHeight;
+        final childAsset = angledPack.bodies['body_child']!;
+
+        for (final dir in const [
+          CharacterDirection8.right,
+          CharacterDirection8.left,
+        ]) {
+          final frame = childAsset.framesFor8(CreatorPose.idle, dir).first;
+          final face = faceMetricsForCell(
+            frame,
+            childAsset.palette,
+            w,
+            h,
+            direction: dir,
+          );
+          expect(face.hasDetectedEyes, isTrue, reason: '$dir eye detection');
+
+          for (final gearCombo in const [
+            <String>[],
+            <String>['acc_cap'],
+          ]) {
+            final baseApp = CreatorCatalog.defaultKidAppearance.copyWith(
+              hairId: 'hair_fade',
+              gearIds: gearCombo,
+            );
+            final withoutGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: baseApp,
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final withGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: baseApp.copyWith(
+                gearIds: [...gearCombo, 'acc_glasses_round'],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final diffs = _diffIndices(withoutGlasses, withGlasses);
+            expect(
+              diffs,
+              isNotEmpty,
+              reason: 'Glasses missing in $dir with $gearCombo',
+            );
+            var sumX = 0;
+            var sumY = 0;
+            for (final idx in diffs) {
+              sumX += idx % w;
+              sumY += idx ~/ w;
+            }
+            final centroidX = sumX / diffs.length;
+            final centroidY = sumY / diffs.length;
+            expect(
+              (centroidX - face.eyeCenterX).abs(),
+              lessThanOrEqualTo(4.0),
+              reason:
+                  '$dir $gearCombo centroidX=$centroidX vs eyeCenterX=${face.eyeCenterX}',
+            );
+            expect(
+              (centroidY - face.eyeY).abs(),
+              lessThanOrEqualTo(4.0),
+              reason:
+                  '$dir $gearCombo centroidY=$centroidY vs eyeY=${face.eyeY}',
+            );
+          }
+        }
+
+        for (final dir in const [
+          CharacterDirection8.frontRight,
+          CharacterDirection8.frontLeft,
+        ]) {
+          final frame = childAsset.framesFor8(CreatorPose.idle, dir).first;
+          final face = faceMetricsForCell(
+            frame,
+            childAsset.palette,
+            w,
+            h,
+            direction: dir,
+          );
+          final capVisorBottomY = (face.eyeY - 0.24 * frame.headRadiusPx)
+              .floor();
+          final capOnly = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+              gearIds: const ['acc_cap'],
+            ),
+            direction: dir,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          for (final glassesId in const [
+            'acc_glasses_round',
+            'acc_glasses_rect',
+          ]) {
+            final capAndGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                gearIds: ['acc_cap', glassesId],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final diffs = _diffIndices(capOnly, capAndGlasses);
+            expect(
+              diffs,
+              isNotEmpty,
+              reason: '$dir $glassesId must be visible',
+            );
+            final aboveBrimDiffs = [
+              for (final idx in diffs)
+                if ((idx ~/ w) < capVisorBottomY) idx,
+            ];
+            expect(
+              aboveBrimDiffs,
+              isEmpty,
+              reason: '$dir $glassesId overwrote cap above y=$capVisorBottomY',
+            );
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Fix 2: angledPack glasses stay inside character silhouette (<=5% outside) and keep detected eye pixels visible in front and 3/4 views',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final w = angledPack!.cellWidth;
+        final h = angledPack.cellHeight;
+        final childAsset = angledPack.bodies['body_child']!;
+
+        const frontFacingDirs = [
+          CharacterDirection8.front,
+          CharacterDirection8.frontRight,
+          CharacterDirection8.frontLeft,
+          CharacterDirection8.right,
+          CharacterDirection8.left,
+        ];
+
+        for (final dir in frontFacingDirs) {
+          final frame = childAsset.framesFor8(CreatorPose.idle, dir).first;
+          final face = faceMetricsForCell(
+            frame,
+            childAsset.palette,
+            w,
+            h,
+            direction: dir,
+          );
+          expect(face.hasDetectedEyes, isTrue, reason: '$dir eye detection');
+
+          for (final hasCap in const [false, true]) {
+            final gearBase = hasCap ? const ['acc_cap'] : const <String>[];
+            final baseApp = CreatorCatalog.defaultKidAppearance.copyWith(
+              hairId: 'hair_fade',
+              gearIds: gearBase,
+            );
+            final noGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: baseApp,
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+
+            for (final glassesId in const [
+              'acc_glasses_round',
+              'acc_glasses_rect',
+            ]) {
+              final withGlasses = CharacterCompositor.compose8(
+                pack: angledPack,
+                rawAppearance: baseApp.copyWith(
+                  gearIds: [...gearBase, glassesId],
+                ),
+                direction: dir,
+                pose: CreatorPose.idle,
+                frameIndex: 0,
+              );
+              final diffs = _diffIndices(noGlasses, withGlasses);
+              expect(
+                diffs,
+                isNotEmpty,
+                reason: '$dir $glassesId cap=$hasCap produced no pixels',
+              );
+
+              // (a) <= 5% of glasses-changed pixels may land outside the plain silhouette.
+              var outsideCount = 0;
+              for (final idx in diffs) {
+                if ((noGlasses[idx] >>> 24) == 0) {
+                  outsideCount++;
+                }
+              }
+              final outsideRatio = outsideCount / diffs.length;
+              expect(
+                outsideRatio,
+                lessThanOrEqualTo(0.05),
+                reason:
+                    '$dir $glassesId cap=$hasCap had $outsideCount/${diffs.length} '
+                    '(${(outsideRatio * 100).toStringAsFixed(1)}%) pixels outside silhouette',
+              );
+
+              // (b) On front / frontRight / frontLeft, at least half of detected eye pixels
+              // remain visible (not overwritten by opaque frame colors).
+              if (dir == CharacterDirection8.front ||
+                  dir == CharacterDirection8.frontRight ||
+                  dir == CharacterDirection8.frontLeft) {
+                final gearAsset = angledPack.gears[glassesId]!;
+                final translucentPal = translucentGlassPalette(
+                  gearAsset.palette,
+                );
+                final opaqueFrameColors = <int>{};
+                for (var pi = 1; pi < translucentPal.length; pi++) {
+                  final c = translucentPal[pi];
+                  if (((c >>> 24) & 0xFF) == 255) {
+                    opaqueFrameColors.add(c);
+                  }
+                }
+
+                final r = math.max(1.0, frame.headRadiusPx);
+                final eyeScanStart = math.max(
+                  0,
+                  (face.headTopY + 0.45 * r).floor(),
+                );
+                final eyeScanEnd = math.min(
+                  h - 1,
+                  (frame.headY + 0.85 * r).ceil(),
+                );
+                final eyeIndices = <int>[];
+                for (var y = eyeScanStart; y <= eyeScanEnd; y++) {
+                  final row = y * w;
+                  var minSkinX = w;
+                  var maxSkinX = -1;
+                  for (var x = 0; x < w; x++) {
+                    final idx = frame.indices[row + x];
+                    if (idx >= 2 && idx <= 5) {
+                      if (x < minSkinX) minSkinX = x;
+                      if (x > maxSkinX) maxSkinX = x;
+                    }
+                  }
+                  if (maxSkinX - minSkinX < 4) continue;
+                  for (var x = minSkinX + 2; x <= maxSkinX - 2; x++) {
+                    if (dir == CharacterDirection8.frontRight &&
+                        (x < frame.headX - 0.15 * r ||
+                            x > frame.headX + 0.80 * r)) {
+                      continue;
+                    }
+                    if (dir == CharacterDirection8.frontLeft &&
+                        (x > frame.headX + 0.15 * r ||
+                            x < frame.headX - 0.80 * r)) {
+                      continue;
+                    }
+                    final idx = frame.indices[row + x];
+                    if (idx == 0 ||
+                        (idx >= 2 && idx <= 5) ||
+                        idx >= childAsset.palette.length) {
+                      continue;
+                    }
+                    final col = childAsset.palette[idx];
+                    final a = (col >>> 24) & 0xFF;
+                    final red = col & 0xFF;
+                    final green = (col >>> 8) & 0xFF;
+                    final blue = (col >>> 16) & 0xFF;
+                    if (a > 200 && red < 65 && green < 65 && blue < 65) {
+                      var topSkin = false;
+                      var botSkin = false;
+                      for (var dy = 1; dy <= 5; dy++) {
+                        if (y - dy >= 0) {
+                          final tidx = frame.indices[(y - dy) * w + x];
+                          if (tidx >= 2 && tidx <= 5) topSkin = true;
+                        }
+                        if (y + dy < h) {
+                          final bidx = frame.indices[(y + dy) * w + x];
+                          if (bidx >= 2 && bidx <= 5) botSkin = true;
+                        }
+                      }
+                      if (topSkin && botSkin) {
+                        eyeIndices.add(row + x);
+                      }
+                    }
+                  }
+                }
+                expect(
+                  eyeIndices,
+                  isNotEmpty,
+                  reason: '$dir detected eye indices should not be empty',
+                );
+                var visibleEyePixels = 0;
+                for (final ei in eyeIndices) {
+                  final dressedCol = withGlasses[ei];
+                  final isOpaqueFrame = opaqueFrameColors.contains(dressedCol);
+                  final dr = dressedCol & 0xFF;
+                  final dg = (dressedCol >>> 8) & 0xFF;
+                  final db = (dressedCol >>> 16) & 0xFF;
+                  if (!isOpaqueFrame && dr < 130 && dg < 130 && db < 130) {
+                    visibleEyePixels++;
+                  }
+                }
+                expect(
+                  visibleEyePixels * 2,
+                  greaterThanOrEqualTo(eyeIndices.length),
+                  reason:
+                      '$dir $glassesId cap=$hasCap left only $visibleEyePixels/${eyeIndices.length} '
+                      'eye pixels visible through glass',
+                );
+              }
+            }
+          }
+        }
+      },
+    );
+
+    test('Fix 3: 48x64 fallback detects profile eyes and cap covers forehead skin without covering profile eyes', () {
+      final w = pack.cellWidth;
+      final h = pack.cellHeight;
+      final childAsset = pack.bodies['body_child']!;
+
+      for (final dir in const [CreatorDirection.right, CreatorDirection.left]) {
+        final dir8 = CharacterDirection8.fromCardinal(dir);
+        final frame = childAsset.framesFor(CreatorPose.idle, dir).first;
+        final face = faceMetricsForCell(
+          frame,
+          childAsset.palette,
+          w,
+          h,
+          direction: dir8,
+        );
+        final baseApp = CreatorCatalog.defaultKidAppearance.copyWith(
+          hairId: 'hair_fade',
+        );
+        expect(
+          face.hasDetectedEyes,
+          isTrue,
+          reason: '48x64 $dir should detect profile eye',
+        );
+        expect(
+          face.eyeY,
+          inInclusiveRange(13.0, 17.0),
+          reason: '48x64 $dir eyeY=${face.eyeY}',
+        );
+
+        final plain = CharacterCompositor.compose(
+          pack: pack,
+          rawAppearance: baseApp,
+          direction: dir,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+        final withCap = CharacterCompositor.compose(
+          pack: pack,
+          rawAppearance: baseApp.copyWith(gearIds: const ['acc_cap']),
+          direction: dir,
+          pose: CreatorPose.idle,
+          frameIndex: 0,
+        );
+
+        // Zero bare skin pixels remain above the cap brim (y <= 10).
+        var bareForeheadSkin = 0;
+        for (var y = 0; y <= 10; y++) {
+          final row = y * w;
+          for (var x = 0; x < w; x++) {
+            final idx = frame.indices[row + x];
+            if (idx >= 2 && idx <= 5 && withCap[row + x] == plain[row + x]) {
+              bareForeheadSkin++;
+            }
+          }
+        }
+        expect(
+          bareForeheadSkin,
+          0,
+          reason:
+              '48x64 $dir had $bareForeheadSkin bare skin pixels at y <= 10 above cap brim',
+        );
+
+        // Detected profile eye pixels (x=32 right / x=15 left, rows 14..16) stay uncovered.
+        final bodySwappedPalette = CharacterCompositor.swapPalette(
+          childAsset.palette,
+          skinRamp: CharacterCompositor.rampFromColor(
+            TownCharacterSwatches.skinTones
+                .firstWhere((c) => c.id == baseApp.skinToneId)
+                .color,
+          ),
+          hairRamp: CharacterCompositor.rampFromColor(
+            TownCharacterSwatches.hairColors
+                .firstWhere((c) => c.id == baseApp.hairColorId)
+                .color,
+          ),
+          primaryRamp: CharacterCompositor.rampFromColor(
+            TownCharacterSwatches.primaryColors
+                .firstWhere((c) => c.id == baseApp.primaryColorId)
+                .color,
+          ),
+          accentRamp: CharacterCompositor.rampFromColor(
+            TownCharacterSwatches.accentColors
+                .firstWhere((c) => c.id == baseApp.accentColorId)
+                .color,
+          ),
+        );
+        final hairMinDstY = CharacterCompositor.capCrownClipY(
+          frame,
+          cellHeight: h,
+        );
+        final profileEyeX = dir == CreatorDirection.right ? 32 : 15;
+        var uncoveredEyePixels = 0;
+        for (var y = 14; y <= 16; y++) {
+          final i = y * w + profileEyeX;
+          final idx = frame.indices[i];
+          if (idx == 0 ||
+              (idx >= 2 && idx <= 5) ||
+              idx >= bodySwappedPalette.length) {
+            continue;
+          }
+          final bodyCol = bodySwappedPalette[idx];
+          final r = bodyCol & 0xFF;
+          final g = (bodyCol >>> 8) & 0xFF;
+          final b = (bodyCol >>> 16) & 0xFF;
+          if ((bodyCol >>> 24) > 200 && r < 65 && g < 65 && b < 65) {
+            final expectedCol = y < hairMinDstY ? bodyCol : plain[i];
+            expect(
+              withCap[i],
+              expectedCol,
+              reason:
+                  '48x64 $dir cap overwrote profile eye at ($profileEyeX, $y)',
+            );
+            uncoveredEyePixels++;
+          }
+        }
+        expect(
+          uncoveredEyePixels,
+          greaterThan(0),
+          reason: '48x64 $dir expected profile eye pixels at x=$profileEyeX',
+        );
+      }
+    });
+
+    testWidgets(
+      'all 9 selectable hairstyles retain surviving lower hair under cap and translucent glasses keep eye pixels dark on 48x64 and 144x192',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        expect(CreatorCatalog.hairStyles.length, 9);
+
+        for (final activePack in [pack, angledPack!]) {
+          final w = activePack.cellWidth;
+          final h = activePack.cellHeight;
+          for (final bodyId in const ['body_child', 'body_casual_tee']) {
+            final bodyAsset = activePack.bodies[bodyId]!;
+            final bodyFrame = activePack.isAngled
+                ? bodyAsset
+                      .framesFor8(CreatorPose.idle, CharacterDirection8.front)
+                      .first
+                : bodyAsset
+                      .framesFor(CreatorPose.idle, CreatorDirection.front)
+                      .first;
+            final face = faceMetricsForCell(
+              bodyFrame,
+              bodyAsset.palette,
+              w,
+              h,
+              direction: CharacterDirection8.front,
+            );
+            final clipY = activePack.isAngled
+                ? (face.headTopY + 0.50 * (face.eyeY - face.headTopY)).round()
+                : CharacterCompositor.capCrownClipY(bodyFrame, cellHeight: h);
+
+            for (final style in CreatorCatalog.hairStyles) {
+              Uint32List render(String hairColorId) {
+                final app = CreatorCatalog.defaultAppearance.copyWith(
+                  sex: CharacterSex.female,
+                  bodyId: bodyId,
+                  hairId: style.id,
+                  hairColorId: hairColorId,
+                  gearIds: const ['acc_cap', 'acc_glasses_round'],
+                );
+                return activePack.isAngled
+                    ? CharacterCompositor.compose8(
+                        pack: activePack,
+                        rawAppearance: app,
+                        direction: CharacterDirection8.front,
+                        pose: CreatorPose.idle,
+                        frameIndex: 0,
+                      )
+                    : CharacterCompositor.compose(
+                        pack: activePack,
+                        rawAppearance: app,
+                        direction: CreatorDirection.front,
+                        pose: CreatorPose.idle,
+                        frameIndex: 0,
+                      );
+              }
+
+              final blonde = render('hair_blonde');
+              final black = render('hair_black');
+              final belowClipDiffs = _diffIndices(
+                blonde,
+                black,
+              ).where((idx) => (idx ~/ w) >= clipY);
+              expect(
+                belowClipDiffs,
+                isNotEmpty,
+                reason:
+                    '${activePack.isAngled ? '144x192' : '48x64'} $bodyId ${style.id} lost all visible hair below y=$clipY',
+              );
+            }
+
+            if (bodyId == 'body_child') {
+              // Dark eye pixels on body_child front must remain dark (never buried
+              // by opaque cap brim or opaque grey lenses).
+              final plain = activePack.isAngled
+                  ? CharacterCompositor.compose8(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance,
+                      direction: CharacterDirection8.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    )
+                  : CharacterCompositor.compose(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance,
+                      direction: CreatorDirection.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    );
+              final withCapGlasses = activePack.isAngled
+                  ? CharacterCompositor.compose8(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance
+                          .copyWith(
+                            gearIds: const ['acc_cap', 'acc_glasses_round'],
+                          ),
+                      direction: CharacterDirection8.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    )
+                  : CharacterCompositor.compose(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance
+                          .copyWith(
+                            gearIds: const ['acc_cap', 'acc_glasses_round'],
+                          ),
+                      direction: CreatorDirection.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    );
+              final ey = face.eyeY.round();
+              var darkEyeCount = 0;
+              for (var y = ey - 1; y <= ey + 1; y++) {
+                if (y < 0 || y >= h) continue;
+                for (var x = 0; x < w; x++) {
+                  final baseCol = plain[y * w + x];
+                  if ((baseCol >>> 24) < 200) continue;
+                  final br = baseCol & 0xFF;
+                  final bg = (baseCol >>> 8) & 0xFF;
+                  final bb = (baseCol >>> 16) & 0xFF;
+                  if (br >= 65 || bg >= 65 || bb >= 65) continue;
+                  // Skip outer silhouette edges: only count interior eye pixels.
+                  if ((x - face.eyeCenterX).abs() > bodyFrame.headRadiusPx) {
+                    continue;
+                  }
+                  final dressedCol = withCapGlasses[y * w + x];
+                  final dr = dressedCol & 0xFF;
+                  final dg = (dressedCol >>> 8) & 0xFF;
+                  final db = (dressedCol >>> 16) & 0xFF;
+                  if (dr < 120 && dg < 120 && db < 120) {
+                    darkEyeCount++;
+                  }
+                }
+              }
+              expect(
+                darkEyeCount,
+                greaterThanOrEqualTo(4),
+                reason:
+                    '${activePack.isAngled ? '144x192' : '48x64'} body_child eyes buried by cap/glasses',
+              );
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'frontal adult and kid bodies center glasses cleanly across idle frames and keep both left and right eyes visible through acc_glasses_round',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final w = angledPack!.cellWidth;
+        final h = angledPack.cellHeight;
+        final glassesAsset = angledPack.gears['acc_glasses_round']!;
+        final translucentPal = translucentGlassPalette(glassesAsset.palette);
+        final opaqueFrameColors = <int>{};
+        for (var pi = 1; pi < translucentPal.length; pi++) {
+          final c = translucentPal[pi];
+          if (((c >>> 24) & 0xFF) == 255) {
+            opaqueFrameColors.add(c);
+          }
+        }
+
+        for (final bodyId in const ['body_hoodie', 'body_cardigan']) {
+          final bodyAsset = angledPack.bodies[bodyId]!;
+          final frames = bodyAsset.framesFor8(
+            CreatorPose.idle,
+            CharacterDirection8.front,
+          );
+          expect(frames.length, greaterThanOrEqualTo(2));
+
+          final face0 = faceMetricsForCell(
+            frames[0],
+            bodyAsset.palette,
+            w,
+            h,
+            direction: CharacterDirection8.front,
+          );
+          final face1 = faceMetricsForCell(
+            frames[1],
+            bodyAsset.palette,
+            w,
+            h,
+            direction: CharacterDirection8.front,
+          );
+
+          if (bodyId == 'body_cardigan') {
+            expect(
+              (face0.eyeY - face1.eyeY).abs(),
+              lessThanOrEqualTo(2.0),
+              reason:
+                  'body_cardigan eyeY drifted between frame 0 (${face0.eyeY}) and frame 1 (${face1.eyeY})',
+            );
+          }
+
+          for (var frameIndex = 0; frameIndex < 2; frameIndex++) {
+            final bodyFrame = frames[frameIndex];
+            final face = frameIndex == 0 ? face0 : face1;
+            expect(
+              face.hasDetectedEyes,
+              isTrue,
+              reason: '$bodyId frame $frameIndex should detect eyes',
+            );
+            expect(
+              (face.eyeCenterX - bodyFrame.headX).abs(),
+              lessThanOrEqualTo(2.5),
+              reason:
+                  '$bodyId frame $frameIndex eyeCenterX=${face.eyeCenterX} vs headX=${bodyFrame.headX}',
+            );
+
+            // Find darkest eye pixels independently on left and right sides of the face.
+            final ey = face.eyeY.round();
+            final hx = bodyFrame.headX.round();
+            final leftCandidates = <({int idx, int lum})>[];
+            final rightCandidates = <({int idx, int lum})>[];
+            for (var y = ey - 2; y <= ey + 2; y++) {
+              if (y < 0 || y >= h) continue;
+              final row = y * w;
+              for (var dx = 1; dx <= 8; dx++) {
+                final lx = hx - dx;
+                if (lx >= 0) {
+                  final idx = bodyFrame.indices[row + lx];
+                  if (idx > 1 &&
+                      !(idx >= 2 && idx <= 5) &&
+                      idx < bodyAsset.palette.length) {
+                    final c = bodyAsset.palette[idx];
+                    if (((c >>> 24) & 0xFF) > 200) {
+                      final lum =
+                          (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
+                      if (lum < 360) {
+                        leftCandidates.add((idx: row + lx, lum: lum));
+                      }
+                    }
+                  }
+                }
+                final rx = hx + dx;
+                if (rx < w) {
+                  final idx = bodyFrame.indices[row + rx];
+                  if (idx > 1 &&
+                      !(idx >= 2 && idx <= 5) &&
+                      idx < bodyAsset.palette.length) {
+                    final c = bodyAsset.palette[idx];
+                    if (((c >>> 24) & 0xFF) > 200) {
+                      final lum =
+                          (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
+                      if (lum < 360) {
+                        rightCandidates.add((idx: row + rx, lum: lum));
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            leftCandidates.sort((a, b) => a.lum.compareTo(b.lum));
+            rightCandidates.sort((a, b) => a.lum.compareTo(b.lum));
+            expect(
+              leftCandidates,
+              isNotEmpty,
+              reason: '$bodyId frame $frameIndex missing left eye pixels',
+            );
+            if (frameIndex == 0) {
+              expect(
+                rightCandidates,
+                isNotEmpty,
+                reason: '$bodyId frame $frameIndex missing right eye pixels',
+              );
+            }
+
+            for (final hasCap in const [false, true]) {
+              final gearIds = hasCap
+                  ? const ['acc_cap', 'acc_glasses_round']
+                  : const ['acc_glasses_round'];
+              final dressed = CharacterCompositor.compose8(
+                pack: angledPack,
+                rawAppearance: CreatorCatalog.defaultAppearance.copyWith(
+                  bodyId: bodyId,
+                  hairId: 'hair_fade',
+                  gearIds: gearIds,
+                ),
+                direction: CharacterDirection8.front,
+                pose: CreatorPose.idle,
+                frameIndex: frameIndex,
+              );
+
+              bool isVisibleThroughGlass(int pixelIdx) {
+                final col = dressed[pixelIdx];
+                if (opaqueFrameColors.contains(col)) return false;
+                final r = col & 0xFF;
+                final g = (col >>> 8) & 0xFF;
+                final b = (col >>> 16) & 0xFF;
+                return r < 140 && g < 140 && b < 140;
+              }
+
+              final leftVisible = leftCandidates.any(
+                (p) => isVisibleThroughGlass(p.idx),
+              );
+              final rightVisible = rightCandidates.any(
+                (p) => isVisibleThroughGlass(p.idx),
+              );
+              expect(
+                leftVisible,
+                isTrue,
+                reason:
+                    '$bodyId frame $frameIndex cap=$hasCap left eye occluded by opaque glasses frame',
+              );
+              if (rightCandidates.isNotEmpty) {
+                expect(
+                  rightVisible,
+                  isTrue,
+                  reason:
+                      '$bodyId frame $frameIndex cap=$hasCap right eye occluded by opaque glasses frame',
+                );
+              }
+
+              if (bodyId == 'body_hoodie') {
+                expect(
+                  isVisibleThroughGlass(52 * w + 68),
+                  isTrue,
+                  reason:
+                      'body_hoodie frame $frameIndex cap=$hasCap (68, 52) left eye occluded',
+                );
+                expect(
+                  opaqueFrameColors.contains(dressed[52 * w + 75]),
+                  isFalse,
+                  reason:
+                      'body_hoodie frame $frameIndex cap=$hasCap (75, 52) right eye position overwritten by opaque frame',
+                );
+                if (frameIndex == 0) {
+                  expect(
+                    isVisibleThroughGlass(52 * w + 75),
+                    isTrue,
+                    reason:
+                        'body_hoodie frame 0 cap=$hasCap (75, 52) right eye occluded',
+                  );
+                }
+              } else if (bodyId == 'body_cardigan') {
+                expect(
+                  opaqueFrameColors.contains(dressed[55 * w + 67]),
+                  isFalse,
+                  reason:
+                      'body_cardigan frame $frameIndex cap=$hasCap (67, 55) left eye position overwritten by opaque frame',
+                );
+                expect(
+                  isVisibleThroughGlass(54 * w + 76),
+                  isTrue,
+                  reason:
+                      'body_cardigan frame $frameIndex cap=$hasCap (76, 54) right eye occluded',
+                );
+              }
+            }
+          }
+        }
+
+        const kidPupilRows = <String, ({int minY, int maxY})>{
+          'body_kid_hoodie': (minY: 61, maxY: 63),
+          'body_kid_overalls': (minY: 64, maxY: 66),
+          'body_child': (minY: 73, maxY: 76),
+          'body_kid_dress': (minY: 58, maxY: 61),
+          'body_toddler': (minY: 72, maxY: 75),
+        };
+
+        for (final entry in kidPupilRows.entries) {
+          final bodyId = entry.key;
+          final minY = entry.value.minY;
+          final maxY = entry.value.maxY;
+          final bodyAsset = angledPack.bodies[bodyId]!;
+          final frames = bodyAsset.framesFor8(
+            CreatorPose.idle,
+            CharacterDirection8.front,
+          );
+          expect(frames.length, greaterThanOrEqualTo(2));
+
+          for (var frameIndex = 0; frameIndex < 2; frameIndex++) {
+            final bodyFrame = frames[frameIndex];
+            final hx = bodyFrame.headX;
+            final leftPupilIndices = <int>[];
+            final rightPupilIndices = <int>[];
+
+            for (var y = minY; y <= maxY; y++) {
+              final row = y * w;
+              var minSkinX = w;
+              var maxSkinX = -1;
+              for (var x = 0; x < w; x++) {
+                final idx = bodyFrame.indices[row + x];
+                if (idx >= 2 && idx <= 5) {
+                  if (x < minSkinX) minSkinX = x;
+                  if (x > maxSkinX) maxSkinX = x;
+                }
+              }
+              if (maxSkinX - minSkinX < 4) continue;
+              for (var x = minSkinX + 2; x <= maxSkinX - 2; x++) {
+                final idx = bodyFrame.indices[row + x];
+                if (idx <= 1 ||
+                    (idx >= 2 && idx <= 5) ||
+                    idx >= bodyAsset.palette.length) {
+                  continue;
+                }
+                final c = bodyAsset.palette[idx];
+                final a = (c >>> 24) & 0xFF;
+                final r = c & 0xFF;
+                final g = (c >>> 8) & 0xFF;
+                final b = (c >>> 16) & 0xFF;
+                if (a > 200 && r < 65 && g < 65 && b < 65) {
+                  if (x < hx) {
+                    leftPupilIndices.add(row + x);
+                  } else {
+                    rightPupilIndices.add(row + x);
+                  }
+                }
+              }
+            }
+
+            expect(
+              leftPupilIndices,
+              isNotEmpty,
+              reason:
+                  '$bodyId frame $frameIndex missing source left pupil pixels',
+            );
+            expect(
+              rightPupilIndices,
+              isNotEmpty,
+              reason:
+                  '$bodyId frame $frameIndex missing source right pupil pixels',
+            );
+
+            for (final hasCap in const [false, true]) {
+              final gearIds = hasCap
+                  ? const ['acc_cap', 'acc_glasses_round']
+                  : const ['acc_glasses_round'];
+              final dressed = CharacterCompositor.compose8(
+                pack: angledPack,
+                rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                  bodyId: bodyId,
+                  hairId: 'hair_fade',
+                  gearIds: gearIds,
+                ),
+                direction: CharacterDirection8.front,
+                pose: CreatorPose.idle,
+                frameIndex: frameIndex,
+              );
+
+              bool isVisibleThroughGlass(int pixelIdx) {
+                final col = dressed[pixelIdx];
+                if (opaqueFrameColors.contains(col)) return false;
+                final r = col & 0xFF;
+                final g = (col >>> 8) & 0xFF;
+                final b = (col >>> 16) & 0xFF;
+                return r < 140 && g < 140 && b < 140;
+              }
+
+              final leftVisibleCount = leftPupilIndices
+                  .where(isVisibleThroughGlass)
+                  .length;
+              final rightVisibleCount = rightPupilIndices
+                  .where(isVisibleThroughGlass)
+                  .length;
+              expect(
+                leftVisibleCount * 10,
+                greaterThanOrEqualTo(leftPupilIndices.length * 7),
+                reason:
+                    '$bodyId frame $frameIndex cap=$hasCap left pupil only '
+                    '$leftVisibleCount/${leftPupilIndices.length} visible through glass',
+              );
+              expect(
+                rightVisibleCount * 10,
+                greaterThanOrEqualTo(rightPupilIndices.length * 7),
+                reason:
+                    '$bodyId frame $frameIndex cap=$hasCap right pupil only '
+                    '$rightVisibleCount/${rightPupilIndices.length} visible through glass',
+              );
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      '760x520 2-column layout with errorText renders without overflow and keeps error banner and confirm button visible',
+      (tester) async {
+        const size = Size(760, 520);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+        const errKey = ValueKey<String>('save_err');
+
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(
+              services: services,
+              spritePack: pack,
+              errorText: TownWording.growUpSaveError,
+              errorBannerKey: errKey,
+            ),
+            surfaceSize: size,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(CharacterCreatorScreen.twoColumnLayoutKey),
+          findsOneWidget,
+        );
+        expect(find.byKey(errKey), findsOneWidget);
+        expect(
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+          findsOneWidget,
+        );
+        expect(
+          tester.getRect(find.byType(RawImage)).bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.byKey(CharacterPreviewStage.poseToggleKey)).top,
+          ),
+        );
       },
     );
   });

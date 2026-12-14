@@ -810,7 +810,7 @@ abstract final class TownMapBake {
         'veh_car_sedan',
         TownSpriteFacing.back,
         13,
-        1.25,
+        0.80,
         0.55,
         TownMapVehicleTone.teal,
       );

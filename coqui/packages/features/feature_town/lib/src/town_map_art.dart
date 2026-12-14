@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
@@ -57,6 +58,8 @@ final class TownMapFrameState {
     this.travelProgress = 0.0,
     this.pack,
     this.travelVehicleOverride,
+    this.isRtl = false,
+    this.minSunTopY = 0.0,
   });
 
   final BakedMapEntry baked;
@@ -71,6 +74,8 @@ final class TownMapFrameState {
   final double travelProgress;
   final TownPack? pack;
   final String? travelVehicleOverride;
+  final bool isRtl;
+  final double minSunTopY;
 
   Map<String, TownPicRect> get hitRects => baked.hitRects;
   int get width => baked.projection.canvasW;
@@ -115,6 +120,8 @@ abstract final class TownMapArt {
     double travelProgress = 0.0,
     TownPack? pack,
     String? travelVehicleOverride,
+    bool? isRtl,
+    double minSunTopY = 0.0,
   }) {
     layout = TownStreetRouter.mapLayout(layout);
     final resolvedWorld = worldSprites ?? TownWorldSpritePack.loadedOrNull;
@@ -172,6 +179,8 @@ abstract final class TownMapArt {
       travelProgress: travelProgress,
       pack: pack,
       travelVehicleOverride: travelVehicleOverride,
+      isRtl: isRtl ?? (pack?.language.uiTextDirection == TextDirection.rtl),
+      minSunTopY: minSunTopY,
     );
   }
 

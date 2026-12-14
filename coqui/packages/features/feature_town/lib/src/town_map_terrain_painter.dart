@@ -12,13 +12,52 @@ import 'package:material_ui/material_ui.dart';
 /// GPU Canvas painters for the Town Map sky, horizon, animated ocean, island
 /// terrain, isometric streets, ground shadows, night light pools, and routes.
 abstract final class TownMapTerrainPainter {
+  /// Logical canvas center, disc radius, and halo radius for the sun or moon.
+  static ({Offset center, double discRadius, double haloRadius}) sunGeometry(
+    TownTimeBlock block,
+    double w,
+    double hY, {
+    bool isRtl = false,
+    double minTopY = 0.0,
+  }) {
+    final ltrSunX = switch (block) {
+      TownTimeBlock.morning => w * 0.76,
+      TownTimeBlock.midday => w * 0.80,
+      TownTimeBlock.afternoon => w * 0.78,
+      TownTimeBlock.evening => w * 0.80,
+      TownTimeBlock.night => w * 0.82,
+    };
+    final sunX = isRtl ? w - ltrSunX : ltrSunX;
+    final baseY = switch (block) {
+      TownTimeBlock.morning => hY * 0.68,
+      TownTimeBlock.midday => hY * 0.68,
+      TownTimeBlock.afternoon => hY * 0.70,
+      TownTimeBlock.evening => hY * 0.74,
+      TownTimeBlock.night => hY * 0.68,
+    };
+    final isEve = block == TownTimeBlock.evening;
+    final isNight = block == TownTimeBlock.night;
+    final discR = isNight || isEve ? 5.2 : 4.8;
+    final sunY = math
+        .max(baseY, minTopY + discR)
+        .clamp(discR + 2.0, math.max(discR + 2.0, hY - discR - 1.0))
+        .toDouble();
+    return (
+      center: Offset(sunX, sunY),
+      discRadius: discR,
+      haloRadius: isNight ? 11.0 : (isEve ? 16.0 : 14.0),
+    );
+  }
+
   static void paintSkyAndHorizon(
     Canvas canvas,
     BakedMapEntry baked,
     TownMapLightTransform light,
     double w,
-    double t,
-  ) {
+    double t, {
+    bool isRtl = false,
+    double minTopY = 0.0,
+  }) {
     final hY = baked.horizonY;
     final block = baked.block;
     final (Color hi, Color mid, Color lo) = switch (block) {
@@ -68,20 +107,7 @@ abstract final class TownMapTerrainPainter {
         ),
     );
 
-    final sunX = switch (block) {
-      TownTimeBlock.morning => w * 0.20,
-      TownTimeBlock.midday => w * 0.50,
-      TownTimeBlock.afternoon => w * 0.78,
-      TownTimeBlock.evening => w * 0.80,
-      TownTimeBlock.night => w * 0.82,
-    };
-    final sunY = switch (block) {
-      TownTimeBlock.morning => hY * 0.34,
-      TownTimeBlock.midday => hY * 0.28,
-      TownTimeBlock.afternoon => hY * 0.36,
-      TownTimeBlock.evening => math.max(10.0, hY - 12.0),
-      TownTimeBlock.night => math.max(10.0, hY * 0.34),
-    };
+    final sun = sunGeometry(block, w, hY, isRtl: isRtl, minTopY: minTopY);
 
     if (block == TownTimeBlock.night) {
       for (var i = 0; i < 22; i++) {
@@ -96,19 +122,21 @@ abstract final class TownMapTerrainPainter {
             ..color = NocheColors.text.withValues(alpha: twinkle * 0.96),
         );
       }
-      final moonCenter = Offset(sunX, sunY);
+      final moonCenter = sun.center;
       canvas.drawCircle(
         moonCenter,
-        11.0,
+        sun.haloRadius,
         Paint()
-          ..shader = ui.Gradient.radial(moonCenter, 11.0, [
+          ..shader = ui.Gradient.radial(moonCenter, sun.haloRadius, [
             NocheColors.label.withValues(alpha: 0.37),
             NocheColors.label.withValues(alpha: 0.0),
           ]),
       );
       final crescent = Path.combine(
         PathOperation.difference,
-        Path()..addOval(Rect.fromCircle(center: moonCenter, radius: 5.2)),
+        Path()..addOval(
+          Rect.fromCircle(center: moonCenter, radius: sun.discRadius),
+        ),
         Path()..addOval(
           Rect.fromCircle(
             center: moonCenter - const Offset(2.4, 1.8),
@@ -124,15 +152,15 @@ abstract final class TownMapTerrainPainter {
       );
     } else {
       final isEve = block == TownTimeBlock.evening;
-      final haloR = isEve ? 16.0 : 14.0;
-      final discR = isEve ? 5.2 : 4.8;
+      final haloR = sun.haloRadius;
+      final discR = sun.discRadius;
       final discCol = isEve
           ? TownMapPalette.amberWarm
           : TownMapPalette.goldBright;
       final haloCol = isEve
           ? TownMapPalette.orange.withValues(alpha: 0.57)
           : TownMapPalette.goldBright.withValues(alpha: 0.53);
-      final center = Offset(sunX, sunY);
+      final center = sun.center;
       canvas.drawCircle(
         center,
         haloR,
@@ -614,16 +642,11 @@ abstract final class TownMapTerrainPainter {
       ..strokeWidth = math.max(0.8, s * 0.13)
       ..strokeCap = StrokeCap.round
       ..color = light.tint(TownMapPalette.goldBright.withValues(alpha: 0.90));
-    final walkPaint = Paint()
-      ..isAntiAlias = true
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1.0, s * 0.14)
-      ..color = light.tint(TownMapPalette.cream.withValues(alpha: 0.92));
 
     for (final seg in baked.streetSegments) {
-      if (seg.len > 2.4) {
-        final endD = seg.len - 1.1;
-        for (double d = 1.1; d < endD; d += 1.25) {
+      if (seg.len > 2.6) {
+        final endD = seg.len - 1.2;
+        for (double d = 1.2; d < endD; d += 1.25) {
           final d2 = math.min(endD, d + 0.55);
           final w1 = TownLayoutProjection.uvToWorld(
             seg.au + seg.du * d,
@@ -636,28 +659,6 @@ abstract final class TownMapTerrainPainter {
           final p1 = proj.projectWorld(w1.x, w1.y, 0.0);
           final p2 = proj.projectWorld(w2.x, w2.y, 0.0);
           canvas.drawLine(Offset(p1.x, p1.y), Offset(p2.x, p2.y), dashPaint);
-        }
-      }
-      if (seg.isCrosswalkZone && seg.len > 2.2) {
-        for (final atDist in [1.35, seg.len - 1.35]) {
-          final cu = seg.au + seg.du * atDist;
-          final cv = seg.av + seg.dv * atDist;
-          final pu = -seg.dv;
-          final pv = seg.du;
-          for (var stripe = -2; stripe <= 2; stripe++) {
-            final off = stripe * 0.24;
-            final w1 = TownLayoutProjection.uvToWorld(
-              cu + pu * off - seg.du * 0.22,
-              cv + pv * off - seg.dv * 0.22,
-            );
-            final w2 = TownLayoutProjection.uvToWorld(
-              cu + pu * off + seg.du * 0.22,
-              cv + pv * off + seg.dv * 0.22,
-            );
-            final p1 = proj.projectWorld(w1.x, w1.y, 0.0);
-            final p2 = proj.projectWorld(w2.x, w2.y, 0.0);
-            canvas.drawLine(Offset(p1.x, p1.y), Offset(p2.x, p2.y), walkPaint);
-          }
         }
       }
     }

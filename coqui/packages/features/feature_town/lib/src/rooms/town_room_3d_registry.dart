@@ -9,6 +9,7 @@ import 'package:feature_town/src/rooms/specs/home_kitchen.dart';
 import 'package:feature_town/src/rooms/specs/home_living.dart';
 import 'package:feature_town/src/rooms/specs/kitchen.dart';
 import 'package:feature_town/src/rooms/specs/living.dart';
+import 'package:feature_town/src/rooms/specs/park.dart';
 import 'package:feature_town/src/rooms/specs/patio.dart';
 import 'package:feature_town/src/rooms/specs/plaza_square.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
@@ -91,6 +92,24 @@ Town3dRoomScene createTown3dRoomScene(
     case 'home_doorstep':
       return Town3dSpecRoomScene(
         spec: homeDoorstep3dSpec,
+        pointPack: pointPack,
+        angledPropPack: angledPropPack,
+      );
+    case 'park_path':
+    case 'park_grounds':
+      return Town3dSpecRoomScene(
+        spec: parkRoom3dSpec(
+          layout ??
+              TownRoomLayout(
+                id: roomId,
+                buildingId: 'town_park',
+                level: CefrLevel.a1,
+                sizeW: 216,
+                sizeH: 384,
+              ),
+          itemsById: itemsById,
+          propIdOverrides: propIdOverrides,
+        ),
         pointPack: pointPack,
         angledPropPack: angledPropPack,
       );
