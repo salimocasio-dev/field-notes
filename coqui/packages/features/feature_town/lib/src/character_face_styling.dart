@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_town/src/creator_catalog.dart' show CharacterDirection8;
 import 'package:feature_town/src/creator_sprite_pack.dart';
 
 /// Cached head, eye, and torso anchor metrics inspected from a [CreatorSpriteCell].
@@ -9,6 +10,7 @@ final class HeadFaceMetrics {
   const HeadFaceMetrics({
     required this.headTopY,
     required this.eyeY,
+    required this.eyeCenterX,
     required this.leftEyeX,
     required this.rightEyeX,
     required this.leftEyeOuterX,
@@ -20,6 +22,7 @@ final class HeadFaceMetrics {
 
   final int headTopY;
   final double eyeY;
+  final double eyeCenterX;
   final double leftEyeX;
   final double rightEyeX;
   final double leftEyeOuterX;
@@ -28,6 +31,9 @@ final class HeadFaceMetrics {
   final int torsoTopY;
   final int torsoBotY;
 }
+
+/// Non-transparent content bounds of a gear [CreatorSpriteCell].
+typedef GearContentBounds = ({int minX, int maxX, int minY, int maxY});
 
 const int _eyelashColor = 0xEB26181C;
 const int _catchlightColor = 0xD0FFF8F2;
@@ -44,18 +50,57 @@ const Set<String> _unisexTopBodyIds = {
   'body_cardigan',
 };
 
-final Expando<HeadFaceMetrics> _faceMetricsCache = Expando<HeadFaceMetrics>(
-  'headFaceMetrics',
+final Expando<List<HeadFaceMetrics?>> _faceMetricsCache =
+    Expando<List<HeadFaceMetrics?>>('headFaceMetrics');
+
+final Expando<GearContentBounds> _gearBoundsCache = Expando<GearContentBounds>(
+  'gearContentBounds',
 );
 
-/// Inspects and caches head-top, eye, and torso boundaries for [cell].
+/// Computes and caches the bounding box of non-zero pixels in [cell].
+GearContentBounds gearContentBounds(CreatorSpriteCell cell, int w, int h) {
+  final cached = _gearBoundsCache[cell];
+  if (cached != null) return cached;
+  final indices = cell.indices;
+  var minX = w;
+  var maxX = -1;
+  var minY = h;
+  var maxY = -1;
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    for (var x = 0; x < w; x++) {
+      if (indices[row + x] == 0) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  final GearContentBounds bounds;
+  if (maxX < 0 || maxY < 0) {
+    final cx = cell.headX.round().clamp(0, w - 1);
+    final cy = cell.headY.round().clamp(0, h - 1);
+    bounds = (minX: cx, maxX: cx, minY: cy, maxY: cy);
+  } else {
+    bounds = (minX: minX, maxX: maxX, minY: minY, maxY: maxY);
+  }
+  _gearBoundsCache[cell] = bounds;
+  return bounds;
+}
+
+/// Inspects and caches head-top, eye, and torso boundaries for [cell] in [direction].
 HeadFaceMetrics faceMetricsForCell(
   CreatorSpriteCell cell,
   Uint32List basePalette,
   int w,
-  int h,
-) {
-  final cached = _faceMetricsCache[cell];
+  int h, {
+  CharacterDirection8 direction = CharacterDirection8.front,
+}) {
+  final dirCache = _faceMetricsCache[cell] ??= List<HeadFaceMetrics?>.filled(
+    CharacterDirection8.values.length,
+    null,
+  );
+  final cached = dirCache[direction.index];
   if (cached != null) return cached;
   final indices = cell.indices;
   final r = math.max(1.0, cell.headRadiusPx);
@@ -81,8 +126,9 @@ HeadFaceMetrics faceMetricsForCell(
   }
   final headTopY = detectedHeadTop ?? (hy - r).round().clamp(0, h - 1);
 
-  final eyeScanStart = math.max(0, (headTopY + 0.75 * r).floor());
+  final eyeScanStart = math.max(0, (headTopY + 0.45 * r).floor());
   final eyeScanEnd = math.min(h - 1, (hy + 0.85 * r).ceil());
+  var eyeSumX = 0;
   var eyeSumY = 0;
   var eyeCount = 0;
   var leftSumX = 0;
@@ -102,46 +148,72 @@ HeadFaceMetrics faceMetricsForCell(
     return false;
   }
 
-  for (var y = eyeScanStart; y <= eyeScanEnd; y++) {
-    final row = y * w;
-    var minSkinX = w;
-    var maxSkinX = -1;
-    for (var x = 0; x < w; x++) {
-      final idx = indices[row + x];
-      if (idx >= 2 && idx <= 5) {
-        if (x < minSkinX) minSkinX = x;
-        if (x > maxSkinX) maxSkinX = x;
+  bool acceptEyeX(int x) => switch (direction) {
+    CharacterDirection8.right => x >= hx,
+    CharacterDirection8.left => x <= hx,
+    CharacterDirection8.frontRight => x >= hx - 0.15 * r,
+    CharacterDirection8.frontLeft => x <= hx + 0.15 * r,
+    CharacterDirection8.front => true,
+    CharacterDirection8.back ||
+    CharacterDirection8.backLeft ||
+    CharacterDirection8.backRight => false,
+  };
+
+  if (!direction.isRearFacing) {
+    for (var y = eyeScanStart; y <= eyeScanEnd; y++) {
+      final row = y * w;
+      var minSkinX = w;
+      var maxSkinX = -1;
+      for (var x = 0; x < w; x++) {
+        final idx = indices[row + x];
+        if (idx >= 2 && idx <= 5) {
+          if (x < minSkinX) minSkinX = x;
+          if (x > maxSkinX) maxSkinX = x;
+        }
       }
-    }
-    if (maxSkinX - minSkinX < 4) continue;
-    for (var x = minSkinX + 2; x <= maxSkinX - 2; x++) {
-      final idx = indices[row + x];
-      if (idx == 0 || (idx >= 2 && idx <= 5) || idx >= basePalette.length) {
-        continue;
-      }
-      final col = basePalette[idx];
-      final a = (col >>> 24) & 0xFF;
-      final red = col & 0xFF;
-      final green = (col >>> 8) & 0xFF;
-      final blue = (col >>> 16) & 0xFF;
-      if (a <= 200 || red >= 65 || green >= 65 || blue >= 65) continue;
-      if (!hasSkinVertical(x, y, -1) || !hasSkinVertical(x, y, 1)) continue;
-      eyeSumY += y;
-      eyeCount++;
-      if (x < hx) {
-        leftSumX += x;
-        leftCount++;
-        if (x < leftOuter) leftOuter = x.toDouble();
-      } else {
-        rightSumX += x;
-        rightCount++;
-        if (x > rightOuter) rightOuter = x.toDouble();
+      if (maxSkinX - minSkinX < 4) continue;
+      for (var x = minSkinX + 2; x <= maxSkinX - 2; x++) {
+        if (!acceptEyeX(x)) continue;
+        final idx = indices[row + x];
+        if (idx == 0 || (idx >= 2 && idx <= 5) || idx >= basePalette.length) {
+          continue;
+        }
+        final col = basePalette[idx];
+        final a = (col >>> 24) & 0xFF;
+        final red = col & 0xFF;
+        final green = (col >>> 8) & 0xFF;
+        final blue = (col >>> 16) & 0xFF;
+        if (a <= 200 || red >= 65 || green >= 65 || blue >= 65) continue;
+        if (!hasSkinVertical(x, y, -1) || !hasSkinVertical(x, y, 1)) continue;
+        eyeSumX += x;
+        eyeSumY += y;
+        eyeCount++;
+        final isLeftSide = direction == CharacterDirection8.left
+            ? x <= hx
+            : (direction == CharacterDirection8.right ? false : x < hx);
+        if (isLeftSide) {
+          leftSumX += x;
+          leftCount++;
+          if (x < leftOuter) leftOuter = x.toDouble();
+        } else {
+          rightSumX += x;
+          rightCount++;
+          if (x > rightOuter) rightOuter = x.toDouble();
+        }
       }
     }
   }
 
   final hasDetectedEyes = eyeCount > 0;
   final eyeY = hasDetectedEyes ? eyeSumY / eyeCount : hy + 0.42 * r;
+  final fallbackEyeCenterX = switch (direction) {
+    CharacterDirection8.right => hx + 0.65 * r,
+    CharacterDirection8.left => hx - 0.65 * r,
+    CharacterDirection8.frontRight => hx + 0.40 * r,
+    CharacterDirection8.frontLeft => hx - 0.40 * r,
+    _ => hx,
+  };
+  final eyeCenterX = hasDetectedEyes ? eyeSumX / eyeCount : fallbackEyeCenterX;
   final leftEyeX = leftCount > 0 ? leftSumX / leftCount : hx - 0.32 * r;
   final rightEyeX = rightCount > 0 ? rightSumX / rightCount : hx + 0.32 * r;
   final leftEyeOuterX = leftCount > 0
@@ -174,6 +246,7 @@ HeadFaceMetrics faceMetricsForCell(
   final metrics = HeadFaceMetrics(
     headTopY: headTopY,
     eyeY: eyeY,
+    eyeCenterX: eyeCenterX,
     leftEyeX: leftEyeX,
     rightEyeX: rightEyeX,
     leftEyeOuterX: leftEyeOuterX,
@@ -182,7 +255,7 @@ HeadFaceMetrics faceMetricsForCell(
     torsoTopY: resolvedTorsoTop,
     torsoBotY: resolvedTorsoBot,
   );
-  _faceMetricsCache[cell] = metrics;
+  dirCache[direction.index] = metrics;
   return metrics;
 }
 
@@ -338,6 +411,8 @@ void applySexAppearance({
         }
       } else {
         blendOnNonZero(ox - 1, ey - 1, _eyelashColor);
+        blendOnNonZero(ox - 2, ey - 1, _eyelashColor);
+        blendOnNonZero(ox - 1, ey, _eyelashColor);
       }
     }
     if (!isProfileLeft) {
@@ -351,12 +426,14 @@ void applySexAppearance({
         }
       } else {
         blendOnNonZero(ox + 1, ey - 1, _eyelashColor);
+        blendOnNonZero(ox + 2, ey - 1, _eyelashColor);
+        blendOnNonZero(ox + 1, ey, _eyelashColor);
       }
     }
 
-    final blushDy = (isLarge ? 0.24 * r : 0.28 * r);
-    final blushDx = (isLarge ? 0.16 * r : 0.10 * r);
-    final blushR = isLarge ? math.max(1.5, 0.14 * r) : 1.0;
+    final blushDy = (isLarge ? 0.24 * r : 0.22 * r);
+    final blushDx = (isLarge ? 0.16 * r : 0.12 * r);
+    final blushR = isLarge ? math.max(1.5, 0.14 * r) : 1.25;
     final blushRadCeil = blushR.ceil();
     void drawBlush(double cx, double cy) {
       for (var dy = -blushRadCeil; dy <= blushRadCeil; dy++) {
@@ -391,7 +468,7 @@ void applySexAppearance({
   if (!_unisexTopBodyIds.contains(bodyId)) return;
   if (isFrontOrThreeQuarter) {
     final cx = headX.round();
-    final scoopRows = isLarge ? 3 : 2;
+    const scoopRows = 3;
     const maxHalfW = 3;
     for (var dy = 0; dy < scoopRows; dy++) {
       final y = face.torsoTopY + dy;

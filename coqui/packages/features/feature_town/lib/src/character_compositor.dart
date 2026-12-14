@@ -28,7 +28,7 @@ abstract final class CharacterCompositor {
   }) =>
       (bodyFrame.headY -
               2.0 * (cellHeight / 64.0) +
-              0.75 * math.max(1.0, bodyFrame.headRadiusPx))
+              0.25 * math.max(1.0, bodyFrame.headRadiusPx))
           .ceil();
 
   /// Builds a 4-shade `0xAABBGGRR` ramp matching `TownPalettes.rampFromBaseRgb`
@@ -260,7 +260,14 @@ abstract final class CharacterCompositor {
       w,
       h,
     );
-    final face = faceMetricsForCell(bodyFrame, bodyAsset.palette, w, h);
+    final dir8 = CharacterDirection8.fromCardinal(direction);
+    final face = faceMetricsForCell(
+      bodyFrame,
+      bodyAsset.palette,
+      w,
+      h,
+      direction: dir8,
+    );
     applySexAppearance(
       dst: dst,
       headIndices: bodyFrame.indices,
@@ -328,22 +335,24 @@ abstract final class CharacterCompositor {
     }
 
     // 7. Hats and the cap on top, in the accent colour.
+    final capVisorBottomY = hats.isNotEmpty
+        ? _capVisorBottomLimitY(face, bodyFrame, isAngled: false)
+        : 0;
     for (final g in hats) {
-      _compositeGearOnHead(
-        dst,
-        w,
-        h,
-        g,
-        bodyFrame,
-        direction,
-        palette: swapPalette(g.palette, accentRamp: accentRamp),
-        dyOffset: g.id == _capId ? -2.0 : 0.0,
-      );
-    }
-
-    // 8. Glasses after hats/cap so they never vanish under a cap, hidden from behind.
-    if (direction != CreatorDirection.back) {
-      for (final g in glasses) {
+      if (g.id == _capId) {
+        _compositeCap(
+          dst: dst,
+          w: w,
+          h: h,
+          gear: g,
+          bodyFrame: bodyFrame,
+          direction: dir8,
+          face: face,
+          accentRamp: accentRamp,
+          visorLimitY: capVisorBottomY.toDouble(),
+          isAngled: false,
+        );
+      } else {
         _compositeGearOnHead(
           dst,
           w,
@@ -351,9 +360,23 @@ abstract final class CharacterCompositor {
           g,
           bodyFrame,
           direction,
-          palette: g.palette,
+          palette: swapPalette(g.palette, accentRamp: accentRamp),
         );
       }
+    }
+
+    // 8. Glasses after hats/cap so they never vanish under a cap, hidden from behind.
+    if (direction != CreatorDirection.back) {
+      _compositeGlasses(
+        dst: dst,
+        w: w,
+        h: h,
+        glasses: glasses,
+        bodyFrame: bodyFrame,
+        direction: dir8,
+        face: face,
+        minDstY: capVisorBottomY,
+      );
     }
 
     // 9. Hand gear in front of the body in every view but the left.
@@ -457,7 +480,13 @@ abstract final class CharacterCompositor {
     ];
     final handGear = byMount(CreatorGearMount.hand);
 
-    final face = faceMetricsForCell(bodyFrame, bodyAsset.palette, w, h);
+    final face = faceMetricsForCell(
+      bodyFrame,
+      bodyAsset.palette,
+      w,
+      h,
+      direction: direction,
+    );
     final hairMinDstY = hats.isNotEmpty
         ? (isAngled
               ? (face.headTopY + 0.50 * (face.eyeY - face.headTopY)).round()
@@ -622,48 +651,23 @@ abstract final class CharacterCompositor {
     }
 
     // 7. Hats and the cap on top, in the accent colour.
+    final capVisorBottomY = hats.isNotEmpty
+        ? _capVisorBottomLimitY(face, bodyFrame, isAngled: isAngled)
+        : 0;
     for (final g in hats) {
-      if (g.id == _capId && isAngled) {
-        final capCell = g.forDirection8(direction);
-        if (capCell != null) {
-          final isSide =
-              direction == CharacterDirection8.left ||
-              direction == CharacterDirection8.right ||
-              direction == CharacterDirection8.frontLeft ||
-              direction == CharacterDirection8.frontRight;
-          final capScaleMult = isSide ? 1.10 : 1.06;
-          final capScale =
-              capScaleMult *
-              math.max(1.0, bodyFrame.headRadiusPx) /
-              math.max(1.0, capCell.headRadiusPx);
-          final isFrontOrBack =
-              direction == CharacterDirection8.front ||
-              direction == CharacterDirection8.back;
-          final srcTopRel = isFrontOrBack ? -12.0 : -10.0;
-          final srcBotRel = isFrontOrBack ? 14.0 : 12.0;
-          final maxTargetY =
-              (face.eyeY - 0.22 * bodyFrame.headRadiusPx) -
-              srcBotRel * capScale;
-          final maxCrownTargetY = (face.headTopY - 3.0) - srcTopRel * capScale;
-          final capTargetY = math.min(maxTargetY, maxCrownTargetY);
-          final capDx = switch (direction) {
-            CharacterDirection8.right || CharacterDirection8.frontRight => 2.0,
-            CharacterDirection8.left || CharacterDirection8.frontLeft => -2.0,
-            _ => 0.0,
-          };
-          _compositeGearOnHead8(
-            dst,
-            w,
-            h,
-            g,
-            bodyFrame,
-            direction,
-            palette: swapPalette(g.palette, accentRamp: accentRamp),
-            dxOffset: capDx,
-            dyOffset: capTargetY - bodyFrame.headY,
-            scaleMultiplier: capScaleMult,
-          );
-        }
+      if (g.id == _capId) {
+        _compositeCap(
+          dst: dst,
+          w: w,
+          h: h,
+          gear: g,
+          bodyFrame: bodyFrame,
+          direction: direction,
+          face: face,
+          accentRamp: accentRamp,
+          visorLimitY: capVisorBottomY.toDouble(),
+          isAngled: isAngled,
+        );
       } else {
         _compositeGearOnHead8(
           dst,
@@ -673,50 +677,23 @@ abstract final class CharacterCompositor {
           bodyFrame,
           direction,
           palette: swapPalette(g.palette, accentRamp: accentRamp),
-          dyOffset: g.id == _capId ? -2.0 : hatDyOffset,
+          dyOffset: hatDyOffset,
         );
       }
     }
 
     // 8. Glasses after hats/cap so they never vanish under a cap, hidden when rear-facing.
     if (!direction.isRearFacing) {
-      final glassesScale = isAngled ? 0.78 : 1.0;
-      final glassesDx = !isAngled
-          ? 0.0
-          : switch (direction) {
-              CharacterDirection8.right => 2.5,
-              CharacterDirection8.left => -2.5,
-              CharacterDirection8.frontRight => 1.5,
-              CharacterDirection8.frontLeft => -1.5,
-              _ => 0.0,
-            };
-      for (final g in glasses) {
-        final cell = g.forDirection8(direction);
-        if (cell == null) continue;
-        final scale =
-            glassesScale *
-            math.max(1.0, bodyFrame.headRadiusPx) /
-            math.max(1.0, cell.headRadiusPx);
-        final glassesDy = isAngled
-            ? (face.eyeY - 2.0 * scale) - bodyFrame.headY
-            : 0.0;
-        final glassesPalette =
-            (g.id == 'acc_glasses_round' || g.id == 'acc_glasses_rect')
-            ? translucentGlassPalette(g.palette)
-            : g.palette;
-        _compositeGearOnHead8(
-          dst,
-          w,
-          h,
-          g,
-          bodyFrame,
-          direction,
-          palette: glassesPalette,
-          dxOffset: glassesDx,
-          dyOffset: glassesDy,
-          scaleMultiplier: glassesScale,
-        );
-      }
+      _compositeGlasses(
+        dst: dst,
+        w: w,
+        h: h,
+        glasses: glasses,
+        bodyFrame: bodyFrame,
+        direction: direction,
+        face: face,
+        minDstY: capVisorBottomY,
+      );
     }
 
     // 9. Hand gear in front of the body when not on the far left side.
@@ -736,6 +713,121 @@ abstract final class CharacterCompositor {
   }
 
   static const String _capId = 'acc_cap';
+
+  static int _capVisorBottomLimitY(
+    HeadFaceMetrics face,
+    CreatorSpriteCell bodyFrame, {
+    required bool isAngled,
+  }) => isAngled
+      ? (face.eyeY - 0.24 * bodyFrame.headRadiusPx).floor()
+      : (face.eyeY - 1.0).floor();
+
+  static void _compositeCap({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required CreatorGearAsset gear,
+    required CreatorSpriteCell bodyFrame,
+    required CharacterDirection8 direction,
+    required HeadFaceMetrics face,
+    required Uint32List accentRamp,
+    required double visorLimitY,
+    required bool isAngled,
+  }) {
+    final capCell = gear.forDirection8(direction);
+    if (capCell == null) return;
+    final bounds = gearContentBounds(capCell, w, h);
+    final isSide =
+        direction == CharacterDirection8.left ||
+        direction == CharacterDirection8.right ||
+        direction == CharacterDirection8.frontLeft ||
+        direction == CharacterDirection8.frontRight;
+    final capScaleMult = isAngled ? (isSide ? 1.10 : 1.06) : 1.0;
+    final capScale =
+        capScaleMult *
+        math.max(1.0, bodyFrame.headRadiusPx) /
+        math.max(1.0, capCell.headRadiusPx);
+    final srcTopRel = bounds.minY - capCell.headY;
+    final srcBotRel = (bounds.maxY + 0.5) - capCell.headY;
+    final maxTargetY = visorLimitY - srcBotRel * capScale;
+    final crownOffset = isAngled ? 3.0 : 1.0;
+    final maxCrownTargetY =
+        (face.headTopY - crownOffset) - srcTopRel * capScale;
+    final capTargetY = math.min(maxTargetY, maxCrownTargetY);
+    final capDx = !isAngled
+        ? 0.0
+        : switch (direction) {
+            CharacterDirection8.right || CharacterDirection8.frontRight => 2.0,
+            CharacterDirection8.left || CharacterDirection8.frontLeft => -2.0,
+            _ => 0.0,
+          };
+    _compositeHeadAligned(
+      dst: dst,
+      w: w,
+      h: h,
+      bodyFrame: bodyFrame,
+      srcIndices: capCell.indices,
+      srcPalette: swapPalette(gear.palette, accentRamp: accentRamp),
+      srcHeadX: capCell.headX,
+      srcHeadY: capCell.headY,
+      srcHeadRadiusPx: capCell.headRadiusPx,
+      dxOffset: capDx,
+      dyOffset: capTargetY - bodyFrame.headY,
+      scaleMultiplier: capScaleMult,
+    );
+  }
+
+  static void _compositeGlasses({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required List<CreatorGearAsset> glasses,
+    required CreatorSpriteCell bodyFrame,
+    required CharacterDirection8 direction,
+    required HeadFaceMetrics face,
+    required int minDstY,
+  }) {
+    for (final g in glasses) {
+      final cell = g.forDirection8(direction);
+      if (cell == null) continue;
+      final bounds = gearContentBounds(cell, w, h);
+      final srcMidX = (bounds.minX + bounds.maxX) * 0.5;
+      final srcMidY = (bounds.minY + bounds.maxY) * 0.5;
+      final sourceX = switch (direction) {
+        CharacterDirection8.right =>
+          (bounds.maxX - 3.0).clamp(srcMidX, bounds.maxX.toDouble()).toDouble(),
+        CharacterDirection8.left =>
+          (bounds.minX + 3.0).clamp(bounds.minX.toDouble(), srcMidX).toDouble(),
+        _ => srcMidX,
+      };
+      final isProfile =
+          direction == CharacterDirection8.left ||
+          direction == CharacterDirection8.right;
+      final wideProfile = isProfile && (bounds.maxX - bounds.minX > 18);
+      final scaleMult = wideProfile ? 0.52 : 0.78;
+      final scale =
+          scaleMult *
+          math.max(1.0, bodyFrame.headRadiusPx) /
+          math.max(1.0, cell.headRadiusPx);
+      final glassesPalette =
+          (g.id == 'acc_glasses_round' || g.id == 'acc_glasses_rect')
+          ? translucentGlassPalette(g.palette)
+          : g.palette;
+      _compositeScaled(
+        dst: dst,
+        w: w,
+        h: h,
+        srcIndices: cell.indices,
+        srcPalette: glassesPalette,
+        targetX: face.eyeCenterX,
+        targetY: face.eyeY,
+        sourceX: sourceX,
+        sourceY: srcMidY,
+        scale: scale,
+        minDstY: minDstY,
+      );
+    }
+  }
 
   static void _compositeGearOnHead8(
     Uint32List dst,

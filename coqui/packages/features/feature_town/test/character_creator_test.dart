@@ -8,6 +8,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/character_compositor.dart';
 import 'package:feature_town/src/character_creator_screen.dart';
+import 'package:feature_town/src/character_face_styling.dart';
 import 'package:feature_town/src/character_preview_stage.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -1899,6 +1900,325 @@ void main() {
           );
           expect(tester.takeException(), isNull);
         }
+      },
+    );
+
+    testWidgets(
+      'angledPack profile glasses align to visible eyeCenterX/eyeY and capVisorBottomY prevents glasses from overwriting cap brim in 3/4 views',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        final w = angledPack!.cellWidth;
+        final h = angledPack.cellHeight;
+        final childAsset = angledPack.bodies['body_child']!;
+
+        for (final dir in const [
+          CharacterDirection8.right,
+          CharacterDirection8.left,
+        ]) {
+          final frame = childAsset.framesFor8(CreatorPose.idle, dir).first;
+          final face = faceMetricsForCell(
+            frame,
+            childAsset.palette,
+            w,
+            h,
+            direction: dir,
+          );
+          expect(face.hasDetectedEyes, isTrue, reason: '$dir eye detection');
+
+          for (final gearCombo in const [
+            <String>[],
+            <String>['acc_cap'],
+          ]) {
+            final baseApp = CreatorCatalog.defaultKidAppearance.copyWith(
+              hairId: 'hair_fade',
+              gearIds: gearCombo,
+            );
+            final withoutGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: baseApp,
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final withGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: baseApp.copyWith(
+                gearIds: [...gearCombo, 'acc_glasses_round'],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final diffs = _diffIndices(withoutGlasses, withGlasses);
+            expect(
+              diffs,
+              isNotEmpty,
+              reason: 'Glasses missing in $dir with $gearCombo',
+            );
+            var sumX = 0;
+            var sumY = 0;
+            for (final idx in diffs) {
+              sumX += idx % w;
+              sumY += idx ~/ w;
+            }
+            final centroidX = sumX / diffs.length;
+            final centroidY = sumY / diffs.length;
+            expect(
+              (centroidX - face.eyeCenterX).abs(),
+              lessThanOrEqualTo(4.0),
+              reason:
+                  '$dir $gearCombo centroidX=$centroidX vs eyeCenterX=${face.eyeCenterX}',
+            );
+            expect(
+              (centroidY - face.eyeY).abs(),
+              lessThanOrEqualTo(4.0),
+              reason:
+                  '$dir $gearCombo centroidY=$centroidY vs eyeY=${face.eyeY}',
+            );
+          }
+        }
+
+        for (final dir in const [
+          CharacterDirection8.frontRight,
+          CharacterDirection8.frontLeft,
+        ]) {
+          final frame = childAsset.framesFor8(CreatorPose.idle, dir).first;
+          final face = faceMetricsForCell(
+            frame,
+            childAsset.palette,
+            w,
+            h,
+            direction: dir,
+          );
+          final capVisorBottomY = (face.eyeY - 0.24 * frame.headRadiusPx)
+              .floor();
+          final capOnly = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+              gearIds: const ['acc_cap'],
+            ),
+            direction: dir,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          for (final glassesId in const [
+            'acc_glasses_round',
+            'acc_glasses_rect',
+          ]) {
+            final capAndGlasses = CharacterCompositor.compose8(
+              pack: angledPack,
+              rawAppearance: CreatorCatalog.defaultKidAppearance.copyWith(
+                gearIds: ['acc_cap', glassesId],
+              ),
+              direction: dir,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            );
+            final diffs = _diffIndices(capOnly, capAndGlasses);
+            expect(
+              diffs,
+              isNotEmpty,
+              reason: '$dir $glassesId must be visible',
+            );
+            final aboveBrimDiffs = [
+              for (final idx in diffs)
+                if ((idx ~/ w) < capVisorBottomY) idx,
+            ];
+            expect(
+              aboveBrimDiffs,
+              isEmpty,
+              reason: '$dir $glassesId overwrote cap above y=$capVisorBottomY',
+            );
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'all 9 selectable hairstyles retain surviving lower hair under cap and translucent glasses keep eye pixels dark on 48x64 and 144x192',
+      (tester) async {
+        final angledPack = await tester.runAsync(CreatorSpritePack.loadAngled);
+        expect(angledPack, isNotNull);
+
+        expect(CreatorCatalog.hairStyles.length, 9);
+
+        for (final activePack in [pack, angledPack!]) {
+          final w = activePack.cellWidth;
+          final h = activePack.cellHeight;
+          for (final bodyId in const ['body_child', 'body_casual_tee']) {
+            final bodyAsset = activePack.bodies[bodyId]!;
+            final bodyFrame = activePack.isAngled
+                ? bodyAsset
+                      .framesFor8(CreatorPose.idle, CharacterDirection8.front)
+                      .first
+                : bodyAsset
+                      .framesFor(CreatorPose.idle, CreatorDirection.front)
+                      .first;
+            final face = faceMetricsForCell(
+              bodyFrame,
+              bodyAsset.palette,
+              w,
+              h,
+              direction: CharacterDirection8.front,
+            );
+            final clipY = activePack.isAngled
+                ? (face.headTopY + 0.50 * (face.eyeY - face.headTopY)).round()
+                : CharacterCompositor.capCrownClipY(bodyFrame, cellHeight: h);
+
+            for (final style in CreatorCatalog.hairStyles) {
+              Uint32List render(String hairColorId) {
+                final app = CreatorCatalog.defaultAppearance.copyWith(
+                  sex: CharacterSex.female,
+                  bodyId: bodyId,
+                  hairId: style.id,
+                  hairColorId: hairColorId,
+                  gearIds: const ['acc_cap', 'acc_glasses_round'],
+                );
+                return activePack.isAngled
+                    ? CharacterCompositor.compose8(
+                        pack: activePack,
+                        rawAppearance: app,
+                        direction: CharacterDirection8.front,
+                        pose: CreatorPose.idle,
+                        frameIndex: 0,
+                      )
+                    : CharacterCompositor.compose(
+                        pack: activePack,
+                        rawAppearance: app,
+                        direction: CreatorDirection.front,
+                        pose: CreatorPose.idle,
+                        frameIndex: 0,
+                      );
+              }
+
+              final blonde = render('hair_blonde');
+              final black = render('hair_black');
+              final belowClipDiffs = _diffIndices(
+                blonde,
+                black,
+              ).where((idx) => (idx ~/ w) >= clipY);
+              expect(
+                belowClipDiffs,
+                isNotEmpty,
+                reason:
+                    '${activePack.isAngled ? '144x192' : '48x64'} $bodyId ${style.id} lost all visible hair below y=$clipY',
+              );
+            }
+
+            if (bodyId == 'body_child') {
+              // Dark eye pixels on body_child front must remain dark (never buried
+              // by opaque cap brim or opaque grey lenses).
+              final plain = activePack.isAngled
+                  ? CharacterCompositor.compose8(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance,
+                      direction: CharacterDirection8.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    )
+                  : CharacterCompositor.compose(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance,
+                      direction: CreatorDirection.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    );
+              final withCapGlasses = activePack.isAngled
+                  ? CharacterCompositor.compose8(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance
+                          .copyWith(
+                            gearIds: const ['acc_cap', 'acc_glasses_round'],
+                          ),
+                      direction: CharacterDirection8.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    )
+                  : CharacterCompositor.compose(
+                      pack: activePack,
+                      rawAppearance: CreatorCatalog.defaultKidAppearance
+                          .copyWith(
+                            gearIds: const ['acc_cap', 'acc_glasses_round'],
+                          ),
+                      direction: CreatorDirection.front,
+                      pose: CreatorPose.idle,
+                      frameIndex: 0,
+                    );
+              final ey = face.eyeY.round();
+              var darkEyeCount = 0;
+              for (var y = ey - 1; y <= ey + 1; y++) {
+                if (y < 0 || y >= h) continue;
+                for (var x = 0; x < w; x++) {
+                  final baseCol = plain[y * w + x];
+                  if ((baseCol >>> 24) < 200) continue;
+                  final br = baseCol & 0xFF;
+                  final bg = (baseCol >>> 8) & 0xFF;
+                  final bb = (baseCol >>> 16) & 0xFF;
+                  if (br >= 65 || bg >= 65 || bb >= 65) continue;
+                  // Skip outer silhouette edges: only count interior eye pixels.
+                  if ((x - face.eyeCenterX).abs() > bodyFrame.headRadiusPx) {
+                    continue;
+                  }
+                  final dressedCol = withCapGlasses[y * w + x];
+                  final dr = dressedCol & 0xFF;
+                  final dg = (dressedCol >>> 8) & 0xFF;
+                  final db = (dressedCol >>> 16) & 0xFF;
+                  if (dr < 120 && dg < 120 && db < 120) {
+                    darkEyeCount++;
+                  }
+                }
+              }
+              expect(
+                darkEyeCount,
+                greaterThanOrEqualTo(4),
+                reason:
+                    '${activePack.isAngled ? '144x192' : '48x64'} body_child eyes buried by cap/glasses',
+              );
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      '760x520 2-column layout with errorText renders without overflow and keeps error banner and confirm button visible',
+      (tester) async {
+        const size = Size(760, 520);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final engine = _makeUpdatingEngine();
+        final services = _makeTownServices(engine: engine);
+        const errKey = ValueKey<String>('save_err');
+
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterCreatorScreen(
+              services: services,
+              spritePack: pack,
+              errorText: TownWording.growUpSaveError,
+              errorBannerKey: errKey,
+            ),
+            surfaceSize: size,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(CharacterCreatorScreen.twoColumnLayoutKey),
+          findsOneWidget,
+        );
+        expect(find.byKey(errKey), findsOneWidget);
+        expect(
+          find.byKey(CharacterCreatorScreen.confirmButtonKey),
+          findsOneWidget,
+        );
       },
     );
   });

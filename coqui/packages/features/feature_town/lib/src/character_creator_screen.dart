@@ -444,6 +444,9 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                 );
               }
               if (constraints.maxWidth >= 760) {
+                final stageHeight = constraints.maxHeight >= 660
+                    ? 320.0
+                    : (hasError ? 228.0 : 264.0);
                 return Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 1120),
@@ -468,16 +471,31 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
                                     400.0,
                                     constraints.maxWidth * 0.36,
                                   ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      _buildPreviewStage(height: 320),
-                                      if (hasError) _buildErrorBanner(),
-                                      const SizedBox(height: 12),
-                                      _buildConfirmBar(confirmLabel),
-                                    ],
+                                  child: LayoutBuilder(
+                                    builder: (context, colConstraints) =>
+                                        SingleChildScrollView(
+                                          child: ConstrainedBox(
+                                            constraints: BoxConstraints(
+                                              minHeight:
+                                                  colConstraints.maxHeight,
+                                            ),
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                _buildPreviewStage(
+                                                  height: stageHeight,
+                                                ),
+                                                if (hasError)
+                                                  _buildErrorBanner(),
+                                                const SizedBox(height: 12),
+                                                _buildConfirmBar(confirmLabel),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
                                   ),
                                 ),
                                 const SizedBox(width: 28),

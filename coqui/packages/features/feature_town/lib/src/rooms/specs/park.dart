@@ -78,12 +78,12 @@ Town3dRoomSpec parkRoom3dSpec(
       maxWx: -2.16,
       maxWy: 2.46,
     ),
-    const Town3dObstacleSpec(
+    Town3dObstacleSpec(
       id: 'park_tree_se',
-      minWx: 2.16,
-      minWy: 1.54,
-      maxWx: 3.00,
-      maxWy: 2.46,
+      minWx: isGrounds ? 2.34 : 2.16,
+      minWy: isGrounds ? 1.12 : 1.54,
+      maxWx: isGrounds ? 3.18 : 3.00,
+      maxWy: isGrounds ? 1.96 : 2.46,
     ),
     const Town3dObstacleSpec(
       id: 'park_lamp_post',
@@ -812,7 +812,13 @@ void _drawParkGeometry(
   _drawShadeTree(e, b, -2.52, -2.12, flamboyan: false);
   _drawShadeTree(e, b, 2.52, -2.12, flamboyan: true);
   _drawShadeTree(e, b, -2.58, 2.00, flamboyan: false);
-  _drawShadeTree(e, b, 2.58, 2.00, flamboyan: false);
+  _drawShadeTree(
+    e,
+    b,
+    isGrounds ? 2.76 : 2.58,
+    isGrounds ? 1.54 : 2.00,
+    flamboyan: false,
+  );
 
   // Two sculpted wood-and-iron park benches facing the central lawn.
   _drawParkBench(b, -2.24, 0.64, faceEast: true);

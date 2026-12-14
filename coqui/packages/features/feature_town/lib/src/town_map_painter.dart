@@ -148,7 +148,14 @@ final class TownMapCanvasPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     canvas.scale(size.width / logicalW, size.height / logicalH);
 
-    TownMapTerrainPainter.paintSkyAndHorizon(canvas, baked, light, logicalW, t);
+    TownMapTerrainPainter.paintSkyAndHorizon(
+      canvas,
+      baked,
+      light,
+      logicalW,
+      t,
+      isRtl: frame.isRtl,
+    );
     if (baked.hasOcean) {
       TownMapTerrainPainter.paintOcean(
         canvas,

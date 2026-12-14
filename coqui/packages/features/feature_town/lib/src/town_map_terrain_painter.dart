@@ -12,13 +12,45 @@ import 'package:material_ui/material_ui.dart';
 /// GPU Canvas painters for the Town Map sky, horizon, animated ocean, island
 /// terrain, isometric streets, ground shadows, night light pools, and routes.
 abstract final class TownMapTerrainPainter {
+  /// Logical canvas center, disc radius, and halo radius for the sun or moon.
+  static ({Offset center, double discRadius, double haloRadius}) sunGeometry(
+    TownTimeBlock block,
+    double w,
+    double hY, {
+    bool isRtl = false,
+  }) {
+    final ltrSunX = switch (block) {
+      TownTimeBlock.morning => w * 0.74,
+      TownTimeBlock.midday => w * 0.62,
+      TownTimeBlock.afternoon => w * 0.78,
+      TownTimeBlock.evening => w * 0.80,
+      TownTimeBlock.night => w * 0.80,
+    };
+    final sunX = isRtl ? w - ltrSunX : ltrSunX;
+    final sunY = switch (block) {
+      TownTimeBlock.morning => hY * 0.34,
+      TownTimeBlock.midday => hY * 0.28,
+      TownTimeBlock.afternoon => hY * 0.36,
+      TownTimeBlock.evening => math.max(10.0, hY - 12.0),
+      TownTimeBlock.night => math.max(10.0, hY * 0.34),
+    };
+    final isEve = block == TownTimeBlock.evening;
+    final isNight = block == TownTimeBlock.night;
+    return (
+      center: Offset(sunX, sunY),
+      discRadius: isNight || isEve ? 5.2 : 4.8,
+      haloRadius: isNight ? 11.0 : (isEve ? 16.0 : 14.0),
+    );
+  }
+
   static void paintSkyAndHorizon(
     Canvas canvas,
     BakedMapEntry baked,
     TownMapLightTransform light,
     double w,
-    double t,
-  ) {
+    double t, {
+    bool isRtl = false,
+  }) {
     final hY = baked.horizonY;
     final block = baked.block;
     final (Color hi, Color mid, Color lo) = switch (block) {
@@ -68,20 +100,7 @@ abstract final class TownMapTerrainPainter {
         ),
     );
 
-    final sunX = switch (block) {
-      TownTimeBlock.morning => w * 0.74,
-      TownTimeBlock.midday => w * 0.62,
-      TownTimeBlock.afternoon => w * 0.78,
-      TownTimeBlock.evening => w * 0.80,
-      TownTimeBlock.night => w * 0.80,
-    };
-    final sunY = switch (block) {
-      TownTimeBlock.morning => hY * 0.34,
-      TownTimeBlock.midday => hY * 0.28,
-      TownTimeBlock.afternoon => hY * 0.36,
-      TownTimeBlock.evening => math.max(10.0, hY - 12.0),
-      TownTimeBlock.night => math.max(10.0, hY * 0.34),
-    };
+    final sun = sunGeometry(block, w, hY, isRtl: isRtl);
 
     if (block == TownTimeBlock.night) {
       for (var i = 0; i < 22; i++) {
@@ -96,19 +115,21 @@ abstract final class TownMapTerrainPainter {
             ..color = NocheColors.text.withValues(alpha: twinkle * 0.96),
         );
       }
-      final moonCenter = Offset(sunX, sunY);
+      final moonCenter = sun.center;
       canvas.drawCircle(
         moonCenter,
-        11.0,
+        sun.haloRadius,
         Paint()
-          ..shader = ui.Gradient.radial(moonCenter, 11.0, [
+          ..shader = ui.Gradient.radial(moonCenter, sun.haloRadius, [
             NocheColors.label.withValues(alpha: 0.37),
             NocheColors.label.withValues(alpha: 0.0),
           ]),
       );
       final crescent = Path.combine(
         PathOperation.difference,
-        Path()..addOval(Rect.fromCircle(center: moonCenter, radius: 5.2)),
+        Path()..addOval(
+          Rect.fromCircle(center: moonCenter, radius: sun.discRadius),
+        ),
         Path()..addOval(
           Rect.fromCircle(
             center: moonCenter - const Offset(2.4, 1.8),
@@ -124,15 +145,15 @@ abstract final class TownMapTerrainPainter {
       );
     } else {
       final isEve = block == TownTimeBlock.evening;
-      final haloR = isEve ? 16.0 : 14.0;
-      final discR = isEve ? 5.2 : 4.8;
+      final haloR = sun.haloRadius;
+      final discR = sun.discRadius;
       final discCol = isEve
           ? TownMapPalette.amberWarm
           : TownMapPalette.goldBright;
       final haloCol = isEve
           ? TownMapPalette.orange.withValues(alpha: 0.57)
           : TownMapPalette.goldBright.withValues(alpha: 0.53);
-      final center = Offset(sunX, sunY);
+      final center = sun.center;
       canvas.drawCircle(
         center,
         haloR,

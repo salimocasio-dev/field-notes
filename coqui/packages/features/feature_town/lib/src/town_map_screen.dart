@@ -85,6 +85,7 @@ class TownMapScreenState extends State<TownMapScreen>
   static const double _maxZoom = 1.8;
 
   int _stageLogicalW = _logicalW;
+  bool _isRtl = false;
 
   final _MapFrameNotifier _repaint = _MapFrameNotifier();
   late final Ticker _ticker;
@@ -198,6 +199,11 @@ class TownMapScreenState extends State<TownMapScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    final nextRtl = Directionality.maybeOf(context) == TextDirection.rtl;
+    if (_isRtl != nextRtl) {
+      _isRtl = nextRtl;
+      _renderCurrentFrame(notifyPaint: false);
+    }
     _syncPlayTimeVisibility();
   }
 
@@ -444,6 +450,7 @@ class TownMapScreenState extends State<TownMapScreen>
       activeRoute: _activeRoute,
       travelProgress: _travelProgress,
       pack: pack,
+      isRtl: _isRtl || pack.language.uiTextDirection == TextDirection.rtl,
     );
     _currentFrameState = frameState;
     _buildingHitRects = frameState.hitRects;
@@ -656,16 +663,18 @@ class TownMapScreenState extends State<TownMapScreen>
                 ? constraints.maxHeight
                 : 844.0;
             final isPortrait = maxH >= maxW;
-            final targetLogicalW = isPortrait
-                ? _logicalW
-                : (_logicalH * (maxW / maxH)).round().clamp(_logicalW, 680);
+            final int targetLogicalW;
+            if (isPortrait) {
+              targetLogicalW = _logicalW;
+            } else {
+              final rawW = (_logicalH * (maxW / maxH)).round();
+              targetLogicalW = (((rawW + 16) ~/ 32) * 32).clamp(_logicalW, 672);
+            }
             if (_stageLogicalW != targetLogicalW) {
               _stageLogicalW = targetLogicalW;
               _renderCurrentFrame(notifyPaint: false);
             }
-            final baseScale = isPortrait
-                ? math.max(maxW / _stageLogicalW, maxH / _logicalH)
-                : math.min(maxW / _stageLogicalW, maxH / _logicalH);
+            final baseScale = math.max(maxW / _stageLogicalW, maxH / _logicalH);
             final stageScale = baseScale * _zoom;
             final stageW = _stageLogicalW * stageScale;
             final stageH = _logicalH * stageScale;

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -7,6 +8,8 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_map_painter.dart';
 import 'package:feature_town/src/town_map_screen.dart';
+import 'package:feature_town/src/town_map_terrain_painter.dart';
+import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -78,10 +81,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late CreatorSpritePack spritePack;
+  late TownWorldSpritePack worldSprites;
 
   setUpAll(() async {
     CreatorSpritePack.resetCacheForTest();
     spritePack = await CreatorSpritePack.load();
+    worldSprites = await TownWorldSpritePack.load();
   });
 
   group('TownMap GPU Canvas Renderer', () {
@@ -347,7 +352,7 @@ void main() {
     );
 
     testWidgets(
-      '6. phone 390x844 keeps pharmacy & garage + parked vehicle inside viewport, morning sun clear of top-left chrome, legible wide labels, clean dashed streets, and single pill lock',
+      '6. phone 390x844 keeps pharmacy & garage + full parked vehicle inside viewport, morning sun clear of top chrome in LTR and RTL, legible wide labels, clean dashed streets, and single pill lock',
       (tester) async {
         setPhoneViewport(tester);
         final shotContent = TownShotContent.load('es');
@@ -377,54 +382,92 @@ void main() {
           ),
         );
 
-        await tester.pumpWidget(
-          wrapRoom(
-            TownMapScreen(
-              services: makeRoomServices(engine: engine, pack: pack),
-              spritePack: spritePack,
-              onBackToRoom: () {},
+        for (final textDir in const [TextDirection.ltr, TextDirection.rtl]) {
+          await tester.pumpWidget(
+            wrapRoom(
+              TownMapScreen(
+                services: makeRoomServices(engine: engine, pack: pack),
+                spritePack: spritePack,
+                worldSprites: worldSprites,
+                onBackToRoom: () {},
+              ),
+              textDirection: textDir,
+              surfaceSize: const Size(390, 844),
             ),
-          ),
-        );
-        await tester.pump();
-
-        final state = tester.state<TownMapScreenState>(
-          find.byType(TownMapScreen),
-        );
-        final frameState = state.currentFrameState!;
-        final canvasFinder = find.byKey(TownMapKeys.pixelViewKey);
-        final canvasRect = tester.getRect(canvasFinder);
-        final scaleX = canvasRect.width / state.currentFrame.w;
-        double toScreenX(double lx) => canvasRect.left + lx * scaleX;
-
-        final pharmacyRect = frameState.hitRects['pharmacy']!;
-        final garageRect = frameState.hitRects['garage']!;
-        expect(toScreenX(pharmacyRect.x), greaterThanOrEqualTo(0.0));
-        expect(
-          toScreenX(garageRect.x + garageRect.w),
-          lessThanOrEqualTo(390.0),
-        );
-
-        // Garage parked sedan must also sit strictly inside the 390px phone viewport.
-        final garageCars = frameState.baked.parkedVehicles.where(
-          (v) => v.spriteId == 'veh_car_sedan',
-        );
-        expect(garageCars, isNotEmpty);
-        for (final car in garageCars) {
-          final carPt = frameState.baked.projection.projectWorld(
-            car.x,
-            car.y,
-            0,
           );
-          final carScreenX = toScreenX(carPt.x);
-          expect(carScreenX, greaterThanOrEqualTo(0.0));
-          expect(carScreenX, lessThanOrEqualTo(390.0));
-        }
+          await tester.pump();
 
-        // Top-left time/back pills sit well to the left of the morning sun (w * 0.74).
-        final timeRect = tester.getRect(find.byKey(TownMapKeys.timeBlockKey));
-        final sunScreenX = toScreenX(state.currentFrame.w * 0.74);
-        expect(timeRect.right, lessThan(sunScreenX));
+          final state = tester.state<TownMapScreenState>(
+            find.byType(TownMapScreen),
+          );
+          final frameState = state.currentFrameState!;
+          expect(frameState.isRtl, textDir == TextDirection.rtl);
+          final canvasFinder = find.byKey(TownMapKeys.pixelViewKey);
+          final canvasRect = tester.getRect(canvasFinder);
+          final scaleX = canvasRect.width / state.currentFrame.w;
+          final scaleY = canvasRect.height / state.currentFrame.h;
+          double toScreenX(double lx) => canvasRect.left + lx * scaleX;
+          double toScreenY(double ly) => canvasRect.top + ly * scaleY;
+
+          if (textDir == TextDirection.ltr) {
+            final pharmacyRect = frameState.hitRects['pharmacy']!;
+            final garageRect = frameState.hitRects['garage']!;
+            expect(toScreenX(pharmacyRect.x), greaterThanOrEqualTo(0.0));
+            expect(
+              toScreenX(garageRect.x + garageRect.w),
+              lessThanOrEqualTo(390.0),
+            );
+
+            // Garage parked sedan full rendered bounding box must sit strictly
+            // inside the 390px phone viewport.
+            final garageCars = frameState.baked.parkedVehicles.where(
+              (v) => v.spriteId == 'veh_car_sedan',
+            );
+            expect(garageCars, isNotEmpty);
+            for (final car in garageCars) {
+              final carPt = frameState.baked.projection.projectWorld(
+                car.x,
+                car.y,
+                0,
+              );
+              final pix = worldSprites.native(car.spriteId, car.facing);
+              expect(pix, isNotNull);
+              final targetW =
+                  car.targetHeight.toDouble() * (pix!.w / math.max(1, pix.h));
+              expect(
+                toScreenX(carPt.x - targetW * 0.5),
+                greaterThanOrEqualTo(0.0),
+              );
+              expect(
+                toScreenX(carPt.x + targetW * 0.5),
+                lessThanOrEqualTo(390.0),
+              );
+            }
+          }
+
+          // Top bar Back + Morning pills must sit clear of the morning sun disc in both LTR and RTL.
+          final sun = TownMapTerrainPainter.sunGeometry(
+            TownTimeBlock.morning,
+            state.currentFrame.w.toDouble(),
+            frameState.baked.horizonY,
+            isRtl: frameState.isRtl,
+          );
+          final sunRect = Rect.fromCircle(
+            center: Offset(toScreenX(sun.center.dx), toScreenY(sun.center.dy)),
+            radius: sun.discRadius * scaleX,
+          );
+          final backRect = tester.getRect(
+            find.byKey(TownMapKeys.backToRoomKey),
+          );
+          final timeRect = tester.getRect(find.byKey(TownMapKeys.timeBlockKey));
+          expect(sunRect.overlaps(backRect), isFalse, reason: '$textDir back');
+          expect(sunRect.overlaps(timeRect), isFalse, reason: '$textDir time');
+          if (textDir == TextDirection.ltr) {
+            expect(timeRect.right, lessThan(sunRect.left));
+          } else {
+            expect(sunRect.right, lessThan(timeRect.left));
+          }
+        }
 
         // Long building labels are no longer crushed into a 92px pill.
         for (final id in const ['workplace', 'garage']) {
