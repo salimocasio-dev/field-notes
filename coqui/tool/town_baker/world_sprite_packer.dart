@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'png_codec.dart';
 import 'rasterizer.dart' show BakeDirection, OrthoCamera;
+import 'smooth_pack.dart';
 
 final _angledDirections = [
   for (final dir in BakeDirection.diagonalYaws) dir.id,
@@ -252,6 +253,7 @@ class WorldSpritePackConfig {
     this.formatMode = PackFormatMode.auto,
     this.requireNonEmptyAlpha = true,
     this.angled = false,
+    this.smooth = false,
   });
 
   final Directory inputDir;
@@ -261,6 +263,7 @@ class WorldSpritePackConfig {
   final PackFormatMode formatMode;
   final bool requireNonEmptyAlpha;
   final bool angled;
+  final bool smooth;
 }
 
 /// Summary returned by [packTownWorldSprites].
@@ -682,6 +685,15 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
     throw ArgumentError('categories must not be empty');
   }
 
+  if (config.smooth && !config.angled) {
+    throw const FormatException('--smooth requires --angled');
+  }
+  if (config.smooth && config.formatMode != PackFormatMode.auto) {
+    throw const FormatException(
+      '--smooth uses PNG cells and requires --format auto',
+    );
+  }
+
   final inputDir = _normalizeDir(config.inputDir);
   if (!inputDir.existsSync()) {
     throw FileSystemException('Input directory does not exist', inputDir.path);
@@ -691,7 +703,7 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
   if (config.angled && manifestFile == null) {
     throw const FormatException('--angled requires a baked manifest.json');
   }
-  final categories = config.angled
+  final categories = config.angled && !config.smooth
       ? config.categories.intersection({
           WorldSpriteCategory.prop,
           WorldSpriteCategory.ani,
@@ -703,6 +715,7 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
           inputDir: inputDir,
           categories: categories,
           angled: config.angled,
+          smooth: config.smooth,
         )
       : _loadSpecsFromDirectory(inputDir: inputDir, categories: categories);
 
@@ -722,26 +735,37 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
   var totalCells = 0;
 
   for (final spec in specs.sprites) {
-    final packed = _packSingleSprite(
-      spec: spec,
-      formatMode: config.formatMode,
-      requireNonEmptyAlpha: config.requireNonEmptyAlpha,
-      binBuilder: binBuilder,
-      directions: config.angled ? _angledDirections : spec.directions,
-    );
+    final smoothAsset = spec.smoothAsset;
+    final packed = smoothAsset != null
+        ? _packSmoothWorldSprite(
+            asset: smoothAsset,
+            category: spec.category,
+            bin: binBuilder,
+            requireNonEmptyAlpha: config.requireNonEmptyAlpha,
+          )
+        : _packSingleSprite(
+            spec: spec,
+            formatMode: config.formatMode,
+            requireNonEmptyAlpha: config.requireNonEmptyAlpha,
+            binBuilder: binBuilder,
+            directions: config.angled ? _angledDirections : spec.directions,
+          );
     spritesJson[spec.id] = packed.manifestJson;
     categoryCounts[spec.category] = categoryCounts[spec.category]! + 1;
     totalCells += packed.cellCount;
   }
 
-  final binBytes = binBuilder.toBytes();
+  final binBytes = binBuilder.takeBytes();
   final outDirections = config.angled
       ? _angledDirections
       : _resolveTopLevelDirections(specs.manifestDirections, specs.sprites);
 
   final manifestObj = _sortJsonKeys({
-    'version': 1,
-    'colorFormat': 'aabbggrr',
+    'version': config.smooth ? 2 : 1,
+    if (config.smooth)
+      'encoding': smoothPngEncoding
+    else
+      'colorFormat': 'aabbggrr',
     'spriteCount': specs.sprites.length,
     'categoryCounts': {
       for (final c in WorldSpriteCategory.values) c.id: categoryCounts[c]!,
@@ -754,7 +778,9 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
 
   final outputDir = _normalizeDir(config.outputDir)
     ..createSync(recursive: true);
-  final prefix = config.angled ? 'town_props_angled' : 'town_world';
+  final prefix = config.smooth
+      ? 'town_world_smooth_angled'
+      : (config.angled ? 'town_props_angled' : 'town_world');
   final binFile = File('${outputDir.path}/${prefix}_sprites.bin')
     ..writeAsBytesSync(binBytes, flush: true);
   final manifestJsonText = jsonEncode(manifestObj);
@@ -771,6 +797,72 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
     manifestByteLength: outManifestFile.lengthSync(),
     binaryByteLength: binBytes.length,
     elapsedMs: sw.elapsedMilliseconds,
+  );
+}
+
+({Map<String, dynamic> manifestJson, int cellCount}) _packSmoothWorldSprite({
+  required SmoothBakeAsset asset,
+  required WorldSpriteCategory category,
+  required BytesBuilder bin,
+  required bool requireNonEmptyAlpha,
+}) {
+  final poses = <String, dynamic>{};
+  final poseIds = asset.poses.keys.toList()..sort();
+  var total = 0;
+  for (final id in poseIds) {
+    final pose = asset.needPose(id);
+    final rows = <String, List<Map<String, dynamic>>>{};
+    for (final dir in _angledDirections) {
+      final frames = <Map<String, dynamic>>[];
+      for (var f = 0; f < pose.frameCount; f++) {
+        final cell = asset.cell(id, dir, f);
+        if (requireNonEmptyAlpha && cell.visible.count == 0) {
+          throw FormatException('${asset.id} $id/$dir/$f has 0 visible pixels');
+        }
+        final anchors = pose.anchors[dir]![f];
+        final feet = anchors['feet'] as Map;
+        final rect = cell.visible.rect;
+        frames.add({
+          ...cell.append(bin),
+          'anchors': anchors,
+          'ax': feet['x'],
+          'ay': feet['y'],
+          'bbox': {'x': rect.x, 'y': rect.y, 'w': rect.width, 'h': rect.height},
+          'opaquePixels': cell.visible.count,
+        });
+        total++;
+      }
+      rows[dir] = frames;
+    }
+    poses[id] = {
+      'fps': pose.fps,
+      'frameCount': pose.frameCount,
+      'frameDurationMs': pose.frameDurationMs,
+      'loop': pose.loop,
+      'directions': rows,
+    };
+  }
+  final anchor =
+      asset
+              .needPose(
+                poses.containsKey('default') ? 'default' : poseIds.first,
+              )
+              .anchors[_angledDirections.first]!
+              .first['feet']
+          as Map;
+  return (
+    manifestJson: {
+      'id': asset.id,
+      'category': category.id,
+      'encoding': smoothPngEncoding,
+      'cellWidth': asset.width,
+      'cellHeight': asset.height,
+      'ax': anchor['x'],
+      'ay': anchor['y'],
+      'directions': _angledDirections,
+      'poses': poses,
+    },
+    cellCount: total,
   );
 }
 
@@ -798,7 +890,8 @@ class _WorldSpriteInputSpec {
   const _WorldSpriteInputSpec({
     required this.id,
     required this.category,
-    required this.sheetFile,
+    this.sheetFile,
+    this.smoothAsset,
     required this.cellWidth,
     required this.cellHeight,
     required this.directions,
@@ -807,7 +900,8 @@ class _WorldSpriteInputSpec {
 
   final String id;
   final WorldSpriteCategory category;
-  final File sheetFile;
+  final File? sheetFile;
+  final SmoothBakeAsset? smoothAsset;
   final int? cellWidth;
   final int? cellHeight;
   final List<String> directions;
@@ -883,6 +977,7 @@ _DiscoveredWorldSprites _loadSpecsFromManifest({
   required Directory inputDir,
   required Set<WorldSpriteCategory> categories,
   required bool angled,
+  required bool smooth,
 }) {
   final root = jsonDecode(manifestFile.readAsStringSync());
   if (root is! Map<String, dynamic>) {
@@ -890,6 +985,7 @@ _DiscoveredWorldSprites _loadSpecsFromManifest({
       'Invalid manifest JSON in ${manifestFile.path}: expected object',
     );
   }
+  checkBakeEncoding(root, smooth);
   final rawAssets = root['assets'];
   if (rawAssets is! Map<String, dynamic>) {
     throw FormatException(
@@ -904,15 +1000,46 @@ _DiscoveredWorldSprites _loadSpecsFromManifest({
   }
 
   final manifestDir = _normalizeDir(manifestFile.parent);
+  WorldSpriteCategory? categoryOf(String id) =>
+      smooth && id.toLowerCase().startsWith('bldg_')
+      ? WorldSpriteCategory.ext
+      : classifyWorldSpriteId(id);
   final ids = rawAssets.keys.where((id) {
-    final category = classifyWorldSpriteId(id);
+    final category = categoryOf(id);
     return category != null && categories.contains(category);
   }).toList()..sort();
 
   final specs = <_WorldSpriteInputSpec>[];
   for (final id in ids) {
-    final category = classifyWorldSpriteId(id)!;
+    final category = categoryOf(id)!;
     final asset = _requireMap(rawAssets[id], 'assets.$id');
+    if (smooth) {
+      final v2 = SmoothBakeAsset(
+        manifestDir,
+        id,
+        asset,
+        views: BakeDirection.diagonalYaws,
+        category: switch (category) {
+          WorldSpriteCategory.ext => 'exterior',
+          WorldSpriteCategory.prop => 'prop',
+          WorldSpriteCategory.veh => 'vehicle',
+          WorldSpriteCategory.ani => 'animal',
+        },
+        hasMask: false,
+      );
+      specs.add(
+        _WorldSpriteInputSpec(
+          id: id,
+          category: category,
+          smoothAsset: v2,
+          cellWidth: v2.width,
+          cellHeight: v2.height,
+          directions: v2.directions,
+          poses: null,
+        ),
+      );
+      continue;
+    }
     final sheetRel = asset['sheet'] as String? ?? 'sprites/$id.png';
     final sheetFile = _resolveSheetFile(
       manifestDir: manifestDir,
@@ -1092,7 +1219,7 @@ _DiscoveredWorldSprites _loadSpecsFromDirectory({
   required BytesBuilder binBuilder,
   required List<String> directions,
 }) {
-  final decoded = decodePng(spec.sheetFile.readAsBytesSync());
+  final decoded = decodePng(spec.sheetFile!.readAsBytesSync());
   final cellWidth = spec.cellWidth ?? decoded.width;
   final cellHeight = spec.cellHeight ?? decoded.height;
   if (cellWidth <= 0 || cellHeight <= 0) {
@@ -1114,7 +1241,7 @@ _DiscoveredWorldSprites _loadSpecsFromDirectory({
       hasIndexedData
           ? WorldSpriteEncoding.indexedRle
           : throw FormatException(
-              'Sprite "${spec.id}" (${spec.sheetFile.path}) is not an indexed '
+              'Sprite "${spec.id}" (${spec.sheetFile!.path}) is not an indexed '
               'PNG, cannot pack with --format indexed',
             ),
     PackFormatMode.auto =>

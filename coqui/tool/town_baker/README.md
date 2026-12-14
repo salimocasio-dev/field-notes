@@ -129,6 +129,91 @@ Bodies baked before the baker fix of commit `0a160282` are wrong, and the packer
 
 `body_apron`, `body_cardigan`, `body_casual_skirt`, `body_casual_tee`, `body_coat_medical`, `body_formal_dress`, `body_formal_suit`, `body_toddler`, and `hair_ponytail`. The old ponytail bake sits back to front on the head.
 
+## Smooth v2 bake and packs
+
+Run all three commands from `coqui/`. Set `models` to the local GLB catalog. The
+outputs stay in a temporary directory.
+
+```sh
+models=/path/to/town-models
+out="$(mktemp -d)"
+dart run tool/bake_town_sprites.dart --input "$models" --output "$out/baked" \
+    --smooth --angled-characters --angled-props --walk-frames 12 --idle-frames 6
+dart run tool/pack_town_world_sprites.dart --input "$out/baked" --output "$out/packed" \
+    --smooth --angled
+dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out/packed" \
+    --smooth --angled
+```
+
+- `--smooth` uses 2× supersampling on each axis. Set `--ssaa 4` for 4× on each
+  axis. Either explicit `--ssaa 2` or `--ssaa 4` enables smooth mode by itself.
+  The smooth renderer uses repeated bilinear texture sampling around texel
+  centers, material color factors, continuous lighting, and straight RGBA. It
+  resolves each cell before rendering the next. The smooth path has no indexed
+  palette, outline, or contact-sheet support. Use a legacy bake for contact sheets.
+- Smooth cells default to 144×192 for bodies, hair and accessories and 256×256
+  for the world. `--cell-size WxH` overrides both defaults. The angled flags
+  select the same eight character yaws and four world diagonal yaws described
+  above. The smooth world pack supports props, animals including `ani_coqui`,
+  vehicles and exteriors, and honors `--categories`.
+- Smooth bodies use 8–12 frames each for walk and run and 4–6 for idle, with
+  defaults of 12 and 6. Locomotion samples available clips at `frame / count`
+  of their duration and uses a procedural cycle when a clip is absent. Idle
+  uses a cosine breathing cycle. The manifest gives each pose's `fps`,
+  `frameDurationMs`, `frameCount` and `loop`. Multiply frame duration by frame
+  count for the loop duration. Idle is 2000 ms, walk is 600 ms, and run is
+  426 ms. The bake keeps all other poses at their legacy counts and timings.
+- The bake manifest has `version: 2`, `encoding: "rgba_png"` and `ssaa`.
+  For each asset, `cellDirectory` is relative to the bake manifest. A color cell
+  is `<row>_<column>_<layer>.png`. The character mask is
+  `<row>_<column>_<layer>_mask.png`. Rows index the asset's `directions`;
+  columns are the pose's `startColumn` plus its zero-based frame index. The
+  layer is `main`, or `back` or `front` for the two split hair layers.
+- The world filenames are `town_world_smooth_angled_manifest.json` and
+  `town_world_smooth_angled_sprites.bin`. The creator filenames are
+  `creator_smooth_angled_manifest.json` and `creator_smooth_angled_sprites.bin`.
+  Creator packs include idle, walk and run for each body, both hair layers and
+  gear with the same mount and anchor corrections as the legacy pack.
+  `--input` overrides and `--exclude` still apply to the creator catalog.
+  Every input to a smooth pack must be a v2 bake with the appropriate angled
+  views. The legacy commands still accept their v1 inputs.
+
+### Decode the v2 binary
+
+Both pack manifests have `version: 2` and `encoding: "rgba_png"`. The binary
+is a concatenation of complete 8-bit RGBA PNGs. Each frame gives `offset`,
+`length`, `width` and `height`. Slice the binary at
+`[offset, offset + length)` and pass those bytes to a PNG decoder. Frame sizes,
+visible bounds, and all anchors use resolved cell pixels. The world manifest
+keeps the feet anchor as `ax` and `ay`, the visible `bbox`, and all source
+`anchors`. The creator manifest keeps its mount fields and placement anchors
+such as `headX`, `headY`, `headRadiusPx`, `handX` and `handY`.
+
+Creator frame entries give a second PNG slice through `maskOffset` and
+`maskLength`, with the same dimensions as the color PNG. The creator manifest
+declares `maskEncoding: "band_light_rgba8"`. Treat the mask channels as bytes.
+Read mask texels with nearest sampling and disable color-space conversions.
+The mask is opaque RGBA data with these channels.
+
+| Channel | Meaning |
+| --- | --- |
+| R | Band ID, 0 fixed, 1 skin, 2 hair, 3 primary, 4 accent |
+| G | Lighting multiplier from 0 to 2, decoded as `2 * G / 255` |
+| B | Reserved, always 0 |
+| A | Always 255 |
+
+The color PNG is the default appearance, including the model's textured
+colors and lighting. For a customized band, look up the selected RGB color
+by the band ID and multiply each component by the decoded lighting value.
+Round and clamp each channel to 0–255, and copy alpha from the color PNG.
+This takes constant time per pixel. Keep the original color PNG pixel when
+the band is fixed or the user has not customized it. Use the color PNG's alpha
+at every edge and on translucent lenses and visors. When several bands share
+a resolved pixel, the mask stores the band with the most visible coverage
+and its coverage-weighted average light. Fixed wins ties with other bands.
+The creator pack remaps face gear's accent band to hair so it follows the
+selected hair color.
+
 ## Bake 3D props directly to a point pack
 
 ```sh

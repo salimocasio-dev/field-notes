@@ -171,7 +171,7 @@ Uint8List encodeIndexedPng(
   return out.toBytes();
 }
 
-DecodedPng decodePng(Uint8List bytes) {
+DecodedPng decodePng(Uint8List bytes, {bool strictRgba = false}) {
   if (bytes.length < 8) {
     throw const FormatException('PNG too short');
   }
@@ -189,6 +189,7 @@ DecodedPng decodePng(Uint8List bytes) {
   var colorType = 0;
   var interlaceMethod = 0;
   var sawIhdr = false;
+  var sawIend = false;
   Uint8List? plteBytes;
   Uint8List? trnsBytes;
   final idatBuilder = BytesBuilder(copy: false);
@@ -200,6 +201,12 @@ DecodedPng decodePng(Uint8List bytes) {
     final dataEnd = dataStart + chunkLen;
     if (dataEnd + 4 > bytes.length) {
       throw FormatException('Truncated PNG chunk $type');
+    }
+    if (strictRgba &&
+        ((!sawIhdr && type != 'IHDR') ||
+            (sawIhdr && type == 'IHDR') ||
+            ieeeCrc32(bytes, offset + 4, dataEnd) != bd.getUint32(dataEnd))) {
+      throw FormatException('Invalid PNG chunk $type');
     }
     if (type == 'IHDR') {
       if (chunkLen < 13) {
@@ -218,6 +225,13 @@ DecodedPng decodePng(Uint8List bytes) {
       if (interlaceMethod != 0 && interlaceMethod != 1) {
         throw FormatException('Unsupported PNG interlace $interlaceMethod');
       }
+      if (strictRgba &&
+          (chunkLen != 13 ||
+              bitDepth != 8 ||
+              colorType != 6 ||
+              interlaceMethod != 0)) {
+        throw const FormatException('Expected an 8-bit noninterlaced RGBA PNG');
+      }
       sawIhdr = true;
     } else if (type == 'PLTE') {
       plteBytes = Uint8List.sublistView(bytes, dataStart, dataEnd);
@@ -226,6 +240,7 @@ DecodedPng decodePng(Uint8List bytes) {
     } else if (type == 'IDAT') {
       idatBuilder.add(Uint8List.sublistView(bytes, dataStart, dataEnd));
     } else if (type == 'IEND') {
+      sawIend = chunkLen == 0 && dataEnd + 4 == bytes.length;
       break;
     }
     offset = dataEnd + 4;
@@ -233,6 +248,10 @@ DecodedPng decodePng(Uint8List bytes) {
 
   if (!sawIhdr || width <= 0 || height <= 0) {
     throw const FormatException('Missing or invalid PNG IHDR');
+  }
+
+  if (strictRgba && (!sawIend || idatBuilder.isEmpty)) {
+    throw const FormatException('Expected a complete PNG with IDAT and IEND');
   }
 
   final channels = switch (colorType) {
@@ -245,6 +264,9 @@ DecodedPng decodePng(Uint8List bytes) {
   };
 
   final decompressed = Uint8List.fromList(zlib.decode(idatBuilder.takeBytes()));
+  if (strictRgba && decompressed.length != (width * 4 + 1) * height) {
+    throw const FormatException('Invalid RGBA PNG scanline length');
+  }
   final bpp = math.max(1, (channels * bitDepth) ~/ 8);
 
   List<int>? paletteRgba;

@@ -13,6 +13,8 @@ import 'town_baker/png_codec.dart';
 import 'town_baker/point_pack_writer.dart';
 import 'town_baker/rasterizer.dart';
 import 'town_baker/skeleton.dart';
+import 'town_baker/smooth_pack.dart';
+import 'town_baker/smooth_sampling.dart';
 
 class BakeConfig {
   const BakeConfig({
@@ -25,7 +27,11 @@ class BakeConfig {
     this.angledCharacters = false,
     this.angledProps = false,
     this.outline = 1,
-  });
+    bool smooth = false,
+    int? ssaa,
+    this.walkFrames,
+    this.idleFrames,
+  }) : ssaa = ssaa ?? (smooth ? 2 : null);
 
   final Directory inputDir;
   final Directory outputDir;
@@ -36,6 +42,11 @@ class BakeConfig {
   final bool angledCharacters;
   final bool angledProps;
   final int outline;
+  final int? ssaa;
+  final int? walkFrames;
+  final int? idleFrames;
+
+  bool get smooth => ssaa != null;
 }
 
 class BakeResult {
@@ -110,6 +121,16 @@ String semiTransparentRuleFor(AssetCategory category, String assetId) {
       AssetCategory.exterior => (width: 96, height: 64),
     };
 
+bool _isCharacter(AssetCategory category) => switch (category) {
+  AssetCategory.body || AssetCategory.hair || AssetCategory.accessory => true,
+  _ => false,
+};
+
+({int width, int height}) _smoothCellSize(AssetCategory category) =>
+    _isCharacter(category)
+    ? (width: 144, height: 192)
+    : (width: 256, height: 256);
+
 class _DiscoveredAssetSpec {
   const _DiscoveredAssetSpec({
     required this.id,
@@ -129,21 +150,29 @@ class _DiscoveredAssetSpec {
 class _BakeSharedParams {
   _BakeSharedParams({
     required this.spritesDirPath,
-    required BakeConfig config,
+    required this.config,
     required this.headMetrics,
-  }) : cellSizeOverride = config.cellSizeOverride,
-       directions = config.directions,
-       angledCharacters = config.angledCharacters,
-       angledProps = config.angledProps,
-       addOutline = config.outline == 1;
+  });
 
   final String spritesDirPath;
-  final ({int width, int height})? cellSizeOverride;
-  final List<BakeDirection> directions;
-  final bool angledCharacters;
-  final bool angledProps;
-  final bool addOutline;
+  final BakeConfig config;
   final _HeadMetrics headMetrics;
+
+  bool get addOutline => config.outline == 1;
+
+  int frameCount(TownPoseId pose) => switch (pose) {
+    TownPoseId.idle when config.smooth => config.idleFrames ?? 6,
+    TownPoseId.walk ||
+    TownPoseId.run when config.smooth => config.walkFrames ?? 12,
+    _ => pose.frameCount,
+  };
+
+  double frameDurationMs(TownPoseId pose) {
+    final cycleMs = pose == TownPoseId.idle
+        ? 2000
+        : pose.frameDurationMs * pose.frameCount;
+    return cycleMs / frameCount(pose);
+  }
 }
 
 class _HeadMetrics {
@@ -196,7 +225,8 @@ class _HeadMetrics {
 class _SingleAssetResult {
   const _SingleAssetResult({
     required this.id,
-    required this.baked,
+    required this.category,
+    this.baked,
     required this.manifestJson,
     required this.spritePaths,
     this.bodyHeadRadius,
@@ -205,7 +235,8 @@ class _SingleAssetResult {
   });
 
   final String id;
-  final BakedAssetData baked;
+  final AssetCategory category;
+  final BakedAssetData? baked;
   final Map<String, dynamic> manifestJson;
   final List<String> spritePaths;
   final double? bodyHeadRadius;
@@ -371,24 +402,99 @@ BakedFrameData _overrideHeadRadiusPx(RasterizedCell cell, double radiusPx) =>
       ),
     );
 
+/// Writes each resolved cell immediately. Only file paths and anchor metadata
+/// travel back from an isolate in a smooth bake.
+class _SmoothCellWriter {
+  _SmoothCellWriter(this.item, this.params, this.camera, this.dirs)
+    : directory = Directory('${params.spritesDirPath}/${item.id}')
+        ..createSync(recursive: true);
+
+  final _DiscoveredAssetSpec item;
+  final _BakeSharedParams params;
+  final OrthoCamera camera;
+  final List<BakeDirection> dirs;
+  final Directory directory;
+  final paths = <String>[];
+
+  FrameAnchors write({
+    required GlbModel model,
+    required EvaluatedPose pose,
+    required BakeDirection direction,
+    required PixelClassifier classifier,
+    required int column,
+    double yShift = 0,
+    HairLayerFilter filter = HairLayerFilter.all,
+    HairMountAnalysis? hairMount,
+  }) {
+    final row = dirs.indexOf(direction);
+    final layer = switch (filter) {
+      HairLayerFilter.all => 'main',
+      HairLayerFilter.backOnly => 'back',
+      HairLayerFilter.frontOnly => 'front',
+    };
+    final cell = OrthoPixelRasterizer.rasterizeSmoothPose(
+      model: model,
+      pose: pose,
+      camera: camera,
+      direction: direction,
+      classifier: classifier,
+      factor: params.config.ssaa!,
+      mask: _isCharacter(item.category),
+      yShift: yShift,
+      hairFilter: filter,
+      hairSplitViewZ: hairMount == null
+          ? null
+          : direction.rotate(Vec3(0, 0, hairMount.frontSplitViewZ)).z,
+      headCenterOverride: hairMount?.headCenter,
+      flipYaw180: hairMount?.flipYaw180 ?? false,
+    );
+    void writePng(Uint8List rgba, {bool mask = false}) {
+      final path =
+          '${directory.path}/${smoothCellFilename(row, column, layer, mask: mask)}';
+      File(path).writeAsBytesSync(
+        encodeRgbaPng(camera.cellWidth, camera.cellHeight, rgba),
+      );
+      paths.add(path);
+    }
+
+    writePng(cell.rgba);
+    if (cell.maskRgba case final mask?) writePng(mask, mask: true);
+    return cell.anchors;
+  }
+
+  Map<String, dynamic> get manifestFields => {
+    'cellDirectory': 'sprites/${item.id}',
+    'layers': item.category == AssetCategory.hair
+        ? ['main', 'back', 'front']
+        : ['main'],
+    if (_isCharacter(item.category)) 'maskEncoding': smoothMaskEncoding,
+  };
+}
+
 _SingleAssetResult _bakeSingleAsset(
   _DiscoveredAssetSpec item,
   _BakeSharedParams params,
 ) {
   final model = loadGlb(File(item.primaryPath).readAsBytesSync());
   final evaluator = SkeletonEvaluator(model);
-  final size = params.cellSizeOverride ?? defaultCellSizeFor(item.category);
+  final config = params.config;
+  final size =
+      config.cellSizeOverride ??
+      (config.smooth
+          ? _smoothCellSize(item.category)
+          : defaultCellSizeFor(item.category));
   final cellW = size.width;
   final cellH = size.height;
   final angledDirections = switch (item.category) {
     AssetCategory.body || AssetCategory.hair || AssetCategory.accessory =>
-      params.angledCharacters ? BakeDirection.eightYaws : null,
+      config.angledCharacters ? BakeDirection.eightYaws : null,
     AssetCategory.prop || AssetCategory.animal =>
-      params.angledProps ? BakeDirection.diagonalYaws : null,
-    _ => null,
+      config.angledProps ? BakeDirection.diagonalYaws : null,
+    AssetCategory.vehicle || AssetCategory.exterior =>
+      config.smooth && config.angledProps ? BakeDirection.diagonalYaws : null,
   };
   final tilted = angledDirections != null;
-  final dirs = angledDirections ?? params.directions;
+  final dirs = angledDirections ?? config.directions;
   final cameraMetadata = {
     'directions': dirs.map((d) => d.id).toList(),
     if (tilted) 'cameraPitchDegrees': OrthoCamera.pitchDegrees,
@@ -408,18 +514,24 @@ _SingleAssetResult _bakeSingleAsset(
   if (item.category == AssetCategory.body) {
     final walkAnim = loadAnim(item.walkPath);
     final runAnim = loadAnim(item.runPath);
-    final idlePose = evaluator.evaluatePose(TownPoseId.idle, 0);
+    EvaluatedPose evaluateFrame(TownPoseId pose, int frame) =>
+        evaluator.evaluatePose(
+          pose,
+          frame,
+          walkAnim: walkAnim,
+          runAnim: runAnim,
+          frameCount: config.smooth ? params.frameCount(pose) : null,
+        );
+    final idlePose = evaluateFrame(TownPoseId.idle, 0);
     final idleBbox = idlePose.metrics.bbox3d;
-    EvaluatedPose evaluateFrame(TownPoseId pose, int frame) => evaluator
-        .evaluatePose(pose, frame, walkAnim: walkAnim, runAnim: runAnim);
     final OrthoCamera camera;
-    if (tilted) {
+    if (tilted || config.smooth) {
       // Include every grounded frame in the fit so extended limbs and deep
       // poses stay inside the cell without changing scale between frames.
       var min = idleBbox.min;
       var max = idleBbox.max;
       for (final pose in TownPoseId.values) {
-        for (var f = 0; f < pose.frameCount; f++) {
+        for (var f = 0; f < params.frameCount(pose); f++) {
           final m = evaluateFrame(pose, f).metrics;
           final shift = Vec3(0, idleBbox.min.y - m.feetY, 0);
           min = Vec3.min(min, m.bbox3d.min + shift);
@@ -430,7 +542,8 @@ _SingleAssetResult _bakeSingleAsset(
           }
         }
       }
-      camera = OrthoCamera.forTiltedBounds(
+      camera = OrthoCamera.fitBounds(
+        tilted: tilted,
         bbox: Bbox3d(min: min, max: max),
         origin: Vec3(idleBbox.center.x, idleBbox.min.y, idleBbox.center.z),
         cellWidth: cellW,
@@ -449,7 +562,6 @@ _SingleAssetResult _bakeSingleAsset(
       assetId: item.id,
       bodyProfile: profile,
     );
-    final quantizer = FixedPaletteQuantizer();
     final hr = idlePose.metrics.headRadius;
     final hrPx = hr * camera.pixelsPerMeter;
     final lowerId = item.id.toLowerCase();
@@ -458,6 +570,70 @@ _SingleAssetResult _bakeSingleAsset(
         lowerId.contains('kid') ||
         lowerId.contains('toddler');
 
+    final bodyMetadata = {
+      'category': item.category.id,
+      'cellHeight': cellH,
+      'cellWidth': cellW,
+      ...cameraMetadata,
+      'headRadius': _round4(hr),
+      'headRadiusPx': _round2(hrPx),
+      'semiTransparentRule': semiRule,
+    };
+
+    if (config.smooth) {
+      final writer = _SmoothCellWriter(item, params, camera, dirs);
+      final poses = <String, dynamic>{};
+      var column = 0;
+      for (final pose in TownPoseId.values) {
+        final count = params.frameCount(pose);
+        final duration = params.frameDurationMs(pose);
+        final anchors = <String, List<Map<String, dynamic>>>{
+          for (final dir in dirs) dir.id: [],
+        };
+        for (var f = 0; f < count; f++) {
+          final evaluated = evaluateFrame(pose, f);
+          final yShift = idleBbox.min.y - evaluated.metrics.feetY;
+          for (final dir in dirs) {
+            anchors[dir.id]!.add(
+              writer
+                  .write(
+                    model: model,
+                    pose: evaluated,
+                    direction: dir,
+                    classifier: classifier,
+                    column: column + f,
+                    yShift: yShift,
+                  )
+                  .toJson(),
+            );
+          }
+        }
+        poses[pose.id] = {
+          'anchors': anchors,
+          'fps': 1000 / duration,
+          'frameCount': count,
+          'frameDurationMs': duration,
+          'loop': pose.loop,
+          'startColumn': column,
+        };
+        column += count;
+      }
+      return _SingleAssetResult(
+        id: item.id,
+        category: item.category,
+        manifestJson: {
+          ...bodyMetadata,
+          ...writer.manifestFields,
+          'poses': poses,
+        },
+        spritePaths: writer.paths,
+        bodyHeadRadius: hr,
+        bodyHeadRadiusPx: hrPx,
+        isChildBody: isChild,
+      );
+    }
+
+    final quantizer = FixedPaletteQuantizer();
     final rawCells =
         <
           TownPoseId,
@@ -550,6 +726,7 @@ _SingleAssetResult _bakeSingleAsset(
 
     return _SingleAssetResult(
       id: item.id,
+      category: item.category,
       baked: BakedAssetData(
         id: item.id,
         category: item.category,
@@ -560,15 +737,9 @@ _SingleAssetResult _bakeSingleAsset(
         frames: finalizedFrames,
       ),
       manifestJson: {
-        'category': item.category.id,
-        'cellHeight': cellH,
-        'cellWidth': cellW,
-        ...cameraMetadata,
-        'headRadius': _round4(hr),
-        'headRadiusPx': _round2(hrPx),
+        ...bodyMetadata,
         'paletteSlots': _paletteSlotsFor(item.category),
         'poses': posesManifest,
-        'semiTransparentRule': semiRule,
         'sheet': 'sprites/${item.id}.png',
       },
       spritePaths: [sheetPath],
@@ -589,6 +760,9 @@ _SingleAssetResult _bakeSingleAsset(
   final sourceInnerRadius = hairMount != null
       ? hairMount.sourceInnerRadius
       : _estimateSourceInnerRadius(item.id, bbox);
+  final headScale = config.smooth ? math.min(cellW / 48, cellH / 64) : 1.0;
+  final adultRadiusPx = hm.adultRadiusPx * (hm.foundAdult ? 1.0 : headScale);
+  final childRadiusPx = hm.childRadiusPx * (hm.foundChild ? 1.0 : headScale);
   final camera = tilted
       ? OrthoCamera.forTiltedBounds(
           bbox: bbox,
@@ -596,13 +770,13 @@ _SingleAssetResult _bakeSingleAsset(
           cellWidth: cellW,
           cellHeight: cellH,
           maxPixelsPerMeter: useHeadMount
-              ? hm.adultRadiusPx / math.max(0.02, sourceInnerRadius)
+              ? adultRadiusPx / math.max(0.02, sourceInnerRadius)
               : double.infinity,
         )
       : useHeadMount
       ? OrthoCamera.forHeadMount(
           bbox: bbox,
-          targetHeadRadiusPx: hm.adultRadiusPx,
+          targetHeadRadiusPx: adultRadiusPx,
           sourceInnerRadius: sourceInnerRadius,
           cellWidth: cellW,
           cellHeight: cellH,
@@ -618,7 +792,6 @@ _SingleAssetResult _bakeSingleAsset(
     assetId: item.id,
     maxModelZ: math.max(0.05, bbox.max.z),
   );
-  final quantizer = FixedPaletteQuantizer();
   final filters = isHair
       ? const [
           HairLayerFilter.all,
@@ -627,6 +800,74 @@ _SingleAssetResult _bakeSingleAsset(
         ]
       : const [HairLayerFilter.all];
 
+  final adultScale = hm.adultRadius / sourceInnerRadius;
+  final childScale = hm.childRadius / sourceInnerRadius;
+  final staticMetadata = {
+    'category': item.category.id,
+    'cellHeight': cellH,
+    'cellWidth': cellW,
+    ...cameraMetadata,
+    if (useHeadMount)
+      'headMount': {
+        'adultHeadRadiusPx': _round2(adultRadiusPx),
+        'adultScale': _round4(adultScale),
+        'childHeadRadiusPx': _round2(childRadiusPx),
+        'childScale': _round4(childScale),
+        'sourceInnerRadius': _round4(sourceInnerRadius),
+      },
+    'semiTransparentRule': semiRule,
+  };
+  Map<String, dynamic> defaultPose(Map<String, dynamic> anchors) => {
+    'default': {
+      'anchors': anchors,
+      'fps': 1,
+      'frameCount': 1,
+      'frameDurationMs': 1000,
+      'loop': false,
+      'startColumn': 0,
+    },
+  };
+
+  if (config.smooth) {
+    final writer = _SmoothCellWriter(item, params, camera, dirs);
+    final anchors = <String, dynamic>{};
+    for (final dir in dirs) {
+      for (final filter in filters) {
+        final frame = writer.write(
+          model: model,
+          pose: restPose,
+          direction: dir,
+          classifier: classifier,
+          column: 0,
+          filter: filter,
+          hairMount: hairMount,
+        );
+        if (filter == HairLayerFilter.all) {
+          anchors[dir.id] = [
+            {
+              ...frame.toJson(),
+              if (useHeadMount)
+                'headRadiusPx': _round2(
+                  sourceInnerRadius * camera.pixelsPerMeter,
+                ),
+            },
+          ];
+        }
+      }
+    }
+    return _SingleAssetResult(
+      id: item.id,
+      category: item.category,
+      manifestJson: {
+        ...staticMetadata,
+        ...writer.manifestFields,
+        'poses': defaultPose(anchors),
+      },
+      spritePaths: writer.paths,
+    );
+  }
+
+  final quantizer = FixedPaletteQuantizer();
   final rawByFilter =
       <
         HairLayerFilter,
@@ -713,11 +954,9 @@ _SingleAssetResult _bakeSingleAsset(
       ? writeLayerSheet(HairLayerFilter.frontOnly, '_front')
       : null;
 
-  final adultScale = hm.adultRadius / sourceInnerRadius;
-  final childScale = hm.childRadius / sourceInnerRadius;
-
   return _SingleAssetResult(
     id: item.id,
+    category: item.category,
     baked: BakedAssetData(
       id: item.id,
       category: item.category,
@@ -733,32 +972,11 @@ _SingleAssetResult _bakeSingleAsset(
       childHeadScale: childScale,
     ),
     manifestJson: {
-      'category': item.category.id,
-      'cellHeight': cellH,
-      'cellWidth': cellW,
-      ...cameraMetadata,
+      ...staticMetadata,
       'hairBackSheet': ?relBack,
       'hairFrontSheet': ?relFront,
-      if (useHeadMount)
-        'headMount': {
-          'adultHeadRadiusPx': _round2(hm.adultRadiusPx),
-          'adultScale': _round4(adultScale),
-          'childHeadRadiusPx': _round2(hm.childRadiusPx),
-          'childScale': _round4(childScale),
-          'sourceInnerRadius': _round4(sourceInnerRadius),
-        },
       'paletteSlots': _paletteSlotsFor(item.category),
-      'poses': {
-        'default': {
-          'anchors': anchorsJson,
-          'fps': 1,
-          'frameCount': 1,
-          'frameDurationMs': 1000,
-          'loop': false,
-          'startColumn': 0,
-        },
-      },
-      'semiTransparentRule': semiRule,
+      'poses': defaultPose(anchorsJson),
       'sheet': relMain,
     },
     spritePaths: writtenPaths,
@@ -772,8 +990,8 @@ BakeResult _finalizeCatalogOutput({
 }) {
   final sorted = List<_SingleAssetResult>.from(results)
     ..sort((a, b) {
-      final pa = a.baked.category == AssetCategory.body ? 0 : 1;
-      final pb = b.baked.category == AssetCategory.body ? 0 : 1;
+      final pa = a.category == AssetCategory.body ? 0 : 1;
+      final pb = b.category == AssetCategory.body ? 0 : 1;
       return pa != pb ? pa.compareTo(pb) : a.id.compareTo(b.id);
     });
 
@@ -782,17 +1000,21 @@ BakeResult _finalizeCatalogOutput({
   final manifestAssets = <String, dynamic>{};
 
   for (final r in sorted) {
-    bakedAssets.add(r.baked);
+    if (r.baked case final baked?) bakedAssets.add(baked);
     spritePaths.addAll(r.spritePaths);
     manifestAssets[r.id] = r.manifestJson;
   }
 
   final manifestObj = _sortJsonKeys({
     'assets': manifestAssets,
-    'assetCount': bakedAssets.length,
+    'assetCount': sorted.length,
     'directions': config.directions.map((d) => d.id).toList(),
-    'paletteIndexContract': _paletteSlotsFor(AssetCategory.body),
-    'version': 1,
+    if (config.smooth) ...{
+      'encoding': smoothPngEncoding,
+      'ssaa': config.ssaa,
+    } else
+      'paletteIndexContract': _paletteSlotsFor(AssetCategory.body),
+    'version': config.smooth ? 2 : 1,
   });
 
   final manifestFile = File(
@@ -854,7 +1076,7 @@ BakeResult _finalizeCatalogOutput({
 
   stopwatch.stop();
   return BakeResult(
-    assetsBaked: bakedAssets.length,
+    assetsBaked: sorted.length,
     elapsedMs: stopwatch.elapsedMilliseconds,
     manifestPath: manifestFile.path,
     spritePaths: spritePaths,
@@ -873,6 +1095,33 @@ _prepareCatalog(BakeConfig config) {
   if (config.outline != 0 && config.outline != 1) {
     throw ArgumentError.value(config.outline, 'outline', 'Expected 0 or 1');
   }
+  if (config.ssaa case final factor? when !supportedSsaa(factor)) {
+    throw ArgumentError.value(factor, 'ssaa', 'Expected 2 or 4');
+  }
+  if (config.smooth && config.contactSheets) {
+    throw ArgumentError('Contact sheets require a legacy bake');
+  }
+  if (!config.smooth &&
+      (config.walkFrames != null || config.idleFrames != null)) {
+    throw ArgumentError('Custom frame counts require --smooth or --ssaa');
+  }
+  if (config.walkFrames case final count? when count < 8 || count > 12) {
+    throw ArgumentError.value(count, 'walkFrames', 'Expected 8 through 12');
+  }
+  if (config.idleFrames case final count? when count < 4 || count > 6) {
+    throw ArgumentError.value(count, 'idleFrames', 'Expected 4 through 6');
+  }
+  if (config.cellSizeOverride case final size?
+      when size.width <= 0 || size.height <= 0) {
+    throw ArgumentError.value(
+      size,
+      'cellSizeOverride',
+      'Expected positive dimensions',
+    );
+  }
+  if (config.directions.isEmpty) {
+    throw ArgumentError('At least one direction is required');
+  }
   if (!config.inputDir.existsSync()) {
     throw FileSystemException(
       'Input directory does not exist',
@@ -889,6 +1138,9 @@ _prepareCatalog(BakeConfig config) {
     angledCharacters: config.angledCharacters,
     angledProps: config.angledProps,
     outline: config.outline,
+    ssaa: config.ssaa,
+    walkFrames: config.walkFrames,
+    idleFrames: config.idleFrames,
   );
   effectiveConfig.outputDir.createSync(recursive: true);
   final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
@@ -1024,7 +1276,11 @@ Options:
   --directions <csv>    Comma-separated directions (default: front,right,back,left)
   --angled-characters  Export bodies, hair and accessories at 30° pitch and 8 yaws
   --angled-props       Export props and animals at 30° pitch and 4 diagonal yaws
-  --outline <0|1>      Draw a 1-px dark outline (default: 1)
+  --smooth             Export v2 RGBA cells with 2x supersampling per axis
+  --ssaa <2|4>         Set supersampling per axis and enable smooth mode
+  --walk-frames <n>    Smooth walk and run frames, 8 through 12 (default: 12)
+  --idle-frames <n>    Smooth breathing idle frames, 4 through 6 (default: 6)
+  --outline <0|1>      Draw a 1-px dark outline in legacy mode (default: 1)
   --jobs <n>            Parallel worker isolates (default: min(4, CPU cores))
   -h, --help            Show this help message
 ''');
@@ -1109,6 +1365,8 @@ Future<void> main(List<String> args) async {
   var angledCharacters = false;
   var angledProps = false;
   var outline = 1;
+  var smooth = false;
+  int? ssaa, walkFrames, idleFrames;
 
   String nextArg(int index, String flag) {
     if (index + 1 >= args.length) {
@@ -1116,6 +1374,15 @@ Future<void> main(List<String> args) async {
       exit(2);
     }
     return args[index + 1];
+  }
+
+  int boundedInt(int index, String flag, int min, int max) {
+    final parsed = int.tryParse(nextArg(index, flag));
+    if (parsed == null || parsed < min || parsed > max) {
+      stderr.writeln('Error: $flag must be an integer from $min through $max.');
+      exit(2);
+    }
+    return parsed;
   }
 
   for (var i = 0; i < args.length; i++) {
@@ -1164,6 +1431,19 @@ Future<void> main(List<String> args) async {
         angledCharacters = true;
       case '--angled-props':
         angledProps = true;
+      case '--smooth':
+        smooth = true;
+      case '--ssaa':
+        final factor = boundedInt(i++, '--ssaa', 2, 4);
+        if (!supportedSsaa(factor)) {
+          stderr.writeln('Error: --ssaa must be 2 or 4.');
+          exit(2);
+        }
+        ssaa = factor;
+      case '--walk-frames':
+        walkFrames = boundedInt(i++, '--walk-frames', 8, 12);
+      case '--idle-frames':
+        idleFrames = boundedInt(i++, '--idle-frames', 4, 6);
       case '--outline':
         final value = nextArg(i++, '--outline');
         if (value != '0' && value != '1') {
@@ -1193,20 +1473,31 @@ Future<void> main(List<String> args) async {
     exit(2);
   }
 
-  final result = await bakeTownCatalogAsync(
-    BakeConfig(
-      inputDir: Directory(inputPath),
-      outputDir: Directory(outputPath),
-      contactSheets: contactSheets,
-      auditMissing: auditMissing,
-      cellSizeOverride: cellOverride,
-      directions: directions,
-      angledCharacters: angledCharacters,
-      angledProps: angledProps,
-      outline: outline,
-    ),
-    jobs: jobs,
-  );
+  final BakeResult result;
+  try {
+    result = await bakeTownCatalogAsync(
+      BakeConfig(
+        inputDir: Directory(inputPath),
+        outputDir: Directory(outputPath),
+        contactSheets: contactSheets,
+        auditMissing: auditMissing,
+        cellSizeOverride: cellOverride,
+        directions: directions,
+        angledCharacters: angledCharacters,
+        angledProps: angledProps,
+        outline: outline,
+        smooth: smooth,
+        ssaa: ssaa,
+        walkFrames: walkFrames,
+        idleFrames: idleFrames,
+      ),
+      jobs: jobs,
+    );
+  } on ArgumentError catch (error) {
+    stderr.writeln('Error: ${error.message}');
+    exitCode = 2;
+    return;
+  }
 
   stdout.writeln(
     'Baked ${result.assetsBaked} assets in ${result.elapsedMs} ms (jobs=$jobs) -> ${result.manifestPath}',

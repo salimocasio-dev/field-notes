@@ -5,6 +5,7 @@ import 'glb_loader.dart';
 import 'math3d.dart';
 import 'palette.dart';
 import 'skeleton.dart';
+import 'smooth_sampling.dart';
 
 enum BakeDirection {
   front('front', 0.0),
@@ -196,6 +197,22 @@ class OrthoCamera {
     required int cellWidth,
     required int cellHeight,
     double maxPixelsPerMeter = double.infinity,
+  }) => fitBounds(
+    bbox: bbox,
+    origin: origin,
+    cellWidth: cellWidth,
+    cellHeight: cellHeight,
+    tilted: true,
+    maxPixelsPerMeter: maxPixelsPerMeter,
+  );
+
+  static OrthoCamera fitBounds({
+    required Bbox3d bbox,
+    required Vec3 origin,
+    required int cellWidth,
+    required int cellHeight,
+    required bool tilted,
+    double maxPixelsPerMeter = double.infinity,
   }) {
     OrthoCamera camera(double ppm, double pixelY) => OrthoCamera(
       cellWidth: cellWidth,
@@ -205,7 +222,7 @@ class OrthoCamera {
       worldOriginZ: origin.z,
       groundWorldY: origin.y,
       groundPixelY: pixelY,
-      tilted: true,
+      tilted: tilted,
     );
     final unit = camera(1, 0);
     var halfWidth = 0.0;
@@ -576,6 +593,33 @@ class RasterizedCell {
   final FrameAnchors anchors;
 }
 
+/// Visible output-space bounds and pixel count from straight RGBA.
+({PixelRect rect, int count}) rgbaBounds(Uint8List rgba, int width) {
+  var minX = width, minY = rgba.length ~/ (width * 4);
+  var maxX = -1, maxY = -1, count = 0;
+  for (var i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3] == 0) continue;
+    final pixel = i ~/ 4;
+    final x = pixel % width, y = pixel ~/ width;
+    minX = math.min(minX, x);
+    minY = math.min(minY, y);
+    maxX = math.max(maxX, x);
+    maxY = math.max(maxY, y);
+    count++;
+  }
+  return (
+    rect: count == 0
+        ? const PixelRect(x: 0, y: 0, width: 0, height: 0)
+        : PixelRect(
+            x: minX,
+            y: minY,
+            width: maxX - minX + 1,
+            height: maxY - minY + 1,
+          ),
+    count: count,
+  );
+}
+
 class OrthoPixelRasterizer {
   /// Rasterizes an evaluated pose into [outBuffer], recording fixed colors into [quantizer].
   static FrameAnchors rasterizePose({
@@ -593,8 +637,93 @@ class OrthoPixelRasterizer {
     bool flipYaw180 = false,
   }) {
     outBuffer.clear();
-    final w = outBuffer.width;
-    final h = outBuffer.height;
+    return _rasterizePose(
+      model: model,
+      pose: pose,
+      camera: camera,
+      direction: direction,
+      classifier: classifier,
+      outBuffer: outBuffer,
+      quantizer: quantizer,
+      yShift: yShift,
+      hairFilter: hairFilter,
+      hairSplitViewZ: hairSplitViewZ,
+      headCenterOverride: headCenterOverride,
+      flipYaw180: flipYaw180,
+    );
+  }
+
+  static ({Uint8List rgba, Uint8List? maskRgba, FrameAnchors anchors})
+  rasterizeSmoothPose({
+    required GlbModel model,
+    required EvaluatedPose pose,
+    required OrthoCamera camera,
+    required BakeDirection direction,
+    required PixelClassifier classifier,
+    required int factor,
+    required bool mask,
+    double yShift = 0.0,
+    HairLayerFilter hairFilter = HairLayerFilter.all,
+    double? hairSplitViewZ,
+    Vec3? headCenterOverride,
+    bool flipYaw180 = false,
+  }) {
+    if (!supportedSsaa(factor)) {
+      throw ArgumentError.value(factor, 'factor', 'Expected 2 or 4');
+    }
+    final samples = SmoothSampleBuffer(
+      camera.cellWidth,
+      camera.cellHeight,
+      factor,
+      mask: mask,
+    );
+    final projected = _rasterizePose(
+      model: model,
+      pose: pose,
+      camera: camera,
+      direction: direction,
+      classifier: classifier,
+      smooth: samples,
+      yShift: yShift,
+      hairFilter: hairFilter,
+      hairSplitViewZ: hairSplitViewZ,
+      headCenterOverride: headCenterOverride,
+      flipYaw180: flipYaw180,
+    );
+    final result = samples.resolve();
+    final visible = rgbaBounds(result.rgba, camera.cellWidth);
+    return (
+      rgba: result.rgba,
+      maskRgba: result.maskRgba,
+      anchors: FrameAnchors(
+        feet: projected.feet,
+        head: projected.head,
+        headRadiusPx: projected.headRadiusPx,
+        handLeft: projected.handLeft,
+        handRight: projected.handRight,
+        bbox2d: visible.rect,
+      ),
+    );
+  }
+
+  static FrameAnchors _rasterizePose({
+    required GlbModel model,
+    required EvaluatedPose pose,
+    required OrthoCamera camera,
+    required BakeDirection direction,
+    required PixelClassifier classifier,
+    RawCellBuffer? outBuffer,
+    FixedPaletteQuantizer? quantizer,
+    SmoothSampleBuffer? smooth,
+    double yShift = 0.0,
+    HairLayerFilter hairFilter = HairLayerFilter.all,
+    double? hairSplitViewZ,
+    Vec3? headCenterOverride,
+    bool flipYaw180 = false,
+  }) {
+    final factor = smooth?.factor ?? 1;
+    final w = smooth?.sampleWidth ?? outBuffer!.width;
+    final h = smooth?.sampleHeight ?? outBuffer!.height;
     final viewDir = flipYaw180 ? direction.opposite : direction;
     final effectiveHeadCenter = headCenterOverride ?? pose.metrics.headCenter;
     final headCenterView = camera.worldToView(
@@ -603,6 +732,7 @@ class OrthoPixelRasterizer {
       yShift: yShift,
     );
     final splitZ = hairSplitViewZ ?? camera.yawDepth(headCenterView);
+    final worldUp = camera.dirToView(Vec3.unitY, viewDir);
 
     for (final prim in pose.primitives) {
       final mat = model.materials[prim.materialIndex];
@@ -631,8 +761,8 @@ class OrthoPixelRasterizer {
           yShift: yShift,
         );
         final pp = camera.projectView(vp);
-        vx[i] = pp.x;
-        vy[i] = pp.y;
+        vx[i] = pp.x * factor;
+        vy[i] = pp.y * factor;
         vz[i] = vp.z;
         if (!identical(hairDepth, vz)) hairDepth[i] = camera.yawDepth(vp);
         if (norm != null) {
@@ -715,14 +845,33 @@ class OrthoPixelRasterizer {
             }
 
             final pixIdx = py * w + px;
-            if (z <= outBuffer.zBuf[pixIdx]) continue;
+            if (smooth != null
+                ? !smooth.couldBeVisible(pixIdx, z)
+                : z <= outBuffer!.zBuf[pixIdx]) {
+              continue;
+            }
 
-            final (cr, cg, cb, ca) = sampleMaterialColor(
-              mat,
-              w0 * u0 + w1 * u1 + w2 * u2,
-              w0 * v0 + w1 * v1 + w2 * v2,
-            );
-            if (!materialKeepsAlpha(mat, ca)) continue;
+            final u = w0 * u0 + w1 * u1 + w2 * u2;
+            final v = w0 * v0 + w1 * v1 + w2 * v2;
+            final texel = smooth == null
+                ? null
+                : sampleSmoothMaterial(mat, u, v);
+            final (cr, cg, cb, ca) = texel == null
+                ? sampleMaterialColor(mat, u, v)
+                : (
+                    texel.$1.round().clamp(0, 255),
+                    texel.$2.round().clamp(0, 255),
+                    texel.$3.round().clamp(0, 255),
+                    texel.$4.round().clamp(0, 255),
+                  );
+            final coverage = texel == null
+                ? (materialKeepsAlpha(mat, ca) ? 1.0 : 0.0)
+                : switch (mat.alphaMode) {
+                    'MASK' => texel.$4 >= mat.alphaCutoff * 255 ? 1.0 : 0.0,
+                    'BLEND' => (texel.$4 / 255).clamp(0.0, 1.0),
+                    _ => 1.0,
+                  };
+            if (coverage <= 0) continue;
 
             Vec3 nVec;
             if (flatNorm != null) {
@@ -737,9 +886,6 @@ class OrthoPixelRasterizer {
             if (mat.doubleSided && nVec.z < 0) {
               nVec = -nVec;
             }
-
-            final ndotl = nVec.dot(_viewLightDir);
-            final shade = quantizeCelShade(ndotl);
 
             final domBone = (w0 >= w1 && w0 >= w2) ? b0 : (w1 >= w2 ? b1 : b2);
 
@@ -758,6 +904,22 @@ class OrthoPixelRasterizer {
               modelZ: modelZ,
             );
 
+            if (smooth != null) {
+              final light = smoothLightMultiplier(nVec, worldUp);
+              smooth.write(
+                pixIdx,
+                depth: z,
+                r: (texel!.$1 * light).round().clamp(0, 255),
+                g: (texel.$2 * light).round().clamp(0, 255),
+                b: (texel.$3 * light).round().clamp(0, 255),
+                alpha: coverage,
+                band: smoothBandId(band),
+                light: light,
+              );
+              continue;
+            }
+
+            final shade = quantizeCelShade(nVec.dot(_viewLightDir));
             // Apply subtle cel-shading modulation to fixed colors.
             var fr = cr;
             var fg = cg;
@@ -768,10 +930,10 @@ class OrthoPixelRasterizer {
               fr = (cr * m).round().clamp(0, 255);
               fg = (cg * m).round().clamp(0, 255);
               fb = (cb * m).round().clamp(0, 255);
-              quantizer.recordRgb(fr, fg, fb);
+              quantizer!.recordRgb(fr, fg, fb);
             }
 
-            outBuffer.zBuf[pixIdx] = z;
+            outBuffer!.zBuf[pixIdx] = z;
             outBuffer.bands[pixIdx] = band;
             outBuffer.shadeLevels[pixIdx] = shade;
             outBuffer.r[pixIdx] = fr;
