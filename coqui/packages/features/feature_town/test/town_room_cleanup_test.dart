@@ -3,7 +3,6 @@ import 'dart:ui' show SemanticsAction, SemanticsHitTestBehavior;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_point_pack.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
@@ -18,7 +17,6 @@ import 'package:feature_town/src/room/room_stage_view.dart';
 import 'package:feature_town/src/room/town_3d_room_canvas_view.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_screen.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -74,25 +72,21 @@ void main() {
 
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late FakeTownPack esPack;
 
   setUpAll(() {
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     esPack = loadPorchEsPack();
   });
@@ -482,7 +476,6 @@ void main() {
             pack: esPack,
             isHomeBuilding: true,
             worldSprites: world,
-            pointPack: pointPack,
             angledPropPack: angledProps,
           );
           final snapshot = porchSnapshot(roomId: 'family_house_front');
@@ -634,7 +627,6 @@ void main() {
               ),
               spritePack: creators,
               worldSprites: world,
-              pointPack: pointPack,
               angledPropPack: angledProps,
               lifeStage: TownSaveStore.lifeStageKid,
               onOpenCloset: () => closetOpened++,

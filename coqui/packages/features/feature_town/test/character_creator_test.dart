@@ -305,79 +305,96 @@ void main() {
   });
 
   group('CreatorSpritePack', () {
-    test('loads all 14 bodies, 10 hairs, and 11 gear items with pixels', () {
-      expect(pack.cellWidth, 48);
-      expect(pack.cellHeight, 64);
+    test(
+      'loads all 14 bodies, 10 hairs, and 11 gear items with smooth pixels',
+      () {
+        expect(pack.isSmooth, isTrue);
+        expect(pack.cellWidth, 144);
+        expect(pack.cellHeight, 192);
 
-      expect(pack.bodies.length, 14);
-      expect(CreatorCatalog.bodies.length, 10);
-      expect(pack.bodies.keys, containsAll(CreatorCatalog.npcBodyIds));
-      for (final option in CreatorCatalog.bodies) {
-        final body = pack.bodies[option.id];
-        expect(body, isNotNull, reason: 'Missing body ${option.id}');
-        expect(body!.idleFps, 4);
-        expect(body.walkFps, 10);
-        for (final dir in CreatorDirection.values) {
-          final idle = body.framesFor(CreatorPose.idle, dir);
-          final walk = body.framesFor(CreatorPose.walk, dir);
-          expect(idle.length, 2, reason: '${option.id} idle $dir');
-          expect(walk.length, 6, reason: '${option.id} walk $dir');
-          for (final cell in [...idle, ...walk]) {
-            expect(cell.indices.length, 48 * 64);
-            expect(cell.indices.any((v) => v != 0), isTrue);
+        expect(pack.bodies.length, 14);
+        expect(CreatorCatalog.bodies.length, 10);
+        expect(pack.bodies.keys, containsAll(CreatorCatalog.npcBodyIds));
+        for (final option in CreatorCatalog.bodies) {
+          final body = pack.bodies[option.id];
+          expect(body, isNotNull, reason: 'Missing body ${option.id}');
+          expect(body!.idleFps, 2);
+          expect(body.walkFps, 13);
+          expect(body.idleFrameDurationMs, closeTo(500.0, 1.0));
+          expect(body.walkFrameDurationMs, closeTo(75.0, 1.0));
+          for (final dir in CreatorDirection.values) {
+            final idle = body.framesFor(CreatorPose.idle, dir);
+            final walk = body.framesFor(CreatorPose.walk, dir);
+            expect(idle.length, 4, reason: '${option.id} idle $dir');
+            expect(walk.length, 8, reason: '${option.id} walk $dir');
+            for (final cell in [...idle, ...walk]) {
+              expect(cell.isSmooth, isTrue);
+              expect(cell.smoothColorPixels.length, 144 * 192);
+              expect(cell.smoothMaskRgba.length, 144 * 192 * 4);
+              expect(cell.smoothColorPixels.any((v) => v != 0), isTrue);
+            }
           }
         }
-      }
 
-      expect(pack.hairs.length, 10);
-      expect(CreatorCatalog.hairStyles.length, 9);
-      expect(pack.hairs.containsKey('hair_ponytail'), isTrue);
-      expect(
-        CreatorCatalog.hairStyles.any((h) => h.id == 'hair_ponytail'),
-        isFalse,
-      );
-      for (final option in CreatorCatalog.hairStyles) {
-        final hair = pack.hairs[option.id];
-        expect(hair, isNotNull, reason: 'Missing hair ${option.id}');
-        for (final dir in CreatorDirection.values) {
-          final d = hair!.forDirection(dir);
-          expect(d, isNotNull, reason: '${option.id} $dir');
-          expect(d!.back.length, 48 * 64);
-          expect(d.front.length, 48 * 64);
-          final hasPixels =
-              d.back.any((v) => v != 0) || d.front.any((v) => v != 0);
-          expect(hasPixels, isTrue, reason: '${option.id} $dir empty');
+        expect(pack.hairs.length, 10);
+        expect(CreatorCatalog.hairStyles.length, 9);
+        expect(pack.hairs.containsKey('hair_ponytail'), isTrue);
+        expect(
+          CreatorCatalog.hairStyles.any((h) => h.id == 'hair_ponytail'),
+          isFalse,
+        );
+        for (final option in CreatorCatalog.hairStyles) {
+          final hair = pack.hairs[option.id];
+          expect(hair, isNotNull, reason: 'Missing hair ${option.id}');
+          for (final dir in CreatorDirection.values) {
+            final d = hair!.forDirection(dir);
+            expect(d, isNotNull, reason: '${option.id} $dir');
+            expect(d!.isSmooth, isTrue);
+            final backPx = d.smoothBackColorPixels;
+            final frontPx = d.smoothFrontColorPixels;
+            expect(backPx.length, 144 * 192);
+            expect(frontPx.length, 144 * 192);
+            final hasPixels =
+                backPx.any((v) => v != 0) || frontPx.any((v) => v != 0);
+            expect(hasPixels, isTrue, reason: '${option.id} $dir empty');
+          }
         }
-      }
 
-      expect(pack.gears.length, 11);
-      for (final id in CreatorCatalog.npcFaceGearIds) {
-        expect(pack.gears[id]!.mount, CreatorGearMount.face, reason: id);
-      }
-      for (final option in CreatorCatalog.gear) {
-        final gear = pack.gears[option.id];
-        expect(gear, isNotNull, reason: 'Missing gear ${option.id}');
-        for (final dir in CreatorDirection.values) {
-          final cell = gear!.forDirection(dir);
-          expect(cell, isNotNull, reason: '${option.id} $dir');
-          expect(cell!.indices.length, 48 * 64);
-          expect(cell.indices.any((v) => v != 0), isTrue);
+        expect(pack.gears.length, 11);
+        for (final id in CreatorCatalog.npcFaceGearIds) {
+          expect(pack.gears[id]!.mount, CreatorGearMount.face, reason: id);
         }
-      }
-      expect(pack.gears['acc_glasses_round']!.mount, CreatorGearMount.head);
-      expect(pack.gears['acc_cap']!.mount, CreatorGearMount.head);
-      expect(pack.gears['acc_backpack']!.mount, CreatorGearMount.backpack);
-    });
+        for (final option in CreatorCatalog.gear) {
+          final gear = pack.gears[option.id];
+          expect(gear, isNotNull, reason: 'Missing gear ${option.id}');
+          for (final dir in CreatorDirection.values) {
+            final cell = gear!.forDirection(dir);
+            expect(cell, isNotNull, reason: '${option.id} $dir');
+            expect(cell!.isSmooth, isTrue);
+            expect(cell.smoothColorPixels.length, 144 * 192);
+            expect(cell.smoothColorPixels.any((v) => v != 0), isTrue);
+          }
+        }
+        expect(pack.gears['acc_glasses_round']!.mount, CreatorGearMount.head);
+        expect(pack.gears['acc_cap']!.mount, CreatorGearMount.head);
+        expect(pack.gears['acc_backpack']!.mount, CreatorGearMount.backpack);
+      },
+    );
 
     test(
-      're-packed body_casual_skirt has >100 primary top pixels (slots 10..13)',
+      're-packed body_casual_skirt has >100 primary top pixels (band 3)',
       () {
         final skirtCell = pack.bodies['body_casual_skirt']!
             .framesFor(CreatorPose.idle, CreatorDirection.front)
             .first;
-        final primaryCount = skirtCell.indices
-            .where((idx) => idx >= 10 && idx <= 13)
-            .length;
+        final colorPx = skirtCell.smoothColorPixels;
+        final mask = skirtCell.smoothMaskRgba;
+        var primaryCount = 0;
+        for (var i = 0; i < colorPx.length; i++) {
+          if ((colorPx[i] >>> 24) > 0 && mask[i * 4] == 3) {
+            primaryCount++;
+          }
+        }
         expect(primaryCount, greaterThan(100));
       },
     );
@@ -430,11 +447,49 @@ void main() {
         );
       },
     );
+
+    test('decode accepts synthetic manifests with an optional run pose', () {
+      final cell = {
+        'offset': 0,
+        'length': 2,
+        'headX': 1,
+        'headY': 1,
+        'headRadiusPx': 1,
+      };
+      final dirs = {
+        'front': [cell],
+        'right': [cell],
+        'back': [cell],
+        'left': [cell],
+      };
+      final synthetic = jsonEncode({
+        'cellWidth': 1,
+        'cellHeight': 1,
+        'bodies': {
+          'body_test': {
+            'palette': [0, 0xFFFFFFFF],
+            'poses': {
+              'idle': {'fps': 2, ...dirs},
+              'walk': {'fps': 10, ...dirs},
+              'run': {'fps': 14, ...dirs},
+            },
+          },
+        },
+        'hairs': <String, dynamic>{},
+        'gears': <String, dynamic>{},
+      });
+      final decoded = CreatorSpritePack.decode(
+        synthetic,
+        Uint8List.fromList([1, 1]),
+      );
+      expect(decoded.bodies.containsKey('body_test'), isTrue);
+    });
   });
 
   group('CharacterCompositor', () {
     test('validates output buffer length and bounds', () {
       final base = CreatorCatalog.defaultAppearance;
+      final pxCount = pack.cellWidth * pack.cellHeight;
       expect(
         () => CharacterCompositor.compose(
           pack: pack,
@@ -442,14 +497,14 @@ void main() {
           direction: CreatorDirection.front,
           pose: CreatorPose.idle,
           frameIndex: 0,
-          out: Uint32List(48 * 64 - 1),
+          out: Uint32List(pxCount - 1),
         ),
         throwsRangeError,
       );
 
       const sentinel = 0xDEADBEEF;
-      final oversized = Uint32List(48 * 64 + 32);
-      oversized.fillRange(48 * 64, oversized.length, sentinel);
+      final oversized = Uint32List(pxCount + 32);
+      oversized.fillRange(pxCount, oversized.length, sentinel);
       final result = CharacterCompositor.compose(
         pack: pack,
         rawAppearance: base,
@@ -460,10 +515,10 @@ void main() {
       );
       expect(identical(result, oversized), isTrue);
       expect(
-        _nonTransparentCount(result.sublist(0, 48 * 64)),
+        _nonTransparentCount(result.sublist(0, pxCount)),
         greaterThan(100),
       );
-      for (var i = 48 * 64; i < oversized.length; i++) {
+      for (var i = pxCount; i < oversized.length; i++) {
         expect(oversized[i], sentinel);
       }
     });
@@ -568,11 +623,22 @@ void main() {
         'hair_braids',
       ];
       for (final bodyId in ['body_child', 'body_casual_tee']) {
+        final bodyAsset = pack.bodies[bodyId]!;
         for (final dir in CreatorDirection.values) {
-          final bodyFrame = pack.bodies[bodyId]!
-              .framesFor(CreatorPose.idle, dir)
-              .first;
-          final clipY = CharacterCompositor.capCrownClipY(bodyFrame);
+          final bodyFrame = bodyAsset.framesFor(CreatorPose.idle, dir).first;
+          final face = faceMetricsForCell(
+            bodyFrame,
+            bodyAsset.palette,
+            pack.cellWidth,
+            pack.cellHeight,
+            direction: CharacterDirection8.fromCardinal(dir),
+          );
+          final clipY = pack.isAngled
+              ? (face.headTopY + 0.50 * (face.eyeY - face.headTopY)).round()
+              : CharacterCompositor.capCrownClipY(
+                  bodyFrame,
+                  cellHeight: pack.cellHeight,
+                );
           Uint32List? referenceCrown;
 
           for (final hairId in crownStyles) {
@@ -1126,7 +1192,7 @@ void main() {
         expect(find.byKey(CharacterCreatorScreen.screenKey), findsOneWidget);
         expect(find.text(TownWording.saveButton), findsOneWidget);
 
-        // Live preview matches saved appearance.
+        // Live preview matches saved appearance in front creator view.
         final editPixels = Uint32List.fromList(
           tester
               .state<CharacterPreviewStageState>(
@@ -1134,7 +1200,20 @@ void main() {
               )
               .currentPixels,
         );
-        expect(_buffersEqual(editPixels, homePixels), isTrue);
+        expect(_nonTransparentCount(homePixels), greaterThan(100));
+        expect(
+          _buffersEqual(
+            editPixels,
+            CharacterCompositor.compose8(
+              pack: pack,
+              rawAppearance: expectedAppearance,
+              direction: CharacterDirection8.front,
+              pose: CreatorPose.idle,
+              frameIndex: 0,
+            ),
+          ),
+          isTrue,
+        );
 
         // Sex segmented control reflects saved Female/Girl selection.
         final sexSegmented = tester.widget<NocheSegmented<CharacterSex>>(
@@ -1789,6 +1868,38 @@ void main() {
         expect(pDiffs.length, greaterThan(100));
         expect(aDiffs.length, greaterThan(400));
         expect(pDiffs.intersection(aDiffs), isEmpty);
+
+        // Multi-band adult/kid bodies with >400 pixels in both primary (band 3)
+        // and accent (band 4) stay disjoint.
+        for (final bodyId in const ['body_child', 'body_casual_skirt']) {
+          final b = base.copyWith(bodyId: bodyId);
+          final ref = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: b,
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final pSwap = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: b.copyWith(primaryColorId: 'shirt_coral'),
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final aSwap = CharacterCompositor.compose8(
+            pack: angledPack,
+            rawAppearance: b.copyWith(accentColorId: 'accent_plum'),
+            direction: CharacterDirection8.front,
+            pose: CreatorPose.idle,
+            frameIndex: 0,
+          );
+          final pd = _diffIndices(ref, pSwap);
+          final ad = _diffIndices(ref, aSwap);
+          expect(pd.length, greaterThan(400), reason: '$bodyId primary');
+          expect(ad.length, greaterThan(400), reason: '$bodyId accent');
+          expect(pd.intersection(ad), isEmpty, reason: '$bodyId overlap');
+        }
       },
     );
 
@@ -1819,28 +1930,52 @@ void main() {
           );
           for (var y = footStartY; y < h; y++) {
             for (var x = 0; x < w; x++) {
-              final idx = frame.indices[y * w + x];
-              if (idx < 22) continue;
-              final col = buf[y * w + x];
-              final r = col & 0xFF;
-              final g = (col >>> 8) & 0xFF;
-              final b = (col >>> 16) & 0xFF;
-              if (r < 210 || g < 210 || b < 210) continue;
-              final bordersEdge =
-                  (y + 1 >= h ||
-                      frame.indices[(y + 1) * w + x] == 0 ||
-                      frame.indices[(y + 1) * w + x] == 1) ||
-                  (x - 1 < 0 ||
-                      frame.indices[y * w + x - 1] == 0 ||
-                      frame.indices[y * w + x - 1] == 1) ||
-                  (x + 1 >= w ||
-                      frame.indices[y * w + x + 1] == 0 ||
-                      frame.indices[y * w + x + 1] == 1);
-              expect(
-                bordersEdge,
-                isFalse,
-                reason: 'White shoe halo pixel remained at ($x,$y) in $dir',
-              );
+              final i = y * w + x;
+              if (frame.isSmooth) {
+                final srcPx = frame.smoothColorPixels[i];
+                if ((srcPx >>> 24) < 220) continue;
+                final col = buf[i];
+                final r = col & 0xFF;
+                final g = (col >>> 8) & 0xFF;
+                final b = (col >>> 16) & 0xFF;
+                if (r < 210 || g < 210 || b < 210) continue;
+                final bordersEmpty =
+                    (y + 1 >= h ||
+                        (frame.smoothColorPixels[(y + 1) * w + x] >>> 24) ==
+                            0) ||
+                    (x - 1 < 0 ||
+                        (frame.smoothColorPixels[y * w + x - 1] >>> 24) == 0) ||
+                    (x + 1 >= w ||
+                        (frame.smoothColorPixels[y * w + x + 1] >>> 24) == 0);
+                expect(
+                  bordersEmpty,
+                  isFalse,
+                  reason: 'White shoe halo pixel remained at ($x,$y) in $dir',
+                );
+              } else {
+                final idx = frame.indices[i];
+                if (idx < 22) continue;
+                final col = buf[i];
+                final r = col & 0xFF;
+                final g = (col >>> 8) & 0xFF;
+                final b = (col >>> 16) & 0xFF;
+                if (r < 210 || g < 210 || b < 210) continue;
+                final bordersEdge =
+                    (y + 1 >= h ||
+                        frame.indices[(y + 1) * w + x] == 0 ||
+                        frame.indices[(y + 1) * w + x] == 1) ||
+                    (x - 1 < 0 ||
+                        frame.indices[y * w + x - 1] == 0 ||
+                        frame.indices[y * w + x - 1] == 1) ||
+                    (x + 1 >= w ||
+                        frame.indices[y * w + x + 1] == 0 ||
+                        frame.indices[y * w + x + 1] == 1);
+                expect(
+                  bordersEdge,
+                  isFalse,
+                  reason: 'White shoe halo pixel remained at ($x,$y) in $dir',
+                );
+              }
             }
           }
         }
@@ -2122,15 +2257,43 @@ void main() {
                   dir == CharacterDirection8.frontRight ||
                   dir == CharacterDirection8.frontLeft) {
                 final gearAsset = angledPack.gears[glassesId]!;
-                final translucentPal = translucentGlassPalette(
-                  gearAsset.palette,
-                );
                 final opaqueFrameColors = <int>{};
-                for (var pi = 1; pi < translucentPal.length; pi++) {
-                  final c = translucentPal[pi];
-                  if (((c >>> 24) & 0xFF) == 255) {
-                    opaqueFrameColors.add(c);
+                if (!frame.isSmooth) {
+                  final translucentPal = translucentGlassPalette(
+                    gearAsset.palette,
+                  );
+                  for (var pi = 1; pi < translucentPal.length; pi++) {
+                    final c = translucentPal[pi];
+                    if (((c >>> 24) & 0xFF) == 255) {
+                      opaqueFrameColors.add(c);
+                    }
                   }
+                }
+
+                bool isSkinAt(int idx) {
+                  if (frame.isSmooth) {
+                    return (frame.smoothColorPixels[idx] >>> 24) > 128 &&
+                        frame.smoothMaskRgba[idx * 4] == 1;
+                  }
+                  final v = frame.indices[idx];
+                  return v >= 2 && v <= 5;
+                }
+
+                int? nonSkinColorAt(int idx) {
+                  if (frame.isSmooth) {
+                    final c = frame.smoothColorPixels[idx];
+                    if ((c >>> 24) == 0 || frame.smoothMaskRgba[idx * 4] == 1) {
+                      return null;
+                    }
+                    return c;
+                  }
+                  final v = frame.indices[idx];
+                  if (v == 0 ||
+                      (v >= 2 && v <= 5) ||
+                      v >= childAsset.palette.length) {
+                    return null;
+                  }
+                  return childAsset.palette[v];
                 }
 
                 final r = math.max(1.0, frame.headRadiusPx);
@@ -2148,8 +2311,7 @@ void main() {
                   var minSkinX = w;
                   var maxSkinX = -1;
                   for (var x = 0; x < w; x++) {
-                    final idx = frame.indices[row + x];
-                    if (idx >= 2 && idx <= 5) {
+                    if (isSkinAt(row + x)) {
                       if (x < minSkinX) minSkinX = x;
                       if (x > maxSkinX) maxSkinX = x;
                     }
@@ -2166,13 +2328,8 @@ void main() {
                             x < frame.headX - 0.80 * r)) {
                       continue;
                     }
-                    final idx = frame.indices[row + x];
-                    if (idx == 0 ||
-                        (idx >= 2 && idx <= 5) ||
-                        idx >= childAsset.palette.length) {
-                      continue;
-                    }
-                    final col = childAsset.palette[idx];
+                    final col = nonSkinColorAt(row + x);
+                    if (col == null) continue;
                     final a = (col >>> 24) & 0xFF;
                     final red = col & 0xFF;
                     final green = (col >>> 8) & 0xFF;
@@ -2181,13 +2338,11 @@ void main() {
                       var topSkin = false;
                       var botSkin = false;
                       for (var dy = 1; dy <= 5; dy++) {
-                        if (y - dy >= 0) {
-                          final tidx = frame.indices[(y - dy) * w + x];
-                          if (tidx >= 2 && tidx <= 5) topSkin = true;
+                        if (y - dy >= 0 && isSkinAt((y - dy) * w + x)) {
+                          topSkin = true;
                         }
-                        if (y + dy < h) {
-                          final bidx = frame.indices[(y + dy) * w + x];
-                          if (bidx >= 2 && bidx <= 5) botSkin = true;
+                        if (y + dy < h && isSkinAt((y + dy) * w + x)) {
+                          botSkin = true;
                         }
                       }
                       if (topSkin && botSkin) {
@@ -2226,7 +2381,7 @@ void main() {
       },
     );
 
-    test('Fix 3: 48x64 fallback detects profile eyes and cap covers forehead skin without covering profile eyes', () {
+    test('Fix 3: profile eyes detected cleanly and cap covers forehead skin without covering profile eyes', () {
       final w = pack.cellWidth;
       final h = pack.cellHeight;
       final childAsset = pack.bodies['body_child']!;
@@ -2247,12 +2402,12 @@ void main() {
         expect(
           face.hasDetectedEyes,
           isTrue,
-          reason: '48x64 $dir should detect profile eye',
+          reason: '$dir should detect profile eye',
         );
         expect(
           face.eyeY,
-          inInclusiveRange(13.0, 17.0),
-          reason: '48x64 $dir eyeY=${face.eyeY}',
+          inInclusiveRange(h * 0.20, h * 0.45),
+          reason: '$dir eyeY=${face.eyeY} in ${w}x$h',
         );
 
         final plain = CharacterCompositor.compose(
@@ -2270,13 +2425,20 @@ void main() {
           frameIndex: 0,
         );
 
-        // Zero bare skin pixels remain above the cap brim (y <= 10).
+        // Zero bare skin pixels remain above the cap brim (forehead).
+        final capEndY = (face.headTopY + 0.35 * (face.eyeY - face.headTopY))
+            .floor()
+            .clamp(0, h - 1);
         var bareForeheadSkin = 0;
-        for (var y = 0; y <= 10; y++) {
+        for (var y = 0; y <= capEndY; y++) {
           final row = y * w;
           for (var x = 0; x < w; x++) {
-            final idx = frame.indices[row + x];
-            if (idx >= 2 && idx <= 5 && withCap[row + x] == plain[row + x]) {
+            final idx = row + x;
+            final isSkin = frame.isSmooth
+                ? ((frame.smoothColorPixels[idx] >>> 24) > 128 &&
+                      frame.smoothMaskRgba[idx * 4] == 1)
+                : (frame.indices[idx] >= 2 && frame.indices[idx] <= 5);
+            if (isSkin && withCap[idx] == plain[idx]) {
               bareForeheadSkin++;
             }
           }
@@ -2285,66 +2447,39 @@ void main() {
           bareForeheadSkin,
           0,
           reason:
-              '48x64 $dir had $bareForeheadSkin bare skin pixels at y <= 10 above cap brim',
+              '$dir had $bareForeheadSkin bare skin pixels at y <= $capEndY',
         );
 
-        // Detected profile eye pixels (x=32 right / x=15 left, rows 14..16) stay uncovered.
-        final bodySwappedPalette = CharacterCompositor.swapPalette(
-          childAsset.palette,
-          skinRamp: CharacterCompositor.rampFromColor(
-            TownCharacterSwatches.skinTones
-                .firstWhere((c) => c.id == baseApp.skinToneId)
-                .color,
-          ),
-          hairRamp: CharacterCompositor.rampFromColor(
-            TownCharacterSwatches.hairColors
-                .firstWhere((c) => c.id == baseApp.hairColorId)
-                .color,
-          ),
-          primaryRamp: CharacterCompositor.rampFromColor(
-            TownCharacterSwatches.primaryColors
-                .firstWhere((c) => c.id == baseApp.primaryColorId)
-                .color,
-          ),
-          accentRamp: CharacterCompositor.rampFromColor(
-            TownCharacterSwatches.accentColors
-                .firstWhere((c) => c.id == baseApp.accentColorId)
-                .color,
-          ),
-        );
-        final hairMinDstY = CharacterCompositor.capCrownClipY(
-          frame,
-          cellHeight: h,
-        );
-        final profileEyeX = dir == CreatorDirection.right ? 32 : 15;
+        // Detected profile eye pixels near face.eyeCenterX / face.eyeY stay visible.
         var uncoveredEyePixels = 0;
-        for (var y = 14; y <= 16; y++) {
-          final i = y * w + profileEyeX;
-          final idx = frame.indices[i];
-          if (idx == 0 ||
-              (idx >= 2 && idx <= 5) ||
-              idx >= bodySwappedPalette.length) {
-            continue;
-          }
-          final bodyCol = bodySwappedPalette[idx];
-          final r = bodyCol & 0xFF;
-          final g = (bodyCol >>> 8) & 0xFF;
-          final b = (bodyCol >>> 16) & 0xFF;
-          if ((bodyCol >>> 24) > 200 && r < 65 && g < 65 && b < 65) {
-            final expectedCol = y < hairMinDstY ? bodyCol : plain[i];
-            expect(
-              withCap[i],
-              expectedCol,
-              reason:
-                  '48x64 $dir cap overwrote profile eye at ($profileEyeX, $y)',
-            );
-            uncoveredEyePixels++;
+        final eyeYStart = (face.eyeY - 4).floor().clamp(0, h - 1);
+        final eyeYEnd = (face.eyeY + 4).ceil().clamp(0, h - 1);
+        final eyeXStart = (face.eyeCenterX - 6).floor().clamp(0, w - 1);
+        final eyeXEnd = (face.eyeCenterX + 6).ceil().clamp(0, w - 1);
+        for (var y = eyeYStart; y <= eyeYEnd; y++) {
+          for (var x = eyeXStart; x <= eyeXEnd; x++) {
+            final i = y * w + x;
+            final plainCol = plain[i];
+            if ((plainCol >>> 24) <= 200) continue;
+            final pr = plainCol & 0xFF;
+            final pg = (plainCol >>> 8) & 0xFF;
+            final pb = (plainCol >>> 16) & 0xFF;
+            if (pr < 65 && pg < 65 && pb < 65) {
+              final capCol = withCap[i];
+              final cr = capCol & 0xFF;
+              final cg = (capCol >>> 8) & 0xFF;
+              final cb = (capCol >>> 16) & 0xFF;
+              if (cr < 120 && cg < 120 && cb < 120) {
+                uncoveredEyePixels++;
+              }
+            }
           }
         }
         expect(
           uncoveredEyePixels,
           greaterThan(0),
-          reason: '48x64 $dir expected profile eye pixels at x=$profileEyeX',
+          reason:
+              '$dir expected uncovered dark profile eye pixels near (${face.eyeCenterX}, ${face.eyeY})',
         );
       }
     });
@@ -2504,13 +2639,49 @@ void main() {
         final w = angledPack!.cellWidth;
         final h = angledPack.cellHeight;
         final glassesAsset = angledPack.gears['acc_glasses_round']!;
-        final translucentPal = translucentGlassPalette(glassesAsset.palette);
         final opaqueFrameColors = <int>{};
-        for (var pi = 1; pi < translucentPal.length; pi++) {
-          final c = translucentPal[pi];
-          if (((c >>> 24) & 0xFF) == 255) {
-            opaqueFrameColors.add(c);
+        if (!angledPack.isSmooth) {
+          final translucentPal = translucentGlassPalette(glassesAsset.palette);
+          for (var pi = 1; pi < translucentPal.length; pi++) {
+            final c = translucentPal[pi];
+            if (((c >>> 24) & 0xFF) == 255) {
+              opaqueFrameColors.add(c);
+            }
           }
+        }
+
+        int? nonSkinColor(
+          CreatorBodyAsset asset,
+          CreatorSpriteCell frame,
+          int idx,
+        ) {
+          if (frame.isSmooth) {
+            final c = frame.smoothColorPixels[idx];
+            if ((c >>> 24) == 0) return null;
+            // Some baked smooth models quantize a dark pupil inside band 1;
+            // keep very dark interior eye pixels while skipping normal skin.
+            final r = c & 0xFF;
+            final g = (c >>> 8) & 0xFF;
+            final b = (c >>> 16) & 0xFF;
+            if (frame.smoothMaskRgba[idx * 4] == 1 && (r + g + b) >= 160) {
+              return null;
+            }
+            return c;
+          }
+          final v = frame.indices[idx];
+          if (v <= 1 || (v >= 2 && v <= 5) || v >= asset.palette.length) {
+            return null;
+          }
+          return asset.palette[v];
+        }
+
+        bool isSkinCell(CreatorSpriteCell frame, int idx) {
+          if (frame.isSmooth) {
+            return (frame.smoothColorPixels[idx] >>> 24) > 128 &&
+                frame.smoothMaskRgba[idx * 4] == 1;
+          }
+          final v = frame.indices[idx];
+          return v >= 2 && v <= 5;
         }
 
         for (final bodyId in const ['body_hoodie', 'body_cardigan']) {
@@ -2571,33 +2742,23 @@ void main() {
               for (var dx = 1; dx <= 8; dx++) {
                 final lx = hx - dx;
                 if (lx >= 0) {
-                  final idx = bodyFrame.indices[row + lx];
-                  if (idx > 1 &&
-                      !(idx >= 2 && idx <= 5) &&
-                      idx < bodyAsset.palette.length) {
-                    final c = bodyAsset.palette[idx];
-                    if (((c >>> 24) & 0xFF) > 200) {
-                      final lum =
-                          (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
-                      if (lum < 360) {
-                        leftCandidates.add((idx: row + lx, lum: lum));
-                      }
+                  final c = nonSkinColor(bodyAsset, bodyFrame, row + lx);
+                  if (c != null && ((c >>> 24) & 0xFF) > 200) {
+                    final lum =
+                        (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
+                    if (lum < 360) {
+                      leftCandidates.add((idx: row + lx, lum: lum));
                     }
                   }
                 }
                 final rx = hx + dx;
                 if (rx < w) {
-                  final idx = bodyFrame.indices[row + rx];
-                  if (idx > 1 &&
-                      !(idx >= 2 && idx <= 5) &&
-                      idx < bodyAsset.palette.length) {
-                    final c = bodyAsset.palette[idx];
-                    if (((c >>> 24) & 0xFF) > 200) {
-                      final lum =
-                          (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
-                      if (lum < 360) {
-                        rightCandidates.add((idx: row + rx, lum: lum));
-                      }
+                  final c = nonSkinColor(bodyAsset, bodyFrame, row + rx);
+                  if (c != null && ((c >>> 24) & 0xFF) > 200) {
+                    final lum =
+                        (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
+                    if (lum < 360) {
+                      rightCandidates.add((idx: row + rx, lum: lum));
                     }
                   }
                 }
@@ -2733,21 +2894,15 @@ void main() {
               var minSkinX = w;
               var maxSkinX = -1;
               for (var x = 0; x < w; x++) {
-                final idx = bodyFrame.indices[row + x];
-                if (idx >= 2 && idx <= 5) {
+                if (isSkinCell(bodyFrame, row + x)) {
                   if (x < minSkinX) minSkinX = x;
                   if (x > maxSkinX) maxSkinX = x;
                 }
               }
               if (maxSkinX - minSkinX < 4) continue;
               for (var x = minSkinX + 2; x <= maxSkinX - 2; x++) {
-                final idx = bodyFrame.indices[row + x];
-                if (idx <= 1 ||
-                    (idx >= 2 && idx <= 5) ||
-                    idx >= bodyAsset.palette.length) {
-                  continue;
-                }
-                final c = bodyAsset.palette[idx];
+                final c = nonSkinColor(bodyAsset, bodyFrame, row + x);
+                if (c == null) continue;
                 final a = (c >>> 24) & 0xFF;
                 final r = c & 0xFF;
                 final g = (c >>> 8) & 0xFF;
@@ -2873,6 +3028,53 @@ void main() {
             tester.getRect(find.byKey(CharacterPreviewStage.poseToggleKey)).top,
           ),
         );
+      },
+    );
+
+    testWidgets(
+      'CharacterPreviewStage animates all 8 v2 walk frames and 4 v2 idle frames at baked cadence',
+      (tester) async {
+        final distinctIdleHashes = <int>{};
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterPreviewStage(
+              spritePack: pack,
+              appearance: CreatorCatalog.defaultKidAppearance,
+              direction: CreatorDirection.front,
+              pose: CreatorPose.idle,
+              showControls: false,
+            ),
+          ),
+        );
+        final stage = tester.state<CharacterPreviewStageState>(
+          find.byType(CharacterPreviewStage),
+        );
+        // Idle frameDurationMs is 500ms -> advance 4 steps to visit all 4 frames.
+        for (var i = 0; i < 4; i++) {
+          distinctIdleHashes.add(Object.hashAll(stage.currentPixels));
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        expect(distinctIdleHashes.length, greaterThanOrEqualTo(3));
+
+        // Switch to walk (8 frames @ 75ms) -> advance across all 8 steps.
+        final distinctWalkHashes = <int>{};
+        await tester.pumpWidget(
+          _wrapApp(
+            CharacterPreviewStage(
+              spritePack: pack,
+              appearance: CreatorCatalog.defaultKidAppearance,
+              direction: CreatorDirection.front,
+              pose: CreatorPose.walk,
+              showControls: false,
+            ),
+          ),
+        );
+        await tester.pump();
+        for (var i = 0; i < 8; i++) {
+          distinctWalkHashes.add(Object.hashAll(stage.currentPixels));
+          await tester.pump(const Duration(milliseconds: 75));
+        }
+        expect(distinctWalkHashes.length, 8);
       },
     );
   });

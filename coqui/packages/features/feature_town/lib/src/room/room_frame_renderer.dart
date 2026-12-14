@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:feature_town/src/creator_catalog.dart' show CreatorPose;
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
@@ -186,8 +185,11 @@ final class RoomFrameRenderer {
     );
 
     final angled = angledSpritePack();
-    final expectedLen = (angled != null && angled.isAngled)
-        ? angled.cellWidth * angled.cellHeight
+    final charPack = (angled != null && angled.isAngled)
+        ? angled
+        : spritePack();
+    final expectedLen = charPack != null
+        ? charPack.cellWidth * charPack.cellHeight
         : _spritePixelCount;
     if (playerPixels.length != expectedLen) {
       playerPixels = Uint32List(expectedLen);
@@ -335,11 +337,16 @@ final class RoomFrameRenderer {
 
   bool _spritePhaseChanged(Town3dFrameState live) {
     final prev = live.feedback.animTick;
-    final playerWalking = actors.playerPose == CreatorPose.walk;
-    return (playerWalking
-            ? (prev ~/ 2) % 6 != (_animTick ~/ 2) % 6
-            : (prev ~/ 3) % 2 != (_animTick ~/ 3) % 2) ||
-        (live.hasIdleNpcFrames && (prev ~/ 5) % 2 != (_animTick ~/ 5) % 2) ||
+    final p = angledSpritePack() ?? spritePack();
+    int pf(int t) => CreatorAnimationTiming.playerFrameIndex(
+      p,
+      pose: actors.playerPose,
+      animTick: t,
+    );
+    int nf(int t) =>
+        CreatorAnimationTiming.npcFrameIndex(p, walking: false, animTick: t);
+    return pf(prev) != pf(_animTick) ||
+        (live.hasIdleNpcFrames && nf(prev) != nf(_animTick)) ||
         (live.hasAnimalHops && (prev % 12 < 2) != (_animTick % 12 < 2));
   }
 

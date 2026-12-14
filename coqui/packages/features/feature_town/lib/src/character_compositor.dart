@@ -4,13 +4,14 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_face_styling.dart';
+import 'package:feature_town/src/character_smooth_compositor.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:material_ui/material_ui.dart' show Color;
 
 /// Pure-Dart layered sprite compositor producing `0xAABBGGRR` pixels
-/// with O(1) palette swaps and Porter-Duff alpha-over blending.
+/// supporting both v2 smooth RGBA+mask packs and legacy v1 palette-indexed packs.
 abstract final class CharacterCompositor {
   static const int _skinSlotStart = 2;
   static const int _hairSlotStart = 6;
@@ -80,11 +81,11 @@ abstract final class CharacterCompositor {
     }
   }
 
-  static Uint32List _rampForId(String id, List<CharacterSwatchOption> group) {
+  static Color _colorForId(String id, List<CharacterSwatchOption> group) {
     for (final option in group) {
-      if (option.id == id) return rampFromColor(option.color);
+      if (option.id == id) return option.color;
     }
-    return rampFromColor(group.first.color);
+    return group.first.color;
   }
 
   /// Resolves the active [CreatorSpriteCell] body frame for 4-way composition.
@@ -121,7 +122,7 @@ abstract final class CharacterCompositor {
     return frames[frameIndex % frames.length];
   }
 
-  /// Composites [appearance] at [direction], [pose], and [frameIndex] from
+  /// Composites [rawAppearance] at [direction], [pose], and [frameIndex] from
   /// [pack] into [out] (if supplied, must have length `cellWidth * cellHeight`),
   /// returning the resulting `0xAABBGGRR` pixel buffer.
   static Uint32List compose({
@@ -153,39 +154,50 @@ abstract final class CharacterCompositor {
     if (frames.isEmpty) return dst;
     final bodyFrame = frames[frameIndex % frames.length];
 
-    final skinRamp = _rampForId(
+    final skinColor = _colorForId(
       appearance.skinToneId,
       TownCharacterSwatches.skinTones,
     );
-    final hairRamp = _rampForId(
+    final hairColor = _colorForId(
       appearance.hairColorId,
       TownCharacterSwatches.hairColors,
     );
-    final primaryRamp = _rampForId(
+    final primaryColor = _colorForId(
       appearance.primaryColorId,
       TownCharacterSwatches.primaryColors,
     );
-    final accentRamp = _rampForId(
+    final accentColor = _colorForId(
       appearance.accentColorId,
       TownCharacterSwatches.accentColors,
     );
 
-    final bodyPalette = swapPalette(
-      bodyAsset.palette,
-      skinRamp: skinRamp,
-      hairRamp: hairRamp,
-      primaryRamp: primaryRamp,
-      accentRamp: accentRamp,
-    );
+    final skinRamp = rampFromColor(skinColor);
+    final hairRamp = rampFromColor(hairColor);
+    final primaryRamp = rampFromColor(primaryColor);
+    final accentRamp = rampFromColor(accentColor);
+
+    final skinRgb = smoothRgbFromColor(skinColor);
+    final hairRgb = smoothRgbFromColor(hairColor);
+    final primaryRgb = smoothRgbFromColor(primaryColor);
+    final accentRgb = smoothRgbFromColor(accentColor);
+
+    final bodyPalette = pack.isSmooth
+        ? Uint32List(0)
+        : swapPalette(
+            bodyAsset.palette,
+            skinRamp: skinRamp,
+            hairRamp: hairRamp,
+            primaryRamp: primaryRamp,
+            accentRamp: accentRamp,
+          );
 
     final hairAsset = pack.hairs[appearance.hairId];
     final hairDir = hairAsset?.forDirection(direction);
-    final hairPalette = hairAsset == null
+    final hairPalette = (hairAsset == null || pack.isSmooth)
         ? null
         : swapPalette(hairAsset.palette, hairRamp: hairRamp);
 
     final hasBackpack = appearance.gearIds.contains('acc_backpack');
-    // The worn gear, by mount, in the order the look keeps it.
     final worn = <CreatorGearAsset>[
       for (final id in appearance.gearIds)
         if (pack.gears[id] != null) pack.gears[id]!,
@@ -207,12 +219,24 @@ abstract final class CharacterCompositor {
       ...byMount(CreatorGearMount.head, where: (g) => g.id == _capId),
     ];
     final handGear = byMount(CreatorGearMount.hand);
+    final dir8 = CharacterDirection8.fromCardinal(direction);
+    final face = faceMetricsForCell(
+      bodyFrame,
+      bodyAsset.palette,
+      w,
+      h,
+      direction: dir8,
+    );
     final hairMinDstY = hats.isNotEmpty
-        ? capCrownClipY(bodyFrame, cellHeight: h)
+        ? (pack.isAngled
+              ? (face.headTopY + 0.50 * (face.eyeY - face.headTopY)).round()
+              : capCrownClipY(bodyFrame, cellHeight: h))
         : 0;
+    final hairDyOffset = !pack.isAngled
+        ? -1.0
+        : _angledHairDyOffset(appearance.hairId, bodyFrame.headRadiusPx);
 
-    // 1. Backpack and hand gear behind the body: the backpack unless facing
-    // away, hand gear in the left view (the right hand is on the far side).
+    // 1. Backpack and hand gear behind the body.
     if (hasBackpack && direction != CreatorDirection.back) {
       _compositeBackpack(
         dst: dst,
@@ -222,35 +246,49 @@ abstract final class CharacterCompositor {
         bodyFrame: bodyFrame,
         viewDirection: direction,
         accentRamp: accentRamp,
+        accentRgb: accentRgb,
       );
     }
     if (direction == CreatorDirection.left) {
-      _compositeHandGear(dst, w, h, handGear, bodyFrame, direction, accentRamp);
+      _compositeHandGear(
+        dst,
+        w,
+        h,
+        handGear,
+        bodyFrame,
+        direction,
+        accentRamp,
+        accentRgb,
+      );
     }
 
     // 2. Hair back layer behind body.
-    if (hairDir != null && hairPalette != null) {
-      _compositeHeadAligned(
+    if (hairDir != null) {
+      _compositeHairLayer(
         dst: dst,
         w: w,
         h: h,
         bodyFrame: bodyFrame,
-        srcIndices: hairDir.back,
-        srcPalette: hairPalette,
-        srcHeadX: hairDir.headX,
-        srcHeadY: hairDir.headY,
-        srcHeadRadiusPx: hairDir.headRadiusPx,
-        dyOffset: -1.0,
+        hairDir: hairDir,
+        isBack: true,
+        hairPalette: hairPalette,
+        hairRgb: hairRgb,
+        dyOffset: hairDyOffset,
         minDstY: hairMinDstY,
       );
     }
 
     // 3. Body layer.
-    _blitFullCell(
+    _blitBodyCell(
       dst: dst,
       pixelCount: pixelCount,
-      srcIndices: bodyFrame.indices,
-      srcPalette: bodyPalette,
+      cell: bodyFrame,
+      bodyPalette: bodyPalette,
+      skinRgb: skinRgb,
+      hairRgb: hairRgb,
+      primaryRgb: primaryRgb,
+      accentRgb: accentRgb,
+      splitOverallsDenim: appearance.bodyId == 'body_kid_overalls',
     );
     cleanShoeWhiteHalo(
       dst,
@@ -259,14 +297,7 @@ abstract final class CharacterCompositor {
       bodyPalette,
       w,
       h,
-    );
-    final dir8 = CharacterDirection8.fromCardinal(direction);
-    final face = faceMetricsForCell(
-      bodyFrame,
-      bodyAsset.palette,
-      w,
-      h,
-      direction: dir8,
+      bodyCell: bodyFrame,
     );
     applySexAppearance(
       dst: dst,
@@ -286,6 +317,8 @@ abstract final class CharacterCompositor {
       bodyPalette: bodyPalette,
       headX: bodyFrame.headX,
       headRadiusPx: bodyFrame.headRadiusPx,
+      headCell: bodyFrame,
+      torsoCell: bodyFrame,
     );
 
     // 4. Backpack in front of body when facing away.
@@ -298,28 +331,27 @@ abstract final class CharacterCompositor {
         bodyFrame: bodyFrame,
         viewDirection: direction,
         accentRamp: accentRamp,
+        accentRgb: accentRgb,
       );
     }
 
     // 5. Hair front layer over body.
-    if (hairDir != null && hairPalette != null) {
-      _compositeHeadAligned(
+    if (hairDir != null) {
+      _compositeHairLayer(
         dst: dst,
         w: w,
         h: h,
         bodyFrame: bodyFrame,
-        srcIndices: hairDir.front,
-        srcPalette: hairPalette,
-        srcHeadX: hairDir.headX,
-        srcHeadY: hairDir.headY,
-        srcHeadRadiusPx: hairDir.headRadiusPx,
-        dyOffset: -1.0,
+        hairDir: hairDir,
+        isBack: false,
+        hairPalette: hairPalette,
+        hairRgb: hairRgb,
+        dyOffset: hairDyOffset,
         minDstY: hairMinDstY,
       );
     }
 
-    // 6. Face gear (beard, then mustache over it) in the hair colour,
-    // hidden when facing away.
+    // 6. Face gear in the hair colour, hidden when facing away.
     if (direction != CreatorDirection.back) {
       for (final g in faceGear) {
         _compositeGearOnHead(
@@ -329,15 +361,19 @@ abstract final class CharacterCompositor {
           g,
           bodyFrame,
           direction,
-          palette: swapPalette(g.palette, hairRamp: hairRamp),
+          palette: pack.isSmooth
+              ? Uint32List(0)
+              : swapPalette(g.palette, hairRamp: hairRamp),
+          hairRgb: hairRgb,
         );
       }
     }
 
     // 7. Hats and the cap on top, in the accent colour.
     final capVisorBottomY = hats.isNotEmpty
-        ? _capVisorBottomLimitY(face, bodyFrame, isAngled: false)
+        ? _capVisorBottomLimitY(face, bodyFrame, isAngled: pack.isAngled)
         : 0;
+    final hatDyOffset = pack.isAngled ? -0.35 * bodyFrame.headRadiusPx : 0.0;
     for (final g in hats) {
       if (g.id == _capId) {
         _compositeCap(
@@ -349,8 +385,9 @@ abstract final class CharacterCompositor {
           direction: dir8,
           face: face,
           accentRamp: accentRamp,
+          accentRgb: accentRgb,
           visorLimitY: capVisorBottomY.toDouble(),
-          isAngled: false,
+          isAngled: pack.isAngled,
         );
       } else {
         _compositeGearOnHead(
@@ -360,7 +397,11 @@ abstract final class CharacterCompositor {
           g,
           bodyFrame,
           direction,
-          palette: swapPalette(g.palette, accentRamp: accentRamp),
+          palette: pack.isSmooth
+              ? Uint32List(0)
+              : swapPalette(g.palette, accentRamp: accentRamp),
+          accentRgb: accentRgb,
+          dyOffset: hatDyOffset,
         );
       }
     }
@@ -376,20 +417,29 @@ abstract final class CharacterCompositor {
         direction: dir8,
         face: face,
         minDstY: capVisorBottomY,
-        isAngled: false,
+        isAngled: pack.isAngled,
       );
     }
 
     // 9. Hand gear in front of the body in every view but the left.
     if (direction != CreatorDirection.left) {
-      _compositeHandGear(dst, w, h, handGear, bodyFrame, direction, accentRamp);
+      _compositeHandGear(
+        dst,
+        w,
+        h,
+        handGear,
+        bodyFrame,
+        direction,
+        accentRamp,
+        accentRgb,
+      );
     }
 
     return dst;
   }
 
   /// Composites [rawAppearance] at 8-way [direction], [pose], and [frameIndex]
-  /// from [pack] (angled 30°-pitched bundle or 4-way fallback) into [out].
+  /// from [pack] into [out].
   static Uint32List compose8({
     required CreatorSpritePack pack,
     required CharacterAppearance rawAppearance,
@@ -420,32 +470,46 @@ abstract final class CharacterCompositor {
     if (frames.isEmpty) return dst;
     final bodyFrame = frames[frameIndex % frames.length];
 
-    final skinRamp = _rampForId(
+    final skinColor = _colorForId(
       appearance.skinToneId,
       TownCharacterSwatches.skinTones,
     );
-    final hairRamp = _rampForId(
+    final hairColor = _colorForId(
       appearance.hairColorId,
       TownCharacterSwatches.hairColors,
     );
-    final primaryRamp = _rampForId(
+    final primaryColor = _colorForId(
       appearance.primaryColorId,
       TownCharacterSwatches.primaryColors,
     );
-    final accentRamp = _rampForId(
+    final accentColor = _colorForId(
       appearance.accentColorId,
       TownCharacterSwatches.accentColors,
     );
 
-    final bodyPalette = swapPalette(
-      bodyAsset.palette,
-      skinRamp: skinRamp,
-      hairRamp: hairRamp,
-      primaryRamp: primaryRamp,
-      accentRamp: accentRamp,
-    );
+    final skinRamp = rampFromColor(skinColor);
+    final hairRamp = rampFromColor(hairColor);
+    final primaryRamp = rampFromColor(primaryColor);
+    final accentRamp = rampFromColor(accentColor);
+
+    final skinRgb = smoothRgbFromColor(skinColor);
+    final hairRgb = smoothRgbFromColor(hairColor);
+    final primaryRgb = smoothRgbFromColor(primaryColor);
+    final accentRgb = smoothRgbFromColor(accentColor);
+
     final isAngled = pack.isAngled;
-    if (isAngled && appearance.bodyId == 'body_kid_overalls') {
+    final bodyPalette = pack.isSmooth
+        ? Uint32List(0)
+        : swapPalette(
+            bodyAsset.palette,
+            skinRamp: skinRamp,
+            hairRamp: hairRamp,
+            primaryRamp: primaryRamp,
+            accentRamp: accentRamp,
+          );
+    if (!pack.isSmooth &&
+        isAngled &&
+        appearance.bodyId == 'body_kid_overalls') {
       bodyPalette[10] = accentRamp[1];
       bodyPalette[11] = accentRamp[2];
       bodyPalette[12] = primaryRamp[2];
@@ -454,7 +518,7 @@ abstract final class CharacterCompositor {
 
     final hairAsset = pack.hairs[appearance.hairId];
     final hairDir = hairAsset?.forDirection8(direction);
-    final hairPalette = hairAsset == null
+    final hairPalette = (hairAsset == null || pack.isSmooth)
         ? null
         : swapPalette(hairAsset.palette, hairRamp: hairRamp);
 
@@ -496,12 +560,7 @@ abstract final class CharacterCompositor {
 
     final hairDyOffset = !isAngled
         ? -1.0
-        : switch (appearance.hairId) {
-            'hair_braids' => 0.08 * bodyFrame.headRadiusPx,
-            'hair_bun' => -0.42 * bodyFrame.headRadiusPx,
-            'hair_short_messy' => -0.60 * bodyFrame.headRadiusPx,
-            _ => -0.58 * bodyFrame.headRadiusPx,
-          };
+        : _angledHairDyOffset(appearance.hairId, bodyFrame.headRadiusPx);
     final hatDyOffset = isAngled ? -0.35 * bodyFrame.headRadiusPx : 0.0;
     final handBehind =
         direction == CharacterDirection8.left ||
@@ -517,6 +576,7 @@ abstract final class CharacterCompositor {
         bodyFrame: bodyFrame,
         viewDirection: direction,
         accentRamp: accentRamp,
+        accentRgb: accentRgb,
       );
     }
     if (handBehind) {
@@ -528,29 +588,27 @@ abstract final class CharacterCompositor {
         bodyFrame,
         direction,
         accentRamp,
+        accentRgb,
       );
     }
 
     // 2. Hair back layer behind body.
-    if (hairDir != null && hairPalette != null) {
-      _compositeHeadAligned(
+    if (hairDir != null) {
+      _compositeHairLayer(
         dst: dst,
         w: w,
         h: h,
         bodyFrame: bodyFrame,
-        srcIndices: hairDir.back,
-        srcPalette: hairPalette,
-        srcHeadX: hairDir.headX,
-        srcHeadY: hairDir.headY,
-        srcHeadRadiusPx: hairDir.headRadiusPx,
+        hairDir: hairDir,
+        isBack: true,
+        hairPalette: hairPalette,
+        hairRgb: hairRgb,
         dyOffset: hairDyOffset,
         minDstY: hairMinDstY,
       );
     }
 
-    // The profile has a single visible resting arm. When the far arm is
-    // raised, use the complete profile below the neck and retain the actual
-    // gaze, hair and glasses. Never carve out a limb from a finished sprite.
+    // 3. Body layer (supporting profile stance split below the neck).
     final profile = stance == null || stance == direction
         ? null
         : bodyAsset.framesFor8(pose, stance);
@@ -559,20 +617,31 @@ abstract final class CharacterCompositor {
         : profile[frameIndex % profile.length];
     final neck = (bodyFrame.headY + bodyFrame.headRadiusPx).round().clamp(0, h);
     final split = identical(torso, bodyFrame) ? 0 : neck * w;
+    final splitOverallsDenim = appearance.bodyId == 'body_kid_overalls';
     if (split > 0) {
-      _blitFullCell(
+      _blitBodyCell(
         dst: dst,
         pixelCount: split,
-        srcIndices: bodyFrame.indices,
-        srcPalette: bodyPalette,
+        cell: bodyFrame,
+        bodyPalette: bodyPalette,
+        skinRgb: skinRgb,
+        hairRgb: hairRgb,
+        primaryRgb: primaryRgb,
+        accentRgb: accentRgb,
+        splitOverallsDenim: splitOverallsDenim,
       );
     }
-    _blitFullCell(
+    _blitBodyCell(
       dst: dst,
       start: split,
       pixelCount: pixelCount,
-      srcIndices: torso.indices,
-      srcPalette: bodyPalette,
+      cell: torso,
+      bodyPalette: bodyPalette,
+      skinRgb: skinRgb,
+      hairRgb: hairRgb,
+      primaryRgb: primaryRgb,
+      accentRgb: accentRgb,
+      splitOverallsDenim: splitOverallsDenim,
     );
     cleanShoeWhiteHalo(
       dst,
@@ -581,6 +650,7 @@ abstract final class CharacterCompositor {
       bodyPalette,
       w,
       h,
+      bodyCell: torso,
     );
     final isFrontOrThreeQuarter =
         direction == CharacterDirection8.front ||
@@ -604,6 +674,8 @@ abstract final class CharacterCompositor {
       bodyPalette: bodyPalette,
       headX: bodyFrame.headX,
       headRadiusPx: bodyFrame.headRadiusPx,
+      headCell: bodyFrame,
+      torsoCell: torso,
     );
 
     // 4. Backpack in front of body when rear-facing.
@@ -616,21 +688,21 @@ abstract final class CharacterCompositor {
         bodyFrame: bodyFrame,
         viewDirection: direction,
         accentRamp: accentRamp,
+        accentRgb: accentRgb,
       );
     }
 
     // 5. Hair front layer over body.
-    if (hairDir != null && hairPalette != null) {
-      _compositeHeadAligned(
+    if (hairDir != null) {
+      _compositeHairLayer(
         dst: dst,
         w: w,
         h: h,
         bodyFrame: bodyFrame,
-        srcIndices: hairDir.front,
-        srcPalette: hairPalette,
-        srcHeadX: hairDir.headX,
-        srcHeadY: hairDir.headY,
-        srcHeadRadiusPx: hairDir.headRadiusPx,
+        hairDir: hairDir,
+        isBack: false,
+        hairPalette: hairPalette,
+        hairRgb: hairRgb,
         dyOffset: hairDyOffset,
         minDstY: hairMinDstY,
       );
@@ -646,7 +718,10 @@ abstract final class CharacterCompositor {
           g,
           bodyFrame,
           direction,
-          palette: swapPalette(g.palette, hairRamp: hairRamp),
+          palette: pack.isSmooth
+              ? Uint32List(0)
+              : swapPalette(g.palette, hairRamp: hairRamp),
+          hairRgb: hairRgb,
         );
       }
     }
@@ -666,6 +741,7 @@ abstract final class CharacterCompositor {
           direction: direction,
           face: face,
           accentRamp: accentRamp,
+          accentRgb: accentRgb,
           visorLimitY: capVisorBottomY.toDouble(),
           isAngled: isAngled,
         );
@@ -677,7 +753,10 @@ abstract final class CharacterCompositor {
           g,
           bodyFrame,
           direction,
-          palette: swapPalette(g.palette, accentRamp: accentRamp),
+          palette: pack.isSmooth
+              ? Uint32List(0)
+              : swapPalette(g.palette, accentRamp: accentRamp),
+          accentRgb: accentRgb,
           dyOffset: hatDyOffset,
         );
       }
@@ -708,6 +787,7 @@ abstract final class CharacterCompositor {
         bodyFrame,
         direction,
         accentRamp,
+        accentRgb,
       );
     }
 
@@ -716,6 +796,14 @@ abstract final class CharacterCompositor {
 
   static const String _capId = 'acc_cap';
 
+  static double _angledHairDyOffset(String hairId, double headRadiusPx) =>
+      switch (hairId) {
+        'hair_braids' => 0.08 * headRadiusPx,
+        'hair_bun' => -0.42 * headRadiusPx,
+        'hair_short_messy' => -0.60 * headRadiusPx,
+        _ => -0.58 * headRadiusPx,
+      };
+
   static int _capVisorBottomLimitY(
     HeadFaceMetrics face,
     CreatorSpriteCell bodyFrame, {
@@ -723,6 +811,99 @@ abstract final class CharacterCompositor {
   }) => isAngled
       ? (face.eyeY - 0.24 * bodyFrame.headRadiusPx).floor()
       : (face.eyeY - 1.5).floor();
+
+  static void _blitBodyCell({
+    required Uint32List dst,
+    required int pixelCount,
+    int start = 0,
+    required CreatorSpriteCell cell,
+    required Uint32List bodyPalette,
+    required SmoothRgb skinRgb,
+    required SmoothRgb hairRgb,
+    required SmoothRgb primaryRgb,
+    required SmoothRgb accentRgb,
+    bool splitOverallsDenim = false,
+  }) {
+    if (cell.isSmooth) {
+      final px = recolorSmoothCell(
+        colorPixels: cell.smoothColorPixels,
+        maskRgba: cell.smoothMaskRgba,
+        skin: skinRgb,
+        hair: hairRgb,
+        primary: primaryRgb,
+        accent: accentRgb,
+        splitOverallsDenim: splitOverallsDenim,
+      );
+      blitRgbaFullCell(
+        dst: dst,
+        pixelCount: pixelCount,
+        start: start,
+        srcPixels: px,
+      );
+    } else {
+      blitIndexedFullCell(
+        dst: dst,
+        pixelCount: pixelCount,
+        start: start,
+        srcIndices: cell.indices,
+        srcPalette: bodyPalette,
+      );
+    }
+  }
+
+  static void _compositeHairLayer({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required CreatorSpriteCell bodyFrame,
+    required CreatorHairDirectionData hairDir,
+    required bool isBack,
+    required Uint32List? hairPalette,
+    required SmoothRgb hairRgb,
+    required double dyOffset,
+    required int minDstY,
+  }) {
+    final scale =
+        math.max(1.0, bodyFrame.headRadiusPx) /
+        math.max(1.0, hairDir.headRadiusPx);
+    if (hairDir.isSmooth) {
+      final srcPixels = recolorSmoothCell(
+        colorPixels: isBack
+            ? hairDir.smoothBackColorPixels
+            : hairDir.smoothFrontColorPixels,
+        maskRgba: isBack
+            ? hairDir.smoothBackMaskRgba
+            : hairDir.smoothFrontMaskRgba,
+        hair: hairRgb,
+      );
+      compositeScaledRgba(
+        dst: dst,
+        w: w,
+        h: h,
+        srcPixels: srcPixels,
+        targetX: bodyFrame.headX,
+        targetY: bodyFrame.headY + dyOffset,
+        sourceX: hairDir.headX,
+        sourceY: hairDir.headY,
+        scale: scale,
+        minDstY: minDstY,
+      );
+    } else if (hairPalette != null) {
+      compositeScaledIndexed(
+        dst: dst,
+        w: w,
+        h: h,
+        srcIndices: isBack ? hairDir.back : hairDir.front,
+        srcPalette: hairPalette,
+        targetX: bodyFrame.headX,
+        targetY: bodyFrame.headY + dyOffset,
+        sourceX: hairDir.headX,
+        sourceY: hairDir.headY,
+        scale: scale,
+        minDstY: minDstY,
+      );
+    }
+  }
 
   static void _compositeCap({
     required Uint32List dst,
@@ -733,6 +914,7 @@ abstract final class CharacterCompositor {
     required CharacterDirection8 direction,
     required HeadFaceMetrics face,
     required Uint32List accentRamp,
+    required SmoothRgb accentRgb,
     required double visorLimitY,
     required bool isAngled,
   }) {
@@ -767,16 +949,16 @@ abstract final class CharacterCompositor {
             CharacterDirection8.left || CharacterDirection8.frontLeft => -2.0,
             _ => 0.0,
           };
-    _compositeHeadAligned(
+    _compositeHeadAlignedCell(
       dst: dst,
       w: w,
       h: h,
       bodyFrame: bodyFrame,
-      srcIndices: capCell.indices,
-      srcPalette: swapPalette(gear.palette, accentRamp: accentRamp),
-      srcHeadX: capCell.headX,
-      srcHeadY: capCell.headY,
-      srcHeadRadiusPx: capCell.headRadiusPx,
+      cell: capCell,
+      srcPalette: capCell.isSmooth
+          ? Uint32List(0)
+          : swapPalette(gear.palette, accentRamp: accentRamp),
+      accentRgb: accentRgb,
       dxOffset: capDx,
       dyOffset: capTargetY - bodyFrame.headY,
       scaleMultiplier: capScaleMult,
@@ -812,10 +994,16 @@ abstract final class CharacterCompositor {
     if (isThreeQuarter) {
       final ey = face.eyeY.round().clamp(0, h - 1);
       final row = ey * w;
+      final smoothBody = bodyFrame.isSmooth
+          ? bodyFrame.smoothColorPixels
+          : null;
       var minX = w;
       var maxX = -1;
       for (var x = 0; x < w; x++) {
-        if (bodyFrame.indices[row + x] != 0) {
+        final opaque = smoothBody != null
+            ? ((smoothBody[row + x] >>> 24) & 0xFF) > 128
+            : bodyFrame.indices[row + x] != 0;
+        if (opaque) {
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
         }
@@ -844,12 +1032,12 @@ abstract final class CharacterCompositor {
       double targetX;
       switch (effectiveDir) {
         case CharacterDirection8.right:
-          sourceX = (bounds.maxX - 3.0)
+          sourceX = (bounds.maxX - 4.0)
               .clamp(srcMidX, bounds.maxX.toDouble())
               .toDouble();
           targetX = face.eyeCenterX;
         case CharacterDirection8.left:
-          sourceX = (bounds.minX + 3.0)
+          sourceX = (bounds.minX + 4.0)
               .clamp(bounds.minX.toDouble(), srcMidX)
               .toDouble();
           targetX = face.eyeCenterX;
@@ -872,43 +1060,66 @@ abstract final class CharacterCompositor {
 
       final wideProfile = isProfile && (bounds.maxX - bounds.minX > 18);
       final scaleMult = wideProfile ? 0.52 : 0.78;
-      final scale =
+      var scale =
           scaleMult *
           math.max(1.0, bodyFrame.headRadiusPx) /
           math.max(1.0, cell.headRadiusPx);
 
       if (isThreeQuarter && headSilMinX != null && headSilMaxX != null) {
+        final srcWidth = (bounds.maxX - bounds.minX).toDouble();
+        final headW = (headSilMaxX - headSilMinX).toDouble();
+        if (srcWidth > 0 && headW > 0 && srcWidth * scale > headW * 0.94) {
+          scale = (headW * 0.94) / srcWidth;
+        }
         final dstMinX = targetX + (bounds.minX - sourceX) * scale;
         final dstMaxX = targetX + (bounds.maxX - sourceX) * scale;
-        final gearW = dstMaxX - dstMinX;
-        final headW = (headSilMaxX - headSilMinX).toDouble();
-        if (gearW <= headW) {
-          if (dstMinX < headSilMinX) {
-            targetX += headSilMinX - dstMinX;
-          } else if (dstMaxX > headSilMaxX) {
-            targetX -= dstMaxX - headSilMaxX;
-          }
+        if (dstMinX < headSilMinX) {
+          targetX += headSilMinX - dstMinX;
+        } else if (dstMaxX > headSilMaxX) {
+          targetX -= dstMaxX - headSilMaxX;
         }
       }
 
-      final glassesPalette =
-          (g.id == 'acc_glasses_round' || g.id == 'acc_glasses_rect')
-          ? translucentGlassPalette(g.palette)
-          : g.palette;
-      _compositeScaled(
-        dst: dst,
-        w: w,
-        h: h,
-        srcIndices: cell.indices,
-        srcPalette: glassesPalette,
-        targetX: targetX,
-        targetY: face.eyeY,
-        sourceX: sourceX,
-        sourceY: lensMidY,
-        scale: scale,
-        minDstY: minDstY,
-        clipOuterHalo: isProfile,
-      );
+      final isTranslucent =
+          g.id == 'acc_glasses_round' || g.id == 'acc_glasses_rect';
+      if (cell.isSmooth) {
+        final srcPixels = recolorSmoothCell(
+          colorPixels: cell.smoothColorPixels,
+          maskRgba: cell.smoothMaskRgba,
+          translucentGlass: isTranslucent,
+        );
+        compositeScaledRgba(
+          dst: dst,
+          w: w,
+          h: h,
+          srcPixels: srcPixels,
+          targetX: targetX,
+          targetY: face.eyeY,
+          sourceX: sourceX,
+          sourceY: lensMidY,
+          scale: scale,
+          minDstY: minDstY,
+          clipOuterHalo: isProfile,
+        );
+      } else {
+        final glassesPalette = isTranslucent
+            ? translucentGlassPalette(g.palette)
+            : g.palette;
+        compositeScaledIndexed(
+          dst: dst,
+          w: w,
+          h: h,
+          srcIndices: cell.indices,
+          srcPalette: glassesPalette,
+          targetX: targetX,
+          targetY: face.eyeY,
+          sourceX: sourceX,
+          sourceY: lensMidY,
+          scale: scale,
+          minDstY: minDstY,
+          clipOuterHalo: isProfile,
+        );
+      }
     }
   }
 
@@ -920,6 +1131,8 @@ abstract final class CharacterCompositor {
     CreatorSpriteCell bodyFrame,
     CharacterDirection8 direction, {
     required Uint32List palette,
+    SmoothRgb? hairRgb,
+    SmoothRgb? accentRgb,
     double dxOffset = 0.0,
     double dyOffset = 0.0,
     double scaleMultiplier = 1.0,
@@ -927,21 +1140,64 @@ abstract final class CharacterCompositor {
   }) {
     final cell = gear.forDirection8(direction);
     if (cell == null) return;
-    _compositeHeadAligned(
+    _compositeHeadAlignedCell(
       dst: dst,
       w: w,
       h: h,
       bodyFrame: bodyFrame,
-      srcIndices: cell.indices,
+      cell: cell,
       srcPalette: palette,
-      srcHeadX: cell.headX,
-      srcHeadY: cell.headY,
-      srcHeadRadiusPx: cell.headRadiusPx,
+      hairRgb: hairRgb,
+      accentRgb: accentRgb,
       dxOffset: dxOffset,
       dyOffset: dyOffset,
       scaleMultiplier: scaleMultiplier,
       skipOutlineIndex: skipOutlineIndex,
     );
+  }
+
+  static void _compositeCellLayer({
+    required Uint32List dst,
+    required int w,
+    required int h,
+    required CreatorSpriteCell cell,
+    required Uint32List palette,
+    required SmoothRgb accentRgb,
+    required double targetX,
+    required double targetY,
+    required double scale,
+  }) {
+    if (cell.isSmooth) {
+      final srcPixels = recolorSmoothCell(
+        colorPixels: cell.smoothColorPixels,
+        maskRgba: cell.smoothMaskRgba,
+        accent: accentRgb,
+      );
+      compositeScaledRgba(
+        dst: dst,
+        w: w,
+        h: h,
+        srcPixels: srcPixels,
+        targetX: targetX,
+        targetY: targetY,
+        sourceX: cell.headX,
+        sourceY: cell.headY,
+        scale: scale,
+      );
+    } else {
+      compositeScaledIndexed(
+        dst: dst,
+        w: w,
+        h: h,
+        srcIndices: cell.indices,
+        srcPalette: palette,
+        targetX: targetX,
+        targetY: targetY,
+        sourceX: cell.headX,
+        sourceY: cell.headY,
+        scale: scale,
+      );
+    }
   }
 
   static void _compositeHandGear8(
@@ -952,6 +1208,7 @@ abstract final class CharacterCompositor {
     CreatorSpriteCell bodyFrame,
     CharacterDirection8 direction,
     Uint32List accentRamp,
+    SmoothRgb accentRgb,
   ) {
     final hx = bodyFrame.handX;
     final hy = bodyFrame.handY;
@@ -959,16 +1216,17 @@ abstract final class CharacterCompositor {
     for (final g in handGear) {
       final cell = g.forDirection8(direction);
       if (cell == null) continue;
-      _compositeScaled(
+      _compositeCellLayer(
         dst: dst,
         w: w,
         h: h,
-        srcIndices: cell.indices,
-        srcPalette: swapPalette(g.palette, accentRamp: accentRamp),
+        cell: cell,
+        palette: cell.isSmooth
+            ? Uint32List(0)
+            : swapPalette(g.palette, accentRamp: accentRamp),
+        accentRgb: accentRgb,
         targetX: hx,
         targetY: hy,
-        sourceX: cell.headX,
-        sourceY: cell.headY,
         scale:
             math.max(1.0, bodyFrame.headRadiusPx) /
             math.max(1.0, cell.headRadiusPx),
@@ -984,50 +1242,34 @@ abstract final class CharacterCompositor {
     required CreatorSpriteCell bodyFrame,
     required CharacterDirection8 viewDirection,
     required Uint32List accentRamp,
+    required SmoothRgb accentRgb,
   }) {
     final backpackAsset = pack.gears['acc_backpack'];
     if (backpackAsset == null) return;
-    final srcDir = viewDirection.opposite;
-    final cell = backpackAsset.forDirection8(srcDir);
+    final cell = backpackAsset.forDirection8(viewDirection.opposite);
     if (cell == null) return;
-    final palette = swapPalette(backpackAsset.palette, accentRamp: accentRamp);
-
-    final hx = bodyFrame.headX;
-    final hy = bodyFrame.headY;
-    final (double dx, double dy) = pack.isAngled
-        ? switch (viewDirection) {
-            CharacterDirection8.front => (0.0, 13.0),
-            CharacterDirection8.frontRight => (-3.5, 13.0),
-            CharacterDirection8.right => (-4.5, 13.5),
-            CharacterDirection8.backRight => (-2.5, 13.5),
-            CharacterDirection8.back => (0.0, 13.5),
-            CharacterDirection8.backLeft => (2.5, 13.5),
-            CharacterDirection8.left => (4.5, 13.5),
-            CharacterDirection8.frontLeft => (3.5, 13.0),
-          }
-        : switch (viewDirection) {
-            CharacterDirection8.front => (0.0, 15.0),
-            CharacterDirection8.frontRight => (-3.5, 15.0),
-            CharacterDirection8.right => (-4.5, 15.5),
-            CharacterDirection8.backRight => (-2.5, 15.5),
-            CharacterDirection8.back => (0.0, 15.5),
-            CharacterDirection8.backLeft => (2.5, 15.5),
-            CharacterDirection8.left => (4.5, 15.5),
-            CharacterDirection8.frontLeft => (3.5, 15.0),
-          };
-
-    final sx = w / 48.0;
-    final sy = h / 64.0;
-    _compositeScaled(
+    final baseY = pack.isAngled ? 13.0 : 15.0;
+    final (double dx, double dy) = switch (viewDirection) {
+      CharacterDirection8.front => (0.0, baseY),
+      CharacterDirection8.frontRight => (-3.5, baseY),
+      CharacterDirection8.right => (-4.5, baseY + 0.5),
+      CharacterDirection8.backRight => (-2.5, baseY + 0.5),
+      CharacterDirection8.back => (0.0, baseY + 0.5),
+      CharacterDirection8.backLeft => (2.5, baseY + 0.5),
+      CharacterDirection8.left => (4.5, baseY + 0.5),
+      CharacterDirection8.frontLeft => (3.5, baseY),
+    };
+    _compositeCellLayer(
       dst: dst,
       w: w,
       h: h,
-      srcIndices: cell.indices,
-      srcPalette: palette,
-      targetX: hx + dx * sx,
-      targetY: hy + dy * sy,
-      sourceX: cell.headX,
-      sourceY: cell.headY,
+      cell: cell,
+      palette: cell.isSmooth
+          ? Uint32List(0)
+          : swapPalette(backpackAsset.palette, accentRamp: accentRamp),
+      accentRgb: accentRgb,
+      targetX: bodyFrame.headX + dx * (w / 48.0),
+      targetY: bodyFrame.headY + dy * (h / 64.0),
       scale: pack.isAngled ? 0.26 : 0.34,
     );
   }
@@ -1040,27 +1282,25 @@ abstract final class CharacterCompositor {
     CreatorSpriteCell bodyFrame,
     CreatorDirection direction, {
     required Uint32List palette,
+    SmoothRgb? hairRgb,
+    SmoothRgb? accentRgb,
     double dyOffset = 0.0,
   }) {
     final cell = gear.forDirection(direction);
     if (cell == null) return;
-    _compositeHeadAligned(
+    _compositeHeadAlignedCell(
       dst: dst,
       w: w,
       h: h,
       bodyFrame: bodyFrame,
-      srcIndices: cell.indices,
+      cell: cell,
       srcPalette: palette,
-      srcHeadX: cell.headX,
-      srcHeadY: cell.headY,
-      srcHeadRadiusPx: cell.headRadiusPx,
+      hairRgb: hairRgb,
+      accentRgb: accentRgb,
       dyOffset: dyOffset,
     );
   }
 
-  /// Draws what is held in the right hand: the gear's grip point lands on the
-  /// body frame's hand, scaled like head gear. Nothing is drawn when the body
-  /// frame has no hand (a pack made before hands were packed).
   static void _compositeHandGear(
     Uint32List dst,
     int w,
@@ -1069,29 +1309,17 @@ abstract final class CharacterCompositor {
     CreatorSpriteCell bodyFrame,
     CreatorDirection direction,
     Uint32List accentRamp,
-  ) {
-    final hx = bodyFrame.handX;
-    final hy = bodyFrame.handY;
-    if (hx == null || hy == null) return;
-    for (final g in handGear) {
-      final cell = g.forDirection(direction);
-      if (cell == null) continue;
-      _compositeScaled(
-        dst: dst,
-        w: w,
-        h: h,
-        srcIndices: cell.indices,
-        srcPalette: swapPalette(g.palette, accentRamp: accentRamp),
-        targetX: hx,
-        targetY: hy,
-        sourceX: cell.headX,
-        sourceY: cell.headY,
-        scale:
-            math.max(1.0, bodyFrame.headRadiusPx) /
-            math.max(1.0, cell.headRadiusPx),
-      );
-    }
-  }
+    SmoothRgb accentRgb,
+  ) => _compositeHandGear8(
+    dst,
+    w,
+    h,
+    handGear,
+    bodyFrame,
+    CharacterDirection8.fromCardinal(direction),
+    accentRamp,
+    accentRgb,
+  );
 
   static void _compositeBackpack({
     required Uint32List dst,
@@ -1101,52 +1329,27 @@ abstract final class CharacterCompositor {
     required CreatorSpriteCell bodyFrame,
     required CreatorDirection viewDirection,
     required Uint32List accentRamp,
-  }) {
-    final backpackAsset = pack.gears['acc_backpack'];
-    if (backpackAsset == null) return;
-    final srcDir = switch (viewDirection) {
-      CreatorDirection.front => CreatorDirection.back,
-      CreatorDirection.right => CreatorDirection.left,
-      CreatorDirection.left => CreatorDirection.right,
-      CreatorDirection.back => CreatorDirection.front,
-    };
-    final cell = backpackAsset.forDirection(srcDir);
-    if (cell == null) return;
-    final palette = swapPalette(backpackAsset.palette, accentRamp: accentRamp);
+    required SmoothRgb accentRgb,
+  }) => _compositeBackpack8(
+    dst: dst,
+    w: w,
+    h: h,
+    pack: pack,
+    bodyFrame: bodyFrame,
+    viewDirection: CharacterDirection8.fromCardinal(viewDirection),
+    accentRamp: accentRamp,
+    accentRgb: accentRgb,
+  );
 
-    final hx = bodyFrame.headX;
-    final hy = bodyFrame.headY;
-    final (targetX, targetY) = switch (viewDirection) {
-      CreatorDirection.front => (hx, hy + 15.0),
-      CreatorDirection.right => (hx - 4.5, hy + 15.5),
-      CreatorDirection.left => (hx + 4.5, hy + 15.5),
-      CreatorDirection.back => (hx, hy + 15.5),
-    };
-
-    _compositeScaled(
-      dst: dst,
-      w: w,
-      h: h,
-      srcIndices: cell.indices,
-      srcPalette: palette,
-      targetX: targetX,
-      targetY: targetY,
-      sourceX: cell.headX,
-      sourceY: cell.headY,
-      scale: 0.34,
-    );
-  }
-
-  static void _compositeHeadAligned({
+  static void _compositeHeadAlignedCell({
     required Uint32List dst,
     required int w,
     required int h,
     required CreatorSpriteCell bodyFrame,
-    required Uint8List srcIndices,
+    required CreatorSpriteCell cell,
     required Uint32List srcPalette,
-    required double srcHeadX,
-    required double srcHeadY,
-    required double srcHeadRadiusPx,
+    SmoothRgb? hairRgb,
+    SmoothRgb? accentRgb,
     double dxOffset = 0.0,
     required double dyOffset,
     int minDstY = 0,
@@ -1156,21 +1359,42 @@ abstract final class CharacterCompositor {
     final scale =
         scaleMultiplier *
         math.max(1.0, bodyFrame.headRadiusPx) /
-        math.max(1.0, srcHeadRadiusPx);
-    _compositeScaled(
-      dst: dst,
-      w: w,
-      h: h,
-      srcIndices: srcIndices,
-      srcPalette: srcPalette,
-      targetX: bodyFrame.headX + dxOffset,
-      targetY: bodyFrame.headY + dyOffset,
-      sourceX: srcHeadX,
-      sourceY: srcHeadY,
-      scale: scale,
-      minDstY: minDstY,
-      skipOutlineIndex: skipOutlineIndex,
-    );
+        math.max(1.0, cell.headRadiusPx);
+    if (cell.isSmooth) {
+      final srcPixels = recolorSmoothCell(
+        colorPixels: cell.smoothColorPixels,
+        maskRgba: cell.smoothMaskRgba,
+        hair: hairRgb,
+        accent: accentRgb,
+      );
+      compositeScaledRgba(
+        dst: dst,
+        w: w,
+        h: h,
+        srcPixels: srcPixels,
+        targetX: bodyFrame.headX + dxOffset,
+        targetY: bodyFrame.headY + dyOffset,
+        sourceX: cell.headX,
+        sourceY: cell.headY,
+        scale: scale,
+        minDstY: minDstY,
+      );
+    } else {
+      compositeScaledIndexed(
+        dst: dst,
+        w: w,
+        h: h,
+        srcIndices: cell.indices,
+        srcPalette: srcPalette,
+        targetX: bodyFrame.headX + dxOffset,
+        targetY: bodyFrame.headY + dyOffset,
+        sourceX: cell.headX,
+        sourceY: cell.headY,
+        scale: scale,
+        minDstY: minDstY,
+        skipOutlineIndex: skipOutlineIndex,
+      );
+    }
   }
 
   /// Exposes scaled premultiplied bilinear / nearest-neighbor compositing for unit tests.
@@ -1189,7 +1413,7 @@ abstract final class CharacterCompositor {
     int minDstY = 0,
     bool skipOutlineIndex = false,
     bool? bilinear,
-  }) => _compositeScaled(
+  }) => compositeScaledIndexed(
     dst: dst,
     w: w,
     h: h,
@@ -1204,145 +1428,4 @@ abstract final class CharacterCompositor {
     skipOutlineIndex: skipOutlineIndex,
     bilinear: bilinear,
   );
-
-  static void _compositeScaled({
-    required Uint32List dst,
-    required int w,
-    required int h,
-    required Uint8List srcIndices,
-    required Uint32List srcPalette,
-    required double targetX,
-    required double targetY,
-    required double sourceX,
-    required double sourceY,
-    required double scale,
-    int minDstY = 0,
-    bool skipOutlineIndex = false,
-    bool? bilinear,
-    bool clipOuterHalo = false,
-  }) {
-    if (!scale.isFinite || scale <= 0) return;
-    final palLen = srcPalette.length;
-    final srcLen = srcIndices.length;
-    final useBilinear = bilinear ?? (w > 64);
-
-    if (!useBilinear) {
-      for (var py = math.max(0, minDstY); py < h; py++) {
-        final sy = ((py - targetY) / scale + sourceY).round();
-        if (sy < 0 || sy >= h) continue;
-        final srcRow = sy * w;
-        final dstRow = py * w;
-        for (var px = 0; px < w; px++) {
-          final sx = ((px - targetX) / scale + sourceX).round();
-          if (sx < 0 || sx >= w) continue;
-          final offset = srcRow + sx;
-          if (offset >= srcLen) continue;
-          final idx = srcIndices[offset];
-          if (idx == 0 || (skipOutlineIndex && idx == 1) || idx >= palLen) {
-            continue;
-          }
-          blendPixelOver(dst, dstRow + px, srcPalette[idx]);
-        }
-      }
-      return;
-    }
-
-    int sample(int sx, int sy) {
-      if (sx < 0 || sx >= w || sy < 0 || sy >= h) return 0;
-      final offset = sy * w + sx;
-      if (offset >= srcLen) return 0;
-      final idx = srcIndices[offset];
-      if (idx == 0 || (skipOutlineIndex && idx == 1) || idx >= palLen) {
-        return 0;
-      }
-      return srcPalette[idx];
-    }
-
-    for (var py = math.max(0, minDstY); py < h; py++) {
-      final srcY = (py - targetY) / scale + sourceY;
-      final y0 = srcY.floor();
-      final y1 = y0 + 1;
-      if (y1 < 0 || y0 >= h) continue;
-      final fy = srcY - y0;
-      final invFy = 1.0 - fy;
-      final dstRow = py * w;
-      for (var px = 0; px < w; px++) {
-        final srcX = (px - targetX) / scale + sourceX;
-        final x0 = srcX.floor();
-        final x1 = x0 + 1;
-        if (x1 < 0 || x0 >= w) continue;
-        final c00 = sample(x0, y0);
-        final c10 = sample(x1, y0);
-        final c01 = sample(x0, y1);
-        final c11 = sample(x1, y1);
-        if ((c00 | c10 | c01 | c11) == 0) continue;
-        if (c00 == c10 && c00 == c01 && c00 == c11) {
-          blendPixelOver(dst, dstRow + px, c00);
-          continue;
-        }
-        final fx = srcX - x0;
-        final invFx = 1.0 - fx;
-        var sumA = 0.0;
-        var sumPr = 0.0;
-        var sumPg = 0.0;
-        var sumPb = 0.0;
-        if (c00 != 0) {
-          final wa = invFx * invFy * ((c00 >>> 24) & 0xFF);
-          sumA += wa;
-          sumPr += wa * (c00 & 0xFF);
-          sumPg += wa * ((c00 >>> 8) & 0xFF);
-          sumPb += wa * ((c00 >>> 16) & 0xFF);
-        }
-        if (c10 != 0) {
-          final wa = fx * invFy * ((c10 >>> 24) & 0xFF);
-          sumA += wa;
-          sumPr += wa * (c10 & 0xFF);
-          sumPg += wa * ((c10 >>> 8) & 0xFF);
-          sumPb += wa * ((c10 >>> 16) & 0xFF);
-        }
-        if (c01 != 0) {
-          final wa = invFx * fy * ((c01 >>> 24) & 0xFF);
-          sumA += wa;
-          sumPr += wa * (c01 & 0xFF);
-          sumPg += wa * ((c01 >>> 8) & 0xFF);
-          sumPb += wa * ((c01 >>> 16) & 0xFF);
-        }
-        if (c11 != 0) {
-          final wa = fx * fy * ((c11 >>> 24) & 0xFF);
-          sumA += wa;
-          sumPr += wa * (c11 & 0xFF);
-          sumPg += wa * ((c11 >>> 8) & 0xFF);
-          sumPb += wa * ((c11 >>> 16) & 0xFF);
-        }
-        final outA = sumA.round().clamp(0, 255);
-        if (outA < 16) continue;
-        if (clipOuterHalo && outA < 144 && (dst[dstRow + px] >>> 24) == 0) {
-          continue;
-        }
-        final outR = (sumPr / sumA).round().clamp(0, 255);
-        final outG = (sumPg / sumA).round().clamp(0, 255);
-        final outB = (sumPb / sumA).round().clamp(0, 255);
-        blendPixelOver(
-          dst,
-          dstRow + px,
-          (outA << 24) | (outB << 16) | (outG << 8) | outR,
-        );
-      }
-    }
-  }
-
-  static void _blitFullCell({
-    required Uint32List dst,
-    required int pixelCount,
-    int start = 0,
-    required Uint8List srcIndices,
-    required Uint32List srcPalette,
-  }) {
-    final len = math.min(pixelCount, srcIndices.length);
-    for (var i = start; i < len; i++) {
-      final idx = srcIndices[i];
-      if (idx == 0 || idx >= srcPalette.length) continue;
-      blendPixelOver(dst, i, srcPalette[idx]);
-    }
-  }
 }

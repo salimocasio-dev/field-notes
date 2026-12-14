@@ -259,7 +259,7 @@ RenderedRoom renderRoom({
   };
   final px = playerAt?.x ?? spawn.x;
   final py = playerAt?.y ?? spawn.y;
-  final cam = bundle.cameraAt(px, py, zoom: 1, frame: f);
+  final cam = bundle.cameraAt(px, py, zoom: 1, frame: f, block: block);
   bundle.renderFrame(
     frame: f,
     cam: cam,

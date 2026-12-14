@@ -11,8 +11,6 @@ import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
@@ -48,7 +46,6 @@ final class RoomBundleLoader {
   CreatorSpritePack? spritePack;
   CreatorSpritePack? angledSpritePack;
   TownWorldSpritePack? worldSprites;
-  TownPointPack? pointPack;
   TownAngledPropPack? angledPropPack;
   TownRoomVisualBundle? bundle;
   String? loadedRoomKey;
@@ -59,28 +56,31 @@ final class RoomBundleLoader {
     required CreatorSpritePack? givenSprites,
     required CreatorSpritePack? givenAngledSprites,
     required TownWorldSpritePack? givenWorldSprites,
-    required TownPointPack? givenPointPack,
     required TownAngledPropPack? givenAngledPropPack,
   }) {
-    spritePack = givenSprites;
+    spritePack = givenSprites ?? CreatorSpritePack.loadedOrNull;
     if (spritePack == null) {
       CreatorSpritePack.load().then((pack) {
         if (!host.mounted || spritePack != null) return;
         host.update(() {
           spritePack = pack;
+          angledSpritePack ??= pack;
           host.render();
         });
       });
     }
 
     angledSpritePack =
-        givenAngledSprites ?? CreatorSpritePack.loadedAngledOrNull;
+        givenAngledSprites ??
+        spritePack ??
+        CreatorSpritePack.loadedAngledOrNull;
     if (angledSpritePack == null) {
       CreatorSpritePack.loadAngled()
           .then((pack) {
             if (!host.mounted || angledSpritePack != null) return;
             host.update(() {
               angledSpritePack = pack;
+              spritePack ??= pack;
               host.render();
             });
           })
@@ -94,19 +94,6 @@ final class RoomBundleLoader {
             if (!host.mounted || worldSprites != null) return;
             host.update(() {
               worldSprites = pack;
-              onPacksArrived();
-            });
-          })
-          .catchError((Object _) {});
-    }
-
-    pointPack = givenPointPack ?? TownPointPackLoader.loadedOrNull;
-    if (pointPack == null) {
-      TownPointPackLoader.load()
-          .then((pack) {
-            if (!host.mounted || pointPack != null) return;
-            host.update(() {
-              pointPack = pack;
               onPacksArrived();
             });
           })
@@ -154,7 +141,6 @@ final class RoomBundleLoader {
             pack: pack,
             isHomeBuilding: isHome,
             worldSprites: worldSprites,
-            pointPack: pointPack,
             angledPropPack: angledPropPack,
             block: snapshot.timeBlock,
           )
@@ -163,7 +149,6 @@ final class RoomBundleLoader {
             pack: pack,
             isHomeBuilding: isHome,
             worldSprites: worldSprites,
-            pointPack: pointPack,
             angledPropPack: angledPropPack,
             initialBlock: snapshot.timeBlock,
           );

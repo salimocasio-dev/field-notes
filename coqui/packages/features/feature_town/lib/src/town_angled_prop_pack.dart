@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:feature_town/src/town_png_decoder.dart';
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
+import 'package:feature_town/src/town_world_smooth_asset_cache.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
-/// The four 30°-pitched diagonal viewing corners baked in `town_props_angled`.
+/// The four 30°-pitched diagonal viewing corners baked in the unified angled
+/// world bundle.
 enum TownAngledPropCorner {
   frontRight('front_right'),
   backRight('back_right'),
@@ -46,6 +49,8 @@ final class TownAngledPropSprite {
   final int anchorY;
 }
 
+enum _PropCellEncoding { indexedRle, rgbaRle, rgbaPng }
+
 final class _AngledCornerCell {
   const _AngledCornerCell({
     required this.offset,
@@ -65,7 +70,7 @@ final class _AngledPropAsset {
     required this.id,
     required this.cellWidth,
     required this.cellHeight,
-    required this.rgba,
+    required this.encoding,
     required this.palette,
     required this.corners,
   });
@@ -73,7 +78,7 @@ final class _AngledPropAsset {
   final String id;
   final int cellWidth;
   final int cellHeight;
-  final bool rgba;
+  final _PropCellEncoding encoding;
   final Uint32List palette;
   final Map<TownAngledPropCorner, _AngledCornerCell> corners;
 }
@@ -90,19 +95,12 @@ final class _CroppedAngledCell {
   final double ay;
 }
 
-/// Pure-Dart loader and RLE decoder for the 4-corner 30°-pitched high-res
-/// prop bundle (`town_props_angled_manifest.json` +
-/// `town_props_angled_sprites.bin`).
+/// Pure-Dart loader and decoder for the 4-corner 30°-pitched smooth HD world
+/// bundle (`town_world_smooth_angled_manifest.json` +
+/// `town_world_smooth_angled_sprites.bin`), also supporting legacy RLE bundles
+/// for synthetic unit tests.
 class TownAngledPropPack {
   TownAngledPropPack._(this._bin, this._assets);
-
-  static const String _pkgManifestKey =
-      'packages/feature_town/assets/town_props_angled_manifest.json';
-  static const String _localManifestKey =
-      'assets/town_props_angled_manifest.json';
-  static const String _pkgBinKey =
-      'packages/feature_town/assets/town_props_angled_sprites.bin';
-  static const String _localBinKey = 'assets/town_props_angled_sprites.bin';
 
   static Future<TownAngledPropPack>? _cachedRootPack;
   static TownAngledPropPack? _loadedRoot;
@@ -124,11 +122,13 @@ class TownAngledPropPack {
   >
   _placements = {};
 
-  /// Clears the cached default [rootBundle] pack (for unit tests).
+  /// Clears the cached default [rootBundle] pack and shared smooth asset
+  /// buffer (for unit tests).
   @visibleForTesting
   static void resetCacheForTest() {
     _cachedRootPack = null;
     _loadedRoot = null;
+    TownWorldSmoothAssetCache.resetCache();
   }
 
   /// Loads and decodes the pack from [bundle] (or [rootBundle], cached after
@@ -137,7 +137,7 @@ class TownAngledPropPack {
     if (bundle == null || identical(bundle, rootBundle)) {
       return _cachedLoad(rootBundle);
     }
-    return _loadFromBundle(bundle);
+    return _loadFromBundle(bundle, sharedCache: false);
   }
 
   /// Exercises the cached root-bundle loader against [bundle] in tests.
@@ -146,54 +146,67 @@ class TownAngledPropPack {
       _cachedLoad(bundle);
 
   static Future<TownAngledPropPack> _cachedLoad(AssetBundle bundle) {
-    return _cachedRootPack ??= _loadFromBundle(bundle).then(
-      (pack) {
-        _loadedRoot = pack;
-        return pack;
-      },
-      onError: (Object err, StackTrace st) {
-        _cachedRootPack = null;
-        Error.throwWithStackTrace(err, st);
-      },
-    );
+    final existing = _cachedRootPack;
+    if (existing != null) return existing;
+    late final Future<TownAngledPropPack> pending;
+    pending = _loadFromBundle(bundle, sharedCache: true)
+        .then((pack) {
+          _loadedRoot = pack;
+          return pack;
+        })
+        .catchError((Object err, StackTrace st) {
+          if (identical(_cachedRootPack, pending)) {
+            _cachedRootPack = null;
+          }
+          Error.throwWithStackTrace(err, st);
+        });
+    _cachedRootPack = pending;
+    return pending;
   }
 
-  static Future<TownAngledPropPack> _loadFromBundle(AssetBundle bundle) async {
-    String manifest;
-    try {
-      manifest = await bundle.loadString(_pkgManifestKey);
-    } on Object {
-      manifest = await bundle.loadString(_localManifestKey);
+  static Future<TownAngledPropPack> _loadFromBundle(
+    AssetBundle bundle, {
+    required bool sharedCache,
+  }) async {
+    if (sharedCache) {
+      return TownWorldSmoothAssetCache.loadAndDecodeCached(
+        bundle,
+        decodeParsed,
+      );
     }
-    ByteData bin;
-    try {
-      bin = await bundle.load(_pkgBinKey);
-    } on Object {
-      bin = await bundle.load(_localBinKey);
-    }
-    return decode(
-      manifest,
-      bin.buffer.asUint8List(bin.offsetInBytes, bin.lengthInBytes),
-    );
+    final assets = await TownWorldSmoothAssetCache.load(bundle: bundle);
+    return decodeParsed(assets.manifest, assets.binBytes);
   }
 
-  /// Decodes a pack from manifest JSON text and RLE binary bytes. Only the
-  /// index is parsed here; corner cells decode and crop lazily on demand.
-  static TownAngledPropPack decode(String manifestJson, Uint8List binBytes) {
-    final root = jsonDecode(manifestJson) as Map<String, dynamic>;
+  /// Decodes a pack from manifest JSON text and binary bytes. Only the index is
+  /// parsed here; corner cells decode and crop lazily on demand.
+  static TownAngledPropPack decode(String manifestJson, Uint8List binBytes) =>
+      decodeParsed(jsonDecode(manifestJson) as Map<String, dynamic>, binBytes);
+
+  /// Decodes a pack from an already-parsed manifest map and binary bytes.
+  static TownAngledPropPack decodeParsed(
+    Map<String, dynamic> root,
+    Uint8List binBytes,
+  ) {
     final raw = root['sprites'] as Map<String, dynamic>?;
     if (raw == null || raw.isEmpty) {
       throw const FormatException(
         'Angled prop manifest must define at least one sprite',
       );
     }
+    final rootEncoding = root['encoding'] as String?;
     final assets = <String, _AngledPropAsset>{};
     for (final entry in raw.entries) {
       final j = entry.value as Map<String, dynamic>;
-      final encoding = j['encoding'] as String;
-      if (encoding != 'indexed_rle' && encoding != 'rgba_rle') {
-        throw FormatException('Unknown angled prop encoding "$encoding"');
-      }
+      final encodingStr = (j['encoding'] as String?) ?? rootEncoding ?? '';
+      final encoding = switch (encodingStr) {
+        'rgba_png' => _PropCellEncoding.rgbaPng,
+        'rgba_rle' => _PropCellEncoding.rgbaRle,
+        'indexed_rle' => _PropCellEncoding.indexedRle,
+        _ => throw FormatException(
+          'Unknown angled prop encoding "$encodingStr"',
+        ),
+      };
       final pal = (j['palette'] as List<dynamic>?) ?? const [];
       final palette = Uint32List(pal.length);
       for (var i = 0; i < pal.length; i++) {
@@ -226,7 +239,7 @@ class TownAngledPropPack {
         id: entry.key,
         cellWidth: (j['cellWidth'] as num).toInt(),
         cellHeight: (j['cellHeight'] as num).toInt(),
-        rgba: encoding == 'rgba_rle',
+        encoding: encoding,
         palette: palette,
         corners: Map.unmodifiable(corners),
       );
@@ -442,13 +455,23 @@ class TownAngledPropPack {
     final bin = _bin;
     if (c.offset < 0 || c.length < 0 || c.offset + c.length > bin.length) {
       throw RangeError(
-        'RLE slice [${c.offset}..${c.offset + c.length}) out of bounds (${bin.length})',
+        'Cell slice [${c.offset}..${c.offset + c.length}) out of bounds (${bin.length})',
       );
     }
+    if (a.encoding == _PropCellEncoding.rgbaPng) {
+      final slice = Uint8List.sublistView(bin, c.offset, c.offset + c.length);
+      final decoded = decodeRgbaPng(
+        slice,
+        expectedWidth: a.cellWidth,
+        expectedHeight: a.cellHeight,
+      );
+      return rgbaBytesToAbgr32(decoded.rgba);
+    }
+
     final out = Uint32List(size);
     var pos = 0;
     final end = c.offset + c.length;
-    if (a.rgba) {
+    if (a.encoding == _PropCellEncoding.rgbaRle) {
       if (c.length % 5 != 0) {
         throw FormatException(
           'RGBA RLE slice length ${c.length} at ${c.offset} is not a multiple of 5',
@@ -460,11 +483,12 @@ class TownAngledPropPack {
           throw FormatException('Invalid RGBA RLE run $count at $pos ($size)');
         }
         final v =
-            (bin[i + 4] << 24) |
-            (bin[i + 3] << 16) |
-            (bin[i + 2] << 8) |
-            bin[i + 1];
-        out.fillRange(pos, pos + count, v & 0xFFFFFFFF);
+            ((bin[i + 4] << 24) |
+                (bin[i + 3] << 16) |
+                (bin[i + 2] << 8) |
+                bin[i + 1]) &
+            0xFFFFFFFF;
+        out.fillRange(pos, pos + count, v);
         pos += count;
       }
     } else {

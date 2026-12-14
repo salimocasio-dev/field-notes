@@ -37,8 +37,8 @@ void main() {
   setUpAll(() {
     content = TownShotContent.load('es');
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     TownRoomVisualBundle build(String id, {required bool home}) {
       final room = content.rooms[id]!;

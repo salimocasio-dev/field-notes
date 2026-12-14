@@ -2,10 +2,73 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/town_png_decoder.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
-/// One decoded 48×64 palette-indexed sprite cell with head anchor metadata.
+final Uint8List _emptyBytes = Uint8List(0);
+final Uint32List _emptyPixels = Uint32List(0);
+
+final class _SmoothCellCache {
+  _SmoothCellCache({
+    required this.bin,
+    required this.colorOffset,
+    required this.colorLength,
+    required this.maskOffset,
+    required this.maskLength,
+    required this.width,
+    required this.height,
+  });
+
+  final Uint8List bin;
+  final int colorOffset;
+  final int colorLength;
+  final int maskOffset;
+  final int maskLength;
+  final int width;
+  final int height;
+
+  Uint32List? _colorPixels;
+  Uint8List? _maskRgba;
+
+  Uint32List get colorPixels {
+    final cached = _colorPixels;
+    if (cached != null) return cached;
+    final slice = Uint8List.sublistView(
+      bin,
+      colorOffset,
+      colorOffset + colorLength,
+    );
+    final decoded = decodeRgbaPng(
+      slice,
+      expectedWidth: width,
+      expectedHeight: height,
+    );
+    return _colorPixels = rgbaBytesToAbgr32(decoded.rgba);
+  }
+
+  Uint8List get maskRgba {
+    final cached = _maskRgba;
+    if (cached != null) return cached;
+    final slice = Uint8List.sublistView(
+      bin,
+      maskOffset,
+      maskOffset + maskLength,
+    );
+    final decoded = decodeRgbaPng(
+      slice,
+      expectedWidth: width,
+      expectedHeight: height,
+    );
+    return _maskRgba = decoded.rgba;
+  }
+}
+
+/// One sprite cell with head/hand anchor metadata.
+///
+/// Legacy v1 packs store palette [indices]; v2 smooth packs lazily decode and
+/// cache [smoothColorPixels] (`0xAABBGGRR`) and [smoothMaskRgba]
+/// (`band_light_rgba8`) on first read.
 final class CreatorSpriteCell {
   const CreatorSpriteCell({
     required this.indices,
@@ -14,9 +77,34 @@ final class CreatorSpriteCell {
     required this.headRadiusPx,
     this.handX,
     this.handY,
-  });
+  }) : _smooth = null;
+
+  CreatorSpriteCell.smooth({
+    required Uint8List bin,
+    required int offset,
+    required int length,
+    required int maskOffset,
+    required int maskLength,
+    required int width,
+    required int height,
+    required this.headX,
+    required this.headY,
+    required this.headRadiusPx,
+    this.handX,
+    this.handY,
+  }) : indices = _emptyBytes,
+       _smooth = _SmoothCellCache(
+         bin: bin,
+         colorOffset: offset,
+         colorLength: length,
+         maskOffset: maskOffset,
+         maskLength: maskLength,
+         width: width,
+         height: height,
+       );
 
   final Uint8List indices;
+  final _SmoothCellCache? _smooth;
   final double headX;
   final double headY;
   final double headRadiusPx;
@@ -25,9 +113,17 @@ final class CreatorSpriteCell {
   /// pack made before hands were packed: hand gear is then not drawn).
   final double? handX;
   final double? handY;
+
+  bool get isSmooth => _smooth != null;
+
+  /// Decoded `0xAABBGGRR` pixels for v2 smooth cells (lazily decoded).
+  Uint32List get smoothColorPixels => _smooth?.colorPixels ?? _emptyPixels;
+
+  /// Decoded `band_light_rgba8` mask bytes for v2 smooth cells (lazily decoded).
+  Uint8List get smoothMaskRgba => _smooth?.maskRgba ?? _emptyBytes;
 }
 
-/// Decoded frames and palette for one body asset.
+/// Decoded frames, cadence, and palette for one body asset.
 final class CreatorBodyAsset {
   const CreatorBodyAsset({
     required this.id,
@@ -38,16 +134,48 @@ final class CreatorBodyAsset {
     required this.walkFrames,
     this.idleFrames8,
     this.walkFrames8,
-  });
+    double? idleFrameDurationMs,
+    double? walkFrameDurationMs,
+  }) : _idleFrameDurationMs = idleFrameDurationMs ?? 0.0,
+       _walkFrameDurationMs = walkFrameDurationMs ?? 0.0;
 
   final String id;
   final Uint32List palette;
   final int idleFps;
   final int walkFps;
+  final double _idleFrameDurationMs;
+  final double _walkFrameDurationMs;
   final Map<CreatorDirection, List<CreatorSpriteCell>> idleFrames;
   final Map<CreatorDirection, List<CreatorSpriteCell>> walkFrames;
   final Map<CharacterDirection8, List<CreatorSpriteCell>>? idleFrames8;
   final Map<CharacterDirection8, List<CreatorSpriteCell>>? walkFrames8;
+
+  double get idleFrameDurationMs => _idleFrameDurationMs > 0
+      ? _idleFrameDurationMs
+      : (idleFps > 0 ? 1000.0 / idleFps : 250.0);
+
+  double get walkFrameDurationMs => _walkFrameDurationMs > 0
+      ? _walkFrameDurationMs
+      : (walkFps > 0 ? 1000.0 / walkFps : 100.0);
+
+  double frameDurationMsFor(CreatorPose pose) =>
+      pose == CreatorPose.walk ? walkFrameDurationMs : idleFrameDurationMs;
+
+  int frameCountFor(CreatorPose pose) {
+    final map8 = pose == CreatorPose.walk ? walkFrames8 : idleFrames8;
+    if (map8 != null && map8.isNotEmpty) {
+      for (final list in map8.values) {
+        if (list.isNotEmpty) return list.length;
+      }
+    }
+    final map4 = pose == CreatorPose.walk ? walkFrames : idleFrames;
+    if (map4.isNotEmpty) {
+      for (final list in map4.values) {
+        if (list.isNotEmpty) return list.length;
+      }
+    }
+    return pose == CreatorPose.walk ? 6 : 2;
+  }
 
   List<CreatorSpriteCell> framesFor(
     CreatorPose pose,
@@ -75,13 +203,61 @@ final class CreatorHairDirectionData {
     required this.headX,
     required this.headY,
     required this.headRadiusPx,
-  });
+  }) : _backSmooth = null,
+       _frontSmooth = null;
+
+  CreatorHairDirectionData.smooth({
+    required Uint8List bin,
+    required int backOffset,
+    required int backLength,
+    required int backMaskOffset,
+    required int backMaskLength,
+    required int frontOffset,
+    required int frontLength,
+    required int frontMaskOffset,
+    required int frontMaskLength,
+    required int width,
+    required int height,
+    required this.headX,
+    required this.headY,
+    required this.headRadiusPx,
+  }) : back = _emptyBytes,
+       front = _emptyBytes,
+       _backSmooth = _SmoothCellCache(
+         bin: bin,
+         colorOffset: backOffset,
+         colorLength: backLength,
+         maskOffset: backMaskOffset,
+         maskLength: backMaskLength,
+         width: width,
+         height: height,
+       ),
+       _frontSmooth = _SmoothCellCache(
+         bin: bin,
+         colorOffset: frontOffset,
+         colorLength: frontLength,
+         maskOffset: frontMaskOffset,
+         maskLength: frontMaskLength,
+         width: width,
+         height: height,
+       );
 
   final Uint8List back;
   final Uint8List front;
+  final _SmoothCellCache? _backSmooth;
+  final _SmoothCellCache? _frontSmooth;
   final double headX;
   final double headY;
   final double headRadiusPx;
+
+  bool get isSmooth => _backSmooth != null && _frontSmooth != null;
+
+  Uint32List get smoothBackColorPixels =>
+      _backSmooth?.colorPixels ?? _emptyPixels;
+  Uint8List get smoothBackMaskRgba => _backSmooth?.maskRgba ?? _emptyBytes;
+  Uint32List get smoothFrontColorPixels =>
+      _frontSmooth?.colorPixels ?? _emptyPixels;
+  Uint8List get smoothFrontMaskRgba => _frontSmooth?.maskRgba ?? _emptyBytes;
 }
 
 /// Decoded hair asset across supported directions.
@@ -131,14 +307,71 @@ final class CreatorGearAsset {
       directions8?[direction] ?? directions[direction.toCardinal()];
 }
 
-/// Pure-Dart loader and RLE decoder for the packed Meshy Character Creator
-/// sprite bundle (`creator_manifest.json` + `creator_sprites.bin`) and the
-/// 8-direction 30°-pitched room bundle (`creator_angled_hd_manifest.json` +
-/// `creator_angled_hd_sprites.bin`).
+/// Shared walk/idle frame index cadence for room visuals, NPC poses, and
+/// `RoomFrameRenderer` idle-tick gating.
+abstract final class CreatorAnimationTiming {
+  static int walkFrameCount(CreatorSpritePack? pack, {String? bodyId}) {
+    final body = _resolveBody(pack, bodyId);
+    final count = body?.frameCountFor(CreatorPose.walk) ?? 6;
+    return count > 0 ? count : 6;
+  }
+
+  static int idleFrameCount(CreatorSpritePack? pack, {String? bodyId}) {
+    final body = _resolveBody(pack, bodyId);
+    final count = body?.frameCountFor(CreatorPose.idle) ?? 2;
+    return count > 0 ? count : 2;
+  }
+
+  static int playerFrameIndex(
+    CreatorSpritePack? pack, {
+    required CreatorPose pose,
+    required int animTick,
+    String? bodyId,
+  }) {
+    if (pose == CreatorPose.walk) {
+      final count = walkFrameCount(pack, bodyId: bodyId);
+      return count >= 8 ? animTick % count : (animTick ~/ 2) % count;
+    }
+    final count = idleFrameCount(pack, bodyId: bodyId);
+    return (animTick ~/ 3) % count;
+  }
+
+  static int npcFrameIndex(
+    CreatorSpritePack? pack, {
+    required bool walking,
+    required int animTick,
+    String? bodyId,
+  }) {
+    if (walking) {
+      final count = walkFrameCount(pack, bodyId: bodyId);
+      return count >= 8 ? animTick % count : (animTick ~/ 2) % count;
+    }
+    final count = idleFrameCount(pack, bodyId: bodyId);
+    return count >= 4 ? (animTick ~/ 4) % count : (animTick ~/ 5) % count;
+  }
+
+  static CreatorBodyAsset? _resolveBody(
+    CreatorSpritePack? pack,
+    String? bodyId,
+  ) {
+    if (pack == null || pack.bodies.isEmpty) return null;
+    if (bodyId != null) {
+      final match = pack.bodies[bodyId];
+      if (match != null) return match;
+    }
+    return pack.bodies.values.first;
+  }
+}
+
+/// Pure-Dart loader and decoder for the unified 8-direction 30°-pitched v2
+/// smooth HD Character Creator bundle (`creator_smooth_angled_manifest.json` +
+/// `creator_smooth_angled_sprites.bin`), also supporting legacy v1 RLE packs
+/// for synthetic unit tests.
 class CreatorSpritePack {
   CreatorSpritePack._({
     required this.cellWidth,
     required this.cellHeight,
+    required this.isSmooth,
     required this.supportedDirections,
     required this.cameraPitchDegrees,
     required this.bodies,
@@ -147,27 +380,19 @@ class CreatorSpritePack {
   });
 
   static const String _pkgManifestKey =
-      'packages/feature_town/assets/creator_manifest.json';
-  static const String _localManifestKey = 'assets/creator_manifest.json';
+      'packages/feature_town/assets/creator_smooth_angled_manifest.json';
+  static const String _localManifestKey =
+      'assets/creator_smooth_angled_manifest.json';
   static const String _pkgBinKey =
-      'packages/feature_town/assets/creator_sprites.bin';
-  static const String _localBinKey = 'assets/creator_sprites.bin';
-
-  static const String _pkgAngledManifestKey =
-      'packages/feature_town/assets/creator_angled_hd_manifest.json';
-  static const String _localAngledManifestKey =
-      'assets/creator_angled_hd_manifest.json';
-  static const String _pkgAngledBinKey =
-      'packages/feature_town/assets/creator_angled_hd_sprites.bin';
-  static const String _localAngledBinKey =
-      'assets/creator_angled_hd_sprites.bin';
+      'packages/feature_town/assets/creator_smooth_angled_sprites.bin';
+  static const String _localBinKey = 'assets/creator_smooth_angled_sprites.bin';
 
   static Future<CreatorSpritePack>? _cachedRootPack;
-  static Future<CreatorSpritePack>? _cachedRootAngledPack;
-  static CreatorSpritePack? _loadedAngledPack;
+  static CreatorSpritePack? _loadedPack;
 
   final int cellWidth;
   final int cellHeight;
+  final bool isSmooth;
   final List<CharacterDirection8> supportedDirections;
   final double cameraPitchDegrees;
   final Map<String, CreatorBodyAsset> bodies;
@@ -177,99 +402,66 @@ class CreatorSpritePack {
   bool get isAngled =>
       cameraPitchDegrees > 0 || supportedDirections.length == 8;
 
-  /// The angled pack when it has already loaded from [rootBundle], else null.
-  static CreatorSpritePack? get loadedAngledOrNull => _loadedAngledPack;
+  /// The pack when it has already loaded from [rootBundle], else null.
+  static CreatorSpritePack? get loadedOrNull => _loadedPack;
 
-  /// Clears the cached default [rootBundle] packs (for unit tests).
+  /// Alias for [loadedOrNull] since the unified smooth pack is 8-direction angled.
+  static CreatorSpritePack? get loadedAngledOrNull => _loadedPack;
+
+  /// Clears the cached default [rootBundle] pack (for unit tests).
   @visibleForTesting
   static void resetCacheForTest() {
     _cachedRootPack = null;
-    _cachedRootAngledPack = null;
-    _loadedAngledPack = null;
+    _loadedPack = null;
   }
 
-  /// Loads and decodes the Character Creator sprite pack from [bundle] (or
-  /// [rootBundle] when omitted, cached after first load).
+  /// Loads and decodes the unified Character Creator sprite pack from [bundle]
+  /// (or [rootBundle] when omitted, cached after first load).
   static Future<CreatorSpritePack> load({AssetBundle? bundle}) {
     if (bundle == null || identical(bundle, rootBundle)) {
-      return _cachedRootPack ??=
-          _loadFromBundle(
-            rootBundle,
-            pkgManifestKey: _pkgManifestKey,
-            localManifestKey: _localManifestKey,
-            pkgBinKey: _pkgBinKey,
-            localBinKey: _localBinKey,
-          ).catchError((Object err, StackTrace st) {
-            _cachedRootPack = null;
-            throw err;
-          });
+      return _cachedLoad(rootBundle);
     }
-    return _loadFromBundle(
-      bundle,
-      pkgManifestKey: _pkgManifestKey,
-      localManifestKey: _localManifestKey,
-      pkgBinKey: _pkgBinKey,
-      localBinKey: _localBinKey,
-    );
+    return _loadFromBundle(bundle);
   }
 
-  /// Loads and decodes the 8-direction angled character pack from [bundle] (or
-  /// [rootBundle] when omitted, cached after first load).
-  static Future<CreatorSpritePack> loadAngled({AssetBundle? bundle}) {
-    if (bundle == null || identical(bundle, rootBundle)) {
-      return _cachedLoadAngled(rootBundle);
-    }
-    return _loadFromBundle(
-      bundle,
-      pkgManifestKey: _pkgAngledManifestKey,
-      localManifestKey: _localAngledManifestKey,
-      pkgBinKey: _pkgAngledBinKey,
-      localBinKey: _localAngledBinKey,
-    );
-  }
+  /// Alias for [load]; both point to the single unified smooth angled pack.
+  static Future<CreatorSpritePack> loadAngled({AssetBundle? bundle}) =>
+      load(bundle: bundle);
 
-  /// Exercises the cached root-bundle angled loader against [bundle] in tests.
+  /// Exercises the cached root-bundle loader against [bundle] in tests.
+  @visibleForTesting
+  static Future<CreatorSpritePack> loadCachedForTest(AssetBundle bundle) =>
+      _cachedLoad(bundle);
+
+  /// Exercises the cached root-bundle loader against [bundle] in tests.
   @visibleForTesting
   static Future<CreatorSpritePack> loadAngledCachedForTest(
     AssetBundle bundle,
-  ) => _cachedLoadAngled(bundle);
+  ) => _cachedLoad(bundle);
 
-  static Future<CreatorSpritePack> _cachedLoadAngled(AssetBundle bundle) {
-    return _cachedRootAngledPack ??=
-        _loadFromBundle(
-          bundle,
-          pkgManifestKey: _pkgAngledManifestKey,
-          localManifestKey: _localAngledManifestKey,
-          pkgBinKey: _pkgAngledBinKey,
-          localBinKey: _localAngledBinKey,
-        ).then(
-          (pack) {
-            _loadedAngledPack = pack;
-            return pack;
-          },
-          onError: (Object err, StackTrace st) {
-            _cachedRootAngledPack = null;
-            Error.throwWithStackTrace(err, st);
-          },
-        );
+  static Future<CreatorSpritePack> _cachedLoad(AssetBundle bundle) {
+    return _cachedRootPack ??= _loadFromBundle(bundle).then(
+      (pack) {
+        _loadedPack = pack;
+        return pack;
+      },
+      onError: (Object err, StackTrace st) {
+        _cachedRootPack = null;
+        Error.throwWithStackTrace(err, st);
+      },
+    );
   }
 
-  static Future<CreatorSpritePack> _loadFromBundle(
-    AssetBundle bundle, {
-    required String pkgManifestKey,
-    required String localManifestKey,
-    required String pkgBinKey,
-    required String localBinKey,
-  }) async {
+  static Future<CreatorSpritePack> _loadFromBundle(AssetBundle bundle) async {
     final manifestStr = await _loadStringWithFallback(
       bundle,
-      pkgManifestKey,
-      localManifestKey,
+      _pkgManifestKey,
+      _localManifestKey,
     );
     final binData = await _loadBytesWithFallback(
       bundle,
-      pkgBinKey,
-      localBinKey,
+      _pkgBinKey,
+      _localBinKey,
     );
     final binBytes = binData.buffer.asUint8List(
       binData.offsetInBytes,
@@ -302,9 +494,26 @@ class CreatorSpritePack {
     }
   }
 
-  /// Decodes a pack directly from raw JSON manifest text and RLE binary bytes.
+  /// Decodes a pack from raw JSON manifest text and binary bytes.
+  ///
+  /// Supports v2 `rgba_png` + `band_light_rgba8` packs (cells decode lazily on
+  /// first pixel/mask read) as well as legacy v1 indexed RLE packs.
   static CreatorSpritePack decode(String manifestJson, Uint8List binBytes) {
     final root = jsonDecode(manifestJson) as Map<String, dynamic>;
+    final version = (root['version'] as num?)?.toInt() ?? 1;
+    final encoding = root['encoding'] as String?;
+    final maskEncoding = root['maskEncoding'] as String?;
+    final isSmooth = version == 2 && encoding == 'rgba_png';
+    if (version == 2) {
+      if (encoding != 'rgba_png' || maskEncoding != 'band_light_rgba8') {
+        throw FormatException(
+          'Unsupported v2 creator encoding "$encoding" / "$maskEncoding"',
+        );
+      }
+    } else if (version != 1) {
+      throw FormatException('Unsupported creator manifest version $version');
+    }
+
     final cellW = (root['cellWidth'] as num).toInt();
     final cellH = (root['cellHeight'] as num).toInt();
     final cellSize = cellW * cellH;
@@ -339,7 +548,9 @@ class CreatorSpritePack {
     final bodies = <String, CreatorBodyAsset>{};
     for (final entry in rawBodies.entries) {
       final bJson = entry.value as Map<String, dynamic>;
-      final palette = _decodePalette(bJson['palette'] as List<dynamic>);
+      final palette = isSmooth
+          ? _emptyPixels
+          : _decodePalette(bJson['palette'] as List<dynamic>);
       final poses = bJson['poses'] as Map<String, dynamic>;
       final idleJson = poses['idle'] as Map<String, dynamic>;
       final walkJson = poses['walk'] as Map<String, dynamic>;
@@ -347,21 +558,39 @@ class CreatorSpritePack {
       final idle8 = _decodeBodyPose8(
         idleJson,
         binBytes,
+        cellW,
+        cellH,
         cellSize,
         supportedDirections,
+        isSmooth: isSmooth,
       );
       final walk8 = _decodeBodyPose8(
         walkJson,
         binBytes,
+        cellW,
+        cellH,
         cellSize,
         supportedDirections,
+        isSmooth: isSmooth,
       );
+
+      final idleFpsNum = (idleJson['fps'] as num).toDouble();
+      final walkFpsNum = (walkJson['fps'] as num).toDouble();
+
+      final idleDurationMs =
+          (idleJson['frameDurationMs'] as num?)?.toDouble() ??
+          (idleFpsNum > 0 ? 1000.0 / idleFpsNum : 250.0);
+      final walkDurationMs =
+          (walkJson['frameDurationMs'] as num?)?.toDouble() ??
+          (walkFpsNum > 0 ? 1000.0 / walkFpsNum : 100.0);
 
       bodies[entry.key] = CreatorBodyAsset(
         id: entry.key,
         palette: palette,
-        idleFps: (idleJson['fps'] as num).toInt(),
-        walkFps: (walkJson['fps'] as num).toInt(),
+        idleFps: idleFpsNum.round().clamp(1, 120),
+        walkFps: walkFpsNum.round().clamp(1, 120),
+        idleFrameDurationMs: idleDurationMs,
+        walkFrameDurationMs: walkDurationMs,
         idleFrames: _cardinalMapFrom8(idle8),
         walkFrames: _cardinalMapFrom8(walk8),
         idleFrames8: idle8,
@@ -373,30 +602,63 @@ class CreatorSpritePack {
     final hairs = <String, CreatorHairAsset>{};
     for (final entry in rawHairs.entries) {
       final hJson = entry.value as Map<String, dynamic>;
-      final palette = _decodePalette(hJson['palette'] as List<dynamic>);
+      final palette = isSmooth
+          ? _emptyPixels
+          : _decodePalette(hJson['palette'] as List<dynamic>);
       final dirsJson = hJson['directions'] as Map<String, dynamic>;
       final dirs8 = <CharacterDirection8, CreatorHairDirectionData>{};
       for (final dir in supportedDirections) {
         final dJson = dirsJson[dir.id] as Map<String, dynamic>;
         final backRef = dJson['back'] as Map<String, dynamic>;
         final frontRef = dJson['front'] as Map<String, dynamic>;
-        dirs8[dir] = CreatorHairDirectionData(
-          back: _decodeRle(
-            binBytes,
-            (backRef['offset'] as num).toInt(),
-            (backRef['length'] as num).toInt(),
-            cellSize,
-          ),
-          front: _decodeRle(
-            binBytes,
-            (frontRef['offset'] as num).toInt(),
-            (frontRef['length'] as num).toInt(),
-            cellSize,
-          ),
-          headX: (dJson['headX'] as num).toDouble(),
-          headY: (dJson['headY'] as num).toDouble(),
-          headRadiusPx: (dJson['headRadiusPx'] as num).toDouble(),
-        );
+        if (isSmooth) {
+          final backOffset = (backRef['offset'] as num).toInt();
+          final backLength = (backRef['length'] as num).toInt();
+          final backMaskOffset = (backRef['maskOffset'] as num).toInt();
+          final backMaskLength = (backRef['maskLength'] as num).toInt();
+          final frontOffset = (frontRef['offset'] as num).toInt();
+          final frontLength = (frontRef['length'] as num).toInt();
+          final frontMaskOffset = (frontRef['maskOffset'] as num).toInt();
+          final frontMaskLength = (frontRef['maskLength'] as num).toInt();
+          _validateSlice(binBytes.length, backOffset, backLength);
+          _validateSlice(binBytes.length, backMaskOffset, backMaskLength);
+          _validateSlice(binBytes.length, frontOffset, frontLength);
+          _validateSlice(binBytes.length, frontMaskOffset, frontMaskLength);
+          dirs8[dir] = CreatorHairDirectionData.smooth(
+            bin: binBytes,
+            backOffset: backOffset,
+            backLength: backLength,
+            backMaskOffset: backMaskOffset,
+            backMaskLength: backMaskLength,
+            frontOffset: frontOffset,
+            frontLength: frontLength,
+            frontMaskOffset: frontMaskOffset,
+            frontMaskLength: frontMaskLength,
+            width: (backRef['width'] as num?)?.toInt() ?? cellW,
+            height: (backRef['height'] as num?)?.toInt() ?? cellH,
+            headX: (dJson['headX'] as num).toDouble(),
+            headY: (dJson['headY'] as num).toDouble(),
+            headRadiusPx: (dJson['headRadiusPx'] as num).toDouble(),
+          );
+        } else {
+          dirs8[dir] = CreatorHairDirectionData(
+            back: _decodeRle(
+              binBytes,
+              (backRef['offset'] as num).toInt(),
+              (backRef['length'] as num).toInt(),
+              cellSize,
+            ),
+            front: _decodeRle(
+              binBytes,
+              (frontRef['offset'] as num).toInt(),
+              (frontRef['length'] as num).toInt(),
+              cellSize,
+            ),
+            headX: (dJson['headX'] as num).toDouble(),
+            headY: (dJson['headY'] as num).toDouble(),
+            headRadiusPx: (dJson['headRadiusPx'] as num).toDouble(),
+          );
+        }
       }
       hairs[entry.key] = CreatorHairAsset(
         id: entry.key,
@@ -410,7 +672,9 @@ class CreatorSpritePack {
     final gears = <String, CreatorGearAsset>{};
     for (final entry in rawGears.entries) {
       final gJson = entry.value as Map<String, dynamic>;
-      final palette = _decodePalette(gJson['palette'] as List<dynamic>);
+      final palette = isSmooth
+          ? _emptyPixels
+          : _decodePalette(gJson['palette'] as List<dynamic>);
       final mount = switch (gJson['mount']) {
         'backpack' => CreatorGearMount.backpack,
         'face' => CreatorGearMount.face,
@@ -422,16 +686,13 @@ class CreatorSpritePack {
       final dirs8 = <CharacterDirection8, CreatorSpriteCell>{};
       for (final dir in supportedDirections) {
         final dJson = dirsJson[dir.id] as Map<String, dynamic>;
-        dirs8[dir] = CreatorSpriteCell(
-          indices: _decodeRle(
-            binBytes,
-            (dJson['offset'] as num).toInt(),
-            (dJson['length'] as num).toInt(),
-            cellSize,
-          ),
-          headX: (dJson['headX'] as num).toDouble(),
-          headY: (dJson['headY'] as num).toDouble(),
-          headRadiusPx: (dJson['headRadiusPx'] as num).toDouble(),
+        dirs8[dir] = _decodeCell(
+          dJson,
+          binBytes,
+          cellW,
+          cellH,
+          cellSize,
+          isSmooth: isSmooth,
         );
       }
       gears[entry.key] = CreatorGearAsset(
@@ -446,12 +707,21 @@ class CreatorSpritePack {
     return CreatorSpritePack._(
       cellWidth: cellW,
       cellHeight: cellH,
+      isSmooth: isSmooth,
       supportedDirections: supportedDirections,
       cameraPitchDegrees: cameraPitchDegrees,
       bodies: Map.unmodifiable(bodies),
       hairs: Map.unmodifiable(hairs),
       gears: Map.unmodifiable(gears),
     );
+  }
+
+  static void _validateSlice(int binLen, int offset, int length) {
+    if (offset < 0 || length <= 0 || offset + length > binLen) {
+      throw RangeError(
+        'PNG slice [$offset..${offset + length}) out of bounds ($binLen)',
+      );
+    }
   }
 
   static Map<CreatorDirection, T> _cardinalMapFrom8<T>(
@@ -478,9 +748,12 @@ class CreatorSpritePack {
   static Map<CharacterDirection8, List<CreatorSpriteCell>> _decodeBodyPose8(
     Map<String, dynamic> poseJson,
     Uint8List binBytes,
+    int cellW,
+    int cellH,
     int cellSize,
-    List<CharacterDirection8> directions,
-  ) {
+    List<CharacterDirection8> directions, {
+    required bool isSmooth,
+  }) {
     final out = <CharacterDirection8, List<CreatorSpriteCell>>{};
     for (final dir in directions) {
       final list = poseJson[dir.id] as List<dynamic>?;
@@ -491,7 +764,14 @@ class CreatorSpritePack {
       }
       out[dir] = List<CreatorSpriteCell>.unmodifiable([
         for (final item in list)
-          _decodeCell(item as Map<String, dynamic>, binBytes, cellSize),
+          _decodeCell(
+            item as Map<String, dynamic>,
+            binBytes,
+            cellW,
+            cellH,
+            cellSize,
+            isSmooth: isSmooth,
+          ),
       ]);
     }
     return Map.unmodifiable(out);
@@ -500,17 +780,45 @@ class CreatorSpritePack {
   static CreatorSpriteCell _decodeCell(
     Map<String, dynamic> cellJson,
     Uint8List binBytes,
-    int cellSize,
-  ) {
+    int cellW,
+    int cellH,
+    int cellSize, {
+    required bool isSmooth,
+  }) {
     final offset = (cellJson['offset'] as num).toInt();
     final length = (cellJson['length'] as num).toInt();
+    final headX = (cellJson['headX'] as num).toDouble();
+    final headY = (cellJson['headY'] as num).toDouble();
+    final headRadiusPx = (cellJson['headRadiusPx'] as num).toDouble();
+    final handX = (cellJson['handX'] as num?)?.toDouble();
+    final handY = (cellJson['handY'] as num?)?.toDouble();
+    if (isSmooth) {
+      final maskOffset = (cellJson['maskOffset'] as num).toInt();
+      final maskLength = (cellJson['maskLength'] as num).toInt();
+      _validateSlice(binBytes.length, offset, length);
+      _validateSlice(binBytes.length, maskOffset, maskLength);
+      return CreatorSpriteCell.smooth(
+        bin: binBytes,
+        offset: offset,
+        length: length,
+        maskOffset: maskOffset,
+        maskLength: maskLength,
+        width: (cellJson['width'] as num?)?.toInt() ?? cellW,
+        height: (cellJson['height'] as num?)?.toInt() ?? cellH,
+        headX: headX,
+        headY: headY,
+        headRadiusPx: headRadiusPx,
+        handX: handX,
+        handY: handY,
+      );
+    }
     return CreatorSpriteCell(
       indices: _decodeRle(binBytes, offset, length, cellSize),
-      headX: (cellJson['headX'] as num).toDouble(),
-      headY: (cellJson['headY'] as num).toDouble(),
-      headRadiusPx: (cellJson['headRadiusPx'] as num).toDouble(),
-      handX: (cellJson['handX'] as num?)?.toDouble(),
-      handY: (cellJson['handY'] as num?)?.toDouble(),
+      headX: headX,
+      headY: headY,
+      headRadiusPx: headRadiusPx,
+      handX: handX,
+      handY: handY,
     );
   }
 

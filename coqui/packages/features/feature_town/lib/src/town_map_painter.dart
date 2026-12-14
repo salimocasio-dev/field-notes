@@ -116,8 +116,6 @@ final class TownMapCanvasPainter extends CustomPainter {
     super.repaint,
   });
 
-  static const int _charSpriteW = 48;
-  static const int _charSpriteH = 64;
   static const int _maxCharCache = 48;
 
   static final LinkedHashMap<String, Uint32List> _charCpuCache =
@@ -381,7 +379,10 @@ final class TownMapCanvasPainter extends CustomPainter {
         return;
       }
 
-      final walkFrameIdx = frame.reduceMotion ? 0 : ((t * 7.0).floor() % 6);
+      final walkCount = CreatorAnimationTiming.walkFrameCount(frame.spritePack);
+      final walkFrameIdx = frame.reduceMotion
+          ? 0
+          : ((t * (walkCount >= 8 ? 11.0 : 7.0)).floor() % walkCount);
       if (snap.learnerLevel == CefrLevel.a1) {
         final ({double x, double y, double u, double v}) mamaWorld;
         final CreatorDirection mamaDir;
@@ -420,7 +421,7 @@ final class TownMapCanvasPainter extends CustomPainter {
             appearance: mamaApp,
             spritePack: frame.spritePack,
             pose: CreatorPose.walk,
-            frameIdx: (walkFrameIdx + 1) % 6,
+            frameIdx: (walkFrameIdx + 1) % walkCount,
             targetW: 17.0,
             targetH: 23.0,
             bob: bob,
@@ -556,11 +557,13 @@ final class TownMapCanvasPainter extends CustomPainter {
       pose: pose,
       frameIdx: frameIdx,
     );
-    final img = imageCache.imageFor(key, _charSpriteW, _charSpriteH, px);
+    final charW = spritePack?.cellWidth ?? 48;
+    final charH = spritePack?.cellHeight ?? 64;
+    final img = imageCache.imageFor(key, charW, charH, px);
     if (img == null) return;
     canvas.drawImageRect(
       img,
-      Rect.fromLTWH(0, 0, _charSpriteW.toDouble(), _charSpriteH.toDouble()),
+      Rect.fromLTWH(0, 0, charW.toDouble(), charH.toDouble()),
       Rect.fromLTWH(
         p.x - targetW * 0.5,
         p.y + 2.0 - targetH - bob,
@@ -730,7 +733,12 @@ final class TownMapCanvasPainter extends CustomPainter {
             );
 
           case NeedArea.lonely:
-            final waveFrame = frame.reduceMotion ? 0 : ((t * 3.5).floor() % 2);
+            final idleCount = CreatorAnimationTiming.idleFrameCount(
+              frame.spritePack,
+            );
+            final waveFrame = frame.reduceMotion
+                ? 0
+                : ((t * 3.5).floor() % idleCount);
             final key = _npcCacheKey(frame.spritePack, waveFrame);
             final npc = _composeWavingNpcCached(
               key: key,
@@ -908,7 +916,12 @@ final class TownMapCanvasPainter extends CustomPainter {
       if (!frame.openBuildingIds.contains(b.id)) continue;
       if (frame.snapshot.buildingNeeds[b.id]?.contains(NeedArea.lonely) ??
           false) {
-        final waveFrame = frame.reduceMotion ? 0 : ((t * 3.5).floor() % 2);
+        final idleCount = CreatorAnimationTiming.idleFrameCount(
+          frame.spritePack,
+        );
+        final waveFrame = frame.reduceMotion
+            ? 0
+            : ((t * 3.5).floor() % idleCount);
         final key = _npcCacheKey(frame.spritePack, waveFrame);
         final npc = _composeWavingNpcCached(
           key: key,
@@ -920,6 +933,8 @@ final class TownMapCanvasPainter extends CustomPainter {
       }
     }
 
+    final charW = frame.spritePack?.cellWidth ?? 48;
+    final charH = frame.spritePack?.cellHeight ?? 64;
     void addChar(
       CharacterAppearance app,
       CreatorDirection dir,
@@ -941,12 +956,7 @@ final class TownMapCanvasPainter extends CustomPainter {
         pose: pose,
         frameIdx: idx,
       );
-      out.add((
-        key: key,
-        width: _charSpriteW,
-        height: _charSpriteH,
-        pixels: px,
-      ));
+      out.add((key: key, width: charW, height: charH, pixels: px));
     }
 
     final route = frame.activeRoute;
@@ -972,7 +982,12 @@ final class TownMapCanvasPainter extends CustomPainter {
         };
         addWorld(vehicleId, vehFacing);
       } else {
-        final idx = frame.reduceMotion ? 0 : ((t * 7.0).floor() % 6);
+        final walkCount = CreatorAnimationTiming.walkFrameCount(
+          frame.spritePack,
+        );
+        final idx = frame.reduceMotion
+            ? 0
+            : ((t * (walkCount >= 8 ? 11.0 : 7.0)).floor() % walkCount);
         addChar(snap.appearance, dir, CreatorPose.walk, idx);
         if (snap.learnerLevel == CefrLevel.a1) {
           final mamaDir = frame.travelProgress >= 0.06
@@ -985,7 +1000,7 @@ final class TownMapCanvasPainter extends CustomPainter {
           final mamaApp =
               frame.pack?.npcs['mama']?.appearance ??
               CreatorCatalog.defaultAdultAppearance;
-          addChar(mamaApp, mamaDir, CreatorPose.walk, (idx + 1) % 6);
+          addChar(mamaApp, mamaDir, CreatorPose.walk, (idx + 1) % walkCount);
         }
       }
     } else {

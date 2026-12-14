@@ -138,8 +138,8 @@ abstract final class TownActorSpriteCache {
       );
     }
     if (canDrawMoustache) {
-      final cellW = useAngled3d ? angledSpritePack!.cellWidth : 48;
-      final cellH = useAngled3d ? angledSpritePack!.cellHeight : 64;
+      final cellW = activePack?.cellWidth ?? 48;
+      final cellH = activePack?.cellHeight ?? 64;
       final bodyFrame = useAngled3d
           ? CharacterCompositor.resolveBodyFrame8(
               pack: angledSpritePack!,
@@ -189,6 +189,7 @@ abstract final class TownActorSpriteCache {
       slumpTier: slumpTier,
       tuckedIn: tuckedIn,
       useAngled3d: useAngled3d,
+      spritePack: spritePack,
       angledSpritePack: angledSpritePack,
       appearanceKey: appKey,
       directionId: dirId,
@@ -219,6 +220,7 @@ abstract final class TownActorSpriteCache {
     required SlumpTier slumpTier,
     required bool tuckedIn,
     required bool useAngled3d,
+    CreatorSpritePack? spritePack,
     required CreatorSpritePack? angledSpritePack,
     required String appearanceKey,
     required String directionId,
@@ -227,14 +229,15 @@ abstract final class TownActorSpriteCache {
     required String bodyId,
     required bool canDrawMoustache,
   }) {
+    final activePack = useAngled3d ? angledSpritePack : spritePack;
     final lyingHeadLeft = (playerSeat != null && playerSeat.isLying)
         ? TownNpcLayout.headOnLeft(bake3d!, playerSeat)
         : true;
     var sprite = TownRoomArt.applySlumpToSpriteCopy(
       composedPlayer,
       slumpTier,
-      w: useAngled3d ? angledSpritePack!.cellWidth : 48,
-      h: useAngled3d ? angledSpritePack!.cellHeight : 64,
+      w: activePack?.cellWidth ?? 48,
+      h: activePack?.cellHeight ?? 64,
     );
     if (playerSeat != null) {
       sprite = playerSeat.isLying

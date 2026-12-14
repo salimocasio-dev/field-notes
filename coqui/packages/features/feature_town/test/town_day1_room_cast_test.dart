@@ -109,12 +109,12 @@ void main() {
   setUpAll(() async {
     await _loadNocheFonts();
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     esPack = _loadFullEsPack();
   });
@@ -492,7 +492,9 @@ void main() {
 
       final coqui = drawn['coqui_mascota']!;
       expect(coqui.sprite.h, lessThan(40));
-      final expectedWorldFrog = world.sprite('ani_coqui')!;
+      final nativeFrog = world.sprite('ani_coqui')!;
+      expect((nativeFrog.w, nativeFrog.h), (163, 129));
+      final expectedWorldFrog = world.sprite('ani_coqui', height: 24)!;
       expect(coqui.sprite.w, expectedWorldFrog.w);
       expect(coqui.sprite.h, expectedWorldFrog.h);
     });

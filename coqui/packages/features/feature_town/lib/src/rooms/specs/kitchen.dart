@@ -210,7 +210,7 @@ final Town3dRoomSpec familyHouseKitchen3dSpec = Town3dRoomSpec(
       angledHeightPx: 36,
       castShadow: false,
       standWorld: (x: 1.18, y: 1.68),
-      fallbackSize: (w: 0.24, d: 0.24, h: 0.24),
+      fallbackSize: (w: 0.16, d: 0.16, h: 0.18),
       fallbackColor: [236, 220, 190],
     ),
     Town3dPropSpec(

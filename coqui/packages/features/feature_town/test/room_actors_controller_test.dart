@@ -63,8 +63,9 @@ void main() {
       pack: content.castPack(room, const ['mama']),
       isHomeBuilding: true,
       worldSprites: TownWorldSpritePack.decode(
-        File('assets/town_world_manifest.json').readAsStringSync(),
-        File('assets/town_world_sprites.bin').readAsBytesSync(),
+        File('assets/town_world_smooth_angled_manifest.json')
+            .readAsStringSync(),
+        File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
       ),
     );
   });

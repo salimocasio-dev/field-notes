@@ -14,8 +14,6 @@ import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,29 +36,25 @@ void main() {
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late TownShotContent content;
 
   setUpAll(() {
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
@@ -73,7 +67,6 @@ void main() {
       pack: pack,
       isHomeBuilding: true,
       worldSprites: world,
-      pointPack: pointPack,
       angledPropPack: angledProps,
       initialBlock: TownTimeBlock.morning,
     );
@@ -83,12 +76,10 @@ void main() {
     test('4-corner bakes, deterministic pixel hashes, and dynamic propStates without rebake', () async {
       final sceneA = createTown3dRoomScene(
         'family_house_front',
-        pointPack: pointPack,
         angledPropPack: angledProps,
       ) as Town3dSpecRoomScene;
       final sceneB = createTown3dRoomScene(
         'family_house_front',
-        pointPack: pointPack,
         angledPropPack: angledProps,
       ) as Town3dSpecRoomScene;
 
@@ -129,7 +120,6 @@ void main() {
     test('non-interactive decor registers ZERO Town3dHitTargets', () {
       final frontScene = createTown3dRoomScene(
         'family_house_front',
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       final bake = frontScene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
@@ -161,7 +151,6 @@ void main() {
       );
       final customScene = Town3dSpecRoomScene(
         spec: customSpec,
-        pointPack: pointPack,
         angledPropPack: angledProps,
       );
       final customBake = customScene.bakeFor(
@@ -708,7 +697,6 @@ void main() {
         final abuela = content.npcs['abuela']!;
         final scene = createTown3dRoomScene(
           'family_house_front',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
 
@@ -751,7 +739,6 @@ void main() {
           pack: pack,
           isHomeBuilding: true,
           worldSprites: world,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           initialBlock: TownTimeBlock.morning,
         );

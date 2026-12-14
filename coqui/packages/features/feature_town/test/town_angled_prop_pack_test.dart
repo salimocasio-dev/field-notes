@@ -3,25 +3,43 @@ import 'dart:math' as math;
 
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_sprite.dart' show Sprite;
+import 'package:feature_town/src/town_world_sprite_pack.dart';
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _TestAngledPropBundle extends CachingAssetBundle {
-  _TestAngledPropBundle({this.fail = false});
+  _TestAngledPropBundle({
+    this.fail = false,
+    this.yieldOnLoad = false,
+    this.invalidManifestCalls = 0,
+  });
 
   final bool fail;
+  final bool yieldOnLoad;
+  int invalidManifestCalls;
+  int loadStringCalls = 0;
+  int loadCalls = 0;
 
   @override
   Future<String> loadString(String key, {bool cache = true}) async {
+    loadStringCalls++;
+    if (yieldOnLoad) await Future<void>.delayed(Duration.zero);
     if (fail) throw FlutterError('missing asset: $key');
-    return File('assets/town_props_angled_manifest.json').readAsStringSync();
+    if (invalidManifestCalls > 0) {
+      invalidManifestCalls--;
+      return '{"sprites":{}}';
+    }
+    return File('assets/town_world_smooth_angled_manifest.json')
+        .readAsStringSync();
   }
 
   @override
   Future<ByteData> load(String key) async {
+    loadCalls++;
+    if (yieldOnLoad) await Future<void>.delayed(Duration.zero);
     if (fail) throw FlutterError('missing asset: $key');
-    final bytes = File('assets/town_props_angled_sprites.bin')
+    final bytes = File('assets/town_world_smooth_angled_sprites.bin')
         .readAsBytesSync();
     return ByteData.sublistView(Uint8List.fromList(bytes));
   }
@@ -41,16 +59,19 @@ void main() {
 
   setUpAll(() {
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
   });
 
-  test('decodes 79 props with 4 diagonal corners, preserves native alpha and resolves logical sizes and anchors', () {
-    expect(angledProps.length, 79);
-    expect(angledProps.ids.length, 79);
+  test('decodes 99 world sprites with 4 diagonal corners, preserves smooth AA alpha and resolves logical sizes and anchors', () {
+    expect(angledProps.length, 99);
+    expect(angledProps.ids.length, 99);
     expect(angledProps.contains('prop_cooking_pot'), isTrue);
     expect(angledProps.contains('prop_cutlery'), isTrue);
+    expect(angledProps.contains('ani_coqui'), isTrue);
+    expect(angledProps.contains('ext_apartment_home'), isTrue);
+    expect(angledProps.contains('veh_car_sedan'), isTrue);
     expect(angledProps.contains('prop_nonexistent'), isFalse);
 
     for (final corner in TownAngledPropCorner.values) {
@@ -61,7 +82,7 @@ void main() {
         height: 54,
       );
       expect(pot!.sprite, same(nativePot!.sprite));
-      expect((pot.sprite.w, pot.sprite.h), (86, 77));
+      expect((pot.sprite.w, pot.sprite.h), (176, 158));
       expect((pot.dstW, pot.dstH), (60, 54));
       expect((pot.anchorX, pot.anchorY), (30, 43));
 
@@ -71,8 +92,8 @@ void main() {
         width: 120,
       )!;
       expect(wide.sprite, same(pot.sprite));
-      expect((wide.dstW, wide.dstH), (120, 107));
-      expect((wide.anchorX, wide.anchorY), (60, 86));
+      expect((wide.dstW, wide.dstH), (120, 108));
+      expect((wide.anchorX, wide.anchorY), (60, 87));
       final tiny = angledProps.sprite(
         'prop_cooking_pot',
         corner: corner,
@@ -84,7 +105,14 @@ void main() {
 
       expect(
         pot.sprite.px.where((px) => px >>> 24 != 0).length,
-        [4786, 4785, 4789, 4788][corner.index],
+        greaterThan(15000),
+      );
+      expect(
+        pot.sprite.px.any((px) {
+          final a = px >>> 24;
+          return a > 0 && a < 255;
+        }),
+        isTrue,
       );
       expect(pot.sprite.px.any((px) => px >>> 24 == 0), isTrue);
 
@@ -238,7 +266,7 @@ void main() {
       final loaded = await TownAngledPropPack.loadCachedForTest(
         _TestAngledPropBundle(),
       );
-      expect(loaded.length, 79);
+      expect(loaded.length, 99);
       expect(TownAngledPropPack.loadedOrNull, same(loaded));
       expect(
         await TownAngledPropPack.loadCachedForTest(
@@ -247,6 +275,78 @@ void main() {
         same(loaded),
       );
       TownAngledPropPack.resetCacheForTest();
+      TownWorldSpritePack.resetCacheForTest();
     },
   );
+
+  test('shares a single manifest and binary load when TownWorldSpritePack and TownAngledPropPack load concurrently', () async {
+    TownWorldSpritePack.resetCacheForTest();
+    TownAngledPropPack.resetCacheForTest();
+
+    final bundle = _TestAngledPropBundle(yieldOnLoad: true);
+    final results = await Future.wait([
+      TownWorldSpritePack.loadCachedForTest(bundle),
+      TownAngledPropPack.loadCachedForTest(bundle),
+    ]);
+
+    final worldPack = results[0] as TownWorldSpritePack;
+    final angledPack = results[1] as TownAngledPropPack;
+
+    expect(bundle.loadStringCalls, 1);
+    expect(bundle.loadCalls, 1);
+
+    for (final id in const [
+      'prop_cooking_pot',
+      'ani_coqui',
+      'veh_car_sedan',
+      'ext_apartment_home',
+    ]) {
+      expect(worldPack.sprite(id), isNotNull, reason: 'world $id');
+      expect(
+        angledPack.sprite(id, corner: TownAngledPropCorner.frontRight),
+        isNotNull,
+        reason: 'angled $id',
+      );
+    }
+
+    TownWorldSpritePack.resetCacheForTest();
+    TownAngledPropPack.resetCacheForTest();
+  });
+
+  test('invalidates shared cache when manifest validation fails so concurrent and retry loads succeed', () async {
+    TownWorldSpritePack.resetCacheForTest();
+    TownAngledPropPack.resetCacheForTest();
+
+    final bundle = _TestAngledPropBundle(
+      yieldOnLoad: true,
+      invalidManifestCalls: 1,
+    );
+
+    final firstResults = await Future.wait([
+      TownWorldSpritePack.loadCachedForTest(bundle)
+          .then<Object?>((pack) => pack, onError: (Object e) => e),
+      TownAngledPropPack.loadCachedForTest(bundle)
+          .then<Object?>((pack) => pack, onError: (Object e) => e),
+    ]);
+    expect(firstResults[0], isA<FormatException>());
+    expect(firstResults[1], isA<FormatException>());
+    expect(TownWorldSpritePack.loadedOrNull, isNull);
+    expect(TownAngledPropPack.loadedOrNull, isNull);
+    expect(bundle.loadStringCalls, 1);
+
+    final retryResults = await Future.wait([
+      TownWorldSpritePack.loadCachedForTest(bundle),
+      TownAngledPropPack.loadCachedForTest(bundle),
+    ]);
+    final worldPack = retryResults[0] as TownWorldSpritePack;
+    final angledPack = retryResults[1] as TownAngledPropPack;
+    expect(worldPack.ids.length, 99);
+    expect(angledPack.length, 99);
+    expect(TownWorldSpritePack.loadedOrNull, same(worldPack));
+    expect(TownAngledPropPack.loadedOrNull, same(angledPack));
+    expect(bundle.loadStringCalls, 2);
+
+    TownWorldSpritePack.resetCacheForTest();
+    TownAngledPropPack.resetCacheForTest();
+  });
 }

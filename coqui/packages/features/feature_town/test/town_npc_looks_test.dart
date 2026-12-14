@@ -6,6 +6,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/character_compositor.dart';
+import 'package:feature_town/src/character_face_styling.dart';
 import 'package:feature_town/src/character_creator_screen.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -66,8 +67,8 @@ void main() {
 
   setUpAll(() {
     pack = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
   });
 
@@ -116,30 +117,21 @@ void main() {
         return {for (final i in _diff(plain, worn)) worn[i]};
       }
 
-      final swatch = {
-        for (final h in TownCharacterSwatches.hairColors) h.id: h.color,
-      };
       final black = faceColours('hair_black');
       final blonde = faceColours('hair_blonde');
       expect(black, isNotEmpty);
       expect(blonde, isNotEmpty);
       expect(black, isNot(blonde));
       expect(black.length, greaterThan(1));
-      for (final entry in {
-        'hair_black': black,
-        'hair_blonde': blonde,
-      }.entries) {
-        // slot 1 is the fixed outline; every other pixel is a hair-ramp shade
-        final ramp = {
-          pack.gears['acc_mustache']!.palette[1],
-          ...CharacterCompositor.rampFromColor(swatch[entry.key]!),
-        };
-        expect(ramp.containsAll(entry.value), isTrue, reason: entry.key);
-        expect(
-          entry.value.difference({pack.gears['acc_mustache']!.palette[1]}),
-          isNotEmpty,
-        );
+      int meanLum(Set<int> cols) {
+        var sum = 0;
+        for (final c in cols) {
+          sum += (c & 0xFF) + ((c >>> 8) & 0xFF) + ((c >>> 16) & 0xFF);
+        }
+        return sum ~/ cols.length;
       }
+
+      expect(meanLum(blonde), greaterThan(meanLum(black)));
     });
 
     test('the mustache is drawn over the beard', () {
@@ -500,11 +492,24 @@ void main() {
 
     test('a hat clips the crown hair like the cap does', () {
       for (final id in [...CreatorCatalog.npcHatIds, 'acc_cap']) {
-        final frame = pack.bodies['body_formal_suit']!.framesFor(
+        final body = pack.bodies['body_formal_suit']!;
+        final frame = body.framesFor(
           CreatorPose.idle,
           CreatorDirection.front,
         )[0];
-        final clipY = CharacterCompositor.capCrownClipY(frame);
+        final face = faceMetricsForCell(
+          frame,
+          body.palette,
+          pack.cellWidth,
+          pack.cellHeight,
+          direction: CharacterDirection8.front,
+        );
+        final clipY = pack.isAngled
+            ? (face.headTopY + 0.50 * (face.eyeY - face.headTopY)).round()
+            : CharacterCompositor.capCrownClipY(
+                frame,
+                cellHeight: pack.cellHeight,
+              );
         Uint32List top(String hair, List<String> gear) =>
             Uint32List.sublistView(
               _compose(
@@ -513,7 +518,7 @@ void main() {
                 CreatorDirection.front,
               ),
               0,
-              clipY * 48,
+              clipY * pack.cellWidth,
             );
         // with the hat, no hair shows above the clip row: two hairstyles agree
         expect(top('hair_curly_afro', [id]), top('hair_bob', [id]), reason: id);
@@ -565,7 +570,8 @@ void main() {
           final worn = walk(look(gear: [id]), CreatorDirection.front, f);
           final ch = _diff(plain, worn);
           expect(ch, isNotEmpty);
-          return ch.map((i) => i ~/ 48).reduce((a, b) => a + b) / ch.length;
+          return ch.map((i) => i ~/ pack.cellWidth).reduce((a, b) => a + b) /
+              ch.length;
         }
 
         expect(meanY(hi) - meanY(lo), closeTo(dy, 2.5), reason: id);
@@ -574,7 +580,7 @@ void main() {
 
     test('a bundle without hands loads and draws no hand gear', () {
       final manifest = jsonDecode(
-        File('assets/creator_manifest.json').readAsStringSync(),
+        File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       void strip(Object? n) {
         if (n is Map<String, dynamic>) {
@@ -589,7 +595,7 @@ void main() {
       strip(manifest);
       final old = CreatorSpritePack.decode(
         jsonEncode(manifest),
-        File('assets/creator_sprites.bin').readAsBytesSync(),
+        File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
       );
       for (final c in old.bodies['body_child']!.idleFrames.values.expand(
         (e) => e,
@@ -632,9 +638,11 @@ void main() {
         }
       }
       for (final a in all) {
+        final body = pack.bodies[a.bodyId] ?? pack.bodies.values.first;
         for (final d in CreatorDirection.values) {
           for (final pose in CreatorPose.values) {
-            for (var f = 0; f < (pose == CreatorPose.walk ? 6 : 2); f++) {
+            final frameCount = body.frameCountFor(pose);
+            for (var f = 0; f < frameCount; f++) {
               final px = CharacterCompositor.compose(
                 pack: pack,
                 rawAppearance: a,
@@ -650,10 +658,16 @@ void main() {
                 frameIndex: f,
               );
               // the gear adds nothing on the outermost columns
-              for (var y = 0; y < 64; y++) {
+              for (var y = 0; y < pack.cellHeight; y++) {
                 expect(
-                  [px[y * 48], px[y * 48 + 47]],
-                  [bare[y * 48], bare[y * 48 + 47]],
+                  [
+                    px[y * pack.cellWidth],
+                    px[y * pack.cellWidth + pack.cellWidth - 1],
+                  ],
+                  [
+                    bare[y * pack.cellWidth],
+                    bare[y * pack.cellWidth + pack.cellWidth - 1],
+                  ],
                   reason: '${a.bodyId} ${a.gearIds} $d $pose side row $y',
                 );
               }
@@ -665,8 +679,9 @@ void main() {
 
     test('the coqui mascot is a frog from the world bundle, not a person', () {
       final world = TownWorldSpritePack.decode(
-        File('assets/town_world_manifest.json').readAsStringSync(),
-        File('assets/town_world_sprites.bin').readAsBytesSync(),
+        File('assets/town_world_smooth_angled_manifest.json')
+            .readAsStringSync(),
+        File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
       );
       expect(world.contains(_animalBody), isTrue);
       expect(pack.bodies.containsKey(_animalBody), isFalse);

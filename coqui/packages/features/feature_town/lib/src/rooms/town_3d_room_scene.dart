@@ -27,11 +27,7 @@ final class Town3dActorPlacement {
 
 /// Data-driven 4-corner 3D room scene powered by a [Town3dRoomSpec].
 final class Town3dSpecRoomScene extends Town3dRoomScene {
-  Town3dSpecRoomScene({
-    required this.spec,
-    super.pointPack,
-    super.angledPropPack,
-  });
+  Town3dSpecRoomScene({required this.spec, super.angledPropPack});
 
   final Town3dRoomSpec spec;
 

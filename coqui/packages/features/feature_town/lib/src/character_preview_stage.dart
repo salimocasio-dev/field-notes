@@ -87,8 +87,6 @@ class CharacterPreviewStage extends StatefulWidget {
 
 class CharacterPreviewStageState extends State<CharacterPreviewStage>
     with SingleTickerProviderStateMixin {
-  static const int _idleFrameMicros = 250000;
-  static const int _walkFrameMicros = 100000;
   static const double _dragTurnThresholdPx = 36.0;
 
   Uint32List _pixels = Uint32List(0);
@@ -203,10 +201,18 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
       return;
     }
 
-    final int frameCount = widget.pose == CreatorPose.walk ? 6 : 2;
-    final int frameStepMicros = widget.pose == CreatorPose.walk
-        ? _walkFrameMicros
-        : _idleFrameMicros;
+    final appearance = CreatorCatalog.normalizeAppearance(widget.appearance);
+    final bodyAsset = pack.bodies.isEmpty
+        ? null
+        : (pack.bodies[appearance.bodyId] ?? pack.bodies.values.first);
+    final int frameCount =
+        bodyAsset?.frameCountFor(widget.pose) ??
+        (widget.pose == CreatorPose.walk ? 6 : 2);
+    final double durationMs =
+        bodyAsset?.frameDurationMsFor(widget.pose) ??
+        (widget.pose == CreatorPose.walk ? 100.0 : 250.0);
+    final int rawMicros = (durationMs * 1000.0).round();
+    final int frameStepMicros = rawMicros < 1000 ? 1000 : rawMicros;
     final bool holdStill =
         _effectiveReduceMotion && widget.pose == CreatorPose.idle;
     final int frameIndex = holdStill

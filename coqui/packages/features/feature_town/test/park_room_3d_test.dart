@@ -6,8 +6,6 @@ import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,18 +22,13 @@ int _pixelHash(Uint32List pix) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late TownShotContent content;
 
   setUpAll(() {
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
-    );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     content = TownShotContent.load('es');
   });
@@ -52,7 +45,6 @@ void main() {
         final room = content.rooms[roomId]!;
         final scene = createTown3dRoomScene(
           roomId,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           layout: room,
           itemsById: content.pack.items,
@@ -70,7 +62,6 @@ void main() {
       for (final roomId in const ['park_path', 'park_grounds']) {
         final emptyScene = createTown3dRoomScene(
           roomId,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           layout: TownRoomLayout(
             id: roomId,
@@ -91,7 +82,6 @@ void main() {
           layout: room,
           pack: content.pack,
           isHomeBuilding: false,
-          pointPack: pointPack,
           angledPropPack: angledProps,
         );
         final scene = bundle.scene3d as Town3dSpecRoomScene;
@@ -171,7 +161,6 @@ void main() {
 
         final repeatScene = createTown3dRoomScene(
           roomId,
-          pointPack: pointPack,
           angledPropPack: angledProps,
           layout: room,
           itemsById: content.pack.items,

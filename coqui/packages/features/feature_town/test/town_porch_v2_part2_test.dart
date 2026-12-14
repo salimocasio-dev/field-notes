@@ -16,8 +16,6 @@ import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_frame.dart';
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_fx.dart';
 import 'package:feature_town/src/town_room_screen.dart';
@@ -113,30 +111,26 @@ void main() {
   late TownWorldSpritePack world;
   late CreatorSpritePack creators;
   late CreatorSpritePack angledCreators;
-  late TownPointPack pointPack;
   late TownAngledPropPack angledProps;
   late FakeTownPack esPack;
   late TownRoomLayout frontLayout;
 
   setUpAll(() {
     world = TownWorldSpritePack.decode(
-      File('assets/town_world_manifest.json').readAsStringSync(),
-      File('assets/town_world_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     creators = CreatorSpritePack.decode(
-      File('assets/creator_manifest.json').readAsStringSync(),
-      File('assets/creator_sprites.bin').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledCreators = CreatorSpritePack.decode(
-      File('assets/creator_angled_hd_manifest.json').readAsStringSync(),
-      File('assets/creator_angled_hd_sprites.bin').readAsBytesSync(),
-    );
-    pointPack = TownPointPackLoader.decode(
-      File('assets/town_props.tpp').readAsBytesSync(),
+      File('assets/creator_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/creator_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     angledProps = TownAngledPropPack.decode(
-      File('assets/town_props_angled_manifest.json').readAsStringSync(),
-      File('assets/town_props_angled_sprites.bin').readAsBytesSync(),
+      File('assets/town_world_smooth_angled_manifest.json').readAsStringSync(),
+      File('assets/town_world_smooth_angled_sprites.bin').readAsBytesSync(),
     );
     esPack = loadPorchEsPack();
     frontLayout = esPack.rooms['family_house_front']!;
@@ -147,7 +141,6 @@ void main() {
     pack: esPack,
     isHomeBuilding: true,
     worldSprites: world,
-    pointPack: pointPack,
     angledPropPack: angledProps,
     initialBlock: TownTimeBlock.morning,
   );
@@ -156,7 +149,6 @@ void main() {
     test('Abuela clips strictly inside 30-deg window quad with zero stucco spill and cutawayBox suppressed in NW/NE', () async {
       final scene = createTown3dRoomScene(
         'family_house_front',
-        pointPack: pointPack,
         angledPropPack: angledProps,
       ) as Town3dSpecRoomScene;
       expect(familyHouseFront3dSpec.windowOpening!.cutawayBox, isNull);
@@ -340,7 +332,6 @@ void main() {
       test('static bake omits door leaf/knob, open doorway renders warm glow & inward leaf, and Abuela stays anchored', () async {
         final scene = createTown3dRoomScene(
           'family_house_front',
-          pointPack: pointPack,
           angledPropPack: angledProps,
         ) as Town3dSpecRoomScene;
         final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);
@@ -584,8 +575,8 @@ void main() {
         isFalse,
       );
 
-      // 2D fallback (angledSpritePack: null) uses CreatorDirection.back when backTurned is true.
-      final back2dDrawn = <String, TownDrawnFigure>{};
+      // Unified v2 pack fallback (angledSpritePack: null) routes through v2 angled 8-way back facing.
+      final backFallbackDrawn = <String, TownDrawnFigure>{};
       bundle.renderFrame(
         frame: frame,
         cam: cam,
@@ -601,18 +592,22 @@ void main() {
         animTick: 0,
         spritePack: creators,
         angledSpritePack: null,
-        npcDrawnOut: back2dDrawn,
+        npcDrawnOut: backFallbackDrawn,
         roomScript: backScript,
       );
-      final expectedBack2d = TownRoomArt.composeNpcSprite(
-        spritePack: creators,
-        appearance: esPack.npcs['mama']!.appearance,
-        frameIndex: 0,
-        direction: CreatorDirection.back,
+      expect(
+        buffersEqual(
+          backFallbackDrawn['mama']!.sprite.px,
+          backDrawn['mama']!.sprite.px,
+        ),
+        isTrue,
       );
       expect(
-        buffersEqual(back2dDrawn['mama']!.sprite.px, expectedBack2d.px),
-        isTrue,
+        buffersEqual(
+          backFallbackDrawn['mama']!.sprite.px,
+          frontDrawn['mama']!.sprite.px,
+        ),
+        isFalse,
       );
     });
 
@@ -661,7 +656,6 @@ void main() {
                 spritePack: creators,
                 angledSpritePack: angledCreators,
                 worldSprites: world,
-                pointPack: pointPack,
                 angledPropPack: angledProps,
                 lifeStage: TownSaveStore.lifeStageKid,
               ),
@@ -720,7 +714,6 @@ void main() {
       // Held/poured visual diff.
       final scene = createTown3dRoomScene(
         'family_house_front',
-        pointPack: pointPack,
         angledPropPack: angledProps,
       ) as Town3dSpecRoomScene;
       final bake = scene.bakeFor(TownTimeBlock.morning, TownRoomCorner.se);

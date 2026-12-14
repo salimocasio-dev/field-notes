@@ -18,8 +18,6 @@ import 'package:feature_town/src/town_item_art.dart';
 import 'package:feature_town/src/town_item_icons.dart';
 import 'package:feature_town/src/town_npc_layout.dart';
 import 'package:feature_town/src/town_npc_poses.dart';
-import 'package:feature_town/src/town_point_pack.dart';
-import 'package:feature_town/src/town_point_pack_loader.dart';
 import 'package:feature_town/src/town_prop_catalog.dart';
 import 'package:feature_town/src/town_room_art.dart';
 import 'package:feature_town/src/town_room_runtime.dart';
@@ -99,9 +97,6 @@ class TownRoomVisualBundle {
   /// Active picture height (1080 for 3D rooms).
   int get pictureH => scene3d.height;
 
-  /// Whether the 3D TPP1 prop pack was available when this bundle was built.
-  bool get hasPointPack => scene3d.pointPack != null;
-
   /// Whether the high-res 4-corner angled prop pack was available when built.
   bool get hasAngledPropPack => scene3d.angledPropPack != null;
 
@@ -114,11 +109,9 @@ class TownRoomVisualBundle {
     required TownPack pack,
     required bool isHomeBuilding,
     TownWorldSpritePack? worldSprites,
-    TownPointPack? pointPack,
     TownAngledPropPack? angledPropPack,
     TownTimeBlock initialBlock = TownTimeBlock.morning,
   }) {
-    final effectivePointPack = pointPack ?? TownPointPackLoader.loadedOrNull;
     final effectiveAngledPropPack =
         angledPropPack ?? TownAngledPropPack.loadedOrNull;
     final archetype = TownRoomArt.classifyArchetype(
@@ -128,7 +121,6 @@ class TownRoomVisualBundle {
     );
     final scene3d = createTown3dRoomScene(
       layout.id,
-      pointPack: effectivePointPack,
       angledPropPack: effectiveAngledPropPack,
       layout: layout,
       archetype: archetype,
@@ -744,7 +736,11 @@ class TownRoomVisualBundle {
     );
     final npcHitRects = <String, TownPicRect>{};
     final bake3d = scene3d.bakeFor(snapshot.timeBlock, corner);
-    final useAngled3d = angledSpritePack != null && angledSpritePack.isAngled;
+    final effectiveAngledPack =
+        (angledSpritePack != null && angledSpritePack.isAngled)
+        ? angledSpritePack
+        : (spritePack != null && spritePack.isAngled ? spritePack : null);
+    final useAngled3d = effectiveAngledPack != null;
     final light = bake3d.light;
     final playerSeat = Town3dStagePainter.resolvePlayerSeat(
       scene3d: scene3d,
@@ -756,9 +752,13 @@ class TownRoomVisualBundle {
     final tuckedIn = effectivePropStates['bedroom_bed'] == 'tucked_in';
     final effectivePlayerYaw = playerSeat?.facingYaw ?? playerWorldYaw;
 
-    final frameIndex = playerPose == CreatorPose.walk
-        ? (animTick ~/ 2) % 6
-        : (animTick ~/ 3) % 2;
+    final activeCreatorPack = useAngled3d ? effectiveAngledPack : spritePack;
+    final frameIndex = CreatorAnimationTiming.playerFrameIndex(
+      activeCreatorPack,
+      pose: playerPose,
+      animTick: animTick,
+      bodyId: snapshot.appearance.bodyId,
+    );
     final playerDir8 = useAngled3d
         ? (playerSeat?.isLying == true
               ? CharacterDirection8.front
@@ -788,7 +788,7 @@ class TownRoomVisualBundle {
     final resolvedPlayer = TownNpcPoses.composeAndResolvePlayerSprite(
       appearance: snapshot.appearance,
       spritePack: spritePack,
-      angledSpritePack: angledSpritePack,
+      angledSpritePack: effectiveAngledPack,
       useAngled3d: useAngled3d,
       playerDir8: playerDir8,
       playerDirection: playerDirection,
@@ -1011,9 +1011,12 @@ class TownRoomVisualBundle {
           isWalkingNpc &&
           (!walkingGuest ||
               explicitSpot != scene3d.roomSafeSpots[effectivePropStates['to']]);
-      final npcFrameIdx = usesWalkFrames
-          ? (animTick ~/ 2) % 6
-          : (animTick ~/ 5) % 2;
+      final npcFrameIdx = CreatorAnimationTiming.npcFrameIndex(
+        activeCreatorPack,
+        walking: usesWalkFrames,
+        animTick: animTick,
+        bodyId: npc.appearance.bodyId,
+      );
       final bodyId = npc.appearance.bodyId;
       final isCounterClerk =
           npc.role == 'grocer' ||
@@ -1057,7 +1060,7 @@ class TownRoomVisualBundle {
         clampedPlayer: clampedPlayer,
         initialSpot: origin,
         spritePack: spritePack,
-        angledSpritePack: angledSpritePack,
+        angledSpritePack: effectiveAngledPack,
         guidedTargetItemId: guidedTargetItemId,
         guidedDoorwayId: guidedDoorwayId,
         playerRect3d: playerRect3d,
@@ -1074,7 +1077,7 @@ class TownRoomVisualBundle {
           final size = TownPropCatalog.sizeOf(animalSpriteId);
           npcSprite = world!.sprite(
             animalSpriteId,
-            height: size.height,
+            height: size.height ?? (animalSpriteId == 'ani_coqui' ? 24 : null),
             width: size.width,
           )!;
         } else {
@@ -1204,7 +1207,7 @@ class TownRoomVisualBundle {
       light: light,
       useAngled3d: useAngled3d,
       spritePack: spritePack,
-      angledSpritePack: angledSpritePack,
+      angledSpritePack: effectiveAngledPack,
       npcHitRects: npcHitRects,
       npcDrawnOut: npcDrawnOut,
       propStates: effectivePropStates,
