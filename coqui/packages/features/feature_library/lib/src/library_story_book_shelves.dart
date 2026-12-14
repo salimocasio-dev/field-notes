@@ -122,6 +122,7 @@ class LibraryBooksShelf extends StatelessWidget {
   const LibraryBooksShelf({
     super.key,
     required this.books,
+    this.isLoading = false,
     required this.lang,
     required this.isRead,
     required this.onOpen,
@@ -129,6 +130,7 @@ class LibraryBooksShelf extends StatelessWidget {
   });
 
   final List<ReadingText> books;
+  final bool isLoading;
   final Language lang;
   final bool Function(String id) isRead;
   final ValueChanged<ReadingText>? onOpen;
@@ -143,7 +145,9 @@ class LibraryBooksShelf extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const NocheSectionLabel(LibraryWording.booksSection, bottomGap: 12),
-          if (books.isEmpty)
+          if (books.isEmpty && isLoading)
+            const SizedBox(height: 44)
+          else if (books.isEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 16, 16),
               child: Align(

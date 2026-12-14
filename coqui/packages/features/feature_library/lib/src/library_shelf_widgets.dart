@@ -7,36 +7,41 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 
 /// Bookcase shelf plank (`Noche-Biblioteca-Cerrado.dc.html`): 4 of `line` with
-/// top-start radius 2 on 8 of `chip` with bottom-start radius 4, running from
-/// 16 at the start to the screen's end edge.
+/// top-start/top-end radius 2 on 8 of `chip` with bottom-start/bottom-end
+/// radius 4, inset symmetrically by 16 on start and end.
 class LibraryShelfPlank extends StatelessWidget {
   const LibraryShelfPlank({super.key});
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          height: 4,
-          decoration: const BoxDecoration(
-            color: NocheColors.line,
-            borderRadius: BorderRadiusDirectional.only(
-              topStart: Radius.circular(2),
+    child: Padding(
+      padding: const EdgeInsetsDirectional.only(end: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 4,
+            decoration: const BoxDecoration(
+              color: NocheColors.line,
+              borderRadius: BorderRadiusDirectional.only(
+                topStart: Radius.circular(2),
+                topEnd: Radius.circular(2),
+              ),
             ),
           ),
-        ),
-        Container(
-          height: 8,
-          decoration: const BoxDecoration(
-            color: NocheColors.chip,
-            borderRadius: BorderRadiusDirectional.only(
-              bottomStart: Radius.circular(4),
+          Container(
+            height: 8,
+            decoration: const BoxDecoration(
+              color: NocheColors.chip,
+              borderRadius: BorderRadiusDirectional.only(
+                bottomStart: Radius.circular(4),
+                bottomEnd: Radius.circular(4),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

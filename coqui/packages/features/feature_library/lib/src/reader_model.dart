@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui' as ui show lerpDouble;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -262,7 +263,7 @@ class ReaderSettings {
     final weight = switch (font) {
       ReaderFont.literata => FontWeight.w500,
       ReaderFont.atkinson => FontWeight.w500,
-      ReaderFont.lexend => FontWeight.w400,
+      ReaderFont.lexend => FontWeight.w500,
     };
     return base.copyWith(
       fontWeight: weight,
@@ -535,22 +536,70 @@ class ReaderEarIndex {
     Iterable<WordRecord> records,
     this.language, {
     this.stageMax = defaultStageMax,
+    Iterable<AddedWord> addedWords = const [],
   }) {
     for (final record in records) {
       final key = language.normalize(record.w).trim();
       if (key.isEmpty) continue;
-      final prev = _stages[key] ?? 0;
-      if (record.ear.etapa > prev) {
-        _stages[key] = record.ear.etapa;
+      var stage = math.max(
+        record.ear.etapa,
+        math.max(record.mouth.etapa, record.read?.etapa ?? 0),
+      );
+      if (stage == 0 &&
+          (record.oida > 0 ||
+              record.ear.bien > 0 ||
+              record.mouth.bien > 0 ||
+              (record.read?.bien ?? 0) > 0)) {
+        stage = 1;
       }
+      _recordStage(key, stage);
+    }
+    for (final added in addedWords) {
+      final key = language.normalize(added.word).trim();
+      if (key.isEmpty) continue;
+      _recordStage(key, 1);
     }
   }
 
   final Language language;
   final int stageMax;
   final Map<String, int> _stages = {};
+  final Map<String, List<({List<String> words, int stage})>>
+  _phrasesByFirstWord = {};
+  int _maxPhraseLength = 1;
 
   static final RegExp _digitsOnly = RegExp(r'^[\p{N}]+$', unicode: true);
+
+  static bool _sameWordList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _recordStage(String normalizedKey, int stage) {
+    final prev = _stages[normalizedKey] ?? 0;
+    if (stage > prev) {
+      _stages[normalizedKey] = stage;
+    }
+    if (stage <= 0) return;
+    final words = normalizedKey.split(' ');
+    if (words.length > 1) {
+      final list = _phrasesByFirstWord[words.first] ??= [];
+      final existingIdx = list.indexWhere((p) => _sameWordList(p.words, words));
+      if (existingIdx >= 0) {
+        if (stage > list[existingIdx].stage) {
+          list[existingIdx] = (words: words, stage: stage);
+        }
+      } else {
+        list.add((words: words, stage: stage));
+      }
+      if (words.length > _maxPhraseLength) {
+        _maxPhraseLength = words.length;
+      }
+    }
+  }
 
   int stageOf(String rawWord) {
     final key = language.normalize(rawWord).trim();
@@ -558,20 +607,66 @@ class ReaderEarIndex {
     return _stages[key] ?? 0;
   }
 
+  WordMarkKind _kindForStage(int stage) {
+    if (stage <= 0) return WordMarkKind.neverHeard;
+    if (stage < stageMax) return WordMarkKind.learning;
+    return WordMarkKind.known;
+  }
+
   WordMarkKind markFor(String rawWord) {
     final key = language.normalize(rawWord).trim();
     if (key.isEmpty || _digitsOnly.hasMatch(key)) {
       return WordMarkKind.none;
     }
-    final stage = _stages[key] ?? 0;
-    if (stage <= 0) return WordMarkKind.neverHeard;
-    if (stage < stageMax) return WordMarkKind.learning;
-    return WordMarkKind.known;
+    return _kindForStage(_stages[key] ?? 0);
+  }
+
+  WordMarkKind markForTokenAt(List<WordToken> fullTokens, int index) {
+    if (index < 0 || index >= fullTokens.length) return WordMarkKind.none;
+    final key = language.normalize(fullTokens[index].text).trim();
+    if (key.isEmpty || _digitsOnly.hasMatch(key)) {
+      return WordMarkKind.none;
+    }
+    var bestStage = _stages[key] ?? 0;
+    if (_phrasesByFirstWord.isNotEmpty) {
+      final normCache = <int, String>{index: key};
+      String normAt(int i) =>
+          normCache[i] ??= language.normalize(fullTokens[i].text).trim();
+
+      final minStart = math.max(0, index - _maxPhraseLength + 1);
+      for (var start = minStart; start <= index; start++) {
+        final candidates = _phrasesByFirstWord[normAt(start)];
+        if (candidates == null) continue;
+        for (final phrase in candidates) {
+          if (start + phrase.words.length <= index ||
+              start + phrase.words.length > fullTokens.length) {
+            continue;
+          }
+          var matches = true;
+          for (var k = 1; k < phrase.words.length; k++) {
+            if (normAt(start + k) != phrase.words[k]) {
+              matches = false;
+              break;
+            }
+          }
+          if (matches && phrase.stage > bestStage) {
+            bestStage = phrase.stage;
+          }
+        }
+      }
+    }
+    return _kindForStage(bestStage);
   }
 }
 
 class ReaderWordMeanings {
-  ReaderWordMeanings(CourseCatalog course) : _language = course.language {
+  ReaderWordMeanings(
+    CourseCatalog course, {
+    ProgressStore? progress,
+    WordDictionary? dictionary,
+  }) : _language = course.language,
+       _progressStore = progress,
+       _wordDictionary = dictionary {
     final catalog = course as Object;
     final review = catalog is RepasoCatalog ? catalog.repaso : null;
     final useNormalized = _language.script != 'Latn';
@@ -591,9 +686,19 @@ class ReaderWordMeanings {
     }
   }
 
+  static final RegExp _edgeNonWordRe = RegExp(
+    r'^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$',
+    unicode: true,
+  );
+
   final Language _language;
+  final ProgressStore? _progressStore;
+  final WordDictionary? _wordDictionary;
   final _exact = <String, String>{};
   final _normalized = <String, String>{};
+
+  bool get hasDictionary =>
+      _wordDictionary != null && _wordDictionary.languageCode == _language.code;
 
   String? meaningOf(String rawWord) {
     final exactKey = readingExactKey(rawWord, language: _language);
@@ -605,5 +710,46 @@ class ReaderWordMeanings {
     final normKey = _language.normalize(rawWord).trim();
     if (normKey.isEmpty) return null;
     return _normalized[normKey];
+  }
+
+  String? syncMeaningOf(String rawWord) {
+    final courseMeaning = meaningOf(rawWord);
+    if (courseMeaning != null) return courseMeaning;
+    final progress = _progressStore;
+    if (progress == null) return null;
+    final direct = progress.addedWord(rawWord)?.meaning?.trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    final exactKey = readingExactKey(rawWord, language: _language);
+    if (exactKey.isNotEmpty && exactKey != rawWord) {
+      final byKey = progress.addedWord(exactKey)?.meaning?.trim();
+      if (byKey != null && byKey.isNotEmpty) return byKey;
+    }
+    return null;
+  }
+
+  Future<String?> lookupMeaning(String rawWord) async {
+    final sync = syncMeaningOf(rawWord);
+    if (sync != null) return sync;
+    if (!hasDictionary) return null;
+    final List<DictionaryMeaning> results;
+    try {
+      results = await _wordDictionary!.lookup(rawWord);
+    } on Object {
+      return null;
+    }
+    final cleaned = rawWord.replaceAll(_edgeNonWordRe, '');
+    final typedKey = addedWordKey(cleaned.isEmpty ? rawWord : cleaned);
+    final parts = <String>[];
+    for (final m in results) {
+      final meaning = m.meaning.trim();
+      if (meaning.isEmpty) continue;
+      final headword = m.headword.trim();
+      if (headword.isEmpty || addedWordKey(headword) == typedKey) {
+        parts.add(meaning);
+      } else {
+        parts.add('$headword: $meaning');
+      }
+    }
+    return parts.isEmpty ? null : parts.join(' / ');
   }
 }
