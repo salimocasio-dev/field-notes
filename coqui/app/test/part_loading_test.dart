@@ -3,7 +3,6 @@
 import 'dart:async';
 
 import 'package:app/src/app.dart';
-import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
