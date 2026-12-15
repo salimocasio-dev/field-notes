@@ -13,6 +13,7 @@ import 'gallery/noche_follow_deck.dart';
 import 'gallery/noche_lesson.dart';
 import 'gallery/noche_mic.dart';
 import 'gallery/noche_pieces.dart';
+import 'gallery/noche_tag.dart';
 import 'gallery/script_inputs.dart';
 import 'gallery/town_hud.dart';
 import 'gallery/town_ui.dart';
@@ -170,6 +171,28 @@ class GalleryApp extends StatelessWidget {
         ),
       );
     }
+    if (name == 'noche-tag-ltr') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Noche Tag LTR',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.ground,
+          body: SingleChildScrollView(child: NocheTagBoard(rtl: false)),
+        ),
+      );
+    }
+    if (name == 'noche-tag-rtl') {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Coqui UI · Noche Tag RTL',
+        theme: coquiTheme(),
+        home: const Scaffold(
+          backgroundColor: NocheColors.ground,
+          body: SingleChildScrollView(child: NocheTagBoard(rtl: true)),
+        ),
+      );
+    }
     if (name == 'town-hud-ltr') {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -224,8 +247,9 @@ class _Index extends StatelessWidget {
             'Noche follow deck (?section=noche-follow-deck), '
             'lesson direction (?section=lesson-direction-es, ?section=lesson-direction-ar), '
             'script inputs (?section=script-inputs-ltr, ?section=script-inputs-rtl), '
-            'town UI (?section=town-ui-ltr, ?section=town-ui-rtl), and '
-            'town HUD (?section=town-hud-ltr, ?section=town-hud-rtl).',
+            'town UI (?section=town-ui-ltr, ?section=town-ui-rtl), '
+            'town HUD (?section=town-hud-ltr, ?section=town-hud-rtl), and '
+            'Noche tag (?section=noche-tag-ltr, ?section=noche-tag-rtl).',
             style: NocheType.body.copyWith(color: NocheColors.label),
           ),
           for (final entry in <(String, String, Widget)>[
@@ -303,6 +327,16 @@ class _Index extends StatelessWidget {
               'town-hud-rtl',
               'Town HUD · Arabic (RTL)',
               const TownHudGalleryPage(rtl: true),
+            ),
+            (
+              'noche-tag-ltr',
+              'Noche tag · Spanish/Latin (LTR)',
+              const SingleChildScrollView(child: NocheTagBoard(rtl: false)),
+            ),
+            (
+              'noche-tag-rtl',
+              'Noche tag · Arabic (RTL)',
+              const SingleChildScrollView(child: NocheTagBoard(rtl: true)),
             ),
           ]) ...[
             const SizedBox(height: 32),

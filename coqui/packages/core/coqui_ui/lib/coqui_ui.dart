@@ -23,6 +23,7 @@ export 'package:coqui_ui/src/noche_lesson_frame.dart';
 export 'package:coqui_ui/src/noche_mic.dart';
 export 'package:coqui_ui/src/noche_motion.dart';
 export 'package:coqui_ui/src/noche_motion_pieces.dart';
+export 'package:coqui_ui/src/noche_tag.dart';
 export 'package:coqui_ui/src/noche_tokens.dart';
 export 'package:coqui_ui/src/pressable.dart' show Pressable;
 export 'package:coqui_ui/src/speech_bubble.dart';
