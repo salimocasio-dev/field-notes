@@ -2061,6 +2061,95 @@ void main() {
     );
 
     testWidgets(
+      'YoScreen Level check, About, and build-number use NocheType tokens and render without overflow at 2.0x text scaling',
+      (tester) async {
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 28, 0, 41, 0, 15, 12],
+          goalMinutes: 30,
+        );
+        final expectedHelp = '$yoLevelCheckHelp $yoLevelCheckNotDone';
+
+        for (final size in const [
+          Size(320, 844),
+          Size(390, 844),
+          Size(412, 915),
+        ]) {
+          _setPhone(tester, size: size);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: coquiTheme(),
+              home: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(2.0)),
+                  child: Scaffold(
+                    backgroundColor: NocheColors.ground,
+                    body: YoScreen(services: services),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await settle(tester);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason:
+                'YoScreen initial render overflowed at $size with 2.0x scale',
+          );
+
+          final levelCheckFinder = find.text(yoLevelCheck);
+          await tester.ensureVisible(levelCheckFinder);
+          await settle(tester);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'YoScreen overflowed scrolling to Level check at $size',
+          );
+          final levelCheckText = tester.widget<Text>(levelCheckFinder);
+          expect(levelCheckText.style?.fontSize, NocheType.rowTitle.fontSize);
+          expect(levelCheckText.style?.color, NocheColors.text);
+
+          final helpFinder = find.text(expectedHelp);
+          await tester.ensureVisible(helpFinder);
+          await settle(tester);
+          final helpText = tester.widget<Text>(helpFinder);
+          expect(helpText.style?.fontSize, NocheType.bodySmall.fontSize);
+          expect(helpText.style?.color, NocheColors.label);
+
+          final aboutFinder = find.descendant(
+            of: find.byKey(const Key('about-row')),
+            matching: find.text(aboutRow),
+          );
+          await tester.ensureVisible(aboutFinder);
+          await settle(tester);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'YoScreen overflowed scrolling to About row at $size',
+          );
+          final aboutText = tester.widget<Text>(aboutFinder);
+          expect(aboutText.style?.fontSize, NocheType.rowTitle.fontSize);
+          expect(aboutText.style?.color, NocheColors.text);
+
+          final buildFinder = find.byKey(const Key('build-number'));
+          await tester.ensureVisible(buildFinder);
+          await settle(tester);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'YoScreen overflowed scrolling to build-number at $size',
+          );
+          final buildText = tester.widget<Text>(buildFinder);
+          expect(buildText.style?.fontSize, NocheType.tabLabel.fontSize);
+          expect(buildText.style?.color, NocheColors.label);
+        }
+      },
+    );
+
+    testWidgets(
       'YoScreen aligns place count, place name, and dashes with active Town buildings and live-updates from TownEngine',
       (tester) async {
         final townPack = buildSpanishTownPack();

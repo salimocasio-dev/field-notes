@@ -143,4 +143,20 @@ void main() {
       reason: 'lib/src/motion.dart should declare waits via NocheMotion.ms(',
     );
   });
+
+  test('no raw fontSize: overrides anywhere under lib/', () {
+    final fontSizeRe = RegExp(r'\bfontSize\s*:');
+    final dartFiles = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'));
+    for (final file in dartFiles) {
+      final content = file.readAsStringSync();
+      expect(
+        fontSizeRe.allMatches(content),
+        isEmpty,
+        reason: '${file.path} contains a raw fontSize: override',
+      );
+    }
+  });
 }
