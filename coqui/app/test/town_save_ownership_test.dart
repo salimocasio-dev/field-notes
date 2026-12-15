@@ -1,5 +1,6 @@
 // One owner for the Town save: AppTownEngine is the record, the store only keeps it, and every key has one owner
 // (engine-owned: the world's state, `world.*`, lifeStage, movedOut, a1Stage; feature-owned: every other world flag).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,12 +17,17 @@ import 'support/harness.dart';
 class _Store implements KeyValueStore {
   _Store([Map<String, String>? initial]) : values = {...?initial};
   final Map<String, String> values;
+  bool throwOnWrite = false;
+  Completer<void>? writeGate;
 
   @override
   String? read(String key) => values[key];
 
   @override
   Future<void> write(String key, String value) async {
+    final gate = writeGate;
+    if (gate != null) await gate.future;
+    if (throwOnWrite) throw StateError('simulated storage write failure');
     values[key] = value;
   }
 }
@@ -383,6 +389,100 @@ void main() {
         expect(saved.worldFlags['a1Stage'], engineStage);
         expect(saved.worldFlags['roomScript'], 'late');
       }
+    });
+
+    TownSave restoredFrom(_Store store) {
+      final again = make(store);
+      addTearDown(again.dispose);
+      return again.exportSave();
+    }
+
+    group('a home move is kept only when its save is written', () {
+      String growUp(AppTownEngine e) => _enc(
+        _with(
+          e.exportSave(),
+          building: 'home',
+          room: 'home_living',
+          flags: {'lifeStage': 'a2_adult', 'movedOut': true},
+        ),
+      );
+
+      test(
+        'a throwing grow-up write leaves the kid in the family house',
+        () async {
+          final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+          final engine = make(store);
+          addTearDown(engine.dispose);
+          store.throwOnWrite = true;
+
+          await expectLater(
+            engine.writeExternalSave(growUp(engine)),
+            throwsStateError,
+          );
+          expect(engine.homeBuildingId, 'family_house');
+          expect(engine.exportSave().worldFlags['lifeStage'], 'a1_kid');
+          expect(engine.exportSave().worldFlags['movedOut'], isFalse);
+          expect(engine.exportSave().currentBuildingId, 'family_house');
+          expect(engine.saveFailed.value, isTrue);
+
+          store.throwOnWrite = false;
+          engine.dispatch(const SleepAtHome());
+          await engine.flushWrites();
+
+          expect(engine.saveFailed.value, isFalse);
+          for (final saved in [_stored(store), restoredFrom(store)]) {
+            expect(saved.worldFlags['lifeStage'], 'a1_kid');
+            expect(saved.worldFlags['movedOut'], isFalse);
+            expect(saved.worldFlags['characterCreated'], isTrue);
+            expect(saved.currentBuildingId, 'family_house');
+          }
+        },
+      );
+
+      test('the same grow-up write, retried, is kept', () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        store.throwOnWrite = true;
+        await expectLater(
+          engine.writeExternalSave(growUp(engine)),
+          throwsStateError,
+        );
+
+        store.throwOnWrite = false;
+        await engine.writeExternalSave(growUp(engine));
+        await engine.flushWrites();
+
+        expect(engine.saveFailed.value, isFalse);
+        expect(engine.homeBuildingId, 'home');
+        final stored = _stored(store);
+        expect(stored.worldFlags['lifeStage'], 'a2_adult');
+        expect(stored.worldFlags['movedOut'], isTrue);
+        expect(stored.currentBuildingId, 'home');
+      });
+
+      test('a newer change is not rolled back', () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        final gate = Completer<void>();
+        store
+          ..writeGate = gate
+          ..throwOnWrite = true;
+
+        final failed = expectLater(
+          engine.writeExternalSave(growUp(engine)),
+          throwsStateError,
+        );
+        engine.dispatch(const TravelTo('grocery_store'));
+        gate.complete();
+        await failed;
+        await engine.flushWrites();
+
+        expect(engine.homeBuildingId, 'home');
+        expect(engine.exportSave().worldFlags['movedOut'], isTrue);
+        expect(engine.exportSave().currentBuildingId, 'grocery_store');
+      });
     });
 
     test(

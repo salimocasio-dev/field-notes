@@ -333,6 +333,7 @@ class AppTownEngine implements TownEngine {
   String? _lastRawSave;
   bool _lastRawReadable = false;
   bool _retryPending = false;
+  int _revision = 0;
   int _pendingWrites = 0;
   Future<void> _writeQueue = Future<void>.value();
 
@@ -410,6 +411,7 @@ class AppTownEngine implements TownEngine {
 
   @override
   void loadSave(TownSave save) {
+    _revision++;
     _featureFlags = _featureFlagsOf(save);
     final desiredHomeId = resolveHomeBuildingId(_pack, _progress, save);
     if (desiredHomeId != _inner.homeBuildingId) {
@@ -430,6 +432,9 @@ class AppTownEngine implements TownEngine {
   /// Every other value is the engine's and is ignored. A value that is not a
   /// readable save is written verbatim.
   ///
+  /// A move between homes is kept only when its save is written; a write that
+  /// throws puts the learner back in the home they were in.
+  ///
   /// Once the character is made, an outside write never changes the A1 stage
   /// (the engine alone computes it), and once it has also moved out, an outside
   /// write cannot change life stage or moved-out back.
@@ -442,9 +447,55 @@ class AppTownEngine implements TownEngine {
       return _enqueueWrite(() => _writeRaw(() => value, rethrowOnError: true));
     }
     final wasCreated = characterCreated;
+    final priorSave = exportSave();
+    final priorHome = _inner.homeBuildingId;
+    final priorInner = _inner;
     _featureFlags = _featureFlagsOf(parsed);
     _adoptExternalValues(parsed, wasCreated: wasCreated);
-    return _persist(rethrowOnError: true);
+    final myRevision = ++_revision;
+    final moved = !identical(_inner, priorInner);
+    return _persist(
+      rethrowOnError: true,
+      onThrow: () {
+        if (!moved || _revision != myRevision) return;
+        _undoMove(priorSave, priorHome);
+      },
+    );
+  }
+
+  /// Puts the home, life stage, A1 stage and place back to [prior]'s, keeping
+  /// every other adopted value.
+  void _undoMove(TownSave prior, String priorHome) {
+    final now = exportSave();
+    final flags = {...now.worldFlags};
+    for (final key in const [
+      kTownLifeStageFlag,
+      kTownMovedOutFlag,
+      kTownA1StageFlag,
+    ]) {
+      if (prior.worldFlags.containsKey(key)) {
+        flags[key] = prior.worldFlags[key];
+      } else {
+        flags.remove(key);
+      }
+    }
+    final restored = TownSave(
+      schemaVersion: now.schemaVersion,
+      townDay: now.townDay,
+      timeBlock: now.timeBlock,
+      currentBuildingId: prior.currentBuildingId,
+      currentRoomId: prior.currentRoomId,
+      money: now.money,
+      slumpLevel: now.slumpLevel,
+      ownedHomeItems: now.ownedHomeItems,
+      activePlans: now.activePlans,
+      appearance: now.appearance,
+      dialogueCooldowns: now.dialogueCooldowns,
+      worldFlags: flags,
+      normalDailyNeedTarget: now.normalDailyNeedTarget,
+      lastRealDayUtc: now.lastRealDayUtc,
+    );
+    _swapInner(priorHome, restored);
   }
 
   void _adoptExternalValues(TownSave parsed, {required bool wasCreated}) {
@@ -499,6 +550,7 @@ class AppTownEngine implements TownEngine {
 
   @override
   TownEvent dispatch(TownCommand cmd) {
+    _revision++;
     final event = _inner.dispatch(cmd);
     final record = exportSave();
     final desiredHomeId = resolveHomeBuildingId(_pack, _progress, record);
@@ -569,16 +621,21 @@ class AppTownEngine implements TownEngine {
   }
 
   /// Queues a write of the record as it is when the write runs.
-  Future<void> _persist({required bool rethrowOnError}) => _enqueueWrite(
+  Future<void> _persist({
+    required bool rethrowOnError,
+    void Function()? onThrow,
+  }) => _enqueueWrite(
     () => _writeRaw(
       () => jsonEncode(exportSave().toJson()),
       rethrowOnError: rethrowOnError,
+      onThrow: onThrow,
     ),
   );
 
   Future<void> _writeRaw(
     String Function() valueOf, {
     required bool rethrowOnError,
+    void Function()? onThrow,
   }) async {
     final encoded = valueOf();
     final unreadable = _unreadableSaveToBackup();
@@ -590,7 +647,10 @@ class AppTownEngine implements TownEngine {
     } on Object {
       _retryPending = true;
       _setSaveFailed(true);
-      if (rethrowOnError) rethrow;
+      if (rethrowOnError) {
+        onThrow?.call();
+        rethrow;
+      }
       return;
     }
     if (_safeRead(saveKey) == encoded) {
