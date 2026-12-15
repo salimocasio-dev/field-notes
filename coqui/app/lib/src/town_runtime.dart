@@ -374,9 +374,16 @@ class AppTownEngine implements TownEngine {
   /// stick when read back). Turns `false` again as soon as a write succeeds.
   ValueListenable<bool> get saveFailed => _saveFailed;
 
-  /// Waits for every queued Town save write to finish. The app's backup awaits
-  /// it, so no queued write lands after a backup is made or progress erased.
-  Future<void> flushWrites() => _writeQueue;
+  /// Waits until no Town save write is queued or running, including writes
+  /// queued while it waits. The app's backup awaits it, so no queued write
+  /// lands after a backup is made or progress erased.
+  Future<void> flushWrites() async {
+    Future<void> seen;
+    do {
+      seen = _writeQueue;
+      await seen;
+    } while (!identical(seen, _writeQueue) || _pendingWrites > 0);
+  }
 
   /// Whether the Town says the character has been made.
   bool get characterCreated => _featureFlags[_characterCreatedFlag] == true;
@@ -646,7 +653,7 @@ class AppTownEngine implements TownEngine {
     _disposed = true;
     await _innerSub?.cancel();
     _innerSub = null;
-    await _writeQueue;
+    await flushWrites();
     _saveFailed.dispose();
     if (!_changes.isClosed) {
       await _changes.close();

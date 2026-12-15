@@ -571,6 +571,34 @@ void main() {
         }
       });
 
+      test(
+        'flushWrites waits for the follow-up write queued by a held move',
+        () async {
+          final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+          final engine = make(store);
+          addTearDown(engine.dispose);
+          final gate = Completer<void>();
+          store.writeGate = gate;
+
+          final move = engine.writeExternalSave(growUp(engine));
+          var flushed = false;
+          final flush = engine.flushWrites().then((_) => flushed = true);
+          engine.dispatch(const SleepAtHome());
+          await Future<void>.delayed(Duration.zero);
+          expect(flushed, isFalse);
+
+          gate.complete();
+          await flush;
+          await move;
+
+          final saved = _stored(store);
+          expect(saved.worldFlags['lifeStage'], 'a2_adult');
+          expect(saved.townDay, 2);
+          expect(store.payloads.length, greaterThanOrEqualTo(2));
+          expect(store.payloads.last, store.values[AppTownEngine.saveKey]);
+        },
+      );
+
       test('days passed while the move is held are kept', () async {
         final store = _Store({AppTownEngine.saveKey: _enc(_save())});
         final engine = make(store);
