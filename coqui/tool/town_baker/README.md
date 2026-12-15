@@ -142,7 +142,7 @@ dart run tool/bake_town_sprites.dart --input "$models" --output "$out/baked" \
 dart run tool/pack_town_world_sprites.dart --input "$out/baked" --output "$out/packed" \
     --smooth --angled
 dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out/packed" \
-    --smooth --angled
+    --smooth --angled --poses idle,walk
 ```
 
 - `--smooth` uses 2× supersampling on each axis. Set `--ssaa 4` for 4× on each
@@ -172,8 +172,11 @@ dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out
 - The world filenames are `town_world_smooth_angled_manifest.json` and
   `town_world_smooth_angled_sprites.bin`. The creator filenames are
   `creator_smooth_angled_manifest.json` and `creator_smooth_angled_sprites.bin`.
-  Creator packs include idle, walk and run for each body, both hair layers and
-  gear with the same mount and anchor corrections as the legacy pack.
+  Smooth creator packs default to idle, walk and run for each body. Use
+  `--poses <csv>` or the `packCreatorSprites(poses: ...)` option to select at
+  least one of those poses. Selected poses are written in idle, walk, run
+  order. Both hair layers and gear are packed with their usual mount and
+  anchor corrections regardless of pose selection.
   `--input` overrides and `--exclude` still apply to the creator catalog.
   Every input to a smooth pack must be a v2 bake with the appropriate angled
   views. The legacy commands still accept their v1 inputs.
@@ -181,16 +184,32 @@ dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out
 ### Decode the v2 binary
 
 Both pack manifests have `version: 2` and `encoding: "rgba_png"`. The binary
-is a concatenation of complete 8-bit RGBA PNGs. Each frame gives `offset`,
-`length`, `width` and `height`. Slice the binary at
-`[offset, offset + length)` and pass those bytes to a PNG decoder. Frame sizes,
-visible bounds, and all anchors use resolved cell pixels. The world manifest
+is a concatenation of complete 8-bit RGBA PNGs, encoded with adaptive row
+filters and ZLib level 9. Each frame gives `offset` and `length`. Slice the
+binary at `[offset, offset + length)` and pass those bytes to a PNG decoder.
+Byte-identical PNGs share their offset and length within a pack. Read each
+slice by its declared range.
+
+Frame `width` and `height` are the full logical cell dimensions. The PNG
+dimensions are `cropWidth` and `cropHeight`. To restore the color cell, fill
+the full cell with `[0, 0, 0, 0]` and copy the decoded PNG into it at
+`(cropX, cropY)`. The crop is the tight box containing every pixel with alpha
+greater than zero. Split hair layers have independent crops. Empty and
+intentionally blank frames use a transparent 1×1 PNG at `(0, 0)`.
+For earlier v2 packs without crop fields, use the full `width` and `height`
+at `(0, 0)`. The baker's loose PNG files keep the full dimensions.
+
+Visible bounds, `cellWidth`/`cellHeight`, and all anchors use full cell
+coordinates. The world manifest
 keeps the feet anchor as `ax` and `ay`, the visible `bbox`, and all source
 `anchors`. The creator manifest keeps its mount fields and placement anchors
 such as `headX`, `headY`, `headRadiusPx`, `handX` and `handY`.
 
 Creator frame entries give a second PNG slice through `maskOffset` and
-`maskLength`, with the same dimensions as the color PNG. The creator manifest
+`maskLength`, with the same crop as the color PNG. To restore the mask cell,
+fill the full cell with `[0, 0, 0, 255]` and copy the decoded mask into it at
+`(cropX, cropY)`. The packer requires these color and mask padding values
+wherever cropping discards pixels. The creator manifest
 declares `maskEncoding: "band_light_rgba8"`. Treat the mask channels as bytes.
 Read mask texels with nearest sampling and disable color-space conversions.
 The mask is opaque RGBA data with these channels.

@@ -28,6 +28,7 @@ const creatorDirections = ['front', 'right', 'back', 'left'];
 
 /// The poses a body carries in the bundle, in file order.
 const creatorPoses = ['idle', 'walk'];
+const _smoothCreatorPoses = [...creatorPoses, 'run'];
 
 /// The catalog, in the order of the shipped manifest, then the new assets.
 const creatorBodyIds = [
@@ -168,11 +169,13 @@ bool outputInsidePackage(Directory out) {
 /// Packs the catalog from [inputs] (baked folders; a later folder wins per
 /// asset). Ids in [exclude] are left out. A `_rigged` suffix on a baked id is
 /// ignored. Set [angled] to pack the eight yaws baked at 30° pitch.
+/// For [smooth] packs, [poses] selects body poses in idle, walk, run order.
 CreatorPack packCreatorSprites(
   List<Directory> inputs, {
   Set<String> exclude = const {},
   bool angled = false,
   bool smooth = false,
+  Set<String>? poses,
 }) {
   try {
     return _packCreatorSprites(
@@ -180,6 +183,7 @@ CreatorPack packCreatorSprites(
       exclude: exclude,
       angled: angled,
       smooth: smooth,
+      poses: poses,
     );
   } on FormatException catch (error) {
     throw CreatorPackError(error.message);
@@ -191,10 +195,20 @@ CreatorPack _packCreatorSprites(
   required Set<String> exclude,
   required bool angled,
   required bool smooth,
+  required Set<String>? poses,
 }) {
   if (smooth && !angled) {
     throw CreatorPackError('--smooth requires --angled');
   }
+  if (poses != null) {
+    if (!smooth) throw CreatorPackError('--poses requires --smooth');
+    if (poses.isEmpty || !poses.every(_smoothCreatorPoses.contains)) {
+      throw CreatorPackError('--poses must select from idle,walk,run');
+    }
+  }
+  final bodyPoses = smooth
+      ? _smoothCreatorPoses.where((pose) => poses?.contains(pose) ?? true)
+      : creatorPoses;
   final directions = angled
       ? [for (final yaw in BakeDirection.eightYaws) yaw.id]
       : creatorDirections;
@@ -303,6 +317,7 @@ CreatorPack _packCreatorSprites(
   final (width: cellWidth, height: cellHeight) = cellSize;
   final cellPixels = cellWidth * cellHeight;
   final bin = BytesBuilder(copy: false);
+  final smoothBin = smooth ? SmoothPackWriter(bin) : null;
   var maxIndex = 0; // the highest palette index of the asset being packed
 
   Map<String, Object?> put(
@@ -311,7 +326,7 @@ CreatorPack _packCreatorSprites(
     bool face = false,
   }) {
     if (source.png case final png?) {
-      return png.append(bin, blank: blank, face: face);
+      return smoothBin!.append(png, blank: blank, face: face);
     }
     final orig = source.indices;
     final cell = blank
@@ -399,7 +414,6 @@ CreatorPack _packCreatorSprites(
     final p = sheet(s, id, 'sheet');
     maxIndex = 0;
     final poses = <String, Object?>{};
-    final bodyPoses = smooth ? [...creatorPoses, 'run'] : creatorPoses;
     for (final pose in bodyPoses) {
       final v2 = smoothAssets[id]?.needPose(pose);
       final q = (s.entry['poses'] as Map)[pose] as Map?;

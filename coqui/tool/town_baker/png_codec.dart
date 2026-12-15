@@ -79,11 +79,52 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
   }
   final stride = width * 4;
   final raw = Uint8List((1 + stride) * height);
-  for (var y = 0; y < height; y++) {
-    final dst = y * (1 + stride);
-    raw[dst] = 0;
-    final src = y * stride;
-    raw.setRange(dst + 1, dst + 1 + stride, rgbaBytes, src);
+  final candidates = List.generate(4, (_) => Uint8List(stride));
+  final [sub, up, average, paeth] = candidates;
+  for (
+    var src = 0, dst = 0;
+    src < stride * height;
+    src += stride, dst += stride + 1
+  ) {
+    var noneScore = 0,
+        subScore = 0,
+        upScore = 0,
+        averageScore = 0,
+        paethScore = 0;
+    final previous = src - stride;
+    for (var i = 0; i < stride; i++) {
+      final value = rgbaBytes[src + i];
+      final left = i >= 4 ? rgbaBytes[src + i - 4] : 0;
+      final above = previous >= 0 ? rgbaBytes[previous + i] : 0;
+      final upperLeft = previous >= 0 && i >= 4
+          ? rgbaBytes[previous + i - 4]
+          : 0;
+      final subByte = (value - left) & 255;
+      final upByte = (value - above) & 255;
+      final averageByte = (value - ((left + above) >> 1)) & 255;
+      final paethByte = (value - _paethPredictor(left, above, upperLeft)) & 255;
+      sub[i] = subByte;
+      up[i] = upByte;
+      average[i] = averageByte;
+      paeth[i] = paethByte;
+      noneScore += _residualMagnitude(value);
+      subScore += _residualMagnitude(subByte);
+      upScore += _residualMagnitude(upByte);
+      averageScore += _residualMagnitude(averageByte);
+      paethScore += _residualMagnitude(paethByte);
+    }
+    // Break score ties in PNG filter order.
+    final scores = [noneScore, subScore, upScore, averageScore, paethScore];
+    var filter = 0;
+    for (var i = 1; i < scores.length; i++) {
+      if (scores[i] < scores[filter]) filter = i;
+    }
+    raw[dst] = filter;
+    if (filter == 0) {
+      raw.setRange(dst + 1, dst + 1 + stride, rgbaBytes, src);
+    } else {
+      raw.setRange(dst + 1, dst + 1 + stride, candidates[filter - 1]);
+    }
   }
   final ihdr = ByteData(13)
     ..setUint32(0, width)
@@ -93,7 +134,7 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
     ..setUint8(10, 0)
     ..setUint8(11, 0)
     ..setUint8(12, 0);
-  final compressed = ZLibCodec(level: 6).encode(raw);
+  final compressed = ZLibCodec(level: 9).encode(raw);
   final out = BytesBuilder(copy: false)
     ..add(_pngSignature)
     ..add(_pngChunk('IHDR', Uint8List.sublistView(ihdr)))
@@ -101,6 +142,9 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
     ..add(_pngChunk('IEND', const []));
   return out.toBytes();
 }
+
+// PNG filter residuals are bytes. Score their signed two's-complement values.
+int _residualMagnitude(int byte) => byte < 128 ? byte : 256 - byte;
 
 Uint8List encodeIndexedPng(
   int width,

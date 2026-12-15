@@ -728,6 +728,7 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
   }
 
   final binBuilder = BytesBuilder(copy: false);
+  final smoothBin = config.smooth ? SmoothPackWriter(binBuilder) : null;
   final spritesJson = <String, dynamic>{};
   final categoryCounts = <WorldSpriteCategory, int>{
     for (final c in WorldSpriteCategory.values) c: 0,
@@ -740,7 +741,7 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
         ? _packSmoothWorldSprite(
             asset: smoothAsset,
             category: spec.category,
-            bin: binBuilder,
+            bin: smoothBin!,
             requireNonEmptyAlpha: config.requireNonEmptyAlpha,
           )
         : _packSingleSprite(
@@ -803,7 +804,7 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
 ({Map<String, dynamic> manifestJson, int cellCount}) _packSmoothWorldSprite({
   required SmoothBakeAsset asset,
   required WorldSpriteCategory category,
-  required BytesBuilder bin,
+  required SmoothPackWriter bin,
   required bool requireNonEmptyAlpha,
 }) {
   final poses = <String, dynamic>{};
@@ -823,7 +824,7 @@ WorldSpritePackResult packTownWorldSprites(WorldSpritePackConfig config) {
         final feet = anchors['feet'] as Map;
         final rect = cell.visible.rect;
         frames.add({
-          ...cell.append(bin),
+          ...bin.append(cell),
           'anchors': anchors,
           'ax': feet['x'],
           'ay': feet['y'],
