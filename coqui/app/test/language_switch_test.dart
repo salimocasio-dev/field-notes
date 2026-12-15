@@ -257,6 +257,58 @@ void main() {
       expect(find.byKey(shellPartLoadingKey), findsNothing);
     });
 
+    testWidgets('a language switch while the first load is still running '
+        'shows the dots from the next frame, not the start\'s loading', (
+      tester,
+    ) async {
+      // the first pack never comes back: the language is switched while that load is in flight
+      final held = Completer<LoadedTownPack>();
+      final asked = <String>[];
+      final app = TestApp(tester)
+        ..loadTownPack = (code) {
+          asked.add(code);
+          return held.future;
+        };
+      await app.open(
+        initialStorage: {
+          ..._spanishWithCharacter(),
+          // French's welcome is over too, so its loading is not the welcome's ground
+          PalabrasStore.storageKeyFor('fr'): jsonEncode({
+            'palabras': <String, Object?>{},
+            'dias': <String, Object?>{},
+            'cuentos': <String, Object?>{},
+            'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 1, 'habla': 1},
+            'minutos': 0,
+            'v': 1,
+          }),
+        },
+      );
+      // the parts are up (the Me tab), so the language can be switched; the Town has not started loading yet
+      await app.until(
+        () => tester.widget<AppShell>(find.byType(AppShell)).services != null,
+        what: 'the parts',
+      );
+      final stores = tester
+          .widget<AppShell>(find.byType(AppShell))
+          .services!
+          .progressStores!;
+      await app.openTab(NocheTabs.map);
+      await app.until(() => asked.contains('es'), what: 'the first Town load');
+      await app.advance(1500);
+      expect(find.byKey(shellPartLoadingKey), findsNothing);
+
+      stores.currentLanguageCode = 'fr';
+      await tester.pump();
+      // the switch reaches the host, then its next frame
+      await tester.pump();
+      expect(find.byKey(shellPartLoadingKey), findsOneWidget);
+      expect(find.byKey(shellLoadingKey), findsNothing);
+      expect(find.byKey(shellLoadingLineKey), findsNothing);
+      await app.advance(1000);
+      expect(find.byKey(shellPartLoadingKey), findsOneWidget);
+      expect(find.text(loadingCourseLine), findsNothing);
+    });
+
     testWidgets('the welcome is over the first load: ground only, then the '
         'start\'s loading once the welcome is finished', (tester) async {
       final gate = Completer<LoadedTownPack>();

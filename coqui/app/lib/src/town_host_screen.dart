@@ -136,9 +136,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
   bool _reportedCreating = false;
   bool _inRoom = false;
   bool? _pendingRoomMode;
-  // a load has ended in this host, ready or failed: a later load (a language switch, a retry) shows the dots from its
-  // first frame, with no silent delay
-  bool _hasShownTown = false;
+  // a load has been started in this host before the current one (even if that one is still in flight): a later load (a
+  // language switch, a retry) shows the dots from its first frame, with no silent delay
+  bool _loadStartedBefore = false;
 
   _TownLoaded? _loaded;
   Services? _cachedServices;
@@ -248,6 +248,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
 
   Future<void> _loadPack() async {
     final ticket = ++_loadTicket;
+    if (ticket > 1) _loadStartedBefore = true;
     // a reload, retry or language switch never leaves a room open
     _reportRoomMode(false);
     if (_stores != null && mounted) {
@@ -314,11 +315,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
       widget.onActiveClipsChanged?.call(clips);
       widget.onActiveEngineChanged?.call(engine);
 
-      _hasShownTown = true;
       setState(() => _phase = _TownHostPhase.ready);
     } on Object {
       if (!mounted || ticket != _loadTicket) return;
-      _hasShownTown = true;
       setState(() => _phase = _TownHostPhase.failed);
     }
   }
@@ -380,7 +379,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
         if (widget.quietLoading) {
           return const ColoredBox(color: NocheColors.ground);
         }
-        return _hasShownTown ? const ShellLoading.part() : const ShellLoading();
+        return _loadStartedBefore
+            ? const ShellLoading.part()
+            : const ShellLoading();
       case _TownHostPhase.failed:
         return LoadFailed(onRetry: () => unawaited(_loadPack()));
       case _TownHostPhase.ready:

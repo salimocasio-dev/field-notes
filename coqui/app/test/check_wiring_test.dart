@@ -52,11 +52,13 @@ void main() {
         expect(find.textContaining('is coming soon'), findsNothing);
         expect(find.byKey(_startBack), findsNothing);
         expect(find.byKey(const Key('check-runner-close')), findsOneWidget);
+        // the listening paper opens on its sound test, whose close goes straight back to the start screen: it has no
+        // leave confirmation (that is for a skill that has begun)
         await app.tap(find.byKey(const Key('check-runner-close')));
-        await app.settle(rounds: 5);
-        await app.tap(find.byKey(const Key('check-leave-confirm')));
         await app.settle(rounds: 10);
+        expect(find.byKey(const Key('check-leave-confirm')), findsNothing);
         expect(find.byKey(_startBack), findsOneWidget);
+        expect(find.textContaining('is coming soon'), findsNothing);
       } else {
         expect(find.textContaining('is coming soon'), findsOneWidget);
         await app.tap(find.text('Got it'));
