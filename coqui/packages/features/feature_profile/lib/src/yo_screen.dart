@@ -10,6 +10,7 @@ import 'package:feature_profile/src/language_chip.dart';
 import 'package:feature_profile/src/me_data.dart';
 import 'package:feature_profile/src/motion.dart';
 import 'package:feature_profile/src/progress_backup_sheets.dart';
+import 'package:feature_profile/src/study_bar_chart.dart';
 import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/welcome.dart';
 import 'package:feature_profile/src/wording.dart';
@@ -63,6 +64,7 @@ class YoScreen extends StatefulWidget {
 
 class _YoScreenState extends State<YoScreen> {
   StreamSubscription<void>? _changes;
+  StreamSubscription<TownSnapshot>? _townChanges;
   bool _active = false;
 
   // The once-a-day note can be hidden even when speech is unavailable.
@@ -115,6 +117,11 @@ class _YoScreenState extends State<YoScreen> {
       setState(() {});
       _checkSpeech();
     });
+    _townChanges?.cancel();
+    _townChanges = _s.townEngine?.changes.listen((_) {
+      if (!mounted) return;
+      setState(() {});
+    });
   }
 
   @override
@@ -125,12 +132,16 @@ class _YoScreenState extends State<YoScreen> {
       _note = false;
       _listen();
       _checkSpeech();
+    } else if (old.services.progress != widget.services.progress ||
+        old.services.townEngine != widget.services.townEngine) {
+      _listen();
     }
   }
 
   @override
   void dispose() {
     _changes?.cancel();
+    _townChanges?.cancel();
     super.dispose();
   }
 
@@ -600,9 +611,8 @@ class _StatsCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          NocheBarChart(
+          MeStudyBarChart(
             key: const Key('me-week-chart'),
-            showValues: false,
             goal: data.goalMinutes,
             barAreaHeight: 64,
             delay: NocheMotion.rowsAfter,
@@ -705,7 +715,7 @@ class _LanguageCard extends StatelessWidget {
             NocheDashes(
               key: const Key('me-place-dashes'),
               states: data.placeDashes,
-              gap: NocheSize.grid,
+              gap: data.placeDashes.length > 10 ? 4 : NocheSize.grid,
               semanticLabel: data.placeDashesSemanticLabel,
             ),
           ],

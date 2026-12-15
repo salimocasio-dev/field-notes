@@ -10,6 +10,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/js.dart';
 import 'package:feature_profile/src/languages_data.dart';
 import 'package:feature_profile/src/texts.dart';
+import 'package:feature_profile/src/town_place_progress.dart';
 import 'package:feature_profile/src/welcome.dart';
 
 /// Default minutes-a-day goal when `ajustes.min` is missing or non-positive.
@@ -259,40 +260,66 @@ MeViewData buildMeViewData({
     goal: goalMinutes,
   );
 
+  final resolvedLevel = resolveLevel(progress, level);
+
   // Single source of truth for both the header place and the place dashes.
-  final places = course.places;
-  final activeIndex = places.isEmpty ? -1 : currentPlaceIndex(progress, places);
-  final currentPlace = activeIndex >= 0 ? places[activeIndex] : null;
-  final hasActivePlace =
-      currentPlace != null &&
-      currentPlace.stories.isNotEmpty &&
-      !_isPlaceDone(progress, currentPlace);
+  final townPlaces = resolveTownPlaceProgress(
+    townPack: services.townPack,
+    townEngine: services.townEngine,
+    progress: progress,
+    resolvedLevel: resolvedLevel,
+    courseLanguageCode: course.language.code,
+  );
 
-  final placeDashes = <NocheDashState>[];
-  var doneCount = 0;
-  var toGoCount = 0;
-  for (var i = 0; i < places.length; i++) {
-    final place = places[i];
-    final NocheDashState state;
-    if (hasActivePlace && i == activeIndex) {
-      state = NocheDashState.current;
-    } else if (_isPlaceDone(progress, place)) {
-      state = NocheDashState.done;
-      doneCount++;
-    } else {
-      state = NocheDashState.notYet;
-      toGoCount++;
+  final Place? currentPlace;
+  final int placeTotal;
+  final List<NocheDashState> placeDashes;
+  final String placeDashesSemanticLabel;
+
+  if (townPlaces != null) {
+    currentPlace = townPlaces.currentPlace;
+    placeTotal = townPlaces.placeTotal;
+    placeDashes = townPlaces.placeDashes;
+    placeDashesSemanticLabel = townPlaces.placeDashesSemanticLabel;
+  } else {
+    final places = course.places;
+    final activeIndex = places.isEmpty
+        ? -1
+        : currentPlaceIndex(progress, places);
+    currentPlace = activeIndex >= 0 ? places[activeIndex] : null;
+    final hasActivePlace =
+        currentPlace != null &&
+        currentPlace.stories.isNotEmpty &&
+        !_isPlaceDone(progress, currentPlace);
+
+    final fallbackDashes = <NocheDashState>[];
+    var doneCount = 0;
+    var toGoCount = 0;
+    for (var i = 0; i < places.length; i++) {
+      final place = places[i];
+      final NocheDashState state;
+      if (hasActivePlace && i == activeIndex) {
+        state = NocheDashState.current;
+      } else if (_isPlaceDone(progress, place)) {
+        state = NocheDashState.done;
+        doneCount++;
+      } else {
+        state = NocheDashState.notYet;
+        toGoCount++;
+      }
+      fallbackDashes.add(state);
     }
-    placeDashes.add(state);
-  }
 
-  final placeDashesSemanticLabel = hasActivePlace
-      ? mePlaceDashesActiveLabel(
-          done: doneCount,
-          currentNumber: currentPlace.n,
-          toGo: toGoCount,
-        )
-      : mePlaceDashesSummaryLabel(done: doneCount, toGo: toGoCount);
+    placeTotal = places.length;
+    placeDashes = fallbackDashes;
+    placeDashesSemanticLabel = hasActivePlace
+        ? mePlaceDashesActiveLabel(
+            done: doneCount,
+            currentNumber: currentPlace.n,
+            toGo: toGoCount,
+          )
+        : mePlaceDashesSummaryLabel(done: doneCount, toGo: toGoCount);
+  }
 
   final words = progress.words.where(isCountedWord).toList(growable: false);
   final listeningGood = words
@@ -301,8 +328,6 @@ MeViewData buildMeViewData({
   final speakingGood = words
       .where((w) => w.mouth.etapa >= resolvedStageMax)
       .length;
-
-  final resolvedLevel = resolveLevel(progress, level);
 
   return MeViewData(
     totalMinutes: totalMinutes,
@@ -315,7 +340,7 @@ MeViewData buildMeViewData({
     level: resolvedLevel,
     tracksReading: tracksReadingForLevel(resolvedLevel),
     currentPlace: currentPlace,
-    placeTotal: places.length,
+    placeTotal: placeTotal,
     placeDashes: placeDashes,
     placeDashesSemanticLabel: placeDashesSemanticLabel,
     totalWords: words.length,

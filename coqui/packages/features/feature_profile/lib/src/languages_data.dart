@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/js.dart';
+import 'package:feature_profile/src/town_place_progress.dart';
 
 /// Shared setting key holding the active language code, matching
 /// `coqui.shared.v1`'s `'idioma'` field in `coqui_progress`.
@@ -189,15 +190,31 @@ LanguageEntry languageEntryFrom({
   required ProgressStore progress,
   ProgressStoreCollection? progressStores,
   String? level,
+  TownPack? townPack,
+  TownEngine? townEngine,
 }) {
   final resolvedLevel = level != null && level.isNotEmpty
       ? level
       : progress.cefrLevel;
-  final places = course.places;
-  final placeTotal = places.length;
-  final placeNumber = placeTotal == 0
-      ? 0
-      : places[currentPlaceIndex(progress, places)].n;
+  final townPlaces = resolveTownPlaceProgress(
+    townPack: townPack,
+    townEngine: townEngine,
+    progress: progress,
+    resolvedLevel: resolvedLevel,
+    courseLanguageCode: course.language.code,
+  );
+  final int placeTotal;
+  final int placeNumber;
+  if (townPlaces != null) {
+    placeTotal = townPlaces.placeTotal;
+    placeNumber = townPlaces.currentPlace.n;
+  } else {
+    final places = course.places;
+    placeTotal = places.length;
+    placeNumber = placeTotal == 0
+        ? 0
+        : places[currentPlaceIndex(progress, places)].n;
+  }
   final hasProgress =
       progressStores != null && _isValidLanguageCode(course.language.code)
       ? progressStores.hasProgress(course.language.code)
@@ -330,6 +347,8 @@ class ServicesLanguagesSource implements LanguagesSource {
               progress: store,
               progressStores: stores,
               level: store.cefrLevel,
+              townPack: services.townPack,
+              townEngine: services.townEngine,
             );
           }(),
       ];
@@ -339,6 +358,8 @@ class ServicesLanguagesSource implements LanguagesSource {
         course: services.course,
         progress: services.progress,
         level: services.progress.cefrLevel,
+        townPack: services.townPack,
+        townEngine: services.townEngine,
       ),
     ];
   }
