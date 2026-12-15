@@ -565,7 +565,8 @@ class _TownPhoneVoice implements PhoneVoice {
   }
 
   @override
-  Future<void> stop() => _inner.stop();
+  // only its own speech: the voice is shared, and another screen may be speaking
+  Future<void> stop() => _inFlight > 0 ? _inner.stop() : Future<void>.value();
 
   void deactivate() {
     _active = false;

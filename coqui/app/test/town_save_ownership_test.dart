@@ -536,6 +536,98 @@ void main() {
         expect(stored.currentBuildingId, 'home');
       });
 
+      test('a room flag written while the move is held survives it', () async {
+        final store = _Store({
+          AppTownEngine.saveKey: _enc(_save(flags: {'temp': true})),
+        });
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        final gate = Completer<void>();
+        store.writeGate = gate;
+
+        final move = engine.writeExternalSave(growUp(engine));
+        final room = engine.writeExternalSave(
+          _enc(
+            _with(
+              engine.exportSave(),
+              flags: {'roomScript': 'late', 'temp': null},
+            ),
+          ),
+        );
+        gate.complete();
+        await move;
+        await room;
+        await engine.flushWrites();
+
+        for (final saved in [
+          engine.exportSave(),
+          _stored(store),
+          restoredFrom(store),
+        ]) {
+          expect(saved.worldFlags['lifeStage'], 'a2_adult');
+          expect(saved.worldFlags['movedOut'], isTrue);
+          expect(saved.worldFlags['roomScript'], 'late');
+          expect(saved.worldFlags.containsKey('temp'), isFalse);
+        }
+      });
+
+      test('days passed while the move is held are kept', () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        final gate = Completer<void>();
+        store.writeGate = gate;
+
+        final move = engine.writeExternalSave(growUp(engine));
+        engine.dispatch(const SleepAtHome());
+        final day = engine.exportSave().townDay;
+        expect(day, 2);
+        gate.complete();
+        await move;
+        await engine.flushWrites();
+
+        for (final saved in [
+          engine.exportSave(),
+          _stored(store),
+          restoredFrom(store),
+        ]) {
+          expect(saved.worldFlags['lifeStage'], 'a2_adult');
+          expect(saved.townDay, day);
+        }
+      });
+
+      test('a trip made while the move is held is kept when the move leaves the place alone', () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        final gate = Completer<void>();
+        store.writeGate = gate;
+
+        final move = engine.writeExternalSave(
+          _enc(
+            _with(
+              engine.exportSave(),
+              flags: {'lifeStage': 'a2_adult', 'movedOut': true},
+            ),
+          ),
+        );
+        engine.dispatch(const SleepAtHome());
+        engine.dispatch(const TravelTo('grocery_store'));
+        gate.complete();
+        await move;
+        await engine.flushWrites();
+
+        for (final saved in [
+          engine.exportSave(),
+          _stored(store),
+          restoredFrom(store),
+        ]) {
+          expect(saved.worldFlags['movedOut'], isTrue);
+          expect(saved.townDay, 2);
+          expect(saved.currentBuildingId, 'grocery_store');
+        }
+      });
+
       test('the move is not in memory until its write is done', () async {
         final store = _Store({AppTownEngine.saveKey: _enc(_save())});
         final engine = make(store);
@@ -682,6 +774,19 @@ void main() {
 
       await app.openTab('words');
       expect(fake.stops, stopsBefore);
+    });
+
+    testWidgets('the Town voice stops only its own speech', (tester) async {
+      final (_, fake) = await openTown(tester);
+      final voice = townVoice(tester)!;
+
+      final before = fake.stops;
+      await voice.stop();
+      expect(fake.stops, before);
+
+      unawaited(voice.speak('hola', locale: 'es-US'));
+      await voice.stop();
+      expect(fake.stops, before + 1);
     });
 
     testWidgets('coming back to the Town lets it speak again', (tester) async {

@@ -454,20 +454,103 @@ class AppTownEngine implements TownEngine {
     final now = _adoptedRecord(parsed, wasCreated: characterCreated);
     if (_isMove(now.record)) {
       // memory takes the move only after its own write; until then it lives in the write
+      late TownSave base;
       late _Adopted staged;
       return _enqueueWrite(
         () => _writeRaw(
           () {
+            base = exportSave();
             staged = _adoptedRecord(parsed, wasCreated: characterCreated);
             return jsonEncode(staged.record.toJson());
           },
           rethrowOnError: true,
-          onWritten: () => _applyRecord(staged),
+          onWritten: () {
+            // what changed while the write was out stays; only the move itself is added
+            final current = exportSave();
+            final merged = _applyMoveDelta(base, staged.record, current);
+            _applyRecord((
+              record: merged,
+              engineChanged: _engineValuesDiffer(merged, current),
+              feature: _featureFlagsOf(merged),
+            ));
+            if (jsonEncode(current.toJson()) != jsonEncode(base.toJson())) {
+              unawaited(_persist(rethrowOnError: false));
+            }
+          },
         ),
       );
     }
     _applyRecord(now);
     return _persist(rethrowOnError: true);
+  }
+
+  // Whether the values an outside writer may change differ between [a] and [b].
+  static bool _engineValuesDiffer(TownSave a, TownSave b) =>
+      jsonEncode(a.appearance.toJson()) != jsonEncode(b.appearance.toJson()) ||
+      a.currentBuildingId != b.currentBuildingId ||
+      a.currentRoomId != b.currentRoomId ||
+      _stageKeys.any(
+        (k) =>
+            a.worldFlags.containsKey(k) != b.worldFlags.containsKey(k) ||
+            a.worldFlags[k] != b.worldFlags[k],
+      );
+
+  static const List<String> _stageKeys = [
+    kTownLifeStageFlag,
+    kTownMovedOutFlag,
+    kTownA1StageFlag,
+  ];
+
+  /// [current] with only what the move changed between [base] and [staged]:
+  /// life stage, moved-out, A1 stage, appearance, building and room, and the
+  /// feature flags it set or removed. Everything else, and every later edit,
+  /// stays as [current] has it.
+  static TownSave _applyMoveDelta(
+    TownSave base,
+    TownSave staged,
+    TownSave current,
+  ) {
+    final flags = {...current.worldFlags};
+    void follow(String key) {
+      final had = base.worldFlags.containsKey(key);
+      final has = staged.worldFlags.containsKey(key);
+      if (had == has && base.worldFlags[key] == staged.worldFlags[key]) return;
+      if (has) {
+        flags[key] = staged.worldFlags[key];
+      } else {
+        flags.remove(key);
+      }
+    }
+
+    _stageKeys.forEach(follow);
+    final feature = {
+      ..._featureFlagsOf(base).keys,
+      ..._featureFlagsOf(staged).keys,
+    };
+    feature.forEach(follow);
+    final appearanceMoved =
+        jsonEncode(base.appearance.toJson()) !=
+        jsonEncode(staged.appearance.toJson());
+    return TownSave(
+      schemaVersion: current.schemaVersion,
+      townDay: current.townDay,
+      timeBlock: current.timeBlock,
+      currentBuildingId: staged.currentBuildingId != base.currentBuildingId
+          ? staged.currentBuildingId
+          : current.currentBuildingId,
+      currentRoomId: staged.currentRoomId != base.currentRoomId
+          ? staged.currentRoomId
+          : current.currentRoomId,
+      money: current.money,
+      slumpLevel: current.slumpLevel,
+      ownedHomeItems: current.ownedHomeItems,
+      activePlans: current.activePlans,
+      appearance: appearanceMoved ? staged.appearance : current.appearance,
+      dialogueCooldowns: current.dialogueCooldowns,
+      worldFlags: flags,
+      normalDailyNeedTarget: current.normalDailyNeedTarget,
+      lastRealDayUtc: current.lastRealDayUtc,
+    );
   }
 
   // whether [record] moves the learner between life stages
