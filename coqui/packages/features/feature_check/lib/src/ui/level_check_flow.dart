@@ -58,21 +58,28 @@ class _LevelCheckFlowState extends State<LevelCheckFlow> {
   @override
   void initState() {
     super.initState();
-    _store = CheckStateStore(
-      progress: widget.services.progress,
-      fallbackStorage: widget.services.storage(_storageSpace),
-    );
+    _store = _createStore();
   }
 
   @override
   void didUpdateWidget(LevelCheckFlow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.services, widget.services)) {
-      _store = CheckStateStore(
-        progress: widget.services.progress,
-        fallbackStorage: widget.services.storage(_storageSpace),
-      );
+    if (!identical(oldWidget.services, widget.services) ||
+        oldWidget.test?.languageCode != widget.test?.languageCode) {
+      _store = _createStore();
     }
+  }
+
+  CheckStateStore _createStore() {
+    final services = widget.services;
+    final course = services.course;
+    return CheckStateStore(
+      progress: services.progress,
+      fallbackStorage: services.storage(_storageSpace),
+      course: widget.test?.languageCode == course.language.code ? course : null,
+      townPack: services.townPack,
+      rng: services.rng,
+    );
   }
 
   void _openSkill(CheckSkill skill) {

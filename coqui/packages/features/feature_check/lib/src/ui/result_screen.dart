@@ -41,7 +41,6 @@ class LevelCheckResultScreen extends StatelessWidget {
     CheckLevel? lowest;
     CheckLevel? highest;
     final skillsAtLowest = <CheckSkill>[];
-    final strongerSkills = <CheckSkill>[];
     var stageChanged = true;
 
     if (allDone) {
@@ -54,11 +53,7 @@ class LevelCheckResultScreen extends StatelessWidget {
       }
       for (final skill in CheckSkill.values) {
         final level = results[skill]!.level;
-        if (level == lowest) {
-          skillsAtLowest.add(skill);
-        } else if (level.index > lowest!.index) {
-          strongerSkills.add(skill);
-        }
+        if (level == lowest) skillsAtLowest.add(skill);
       }
       if (isRetake) {
         final previousSkills = <CheckSkill, CheckLevel>{
@@ -82,10 +77,6 @@ class LevelCheckResultScreen extends StatelessWidget {
       readingLevel: results[CheckSkill.reading]?.level,
       speakingLevel: results[CheckSkill.speaking]?.level,
     );
-
-    final knownNote = (allDone && lowest != null)
-        ? CheckWording.knownWordsNote(lowest, strongerSkills)
-        : null;
 
     return NocheScreen(
       body: Column(
@@ -161,10 +152,10 @@ class LevelCheckResultScreen extends StatelessWidget {
                               color: NocheColors.text,
                             ),
                           ),
-                          if (knownNote != null) ...[
+                          if (store.hasPresumedListeningWords) ...[
                             const SizedBox(height: 8),
                             Text(
-                              knownNote,
+                              CheckWording.knownWordsNote,
                               style: NocheType.body.copyWith(
                                 color: NocheColors.label,
                               ),

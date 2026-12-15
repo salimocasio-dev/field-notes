@@ -456,8 +456,7 @@ abstract final class CheckWording {
   }) {
     final lowLabel = levelDisplay(lowest);
     if (lowest == CheckLevel.belowA1) {
-      return 'Not every skill is at A1 yet, so you start at the first stage, '
-          'from the first words.';
+      return 'Not every skill is at A1 yet, so you start at the first stage.';
     }
     if (isRetake && !stageChanged) {
       final reason = skillsAtLowest.length == 1
@@ -474,20 +473,9 @@ abstract final class CheckWording {
         'You start in the stage after it.';
   }
 
-  static String? knownWordsNote(
-    CheckLevel lowest,
-    List<CheckSkill> strongerSkills,
-  ) {
-    if (lowest == CheckLevel.belowA1 || strongerSkills.isEmpty) return null;
-    final names = [for (final s in strongerSkills) skillName(s).toLowerCase()];
-    final joined = switch (names.length) {
-      1 => names.first,
-      2 => '${names[0]} and ${names[1]}',
-      _ => '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}',
-    };
-    final target = names.length > 1 ? 'those skills' : 'that skill';
-    return 'Words you already understand in $joined start as known in $target.';
-  }
+  static const String knownWordsNote =
+      'Some words start as known by ear based on your listening result. '
+      'They’ll come back for a listening check.';
 
   static String _numberWord(int n, {bool capitalize = false}) {
     final word = switch (n) {
