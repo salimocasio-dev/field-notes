@@ -1,6 +1,7 @@
 // The app in a widget test: the real modules, the real progress store, the real catalog reading the real files under
 // historia/ from disk, the real scene pictures; fakes only where a phone is needed (sound, speech, the call, the clock,
 // haptics, the build facts, the import file picker, the book file store and the web page fetcher).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -83,13 +84,49 @@ class TimedClips extends FakeClipPlayer {
     if (len != null) {
       final scaledLen = (len / rate).round();
       final cap = limit?.inMilliseconds;
-      await Future<void>.delayed(
+      // a new line cuts the one playing, as the real player does
+      _cancelPlayback();
+      final done = Completer<void>();
+      _playback = done;
+      _timer = Timer(
         Duration(
           milliseconds: cap != null && cap < scaledLen ? cap : scaledLen,
         ),
+        () {
+          if (identical(_playback, done)) {
+            _playback = null;
+            _timer = null;
+          }
+          if (!done.isCompleted) done.complete();
+        },
       );
+      await done.future;
     }
     return ok;
+  }
+
+  /// The timer of the line playing now, or null.
+  Timer? _timer;
+
+  /// Completes when the line playing now ends or is stopped.
+  Completer<void>? _playback;
+
+  /// True while a line's timer is running.
+  bool get isPlaying => _timer?.isActive ?? false;
+
+  /// Cancels the line playing now and lets its [play] return at once, so no timer is left behind.
+  void _cancelPlayback() {
+    _timer?.cancel();
+    _timer = null;
+    final done = _playback;
+    _playback = null;
+    if (done != null && !done.isCompleted) done.complete();
+  }
+
+  @override
+  Future<void> stop() {
+    _cancelPlayback();
+    return super.stop();
   }
 }
 
