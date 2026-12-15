@@ -502,6 +502,11 @@ class _HorizontalDashPainter extends CustomPainter {
   bool shouldRepaint(_HorizontalDashPainter old) => old.color != color;
 }
 
+/// Compatibility hook for [NocheBarChart]: the `ClipRRect` that carries it
+/// never clips (`Clip.none`). Tests (here and in `feature_words`) read the grow
+/// fraction as `getClip(size).height / size.height`, so the clip rectangle
+/// stays bottom-anchored with top-only corners. The bar itself is drawn by
+/// the real box inside, whose height grows from the baseline.
 class _BarGrowClipper extends CustomClipper<RRect> {
   const _BarGrowClipper({required this.fraction, required this.radius});
 
@@ -513,10 +518,8 @@ class _BarGrowClipper extends CustomClipper<RRect> {
     final clamped = fraction.clamp(0.0, 1.0);
     final h = size.height * clamped;
     final top = size.height - h;
-    return RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, top, size.width, h),
-      Radius.circular(radius),
-    );
+    return BorderRadius.vertical(top: Radius.circular(radius))
+        .toRRect(Rect.fromLTWH(0, top, size.width, h));
   }
 
   @override
@@ -525,12 +528,18 @@ class _BarGrowClipper extends CustomClipper<RRect> {
 }
 
 /// Column bar chart (`Noche-Palabras.dc.html`, `Noche-Yo.dc.html`):
-/// rounded bars (radius 8), optional numbers above (`buttonStrong` 14/16),
-/// labels under (`label` size 12 line 16), one bar highlighted in `next`,
-/// optional 1 px dashed goal line in `label` colour.
+/// bars with top-only corners (radius [barTopRadius], 8) sitting flat on the
+/// baseline, optional numbers above (`buttonStrong` 14/16), labels under
+/// (`label` size 12 line 16), one bar highlighted in `next`, optional 1 px
+/// dashed goal line in `label` colour.
 ///
-/// Bars grow from zero once on first build in `settle` on `enter`, staggered by
+/// A positive value is at least [minBarHeight] (12) tall (never more than the
+/// plot); zero or negative values draw no bar.
+///
+/// Bars grow in height from the baseline (the top corners are visible
+/// throughout) once on first build in `settle` on `enter`, staggered by
 /// `stagger` for the first 5 bars (bars at index `>= 5` share index 4's start).
+/// Each bar's slot keeps its final height, so values and labels never move.
 class NocheBarChart extends StatefulWidget {
   const NocheBarChart({
     super.key,
@@ -541,6 +550,12 @@ class NocheBarChart extends StatefulWidget {
     this.delay = Duration.zero,
     this.semanticLabel,
   });
+
+  /// Smallest height of a bar with a positive value (clamped to the plot).
+  static const double minBarHeight = 12;
+
+  /// Radius of each bar's top corners (the bottom corners are square).
+  static const double barTopRadius = 8;
 
   final List<NocheBarItem> items;
 
@@ -659,9 +674,17 @@ class _NocheBarChartState extends State<NocheBarChart>
       scaleMax = math.max(scaleMax, goal);
     }
 
-    double barHeightFor(num v) {
+    double proportionalHeightFor(num v) {
       if (scaleMax <= 0 || v <= 0) return 0;
       return (v / scaleMax) * maxBarH;
+    }
+
+    double barHeightFor(num v) {
+      if (scaleMax <= 0 || v <= 0) return 0;
+      return math.max(
+        math.min(NocheBarChart.minBarHeight, maxBarH),
+        proportionalHeightFor(v),
+      );
     }
 
     final totalHeight =
@@ -672,7 +695,7 @@ class _NocheBarChartState extends State<NocheBarChart>
             scaleMax > 0 &&
             widget.goal! >= 0 &&
             widget.goal! <= scaleMax
-        ? labelLineH + gap + barHeightFor(widget.goal!)
+        ? labelLineH + gap + proportionalHeightFor(widget.goal!)
         : null;
 
     final chart = SizedBox(
@@ -721,28 +744,46 @@ class _NocheBarChartState extends State<NocheBarChart>
                           Builder(
                             builder: (context) {
                               final p = _progressForBar(i);
-                              final barBox = Container(
-                                height: barHeightFor(widget.items[i].value),
-                                decoration: BoxDecoration(
-                                  color: widget.items[i].highlighted
-                                      ? NocheColors.next
-                                      : NocheColors.bar,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
+                              final finalH = barHeightFor(
+                                widget.items[i].value,
                               );
                               final effectiveFraction = _motion.reduced
                                   ? 1.0
                                   : p;
+                              // Never clips: tests read the grow fraction from
+                              // its clipper (`noche_bar_clip_<i>`).
                               final clipped = ClipRRect(
                                 key: ValueKey('noche_bar_clip_$i'),
-                                clipBehavior: effectiveFraction >= 1.0
-                                    ? Clip.none
-                                    : Clip.antiAlias,
+                                clipBehavior: Clip.none,
                                 clipper: _BarGrowClipper(
                                   fraction: effectiveFraction,
-                                  radius: 8,
+                                  radius: NocheBarChart.barTopRadius,
                                 ),
-                                child: barBox,
+                                child: SizedBox(
+                                  height: finalH,
+                                  child: Align(
+                                    alignment:
+                                        AlignmentDirectional.bottomCenter,
+                                    child: SizedBox(
+                                      key: ValueKey('noche_bar_$i'),
+                                      width: double.infinity,
+                                      height: finalH * effectiveFraction,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: widget.items[i].highlighted
+                                              ? NocheColors.next
+                                              : NocheColors.bar,
+                                          borderRadius:
+                                              const BorderRadius.vertical(
+                                                top: Radius.circular(
+                                                  NocheBarChart.barTopRadius,
+                                                ),
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               );
                               if (_motion.reduced) {
                                 return Opacity(opacity: p, child: clipped);

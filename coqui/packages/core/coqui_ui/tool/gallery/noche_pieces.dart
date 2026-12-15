@@ -359,6 +359,23 @@ class _NochePiecesDevPageState extends State<NochePiecesDevPage> {
           ],
         ),
       ),
+      const SizedBox(height: 16),
+      const NocheCard(
+        child: NocheBarChart(
+          showValues: false,
+          goal: 120,
+          semanticLabel: 'Study minutes in the last 7 days, goal 120',
+          items: [
+            NocheBarItem(label: 'M', value: 0),
+            NocheBarItem(label: 'T', value: 12),
+            NocheBarItem(label: 'W', value: 45),
+            NocheBarItem(label: 'T', value: 120),
+            NocheBarItem(label: 'F', value: 0),
+            NocheBarItem(label: 'S', value: 8),
+            NocheBarItem(label: 'Today', value: 30, highlighted: true),
+          ],
+        ),
+      ),
       const SizedBox(height: 24),
 
       // 9. Switch rows
