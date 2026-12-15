@@ -149,9 +149,10 @@ This example matches the Town app's frame set. For full-precision, standalone
 RGBA art, omit `--town-runtime`. Both packers crop the baked PNGs losslessly.
 
 - `--town-runtime` is only for Town's swatch compositor. It preserves alpha,
-  fixed pixels, accessory colors and every mask byte. Body and hair samples
-  that are always recolored store a neutral RGB value. The values preserve
-  the dark-eye predicate and the blue-denim test used by the compositor.
+  fixed pixels, accessory colors and every mask byte. Dark pupil samples in
+  the skin band (RGB sum below 160) keep their original color. Other tinted
+  body and hair samples store neutral values that preserve the eye and
+  glasses brightness checks and the overalls' blue-denim test.
   Always supply all body swatches and the hair swatch when drawing these
   cells. The world bake rounds each RGB channel to the nearest multiple of
   three (maximum error 1 out of 255). No cell is resized. The bake manifest

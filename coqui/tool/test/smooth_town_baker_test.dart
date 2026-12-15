@@ -209,48 +209,18 @@ void main() {
 
     test('preserves fixed RGB, mask bytes, accessory RGBA, and alpha', () {
       final original = Uint8List.fromList([
-        11,
-        79,
-        215,
-        92,
-        70,
-        81,
-        95,
-        0,
-        63,
-        59,
-        43,
-        1,
-        88,
-        41,
-        61,
-        128,
-        208,
-        172,
-        44,
-        255,
+        ...[11, 79, 215, 92],
+        ...[70, 81, 95, 0],
+        ...[63, 59, 43, 1],
+        ...[88, 41, 61, 128],
+        ...[208, 172, 44, 255],
       ]);
       final originalMask = Uint8List.fromList([
-        smoothFixedBand,
-        137,
-        42,
-        17,
-        smoothSkinBand,
-        61,
-        27,
-        83,
-        smoothHairBand,
-        218,
-        7,
-        255,
-        smoothPrimaryBand,
-        55,
-        28,
-        245,
-        smoothAccentBand,
-        42,
-        14,
-        64,
+        ...[smoothFixedBand, 137, 42, 17],
+        ...[smoothSkinBand, 61, 27, 83],
+        ...[smoothHairBand, 218, 7, 255],
+        ...[smoothPrimaryBand, 55, 28, 245],
+        ...[smoothAccentBand, 42, 14, 64],
       ]);
       final rgba = Uint8List.fromList(original);
 
@@ -299,6 +269,28 @@ void main() {
         }
       },
     );
+
+    test('glasses retain the hoodie pupil and both brightness cutoffs', () {
+      // body_hoodie idle/front frame 0, (75, 52), is the sole right pupil.
+      for (final (band, r, g, b) in [
+        (smoothSkinBand, 64, 32, 15),
+        (smoothSkinBand, 95, 32, 32),
+        (smoothSkinBand, 64, 48, 48),
+        (smoothSkinBand, 64, 64, 64),
+        (smoothPrimaryBand, 120, 120, 119),
+        (smoothPrimaryBand, 120, 120, 120),
+      ]) {
+        final original = Uint8List.fromList([r, g, b, 255]);
+        final rgba = Uint8List.fromList(original);
+        final mask = Uint8List.fromList([band, 82, 0, 255]);
+        applyTownRuntimeColor(AssetCategory.body, 'body_hoodie', rgba, mask);
+        final cutoff = band == smoothSkinBand ? 160 : 360;
+        expect(rgba[0] + rgba[1] + rgba[2] < cutoff, r + g + b < cutoff);
+        if (band == smoothSkinBand && r + g + b < cutoff) {
+          expect(rgba, original);
+        }
+      }
+    });
 
     test('overalls keep the strict blue denim test on the primary band', () {
       for (final (id, band, r, b, isDenim) in [
