@@ -340,6 +340,9 @@ void main() {
 
   const townMapScreenKey = ValueKey<String>('town_map_screen');
   const clothingShopLockKey = ValueKey<String>('town_map_lock_clothing_shop');
+  const clothingShopCardKey = ValueKey<String>(
+    'town_map_building_clothing_shop',
+  );
   const groceryStoreCardKey = ValueKey<String>(
     'town_map_building_grocery_store',
   );
@@ -501,7 +504,23 @@ void main() {
       );
       expect(find.byType(NocheTabBar), findsOneWidget);
       expect(find.byKey(HomeChipKeys.language), findsOneWidget);
-      expect(find.byKey(clothingShopLockKey), findsOneWidget);
+      // A locked place's lock tag: older maps show it at rest; the room-names
+      // redesign hides it at rest and shows it for NocheMotion.lockHold after
+      // a tap on the place. Either way the tap never leaves the map.
+      if (find.byKey(clothingShopLockKey).evaluate().isEmpty) {
+        await tapVisible(app, find.byKey(clothingShopCardKey));
+        expect(
+          find.byKey(clothingShopLockKey),
+          findsOneWidget,
+          reason: 'tapping a locked place shows its lock tag',
+        );
+        expect(find.byKey(townMapScreenKey), findsOneWidget);
+        // wait out the lock hold so no timer is left pending
+        await app.advance(NocheMotion.lockHold.inMilliseconds + 100);
+        expect(find.byKey(townMapScreenKey), findsOneWidget);
+      } else {
+        expect(find.byKey(clothingShopLockKey), findsOneWidget);
+      }
 
       // Mark A1-1..A1-5 core items met in real PalabrasStore.
       final services = activeServices(tester);
@@ -644,19 +663,25 @@ void main() {
       // the room's own writing goes right to left: read the rendered Text
       // widgets, not a TownSignOverlay field, so this holds whichever
       // direction input feature_town passes to the overlay.
+      // Each Text's effective direction: its own, else the Directionality it
+      // sits in (NocheTag-based plates set direction that way).
       final room = find.byKey(homeEntryScreenKey);
-      final roomTexts = tester
-          .widgetList<Text>(
-            find.descendant(of: room, matching: find.byType(Text)),
+      final roomDirections = find
+          .descendant(of: room, matching: find.byType(Text))
+          .evaluate()
+          .map(
+            (element) =>
+                (element.widget as Text).textDirection ??
+                Directionality.of(element),
           )
           .toList();
       expect(
-        roomTexts.where((t) => t.textDirection == TextDirection.rtl),
+        roomDirections.where((d) => d == TextDirection.rtl),
         isNotEmpty,
         reason: 'the Arabic room draws right-to-left writing',
       );
       expect(
-        roomTexts.where((t) => t.textDirection == TextDirection.ltr),
+        roomDirections.where((d) => d == TextDirection.ltr),
         isEmpty,
         reason: 'no room writing is forced left-to-right',
       );
