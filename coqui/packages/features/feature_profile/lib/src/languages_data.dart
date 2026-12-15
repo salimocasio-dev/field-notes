@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/js.dart';
+import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/town_place_progress.dart';
 
 /// Shared setting key holding the active language code, matching
@@ -167,6 +168,7 @@ class LanguageEntry {
     required this.placeNumber,
     required this.placeTotal,
     this.level = defaultLanguageLevel,
+    this.currentPlaceName,
   });
 
   final Language language;
@@ -175,13 +177,21 @@ class LanguageEntry {
   final int placeNumber;
   final int placeTotal;
   final String level;
+  final String? currentPlaceName;
 
-  /// Line 2 of a language radio card: `"<level> · place <N> of <M> · <K> words"`.
-  String get summaryLine {
-    final wordsPart = '$wordCount ${plural(wordCount, 'word')}';
-    if (placeTotal <= 0) return '$level · $wordsPart';
-    return '$level · place $placeNumber of $placeTotal · $wordsPart';
-  }
+  /// Line 2 of a language radio card:
+  /// `"<level> · place <N> of <M> · <currentPlaceName>"` when the live Town
+  /// building name is known for the active language, otherwise
+  /// `"<level> · place <N> of <M> · <K> words"` (or `"<level> · <K> words"`
+  /// when `placeTotal <= 0`).
+  String get summaryLine => languageSummaryLine(
+    level: level,
+    placeNumber: placeNumber,
+    placeTotal: placeTotal,
+    wordCount: wordCount,
+    wordUnit: plural(wordCount, 'word'),
+    placeName: currentPlaceName,
+  );
 }
 
 /// Builds a [LanguageEntry] from a [CourseCatalog] and its [ProgressStore].
@@ -205,15 +215,18 @@ LanguageEntry languageEntryFrom({
   );
   final int placeTotal;
   final int placeNumber;
+  final String? currentPlaceName;
   if (townPlaces != null) {
     placeTotal = townPlaces.placeTotal;
     placeNumber = townPlaces.currentPlace.n;
+    currentPlaceName = townPlaces.currentPlace.name;
   } else {
     final places = course.places;
     placeTotal = places.length;
     placeNumber = placeTotal == 0
         ? 0
         : places[currentPlaceIndex(progress, places)].n;
+    currentPlaceName = null;
   }
   final hasProgress =
       progressStores != null && _isValidLanguageCode(course.language.code)
@@ -226,6 +239,7 @@ LanguageEntry languageEntryFrom({
     placeNumber: placeNumber,
     placeTotal: placeTotal,
     level: resolvedLevel,
+    currentPlaceName: currentPlaceName,
   );
 }
 
@@ -363,17 +377,24 @@ class ServicesLanguagesSource implements LanguagesSource {
               ...services.availableCourses,
             ]
           : <CourseCatalog>[services.course];
+      final activeCode = currentLanguageCode;
+      final hasActiveMatch = courses.any(
+        (c) => samePrimaryLanguageCode(c.language.code, activeCode),
+      );
       return [
         for (final course in courses)
           () {
             final store = stores.forLanguage(course.language);
+            final isActive = hasActiveMatch
+                ? samePrimaryLanguageCode(course.language.code, activeCode)
+                : identical(course, courses.first);
             return languageEntryFrom(
               course: course,
               progress: store,
               progressStores: stores,
               level: store.cefrLevel,
-              townPack: services.townPack,
-              townEngine: services.townEngine,
+              townPack: isActive ? services.townPack : null,
+              townEngine: isActive ? services.townEngine : null,
             );
           }(),
       ];

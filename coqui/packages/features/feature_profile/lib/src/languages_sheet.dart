@@ -62,6 +62,7 @@ class _LanguagesSheetState extends State<LanguagesSheet> {
   late LanguagesSource _source;
   StreamSubscription<void>? _changes;
   String? _pendingCode;
+  String? _pendingFromCode;
   Timer? _switchTimer;
 
   @override
@@ -74,7 +75,12 @@ class _LanguagesSheetState extends State<LanguagesSheet> {
     _changes?.cancel();
     _source = widget.source ?? ServicesLanguagesSource(widget.services);
     _changes = _source.changes.listen((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      final pendingFrom = _pendingFromCode;
+      if (pendingFrom != null && _source.currentLanguageCode != pendingFrom) {
+        _cancelPendingSwitch();
+      }
+      setState(() {});
     });
   }
 
@@ -82,15 +88,34 @@ class _LanguagesSheetState extends State<LanguagesSheet> {
     _switchTimer?.cancel();
     _switchTimer = null;
     _pendingCode = null;
+    _pendingFromCode = null;
   }
 
   @override
   void didUpdateWidget(LanguagesSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.source, widget.source) ||
-        !identical(oldWidget.services, widget.services)) {
+    final sourceChanged = !identical(oldWidget.source, widget.source);
+    final servicesChanged = !identical(oldWidget.services, widget.services);
+    if (!sourceChanged && !servicesChanged) return;
+
+    final storesChanged =
+        !identical(oldWidget.services.progress, widget.services.progress) ||
+        !identical(
+          oldWidget.services.progressStores,
+          widget.services.progressStores,
+        );
+    final courseLanguageChanged =
+        oldWidget.services.course.language.code !=
+        widget.services.course.language.code;
+
+    _bindSource();
+
+    final pendingFrom = _pendingFromCode;
+    final currentLanguageChanged =
+        courseLanguageChanged ||
+        (pendingFrom != null && _source.currentLanguageCode != pendingFrom);
+    if (sourceChanged || storesChanged || currentLanguageChanged) {
       _cancelPendingSwitch();
-      _bindSource();
     }
   }
 
@@ -118,11 +143,15 @@ class _LanguagesSheetState extends State<LanguagesSheet> {
       _close();
       return;
     }
-    setState(() => _pendingCode = code);
+    setState(() {
+      _pendingCode = code;
+      _pendingFromCode = currentCode;
+    });
     _switchTimer = Timer(ProfileMotion.languageSwitchDelay, () {
       if (!mounted) return;
       _switchTimer = null;
       _pendingCode = null;
+      _pendingFromCode = null;
       _source.selectLanguage(code);
       widget.services.nav.go(const TabRoute(NocheTabs.map));
     });

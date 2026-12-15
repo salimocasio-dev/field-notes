@@ -297,6 +297,70 @@ void _finishPlaces(FakeProgressStore store, CourseCatalog course, int count) {
   }
 }
 
+FakeTownPack _buildSpanishTownPack() {
+  const specs = [
+    (id: 'home', level: CefrLevel.a2, sign: 'Apartamento 2B — Casa'),
+    (id: 'grocery_store', level: CefrLevel.a1, sign: 'El colmado'),
+    (id: 'town_square', level: CefrLevel.a1, sign: 'La plaza'),
+    (id: 'diner', level: CefrLevel.a1, sign: 'La fonda'),
+    (id: 'clothing_shop', level: CefrLevel.a2, sign: 'La tienda de ropa'),
+    (id: 'bus_stop', level: CefrLevel.a2, sign: 'La parada'),
+    (id: 'garage', level: CefrLevel.b1, sign: 'El taller'),
+    (id: 'bank', level: CefrLevel.b1, sign: 'El banco'),
+    (id: 'clinic', level: CefrLevel.b1, sign: 'La clínica'),
+    (id: 'pharmacy', level: CefrLevel.b1, sign: 'La farmacia'),
+    (id: 'workplace', level: CefrLevel.b2, sign: 'La oficina'),
+    (id: 'family_house', level: CefrLevel.a1, sign: 'Casa de la Familia'),
+    (id: 'town_park', level: CefrLevel.a1, sign: 'El parque'),
+    (id: 'town_beach', level: CefrLevel.a2, sign: 'La playa'),
+    (id: retiredTownBuildingId, level: CefrLevel.b2, sign: 'El fuerte'),
+  ];
+  return FakeTownPack(
+    language: Language.spanish,
+    layout: TownLayout(
+      nodes: [
+        for (var i = 0; i < specs.length; i++)
+          TownNode(id: 'node_${specs[i].id}', x: 40.0 + i * 20.0, y: 120.0),
+      ],
+      buildings: [
+        for (final s in specs)
+          TownBuilding(
+            id: s.id,
+            nodeId: 'node_${s.id}',
+            lockedUntilLevel: s.level,
+            entryRoomId: '${s.id}_room',
+          ),
+      ],
+    ),
+    rooms: {
+      for (final s in specs)
+        '${s.id}_room': TownRoomLayout(
+          id: '${s.id}_room',
+          buildingId: s.id,
+          level: s.level,
+          sizeW: 216,
+          sizeH: 384,
+        ),
+    },
+    signs: {for (final s in specs) 'sign_${s.id}': s.sign},
+  );
+}
+
+FakeTownEngine _buildSpanishTownEngine({
+  String currentBuildingId = 'family_house',
+  Set<String> unlockedBuildingIds = const {'family_house'},
+}) => FakeTownEngine(
+  initialState: TownSnapshot(
+    currentBuildingId: currentBuildingId,
+    currentRoomId: '${currentBuildingId}_room',
+    timeBlock: TownTimeBlock.morning,
+    townDay: 1,
+    money: 20,
+    appearance: FakeTownPack.defaultPlayerAppearance,
+    unlockedBuildingIds: unlockedBuildingIds,
+  ),
+);
+
 Future<void> _pumpSheet(
   WidgetTester tester, {
   required Services services,
@@ -391,6 +455,38 @@ void main() {
         expect(noPlaces.summaryLine, 'A1 · 5 words');
       },
     );
+
+    test('LanguageEntry.summaryLine prefers currentPlaceName when non-empty and placeTotal > 0, and falls back to words otherwise', () {
+      final withPlaceName = LanguageEntry(
+        language: Language.spanish,
+        hasProgress: true,
+        wordCount: 96,
+        placeNumber: 2,
+        placeTotal: 14,
+        currentPlaceName: '  El colmado  ',
+      );
+      expect(withPlaceName.summaryLine, 'A1 · place 2 of 14 · El colmado');
+
+      final blankPlaceName = LanguageEntry(
+        language: Language.spanish,
+        hasProgress: true,
+        wordCount: 1,
+        placeNumber: 2,
+        placeTotal: 14,
+        currentPlaceName: '   ',
+      );
+      expect(blankPlaceName.summaryLine, 'A1 · place 2 of 14 · 1 word');
+
+      final noPlacesWithName = LanguageEntry(
+        language: Language.spanish,
+        hasProgress: true,
+        wordCount: 5,
+        placeNumber: 0,
+        placeTotal: 0,
+        currentPlaceName: 'El colmado',
+      );
+      expect(noPlacesWithName.summaryLine, 'A1 · 5 words');
+    });
 
     test('partitionLanguages puts current first, separates addable, deduplicates', () {
       final clock = FakeClock(referenceNowMs);
@@ -587,6 +683,71 @@ void main() {
       source.selectLanguage('ar');
       expect(collection.currentLanguageCode, 'ar');
       await emitted;
+    });
+
+    test('ServicesLanguagesSource scopes townPack/townEngine to active language across multiple started languages', () async {
+      final clock = FakeClock(referenceNowMs);
+      final esCourse = DevCourse();
+      final arCourse = _TenPlaceCourse(
+        language: arabicTestLanguage,
+        fetch: arabicSampleFile,
+      );
+      await arCourse.load();
+      final esStore = FakeProgressStore(clock: clock);
+      final arStore = FakeProgressStore(
+        clock: clock,
+        language: arabicTestLanguage,
+      );
+      _seedWords(esStore, 12);
+      _seedWords(arStore, 7, prefix: 'ar');
+
+      final collection = _TestProgressStoreCollection(
+        stores: {'es': esStore, 'ar': arStore},
+        currentLanguageCode: 'es',
+      );
+      addTearDown(collection.dispose);
+
+      final townPack = _buildSpanishTownPack();
+      final townEngine = _buildSpanishTownEngine();
+      addTearDown(townEngine.dispose);
+
+      final services = fakeServices(
+        progress: esStore,
+        course: esCourse,
+        clock: clock,
+        progressStores: collection,
+        availableCourses: [esCourse, arCourse],
+        townPack: townPack,
+        townEngine: townEngine,
+      );
+      final source = ServicesLanguagesSource(services);
+
+      final esActiveEntries = source.entries;
+      final esEntry = esActiveEntries.firstWhere(
+        (e) => e.language.code == 'es',
+      );
+      final arEntry = esActiveEntries.firstWhere(
+        (e) => e.language.code == 'ar',
+      );
+      expect(esEntry.currentPlaceName, 'Casa de la Familia');
+      expect(esEntry.summaryLine, 'A1 · place 1 of 14 · Casa de la Familia');
+      expect(arEntry.currentPlaceName, isNull);
+      expect(arEntry.summaryLine, 'A1 · place 1 of 10 · 7 words');
+
+      // When Arabic is active and a stale Spanish townPack is still present,
+      // Spanish must NOT receive the Town building name.
+      collection.currentLanguageCode = 'ar';
+      final arActiveEntries = source.entries;
+      final staleEsEntry = arActiveEntries.firstWhere(
+        (e) => e.language.code == 'es',
+      );
+      final activeArEntry = arActiveEntries.firstWhere(
+        (e) => e.language.code == 'ar',
+      );
+      expect(staleEsEntry.currentPlaceName, isNull);
+      expect(staleEsEntry.summaryLine, 'A1 · place 1 of 10 · 12 words');
+      expect(activeArEntry.currentPlaceName, isNull);
+      expect(activeArEntry.summaryLine, 'A1 · place 1 of 10 · 7 words');
     });
 
     test('CatalogLanguagesSource delegates hasProgress, currentLanguageCode, selectLanguage, and changes to progressStores', () async {
@@ -1336,67 +1497,8 @@ void main() {
     testWidgets(
       'ServicesLanguagesSource live-updates mounted LanguagesSheet when townEngine emits a snapshot without progress store mutation',
       (tester) async {
-        const specs = [
-          (id: 'home', level: CefrLevel.a2, sign: 'Apartamento 2B — Casa'),
-          (id: 'grocery_store', level: CefrLevel.a1, sign: 'El colmado'),
-          (id: 'town_square', level: CefrLevel.a1, sign: 'La plaza'),
-          (id: 'diner', level: CefrLevel.a1, sign: 'La fonda'),
-          (id: 'clothing_shop', level: CefrLevel.a2, sign: 'La tienda de ropa'),
-          (id: 'bus_stop', level: CefrLevel.a2, sign: 'La parada'),
-          (id: 'garage', level: CefrLevel.b1, sign: 'El taller'),
-          (id: 'bank', level: CefrLevel.b1, sign: 'El banco'),
-          (id: 'clinic', level: CefrLevel.b1, sign: 'La clínica'),
-          (id: 'pharmacy', level: CefrLevel.b1, sign: 'La farmacia'),
-          (id: 'workplace', level: CefrLevel.b2, sign: 'La oficina'),
-          (id: 'family_house', level: CefrLevel.a1, sign: 'Casa de la Familia'),
-          (id: 'town_park', level: CefrLevel.a1, sign: 'El parque'),
-          (id: 'town_beach', level: CefrLevel.a2, sign: 'La playa'),
-          (id: retiredTownBuildingId, level: CefrLevel.b2, sign: 'El fuerte'),
-        ];
-        final townPack = FakeTownPack(
-          language: Language.spanish,
-          layout: TownLayout(
-            nodes: [
-              for (var i = 0; i < specs.length; i++)
-                TownNode(
-                  id: 'node_${specs[i].id}',
-                  x: 40.0 + i * 20.0,
-                  y: 120.0,
-                ),
-            ],
-            buildings: [
-              for (final s in specs)
-                TownBuilding(
-                  id: s.id,
-                  nodeId: 'node_${s.id}',
-                  lockedUntilLevel: s.level,
-                  entryRoomId: '${s.id}_room',
-                ),
-            ],
-          ),
-          rooms: {
-            for (final s in specs)
-              '${s.id}_room': TownRoomLayout(
-                id: '${s.id}_room',
-                buildingId: s.id,
-                level: s.level,
-                sizeW: 216,
-                sizeH: 384,
-              ),
-          },
-          signs: {for (final s in specs) 'sign_${s.id}': s.sign},
-        );
-        final townEngine = FakeTownEngine(
-          initialState: TownSnapshot(
-            currentBuildingId: 'family_house',
-            currentRoomId: 'family_house_room',
-            timeBlock: TownTimeBlock.morning,
-            townDay: 1,
-            money: 20,
-            appearance: FakeTownPack.defaultPlayerAppearance,
-            unlockedBuildingIds: const {'family_house'},
-          ),
-        );
+        final townPack = _buildSpanishTownPack();
+        final townEngine = _buildSpanishTownEngine();
         addTearDown(townEngine.dispose);
 
         final clock = FakeClock(referenceNowMs);
@@ -1411,7 +1513,10 @@ void main() {
         );
 
         await _pumpSheet(tester, services: services);
-        expect(find.text('A1 · place 1 of 14 · 0 words'), findsOneWidget);
+        expect(
+          find.text('A1 · place 1 of 14 · Casa de la Familia'),
+          findsOneWidget,
+        );
 
         townEngine.emitSnapshot(
           TownSnapshot(
@@ -1427,7 +1532,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.text('A1 · place 2 of 14 · 0 words'), findsOneWidget);
+        expect(find.text('A1 · place 2 of 14 · El colmado'), findsOneWidget);
 
         // Dispose sheet cleanly and verify emitting after dispose causes no error.
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1875,6 +1980,326 @@ void main() {
         await tester.pump(ProfileMotion.languageSwitchDelay - NocheMotion.move);
         expect(f.shared.setting(currentLanguageSettingKey), 'es');
         expect(f.nav.routes, [const TabRoute(NocheTabs.map)]);
+      },
+    );
+
+    testWidgets(
+      'pending language switch survives same-language Services rebuild carrying TownPack/TownEngine and completes at 420 ms',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        );
+        _seedWords(esStore, 24);
+        _seedWords(arStore, 12, prefix: 'ar');
+
+        final collection = _TestProgressStoreCollection(
+          stores: {'es': esStore, 'ar': arStore},
+          currentLanguageCode: 'es',
+        );
+        addTearDown(collection.dispose);
+        final nav = FakeNavigator();
+        final haptics = FakeHaptics();
+
+        final initialServices = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+          nav: nav,
+          haptics: haptics,
+          progressStores: collection,
+          availableCourses: [esCourse, arCourse],
+        );
+
+        await _pumpSheet(tester, services: initialServices);
+        expect(find.text('A1 · place 1 of 10 · 24 words'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('language-card-ar')));
+        await tester.pump();
+        expect(haptics.ticks, 1);
+        expect(collection.currentLanguageCode, 'es');
+        expect(nav.routes, isEmpty);
+
+        const elapsed = Duration(milliseconds: 150);
+        await tester.pump(elapsed);
+
+        final townPack = _buildSpanishTownPack();
+        final townEngine = _buildSpanishTownEngine();
+        addTearDown(townEngine.dispose);
+        final refreshedServices = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+          nav: nav,
+          haptics: haptics,
+          progressStores: collection,
+          availableCourses: [esCourse, arCourse],
+          townPack: townPack,
+          townEngine: townEngine,
+        );
+
+        await _pumpSheet(tester, services: refreshedServices);
+        expect(
+          find.text('A1 · place 1 of 14 · Casa de la Familia'),
+          findsOneWidget,
+        );
+        expect(collection.currentLanguageCode, 'es');
+        expect(nav.routes, isEmpty);
+
+        final remaining = ProfileMotion.languageSwitchDelay - elapsed;
+        await tester.pump(remaining - const Duration(milliseconds: 1));
+        expect(collection.currentLanguageCode, 'es');
+        expect(nav.routes, isEmpty);
+
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(collection.currentLanguageCode, 'ar');
+        expect(nav.routes, [const TabRoute(NocheTabs.map)]);
+      },
+    );
+
+    testWidgets(
+      'pending language switch is cancelled when course language changes mid-flight',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        );
+        _seedWords(esStore, 24);
+        _seedWords(arStore, 12, prefix: 'ar');
+
+        final collection = _TestProgressStoreCollection(
+          stores: {'es': esStore, 'ar': arStore},
+          currentLanguageCode: 'es',
+        );
+        addTearDown(collection.dispose);
+        final nav = FakeNavigator();
+
+        final initialServices = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+          nav: nav,
+          progressStores: collection,
+          availableCourses: [esCourse, arCourse],
+        );
+
+        await _pumpSheet(tester, services: initialServices);
+        await tester.tap(find.byKey(const ValueKey('language-card-ar')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+
+        final changedCourseServices = fakeServices(
+          progress: esStore,
+          course: arCourse,
+          clock: clock,
+          nav: nav,
+          progressStores: collection,
+          availableCourses: [esCourse, arCourse],
+        );
+        await _pumpSheet(tester, services: changedCourseServices);
+
+        await tester.pump(ProfileMotion.languageSwitchDelay);
+        expect(collection.currentLanguageCode, 'es');
+        expect(nav.routes, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'pending language switch is cancelled when progressStores.currentLanguageCode mutates mid-flight',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        );
+        _seedWords(esStore, 24);
+        _seedWords(arStore, 12, prefix: 'ar');
+
+        final collection = _TestProgressStoreCollection(
+          stores: {'es': esStore, 'ar': arStore},
+          currentLanguageCode: 'es',
+        );
+        addTearDown(collection.dispose);
+        final nav = FakeNavigator();
+
+        final services = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+          nav: nav,
+          progressStores: collection,
+          availableCourses: [esCourse, arCourse],
+        );
+
+        await _pumpSheet(tester, services: services);
+        await tester.tap(find.byKey(const ValueKey('language-card-ar')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+
+        collection.currentLanguageCode = 'fr';
+        await _pumpSheet(tester, services: services);
+
+        await tester.pump(ProfileMotion.languageSwitchDelay);
+        expect(collection.currentLanguageCode, 'fr');
+        expect(nav.routes, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'pending language switch is cancelled when progress or progressStores instance changes mid-flight',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+
+        Future<void> verifyCancelOnChange({
+          required bool swapCollection,
+        }) async {
+          final esStore = FakeProgressStore(clock: clock);
+          final arStore = FakeProgressStore(
+            clock: clock,
+            language: arabicTestLanguage,
+          );
+          _seedWords(esStore, 24);
+          _seedWords(arStore, 12, prefix: 'ar');
+
+          final collection = _TestProgressStoreCollection(
+            stores: {'es': esStore, 'ar': arStore},
+            currentLanguageCode: 'es',
+          );
+          addTearDown(collection.dispose);
+          final nav = FakeNavigator();
+
+          await _pumpSheet(
+            tester,
+            services: fakeServices(
+              progress: esStore,
+              course: esCourse,
+              clock: clock,
+              nav: nav,
+              progressStores: collection,
+              availableCourses: [esCourse, arCourse],
+            ),
+          );
+          await tester.tap(find.byKey(const ValueKey('language-card-ar')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 150));
+
+          final replacementStore = FakeProgressStore(clock: clock);
+          final replacementCollection = _TestProgressStoreCollection(
+            stores: {'es': esStore, 'ar': arStore},
+            currentLanguageCode: 'es',
+          );
+          addTearDown(replacementCollection.dispose);
+
+          await _pumpSheet(
+            tester,
+            services: fakeServices(
+              progress: swapCollection ? esStore : replacementStore,
+              course: esCourse,
+              clock: clock,
+              nav: nav,
+              progressStores: swapCollection
+                  ? replacementCollection
+                  : collection,
+              availableCourses: [esCourse, arCourse],
+            ),
+          );
+
+          await tester.pump(ProfileMotion.languageSwitchDelay);
+          expect(collection.currentLanguageCode, 'es');
+          expect(replacementCollection.currentLanguageCode, 'es');
+          expect(nav.routes, isEmpty);
+        }
+
+        await verifyCancelOnChange(swapCollection: false);
+        await verifyCancelOnChange(swapCollection: true);
+      },
+    );
+
+    testWidgets(
+      'active card shows Town building name and semantics while non-active started language keeps word-count summary',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(
+          clock: clock,
+          language: arabicTestLanguage,
+        );
+        _seedWords(esStore, 24);
+        _seedWords(arStore, 12, prefix: 'ar');
+
+        final collection = _TestProgressStoreCollection(
+          stores: {'es': esStore, 'ar': arStore},
+          currentLanguageCode: 'es',
+        );
+        addTearDown(collection.dispose);
+
+        final townPack = _buildSpanishTownPack();
+        final townEngine = _buildSpanishTownEngine();
+        addTearDown(townEngine.dispose);
+
+        final services = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+          progressStores: collection,
+          availableCourses: [esCourse, arCourse],
+          townPack: townPack,
+          townEngine: townEngine,
+        );
+
+        await _pumpSheet(tester, services: services);
+        expect(
+          find.text('A1 · place 1 of 14 · Casa de la Familia'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel(
+            'Spanish, A1 · place 1 of 14 · Casa de la Familia, current language',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('A1 · place 1 of 10 · 12 words'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(
+            'Arabic, A1 · place 1 of 10 · 12 words, Switch',
+          ),
+          findsOneWidget,
+        );
       },
     );
   });
