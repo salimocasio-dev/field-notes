@@ -16,13 +16,13 @@ class WelcomeOnce {
     final before = _active;
     _active = next;
     if (before == null || identical(before, next)) return;
-    if (_finished(before) && !_finished(next)) {
+    if (isFinished(before) && !isFinished(next)) {
       next.setSetting(welcomeSettingKey, 1);
     }
   }
 
-  // as the welcome reads it: a JavaScript truth
-  static bool _finished(ProgressStore store) {
+  /// Whether [store]'s welcome is finished, as the welcome itself reads the setting: a JavaScript truth.
+  static bool isFinished(ProgressStore store) {
     final value = store.setting(welcomeSettingKey);
     return value != null && value != 0 && value != false && value != '';
   }

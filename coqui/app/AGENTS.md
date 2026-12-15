@@ -37,7 +37,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   cannot be opened shows the failed surface with "Try again". Then the one shell (below, "The Town and the parts"). The
   parts start the first time an address of theirs shows (a launch on the Town fetches nothing under `historia/`): the
   chosen language's course before their first screen (`loadCourse(code)`; else, for `fr` and `ar`, which have no course
-  on the old site, a `TownCourseCatalogAdapter` on that language's Town pack, so they run on its own store; else the
+  on the old site, a `TownCourseCatalogAdapter` on that language's Town pack (the run's one `TownPackCache`, `lib/src/town_pack_cache.dart`, shared with the Town, so each pack file is fetched once), so they run on its own store; else the
   Spanish `ContentCatalog.load`), the voice test's file, the call session, and the active language's `PalabrasStore`
   and clip player. After a language's course loads, and after a profile import, the course's words in the old `db.extra`
   list are migrated to added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay. Parts'
@@ -61,7 +61,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   bar and the other routes stay LTR. Its `PopScope` is the shell's only back handler: away from home the system back is
   `nav.back()`; at home it goes to a screen of home's that takes it, else it leaves the app. Nothing here calls
   `SystemNavigator.pop`. While a Town room fills home (`Services.onTownRoomModeChanged` reported true, passed as
-  `AppShell.townInRoom`), home drops the chips and their clearance, the shell hides the bar and drops its clearance, and the phone's back never leaves the app from a room. While the first-run character creator fills home (`TownHostScreen.onCreatingCharacterChanged`, passed as `AppShell.townOnboarding`), the shell hides the bar the same way, and home drops only the bar's clearance (the chips stay).
+  `AppShell.townInRoom`), home drops the chips and their clearance, the shell hides the bar and drops its clearance, and the phone's back never leaves the app from a room. While the first-run character creator fills home (`TownHostScreen.onCreatingCharacterChanged`, passed as `AppShell.townOnboarding`), the shell hides the bar the same way, and home drops only the bar's clearance (the chips stay). A bar hidden for a room or the creator goes at once, with no sinking over the room's dialogue (the other hides sink, and leaving a room brings it back by rising). A sheet that keeps a tab behind it (`keepsTabBehind`: the languages and add-word sheets) is painted over the bar in the shell's stack, so the raised centre circle never draws over it.
 - `lib/src/orientation.dart`: the phone stays upright everywhere except a YouTube video (`VideoRoute`), where it may also turn sideways (portrait up, landscape left and right) for feature_video's sideways layout; `RouteOrientation` in the shell applies it on every route change and puts the phone upright again when the video is left; `main.dart` sets upright before the first frame; the web build makes no orientation call (the browser and `web/manifest.json` decide).
 - `lib/src/navigator.dart`: `ShellNavigator`, the `AppNavigator` (see "Addresses" below).
 - `lib/src/content.dart`: the content base, the split content base (`../content/`) and the cache rules. `lib/src/switches.dart`: the address switches.
@@ -160,6 +160,8 @@ a "Touch the word you heard" item is asked with a tile that has no speaker (ever
   place shows the loading surface of a part (`ShellLoading.part` in `lib/src/loading.dart`: the three dots alone, there
   from the first frame) or one line, "Coquí could not load. Check your
   connection.", with "Try again" and "Back to Town", above the bar. The Town and the languages sheet need no part.
+- A language counts as started (the languages sheet lists it under "Your languages") with saved progress or a Town save that records a made character (`StartedLanguageStores`, `lib/src/started_languages.dart`, the `progressStores` of the shell's own and the parts' `Services`; the Town's own keep the real stores).
+- The Town's loading shows the ground alone while the welcome is still to be finished (it is over the Town), the dots from the first frame on a later load, and the start's loading only on the first. The level check and stage exams are asked for only for the languages named in `check_content.dart`.
 - The languages sheet, the welcome and the chips run on `Services` made from storage alone (the chosen language's store,
   a catalog that holds only the language, no sound, no call), so they work before a course is loaded, with no network
   and after a failed load.

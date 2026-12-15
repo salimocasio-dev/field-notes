@@ -240,16 +240,30 @@ void main() {
       final c = await loadCheckContent((path) async {
         asked.add(path);
         throw StateError('404 $path');
-      }, 'fr');
+      }, 'es');
       expect(c.levelCheck, isNull);
       expect(c.stageExams, isEmpty);
       expect(
         asked,
         unorderedEquals([
-          'check/fr/level_check_form1.json',
-          'check/fr/stage_exam_a1_form1.json',
+          'check/es/level_check_form1.json',
+          'check/es/stage_exam_a1_form1.json',
         ]),
       );
+    });
+
+    test('a language with no check content asks for no file', () async {
+      for (final code in ['fr', 'ar', 'it']) {
+        final asked = <String>[];
+        final c = await loadCheckContent((path) async {
+          asked.add(path);
+          return _read(path);
+        }, code);
+        expect(c.levelCheck, isNull, reason: code);
+        expect(c.stageExams, isEmpty, reason: code);
+        expect(c.clips, isEmpty, reason: code);
+        expect(asked, isEmpty, reason: code);
+      }
     });
 
     test('recorded false: no manifest is asked for', () async {

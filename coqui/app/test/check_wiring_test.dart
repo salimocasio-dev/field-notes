@@ -1,5 +1,7 @@
 // The new level check and the stage exam through the app: the Me tab and home open the check module's start screen (the
 // old picture quiz is gone), and back, on a phone and on the web, returns to where it was opened.
+import 'dart:convert';
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,14 +38,33 @@ void main() {
       expect(app.fetchedSplit, contains('check/es/stage_exam_a1_form1.json'));
       expect(tester.takeException(), isNull);
 
-      // listening has no recordings yet: its card says so
+      // listening: while the level check's scripts say `"recorded": false` its card says it is coming soon; once the
+      // recordings are in (`true`) the card opens the check flow
+      final listeningRecorded =
+          (jsonDecode(
+            repoFile('content/check/es/level_check_form1_scripts.json'),
+          ) as Map<String, dynamic>)['recorded'] ==
+          true;
       await tester.ensureVisible(find.byKey(const Key('skill-card-listening')));
       await app.tap(find.byKey(const Key('skill-card-listening')));
       await app.settle(rounds: 5);
-      expect(find.textContaining('is coming soon'), findsOneWidget);
-      await app.tap(find.text('Got it'));
-      await app.settle(rounds: 5);
-      expect(find.textContaining('is coming soon'), findsNothing);
+      if (listeningRecorded) {
+        expect(find.textContaining('is coming soon'), findsNothing);
+        expect(find.byKey(_startBack), findsNothing);
+        expect(find.byKey(const Key('check-runner-close')), findsOneWidget);
+        // the listening paper opens on its sound test, whose close goes straight back to the start screen: it has no
+        // leave confirmation (that is for a skill that has begun)
+        await app.tap(find.byKey(const Key('check-runner-close')));
+        await app.settle(rounds: 10);
+        expect(find.byKey(const Key('check-leave-confirm')), findsNothing);
+        expect(find.byKey(_startBack), findsOneWidget);
+        expect(find.textContaining('is coming soon'), findsNothing);
+      } else {
+        expect(find.textContaining('is coming soon'), findsOneWidget);
+        await app.tap(find.text('Got it'));
+        await app.settle(rounds: 5);
+        expect(find.textContaining('is coming soon'), findsNothing);
+      }
 
       // reading opens its runner, which has no start screen's back
       await tester.ensureVisible(find.byKey(const Key('skill-card-reading')));

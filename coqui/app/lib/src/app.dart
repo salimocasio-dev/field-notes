@@ -17,8 +17,10 @@ import 'package:app/src/progress_backup.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/shell_names.dart';
+import 'package:app/src/started_languages.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/town_host_screen.dart';
+import 'package:app/src/town_pack_cache.dart';
 import 'package:app/src/town_runtime.dart';
 import 'package:app/src/voice_test_data.dart';
 import 'package:app/src/welcome_once.dart';
@@ -180,6 +182,10 @@ class _CoquiRunState extends State<_CoquiRun> {
   Future<AppStorage>? _storage;
   AppStorage? _openStorage;
   ProgressStores? _stores;
+  // what the shell's screens and the parts see of the stores: [_stores] and the languages whose Town character is made
+  ProgressStoreCollection? _startedStores;
+  // one load of each Town pack per run, shared by the Town and the parts
+  late final TownPackCache _packs = TownPackCache(widget.platform.loadPack);
   Future<({AppStorage storage, ProgressStores stores})>? _storageAndStores;
   // read once, with the storage, before the shell shows a name
   late final Future<ShellNames> _namesRead = ShellNames.load(
@@ -357,6 +363,14 @@ class _CoquiRunState extends State<_CoquiRun> {
     _languageChanges.value++;
   }
 
+  // The languages sheet's view of the stores: a language counts as started with a saved word or a made Town character.
+  ProgressStoreCollection _startedLanguageStores(ProgressStores stores) =>
+      _startedStores ??= StartedLanguageStores(
+        stores,
+        _openStorage!.space,
+        () => [for (final l in _names.languages) l.code],
+      );
+
   // One catalog for each language the app offers: the loaded course for its
   // own, the language alone for the others.
   List<CourseCatalog> _courses(CourseCatalog? loaded) => [
@@ -379,7 +393,7 @@ class _CoquiRunState extends State<_CoquiRun> {
     final loaded = of.course;
     return _chrome = Services(
       progress: stores.forLanguage(of.language),
-      progressStores: stores,
+      progressStores: _startedLanguageStores(stores),
       course: loaded != null && loaded.language == of.language
           ? loaded
           : LanguageOnlyCatalog(of.language),
@@ -482,7 +496,7 @@ class _CoquiRunState extends State<_CoquiRun> {
     // language's Town pack (and its own store).
     final packCode = tryNormalizeTownPackCode(languageCode);
     if (packCode != null && packCode != Language.spanish.code) {
-      return TownCourseCatalogAdapter(await widget.platform.loadPack(packCode));
+      return TownCourseCatalogAdapter(await _packs.load(packCode));
     }
     // the site's files and the split content/ tree
     final course = ContentCatalog(
@@ -683,7 +697,7 @@ class _CoquiRunState extends State<_CoquiRun> {
         languageCode: () => l.course.language.code,
       ),
       openExternalUrl: p.openExternalUrl,
-      progressStores: _stores,
+      progressStores: _startedLanguageStores(_stores!),
       availableCourses: _courses(l.course),
       progressBackup: _backup,
       backupFileSaver: p.backupFileSaver,
@@ -775,6 +789,11 @@ class _ScreensState extends State<_Screens>
   AppRoute get _route => routeOf(widget.address) ?? homeRoute;
   bool get _onTown => _route == homeRoute;
 
+  // Whether the welcome is still to be finished, as the Town was last built: while it is, it is over the Town, so the
+  // Town's loading shows the ground alone.
+  bool _quietLoading = true;
+  StreamSubscription<void>? _storesChanges;
+
   @override
   void initState() {
     super.initState();
@@ -786,12 +805,34 @@ class _ScreensState extends State<_Screens>
     app._boot.addListener(_onBootChanged);
     app._start.addListener(_onStartChanged);
     app._languageChanges.addListener(_redraw);
+    _listenStores(app);
   }
 
   void _unlisten(_CoquiRunState app) {
     app._boot.removeListener(_onBootChanged);
     app._start.removeListener(_onStartChanged);
     app._languageChanges.removeListener(_redraw);
+    unawaited(_storesChanges?.cancel());
+    _storesChanges = null;
+  }
+
+  bool _welcomeToFinish(_CoquiRunState app) {
+    final stores = app._stores;
+    return stores == null ||
+        !WelcomeOnce.isFinished(stores.forLanguage(app._language));
+  }
+
+  // Once the storage is open: the welcome finishing changes what the Town's loading shows, and no other part of this
+  // page changes with it.
+  void _listenStores(_CoquiRunState app) {
+    final stores = app._stores;
+    if (_storesChanges != null || app._boot.value != _Start.ready) return;
+    if (stores == null) return;
+    _storesChanges = stores.changes.listen((_) {
+      if (mounted && _welcomeToFinish(widget.app) != _quietLoading) {
+        setState(() {});
+      }
+    });
   }
 
   // The navigator hears of every address, in every phase.
@@ -810,6 +851,7 @@ class _ScreensState extends State<_Screens>
 
   void _onBootChanged() {
     if (!mounted) return;
+    _listenStores(widget.app);
     _startParts();
     _redraw();
   }
@@ -965,6 +1007,9 @@ class _ScreensState extends State<_Screens>
       rng: app._rng,
       welcome: app._welcome,
       ensureStorageAndStores: app._ensureStorageAndStores,
+      loadPack: app._packs.load,
+      // the welcome is over the Town until it is finished: its loading shows the ground alone under the sheet
+      quietLoading: _quietLoading,
       chips: HomeChips(services: chrome),
       active: _onTown,
       requestedPackCode: _onTown
@@ -983,6 +1028,7 @@ class _ScreensState extends State<_Screens>
     final still = MediaQuery.disableAnimationsOf(context);
     final chrome = app._chromeServices(still: still);
     final language = chrome.course.language;
+    _quietLoading = _welcomeToFinish(app);
     final parts = _phase == _Start.ready ? app._servicesFor(context) : null;
     return Stack(
       fit: StackFit.expand,

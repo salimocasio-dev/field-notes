@@ -24,6 +24,10 @@ import 'package:coqui_platform/coqui_platform.dart' show ClipLookup;
 /// The stages whose exam is loaded. Adding a stage whose exam content exists is one line here.
 const List<CheckLevel> _examStages = [CheckLevel.a1];
 
+/// The languages with a level check and stage exams in `content/check/`; adding one is one line here. Any other
+/// language gets no check content and no fetch under `check/`.
+const Set<String> _checkLanguages = {'es'};
+
 /// The form of the level check and of the stage exams that the app loads.
 const String _form = 'form1';
 
@@ -109,7 +113,9 @@ Future<CheckContent> loadCheckContent(
   FetchText? fetchSplit,
   String languageCode,
 ) async {
-  if (fetchSplit == null) return const CheckContent.none();
+  if (fetchSplit == null || !_checkLanguages.contains(languageCode)) {
+    return const CheckContent.none();
+  }
   final asked = <String, Future<String>>{};
   Future<String> once(String path) =>
       asked[path] ??= Future<String>.sync(() => fetchSplit(path));

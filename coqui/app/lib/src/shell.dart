@@ -255,6 +255,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
 
   bool _initialized = false;
   bool _lastShowsTabBar = true;
+  bool _lastTownFillsHome = false;
 
   @override
   void initState() {
@@ -305,6 +306,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     _syncRouteLayout();
     final showsTabBar = _showsTabBar;
     _lastShowsTabBar = showsTabBar;
+    _lastTownFillsHome = _townFillsHome;
 
     _fromGround = _toGround = isLessonRoute(_resolvedRoute)
         ? NocheColors.lessonGround
@@ -359,6 +361,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final newShowsTabBar = _showsTabBar;
 
     _lastShowsTabBar = newShowsTabBar;
+    // a Town room or the creator has just come to fill home: the bar goes at once
+    final townJustFilledHome = _townFillsHome && !_lastTownFillsHome;
+    _lastTownFillsHome = _townFillsHome;
 
     final motion = _motionOf(context);
     final nextGround = isLessonRoute(_resolvedRoute)
@@ -376,7 +381,12 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     }
 
     if (newShowsTabBar != oldShowsTabBar) {
-      if (!newShowsTabBar) {
+      if (!newShowsTabBar && townJustFilledHome) {
+        // no sinking over the room's dialogue: unmounted on this very build
+        _tabBarPhase = _TabBarPhase.hidden;
+        _tabBarMotion = motion;
+        _tabBarController.value = 1.0;
+      } else if (!newShowsTabBar) {
         _sinkFromDy = _currentTabBarDy();
         _sinkFromOpacity = _currentTabBarOpacity();
         _tabBarPhase = _TabBarPhase.sinking;
@@ -645,6 +655,7 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
     final tabs = widget.tabs;
     final lessonDirection =
         widget.services?.course.language.uiTextDirection ?? tabs.direction;
+    final sheetOverBar = overlayRoute != null && keepsTabBehind(overlayRoute);
     final isSinkingTabBar = _tabBarPhase == _TabBarPhase.sinking;
     final cover = _homeSeen ? null : widget.cover;
     // home has nothing to show under a screen whose parts are not there
@@ -798,9 +809,8 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                 fit: StackFit.expand,
                 children: [
                   navHost!,
-                  if (!isSheet) ?screenOverlay,
+                  if (!sheetOverBar) ?screenOverlay,
                   if (cover != null) _covering(context, cover),
-                  if (isSheet) ?screenOverlay,
                   if (mountTabBar)
                     PositionedDirectional(
                       key: ShellKeys.tabBar,
@@ -834,6 +844,9 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
                         ),
                       ),
                     ),
+                  // a sheet that keeps a tab behind it is over the bar, so the bar's raised centre circle never
+                  // draws over it, even while the bar sinks
+                  if (sheetOverBar) ?screenOverlay,
                 ],
               );
             },

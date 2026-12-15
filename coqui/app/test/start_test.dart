@@ -47,8 +47,8 @@ void main() {
     (tester) async {
       final app = TestApp(tester);
       await app.open(parts: false);
-      expect(app.tabBarShown, isTrue);
-      expect(app.selectedTab, 'map');
+      // the first run: the creator fills home, and the bar is gone at once
+      expect(app.townShown, isTrue);
       expect(findShellTab('map'), findsOneWidget);
       expect(find.byKey(HomeChipKeys.language), findsOneWidget);
       expect(find.byKey(const ValueKey('welcome-step-0')), findsOneWidget);
