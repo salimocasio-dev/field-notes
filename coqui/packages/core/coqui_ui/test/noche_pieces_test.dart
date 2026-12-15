@@ -1,6 +1,4 @@
-import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:ui' show Tristate;
 
 import 'package:coqui_ui/coqui_ui.dart';
@@ -85,29 +83,6 @@ Widget _wrap(
 );
 
 void main() {
-  // TEMPORARY (#1513): regenerate the goldens on CI and dump them.
-  autoUpdateGoldenFiles = true;
-  tearDownAll(() async {
-    final files = Directory('test/goldens').listSync().whereType<File>().where((
-      f,
-    ) {
-      final n = f.uri.pathSegments.last;
-      return n.startsWith('noche_dev_') || n.startsWith('noche_phone_');
-    }).toList()..sort((a, b) => a.path.compareTo(b.path));
-    for (final f in files) {
-      final name = f.uri.pathSegments.last;
-      final b64 = base64Encode(f.readAsBytesSync());
-      final total = (b64.length / 3000).ceil();
-      for (var i = 0; i < total; i++) {
-        stdout.writeln(
-          'GOLDEN_DUMP $name ${i + 1}/$total '
-          '${b64.substring(i * 3000, min((i + 1) * 3000, b64.length))}',
-        );
-      }
-    }
-    await stdout.flush();
-  });
-
   setUpAll(() async {
     for (final entry in nocheFontFiles.entries) {
       for (final prefix in ['', 'packages/coqui_ui/']) {
