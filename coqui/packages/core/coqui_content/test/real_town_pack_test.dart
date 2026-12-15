@@ -34,6 +34,35 @@ Future<String> _fetch(String path) async {
 }
 
 void main() {
+  for (final code in ['es', 'fr', 'ar']) {
+    test('fetches only declared optional Town files for $code', () async {
+      final paths = <String>[];
+      final loader = TownPackLoader((path) {
+        paths.add(path);
+        return _fetch(path);
+      }, basePath: 'content/town');
+
+      final pack = await loader.load(code);
+
+      const optionalNames = {
+        'signs.json',
+        'audio_manifest.json',
+        'house_v4_turns.json',
+      };
+      expect(
+        paths.where((path) => optionalNames.contains(path.split('/').last)),
+        unorderedEquals([
+          'content/town/$code/signs.json',
+          'content/town/$code/audio_manifest.json',
+          if (code == 'es') 'content/town/es/house_v4_turns.json',
+        ]),
+      );
+      expect(pack.signs, isNotEmpty);
+      expect(pack.audioManifest, isNotEmpty);
+      expect(pack.houseTurns, code == 'es' ? isNotNull : isNull);
+    });
+  }
+
   group('real content/town/es/ pack', () {
     late final LoadedTownPack pack;
 

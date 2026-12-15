@@ -324,11 +324,7 @@ final class TownPackLayerParser {
     final packCode = manifest.packCode;
     final issueCountBefore = issues.length;
 
-    bool isFileRequired(String key) {
-      if (manifest._fileOverrides.containsKey(key)) return true;
-      if (isOverlay) return false;
-      return !const {'signs', 'audioManifest', 'houseTurns'}.contains(key);
-    }
+    const optionalFileKeys = {'signs', 'audioManifest', 'houseTurns'};
 
     final metadataPaths = {
       for (final entry in _defaultFileNames.entries)
@@ -339,11 +335,14 @@ final class TownPackLayerParser {
     };
     final requests = <({String? key, String path, bool requiredFile})>[
       for (final entry in metadataPaths.entries)
-        (
-          key: entry.key,
-          path: entry.value,
-          requiredFile: isFileRequired(entry.key),
-        ),
+        if (!optionalFileKeys.contains(entry.key) ||
+            manifest._fileOverrides.containsKey(entry.key))
+          (
+            key: entry.key,
+            path: entry.value,
+            requiredFile:
+                !isOverlay || manifest._fileOverrides.containsKey(entry.key),
+          ),
       for (final roomPath in manifest._roomPaths)
         (
           key: null,
