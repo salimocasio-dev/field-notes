@@ -3133,7 +3133,7 @@ class SpanishTownPackTest(unittest.TestCase):
       [{"phrases": ["hola"], "replayLineKey": "q14_5_u3"}],
     )
 
-  def test_night_schedules_adult_room_touch_areas_and_voices_config(self) -> None:
+  def test_night_schedules_adult_room_touch_areas_and_cast_voices_config(self) -> None:
     npcs_by_id = {n["id"]: n for n in self.npcs}
     night_scheduled = {
       nid: npc["roomSchedule"]["night"]
@@ -3175,6 +3175,38 @@ class SpanishTownPackTest(unittest.TestCase):
         [n["id"] for n in self.npcs if n["roomSchedule"]["night"] == qrid],
         [],
         f"Quiet room {qrid} must have 0 scheduled NPCs at night",
+      )
+
+    expected_evening_rooms = {
+      "tienda_clerk": "clothing_shop_interior",
+      "mechanic": "garage_bay",
+      "bank_clerk": "bank_lobby",
+      "doctor": "clinic_reception",
+      "boss": "workplace_office",
+      "coworker": "workplace_office",
+      "vendor_plaza": "beach_shade",
+      "friend_f": "park_grounds",
+    }
+    for nid, expected_room in expected_evening_rooms.items():
+      self.assertEqual(npcs_by_id[nid]["roomSchedule"]["evening"], expected_room, nid)
+    for nid in ("hermana", "duena", "police_civic"):
+      self.assertIsNone(npcs_by_id[nid]["roomSchedule"]["evening"], nid)
+    for continuous_room in (
+      "clinic_reception",
+      "clothing_shop_interior",
+      "garage_bay",
+      "bank_lobby",
+      "workplace_office",
+      "beach_shade",
+      "park_grounds",
+    ):
+      self.assertTrue(
+        any(n["roomSchedule"]["evening"] == continuous_room for n in self.npcs),
+        f"{continuous_room} must stay populated in evening",
+      )
+      self.assertTrue(
+        any(n["roomSchedule"]["night"] == continuous_room for n in self.npcs),
+        f"{continuous_room} must stay populated at night",
       )
 
     world_manifest = json.loads(WORLD_MANIFEST_PATH.read_text(encoding="utf-8"))
@@ -3222,6 +3254,7 @@ class SpanishTownPackTest(unittest.TestCase):
       "slotId",
       "characterId",
       "dialect",
+      "earTrainingDialect",
       "languageCode",
       "fallbackLanguageCode",
       "voiceId",
@@ -3233,9 +3266,26 @@ class SpanishTownPackTest(unittest.TestCase):
       "overrideDialects",
       "notes",
     }
+    expected_es_ear_training = {
+      "vecina": "es-DO",
+      "tienda_clerk": "es-CO",
+      "mechanic": "es-MX",
+      "bank_clerk": "es-PE",
+      "friend_m": "es-VE",
+      "friend_f": "es-AR",
+      "pharmacist": "es-CU",
+      "coworker": "es-MX",
+      "spouse_m": "es-CO",
+    }
+    recorded_voices_by_speaker: dict[str, set[str]] = {}
+    for clip in self.audio["clips"].values():
+      rv = clip.get("recordedVoice")
+      if isinstance(rv, str) and rv.strip():
+        recorded_voices_by_speaker.setdefault(clip["speakerId"], set()).add(rv)
+
     for pack_code in ("es", "fr", "ar"):
       pack_dir = REPO_ROOT / "content" / "town" / pack_code
-      vdata = json.loads((pack_dir / "voices.json").read_text(encoding="utf-8"))
+      vdata = json.loads((pack_dir / "cast_voices.json").read_text(encoding="utf-8"))
       self.assertEqual(vdata.get("schemaVersion"), 1, pack_code)
       self.assertEqual(vdata.get("packCode"), pack_code, pack_code)
       self.assertEqual(vdata.get("provider"), "google_gemini_tts", pack_code)
@@ -3252,6 +3302,7 @@ class SpanishTownPackTest(unittest.TestCase):
       seen_pairs: set[tuple[str, str]] = set()
       seen_slots: set[str] = set()
       by_char: dict[str, dict] = {}
+      by_slot: dict[str, dict] = {}
       for entry in entries:
         self.assertEqual(set(entry.keys()), required_voice_keys, f"{pack_code} entry keys")
         cid = entry["characterId"]
@@ -3273,10 +3324,13 @@ class SpanishTownPackTest(unittest.TestCase):
           self.assertIsNone(entry["voiceId"], f"{pack_code} {slot} pending voiceId must be null")
           self.assertEqual(entry["voiceKind"], "unassigned", f"{pack_code} {slot} voiceKind")
         by_char[cid] = entry
+        by_slot[slot] = entry
 
       pack_npcs = json.loads((pack_dir / "npcs.json").read_text(encoding="utf-8"))["npcs"]
       for npc in pack_npcs:
-        self.assertIn(npc["id"], by_char, f"{pack_code}/voices.json missing NPC {npc['id']}")
+        self.assertIn(npc["id"], by_char, f"{pack_code}/cast_voices.json missing NPC {npc['id']}")
+        self.assertIn(npc["voiceId"], by_slot, f"{pack_code}/cast_voices.json missing slotId {npc['voiceId']}")
+        self.assertEqual(by_slot[npc["voiceId"]]["characterId"], npc["id"], f"{pack_code} slot {npc['voiceId']} characterId mismatch")
 
       if pack_code == "es":
         self.assertEqual(len(entries), 26)
@@ -3286,13 +3340,40 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertEqual(by_char["abuela"]["status"], "active")
         self.assertGreater(by_char["abuela"]["speedMultiplier"], 1.0)
         self.assertEqual(by_char["abuela"]["speed"], "a1_gentle_slow_faster")
+        for cid_clip, clip in self.audio["clips"].items():
+          clip_slot = clip["voiceId"]
+          self.assertIn(clip_slot, by_slot, f"audio_manifest clip {cid_clip} voiceId {clip_slot} missing from cast_voices.json")
+          self.assertEqual(by_slot[clip_slot]["characterId"], clip["speakerId"], f"audio_manifest clip {cid_clip} speakerId mismatch")
+        wave1_active = [e for e in entries if e["wave"] == 1 and e["status"] == "active"]
+        self.assertEqual(len(wave1_active), 13)
+        for entry in wave1_active:
+          cid = entry["characterId"]
+          self.assertIn(
+            entry["voiceId"],
+            recorded_voices_by_speaker.get(cid, set()),
+            f"Wave 1 active voiceId {entry['voiceId']} for {cid} not found in audio_manifest recordedVoice",
+          )
+        for entry in entries:
+          cid = entry["characterId"]
+          self.assertEqual(entry["dialect"], "es-PR", f"{cid} dialect must be es-PR")
+          self.assertEqual(entry["slotId"], f"{cid}__es-PR", f"{cid} slotId must be {cid}__es-PR")
+          if cid in expected_es_ear_training:
+            self.assertEqual(entry["earTrainingDialect"], expected_es_ear_training[cid], cid)
+            self.assertEqual(entry["languageCode"], expected_es_ear_training[cid], cid)
+          else:
+            self.assertIsNone(entry["earTrainingDialect"], cid)
+            self.assertEqual(entry["languageCode"], "es-PR", cid)
       elif pack_code == "fr":
         self.assertEqual(set(by_char.keys()), {"epicier", "voisine"})
+        for entry in entries:
+          self.assertIsNone(entry["earTrainingDialect"], entry["slotId"])
       elif pack_code == "ar":
         self.assertEqual(set(by_char.keys()), {"baqqal", "jara"})
         self.assertEqual(by_char["jara"]["voiceId"], "voice_8sux89qs7ga5")
         self.assertEqual(by_char["jara"]["status"], "active")
         self.assertEqual(by_char["jara"]["dialect"], "ar-EG")
+        for entry in entries:
+          self.assertIsNone(entry["earTrainingDialect"], entry["slotId"])
 
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)

@@ -1897,6 +1897,53 @@ Future<void> main() async {
       '$nid night schedule must be null',
     );
   }
+  const expectedEveningRooms = {
+    'tienda_clerk': 'clothing_shop_interior',
+    'mechanic': 'garage_bay',
+    'bank_clerk': 'bank_lobby',
+    'doctor': 'clinic_reception',
+    'boss': 'workplace_office',
+    'coworker': 'workplace_office',
+    'vendor_plaza': 'beach_shade',
+    'friend_f': 'park_grounds',
+  };
+  for (final entry in expectedEveningRooms.entries) {
+    final actualRoom = pack.npcs[entry.key]?.roomForBlock(
+      TownTimeBlock.evening,
+    );
+    _assert(
+      actualRoom == entry.value,
+      '${entry.key} evening schedule expected ${entry.value}, got $actualRoom',
+    );
+  }
+  for (final nid in const ['hermana', 'duena', 'police_civic']) {
+    _assert(
+      pack.npcs[nid]?.roomForBlock(TownTimeBlock.evening) == null,
+      '$nid evening schedule must be null',
+    );
+  }
+  for (final continuousRoom in const [
+    'clinic_reception',
+    'clothing_shop_interior',
+    'garage_bay',
+    'bank_lobby',
+    'workplace_office',
+    'beach_shade',
+    'park_grounds',
+  ]) {
+    _assert(
+      pack.npcs.values.any(
+        (n) => n.roomForBlock(TownTimeBlock.evening) == continuousRoom,
+      ),
+      '$continuousRoom must stay populated in evening',
+    );
+    _assert(
+      pack.npcs.values.any(
+        (n) => n.roomForBlock(TownTimeBlock.night) == continuousRoom,
+      ),
+      '$continuousRoom must stay populated at night',
+    );
+  }
 
   const adultRoomIds = [
     'bank_lobby',
@@ -1949,9 +1996,30 @@ Future<void> main() async {
     }
   }
 
+  const expectedEsEarTraining = <String, String>{
+    'vecina': 'es-DO',
+    'tienda_clerk': 'es-CO',
+    'mechanic': 'es-MX',
+    'bank_clerk': 'es-PE',
+    'friend_m': 'es-VE',
+    'friend_f': 'es-AR',
+    'pharmacist': 'es-CU',
+    'coworker': 'es-MX',
+    'spouse_m': 'es-CO',
+  };
+  final recordedVoicesBySpeaker = <String, Set<String>>{};
+  for (final rawClipEntry in rawClips.entries) {
+    final rawClip = rawClipEntry.value as Map<String, dynamic>;
+    final rv = rawClip['recordedVoice'];
+    final sp = rawClip['speakerId'] as String?;
+    if (rv is String && rv.trim().isNotEmpty && sp != null) {
+      (recordedVoicesBySpeaker[sp] ??= <String>{}).add(rv);
+    }
+  }
+
   for (final packCode in const ['es', 'fr', 'ar']) {
     final voicesJson = jsonDecode(
-      await diskFetch('content/town/$packCode/voices.json'),
+      await diskFetch('content/town/$packCode/cast_voices.json'),
     ) as Map<String, dynamic>;
     _assert(voicesJson['schemaVersion'] == 1, '$packCode voices schemaVersion');
     _assert(voicesJson['packCode'] == packCode, '$packCode voices packCode');
@@ -1960,8 +2028,13 @@ Future<void> main() async {
     final entries = voicesJson['voices'] as List<dynamic>;
     final seenPairs = <String>{};
     final byChar = <String, Map<String, dynamic>>{};
+    final bySlot = <String, Map<String, dynamic>>{};
     for (final raw in entries) {
       final entry = raw as Map<String, dynamic>;
+      _assert(
+        entry.containsKey('earTrainingDialect'),
+        '$packCode entry missing earTrainingDialect key',
+      );
       final cid = entry['characterId'] as String;
       final dialect = entry['dialect'] as String;
       final slotId = entry['slotId'] as String;
@@ -1991,15 +2064,26 @@ Future<void> main() async {
         );
       }
       byChar[cid] = entry;
+      bySlot[slotId] = entry;
     }
     final npcsRaw = jsonDecode(
       await diskFetch('content/town/$packCode/npcs.json'),
     ) as Map<String, dynamic>;
     for (final rawNpc in npcsRaw['npcs'] as List<dynamic>) {
-      final nid = (rawNpc as Map<String, dynamic>)['id'] as String;
+      final npcMap = rawNpc as Map<String, dynamic>;
+      final nid = npcMap['id'] as String;
+      final npcVoiceId = npcMap['voiceId'] as String;
       _assert(
         byChar.containsKey(nid),
-        '$packCode/voices.json missing NPC $nid',
+        '$packCode/cast_voices.json missing NPC $nid',
+      );
+      _assert(
+        bySlot.containsKey(npcVoiceId),
+        '$packCode/cast_voices.json missing slotId $npcVoiceId for $nid',
+      );
+      _assert(
+        bySlot[npcVoiceId]!['characterId'] == nid,
+        '$packCode slot $npcVoiceId characterId mismatch',
       );
     }
     if (packCode == 'es') {
@@ -2014,6 +2098,56 @@ Future<void> main() async {
             byChar['abuela']?['speed'] == 'a1_gentle_slow_faster',
         'es abuela voice config mismatch',
       );
+      for (final clipEntry in pack.audioManifest.entries) {
+        final clipSlot = clipEntry.value.voiceId;
+        _assert(
+          clipSlot != null && bySlot.containsKey(clipSlot),
+          'es audio_manifest clip ${clipEntry.key} voiceId $clipSlot missing from cast_voices.json',
+        );
+        _assert(
+          bySlot[clipSlot]!['characterId'] == clipEntry.value.speakerId,
+          'es audio_manifest clip ${clipEntry.key} speakerId mismatch',
+        );
+      }
+      var wave1ActiveCount = 0;
+      for (final raw in entries) {
+        final entry = raw as Map<String, dynamic>;
+        final cid = entry['characterId'] as String;
+        _assert(entry['dialect'] == 'es-PR', '$cid dialect must be es-PR');
+        _assert(
+          entry['slotId'] == '${cid}__es-PR',
+          '$cid slotId must be ${cid}__es-PR',
+        );
+        final expectedEt = expectedEsEarTraining[cid];
+        _assert(
+          entry['earTrainingDialect'] == expectedEt,
+          '$cid earTrainingDialect expected $expectedEt, got ${entry['earTrainingDialect']}',
+        );
+        _assert(
+          entry['languageCode'] == (expectedEt ?? 'es-PR'),
+          '$cid languageCode mismatch',
+        );
+        if (entry['wave'] == 1 && entry['status'] == 'active') {
+          wave1ActiveCount++;
+          final vid = entry['voiceId'] as String;
+          _assert(
+            recordedVoicesBySpeaker[cid]?.contains(vid) ?? false,
+            'es Wave 1 active voiceId $vid for $cid missing from audio_manifest recordedVoice',
+          );
+        }
+      }
+      _assert(
+        wave1ActiveCount == 13,
+        'expected 13 Wave 1 active voices, got $wave1ActiveCount',
+      );
+    } else {
+      for (final raw in entries) {
+        final entry = raw as Map<String, dynamic>;
+        _assert(
+          entry['earTrainingDialect'] == null,
+          '$packCode ${entry['slotId']} earTrainingDialect must be null',
+        );
+      }
     }
   }
 
