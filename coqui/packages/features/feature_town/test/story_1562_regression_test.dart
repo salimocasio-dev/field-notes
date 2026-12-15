@@ -9,12 +9,14 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/room/room_doorway_layout.dart';
+import 'package:feature_town/src/rooms/generic_3d_room_spec.dart';
 import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_npc_layout.dart';
-import 'package:feature_town/src/town_room_art.dart' show TownNpcPose;
+import 'package:feature_town/src/town_room_art.dart'
+    show TownNpcPose, TownRoomArchetype;
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
@@ -523,20 +525,6 @@ void main() {
               op.layer == Town3dDrawLayer.interior &&
               op.slotKey == 'actor:baqqal',
         );
-        final backWallSigns = statics
-            .where(
-              (op) =>
-                  op.layer == Town3dDrawLayer.backWall &&
-                  _opsOverlapScreen(op, baqqalOp),
-            )
-            .toList();
-        expect(
-          backWallSigns,
-          isNotEmpty,
-          reason:
-              'Expected wall header menu board on backWall overlapping baqqal ($viewW x $viewH)',
-        );
-
         final merged = mergeDynamicOpsIntoSorted(statics, [
           for (final op in f.dynamicPreOps)
             if (op.layer != Town3dDrawLayer.shadow &&
@@ -546,8 +534,41 @@ void main() {
               op,
           baqqalOp,
         ]);
+
+        // Locate the wall header sign ops by geometry (not by backWall layer,
+        // which would also match the room shell's own north wall).
+        final headerSignOps = merged
+            .where(
+              (op) =>
+                  op.minZ >= 1.70 &&
+                  op.maxZ <= 2.38 &&
+                  op.minCy <= -2.65 &&
+                  op.maxCy <= -2.60,
+            )
+            .toList();
+        expect(
+          headerSignOps.length,
+          greaterThanOrEqualTo(2),
+          reason:
+              'Expected both frame block and panel face for wall header sign ($viewW x $viewH)',
+        );
+        for (final sign in headerSignOps) {
+          expect(
+            sign.layer,
+            Town3dDrawLayer.backWall,
+            reason:
+                'Wall header sign op $sign must be on Town3dDrawLayer.backWall ($viewW x $viewH)',
+          );
+          expect(
+            _opsOverlapScreen(sign, baqqalOp),
+            isTrue,
+            reason:
+                'Wall header sign op $sign must overlap baqqal in screen space ($viewW x $viewH)',
+          );
+        }
+
         final baqqalIdx = merged.indexOf(baqqalOp);
-        for (final sign in backWallSigns) {
+        for (final sign in headerSignOps) {
           expect(
             merged.indexOf(sign),
             lessThan(baqqalIdx),
@@ -556,7 +577,8 @@ void main() {
           );
         }
 
-        // Map baqqal's head/face bounds from picture coords into viewW x viewH.
+        // Map baqqal's head/face bounds and the header sign union bounds from
+        // picture coords into viewW x viewH.
         final clerk = room.spots['clerk']!;
         final cam = withClerk.bundle.cameraAt(
           clerk.x,
@@ -579,6 +601,39 @@ void main() {
         final hx1 = ((baqqalOp.maxSx - 8 - cam[0]) * scaleX).round();
         final hy0 = ((baqqalOp.minSy + opH * 0.06 - cam[1]) * scaleY).round();
         final hy1 = ((baqqalOp.minSy + opH * 0.36 - cam[1]) * scaleY).round();
+        final headRect = Rect.fromLTRB(
+          hx0.toDouble(),
+          hy0.toDouble(),
+          hx1.toDouble(),
+          hy1.toDouble(),
+        );
+        final signMinSx = headerSignOps.map((op) => op.minSx).reduce(math.min);
+        final signMaxSx = headerSignOps.map((op) => op.maxSx).reduce(math.max);
+        final signMinSy = headerSignOps.map((op) => op.minSy).reduce(math.min);
+        final signMaxSy = headerSignOps.map((op) => op.maxSy).reduce(math.max);
+        final signUnionRect = Rect.fromLTRB(
+          (signMinSx - cam[0]) * scaleX,
+          (signMinSy - cam[1]) * scaleY,
+          (signMaxSx - cam[0]) * scaleX,
+          (signMaxSy - cam[1]) * scaleY,
+        );
+        final overlapRect = headRect.intersect(signUnionRect);
+        expect(
+          overlapRect.isEmpty,
+          isFalse,
+          reason:
+              'baqqal headRect $headRect must intersect header sign $signUnionRect ($viewW x $viewH)',
+        );
+        final overlapDiff = _diffPixelsInRect(
+          withClerk.pixels,
+          noClerk.pixels,
+          viewW,
+          viewH,
+          x0: overlapRect.left.floor(),
+          y0: overlapRect.top.floor(),
+          x1: overlapRect.right.ceil(),
+          y1: overlapRect.bottom.ceil(),
+        );
         final headDiff = _diffPixelsInRect(
           withClerk.pixels,
           noClerk.pixels,
@@ -590,10 +645,91 @@ void main() {
           y1: hy1,
         );
         expect(
-          headDiff,
-          greaterThan(80),
+          overlapDiff,
+          greaterThanOrEqualTo(250),
           reason:
-              'baqqal head/face pixels must render in front of green menu board ($viewW x $viewH)',
+              'baqqal head pixels inside sign overlap rect ($overlapDiff) must paint over green menu board ($viewW x $viewH)',
+        );
+        expect(
+          headDiff,
+          greaterThanOrEqualTo(1000),
+          reason:
+              'baqqal head/face pixels ($headDiff) must render in front of green menu board ($viewW x $viewH)',
+        );
+      }
+    });
+
+    test('west-wall shop header sign in NE corner and generic home north window in SE corner are on backWall', () {
+      final shopRoom = arContent.rooms['corner_shop_interior']!;
+      final shopPack = arContent.castPack(shopRoom, const []);
+      final shopBundle = TownRoomVisualBundle.build(
+        layout: shopRoom,
+        pack: shopPack,
+        isHomeBuilding: false,
+        angledPropPack: angledProps,
+      );
+      final shopNeBake = shopBundle.scene3d.bakeFor(
+        TownTimeBlock.morning,
+        TownRoomCorner.ne,
+      );
+      final westWallSignOps = shopNeBake.canvasScene.interior
+          .where(
+            (op) =>
+                op.minZ >= 1.70 &&
+                op.maxZ <= 2.38 &&
+                op.minCy <= -3.05 &&
+                op.maxCy <= -3.00 &&
+                op.minCx >= -0.90 &&
+                op.maxCx <= 0.90,
+          )
+          .toList();
+      expect(
+        westWallSignOps.length,
+        greaterThanOrEqualTo(2),
+        reason: 'Expected west-wall header sign frame and panel blocks in NE corner',
+      );
+      for (final op in westWallSignOps) {
+        expect(
+          op.layer,
+          Town3dDrawLayer.backWall,
+          reason: 'West-wall shop header sign op $op must be on backWall',
+        );
+      }
+
+      final arHomeRoom = arContent.rooms['home_living']!;
+      final genericHomeScene = Town3dSpecRoomScene(
+        spec: generic3dRoomSpec(
+          arHomeRoom,
+          TownRoomArchetype.home,
+          itemsById: arContent.pack.items,
+        ),
+        angledPropPack: angledProps,
+      );
+      final homeSeBake = genericHomeScene.bakeFor(
+        TownTimeBlock.morning,
+        TownRoomCorner.se,
+      );
+      final northWindowOps = homeSeBake.canvasScene.interior
+          .where(
+            (op) =>
+                op.minZ >= 1.10 &&
+                op.maxZ <= 2.25 &&
+                op.minCy <= -2.65 &&
+                op.maxCy <= -2.60 &&
+                op.minCx >= -0.80 &&
+                op.maxCx <= 0.80,
+          )
+          .toList();
+      expect(
+        northWindowOps.length,
+        greaterThanOrEqualTo(2),
+        reason: 'Expected generic home north window frame and pane ops in SE corner',
+      );
+      for (final op in northWindowOps) {
+        expect(
+          op.layer,
+          Town3dDrawLayer.backWall,
+          reason: 'Generic home north window op $op must be on backWall',
         );
       }
     });
@@ -949,6 +1085,62 @@ void main() {
         bundle.scene3d.isDisfavoredApproachPoint(reserved),
         isFalse,
         reason: 'TownNpcLayout.reserve must avoid disfavored approach pockets',
+      );
+
+      // Focused obstacle & disfavored-pocket guard checks in colmado_interior:
+      // 1) At (1.85, -1.90) beside beverage_cooler, (0, +30) lands inside
+      //    avoidCompanionPocket (wx >= 1.25 && wy <= -0.44); without
+      //    isDisfavoredApproachPoint, reserve() picks (0, +30).
+      final besideCooler = bundle.scene3d.roomFloorSpace.toLayout(1.85, -1.90);
+      final besideLayout = TownNpcLayout(bundle, bake, besideCooler);
+      final besideReserved = besideLayout.reserve(
+        besideCooler,
+        96.0,
+        138.0,
+        fixed: false,
+      );
+      expect(
+        besideReserved,
+        isNot(besideCooler),
+        reason: 'Player overlaps initialSpot so reserve(fixed: false) must relocate',
+      );
+      expect(
+        bundle.runtime.isSegmentWalkable(besideCooler, besideReserved),
+        isTrue,
+        reason: 'TownNpcLayout.reserve must not cross obstacles',
+      );
+      expect(
+        bundle.scene3d.isDisfavoredApproachPoint(besideReserved),
+        isFalse,
+        reason: 'TownNpcLayout.reserve must not land in avoidCompanionPocket',
+      );
+
+      // 2) At (0.0, -0.70) in front of shop_counter with player at (0.0, -0.50),
+      //    (0, +30) is < 28px from player so without isSegmentWalkable,
+      //    reserve() picks (0, -30) teleporting across shop_counter.
+      final frontCounter = bundle.scene3d.roomFloorSpace.toLayout(0.0, -0.70);
+      final counterPlayer = bundle.scene3d.roomFloorSpace.toLayout(0.0, -0.50);
+      final counterLayout = TownNpcLayout(bundle, bake, counterPlayer);
+      final counterReserved = counterLayout.reserve(
+        frontCounter,
+        96.0,
+        138.0,
+        fixed: false,
+      );
+      expect(
+        counterReserved,
+        isNot(frontCounter),
+        reason: 'Player overlaps initialSpot in front of counter so reserve must relocate',
+      );
+      expect(
+        bundle.runtime.isSegmentWalkable(frontCounter, counterReserved),
+        isTrue,
+        reason: 'TownNpcLayout.reserve must never teleport across shop_counter',
+      );
+      expect(
+        bundle.scene3d.isDisfavoredApproachPoint(counterReserved),
+        isFalse,
+        reason: 'TownNpcLayout.reserve must avoid disfavored pockets',
       );
 
       // Verify walking frames (player walking or companion walking) keep Mami
