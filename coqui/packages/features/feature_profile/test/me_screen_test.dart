@@ -1510,7 +1510,8 @@ void main() {
 
     final weekTargetHeights = <double>[
       for (final v in const [28, 35, 30, 41, 36, 30, 12])
-        ((v / 41) * 64.0).clamp(MeStudyBarChart.defaultMinBarHeight, 64.0),
+        MeStudyBarChart.defaultMinBarHeight +
+            (v / 41) * (64.0 - MeStudyBarChart.defaultMinBarHeight),
     ];
 
     double barHeightFraction(WidgetTester tester, int index) {
@@ -1849,6 +1850,10 @@ void main() {
           );
         }
 
+        final target12on120 =
+            MeStudyBarChart.defaultMinBarHeight +
+            (12 / 120) * (64.0 - MeStudyBarChart.defaultMinBarHeight);
+
         // Mid-animation (normal motion): corners remain top-rounded, flat bottom.
         await pumpChart(disableAnimations: false);
         await tester.pump(NocheMotion.rowsAfter + NocheMotion.settle ~/ 2);
@@ -1857,25 +1862,101 @@ void main() {
           find.byKey(const ValueKey<String>('me_study_bar_6')),
         );
         expect(midSize.height, greaterThan(0));
-        expect(midSize.height, lessThan(MeStudyBarChart.defaultMinBarHeight));
+        expect(midSize.height, lessThan(target12on120));
 
         await tester.pump(NocheMotion.settle);
         expect(
           tester
               .getSize(find.byKey(const ValueKey<String>('me_study_bar_6')))
               .height,
-          closeTo(MeStudyBarChart.defaultMinBarHeight, 0.001),
+          closeTo(target12on120, 0.001),
         );
 
-        // Reduced motion: starts immediately at >= 12.0 px with top-only radius.
+        // Reduced motion: starts immediately at target height (>= 12.0 px) with top-only radius.
         await pumpChart(disableAnimations: true);
         expectTopRoundedFlatBottom(tester, 6);
         expect(
           tester
               .getSize(find.byKey(const ValueKey<String>('me_study_bar_6')))
               .height,
-          closeTo(MeStudyBarChart.defaultMinBarHeight, 0.001),
+          closeTo(target12on120, 0.001),
         );
+      },
+    );
+
+    testWidgets(
+      'short 12-min bar on 180-min scale sits strictly below 30-min goal line while goal/above bars reach it',
+      (tester) async {
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 180, 0, 0, 30, 0, 12],
+          goalMinutes: 30,
+        );
+        await _pumpMeWithChrome(tester, services: services);
+        await tester.pump(
+          NocheMotion.rowsAfter + NocheMotion.stagger * 4 + NocheMotion.settle,
+        );
+
+        final goalLine = find.byKey(const Key('me_study_goal_line'));
+        final maxBar = find.byKey(const ValueKey<String>('me_study_bar_1'));
+        final goalBar = find.byKey(const ValueKey<String>('me_study_bar_4'));
+        final shortBar = find.byKey(const ValueKey<String>('me_study_bar_6'));
+        expect(goalLine, findsOneWidget);
+        expect(maxBar, findsOneWidget);
+        expect(goalBar, findsOneWidget);
+        expect(shortBar, findsOneWidget);
+
+        expect(
+          tester.getSize(shortBar).height,
+          greaterThanOrEqualTo(MeStudyBarChart.defaultMinBarHeight),
+        );
+        expect(
+          tester.getTopLeft(shortBar).dy,
+          greaterThan(tester.getTopLeft(goalLine).dy),
+        );
+        expect(
+          tester.getTopLeft(goalBar).dy,
+          closeTo(tester.getBottomLeft(goalLine).dy, 0.01),
+        );
+        expect(
+          tester.getTopLeft(maxBar).dy,
+          lessThan(tester.getTopLeft(goalLine).dy),
+        );
+      },
+    );
+
+    testWidgets(
+      'YoScreen study chart and cards render without overflow at 1.5x and 2.0x text scaling',
+      (tester) async {
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 28, 0, 41, 0, 15, 12],
+          goalMinutes: 30,
+        );
+        for (final scale in const [1.5, 2.0]) {
+          _setPhone(tester);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: coquiTheme(),
+              home: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: Scaffold(
+                    backgroundColor: NocheColors.ground,
+                    body: YoScreen(services: services),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await settle(tester);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'YoScreen overflowed at ${scale}x text scale',
+          );
+        }
       },
     );
 
@@ -2022,6 +2103,81 @@ void main() {
       expect(entries.first.placeNumber, 1);
       expect(entries.first.summaryLine, contains('place 1 of 14'));
     });
+
+    testWidgets(
+      'multiple unlocked Town buildings report open/locked semantics instead of done',
+      (tester) async {
+        final townPack = buildSpanishTownPack();
+        final townEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {
+              'family_house',
+              'grocery_store',
+              'town_square',
+            },
+          ),
+        );
+        addTearDown(townEngine.dispose);
+
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 0, 0, 0, 0, 0, 12],
+          goalMinutes: 30,
+          townPack: townPack,
+          townEngine: townEngine,
+        );
+        final data = buildMeViewData(services: services);
+        expect(
+          data.placeDashesSemanticLabel,
+          'Places: 3 of 14 open, on place 1, 11 locked',
+        );
+        expect(data.placeDashesSemanticLabel, isNot(contains('done')));
+
+        await _pumpMeWithChrome(tester, services: services);
+        final dashes = tester.widget<NocheDashes>(
+          find.byKey(const Key('me-place-dashes')),
+        );
+        expect(
+          dashes.semanticLabel,
+          'Places: 3 of 14 open, on place 1, 11 locked',
+        );
+      },
+    );
+
+    test(
+      'cross-language townPack (French) falls back to Spanish course.places',
+      () {
+        final frenchPack = buildSpanishTownPack(code: 'fr-FR');
+        final townEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'grocery_store',
+            currentRoomId: 'grocery_store_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {'family_house', 'grocery_store'},
+          ),
+        );
+        addTearDown(townEngine.dispose);
+
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 0, 0, 0, 0, 0, 12],
+          goalMinutes: 30,
+          townPack: frenchPack,
+          townEngine: townEngine,
+        );
+        final data = buildMeViewData(services: services);
+        expect(data.placeTotal, 10);
+        expect(data.currentPlace?.n, 1);
+        expect(data.currentPlace?.name, 'La casa');
+      },
+    );
   });
 
   if (Platform.environment['COQUI_CAPTURE_SHOTS'] == '1') {

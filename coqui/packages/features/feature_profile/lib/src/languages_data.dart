@@ -311,6 +311,31 @@ class ServicesLanguagesSource implements LanguagesSource {
   ServicesLanguagesSource(this.services);
 
   final Services services;
+  StreamController<void>? _changesController;
+  StreamSubscription<void>? _progressSub;
+  StreamSubscription<TownSnapshot>? _townSub;
+
+  Stream<void> _progressChanges() =>
+      services.progressStores?.changes ?? services.progress.changes;
+
+  void _startListening() {
+    _progressSub ??= _progressChanges().listen((_) {
+      _changesController?.add(null);
+    });
+    final townEngine = services.townEngine;
+    if (townEngine != null) {
+      _townSub ??= townEngine.changes.listen((_) {
+        _changesController?.add(null);
+      });
+    }
+  }
+
+  void _stopListening() {
+    _progressSub?.cancel();
+    _progressSub = null;
+    _townSub?.cancel();
+    _townSub = null;
+  }
 
   @override
   String get currentLanguageCode {
@@ -365,8 +390,15 @@ class ServicesLanguagesSource implements LanguagesSource {
   }
 
   @override
-  Stream<void> get changes =>
-      services.progressStores?.changes ?? services.progress.changes;
+  Stream<void> get changes {
+    if (services.townEngine == null) {
+      return _progressChanges();
+    }
+    return (_changesController ??= StreamController<void>.broadcast(
+      onListen: _startListening,
+      onCancel: _stopListening,
+    )).stream;
+  }
 
   @override
   void selectLanguage(String code) {

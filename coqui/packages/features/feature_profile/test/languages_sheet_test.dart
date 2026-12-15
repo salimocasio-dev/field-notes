@@ -12,6 +12,7 @@ import 'package:feature_profile/src/language_chip.dart';
 import 'package:feature_profile/src/languages_data.dart';
 import 'package:feature_profile/src/languages_sheet.dart';
 import 'package:feature_profile/src/motion.dart';
+import 'package:feature_profile/src/town_place_progress.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1331,6 +1332,124 @@ void main() {
       expect(find.byKey(const ValueKey('language-card-ar')), findsOneWidget);
       expect(find.text('A1 · place 1 of 10 · 3 words'), findsOneWidget);
     });
+
+    testWidgets(
+      'ServicesLanguagesSource live-updates mounted LanguagesSheet when townEngine emits a snapshot without progress store mutation',
+      (tester) async {
+        const specs = [
+          (id: 'home', level: CefrLevel.a2, sign: 'Apartamento 2B — Casa'),
+          (id: 'grocery_store', level: CefrLevel.a1, sign: 'El colmado'),
+          (id: 'town_square', level: CefrLevel.a1, sign: 'La plaza'),
+          (id: 'diner', level: CefrLevel.a1, sign: 'La fonda'),
+          (id: 'clothing_shop', level: CefrLevel.a2, sign: 'La tienda de ropa'),
+          (id: 'bus_stop', level: CefrLevel.a2, sign: 'La parada'),
+          (id: 'garage', level: CefrLevel.b1, sign: 'El taller'),
+          (id: 'bank', level: CefrLevel.b1, sign: 'El banco'),
+          (id: 'clinic', level: CefrLevel.b1, sign: 'La clínica'),
+          (id: 'pharmacy', level: CefrLevel.b1, sign: 'La farmacia'),
+          (id: 'workplace', level: CefrLevel.b2, sign: 'La oficina'),
+          (id: 'family_house', level: CefrLevel.a1, sign: 'Casa de la Familia'),
+          (id: 'town_park', level: CefrLevel.a1, sign: 'El parque'),
+          (id: 'town_beach', level: CefrLevel.a2, sign: 'La playa'),
+          (id: retiredTownBuildingId, level: CefrLevel.b2, sign: 'El fuerte'),
+        ];
+        final townPack = FakeTownPack(
+          language: Language.spanish,
+          layout: TownLayout(
+            nodes: [
+              for (var i = 0; i < specs.length; i++)
+                TownNode(
+                  id: 'node_${specs[i].id}',
+                  x: 40.0 + i * 20.0,
+                  y: 120.0,
+                ),
+            ],
+            buildings: [
+              for (final s in specs)
+                TownBuilding(
+                  id: s.id,
+                  nodeId: 'node_${s.id}',
+                  lockedUntilLevel: s.level,
+                  entryRoomId: '${s.id}_room',
+                ),
+            ],
+          ),
+          rooms: {
+            for (final s in specs)
+              '${s.id}_room': TownRoomLayout(
+                id: '${s.id}_room',
+                buildingId: s.id,
+                level: s.level,
+                sizeW: 216,
+                sizeH: 384,
+              ),
+          },
+          signs: {for (final s in specs) 'sign_${s.id}': s.sign},
+        );
+        final townEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {'family_house'},
+          ),
+        );
+        addTearDown(townEngine.dispose);
+
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final esStore = FakeProgressStore(clock: clock);
+        final services = fakeServices(
+          progress: esStore,
+          course: esCourse,
+          clock: clock,
+          townPack: townPack,
+          townEngine: townEngine,
+        );
+
+        await _pumpSheet(tester, services: services);
+        expect(find.text('A1 · place 1 of 14 · 0 words'), findsOneWidget);
+
+        townEngine.emitSnapshot(
+          TownSnapshot(
+            currentBuildingId: 'grocery_store',
+            currentRoomId: 'grocery_store_room',
+            timeBlock: TownTimeBlock.midday,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {'family_house', 'grocery_store'},
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('A1 · place 2 of 14 · 0 words'), findsOneWidget);
+
+        // Dispose sheet cleanly and verify emitting after dispose causes no error.
+        await tester.pumpWidget(const SizedBox.shrink());
+        townEngine.emitSnapshot(
+          TownSnapshot(
+            currentBuildingId: 'town_square',
+            currentRoomId: 'town_square_room',
+            timeBlock: TownTimeBlock.evening,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {
+              'family_house',
+              'grocery_store',
+              'town_square',
+            },
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets(
       'collection path shows check-only Arabic under Your languages and updates live when last checkpoint is cleared',

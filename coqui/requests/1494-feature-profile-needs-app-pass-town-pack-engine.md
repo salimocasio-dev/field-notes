@@ -2,7 +2,11 @@
 
 ## What I need
 
-Update `coqui/app/lib/src/app.dart` (`_servicesFor`) to pass the active language's `townPack` and `townEngine` into `Services` (matching what it already passes for the Town tab), and refresh `_services` when the active Town pack or engine loads or when the active language switches.
+Update `coqui/app/lib/src/app.dart` in BOTH:
+- `_servicesFor` (for `YoScreen` / `Me` and tabs)
+- `_chromeServices` (`coqui/app/lib/src/app.dart:984-1003`, for `LanguagesRoute` / `LanguagesSheet`)
+
+so both forward the active language's `townPack` and `townEngine` into `Services` (matching what `app.dart` already passes for the Town tab), and invalidate/refresh when the active Town pack or engine loads or when the active language switches.
 
 ## Why
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -132,9 +133,6 @@ class _YoScreenState extends State<YoScreen> {
       _note = false;
       _listen();
       _checkSpeech();
-    } else if (old.services.progress != widget.services.progress ||
-        old.services.townEngine != widget.services.townEngine) {
-      _listen();
     }
   }
 
@@ -495,7 +493,7 @@ class _MeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 64,
+      constraints: const BoxConstraints(minHeight: 64),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -507,10 +505,17 @@ class _MeHeader extends StatelessWidget {
               style: NocheType.pageTitle.copyWith(color: NocheColors.text),
             ),
           ),
-          NochePill.outline(
-            key: const Key('yo-how-it-works'),
-            label: meHowCoquiWorks,
-            onPressed: onHowItWorks,
+          const SizedBox(width: NocheSize.grid),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: NochePill.outline(
+                key: const Key('yo-how-it-works'),
+                label: meHowCoquiWorks,
+                onPressed: onHowItWorks,
+              ),
+            ),
           ),
         ],
       ),
@@ -715,7 +720,9 @@ class _LanguageCard extends StatelessWidget {
             NocheDashes(
               key: const Key('me-place-dashes'),
               states: data.placeDashes,
-              gap: data.placeDashes.length > 10 ? 4 : NocheSize.grid,
+              gap: data.placeDashes.length > 10
+                  ? NocheSize.grid / 2
+                  : NocheSize.grid,
               semanticLabel: data.placeDashesSemanticLabel,
             ),
           ],
@@ -760,48 +767,67 @@ class _SkillProgressRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 40,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 80,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NocheType.button.copyWith(color: NocheColors.text),
-            ),
-          ),
-          const SizedBox(width: NocheSize.grid),
-          Expanded(
-            child: NocheProgressBar(
-              value: fraction,
-              color: NocheColors.text,
-              trackColor: NocheColors.line,
-              height: 8,
-              animateFrom: 0,
-              delay: ProfileMotion.meSkillBarsDelay,
-              semanticLabel: meSkillGoodSemanticLabel(good, total),
-            ),
-          ),
-          const SizedBox(width: NocheSize.grid),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 96),
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              widthFactor: 1,
-              child: NocheLtr(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const labelWidth = 80.0;
+          const gaps = NocheSize.grid * 2;
+          final maxCountWidth = math.max(
+            96.0,
+            constraints.maxWidth - labelWidth - gaps,
+          );
+          return Row(
+            children: [
+              SizedBox(
+                width: labelWidth,
                 child: Text(
-                  meSkillGoodLabel(good, total),
+                  label,
                   maxLines: 1,
-                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
                   style: NocheType.button.copyWith(color: NocheColors.text),
                 ),
               ),
-            ),
-          ),
-        ],
+              const SizedBox(width: NocheSize.grid),
+              Expanded(
+                child: NocheProgressBar(
+                  value: fraction,
+                  color: NocheColors.text,
+                  trackColor: NocheColors.line,
+                  height: 8,
+                  animateFrom: 0,
+                  delay: ProfileMotion.meSkillBarsDelay,
+                  semanticLabel: meSkillGoodSemanticLabel(good, total),
+                ),
+              ),
+              const SizedBox(width: NocheSize.grid),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: 96,
+                  maxWidth: maxCountWidth,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  widthFactor: 1,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: NocheLtr(
+                      child: Text(
+                        meSkillGoodLabel(good, total),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: NocheType.button.copyWith(
+                          color: NocheColors.text,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

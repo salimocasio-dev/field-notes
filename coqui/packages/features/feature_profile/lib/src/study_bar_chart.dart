@@ -128,6 +128,13 @@ class _MeStudyBarChartState extends State<MeStudyBarChart>
     final maxBarH = widget.barAreaHeight;
     const labelLineH = 16.0;
     const gap = NocheSize.grid;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final baseFontSize = NocheType.label.fontSize ?? 12.0;
+    final scaledLabelLineH = math.max(
+      labelLineH,
+      (textScaler.scale(baseFontSize) * (labelLineH / baseFontSize))
+          .ceilToDouble(),
+    );
 
     num scaleMax = 0;
     for (final item in widget.items) {
@@ -140,25 +147,21 @@ class _MeStudyBarChartState extends State<MeStudyBarChart>
       scaleMax = math.max(scaleMax, goal);
     }
 
-    double proportionalHeightFor(num v) {
+    final floor = math.min(widget.minBarHeight, maxBarH);
+    double heightForValue(num v) {
       if (maxBarH <= 0 || scaleMax <= 0 || !v.isFinite || v <= 0) return 0.0;
-      return ((v / scaleMax) * maxBarH).clamp(0.0, maxBarH);
+      final ratio = (v / scaleMax).clamp(0.0, 1.0);
+      return floor + ratio * (maxBarH - floor);
     }
 
-    double barHeightFor(num v) {
-      if (maxBarH <= 0 || scaleMax <= 0 || !v.isFinite || v <= 0) return 0.0;
-      final floor = math.min(widget.minBarHeight, maxBarH);
-      return ((v / scaleMax) * maxBarH).clamp(floor, maxBarH);
-    }
-
-    final totalHeight = maxBarH + gap + labelLineH;
+    final totalHeight = maxBarH + gap + scaledLabelLineH;
     final goalBottom =
         goal != null &&
             goal.isFinite &&
             goal > 0 &&
             scaleMax > 0 &&
             goal <= scaleMax
-        ? labelLineH + gap + proportionalHeightFor(goal)
+        ? scaledLabelLineH + gap + heightForValue(goal)
         : null;
 
     final chart = SizedBox(
@@ -168,6 +171,7 @@ class _MeStudyBarChartState extends State<MeStudyBarChart>
         children: [
           if (goalBottom != null)
             PositionedDirectional(
+              key: const Key('me_study_goal_line'),
               start: 0,
               end: 0,
               bottom: goalBottom,
@@ -196,7 +200,9 @@ class _MeStudyBarChartState extends State<MeStudyBarChart>
                               child: Builder(
                                 builder: (context) {
                                   final item = widget.items[i];
-                                  final targetHeight = barHeightFor(item.value);
+                                  final targetHeight = heightForValue(
+                                    item.value,
+                                  );
                                   if (targetHeight <= 0) {
                                     return const SizedBox.shrink();
                                   }
@@ -231,20 +237,26 @@ class _MeStudyBarChartState extends State<MeStudyBarChart>
                             ),
                           ),
                           const SizedBox(height: gap),
-                          Text(
-                            widget.items[i].label,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NocheType.label.copyWith(
-                              letterSpacing: 0,
-                              fontWeight: widget.items[i].highlighted
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              height: labelLineH / 12,
-                              color: widget.items[i].highlighted
-                                  ? NocheColors.next
-                                  : NocheColors.label,
+                          SizedBox(
+                            height: scaledLabelLineH,
+                            child: Align(
+                              alignment: AlignmentDirectional.center,
+                              child: Text(
+                                widget.items[i].label,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NocheType.label.copyWith(
+                                  letterSpacing: 0,
+                                  fontWeight: widget.items[i].highlighted
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  height: labelLineH / baseFontSize,
+                                  color: widget.items[i].highlighted
+                                      ? NocheColors.next
+                                      : NocheColors.label,
+                                ),
+                              ),
                             ),
                           ),
                         ],

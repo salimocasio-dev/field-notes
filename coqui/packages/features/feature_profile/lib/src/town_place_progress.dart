@@ -145,20 +145,18 @@ TownPlaceProgress? resolveTownPlaceProgress({
       : <String>{currentBuilding.id};
 
   final placeDashes = <NocheDashState>[];
-  var doneCount = 0;
-  var toGoCount = 0;
   for (var i = 0; i < ordered.length; i++) {
     if (i == currentIndex) {
       placeDashes.add(NocheDashState.current);
     } else if (unlockedIds.contains(ordered[i].id)) {
       placeDashes.add(NocheDashState.done);
-      doneCount++;
     } else {
       placeDashes.add(NocheDashState.notYet);
-      toGoCount++;
     }
   }
 
+  final openCount = unlockedIds.length;
+  final lockedCount = ordered.length - openCount;
   final label = townBuildingDisplayName(currentBuilding, townPack);
   return TownPlaceProgress(
     currentPlace: Place(
@@ -169,10 +167,11 @@ TownPlaceProgress? resolveTownPlaceProgress({
     ),
     placeTotal: ordered.length,
     placeDashes: List.unmodifiable(placeDashes),
-    placeDashesSemanticLabel: mePlaceDashesActiveLabel(
-      done: doneCount,
+    placeDashesSemanticLabel: meTownPlaceDashesLabel(
+      open: openCount,
       currentNumber: placeNumber,
-      toGo: toGoCount,
+      total: ordered.length,
+      locked: lockedCount,
     ),
   );
 }
