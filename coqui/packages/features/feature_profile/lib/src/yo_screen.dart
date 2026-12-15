@@ -10,6 +10,7 @@ import 'package:feature_profile/src/language_chip.dart';
 import 'package:feature_profile/src/me_data.dart';
 import 'package:feature_profile/src/motion.dart';
 import 'package:feature_profile/src/progress_backup_sheets.dart';
+import 'package:feature_profile/src/study_bar_chart.dart';
 import 'package:feature_profile/src/texts.dart';
 import 'package:feature_profile/src/welcome.dart';
 import 'package:feature_profile/src/wording.dart';
@@ -63,6 +64,7 @@ class YoScreen extends StatefulWidget {
 
 class _YoScreenState extends State<YoScreen> {
   StreamSubscription<void>? _changes;
+  StreamSubscription<TownSnapshot>? _townChanges;
   bool _active = false;
 
   // The once-a-day note can be hidden even when speech is unavailable.
@@ -115,6 +117,11 @@ class _YoScreenState extends State<YoScreen> {
       setState(() {});
       _checkSpeech();
     });
+    _townChanges?.cancel();
+    _townChanges = _s.townEngine?.changes.listen((_) {
+      if (!mounted) return;
+      setState(() {});
+    });
   }
 
   @override
@@ -131,6 +138,7 @@ class _YoScreenState extends State<YoScreen> {
   @override
   void dispose() {
     _changes?.cancel();
+    _townChanges?.cancel();
     super.dispose();
   }
 
@@ -483,25 +491,84 @@ class _MeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mediaQuery = MediaQuery.of(context);
+    final textScaler = mediaQuery.textScaler;
+    final textDirection = Directionality.of(context);
+
     return Container(
-      height: 64,
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              meTitle,
-              style: NocheType.pageTitle.copyWith(color: NocheColors.text),
-            ),
-          ),
-          NochePill.outline(
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 16,
+        vertical: NocheSize.grid,
+      ),
+      alignment: AlignmentDirectional.center,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // NochePill.outline lays out a single-line Text(softWrap: false)
+          // inside 34 px of horizontal padding + border. Cap only the pill's
+          // text scaling when needed so it neither overflows nor shrinks below
+          // NocheSize.touch (48 dp).
+          const pillChromeWidth = 34.0;
+          final maxTextWidth = (constraints.maxWidth - pillChromeWidth).clamp(
+            0.0,
+            double.infinity,
+          );
+          final scaledPainter = TextPainter(
+            text: TextSpan(text: meHowCoquiWorks, style: NocheType.button),
+            textScaler: textScaler,
+            maxLines: 1,
+            textDirection: textDirection,
+          )..layout();
+          final scaledWidth = scaledPainter.width;
+          scaledPainter.dispose();
+
+          Widget pillWidget = NochePill.outline(
             key: const Key('yo-how-it-works'),
             label: meHowCoquiWorks,
             onPressed: onHowItWorks,
-          ),
-        ],
+          );
+          if (scaledWidth > maxTextWidth && maxTextWidth > 0) {
+            final basePainter = TextPainter(
+              text: TextSpan(text: meHowCoquiWorks, style: NocheType.button),
+              textScaler: TextScaler.noScaling,
+              maxLines: 1,
+              textDirection: textDirection,
+            )..layout();
+            final baseWidth = basePainter.width;
+            basePainter.dispose();
+            if (baseWidth > 0) {
+              final fitScale = (maxTextWidth / baseWidth) * 0.98;
+              pillWidget = MediaQuery(
+                data: mediaQuery.copyWith(
+                  textScaler: TextScaler.linear(fitScale),
+                ),
+                child: pillWidget,
+              );
+            }
+          }
+
+          return SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: NocheSize.grid,
+              runSpacing: NocheSize.grid,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    meTitle,
+                    style: NocheType.pageTitle.copyWith(
+                      color: NocheColors.text,
+                    ),
+                  ),
+                ),
+                pillWidget,
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -600,9 +667,8 @@ class _StatsCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          NocheBarChart(
+          MeStudyBarChart(
             key: const Key('me-week-chart'),
-            showValues: false,
             goal: data.goalMinutes,
             barAreaHeight: 64,
             delay: NocheMotion.rowsAfter,
@@ -635,77 +701,120 @@ class _LanguageCard extends StatelessWidget {
   final Locale courseLocale;
   final VoidCallback onOpenLanguages;
 
+  Widget _placeSummary(
+    BuildContext context,
+    Place place, {
+    required CrossAxisAlignment crossAxisAlignment,
+    required TextAlign textAlign,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: crossAxisAlignment,
+      children: [
+        NocheLtr(
+          child: Text(
+            mePlaceProgressLabel(
+              level: data.level,
+              placeNumber: place.n,
+              placeTotal: data.placeTotal,
+            ),
+            key: const Key('me-place-progress'),
+            textAlign: textAlign,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: NocheType.rowTitle.copyWith(color: NocheColors.text),
+          ),
+        ),
+        Text(
+          place.name,
+          key: const Key('me-place-name'),
+          locale: courseLocale,
+          textAlign: textAlign,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: NocheType.forScript(
+            NocheType.body.copyWith(height: 16 / 14, color: NocheColors.label),
+            data.language.script,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final place = data.currentPlace;
+    final baseTitleSize = NocheType.rowTitle.fontSize ?? 16.0;
+    final scaledTitleSize = MediaQuery.textScalerOf(context)
+        .scale(baseTitleSize);
+    final languageChip = LanguageChip(
+      key: const Key('me-language-chip'),
+      language: data.language,
+      onPanel: true,
+      onPressed: onOpenLanguages,
+    );
     return NocheCard(
       key: const Key('me-language-card'),
       padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              LanguageChip(
-                key: const Key('me-language-chip'),
-                language: data.language,
-                onPanel: true,
-                onPressed: onOpenLanguages,
-              ),
-              if (place != null) ...[
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      NocheLtr(
-                        child: Text(
-                          mePlaceProgressLabel(
-                            level: data.level,
-                            placeNumber: place.n,
-                            placeTotal: data.placeTotal,
-                          ),
-                          key: const Key('me-place-progress'),
-                          textAlign:
-                              Directionality.of(context) == TextDirection.rtl
-                              ? TextAlign.start
-                              : TextAlign.end,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NocheType.rowTitle.copyWith(
-                            color: NocheColors.text,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        place.name,
-                        key: const Key('me-place-name'),
-                        locale: courseLocale,
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NocheType.forScript(
-                          NocheType.body.copyWith(
-                            height: 16 / 14,
-                            color: NocheColors.label,
-                          ),
-                          data.language.script,
-                        ),
-                      ),
-                    ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (place == null) {
+                return Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: languageChip,
+                );
+              }
+              final stackHeader =
+                  scaledTitleSize > baseTitleSize * 1.2 ||
+                  constraints.maxWidth < 280;
+              if (stackHeader) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: languageChip,
+                    ),
+                    const SizedBox(height: NocheSize.grid),
+                    _placeSummary(
+                      context,
+                      place,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      textAlign: TextAlign.start,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  languageChip,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _placeSummary(
+                      context,
+                      place,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      textAlign: Directionality.of(context) == TextDirection.rtl
+                          ? TextAlign.start
+                          : TextAlign.end,
+                    ),
                   ),
-                ),
-              ],
-            ],
+                ],
+              );
+            },
           ),
           if (data.placeDashes.isNotEmpty) ...[
             const SizedBox(height: 16),
             NocheDashes(
               key: const Key('me-place-dashes'),
               states: data.placeDashes,
-              gap: NocheSize.grid,
+              gap: data.placeDashes.length > 10
+                  ? NocheSize.grid / 2
+                  : NocheSize.grid,
               semanticLabel: data.placeDashesSemanticLabel,
             ),
           ],
@@ -750,49 +859,104 @@ class _SkillProgressRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 40,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 80,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NocheType.button.copyWith(color: NocheColors.text),
+    final labelStyle = NocheType.button.copyWith(color: NocheColors.text);
+    final baseButtonFontSize = NocheType.button.fontSize ?? 14.0;
+    final scaledButtonSize = MediaQuery.textScalerOf(context)
+        .scale(baseButtonFontSize);
+
+    final progressBar = NocheProgressBar(
+      value: fraction,
+      color: NocheColors.text,
+      trackColor: NocheColors.line,
+      height: 8,
+      animateFrom: 0,
+      delay: ProfileMotion.meSkillBarsDelay,
+      semanticLabel: meSkillGoodSemanticLabel(good, total),
+    );
+    final countText = NocheLtr(
+      child: Text(
+        meSkillGoodLabel(good, total),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        softWrap: false,
+        style: labelStyle,
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const labelWidth = 80.0;
+        const minCountWidth = 96.0;
+        const minBarWidth = 64.0;
+        const gaps = NocheSize.grid * 2;
+        final useStacked =
+            scaledButtonSize > baseButtonFontSize * 1.2 ||
+            constraints.maxWidth <
+                labelWidth + minBarWidth + minCountWidth + gaps;
+        if (useStacked) {
+          return Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              vertical: NocheSize.grid,
             ),
-          ),
-          const SizedBox(width: NocheSize.grid),
-          Expanded(
-            child: NocheProgressBar(
-              value: fraction,
-              color: NocheColors.text,
-              trackColor: NocheColors.line,
-              height: 8,
-              animateFrom: 0,
-              delay: ProfileMotion.meSkillBarsDelay,
-              semanticLabel: meSkillGoodSemanticLabel(good, total),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: NocheSize.grid,
+                  runSpacing: NocheSize.grid / 2,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: labelStyle,
+                    ),
+                    countText,
+                  ],
+                ),
+                const SizedBox(height: NocheSize.grid),
+                progressBar,
+              ],
             ),
-          ),
-          const SizedBox(width: NocheSize.grid),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 96),
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              widthFactor: 1,
-              child: NocheLtr(
+          );
+        }
+
+        final maxCountWidth =
+            constraints.maxWidth - labelWidth - minBarWidth - gaps;
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Row(
+            children: [
+              SizedBox(
+                width: labelWidth,
                 child: Text(
-                  meSkillGoodLabel(good, total),
+                  label,
                   maxLines: 1,
-                  softWrap: false,
-                  style: NocheType.button.copyWith(color: NocheColors.text),
+                  overflow: TextOverflow.ellipsis,
+                  style: labelStyle,
                 ),
               ),
-            ),
+              const SizedBox(width: NocheSize.grid),
+              Expanded(child: progressBar),
+              const SizedBox(width: NocheSize.grid),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: minCountWidth,
+                  maxWidth: maxCountWidth,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  widthFactor: 1,
+                  child: countText,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -114,6 +114,13 @@ String mePlaceDashesActiveLabel({
 String mePlaceDashesSummaryLabel({required int done, required int toGo}) =>
     'Places: $done done, $toGo to go';
 
+String meTownPlaceDashesLabel({
+  required int open,
+  required int currentNumber,
+  required int total,
+  required int locked,
+}) => 'Places: $open of $total open, on place $currentNumber, $locked locked';
+
 String meSkillGoodLabel(int good, int total) => '$good of $total good';
 
 String meSkillGoodSemanticLabel(int good, int total) =>

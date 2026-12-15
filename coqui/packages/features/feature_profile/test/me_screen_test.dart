@@ -12,7 +12,9 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/src/languages_data.dart';
 import 'package:feature_profile/src/me_data.dart';
 import 'package:feature_profile/src/motion.dart';
+import 'package:feature_profile/src/study_bar_chart.dart';
 import 'package:feature_profile/src/texts.dart';
+import 'package:feature_profile/src/town_place_progress.dart';
 import 'package:feature_profile/src/yo_screen.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1239,7 +1241,7 @@ void main() {
         expect(find.byKey(const Key('me-plan-row')), findsNothing);
         expect(find.byKey(const Key('yo-todo')), findsNothing);
 
-        final chart = tester.widget<NocheBarChart>(
+        final chart = tester.widget<MeStudyBarChart>(
           find.byKey(const Key('me-week-chart')),
         );
         expect(chart.items, hasLength(7));
@@ -1398,7 +1400,7 @@ void main() {
         final services = fakeServices(progress: progress, clock: clock);
         await _pumpMeWithChrome(tester, services: services);
 
-        final chart = tester.widget<NocheBarChart>(
+        final chart = tester.widget<MeStudyBarChart>(
           find.byKey(const Key('me-week-chart')),
         );
         expect(chart.items, hasLength(7));
@@ -1506,11 +1508,16 @@ void main() {
       );
     }
 
-    double barClipFraction(WidgetTester tester, int index) {
-      final clip = tester.widget<ClipRRect>(
-        find.byKey(ValueKey('noche_bar_clip_$index')),
-      );
-      return clip.clipper!.getClip(const Size(10, 100)).height / 100.0;
+    final weekTargetHeights = <double>[
+      for (final v in const [28, 35, 30, 41, 36, 30, 12])
+        MeStudyBarChart.defaultMinBarHeight +
+            (v / 41) * (64.0 - MeStudyBarChart.defaultMinBarHeight),
+    ];
+
+    double barHeightFraction(WidgetTester tester, int index) {
+      final finder = find.byKey(ValueKey('me_study_bar_$index'));
+      if (finder.evaluate().isEmpty) return 0.0;
+      return tester.getSize(finder).height / weekTargetHeights[index];
     }
 
     double skillBarWidthFactor(WidgetTester tester, String key) {
@@ -1531,7 +1538,7 @@ void main() {
 
         // At t = 0: chart bars and skill bars are all at zero.
         for (var i = 0; i < 7; i++) {
-          expect(barClipFraction(tester, i), 0.0);
+          expect(barHeightFraction(tester, i), 0.0);
         }
         expect(skillBarWidthFactor(tester, 'me-skill-listening'), 0.0);
         expect(skillBarWidthFactor(tester, 'me-skill-speaking'), 0.0);
@@ -1546,7 +1553,7 @@ void main() {
         await tester.pump(
           ProfileMotion.meSkillBarsDelay - NocheMotion.rowsAfter,
         );
-        expect(barClipFraction(tester, 0), greaterThan(0.0));
+        expect(barHeightFraction(tester, 0), greaterThan(0.0));
         expect(skillBarWidthFactor(tester, 'me-skill-listening'), 0.0);
         expect(skillBarWidthFactor(tester, 'me-skill-speaking'), 0.0);
 
@@ -1554,10 +1561,10 @@ void main() {
         // chart bars are growing staggered (bars 4..6 share index 4 start),
         // and skill bars are strictly between 0 and target on enter curve.
         await tester.pump(NocheMotion.settle ~/ 2);
-        final bar0Mid = barClipFraction(tester, 0);
-        final bar4Mid = barClipFraction(tester, 4);
-        final bar5Mid = barClipFraction(tester, 5);
-        final bar6Mid = barClipFraction(tester, 6);
+        final bar0Mid = barHeightFraction(tester, 0);
+        final bar4Mid = barHeightFraction(tester, 4);
+        final bar5Mid = barHeightFraction(tester, 5);
+        final bar6Mid = barHeightFraction(tester, 6);
         expect(bar0Mid, greaterThan(bar4Mid));
         expect(bar4Mid, greaterThan(0.0));
         expect(bar5Mid, closeTo(bar4Mid, 0.001));
@@ -1576,7 +1583,7 @@ void main() {
         // End: all chart bars at 1.0 and skill bars at final targets.
         await tester.pump(NocheMotion.settle);
         for (var i = 0; i < 7; i++) {
-          expect(barClipFraction(tester, i), 1.0);
+          expect(barHeightFraction(tester, i), closeTo(1.0, 0.001));
         }
         expect(
           skillBarWidthFactor(tester, 'me-skill-listening'),
@@ -1596,7 +1603,7 @@ void main() {
         await pumpMeRaw(tester, services: f.services, disableAnimations: true);
 
         for (var i = 0; i < 7; i++) {
-          expect(barClipFraction(tester, i), 1.0);
+          expect(barHeightFraction(tester, i), closeTo(1.0, 0.001));
         }
         expect(
           skillBarWidthFactor(tester, 'me-skill-listening'),
@@ -1657,6 +1664,618 @@ void main() {
           TextDirection.ltr,
           reason: 'build-number should stay LTR via NocheLtr in RTL',
         );
+      },
+    );
+  });
+
+  group('#1494 short study bar and Town Map alignment', () {
+    FakeTownPack buildSpanishTownPack({String code = 'es-PR'}) {
+      final lang = Language(
+        code: code,
+        englishName: Language.spanish.englishName,
+        nativeName: Language.spanish.nativeName,
+        recognitionLocale: Language.spanish.recognitionLocale,
+        direction: Language.spanish.direction,
+        script: Language.spanish.script,
+        partnerName: Language.spanish.partnerName,
+        callAgentId: Language.spanish.callAgentId,
+        micWords: Language.spanish.micWords,
+        tabNames: Language.spanish.tabNames,
+        a11yWords: Language.spanish.a11yWords,
+      );
+      const specs = [
+        (id: 'home', level: CefrLevel.a2, sign: 'Apartamento 2B — Casa'),
+        (id: 'grocery_store', level: CefrLevel.a1, sign: 'El colmado'),
+        (id: 'town_square', level: CefrLevel.a1, sign: 'La plaza'),
+        (id: 'diner', level: CefrLevel.a1, sign: 'La fonda'),
+        (id: 'clothing_shop', level: CefrLevel.a2, sign: 'La tienda de ropa'),
+        (id: 'bus_stop', level: CefrLevel.a2, sign: 'La parada'),
+        (id: 'garage', level: CefrLevel.b1, sign: 'El taller'),
+        (id: 'bank', level: CefrLevel.b1, sign: 'El banco'),
+        (id: 'clinic', level: CefrLevel.b1, sign: 'La clínica'),
+        (id: 'pharmacy', level: CefrLevel.b1, sign: 'La farmacia'),
+        (id: 'workplace', level: CefrLevel.b2, sign: 'La oficina'),
+        (id: 'family_house', level: CefrLevel.a1, sign: 'Casa de la Familia'),
+        (id: 'town_park', level: CefrLevel.a1, sign: 'El parque'),
+        (id: 'town_beach', level: CefrLevel.a2, sign: 'La playa'),
+        (id: retiredTownBuildingId, level: CefrLevel.b2, sign: 'El fuerte'),
+      ];
+      return FakeTownPack(
+        language: lang,
+        layout: TownLayout(
+          nodes: [
+            for (var i = 0; i < specs.length; i++)
+              TownNode(id: 'node_${specs[i].id}', x: 40.0 + i * 20.0, y: 120.0),
+          ],
+          buildings: [
+            for (final s in specs)
+              TownBuilding(
+                id: s.id,
+                nodeId: 'node_${s.id}',
+                lockedUntilLevel: s.level,
+                entryRoomId: '${s.id}_room',
+              ),
+          ],
+        ),
+        rooms: {
+          for (final s in specs)
+            '${s.id}_room': TownRoomLayout(
+              id: '${s.id}_room',
+              buildingId: s.id,
+              level: s.level,
+              sizeW: 216,
+              sizeH: 384,
+            ),
+        },
+        signs: {for (final s in specs) 'sign_${s.id}': s.sign},
+      );
+    }
+
+    Services servicesWithDaily({
+      required List<double> dailyMinutes,
+      required int goalMinutes,
+      TownPack? townPack,
+      TownEngine? townEngine,
+      bool a1Done = false,
+    }) {
+      final todayLocal = DateTime.fromMillisecondsSinceEpoch(_boardMondayUtcMs);
+      final minutosDia = <String, num>{};
+      for (var i = 0; i < dailyMinutes.length; i++) {
+        final offset = dailyMinutes.length - 1 - i;
+        final day = DateTime.utc(
+          todayLocal.year,
+          todayLocal.month,
+          todayLocal.day - offset,
+        );
+        minutosDia[civilIsoDay(day)] = dailyMinutes[i];
+      }
+      final rawJson = jsonEncode({
+        'palabras': <String, dynamic>{},
+        'dias': <String, int>{},
+        'cuentos': <String, dynamic>{},
+        'ajustes': {'min': goalMinutes, 'todo': 0, 'bienvenida': 1, 'habla': 1},
+        'minutos': dailyMinutes.fold<double>(0, (a, b) => a + b),
+        'minutosDia': minutosDia,
+        if (a1Done) 'nivel': {'a1Done': 1, 'cefr': 'A2'},
+        'v': 1,
+      });
+      final base = fixture(json: rawJson, nowMs: _boardMondayUtcMs);
+      return fakeServices(
+        progress: base.progress,
+        course: base.services.course,
+        clock: base.clock,
+        nav: base.nav,
+        haptics: base.haptics,
+        townPack: townPack,
+        townEngine: townEngine,
+      );
+    }
+
+    void expectTopRoundedFlatBottom(WidgetTester tester, int index) {
+      final barFinder = find.byKey(ValueKey<String>('me_study_bar_$index'));
+      expect(barFinder, findsOneWidget);
+      final container = tester.widget<Container>(barFinder);
+      final decoration = container.decoration! as BoxDecoration;
+      final radius = decoration.borderRadius! as BorderRadius;
+      expect(radius, const BorderRadius.vertical(top: Radius.circular(8)));
+      expect(radius.topLeft, const Radius.circular(8));
+      expect(radius.topRight, const Radius.circular(8));
+      expect(radius.bottomLeft, Radius.zero);
+      expect(radius.bottomRight, Radius.zero);
+    }
+
+    testWidgets(
+      'short study bars render >= 12 px height with top-only rounded corners and flat bottom',
+      (tester) async {
+        final cases = [
+          (daily: <double>[0, 0, 0, 0, 0, 0, 12], goal: 120),
+          (daily: <double>[0, 180, 0, 0, 0, 0, 12], goal: 30),
+          (daily: <double>[0, 0, 0, 0, 0, 0, 2], goal: 30),
+        ];
+
+        for (final c in cases) {
+          final services = servicesWithDaily(
+            dailyMinutes: c.daily,
+            goalMinutes: c.goal,
+          );
+          await _pumpMeWithChrome(tester, services: services);
+          await tester.pump(
+            NocheMotion.rowsAfter +
+                NocheMotion.stagger * 4 +
+                NocheMotion.settle,
+          );
+
+          expect(
+            find.byKey(const ValueKey<String>('me_study_bar_0')),
+            findsNothing,
+          );
+          expectTopRoundedFlatBottom(tester, 6);
+          final size = tester.getSize(
+            find.byKey(const ValueKey<String>('me_study_bar_6')),
+          );
+          expect(
+            size.height,
+            greaterThanOrEqualTo(MeStudyBarChart.defaultMinBarHeight),
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'short study bar preserves top-only rounded corners mid-animation and under reduced motion',
+      (tester) async {
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 0, 0, 0, 0, 0, 12],
+          goalMinutes: 120,
+        );
+
+        Future<void> pumpChart({required bool disableAnimations}) async {
+          _setPhone(tester);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: coquiTheme(),
+              home: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(disableAnimations: disableAnimations),
+                  child: Scaffold(
+                    backgroundColor: NocheColors.ground,
+                    body: YoScreen(services: services),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final target12on120 =
+            MeStudyBarChart.defaultMinBarHeight +
+            (12 / 120) * (64.0 - MeStudyBarChart.defaultMinBarHeight);
+
+        // Mid-animation (normal motion): corners remain top-rounded, flat bottom.
+        await pumpChart(disableAnimations: false);
+        await tester.pump(NocheMotion.rowsAfter + NocheMotion.settle ~/ 2);
+        expectTopRoundedFlatBottom(tester, 6);
+        final midSize = tester.getSize(
+          find.byKey(const ValueKey<String>('me_study_bar_6')),
+        );
+        expect(midSize.height, greaterThan(0));
+        expect(midSize.height, lessThan(target12on120));
+
+        await tester.pump(NocheMotion.settle);
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey<String>('me_study_bar_6')))
+              .height,
+          closeTo(target12on120, 0.001),
+        );
+
+        // Reduced motion: starts immediately at target height (>= 12.0 px) with top-only radius.
+        await pumpChart(disableAnimations: true);
+        expectTopRoundedFlatBottom(tester, 6);
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey<String>('me_study_bar_6')))
+              .height,
+          closeTo(target12on120, 0.001),
+        );
+      },
+    );
+
+    testWidgets(
+      'short 12-min bar on 180-min scale sits strictly below 30-min goal line while goal/above bars reach it',
+      (tester) async {
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 180, 0, 0, 30, 0, 12],
+          goalMinutes: 30,
+        );
+        await _pumpMeWithChrome(tester, services: services);
+        await tester.pump(
+          NocheMotion.rowsAfter + NocheMotion.stagger * 4 + NocheMotion.settle,
+        );
+
+        final goalLine = find.byKey(const Key('me_study_goal_line'));
+        final maxBar = find.byKey(const ValueKey<String>('me_study_bar_1'));
+        final goalBar = find.byKey(const ValueKey<String>('me_study_bar_4'));
+        final shortBar = find.byKey(const ValueKey<String>('me_study_bar_6'));
+        expect(goalLine, findsOneWidget);
+        expect(maxBar, findsOneWidget);
+        expect(goalBar, findsOneWidget);
+        expect(shortBar, findsOneWidget);
+
+        expect(
+          tester.getSize(shortBar).height,
+          greaterThanOrEqualTo(MeStudyBarChart.defaultMinBarHeight),
+        );
+        expect(
+          tester.getTopLeft(shortBar).dy,
+          greaterThan(tester.getTopLeft(goalLine).dy),
+        );
+        expect(
+          tester.getTopLeft(goalBar).dy,
+          closeTo(tester.getBottomLeft(goalLine).dy, 0.01),
+        );
+        expect(
+          tester.getTopLeft(maxBar).dy,
+          lessThan(tester.getTopLeft(goalLine).dy),
+        );
+      },
+    );
+
+    testWidgets(
+      'YoScreen study chart and cards render without overflow at 1.5x and 2.0x text scaling',
+      (tester) async {
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 28, 0, 41, 0, 15, 12],
+          goalMinutes: 30,
+        );
+        for (final scale in const [1.5, 2.0]) {
+          _setPhone(tester);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: coquiTheme(),
+              home: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: Scaffold(
+                    backgroundColor: NocheColors.ground,
+                    body: YoScreen(services: services),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await settle(tester);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'YoScreen overflowed at ${scale}x text scale',
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'YoScreen preserves 48dp header touch target and >=64px skill bar width at 2.0x text scaling',
+      (tester) async {
+        Future<void> pumpScaledYo({
+          required Services services,
+          required Size size,
+        }) async {
+          _setPhone(tester, size: size);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: coquiTheme(),
+              home: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(2.0)),
+                  child: Scaffold(
+                    backgroundColor: NocheColors.ground,
+                    body: YoScreen(services: services),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await settle(tester);
+        }
+
+        // 1. Narrow 320px viewport at 2.0x text scale: header pill wraps cleanly
+        // without shrinking below NocheSize.touch (48dp).
+        final narrowServices = servicesWithDaily(
+          dailyMinutes: const [0, 28, 0, 41, 0, 15, 12],
+          goalMinutes: 30,
+        );
+        await pumpScaledYo(
+          services: narrowServices,
+          size: const Size(320, 844),
+        );
+        expect(tester.takeException(), isNull);
+        final narrowPillRect = tester.getRect(
+          find.byKey(const Key('yo-how-it-works')),
+        );
+        expect(
+          narrowPillRect.bottom - narrowPillRect.top,
+          greaterThanOrEqualTo(NocheSize.touch),
+        );
+        expect(narrowPillRect.width, greaterThanOrEqualTo(NocheSize.touch));
+
+        // 2. 360px viewport at 2.0x text scale with large word counts
+        // ('123 of 456 good'): skill progress bars keep >= 64px width and > 0 height.
+        final wordFix = fixture(nowMs: _boardMondayUtcMs);
+        for (var i = 0; i < 456; i++) {
+          wordFix.progress.put(
+            WordRecord(
+              w: 'palabra_$i',
+              primera: _boardMondayUtcMs,
+              oida: 3,
+              ear: SkillRecord(etapa: i < 123 ? 4 : 2),
+              mouth: SkillRecord(etapa: i < 123 ? 4 : 2),
+            ),
+          );
+        }
+        await pumpScaledYo(
+          services: wordFix.services,
+          size: const Size(360, 844),
+        );
+        expect(tester.takeException(), isNull);
+
+        final pillRect = tester.getRect(
+          find.byKey(const Key('yo-how-it-works')),
+        );
+        expect(
+          pillRect.bottom - pillRect.top,
+          greaterThanOrEqualTo(NocheSize.touch),
+        );
+
+        for (final key in const [
+          Key('me-skill-listening'),
+          Key('me-skill-speaking'),
+        ]) {
+          final rowFinder = find.byKey(key);
+          expect(
+            find.descendant(
+              of: rowFinder,
+              matching: find.text('123 of 456 good'),
+            ),
+            findsOneWidget,
+          );
+          final barFinder = find.descendant(
+            of: rowFinder,
+            matching: find.byType(NocheProgressBar),
+          );
+          expect(barFinder, findsOneWidget);
+          final barRect = tester.getRect(barFinder);
+          expect(barRect.right - barRect.left, greaterThanOrEqualTo(64.0));
+          expect(barRect.bottom - barRect.top, greaterThan(0));
+        }
+      },
+    );
+
+    testWidgets(
+      'YoScreen aligns place count, place name, and dashes with active Town buildings and live-updates from TownEngine',
+      (tester) async {
+        final townPack = buildSpanishTownPack();
+        final townEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {'family_house'},
+          ),
+        );
+        addTearDown(townEngine.dispose);
+
+        final services = servicesWithDaily(
+          dailyMinutes: const [28, 35, 30, 41, 36, 30, 12],
+          goalMinutes: 120,
+          townPack: townPack,
+          townEngine: townEngine,
+        );
+        await _pumpMeWithChrome(tester, services: services);
+
+        expect(find.text('A1 · place 1 of 14'), findsOneWidget);
+        expect(find.text('Casa de la Familia'), findsOneWidget);
+        expect(find.text('A1 · place 1 of 10'), findsNothing);
+        expect(find.text('La casa'), findsNothing);
+
+        var dashes = tester.widget<NocheDashes>(
+          find.byKey(const Key('me-place-dashes')),
+        );
+        expect(dashes.states, hasLength(14));
+        expect(dashes.states.first, NocheDashState.current);
+        expect(
+          dashes.states.skip(1).every((s) => s == NocheDashState.notYet),
+          isTrue,
+        );
+
+        // Emit snapshot moving to grocery_store with family_house + grocery_store unlocked.
+        townEngine.emitSnapshot(
+          TownSnapshot(
+            currentBuildingId: 'grocery_store',
+            currentRoomId: 'grocery_store_room',
+            timeBlock: TownTimeBlock.midday,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {'family_house', 'grocery_store'},
+          ),
+        );
+        await settle(tester);
+
+        expect(find.text('A1 · place 2 of 14'), findsOneWidget);
+        expect(find.text('El colmado'), findsOneWidget);
+        dashes = tester.widget<NocheDashes>(
+          find.byKey(const Key('me-place-dashes')),
+        );
+        expect(dashes.states, hasLength(14));
+        expect(dashes.states[0], NocheDashState.done);
+        expect(dashes.states[1], NocheDashState.current);
+        expect(
+          dashes.states.skip(2).every((s) => s == NocheDashState.notYet),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'YoScreen shows A2 learner at home as place 1 of 14 and renders 14 dashes cleanly on both phone sizes and RTL',
+      (tester) async {
+        final townPack = buildSpanishTownPack();
+        final townEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'home_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            learnerLevel: CefrLevel.a2,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {'family_house', 'home'},
+          ),
+        );
+        addTearDown(townEngine.dispose);
+
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 0, 0, 0, 0, 0, 12],
+          goalMinutes: 120,
+          townPack: townPack,
+          townEngine: townEngine,
+          a1Done: true,
+        );
+
+        for (final size in const [Size(390, 844), Size(412, 915)]) {
+          await _pumpMeWithChrome(tester, services: services, size: size);
+          expect(tester.takeException(), isNull);
+          expect(find.text('A2 · place 1 of 14'), findsOneWidget);
+          expect(find.text('Apartamento 2B — Casa'), findsOneWidget);
+          expectTopRoundedFlatBottom(tester, 6);
+        }
+
+        // RTL with 14 Town dashes and a 12-min short bar.
+        await _pumpMeWithChrome(
+          tester,
+          services: services,
+          textDirection: TextDirection.rtl,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text('A2 · place 1 of 14'), findsOneWidget);
+        expectTopRoundedFlatBottom(tester, 6);
+      },
+    );
+
+    test('ServicesLanguagesSource aligns placeTotal and placeNumber with 14-building TownPack', () {
+      final townPack = buildSpanishTownPack();
+      final townEngine = FakeTownEngine(
+        initialState: TownSnapshot(
+          currentBuildingId: 'family_house',
+          currentRoomId: 'family_house_room',
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          money: 20,
+          appearance: FakeTownPack.defaultPlayerAppearance,
+          unlockedBuildingIds: const {'family_house'},
+        ),
+      );
+      addTearDown(townEngine.dispose);
+
+      final services = servicesWithDaily(
+        dailyMinutes: const [0, 0, 0, 0, 0, 0, 12],
+        goalMinutes: 120,
+        townPack: townPack,
+        townEngine: townEngine,
+      );
+      final source = ServicesLanguagesSource(services);
+      final entries = source.entries;
+      expect(entries, hasLength(1));
+      expect(entries.first.placeTotal, 14);
+      expect(entries.first.placeNumber, 1);
+      expect(entries.first.summaryLine, contains('place 1 of 14'));
+    });
+
+    testWidgets(
+      'multiple unlocked Town buildings report open/locked semantics instead of done',
+      (tester) async {
+        final townPack = buildSpanishTownPack();
+        final townEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'family_house',
+            currentRoomId: 'family_house_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {
+              'family_house',
+              'grocery_store',
+              'town_square',
+            },
+          ),
+        );
+        addTearDown(townEngine.dispose);
+
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 0, 0, 0, 0, 0, 12],
+          goalMinutes: 30,
+          townPack: townPack,
+          townEngine: townEngine,
+        );
+        final data = buildMeViewData(services: services);
+        expect(
+          data.placeDashesSemanticLabel,
+          'Places: 3 of 14 open, on place 1, 11 locked',
+        );
+        expect(data.placeDashesSemanticLabel, isNot(contains('done')));
+
+        await _pumpMeWithChrome(tester, services: services);
+        final dashes = tester.widget<NocheDashes>(
+          find.byKey(const Key('me-place-dashes')),
+        );
+        expect(
+          dashes.semanticLabel,
+          'Places: 3 of 14 open, on place 1, 11 locked',
+        );
+      },
+    );
+
+    test(
+      'cross-language townPack (French) falls back to Spanish course.places',
+      () {
+        final frenchPack = buildSpanishTownPack(code: 'fr-FR');
+        final townEngine = FakeTownEngine(
+          initialState: TownSnapshot(
+            currentBuildingId: 'grocery_store',
+            currentRoomId: 'grocery_store_room',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            appearance: FakeTownPack.defaultPlayerAppearance,
+            unlockedBuildingIds: const {'family_house', 'grocery_store'},
+          ),
+        );
+        addTearDown(townEngine.dispose);
+
+        final services = servicesWithDaily(
+          dailyMinutes: const [0, 0, 0, 0, 0, 0, 12],
+          goalMinutes: 30,
+          townPack: frenchPack,
+          townEngine: townEngine,
+        );
+        final data = buildMeViewData(services: services);
+        expect(data.placeTotal, 10);
+        expect(data.currentPlace?.n, 1);
+        expect(data.currentPlace?.name, 'La casa');
       },
     );
   });

@@ -12,6 +12,8 @@ void main() {
     'lib/src/language_chip.dart',
     'lib/src/me_data.dart',
     'lib/src/motion.dart',
+    'lib/src/study_bar_chart.dart',
+    'lib/src/town_place_progress.dart',
     'lib/src/yo_screen.dart',
     'lib/src/about_sheet.dart',
     'lib/src/install_hint.dart',

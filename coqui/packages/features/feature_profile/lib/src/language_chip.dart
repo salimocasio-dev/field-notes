@@ -57,7 +57,14 @@ class LanguageChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(name, maxLines: 1, softWrap: false, style: nameStyle),
+            Flexible(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: nameStyle,
+              ),
+            ),
             if (hasLevel) ...[
               const SizedBox(width: NocheSize.grid),
               Text(level!, maxLines: 1, softWrap: false, style: levelStyle),
