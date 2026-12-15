@@ -43,7 +43,10 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   list are migrated to added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay. Parts'
   `Services`: `Mulberry32` seeded once from the clock; `reduceMotion` from `MediaQuery.disableAnimations` when the
   app first shows (fixed for the session); `NoPictures()` as the
-  picture source; storage spaces by name; `progressStores` and `availableCourses`.
+  picture source; storage spaces by name; `progressStores` and `availableCourses`. The active Town's engine and its pack
+  (`townEngine`, `townPack`, reported by `TownHostScreen.onActiveEngineChanged`) go into both the parts' `Services` and the shell's
+  own (languages sheet, welcome, chips), and both are made again, after the frame, when that engine changes (a Town load, reload or
+  language switch), so Yo and the languages sheet show the live Town's places.
 - `lib/src/town_host_screen.dart`, `town_runtime.dart`: the Town (below). `lib/src/home_chips.dart`: the two chips over
   it. `lib/src/home_speech.dart`: the Town's recogniser. `lib/src/welcome_once.dart`: the welcome is asked once per
   app. `lib/src/shell_names.dart`: the Town's name on the bar and the French and Arabic languages

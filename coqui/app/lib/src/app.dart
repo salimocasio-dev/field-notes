@@ -31,6 +31,7 @@ import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_profile/feature_profile.dart';
 import 'package:feature_video/feature_video.dart' show createVideoShelfSource;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart'
     show SystemChrome, SystemUiOverlayStyle, rootBundle;
 import 'package:go_router/go_router.dart';
@@ -179,6 +180,9 @@ class _CoquiRunState extends State<_CoquiRun> {
   final ValueNotifier<_Start> _start = ValueNotifier(_Start.loading);
   // counts the changes of the shell's own language
   final ValueNotifier<int> _languageChanges = ValueNotifier(0);
+  // counts the changes of the active Town engine, which the parts' and the shell's Services carry
+  final ValueNotifier<int> _townChanges = ValueNotifier(0);
+  bool _townChangePending = false;
   Future<AppStorage>? _storage;
   AppStorage? _openStorage;
   ProgressStores? _stores;
@@ -201,9 +205,11 @@ class _CoquiRunState extends State<_CoquiRun> {
   AppProgressBackup? _backup;
   _Loaded? _loaded;
   Services? _services;
+  AppTownEngine? _servicesTown;
   List<FeatureModule>? _modules;
   Services? _chrome;
-  ({Language language, CourseCatalog? course, bool still})? _chromeOf;
+  ({Language language, CourseCatalog? course, bool still, AppTownEngine? town})?
+  _chromeOf;
   Language? _shownLanguage;
   bool _unlocked = false;
   bool _legacyStarted = false;
@@ -384,7 +390,12 @@ class _CoquiRunState extends State<_CoquiRun> {
   // the home chips): from storage alone, so they work before a course is
   // loaded, with no network, and after a failed load.
   Services _chromeServices({required bool still}) {
-    final of = (language: _language, course: _course, still: still);
+    final of = (
+      language: _language,
+      course: _course,
+      still: still,
+      town: _activeTownEngine,
+    );
     final had = _chrome;
     if (had != null && of == _chromeOf) return had;
     _chromeOf = of;
@@ -413,6 +424,8 @@ class _CoquiRunState extends State<_CoquiRun> {
       dictionary: p.dictionary,
       progressBackup: _backup,
       backupFileSaver: p.backupFileSaver,
+      townEngine: of.town,
+      townPack: of.town?.pack,
     );
   }
 
@@ -446,8 +459,24 @@ class _CoquiRunState extends State<_CoquiRun> {
     }
   }
 
-  void _onActiveTownEngineChanged(AppTownEngine? engine) =>
-      _activeTownEngine = engine;
+  // May be called while the Town host initialises, builds or disposes: the notice goes after the frame then.
+  void _onActiveTownEngineChanged(AppTownEngine? engine) {
+    if (identical(engine, _activeTownEngine)) return;
+    _activeTownEngine = engine;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (!_townChangePending) {
+        _townChangePending = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _townChangePending = false;
+          if (mounted) _townChanges.value++;
+        });
+      }
+      SchedulerBinding.instance.ensureVisualUpdate();
+    } else if (mounted) {
+      _townChanges.value++;
+    }
+  }
 
   // `/town?pack=fr` has been applied: the address is `/town` again, in place.
   void _dropPackQuery() => _townInPlaceAfterFrame(
@@ -482,6 +511,7 @@ class _CoquiRunState extends State<_CoquiRun> {
     _boot.dispose();
     _start.dispose();
     _languageChanges.dispose();
+    _townChanges.dispose();
     super.dispose();
   }
 
@@ -667,7 +697,8 @@ class _CoquiRunState extends State<_CoquiRun> {
   // The services, once per loaded course: `reduceMotion` is the platform's (MediaQuery.disableAnimations) when the app shows.
   Services _servicesFor(BuildContext context) {
     final had = _services;
-    if (had != null) return had;
+    if (had != null && identical(_servicesTown, _activeTownEngine)) return had;
+    final town = _activeTownEngine;
     final l = _loaded!;
     final p = widget.platform;
     final reduce = MediaQuery.disableAnimationsOf(context);
@@ -701,6 +732,8 @@ class _CoquiRunState extends State<_CoquiRun> {
       availableCourses: _courses(l.course),
       progressBackup: _backup,
       backupFileSaver: p.backupFileSaver,
+      townEngine: town,
+      townPack: town?.pack,
     );
     final modules = coquiModules(
       bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
@@ -714,6 +747,7 @@ class _CoquiRunState extends State<_CoquiRun> {
       if (route is StoryRoute && l.course.meta(route.id) == null) return false;
       return modules.any((m) => m.screenFor(route, s) != null);
     };
+    _servicesTown = town;
     return _services = s;
   }
 
@@ -805,6 +839,7 @@ class _ScreensState extends State<_Screens>
     app._boot.addListener(_onBootChanged);
     app._start.addListener(_onStartChanged);
     app._languageChanges.addListener(_redraw);
+    app._townChanges.addListener(_redraw);
     _listenStores(app);
   }
 
@@ -812,6 +847,7 @@ class _ScreensState extends State<_Screens>
     app._boot.removeListener(_onBootChanged);
     app._start.removeListener(_onStartChanged);
     app._languageChanges.removeListener(_redraw);
+    app._townChanges.removeListener(_redraw);
     unawaited(_storesChanges?.cancel());
     _storesChanges = null;
   }
