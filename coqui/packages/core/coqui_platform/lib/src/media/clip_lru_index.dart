@@ -7,6 +7,7 @@ class ClipEntry {
     required this.extension,
     required this.length,
     required this.used,
+    required this.version,
     this.file,
   });
 
@@ -17,6 +18,9 @@ class ClipEntry {
   /// The file name in a phone store's folder; null elsewhere.
   final String? file;
 
+  /// The tick of the put that stored this clip; never changes by a use.
+  final int version;
+
   /// The tick of the clip's last use: a higher tick is more recent.
   int used;
 
@@ -25,6 +29,7 @@ class ClipEntry {
     extension: extension,
     length: length,
     used: used,
+    version: version,
     file: file,
   );
 }
@@ -76,15 +81,18 @@ class ClipLruIndex {
   void load(ClipEntry e) {
     _entries[e.id] = e;
     if (e.used > _tick) _tick = e.used;
+    if (e.version > _tick) _tick = e.version;
   }
 
   /// Stores or replaces [id] as the most recently used clip.
   ClipEntry put(String id, String extension, int length, {String? file}) {
+    final tick = ++_tick;
     final e = ClipEntry(
       id: id,
       extension: extension,
       length: length,
-      used: ++_tick,
+      used: tick,
+      version: tick,
       file: file,
     );
     _entries[id] = e;

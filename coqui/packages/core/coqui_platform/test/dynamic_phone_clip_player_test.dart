@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_platform/coqui_platform.dart';
@@ -44,6 +45,30 @@ class _Player implements PhoneAudioPlayer {
 
   @override
   Future<void> dispose() async {}
+}
+
+/// A source with no file whose first readClip waits for the test.
+class _DelayedSource implements DynamicClipSource {
+  final Completer<DynamicClipData?> first = Completer();
+  int reads = 0;
+  DynamicClipData data(int version, int tag) => DynamicClipData(
+    StoredClip(clipId: 'm', extension: 'mp3', length: 300, version: version),
+    fixtureBytes(300, tag: tag),
+  );
+
+  @override
+  Future<StoredClip?> find(String clipId) async =>
+      StoredClip(clipId: clipId, extension: 'mp3', length: 300, version: 5);
+
+  @override
+  Future<Uint8List?> readBytes(String clipId) async => null;
+
+  @override
+  Future<DynamicClipData?> readClip(String clipId) {
+    reads++;
+    if (reads == 1) return first.future;
+    return Future.value(data(5, 5));
+  }
 }
 
 class _Http implements HttpClient {
@@ -161,5 +186,47 @@ void main() {
     expect(made.single.paths.single, endsWith('.m4a'));
     expect(await p.play('st_odd'), isTrue);
     expect(made.last.paths.last, endsWith('.mp3'));
+  });
+
+  test('an expired lookup cannot overwrite a retry\'s file', () async {
+    final src = _DelayedSource();
+    final p = PhoneClipPlayer(
+      effects: SoundCore(() => RecordingGraph([])),
+      clipInfo: (id) => null,
+      base: Uri.parse('https://example.test/'),
+      http: _Http(),
+      makePlayer: () {
+        final pl = _Player();
+        made.add(pl);
+        return pl;
+      },
+      dynamicClips: src,
+      loadTimeout: const Duration(milliseconds: 200),
+    );
+    expect(await p.play('m'), isFalse); // the first lookup expires
+    expect(await p.play('m'), isTrue); // the retry
+    final path = made.single.paths.single;
+    expect(File(path).readAsBytesSync(), fixtureBytes(300, tag: 5));
+    src.first.complete(
+      src.data(2, 2),
+    ); // the expired one answers, an older version
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(File(path).readAsBytesSync(), fixtureBytes(300, tag: 5));
+  });
+
+  test('a throwing catalog lookup: not ready, source not asked', () async {
+    final mem = MemoryQuestMediaCache();
+    await mem.putClip('x', fixtureMp3);
+    final p = PhoneClipPlayer(
+      effects: SoundCore(() => RecordingGraph([])),
+      clipInfo: (id) => throw StateError('catalog'),
+      base: Uri.parse('https://example.test/'),
+      http: _Http(),
+      makePlayer: () => _Player(),
+      dynamicClips: mem,
+    );
+    expect(await p.preload(['x', 'y']), ['x', 'y']);
+    expect(await p.play('x'), isFalse);
+    expect(await mem.clipIds(), ['x']);
   });
 }

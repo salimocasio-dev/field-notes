@@ -136,7 +136,9 @@ class _PhonePlayerPool {
 /// A clip the catalog does not know is looked up in [dynamicClips] when there is one, at every
 /// [play] and [preload] and never remembered here (the store may evict its file at any time): the
 /// store's own file plays directly as a whole clip; a store with no file (memory) has its bytes
-/// written, as `<id>_<hash>.dyn.<ext>`, to this player's folder first. The lookup is bounded by
+/// written, as `<id>_<hash>.<source>.<version>.dyn.<ext>`, to this player's folder first (an expired
+/// lookup can only publish its own version's file). A catalog lookup that throws means the clip is
+/// not ready. The lookup is bounded by
 /// [loadTimeout]. The catalog always wins.
 class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   PhoneClipPlayer({
@@ -297,20 +299,28 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       if (stored == null) return null;
       final path = stored.path;
       if (path != null && File(path).existsSync()) return path;
-      final bytes = await source.readBytes(id);
-      if (bytes == null || bytes.isEmpty) return null;
-      final ext = dynamicClipExtensions.contains(stored.extension)
-          ? stored.extension
+      final data = await source.readClip(id);
+      if (data == null || data.bytes.isEmpty) return null;
+      final ext = dynamicClipExtensions.contains(data.clip.extension)
+          ? data.clip.extension
           : 'mp3';
-      final name = '${_safeName(id)}_${_fnv(id)}.dyn.$ext';
+      // the name carries the source and the version: an expired lookup can only publish its own
+      // version's bytes under its own version's name
+      final name =
+          '${_safeName(id)}_${_fnv(id)}.${identityHashCode(source)}.${data.clip.version}.dyn.$ext';
+      final target = '${_dir.path}/$name';
       final tmp = File(
-        '${_dir.path}/$name.$pid-${DateTime.now().microsecondsSinceEpoch}-${_nextTempId++}.part',
+        '$target.$pid-${DateTime.now().microsecondsSinceEpoch}-${_nextTempId++}.part',
       )..createSync(exclusive: true);
       part = tmp;
-      await tmp.writeAsBytes(bytes, mode: FileMode.writeOnly, flush: true);
-      final file = tmp.renameSync('${_dir.path}/$name');
+      await tmp.writeAsBytes(data.bytes, mode: FileMode.writeOnly, flush: true);
+      // no await between the check and the rename
+      if (File(target).existsSync()) {
+        return target; // same source and version: same bytes; ours is dropped
+      }
+      tmp.renameSync(target);
       part = null;
-      return file.path;
+      return target;
     } catch (_) {
       return null;
     } finally {
@@ -323,8 +333,20 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     }
   }
 
+  /// [clipInfo] guarded: [bad] is true when the lookup threw (the clip is then not ready, and the
+  /// dynamic source is not asked).
+  ({bool bad, ClipInfo? info}) _catalog(String id) {
+    try {
+      return (bad: false, info: clipInfo(id));
+    } catch (_) {
+      return (bad: true, info: null);
+    }
+  }
+
   Future<bool> _isReady(String id) async {
-    if (clipInfo(id) == null) return await _dynamicFile(id) != null;
+    final cat = _catalog(id);
+    if (cat.bad) return false;
+    if (cat.info == null) return await _dynamicFile(id) != null;
     return await _load(id) != null;
   }
 
@@ -356,7 +378,9 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       throw ArgumentError.value(rate, 'rate', 'must be finite and positive');
     }
     final epoch = _stopEpoch;
-    final info = clipInfo(clipId);
+    final cat = _catalog(clipId);
+    if (cat.bad) return false;
+    final info = cat.info;
     final String path;
     final int startMs;
     final int endMs;

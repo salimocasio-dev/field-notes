@@ -289,6 +289,38 @@ void main() {
     expect(names(), isEmpty);
   });
 
+  test(
+    'invalid UTF-8 in the index is corruption: wiped and usable at once',
+    () async {
+      final c = make();
+      await c.putClip('a', fixtureBytes(100));
+      await c.usedBytes();
+      File('${root.path}/index.json').writeAsBytesSync([0xFF, 0xFE]);
+      final d = make();
+      expect(await d.putClip('b', fixtureBytes(100)), isTrue);
+      expect(await d.clipIds(), ['b']);
+    },
+  );
+
+  test('a clip version rises on replacement and survives a reopen', () async {
+    final c = make();
+    await c.putClip('a', fixtureBytes(100, tag: 1));
+    final v1 = (await c.find('a'))!.version;
+    await c.putClip('b', fixtureBytes(100));
+    await c.putClip('a', fixtureBytes(100, tag: 2));
+    final v2 = (await c.find('a'))!.version;
+    expect(v2, greaterThan(v1));
+    await c.remove('a');
+    await c.putClip('a', fixtureBytes(100, tag: 3));
+    final v3 = (await c.find('a'))!.version;
+    expect(v3, greaterThan(v2));
+    await c.usedBytes();
+    final d = make();
+    expect((await d.find('a'))!.version, v3);
+    expect((await d.readClip('a'))!.clip.version, v3);
+    expect((await d.readClip('a'))!.bytes.last, 3);
+  });
+
   test('parallel puts are serialized', () async {
     final c = make();
     await Future.wait([

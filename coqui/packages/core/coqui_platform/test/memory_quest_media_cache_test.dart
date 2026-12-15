@@ -103,4 +103,18 @@ void main() {
   test('default budget is the memory budget', () {
     expect(MemoryQuestMediaCache().maxBytes, questMediaMemoryMaxBytes);
   });
+
+  test('versions rise on replacement, even after remove and clear', () async {
+    await cache.putClip('a', fixtureBytes(100));
+    final v1 = (await cache.find('a'))!.version;
+    await cache.putClip('a', fixtureBytes(100, tag: 1));
+    final v2 = (await cache.find('a'))!.version;
+    expect(v2, greaterThan(v1));
+    await cache.clear();
+    await cache.putClip('a', fixtureBytes(100, tag: 2));
+    final r = (await cache.readClip('a'))!;
+    expect(r.clip.version, greaterThan(v2));
+    expect(r.bytes.last, 2);
+    expect(await cache.readClip('nope'), isNull);
+  });
 }

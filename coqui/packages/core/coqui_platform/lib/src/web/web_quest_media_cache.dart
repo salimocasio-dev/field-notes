@@ -14,6 +14,10 @@ import 'package:web/web.dart' as web;
 const String _clipsStore = 'clips';
 const String _metaStore = 'meta';
 
+/// The `meta` key of the highest tick ever handed out, so a version never goes back after clips are
+/// removed. Not a clip id.
+const String _tickKey = '\u0000tick';
+
 /// The [QuestMediaCache] of the web: one IndexedDB database with two object stores, `clips` (key =
 /// clip id, value = the bytes) and `meta` (key = clip id, value = `{ext, bytes, used}`). IndexedDB is
 /// the only source of truth: every operation is one transaction that first reads the whole `meta` store
@@ -175,6 +179,7 @@ class WebQuestMediaCache implements QuestMediaCache {
     'ext': e.extension,
     'bytes': e.length,
     'used': e.used,
+    'ver': e.version,
   }.jsify()!;
 
   /// The LRU index of the `meta` records [keys] / [values] (the results of `getAllKeys` and `getAll`);
@@ -193,12 +198,17 @@ class WebQuestMediaCache implements QuestMediaCache {
       final key = kl[i];
       final val = vl[i];
       if (key == null || !key.isA<JSString>() || val == null) continue;
+      if ((key as JSString).toDart == _tickKey) {
+        if (val.isA<JSNumber>()) index.raiseTick((val as JSNumber).toDartInt);
+        continue;
+      }
       if (!val.isA<JSObject>()) continue;
-      final id = (key as JSString).toDart;
+      final id = (key).toDart;
       final obj = val as JSObject;
       final ext = obj.getProperty<JSAny?>('ext'.toJS);
       final bytes = obj.getProperty<JSAny?>('bytes'.toJS);
       final used = obj.getProperty<JSAny?>('used'.toJS);
+      final ver = obj.getProperty<JSAny?>('ver'.toJS);
       if (ext == null || !ext.isA<JSString>()) continue;
       if (bytes == null || !bytes.isA<JSNumber>()) continue;
       if (used == null || !used.isA<JSNumber>()) continue;
@@ -212,6 +222,9 @@ class WebQuestMediaCache implements QuestMediaCache {
           extension: extension,
           length: (bytes as JSNumber).toDartInt,
           used: (used as JSNumber).toDartInt,
+          version: ver != null && ver.isA<JSNumber>()
+              ? (ver as JSNumber).toDartInt
+              : 0,
         ),
       );
     }
@@ -295,6 +308,7 @@ class WebQuestMediaCache implements QuestMediaCache {
               clipStore.put(Uint8List.fromList(c.bytes).toJS, c.clipId.toJS);
               metaStore.put(_metaValue(e), c.clipId.toJS);
             }
+            metaStore.put(index.tick.toJS, _tickKey.toJS);
             debugOnWrite?.call(tx);
           },
           result: () {},
@@ -355,14 +369,35 @@ class WebQuestMediaCache implements QuestMediaCache {
     final r = await _use(clipId, withBytes: false);
     if (r == null) return null;
     final e = r.$1;
-    return StoredClip(clipId: e.id, extension: e.extension, length: e.length);
+    return StoredClip(
+      clipId: e.id,
+      extension: e.extension,
+      length: e.length,
+      version: e.version,
+    );
   });
 
   @override
-  Future<Uint8List?> readBytes(String clipId) => _lock.run(() async {
+  Future<Uint8List?> readBytes(String clipId) async =>
+      (await readClip(clipId))?.bytes;
+
+  @override
+  Future<DynamicClipData?> readClip(String clipId) => _lock.run(() async {
     if (!isValidClipId(clipId)) return null;
-    if (!await _idb()) return _fallback!.readBytes(clipId);
-    return (await _use(clipId, withBytes: true))?.$2;
+    if (!await _idb()) return _fallback!.readClip(clipId);
+    final r = await _use(clipId, withBytes: true);
+    final bytes = r?.$2;
+    if (r == null || bytes == null) return null;
+    final e = r.$1;
+    return DynamicClipData(
+      StoredClip(
+        clipId: e.id,
+        extension: e.extension,
+        length: e.length,
+        version: e.version,
+      ),
+      bytes,
+    );
   });
 
   @override
@@ -370,12 +405,14 @@ class WebQuestMediaCache implements QuestMediaCache {
     if (!isValidClipId(clipId)) return;
     if (!await _idb()) return _fallback!.remove(clipId);
     try {
-      await _run<void>(
+      await _withIndex<void>(
         stores: [_clipsStore, _metaStore],
         mode: 'readwrite',
-        action: (tx) {
+        work: (tx, index) {
           tx.objectStore(_clipsStore).delete(clipId.toJS);
-          tx.objectStore(_metaStore).delete(clipId.toJS);
+          final meta = tx.objectStore(_metaStore);
+          meta.delete(clipId.toJS);
+          meta.put(index.tick.toJS, _tickKey.toJS);
         },
         result: () {},
       );
@@ -413,12 +450,14 @@ class WebQuestMediaCache implements QuestMediaCache {
   Future<void> clear() => _lock.run(() async {
     if (!await _idb()) return _fallback!.clear();
     try {
-      await _run<void>(
+      await _withIndex<void>(
         stores: [_clipsStore, _metaStore],
         mode: 'readwrite',
-        action: (tx) {
+        work: (tx, index) {
           tx.objectStore(_clipsStore).clear();
-          tx.objectStore(_metaStore).clear();
+          final meta = tx.objectStore(_metaStore);
+          meta.clear();
+          meta.put(index.tick.toJS, _tickKey.toJS);
         },
         result: () {},
       );

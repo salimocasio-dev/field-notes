@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_platform/coqui_platform.dart';
+import 'package:coqui_platform/src/audio/graph.dart';
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,12 +20,51 @@ ClipInfo _info(String id) => ClipInfo(
   url: 'audio/$id.mp3',
 );
 
-bool _hasIn(SoundCore core, String id) => core.clips.keys.any(
-  (k) => k.startsWith('\u0000dyn:') && k.endsWith(':$id'),
-);
+final _dynKey = RegExp(r'^\u0000dyn:\d+:(.*):\d+$');
+
+bool _hasIn(SoundCore core, String id) =>
+    core.clips.keys.any((k) => _dynKey.firstMatch(k)?.group(1) == id);
 
 int _dynCountIn(SoundCore core) =>
     core.clips.keys.where((k) => k.startsWith('\u0000dyn:')).length;
+
+/// A graph whose decodes take a moment, counting how many run at once.
+class _SlowGraph extends RecordingGraph {
+  _SlowGraph(super.log);
+  int inFlight = 0;
+  int maxInFlight = 0;
+
+  @override
+  Future<AudioBufferH> decodeAudioData(Uint8List bytes) async {
+    inFlight++;
+    if (inFlight > maxInFlight) maxInFlight = inFlight;
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    inFlight--;
+    return super.decodeAudioData(bytes);
+  }
+}
+
+/// A source that counts what it is asked.
+class _CountingSource implements DynamicClipSource {
+  int asked = 0;
+  @override
+  Future<StoredClip?> find(String clipId) async {
+    asked++;
+    return null;
+  }
+
+  @override
+  Future<Uint8List?> readBytes(String clipId) async {
+    asked++;
+    return null;
+  }
+
+  @override
+  Future<DynamicClipData?> readClip(String clipId) async {
+    asked++;
+    return null;
+  }
+}
 
 void main() {
   late RecordingGraph graph;
@@ -72,8 +112,7 @@ void main() {
     await put('dyn1');
     final p = make(dynamicClips: source);
     final f = p.play('dyn1');
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(graph.decoded, hasLength(1));
     expect(graph.decoded.single.take(4), [0xFF, 0xFB, 0x90, 0x64]);
     graph.sources.single.ended!();
@@ -127,7 +166,7 @@ void main() {
       await p.preload([id]);
     }
     final f = p.play('d1');
-    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
     graph.sources.last.ended!();
     expect(await f, isTrue);
     await p.preload(['d4']);
@@ -208,4 +247,81 @@ void main() {
     expect(graph.decoded, hasLength(2));
     expect(graph.decoded.last.last, 99);
   });
+
+  test(
+    'preload of 40 dynamic ids: at most 4 decodes at once, order kept',
+    () async {
+      final slow = _SlowGraph([]);
+      core = SoundCore(
+        () => slow,
+        startTimer: (d, f) => Timer(const Duration(days: 1), () {}),
+      );
+      for (var i = 0; i < 40; i++) {
+        if (i != 7 && i != 31) await source.putClip('c$i', fixtureBytes(300));
+      }
+      final p = makeOn(source);
+      final notReady = await p.preload([for (var i = 0; i < 40; i++) 'c$i']);
+      expect(notReady, ['c7', 'c31']);
+      expect(slow.maxInFlight, lessThanOrEqualTo(4));
+      expect(slow.maxInFlight, greaterThan(1));
+      expect(dynCount(), lessThanOrEqualTo(24));
+    },
+  );
+
+  test(
+    'a replaced clip is decoded again; after clear it is not ready',
+    () async {
+      final a = fixtureBytes(300, tag: 1);
+      final b = fixtureBytes(300, tag: 2);
+      await source.putClip('a', a);
+      final p1 = makeOn(source);
+      final p2 = makeOn(source);
+      expect(await p1.preload(['a']), isEmpty);
+      expect(graph.decoded.last.last, 1);
+      await source.putClip('a', b);
+      expect(await p2.preload(['a']), isEmpty);
+      expect(graph.decoded.last.last, 2);
+      expect(dynCount(), 1); // the old version's buffer is gone
+      final before = graph.decoded.length;
+      expect(await p1.preload(['a']), isEmpty);
+      expect(
+        graph.decoded.length,
+        before,
+      ); // the new version is shared, not decoded twice
+      final f = p1.play('a');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      graph.sources.last.ended!();
+      expect(await f, isTrue);
+      await source.clear();
+      expect(await p1.preload(['a']), ['a']);
+      expect(await p2.play('a'), isFalse);
+      expect(dynCount(), 0);
+    },
+  );
+
+  test(
+    'a throwing catalog lookup means not ready and skips the source',
+    () async {
+      final counting = _CountingSource();
+      final p = GraphClipPlayer(
+        core: core,
+        clipInfo: (id) => id == 'bad' ? throw StateError('catalog') : null,
+        base: Uri.parse('https://example.test/'),
+        fetch: (u) async => Uint8List.fromList([1]),
+        dynamicClips: counting,
+      );
+      expect(await p.preload(['bad']), ['bad']);
+      expect(await p.play('bad'), isFalse);
+      expect(counting.asked, 0);
+      await source.putClip('ok', fixtureBytes(300));
+      final q = GraphClipPlayer(
+        core: core,
+        clipInfo: (id) => id == 'bad' ? throw StateError('catalog') : null,
+        base: Uri.parse('https://example.test/'),
+        fetch: (u) async => Uint8List.fromList([1]),
+        dynamicClips: source,
+      );
+      expect(await q.preload(['bad', 'ok']), ['bad']);
+    },
+  );
 }

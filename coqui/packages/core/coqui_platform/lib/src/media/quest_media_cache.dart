@@ -54,6 +54,7 @@ class StoredClip {
     required this.clipId,
     required this.extension,
     required this.length,
+    required this.version,
     this.path,
   });
 
@@ -65,8 +66,20 @@ class StoredClip {
   /// The clip's size in bytes.
   final int length;
 
+  /// Changes on every put of this id, always to a higher number than any version the id had in this
+  /// store: a player that decoded an older version knows it is stale.
+  final int version;
+
   /// A local file that plays it (phone store); null on the web and in memory.
   final String? path;
+}
+
+/// A stored clip and its bytes, from one consistent read.
+class DynamicClipData {
+  const DynamicClipData(this.clip, this.bytes);
+
+  final StoredClip clip;
+  final Uint8List bytes;
 }
 
 /// One clip to store.
@@ -87,6 +100,10 @@ abstract interface class DynamicClipSource {
 
   /// The clip's bytes, or null when it is not stored or cannot be read. Counts as a use (LRU).
   Future<Uint8List?> readBytes(String clipId);
+
+  /// The clip's entry (with its version) and its bytes from ONE consistent read, or null when it is
+  /// not stored or cannot be read. Counts as a use (LRU).
+  Future<DynamicClipData?> readClip(String clipId);
 }
 
 /// A byte-budgeted LRU store of dynamic clips.

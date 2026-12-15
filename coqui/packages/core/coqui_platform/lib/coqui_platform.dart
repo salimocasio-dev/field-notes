@@ -83,6 +83,7 @@ export 'package:coqui_platform/src/media/memory_quest_media_cache.dart'
 export 'package:coqui_platform/src/media/quest_media_cache.dart'
     show
         DynamicClipBytes,
+        DynamicClipData,
         DynamicClipSource,
         QuestMediaCache,
         StoredClip,

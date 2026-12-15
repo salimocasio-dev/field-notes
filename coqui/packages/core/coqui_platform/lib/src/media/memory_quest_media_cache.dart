@@ -47,13 +47,32 @@ class MemoryQuestMediaCache implements QuestMediaCache {
   Future<StoredClip?> find(String clipId) => _lock.run(() async {
     final e = _index.touch(clipId);
     if (e == null) return null;
-    return StoredClip(clipId: e.id, extension: e.extension, length: e.length);
+    return StoredClip(
+      clipId: e.id,
+      extension: e.extension,
+      length: e.length,
+      version: e.version,
+    );
   });
 
   @override
-  Future<Uint8List?> readBytes(String clipId) => _lock.run(() async {
-    if (_index.touch(clipId) == null) return null;
-    return _bytes[clipId];
+  Future<Uint8List?> readBytes(String clipId) async =>
+      (await readClip(clipId))?.bytes;
+
+  @override
+  Future<DynamicClipData?> readClip(String clipId) => _lock.run(() async {
+    final e = _index.touch(clipId);
+    final bytes = _bytes[clipId];
+    if (e == null || bytes == null) return null;
+    return DynamicClipData(
+      StoredClip(
+        clipId: e.id,
+        extension: e.extension,
+        length: e.length,
+        version: e.version,
+      ),
+      bytes,
+    );
   });
 
   @override

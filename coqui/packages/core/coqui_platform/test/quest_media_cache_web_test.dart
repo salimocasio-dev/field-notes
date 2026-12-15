@@ -189,6 +189,29 @@ void main() {
     },
   );
 
+  test('a clip version rises on replacement and survives a reopen', () async {
+    final c = WebQuestMediaCache(databaseName: db);
+    await c.putClip('a', fixtureBytes(100, tag: 1));
+    final v1 = (await c.find('a'))!.version;
+    await c.putClip('a', fixtureBytes(100, tag: 2));
+    final v2 = (await c.find('a'))!.version;
+    expect(v2, greaterThan(v1));
+    await c.remove(
+      'a',
+    ); // the highest tick is kept, so a new put still goes higher
+    await c.putClip('a', fixtureBytes(100, tag: 3));
+    final v3 = (await c.find('a'))!.version;
+    expect(v3, greaterThan(v2));
+    await c.clear();
+    await c.putClip('a', fixtureBytes(100, tag: 4));
+    final v4 = (await c.find('a'))!.version;
+    expect(v4, greaterThan(v3));
+    final d = WebQuestMediaCache(databaseName: db);
+    final r = (await d.readClip('a'))!;
+    expect(r.clip.version, v4);
+    expect(r.bytes.last, 4);
+  });
+
   test('createQuestMediaCache gives a QuestMediaCache', () {
     expect(createQuestMediaCache(), isA<QuestMediaCache>());
     expect(identical(createQuestMediaCache(), createQuestMediaCache()), isTrue);

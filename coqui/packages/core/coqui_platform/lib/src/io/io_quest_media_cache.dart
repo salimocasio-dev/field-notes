@@ -128,12 +128,16 @@ class IoQuestMediaCache implements QuestMediaCache {
   /// nothing is deleted.
   Future<ClipLruIndex?> _readIndex(Directory root) async {
     final f = File('${root.path}/$_indexName');
-    final String text;
+    final List<int> raw;
     try {
-      text = await f.readAsString();
+      raw = await f.readAsBytes();
     } on FileSystemException catch (e) {
       if (e.osError?.errorCode == _enoent) return ClipLruIndex(maxBytes);
       rethrow;
+    }
+    final String text;
+    try {
+      text = utf8.decode(raw);
     } on FormatException {
       return null;
     }
@@ -151,6 +155,7 @@ class IoQuestMediaCache implements QuestMediaCache {
         final ext = c['ext'];
         final bytes = c['bytes'];
         final used = c['used'];
+        final ver = c['ver'];
         if (id is! String ||
             file is! String ||
             ext is! String ||
@@ -173,6 +178,7 @@ class IoQuestMediaCache implements QuestMediaCache {
             extension: ext,
             length: bytes,
             used: used,
+            version: ver is int && ver >= 0 ? ver : used,
             file: file,
           ),
         );
@@ -196,6 +202,7 @@ class IoQuestMediaCache implements QuestMediaCache {
             'ext': e.extension,
             'bytes': e.length,
             'used': e.used,
+            'ver': e.version,
           },
       ],
     });
@@ -306,24 +313,31 @@ class IoQuestMediaCache implements QuestMediaCache {
     return exists ? entry : null;
   }
 
+  StoredClip _stored(ClipEntry e) => StoredClip(
+    clipId: e.id,
+    extension: e.extension,
+    length: e.length,
+    version: e.version,
+    path: '${_root!.path}/${e.file}',
+  );
+
   @override
   Future<StoredClip?> find(String clipId) => _lock.run(() async {
     final e = await _use(clipId);
-    if (e == null) return null;
-    return StoredClip(
-      clipId: e.id,
-      extension: e.extension,
-      length: e.length,
-      path: '${_root!.path}/${e.file}',
-    );
+    return e == null ? null : _stored(e);
   });
 
   @override
-  Future<Uint8List?> readBytes(String clipId) => _lock.run(() async {
+  Future<Uint8List?> readBytes(String clipId) async =>
+      (await readClip(clipId))?.bytes;
+
+  @override
+  Future<DynamicClipData?> readClip(String clipId) => _lock.run(() async {
     final e = await _use(clipId);
     if (e == null) return null;
     try {
-      return await File('${_root!.path}/${e.file}').readAsBytes();
+      final bytes = await File('${_root!.path}/${e.file}').readAsBytes();
+      return DynamicClipData(_stored(e), bytes);
     } catch (_) {
       return null;
     }
