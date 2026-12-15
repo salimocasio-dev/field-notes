@@ -1961,6 +1961,106 @@ void main() {
     );
 
     testWidgets(
+      'YoScreen preserves 48dp header touch target and >=64px skill bar width at 2.0x text scaling',
+      (tester) async {
+        Future<void> pumpScaledYo({
+          required Services services,
+          required Size size,
+        }) async {
+          _setPhone(tester, size: size);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: coquiTheme(),
+              home: Builder(
+                builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(2.0)),
+                  child: Scaffold(
+                    backgroundColor: NocheColors.ground,
+                    body: YoScreen(services: services),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await settle(tester);
+        }
+
+        // 1. Narrow 320px viewport at 2.0x text scale: header pill wraps cleanly
+        // without shrinking below NocheSize.touch (48dp).
+        final narrowServices = servicesWithDaily(
+          dailyMinutes: const [0, 28, 0, 41, 0, 15, 12],
+          goalMinutes: 30,
+        );
+        await pumpScaledYo(
+          services: narrowServices,
+          size: const Size(320, 844),
+        );
+        expect(tester.takeException(), isNull);
+        final narrowPillRect = tester.getRect(
+          find.byKey(const Key('yo-how-it-works')),
+        );
+        expect(
+          narrowPillRect.bottom - narrowPillRect.top,
+          greaterThanOrEqualTo(NocheSize.touch),
+        );
+        expect(narrowPillRect.width, greaterThanOrEqualTo(NocheSize.touch));
+
+        // 2. 360px viewport at 2.0x text scale with large word counts
+        // ('123 of 456 good'): skill progress bars keep >= 64px width and > 0 height.
+        final wordFix = fixture(nowMs: _boardMondayUtcMs);
+        for (var i = 0; i < 456; i++) {
+          wordFix.progress.put(
+            WordRecord(
+              w: 'palabra_$i',
+              primera: _boardMondayUtcMs,
+              oida: 3,
+              ear: SkillRecord(etapa: i < 123 ? 4 : 2),
+              mouth: SkillRecord(etapa: i < 123 ? 4 : 2),
+            ),
+          );
+        }
+        await pumpScaledYo(
+          services: wordFix.services,
+          size: const Size(360, 844),
+        );
+        expect(tester.takeException(), isNull);
+
+        final pillRect = tester.getRect(
+          find.byKey(const Key('yo-how-it-works')),
+        );
+        expect(
+          pillRect.bottom - pillRect.top,
+          greaterThanOrEqualTo(NocheSize.touch),
+        );
+
+        for (final key in const [
+          Key('me-skill-listening'),
+          Key('me-skill-speaking'),
+        ]) {
+          final rowFinder = find.byKey(key);
+          expect(
+            find.descendant(
+              of: rowFinder,
+              matching: find.text('123 of 456 good'),
+            ),
+            findsOneWidget,
+          );
+          final barFinder = find.descendant(
+            of: rowFinder,
+            matching: find.byType(NocheProgressBar),
+          );
+          expect(barFinder, findsOneWidget);
+          final barRect = tester.getRect(barFinder);
+          expect(barRect.right - barRect.left, greaterThanOrEqualTo(64.0));
+          expect(barRect.bottom - barRect.top, greaterThan(0));
+        }
+      },
+    );
+
+    testWidgets(
       'YoScreen aligns place count, place name, and dashes with active Town buildings and live-updates from TownEngine',
       (tester) async {
         final townPack = buildSpanishTownPack();
