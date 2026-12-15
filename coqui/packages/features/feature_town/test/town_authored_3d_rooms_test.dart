@@ -149,10 +149,14 @@ void main() {
           }
         }
 
-        // Every spot is inside walkablePolygon, obstacle-free, and reachable from spawn.
+        // Every customer spot is inside walkablePolygon, obstacle-free, and
+        // reachable from spawn. Behind-counter staff spots (`clerk`,
+        // `colmado_clerk`) stand in a blocked staff zone the player never
+        // enters (#1568), as in `town_room_shots_test.dart`.
         final spawn = bundle.layout.spots['spawn'];
         expect(spawn, isNotNull, reason: '$label missing spawn');
         for (final e in bundle.layout.spots.entries) {
+          if (e.key == 'clerk' || e.key == 'colmado_clerk') continue;
           expect(
             bundle.runtime.isWalkable(e.value.x, e.value.y),
             isTrue,
