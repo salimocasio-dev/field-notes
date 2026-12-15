@@ -21,3 +21,5 @@ Waiting for Salim's yes (Dec 3 2026, #799):
 The offline Spanish dictionary for word meanings (Dec 6 2026, #958): 38-offline-dictionary.md. Source (English Wiktionary, CC BY-SA 4.0), licence, which words, size, the file and its tool, the lookup, and the stories #1025 to #1031 and #959.
 
 One name per word and one backup file (Dec 8 2026, #1205): 40-word-names-and-backup.md. The saved name of every word (never a Town item id), merging old records on phones, the one backup file for Move my progress and Start over, and the build stories #1233 to #1244.
+
+Voiced Dynamic Town Quests on Google Cloud (Dec 13–15, 2026): 41-dynamic-town-quests.md. Unified progress record across the whole app, proven free A1 starter quests as the template for dynamic voiced quests, app-owned pass rules, swappable voice config, Google Cloud Run + Firestore + Firebase Auth backend, $0 cleanup Epic #1519, and Gate A/B approval gates.
