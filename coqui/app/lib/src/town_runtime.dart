@@ -255,11 +255,48 @@ class TownCourseCatalogAdapter extends LanguageOnlyCatalog {
   final LoadedTownPack pack;
 }
 
-typedef _Adopted = ({
-  TownSave record,
-  bool engineChanged,
-  Map<String, Object?> feature,
-});
+/// Deep equality of decoded JSON values: maps, lists and scalars.
+bool _jsonEquals(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_jsonEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_jsonEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+/// What an outside write changes in the record it was built from: world flags
+/// to set or remove (feature flags, and life stage, moved-out and A1 stage
+/// where allowed), a new appearance, and a new place.
+class _ExternalChange {
+  const _ExternalChange({
+    this.set = const {},
+    this.removed = const {},
+    this.appearance,
+    this.place,
+  });
+
+  final Map<String, Object?> set;
+  final Set<String> removed;
+  final CharacterAppearance? appearance;
+  final ({String building, String? room})? place;
+
+  /// Whether it sets the life stage or moved-out.
+  bool get isMove =>
+      set.containsKey(kTownLifeStageFlag) ||
+      set.containsKey(kTownMovedOutFlag) ||
+      removed.contains(kTownLifeStageFlag) ||
+      removed.contains(kTownMovedOutFlag);
+}
 
 /// Shell [TownEngine] wrapper over [TownWorldEngine] that resolves the A1
 /// family house vs. A2 home building and persists the Town save.
@@ -437,15 +474,11 @@ class AppTownEngine implements TownEngine {
   /// the record, preserving any unreadable save first, verifying read-back,
   /// and updating [saveFailed].
   ///
-  /// From a readable value this takes the feature-owned flags (the whole set,
-  /// so removals stick) and the values an outside writer may change
-  /// (appearance, life stage, moved-out, A1 stage, current building and room).
-  /// Every other value is the engine's and is ignored. A value that is not a
-  /// readable save is written verbatim.
-  ///
-  /// A write that moves the learner between life stages is applied only once
-  /// its own save is written; if that write throws, the learner stays where
-  /// they were.
+  /// An outside write is taken as the change it makes to the record it was
+  /// built from (read when it is called). A change that moves the learner
+  /// between life stages is applied only once its own save is written, on top
+  /// of whatever changed meanwhile; if that save throws, nothing changes. A
+  /// value that is not a readable save is written verbatim.
   ///
   /// Once the character is made, an outside write never changes the A1 stage
   /// (the engine alone computes it), and once it has also moved out, an outside
@@ -458,49 +491,31 @@ class AppTownEngine implements TownEngine {
     if (parsed == null) {
       return _enqueueWrite(() => _writeRaw(() => value, rethrowOnError: true));
     }
-    final now = _adoptedRecord(parsed, wasCreated: characterCreated);
-    if (_isMove(now.record)) {
+    final change = _changeOf(
+      parsed,
+      exportSave(),
+      wasCreated: characterCreated,
+    );
+    if (change.isMove) {
       // memory takes the move only after its own write; until then it lives in the write
-      late TownSave base;
-      late _Adopted staged;
+      var written = '';
       return _enqueueWrite(
         () => _writeRaw(
-          () {
-            base = exportSave();
-            staged = _adoptedRecord(parsed, wasCreated: characterCreated);
-            return jsonEncode(staged.record.toJson());
-          },
+          () =>
+              written = jsonEncode(_withChange(exportSave(), change).toJson()),
           rethrowOnError: true,
           onWritten: () {
-            // what changed while the write was out stays; only the move itself is added
-            final current = exportSave();
-            final merged = _applyMoveDelta(base, staged.record, current);
-            _applyRecord((
-              record: merged,
-              engineChanged: _engineValuesDiffer(merged, current),
-              feature: _featureFlagsOf(merged),
-            ));
-            if (jsonEncode(current.toJson()) != jsonEncode(base.toJson())) {
+            _applyChange(change);
+            if (jsonEncode(exportSave().toJson()) != written) {
               unawaited(_persist(rethrowOnError: false));
             }
           },
         ),
       );
     }
-    _applyRecord(now);
+    _applyChange(change);
     return _persist(rethrowOnError: true);
   }
-
-  // Whether the values an outside writer may change differ between [a] and [b].
-  static bool _engineValuesDiffer(TownSave a, TownSave b) =>
-      jsonEncode(a.appearance.toJson()) != jsonEncode(b.appearance.toJson()) ||
-      a.currentBuildingId != b.currentBuildingId ||
-      a.currentRoomId != b.currentRoomId ||
-      _stageKeys.any(
-        (k) =>
-            a.worldFlags.containsKey(k) != b.worldFlags.containsKey(k) ||
-            a.worldFlags[k] != b.worldFlags[k],
-      );
 
   static const List<String> _stageKeys = [
     kTownLifeStageFlag,
@@ -508,129 +523,103 @@ class AppTownEngine implements TownEngine {
     kTownA1StageFlag,
   ];
 
-  /// [current] with only what the move changed between [base] and [staged]:
-  /// life stage, moved-out, A1 stage, appearance, building and room, and the
-  /// feature flags it set or removed. Everything else, and every later edit,
-  /// stays as [current] has it.
-  static TownSave _applyMoveDelta(
-    TownSave base,
-    TownSave staged,
-    TownSave current,
-  ) {
-    final flags = {...current.worldFlags};
-    void follow(String key) {
-      final had = base.worldFlags.containsKey(key);
-      final has = staged.worldFlags.containsKey(key);
-      if (had == has && base.worldFlags[key] == staged.worldFlags[key]) return;
-      if (has) {
-        flags[key] = staged.worldFlags[key];
-      } else {
-        flags.remove(key);
-      }
-    }
-
-    _stageKeys.forEach(follow);
-    final feature = {
-      ..._featureFlagsOf(base).keys,
-      ..._featureFlagsOf(staged).keys,
-    };
-    feature.forEach(follow);
-    final appearanceMoved =
-        jsonEncode(base.appearance.toJson()) !=
-        jsonEncode(staged.appearance.toJson());
-    return TownSave(
-      schemaVersion: current.schemaVersion,
-      townDay: current.townDay,
-      timeBlock: current.timeBlock,
-      currentBuildingId: staged.currentBuildingId != base.currentBuildingId
-          ? staged.currentBuildingId
-          : current.currentBuildingId,
-      currentRoomId: staged.currentRoomId != base.currentRoomId
-          ? staged.currentRoomId
-          : current.currentRoomId,
-      money: current.money,
-      slumpLevel: current.slumpLevel,
-      ownedHomeItems: current.ownedHomeItems,
-      activePlans: current.activePlans,
-      appearance: appearanceMoved ? staged.appearance : current.appearance,
-      dialogueCooldowns: current.dialogueCooldowns,
-      worldFlags: flags,
-      normalDailyNeedTarget: current.normalDailyNeedTarget,
-      lastRealDayUtc: current.lastRealDayUtc,
-    );
-  }
-
-  // whether [record] moves the learner between life stages
-  bool _isMove(TownSave record) {
-    final current = _inner.exportSave().worldFlags;
-    return record.worldFlags[kTownLifeStageFlag] !=
-            current[kTownLifeStageFlag] ||
-        record.worldFlags[kTownMovedOutFlag] != current[kTownMovedOutFlag];
-  }
-
-  /// The record adopting [parsed] would produce: the current one with the
-  /// feature flags of [parsed] and the values an outside writer may change.
-  /// Pure; [_applyRecord] applies it.
-  _Adopted _adoptedRecord(TownSave parsed, {required bool wasCreated}) {
-    final current = exportSave();
+  /// The change [parsed] makes to [base], structurally. Pure.
+  static _ExternalChange _changeOf(
+    TownSave parsed,
+    TownSave base, {
+    required bool wasCreated,
+  }) {
     // the engine alone computes a1Stage once the character exists; grow-up is one-way,
     // so a late room save built on an older snapshot must not undo it
     final movedOut =
-        current.worldFlags[kTownMovedOutFlag] == true ||
-        current.worldFlags[kTownLifeStageFlag] == kTownLifeStageAdult;
-    final stageKeys = [
+        base.worldFlags[kTownMovedOutFlag] == true ||
+        base.worldFlags[kTownLifeStageFlag] == kTownLifeStageAdult;
+    final stageKeys = {
       if (!(wasCreated && movedOut)) ...[kTownLifeStageFlag, kTownMovedOutFlag],
       if (!wasCreated) kTownA1StageFlag,
-    ];
-    final engineChanged =
-        jsonEncode(parsed.appearance.toJson()) !=
-            jsonEncode(current.appearance.toJson()) ||
-        stageKeys.any((k) => parsed.worldFlags[k] != current.worldFlags[k]) ||
-        parsed.currentBuildingId != current.currentBuildingId ||
-        parsed.currentRoomId != current.currentRoomId;
-    final flags = {...current.worldFlags};
-    for (final key in stageKeys) {
-      if (parsed.worldFlags.containsKey(key)) {
-        flags[key] = parsed.worldFlags[key];
-      } else {
-        flags.remove(key);
+    };
+    bool owned(String key) =>
+        stageKeys.contains(key) ||
+        (!isEngineOwnedFlag(key) && !_stageKeys.contains(key));
+    final set = <String, Object?>{};
+    final removed = <String>{};
+    for (final e in parsed.worldFlags.entries) {
+      if (!owned(e.key)) continue;
+      if (!base.worldFlags.containsKey(e.key) ||
+          !_jsonEquals(base.worldFlags[e.key], e.value)) {
+        set[e.key] = e.value;
       }
     }
-    final feature = _featureFlagsOf(parsed);
-    flags.removeWhere((k, _) => !isEngineOwnedFlag(k));
-    flags.addAll(feature);
-    final record = TownSave(
-      schemaVersion: current.schemaVersion,
-      townDay: current.townDay,
-      timeBlock: current.timeBlock,
-      currentBuildingId: parsed.currentBuildingId,
-      currentRoomId: parsed.currentRoomId,
-      money: current.money,
-      slumpLevel: current.slumpLevel,
-      ownedHomeItems: current.ownedHomeItems,
-      activePlans: current.activePlans,
-      appearance: parsed.appearance,
-      dialogueCooldowns: current.dialogueCooldowns,
-      worldFlags: flags,
-      normalDailyNeedTarget: current.normalDailyNeedTarget,
-      lastRealDayUtc: current.lastRealDayUtc,
+    for (final key in base.worldFlags.keys) {
+      if (owned(key) && !parsed.worldFlags.containsKey(key)) removed.add(key);
+    }
+    final appearanceSame = _jsonEquals(
+      parsed.appearance.toJson(),
+      base.appearance.toJson(),
     );
-    return (record: record, engineChanged: engineChanged, feature: feature);
+    final placeSame =
+        parsed.currentBuildingId == base.currentBuildingId &&
+        parsed.currentRoomId == base.currentRoomId;
+    return _ExternalChange(
+      set: set,
+      removed: removed,
+      appearance: appearanceSame ? null : parsed.appearance,
+      place: placeSame
+          ? null
+          : (building: parsed.currentBuildingId, room: parsed.currentRoomId),
+    );
   }
 
-  // Takes an adopted record into memory. A change of feature flags alone never reloads the world engine.
-  void _applyRecord(_Adopted adopted) {
-    _featureFlags = adopted.feature;
-    if (!adopted.engineChanged) return;
-    final desiredHomeId = resolveHomeBuildingId(
-      _pack,
-      _progress,
-      adopted.record,
+  /// [record] with only [change] applied. Pure.
+  static TownSave _withChange(TownSave record, _ExternalChange change) {
+    final flags = {...record.worldFlags}
+      ..removeWhere((k, _) => change.removed.contains(k))
+      ..addAll(change.set);
+    final place = change.place;
+    return TownSave(
+      schemaVersion: record.schemaVersion,
+      townDay: record.townDay,
+      timeBlock: record.timeBlock,
+      currentBuildingId: place?.building ?? record.currentBuildingId,
+      currentRoomId: place != null ? place.room : record.currentRoomId,
+      money: record.money,
+      slumpLevel: record.slumpLevel,
+      ownedHomeItems: record.ownedHomeItems,
+      activePlans: record.activePlans,
+      appearance: change.appearance ?? record.appearance,
+      dialogueCooldowns: record.dialogueCooldowns,
+      worldFlags: flags,
+      normalDailyNeedTarget: record.normalDailyNeedTarget,
+      lastRealDayUtc: record.lastRealDayUtc,
     );
+  }
+
+  // Applies [change] to memory now. A change of feature flags alone never reloads the world engine.
+  void _applyChange(_ExternalChange change) {
+    final current = exportSave();
+    final next = _withChange(current, change);
+    _featureFlags = _featureFlagsOf(next);
+    bool engineFlags(TownSave s) => _jsonEquals(
+      {
+        for (final e in s.worldFlags.entries)
+          if (isEngineOwnedFlag(e.key)) e.key: e.value,
+      },
+      {
+        for (final e in current.worldFlags.entries)
+          if (isEngineOwnedFlag(e.key)) e.key: e.value,
+      },
+    );
+    final engineChanged =
+        !_jsonEquals(next.appearance.toJson(), current.appearance.toJson()) ||
+        next.currentBuildingId != current.currentBuildingId ||
+        next.currentRoomId != current.currentRoomId ||
+        !engineFlags(next);
+    if (!engineChanged) return;
+    final desiredHomeId = resolveHomeBuildingId(_pack, _progress, next);
     if (desiredHomeId != _inner.homeBuildingId) {
-      _swapInner(desiredHomeId, adopted.record);
+      _swapInner(desiredHomeId, next);
     } else {
-      _inner.loadSave(adopted.record);
+      _inner.loadSave(next);
     }
   }
 

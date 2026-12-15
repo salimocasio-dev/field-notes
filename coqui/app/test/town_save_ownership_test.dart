@@ -599,6 +599,125 @@ void main() {
         },
       );
 
+      test('a queued move keeps a room flag written and a flag removed while it waits', () async {
+        final store = _Store({
+          AppTownEngine.saveKey: _enc(_save(flags: {'temp': true})),
+        });
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        final gate = Completer<void>();
+        store.writeGate = gate;
+
+        engine.dispatch(const SleepAtHome());
+        final move = engine.writeExternalSave(growUp(engine));
+        final room = engine.writeExternalSave(
+          _enc(
+            _with(
+              engine.exportSave(),
+              flags: {'roomScript': 'late', 'temp': null},
+            ),
+          ),
+        );
+        gate.complete();
+        await move;
+        await room;
+        await engine.flushWrites();
+
+        for (final saved in [
+          engine.exportSave(),
+          _stored(store),
+          restoredFrom(store),
+        ]) {
+          expect(saved.worldFlags['lifeStage'], 'a2_adult');
+          expect(saved.worldFlags['roomScript'], 'late');
+          expect(saved.worldFlags.containsKey('temp'), isFalse);
+          expect(saved.townDay, 2);
+        }
+      });
+
+      test(
+        'a nested flag changed or removed while a move waits stays so',
+        () async {
+          Map<String, Object?> quest(int n) => {
+            'questNumber': n,
+            'steps': [1, 2],
+          };
+          final store = _Store({
+            AppTownEngine.saveKey: _enc(
+              _save(
+                flags: {
+                  'quest.family_house': quest(7),
+                  'quest.other': quest(1),
+                },
+              ),
+            ),
+          });
+          final engine = make(store);
+          addTearDown(engine.dispose);
+          final gate = Completer<void>();
+          store.writeGate = gate;
+
+          engine.dispatch(const SleepAtHome());
+          final move = engine.writeExternalSave(growUp(engine));
+          final edit = engine.writeExternalSave(
+            _enc(
+              _with(
+                engine.exportSave(),
+                flags: {'quest.family_house': quest(8), 'quest.other': null},
+              ),
+            ),
+          );
+          gate.complete();
+          await move;
+          await edit;
+          await engine.flushWrites();
+
+          for (final saved in [
+            engine.exportSave(),
+            _stored(store),
+            restoredFrom(store),
+          ]) {
+            expect(saved.worldFlags['lifeStage'], 'a2_adult');
+            expect(
+              (saved.worldFlags['quest.family_house']! as Map)['questNumber'],
+              8,
+            );
+            expect(saved.worldFlags.containsKey('quest.other'), isFalse);
+          }
+        },
+      );
+
+      test('an equal nested map in a new instance is not a change', () async {
+        final store = _Store({
+          AppTownEngine.saveKey: _enc(
+            _save(
+              flags: {
+                'quest.family_house': {
+                  'questNumber': 7,
+                  'steps': [1, 2],
+                },
+              },
+            ),
+          ),
+        });
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        var emitted = 0;
+        final sub = engine.changes.listen((_) => emitted++);
+        addTearDown(sub.cancel);
+
+        await engine.writeExternalSave(_enc(engine.exportSave()));
+        await engine.flushWrites();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(emitted, 0);
+        expect(
+          (engine.exportSave().worldFlags['quest.family_house']!
+              as Map)['questNumber'],
+          7,
+        );
+      });
+
       test('days passed while the move is held are kept', () async {
         final store = _Store({AppTownEngine.saveKey: _enc(_save())});
         final engine = make(store);
