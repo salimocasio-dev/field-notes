@@ -255,6 +255,47 @@ class TownCourseCatalogAdapter extends LanguageOnlyCatalog {
   final LoadedTownPack pack;
 }
 
+/// The drains of retiring Town engines, by pack: each one finishes the engine's
+/// queued save writes. A new engine for the same pack waits for them, so it
+/// reads the store after those writes land, and a backup, restore or erase
+/// waits for all of them.
+class TownSaveDrains {
+  final Map<String, Future<void>> _byPack = {};
+
+  /// Records [drain] for [packCode], after any earlier one for that pack.
+  /// Errors are swallowed.
+  void track(String packCode, Future<void> drain) {
+    final earlier = _byPack[packCode];
+    late final Future<void> chained;
+    chained =
+        Future.wait<void>([
+          ?earlier,
+          drain.then<void>((_) {}, onError: (Object _) {}),
+        ]).then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+          if (identical(_byPack[packCode], chained)) _byPack.remove(packCode);
+        });
+    _byPack[packCode] = chained;
+  }
+
+  /// Completes when every tracked drain for [packCode] is done.
+  Future<void> forPack(String packCode) async {
+    Future<void>? seen;
+    while (true) {
+      final current = _byPack[packCode];
+      if (current == null || identical(current, seen)) return;
+      seen = current;
+      await current;
+    }
+  }
+
+  /// Completes when no drain is tracked, drains added while waiting included.
+  Future<void> all() async {
+    while (_byPack.isNotEmpty) {
+      await Future.wait(_byPack.values.toList());
+    }
+  }
+}
+
 /// Deep equality of decoded JSON values: maps, lists and scalars.
 bool _jsonEquals(Object? a, Object? b) {
   if (a is Map && b is Map) {

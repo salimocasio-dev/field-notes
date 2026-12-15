@@ -203,6 +203,7 @@ class _CoquiRunState extends State<_CoquiRun> {
   AppTownEngine? _activeTownEngine;
   // null where the progress space or the book store cannot list what they hold: Yo then hides its backup rows
   AppProgressBackup? _backup;
+  final TownSaveDrains _townSaveDrains = TownSaveDrains();
   _Loaded? _loaded;
   Services? _services;
   AppTownEngine? _servicesTown;
@@ -315,11 +316,12 @@ class _CoquiRunState extends State<_CoquiRun> {
     );
   }
 
-  // Everything that holds a write back: the language's store, the parts' store, the Town's save queue.
+  // Everything that holds a write back: the language's store, the parts' store, the Town's save queue, and the queues of Town engines that were retired.
   Future<void> _flushAll() async {
     if (_boot.value == _Start.ready) _stores?.forLanguage(_language).flush();
     _loaded?.progress.flush();
     await _activeTownEngine?.flushWrites();
+    await _townSaveDrains.all();
   }
 
   // A cold start: the browser's history is back on the Town, then, after the frame, the whole run begins again.
@@ -1034,6 +1036,7 @@ class _ScreensState extends State<_Screens>
       quietLoading: _quietLoading,
       chips: HomeChips(services: chrome),
       active: _onTown,
+      saveDrains: app._townSaveDrains,
       requestedPackCode: _onTown
           ? widget.address.queryParameters['pack']
           : null,

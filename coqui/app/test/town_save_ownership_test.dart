@@ -5,8 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/src/shell.dart';
+import 'package:app/src/platform.dart' show AppStorage;
 import 'package:app/src/town_host_screen.dart';
 import 'package:coqui_ui/coqui_ui.dart' show NocheTabs;
+import 'package:coqui_wiring/coqui_wiring.dart' show Services;
 import 'package:app/src/town_runtime.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -117,6 +119,25 @@ Map<String, String> _spanishStored() => {
   }),
   'coqui.${townPackStorageSpace('es')}.town_save': _enc(_save()),
 };
+
+class _GateSpace implements KeyValueStore {
+  _GateSpace(this._inner);
+  final KeyValueStore _inner;
+  Completer<void>? gate;
+
+  @override
+  String? read(String key) => _inner.read(key);
+
+  @override
+  Future<void> write(String key, String value) async {
+    final held = gate;
+    if (held != null) await held.future;
+    await _inner.write(key, value);
+  }
+}
+
+Future<LoadedTownPack> _realPack(String code) =>
+    TownPackLoader((path) async => repoFile('content/town/$path')).load(code);
 
 void main() {
   late LoadedTownPack esPack;
@@ -947,5 +968,130 @@ void main() {
       unawaited(voice.speak('si', locale: 'es-US'));
       expect(fake.spoken.length, spokenBefore + 1);
     });
+  });
+
+  group('a retiring Town engine finishes its saves first', () {
+    testWidgets('a same-language reload starts from the held save', (
+      tester,
+    ) async {
+      final app = TestApp(tester)..loadTownPack = _realPack;
+      final spanish = <_GateSpace>[];
+      app.openStorage = () async => AppStorage(
+        progress: app.spaces.storage.progress,
+        space: (name) {
+          final inner = app.spaces.storage.space(name);
+          if (name != townPackStorageSpace('es')) return inner;
+          if (spanish.isEmpty) spanish.add(_GateSpace(inner));
+          return spanish.single;
+        },
+      );
+      await app.open(initialStorage: _spanishStored());
+      await app.until(
+        () => tester.widget<AppShell>(find.byType(AppShell)).services != null,
+        what: 'the parts',
+      );
+      await app.openTab(NocheTabs.map);
+      await app.until(
+        () => find
+            .byKey(TownHostKeys.screen, skipOffstage: false)
+            .evaluate()
+            .isNotEmpty,
+        what: 'the Town',
+      );
+      await app.settle(rounds: 5);
+      await app.leaveTownRoom();
+      Services town() => TownHostScreen.debugServicesOf(
+        tester.element(find.byKey(TownHostKeys.screen, skipOffstage: false)),
+      )!;
+      Services? townOrNull() {
+        final f = find.byKey(TownHostKeys.screen, skipOffstage: false);
+        if (f.evaluate().isEmpty) return null;
+        return TownHostScreen.debugServicesOf(tester.element(f));
+      }
+
+      final oldEngine = town().townEngine! as AppTownEngine;
+
+      final gate = Completer<void>();
+      spanish.single.gate = gate;
+      oldEngine.dispatch(const TravelTo('grocery_store'));
+
+      await app.chooseLanguage('fr');
+      await app.until(
+        () => find.byKey(TownHostKeys.screen).evaluate().isNotEmpty,
+        what: 'the French Town',
+      );
+      await app.settle(rounds: 5);
+      await app.openTab(NocheTabs.map);
+      await app.leaveTownRoom();
+      await app.chooseLanguage('es');
+      await app.settle(rounds: 20);
+
+      // the held Spanish save has not landed, so no Spanish engine is built yet
+      final during = townOrNull();
+      expect(
+        during?.townEngine is AppTownEngine &&
+            (during!.townEngine! as AppTownEngine).pack.packCode == 'es',
+        isFalse,
+      );
+
+      gate.complete();
+      await app.until(() {
+        final s = townOrNull();
+        final e = s?.townEngine;
+        return e is AppTownEngine &&
+            e.pack.packCode == 'es' &&
+            !identical(e, oldEngine);
+      }, what: 'the new Spanish engine');
+      final fresh = town().townEngine! as AppTownEngine;
+      expect(fresh.exportSave().currentBuildingId, 'grocery_store');
+
+      fresh.dispatch(const TravelTo('family_house'));
+      await tester.runAsync(() => fresh.flushWrites());
+      expect(fresh.exportSave().currentBuildingId, 'family_house');
+    });
+  });
+
+  group('TownSaveDrains', () {
+    test('chains drains per pack and completes when all are done', () async {
+      final drains = TownSaveDrains();
+      final a = Completer<void>();
+      final b = Completer<void>();
+      drains.track('es', a.future);
+      drains.track('es', b.future);
+      var esDone = false;
+      var frDone = false;
+      unawaited(drains.forPack('es').then((_) => esDone = true));
+      unawaited(drains.forPack('fr').then((_) => frDone = true));
+      await Future<void>.delayed(Duration.zero);
+      expect(frDone, isTrue);
+      expect(esDone, isFalse);
+
+      a.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(esDone, isFalse);
+      b.complete();
+      await drains.forPack('es');
+      expect(esDone, isTrue);
+    });
+
+    test(
+      'all covers a drain added while waiting, and errors are swallowed',
+      () async {
+        final drains = TownSaveDrains();
+        final first = Completer<void>();
+        final second = Completer<void>();
+        drains.track('es', first.future);
+        var done = false;
+        unawaited(drains.all().then((_) => done = true));
+        await Future<void>.delayed(Duration.zero);
+        drains.track('fr', second.future);
+        first.completeError(StateError('boom'));
+        await Future<void>.delayed(Duration.zero);
+        expect(done, isFalse);
+        second.complete();
+        await drains.all();
+        expect(done, isTrue);
+      },
+    );
   });
 }

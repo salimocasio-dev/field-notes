@@ -47,6 +47,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   (`townEngine`, `townPack`, reported by `TownHostScreen.onActiveEngineChanged`) go into both the parts' `Services` and the shell's
   own (languages sheet, welcome, chips), and both are made again, after the frame, when that engine changes (a Town load, reload or
   language switch), so Yo and the languages sheet show the live Town's places.
+- A retiring Town engine's queued saves finish (`TownSaveDrains`, `lib/src/town_runtime.dart`) before a new engine for the same language is built, and before a backup, restore or erase proceeds.
 - `lib/src/shared_services.dart`: `appServices(...)`, the one place the app builds a `Services`. The parts, the shell's own screens and the Town all go through it, and it fills every platform-wide field from the `AppPlatform`, so a platform service added there reaches all three trees at once. Nobody calls `Services(...)` directly in `lib/`.
 - `lib/src/town_host_screen.dart`, `town_runtime.dart`: the Town (below). `lib/src/home_chips.dart`: the two chips over
   it. `lib/src/home_speech.dart`: the Town's recogniser. `lib/src/welcome_once.dart`: the welcome is asked once per

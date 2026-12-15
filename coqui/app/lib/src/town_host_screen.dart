@@ -72,9 +72,13 @@ class TownHostScreen extends StatefulWidget {
     this.onActiveEngineChanged,
     this.onRoomModeChanged,
     this.onCreatingCharacterChanged,
+    this.saveDrains,
   });
 
   final AppPlatform platform;
+
+  /// Where a retiring engine's save drain is recorded. Null: the host keeps its own.
+  final TownSaveDrains? saveDrains;
   final AppSwitches switches;
   final AppNavigator nav;
   final Rng rng;
@@ -141,6 +145,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
   bool _loadStartedBefore = false;
 
   _TownLoaded? _loaded;
+  late final TownSaveDrains _drains = widget.saveDrains ?? TownSaveDrains();
   Services? _cachedServices;
   TownModule? _cachedTownModule;
   bool? _cachedReduceMotion;
@@ -197,7 +202,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
     widget.onActiveEngineChanged?.call(null);
     _speech.abort();
     unawaited(active.clips.stop());
-    unawaited(active.engine.dispose());
+    _drains.track(active.packCode, active.engine.dispose());
   }
 
   // The app's language as a pack: Spanish for one with no pack, and nothing is
@@ -289,6 +294,10 @@ class _TownHostScreenState extends State<TownHostScreen> {
       // old Town records saved under item ids become the word itself, before
       // the engine, the welcome or any tab reads this store
       mergeTownItemIdWords(pack, progress);
+      // the old engine for this pack finishes its saves before a new one reads the store
+      if (_loaded?.packCode == packCode) _teardownActiveRuntime();
+      await _drains.forPack(packCode);
+      if (!mounted || ticket != _loadTicket) return;
       final townStore = storage.space(townPackStorageSpace(packCode));
       final engine = AppTownEngine(
         pack: pack,
