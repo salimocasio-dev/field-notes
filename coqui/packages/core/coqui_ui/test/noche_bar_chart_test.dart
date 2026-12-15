@@ -85,7 +85,7 @@ void main() {
   });
 
   group('minimum height', () {
-    testWidgets('goal 120, value 12 (raw 6.4) is 12', (t) async {
+    testWidgets('goal 120, value 12 is 12 + 0.1 * 52 = 17.2', (t) async {
       await _settled(
         t,
         const NocheBarChart(
@@ -97,11 +97,11 @@ void main() {
           ],
         ),
       );
-      expect(_barH(t, 0), 12);
-      expect(_barH(t, 1), closeTo(41 / 120 * 64, 0.001));
+      expect(_barH(t, 0), closeTo(17.2, 0.001));
+      expect(_barH(t, 1), closeTo(12 + 41 / 120 * 52, 0.001));
     });
 
-    testWidgets('no goal, max 180, value 12 (raw 4.27) is 12', (t) async {
+    testWidgets('no goal, max 180, value 12 is 12 + 12/180 * 52', (t) async {
       await _settled(
         t,
         const NocheBarChart(
@@ -112,11 +112,11 @@ void main() {
           ],
         ),
       );
-      expect(_barH(t, 0), 12);
+      expect(_barH(t, 0), closeTo(12 + 12 / 180 * 52, 0.001));
       expect(_barH(t, 1), 64);
     });
 
-    testWidgets('value 1 against 1000 is 12', (t) async {
+    testWidgets('value 1 against 1000 is 12 + 0.001 * 52', (t) async {
       await _settled(
         t,
         const NocheBarChart(
@@ -127,7 +127,7 @@ void main() {
           ],
         ),
       );
-      expect(_barH(t, 0), 12);
+      expect(_barH(t, 0), closeTo(12.052, 0.001));
     });
 
     testWidgets('floor is clamped to a plot of 10', (t) async {
@@ -173,6 +173,37 @@ void main() {
     });
   });
 
+  testWidgets('a value below the goal stays below the goal line', (t) async {
+    await _settled(
+      t,
+      const NocheBarChart(
+        showValues: false,
+        goal: 30,
+        items: [
+          NocheBarItem(label: 'a', value: 12),
+          NocheBarItem(label: 'b', value: 30),
+          NocheBarItem(label: 'c', value: 180),
+        ],
+      ),
+    );
+    final line = t.getRect(
+      find
+          .descendant(
+            of: find.byType(NocheBarChart),
+            matching: find.byType(CustomPaint),
+          )
+          .first,
+    );
+    final top0 = t.getRect(_bar(0)).top;
+    final top1 = t.getRect(_bar(1)).top;
+    expect(_barH(t, 0), closeTo(12 + 12 / 180 * 52, 0.001));
+    expect(_barH(t, 1), closeTo(12 + 30 / 180 * 52, 0.001));
+    expect(_barH(t, 2), 64);
+    // The line's bottom edge is the goal height.
+    expect(top0, greaterThan(line.bottom + 3));
+    expect(top1, closeTo(line.bottom, 0.5));
+  });
+
   testWidgets('zero and negative values draw no bar', (t) async {
     await _settled(
       t,
@@ -203,7 +234,7 @@ void main() {
       await t.pumpWidget(_harness(chart));
       await t.pump(const Duration(milliseconds: 150));
 
-      final finalH = [96.0, 96 * 60 / 100, 12.0];
+      final finalH = [96.0, 12 + 0.6 * 84, 12 + 0.01 * 84];
       final baseline = _baseline(t);
       final valueY = [
         for (final v in ['100', '60', '1']) t.getTopLeft(find.text(v)).dy,
@@ -223,7 +254,7 @@ void main() {
       expect(checked, greaterThan(0));
       final floored = _clipFrac(t, 2);
       if (floored > 0 && floored < 1) {
-        expect(_barH(t, 2), closeTo(12 * floored, 0.01));
+        expect(_barH(t, 2), closeTo(finalH[2] * floored, 0.01));
       }
 
       await t.pumpAndSettle();
@@ -236,28 +267,29 @@ void main() {
       expect(valueY, settledY);
     });
 
-    testWidgets('a floored bar is 12 times the fraction mid-animation', (
-      t,
-    ) async {
-      await t.pumpWidget(
-        _harness(
-          const NocheBarChart(
-            items: [
-              NocheBarItem(label: 'a', value: 100),
-              NocheBarItem(label: 'b', value: 1),
-            ],
+    testWidgets(
+      'a floored bar is its final height times the fraction mid-animation',
+      (t) async {
+        await t.pumpWidget(
+          _harness(
+            const NocheBarChart(
+              items: [
+                NocheBarItem(label: 'a', value: 100),
+                NocheBarItem(label: 'b', value: 1),
+              ],
+            ),
           ),
-        ),
-      );
-      await t.pump(const Duration(milliseconds: 100));
-      final f = _clipFrac(t, 0);
-      expect(f, inExclusiveRange(0, 1));
-      expect(_barH(t, 0), closeTo(96 * f, 0.01));
-      final f1 = _clipFrac(t, 1);
-      expect(f1, inExclusiveRange(0, 1));
-      expect(_barH(t, 1), closeTo(12 * f1, 0.01));
-      await t.pumpAndSettle();
-    });
+        );
+        await t.pump(const Duration(milliseconds: 100));
+        final f = _clipFrac(t, 0);
+        expect(f, inExclusiveRange(0, 1));
+        expect(_barH(t, 0), closeTo(96 * f, 0.01));
+        final f1 = _clipFrac(t, 1);
+        expect(f1, inExclusiveRange(0, 1));
+        expect(_barH(t, 1), closeTo((12 + 0.01 * 84) * f1, 0.01));
+        await t.pumpAndSettle();
+      },
+    );
 
     testWidgets('reduced motion: full height from frame 0, opacity fades', (
       t,

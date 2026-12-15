@@ -533,8 +533,10 @@ class _BarGrowClipper extends CustomClipper<RRect> {
 /// (`label` size 12 line 16), one bar highlighted in `next`, optional 1 px
 /// dashed goal line in `label` colour.
 ///
-/// A positive value is at least [minBarHeight] (12) tall (never more than the
-/// plot); zero or negative values draw no bar.
+/// Positive values map linearly onto [minBarHeight] (12) to the plot height
+/// (the floor is clamped to the plot); the goal line uses the same mapping, so
+/// a value below the goal always stays below the line. Zero or negative values
+/// draw no bar.
 ///
 /// Bars grow in height from the baseline (the top corners are visible
 /// throughout) once on first build in `settle` on `enter`, staggered by
@@ -674,17 +676,14 @@ class _NocheBarChartState extends State<NocheBarChart>
       scaleMax = math.max(scaleMax, goal);
     }
 
-    double proportionalHeightFor(num v) {
-      if (scaleMax <= 0 || v <= 0) return 0;
-      return (v / scaleMax) * maxBarH;
-    }
+    final floor = math.min(NocheBarChart.minBarHeight, maxBarH);
 
-    double barHeightFor(num v) {
+    // One mapping for the bars and the goal line: positive values map
+    // linearly onto [floor, maxBarH], so a value below the goal is always
+    // below the line and a value equal to it meets it.
+    double heightFor(num v) {
       if (scaleMax <= 0 || v <= 0) return 0;
-      return math.max(
-        math.min(NocheBarChart.minBarHeight, maxBarH),
-        proportionalHeightFor(v),
-      );
+      return floor + (v / scaleMax).clamp(0.0, 1.0) * (maxBarH - floor);
     }
 
     final totalHeight =
@@ -695,7 +694,7 @@ class _NocheBarChartState extends State<NocheBarChart>
             scaleMax > 0 &&
             widget.goal! >= 0 &&
             widget.goal! <= scaleMax
-        ? labelLineH + gap + proportionalHeightFor(widget.goal!)
+        ? labelLineH + gap + heightFor(widget.goal!)
         : null;
 
     final chart = SizedBox(
@@ -744,9 +743,7 @@ class _NocheBarChartState extends State<NocheBarChart>
                           Builder(
                             builder: (context) {
                               final p = _progressForBar(i);
-                              final finalH = barHeightFor(
-                                widget.items[i].value,
-                              );
+                              final finalH = heightFor(widget.items[i].value);
                               final effectiveFraction = _motion.reduced
                                   ? 1.0
                                   : p;

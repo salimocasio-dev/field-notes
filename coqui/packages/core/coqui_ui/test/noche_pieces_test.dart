@@ -1241,7 +1241,7 @@ void main() {
           final tallest = _barOf(NocheColors.bar);
           expect(
             tester.getSize(tallest).height,
-            goal == 30 ? 64 : closeTo(41 / 120 * 64, 0.001),
+            goal == 30 ? 64 : closeTo(12 + 41 / 120 * 52, 0.001),
           );
           final lines = find.descendant(
             of: find.byType(NocheBarChart),
@@ -1251,7 +1251,7 @@ void main() {
           final plot = tester.getRect(find.byType(NocheBarChart));
           expect(
             plot.bottom - tester.getRect(lines).bottom,
-            closeTo(goal == 30 ? 24 + 30 / 41 * 64 : 24 + 64, 0.001),
+            closeTo(goal == 30 ? 24 + 12 + 30 / 41 * 52 : 24 + 64, 0.001),
           );
         }
       },
@@ -1273,8 +1273,8 @@ void main() {
         );
         await tester.pumpAndSettle();
         final h = tester.getSize(_barOf(NocheColors.next)).height;
-        // Raw 0.08 / 30 * 64 = 0.17 is floored to NocheBarChart.minBarHeight.
-        expect(h, NocheBarChart.minBarHeight);
+        // Affine: 12 + 0.08 / 30 * 52 (NocheBarChart.minBarHeight floor).
+        expect(h, closeTo(12 + 0.08 / 30 * 52, 0.001));
         expect(h, lessThan(64));
         final lines = find.descendant(
           of: find.byType(NocheBarChart),
