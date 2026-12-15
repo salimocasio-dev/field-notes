@@ -500,6 +500,115 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'bottom CTA clears NocheTabBar and raised Pueblo disc on phone with and without safe-area bottom inset',
+      (tester) async {
+        const phoneSize = Size(390, 844);
+        const dpr = 3.0;
+        tester.view.physicalSize = phoneSize * dpr;
+        tester.view.devicePixelRatio = dpr;
+        addTearDown(tester.view.reset);
+
+        Future<void> pumpWithTabBar(Rig rig, {double bottomPadding = 0}) async {
+          final lang = rig.services.course.language;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: coquiTheme(),
+              home: Builder(
+                builder: (context) {
+                  final mq = MediaQuery.of(context);
+                  return MediaQuery(
+                    data: mq.copyWith(
+                      padding: EdgeInsets.only(bottom: bottomPadding),
+                      viewPadding: EdgeInsets.only(bottom: bottomPadding),
+                    ),
+                    child: Scaffold(
+                      backgroundColor: NocheColors.ground,
+                      body: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          WordsTab(services: rig.services),
+                          PositionedDirectional(
+                            start: 0,
+                            end: 0,
+                            bottom: 0,
+                            child: NocheTabBar(
+                              selectedId: NocheTabs.words,
+                              tabNames: lang.tabNames,
+                              script: lang.script,
+                              languageCode: lang.code,
+                              onTap: (_) {},
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        void expectBottomClearance(Key ctaKey, String label) {
+          final ctaFinder = find.byKey(ctaKey);
+          expect(ctaFinder, findsOneWidget, reason: label);
+          expect(ctaFinder.hitTestable(), findsOneWidget, reason: label);
+
+          final ctaRect = tester.getRect(ctaFinder);
+          final tabBarRect = tester.getRect(find.byType(NocheTabBar));
+          final mapItemRect = tester.getRect(
+            find.byKey(NocheTabBar.itemKey(NocheTabs.map)),
+          );
+
+          expect(
+            tabBarRect.top - ctaRect.bottom,
+            greaterThanOrEqualTo(16.0),
+            reason: '$label: clearance above NocheTabBar',
+          );
+          expect(
+            mapItemRect.top - ctaRect.bottom,
+            greaterThanOrEqualTo(16.0),
+            reason: '$label: clearance above Pueblo map item',
+          );
+          expect(tester.takeException(), isNull, reason: label);
+        }
+
+        Rig buildPracticeOnlyRig() {
+          final rig = _rigWithPairs(['la mesa', 'el agua']);
+          rig.played('s1');
+          rig.word('la mesa', ear: 2, due: 3);
+          rig.word('el agua', ear: 3, due: 3);
+          return rig;
+        }
+
+        // 1. Practice now (nothing due today, heard words present), pad.bottom == 0.
+        await pumpWithTabBar(buildPracticeOnlyRig());
+        expectBottomClearance(
+          const Key('words-practice-button'),
+          'Practice now (pad.bottom == 0)',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        // 2. Practice now with iPhone bottom safe-area inset (34.0).
+        await pumpWithTabBar(buildPracticeOnlyRig(), bottomPadding: 34.0);
+        expectBottomClearance(
+          const Key('words-practice-button'),
+          'Practice now (pad.bottom == 34)',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        // 3. Start review (words due today), pad.bottom == 0.
+        await pumpWithTabBar(_buildFewWordsRig());
+        expectBottomClearance(
+          const Key('words-review-button'),
+          'Start review (pad.bottom == 0)',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 
   if (Platform.environment['COQUI_CAPTURE_SHOTS'] == '1') {
