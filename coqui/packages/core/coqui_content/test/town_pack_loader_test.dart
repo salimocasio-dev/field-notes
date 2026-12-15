@@ -214,6 +214,7 @@ Map<String, String> _basePackFiles({
   Map<String, Object?>? signsOverride,
   Object? audioOverride,
   String? houseTurnsJson,
+  String? castVoicesJson,
   Map<String, Map<String, Object?>>? roomsOverride,
 }) {
   String p(String rel) =>
@@ -243,6 +244,7 @@ Map<String, String> _basePackFiles({
               'signs': 'signs.json',
               'audioManifest': 'audio_manifest.json',
               if (houseTurnsJson != null) 'houseTurns': 'house_v4_turns.json',
+              if (castVoicesJson != null) 'castVoices': 'cast_voices.json',
             },
           },
     ),
@@ -313,6 +315,7 @@ Map<String, String> _basePackFiles({
           },
     ),
     p('house_v4_turns.json'): ?houseTurnsJson,
+    p('cast_voices.json'): ?castVoicesJson,
   };
 
   for (final room in rooms.entries) {
@@ -469,6 +472,7 @@ void main() {
       'signs': 'signs.json',
       'audioManifest': 'audio_manifest.json',
       'houseTurns': 'house_v4_turns.json',
+      'castVoices': 'cast_voices.json',
     };
 
     test('skips undeclared files even when present in both layers', () async {
@@ -481,6 +485,7 @@ void main() {
           },
         ),
         '$baseCode/house_v4_turns.json': '{',
+        '$baseCode/cast_voices.json': '{',
         '$overlayCode/manifest.json': jsonEncode({'extends': baseCode}),
         for (final name in optionalFiles.values) '$overlayCode/$name': '{',
       });
@@ -490,6 +495,7 @@ void main() {
       expect(pack.signs, {'welcome_sign': 'Inline welcome'});
       expect(pack.audioManifest, isEmpty);
       expect(pack.houseTurns, isNull);
+      expect(pack.castVoices, isNull);
       for (final code in [baseCode, overlayCode]) {
         for (final name in optionalFiles.values) {
           final path = '$code/$name';
@@ -538,6 +544,353 @@ void main() {
         }
       });
     }
+  });
+
+  group('TownPackLoader cast voices', () {
+    const baseCode = 'es-PR';
+    const filePath = '$baseCode/cast_voices.json';
+    const defaultPreset = {'multiplier': 1, 'styleGuidance': 'Speak clearly.'};
+    const active = <String, Object?>{
+      'slotId': 'rosa__es-PR',
+      'characterId': 'rosa',
+      'dialect': 'es-PR',
+      'earTrainingDialect': null,
+      'languageCode': 'es-PR',
+      'fallbackLanguageCode': 'es-US',
+      'voiceId': 'provider/voices/rosa',
+      'voiceKind': 'stored_custom',
+      'speed': 'clear',
+      'speedMultiplier': 1,
+      'status': 'active',
+      'wave': 1,
+      'overrideDialects': ['es-419'],
+      'notes': 'Anchor voice.',
+    };
+    const pending = <String, Object?>{
+      'slotId': 'rosa__es-DO',
+      'characterId': 'rosa',
+      'dialect': 'es-DO',
+      'earTrainingDialect': 'es-DO',
+      'languageCode': 'es-DO',
+      'fallbackLanguageCode': null,
+      'voiceId': null,
+      'voiceKind': 'unassigned',
+      'speed': 'brisk',
+      'speedMultiplier': 1.15,
+      'status': 'pending',
+      'wave': 2,
+      'overrideDialects': <String>[],
+      'notes': null,
+    };
+    const briskPreset = {'multiplier': 1.15, 'styleGuidance': 'Speak briskly.'};
+    const table = <String, Object?>{
+      'schemaVersion': 1,
+      'packCode': baseCode,
+      'language': 'es',
+      'defaultDialect': 'es-PR',
+      'provider': 'test_provider',
+      'model': 'test_model',
+      'accountProfile': 'test_profile',
+      'speedPresets': {'clear': defaultPreset, 'brisk': briskPreset},
+      'voices': [active, pending],
+    };
+
+    Future<LoadedTownPack> load([Object? json = table]) => TownPackLoader(
+      Files(
+        _basePackFiles(castVoicesJson: json == null ? null : jsonEncode(json)),
+      ).call,
+    ).load(baseCode);
+
+    test('exposes typed presets and active and pending voice fields', () async {
+      final TownCastVoices cast = (await load()).castVoices!;
+      expect(cast.schemaVersion, 1);
+      expect(cast.packCode, baseCode);
+      expect(cast.language, 'es');
+      expect(cast.defaultDialect, 'es-PR');
+      expect(cast.provider, 'test_provider');
+      expect(cast.model, 'test_model');
+      expect(cast.accountProfile, 'test_profile');
+      expect(cast.speedPresets, {
+        'clear': const TownCastSpeedPreset(
+          multiplier: 1.0,
+          styleGuidance: 'Speak clearly.',
+        ),
+        'brisk': const TownCastSpeedPreset(
+          multiplier: 1.15,
+          styleGuidance: 'Speak briskly.',
+        ),
+      });
+
+      expect(
+        cast.voices.map(
+          (TownCastVoice voice) => <String, Object?>{
+            'slotId': voice.slotId,
+            'characterId': voice.characterId,
+            'dialect': voice.dialect,
+            'earTrainingDialect': voice.earTrainingDialect,
+            'languageCode': voice.languageCode,
+            'fallbackLanguageCode': voice.fallbackLanguageCode,
+            'voiceId': voice.voiceId,
+            'voiceKind': voice.voiceKind,
+            'speed': voice.speed,
+            'speedMultiplier': voice.speedMultiplier,
+            'status': voice.status,
+            'wave': voice.wave,
+            'overrideDialects': voice.overrideDialects,
+            'notes': voice.notes,
+          },
+        ),
+        [active, pending],
+      );
+    });
+
+    test(
+      'inherits cast voices and replaces the entire table at a custom path',
+      () async {
+        const overlayPath = 'middle/metadata/voices.json';
+        final files = Files({
+          ..._basePackFiles(castVoicesJson: jsonEncode(table)),
+          'sibling/manifest.json': jsonEncode({'extends': baseCode}),
+          'middle/manifest.json': jsonEncode({
+            'extends': baseCode,
+            'files': {'castVoices': 'metadata/voices.json'},
+          }),
+          overlayPath: jsonEncode({
+            ...table,
+            'packCode': 'middle',
+            'speedPresets': {'clear': defaultPreset},
+            'voices': [
+              {...active, 'voiceKind': 'prebuilt', 'voiceId': 'replacement'},
+            ],
+          }),
+          'leaf/manifest.json': jsonEncode({'extends': 'middle'}),
+        });
+        final loader = TownPackLoader(files.call);
+
+        final inherited = (await loader.load('sibling')).castVoices!;
+        expect(inherited.packCode, baseCode);
+        expect(inherited.voices, hasLength(2));
+
+        final replaced = (await loader.load('leaf')).castVoices!;
+        expect(replaced.packCode, 'middle');
+        expect(replaced.speedPresets.keys, ['clear']);
+        expect(replaced.voices.single.voiceKind, 'prebuilt');
+        expect(replaced.voices.single.voiceId, 'replacement');
+        expect(files.count(overlayPath), 1);
+        expect(files.count('middle/cast_voices.json'), 0);
+        expect(files.count('leaf/cast_voices.json'), 0);
+      },
+    );
+
+    test(
+      'validates every declaring layer even when a child replaces it',
+      () async {
+        final files = Files({
+          ..._basePackFiles(
+            castVoicesJson: jsonEncode({...table, 'packCode': 'leaf'}),
+          ),
+          'leaf/manifest.json': jsonEncode({
+            'extends': baseCode,
+            'files': {'castVoices': 'cast_voices.json'},
+          }),
+          'leaf/cast_voices.json': jsonEncode({...table, 'packCode': 'leaf'}),
+        });
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'leaf',
+        );
+        expect(error.issues.single.path, '$filePath.packCode');
+      },
+    );
+
+    test(
+      'rejects an unsafe manifest path before fetching cast voices',
+      () async {
+        final files = Files({
+          ..._basePackFiles(),
+          'leaf/manifest.json': jsonEncode({
+            'extends': baseCode,
+            'files': {'castVoices': '../cast_voices.json'},
+          }),
+        });
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          'leaf',
+        );
+        expect(error.issues.single.code, 'invalid_manifest');
+        expect(error.issues.single.path, 'leaf/manifest.json.files.castVoices');
+        expect(files.count('leaf/../cast_voices.json'), 0);
+      },
+    );
+
+    test(
+      'reports malformed cast voice schema fields at their JSON paths',
+      () async {
+        final missingNullableField = {...active}..remove('notes');
+        final cases = <(String, Object)>[
+          ('', []),
+          ('.schemaVersion', {...table, 'schemaVersion': 2}),
+          ('.schemaVersion', {...table, 'schemaVersion': '1'}),
+          ('.provider', {...table, 'provider': '   '}),
+          ('.speedPresets', {...table, 'speedPresets': {}}),
+          (
+            '.speedPresets.clear',
+            {
+              ...table,
+              'speedPresets': {'clear': 1},
+            },
+          ),
+          (
+            '.speedPresets.clear.multiplier',
+            {
+              ...table,
+              'speedPresets': {
+                'clear': {...defaultPreset, 'multiplier': 0},
+              },
+            },
+          ),
+          (
+            '.speedPresets.clear.styleGuidance',
+            {
+              ...table,
+              'speedPresets': {
+                'clear': {...defaultPreset, 'styleGuidance': ' '},
+              },
+            },
+          ),
+          ('.voices', {...table, 'voices': {}}),
+          (
+            '.voices[0]',
+            {
+              ...table,
+              'voices': [false],
+            },
+          ),
+          (
+            '.voices[1].slotId',
+            {
+              ...table,
+              'voices': [active, active],
+            },
+          ),
+          (
+            '.voices[0].notes',
+            {
+              ...table,
+              'voices': [missingNullableField],
+            },
+          ),
+          for (final (field, value) in <(String, Object?)>[
+            ('slotId', 'wrong'),
+            ('languageCode', ''),
+            ('fallbackLanguageCode', 1),
+            ('earTrainingDialect', true),
+            ('speed', 'unknown'),
+            ('speedMultiplier', 2),
+            ('status', 'other'),
+            ('voiceId', ' '),
+            ('voiceKind', 'unassigned'),
+            ('wave', 1.5),
+            ('overrideDialects', null),
+          ])
+            (
+              '.voices[0].$field',
+              {
+                ...table,
+                'voices': [
+                  {...active, field: value},
+                ],
+              },
+            ),
+          (
+            '.voices[0].overrideDialects[1]',
+            {
+              ...table,
+              'voices': [
+                {
+                  ...active,
+                  'overrideDialects': ['es-419', false],
+                },
+              ],
+            },
+          ),
+          (
+            '.voices[0].voiceId',
+            {
+              ...table,
+              'voices': [
+                {...pending, 'voiceId': 'assigned'},
+              ],
+            },
+          ),
+          (
+            '.voices[0].voiceKind',
+            {
+              ...table,
+              'voices': [
+                {...pending, 'voiceKind': 'prebuilt'},
+              ],
+            },
+          ),
+        ];
+        for (final (suffix, json) in cases) {
+          final files = Files(_basePackFiles(castVoicesJson: jsonEncode(json)));
+          final error = await _expectValidationFailure(
+            TownPackLoader(files.call),
+            baseCode,
+          );
+          expect(
+            error.issues.single.code,
+            'invalid_cast_voices',
+            reason: suffix,
+          );
+          expect(error.issues.single.path, '$filePath$suffix');
+        }
+      },
+    );
+
+    test(
+      'uses deep value equality and exposes unmodifiable collections',
+      () async {
+        final pack = await load();
+        final equal = await load({
+          ...table,
+          'speedPresets': {'brisk': briskPreset, 'clear': defaultPreset},
+        });
+        final different = await load({
+          ...table,
+          'voices': [
+            {
+              ...active,
+              'overrideDialects': ['es-DO'],
+            },
+            pending,
+          ],
+        });
+        final absent = await load(null);
+        expect(pack, equal);
+        expect(pack.hashCode, equal.hashCode);
+        expect(pack, isNot(different));
+        expect(pack, isNot(absent));
+
+        final cast = pack.castVoices!;
+        final equalCast = equal.castVoices!;
+        expect(cast, isNot(same(equalCast)));
+        expect(cast, equalCast);
+        expect(cast.hashCode, equalCast.hashCode);
+        expect(cast.voices.first.hashCode, equalCast.voices.first.hashCode);
+        expect(
+          cast.speedPresets['clear'].hashCode,
+          equalCast.speedPresets['clear'].hashCode,
+        );
+        expect(cast.speedPresets.clear, throwsUnsupportedError);
+        expect(cast.voices.clear, throwsUnsupportedError);
+        expect(
+          () => cast.voices.first.overrideDialects.add('fr'),
+          throwsUnsupportedError,
+        );
+      },
+    );
   });
 
   group('TownPackLoader house turns', () {

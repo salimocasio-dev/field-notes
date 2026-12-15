@@ -48,6 +48,7 @@ void main() {
         'signs.json',
         'audio_manifest.json',
         'house_v4_turns.json',
+        'cast_voices.json',
       };
       expect(
         paths.where((path) => optionalNames.contains(path.split('/').last)),
@@ -60,7 +61,37 @@ void main() {
       expect(pack.signs, isNotEmpty);
       expect(pack.audioManifest, isNotEmpty);
       expect(pack.houseTurns, code == 'es' ? isNotNull : isNull);
+      expect(pack.castVoices, isNull);
     });
+  }
+
+  for (final code in ['es', 'fr', 'ar']) {
+    test(
+      'loads real $code cast voices when declared in the manifest',
+      () async {
+        final source = jsonDecode(
+          await _fetch('content/town/$code/cast_voices.json'),
+        ) as Map<String, Object?>;
+        final loader = TownPackLoader((path) async {
+          final data = await _fetch(path);
+          if (path != 'content/town/$code/manifest.json') return data;
+          final manifest = jsonDecode(data) as Map<String, Object?>;
+          final files = manifest['files'] as Map<String, Object?>;
+          return jsonEncode({
+            ...manifest,
+            'files': {...files, 'castVoices': 'cast_voices.json'},
+          });
+        }, basePath: 'content/town');
+
+        final cast = (await loader.load(code)).castVoices!;
+        expect(cast.packCode, code);
+        expect(cast.defaultDialect, source['defaultDialect']);
+        expect(cast.voices.map((voice) => voice.slotId), [
+          for (final voice in source['voices'] as List)
+            (voice as Map)['slotId'],
+        ]);
+      },
+    );
   }
 
   group('real content/town/es/ pack', () {

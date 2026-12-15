@@ -1,3 +1,5 @@
+import 'package:coqui_content/src/town_pack/town_cast_voices.dart'
+    show TownCastVoices;
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:coqui_contracts/coqui_contracts.dart';
 
@@ -132,6 +134,7 @@ final class LoadedTownPack
     required Map<String, String> signs,
     Map<String, TownAudioEntry> audioManifest = const {},
     this.houseTurns,
+    this.castVoices,
   }) : inheritanceChain = List.unmodifiable(inheritanceChain),
        items = Map.unmodifiable(items),
        rooms = Map.unmodifiable(rooms),
@@ -177,6 +180,9 @@ final class LoadedTownPack
   @override
   final HouseTurns? houseTurns;
 
+  /// Cast voice metadata from the nearest layer that declared the file.
+  final TownCastVoices? castVoices;
+
   @override
   final Map<int, Map<String, String>> countWords;
 
@@ -202,7 +208,8 @@ final class LoadedTownPack
       _deepEq.equals(other.digitWords, digitWords) &&
       _deepEq.equals(other.signs, signs) &&
       _deepEq.equals(other.audioManifest, audioManifest) &&
-      other.houseTurns == houseTurns;
+      other.houseTurns == houseTurns &&
+      other.castVoices == castVoices;
 
   @override
   int get hashCode => Object.hash(
@@ -221,6 +228,7 @@ final class LoadedTownPack
     _deepEq.hash(signs),
     _deepEq.hash(audioManifest),
     houseTurns,
+    castVoices,
   );
 
   @override

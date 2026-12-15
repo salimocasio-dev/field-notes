@@ -88,6 +88,7 @@ LoadedTownPack? validateMergedPack({
     signs: signs,
     audioManifest: audioManifest,
     houseTurns: houseTurns,
+    castVoices: merged.castVoices,
   );
 }
 

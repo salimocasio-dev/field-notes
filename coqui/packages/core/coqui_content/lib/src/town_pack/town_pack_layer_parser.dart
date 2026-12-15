@@ -2,6 +2,8 @@ import 'dart:convert' show jsonDecode;
 
 import 'package:coqui_content/src/content_catalog.dart' show FetchText;
 import 'package:coqui_content/src/split_story.dart' show isSafeSegment;
+import 'package:coqui_content/src/town_pack/town_cast_voices_parser.dart'
+    show parseTownCastVoices;
 import 'package:coqui_content/src/town_pack/town_pack_data.dart'
     show TownPackLayer, TownPackPlacesLayer;
 import 'package:coqui_content/src/town_pack/town_pack_json.dart'
@@ -21,6 +23,7 @@ const Map<String, String> _defaultFileNames = {
   'signs': 'signs.json',
   'audioManifest': 'audio_manifest.json',
   'houseTurns': 'house_v4_turns.json',
+  'castVoices': 'cast_voices.json',
 };
 
 /// Reads manifest and layer files, reporting diagnostics before inheritance is merged.
@@ -324,7 +327,12 @@ final class TownPackLayerParser {
     final packCode = manifest.packCode;
     final issueCountBefore = issues.length;
 
-    const optionalFileKeys = {'signs', 'audioManifest', 'houseTurns'};
+    const optionalFileKeys = {
+      'signs',
+      'audioManifest',
+      'houseTurns',
+      'castVoices',
+    };
 
     final metadataPaths = {
       for (final entry in _defaultFileNames.entries)
@@ -397,6 +405,7 @@ final class TownPackLayerParser {
     final rawSignsJson = rawMetadata['signs'];
     final rawAudioJson = rawMetadata['audioManifest'];
     final rawHouseTurnsJson = rawMetadata['houseTurns'];
+    final rawCastVoicesJson = rawMetadata['castVoices'];
 
     final items = rawItemsJson == null
         ? null
@@ -548,6 +557,14 @@ final class TownPackLayerParser {
       audioManifest: audioManifest,
       houseTurns: houseTurns,
       houseTurnsPath: houseTurns == null ? null : houseTurnsPath,
+      castVoices: rawCastVoicesJson == null
+          ? null
+          : parseTownCastVoices(
+              rawCastVoicesJson,
+              packCode: packCode,
+              path: metadataPaths['castVoices']!,
+              issues: issues,
+            ),
     );
   }
 

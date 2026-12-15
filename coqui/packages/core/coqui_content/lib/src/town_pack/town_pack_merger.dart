@@ -1,3 +1,5 @@
+import 'package:coqui_content/src/town_pack/town_cast_voices.dart'
+    show TownCastVoices;
 import 'package:coqui_content/src/town_pack/town_pack_data.dart'
     show MergedTownPackData, TownPackLayer;
 import 'package:coqui_content/src/town_pack/town_pack_json.dart'
@@ -21,6 +23,7 @@ MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
   final audioManifest = <String, Map<String, Object?>>{};
   HouseTurns? houseTurns;
   String? houseTurnsPath;
+  TownCastVoices? castVoices;
 
   for (final layer in layers) {
     if (layer.language != null) {
@@ -103,6 +106,7 @@ MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
       houseTurns = layer.houseTurns;
       houseTurnsPath = layer.houseTurnsPath;
     }
+    castVoices = layer.castVoices ?? castVoices;
   }
 
   return MergedTownPackData(
@@ -120,6 +124,7 @@ MergedTownPackData mergeLayers(List<TownPackLayer> layers) {
     audioManifest: audioManifest,
     houseTurns: houseTurns,
     houseTurnsPath: houseTurnsPath,
+    castVoices: castVoices,
   );
 }
 
