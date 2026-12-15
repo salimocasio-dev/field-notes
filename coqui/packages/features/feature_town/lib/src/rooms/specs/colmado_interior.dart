@@ -138,8 +138,19 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
       Town3dObstacleSpec(
         id: 'north_shelves',
         minWx: -2.60,
-        minWy: -2.78,
+        minWy: -2.80,
         maxWx: 1.76,
+        maxWy: -2.22,
+      ),
+      // The floor between the west wall and the west end of `north_shelves`
+      // (wall to the shelves' front face) is hidden behind the rack in the SE
+      // view (#1566). This footprint touches the walls and `north_shelves`
+      // edge to edge without overlapping it.
+      Town3dObstacleSpec(
+        id: 'north_shelves_west_nook',
+        minWx: -3.25,
+        minWy: -2.80,
+        maxWx: -2.60,
         maxWy: -2.22,
       ),
       Town3dObstacleSpec(
@@ -151,14 +162,14 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
       ),
       Town3dObstacleSpec(
         id: 'produce_bins_north',
-        minWx: -3.22,
+        minWx: -3.25,
         minWy: -1.35,
         maxWx: -2.18,
         maxWy: -0.05,
       ),
       Town3dObstacleSpec(
         id: 'produce_bins_south',
-        minWx: -3.22,
+        minWx: -3.25,
         minWy: 0.25,
         maxWx: -2.18,
         maxWy: 1.55,
@@ -205,17 +216,10 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
         maxWy: -0.44,
       ),
       Town3dObstacleSpec(
-        id: 'behind_cooler_alley_shelf_back',
-        minWx: 1.10,
-        minWy: -2.80,
-        maxWx: 1.76,
-        maxWy: -2.78,
-      ),
-      Town3dObstacleSpec(
         id: 'supply_crate_se',
         minWx: 2.15,
         minWy: 0.56,
-        maxWx: 3.15,
+        maxWx: 3.25,
         maxWy: 1.44,
       ),
     ],
