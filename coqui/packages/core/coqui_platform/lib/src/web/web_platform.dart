@@ -22,6 +22,7 @@ import 'package:coqui_platform/src/call/call_stub.dart';
 import 'package:coqui_platform/src/call/call_token.dart';
 import 'package:coqui_platform/src/web/el_conv.dart';
 import 'package:coqui_platform/src/info/app_info.dart';
+import 'package:coqui_platform/src/media/quest_media_cache.dart';
 import 'package:coqui_platform/src/speech/plugin_errors.dart';
 import 'package:coqui_platform/src/speech/recognition.dart';
 import 'package:coqui_platform/src/storage/spaces.dart';
@@ -30,6 +31,7 @@ import 'package:coqui_platform/src/web/web_backup_file_saver.dart';
 import 'package:coqui_platform/src/web/web_book_file_store.dart';
 import 'package:coqui_platform/src/web/web_external_url_opener.dart';
 import 'package:coqui_platform/src/web/web_import_file_picker.dart';
+import 'package:coqui_platform/src/web/web_quest_media_cache.dart';
 import 'package:coqui_platform/src/web/web_phone_voice.dart';
 import 'package:coqui_platform/src/web/web_recognizer.dart';
 import 'package:coqui_platform/src/web/web_web_page_fetcher.dart';
@@ -40,17 +42,26 @@ import 'package:web/web.dart' as web;
 final SoundCore webSoundCore = SoundCore(WebAudioGraph.create);
 
 /// The [ClipPlayer] of the web: Web Audio by interop, as juego.js plays. A clip's file is
-/// `base.resolve(clipInfo(id).url)`.
+/// `base.resolve(clipInfo(id).url)`. [dynamicClips] (null by default) is where a clip the catalog does
+/// not know is looked up, e.g. the [createQuestMediaCache] store.
 ClipPlayer createClipPlayer({
   required ClipLookup clipInfo,
   required Uri base,
+  DynamicClipSource? dynamicClips,
 }) => GraphClipPlayer(
   core: webSoundCore,
   clipInfo: clipInfo,
   base: base,
   fetch: webFetchBytes,
   onUnlock: _audioSession,
+  dynamicClips: dynamicClips,
 );
+
+QuestMediaCache? _questMedia;
+
+/// The page's one [QuestMediaCache]: IndexedDB `coqui_quest_media`, 50 MiB, least recently used clips
+/// evicted first; kept in RAM (8 MiB) when IndexedDB cannot be opened.
+QuestMediaCache createQuestMediaCache() => _questMedia ??= WebQuestMediaCache();
 
 void _audioSession() {
   final type = iosAudioSessionType;

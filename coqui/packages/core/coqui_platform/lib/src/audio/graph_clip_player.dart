@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_platform/src/audio/graph.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
+import 'package:coqui_platform/src/media/quest_media_cache.dart';
 
 /// Finds a clip's [ClipInfo] (the shell passes `CourseCatalog.clip`).
 typedef ClipLookup = ClipInfo? Function(String clipId);
@@ -22,6 +23,12 @@ typedef FetchBytes = Future<Uint8List> Function(Uri url);
 /// its playing by its length at the rate plus [completionSlack], so a source whose "ended" never
 /// comes (a context that stays suspended, a lost event) gives false at that deadline instead of
 /// leaving the caller waiting.
+///
+/// A clip the catalog does not know ([clipInfo] gives null) is looked up in [dynamicClips] when there is
+/// one: its bytes are read and decoded as a whole clip under the same load rules. The catalog always
+/// wins. Decoded dynamic clips are kept in RAM (`core.clips`) up to [maxDynamicBuffers], least recently
+/// loaded or played first out; a source already playing finishes, and a later play reloads. Static clips
+/// are never counted or evicted.
 class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   GraphClipPlayer({
     required this.core,
@@ -31,7 +38,17 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     this.onUnlock,
     this.loadTimeout = const Duration(seconds: 15),
     this.completionSlack = const Duration(seconds: 3),
-  });
+    this.dynamicClips,
+    this.maxDynamicBuffers = defaultMaxDynamicBuffers,
+  }) {
+    if (maxDynamicBuffers < 1) {
+      throw ArgumentError.value(
+        maxDynamicBuffers,
+        'maxDynamicBuffers',
+        'must be at least 1',
+      );
+    }
+  }
 
   final SoundCore core;
   final ClipLookup clipInfo;
@@ -47,6 +64,30 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
 
   /// Runs inside [unlock], before the context is made or resumed (web: the iPhone audio session).
   final void Function()? onUnlock;
+
+  /// Where a clip the catalog does not know is found; null: such a clip is not ready.
+  final DynamicClipSource? dynamicClips;
+
+  /// The most decoded dynamic clips kept in RAM.
+  final int maxDynamicBuffers;
+
+  /// The dynamic ids published into `core.clips`, least recent first.
+  final Set<String> _dynamic = <String>{};
+
+  void _touchDynamic(String id) {
+    if (_dynamic.remove(id)) _dynamic.add(id);
+  }
+
+  void _publishDynamic(String id) {
+    _dynamic
+      ..remove(id)
+      ..add(id);
+    while (_dynamic.length > maxDynamicBuffers) {
+      final oldest = _dynamic.first;
+      _dynamic.remove(oldest);
+      core.clips.remove(oldest);
+    }
+  }
 
   final Map<String, Future<GraphClip?>> _loading = {};
 
@@ -69,7 +110,10 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   /// answer cannot replace the buffer of a retry that already succeeded.
   Future<GraphClip?> load(String clipId) {
     final have = core.clips[clipId];
-    if (have != null) return Future.value(have);
+    if (have != null) {
+      _touchDynamic(clipId);
+      return Future.value(have);
+    }
     final going = _loading[clipId];
     if (going != null) return going;
     final attempt = Object();
@@ -93,7 +137,17 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   Future<GraphClip?> _load(String id, Object attempt) async {
     try {
       final info = clipInfo(id);
-      if (info == null) return null;
+      if (info == null) {
+        final source = dynamicClips;
+        if (source == null) return null;
+        final data = await source.readBytes(id);
+        if (data == null) return null;
+        final decoded = await core.ac().decodeAudioData(data);
+        if (!identical(_attempts[id], attempt)) return null;
+        final clip = core.clips[id] = GraphClip(decoded, 0, decoded.duration);
+        _publishDynamic(id);
+        return clip;
+      }
       final bytes = await fetch(base.resolve(info.url));
       final buf = await core.ac().decodeAudioData(bytes);
       if (!identical(_attempts[id], attempt)) return null;
@@ -128,6 +182,7 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       throw ArgumentError.value(rate, 'rate', 'must be finite and positive');
     }
     final epoch = _stopEpoch;
+    _touchDynamic(clipId);
     if (core.clips[clipId] == null) {
       if (await load(clipId) == null) return false;
       if (epoch != _stopEpoch) return false;
