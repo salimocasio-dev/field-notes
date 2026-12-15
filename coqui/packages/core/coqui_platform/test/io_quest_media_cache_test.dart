@@ -258,6 +258,37 @@ void main() {
     expect(await make().clipIds(), isEmpty);
   });
 
+  test(
+    'an index that cannot be read degrades without deleting, then recovers',
+    () async {
+      final c = make();
+      await c.putClip('a', fixtureBytes(100));
+      await c.putClip('b', fixtureBytes(100));
+      await c.usedBytes();
+      final idx = File('${root.path}/index.json');
+      final saved = idx.readAsStringSync();
+      idx.deleteSync();
+      Directory(idx.path)
+          .createSync(); // reading it as a file fails: not "not found"
+      final clipFiles = names();
+      final d = make();
+      expect(await d.putClip('c', fixtureBytes(100)), isFalse);
+      expect(await d.find('a'), isNull);
+      expect(await d.readBytes('a'), isNull);
+      expect(names(), clipFiles);
+      Directory(idx.path).deleteSync();
+      idx.writeAsStringSync(saved);
+      expect(await d.clipIds(), ['a', 'b']);
+      expect(await d.readBytes('a'), fixtureBytes(100));
+    },
+  );
+
+  test('a missing index is empty and only orphans are removed', () async {
+    File('${root.path}/ab-1.mp3').writeAsBytesSync([1]);
+    expect(await make().clipIds(), isEmpty);
+    expect(names(), isEmpty);
+  });
+
   test('parallel puts are serialized', () async {
     final c = make();
     await Future.wait([

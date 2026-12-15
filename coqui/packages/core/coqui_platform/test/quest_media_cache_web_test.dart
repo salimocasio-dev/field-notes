@@ -171,6 +171,24 @@ void main() {
     expect(await b.clipIds(), hasLength(1));
   });
 
+  test(
+    'a synchronous throw after the writes were queued commits nothing',
+    () async {
+      final ok = WebQuestMediaCache(databaseName: db, maxBytes: 100);
+      await ok.putClip('old', fixtureBytes(60));
+      final failing = WebQuestMediaCache(
+        databaseName: db,
+        maxBytes: 100,
+        debugOnWrite: (t) => throw StateError('boom'),
+      );
+      expect(await failing.putClip('new', fixtureBytes(60)), isFalse);
+      final fresh = WebQuestMediaCache(databaseName: db, maxBytes: 100);
+      expect(await fresh.clipIds(), ['old']);
+      expect(await fresh.find('new'), isNull);
+      expect(await fresh.readBytes('old'), fixtureBytes(60));
+    },
+  );
+
   test('createQuestMediaCache gives a QuestMediaCache', () {
     expect(createQuestMediaCache(), isA<QuestMediaCache>());
     expect(identical(createQuestMediaCache(), createQuestMediaCache()), isTrue);

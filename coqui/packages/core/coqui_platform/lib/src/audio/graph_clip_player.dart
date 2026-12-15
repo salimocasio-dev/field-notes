@@ -68,25 +68,50 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   /// Where a clip the catalog does not know is found; null: such a clip is not ready.
   final DynamicClipSource? dynamicClips;
 
-  /// The most decoded dynamic clips kept in RAM.
+  /// The most decoded dynamic clips kept in RAM (counted over every player of the [core]).
   final int maxDynamicBuffers;
 
-  /// The dynamic ids published into `core.clips`, least recent first.
-  final Set<String> _dynamic = <String>{};
+  /// Per [SoundCore]: the dynamic buffers in `core.clips`, key to the source that loaded it, least
+  /// recent first. One structure for every player that shares the core, so the cap holds for all.
+  static final Expando<Map<String, Object>> _shared = Expando();
 
-  void _touchDynamic(String id) {
-    if (_dynamic.remove(id)) _dynamic.add(id);
+  Map<String, Object> get _recent => _shared[core] ??= <String, Object>{};
+
+  /// The key of dynamic clip [id] in `core.clips`: never a plain clip id, so a player with no source
+  /// (or a catalog clip) can never see a dynamic buffer.
+  String? _dynKey(String id) {
+    final src = dynamicClips;
+    return src == null ? null : '\u0000dyn:${identityHashCode(src)}:$id';
   }
 
-  void _publishDynamic(String id) {
-    _dynamic
-      ..remove(id)
-      ..add(id);
-    while (_dynamic.length > maxDynamicBuffers) {
-      final oldest = _dynamic.first;
-      _dynamic.remove(oldest);
+  void _touchDynamic(String key) {
+    final src = _recent.remove(key);
+    if (src != null) _recent[key] = src;
+  }
+
+  void _publishDynamic(String key, Object source) {
+    final recent = _recent
+      ..remove(key)
+      ..[key] = source;
+    while (recent.length > maxDynamicBuffers) {
+      final oldest = recent.keys.first;
+      recent.remove(oldest);
       core.clips.remove(oldest);
     }
+  }
+
+  /// The key under which [id] is ready in `core.clips`: its plain id, or this player's dynamic key
+  /// when the buffer there was loaded by this player's own source. Null when it is not ready.
+  String? _readyKey(String id) {
+    if (core.clips[id] != null) return id;
+    if (clipInfo(id) != null) return null;
+    final key = _dynKey(id);
+    if (key != null &&
+        core.clips[key] != null &&
+        identical(_recent[key], dynamicClips)) {
+      return key;
+    }
+    return null;
   }
 
   final Map<String, Future<GraphClip?>> _loading = {};
@@ -109,10 +134,10 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   /// call tries again. An attempt that ran past [loadTimeout] never publishes its buffer, so its late
   /// answer cannot replace the buffer of a retry that already succeeded.
   Future<GraphClip?> load(String clipId) {
-    final have = core.clips[clipId];
-    if (have != null) {
-      _touchDynamic(clipId);
-      return Future.value(have);
+    final ready = _readyKey(clipId);
+    if (ready != null) {
+      _touchDynamic(ready);
+      return Future.value(core.clips[ready]);
     }
     final going = _loading[clipId];
     if (going != null) return going;
@@ -144,8 +169,9 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
         if (data == null) return null;
         final decoded = await core.ac().decodeAudioData(data);
         if (!identical(_attempts[id], attempt)) return null;
-        final clip = core.clips[id] = GraphClip(decoded, 0, decoded.duration);
-        _publishDynamic(id);
+        final key = _dynKey(id)!;
+        final clip = core.clips[key] = GraphClip(decoded, 0, decoded.duration);
+        _publishDynamic(key, source);
         return clip;
       }
       final bytes = await fetch(base.resolve(info.url));
@@ -182,19 +208,23 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       throw ArgumentError.value(rate, 'rate', 'must be finite and positive');
     }
     final epoch = _stopEpoch;
-    _touchDynamic(clipId);
-    if (core.clips[clipId] == null) {
+    var key = _readyKey(clipId);
+    if (key == null) {
       if (await load(clipId) == null) return false;
       if (epoch != _stopEpoch) return false;
+      key = _readyKey(clipId);
+      if (key == null) return false;
+    } else {
+      _touchDynamic(key);
     }
-    final cl = core.clips[clipId];
+    final cl = core.clips[key];
     if (cl == null) return false;
     // the safety deadline: the clip's length at its rate (at least 50 ms, as playClip) and the slack
     final seconds = math.max(.05, cl.t1 - cl.t0) / rate;
     final safety =
         Duration(microseconds: (seconds * 1e6).ceil()) + completionSlack;
     final deadline = limit != null && limit < safety ? limit : safety;
-    return core.playClip(clipId, limit: deadline, rate: rate);
+    return core.playClip(key, limit: deadline, rate: rate);
   }
 
   @override

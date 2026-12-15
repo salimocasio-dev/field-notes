@@ -21,6 +21,8 @@ Future<Directory> defaultQuestMediaDirectory({
   return Directory('${support.path}/coqui_quest_media');
 }
 
+// errno: no such file or directory.
+const int _enoent = 2;
 const String _indexName = 'index.json';
 final RegExp _clipFileName = RegExp(r'^[0-9a-f]+-[0-9]+\.[a-z0-9]+$');
 
@@ -121,14 +123,18 @@ class IoQuestMediaCache implements QuestMediaCache {
     return index;
   }
 
-  /// The saved index; an empty one when there is no index file; null when it is unreadable or wrong.
+  /// The saved index; an empty one when there is no index file; null when it is verified corrupt (not
+  /// text, not JSON, or the wrong shape). Any other failure to read the file throws: the open fails and
+  /// nothing is deleted.
   Future<ClipLruIndex?> _readIndex(Directory root) async {
     final f = File('${root.path}/$_indexName');
     final String text;
     try {
-      if (!await f.exists()) return ClipLruIndex(maxBytes);
       text = await f.readAsString();
-    } catch (_) {
+    } on FileSystemException catch (e) {
+      if (e.osError?.errorCode == _enoent) return ClipLruIndex(maxBytes);
+      rethrow;
+    } on FormatException {
       return null;
     }
     try {

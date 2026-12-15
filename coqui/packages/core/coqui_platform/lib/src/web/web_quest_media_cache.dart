@@ -160,6 +160,11 @@ class WebQuestMediaCache implements QuestMediaCache {
       if (tx == null) {
         _db = null;
         _opened = null;
+      } else {
+        // nothing already enqueued may commit
+        try {
+          tx.abort();
+        } catch (_) {}
       }
       if (!done.isCompleted) done.completeError(StateError('$e'));
     }

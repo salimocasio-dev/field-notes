@@ -19,6 +19,13 @@ ClipInfo _info(String id) => ClipInfo(
   url: 'audio/$id.mp3',
 );
 
+bool _hasIn(SoundCore core, String id) => core.clips.keys.any(
+  (k) => k.startsWith('\u0000dyn:') && k.endsWith(':$id'),
+);
+
+int _dynCountIn(SoundCore core) =>
+    core.clips.keys.where((k) => k.startsWith('\u0000dyn:')).length;
+
 void main() {
   late RecordingGraph graph;
   late SoundCore core;
@@ -40,6 +47,9 @@ void main() {
     dynamicClips: dynamicClips,
     maxDynamicBuffers: max,
   );
+
+  bool hasDyn(String id) => _hasIn(core, id);
+  int dynCount() => _dynCountIn(core);
 
   setUp(() {
     graph = RecordingGraph([]);
@@ -69,7 +79,7 @@ void main() {
     graph.sources.single.ended!();
     expect(await f, isTrue);
     expect(fetched, isEmpty);
-    expect(core.clips.containsKey('dyn1'), isTrue);
+    expect(hasDyn('dyn1'), isTrue);
   });
 
   test('a catalog hit ignores the source', () async {
@@ -101,10 +111,11 @@ void main() {
       expect(await p.preload([id]), isEmpty);
     }
     expect(await p.preload(['d4']), isEmpty);
-    expect(core.clips.containsKey('d1'), isFalse);
-    for (final id in ['d2', 'd3', 'd4', 'static1']) {
-      expect(core.clips.containsKey(id), isTrue, reason: id);
+    expect(hasDyn('d1'), isFalse);
+    for (final id in ['d2', 'd3', 'd4']) {
+      expect(hasDyn(id), isTrue, reason: id);
     }
+    expect(core.clips.containsKey('static1'), isTrue);
   });
 
   test('a played clip counts as recent', () async {
@@ -120,8 +131,8 @@ void main() {
     graph.sources.last.ended!();
     expect(await f, isTrue);
     await p.preload(['d4']);
-    expect(core.clips.containsKey('d1'), isTrue);
-    expect(core.clips.containsKey('d2'), isFalse);
+    expect(hasDyn('d1'), isTrue);
+    expect(hasDyn('d2'), isFalse);
   });
 
   test('static clips are never evicted and an evicted clip reloads', () async {
@@ -130,15 +141,71 @@ void main() {
     }
     final p = make(dynamicClips: source, max: 1);
     await p.preload(['static1', 'static2', 'd1', 'd2']);
-    expect(core.clips.keys.toSet(), {'static1', 'static2', 'd2'});
+    expect(core.clips.keys.where((k) => !k.startsWith('\u0000')).toSet(), {
+      'static1',
+      'static2',
+    });
+    expect(hasDyn('d2'), isTrue);
+    expect(dynCount(), 1);
     final before = graph.decoded.length;
     expect(await p.preload(['d1']), isEmpty);
     expect(graph.decoded.length, before + 1);
-    expect(core.clips.containsKey('d1'), isTrue);
-    expect(core.clips.containsKey('d2'), isFalse);
+    expect(hasDyn('d1'), isTrue);
+    expect(hasDyn('d2'), isFalse);
   });
 
   test('maxDynamicBuffers below 1 throws', () {
     expect(() => make(max: 0), throwsArgumentError);
+  });
+
+  GraphClipPlayer makeOn(DynamicClipSource? src, {int max = 24}) =>
+      GraphClipPlayer(
+        core: core,
+        clipInfo: (id) => id == 'static1' ? _info(id) : null,
+        base: Uri.parse('https://example.test/'),
+        fetch: (u) async => Uint8List.fromList([115, 116]),
+        dynamicClips: src,
+        maxDynamicBuffers: max,
+      );
+
+  test('two players on one core share the RAM cap', () async {
+    final other = MemoryQuestMediaCache(maxBytes: 100000);
+    for (var i = 0; i < 13; i++) {
+      await source.putClip('a$i', fixtureBytes(300));
+      await other.putClip('b$i', fixtureBytes(300));
+    }
+    final p1 = makeOn(source);
+    final p2 = makeOn(other);
+    await p1.preload(['static1']);
+    for (var i = 0; i < 13; i++) {
+      await p1.preload(['a$i']);
+      await p2.preload(['b$i']);
+    }
+    expect(dynCount(), 24);
+    expect(core.clips.containsKey('static1'), isTrue);
+    await p1.preload(['a0']);
+    expect(dynCount(), 24);
+  });
+
+  test('a player with no source never sees another player\'s buffer', () async {
+    await put('dyn1');
+    final withSource = makeOn(source);
+    final without = makeOn(null);
+    expect(await withSource.preload(['dyn1']), isEmpty);
+    expect(await without.preload(['dyn1']), ['dyn1']);
+    expect(await without.play('dyn1'), isFalse);
+  });
+
+  test('a player with another source does not reuse a buffer', () async {
+    await put('dyn1');
+    final other = MemoryQuestMediaCache(maxBytes: 100000);
+    await other.putClip('dyn1', fixtureBytes(300, tag: 99));
+    final p1 = makeOn(source);
+    final p2 = makeOn(other);
+    await p1.preload(['dyn1']);
+    expect(graph.decoded, hasLength(1));
+    expect(await p2.preload(['dyn1']), isEmpty);
+    expect(graph.decoded, hasLength(2));
+    expect(graph.decoded.last.last, 99);
   });
 }
