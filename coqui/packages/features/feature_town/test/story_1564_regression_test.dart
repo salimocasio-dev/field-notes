@@ -7,6 +7,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/rooms/specs/colmado_interior.dart';
+import 'package:feature_town/src/rooms/specs/front.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_frame.dart';
@@ -574,5 +575,46 @@ void main() {
         );
       }
     });
+
+    test('standClear honors reduceMotion when toggled on after initial show', () {
+      final start = bundle.runtime.clampToWalkable(
+        colmadoInteriorSafeSpots['cooler']!.x,
+        colmadoInteriorSafeSpots['cooler']!.y,
+      );
+      final npc = RoomNpcRoutine()..placeAt(start);
+      // Initial frame clears _landed while kid is walking.
+      expect(npc.standClear(bundle, null), start);
+      expect(npc.drawnAt, start);
+      // Reduce motion turns on and the kid snaps onto her spot: resolve at once
+      // without starting an animated step-aside walk (ticker is stopped).
+      expect(npc.standClear(bundle, start, reduceMotion: true), start);
+      expect(npc.target, isNull);
+      expect(TownNpcLayout.floorSeparated(npc.drawnAt!, start), isTrue);
+    });
+
+    test(
+      'standClear does not unseat a seated companion when the kid stops nearby',
+      () {
+        final frontLayout = esContent.rooms['family_house_front']!;
+        final frontBundle = TownRoomVisualBundle.build(
+          layout: frontLayout,
+          pack: esContent.castPack(frontLayout, const ['mama']),
+          isHomeBuilding: true,
+          angledPropPack: angledProps,
+        );
+        final seatSpot = familyHouseFrontSafeSpots['chair_mama_spot']!;
+        final npc = RoomNpcRoutine()..placeAt(seatSpot);
+        expect(
+          npc.standClear(frontBundle, null, companionNpcId: 'mama'),
+          seatSpot,
+        );
+        expect(
+          npc.standClear(frontBundle, seatSpot, companionNpcId: 'mama'),
+          seatSpot,
+        );
+        expect(npc.target, isNull);
+        expect(npc.drawnAt, seatSpot);
+      },
+    );
   });
 }

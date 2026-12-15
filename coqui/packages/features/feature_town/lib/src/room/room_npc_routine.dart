@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/creator_catalog.dart';
+import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/room/room_walk_step.dart';
+import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_npc_layout.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
@@ -166,17 +168,37 @@ class RoomNpcRoutine {
 
   /// Where her body is drawn this frame; returns where she stands. While the
   /// kid stands still ([standingKid]) on top of her, she makes room: drawn
-  /// aside at once if no frame has shown her yet (she was just put there),
-  /// else she walks aside at [speed]. Drawing never jumps her (#1564).
-  TownPoint? standClear(TownRoomVisualBundle bundle, TownPoint? standingKid) {
+  /// aside at once if no frame has shown her yet (she was just put there) or
+  /// [reduceMotion] is on, else she walks aside at [speed]. Seated companions
+  /// stay in their seat. Drawing never jumps her (#1564).
+  TownPoint? standClear(
+    TownRoomVisualBundle bundle,
+    TownPoint? standingKid, {
+    bool reduceMotion = false,
+    String? companionNpcId,
+    RoomScript? roomScript,
+  }) {
     final here = position;
     final drawn = drawnAt;
     if (here != null && drawn != null && standingKid != null) {
-      if (target == null && !TownNpcLayout.floorSeparated(drawn, standingKid)) {
+      final seated =
+          companionNpcId != null &&
+          bundle.is3dRoom &&
+          Town3dStagePainter.resolveNpcSeat(
+                scene3d: bundle.scene3d,
+                npcId: companionNpcId,
+                isWalking: target != null,
+                roomScript: roomScript,
+                npcPos: here,
+              ) !=
+              null;
+      if (!seated &&
+          target == null &&
+          !TownNpcLayout.floorSeparated(drawn, standingKid)) {
         if (_landed) {
           _aside = asideSpot(bundle, here, standingKid);
         } else {
-          stepAsideFrom(bundle, standingKid, reduceMotion: false);
+          stepAsideFrom(bundle, standingKid, reduceMotion: reduceMotion);
         }
       }
     }
