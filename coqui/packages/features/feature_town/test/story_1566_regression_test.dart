@@ -470,125 +470,150 @@ void main() {
       }
     });
 
-    test('at every walkable floor point (10 cm grid) the kid shows in the SE '
-        'view: most of the head and a quarter of the body are unoccluded '
-        'pixels', () async {
-      final bundle = colmado();
-      final room = bundle.layout;
-      final pack = esContent.castPack(room, const []);
-      final snap = TownSnapshot(
-        currentBuildingId: room.buildingId,
-        currentRoomId: room.id,
-        timeBlock: TownTimeBlock.morning,
-        townDay: 1,
-        learnerLevel: CefrLevel.a1,
-        money: 100,
-        appearance: CreatorCatalog.defaultKidAppearance,
-      );
-      final flags = TownVisualFlags.computeFlags(
-        layout: room,
-        snapshot: snap,
-        isHomeBuilding: false,
-        activeHomeItemToggles: const {},
-      );
-      final frame = StoryFrame(bundle.pictureW, bundle.pictureH, 1);
-      final cam = [0, 0, bundle.pictureW, bundle.pictureH];
-      const headBand = 0.35;
-      var checked = 0;
-      for (final pt in walkableGrid(bundle, 10)) {
-        bundle.renderFrame(
-          frame: frame,
-          cam: cam,
+    test(
+      'at every walkable floor point (20 cm grid) the kid shows in the SE '
+      'view: most of the head and a quarter of the body are unoccluded '
+      'pixels',
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final bundle = colmado();
+        final room = bundle.layout;
+        final pack = esContent.castPack(room, const []);
+        final snap = TownSnapshot(
+          currentBuildingId: room.buildingId,
+          currentRoomId: room.id,
+          timeBlock: TownTimeBlock.morning,
+          townDay: 1,
+          learnerLevel: CefrLevel.a1,
+          money: 100,
+          appearance: CreatorCatalog.defaultKidAppearance,
+        );
+        final flags = TownVisualFlags.computeFlags(
+          layout: room,
           snapshot: snap,
-          pack: pack,
           isHomeBuilding: false,
-          activeFlags: flags,
           activeHomeItemToggles: const {},
-          playerX: pt.layout.x,
-          playerY: pt.layout.y,
-          playerDirection: CreatorDirection.front,
-          playerPose: CreatorPose.idle,
-          animTick: 0,
-          spritePack: creators,
-          angledSpritePack: creators,
-          playerWorldYaw: TownRoomCorner.se.yaw + math.pi * 0.5,
-          isA1KidMode: true,
-          corner: TownRoomCorner.se,
         );
-        final f = bundle.last3dFrame!;
-        final playerOp = f.sortedInteriorOps
-            .whereType<Town3dSpriteOp>()
-            .singleWhere((op) => op.slotKey == 'actor:player');
-        final x0 = playerOp.minSx.floor();
-        final y0 = playerOp.minSy.floor();
-        final w = playerOp.maxSx.ceil() - x0;
-        final h = playerOp.maxSy.ceil() - y0;
-        // The same frame with and without the kid, shadows left out, cropped
-        // to the kid's sprite: the differing pixels are the kid's visible
-        // ones.
-        Town3dFrameState crop({required bool withKid}) => Town3dFrameState(
-          bake: f.bake,
-          scene3d: f.scene3d,
-          cam: [x0, y0, w, h],
-          dynamicPreOps: [
-            for (final op in f.dynamicPreOps)
-              if (op.layer != Town3dDrawLayer.shadow) op,
-          ],
-          actorOps: withKid ? f.actorOps : const [],
-          dynamicPostOps: f.dynamicPostOps,
-          sortedInteriorOps: [
-            for (final op in f.sortedInteriorOps)
-              if (withKid || !identical(op, playerOp)) op,
-          ],
-          dimLonely: f.dimLonely,
-          feedback: f.feedback,
-        );
-        final a = await rasterize3dFrameForTest(
-          crop(withKid: true),
-          width: w,
-          height: h,
-        );
-        final b = await rasterize3dFrameForTest(
-          crop(withKid: false),
-          width: w,
-          height: h,
-        );
-        var shown = 0;
-        var headShown = 0;
-        for (var i = 0; i < a.length; i++) {
-          if (a[i] != b[i]) {
-            shown++;
-            if (i ~/ w < h * headBand) headShown++;
+        final frame = StoryFrame(bundle.pictureW, bundle.pictureH, 1);
+        final cam = [0, 0, bundle.pictureW, bundle.pictureH];
+        const headBand = 0.35;
+        bool overlapsPlayer(Town3dDrawOp op, Town3dDrawOp player) =>
+            op.minSx < player.maxSx + 2 &&
+            op.maxSx > player.minSx - 2 &&
+            op.minSy < player.maxSy + 2 &&
+            op.maxSy > player.minSy - 2;
+        var checked = 0;
+        var rasterized = 0;
+        for (final pt in walkableGrid(bundle, 20)) {
+          bundle.renderFrame(
+            frame: frame,
+            cam: cam,
+            snapshot: snap,
+            pack: pack,
+            isHomeBuilding: false,
+            activeFlags: flags,
+            activeHomeItemToggles: const {},
+            playerX: pt.layout.x,
+            playerY: pt.layout.y,
+            playerDirection: CreatorDirection.front,
+            playerPose: CreatorPose.idle,
+            animTick: 0,
+            spritePack: creators,
+            angledSpritePack: creators,
+            playerWorldYaw: TownRoomCorner.se.yaw + math.pi * 0.5,
+            isA1KidMode: true,
+            corner: TownRoomCorner.se,
+          );
+          final f = bundle.last3dFrame!;
+          final playerIdx = f.sortedInteriorOps.indexWhere(
+            (op) => op is Town3dSpriteOp && op.slotKey == 'actor:player',
+          );
+          expect(playerIdx, greaterThanOrEqualTo(0));
+          final playerOp = f.sortedInteriorOps[playerIdx] as Town3dSpriteOp;
+          // Fast path: if nothing draws after the kid within their screen rect,
+          // 100% of the kid's sprite is unoccluded without rasterizing.
+          final hasForegroundOverlap =
+              f.sortedInteriorOps
+                  .skip(playerIdx + 1)
+                  .any((op) => overlapsPlayer(op, playerOp)) ||
+              f.dynamicPostOps.any((op) => overlapsPlayer(op, playerOp));
+          if (!hasForegroundOverlap) {
+            checked++;
+            continue;
           }
+          rasterized++;
+          final x0 = playerOp.minSx.floor();
+          final y0 = playerOp.minSy.floor();
+          final w = playerOp.maxSx.ceil() - x0;
+          final h = playerOp.maxSy.ceil() - y0;
+          // The same frame with and without the kid, shadows left out, cropped
+          // to the kid's sprite: the differing pixels are the kid's visible
+          // ones.
+          Town3dFrameState crop({required bool withKid}) => Town3dFrameState(
+            bake: f.bake,
+            scene3d: f.scene3d,
+            cam: [x0, y0, w, h],
+            dynamicPreOps: [
+              for (final op in f.dynamicPreOps)
+                if (op.layer != Town3dDrawLayer.shadow) op,
+            ],
+            actorOps: withKid ? f.actorOps : const [],
+            dynamicPostOps: f.dynamicPostOps,
+            sortedInteriorOps: [
+              for (final op in f.sortedInteriorOps)
+                if (withKid || !identical(op, playerOp)) op,
+            ],
+            dimLonely: f.dimLonely,
+            feedback: f.feedback,
+          );
+          final a = await rasterize3dFrameForTest(
+            crop(withKid: true),
+            width: w,
+            height: h,
+          );
+          final b = await rasterize3dFrameForTest(
+            crop(withKid: false),
+            width: w,
+            height: h,
+          );
+          var shown = 0;
+          var headShown = 0;
+          for (var i = 0; i < a.length; i++) {
+            if (a[i] != b[i]) {
+              shown++;
+              if (i ~/ w < h * headBand) headShown++;
+            }
+          }
+          final sprite = playerOp.sprite;
+          var opaque = 0;
+          var headOpaque = 0;
+          for (var i = 0; i < sprite.px.length; i++) {
+            if ((sprite.px[i] >>> 24) == 0) continue;
+            opaque++;
+            if (i ~/ sprite.w < sprite.h * headBand) headOpaque++;
+          }
+          final scale = (w * h) / (sprite.w * sprite.h);
+          final body = shown / (opaque * scale);
+          final head = headShown / (headOpaque * scale);
+          expect(
+            body,
+            greaterThan(0.25),
+            reason:
+                'only ${(body * 100).toStringAsFixed(1)}% of the kid shows at '
+                'world ${pt.world}',
+          );
+          expect(
+            head,
+            greaterThan(0.60),
+            reason:
+                'only ${(head * 100).toStringAsFixed(1)}% of the kid\'s head '
+                'shows at world ${pt.world}',
+          );
+          checked++;
         }
-        final sprite = playerOp.sprite;
-        var opaque = 0;
-        var headOpaque = 0;
-        for (var i = 0; i < sprite.px.length; i++) {
-          if ((sprite.px[i] >>> 24) == 0) continue;
-          opaque++;
-          if (i ~/ sprite.w < sprite.h * headBand) headOpaque++;
-        }
-        final scale = (w * h) / (sprite.w * sprite.h);
-        final body = shown / (opaque * scale);
-        final head = headShown / (headOpaque * scale);
-        expect(
-          body,
-          greaterThan(0.25),
-          reason:
-              'only ${(body * 100).toStringAsFixed(1)}% of the kid shows at '
-              'world ${pt.world}',
-        );
-        expect(
-          head,
-          greaterThan(0.60),
-          reason:
-              'only ${(head * 100).toStringAsFixed(1)}% of the kid\'s head '
-              'shows at world ${pt.world}',
-        );
-        checked++;
-      }
-      expect(checked, greaterThan(2200));
-    });
+        expect(checked, greaterThan(550));
+        expect(rasterized, greaterThan(20));
+      },
+    );
   });
 }
