@@ -8,6 +8,8 @@ import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:test/test.dart';
 
+import 'real_check_audio.dart';
+
 /// Repository root, found from where the tests run (the package folder, `coqui/`, or the repo root).
 final Directory _repoRoot = () {
   var dir = Directory.current.absolute;
@@ -49,8 +51,14 @@ int _scoredPointsTotal(CheckPaper paper) => paper.tasks.fold<int>(
 void main() {
   group('real content/check/es/ level check', () {
     late final LoadedLevelCheck loaded;
+    late final bool recorded;
+    final checkDirectory = Directory('${_repoRoot.path}/content/check/es');
 
     setUpAll(() async {
+      recorded = scriptsAreRecorded(
+        checkDirectory,
+        'level_check_form1_scripts.json',
+      );
       final loader = LevelCheckLoader(_fetch, basePath: 'content/check');
       try {
         loaded = await loader.load('es');
@@ -97,7 +105,7 @@ void main() {
       }
     });
 
-    test('resolves the sound test and listening scripts first, all clips unrecorded, without audio manifest', () {
+    test('resolves sound test and listening scripts first and checks recording status', () {
       const expectedIds = [
         'lc_es_sound_test',
         'lc_es_f1_l1',
@@ -112,8 +120,15 @@ void main() {
       expect(loaded.clips.keys.take(7), expectedIds);
       expect(loaded.requiredClipIds.take(7), expectedIds);
       expect(loaded.requiredClipIds.toSet(), loaded.clips.keys.toSet());
-      expect(loaded.missingRecordedClipIds, loaded.requiredClipIds);
-      expect(loaded.allListeningAudioRecorded, isFalse);
+      if (recorded) {
+        final manifest = File('${checkDirectory.path}/audio_manifest.json');
+        expect(manifest.existsSync(), isTrue, reason: manifest.path);
+      }
+      expect(
+        loaded.missingRecordedClipIds,
+        recorded ? isEmpty : loaded.requiredClipIds,
+      );
+      expect(loaded.allListeningAudioRecorded, recorded);
 
       for (final id in loaded.clips.keys) {
         final clip = loaded.clip(id);
@@ -122,9 +137,12 @@ void main() {
         expect(clip.spokenText, isNotEmpty, reason: id);
         expect(clip.speakerId, isNotEmpty, reason: id);
         expect(clip.estimatedDurationSeconds, greaterThan(0), reason: id);
-        expect(clip.isRecorded, isFalse, reason: id);
-        expect(clip.audioPath, isNull, reason: id);
-        expect(loaded.clipInfo(id), isNull, reason: id);
+        expectCheckClipAudio(
+          clip,
+          loaded.clipInfo(id),
+          recorded: recorded,
+          checkDirectory: checkDirectory,
+        );
       }
     });
   });

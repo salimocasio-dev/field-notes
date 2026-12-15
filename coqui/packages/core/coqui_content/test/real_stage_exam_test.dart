@@ -8,6 +8,8 @@ import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:test/test.dart';
 
+import 'real_check_audio.dart';
+
 /// Repository root, found from where the tests run (the package folder, `coqui/`, or the repo root).
 final Directory _repoRoot = () {
   var dir = Directory.current.absolute;
@@ -37,8 +39,14 @@ Future<String> _fetch(String path) async {
 void main() {
   group('real content/check/es/ stage exam A1', () {
     late final LoadedStageExam loaded;
+    late final bool recorded;
+    final checkDirectory = Directory('${_repoRoot.path}/content/check/es');
 
     setUpAll(() async {
+      recorded = scriptsAreRecorded(
+        checkDirectory,
+        'stage_exam_a1_form1_scripts.json',
+      );
       final loader = LevelCheckLoader(_fetch, basePath: 'content/check');
       try {
         loaded = await loader.loadStageExam('es');
@@ -74,7 +82,7 @@ void main() {
       expect(loaded.test.paperFor(CheckSkill.writing), isNotNull);
     });
 
-    test('resolves all 17 unrecorded clips without a manifest', () {
+    test('resolves all 17 clips and checks their recording status', () {
       const expectedIds = [
         'dele_es_a1_sound_test',
         'dele_es_a1_f1_l1_ex0',
@@ -98,15 +106,24 @@ void main() {
       expect(loaded.soundTestClipId, 'dele_es_a1_sound_test');
       expect(loaded.clips.keys, expectedIds);
       expect(loaded.requiredClipIds, expectedIds);
-      expect(loaded.missingRecordedClipIds, expectedIds);
-      expect(loaded.allAudioRecorded, isFalse);
+      if (recorded) {
+        final manifest = File(
+          '${checkDirectory.path}/stage_exam_a1_form1_audio_manifest.json',
+        );
+        expect(manifest.existsSync(), isTrue, reason: manifest.path);
+      }
+      expect(loaded.missingRecordedClipIds, recorded ? isEmpty : expectedIds);
+      expect(loaded.allAudioRecorded, recorded);
 
       for (final id in expectedIds) {
         final clip = loaded.clip(id);
         expect(clip, isNotNull, reason: id);
-        expect(clip!.isRecorded, isFalse, reason: id);
-        expect(clip.audioPath, isNull, reason: id);
-        expect(loaded.clipInfo(id), isNull, reason: id);
+        expectCheckClipAudio(
+          clip!,
+          loaded.clipInfo(id),
+          recorded: recorded,
+          checkDirectory: checkDirectory,
+        );
       }
     });
 

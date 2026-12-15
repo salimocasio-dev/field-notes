@@ -12,17 +12,6 @@ import 'package:coqui_content/src/town_pack/town_pack_room_schema.dart'
     show checkRoomSublistUniqueIds;
 import 'package:coqui_contracts/coqui_contracts.dart' show HouseTurns;
 
-const Set<String> _supportedFileKeys = {
-  'items',
-  'places',
-  'npcs',
-  'dialogueRules',
-  'numbers',
-  'signs',
-  'audioManifest',
-  'houseTurns',
-};
-
 const Map<String, String> _defaultFileNames = {
   'items': 'items.json',
   'places': 'places.json',
@@ -198,7 +187,7 @@ final class TownPackLayerParser {
       } else {
         for (final entry in rawFiles.entries) {
           final key = entry.key.toString();
-          if (!_supportedFileKeys.contains(key)) {
+          if (!_defaultFileNames.containsKey(key)) {
             issues.add(
               TownPackValidationIssue(
                 code: 'invalid_manifest',
@@ -341,71 +330,55 @@ final class TownPackLayerParser {
       return !const {'signs', 'audioManifest', 'houseTurns'}.contains(key);
     }
 
-    String filePath(String key) => _joinPackPath(
-      packCode,
-      manifest._fileOverrides[key] ?? _defaultFileNames[key]!,
+    final metadataPaths = {
+      for (final entry in _defaultFileNames.entries)
+        entry.key: _joinPackPath(
+          packCode,
+          manifest._fileOverrides[entry.key] ?? entry.value,
+        ),
+    };
+    final requests = <({String? key, String path, bool requiredFile})>[
+      for (final entry in metadataPaths.entries)
+        (
+          key: entry.key,
+          path: entry.value,
+          requiredFile: isFileRequired(entry.key),
+        ),
+      for (final roomPath in manifest._roomPaths)
+        (
+          key: null,
+          path: _joinPackPath(packCode, roomPath),
+          requiredFile: true,
+        ),
+    ];
+    final results = await Future.wait(
+      requests.map((request) async {
+        final fileIssues = <TownPackValidationIssue>[];
+        final decoded = await _fetchJson(
+          request.path,
+          requiredFile: request.requiredFile,
+          issues: fileIssues,
+        );
+        return (
+          key: request.key,
+          path: request.path,
+          decoded: decoded,
+          issues: fileIssues,
+        );
+      }),
     );
 
-    final itemsPath = filePath('items');
-    final placesPath = filePath('places');
-    final npcsPath = filePath('npcs');
-    final rulesPath = filePath('dialogueRules');
-    final numbersPath = filePath('numbers');
-    final signsPath = filePath('signs');
-    final audioPath = filePath('audioManifest');
-    final houseTurnsPath = filePath('houseTurns');
-
-    final rawItemsJson = await _fetchJson(
-      itemsPath,
-      requiredFile: isFileRequired('items'),
-      issues: issues,
-    );
-    final rawPlacesJson = await _fetchJson(
-      placesPath,
-      requiredFile: isFileRequired('places'),
-      issues: issues,
-    );
-    final rawNpcsJson = await _fetchJson(
-      npcsPath,
-      requiredFile: isFileRequired('npcs'),
-      issues: issues,
-    );
-    final rawRulesJson = await _fetchJson(
-      rulesPath,
-      requiredFile: isFileRequired('dialogueRules'),
-      issues: issues,
-    );
-    final rawNumbersJson = await _fetchJson(
-      numbersPath,
-      requiredFile: isFileRequired('numbers'),
-      issues: issues,
-    );
-    final rawSignsJson = await _fetchJson(
-      signsPath,
-      requiredFile: isFileRequired('signs'),
-      issues: issues,
-    );
-    final rawAudioJson = await _fetchJson(
-      audioPath,
-      requiredFile: isFileRequired('audioManifest'),
-      issues: issues,
-    );
-    final rawHouseTurnsJson = await _fetchJson(
-      houseTurnsPath,
-      requiredFile: isFileRequired('houseTurns'),
-      issues: issues,
-    );
-
-    final rawRoomJsons = <String, Object?>{};
-    for (final relRoomPath in manifest._roomPaths) {
-      final fullRoomPath = _joinPackPath(packCode, relRoomPath);
-      final roomDecoded = await _fetchJson(
-        fullRoomPath,
-        requiredFile: true,
-        issues: issues,
-      );
-      if (roomDecoded != null) {
-        rawRoomJsons[fullRoomPath] = roomDecoded;
+    final rawMetadata = <String, Object?>{};
+    final rawRoomJsons = <String, Object>{};
+    // Future.wait preserves request order even when fetches finish out of order.
+    for (final result in results) {
+      issues.addAll(result.issues);
+      final key = result.key;
+      final decoded = result.decoded;
+      if (key != null) {
+        rawMetadata[key] = decoded;
+      } else if (decoded != null) {
+        rawRoomJsons[result.path] = decoded;
       }
     }
 
@@ -417,11 +390,20 @@ final class TownPackLayerParser {
       }
     }
 
+    final rawItemsJson = rawMetadata['items'];
+    final rawPlacesJson = rawMetadata['places'];
+    final rawNpcsJson = rawMetadata['npcs'];
+    final rawRulesJson = rawMetadata['dialogueRules'];
+    final rawNumbersJson = rawMetadata['numbers'];
+    final rawSignsJson = rawMetadata['signs'];
+    final rawAudioJson = rawMetadata['audioManifest'];
+    final rawHouseTurnsJson = rawMetadata['houseTurns'];
+
     final items = rawItemsJson == null
         ? null
         : _parseKeyedListFile(
             rawItemsJson,
-            path: itemsPath,
+            path: metadataPaths['items']!,
             wrapperKeys: const ['items'],
             invalidCode: 'invalid_item_field',
             issues: issues,
@@ -431,7 +413,7 @@ final class TownPackLayerParser {
         ? null
         : _parseKeyedListFile(
             rawRulesJson,
-            path: rulesPath,
+            path: metadataPaths['dialogueRules']!,
             wrapperKeys: const ['rules', 'dialogueRules'],
             invalidCode: 'invalid_dialogue_rule',
             issues: issues,
@@ -441,7 +423,7 @@ final class TownPackLayerParser {
         ? null
         : _parseKeyedListFile(
             rawNpcsJson,
-            path: npcsPath,
+            path: metadataPaths['npcs']!,
             wrapperKeys: const ['npcs'],
             invalidCode: 'invalid_npc',
             issues: issues,
@@ -449,7 +431,11 @@ final class TownPackLayerParser {
 
     TownPackPlacesLayer? places;
     if (rawPlacesJson != null) {
-      places = _parsePlacesLayer(rawPlacesJson, placesPath, issues);
+      places = _parsePlacesLayer(
+        rawPlacesJson,
+        metadataPaths['places']!,
+        issues,
+      );
     }
 
     final rooms = <String, Map<String, Object?>>{};
@@ -494,6 +480,7 @@ final class TownPackLayerParser {
 
     Map<String, Object?>? numbers;
     if (rawNumbersJson != null) {
+      final numbersPath = metadataPaths['numbers']!;
       if (rawNumbersJson is! Map) {
         issues.add(
           TownPackValidationIssue(
@@ -510,6 +497,7 @@ final class TownPackLayerParser {
 
     Map<String, Object?>? fileSigns;
     if (rawSignsJson != null) {
+      final signsPath = metadataPaths['signs']!;
       if (rawSignsJson is! Map) {
         issues.add(
           TownPackValidationIssue(
@@ -525,9 +513,14 @@ final class TownPackLayerParser {
 
     Map<String, Map<String, Object?>>? audioManifest;
     if (rawAudioJson != null) {
-      audioManifest = _parseAudioLayer(rawAudioJson, audioPath, issues);
+      audioManifest = _parseAudioLayer(
+        rawAudioJson,
+        metadataPaths['audioManifest']!,
+        issues,
+      );
     }
 
+    final houseTurnsPath = metadataPaths['houseTurns']!;
     HouseTurns? houseTurns;
     if (rawHouseTurnsJson != null) {
       try {
