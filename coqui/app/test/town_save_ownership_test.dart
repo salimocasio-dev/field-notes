@@ -1021,6 +1021,14 @@ void main() {
         what: 'the French Town',
       );
       await app.settle(rounds: 5);
+      // the app's one drain record holds the retiring Spanish engine's held save, which a backup's flush awaits
+      final drains = tester
+          .widget<TownHostScreen>(find.byType(TownHostScreen))
+          .saveDrains!;
+      var drained = false;
+      unawaited(drains.all().then((_) => drained = true));
+      await app.settle(rounds: 5);
+      expect(drained, isFalse);
       await app.openTab(NocheTabs.map);
       await app.leaveTownRoom();
       await app.chooseLanguage('es');
@@ -1035,6 +1043,8 @@ void main() {
       );
 
       gate.complete();
+      await app.until(() => drained, what: 'the held save to drain');
+      expect(spanish.single._inner.read('town_save'), isNotNull);
       await app.until(() {
         final s = townOrNull();
         final e = s?.townEngine;
