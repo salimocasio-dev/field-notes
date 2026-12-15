@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:coqui_content/coqui_content.dart';
@@ -334,6 +335,126 @@ Future<TownPackValidationException> _expectValidationFailure(
 }
 
 void main() {
+  group('TownPackLoader parallel file loading', () {
+    const baseManifest = 'es-PR/manifest.json';
+    const overlayCode = 'es-test';
+    const overlayManifest = '$overlayCode/manifest.json';
+    const overlayItems = '$overlayCode/items.json';
+    const homeRoom = 'es-PR/rooms/home_living.json';
+    const bakeryRoom = 'es-PR/rooms/bakery_front.json';
+
+    Map<String, String> layeredFiles() => {
+      ..._basePackFiles(),
+      overlayManifest: jsonEncode({'extends': 'es-PR'}),
+      overlayItems: '[]',
+    };
+
+    test(
+      'starts metadata and room requests across layers before they finish',
+      () async {
+        final files = Files(layeredFiles());
+        final firstLayerRequest = Completer<void>();
+        final releaseLayerRequests = Completer<void>();
+        final started = <String>[];
+        final loader = TownPackLoader((path) async {
+          started.add(path);
+          if (path != baseManifest && path != overlayManifest) {
+            if (!firstLayerRequest.isCompleted) firstLayerRequest.complete();
+            await releaseLayerRequests.future;
+          }
+          return files.call(path);
+        });
+
+        final loading = loader.load(overlayCode);
+        late final LoadedTownPack loaded;
+        try {
+          await firstLayerRequest.future;
+          await Future<void>.microtask(() {});
+          expect(started.take(2), [overlayManifest, baseManifest]);
+          expect(
+            started,
+            containsAll([
+              'es-PR/items.json',
+              overlayItems,
+              homeRoom,
+              bakeryRoom,
+            ]),
+          );
+          expect(files.calls, [overlayManifest, baseManifest]);
+        } finally {
+          releaseLayerRequests.complete();
+          loaded = await loading;
+        }
+
+        expect(loaded.inheritanceChain, ['es-PR', overlayCode]);
+        expect(loaded.rooms.keys, ['home_living', 'bakery_front']);
+      },
+    );
+
+    test('reports fetch failures in layer and manifest order', () async {
+      const baseItems = 'es-PR/items.json';
+      final expectedPaths = [baseItems, homeRoom, bakeryRoom, overlayItems];
+      final responses = {
+        for (final path in expectedPaths) path: Completer<String>(),
+      };
+      final completed = <String>[];
+      final firstRequestStarted = Completer<void>();
+      final started = <String>[];
+      final files = Files(layeredFiles()..['es-PR/numbers.json'] = '[]');
+      final loader = TownPackLoader((path) async {
+        final response = responses[path];
+        if (response == null) return files.call(path);
+
+        started.add(path);
+        if (!firstRequestStarted.isCompleted) firstRequestStarted.complete();
+        final text = await response.future;
+        completed.add(path);
+        return text;
+      });
+
+      final failure = _expectValidationFailure(loader, overlayCode);
+      late final TownPackValidationException error;
+      try {
+        await firstRequestStarted.future;
+        await Future<void>.microtask(() {});
+        expect(started, expectedPaths);
+      } finally {
+        for (final path in expectedPaths.reversed) {
+          responses[path]!.complete('{');
+        }
+        error = await failure;
+      }
+
+      expect(completed, expectedPaths.reversed);
+      expect(error.issues.map((issue) => (issue.code, issue.path)), [
+        for (final path in expectedPaths) ('invalid_json', path),
+      ]);
+    });
+
+    test(
+      'keeps a file override required when it shares an optional path',
+      () async {
+        const sharedPath = '$overlayCode/house_v4_turns.json';
+        final files = Files({
+          ...layeredFiles(),
+          overlayManifest: jsonEncode({
+            'extends': 'es-PR',
+            'files': {'signs': 'house_v4_turns.json'},
+          }),
+        });
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          overlayCode,
+        );
+
+        expect(files.count(sharedPath), 2);
+        expect(error.issues.map((issue) => (issue.code, issue.path)), [
+          ('missing_file', sharedPath),
+        ]);
+      },
+    );
+  });
+
   group('TownPackLoader house turns', () {
     const turnsPath = 'es-PR/house_v4_turns.json';
     const baseCode = 'es-PR';

@@ -93,8 +93,16 @@ final class TownPackLoader {
     final layers = <TownPackLayer>[];
     var hasFatalLoadIssue = false;
 
-    for (final manifest in manifestsTopDown) {
-      final layer = await parser.loadLayer(manifest, issues);
+    final results = await Future.wait(
+      manifestsTopDown.map((manifest) async {
+        final layerIssues = <TownPackValidationIssue>[];
+        final layer = await parser.loadLayer(manifest, layerIssues);
+        return (layer: layer, issues: layerIssues);
+      }),
+    );
+    for (final result in results) {
+      issues.addAll(result.issues);
+      final layer = result.layer;
       if (layer == null) {
         hasFatalLoadIssue = true;
       } else {
