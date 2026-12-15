@@ -31,6 +31,9 @@ export 'package:coqui_content/src/town_pack_loader.dart'
     show
         LoadedTownPack,
         TownAudioEntry,
+        TownCastSpeedPreset,
+        TownCastVoice,
+        TownCastVoices,
         TownPackLoader,
         TownPackValidationException,
         TownPackValidationIssue;

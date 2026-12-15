@@ -12,6 +12,8 @@ import 'package:coqui_content/src/town_pack/town_pack_models.dart'
 import 'package:coqui_content/src/town_pack/town_pack_validator.dart'
     show validateMergedPack;
 
+export 'package:coqui_content/src/town_pack/town_cast_voices.dart'
+    show TownCastSpeedPreset, TownCastVoice, TownCastVoices;
 export 'package:coqui_content/src/town_pack/town_pack_models.dart'
     show
         LoadedTownPack,
@@ -23,11 +25,12 @@ const _maxInheritanceDepth = 8;
 
 /// Loads, merges (`"extends"`), and strictly validates Town content packs.
 ///
-/// Each layer fetches signs, audioManifest and houseTurns only when listed in
-/// its own `manifest.files`. For other undeclared overlay files, a [FetchText]
-/// error counts as absence (matching [ContentCatalog]). A fetch error for any
-/// file listed in `manifest.files` or `manifest.rooms` produces a `missing_file`
-/// validation failure.
+/// Each layer fetches signs, audioManifest, houseTurns, and castVoices only when
+/// listed in its own `manifest.files`. A castVoices file supplies a complete
+/// table that replaces any inherited table. For other undeclared overlay files,
+/// a [FetchText] error counts as absence (matching [ContentCatalog]). A fetch
+/// error for a file listed in `manifest.files` or `manifest.rooms` produces a
+/// `missing_file` validation failure.
 final class TownPackLoader {
   const TownPackLoader(this._fetch, {this.basePath = ''});
 

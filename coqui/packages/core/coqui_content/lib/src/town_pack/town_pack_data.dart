@@ -1,3 +1,5 @@
+import 'package:coqui_content/src/town_pack/town_cast_voices.dart'
+    show TownCastVoices;
 import 'package:coqui_contracts/coqui_contracts.dart' show HouseTurns;
 
 final class TownPackPlacesLayer {
@@ -28,6 +30,7 @@ final class TownPackLayer {
     required this.audioManifest,
     required this.houseTurns,
     required this.houseTurnsPath,
+    required this.castVoices,
   });
 
   final Map<String, Object?>? language;
@@ -42,6 +45,7 @@ final class TownPackLayer {
   final Map<String, Map<String, Object?>>? audioManifest;
   final HouseTurns? houseTurns;
   final String? houseTurnsPath;
+  final TownCastVoices? castVoices;
 }
 
 final class MergedTownPackData {
@@ -60,6 +64,7 @@ final class MergedTownPackData {
     required this.audioManifest,
     required this.houseTurns,
     required this.houseTurnsPath,
+    required this.castVoices,
   });
 
   final Map<String, Object?> language;
@@ -76,4 +81,5 @@ final class MergedTownPackData {
   final Map<String, Map<String, Object?>> audioManifest;
   final HouseTurns? houseTurns;
   final String? houseTurnsPath;
+  final TownCastVoices? castVoices;
 }
