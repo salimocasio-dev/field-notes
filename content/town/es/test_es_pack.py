@@ -117,7 +117,7 @@ QUIET_ROOMS = {
 TIME_BLOCKS = ("morning", "midday", "afternoon", "evening", "night")
 LEVEL_ORDER = {"a1": 0, "a2": 1, "b1": 2, "b2": 3}
 STAGE_ORDER = {"a1_kid": 0, "a2_adult": 1}
-WORLD_MANIFEST_PATH = REPO_ROOT / "coqui" / "packages" / "features" / "feature_town" / "assets" / "town_world_manifest.json"
+WORLD_MANIFEST_PATH = REPO_ROOT / "coqui" / "packages" / "features" / "feature_town" / "assets" / "town_world_smooth_angled_manifest.json"
 
 
 def _point_in_polygon(x: float, y: float, poly: list[dict]) -> bool:
@@ -502,11 +502,14 @@ class SpanishTownPackTest(unittest.TestCase):
           break
     sorted_stages = sorted(by_stage, key=lambda s: int(s.split("_")[1]))
     self.assertEqual(sorted_stages, [f"a1_{n}" for n in range(1, 11)])
+    buildings_by_id = {b["id"]: b for b in self.layout["buildings"]}
+    for b_id in ("bank", "clinic", "clothing_shop", "garage", "pharmacy", "workplace"):
+      self.assertIn(buildings_by_id[b_id]["lockedUntilLevel"], {"a2", "b1"}, b_id)
     earliest_idx: dict[str, int] = {}
     for idx, sk in enumerate(sorted_stages):
       iids = by_stage[sk]
       for rm in self.rooms.values():
-        if rm["buildingId"] == "home":
+        if rm["buildingId"] == "home" or buildings_by_id[rm["buildingId"]]["lockedUntilLevel"] != "a1":
           continue
         if any(ta.get("itemId") in iids for ta in rm["touchAreas"]):
           earliest_idx.setdefault(rm["buildingId"], idx)
@@ -1241,7 +1244,7 @@ class SpanishTownPackTest(unittest.TestCase):
       self.assertEqual(sp["minLifeStage"], "a2_adult", sid)
       self.assertEqual(sp.get("requiresFlag"), {"key": "chosenSpouseId", "equals": sid}, sid)
 
-    # 10. All propIds exist in town_world_manifest.json; every v1 room has >= 1 propId and >= 1 doorway.
+    # 10. All propIds exist in town_world_smooth_angled_manifest.json; every v1 room has >= 1 propId and >= 1 doorway.
     for rid, rm in self.rooms.items():
       prop_count = 0
       for ta in rm["touchAreas"]:
@@ -3129,6 +3132,167 @@ class SpanishTownPackTest(unittest.TestCase):
       slots_by_id["S14"]["redirects"],
       [{"phrases": ["hola"], "replayLineKey": "q14_5_u3"}],
     )
+
+  def test_night_schedules_adult_room_touch_areas_and_voices_config(self) -> None:
+    npcs_by_id = {n["id"]: n for n in self.npcs}
+    night_scheduled = {
+      nid: npc["roomSchedule"]["night"]
+      for nid, npc in npcs_by_id.items()
+      if npc["roomSchedule"]["night"] is not None
+    }
+    self.assertGreaterEqual(len(night_scheduled), 15)
+    expected_night_rooms = {
+      "mama": "family_house_living",
+      "papa": "family_house_living",
+      "abuela": "family_house_kitchen",
+      "abuelo": "plaza_square",
+      "hermana": "family_house_patio",
+      "duena": "home_doorstep",
+      "colmado_clerk": "colmado_interior",
+      "fonda_cook": "diner_interior",
+      "fonda_mesera": "diner_interior",
+      "vecino": "home_doorstep",
+      "tienda_clerk": "clothing_shop_interior",
+      "guagua_driver": "bus_stop_platform",
+      "mechanic": "garage_bay",
+      "bank_clerk": "bank_lobby",
+      "friend_m": "park_grounds",
+      "friend_f": "park_grounds",
+      "doctor": "clinic_reception",
+      "pharmacist": "pharmacy_counter",
+      "boss": "workplace_office",
+      "coworker": "workplace_office",
+      "police_civic": "plaza_square",
+      "vendor_plaza": "beach_shade",
+      "coqui_mascota": "family_house_patio",
+    }
+    for nid, expected_room in expected_night_rooms.items():
+      self.assertEqual(npcs_by_id[nid]["roomSchedule"]["night"], expected_room, nid)
+    for nid in ("vecina", "spouse_f", "spouse_m"):
+      self.assertIsNone(npcs_by_id[nid]["roomSchedule"]["night"], nid)
+    for qrid in QUIET_ROOMS:
+      self.assertEqual(
+        [n["id"] for n in self.npcs if n["roomSchedule"]["night"] == qrid],
+        [],
+        f"Quiet room {qrid} must have 0 scheduled NPCs at night",
+      )
+
+    world_manifest = json.loads(WORLD_MANIFEST_PATH.read_text(encoding="utf-8"))
+    world_sprites = set(world_manifest["sprites"])
+    adult_rooms = (
+      "bank_lobby",
+      "clinic_reception",
+      "clothing_shop_interior",
+      "garage_bay",
+      "pharmacy_counter",
+      "workplace_office",
+    )
+    for rid in adult_rooms:
+      rm = self.rooms[rid]
+      tas = rm["touchAreas"]
+      self.assertGreater(len(tas), 0, f"{rid} must have non-empty touchAreas")
+      seen_ids: set[str] = set()
+      for idx, ta in enumerate(tas):
+        self.assertTrue(ta["id"] and ta["id"] not in seen_ids, f"duplicate/empty touchArea id in {rid}: {ta['id']}")
+        seen_ids.add(ta["id"])
+        self.assertIn(ta["itemId"], self.items_by_id, f"{rid} {ta['id']} unknown itemId")
+        self.assertGreaterEqual(ta["w"], 24, f"{rid} {ta['id']} w < 24")
+        self.assertGreaterEqual(ta["h"], 24, f"{rid} {ta['id']} h < 24")
+        self.assertTrue(
+          0 <= ta["x"] and 0 <= ta["y"] and ta["x"] + ta["w"] <= rm["sizeW"] and ta["y"] + ta["h"] <= rm["sizeH"],
+          f"{rid} {ta['id']} out of room bounds",
+        )
+        pid = ta.get("propId")
+        if pid is not None:
+          self.assertIn(pid, world_sprites, f"{rid} {ta['id']} propId={pid} missing from manifest")
+        for other in tas[idx + 1:]:
+          ox = ta["x"] < other["x"] + other["w"] and other["x"] < ta["x"] + ta["w"]
+          oy = ta["y"] < other["y"] + other["h"] and other["y"] < ta["y"] + ta["h"]
+          self.assertFalse(ox and oy, f"{rid} overlapping touchAreas: {ta['id']} & {other['id']}")
+        for sp_name, sp in rm["spots"].items():
+          in_x = ta["x"] <= sp["x"] <= ta["x"] + ta["w"]
+          in_y = ta["y"] <= sp["y"] <= ta["y"] + ta["h"]
+          self.assertFalse(in_x and in_y, f"{rid} {ta['id']} overlaps spot {sp_name}")
+        for dw in rm["doorways"]:
+          ox = ta["x"] < dw["x"] + dw["w"] and dw["x"] < ta["x"] + ta["w"]
+          oy = ta["y"] < dw["y"] + dw["h"] and dw["y"] < ta["y"] + ta["h"]
+          self.assertFalse(ox and oy, f"{rid} {ta['id']} overlaps doorway {dw['id']}")
+
+    required_voice_keys = {
+      "slotId",
+      "characterId",
+      "dialect",
+      "languageCode",
+      "fallbackLanguageCode",
+      "voiceId",
+      "voiceKind",
+      "speed",
+      "speedMultiplier",
+      "status",
+      "wave",
+      "overrideDialects",
+      "notes",
+    }
+    for pack_code in ("es", "fr", "ar"):
+      pack_dir = REPO_ROOT / "content" / "town" / pack_code
+      vdata = json.loads((pack_dir / "voices.json").read_text(encoding="utf-8"))
+      self.assertEqual(vdata.get("schemaVersion"), 1, pack_code)
+      self.assertEqual(vdata.get("packCode"), pack_code, pack_code)
+      self.assertEqual(vdata.get("provider"), "google_gemini_tts", pack_code)
+      self.assertEqual(vdata.get("model"), "gemini-3.8-flash-tts", pack_code)
+      presets = vdata.get("speedPresets")
+      self.assertIsInstance(presets, dict, pack_code)
+      self.assertGreater(len(presets), 0, pack_code)
+      for pname, pval in presets.items():
+        self.assertGreater(pval.get("multiplier", 0), 0, f"{pack_code}.{pname}")
+        self.assertTrue(isinstance(pval.get("styleGuidance"), str) and pval["styleGuidance"].strip(), f"{pack_code}.{pname}")
+
+      entries = vdata.get("voices")
+      self.assertIsInstance(entries, list, pack_code)
+      seen_pairs: set[tuple[str, str]] = set()
+      seen_slots: set[str] = set()
+      by_char: dict[str, dict] = {}
+      for entry in entries:
+        self.assertEqual(set(entry.keys()), required_voice_keys, f"{pack_code} entry keys")
+        cid = entry["characterId"]
+        dialect = entry["dialect"]
+        slot = entry["slotId"]
+        self.assertEqual(slot, f"{cid}__{dialect}", f"{pack_code} slotId mismatch")
+        self.assertNotIn((cid, dialect), seen_pairs, f"{pack_code} duplicate ({cid}, {dialect})")
+        seen_pairs.add((cid, dialect))
+        self.assertNotIn(slot, seen_slots, f"{pack_code} duplicate slotId {slot}")
+        seen_slots.add(slot)
+        self.assertIn(entry["speed"], presets, f"{pack_code} {slot} unknown speed")
+        self.assertEqual(entry["speedMultiplier"], presets[entry["speed"]]["multiplier"], f"{pack_code} {slot} multiplier")
+        self.assertIsInstance(entry["overrideDialects"], list, f"{pack_code} {slot}")
+        if entry["status"] == "active":
+          self.assertTrue(isinstance(entry["voiceId"], str) and entry["voiceId"].strip(), f"{pack_code} {slot} active missing voiceId")
+          self.assertIn(entry["voiceKind"], ("stored_custom", "prebuilt"), f"{pack_code} {slot} voiceKind")
+        else:
+          self.assertEqual(entry["status"], "pending", f"{pack_code} {slot} status")
+          self.assertIsNone(entry["voiceId"], f"{pack_code} {slot} pending voiceId must be null")
+          self.assertEqual(entry["voiceKind"], "unassigned", f"{pack_code} {slot} voiceKind")
+        by_char[cid] = entry
+
+      pack_npcs = json.loads((pack_dir / "npcs.json").read_text(encoding="utf-8"))["npcs"]
+      for npc in pack_npcs:
+        self.assertIn(npc["id"], by_char, f"{pack_code}/voices.json missing NPC {npc['id']}")
+
+      if pack_code == "es":
+        self.assertEqual(len(entries), 26)
+        self.assertEqual(by_char["mama"]["voiceId"], "voice_thlgpp3y3u7y")
+        self.assertEqual(by_char["mama"]["status"], "active")
+        self.assertEqual(by_char["abuela"]["voiceId"], "voice_470806xpb2y3")
+        self.assertEqual(by_char["abuela"]["status"], "active")
+        self.assertGreater(by_char["abuela"]["speedMultiplier"], 1.0)
+        self.assertEqual(by_char["abuela"]["speed"], "a1_gentle_slow_faster")
+      elif pack_code == "fr":
+        self.assertEqual(set(by_char.keys()), {"epicier", "voisine"})
+      elif pack_code == "ar":
+        self.assertEqual(set(by_char.keys()), {"baqqal", "jara"})
+        self.assertEqual(by_char["jara"]["voiceId"], "voice_8sux89qs7ga5")
+        self.assertEqual(by_char["jara"]["status"], "active")
+        self.assertEqual(by_char["jara"]["dialect"], "ar-EG")
 
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)

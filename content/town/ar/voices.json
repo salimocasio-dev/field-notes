@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "packCode": "ar",
+  "language": "ar",
+  "defaultDialect": "ar-XA",
+  "provider": "google_gemini_tts",
+  "model": "gemini-3.8-flash-tts",
+  "accountProfile": "default",
+  "speedPresets": {
+    "a1_gentle_slow": {
+      "multiplier": 1.0,
+      "styleGuidance": "Warm, patient delivery speaking slowly and clearly for an A1 beginner, steady unhurried cadence with crisp consonants and natural pauses."
+    },
+    "a1_gentle_slow_faster": {
+      "multiplier": 1.15,
+      "styleGuidance": "Warm, clear delivery for an A1 beginner with natural steady conversational-leaning tempo — brisker than slow A1 pacing, crisp consonants without dragging syllables."
+    },
+    "conversational_clear": {
+      "multiplier": 1.0,
+      "styleGuidance": "Natural, warm conversational cadence for A2+ learners with crisp consonants and clean word boundaries."
+    }
+  },
+  "voices": [
+    {
+      "slotId": "baqqal__ar-XA",
+      "characterId": "baqqal",
+      "dialect": "ar-XA",
+      "languageCode": "ar-XA",
+      "fallbackLanguageCode": "ar-EG",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 1,
+      "overrideDialects": [],
+      "notes": "Arabic proof-pack grocer slot pending Wave 1 voice selection."
+    },
+    {
+      "slotId": "jara__ar-EG",
+      "characterId": "jara",
+      "dialect": "ar-EG",
+      "languageCode": "ar-EG",
+      "fallbackLanguageCode": "ar-LB",
+      "voiceId": "voice_8sux89qs7ga5",
+      "voiceKind": "stored_custom",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [],
+      "notes": "Locked Wave 1 Arabic voice Take 1 (ar-EG)."
+    }
+  ]
+}

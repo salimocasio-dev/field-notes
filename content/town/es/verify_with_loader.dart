@@ -360,11 +360,15 @@ Future<void> main() async {
         sortedStageKeys.last == 'a1_10',
     'stage keys=$sortedStageKeys',
   );
+  final buildingsById = {for (final b in pack.layout.buildings) b.id: b};
   final earliestBuildingIdx = <String, int>{};
   for (var i = 0; i < sortedStageKeys.length; i++) {
     final ids = stageItems[sortedStageKeys[i]]!;
     for (final room in pack.rooms.values) {
-      if (room.buildingId == 'home') continue;
+      if (room.buildingId == 'home' ||
+          buildingsById[room.buildingId]?.lockedUntilLevel != CefrLevel.a1) {
+        continue;
+      }
       if (room.touchAreas.any(
         (ta) => ta.itemId != null && ids.contains(ta.itemId),
       )) {
@@ -690,7 +694,7 @@ Future<void> main() async {
 
   final worldManifest = jsonDecode(
     await diskFetch(
-      'coqui/packages/features/feature_town/assets/town_world_manifest.json',
+      'coqui/packages/features/feature_town/assets/town_world_smooth_angled_manifest.json',
     ),
   ) as Map<String, dynamic>;
   final worldSprites = (worldManifest['sprites'] as Map<String, dynamic>).keys
@@ -1846,6 +1850,171 @@ Future<void> main() async {
       !insideTa,
       'family_house_living.spots.papa (${papaSpot.x}, ${papaSpot.y}) overlaps touchArea ${ta.id}',
     );
+  }
+
+  const expectedNightRooms = {
+    'mama': 'family_house_living',
+    'papa': 'family_house_living',
+    'abuela': 'family_house_kitchen',
+    'abuelo': 'plaza_square',
+    'hermana': 'family_house_patio',
+    'duena': 'home_doorstep',
+    'colmado_clerk': 'colmado_interior',
+    'fonda_cook': 'diner_interior',
+    'fonda_mesera': 'diner_interior',
+    'vecino': 'home_doorstep',
+    'tienda_clerk': 'clothing_shop_interior',
+    'guagua_driver': 'bus_stop_platform',
+    'mechanic': 'garage_bay',
+    'bank_clerk': 'bank_lobby',
+    'friend_m': 'park_grounds',
+    'friend_f': 'park_grounds',
+    'doctor': 'clinic_reception',
+    'pharmacist': 'pharmacy_counter',
+    'boss': 'workplace_office',
+    'coworker': 'workplace_office',
+    'police_civic': 'plaza_square',
+    'vendor_plaza': 'beach_shade',
+    'coqui_mascota': 'family_house_patio',
+  };
+  final nightScheduledCount = pack.npcs.values
+      .where((n) => n.roomForBlock(TownTimeBlock.night) != null)
+      .length;
+  _assert(
+    nightScheduledCount >= 15,
+    'expected >= 15 NPCs scheduled at night, got $nightScheduledCount',
+  );
+  for (final entry in expectedNightRooms.entries) {
+    final actualRoom = pack.npcs[entry.key]?.roomForBlock(TownTimeBlock.night);
+    _assert(
+      actualRoom == entry.value,
+      '${entry.key} night schedule expected ${entry.value}, got $actualRoom',
+    );
+  }
+  for (final nid in const ['vecina', 'spouse_f', 'spouse_m']) {
+    _assert(
+      pack.npcs[nid]?.roomForBlock(TownTimeBlock.night) == null,
+      '$nid night schedule must be null',
+    );
+  }
+
+  const adultRoomIds = [
+    'bank_lobby',
+    'clinic_reception',
+    'clothing_shop_interior',
+    'garage_bay',
+    'pharmacy_counter',
+    'workplace_office',
+  ];
+  for (final rid in adultRoomIds) {
+    final rm = pack.rooms[rid]!;
+    _assert(rm.touchAreas.isNotEmpty, '$rid must have non-empty touchAreas');
+    for (var i = 0; i < rm.touchAreas.length; i++) {
+      final ta = rm.touchAreas[i];
+      _assert(
+        ta.itemId != null && pack.items.containsKey(ta.itemId),
+        '$rid ${ta.id} unknown itemId ${ta.itemId}',
+      );
+      _assert(
+        ta.w >= 24 &&
+            ta.h >= 24 &&
+            ta.x >= 0 &&
+            ta.y >= 0 &&
+            ta.x + ta.w <= rm.sizeW &&
+            ta.y + ta.h <= rm.sizeH,
+        '$rid ${ta.id} out of bounds or <24x24',
+      );
+      for (var j = i + 1; j < rm.touchAreas.length; j++) {
+        _assert(
+          !_rectsOverlap(ta, rm.touchAreas[j]),
+          '$rid overlapping touchAreas ${ta.id} & ${rm.touchAreas[j].id}',
+        );
+      }
+      for (final sp in rm.spots.entries) {
+        final inSpot =
+            sp.value.x >= ta.x &&
+            sp.value.x <= ta.x + ta.w &&
+            sp.value.y >= ta.y &&
+            sp.value.y <= ta.y + ta.h;
+        _assert(!inSpot, '$rid ${ta.id} overlaps spot ${sp.key}');
+      }
+      for (final dw in rm.doorways) {
+        final overlapDoor =
+            ta.x < dw.x + dw.w &&
+            dw.x < ta.x + ta.w &&
+            ta.y < dw.y + dw.h &&
+            dw.y < ta.y + ta.h;
+        _assert(!overlapDoor, '$rid ${ta.id} overlaps doorway ${dw.id}');
+      }
+    }
+  }
+
+  for (final packCode in const ['es', 'fr', 'ar']) {
+    final voicesJson = jsonDecode(
+      await diskFetch('content/town/$packCode/voices.json'),
+    ) as Map<String, dynamic>;
+    _assert(voicesJson['schemaVersion'] == 1, '$packCode voices schemaVersion');
+    _assert(voicesJson['packCode'] == packCode, '$packCode voices packCode');
+    final presets = voicesJson['speedPresets'] as Map<String, dynamic>;
+    _assert(presets.isNotEmpty, '$packCode speedPresets empty');
+    final entries = voicesJson['voices'] as List<dynamic>;
+    final seenPairs = <String>{};
+    final byChar = <String, Map<String, dynamic>>{};
+    for (final raw in entries) {
+      final entry = raw as Map<String, dynamic>;
+      final cid = entry['characterId'] as String;
+      final dialect = entry['dialect'] as String;
+      final slotId = entry['slotId'] as String;
+      _assert(slotId == '${cid}__$dialect', '$packCode slotId $slotId');
+      _assert(
+        seenPairs.add('$cid::$dialect'),
+        '$packCode duplicate ($cid, $dialect)',
+      );
+      final speed = entry['speed'] as String;
+      _assert(presets.containsKey(speed), '$packCode $slotId unknown speed');
+      final preset = presets[speed] as Map<String, dynamic>;
+      _assert(
+        entry['speedMultiplier'] == preset['multiplier'],
+        '$packCode $slotId speedMultiplier mismatch',
+      );
+      if (entry['status'] == 'active') {
+        final vid = entry['voiceId'];
+        _assert(
+          vid is String && vid.trim().isNotEmpty,
+          '$packCode $slotId active missing voiceId',
+        );
+      } else {
+        _assert(entry['status'] == 'pending', '$packCode $slotId status');
+        _assert(
+          entry['voiceId'] == null,
+          '$packCode $slotId pending voiceId must be null',
+        );
+      }
+      byChar[cid] = entry;
+    }
+    final npcsRaw = jsonDecode(
+      await diskFetch('content/town/$packCode/npcs.json'),
+    ) as Map<String, dynamic>;
+    for (final rawNpc in npcsRaw['npcs'] as List<dynamic>) {
+      final nid = (rawNpc as Map<String, dynamic>)['id'] as String;
+      _assert(
+        byChar.containsKey(nid),
+        '$packCode/voices.json missing NPC $nid',
+      );
+    }
+    if (packCode == 'es') {
+      _assert(entries.length == 26, 'es voices count=${entries.length}');
+      _assert(
+        byChar['mama']?['voiceId'] == 'voice_thlgpp3y3u7y',
+        'es mama voiceId mismatch',
+      );
+      _assert(
+        byChar['abuela']?['voiceId'] == 'voice_470806xpb2y3' &&
+            (byChar['abuela']?['speedMultiplier'] as num) > 1.0 &&
+            byChar['abuela']?['speed'] == 'a1_gentle_slow_faster',
+        'es abuela voice config mismatch',
+      );
+    }
   }
 
   stdout.writeln(
