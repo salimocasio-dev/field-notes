@@ -5,6 +5,7 @@ import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
 import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:coqui_world/coqui_world.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -131,12 +132,22 @@ class _FrenchTownHarnessState extends State<_FrenchTownHarness> {
               children: [
                 SizedBox(
                   height: 300,
-                  child: TownSignOverlay.fromAnchors(
+                  child: TownSignOverlay(
                     sceneWidth: room.sizeW,
                     sceneHeight: room.sizeH,
-                    anchors: room.signAnchors,
-                    signTexts: widget.pack.signs,
-                    languageDirection: widget.pack.language.direction,
+                    signs: [
+                      for (final anchor in room.signAnchors)
+                        if (widget.pack.signs[anchor.textKey] case final text?)
+                          TownSignPlacement(
+                            id: anchor.id,
+                            text: text,
+                            x: anchor.x,
+                            y: anchor.y,
+                            w: anchor.w,
+                            h: anchor.h,
+                          ),
+                    ],
+                    textDirection: widget.pack.language.uiTextDirection,
                     script: widget.pack.language.script,
                     locale: const Locale('fr', 'FR'),
                     child: DecoratedBox(
@@ -151,9 +162,9 @@ class _FrenchTownHarnessState extends State<_FrenchTownHarness> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      const TownNeedBadge(
-                        area: NeedArea.hungry,
-                        severity: NeedSeverity.medium,
+                      TownNeedBadge.forKind(
+                        kind: NeedArea.hungry.uiNeedKind,
+                        level: NeedSeverity.medium.uiNeedLevel,
                       ),
                       TextButton(
                         key: const ValueKey('btn_tap_clock'),
@@ -254,10 +265,14 @@ class _FrenchTownHarnessState extends State<_FrenchTownHarness> {
                     child: TownQuietReplyBubbles.controlled(
                       choices: [
                         for (final opt in prompt.options)
-                          TownQuietReplyChoice.fromPromptOption(opt),
+                          TownQuietReplyChoice(
+                            id: opt.id,
+                            text: opt.label,
+                            clipId: opt.clipId,
+                          ),
                       ],
                       previewedId: widget.engine.armedQuietBubbleOptionId,
-                      languageDirection: widget.pack.language.direction,
+                      textDirection: widget.pack.language.uiTextDirection,
                       script: widget.pack.language.script,
                       locale: const Locale('fr', 'FR'),
                       onPreview: (c) => _dispatch(SubmitQuietBubble(c.id)),
@@ -306,6 +321,7 @@ void main() {
         DateTime.utc(2026, 12, 2, 9, 0).millisecondsSinceEpoch,
       );
       final progress = PalabrasStore(_MemKv(), clock, language: pack.language);
+      String progressKeyFor(String itemId) => pack.items[itemId]!.progressKey;
       const quietOptions = <TownPromptOption>[
         TownPromptOption(
           id: 'rule_quiet_shop_partitive',
@@ -353,7 +369,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(events.last, isA<TownObjectReactedEvent>());
       expect((events.last as TownObjectReactedEvent).itemId, 'item_clock');
-      expect(progress.isMet('item_clock'), isFalse);
+      expect(progress.isMet(progressKeyFor('item_clock')), isFalse);
 
       // 3. Travel to Corner Shop & verify crisp accented/elided signs.
       await tester.tap(find.byKey(const ValueKey('btn_travel_shop')));
@@ -391,8 +407,9 @@ void main() {
       expect(events.last, isA<TownListeningOutcomeEvent>());
       expect((events.last as TownListeningOutcomeEvent).correct, isTrue);
       expect(engine.state.activePrompt, isNull);
-      expect(progress.isMet('item_water'), isTrue);
-      expect(progress.word('item_water')?.ear.bien, 1);
+      expect(progress.isMet(progressKeyFor('item_water')), isTrue);
+      expect(progress.word(progressKeyFor('item_water'))?.ear.bien, 1);
+      expect(progress.isMet('item_water'), isFalse);
 
       // 5. Speaking interaction in UI for item_jam ("de la confiture").
       engine.startSpeakingChallenge(
@@ -408,7 +425,8 @@ void main() {
       expect(speechOutcome.kind, TownSpeechOutcomeKind.accepted);
       expect(speechOutcome.responseText, 'Parfait ! Voici la confiture.');
       expect(find.text('Parfait ! Voici la confiture.'), findsOneWidget);
-      expect(progress.word('item_jam')?.mouth.bien, 1);
+      expect(progress.word(progressKeyFor('item_jam'))?.mouth.bien, 1);
+      expect(progress.isMet('item_jam'), isFalse);
 
       // 6. Quiet-mode French bubbles (two-tap preview -> select, zero credit).
       progress.presume(const [], const [], const [], cefr: 'a2');
