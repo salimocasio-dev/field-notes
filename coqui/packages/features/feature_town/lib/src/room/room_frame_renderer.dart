@@ -118,9 +118,7 @@ final class RoomFrameRenderer {
     final snapshot = host.snapshot;
     final pack = host.services.townPack;
     final bundle = host.currentVisualBundle;
-    if (snapshot == null || pack == null || bundle == null) {
-      return;
-    }
+    if (snapshot == null || pack == null || bundle == null) return;
 
     final roomScript = session.activeScript;
     final effectiveSnapshot = RoomStageMotion.effectiveSnapshot(
@@ -266,7 +264,8 @@ final class RoomFrameRenderer {
       heldCorrectionItemId: session.heldCorrectionItemId,
       counterPlacedItemId: session.counterPlacedItemId,
       companionNpcId: host.activeCompanionId,
-      companionPosition: npc.position,
+      companionPosition: npc.standClear(bundle, actors.standingAt),
+      companionDrawnAt: npc.drawnAt,
       companionDirection: npc.direction,
       companionPose: companion.pose,
       companionWarmReaction: companion.isWarmReactionActive,

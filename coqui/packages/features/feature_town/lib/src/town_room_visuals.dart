@@ -688,6 +688,10 @@ class TownRoomVisualBundle {
     String? counterPlacedItemId,
     String? companionNpcId,
     TownPoint? companionPosition,
+
+    /// Where a live companion's body is drawn when it is not
+    /// [companionPosition] (she was drawn aside from the standing kid).
+    TownPoint? companionDrawnAt,
     CreatorDirection companionDirection = CreatorDirection.front,
     TownNpcPose companionPose = TownNpcPose.idle,
     bool companionWarmReaction = false,
@@ -984,10 +988,8 @@ class TownRoomVisualBundle {
       if (npcSeat != null) {
         initialSpot = npcSeat.standPoint;
       } else if (isCompanion && companionPosition != null) {
-        initialSpot = runtime.clampToWalkable(
-          companionPosition.x,
-          companionPosition.y,
-        );
+        final drawn = companionDrawnAt ?? companionPosition;
+        initialSpot = runtime.clampToWalkable(drawn.x, drawn.y);
       } else if (explicitSpot != null) {
         initialSpot = isCompanion && layout.id == 'colmado_interior'
             ? runtime.clampToWalkable(explicitSpot.x, explicitSpot.y)
@@ -1125,6 +1127,10 @@ class TownRoomVisualBundle {
           guestView != null &&
           (guestView.location == 'holding_door' ||
               (guestView.location == 'porch' && guestView.spotId != null));
+      // A live companion (tracked by `RoomNpcRoutine`, so [companionPosition]
+      // is set) is never moved at render time: a render-time reservation
+      // jumped her in one frame the moment the kid stopped walking (#1564).
+      // `RoomNpcRoutine.standClear` makes room for the kid instead.
       final spot = positions.reserve(
         initialSpot,
         hitW,
@@ -1136,7 +1142,8 @@ class TownRoomVisualBundle {
             npcStageView?.spotId == 'mama_crossing_spot' ||
             walkingGuest ||
             isWalkingNpc ||
-            (isCompanion && playerPose == CreatorPose.walk),
+            (isCompanion &&
+                (companionPosition != null || playerPose == CreatorPose.walk)),
       );
 
       final npcAnchorY = npcSeat != null

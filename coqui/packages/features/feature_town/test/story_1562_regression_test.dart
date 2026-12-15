@@ -1088,10 +1088,11 @@ void main() {
       );
 
       // Focused obstacle & disfavored-pocket guard checks in colmado_interior:
-      // 1) At (1.85, -1.90) beside beverage_cooler, (0, +30) lands inside
-      //    avoidCompanionPocket (wx >= 1.25 && wy <= -0.44); without
-      //    isDisfavoredApproachPoint, reserve() picks (0, +30).
-      final besideCooler = bundle.scene3d.roomFloorSpace.toLayout(1.85, -1.90);
+      // 1) At (1.60, -0.30) in front of beverage_cooler, the nearest
+      //    candidates point into avoidCompanionPocket (wx >= 1.25 &&
+      //    wy <= -0.44). Since #1564 that pocket is solid floor
+      //    (`behind_cooler_alley*`), so reserve() must stay in front.
+      final besideCooler = bundle.scene3d.roomFloorSpace.toLayout(1.60, -0.30);
       final besideLayout = TownNpcLayout(bundle, bake, besideCooler);
       final besideReserved = besideLayout.reserve(
         besideCooler,

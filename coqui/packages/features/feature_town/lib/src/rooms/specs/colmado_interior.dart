@@ -170,6 +170,47 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
         maxWx: 3.20,
         maxWy: -0.44,
       ),
+      // The floor behind the tall cooler (east of `shop_counter`, north of the
+      // cooler's front face at wy -0.44, wall to wall) is hidden from every
+      // camera (#1564). These footprints touch `shop_counter`,
+      // `north_shelves`, `beverage_cooler`, and the walls edge to edge
+      // without overlapping them, so no walkable slit is left anywhere in
+      // `wx >= 1.10, wy <= -0.44`.
+      Town3dObstacleSpec(
+        id: 'behind_cooler_alley',
+        minWx: 1.10,
+        minWy: -2.22,
+        maxWx: 1.76,
+        maxWy: -0.44,
+      ),
+      Town3dObstacleSpec(
+        id: 'behind_cooler_alley_shelf_end',
+        minWx: 1.76,
+        minWy: -2.80,
+        maxWx: 2.22,
+        maxWy: -0.44,
+      ),
+      Town3dObstacleSpec(
+        id: 'behind_cooler_alley_north',
+        minWx: 2.22,
+        minWy: -2.80,
+        maxWx: 3.25,
+        maxWy: -2.56,
+      ),
+      Town3dObstacleSpec(
+        id: 'behind_cooler_alley_east',
+        minWx: 3.20,
+        minWy: -2.56,
+        maxWx: 3.25,
+        maxWy: -0.44,
+      ),
+      Town3dObstacleSpec(
+        id: 'behind_cooler_alley_shelf_back',
+        minWx: 1.10,
+        minWy: -2.80,
+        maxWx: 1.76,
+        maxWy: -2.78,
+      ),
       Town3dObstacleSpec(
         id: 'supply_crate_se',
         minWx: 2.15,

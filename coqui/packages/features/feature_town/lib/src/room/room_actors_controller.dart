@@ -44,6 +44,9 @@ class RoomActorsController {
 
   TownPoint get playerPos => (x: playerX, y: playerY);
 
+  /// Where the kid stands still, or `null` while they walk.
+  TownPoint? get standingAt => walkTarget == null ? playerPos : null;
+
   /// Forgets doorway state and any waiting action (a new room or world).
   void clearDoorwayState() {
     pendingDoorway = null;
