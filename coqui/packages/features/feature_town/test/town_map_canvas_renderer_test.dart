@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_map_painter.dart';
@@ -297,10 +298,11 @@ void main() {
           );
         }
 
-        // Tap locked building ('bank') inside canvas -> lockedHintKey shows, no travel.
+        // Tap locked building ('bank') inside canvas -> brief lock tag reveals, no travel, no prose hint.
         await tester.tapAt(screenPosForBuilding('bank'));
         await tester.pump();
-        expect(find.byKey(TownMapKeys.lockedHintKey), findsOneWidget);
+        expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsOneWidget);
+        expect(find.byKey(TownMapKeys.lockedHintKey), findsNothing);
         expect(state.isTravelling, isFalse);
 
         // Tap open building ('grocery_store') inside canvas -> starts street travel.
@@ -571,24 +573,25 @@ void main() {
           checkBuildings: true,
         );
 
-        // Long building labels are no longer crushed into a 92px pill.
-        for (final id in const ['workplace', 'garage']) {
+        // Open building NocheTag chips fit cleanly without cramped 92px boxes,
+        // and locked buildings hide their locks at rest until tapped.
+        for (final id in const ['home', 'grocery_store', 'town_park']) {
           final cardFinder = find.byKey(TownMapKeys.buildingCardKey(id));
-          final pillContainer = tester.widget<Container>(
-            find
-                .descendant(of: cardFinder, matching: find.byType(Container))
-                .first,
+          expect(cardFinder, findsOneWidget);
+          final chipRect = tester.getRect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.byKey(NocheTag.chipKey),
+            ),
           );
-          expect(pillContainer.constraints?.maxWidth, greaterThan(92.0));
-          final pillRect = tester.getRect(
-            find
-                .descendant(of: cardFinder, matching: find.byType(Container))
-                .first,
-          );
-          expect(pillRect.width, greaterThan(92.0));
+          expect(chipRect.height, NocheSize.chipHeight);
+          expect(chipRect.width, greaterThan(48.0));
         }
 
-        // Locked buildings use the single pill lock and zero canvas doorway padlocks.
+        // Locked buildings hide locks at rest and zero canvas doorway padlocks.
+        expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsNothing);
+        await tester.tap(find.byKey(TownMapKeys.buildingCardKey('bank')));
+        await tester.pump();
         expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsOneWidget);
         final buildingsPainterSrc = File(
           'lib/src/town_map_buildings_painter.dart',

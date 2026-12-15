@@ -1079,15 +1079,19 @@ void main() {
           find.byKey(TownMapKeys.buildingLockKey('family_house')),
           findsNothing,
         );
-        expect(
-          find.byKey(TownMapKeys.buildingLockKey('town_park')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(TownMapKeys.buildingLockKey('grocery_store')),
-          findsOneWidget,
-        );
-        expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsOneWidget);
+        for (final lockedId in const ['town_park', 'grocery_store', 'bank']) {
+          expect(
+            find.byKey(TownMapKeys.buildingLockKey(lockedId)),
+            findsNothing,
+          );
+          await tester.tap(find.byKey(TownMapKeys.buildingCardKey(lockedId)));
+          await tester.pump();
+          expect(
+            find.byKey(TownMapKeys.buildingLockKey(lockedId)),
+            findsOneWidget,
+          );
+        }
+        await tester.pump(NocheMotion.lockHold);
 
         // Bills need is suppressed on TownMapScreen in a1_kid mode; hungry badge shows instead.
         final familyBadge = tester.widget<TownNeedBadge>(
@@ -1778,14 +1782,19 @@ void main() {
           find.byKey(TownMapKeys.buildingLockKey('family_house')),
           findsNothing,
         );
-        expect(
-          find.byKey(TownMapKeys.buildingLockKey('town_park')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(TownMapKeys.buildingLockKey('grocery_store')),
-          findsOneWidget,
-        );
+        for (final lockedId in const ['town_park', 'grocery_store']) {
+          expect(
+            find.byKey(TownMapKeys.buildingLockKey(lockedId)),
+            findsNothing,
+          );
+          await tester.tap(find.byKey(TownMapKeys.buildingCardKey(lockedId)));
+          await tester.pump();
+          expect(
+            find.byKey(TownMapKeys.buildingLockKey(lockedId)),
+            findsOneWidget,
+          );
+        }
+        await tester.pump(NocheMotion.lockHold);
 
         // A2 with empty unlockedBuildingIds also opens only currentBuildingId ('home').
         final a2Engine = _makeA1Engine(
@@ -1831,14 +1840,19 @@ void main() {
         await tester.pump();
 
         expect(find.byKey(TownMapKeys.buildingLockKey('home')), findsNothing);
-        expect(
-          find.byKey(TownMapKeys.buildingLockKey('family_house')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(TownMapKeys.buildingLockKey('town_park')),
-          findsOneWidget,
-        );
+        for (final lockedId in const ['family_house', 'town_park']) {
+          expect(
+            find.byKey(TownMapKeys.buildingLockKey(lockedId)),
+            findsNothing,
+          );
+          await tester.tap(find.byKey(TownMapKeys.buildingCardKey(lockedId)));
+          await tester.pump();
+          expect(
+            find.byKey(TownMapKeys.buildingLockKey(lockedId)),
+            findsOneWidget,
+          );
+        }
+        await tester.pump(NocheMotion.lockHold);
       },
     );
 

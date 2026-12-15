@@ -319,11 +319,12 @@ class RoomScreenView extends StatelessWidget {
                     pack: pack,
                     dir: dir,
                     locale: locale,
+                    roomId: bundle.layout.id,
                     roomTitleText: titles.roomTitleText,
                     roomTitleVisible: titles.roomTitleVisible,
                     roomTitleMounted: titles.roomTitleMounted,
                     showFloorPlanToggle: showFloorPlan,
-                    floorPlanOpen: session.floorPlanOpen && !isListeningPrompt,
+                    floorPlanOpen: floorPlanShown,
                   ),
                   actions: RoomHudActions(
                     onTapNeedBadge: parts.guidance.handleTapNeedBadge,

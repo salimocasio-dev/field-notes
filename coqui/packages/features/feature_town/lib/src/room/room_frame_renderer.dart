@@ -7,6 +7,7 @@ import 'package:feature_town/src/play/room_views.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
+import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_frame_inputs.dart';
 import 'package:feature_town/src/room/room_held_item_bridge.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
@@ -228,6 +229,7 @@ final class RoomFrameRenderer {
     npcDrawn.clear();
     npcSpots.clear();
     playerHitRect = null;
+    RoomDoorwayLayout.updateEntrySuppression(session, bundle, actors.playerPos);
     npcHitRects = bundle.renderFrame(
       walkingGuests: _motion.walk(
         bundle,

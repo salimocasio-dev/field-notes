@@ -3,8 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
-import 'package:feature_town/src/town_frame.dart';
 import 'package:coqui_testing/coqui_testing.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
@@ -817,8 +818,34 @@ void main() {
           find.byKey(TownRoomKeys.doorwaySignKey('exit_to_town_map')),
           findsOneWidget,
         );
-        expect(find.text('La sala'), findsOneWidget);
-        expect(find.text('El pueblo'), findsOneWidget);
+        // At rest, doorway NocheTags show bare icon discs without open names;
+        // semantics still carry the resolved doorway label.
+        expect(find.text('La sala'), findsNothing);
+        expect(find.text('El pueblo'), findsNothing);
+        expect(
+          tester
+              .widget<NocheTag>(
+                find.descendant(
+                  of: find.byKey(TownRoomKeys.doorwaySignKey('door_to_living')),
+                  matching: find.byType(NocheTag),
+                ),
+              )
+              .semanticLabel,
+          contains('La sala'),
+        );
+        expect(
+          tester
+              .widget<NocheTag>(
+                find.descendant(
+                  of: find.byKey(
+                    TownRoomKeys.doorwaySignKey('exit_to_town_map'),
+                  ),
+                  matching: find.byType(NocheTag),
+                ),
+              )
+              .semanticLabel,
+          contains('El pueblo'),
+        );
 
         // Verify fallback when sign_town_map is absent.
         final packWithoutTownMapSign = FakeTownPack(
@@ -863,11 +890,20 @@ void main() {
           'door_to_front': 'El frente',
         };
         for (final entry in expectedLabels.entries) {
+          final signFinder = find.byKey(TownRoomKeys.doorwaySignKey(entry.key));
+          expect(signFinder, findsOneWidget);
           expect(
-            find.byKey(TownRoomKeys.doorwaySignKey(entry.key)),
-            findsOneWidget,
+            tester
+                .widget<NocheTag>(
+                  find.descendant(
+                    of: signFinder,
+                    matching: find.byType(NocheTag),
+                  ),
+                )
+                .semanticLabel,
+            contains(entry.value),
           );
-          expect(find.text(entry.value), findsOneWidget);
+          expect(find.text(entry.value), findsNothing);
         }
 
         final bedroomRect = tester.getRect(

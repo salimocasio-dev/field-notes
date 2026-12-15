@@ -1094,7 +1094,6 @@ const _emptyFeedback = Town3dFeedbackState(
   guidedPoolRadius: 0,
   guidedIsDoorway: false,
   guidedIsGable: false,
-  guidedChevron: null,
   tappedRect: null,
   tappedIsGable: false,
   softOutlineRects: [],

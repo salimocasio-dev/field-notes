@@ -57,12 +57,20 @@ final class _AngledCornerCell {
     required this.length,
     required this.ax,
     required this.ay,
+    required this.cropX,
+    required this.cropY,
+    required this.cropWidth,
+    required this.cropHeight,
   });
 
   final int offset;
   final int length;
   final double ax;
   final double ay;
+  final int cropX;
+  final int cropY;
+  final int cropWidth;
+  final int cropHeight;
 }
 
 final class _AngledPropAsset {
@@ -212,6 +220,8 @@ class TownAngledPropPack {
       for (var i = 0; i < pal.length; i++) {
         palette[i] = (pal[i] as num).toInt() & 0xFFFFFFFF;
       }
+      final cellWidth = (j['cellWidth'] as num).toInt();
+      final cellHeight = (j['cellHeight'] as num).toInt();
       final defaultAx = (j['ax'] as num?)?.toDouble() ?? 0.0;
       final defaultAy = (j['ay'] as num?)?.toDouble() ?? 0.0;
       final poses = j['poses'] as Map<String, dynamic>;
@@ -223,11 +233,29 @@ class TownAngledPropPack {
         final list = dirsJson[corner.id] as List<dynamic>?;
         if (list == null || list.isEmpty) continue;
         final c = list.first as Map<String, dynamic>;
+        final cropX = (c['cropX'] as num?)?.toInt() ?? 0;
+        final cropY = (c['cropY'] as num?)?.toInt() ?? 0;
+        final cropWidth = (c['cropWidth'] as num?)?.toInt() ?? cellWidth;
+        final cropHeight = (c['cropHeight'] as num?)?.toInt() ?? cellHeight;
+        if (cropWidth <= 0 ||
+            cropHeight <= 0 ||
+            cropX < 0 ||
+            cropY < 0 ||
+            cropX + cropWidth > cellWidth ||
+            cropY + cropHeight > cellHeight) {
+          throw FormatException(
+            'Invalid angled prop crop ($cropX, $cropY, $cropWidth, $cropHeight) for ${entry.key} (${cellWidth}x$cellHeight)',
+          );
+        }
         corners[corner] = _AngledCornerCell(
           offset: (c['offset'] as num).toInt(),
           length: (c['length'] as num).toInt(),
           ax: (c['ax'] as num?)?.toDouble() ?? defaultAx,
           ay: (c['ay'] as num?)?.toDouble() ?? defaultAy,
+          cropX: cropX,
+          cropY: cropY,
+          cropWidth: cropWidth,
+          cropHeight: cropHeight,
         );
       }
       if (corners.isEmpty) {
@@ -237,8 +265,8 @@ class TownAngledPropPack {
       }
       assets[entry.key] = _AngledPropAsset(
         id: entry.key,
-        cellWidth: (j['cellWidth'] as num).toInt(),
-        cellHeight: (j['cellHeight'] as num).toInt(),
+        cellWidth: cellWidth,
+        cellHeight: cellHeight,
         encoding: encoding,
         palette: palette,
         corners: Map.unmodifiable(corners),
@@ -462,10 +490,23 @@ class TownAngledPropPack {
       final slice = Uint8List.sublistView(bin, c.offset, c.offset + c.length);
       final decoded = decodeRgbaPng(
         slice,
-        expectedWidth: a.cellWidth,
-        expectedHeight: a.cellHeight,
+        expectedWidth: c.cropWidth,
+        expectedHeight: c.cropHeight,
       );
-      return rgbaBytesToAbgr32(decoded.rgba);
+      final cropped = rgbaBytesToAbgr32(decoded.rgba);
+      if (c.cropX == 0 &&
+          c.cropY == 0 &&
+          c.cropWidth == a.cellWidth &&
+          c.cropHeight == a.cellHeight) {
+        return cropped;
+      }
+      final out = Uint32List(size);
+      for (var y = 0; y < c.cropHeight; y++) {
+        final srcRow = y * c.cropWidth;
+        final dstRow = (c.cropY + y) * a.cellWidth + c.cropX;
+        out.setRange(dstRow, dstRow + c.cropWidth, cropped, srcRow);
+      }
+      return out;
     }
 
     final out = Uint32List(size);

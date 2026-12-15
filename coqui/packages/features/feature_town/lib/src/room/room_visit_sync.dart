@@ -230,6 +230,9 @@ final class RoomVisitSync {
       session.tappedTargetHighlightId = null;
       session.tapAckPlayedOnDown = false;
       session.floorPlanOpen = false;
+      session.tappedDoorwayId = null;
+      session.clearLockedDoorway();
+      session.entrySuppressedDoorwayIds.clear();
       session.activePlayerSeatId = null;
       session.houseProps.settleRoomVisitTransientStates();
       final pack = host.services.townPack;

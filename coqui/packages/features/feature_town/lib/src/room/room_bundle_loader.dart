@@ -6,6 +6,7 @@ import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_camera_controller.dart';
 import 'package:feature_town/src/room/room_companion_sync.dart';
 import 'package:feature_town/src/room/room_corner_switch.dart';
+import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_frame_renderer.dart';
 import 'package:feature_town/src/room/room_npc_routine.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -190,6 +191,11 @@ final class RoomBundleLoader {
     actors.playerX = clamped.x;
     actors.playerY = clamped.y;
     if (!keepScene) {
+      RoomDoorwayLayout.initEntrySuppression(
+        session,
+        bundle!,
+        actors.playerPos,
+      );
       for (final d in bundle!.layout.doorways) {
         if (bundle!.isInDoorwayTriggerZone(
           (x: actors.playerX, y: actors.playerY),

@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
-import 'package:feature_town/src/play/house_floor_plan_graph.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/family_house_script.dart';
+import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
@@ -12,7 +16,7 @@ import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Spatial routing helpers and the compact 6-tile house floor plan overlay.
+/// Spatial routing helpers and the 6-tile house switcher sheet/popover.
 abstract final class HouseFloorPlan {
   static List<String> get houseRoomIds => HouseFloorPlanGraph.houseRoomIds;
 
@@ -68,7 +72,7 @@ abstract final class HouseFloorPlan {
       )
       .firstOrNull;
 
-  /// Mounts the house floor plan overlay and routes room tile taps cleanly.
+  /// Mounts the house switcher overlay and routes room tile taps cleanly.
   static Widget buildOverlay({
     required RoomScreenHost host,
     required RoomSession session,
@@ -123,11 +127,8 @@ abstract final class HouseFloorPlan {
   }
 }
 
-/// Compact 6-tile floor plan overlay anchored beneath the top house title plate.
-///
-/// Calm neutral surface: shows each room's shared [HouseDoorIcons] 22px icon,
-/// Spanish room name, and a small neutral dot exclusively on [currentRoomId]
-/// (never glows a target or answer tile).
+/// 6-tile house switcher: bottom sheet on phone (`< 720` px) or 360 px
+/// popover under the HUD row on desktop (`>= 720` px).
 class HouseFloorPlanOverlay extends StatefulWidget {
   const HouseFloorPlanOverlay({
     super.key,
@@ -154,8 +155,41 @@ class HouseFloorPlanOverlay extends StatefulWidget {
   State<HouseFloorPlanOverlay> createState() => _HouseFloorPlanOverlayState();
 }
 
-class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
-  String? _lockedFeedback;
+class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _enterController = AnimationController(
+    vsync: this,
+    duration: NocheMotion.pageIn,
+  );
+  late final CurvedAnimation _enterCurve = CurvedAnimation(
+    parent: _enterController,
+    curve: NocheMotion.enter,
+  );
+  double _dragOffset = 0.0;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = NocheMotion.of(context).reduced;
+    if (!_initialized) {
+      _initialized = true;
+      if (reduced) {
+        _enterController.value = 1.0;
+      } else {
+        _enterController.forward(from: 0.0);
+      }
+    } else if (reduced && _enterController.isAnimating) {
+      _enterController.value = 1.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _enterCurve.dispose();
+    _enterController.dispose();
+    super.dispose();
+  }
 
   bool _isRoomDisabled(String roomId) {
     if (roomId == widget.currentRoomId) return false;
@@ -207,23 +241,7 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
     return true;
   }
 
-  void _handleTileTap(String roomId, bool disabled) {
-    if (!disabled) {
-      if (_lockedFeedback != null) {
-        setState(() => _lockedFeedback = null);
-      }
-      widget.onSelectRoom(roomId);
-      return;
-    }
-    widget.onLockedTap?.call();
-    final label = HouseFloorPlan.labelForRoom(roomId, widget.pack);
-    setState(
-      () => _lockedFeedback = TownWording.housePlanRoomLockedHint(label),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildGrid() {
     Widget tileFor(String roomId) {
       final disabled = _isRoomDisabled(roomId);
       return _HousePlanTile(
@@ -231,129 +249,174 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
         currentRoomId: widget.currentRoomId,
         disabled: disabled,
         pack: widget.pack,
-        onTap: (id) => _handleTileTap(id, disabled),
+        onTap: () {
+          if (disabled) {
+            widget.onLockedTap?.call();
+          } else {
+            widget.onSelectRoom(roomId);
+          }
+        },
       );
     }
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: Semantics(
-            label: TownWording.housePlanCloseSemantic,
-            button: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onDismiss,
-              child: const SizedBox.expand(),
-            ),
+    return Directionality(
+      textDirection: widget.pack.language.uiTextDirection,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Expanded(child: SizedBox.shrink()),
+              const SizedBox(width: 8.0),
+              Expanded(child: tileFor(HouseFloorPlanGraph.patioRoomId)),
+              const SizedBox(width: 8.0),
+              const Expanded(child: SizedBox.shrink()),
+            ],
           ),
-        ),
-        SafeArea(
-          child: Align(
-            alignment: AlignmentDirectional.topCenter,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                10.0,
-                58.0,
-                10.0,
-                16.0,
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 368.0),
-                child: Material(
-                  key: TownRoomKeys.housePlanOverlayKey,
-                  color: NocheColors.panel.withValues(alpha: 0.96),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(NocheSize.cardRadius),
-                    side: BorderSide(color: NocheColors.line, width: 1.5),
+          const SizedBox(height: 8.0),
+          Row(
+            children: [
+              Expanded(child: tileFor(HouseFloorPlanGraph.kitchenRoomId)),
+              const SizedBox(width: 8.0),
+              Expanded(child: tileFor(HouseFloorPlanGraph.livingRoomId)),
+              const SizedBox(width: 8.0),
+              Expanded(child: tileFor(HouseFloorPlanGraph.bedroomRoomId)),
+            ],
+          ),
+          const SizedBox(height: 8.0),
+          Row(
+            children: [
+              const Expanded(child: SizedBox.shrink()),
+              const SizedBox(width: 8.0),
+              Expanded(child: tileFor(HouseFloorPlanGraph.frontRoomId)),
+              const SizedBox(width: 8.0),
+              Expanded(child: tileFor(HouseFloorPlanGraph.bathroomRoomId)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    final motion = NocheMotion.of(context);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 720.0;
+        final grid = _buildGrid();
+
+        final Widget surface = isDesktop
+            ? Padding(
+                padding: EdgeInsetsDirectional.only(
+                  top: pad.top + 8.0 + NocheSize.touch + 8.0,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.topCenter,
+                  child: Container(
+                    key: TownRoomKeys.housePlanOverlayKey,
+                    width: 360.0,
+                    padding: const EdgeInsetsDirectional.all(16.0),
+                    decoration: BoxDecoration(
+                      color: NocheColors.panel,
+                      borderRadius: BorderRadius.circular(NocheSize.cardRadius),
+                    ),
+                    child: grid,
                   ),
-                  elevation: 4.0,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(8.0),
+                ),
+              )
+            : Align(
+                alignment: AlignmentDirectional.bottomCenter,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragUpdate: (details) {
+                    _dragOffset = math.max(0.0, _dragOffset + details.delta.dy);
+                  },
+                  onVerticalDragEnd: (details) {
+                    final velocity = details.primaryVelocity ?? 0.0;
+                    if (velocity > 150.0 || _dragOffset > 40.0) {
+                      _dragOffset = 0.0;
+                      widget.onDismiss();
+                    } else {
+                      _dragOffset = 0.0;
+                    }
+                  },
+                  onVerticalDragCancel: () => _dragOffset = 0.0,
+                  child: Container(
+                    key: TownRoomKeys.housePlanOverlayKey,
+                    width: double.infinity,
+                    decoration: const BoxDecoration(
+                      color: NocheColors.panel,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(NocheSize.cardRadius),
+                      ),
+                    ),
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      16.0,
+                      8.0,
+                      16.0,
+                      16.0 + pad.bottom,
+                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Center(
-                                child: SizedBox(
-                                  width: 112.0,
-                                  child: tileFor(
-                                    HouseFloorPlanGraph.patioRoomId,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6.0),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: tileFor(HouseFloorPlanGraph.kitchenRoomId),
-                            ),
-                            const SizedBox(width: 6.0),
-                            Expanded(
-                              child: tileFor(HouseFloorPlanGraph.livingRoomId),
-                            ),
-                            const SizedBox(width: 6.0),
-                            Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  tileFor(HouseFloorPlanGraph.bedroomRoomId),
-                                  const SizedBox(height: 6.0),
-                                  tileFor(HouseFloorPlanGraph.bathroomRoomId),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6.0),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Center(
-                                child: SizedBox(
-                                  width: 112.0,
-                                  child: tileFor(
-                                    HouseFloorPlanGraph.frontRoomId,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_lockedFeedback case final feedback?) ...[
-                          const SizedBox(height: 8.0),
-                          Text(
-                            feedback,
-                            key: TownRoomKeys.housePlanLockedFeedbackKey,
-                            textAlign: TextAlign.center,
-                            style: NocheType.forScript(
-                              NocheType.label,
-                              widget.pack.language.script,
-                            ).copyWith(color: NocheColors.label),
+                        Container(
+                          width: 32.0,
+                          height: 4.0,
+                          decoration: BoxDecoration(
+                            color: NocheColors.line,
+                            borderRadius: BorderRadius.circular(2.0),
                           ),
-                        ],
+                        ),
+                        const SizedBox(height: 12.0),
+                        grid,
                       ],
                     ),
                   ),
                 ),
+              );
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: Semantics(
+                label: TownWording.housePlanCloseSemantic,
+                button: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onDismiss,
+                  child: const ColoredBox(color: NocheColors.scrim),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+            AnimatedBuilder(
+              animation: _enterCurve,
+              builder: (context, child) {
+                final t = motion.reduced ? 1.0 : _enterCurve.value;
+                final dy = (isDesktop || motion.reduced)
+                    ? 0.0
+                    : (1.0 - t) * NocheMotion.page;
+                return Opacity(
+                  opacity: t.clamp(0.0, 1.0),
+                  child: Transform.translate(
+                    offset: Offset(0.0, dy),
+                    child: child,
+                  ),
+                );
+              },
+              child: surface,
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _HousePlanTile extends StatelessWidget {
+class _HousePlanTile extends StatefulWidget {
   const _HousePlanTile({
     required this.roomId,
     required this.currentRoomId,
@@ -366,86 +429,96 @@ class _HousePlanTile extends StatelessWidget {
   final String currentRoomId;
   final bool disabled;
   final TownPack pack;
-  final ValueChanged<String> onTap;
+  final VoidCallback onTap;
+
+  @override
+  State<_HousePlanTile> createState() => _HousePlanTileState();
+}
+
+class _HousePlanTileState extends State<_HousePlanTile>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shakeController = AnimationController(
+    vsync: this,
+    duration: NocheMotion.move,
+  );
+  Timer? _flashTimer;
+  bool _flashLock = false;
+
+  @override
+  void dispose() {
+    _flashTimer?.cancel();
+    _shakeController.dispose();
+    super.dispose();
+  }
+
+  void _handlePress() {
+    widget.onTap();
+    if (!widget.disabled) return;
+    if (NocheMotion.of(context).reduced) {
+      _flashTimer?.cancel();
+      setState(() => _flashLock = true);
+      _flashTimer = Timer(NocheMotion.quick, () {
+        if (mounted) setState(() => _flashLock = false);
+      });
+    } else {
+      _shakeController.forward(from: 0.0);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final label = HouseFloorPlan.labelForRoom(roomId, pack);
-    final isCurrent = roomId == currentRoomId;
-    final fg = disabled
-        ? NocheColors.text.withValues(alpha: 0.38)
-        : NocheColors.text;
-    final bg = isCurrent
-        ? NocheColors.chip.withValues(alpha: 0.96)
-        : NocheColors.chip.withValues(alpha: disabled ? 0.36 : 0.72);
-    final borderColor = isCurrent
-        ? NocheColors.text
-        : (disabled
-              ? NocheColors.line.withValues(alpha: 0.45)
-              : NocheColors.line);
-    return Semantics(
-      button: true,
-      enabled: !disabled,
-      selected: isCurrent,
-      label: TownWording.housePlanRoomSemantic(label, isCurrent: isCurrent),
-      child: Material(
-        key: TownRoomKeys.housePlanTileKey(roomId),
-        color: bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-          side: BorderSide(color: borderColor, width: isCurrent ? 1.5 : 1.0),
-        ),
-        child: InkWell(
-          onTap: () => onTap(roomId),
-          borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44.0),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 6.0,
-                vertical: 6.0,
+    final label = HouseFloorPlan.labelForRoom(widget.roomId, widget.pack);
+    final isCurrent = widget.roomId == widget.currentRoomId;
+    final bg = widget.disabled
+        ? NocheColors.ground.withValues(alpha: 0.5)
+        : (isCurrent ? NocheColors.chip : NocheColors.ground);
+    final fg = widget.disabled ? NocheColors.label : NocheColors.text;
+    final iconFg = (widget.disabled && _flashLock) ? NocheColors.text : fg;
+    final icon = widget.disabled
+        ? NocheIcons.lock
+        : HouseDoorIcons.forRoomId(widget.roomId);
+    final semantic = widget.disabled
+        ? TownWording.lockedPlaceSemantic(label)
+        : TownWording.housePlanRoomSemantic(label, isCurrent: isCurrent);
+
+    return AnimatedBuilder(
+      animation: _shakeController,
+      builder: (context, child) {
+        final t = _shakeController.isAnimating ? _shakeController.value : 0.0;
+        final dx = math.sin(t * math.pi * 4.0) * 4.0;
+        return Transform.translate(offset: Offset(dx, 0.0), child: child);
+      },
+      child: Pressable(
+        onPressed: _handlePress,
+        semanticLabel: semantic,
+        selected: isCurrent,
+        rimRadius: BorderRadius.circular(NocheSize.tileRadius),
+        builder: (context, pressed) => Container(
+          key: TownRoomKeys.housePlanTileKey(widget.roomId),
+          height: 72.0,
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 6.0),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(NocheSize.tileRadius),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              NocheIcon(icon, size: 24.0, color: iconFg),
+              const SizedBox(height: 8.0),
+              Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                locale: Locale(widget.pack.language.code),
+                textDirection: widget.pack.language.uiTextDirection,
+                style: NocheType.forScript(
+                  NocheType.buttonStrong,
+                  widget.pack.language.script,
+                ).copyWith(color: fg),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  NocheIcon(
-                    HouseDoorIcons.forRoomId(roomId),
-                    size: 18.0,
-                    color: fg,
-                  ),
-                  const SizedBox(width: 4.0),
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: NocheType.forScript(
-                          NocheType.label,
-                          pack.language.script,
-                        ).copyWith(color: fg),
-                      ),
-                    ),
-                  ),
-                  if (disabled) NocheIcon(NocheIcons.lock, size: 13, color: fg),
-                  if (isCurrent) ...[
-                    const SizedBox(width: 4.0),
-                    Container(
-                      key: TownRoomKeys.housePlanCurrentDotKey(roomId),
-                      width: 6.0,
-                      height: 6.0,
-                      decoration: BoxDecoration(
-                        color: fg,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            ],
           ),
         ),
       ),

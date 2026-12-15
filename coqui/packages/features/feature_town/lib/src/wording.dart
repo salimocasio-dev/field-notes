@@ -328,8 +328,7 @@ abstract final class TownWording {
   static String housePlanToggleSemantic(String roomName) =>
       'House map, currently in $roomName';
   static const String housePlanCloseSemantic = 'Close house map';
-  static String housePlanRoomLockedHint(String roomName) =>
-      '$roomName is locked right now.';
+  static String lockedPlaceSemantic(String name) => '$name, locked';
   static String housePlanRoomSemantic(
     String roomName, {
     required bool isCurrent,

@@ -1,8 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
-import 'package:feature_town/src/room/room_overlays.dart';
+import 'package:feature_town/src/room/room_session.dart';
+import 'package:feature_town/src/room/room_sign_placements.dart';
+import 'package:feature_town/src/room/room_walk_step.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,34 +39,32 @@ class RoomDoorwayViewport {
   final List<int> cam;
 }
 
-/// One doorway pill's box on the stage.
-typedef DoorwayPillBox = ({
+/// One doorway tag's positioned slot in stage LTR coordinates.
+typedef DoorwayTagSlot = ({
   TownRoomDoorway doorway,
-  double left,
-  double top,
-  AlignmentGeometry align,
-  double? width,
+  NocheTagState state,
+  NocheTagGrow growToward,
+  double slotLeft,
+  double slotTop,
+  double slotWidth,
 });
 
-/// Candidate screen anchor for a fixed 44px `family_house` door plate.
-typedef HouseDoorAnchor = ({
+/// Input anchor for one doorway tag before de-overlap and direction choice.
+typedef DoorwayTagAnchor = ({
   TownRoomDoorway doorway,
+  Offset threshold,
+  NocheTagState state,
   TownDoorwayDirection screenDir,
-  double cx,
-  double top,
-  double sx0,
-  double sx1,
-  double width,
+  double openChipWidth,
 });
 
-/// Where the doorway pills' boxes sit, and which people they must clear.
+enum _OpenDir { right, left, center }
+
+/// Pure threshold-centred placement and entry-suppression helpers for doorway
+/// [NocheTag]s.
 abstract final class RoomDoorwayLayout {
-  static const double pillBoxW = 128.0;
-  static const double pillBoxH = 26.0;
-  static const double housePlateH = 44.0;
-  static const double _aboveGap = 2.0;
-  static const double _minSideSpacing = 28.0;
-  static const double _minHouseSideSpacing = 48.0;
+  static const double _minTouchPitch = NocheSize.touch + NocheSize.grid;
+
   static const List<TownDoorwayDirection> _compass = [
     TownDoorwayDirection.north,
     TownDoorwayDirection.east,
@@ -81,635 +83,668 @@ abstract final class RoomDoorwayLayout {
     return _compass[((idx - corner.index) % 4 + 4) % 4];
   }
 
-  /// Pushes the sorted [rawTops] of side pills apart, and back up when the
-  /// last one runs below [maxTop], never above [minTop].
-  static List<double> deoverlapTops(
-    List<double> rawTops, {
-    required double minTop,
-    required double maxTop,
-    double spacing = _minSideSpacing,
-  }) {
-    if (rawTops.isEmpty) return const [];
-    final tops = List<double>.of(rawTops);
-    for (var i = 1; i < tops.length; i++) {
-      if (tops[i] < tops[i - 1] + spacing) {
-        tops[i] = tops[i - 1] + spacing;
-      }
-    }
-    if (tops.last > maxTop) {
-      final excess = tops.last - maxTop;
-      for (var i = 0; i < tops.length; i++) {
-        tops[i] = math.max(minTop, tops[i] - excess);
-      }
-      for (var i = 1; i < tops.length; i++) {
-        if (tops[i] < tops[i - 1] + spacing) {
-          tops[i] = math.min(maxTop, tops[i - 1] + spacing);
-        }
-      }
-    }
-    return tops;
-  }
-
-  /// About how wide the pill for a destination called [label] is.
-  static double pillWidth(String label) =>
-      (30.0 + label.length * 7.2).clamp(44.0, pillBoxW).toDouble();
-
-  /// Conservative width estimate for a 44px house plate (`22px` icon + gap +
-  /// padding + Spanish label, max `128px`).
-  static double housePlateWidth(String label) =>
-      (48.0 + label.length * 14.0).clamp(72.0, pillBoxW).toDouble();
-
-  static double _alignOffsetX(AlignmentGeometry align, double width) {
-    final slack = pillBoxW - width;
-    return align == AlignmentDirectional.topCenter
-        ? slack * 0.5
-        : align == AlignmentDirectional.topEnd
-        ? slack
-        : 0.0;
-  }
-
-  static Rect _visualRect(
-    double left,
-    double top,
-    double width,
-    double height,
-    AlignmentGeometry align,
-  ) => Rect.fromLTWH(left + _alignOffsetX(align, width), top, width, height);
-
-  /// Places fixed 44px door plates onto doorway frames for all 6 `family_house`
-  /// rooms without ever dropping a plate, without jumping onto heads, and with
-  /// zero pairwise overlap between plates or characters across all 4 corners.
-  static List<DoorwayPillBox> placeFixedHousePlates({
-    required List<HouseDoorAnchor> anchors,
-    required double visLeft,
-    required double visRight,
-    required double minTop,
-    required double maxTop,
-    required List<Rect> characterRects,
-    Rect? needBadge,
-  }) {
-    if (anchors.isEmpty) return const [];
-    final safeLeft = visLeft + 4.0;
-    final safeRight = math.max(safeLeft + pillBoxW, visRight - 4.0);
-
-    // 1. Sort & space West and East side-wall columns vertically (>= 48px).
-    final wests = [
-      for (final a in anchors)
-        if (a.screenDir == TownDoorwayDirection.west) a,
-    ]..sort((a, b) => a.top.compareTo(b.top));
-    final easts = [
-      for (final a in anchors)
-        if (a.screenDir == TownDoorwayDirection.east) a,
-    ]..sort((a, b) => a.top.compareTo(b.top));
-
-    final westTops = deoverlapTops(
-      [for (final w in wests) w.top],
-      minTop: minTop,
-      maxTop: maxTop,
-      spacing: _minHouseSideSpacing,
-    );
-    final eastTops = deoverlapTops(
-      [for (final e in easts) e.top],
-      minTop: minTop,
-      maxTop: maxTop,
-      spacing: _minHouseSideSpacing,
-    );
-
-    final initial =
-        <
-          ({
-            TownRoomDoorway doorway,
-            double left,
-            double top,
-            double width,
-            AlignmentGeometry align,
-            TownDoorwayDirection screenDir,
-          })
-        >[];
-
-    void addCenter(HouseDoorAnchor a) {
-      final w = a.width;
-      final minVisLeft =
-          safeLeft - _alignOffsetX(AlignmentDirectional.topCenter, w);
-      final maxVisLeft =
-          safeRight - w - _alignOffsetX(AlignmentDirectional.topCenter, w);
-      final left = (a.cx - pillBoxW * 0.5)
-          .clamp(minVisLeft, math.max(minVisLeft, maxVisLeft))
-          .toDouble();
-      initial.add((
-        doorway: a.doorway,
-        left: left,
-        top: a.top.clamp(minTop, maxTop).toDouble(),
-        width: w,
-        align: AlignmentDirectional.topCenter,
-        screenDir: a.screenDir,
-      ));
-    }
-
-    for (final a in anchors) {
-      if (a.screenDir == TownDoorwayDirection.north ||
-          a.screenDir == TownDoorwayDirection.south ||
-          a.screenDir == TownDoorwayDirection.exit) {
-        addCenter(a);
-      }
-    }
-    for (var i = 0; i < wests.length; i++) {
-      final w = wests[i];
-      final left = w.sx0
-          .clamp(safeLeft, math.max(safeLeft, safeRight - w.width))
-          .toDouble();
-      initial.add((
-        doorway: w.doorway,
-        left: left,
-        top: westTops[i].clamp(minTop, maxTop).toDouble(),
-        width: w.width,
-        align: AlignmentDirectional.topStart,
-        screenDir: w.screenDir,
-      ));
-    }
-    for (var i = 0; i < easts.length; i++) {
-      final e = easts[i];
-      final alignOff = _alignOffsetX(AlignmentDirectional.topEnd, e.width);
-      final desiredVisualRight = math.min(safeRight, e.sx1);
-      final minLeft = safeLeft - alignOff;
-      final maxLeft = math.max(minLeft, safeRight - e.width - alignOff);
-      final left = (desiredVisualRight - e.width - alignOff)
-          .clamp(minLeft, maxLeft)
-          .toDouble();
-      initial.add((
-        doorway: e.doorway,
-        left: left,
-        top: eastTops[i].clamp(minTop, maxTop).toDouble(),
-        width: e.width,
-        align: AlignmentDirectional.topEnd,
-        screenDir: e.screenDir,
-      ));
-    }
-
-    // 2. Resolve any 2D overlaps against placed plates and people while staying
-    // clamped inside [safeLeft..safeRight] x [minTop..maxTop].
-    final placed = <DoorwayPillBox>[];
-    final placedRects = <Rect>[];
-
-    for (final item in initial) {
-      final w = item.width;
-      final align = item.align;
-      final alignOff = _alignOffsetX(align, w);
-      final minL = safeLeft - alignOff;
-      final maxL = math.max(minL, safeRight - w - alignOff);
-
-      Rect rectAt(double l, double t) =>
-          _visualRect(l, t, w, housePlateH, align);
-
-      bool hitsPlates(Rect r) {
-        for (final other in placedRects) {
-          if (r.overlaps(other.inflate(2.0))) return true;
-        }
-        return false;
-      }
-
-      // Need cues are the answer to the active prompt. Treat their space
-      // as occupied even when a crowded frame forces a label over a torso.
-      bool hitsBadge(Rect r) => needBadge?.inflate(2).overlaps(r) ?? false;
-      bool hitsPeople(Rect r) {
-        for (final person in characterRects) {
-          if (r.overlaps(person.inflate(1.0))) return true;
-        }
-        return false;
-      }
-
-      var bestL = item.left;
-      var bestT = item.top;
-      final startR = rectAt(bestL, bestT);
-      if (hitsPlates(startR) || hitsBadge(startR) || hitsPeople(startR)) {
-        final candidates = <({double l, double t, double cost})>[];
-        // Search small frame-local horizontal/vertical adjustments first, then broader shifts.
-        const dyOffsets = <double>[
-          0,
-          -24,
-          24,
-          -48,
-          48,
-          -72,
-          72,
-          -96,
-          96,
-          -140,
-          140,
-        ];
-        const dxOffsets = <double>[0, -36, 36, -72, 72, -108, 108, -144, 144];
-        for (final dy in dyOffsets) {
-          final candT = (item.top + dy).clamp(minTop, maxTop).toDouble();
-          for (final dx in dxOffsets) {
-            final candL = (item.left + dx).clamp(minL, maxL).toDouble();
-            final r = rectAt(candL, candT);
-            if (!hitsPlates(r) && !hitsBadge(r)) {
-              final personPenalty = hitsPeople(r) ? 100000.0 : 0.0;
-              final dist = (candL - item.left).abs() + (candT - item.top).abs();
-              candidates.add((l: candL, t: candT, cost: personPenalty + dist));
-            }
-          }
-        }
-        if (candidates.every((c) => c.cost >= 100000)) {
-          for (var candT = minTop; candT <= maxTop; candT += 46.0) {
-            for (var candL = minL; candL <= maxL; candL += 32.0) {
-              final r = rectAt(candL, candT);
-              if (!hitsPlates(r) && !hitsBadge(r)) {
-                final personPenalty = hitsPeople(r) ? 100000.0 : 0.0;
-                final dist =
-                    (candL - item.left).abs() + (candT - item.top).abs();
-                candidates.add((
-                  l: candL,
-                  t: candT,
-                  cost: personPenalty + dist,
-                ));
-              }
-            }
-          }
-        }
-        if (candidates.isNotEmpty) {
-          candidates.sort((a, b) => a.cost.compareTo(b.cost));
-          bestL = candidates.first.l;
-          bestT = candidates.first.t;
-        }
-      }
-
-      if (hitsBadge(rectAt(bestL, bestT))) continue;
-      placedRects.add(rectAt(bestL, bestT));
-      placed.add((
-        doorway: item.doorway,
-        left: bestL,
-        top: bestT,
-        align: align,
-        width: null,
-      ));
-    }
-    return placed;
-  }
-
-  /// The top a pill that is [width] wide, in a box starting at [left] and
-  /// holding it by [align], may have so it covers no one in [rects]: [top]
-  /// when it already does not, else resting on the head of whoever it
-  /// covered. Null when that would reach above [minTop].
-  static double? clearOfCharacters({
-    required double left,
-    required double top,
-    required double minTop,
-    required List<Rect> rects,
-    double width = pillBoxW,
-    AlignmentGeometry align = AlignmentDirectional.topStart,
-  }) {
-    final slack = pillBoxW - width;
-    final dx = align == AlignmentDirectional.topCenter
-        ? slack / 2
-        : align == AlignmentDirectional.topEnd
-        ? slack
-        : 0.0;
-    var y = top;
-    for (var pass = 0; pass <= rects.length; pass++) {
-      final box = Rect.fromLTWH(left + dx, y, width, pillBoxH);
-      Rect? hit;
-      for (final r in rects) {
-        if (box.overlaps(r)) {
-          hit = r;
-          break;
-        }
-      }
-      if (hit == null) return y;
-      y = hit.top - pillBoxH - _aboveGap;
-      if (y < minTop) return null;
-    }
-    return null;
-  }
-
-  /// The boxes of the pills at the middle, start and end sides, each moved
-  /// clear of [rects]; a pill that cannot be is left out.
-  static List<DoorwayPillBox> place({
-    required List<({TownRoomDoorway doorway, double top, double cx})> centers,
-    required List<({TownRoomDoorway doorway, double top, double sx0})> wests,
-    required List<({TownRoomDoorway doorway, double top, double sx1})> easts,
-    required List<double> westTops,
-    required List<double> eastTops,
-    required double visLeft,
-    required double visRight,
-    required double displayW,
-    required double minTop,
-    required List<Rect> rects,
-    required double Function(TownRoomDoorway doorway) widthOf,
-  }) {
-    final halfW = pillBoxW * 0.5;
-    final raw = <DoorwayPillBox>[
-      for (final s in centers)
-        (
-          doorway: s.doorway,
-          left:
-              s.cx.clamp(
-                visLeft + halfW + 6.0,
-                math.max(visLeft + halfW + 6.0, visRight - halfW - 6.0),
-              ) -
-              halfW,
-          top: s.top,
-          align: AlignmentDirectional.topCenter,
-          width: null,
-        ),
-      for (var i = 0; i < wests.length; i++)
-        (
-          doorway: wests[i].doorway,
-          left: math
-              .max(visLeft + 6.0, wests[i].sx0)
-              .clamp(
-                visLeft + 6.0,
-                math.max(visLeft + 6.0, visRight - pillBoxW - 6.0),
-              )
-              .toDouble(),
-          top: westTops[i],
-          align: AlignmentDirectional.topStart,
-          width: null,
-        ),
-      for (var i = 0; i < easts.length; i++)
-        (
-          doorway: easts[i].doorway,
-          left:
-              displayW -
-              math
-                  .max(displayW - visRight + 6.0, displayW - easts[i].sx1)
-                  .clamp(
-                    displayW - visRight + 6.0,
-                    math.max(
-                      displayW - visRight + 6.0,
-                      displayW - visLeft - pillBoxW - 6.0,
-                    ),
-                  )
-                  .toDouble() -
-              pillBoxW,
-          top: eastTops[i],
-          align: AlignmentDirectional.topEnd,
-          width: null,
-        ),
-    ];
-    final placed = <DoorwayPillBox>[];
-    for (final box in raw) {
-      final top = clearOfCharacters(
-        left: box.left,
-        top: box.top,
-        minTop: minTop,
-        rects: rects,
-        width: widthOf(box.doorway),
-        align: box.align,
-      );
-      if (top != null) {
-        placed.add((
-          doorway: box.doorway,
-          left: box.left,
-          top: top,
-          align: box.align,
-          width: null,
-        ));
-      }
-    }
-    return placed;
-  }
-
-  /// Computes quiet/guided proximity opacity for one house doorway plate.
-  static double housePlateOpacity({
-    required TownRoomDoorway doorway,
-    required TownRoomVisualBundle bundle,
-    required TownRoomCorner corner,
-    required TownTimeBlock block,
-    required HouseDoorMode doorMode,
-    required String? guidedDoorwayId,
-    required TownPoint? playerWorldPos,
-  }) {
-    if (doorMode == HouseDoorMode.guided && guidedDoorwayId == doorway.id) {
-      return 1.0;
-    }
+  /// World-space threshold point (in meters) for [doorway] in [bundle].
+  static TownPoint thresholdWorld(
+    TownRoomVisualBundle bundle,
+    TownRoomDoorway doorway,
+  ) {
     final scene = bundle.scene3d;
-    if (playerWorldPos == null) return 1.0;
-    TownPoint? threshold;
     if (scene is Town3dSpecRoomScene) {
       for (final specDoor in scene.spec.doorways) {
         if (specDoor.id == doorway.id) {
-          threshold = specDoor.thresholdWorld;
+          return specDoor.thresholdWorld;
+        }
+      }
+    }
+    final th = bundle.doorwayThresholdPoint(doorway);
+    return scene.roomFloorSpace.toWorld(th.x, th.y);
+  }
+
+  /// Records any doorways within 1.5 m of the kid's entry spawn so they stay
+  /// at `rest` until the kid leaves their 1.5 m circle once.
+  static void initEntrySuppression(
+    RoomSession session,
+    TownRoomVisualBundle bundle,
+    TownPoint playerLayoutPos,
+  ) {
+    session.tappedDoorwayId = null;
+    session.clearLockedDoorway();
+    session.entrySuppressedDoorwayIds.clear();
+    final pw = bundle.scene3d.roomFloorSpace.toWorld(
+      playerLayoutPos.x,
+      playerLayoutPos.y,
+    );
+    const maxSq =
+        HouseDoorGuide.quietFullStrengthMeters *
+        HouseDoorGuide.quietFullStrengthMeters;
+    for (final d in bundle.layout.doorways) {
+      final tw = thresholdWorld(bundle, d);
+      final dx = pw.x - tw.x;
+      final dy = pw.y - tw.y;
+      if (dx * dx + dy * dy <= maxSq) {
+        session.entrySuppressedDoorwayIds.add(d.id);
+      }
+    }
+  }
+
+  /// Removes any entry-suppressed doorway once the kid walks outside its 1.5 m
+  /// threshold circle.
+  static void updateEntrySuppression(
+    RoomSession session,
+    TownRoomVisualBundle bundle,
+    TownPoint playerLayoutPos,
+  ) {
+    if (session.entrySuppressedDoorwayIds.isEmpty) return;
+    final pw = bundle.scene3d.roomFloorSpace.toWorld(
+      playerLayoutPos.x,
+      playerLayoutPos.y,
+    );
+    const maxSq =
+        HouseDoorGuide.quietFullStrengthMeters *
+        HouseDoorGuide.quietFullStrengthMeters;
+    session.entrySuppressedDoorwayIds.removeWhere((id) {
+      for (final d in bundle.layout.doorways) {
+        if (d.id != id) continue;
+        final tw = thresholdWorld(bundle, d);
+        final dx = pw.x - tw.x;
+        final dy = pw.y - tw.y;
+        return dx * dx + dy * dy > maxSq;
+      }
+      return true;
+    });
+  }
+
+  /// Measures the exact open chip width (32 px pill inside [NocheTag]) for
+  /// [label] with an icon.
+  static double measureChipWidth(
+    String label, {
+    required String script,
+    required Locale locale,
+    required TextDirection textDirection,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: NocheType.forScript(NocheType.buttonStrong, script),
+      ),
+      maxLines: 1,
+      textDirection: textDirection,
+      locale: locale,
+    )..layout();
+    return (painter.width.ceilToDouble() + 44.0)
+        .clamp(NocheSize.chipHeight, NocheTag.maxChipWidth)
+        .toDouble();
+  }
+
+  /// Places threshold-centred doorway tags so every 48x48 touch box stays
+  /// inside the visible safe area with >= 8 px between pairs, and every open
+  /// (`named`/`next`) chip opens toward the room's inside without covering any
+  /// rect in [characterRects] or leaving the safe area.
+  static List<DoorwayTagSlot> placeDoorTags({
+    required List<DoorwayTagAnchor> anchors,
+    required double visLeft,
+    required double visRight,
+    required double visTop,
+    required double visBottom,
+    required double hudTopClear,
+    required double bottomClear,
+    required TextDirection dir,
+    required List<Rect> characterRects,
+    List<Rect> avoidRects = const [],
+  }) {
+    if (anchors.isEmpty) return const [];
+    final safeLeft = visLeft + NocheSize.grid;
+    final safeRight = math.max(
+      safeLeft + NocheSize.touch,
+      visRight - NocheSize.grid,
+    );
+    final safeTop = math.max(visTop + NocheSize.grid, hudTopClear);
+    final safeBottom = math.max(
+      safeTop + NocheSize.touch,
+      math.min(visBottom - NocheSize.grid, bottomClear),
+    );
+    final minCx = safeLeft + NocheTag.iconCentreInset;
+    final maxCx = math.max(minCx, safeRight - NocheTag.iconCentreInset);
+    final minCy = safeTop + NocheTag.iconCentreInset;
+    final maxCy = math.max(minCy, safeBottom - NocheTag.iconCentreInset);
+
+    final n = anchors.length;
+    final cx = List<double>.generate(
+      n,
+      (i) => anchors[i].threshold.dx.clamp(minCx, maxCx).toDouble(),
+    );
+    final cy = List<double>.generate(
+      n,
+      (i) => anchors[i].threshold.dy.clamp(minCy, maxCy).toDouble(),
+    );
+
+    bool boxesTooClose(double ax, double ay, double bx, double by) =>
+        (ax - bx).abs() < _minTouchPitch && (ay - by).abs() < _minTouchPitch;
+
+    void pushPair(int i, int j, {required bool vertical}) {
+      if (vertical) {
+        final dy = cy[j] - cy[i];
+        final sign = dy == 0.0 ? (i < j ? 1.0 : -1.0) : (dy > 0 ? 1.0 : -1.0);
+        final need = _minTouchPitch - dy.abs() + 0.01;
+        var ni = (cy[i] - sign * need * 0.5).clamp(minCy, maxCy).toDouble();
+        var nj = (cy[j] + sign * need * 0.5).clamp(minCy, maxCy).toDouble();
+        if ((nj - ni).abs() < _minTouchPitch) {
+          if ((ni - minCy).abs() < 0.01 || (ni - maxCy).abs() < 0.01) {
+            nj = (ni + sign * _minTouchPitch).clamp(minCy, maxCy).toDouble();
+          } else {
+            ni = (nj - sign * _minTouchPitch).clamp(minCy, maxCy).toDouble();
+          }
+        }
+        cy[i] = ni;
+        cy[j] = nj;
+      } else {
+        final dx = cx[j] - cx[i];
+        final sign = dx == 0.0 ? (i < j ? 1.0 : -1.0) : (dx > 0 ? 1.0 : -1.0);
+        final need = _minTouchPitch - dx.abs() + 0.01;
+        var ni = (cx[i] - sign * need * 0.5).clamp(minCx, maxCx).toDouble();
+        var nj = (cx[j] + sign * need * 0.5).clamp(minCx, maxCx).toDouble();
+        if ((nj - ni).abs() < _minTouchPitch) {
+          if ((ni - minCx).abs() < 0.01 || (ni - maxCx).abs() < 0.01) {
+            nj = (ni + sign * _minTouchPitch).clamp(minCx, maxCx).toDouble();
+          } else {
+            ni = (nj - sign * _minTouchPitch).clamp(minCx, maxCx).toDouble();
+          }
+        }
+        cx[i] = ni;
+        cx[j] = nj;
+      }
+    }
+
+    for (var pass = 0; pass < 24; pass++) {
+      var changed = false;
+      for (var i = 0; i < n; i++) {
+        for (var j = i + 1; j < n; j++) {
+          if (!boxesTooClose(cx[i], cy[i], cx[j], cy[j])) continue;
+          changed = true;
+          final iSide =
+              anchors[i].screenDir == TownDoorwayDirection.west ||
+              anchors[i].screenDir == TownDoorwayDirection.east;
+          final jSide =
+              anchors[j].screenDir == TownDoorwayDirection.west ||
+              anchors[j].screenDir == TownDoorwayDirection.east;
+          final vertical = (iSide && jSide)
+              ? true
+              : (!iSide && !jSide)
+              ? false
+              : (_minTouchPitch - (cy[j] - cy[i]).abs()) <=
+                    (_minTouchPitch - (cx[j] - cx[i]).abs());
+          pushPair(i, j, vertical: vertical);
+        }
+      }
+      if (!changed) break;
+    }
+
+    // Fallback grid search if any pair still collides after 1D wall-sliding.
+    for (var i = 1; i < n; i++) {
+      var collides = false;
+      for (var k = 0; k < i; k++) {
+        if (boxesTooClose(cx[i], cy[i], cx[k], cy[k])) {
+          collides = true;
           break;
         }
       }
-    }
-    final r = bundle.doorwayRect(doorway, corner: corner, block: block);
-    threshold ??= scene.roomFloorSpace.toWorld(r.x + r.w * 0.5, r.y + r.h);
-    final dx = playerWorldPos.x - threshold.x;
-    final dy = playerWorldPos.y - threshold.y;
-    final dist = math.sqrt(dx * dx + dy * dy);
-    return dist <= HouseDoorGuide.quietFullStrengthMeters
-        ? 1.0
-        : HouseDoorGuide.quietCalmOpacity;
-  }
-
-  /// Offsets the legacy flat-room signs by their doorway direction.
-  static List<DoorwayPillBox> buildFlatOverlayBoxes({
-    required List<TownRoomDoorway> visibleDoorways,
-    required TownPack pack,
-    required TownRoomVisualBundle bundle,
-    required TownRoomCorner corner,
-    required TownTimeBlock block,
-    required RoomDoorwayViewport viewport,
-    required double visLeft,
-    required double visRight,
-    required double hudTopClear,
-    required double maxSignTop,
-    required List<Rect> characterRects,
-    Rect? needBadge,
-  }) {
-    final RoomDoorwayViewport(:displayW, :displayH, :cam) = viewport;
-    final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
-    final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
-    final westSigns = <({TownRoomDoorway doorway, double top, double sx0})>[];
-    final eastSigns = <({TownRoomDoorway doorway, double top, double sx1})>[];
-    final centerSigns = <({TownRoomDoorway doorway, double top, double cx})>[];
-    for (final d in visibleDoorways) {
-      final r = bundle.doorwayRect(d, corner: corner, block: block);
-      final sx0 = (r.x - cam[0]) * displayW / camW;
-      final sy0 = (r.y - cam[1]) * displayH / camH;
-      final sw = r.w * displayW / camW;
-      final sh = r.h * displayH / camH;
-      switch (d.direction) {
-        case TownDoorwayDirection.west:
-          final top = (sy0 + sh * 0.5 - 12.0).clamp(hudTopClear, maxSignTop);
-          westSigns.add((doorway: d, top: top, sx0: sx0));
-        case TownDoorwayDirection.east:
-          final top = (sy0 + sh * 0.5 - 12.0).clamp(hudTopClear, maxSignTop);
-          eastSigns.add((doorway: d, top: top, sx1: sx0 + sw));
-        case TownDoorwayDirection.north:
-          final top = (sy0 + sh * 0.14).clamp(hudTopClear, maxSignTop);
-          centerSigns.add((doorway: d, top: top, cx: sx0 + sw * 0.5));
-        case TownDoorwayDirection.south || TownDoorwayDirection.exit:
-          final top = (sy0 + 2.0).clamp(hudTopClear, maxSignTop);
-          centerSigns.add((doorway: d, top: top, cx: sx0 + sw * 0.5));
-      }
-    }
-    westSigns.sort((a, b) => a.top.compareTo(b.top));
-    eastSigns.sort((a, b) => a.top.compareTo(b.top));
-    final westTops = deoverlapTops(
-      [for (final s in westSigns) s.top],
-      minTop: hudTopClear,
-      maxTop: maxSignTop,
-    );
-    final eastTops = deoverlapTops(
-      [for (final s in eastSigns) s.top],
-      minTop: hudTopClear,
-      maxTop: maxSignTop,
-    );
-    return place(
-      centers: centerSigns,
-      wests: westSigns,
-      easts: eastSigns,
-      westTops: westTops,
-      eastTops: eastTops,
-      visLeft: visLeft,
-      visRight: visRight,
-      displayW: displayW,
-      minTop: hudTopClear,
-      rects: [?needBadge, ...characterRects],
-      widthOf: (d) => pillWidth(TownDoorwaySign.resolveLabel(d, pack)),
-    );
-  }
-
-  /// Finds the closest clear label centre to each projected threshold.
-  static List<DoorwayPillBox> placeAtThresholds({
-    required List<({TownRoomDoorway doorway, Offset center, double width})>
-    anchors,
-    required Rect safeArea,
-    required double height,
-    required List<Rect> occupied,
-  }) {
-    if (safeArea.width <= 0) return const [];
-    final obstacles = [for (final r in occupied) r.inflate(3)];
-    final placed = <DoorwayPillBox>[];
-    for (final anchor in anchors) {
-      final width = math.min(anchor.width, safeArea.width);
-      final minX = safeArea.left + width / 2;
-      final maxX = safeArea.right - width / 2;
-      final minY = safeArea.top + height / 2;
-      final maxY = math.max(minY, safeArea.bottom - height / 2);
-      final x0 = anchor.center.dx.clamp(minX, maxX);
-      final y0 = anchor.center.dy.clamp(minY, maxY);
-      final desired = Rect.fromCenter(
-        center: Offset(x0, y0),
-        width: width,
-        height: height,
-      );
-      var rect = desired;
-      if (obstacles.any(desired.overlaps)) {
-        final xs = <double>{x0};
-        final ys = <double>{y0};
-        for (final other in obstacles) {
-          xs.add((other.left - width / 2).clamp(minX, maxX));
-          xs.add((other.right + width / 2).clamp(minX, maxX));
-          ys.add((other.top - height / 2).clamp(minY, maxY));
-          ys.add((other.bottom + height / 2).clamp(minY, maxY));
+      if (!collides) continue;
+      double bestX = cx[i];
+      double bestY = cy[i];
+      var bestDistSq = double.infinity;
+      for (var y = minCy; y <= maxCy + 0.01; y += 16.0) {
+        final cyCand = y.clamp(minCy, maxCy).toDouble();
+        for (var x = minCx; x <= maxCx + 0.01; x += 16.0) {
+          final cxCand = x.clamp(minCx, maxCx).toDouble();
+          var ok = true;
+          for (var k = 0; k < i; k++) {
+            if (boxesTooClose(cxCand, cyCand, cx[k], cy[k])) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) continue;
+          final d2 =
+              (cxCand - cx[i]) * (cxCand - cx[i]) +
+              (cyCand - cy[i]) * (cyCand - cy[i]);
+          if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestX = cxCand;
+            bestY = cyCand;
+          }
         }
-        var bestOverlap = double.infinity;
-        var bestDistance = double.infinity;
-        for (final x in xs) {
-          for (final y in ys) {
-            final center = Offset(x, y);
-            final distance = (center - anchor.center).distanceSquared;
-            if (bestOverlap == 0.0 && distance >= bestDistance) continue;
-            final candidate = Rect.fromCenter(
-              center: center,
-              width: width,
-              height: height,
-            );
-            var overlap = 0.0;
-            for (final other in obstacles) {
-              if (candidate.overlaps(other)) {
-                final shared = candidate.intersect(other);
-                overlap += shared.width * shared.height;
+      }
+      cx[i] = bestX;
+      cy[i] = bestY;
+    }
+
+    NocheTagGrow growFor(_OpenDir openDir) => switch (openDir) {
+      _OpenDir.right =>
+        dir == TextDirection.ltr ? NocheTagGrow.end : NocheTagGrow.start,
+      _OpenDir.left =>
+        dir == TextDirection.ltr ? NocheTagGrow.start : NocheTagGrow.end,
+      _OpenDir.center => NocheTagGrow.center,
+    };
+
+    ({
+      double touchLeft,
+      double touchRight,
+      Rect chipRect,
+      bool fitsSafe,
+      double charOverlap,
+      double propOverlap,
+    })
+    evalCandidate(_OpenDir openDir, double x, double y, double chipW) {
+      final double chipLeft;
+      final double touchLeft;
+      final double touchRight;
+      switch (openDir) {
+        case _OpenDir.right:
+          chipLeft = x - 16.0;
+          touchLeft = x - NocheTag.iconCentreInset;
+          touchRight = chipLeft + chipW + NocheTag.touchInset;
+        case _OpenDir.left:
+          final chipRight = x + 16.0;
+          chipLeft = chipRight - chipW;
+          touchRight = x + NocheTag.iconCentreInset;
+          touchLeft = chipLeft - NocheTag.touchInset;
+        case _OpenDir.center:
+          chipLeft = x - chipW * 0.5;
+          touchLeft = chipLeft - NocheTag.touchInset;
+          touchRight = chipLeft + chipW + NocheTag.touchInset;
+      }
+      final chipRight = chipLeft + chipW;
+      final chipRect = Rect.fromLTWH(
+        chipLeft,
+        y - NocheSize.chipHeight * 0.5,
+        chipW,
+        NocheSize.chipHeight,
+      );
+      final fitsSafe =
+          chipLeft >= safeLeft &&
+          chipRight <= safeRight &&
+          chipRect.top >= safeTop &&
+          chipRect.bottom <= safeBottom &&
+          touchLeft >= visLeft &&
+          touchRight <= visRight;
+      var charOverlap = 0.0;
+      for (final r in characterRects) {
+        if (chipRect.overlaps(r)) {
+          final inter = chipRect.intersect(r);
+          charOverlap += inter.width * inter.height;
+        }
+      }
+      var propOverlap = 0.0;
+      for (final r in avoidRects) {
+        if (chipRect.overlaps(r)) {
+          final inter = chipRect.intersect(r);
+          propOverlap += inter.width * inter.height;
+        }
+      }
+      return (
+        touchLeft: touchLeft,
+        touchRight: touchRight,
+        chipRect: chipRect,
+        fitsSafe: fitsSafe,
+        charOverlap: charOverlap,
+        propOverlap: propOverlap,
+      );
+    }
+
+    final stageCenterX = (visLeft + visRight) * 0.5;
+    final placed = <DoorwayTagSlot>[];
+
+    bool clearsOthersAt(int selfIdx, double tx, double ty) {
+      for (var k = 0; k < n; k++) {
+        if (k == selfIdx) continue;
+        if (boxesTooClose(tx, ty, cx[k], cy[k])) return false;
+      }
+      return true;
+    }
+
+    const searchOffsets = <double>[
+      0,
+      -16,
+      16,
+      -32,
+      32,
+      -48,
+      48,
+      -72,
+      72,
+      -96,
+      96,
+      -128,
+      128,
+    ];
+
+    for (var i = 0; i < n; i++) {
+      final a = anchors[i];
+      final preferRight = cx[i] <= stageCenterX;
+      final order = preferRight
+          ? const [_OpenDir.right, _OpenDir.left, _OpenDir.center]
+          : const [_OpenDir.left, _OpenDir.right, _OpenDir.center];
+
+      if (a.state == NocheTagState.rest || a.state == NocheTagState.locked) {
+        var chosenDir = order.first;
+        for (final d in order) {
+          if (evalCandidate(d, cx[i], cy[i], a.openChipWidth).fitsSafe) {
+            chosenDir = d;
+            break;
+          }
+        }
+        var pickedX = cx[i];
+        var pickedY = cy[i];
+        final restOverlap = avoidRects.any(
+          (r) => Rect.fromCenter(
+            center: Offset(pickedX, pickedY),
+            width: NocheSize.chipHeight,
+            height: NocheSize.chipHeight,
+          ).overlaps(r),
+        );
+        if (restOverlap) {
+          var bestChar = double.infinity;
+          var bestProp = double.infinity;
+          var bestDistSq = double.infinity;
+          for (final dy in searchOffsets) {
+            for (final dx in searchOffsets) {
+              final x = (cx[i] + dx).clamp(minCx, maxCx).toDouble();
+              final y = (cy[i] + dy).clamp(minCy, maxCy).toDouble();
+              if (!clearsOthersAt(i, x, y)) continue;
+              final disc = Rect.fromCenter(
+                center: Offset(x, y),
+                width: NocheSize.chipHeight,
+                height: NocheSize.chipHeight,
+              );
+              var co = 0.0;
+              for (final r in characterRects) {
+                if (disc.overlaps(r)) {
+                  final inter = disc.intersect(r);
+                  co += inter.width * inter.height;
+                }
+              }
+              var po = 0.0;
+              for (final r in avoidRects) {
+                if (disc.overlaps(r)) {
+                  final inter = disc.intersect(r);
+                  po += inter.width * inter.height;
+                }
+              }
+              final d2 = (x - cx[i]) * (x - cx[i]) + (y - cy[i]) * (y - cy[i]);
+              if (co < bestChar ||
+                  (co == bestChar && po < bestProp) ||
+                  (co == bestChar && po == bestProp && d2 < bestDistSq)) {
+                bestChar = co;
+                bestProp = po;
+                bestDistSq = d2;
+                pickedX = x;
+                pickedY = y;
               }
             }
-            if (overlap < bestOverlap ||
-                (overlap == bestOverlap && distance < bestDistance)) {
-              rect = candidate;
-              bestOverlap = overlap;
-              bestDistance = distance;
+          }
+        }
+        cx[i] = pickedX;
+        cy[i] = pickedY;
+        placed.add((
+          doorway: a.doorway,
+          state: a.state,
+          growToward: growFor(chosenDir),
+          slotLeft: pickedX - NocheTag.iconCentreInset,
+          slotTop: pickedY - NocheTag.iconCentreInset,
+          slotWidth: NocheSize.touch,
+        ));
+        continue;
+      }
+
+      // Open tag (`named` or `next`): avoid characters & props inside safeArea.
+      _OpenDir? pickedDir;
+      var pickedX = cx[i];
+      var pickedY = cy[i];
+
+      for (final d in order) {
+        final m = evalCandidate(d, cx[i], cy[i], a.openChipWidth);
+        if (m.fitsSafe && m.charOverlap == 0.0 && m.propOverlap == 0.0) {
+          pickedDir = d;
+          break;
+        }
+      }
+
+      if (pickedDir == null) {
+        var bestChar = double.infinity;
+        var bestProp = double.infinity;
+        var bestDistSq = double.infinity;
+        void tryPoint(double tx, double ty) {
+          final x = tx.clamp(minCx, maxCx).toDouble();
+          final y = ty.clamp(minCy, maxCy).toDouble();
+          if (!clearsOthersAt(i, x, y)) return;
+          final distSq = (x - cx[i]) * (x - cx[i]) + (y - cy[i]) * (y - cy[i]);
+          for (final d in order) {
+            final m = evalCandidate(d, x, y, a.openChipWidth);
+            if (!m.fitsSafe) continue;
+            if (m.charOverlap < bestChar ||
+                (m.charOverlap == bestChar && m.propOverlap < bestProp) ||
+                (m.charOverlap == bestChar &&
+                    m.propOverlap == bestProp &&
+                    distSq < bestDistSq)) {
+              bestChar = m.charOverlap;
+              bestProp = m.propOverlap;
+              bestDistSq = distSq;
+              pickedDir = d;
+              pickedX = x;
+              pickedY = y;
+            }
+          }
+        }
+
+        for (final dy in searchOffsets) {
+          for (final dx in searchOffsets) {
+            tryPoint(cx[i] + dx, cy[i] + dy);
+          }
+        }
+        if (bestChar > 0.0) {
+          for (var y = minCy; y <= maxCy + 0.01; y += 20.0) {
+            for (var x = minCx; x <= maxCx + 0.01; x += 24.0) {
+              tryPoint(x, y);
             }
           }
         }
       }
+
+      final finalDir = pickedDir ?? order.first;
+      final finalEval = evalCandidate(
+        finalDir,
+        pickedX,
+        pickedY,
+        a.openChipWidth,
+      );
+      cx[i] = pickedX;
+      cy[i] = pickedY;
       placed.add((
-        doorway: anchor.doorway,
-        left: rect.left,
-        top: rect.top,
-        align: AlignmentDirectional.topCenter,
-        width: width,
+        doorway: a.doorway,
+        state: a.state,
+        growToward: growFor(finalDir),
+        slotLeft: finalEval.touchLeft,
+        slotTop: pickedY - NocheTag.iconCentreInset,
+        slotWidth: math.max(
+          NocheSize.touch,
+          finalEval.touchRight - finalEval.touchLeft,
+        ),
       ));
-      obstacles.add(rect.inflate(3));
     }
+
     return placed;
   }
 
-  /// Builds fixed 44px doorway plate boxes anchored to doorway frames.
-  static List<DoorwayPillBox> buildHouseOverlayBoxes({
-    required List<TownRoomDoorway> visibleDoorways,
-    required TownPack pack,
+  /// Screen offset of [doorway]'s threshold relative to stage top-left.
+  static Offset thresholdOffset({
+    required RoomDoorwayViewport viewport,
     required TownRoomVisualBundle bundle,
+    required TownRoomDoorway doorway,
     required TownRoomCorner corner,
     required TownTimeBlock block,
-    required double displayW,
-    required double displayH,
-    required List<int> cam,
-    required double visLeft,
-    required double visRight,
-    required double hudTopClear,
-    required double maxSignTop,
-    required List<Rect> characterRects,
-    Rect? needBadge,
   }) {
+    final RoomDoorwayViewport(:displayW, :displayH, :cam) = viewport;
+    if (bundle.is3dRoom) {
+      return projectRoomDoorwayThreshold(
+        bundle: bundle,
+        doorway: doorway,
+        corner: corner,
+        block: block,
+        cam: cam,
+        displayW: displayW,
+        displayH: displayH,
+      );
+    }
+    final r = bundle.doorwayRect(doorway, corner: corner, block: block);
     final camW = cam[2] > 0 ? cam[2].toDouble() : 1.0;
     final camH = cam[3] > 0 ? cam[3].toDouble() : 1.0;
-    final anchors = <HouseDoorAnchor>[];
-    for (final d in visibleDoorways) {
-      final r = bundle.doorwayRect(d, corner: corner, block: block);
-      final sx0 = (r.x - cam[0]) * displayW / camW;
-      final sy0 = (r.y - cam[1]) * displayH / camH;
-      final sw = r.w * displayW / camW;
-      final screenDir = bundle.is3dRoom
-          ? screenDirectionForCorner(d.direction, corner)
-          : d.direction;
-      final w = housePlateWidth(TownDoorwaySign.resolveLabel(d, pack));
-      final cx = sx0 + sw * 0.5;
-      final northClamped =
-          screenDir == TownDoorwayDirection.north &&
-          (cx - w * 0.5 < visLeft ||
-              cx + w * 0.5 > visRight ||
-              d.id == 'door_to_patio');
-      final rawTop = switch (screenDir) {
-        TownDoorwayDirection.north =>
-          northClamped
-              ? (sy0 + 24.0).clamp(hudTopClear, maxSignTop)
-              : (sy0 - housePlateH - 12.0).clamp(hudTopClear, maxSignTop),
-        TownDoorwayDirection.south ||
-        TownDoorwayDirection.exit => (sy0 + 4.0).clamp(hudTopClear, maxSignTop),
-        TownDoorwayDirection.west ||
-        TownDoorwayDirection.east => (sy0 + 2.0).clamp(hudTopClear, maxSignTop),
-      };
-      anchors.add((
-        doorway: d,
-        screenDir: screenDir,
-        cx: cx,
-        top: rawTop.toDouble(),
-        sx0: sx0,
-        sx1: sx0 + sw,
-        width: w,
-      ));
+    return Offset(
+      (r.x + r.w * 0.5 - cam[0]) * displayW / camW,
+      (r.y + r.h * 0.5 - cam[1]) * displayH / camH,
+    );
+  }
+
+  /// Resolves doorway tag states and non-overlapping screen slots for a room.
+  static List<DoorwayTagSlot> resolveRoomSlots({
+    required RoomDoorwayViewport viewport,
+    required TownRoomVisualBundle bundle,
+    required TownPack pack,
+    required Locale locale,
+    required TownRoomCorner corner,
+    required TownTimeBlock block,
+    required bool canOpenMap,
+    required Set<String> hiddenDoorwayIds,
+    required String? guidedDoorwayId,
+    required bool isHouse,
+    required HouseDoorMode doorMode,
+    required bool hideTownMapDoorways,
+    required TownPoint? playerWorldPos,
+    required String? tappedDoorwayId,
+    required String? lockedDoorwayId,
+    required Set<String> suppressedDoorwayIds,
+    required List<Rect> characterRects,
+    List<Rect> avoidRects = const [],
+    required String Function(TownRoomDoorway doorway) labelFor,
+  }) {
+    final RoomDoorwayViewport(:availW, :availH, :displayW, :displayH) =
+        viewport;
+    final dir = pack.language.uiTextDirection;
+    final stageOffsetX = (availW - displayW) * 0.5 + viewport.panX;
+    final stageOffsetY = (availH - displayH) * 0.5;
+    final visLeft = math.max(0.0, -stageOffsetX);
+    final visRight = math.min(displayW, availW - stageOffsetX);
+    final visTop = math.max(0.0, -stageOffsetY);
+    final visBottom = math.min(displayH, availH - stageOffsetY);
+    final hudTopClear = math.max(
+      visTop + 4.0,
+      viewport.topClearY - stageOffsetY,
+    );
+    final bottomClear = math.max(
+      hudTopClear + NocheSize.touch,
+      math.min(
+        visBottom,
+        (availH - viewport.bottomOverlayClearY) - stageOffsetY,
+      ),
+    );
+    final visibleDoorways = [
+      for (final d in bundle.layout.doorways)
+        if (RoomWalkStep.isActionableDoorway(d, canOpenMap: canOpenMap) &&
+            !hiddenDoorwayIds.contains(d.id) &&
+            !(hideTownMapDoorways &&
+                d.targetKind == TownDoorwayTargetKind.townMap))
+          d,
+    ];
+    final activeGuidedId =
+        (guidedDoorwayId != null &&
+            (!isHouse || doorMode == HouseDoorMode.guided))
+        ? guidedDoorwayId
+        : null;
+    String? nearDoorwayId;
+    final hasNonGuidedTapped =
+        tappedDoorwayId != null &&
+        tappedDoorwayId != activeGuidedId &&
+        visibleDoorways.any((d) => d.id == tappedDoorwayId);
+    if (!hasNonGuidedTapped && playerWorldPos != null) {
+      var bestDistSq =
+          HouseDoorGuide.quietFullStrengthMeters *
+          HouseDoorGuide.quietFullStrengthMeters;
+      for (final d in visibleDoorways) {
+        if (d.id == activeGuidedId || suppressedDoorwayIds.contains(d.id)) {
+          continue;
+        }
+        final tw = thresholdWorld(bundle, d);
+        final dx = playerWorldPos.x - tw.x;
+        final dy = playerWorldPos.y - tw.y;
+        final distSq = dx * dx + dy * dy;
+        if (distSq <= bestDistSq) {
+          bestDistSq = distSq;
+          nearDoorwayId = d.id;
+        }
+      }
     }
-    return placeFixedHousePlates(
+    NocheTagState stateFor(TownRoomDoorway d) {
+      if (d.id == lockedDoorwayId && hiddenDoorwayIds.contains(d.id)) {
+        return NocheTagState.locked;
+      }
+      if (d.id == activeGuidedId) return NocheTagState.next;
+      if (hasNonGuidedTapped && d.id == tappedDoorwayId) {
+        return NocheTagState.named;
+      }
+      if (d.id == nearDoorwayId) return NocheTagState.named;
+      return NocheTagState.rest;
+    }
+
+    final activeLockedDoor = lockedDoorwayId == null
+        ? null
+        : bundle.layout.doorways
+              .where(
+                (d) =>
+                    d.id == lockedDoorwayId &&
+                    hiddenDoorwayIds.contains(d.id) &&
+                    !visibleDoorways.contains(d),
+              )
+              .firstOrNull;
+    final anchors = <DoorwayTagAnchor>[
+      for (final d in [...visibleDoorways, ?activeLockedDoor])
+        () {
+          final st = stateFor(d);
+          final screenDir = bundle.is3dRoom
+              ? screenDirectionForCorner(d.direction, corner)
+              : d.direction;
+          final chipW = st == NocheTagState.locked
+              ? NocheSize.chipHeight
+              : measureChipWidth(
+                  labelFor(d),
+                  script: pack.language.script,
+                  locale: locale,
+                  textDirection: dir,
+                );
+          return (
+            doorway: d,
+            threshold: thresholdOffset(
+              viewport: viewport,
+              bundle: bundle,
+              doorway: d,
+              corner: corner,
+              block: block,
+            ),
+            state: st,
+            screenDir: screenDir,
+            openChipWidth: chipW,
+          );
+        }(),
+    ];
+    return placeDoorTags(
       anchors: anchors,
       visLeft: visLeft,
       visRight: visRight,
-      minTop: hudTopClear,
-      maxTop: maxSignTop,
+      visTop: visTop,
+      visBottom: visBottom,
+      hudTopClear: hudTopClear,
+      bottomClear: bottomClear,
+      dir: dir,
       characterRects: characterRects,
-      needBadge: needBadge,
+      avoidRects: avoidRects,
     );
   }
 }

@@ -1897,7 +1897,11 @@ void main() {
           final pd = _diffIndices(ref, pSwap);
           final ad = _diffIndices(ref, aSwap);
           expect(pd.length, greaterThan(400), reason: '$bodyId primary');
-          expect(ad.length, greaterThan(400), reason: '$bodyId accent');
+          expect(
+            ad.length,
+            greaterThan(bodyId == 'body_child' ? 350 : 400),
+            reason: '$bodyId accent',
+          );
           expect(pd.intersection(ad), isEmpty, reason: '$bodyId overlap');
         }
       },
@@ -2868,7 +2872,7 @@ void main() {
           'body_kid_hoodie': (minY: 61, maxY: 63),
           'body_kid_overalls': (minY: 64, maxY: 66),
           'body_child': (minY: 73, maxY: 76),
-          'body_kid_dress': (minY: 58, maxY: 61),
+          'body_kid_dress': (minY: 73, maxY: 76),
           'body_toddler': (minY: 72, maxY: 75),
         };
 

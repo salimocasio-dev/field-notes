@@ -413,10 +413,25 @@ final class RoomScreenParts {
       final roomBefore = loader.currentRoomId;
       final hadSpeechPrompt = session.activeScript?.speechPrompt != null;
       session.didTriggerRoomTransition = false;
+      final hidden =
+          session.activeScript?.hiddenDoorwayIds.contains(door.id) == true;
       bridge.actInRoom(
         (h) => h.tapDoor(door.id),
         sparkle: react,
         sparkleAt: bridge.doorTargetTouchId(door.id),
+        onUnchanged: hidden
+            ? () {
+                host.services.clips.tone(
+                  240.0,
+                  dur: 0.06,
+                  wave: 'sine',
+                  vol: 0.03,
+                );
+                session.showLockedDoorway(door.id, () {
+                  if (host.mounted) host.update(() {});
+                });
+              }
+            : null,
       );
       if (hadSpeechPrompt && session.activeScript?.speechPrompt == null) {
         speech.cancel();

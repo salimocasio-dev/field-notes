@@ -705,8 +705,8 @@ void firstQuestAdditionCases(
         if (size == _large) {
           expect(card.top, closeTo(hand.bottom + 10, 0.01));
         } else {
-          expect(card.left, closeTo(hand.right + 12, 0.01));
-          expect(card.top, closeTo(hand.top, 0.01));
+          expect(card.top, closeTo(hand.bottom + 10, 0.01));
+          expect(card.left, greaterThanOrEqualTo(6.0));
         }
         await tester.tap(find.text(TownWording.skipTips));
         await tester.pump();

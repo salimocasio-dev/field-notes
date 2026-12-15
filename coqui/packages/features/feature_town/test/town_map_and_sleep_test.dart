@@ -418,18 +418,20 @@ void main() {
         for (final lockedId in ['diner', 'bank', 'workplace', 'family_house']) {
           expect(
             find.byKey(TownMapKeys.buildingLockKey(lockedId)),
-            findsOneWidget,
+            findsNothing,
           );
         }
 
-        // Tapping a locked building shows calm hint and never dispatches TravelTo.
+        // Tapping a locked building reveals a brief lock tag, shows no prose hint, and never dispatches TravelTo.
         await tapWidget(
           tester,
           find.byKey(TownMapKeys.buildingCardKey('bank')),
         );
-        expect(find.byKey(TownMapKeys.lockedHintKey), findsOneWidget);
-        expect(find.text(TownWording.buildingLockedHint), findsOneWidget);
+        expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsOneWidget);
+        expect(find.byKey(TownMapKeys.lockedHintKey), findsNothing);
         expect(engine.commands.whereType<TravelTo>(), isEmpty);
+        await tester.pump(NocheMotion.lockHold);
+        expect(find.byKey(TownMapKeys.buildingLockKey('bank')), findsNothing);
 
         final mapState = tester.state<TownMapScreenState>(
           find.byType(TownMapScreen),
@@ -468,6 +470,11 @@ void main() {
         expect(
           find.byKey(TownMapKeys.buildingLockKey('family_house')),
           findsNothing,
+        );
+        expect(find.byKey(TownMapKeys.buildingLockKey('diner')), findsNothing);
+        await tapWidget(
+          tester,
+          find.byKey(TownMapKeys.buildingCardKey('diner')),
         );
         expect(
           find.byKey(TownMapKeys.buildingLockKey('diner')),
@@ -2911,8 +2918,8 @@ void main() {
         for (var step = 0; step < 3; step++) {
           final curCam = state.currentCamera;
           final targetPicX = leftWalkPt.x.clamp(
-            curCam[0] + 30.0,
-            curCam[0] + curCam[2] - 30.0,
+            curCam[0] + 150.0,
+            curCam[0] + curCam[2] - 150.0,
           );
           await tester.tapAt(toScreen(targetPicX, leftWalkPt.y, state));
           await tester.pump();

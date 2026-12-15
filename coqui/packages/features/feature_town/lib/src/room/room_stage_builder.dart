@@ -43,7 +43,10 @@ Widget buildRoomStage({
           parts.session.activeScript?.hiddenDoorwayIds ?? const <String>{},
       guidedDoorwayId: () => parts.companion.guidedDoorwayId,
       doorMode: () =>
-          parts.session.activeScript?.doorMode ?? HouseDoorMode.quiet,
+          parts.session.activeScript?.doorMode ??
+          (parts.companion.guidedDoorwayId != null
+              ? HouseDoorMode.guided
+              : HouseDoorMode.quiet),
       playerWorldPos: () {
         final space = scene.bundle.scene3d.roomFloorSpace;
         return space.toWorld(parts.actors.playerX, parts.actors.playerY);
@@ -64,6 +67,16 @@ Widget buildRoomStage({
             : const <String, String>{};
       },
       scriptTargets: () => parts.session.activeScript?.targets,
+      hideDoorTags: () =>
+          parts.session.floorPlanOpen &&
+          HouseFloorPlanGraph.isHouseRoom(scene.bundle.layout.id) &&
+          !scene.isListeningPrompt,
+      tappedDoorwayId: () => parts.session.tappedDoorwayId,
+      lockedDoorwayId: () => parts.session.lockedDoorwayId,
+      suppressedDoorwayIds: () => {
+        ...parts.session.entrySuppressedDoorwayIds,
+        ...parts.actors.disarmedDoorwayIds,
+      },
     ),
     taps: RoomStageTaps(
       onPointerDownPixel: parts.stageTaps.handlePointerDownPixel,

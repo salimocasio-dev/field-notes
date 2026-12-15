@@ -63,8 +63,6 @@ abstract final class TownRoomKeys {
   );
   static Key housePlanTileKey(String roomId) =>
       ValueKey<String>('town_house_plan_tile_$roomId');
-  static Key housePlanCurrentDotKey(String roomId) =>
-      ValueKey<String>('town_house_plan_current_dot_$roomId');
   static const Key shopFeedbackKey = ValueKey<String>(
     'town_room_shop_feedback',
   );
@@ -119,10 +117,6 @@ abstract final class TownRoomKeys {
 
   static const Key bedtimeDimOverlayKey = ValueKey<String>(
     'town_room_bedtime_dim_overlay',
-  );
-
-  static const Key housePlanLockedFeedbackKey = ValueKey<String>(
-    'town_room_house_plan_locked_feedback',
   );
 }
 

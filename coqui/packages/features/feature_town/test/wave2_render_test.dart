@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show Offset, Rect;
+import 'dart:ui' show Offset, Rect, TextDirection;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -499,38 +499,37 @@ void main() {
         height: 64,
       );
       final doors = pack.rooms['family_house_living']!.doorways;
-      final plates = RoomDoorwayLayout.placeFixedHousePlates(
+      final slots = RoomDoorwayLayout.placeDoorTags(
         anchors: [
-          for (final d in doors)
+          for (var i = 0; i < doors.length; i++)
             (
-              doorway: d,
+              doorway: doors[i],
+              threshold: Offset(width / 2, 200.0),
+              state: i == 0 ? NocheTagState.next : NocheTagState.rest,
               screenDir: TownDoorwayDirection.north,
-              cx: width / 2,
-              top: 178.0,
-              sx0: 0.0,
-              sx1: width,
-              width: RoomDoorwayLayout.pillBoxW,
+              openChipWidth: 120.0,
             ),
         ],
         visLeft: 0,
         visRight: width,
-        minTop: 60,
-        maxTop: 420,
-        needBadge: badge,
-        characterRects: [Rect.fromLTWH(width / 2 - 36, 234, 72, 96)],
+        visTop: 0,
+        visBottom: 844,
+        hudTopClear: 60,
+        bottomClear: 680,
+        dir: TextDirection.ltr,
+        characterRects: [badge, Rect.fromLTWH(width / 2 - 36, 234, 72, 96)],
       );
-      expect(plates, hasLength(doors.length));
-      for (final plate in plates) {
-        expect(
-          Rect.fromLTWH(
-            plate.left,
-            plate.top,
-            RoomDoorwayLayout.pillBoxW,
-            RoomDoorwayLayout.housePlateH,
-          ).overlaps(badge),
-          isFalse,
-        );
-      }
+      expect(slots, hasLength(doors.length));
+      final openSlot = slots.first;
+      expect(
+        Rect.fromLTWH(
+          openSlot.slotLeft + 8.0,
+          openSlot.slotTop + 8.0,
+          openSlot.slotWidth - 16.0,
+          NocheSize.chipHeight,
+        ).overlaps(badge),
+        isFalse,
+      );
     });
   }
   for (final (room, step) in [
