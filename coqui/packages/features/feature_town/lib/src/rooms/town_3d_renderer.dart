@@ -43,6 +43,7 @@ abstract final class TownRoom3dRenderer {
     double shadowRadius = 0.16,
     double depthBias = 0.08,
     String? cacheKey,
+    String? slotKey,
   }) {
     final p = e.project(wx, wy, floorZ);
     final c = e.projection.toCameraSpace(wx, wy, floorZ);
@@ -105,6 +106,7 @@ abstract final class TownRoom3dRenderer {
         anchorY: ay,
         dstW: dstW,
         dstH: dstH,
+        slotKey: slotKey,
       ),
     );
   }

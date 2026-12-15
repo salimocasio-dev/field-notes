@@ -71,10 +71,10 @@ class RoomScreenView extends StatelessWidget {
       color: NocheColors.ground,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final maxW = constraints.maxWidth.isFinite
+          final maxW = constraints.hasBoundedWidth
               ? constraints.maxWidth
               : 390.0;
-          final maxH = constraints.maxHeight.isFinite
+          final maxH = constraints.hasBoundedHeight
               ? constraints.maxHeight
               : 844.0;
 
@@ -463,16 +463,6 @@ class RoomScreenView extends StatelessWidget {
                       locale: locale,
                     ),
                   ),
-                if (session.floorPlanOpen &&
-                    !isListeningPrompt &&
-                    HouseFloorPlan.isHouseRoom(bundle.layout.id))
-                  HouseFloorPlan.buildOverlay(
-                    host: host,
-                    session: session,
-                    actors: parts.actors,
-                    bundle: bundle,
-                    pack: pack,
-                  ),
                 if (session.tips != null &&
                     activeScript?.dialogueRoomId != null)
                   FirstQuestOverlay(
@@ -480,13 +470,22 @@ class RoomScreenView extends StatelessWidget {
                     parts: parts,
                     geometry: geometry,
                   ),
-                if (activeScript?.showMicUnavailable == true)
+                if (activeScript?.showMicUnavailable == true &&
+                    !session.floorPlanOpen)
                   RoomHudLayer.micNotice(
                     pad.top,
                     maxW,
                     maxW >= desktopWidth
                         ? math.min(desktopCaptionWidth, displayW)
                         : null,
+                  ),
+                if (session.floorPlanOpen && showFloorPlan)
+                  HouseFloorPlan.buildOverlay(
+                    host: host,
+                    session: session,
+                    actors: parts.actors,
+                    bundle: bundle,
+                    pack: pack,
                   ),
                 if (activeScript?.isDimmed == true)
                   RoomBedtimeDimOverlay(onReturnToMap: onOpenMap),

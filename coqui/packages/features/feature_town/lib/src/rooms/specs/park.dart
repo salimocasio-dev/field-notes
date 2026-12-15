@@ -106,7 +106,7 @@ Town3dRoomSpec parkRoom3dSpec(
       maxWx: 2.72,
       maxWy: 1.04,
     ),
-    if (isGrounds)
+    if (isGrounds) ...[
       const Town3dObstacleSpec(
         id: 'park_pond',
         minWx: -1.18,
@@ -114,6 +114,36 @@ Town3dRoomSpec parkRoom3dSpec(
         maxWx: 1.18,
         maxWy: -1.18,
       ),
+      const Town3dObstacleSpec(
+        id: 'npc_friend_m',
+        minWx: -1.34,
+        minWy: -0.82,
+        maxWx: -0.90,
+        maxWy: -0.48,
+      ),
+      const Town3dObstacleSpec(
+        id: 'npc_friend_f',
+        minWx: 0.90,
+        minWy: -0.82,
+        maxWx: 1.34,
+        maxWy: -0.48,
+      ),
+    ] else ...[
+      const Town3dObstacleSpec(
+        id: 'npc_hermana',
+        minWx: 0.36,
+        minWy: 0.44,
+        maxWx: 0.80,
+        maxWy: 0.78,
+      ),
+      const Town3dObstacleSpec(
+        id: 'npc_coqui_mascota',
+        minWx: -1.26,
+        minWy: 0.06,
+        maxWx: -0.84,
+        maxWy: 0.38,
+      ),
+    ],
   ];
 
   final props = <Town3dPropSpec>[];
@@ -204,10 +234,6 @@ enum _ParkSculptKind {
   signpost,
   dog,
   cat,
-  man,
-  woman,
-  gentleman,
-  lady,
   birdbath,
   duck,
   koiFish,
@@ -401,7 +427,7 @@ _TouchPlacement? _placementForTouchArea(
           maxWx: -1.92,
           maxWy: -0.48,
         ),
-        sculptKind: _ParkSculptKind.man,
+        sculptKind: null,
       );
     case 'item_woman':
       return (
@@ -428,7 +454,7 @@ _TouchPlacement? _placementForTouchArea(
           maxWx: 0.22,
           maxWy: 0.22,
         ),
-        sculptKind: _ParkSculptKind.woman,
+        sculptKind: null,
       );
     case 'item_sir_gentleman':
       return (
@@ -455,7 +481,7 @@ _TouchPlacement? _placementForTouchArea(
           maxWx: 1.58,
           maxWy: 0.22,
         ),
-        sculptKind: _ParkSculptKind.gentleman,
+        sculptKind: null,
       );
     case 'item_madam_lady':
       return (
@@ -482,7 +508,7 @@ _TouchPlacement? _placementForTouchArea(
           maxWx: -1.25,
           maxWy: 2.48,
         ),
-        sculptKind: _ParkSculptKind.lady,
+        sculptKind: null,
       );
     case 'item_bird':
       return (
@@ -774,7 +800,8 @@ void _drawParkGeometry(
     markGround: true,
   );
 
-  // Rustic wooden/stone garden edging along north & far side corners (no beige counter slabs!).
+  // Rustic wooden/stone garden edging along north & far side corners (on floor
+  // layer so low perimeter edging never sorts over tree trunks or actors).
   const timber = [126, 86, 52];
   const timberTop = [156, 112, 72];
   b.fastBlock(
@@ -786,6 +813,7 @@ void _drawParkGeometry(
     0.18,
     timber,
     timberTop,
+    Town3dDrawLayer.floor,
   );
   b.fastBlock(
     -_halfW - 0.04,
@@ -796,6 +824,7 @@ void _drawParkGeometry(
     0.18,
     timber,
     timberTop,
+    Town3dDrawLayer.floor,
   );
   b.fastBlock(
     _halfW - 0.08,
@@ -806,6 +835,7 @@ void _drawParkGeometry(
     0.18,
     timber,
     timberTop,
+    Town3dDrawLayer.floor,
   );
 
   // Four lush 3D corner trees (NE is a flowering flamboyán!).
@@ -853,14 +883,14 @@ void _drawShadeTree(
   double wy, {
   required bool flamboyan,
 }) {
-  TownRoom3dRenderer.drawFastDrum(e, b, wx, wy, 0.0, 1.24, 0.16, const [
+  TownRoom3dRenderer.drawFastDrum(e, b, wx, wy, 0.0, 1.00, 0.16, const [
     122,
     80,
     46,
   ]);
   final rgb = flamboyan ? const [226, 84, 48] : const [58, 146, 62];
   for (final c in [
-    (wx, wy, 1.56, 0.52),
+    (wx, wy, 1.54, 0.52),
     (wx - 0.22, wy + 0.14, 1.38, 0.38),
     (wx + 0.22, wy - 0.12, 1.40, 0.38),
     (wx, wy, 1.92, 0.36),
@@ -974,55 +1004,6 @@ void _drawSongbird(
   );
 }
 
-void _drawPersonSculpt(
-  Town3dCanvasEngine e,
-  Town3dCanvasBuilder b,
-  double wx,
-  double wy, {
-  required List<int> topRgb,
-  required List<int> bottomRgb,
-  required List<int> skinRgb,
-  required List<int> hairRgb,
-  bool hat = false,
-  bool dress = false,
-}) {
-  b.fastBlock(wx - 0.14, wy - 0.10, 0.0, wx - 0.02, wy + 0.10, 0.44, bottomRgb);
-  b.fastBlock(wx + 0.02, wy - 0.10, 0.0, wx + 0.14, wy + 0.10, 0.44, bottomRgb);
-  if (dress) {
-    b.fastBlock(wx - 0.18, wy - 0.14, 0.34, wx + 0.18, wy + 0.14, 0.94, topRgb);
-  } else {
-    b.fastBlock(wx - 0.17, wy - 0.12, 0.44, wx + 0.17, wy + 0.12, 0.94, topRgb);
-  }
-  TownRoom3dRenderer.drawFastSphere(
-    e,
-    wx,
-    wy,
-    1.12,
-    0.17,
-    (nx, ny, nz) => _litRgb(e, skinRgb[0], skinRgb[1], skinRgb[2], nx, ny, nz),
-  );
-  TownRoom3dRenderer.drawFastSphere(
-    e,
-    wx,
-    wy - 0.03,
-    1.22,
-    0.16,
-    (nx, ny, nz) => _litRgb(e, hairRgb[0], hairRgb[1], hairRgb[2], nx, ny, nz),
-  );
-  if (hat) {
-    TownRoom3dRenderer.drawFastDrum(e, b, wx, wy, 1.24, 1.32, 0.25, const [
-      188,
-      152,
-      96,
-    ]);
-    TownRoom3dRenderer.drawFastDrum(e, b, wx, wy, 1.32, 1.42, 0.14, const [
-      144,
-      108,
-      62,
-    ]);
-  }
-}
-
 void _drawSculptedTarget(
   Town3dCanvasEngine e,
   Town3dCanvasBuilder b,
@@ -1096,54 +1077,6 @@ void _drawSculptedTarget(
         0.40,
         0.10,
         (nx, ny, nz) => _litRgb(e, 236, 156, 74, nx, ny, nz),
-      );
-    case _ParkSculptKind.man:
-      _drawPersonSculpt(
-        e,
-        b,
-        wx,
-        wy,
-        topRgb: const [52, 138, 148],
-        bottomRgb: const [56, 78, 116],
-        skinRgb: const [196, 142, 102],
-        hairRgb: const [48, 36, 30],
-      );
-    case _ParkSculptKind.woman:
-      _drawPersonSculpt(
-        e,
-        b,
-        wx,
-        wy,
-        topRgb: const [216, 104, 88],
-        bottomRgb: const [74, 96, 134],
-        skinRgb: const [208, 154, 114],
-        hairRgb: const [78, 46, 32],
-        dress: true,
-      );
-    case _ParkSculptKind.gentleman:
-      _drawPersonSculpt(
-        e,
-        b,
-        wx,
-        wy,
-        topRgb: const [78, 92, 118],
-        bottomRgb: const [54, 58, 72],
-        skinRgb: const [214, 166, 126],
-        hairRgb: const [164, 162, 166],
-        hat: true,
-      );
-    case _ParkSculptKind.lady:
-      _drawPersonSculpt(
-        e,
-        b,
-        wx,
-        wy,
-        topRgb: const [148, 96, 164],
-        bottomRgb: const [128, 78, 142],
-        skinRgb: const [184, 128, 92],
-        hairRgb: const [58, 38, 28],
-        hat: true,
-        dress: true,
       );
     case _ParkSculptKind.birdbath:
       TownRoom3dRenderer.drawFastDrum(e, b, wx, wy, 0.0, 0.72, 0.10, const [

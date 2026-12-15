@@ -74,7 +74,9 @@ void drawColmadoGeometry(
   const coolerBody = [226, 236, 240];
   const coolerInner = [164, 212, 228];
   b.fastBlock(2.26, -2.54, 0.0, 3.16, -0.46, 0.56, coolerBody);
-  b.fastBlock(2.26, -2.54, 2.16, 3.16, -0.46, 2.34, const [48, 128, 146]);
+  // Recess the top teal cooler canopy back behind the drink shelf front face
+  // so it never occludes top-shelf drinks (`ta_colmado_juice`) or shelf items.
+  b.fastBlock(2.68, -2.54, 2.22, 3.16, -0.52, 2.36, const [48, 128, 146]);
   for (final yCol in const [-2.54, -1.52, -0.52]) {
     b.fastBlock(2.26, yCol - 0.025, 0.56, 2.33, yCol + 0.025, 2.16, coolerBody);
   }
@@ -550,6 +552,27 @@ void drawHomeLivingGeometry(
       alongX: false,
       color: const [154, 106, 66],
     );
+    b.planeFace([-3.03, 0.17, 0.0], [0.0, 1.16, 0.0], [0.0, 0.0, 2.15], (
+      u,
+      v,
+      _,
+      _,
+    ) {
+      final panel =
+          (u > 0.16 && u < 0.84) &&
+          ((v > 0.10 && v < 0.42) || (v > 0.52 && v < 0.86));
+      final trim =
+          (u >= 0.14 && u <= 0.86) &&
+          ((v >= 0.08 && v <= 0.10) ||
+              (v >= 0.42 && v <= 0.44) ||
+              (v >= 0.50 && v <= 0.52) ||
+              (v >= 0.86 && v <= 0.88));
+      final c = trim
+          ? const [116, 74, 42]
+          : (panel ? const [138, 92, 54] : const [162, 112, 70]);
+      return TownRoom3dRenderer.shade(e, c, 2.3, u * 4, v * 4, 0.08);
+    }, cacheKey: 'home_living_west_door|${corner.name}');
+    b.fastBlock(-3.03, 1.14, 0.96, -2.97, 1.21, 1.04, const [226, 188, 82]);
   }
   if (southVis) {
     _drawDoorFrame(
@@ -620,6 +643,7 @@ void _emit2xSprite(
       anchorY: ay,
       dstW: dstW,
       dstH: dstH,
+      slotKey: 'prop:$key',
     ),
   );
 }
@@ -639,9 +663,9 @@ void drawHomeLivingPreActors(
       e,
       key: 'home_living_bills_stack',
       sprite: _billsStackSprite,
-      wx: -0.02,
-      wy: -0.36,
-      wz: 0.78,
+      wx: -0.04,
+      wy: -0.50,
+      wz: 0.50,
     );
   }
   if (activeFlags.contains('need_tired')) {
@@ -668,7 +692,7 @@ void drawHomeLivingPostActors(
 ) {
   if (activeFlags.contains('home_lamp_on') ||
       activeFlags.contains('home_item_active_item_lamp')) {
-    final p = e.project(-0.34, -0.68, 0.96);
+    final p = e.project(-0.20, -0.66, 0.68);
     b.drawLightPool(p.sx, p.sy, 68.0, const [255, 224, 148], strength: 0.58);
   }
   if (activeFlags.contains('home_fan_on') ||

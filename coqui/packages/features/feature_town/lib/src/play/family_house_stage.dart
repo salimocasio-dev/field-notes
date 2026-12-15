@@ -733,11 +733,18 @@ abstract final class FamilyHouseStage {
   /// The first visit to each room unlocks its tile. Recovery routes remain
   /// available even for saves which started in a later room.
   static Set<String> unlockedRooms(FamilyHouseState s, String roomId) {
+    if (s.lap > 1 ||
+        s.firstHouseVisitDone ||
+        s.step == FamilyHouseStep.q15Done) {
+      return Set<String>.of(HouseFloorPlanGraph.houseRoomIds);
+    }
     final step = s.step.index;
     final home = taskRoom(s);
     return {
       roomId,
+      ...s.visitedRooms,
       FamilyHouseBeats.frontRoomId,
+      if (roomId != FamilyHouseBeats.frontRoomId) FamilyHouseBeats.livingRoomId,
       if (step >= FamilyHouseStep.q8EnterLiving.index)
         FamilyHouseBeats.livingRoomId,
       if (step >= FamilyHouseStep.q9EnterKitchen.index)

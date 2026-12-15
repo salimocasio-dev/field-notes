@@ -11,6 +11,8 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_save_store.dart';
 import 'package:feature_town/src/wording.dart';
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
 
@@ -331,6 +333,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
           label: TownWording.outfitLabel,
           category: CharacterPartCategory.body,
           scrollableRow: true,
+          showEndFade: false,
           options: CreatorCatalog.bodiesForLevel(_learnerLevel),
           selectedId: _appearance.bodyId,
           onSelected: (id) =>
@@ -344,6 +347,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
           label: TownWording.hairStyleLabel,
           category: CharacterPartCategory.hairStyle,
           scrollableRow: true,
+          showEndFade: false,
           options: CreatorCatalog.hairStyles,
           selectedId: _appearance.hairId,
           onSelected: (id) =>
@@ -358,6 +362,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
           hint: TownWording.gearHint,
           category: CharacterPartCategory.gear,
           scrollableRow: true,
+          showEndFade: false,
           options: CreatorCatalog.gear,
           selectedIds: _appearance.gearIds.toSet(),
           onToggled: _toggleGear,
@@ -575,6 +580,56 @@ class _ScrollAffordancePartRowState extends State<_ScrollAffordancePartRow> {
   double _maxExtent = 0.0;
   double _viewportExtent = 0.0;
   double _pixels = 0.0;
+  ScrollPosition? _horizontalPosition;
+
+  void _capturePosition(
+    BuildContext? notificationContext,
+    ScrollMetrics metrics,
+  ) {
+    if (metrics.axis != Axis.horizontal || notificationContext == null) return;
+    final pos = Scrollable.maybeOf(notificationContext)?.position;
+    if (pos != null && pos.axis == Axis.horizontal) {
+      _horizontalPosition = pos;
+    }
+  }
+
+  void _scrollBy(double delta) {
+    final pos = _horizontalPosition;
+    if (pos == null || !pos.hasContentDimensions || pos.maxScrollExtent <= 0) {
+      return;
+    }
+    final next = (pos.pixels + delta)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((next - pos.pixels).abs() < 0.5) return;
+    pos.jumpTo(next);
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final pos = _horizontalPosition;
+    if (pos == null ||
+        !pos.hasContentDimensions ||
+        pos.maxScrollExtent <= 0.5) {
+      return;
+    }
+    final rawDelta = event.scrollDelta.dx.abs() >= event.scrollDelta.dy.abs()
+        ? event.scrollDelta.dx
+        : event.scrollDelta.dy;
+    if (rawDelta == 0.0) return;
+    final delta =
+        rawDelta == event.scrollDelta.dy &&
+            Directionality.of(context) == TextDirection.rtl
+        ? -rawDelta
+        : rawDelta;
+    final canMove =
+        (delta > 0 && pos.pixels < pos.maxScrollExtent - 0.5) ||
+        (delta < 0 && pos.pixels > pos.minScrollExtent + 0.5);
+    if (!canMove) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      _scrollBy(delta);
+    });
+  }
 
   void _handleMetrics(ScrollMetrics metrics) {
     if (metrics.axis != Axis.horizontal || !metrics.hasContentDimensions) {
@@ -617,79 +672,149 @@ class _ScrollAffordancePartRowState extends State<_ScrollAffordancePartRow> {
     final scrollProgress = showTrack
         ? (_pixels / _maxExtent).clamp(0.0, 1.0).toDouble()
         : 0.0;
+    final canScrollBackward = showTrack && _pixels > 1.0;
+    final canScrollForward = showTrack && _pixels < _maxExtent - 1.0;
+    final step = (_viewportExtent * 0.65).clamp(80.0, 240.0).toDouble();
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(
-            dragDevices: const {
-              PointerDeviceKind.touch,
-              PointerDeviceKind.mouse,
-              PointerDeviceKind.trackpad,
-              PointerDeviceKind.stylus,
-            },
-          ),
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: (n) {
-              _handleMetrics(n.metrics);
-              return false;
-            },
-            child: NotificationListener<ScrollUpdateNotification>(
+        Listener(
+          onPointerSignal: _handlePointerSignal,
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: const {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.mouse,
+                PointerDeviceKind.trackpad,
+                PointerDeviceKind.stylus,
+              },
+            ),
+            child: NotificationListener<ScrollMetricsNotification>(
               onNotification: (n) {
+                _capturePosition(n.context, n.metrics);
                 _handleMetrics(n.metrics);
                 return false;
               },
-              child: widget.child,
+              child: NotificationListener<ScrollUpdateNotification>(
+                onNotification: (n) {
+                  _capturePosition(n.context, n.metrics);
+                  _handleMetrics(n.metrics);
+                  return false;
+                },
+                child: widget.child,
+              ),
             ),
           ),
         ),
         if (showTrack) ...[
           const SizedBox(height: 6),
-          ExcludeSemantics(
-            child: SizedBox(
-              key: CharacterCreatorScreen.horizontalAffordanceKey(
-                widget.category,
+          Row(
+            children: [
+              _CreatorScrollChevron(
+                key: ValueKey<String>(
+                  'town_creator_scroll_back_${widget.category.name}',
+                ),
+                enabled: canScrollBackward,
+                forward: false,
+                onTap: () => _scrollBy(-step),
               ),
-              height: 4,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final trackW = math.max(1.0, constraints.maxWidth);
-                  final thumbW = (trackW * thumbFraction)
-                      .clamp(16.0, trackW)
-                      .toDouble();
-                  final startOffset = (trackW - thumbW) * scrollProgress;
-                  return Stack(
-                    children: [
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: NocheColors.line,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      PositionedDirectional(
-                        start: startOffset,
-                        top: 0,
-                        bottom: 0,
-                        width: thumbW,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: NocheColors.label,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
+              const SizedBox(width: 6),
+              Expanded(
+                child: ExcludeSemantics(
+                  child: SizedBox(
+                    key: CharacterCreatorScreen.horizontalAffordanceKey(
+                      widget.category,
+                    ),
+                    height: 4,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final trackW = math.max(1.0, constraints.maxWidth);
+                        final thumbW = (trackW * thumbFraction)
+                            .clamp(16.0, trackW)
+                            .toDouble();
+                        final startOffset = (trackW - thumbW) * scrollProgress;
+                        return Stack(
+                          children: [
+                            Positioned.fill(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: NocheColors.line,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                            PositionedDirectional(
+                              start: startOffset,
+                              top: 0,
+                              bottom: 0,
+                              width: thumbW,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: NocheColors.label,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 6),
+              _CreatorScrollChevron(
+                key: ValueKey<String>(
+                  'town_creator_scroll_forward_${widget.category.name}',
+                ),
+                enabled: canScrollForward,
+                forward: true,
+                onTap: () => _scrollBy(step),
+              ),
+            ],
           ),
         ],
       ],
+    );
+  }
+}
+
+class _CreatorScrollChevron extends StatelessWidget {
+  const _CreatorScrollChevron({
+    super.key,
+    required this.enabled,
+    required this.forward,
+    required this.onTap,
+  });
+
+  final bool enabled;
+  final bool forward;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = NocheIcon(
+      NocheIcons.back,
+      size: 14,
+      color: enabled ? NocheColors.text : NocheColors.dimLine,
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? onTap : null,
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+        alignment: AlignmentDirectional.center,
+        decoration: BoxDecoration(
+          color: enabled ? NocheColors.panel : NocheColors.ground,
+          borderRadius: BorderRadius.circular(NocheSize.grid),
+          border: Border.all(
+            color: enabled ? NocheColors.line : NocheColors.dimLine,
+          ),
+        ),
+        child: forward ? Transform.flip(flipX: true, child: icon) : icon,
+      ),
     );
   }
 }

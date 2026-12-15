@@ -71,6 +71,7 @@ class PorchRoomScript extends RoomScript {
   PorchState _s = PorchState();
   String _pose = 'idle';
   String? _highlight;
+  bool _abuelaArriving = false;
 
   /// Where Mamá stands while she points at a quest-sheet picture. Never saved;
   /// the next tap or idle tick clears it.
@@ -609,6 +610,7 @@ class PorchRoomScript extends RoomScript {
     }
     _s.doorOpen = true;
     _s.abuelaAt = 'porch';
+    _abuelaArriving = true;
     _complete(c, questCallAbuelaId);
     _abuela(c, 'water_offer');
     _placeMama(c, advance: false);
@@ -863,10 +865,47 @@ class PorchRoomScript extends RoomScript {
   Map<String, Object?> save() => _s.toSave();
 
   @override
+  Map<String, String> propStateOverridesForBeat(String? playingLineKey) {
+    if (_abuelaArriving && _s.abuelaAt == 'porch') {
+      if (playingLineKey == 'water_offer') {
+        return const {
+          'walking': guestAbuelaId,
+          'arriving': guestAbuelaId,
+          'from': 'abuela_threshold',
+          'to': abuelaSpotId,
+        };
+      }
+      if (playingLineKey == null) {
+        return const {
+          'walking': guestAbuelaId,
+          'from': 'abuela_threshold',
+          'to': 'abuela_threshold',
+        };
+      }
+    }
+    return const {};
+  }
+
+  @override
+  void onBeatStart(RoomCtx c, String lineKey) {
+    if (lineKey == 'water_offer') {
+      _abuelaArriving = false;
+    }
+  }
+
+  @override
+  void onBeatComplete(RoomCtx c, String lineKey, {bool recordWrites = true}) {
+    if (lineKey == 'water_offer') {
+      _abuelaArriving = false;
+    }
+  }
+
+  @override
   void restore(Map<String, Object?> data) {
     _s = PorchState.fromSave(data);
     _pose = 'idle';
     _pointSpotId = null;
+    _abuelaArriving = false;
     _syncHighlight();
   }
 }

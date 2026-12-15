@@ -26,7 +26,7 @@ TownPoint _toLayout(double wx, double wy) {
 
 /// Safe actor & guest stand spots for `family_house_front`.
 final Map<String, TownPoint> familyHouseFrontSafeSpots = Map.unmodifiable({
-  'spawn': (x: 108.0, y: 332.0),
+  'spawn': _toLayout(0.0, 0.88),
   'mama_spot': _toLayout(-0.88, -0.78),
   'mama_door_spot': _toLayout(-0.82, -1.70),
   'balcony_chair': (x: 68.0, y: 248.0),
@@ -425,7 +425,7 @@ final Town3dRoomSpec familyHouseFront3dSpec = Town3dRoomSpec(
         minZ: _sideTableTopZ,
         maxX: 1.92,
         maxY: -0.48,
-        maxZ: _sideTableTopZ + 0.35,
+        maxZ: _sideTableTopZ + 0.30,
       ),
       worldCenter: (x: 1.80, y: -0.60, z: _sideTableTopZ + 0.16),
       standWorld: _drinkStand,

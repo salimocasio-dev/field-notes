@@ -714,9 +714,33 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
           op.dstW,
           op.dstH,
         );
-        final src =
-            op.srcRect ??
-            Rect.fromLTWH(0, 0, op.sprite.w.toDouble(), op.sprite.h.toDouble());
+        final imgW = img.width.toDouble();
+        final imgH = img.height.toDouble();
+        final rawSrc = op.srcRect;
+        final Rect src;
+        if (rawSrc == null ||
+            img.width != op.sprite.w ||
+            img.height != op.sprite.h) {
+          if (rawSrc != null && op.sprite.w > 0 && op.sprite.h > 0) {
+            final scaleX = imgW / op.sprite.w;
+            final scaleY = imgH / op.sprite.h;
+            src = Rect.fromLTRB(
+              (rawSrc.left * scaleX).clamp(0.0, imgW),
+              (rawSrc.top * scaleY).clamp(0.0, imgH),
+              (rawSrc.right * scaleX).clamp(0.0, imgW),
+              (rawSrc.bottom * scaleY).clamp(0.0, imgH),
+            );
+          } else {
+            src = Rect.fromLTWH(0, 0, imgW, imgH);
+          }
+        } else {
+          src = Rect.fromLTRB(
+            rawSrc.left.clamp(0.0, imgW),
+            rawSrc.top.clamp(0.0, imgH),
+            rawSrc.right.clamp(0.0, imgW),
+            rawSrc.bottom.clamp(0.0, imgH),
+          );
+        }
         canvas.save();
         if (op.clipQuad != null && op.clipQuad!.length >= 3) {
           canvas.clipPath(_polyPath(op.clipQuad!), doAntiAlias: false);
@@ -984,8 +1008,13 @@ final class Town3dRoomCanvasPainter extends CustomPainter {
     return hull.length >= 3 ? _buildPolygon(hull) : null;
   }
 
-  ui.Image? _spriteImage(Town3dSpriteOp op) =>
-      imageCache.imageFor(op.cacheKey, op.sprite.w, op.sprite.h, op.sprite.px);
+  ui.Image? _spriteImage(Town3dSpriteOp op) => imageCache.imageFor(
+    op.cacheKey,
+    op.sprite.w,
+    op.sprite.h,
+    op.sprite.px,
+    slotKey: op.slotKey,
+  );
 
   @override
   bool shouldRepaint(covariant Town3dRoomCanvasPainter oldDelegate) =>

@@ -167,15 +167,11 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
         null) {
       return false;
     }
-    if (widget.unlockedRoomIds?.contains(roomId) == false) return true;
+    final path = HouseFloorPlanGraph.shortestPath(widget.currentRoomId, roomId);
     final String? firstDoorId;
     if (widget.layout != null) {
       firstDoorId = HouseFloorPlanGraph.nextDoorwayId(widget.layout!, roomId);
     } else {
-      final path = HouseFloorPlanGraph.shortestPath(
-        widget.currentRoomId,
-        roomId,
-      );
       firstDoorId = path.isEmpty
           ? null
           : HouseFloorPlanGraph.doorwayBetween(
@@ -183,7 +179,32 @@ class _HouseFloorPlanOverlayState extends State<HouseFloorPlanOverlay> {
               path.first,
             );
     }
-    return firstDoorId == null || widget.hiddenDoorwayIds.contains(firstDoorId);
+    if (path.isEmpty ||
+        firstDoorId == null ||
+        widget.hiddenDoorwayIds.contains(firstDoorId)) {
+      return true;
+    }
+    final unlocked = widget.unlockedRoomIds;
+    if (unlocked == null) return false;
+    if (unlocked.contains(roomId)) return false;
+    // Allow 2-hop travel through an already-unlocked La sala hub once the
+    // learner has progressed past the front porch into the house interior.
+    if (path.length >= 2 &&
+        path.first == HouseFloorPlanGraph.livingRoomId &&
+        unlocked.contains(HouseFloorPlanGraph.livingRoomId) &&
+        widget.currentRoomId != HouseFloorPlanGraph.frontRoomId) {
+      final hubLayout = widget.pack.rooms[HouseFloorPlanGraph.livingRoomId];
+      if (hubLayout != null &&
+          HouseFloorPlan.directDoorway(
+                hubLayout,
+                roomId,
+                widget.hiddenDoorwayIds,
+              ) !=
+              null) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void _handleTileTap(String roomId, bool disabled) {

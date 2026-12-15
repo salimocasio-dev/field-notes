@@ -87,24 +87,45 @@ abstract final class TownWorldSmoothAssetCache {
   static Future<TownWorldSmoothAssets> _loadFromBundle(
     AssetBundle bundle,
   ) async {
-    String manifestJson;
-    try {
-      manifestJson = await bundle.loadString(_pkgManifestKey);
-    } on Object {
-      // Fallback to package-local asset key in standalone package tests.
-      manifestJson = await bundle.loadString(_localManifestKey);
-    }
-    ByteData bin;
-    try {
-      bin = await bundle.load(_pkgBinKey);
-    } on Object {
-      bin = await bundle.load(_localBinKey);
-    }
+    final manifestFuture = _loadStringWithFallback(
+      bundle,
+      _pkgManifestKey,
+      _localManifestKey,
+    );
+    final binFuture = _loadBytesWithFallback(bundle, _pkgBinKey, _localBinKey);
+    await Future.wait<Object>([manifestFuture, binFuture]);
+    final manifestJson = await manifestFuture;
+    final bin = await binFuture;
     final root = jsonDecode(manifestJson) as Map<String, dynamic>;
     final binBytes = bin.buffer.asUint8List(
       bin.offsetInBytes,
       bin.lengthInBytes,
     );
     return (manifest: root, binBytes: binBytes);
+  }
+
+  static Future<String> _loadStringWithFallback(
+    AssetBundle bundle,
+    String primaryKey,
+    String fallbackKey,
+  ) async {
+    try {
+      return await bundle.loadString(primaryKey);
+    } on Object {
+      // Fallback to package-local asset key in standalone package tests.
+      return await bundle.loadString(fallbackKey);
+    }
+  }
+
+  static Future<ByteData> _loadBytesWithFallback(
+    AssetBundle bundle,
+    String primaryKey,
+    String fallbackKey,
+  ) async {
+    try {
+      return await bundle.load(primaryKey);
+    } on Object {
+      return await bundle.load(fallbackKey);
+    }
   }
 }

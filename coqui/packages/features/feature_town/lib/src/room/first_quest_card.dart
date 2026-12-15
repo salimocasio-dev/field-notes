@@ -124,6 +124,7 @@ abstract final class FirstQuestCard {
         target.center.dx > viewport.center.dx ? _Edge.end : _Edge.start,
       ],
       FirstQuestTip.ring => [_Edge.top],
+      FirstQuestTip.need => [_Edge.bottom, _Edge.end, _Edge.start, _Edge.top],
       null => [noteEdge],
       _ => [_Edge.bottom],
     };
@@ -179,6 +180,8 @@ abstract final class FirstQuestCard {
         if (places.isEmpty) continue;
         dx = places.first;
       }
+      dx = dx.roundToDouble().clamp(viewport.left, viewport.right - width);
+      dy = dy.roundToDouble().clamp(viewport.top, viewport.bottom - height);
       final box = Rect.fromLTWH(dx, dy, width, height);
       if (box.intersect(viewport) != box ||
           avoid.any((r) => box.overlaps(r.inflate(3)))) {

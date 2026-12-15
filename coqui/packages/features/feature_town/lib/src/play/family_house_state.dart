@@ -235,6 +235,7 @@ final class FamilyHouseState {
   String plantSmall2 = 'drooping';
   String abuelaAt = 'inside';
   String abuelaSpot = 'abuela_window_spot';
+  bool abuelaArrivalPending = false;
   bool abuelaBackTurned = false;
   String? abuelaHeldItemId;
   String papaAt = 'inside';
@@ -327,6 +328,7 @@ final class FamilyHouseState {
   bool doorWasHelped = false;
 
   final Set<String> completedQuests = <String>{};
+  final Set<String> visitedRooms = <String>{};
 
   /// Creates a clean V4.1 replay lap state from [previous], copying only the
   /// lifetime `completedQuests` and cross-lap deck fields (§5.5 item 7).
@@ -342,7 +344,8 @@ final class FamilyHouseState {
       ..bedroomBed = 'made'
       ..lapRunning = true
       ..pendingReplayRoomId = 'family_house_front'
-      ..completedQuests.addAll(previous.completedQuests);
+      ..completedQuests.addAll(previous.completedQuests)
+      ..visitedRooms.addAll(previous.visitedRooms);
     next.step = FamilyHouseStep.q1TapDoor;
     next.quest = FamilyHouseStep.q1TapDoor.questNumber;
     return next;
@@ -498,6 +501,7 @@ final class FamilyHouseState {
     'doorTargetRoomId': doorTargetRoomId,
     'doorWasHelped': doorWasHelped,
     'completedQuests': completedQuests.toList()..sort(),
+    'visitedRooms': visitedRooms.toList()..sort(),
   };
 
   void restoreFrom(Map<String, Object?> data) {
@@ -632,6 +636,7 @@ final class FamilyHouseState {
     doorTargetRoomId = data['doorTargetRoomId'] as String?;
     doorWasHelped = data['doorWasHelped'] == true;
     _readStringSet(data['completedQuests'], completedQuests);
+    _readStringSet(data['visitedRooms'], visitedRooms);
 
     if (abuelaAt == 'window') abuelaAt = 'at_window';
     if (papaAt == 'window' || papaAt == 'door') {

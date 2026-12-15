@@ -75,12 +75,14 @@ class RoomStagePicture {
     required this.cornerFadeOpacity,
     required this.reduceMotion,
     required this.frame3d,
+    this.prewarmEntries,
   });
 
   final Listenable repaint;
   final double cornerFadeOpacity;
   final bool reduceMotion;
   final Town3dFrameState? Function() frame3d;
+  final Town3dPrewarmCollector? prewarmEntries;
 }
 
 /// Live overlay positions, read again on each repaint.
@@ -310,6 +312,7 @@ class _RoomStageViewState extends State<RoomStageView> {
                     signs: pack.signs,
                     topHudClearPicY: geometry.topHudClearInFrame(liveFrame.h),
                     frameH: liveFrame.h,
+                    frameW: liveFrame.w,
                   );
                   return TownSignOverlay(
                     key: TownRoomKeys.signOverlayKey,
@@ -338,6 +341,7 @@ class _RoomStageViewState extends State<RoomStageView> {
                         height: displayH,
                         repaint: picture.repaint,
                         semanticLabel: statusSemantic,
+                        prewarmEntries: picture.prewarmEntries,
                       ),
                     ),
                   ),

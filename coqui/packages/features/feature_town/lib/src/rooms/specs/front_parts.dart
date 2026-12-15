@@ -649,7 +649,17 @@ void _drawFloor(Town3dCanvasEngine e, Town3dCanvasBuilder b) {
     },
     markGround: true,
   );
-  b.fastBlock(-_halfW, -0.40, 0.0, _halfW, -0.34, 0.04, const [204, 188, 162]);
+  b.fastBlock(
+    -_halfW,
+    -0.40,
+    0.0,
+    _halfW,
+    -0.34,
+    0.04,
+    const [204, 188, 162],
+    null,
+    Town3dDrawLayer.floor,
+  );
 }
 
 void _drawArchitecture(Town3dCanvasEngine e, Town3dCanvasBuilder b) {

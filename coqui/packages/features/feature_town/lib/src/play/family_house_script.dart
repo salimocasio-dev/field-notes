@@ -190,7 +190,18 @@ class FamilyHouseScript extends RoomScript {
 
   @override
   Map<String, String> propStateOverridesForBeat(String? playingLineKey) {
-    if (playingLineKey == null) return const {};
+    if (playingLineKey == null) {
+      if (roomId == FamilyHouseBeats.frontRoomId &&
+          _s.step == FamilyHouseStep.q2CloseDoor &&
+          _s.abuelaArrivalPending) {
+        return const {
+          'walking': 'abuela',
+          'from': 'abuela_threshold',
+          'to': 'abuela_threshold',
+        };
+      }
+      return const {};
+    }
     final base = _stripGenderSuffix(playingLineKey);
     if (roomId == FamilyHouseBeats.patioRoomId &&
         base == FamilyHouseBeats.patioFarewell) {
@@ -208,14 +219,22 @@ class FamilyHouseScript extends RoomScript {
       };
     }
     if (roomId != FamilyHouseBeats.frontRoomId) return const {};
-    if (base == FamilyHouseBeats.porchArrival &&
-        _s.step == FamilyHouseStep.q2CloseDoor) {
-      return const {
-        'walking': 'abuela',
-        'arriving': 'abuela',
-        'from': 'abuela_threshold',
-        'to': 'guest_abuela_spot',
-      };
+    if (_s.step == FamilyHouseStep.q2CloseDoor) {
+      if (base == FamilyHouseBeats.porchArrival) {
+        return const {
+          'walking': 'abuela',
+          'arriving': 'abuela',
+          'from': 'abuela_threshold',
+          'to': 'guest_abuela_spot',
+        };
+      }
+      if (_s.abuelaArrivalPending && base.isEmpty) {
+        return const {
+          'walking': 'abuela',
+          'from': 'abuela_threshold',
+          'to': 'abuela_threshold',
+        };
+      }
     }
     if (base == FamilyHouseBeats.porchFarewell) {
       return const {
@@ -335,6 +354,9 @@ class FamilyHouseScript extends RoomScript {
 
     final tracked = _TrackingRoomCtx(c, _s);
     _s.lastEnteredRoomId = roomId;
+    if (HouseFloorPlanGraph.isHouseRoom(roomId)) {
+      _s.visitedRooms.add(roomId);
+    }
     _syncSave(tracked);
 
     // 4) Q14.9 missing-held recovery if save dropped heldItemId mid-step.
