@@ -255,6 +255,12 @@ class TownCourseCatalogAdapter extends LanguageOnlyCatalog {
   final LoadedTownPack pack;
 }
 
+typedef _Adopted = ({
+  TownSave record,
+  bool engineChanged,
+  Map<String, Object?> feature,
+});
+
 /// Shell [TownEngine] wrapper over [TownWorldEngine] that resolves the A1
 /// family house vs. A2 home building and persists the Town save.
 ///
@@ -333,7 +339,6 @@ class AppTownEngine implements TownEngine {
   String? _lastRawSave;
   bool _lastRawReadable = false;
   bool _retryPending = false;
-  int _revision = 0;
   int _pendingWrites = 0;
   Future<void> _writeQueue = Future<void>.value();
 
@@ -411,7 +416,6 @@ class AppTownEngine implements TownEngine {
 
   @override
   void loadSave(TownSave save) {
-    _revision++;
     _featureFlags = _featureFlagsOf(save);
     final desiredHomeId = resolveHomeBuildingId(_pack, _progress, save);
     if (desiredHomeId != _inner.homeBuildingId) {
@@ -432,8 +436,9 @@ class AppTownEngine implements TownEngine {
   /// Every other value is the engine's and is ignored. A value that is not a
   /// readable save is written verbatim.
   ///
-  /// A move between homes is kept only when its save is written; a write that
-  /// throws puts the learner back in the home they were in.
+  /// A write that moves the learner between life stages is applied only once
+  /// its own save is written; if that write throws, the learner stays where
+  /// they were.
   ///
   /// Once the character is made, an outside write never changes the A1 stage
   /// (the engine alone computes it), and once it has also moved out, an outside
@@ -446,59 +451,37 @@ class AppTownEngine implements TownEngine {
     if (parsed == null) {
       return _enqueueWrite(() => _writeRaw(() => value, rethrowOnError: true));
     }
-    final wasCreated = characterCreated;
-    final priorSave = exportSave();
-    final priorHome = _inner.homeBuildingId;
-    final priorInner = _inner;
-    _featureFlags = _featureFlagsOf(parsed);
-    _adoptExternalValues(parsed, wasCreated: wasCreated);
-    final myRevision = ++_revision;
-    final moved = !identical(_inner, priorInner);
-    return _persist(
-      rethrowOnError: true,
-      onThrow: () {
-        if (!moved || _revision != myRevision) return;
-        _undoMove(priorSave, priorHome);
-      },
-    );
-  }
-
-  /// Puts the home, life stage, A1 stage and place back to [prior]'s, keeping
-  /// every other adopted value.
-  void _undoMove(TownSave prior, String priorHome) {
-    final now = exportSave();
-    final flags = {...now.worldFlags};
-    for (final key in const [
-      kTownLifeStageFlag,
-      kTownMovedOutFlag,
-      kTownA1StageFlag,
-    ]) {
-      if (prior.worldFlags.containsKey(key)) {
-        flags[key] = prior.worldFlags[key];
-      } else {
-        flags.remove(key);
-      }
+    final now = _adoptedRecord(parsed, wasCreated: characterCreated);
+    if (_isMove(now.record)) {
+      // memory takes the move only after its own write; until then it lives in the write
+      late _Adopted staged;
+      return _enqueueWrite(
+        () => _writeRaw(
+          () {
+            staged = _adoptedRecord(parsed, wasCreated: characterCreated);
+            return jsonEncode(staged.record.toJson());
+          },
+          rethrowOnError: true,
+          onWritten: () => _applyRecord(staged),
+        ),
+      );
     }
-    final restored = TownSave(
-      schemaVersion: now.schemaVersion,
-      townDay: now.townDay,
-      timeBlock: now.timeBlock,
-      currentBuildingId: prior.currentBuildingId,
-      currentRoomId: prior.currentRoomId,
-      money: now.money,
-      slumpLevel: now.slumpLevel,
-      ownedHomeItems: now.ownedHomeItems,
-      activePlans: now.activePlans,
-      appearance: now.appearance,
-      dialogueCooldowns: now.dialogueCooldowns,
-      worldFlags: flags,
-      normalDailyNeedTarget: now.normalDailyNeedTarget,
-      lastRealDayUtc: now.lastRealDayUtc,
-    );
-    _swapInner(priorHome, restored);
+    _applyRecord(now);
+    return _persist(rethrowOnError: true);
   }
 
-  void _adoptExternalValues(TownSave parsed, {required bool wasCreated}) {
+  // whether [record] moves the learner between life stages
+  bool _isMove(TownSave record) {
+    final current = _inner.exportSave().worldFlags;
+    return record.worldFlags[kTownLifeStageFlag] !=
+            current[kTownLifeStageFlag] ||
+        record.worldFlags[kTownMovedOutFlag] != current[kTownMovedOutFlag];
+  }
+
+  /// The record adopting [parsed] would produce: the current one with the
+  /// feature flags of [parsed] and the values an outside writer may change.
+  /// Pure; [_applyRecord] applies it.
+  _Adopted _adoptedRecord(TownSave parsed, {required bool wasCreated}) {
     final current = exportSave();
     // the engine alone computes a1Stage once the character exists; grow-up is one-way,
     // so a late room save built on an older snapshot must not undo it
@@ -509,13 +492,12 @@ class AppTownEngine implements TownEngine {
       if (!(wasCreated && movedOut)) ...[kTownLifeStageFlag, kTownMovedOutFlag],
       if (!wasCreated) kTownA1StageFlag,
     ];
-    final changed =
+    final engineChanged =
         jsonEncode(parsed.appearance.toJson()) !=
             jsonEncode(current.appearance.toJson()) ||
         stageKeys.any((k) => parsed.worldFlags[k] != current.worldFlags[k]) ||
         parsed.currentBuildingId != current.currentBuildingId ||
         parsed.currentRoomId != current.currentRoomId;
-    if (!changed) return;
     final flags = {...current.worldFlags};
     for (final key in stageKeys) {
       if (parsed.worldFlags.containsKey(key)) {
@@ -524,7 +506,10 @@ class AppTownEngine implements TownEngine {
         flags.remove(key);
       }
     }
-    final adopted = TownSave(
+    final feature = _featureFlagsOf(parsed);
+    flags.removeWhere((k, _) => !isEngineOwnedFlag(k));
+    flags.addAll(feature);
+    final record = TownSave(
       schemaVersion: current.schemaVersion,
       townDay: current.townDay,
       timeBlock: current.timeBlock,
@@ -540,17 +525,27 @@ class AppTownEngine implements TownEngine {
       normalDailyNeedTarget: current.normalDailyNeedTarget,
       lastRealDayUtc: current.lastRealDayUtc,
     );
-    final desiredHomeId = resolveHomeBuildingId(_pack, _progress, adopted);
+    return (record: record, engineChanged: engineChanged, feature: feature);
+  }
+
+  // Takes an adopted record into memory. A change of feature flags alone never reloads the world engine.
+  void _applyRecord(_Adopted adopted) {
+    _featureFlags = adopted.feature;
+    if (!adopted.engineChanged) return;
+    final desiredHomeId = resolveHomeBuildingId(
+      _pack,
+      _progress,
+      adopted.record,
+    );
     if (desiredHomeId != _inner.homeBuildingId) {
-      _swapInner(desiredHomeId, adopted);
+      _swapInner(desiredHomeId, adopted.record);
     } else {
-      _inner.loadSave(adopted);
+      _inner.loadSave(adopted.record);
     }
   }
 
   @override
   TownEvent dispatch(TownCommand cmd) {
-    _revision++;
     final event = _inner.dispatch(cmd);
     final record = exportSave();
     final desiredHomeId = resolveHomeBuildingId(_pack, _progress, record);
@@ -621,21 +616,18 @@ class AppTownEngine implements TownEngine {
   }
 
   /// Queues a write of the record as it is when the write runs.
-  Future<void> _persist({
-    required bool rethrowOnError,
-    void Function()? onThrow,
-  }) => _enqueueWrite(
+  Future<void> _persist({required bool rethrowOnError}) => _enqueueWrite(
     () => _writeRaw(
       () => jsonEncode(exportSave().toJson()),
       rethrowOnError: rethrowOnError,
-      onThrow: onThrow,
     ),
   );
 
+  // [onWritten] runs once the store took the write without throwing (it stuck or was silently dropped).
   Future<void> _writeRaw(
     String Function() valueOf, {
     required bool rethrowOnError,
-    void Function()? onThrow,
+    void Function()? onWritten,
   }) async {
     final encoded = valueOf();
     final unreadable = _unreadableSaveToBackup();
@@ -647,12 +639,10 @@ class AppTownEngine implements TownEngine {
     } on Object {
       _retryPending = true;
       _setSaveFailed(true);
-      if (rethrowOnError) {
-        onThrow?.call();
-        rethrow;
-      }
+      if (rethrowOnError) rethrow;
       return;
     }
+    onWritten?.call();
     if (_safeRead(saveKey) == encoded) {
       _lastRawSave = encoded;
       _lastRawReadable = _tryDecodeSave(encoded) != null;
