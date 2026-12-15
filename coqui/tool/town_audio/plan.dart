@@ -119,11 +119,15 @@ class ClipSpec {
     required this.style,
     required this.seconds,
     required this.inputTokens,
+    this.voice,
+    this.castSpeed,
   });
   final String id;
   final ClipSource source;
   final String path;
   final String voiceId;
+  final String? voice;
+  final CastSpeed? castSpeed;
   final String text;
 
   /// The style sent to the model (the pacing label already replaced).
@@ -146,6 +150,7 @@ class Plan {
     required this.clips,
     required this.silentRuleIds,
     required this.manifestWave1,
+    this.hasCastRegistry = false,
   });
   final TownSlice slice;
   final String model;
@@ -155,6 +160,7 @@ class Plan {
   /// The speaker's name from `npcs.json` (its id when the pack has no name).
   final String speakerName;
   final List<ClipSpec> clips;
+  final bool hasCastRegistry;
 
   /// The speaker's matching rules that have no clip (templates with slots).
   final List<String> silentRuleIds;
@@ -183,6 +189,8 @@ Object? _readJson(String path) {
     return jsonDecode(file.readAsStringSync());
   } on FormatException catch (e) {
     throw PlanError('not valid JSON: $path (${e.message})');
+  } on FileSystemException catch (e) {
+    throw PlanError('cannot read $path (${e.message})');
   }
 }
 
@@ -191,6 +199,150 @@ Map<String, Object?> _map(Object? v, String what) =>
 
 List<Object?> _list(Object? v, String what) =>
     v is List<Object?> ? v : throw PlanError('$what is not a list');
+
+typedef CastSpeed = ({String name, num multiplier, String guidance});
+typedef _CastSlot = ({String speaker, String? voice, CastSpeed speed});
+
+final _storedVoice = RegExp(r'^voice_[a-z0-9]+$');
+final _prebuiltVoice = RegExp(r'^[A-Za-z][A-Za-z0-9_-]*$');
+
+bool _isStoredVoice(Object? voice) =>
+    voice is String && _storedVoice.stringMatch(voice) == voice;
+
+bool _isPrebuiltVoice(Object? voice) =>
+    voice is String &&
+    !voice.startsWith('voice_') &&
+    _prebuiltVoice.stringMatch(voice) == voice;
+
+bool _positiveNumber(Object? value) =>
+    value is num && value.isFinite && value > 0;
+
+Map<String, _CastSlot>? _loadCast(String packDir, String dialect) {
+  final path = '$packDir/cast_voices.json';
+  final type = FileSystemEntity.typeSync(path, followLinks: false);
+  if (type == FileSystemEntityType.notFound) return null;
+  if (type != FileSystemEntityType.file) {
+    throw PlanError('expected a regular cast_voices.json file: $path');
+  }
+  final data = _map(_readJson(path), 'cast_voices.json');
+  if (data['schemaVersion'] is! int ||
+      data['schemaVersion'] != 1 ||
+      data['packCode'] != dialect.split('-').first ||
+      data['provider'] != 'google_gemini_tts' ||
+      data['model'] != requiredModel) {
+    throw PlanError(
+      'cast_voices.json has an invalid schemaVersion, packCode, provider or model',
+    );
+  }
+  final presets = <String, CastSpeed>{};
+  final rawPresets = _map(data['speedPresets'], 'cast speedPresets');
+  for (final MapEntry(key: name, value: raw) in rawPresets.entries) {
+    final preset = _map(raw, 'cast speed preset $name');
+    final multiplier = preset['multiplier'];
+    final guidance = preset['styleGuidance'];
+    if (name.trim().isEmpty ||
+        !_positiveNumber(multiplier) ||
+        guidance is! String ||
+        guidance.trim().isEmpty) {
+      throw PlanError(
+        'invalid multiplier or styleGuidance for cast preset "$name"',
+      );
+    }
+    presets[name] = (
+      name: name,
+      multiplier: multiplier as num,
+      guidance: guidance.trim(),
+    );
+  }
+  if (presets.isEmpty) {
+    throw PlanError('cast speedPresets must contain at least one preset');
+  }
+
+  final cast = <String, _CastSlot>{};
+  final speakerPattern = RegExp(r'^[A-Za-z0-9_]+$');
+  final dialectPattern = RegExp(r'^[A-Za-z0-9-]+$');
+  for (final raw in _list(data['voices'], 'cast voices')) {
+    final entry = _map(raw, 'cast voice');
+    final slot = entry['slotId'];
+    final speaker = entry['characterId'];
+    final slotDialect = entry['dialect'];
+    if (speaker is! String ||
+        speakerPattern.stringMatch(speaker) != speaker ||
+        slotDialect is! String ||
+        dialectPattern.stringMatch(slotDialect) != slotDialect ||
+        slot is! String ||
+        slot != '${speaker}__$slotDialect') {
+      throw PlanError('invalid cast slotId "$slot"');
+    }
+    if (cast.containsKey(slot)) {
+      throw PlanError('duplicate cast slotId "$slot"');
+    }
+    final speed = presets[entry['speed']];
+    if (speed == null) throw PlanError('unknown cast speed preset for $slot');
+    if (entry['speedMultiplier'] != speed.multiplier) {
+      throw PlanError(
+        'cast speedMultiplier for $slot must match preset ${speed.name}',
+      );
+    }
+    final voice = entry['voiceId'];
+    final kind = entry['voiceKind'];
+    final status = entry['status'];
+    if (status == 'active') {
+      if (!(kind == 'stored_custom' && _isStoredVoice(voice) ||
+          kind == 'prebuilt' && _isPrebuiltVoice(voice))) {
+        throw PlanError('invalid active cast voiceId or voiceKind for $slot');
+      }
+    } else if (status != 'pending' ||
+        kind != 'unassigned' ||
+        !entry.containsKey('voiceId') ||
+        voice != null) {
+      throw PlanError(
+        'invalid pending cast voice for $slot: expected an unassigned null voiceId',
+      );
+    }
+    cast[slot] = (speaker: speaker, voice: voice as String?, speed: speed);
+  }
+  return cast;
+}
+
+Map<String, String> _loadVoiceOverrides(
+  String? path,
+  Map<String, _CastSlot>? cast,
+) {
+  if (path == null) return {};
+  final raw = _map(_readJson(path), 'voices file');
+  final voices = <String, String>{};
+  for (final MapEntry(key: slot, value: voice) in raw.entries) {
+    if (cast != null && !cast.containsKey(slot)) {
+      throw PlanError('unknown voice slot override "$slot"');
+    }
+    if (!_isStoredVoice(voice) && !(cast != null && _isPrebuiltVoice(voice))) {
+      throw PlanError('invalid Gemini voice override for $slot');
+    }
+    voices[slot] = voice as String;
+  }
+  return voices;
+}
+
+String _castStyle(String style, List<String> pacing, String guidance) {
+  // Strip the pack's old pacing directives, preserving clip-specific cues.
+  for (final directive in [...pacing, guidance]) {
+    final phrase = directive.trim().replaceFirst(RegExp(r'\.+$'), '');
+    if (phrase.isNotEmpty) {
+      style = style.replaceAll('$phrase.', '').replaceAll(phrase, '');
+    }
+  }
+  final cues = style
+      .replaceAll(
+        'unhurried doting grandmother cadence',
+        'doting grandmother cadence',
+      )
+      .trim()
+      .replaceFirst(RegExp(r'^[.,;:\s]+'), '');
+  if (cues.isEmpty) return guidance;
+  final separator = RegExp(r'[.!?]$').hasMatch(guidance) ? ' ' : '. ';
+  return '$guidance$separator$cues';
+}
 
 /// A manifest `path` must stay inside the output folder.
 bool pathIsSafe(String path) {
@@ -205,7 +357,7 @@ bool pathIsSafe(String path) {
 /// 1. word taps (rooms in order, touch areas in order, the item's clip),
 /// 2. the speaker's lines (dialogue rules in file order that have a clip).
 /// Deduplicated by clip id. Only Wave 1 clips are selected.
-Plan buildPlan(String packDir, TownSlice slice) {
+Plan buildPlan(String packDir, TownSlice slice, {String? voicesPath}) {
   final manifest = _map(_readJson('$packDir/audio_manifest.json'), 'manifest');
   final model = manifest['model'];
   if (model != requiredModel) {
@@ -230,6 +382,36 @@ Plan buildPlan(String packDir, TownSlice slice) {
     throw PlanError('costEstimate.retakeBufferMultiplier is missing');
   }
   final clips = _map(manifest['clips'], 'manifest clips');
+  final cast = _loadCast(packDir, dialect);
+  final overrides = _loadVoiceOverrides(voicesPath, cast);
+  final assigned = <String, String>{};
+  if (cast != null) {
+    for (final MapEntry(key: id, value: raw) in clips.entries) {
+      final clip = _map(raw, 'clip $id');
+      final slot = clip['voiceId'];
+      final entry = cast[slot];
+      if (entry == null || entry.speaker != clip['speakerId']) {
+        throw PlanError('clip $id has no matching cast slot: $slot');
+      }
+      final voice = overrides[slot] ?? entry.voice;
+      if (voice == null) continue;
+      final previous = assigned.putIfAbsent(
+        voice.toLowerCase(),
+        () => entry.speaker,
+      );
+      if (previous != entry.speaker) {
+        throw PlanError(
+          'duplicate Gemini voice for $previous and ${entry.speaker}',
+        );
+      }
+    }
+  }
+  final pacing = [
+    for (final wave in waves.values)
+      if (wave is Map<String, Object?>)
+        for (final key in ['pacingStandard', 'pacingBaselineStyle'])
+          if (wave[key] case final String directive) directive,
+  ];
 
   final items = <String, Map<String, Object?>>{};
   for (final i in _list(
@@ -300,6 +482,7 @@ Plan buildPlan(String packDir, TownSlice slice) {
   }
 
   final specs = <ClipSpec>[];
+  final legacySpeakers = <String, String>{};
   for (final e in picked.entries) {
     final clip = _map(clips[e.key], 'clip ${e.key}');
     final meta = _map(clip['metadata'], 'metadata of ${e.key}');
@@ -318,14 +501,33 @@ Plan buildPlan(String packDir, TownSlice slice) {
     if (dur is! num || tok is! num) {
       throw PlanError('clip "${e.key}" lacks metadata dur / tok');
     }
+    final castSlot = cast?[voice];
+    final effectiveVoice = overrides[voice] ?? castSlot?.voice;
+    if (cast == null && effectiveVoice != null) {
+      final speaker = switch (clip['speakerId']) {
+        final String speaker => speaker,
+        _ => voice,
+      };
+      final previous = legacySpeakers.putIfAbsent(
+        effectiveVoice,
+        () => speaker,
+      );
+      if (previous != speaker) {
+        throw PlanError('duplicate Gemini voice for $previous and $speaker');
+      }
+    }
     specs.add(
       ClipSpec(
         id: e.key,
         source: e.value,
         path: path,
         voiceId: voice,
+        voice: effectiveVoice,
+        castSpeed: castSlot?.speed,
         text: text,
-        style: (style == pacingLabel || style == '$pacingLabel.')
+        style: castSlot != null
+            ? _castStyle(style, pacing, castSlot.speed.guidance)
+            : (style == pacingLabel || style == '$pacingLabel.')
             ? pacingStyle
             : style,
         seconds: dur.toDouble(),
@@ -343,5 +545,6 @@ Plan buildPlan(String packDir, TownSlice slice) {
     clips: specs,
     silentRuleIds: silent,
     manifestWave1: wave1,
+    hasCastRegistry: cast != null,
   );
 }

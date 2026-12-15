@@ -13,6 +13,8 @@ import '../make_town_audio.dart';
 
 const _key = 'KEY-secret-123';
 const _baseline = 'Slow and clear baseline.';
+const _slowGuidance = 'Slow down and pause naturally.';
+const _fastGuidance = 'Use a clear, conversational tempo.';
 final _day = DateTime.utc(2026, 12, 3);
 
 Directory _findRealRepoRoot() {
@@ -302,6 +304,55 @@ void main() {
   Map<String, Object?> ledger() =>
       jsonDecode(ledgerFile().readAsStringSync()) as Map<String, Object?>;
 
+  void writeCast({
+    String? mama = 'voice_registry',
+    String? papa = 'Puck',
+    void Function(
+      List<Map<String, Object?>> slots,
+      Map<String, Map<String, Object?>> presets,
+    )?
+    edit,
+  }) {
+    Map<String, Object?> slot(
+      String speaker,
+      String? voice,
+      String speed,
+      num multiplier,
+    ) => {
+      'slotId': '${speaker}__es-PR',
+      'characterId': speaker,
+      'dialect': 'es-PR',
+      'voiceId': voice,
+      'voiceKind': voice == null
+          ? 'unassigned'
+          : voice.startsWith('voice_')
+          ? 'stored_custom'
+          : 'prebuilt',
+      'status': voice == null ? 'pending' : 'active',
+      'speed': speed,
+      'speedMultiplier': multiplier,
+    };
+    final presets = <String, Map<String, Object?>>{
+      'slow': {'multiplier': 1.0, 'styleGuidance': _slowGuidance},
+      'faster': {'multiplier': 1.15, 'styleGuidance': _fastGuidance},
+    };
+    final slots = [
+      slot('mama', mama, 'slow', 1.0),
+      slot('papa', papa, 'faster', 1.15),
+    ];
+    edit?.call(slots, presets);
+    File('${pack.path}/cast_voices.json').writeAsStringSync(
+      jsonEncode({
+        'schemaVersion': 1,
+        'packCode': 'es',
+        'provider': 'google_gemini_tts',
+        'model': requiredModel,
+        'speedPresets': presets,
+        'voices': slots,
+      }),
+    );
+  }
+
   /// The most one call of clip [id] can cost on the test's date.
   double worstOf(String id) {
     final clip = buildPlan(pack.path, day1).clips.firstWhere((c) => c.id == id);
@@ -481,6 +532,180 @@ void main() {
         expect(run.calls, isEmpty);
       }
     });
+  });
+
+  group('cast registry', () {
+    test('default voices and style guide reach the unchanged request shape', () async {
+      writeCast();
+      final path = File('${pack.path}/audio_manifest.json');
+      final raw = jsonDecode(path.readAsStringSync()) as Map;
+      final papa = raw['clips']['tap_b'] as Map;
+      papa['style'] =
+          'A1 Gentle Slow. $_baseline Clear single-item tap cue. $_fastGuidance';
+      path.writeAsStringSync(jsonEncode(raw));
+      final plan = buildPlan(pack.path, day1);
+      expect(plan.clips.first.voice, 'voice_registry');
+      final tap = plan.clips[1];
+      expect(tap.voiceId, 'papa__es-PR');
+      expect(tap.voice, 'Puck');
+      expect(tap.castSpeed, (
+        name: 'faster',
+        multiplier: 1.15,
+        guidance: _fastGuidance,
+      ));
+      expect(tap.seconds, 1.5);
+      expect(tap.inputTokens, 22);
+      expect(tap.style, '$_fastGuidance Clear single-item tap cue.');
+
+      final preview = await drive(dry(), env: const {});
+      expect(preview.code, 0);
+      expect(preview.calls, isEmpty);
+      expect(
+        preview.out,
+        contains('mama__es-PR: 4 | voice_registry | slow (1.0x)'),
+      );
+      expect(preview.out, contains('papa__es-PR: 1 | Puck | faster (1.15x)'));
+
+      final run = await drive(dry(['--record']));
+      expect(run.code, 0, reason: run.err);
+      expect(run.calls, hasLength(5));
+      expect(jsonDecode(run.calls[1].body), {
+        'contents': [
+          {
+            'role': 'user',
+            'parts': [
+              {
+                'text': papa['text'],
+                'speechMetadata': {'style': tap.style},
+              },
+            ],
+          },
+        ],
+        'generationConfig': {
+          'responseModalities': ['AUDIO'],
+          'maxOutputTokens': maxOutputTokens,
+          'speechConfig': {
+            'voiceConfig': {
+              'prebuiltVoiceConfig': {'voiceName': 'Puck'},
+            },
+          },
+        },
+      });
+    });
+
+    test(
+      'registry and partial overrides swap voices with recorded ledger entries',
+      () async {
+        writeCast();
+        final first = await drive(dry(['--record']));
+        expect(first.code, 0, reason: first.err);
+        expect(first.calls, hasLength(5));
+        final spent = ledger()['totalUsd'] as num;
+        final originalClips = ledger()['clips'] as Map;
+
+        writeCast(mama: 'Kore', papa: 'voice_swapped');
+        voices.writeAsStringSync(jsonEncode({'papa__es-PR': 'voice_override'}));
+        final plan = buildPlan(pack.path, day1, voicesPath: voices.path);
+        expect(plan.clips.first.voice, 'Kore');
+        expect(plan.clips.first.style, _slowGuidance);
+        expect(plan.clips[1].voice, 'voice_override');
+        expect(
+          plan.clips[1].style,
+          '$_fastGuidance Clear single-item tap cue.',
+        );
+        final swapped = await drive(rec());
+        expect(swapped.code, 0, reason: swapped.err);
+        expect(swapped.calls, hasLength(5));
+        final clips = ledger()['clips'] as Map;
+        expect(clips['tap_a']['voiceId'], 'mama__es-PR');
+        expect(clips['tap_a']['storedVoice'], 'Kore');
+        expect(clips['tap_b']['storedVoice'], 'voice_override');
+        expect(clips['tap_b']['style'], originalClips['tap_b']['style']);
+        expect(ledger()['totalUsd'], greaterThan(spent));
+        expect((await drive(rec())).calls, isEmpty);
+      },
+    );
+
+    test(
+      'pending slots stay out of requests and can be filled with --voices',
+      () async {
+        writeCast(papa: null);
+        final preview = await drive(dry(), env: const {});
+        expect(preview.code, 0);
+        expect(
+          preview.out,
+          contains('papa__es-PR: 1 | unassigned | faster (1.15x)'),
+        );
+        final run = await drive(dry(['--record']));
+        expect(run.code, 0, reason: run.err);
+        expect(
+          run.out,
+          contains('Skipping unassigned cast slots: papa__es-PR'),
+        );
+        expect(run.calls, hasLength(4));
+        expect((ledger()['clips'] as Map).containsKey('tap_b'), isFalse);
+        voices.writeAsStringSync(jsonEncode({'papa__es-PR': 'Charon'}));
+        final overridden = await drive(rec());
+        expect(overridden.code, 0, reason: overridden.err);
+        expect(overridden.calls, hasLength(1));
+        expect((ledger()['clips'] as Map)['tap_b']['storedVoice'], 'Charon');
+
+        writeCast(mama: null, papa: null);
+        final unassigned = await drive(dry(['--record']));
+        expect(unassigned.code, 1);
+        expect(unassigned.err, contains('no assigned voices'));
+        expect(unassigned.calls, isEmpty);
+      },
+    );
+
+    test(
+      'malformed registry and duplicate effective voices refuse without calls',
+      () async {
+        final cases = {
+          'duplicate cast slotId': (
+            List<Map<String, Object?>> slots,
+            Map<String, Map<String, Object?>> presets,
+          ) => slots.add(slots[0]),
+          'unknown cast speed': (slots, presets) =>
+              slots[1]['speed'] = 'missing',
+          'speedMultiplier': (slots, presets) =>
+              slots[1]['speedMultiplier'] = 1,
+          'styleGuidance': (slots, presets) =>
+              presets['slow']!['styleGuidance'] = ' ',
+          'invalid multiplier': (slots, presets) =>
+              presets['slow']!['multiplier'] = 0,
+          'invalid active cast voice': (slots, presets) =>
+              slots[1]['voiceId'] = 'voice_BAD',
+          'invalid pending cast voice': (slots, presets) =>
+              slots[1]['status'] = 'pending',
+          'no matching cast slot': (slots, presets) => slots.removeLast(),
+        };
+        for (final MapEntry(key: message, value: edit) in cases.entries) {
+          writeCast(edit: edit);
+          for (final args in [
+            dry(),
+            dry(['--record']),
+          ]) {
+            final run = await drive(args);
+            expect(run.code, 1);
+            expect(run.err, contains(message));
+            expect(run.calls, isEmpty);
+          }
+        }
+        writeCast();
+        for (final (override, message) in [
+          ('puck', 'duplicate Gemini voice'),
+          ('voice_BAD', 'invalid Gemini voice'),
+        ]) {
+          voices.writeAsStringSync(jsonEncode({'mama__es-PR': override}));
+          final run = await drive(rec());
+          expect(run.code, 1);
+          expect(run.err, contains(message));
+          expect(run.calls, isEmpty);
+        }
+        expect(ledgerFile().existsSync(), isFalse);
+      },
+    );
   });
 
   group('record refusals (zero calls)', () {
@@ -1033,6 +1258,7 @@ void main() {
     test('plans a sane day1 slice, with no call', () async {
       final packDir = '${_findRealRepoRoot().path}/content/town/es';
       final plan = buildPlan(packDir, day1);
+      expect(plan.hasCastRegistry, isTrue);
       expect(plan.clips, isNotEmpty);
       final manifest =
           jsonDecode(
@@ -1041,6 +1267,8 @@ void main() {
               as Map;
       for (final c in plan.clips) {
         expect((manifest[c.id] as Map)['metadata']['wave'], 1, reason: c.id);
+        expect(c.voice, isNotNull, reason: c.voiceId);
+        expect(c.castSpeed?.name, 'a1_gentle_slow', reason: c.voiceId);
       }
       expect(plan.clips.any((c) => c.source == ClipSource.wordTap), isTrue);
       expect(

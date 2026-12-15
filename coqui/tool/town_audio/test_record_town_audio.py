@@ -33,6 +33,8 @@ PCM = bytes(range(8))
 MP3 = b"mock encoded audio"
 API_KEY = "test-key-never-sent"
 MODEL_PATH = "/v1beta/models/gemini-3.8-flash-tts"
+SLOW_GUIDANCE = "Speak slowly with natural pauses."
+FAST_GUIDANCE = "Use a clear, conversational tempo."
 
 
 def wav_bytes():
@@ -163,6 +165,28 @@ class TownAudioTest(unittest.TestCase):
         data = self.data()
         edit(data)
         self.manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    def write_cast(self, edit=lambda data: None):
+        config = {
+            "schemaVersion": 1, "packCode": "es", "provider": "google_gemini_tts",
+            "model": "gemini-3.8-flash-tts",
+            "speedPresets": {
+                "slow": {"multiplier": 1.0, "styleGuidance": SLOW_GUIDANCE},
+                "faster": {"multiplier": 1.15, "styleGuidance": FAST_GUIDANCE},
+            },
+            "voices": [
+                {"slotId": "mama__es-PR", "characterId": "mama", "dialect": "es-PR",
+                 "voiceId": "voice_registry", "voiceKind": "stored_custom", "status": "active",
+                 "speed": "slow", "speedMultiplier": 1.0},
+                {"slotId": "papa__es-PR", "characterId": "papa", "dialect": "es-PR",
+                 "voiceId": "Puck", "voiceKind": "prebuilt", "status": "active",
+                 "speed": "faster", "speedMultiplier": 1.15},
+            ],
+        }
+        edit(config)
+        path = self.pack_dir / "cast_voices.json"
+        path.write_text(json.dumps(config), encoding="utf-8")
+        return path
 
     def data(self):
         return json.loads(self.manifest.read_text(encoding="utf-8"))
@@ -449,7 +473,7 @@ class TownAudioTest(unittest.TestCase):
     def test_real_manifests_wave_filter_order_and_voice_uniqueness(self):
         pack = load_pack(cli.REPO, "es")
         wave1, skipped = pack.selection("wave1_a1", set(), None, False)
-        all_clips, _ = pack.selection("all", set(), None, False)
+        all_clips = pack.matching_clips("all", set())
         self.assertGreaterEqual(len(wave1), 860)
         self.assertLessEqual(len(wave1), 3200)
         self.assertEqual(len(all_clips) - len(wave1), 370)
@@ -459,11 +483,158 @@ class TownAudioTest(unittest.TestCase):
             k for k, c in pack.data["clips"].items() if c["metadata"].get("wave") == 1
         ])
         self.assertEqual(len({c.voice for c in wave1}), 13)
-        self.assertEqual(len({c.voice for c in all_clips}), len({c.speaker for c in all_clips}))
+        recordable, _ = pack.selection("all", set(), None, False)
+        self.assertEqual(recordable, [c for c in all_clips if c.cast.voice is not None])
+        self.assertEqual(len({c.voice for c in recordable}), len({c.speaker for c in recordable}))
+        grandma = next(clip for clip in wave1 if clip.speaker == "abuela")
+        self.assertEqual(grandma.cast.speed, "a1_gentle_slow_faster")
+        self.assertEqual(grandma.cast.speed_multiplier, Decimal("1.15"))
+        self.assertIn(grandma.cast.style_guidance, grandma.style)
         for code in ("fr", "ar"):
             with self.subTest(pack=code):
                 proof = load_pack(cli.REPO, code)
-                self.assertEqual(len(proof.selection("wave1_a1", set(), None, False)[0]), 56)
+                matches = proof.matching_clips("wave1_a1", set())
+                self.assertEqual(len(matches), 56)
+                self.assertTrue(all(c.cast.speed == "a1_gentle_slow" for c in matches))
+                self.assertEqual(proof.selection("wave1_a1", set(), None, False)[0],
+                                 [c for c in matches if c.cast.voice is not None])
+
+    def test_cast_defaults_and_pacing_reach_the_offline_request(self):
+        self.write_cast()
+        cue = "Say the count distinctly."
+        self.edit_manifest(lambda data: data["clips"]["first"].update(
+            style=f"A1 Gentle Slow. Patient and slow with clear consonants. {cue} {FAST_GUIDANCE}",
+        ))
+        pack = load_pack(self.root, "es")
+        mama, papa = (pack.clips[id] for id in ("third", "first"))
+        self.assertEqual((mama.voice, mama.cast.speed, mama.cast.speed_multiplier),
+                         ("voice_registry", "slow", Decimal(1)))
+        self.assertEqual((papa.voice, papa.cast.speed, papa.cast.speed_multiplier),
+                         ("Puck", "faster", Decimal("1.15")))
+        self.assertEqual((papa.seconds, papa.tokens), (Decimal(2), 10))
+        status, out, err = self.run_cli("--dry-run", "--speakers", "papa")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("papa (papa__es-PR): Puck | faster (1.15x)", out)
+        with self.offline((200, reply())) as (http, _):
+            self.assertEqual(self.run_cli("--speakers", "papa")[0], 0)
+        payload = json.loads(http.requests[0][3])
+        part = payload["contents"][0]["parts"][0]
+        self.assertEqual(part["text"], self.data()["clips"]["first"]["text"])
+        self.assertEqual(part["speechMetadata"]["style"], papa.style)
+        self.assertEqual(papa.style.count(FAST_GUIDANCE), 1)
+        self.assertIn(cue, papa.style)
+        self.assertIn(VOICES["papa"][1], papa.style)
+        self.assertIn("Puerto Rican Spanish", papa.style)
+        self.assertNotIn("A1 Gentle Slow", papa.style)
+        self.assertNotIn("Patient and slow", papa.style)
+        self.assertEqual(payload["generationConfig"]["speechConfig"],
+                         {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Puck"}}})
+
+    def test_cast_swaps_preserve_mixed_history_and_python_resume(self):
+        def add_history(data):
+            data["clips"]["third"]["recordedVoice"] = "voice_before"
+            data["clips"]["second"]["recordedVoice"] = "Puck"
+
+        self.edit_manifest(add_history)
+        ledger = self.output("third").with_name("recordings.json")
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text(json.dumps({"totalUsd": 0, "clips": {"old": {
+            "finished": True, "voiceId": "mama__es-PR", "storedVoice": "voice_ledger", "usd": 0,
+        }}}))
+        for id in ("third", "second"):
+            self.output(id).write_bytes(b"previous recording")
+        cast = self.write_cast()
+        args = ("--speakers", "mama")
+        self.assertEqual(load_pack(self.root, "es").clips["third"].voice, "voice_registry")
+        self.write_cast(lambda data: data["voices"][0].update(voiceId="Kore", voiceKind="prebuilt"))
+        with self.offline() as (http, _):
+            code, out, err = self.run_cli(*args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("0 pending clips, 2 skipped", out)
+        self.assertFalse(http.requests)
+        with self.offline((200, reply())) as (http, _):
+            self.assertEqual(self.run_cli(*args, "--no-resume", "--limit", "1")[0], 0)
+        payload = json.loads(http.requests[0][3])
+        self.assertEqual(payload["generationConfig"]["speechConfig"]["voiceConfig"],
+                         {"prebuiltVoiceConfig": {"voiceName": "Kore"}})
+        self.assertEqual(self.data()["clips"]["third"]["recordedVoice"], "Kore")
+        self.assertEqual(self.data()["clips"]["second"]["recordedVoice"], "Puck")
+        self.assertEqual(load_pack(self.root, "es").clips["second"].voice, "Kore")
+        cast.unlink()
+        with self.assertRaisesRegex(RecorderError, "Invalid recorded Gemini voice"):
+            load_pack(self.root, "es")
+
+    def test_cast_partial_override_precedence_and_explicit_conflicts(self):
+        self.write_cast()
+        voice_map = self.root / "voices.json"
+        voice_map.write_text(json.dumps({"mama__es-PR": "Kore"}))
+        args = ("--voices", str(voice_map), "--dry-run")
+        code, out, err = self.run_cli(*args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("mama (mama__es-PR): Kore | slow (1.0x)", out)
+        self.assertIn("papa (papa__es-PR): Puck | faster (1.15x)", out)
+        pack = load_pack(self.root, "es", voice_map, {"papa": "voice_other"})
+        self.assertEqual(pack.clips["first"].voice, "voice_other")
+        self.assertIn(FAST_GUIDANCE, pack.clips["first"].style)
+        self.assertIn("Conflicting explicit voices", self.run_cli(*args, "--voice-override", "mama=voice_new")[2])
+        voice_map.write_text(json.dumps({"mama__es-PR": "puck"}))
+        self.assertIn("Duplicate Gemini voice", self.run_cli(*args)[2])
+        voice_map.write_text(json.dumps({"mama__es-PR": "voice_BAD"}))
+        self.assertIn("Invalid Gemini voice", self.run_cli(*args)[2])
+
+    def test_pending_cast_requires_explicit_override_even_after_a_recording(self):
+        def set_pending(data):
+            data["voices"][1].update(voiceId=None, voiceKind="unassigned", status="pending")
+
+        self.write_cast(set_pending)
+        pack = load_pack(self.root, "es")
+        self.assertIsNone(pack.clips["first"].voice)
+        self.assertIn(FAST_GUIDANCE, pack.clips["first"].style)
+        code, out, err = self.run_cli("--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("papa (papa__es-PR): unassigned | faster (1.15x)", out)
+        self.assertIn("Skipping unassigned cast slots: papa__es-PR", out)
+        with self.offline((200, reply()), (200, reply())) as (http, _):
+            self.assertEqual(self.run_cli()[0], 0)
+        voices = [
+            json.loads(req[3])["generationConfig"]["speechConfig"]["voiceConfig"]
+            for req in http.requests
+        ]
+        self.assertEqual(voices, [{"voice": "voice_registry"}] * 2)
+
+        voice_map = self.root / "voices.json"
+        voice_map.write_text(json.dumps({"papa__es-PR": "voice_once"}))
+        with self.offline((200, reply())) as (http, _):
+            self.assertEqual(self.run_cli("--voices", str(voice_map))[0], 0)
+        self.assertEqual(len(http.requests), 1)
+        self.assertEqual(self.data()["clips"]["first"]["recordedVoice"], "voice_once")
+        with self.offline() as (http, _):
+            self.assertEqual(self.run_cli("--speakers", "papa", "--no-resume")[0], 0)
+        self.assertFalse(http.requests)
+        override = load_pack(self.root, "es", voice_overrides={"papa": "voice_next"})
+        self.assertEqual(override.clips["first"].voice, "voice_next")
+
+    def test_invalid_cast_is_refused_before_dependencies_or_calls(self):
+        cases = (
+            ("Duplicate cast slotId", lambda d: d["voices"].append(d["voices"][0])),
+            ("Unknown cast speed preset", lambda d: d["voices"][1].update(speed="missing")),
+            ("speedMultiplier", lambda d: d["voices"][1].update(speedMultiplier=1)),
+            ("styleGuidance", lambda d: d["speedPresets"]["slow"].update(styleGuidance=" ")),
+            ("multiplier", lambda d: d["speedPresets"]["slow"].update(multiplier=float("inf"))),
+            ("multiplier", lambda d: d["speedPresets"]["slow"].update(multiplier=0)),
+            ("Invalid active cast voice", lambda d: d["voices"][1].update(voiceId="voice_BAD")),
+            ("Invalid active cast voice", lambda d: d["voices"][0].update(voiceId="Puck")),
+            ("Invalid pending cast voice", lambda d: d["voices"][0].update(status="pending")),
+            ("no matching cast slot", lambda d: d["voices"].pop(0)),
+        )
+        for message, edit in cases:
+            with self.subTest(message=message), patch.object(cli, "find_ffmpeg") as ffmpeg:
+                self.write_cast(edit)
+                for args in ((), ("--dry-run",)):
+                    code, _, err = self.run_cli(*args)
+                    self.assertEqual(code, 1)
+                    self.assertIn(message, err)
+                ffmpeg.assert_not_called()
 
     def test_manifest_serialization_preserves_real_pack_layout(self):
         for code in PACK_DIALECTS:

@@ -6,11 +6,11 @@
 //       [--record]
 //
 // Without --record (and with --dry-run) it only prints the plan and the cost:
-// no network, no files, no key or voices file needed. The same plan and cost
+// no network, no writes, no key needed. The same plan and cost
 // are printed first in every mode. Only --record makes calls, and it needs
-// GEMINI_API_KEY in the environment, a --voices file mapping the manifest's
-// voice ids to stored Gemini voice ids (e.g. {"mama__es-PR": "voice_abc"})
-// and ffmpeg. The spend is capped at [approvedCapUsd]; there is no flag to
+// GEMINI_API_KEY in the environment, a resolved cast, and ffmpeg.
+// The cast comes from the pack's cast_voices.json and optional --voices map.
+// The spend is capped at [approvedCapUsd]; there is no flag to
 // raise it. See tool/town_audio/README.md.
 //
 // Exit codes: 0 done, 1 refused or stopped, 2 usage error.
@@ -28,9 +28,10 @@ const _usage = '''
 Usage: dart run tool/make_town_audio.dart --slice day1 [options]
   --slice <name>     the slice to plan (required; only "day1" exists)
   --dry-run          print the plan and cost, nothing else (the default)
-  --record           really record (needs GEMINI_API_KEY, --voices, ffmpeg)
+  --record           really record (needs GEMINI_API_KEY, voices, ffmpeg)
   --pack <dir>       the Town pack (default ../content/town/es)
-  --voices <file>    JSON: manifest voice id -> stored Gemini voice id
+  --voices <file>    flat JSON: slot ID -> Gemini voice (per-slot override)
+                     (defaults to cast_voices.json when present)
                      (mp3 files and the ledger go under the pack folder)''';
 
 String _usd(double v) => '\$${v.toStringAsFixed(4)}';
@@ -55,7 +56,20 @@ String describePlan(Plan plan, String packArg) {
   );
   b.writeln('seconds: ${plan.seconds().toStringAsFixed(2)}');
   b.writeln('voices:');
-  plan.perVoice().forEach((v, n) => b.writeln('  $v: $n'));
+  final assignments = {for (final clip in plan.clips) clip.voiceId: clip};
+  plan.perVoice().forEach((slot, count) {
+    final clip = assignments[slot]!;
+    final speed = clip.castSpeed;
+    final voice = clip.voice;
+    if (speed != null) {
+      b.writeln(
+        '  $slot: $count | ${voice ?? 'unassigned'} | '
+        '${speed.name} (${speed.multiplier}x)',
+      );
+    } else {
+      b.writeln('  $slot: $count${voice == null ? '' : ' | $voice'}');
+    }
+  });
   b.writeln();
   b.writeln('id | voice | seconds | text');
   for (final c in plan.clips) {
@@ -96,11 +110,12 @@ String describePlan(Plan plan, String packArg) {
     '2026 ${_usd((w1['batchUsd2026'] as num?)?.toDouble() ?? 0)}, with buffer '
     '${_usd((w1['batchWithRetakeBufferUsd2026'] as num?)?.toDouble() ?? 0)}',
   );
-  // The most one call can cost: the largest request body of the slice (a
-  // placeholder voice id of realistic length) and the output limit.
+  // The largest request body and the output limit bound the per-call cost.
+  // A legacy dry run without a voice map uses a realistic placeholder.
   final bodies = [
     for (final c in plan.clips)
-      jsonEncode(requestBody(c, 'voice_000000000000')),
+      if (!plan.hasCastRegistry || c.voice != null)
+        jsonEncode(requestBody(c, c.voice ?? 'voice_000000000000')),
   ]..sort((a, b) => utf8.encode(a).length.compareTo(utf8.encode(b).length));
   if (bodies.isNotEmpty) {
     b.writeln(
@@ -195,7 +210,7 @@ Future<int> runMakeTownAudio(
 
   final Plan plan;
   try {
-    plan = buildPlan(packArg, slice);
+    plan = buildPlan(packArg, slice, voicesPath: voicesPath);
   } on PlanError catch (e) {
     err.writeln('Error: $e');
     return 1;
@@ -218,37 +233,23 @@ Future<int> runMakeTownAudio(
   if (key == null || key.isEmpty) {
     return refuse('GEMINI_API_KEY is not set in the environment');
   }
-  if (voicesPath == null) {
+  if (!plan.hasCastRegistry && voicesPath == null) {
     return refuse('--voices <file.json> is required to record');
-  }
-  final voices = <String, String>{};
-  try {
-    final file = File(voicesPath);
-    if (!file.existsSync()) return refuse('voices file not found: $voicesPath');
-    final data = jsonDecode(file.readAsStringSync());
-    if (data is! Map) throw const FormatException('not a JSON object');
-    final bad = <String>[];
-    data.forEach((k, v) {
-      if (v is String && RegExp(r'^voice_[a-z0-9]+$').hasMatch(v)) {
-        voices['$k'] = v;
-      } else {
-        bad.add('$k');
-      }
-    });
-    if (bad.isNotEmpty) {
-      return refuse(
-        'voices that are not like voice_abc123: ${(bad..sort()).join(', ')}',
-      );
-    }
-  } on FormatException catch (e) {
-    return refuse('voices file is not a JSON object (${e.message})');
   }
   final missing = {
     for (final c in plan.clips)
-      if (!voices.containsKey(c.voiceId)) c.voiceId,
+      if (c.voice == null) c.voiceId,
   }.toList()..sort();
   if (missing.isNotEmpty) {
-    return refuse('no stored voice for: ${missing.join(', ')}');
+    if (!plan.hasCastRegistry) {
+      return refuse('no stored voice for: ${missing.join(', ')}');
+    }
+    if (plan.clips.every((c) => c.voice == null)) {
+      return refuse(
+        'no assigned voices for: ${missing.join(', ')}. Use --voices.',
+      );
+    }
+    out.writeln('Skipping unassigned cast slots: ${missing.join(', ')}.');
   }
   if (!await (ffmpegCheck ?? ffmpegRuns)()) {
     return refuse('ffmpeg does not run');
@@ -258,7 +259,6 @@ Future<int> runMakeTownAudio(
     return await record(
       RecordJob(
         plan: plan,
-        voices: voices,
         apiKey: key,
         outDir: packArg,
         out: out,

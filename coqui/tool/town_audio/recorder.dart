@@ -320,7 +320,6 @@ _Audio? _audioOf(Map<String, Object?> json) {
 class RecordJob {
   RecordJob({
     required this.plan,
-    required this.voices,
     required this.apiKey,
     required this.outDir,
     required this.out,
@@ -330,7 +329,6 @@ class RecordJob {
     required this.now,
   });
   final Plan plan;
-  final Map<String, String> voices;
   final String apiKey;
   final String outDir;
   final StringSink out;
@@ -436,11 +434,15 @@ Future<int> _record(RecordJob job, double otherSpent, {File? hold}) async {
   double spent() => ledger.totalUsd + otherSpent;
   File mp3Of(ClipSpec c) => File('${job.outDir}/${c.path}');
 
-  final todo = [
+  final assigned = [
     for (final c in plan.clips)
-      if (!ledger.isDone(c, job.voices[c.voiceId]!, mp3Of(c))) c,
+      if (c.voice case final String voice) (c, voice),
   ];
-  final need = todo.fold(0.0, (a, c) => a + c.usd(price)) * buffer;
+  final todo = assigned.where((take) {
+    final (clip, voice) = take;
+    return !ledger.isDone(clip, voice, mp3Of(clip));
+  }).toList();
+  final need = todo.fold(0.0, (a, take) => a + take.$1.usd(price)) * buffer;
   String usd(double v) => '\$${v.toStringAsFixed(4)}';
   if (spent() + need > approvedCapUsd) {
     job.out.writeln(
@@ -451,8 +453,8 @@ Future<int> _record(RecordJob job, double otherSpent, {File? hold}) async {
     return 1;
   }
   job.out.writeln(
-    '${todo.length} of ${plan.clips.length} clips to record, '
-    '${plan.clips.length - todo.length} already done. '
+    '${todo.length} of ${assigned.length} clips to record, '
+    '${assigned.length - todo.length} already done. '
     'Price: Standard ${job.now.toUtc().year >= 2027 ? 2027 : 2026}.',
   );
 
@@ -473,8 +475,7 @@ Future<int> _record(RecordJob job, double otherSpent, {File? hold}) async {
     return 1;
   }
 
-  for (final clip in todo) {
-    final stored = job.voices[clip.voiceId]!;
+  for (final (clip, stored) in todo) {
     final body = jsonEncode(requestBody(clip, stored));
     final worst = worstCaseUsd(body, price);
     final headers = {

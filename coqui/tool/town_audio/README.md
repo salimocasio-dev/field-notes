@@ -11,25 +11,46 @@ coqui/tool/town_audio/record_town_audio.py --pack es --wave all --dry-run
 coqui/tool/town_audio/record_town_audio.py --speakers mama,abuela --limit 4 --dry-run
 ```
 
-A dry run prints the pending paths, distinct voices, duration and route prices
+A dry run prints the pending paths, planned cast, duration and route prices
 for 2026 and 2027. Existing nonempty MP3s are skipped before applying
 `--limit`. Use `--no-resume` to include existing files in a retake.
 
 A recording run requires `GEMINI_API_KEY` in the environment and both `ffmpeg`
 and `ffprobe` on PATH. Omit `--dry-run` to record the selected Wave 1 clips. Use `--batch`
 for Gemini Batch pricing. Standard is the default for immediate requests.
-Wave 2 is available in dry runs. The recorder uses character assignments from
-[the cast registry](../../../docs/proyecto/31-town-cast-voices.md) and the
-[Gemini voice catalog](https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices).
+Wave 2 is available in dry runs.
 
-Mamá defaults to the stored voice used to audition A1 pacing, and Nadia to her
-approved Arabic voice. Existing Day 1 recordings supply their characters’
-stored voices automatically. For the remaining slots the CLI uses the distinct
-prebuilt assignments allowed by #880. Pass the same `--voices <file.json>` as
-the Dart recorder to use a custom cast. With that option, every selected voice
-must resolve to a stored ID and any conflict with recorded Day 1 clips stops
-the run before it contacts Gemini. Each published clip stores its assignment
-in the manifest so later Python runs keep that voice without the map.
+## Cast settings for both recorders
+
+Both recorders read the optional `cast_voices.json` beside
+`audio_manifest.json`. The manifest's `voiceId` is the logical slot ID.
+The cast registry assigns a Gemini voice and a speed preset to that slot.
+Dry runs show the effective voice, preset name and multiplier. The preset's
+`styleGuidance` supplies pacing through [`speechMetadata.style`](../../../docs/proyecto/31-town-cast-voices.md)
+alongside the clip's own cues. The multiplier describes the preset and
+leaves duration and cost estimates as entered in the manifest.
+
+Edit an active slot's `voiceId` and `voiceKind` in the registry to swap its
+voice across runs. For a one-off change, pass `--voices <file.json>` with a
+flat map such as `{"mama__es-PR": "voice_abc123"}`. It overrides only the
+listed voices and keeps their pacing settings. Maps used with a registry
+accept stored IDs and prebuilt names. Python also accepts
+`--voice-override mama=voice_abc123` for a stored ID. Use the same voice
+if a slot is specified through both options.
+
+Both recorders report and skip pending slots unless you explicitly
+override them for the run. A previous recording leaves the slot pending.
+Packs without a
+registry keep the original recorded or default assignments in Python and
+require a complete stored-ID map to record in Dart. A Python map for a
+legacy pack still requires stored IDs for the clips selected for recording.
+
+## Python resume and spending
+
+Python keeps existing MP3s when you swap voices unless you use
+`--no-resume`. Each published clip stores the voice used in the manifest.
+If a request is awaiting recovery, finish it with its original request
+settings before swapping that slot.
 
 Both recorders share a cumulative $1.00 Wave 1 cap across packs, batches, and
 runs in a checkout. The Python recorder counts prior Dart ledger spend and
@@ -53,8 +74,7 @@ The API contract is documented in the
 
 ## Dart Day 1 recorder
 
-The Day 1 CLI is `coqui/tool/make_town_audio.dart`. Its selection and
-custom voice map are described below.
+The Day 1 CLI is `coqui/tool/make_town_audio.dart`.
 
 ### What `day1` is
 
@@ -67,7 +87,8 @@ It picks, from the pack in `content/town/es/` and nothing else:
 
 Only Wave 1 clips are picked. Mamá's template lines (the ones with `{item:...}` slots) have no clip and stay silent; the plan lists them.
 
-The word taps are not all Mamá's voice. The slice needs four voices, and the `--voices` map must have all four: `mama__es-PR`, `hermana__es-PR`, `colmado_clerk__es-PR` and `papa__es-PR`.
+The word taps use four voice slots: `mama__es-PR`, `hermana__es-PR`,
+`colmado_clerk__es-PR` and `papa__es-PR`.
 
 ### Dry run (the default)
 
@@ -77,18 +98,20 @@ At `coqui/`:
 dart run tool/make_town_audio.dart --slice day1
 ```
 
-It prints every clip, the seconds, the voices, the cost for 2026 and 2027, and whether it fits the cap. No network, no files, no key. The same text every run.
+It prints every clip, the seconds, the effective voices and presets, the
+cost for 2026 and 2027, and whether it fits the cap. It makes zero network
+requests and writes zero files.
 
 ### A real run
 
 Only `--record` makes calls. It needs:
 
 - `GEMINI_API_KEY` in the environment (sent as a header, never printed);
-- `--voices <file.json>`: the voice ids Salim confirmed, for example `{"mama__es-PR": "voice_abc123"}`. Every voice in the plan must be there. No map is committed;
+- resolved voices from the pack registry or `--voices <file.json>`;
 - `ffmpeg` on the PATH.
 
 ```
-GEMINI_API_KEY=... dart run tool/make_town_audio.dart --slice day1 --record --voices <file.json>
+dart run tool/make_town_audio.dart --slice day1 --record
 ```
 
 It writes the mp3 files to `<pack>/audio/<dialect>/`, one clip at a time. There is one output place, the pack folder, so there is one ledger.
@@ -101,7 +124,7 @@ Every request has a hard limit, `maxOutputTokens` 1024 (about 41 seconds of audi
 
 ### The ledger
 
-`<pack>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the stored Gemini voice, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A clip that is finished with the same voice ids, text and style, and whose mp3 exists, is skipped; a different stored voice in `--voices` records the clip again. A corrupt ledger stops the run; it is never reset. Commit `recordings.json` together with the mp3 files so later runs can account for the Day 1 spend.
+`<pack>/audio/<dialect>/recordings.json` is written after every paid call: the total spent and, per clip, the manifest voice id, the Gemini voice used, text, style, seconds, dollars and whether it finished. The money is written the moment the answer arrives, before the audio is read or encoded. A finished clip with the same voice IDs, text, and style is skipped if its MP3 exists. Changing the effective voice or style schedules a retake. A corrupt ledger stops the run. Commit `recordings.json` together with the mp3 files so later runs can account for the Day 1 spend.
 
 A call that times out or breaks may still have been billed. The most that call could cost is counted as spent (not finished), and the run stops.
 
@@ -116,7 +139,7 @@ Delete the clip's mp3 and run again. Its earlier spend stays in the total.
 The app side is done: the app plays Town clips from `content/town/<pack>/` (`townClipPlayer` with `townClipBaseOf` in `real_platform.dart`, #791). What is left, in this order:
 
 1. A push that touches `content/town/**` must start a site publish (#795, still open). Without it the recorded files would not reach the live site.
-2. Salim picks the four voices (`mama__es-PR`, `hermana__es-PR`, `colmado_clerk__es-PR`, `papa__es-PR`) and gives the `--voices` map.
+2. Salim confirms the four effective voices in the recording plan.
 3. Then recording, in the content lane.
 
 Do not record before those are done.

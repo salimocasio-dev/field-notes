@@ -40,11 +40,16 @@ def parse_args(argv):
             raise argparse.ArgumentTypeError("--limit requires a positive integer")
         return count
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=f"{__doc__} Reads the pack's cast_voices.json when present.",
+    )
     parser.add_argument("--pack", choices=PACK_DIALECTS, default="es")
     parser.add_argument("--wave", choices=(WAVE1, "all"), default=WAVE1)
     parser.add_argument("--speakers", help="comma-separated manifest speaker IDs")
-    parser.add_argument("--voices", type=Path, help="Dart-compatible JSON map of stored cast voices")
+    parser.add_argument(
+        "--voices", type=Path,
+        help="flat JSON map of slot IDs to Gemini voices, overriding the pack cast per slot",
+    )
     parser.add_argument(
         "--voice-override", action="append", default=[], metavar="SPEAKER=VOICE_ID",
         help="override one or more cast slots with stored Gemini voices (comma-separated or repeated)",
@@ -75,7 +80,7 @@ def select(pack, args, recovered=()):
     if unknown:
         raise RecorderError(f"Unknown speakers in {pack.name}: {', '.join(sorted(unknown))}")
     clips, skipped = pack.selection(args.wave, args.speakers, args.limit, args.resume, recovered)
-    if args.voices is not None:
+    if args.voices is not None and not pack.has_cast:
         missing = sorted({c.voice_id for c in clips if not c.voice.startswith("voice_")})
         if missing:
             raise RecorderError(f"Missing stored voices for {', '.join(missing)}")
@@ -89,7 +94,7 @@ def report_voice_changes(pack, args, clips, out):
     retakes = Counter()
     for clip in pack.matching_clips(args.wave, args.speakers):
         previous = pack.data["clips"][clip.id].get("recordedVoice")
-        if previous and previous != clip.voice and recorded(clip.path):
+        if clip.voice is not None and previous and previous != clip.voice and recorded(clip.path):
             change = (clip.speaker, previous, clip.voice)
             existing[change] += 1
             if clip.id in scheduled:
@@ -102,14 +107,28 @@ def report_voice_changes(pack, args, clips, out):
               f"{count - scheduled_count} kept with {previous}.", file=out)
 
 
+def report_unassigned(pack, args, out):
+    slots = sorted({
+        clip.voice_id for clip in pack.matching_clips(args.wave, args.speakers) if clip.voice is None
+    })
+    if slots:
+        print(f"  Skipping unassigned cast slots: {', '.join(slots)}. Assign a voice with --voices.", file=out)
+
+
 def report(root, pack, args, clips, skipped, out):
     route = "batch" if args.batch else "standard"
     seconds = sum((clip.seconds for clip in clips), Decimal(0))
-    voices = dict.fromkeys((clip.speaker, clip.voice_id, clip.voice) for clip in clips)
+    pending_voices = {clip.voice_id: clip for clip in clips}
     print(f"{pack.name} {args.wave} ({route}): {len(clips)} pending clips, {skipped} skipped", file=out)
-    print(f"Duration: {seconds:.2f} seconds. Distinct voices: {len(voices)} (pending clips only)", file=out)
-    for speaker, voice_id, voice in voices:
-        print(f"  {speaker} ({voice_id}): {voice}", file=out)
+    print(f"Duration: {seconds:.2f} seconds. Distinct voices: {len(pending_voices)} (pending clips only)", file=out)
+    voices = pending_voices
+    if pack.has_cast:
+        print("Cast for matching clips:", file=out)
+        voices = {clip.voice_id: clip for clip in pack.matching_clips(args.wave, args.speakers)}
+    for clip in voices.values():
+        pace = f" | {clip.cast.speed} ({clip.cast.speed_multiplier}x)" if clip.cast else ""
+        print(f"  {clip.speaker} ({clip.voice_id}): {clip.voice or 'unassigned'}{pace}", file=out)
+    report_unassigned(pack, args, out)
     report_voice_changes(pack, args, clips, out)
     buffer = number(pack.data["costEstimate"]["retakeBufferMultiplier"], "retake buffer")
     for year in (2026, 2027):
@@ -346,6 +365,7 @@ def run(argv=None, *, root=REPO, out=None, err=None, now=utc_now):
             if clips and not shutil.which("ffprobe"):
                 raise RecorderError("ffprobe is required on PATH")
             print(f"{len(clips)} pending clips, {skipped} skipped", file=out)
+            report_unassigned(pack, args, out)
             report_voice_changes(pack, args, clips, out)
             route = "batch" if args.batch else "standard"
             retakes = number(pack.data["costEstimate"]["retakeBufferMultiplier"], "retake buffer")

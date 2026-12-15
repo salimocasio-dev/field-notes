@@ -24,6 +24,8 @@ MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 
 def request_body(clip):
+    if clip.voice is None:
+        raise RecorderError(f"No Gemini voice assigned to {clip.voice_id}")
     voice = (
         {"voice": clip.voice} if clip.voice.startswith("voice_")
         else {"prebuiltVoiceConfig": {"voiceName": clip.voice}}
