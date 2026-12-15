@@ -94,7 +94,9 @@ class LevelCheckResultScreen extends StatelessWidget {
           _ResultHeader(onBack: onBack),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 16),
+              key: const Key('check-results-scroll'),
+              primary: false,
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 48),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

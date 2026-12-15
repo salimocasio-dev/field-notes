@@ -8,6 +8,8 @@ import 'package:feature_check/feature_check.dart';
 import 'package:feature_check/src/ui/check_icons.dart';
 import 'package:feature_check/src/ui/check_runner_chrome.dart';
 import 'package:feature_check/src/ui/reading_passage_view.dart';
+import 'package:feature_check/src/ui/skill_runner_screen.dart'
+    show CheckOptionTile;
 import 'package:feature_check/src/wording.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -296,30 +298,24 @@ Future<void> _answerSpeakingAudioQuestions(
 
 Future<void> _tapCorrectOptionForItem(
   WidgetTester tester,
-  CheckTask task,
   CheckItem item,
 ) async {
   final dock = find.byKey(const Key('check-question-dock'));
-  final opts = item.options.isNotEmpty ? item.options : task.sharedOptions;
-  if (item.answerKey.isMultiSelect) {
-    for (final id in item.answerKey.correctOptionIds) {
-      final opt = opts.firstWhere((o) => o.id == id);
-      final text = opt.text ?? opt.label ?? '';
-      final target = find.descendant(of: dock, matching: find.text(text));
-      await tester.ensureVisible(target);
-      await tester.tap(target);
-      await tester.pump();
-    }
-    return;
+  final answerKey = item.answerKey;
+  final ids = answerKey.isMultiSelect
+      ? answerKey.correctOptionIds
+      : [answerKey.correctOptionId];
+  for (final id in ids) {
+    final target = find.descendant(
+      of: dock,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CheckOptionTile && widget.option.id == id,
+      ),
+    );
+    await tester.ensureVisible(target);
+    await tester.tap(target);
+    await tester.pump();
   }
-  final correct = opts.firstWhere(
-    (o) => o.id == item.answerKey.correctOptionId,
-  );
-  final text = correct.text ?? correct.label ?? '';
-  final target = find.descendant(of: dock, matching: find.text(text));
-  await tester.ensureVisible(target);
-  await tester.tap(target);
-  await tester.pump();
 }
 
 Future<void> _finishCurrentTaskViaSheet(WidgetTester tester) async {
@@ -507,7 +503,7 @@ void main() {
           // Exercise Back-one disabled on item 0, then enabled after Next.
           for (var i = 0; i < scored.length; i++) {
             _expectNoRightWrongFeedback();
-            await _tapCorrectOptionForItem(tester, task, scored[i]);
+            await _tapCorrectOptionForItem(tester, scored[i]);
             if (i < scored.length - 1) {
               await tester.tap(find.byKey(const Key('check-next-item')));
               await tester.pump();
@@ -584,7 +580,7 @@ void main() {
         expect(urls.toSet(), {'example.test/level/word_assets/cafe.png'});
 
         final task = testModel.paperFor(CheckSkill.reading)!.tasks.first;
-        await _tapCorrectOptionForItem(tester, task, task.scoredItems[0]);
+        await _tapCorrectOptionForItem(tester, task.scoredItems[0]);
         paths.clear();
         urls.clear();
         await tester.tap(find.byKey(const Key('check-next-item')));
@@ -593,7 +589,7 @@ void main() {
         expect(find.byType(Image), findsNothing);
         expect(paths, isEmpty);
         expect(urls, isEmpty);
-        await _tapCorrectOptionForItem(tester, task, task.scoredItems[1]);
+        await _tapCorrectOptionForItem(tester, task.scoredItems[1]);
         await _finishCurrentTaskViaSheet(tester);
 
         expect(progress.skillCheckResult(CheckSkill.reading)?.points, 250);
@@ -621,10 +617,10 @@ void main() {
 
         // Answer Task 1 items 1..5, leave mid-way first on item 2 then resume.
         final t1 = reading.tasks[0];
-        await _tapCorrectOptionForItem(tester, t1, t1.scoredItems[0]);
+        await _tapCorrectOptionForItem(tester, t1.scoredItems[0]);
         await tester.tap(find.byKey(const Key('check-next-item')));
         await tester.pump();
-        await _tapCorrectOptionForItem(tester, t1, t1.scoredItems[1]);
+        await _tapCorrectOptionForItem(tester, t1.scoredItems[1]);
 
         // Leave via X -> Leave confirmation sheet.
         await tester.tap(find.byKey(const Key('check-runner-close')));
@@ -654,7 +650,7 @@ void main() {
         for (var i = 2; i < t1.scoredItems.length; i++) {
           await tester.tap(find.byKey(const Key('check-next-item')));
           await tester.pump();
-          await _tapCorrectOptionForItem(tester, t1, t1.scoredItems[i]);
+          await _tapCorrectOptionForItem(tester, t1.scoredItems[i]);
         }
         await _finishCurrentTaskViaSheet(tester);
         expect(find.text(CheckWording.taskFinished(1)), findsOneWidget);
@@ -751,7 +747,7 @@ void main() {
           final task = listening.tasks[tIdx];
           final scored = task.scoredItems;
           for (var i = 0; i < scored.length; i++) {
-            await _tapCorrectOptionForItem(tester, task, scored[i]);
+            await _tapCorrectOptionForItem(tester, scored[i]);
             if (i < scored.length - 1) {
               await tester.tap(find.byKey(const Key('check-next-item')));
               await tester.pump();
@@ -1794,6 +1790,467 @@ void main() {
       expect(tester.getTopLeft(runnerClose).dx, 284);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('Level Check scroll and editor regressions', () {
+    final passageScroll = find.descendant(
+      of: find.byType(ReadingPassageView),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final dock = find.byKey(const Key('check-question-dock'));
+    final optionScroll = find.descendant(
+      of: dock,
+      matching: find.byType(SingleChildScrollView),
+    );
+
+    ScrollPosition position(WidgetTester tester, Finder view) => tester
+        .state<ScrollableState>(
+          find.descendant(of: view, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+
+    Future<void> scrollToEnd(WidgetTester tester, Finder view) async {
+      final scroll = position(tester, view);
+      expect(scroll.maxScrollExtent, greaterThan(0));
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(scroll.extentAfter, 0);
+    }
+
+    Finder option(int index) => find.byKey(Key('check-opt-$index'));
+
+    void expectOption(WidgetTester tester, int index) {
+      final tile = option(index);
+      final letter = String.fromCharCode(65 + index);
+      final viewport = tester.getRect(optionScroll);
+      final rect = tester.getRect(tile);
+      expect(rect.top, greaterThanOrEqualTo(viewport.top));
+      expect(rect.bottom, lessThan(viewport.bottom));
+      expect(tile.hitTestable(at: const Alignment(0, 0.85)), findsOneWidget);
+      expect(
+        find.descendant(of: tile, matching: find.text(letter)),
+        findsOneWidget,
+      );
+    }
+
+    Future<_TestCheckProgressStore> openReading(
+      WidgetTester tester,
+      CheckTest form,
+      int taskIndex, {
+      int itemIndex = 0,
+    }) async {
+      final progress = _TestCheckProgressStore()
+        ..saveSkillCheckInProgress(
+          SkillCheckInProgress(
+            skill: CheckSkill.reading,
+            testId: form.id,
+            taskIndex: taskIndex,
+            itemIndex: itemIndex,
+            answers: const {},
+            elapsedSeconds: 0,
+            startedAtMs: 0,
+            updatedAtMs: 0,
+          ),
+        );
+      await _pumpLevelCheck(tester, fakeServices(progress: progress), form);
+      await _openSkillCard(tester, CheckSkill.reading);
+      return progress;
+    }
+
+    for (final optionCount in [3, 4]) {
+      testWidgets('phone Reading Task 1 reaches all $optionCount options', (
+        tester,
+      ) async {
+        _setViewport(tester, const Size(390, 844));
+        var form = loadRealSpanishLevelCheck();
+        final realTask = form.paperFor(CheckSkill.reading)!.tasks.first;
+        const emailIndex = 3;
+        final item = realTask.scoredItems[emailIndex];
+        if (optionCount == 4) {
+          final fixtureItem = {
+            ...item.toJson(),
+            'options': [
+              for (final option in item.options) option.toJson(),
+              const CheckOption(
+                id: 'extra',
+                text:
+                    'The sender is confirming a change to the original '
+                    'plans and asking for a reply before the end of the day.',
+              ).toJson(),
+            ],
+          };
+          final task = CheckTask.fromJson({
+            ...realTask.toJson(),
+            'items': [
+              for (final (index, item) in realTask.scoredItems.indexed)
+                index == emailIndex ? fixtureItem : item.toJson(),
+            ],
+          });
+          form = CheckTest(
+            id: form.id,
+            kind: form.kind,
+            languageCode: form.languageCode,
+            papers: [
+              CheckPaper(
+                id: 'four-option-reading',
+                skill: CheckSkill.reading,
+                timeLimitSeconds: 600,
+                maxPoints: sieleMaxSkillPoints,
+                tasks: [task],
+              ),
+            ],
+          );
+        }
+        final progress = await openReading(
+          tester,
+          form,
+          0,
+          itemIndex: emailIndex,
+        );
+        final passage = find.byKey(Key('check-passage-${item.passageId}'));
+        final next = find.byKey(const Key('check-next-item'));
+        final footerRect = tester.getRect(next);
+        await scrollToEnd(tester, passageScroll);
+        expect(
+          tester.getRect(passage).bottom,
+          lessThan(tester.getRect(dock).top),
+        );
+        expect(position(tester, optionScroll).pixels, 0);
+
+        await tester.ensureVisible(option(2));
+        await tester.pumpAndSettle();
+        expectOption(tester, 2);
+        final options = position(tester, optionScroll);
+        if (options.maxScrollExtent > 0) {
+          await scrollToEnd(tester, optionScroll);
+        }
+        if (optionCount == 4) expectOption(tester, 3);
+        await tester.tapAt(
+          tester.getRect(option(optionCount - 1)).bottomCenter -
+              const Offset(0, 3),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          progress.skillCheckInProgress(CheckSkill.reading)!.answers,
+          contains(item.id),
+        );
+        expect(tester.getRect(next), footerRect);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(position(tester, passageScroll).pixels, 0);
+        expect(position(tester, optionScroll).pixels, 0);
+      });
+    }
+
+    testWidgets('desktop Reading Task 2 clears the final passage line', (
+      tester,
+    ) async {
+      _setViewport(tester, const Size(1280, 800));
+      final form = loadRealSpanishLevelCheck();
+      final task = form.paperFor(CheckSkill.reading)!.tasks[1];
+      await openReading(tester, form, 1);
+
+      final viewport = tester.getRect(passageScroll);
+      final dockRect = tester.getRect(dock);
+      expect(viewport.right, lessThan(dockRect.left));
+      expect(viewport.top, dockRect.top);
+      expect(viewport.bottom, dockRect.bottom);
+      expect(viewport.width, dockRect.width);
+      expect((viewport.left + dockRect.right) / 2, 640);
+      expect(position(tester, optionScroll).pixels, 0);
+      await scrollToEnd(tester, passageScroll);
+      final lastParagraph = task.passages.single.text!.trim().split('\n').last;
+      final render = tester.renderObject<RenderParagraph>(
+        find.text(lastParagraph),
+      );
+      final lastLine = render
+          .getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: lastParagraph.length),
+          )
+          .last
+          .toRect();
+      expect(
+        render.localToGlobal(lastLine.topLeft).dy,
+        greaterThan(viewport.top),
+      );
+      expect(
+        render.localToGlobal(lastLine.bottomRight).dy,
+        lessThan(viewport.bottom - 32),
+      );
+      expect(position(tester, optionScroll).pixels, 0);
+      expect(
+        find.byKey(const Key('check-next-item')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+
+    for (final size in [const Size(1280, 800), const Size(390, 844)]) {
+      testWidgets(
+        'Reading Task 4 and Task 5 transition at ${size.width.toInt()}px',
+        (tester) async {
+          _setViewport(tester, size);
+          final form = loadRealSpanishLevelCheck();
+          final task = form.paperFor(CheckSkill.reading)!.tasks[3];
+          final progress = await openReading(tester, form, 3);
+          final next = find.byKey(const Key('check-next-item'));
+          final desktop = size.width == 1280;
+          if (desktop) {
+            final thumb = find.byKey(const ValueKey('noche_segmented_thumb'));
+            for (final index in [1, 0, 1, 0]) {
+              final label = find.text(task.passages[index].title!);
+              await tester.tap(label);
+              await tester.pump();
+              final tab = find.ancestor(
+                of: label,
+                matching: find.byType(Pressable),
+              );
+              expect(tester.getRect(thumb), tester.getRect(tab));
+              expect(
+                tester.widget<Text>(label).style!.color,
+                NocheColors.ground,
+              );
+              expect(
+                find.byKey(Key('check-passage-${task.passages[index].id}')),
+                findsOneWidget,
+              );
+              expect(position(tester, passageScroll).pixels, 0);
+            }
+            for (var i = 0; i < 5; i++) {
+              expectOption(tester, i);
+            }
+          } else {
+            await scrollToEnd(tester, optionScroll);
+            expect(position(tester, passageScroll).pixels, 0);
+            expectOption(tester, 4);
+          }
+          final footerRect = tester.getRect(next);
+          await tester.tapAt(
+            tester.getRect(option(4)).bottomCenter - const Offset(0, 3),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('1 · E'), findsOneWidget);
+          expect(tester.getRect(option(4)).bottom, lessThan(footerRect.top));
+          expect(tester.getRect(next), footerRect);
+
+          for (final (index, item) in task.scoredItems.indexed) {
+            await _tapCorrectOptionForItem(tester, item);
+            if (index < task.scoredItems.length - 1) {
+              await _tapKey(tester, 'check-next-item', settle: true);
+              expect(position(tester, optionScroll).pixels, 0);
+            }
+          }
+          await scrollToEnd(tester, passageScroll);
+          if (desktop) expectOption(tester, 4);
+          await _finishCurrentTaskViaSheet(tester);
+          expect(find.text(CheckWording.taskFinished(4)), findsOneWidget);
+          await _tapKey(tester, 'check-jump-start', settle: true);
+          expect(position(tester, passageScroll).pixels, 0);
+          expect(position(tester, optionScroll).pixels, 0);
+          expect(
+            progress.skillCheckInProgress(CheckSkill.reading)!.taskIndex,
+            4,
+          );
+          for (var i = 0; i < 3; i++) {
+            expect(
+              find.descendant(
+                of: option(i),
+                matching: find.text(String.fromCharCode(65 + i)),
+              ),
+              findsOneWidget,
+            );
+          }
+
+          void expectGapVisible(int gap) {
+            final chip = find.byKey(Key('check-gap-$gap'));
+            final viewport = tester.getRect(passageScroll);
+            final rect = tester.getRect(chip);
+            expect(
+              rect.top,
+              greaterThanOrEqualTo(viewport.top),
+              reason: 'gap $gap',
+            );
+            expect(
+              rect.bottom,
+              lessThanOrEqualTo(viewport.bottom - 24),
+              reason: 'gap $gap',
+            );
+            expect(chip.hitTestable(), findsOneWidget);
+          }
+
+          for (var gap = 2; gap <= 12; gap++) {
+            await _tapKey(tester, 'check-next-item', settle: true);
+            if (gap >= 10) expectGapVisible(gap);
+          }
+          position(tester, passageScroll).jumpTo(0);
+          await tester.pump(const Duration(seconds: 1));
+          expect(position(tester, passageScroll).pixels, 0);
+          await _tapKey(tester, 'check-prev-item', settle: true);
+          expectGapVisible(11);
+          await _tapKey(tester, 'check-prev-item', settle: true);
+          expectGapVisible(10);
+          await _tapKey(tester, 'check-next-item', settle: true);
+          await _tapKey(tester, 'check-next-item', settle: true);
+          await tester.tap(option(0).hitTestable());
+          await tester.pumpAndSettle();
+          expectGapVisible(12);
+
+          await _leaveRunnerViaSheet(tester);
+          await _openSkillCard(tester, CheckSkill.reading);
+          expect(
+            progress.skillCheckInProgress(CheckSkill.reading)!.itemIndex,
+            11,
+          );
+          expectGapVisible(12);
+        },
+      );
+    }
+
+    for (final taskIndex in [0, 1]) {
+      testWidgets(
+        'Writing Task ${taskIndex + 1} releases its focused editor on route removal',
+        (tester) async {
+          _setViewport(tester, const Size(390, 844));
+          final form = loadRealSpanishLevelCheck();
+          final task = form.paperFor(CheckSkill.writing)!.tasks[taskIndex];
+          final progress = _TestCheckProgressStore();
+          final module = CheckModule(levelCheck: form);
+          final services = fakeServices(progress: progress);
+          final nav = GlobalKey<NavigatorState>();
+          // Like the app route, this runner has no resizing Scaffold ancestor.
+          await tester.pumpWidget(
+            MaterialApp(
+              navigatorKey: nav,
+              home: const SizedBox.expand(),
+              routes: {
+                '/nivel': (_) =>
+                    module.screenFor(const LevelCheckRoute(), services)!,
+              },
+            ),
+          );
+          unawaited(nav.currentState!.pushNamed('/nivel'));
+          await tester.pumpAndSettle();
+          await _openSkillCard(tester, CheckSkill.writing);
+
+          final editor = find.byType(TextField, skipOffstage: false);
+          final editable = find.byType(EditableText, skipOffstage: false);
+          final scrollView = find.byKey(const Key('writing-scroll'));
+          final submit = find.byKey(const Key('writing-finish'));
+          final draft = List.generate(
+            30,
+            (i) => 'Draft line ${i + 1}',
+          ).join('\n');
+          if (taskIndex == 1) {
+            await tester.enterText(editor, 'Draft for Task 1');
+            final taskOne = tester.state<EditableTextState>(editable);
+            const selection = TextSelection(baseOffset: 1, extentOffset: 5);
+            taskOne.widget.controller.selection = selection;
+            await _tapKey(tester, 'writing-next-task', settle: true);
+            expect(taskOne.mounted, isFalse);
+            expect(editor, findsNothing);
+            expect(tester.testTextInput.hasAnyClients, isFalse);
+            await tester.tap(find.text(CheckWording.taskLabel(1)));
+            await tester.pumpAndSettle();
+            final restored = tester.widget<TextField>(editor).controller!;
+            expect(restored.text, 'Draft for Task 1');
+            expect(restored.selection, selection);
+            await _tapKey(tester, 'writing-next-task', settle: true);
+            await _tapKey(tester, 'writing-choice-1', settle: true);
+          }
+          expect(editor, findsOneWidget);
+          expect(editable, findsOneWidget);
+          expect(position(tester, scrollView).pixels, 0);
+          expect(
+            tester.getRect(find.text(task.instructions)).top,
+            greaterThanOrEqualTo(tester.getRect(scrollView).top),
+          );
+          await scrollToEnd(tester, scrollView);
+          final height = tester.getSize(editor).height;
+          final editorBottom = tester.getRect(editor).bottom;
+          expect(
+            editorBottom + 32,
+            lessThanOrEqualTo(tester.getRect(scrollView).bottom),
+          );
+          expect(editorBottom, lessThan(tester.getRect(submit).top));
+          await tester.enterText(editor, draft);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(editor).height, lessThanOrEqualTo(height + 64));
+          final editorScroll = tester.state<ScrollableState>(
+            find.descendant(of: editor, matching: find.byType(Scrollable)),
+          );
+          expect(editorScroll.position.maxScrollExtent, greaterThan(0));
+          expect(tester.testTextInput.hasAnyClients, isTrue);
+          expect(
+            tester.testTextInput.setClientArgs,
+            isNot(contains('autofill')),
+          );
+
+          tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          final dockRect = tester.getRect(
+            find.byKey(const Key('writing-dock')),
+          );
+          expect(dockRect.bottom, 844 - 290);
+          await scrollToEnd(tester, scrollView);
+          expect(editor.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(editor).bottom + 32,
+            lessThanOrEqualTo(tester.getRect(scrollView).bottom),
+          );
+          expect(submit.hitTestable(), findsOneWidget);
+          expect(tester.testTextInput.hasAnyClients, isTrue);
+
+          nav.currentState!.pop();
+          await tester.pumpAndSettle();
+          expect(editor, findsNothing);
+          expect(editable, findsNothing);
+          expect(tester.testTextInput.hasAnyClients, isFalse);
+          expect(
+            progress.skillCheckInProgress(CheckSkill.writing)!.answers,
+            containsPair(task.scoredItems.first.id, draft),
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      'phone Your level scrolls Speaking clear of the pinned action',
+      (tester) async {
+        _setViewport(tester, const Size(390, 844));
+        final progress = _TestCheckProgressStore();
+        for (final skill in [
+          CheckSkill.listening,
+          CheckSkill.writing,
+          CheckSkill.speaking,
+        ]) {
+          progress.saveSkillCheckResult(
+            SkillCheckResult.fromSielePoints(
+              skill: skill,
+              points: 145,
+              completedAtMs: 1,
+            ),
+          );
+        }
+        await _pumpLevelCheck(
+          tester,
+          fakeServices(progress: progress),
+          loadRealSpanishLevelCheck(),
+        );
+        await _openSkillCard(tester, CheckSkill.speaking);
+        final scroll = find.byKey(const Key('check-results-scroll'));
+        final back = find.byKey(const Key('check-result-back-skills'));
+        final speaking = find.byKey(const Key('check-result-row-speaking'));
+        final footer = tester.getRect(back);
+        await scrollToEnd(tester, scroll);
+        final row = tester.getRect(speaking);
+        final viewport = tester.getRect(scroll);
+        expect(row.top, greaterThan(viewport.top));
+        expect(row.bottom + 48, lessThan(viewport.bottom));
+        expect(speaking.hitTestable(), findsOneWidget);
+        expect(tester.getRect(back), footer);
+        expect(back.hitTestable(), findsOneWidget);
+      },
+    );
   });
 
   group('Writing runner', () {

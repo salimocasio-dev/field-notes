@@ -51,6 +51,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
   late int _startedAtMs;
   late Map<String, Object?> _answers;
   late Map<String, String> _choices;
+  final _draftSelections = <String, TextSelection>{};
 
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
@@ -122,9 +123,12 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
       return;
     }
     final text = _textForTaskIndex(_taskIndex);
+    final task = widget.paper.tasks[_taskIndex];
     _controller.value = TextEditingValue(
       text: text,
-      selection: TextSelection.collapsed(offset: text.length),
+      selection:
+          _draftSelections[task.id] ??
+          TextSelection.collapsed(offset: text.length),
     );
   }
 
@@ -133,14 +137,18 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.paper.id != widget.paper.id ||
         oldWidget.test.id != widget.test.id) {
+      _focusNode.unfocus();
+      _draftSelections.clear();
       _closeActiveSheet = null;
       _stopSkillTimer();
       _initSession();
+      _scrollToTop();
     }
   }
 
   @override
   void dispose() {
+    _focusNode.unfocus();
     _closeActiveSheet = null;
     if (_phase == _WritingPhase.run && widget.paper.tasks.isNotEmpty) {
       _syncCurrentDraftToAnswers();
@@ -212,6 +220,10 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
     final clamped = newIndex.clamp(0, widget.paper.tasks.length - 1);
     if (clamped == _taskIndex) return;
     _syncCurrentDraftToAnswers();
+    final selection = _controller.selection;
+    if (selection.isValid) {
+      _draftSelections[widget.paper.tasks[_taskIndex].id] = selection;
+    }
     _focusNode.unfocus();
     setState(() => _taskIndex = clamped);
     _syncControllerFromCurrentTask();
@@ -221,6 +233,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
 
   void _selectPromptChoice(CheckTask task, CheckPassage passage) {
     if (_phase != _WritingPhase.run) return;
+    _focusNode.unfocus();
     setState(() {
       _choices[task.id] = passage.id;
       _answers[checkWritingChoicesKey] = Map<String, String>.from(_choices);
@@ -236,6 +249,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
       _choices.remove(task.id);
       _answers[checkWritingChoicesKey] = Map<String, String>.from(_choices);
       _answers.remove(_answerKeyForTask(task));
+      _draftSelections.remove(task.id);
       _controller.clear();
     });
     _scrollToTop();
@@ -248,6 +262,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
 
   void _leaveAndSave() {
     if (!mounted) return;
+    _focusNode.unfocus();
     _stopSkillTimer();
     if (_phase == _WritingPhase.run && widget.paper.tasks.isNotEmpty) {
       _syncCurrentDraftToAnswers();
@@ -265,6 +280,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
   }
 
   void _finishWriting() {
+    _focusNode.unfocus();
     _stopSkillTimer();
     _syncCurrentDraftToAnswers();
     final result = scoreWritingPaper(
@@ -282,6 +298,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
   }
 
   void _openLeaveSheet() {
+    _focusNode.unfocus();
     showCheckLeaveSheet(
       context: context,
       skill: CheckSkill.writing,
@@ -292,6 +309,7 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
   }
 
   void _openConfirmFinishSheet() {
+    _focusNode.unfocus();
     _syncCurrentDraftToAnswers();
     final summaries = [
       for (var i = 0; i < widget.paper.tasks.length; i++)
@@ -331,24 +349,32 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
     final totalTasks = math.max(1, widget.paper.tasks.length);
     final displayedTaskNumber = (_taskIndex + 1).clamp(1, totalTasks);
 
-    return CheckRunnerScaffold(
-      skillUpper: skillName.toUpperCase(),
-      subtitle: CheckWording.taskOf(displayedTaskNumber, totalTasks),
-      clock: formatCheckClock(widget.paper.timeLimitSeconds - _elapsedSeconds),
-      totalTasks: totalTasks,
-      currentTask: displayedTaskNumber,
-      centerBody: true,
-      onClose: () {
-        if (_phase == _WritingPhase.end) {
-          widget.onLeave();
-        } else {
-          _openLeaveSheet();
-        }
-      },
-      child: switch (_phase) {
-        _WritingPhase.run => _buildRunView(),
-        _WritingPhase.end => _buildEndView(),
-      },
+    // A resizing parent Scaffold already consumes this inset.
+    return Padding(
+      padding: EdgeInsetsDirectional.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: CheckRunnerScaffold(
+        skillUpper: skillName.toUpperCase(),
+        subtitle: CheckWording.taskOf(displayedTaskNumber, totalTasks),
+        clock: formatCheckClock(
+          widget.paper.timeLimitSeconds - _elapsedSeconds,
+        ),
+        totalTasks: totalTasks,
+        currentTask: displayedTaskNumber,
+        centerBody: true,
+        onClose: () {
+          if (_phase == _WritingPhase.end) {
+            widget.onLeave();
+          } else {
+            _openLeaveSheet();
+          }
+        },
+        child: switch (_phase) {
+          _WritingPhase.run => _buildRunView(),
+          _WritingPhase.end => _buildEndView(),
+        },
+      ),
     );
   }
 
@@ -395,8 +421,10 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
           ),
         Expanded(
           child: SingleChildScrollView(
+            key: const Key('writing-scroll'),
             controller: _scrollController,
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 16),
+            primary: false,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -443,7 +471,10 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  _buildEditor(textDir),
+                  KeyedSubtree(
+                    key: ValueKey((task.id, selectedPassage?.id)),
+                    child: _buildEditor(textDir),
+                  ),
                 ],
               ],
             ),
@@ -481,7 +512,9 @@ class _WritingRunnerScreenState extends State<WritingRunnerScreen> {
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
         minLines: _taskIndex == 0 ? 6 : 8,
-        maxLines: null,
+        maxLines: 8,
+        // Opt out of web autofill so the engine removes the textarea on exit.
+        autofillHints: null,
         cursorColor: NocheColors.next,
         style: NocheType.transcript.copyWith(
           color: NocheColors.text,

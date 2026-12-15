@@ -2,7 +2,9 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The independently scrollable content above the Reading question dock.
+const readingPassageFadeHeight = 24.0;
+
+/// The independently scrollable content beside or above the question dock.
 class ReadingPassageView extends StatefulWidget {
   const ReadingPassageView({
     super.key,
@@ -51,7 +53,7 @@ class _ReadingPassageViewState extends State<ReadingPassageView> {
       children: [
         NotificationListener<Notification>(
           onNotification: _onScrollNotification,
-          child: SingleChildScrollView(
+          child: ReadingScrollView(
             padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -70,6 +72,8 @@ class _ReadingPassageViewState extends State<ReadingPassageView> {
                 if (task.passages.length > 1) ...[
                   const SizedBox(height: 10),
                   NocheSegmented<int>(
+                    // Update the thumb and the selected label in one frame.
+                    key: ValueKey((task.id, widget.activePassageIndex)),
                     role: NocheSegmentedRole.tabList,
                     backgroundColor: NocheColors.chip,
                     padding: const EdgeInsetsDirectional.all(3),
@@ -94,7 +98,7 @@ class _ReadingPassageViewState extends State<ReadingPassageView> {
             start: 0,
             end: 0,
             bottom: 0,
-            height: 24,
+            height: readingPassageFadeHeight,
             child: IgnorePointer(
               child: DecoratedBox(
                 key: const Key('check-reading-passage-fade'),
@@ -139,4 +143,38 @@ class _ReadingPassageViewState extends State<ReadingPassageView> {
       ),
     );
   }
+}
+
+/// Reading panes start at zero when their task, passage, or item changes.
+/// Their offsets belong to the mounted pane and are never stored by the route.
+class ReadingScrollView extends StatefulWidget {
+  const ReadingScrollView({
+    super.key,
+    required this.padding,
+    required this.child,
+  });
+
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  State<ReadingScrollView> createState() => _ReadingScrollViewState();
+}
+
+class _ReadingScrollViewState extends State<ReadingScrollView> {
+  final _controller = ScrollController(keepScrollOffset: false);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    controller: _controller,
+    primary: false,
+    padding: widget.padding,
+    child: widget.child,
+  );
 }
