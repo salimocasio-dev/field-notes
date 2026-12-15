@@ -329,6 +329,7 @@ Future<void> main() async {
   );
   final kv = _MemKv();
   final progress = PalabrasStore(kv, clock, language: pack.language);
+  String progressKeyFor(String itemId) => pack.items[itemId]!.progressKey;
   final rng = Mulberry32(543);
 
   const quietOptions = <TownPromptOption>[
@@ -370,7 +371,8 @@ Future<void> main() async {
     'free tap key',
   );
   _assert(
-    !progress.isMet('item_window') && !progress.isMet('item_key'),
+    !progress.isMet(progressKeyFor('item_window')) &&
+        !progress.isMet(progressKeyFor('item_key')),
     'free taps must not mark progress met',
   );
 
@@ -419,7 +421,8 @@ Future<void> main() async {
     'WalkAway clears prompt',
   );
   _assert(
-    !progress.isMet('item_water') && progress.word('item_water') == null,
+    !progress.isMet(progressKeyFor('item_water')) &&
+        progress.word(progressKeyFor('item_water')) == null,
     'RepeatPrompt and WalkAway incur zero misses',
   );
 
@@ -435,7 +438,9 @@ Future<void> main() async {
     'listening pick item_water passes',
   );
   _assert(
-    progress.isMet('item_water') && progress.word('item_water')!.ear.bien == 1,
+    progress.isMet(progressKeyFor('item_water')) &&
+        progress.word(progressKeyFor('item_water'))!.ear.bien == 1 &&
+        !progress.isMet('item_water'),
     'Skill.ear graded ok: true for item_water',
   );
 
@@ -459,8 +464,9 @@ Future<void> main() async {
     'dual speaking outcome for item_apple: $appleDualPass',
   );
   _assert(
-    progress.isMet('item_apple') &&
-        progress.word('item_apple')!.mouth.bien == 1,
+    progress.isMet(progressKeyFor('item_apple')) &&
+        progress.word(progressKeyFor('item_apple'))!.mouth.bien == 1 &&
+        !progress.isMet('item_apple'),
     'Skill.mouth graded ok: true for item_apple',
   );
 
@@ -505,7 +511,8 @@ Future<void> main() async {
     'wrongValidItem for item_loaf/cup: $wrongItemEv',
   );
   _assert(
-    !progress.isMet('item_loaf') && progress.word('item_loaf') == null,
+    !progress.isMet(progressKeyFor('item_loaf')) &&
+        progress.word(progressKeyFor('item_loaf')) == null,
     'zero progress penalty before confirm on wrongValidItem',
   );
   engine.retrySpeakingPrompt();
@@ -540,7 +547,8 @@ Future<void> main() async {
     'low confidence unrecognized: $lowConfEv',
   );
   _assert(
-    !progress.isMet('item_milk') && progress.word('item_milk') == null,
+    !progress.isMet(progressKeyFor('item_milk')) &&
+        progress.word(progressKeyFor('item_milk')) == null,
     'unrecognized ASR incurs zero miss',
   );
   engine.dispatch(const WalkAway());
@@ -641,8 +649,9 @@ Future<void> main() async {
     'Quiet mode listening pick succeeds',
   );
   _assert(
-    progress.word('item_cheese')!.ear.bien == 1 &&
-        progress.word('item_cheese')!.mouth.n == 0,
+    progress.word(progressKeyFor('item_cheese'))!.ear.bien == 1 &&
+        progress.word(progressKeyFor('item_cheese'))!.mouth.n == 0 &&
+        !progress.isMet('item_cheese'),
     'Quiet mode grades ear only, never Skill.mouth',
   );
 
@@ -689,8 +698,56 @@ Future<void> main() async {
   final roundTripped = TownSave.fromJson(
     jsonDecode(jsonEncode(exported.toJson())) as Map<String, dynamic>,
   );
+  _assert(roundTripped == exported, 'TownSave JSON round-trip equality');
   engine.loadSave(roundTripped);
-  _assert(engine.exportSave() == exported, 'TownSave JSON round-trip equality');
+  final reExported = engine.exportSave();
+  if (!exported.worldFlags.containsKey(kTownLifeStageFlag) &&
+      reExported.worldFlags.containsKey(kTownLifeStageFlag)) {
+    _assert(
+      reExported.worldFlags[kTownLifeStageFlag] == kTownLifeStageAdult,
+      'backfilled lifeStage is a2_adult',
+    );
+  }
+  if (!exported.worldFlags.containsKey(kTownMovedOutFlag) &&
+      reExported.worldFlags.containsKey(kTownMovedOutFlag)) {
+    _assert(
+      reExported.worldFlags[kTownMovedOutFlag] == true,
+      'backfilled movedOut is true',
+    );
+  }
+  final reExportedNormalized = TownSave(
+    schemaVersion: reExported.schemaVersion,
+    townDay: reExported.townDay,
+    timeBlock: reExported.timeBlock,
+    currentBuildingId: reExported.currentBuildingId,
+    currentRoomId: reExported.currentRoomId,
+    money: reExported.money,
+    slumpLevel: reExported.slumpLevel,
+    ownedHomeItems: reExported.ownedHomeItems,
+    activePlans: reExported.activePlans,
+    appearance: reExported.appearance,
+    dialogueCooldowns: reExported.dialogueCooldowns,
+    worldFlags: {
+      for (final e in reExported.worldFlags.entries)
+        if (exported.worldFlags.containsKey(e.key) ||
+            (e.key != kTownLifeStageFlag && e.key != kTownMovedOutFlag))
+          e.key: e.value,
+    },
+    normalDailyNeedTarget: reExported.normalDailyNeedTarget,
+    lastRealDayUtc: reExported.lastRealDayUtc,
+  );
+  _assert(
+    reExportedNormalized == exported,
+    'TownSave loadSave/exportSave equality modulo #736 lifeStage/movedOut backfill',
+  );
+  final reRoundTripped = TownSave.fromJson(
+    jsonDecode(jsonEncode(reExported.toJson())) as Map<String, dynamic>,
+  );
+  engine.loadSave(reRoundTripped);
+  _assert(
+    engine.exportSave() == reExported,
+    'TownSave second loadSave/exportSave round-trip equality',
+  );
   _assert(engine.state.townDay == 2, 'townDay preserved after loadSave');
 
   stdout.writeln(

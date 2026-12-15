@@ -195,6 +195,7 @@ Future<void> main() async {
   );
   final kv = _MemKv();
   final progress = PalabrasStore(kv, clock, language: pack.language);
+  String progressKeyFor(String itemId) => pack.items[itemId]!.progressKey;
   final rng = Mulberry32(542);
 
   const quietOptions = <TownPromptOption>[
@@ -237,7 +238,8 @@ Future<void> main() async {
     'free tap non-elided/non-partitive countable item_key falls back to forms.clipId',
   );
   _assert(
-    !progress.isMet('item_clock') && !progress.isMet('item_key'),
+    !progress.isMet(progressKeyFor('item_clock')) &&
+        !progress.isMet(progressKeyFor('item_key')),
     'free taps must not mark progress met',
   );
 
@@ -254,7 +256,7 @@ Future<void> main() async {
     croissantTap is TownObjectReactedEvent &&
         croissantTap.itemId == 'item_croissant' &&
         croissantTap.clipId == 'tap_croissant' &&
-        !progress.isMet('item_croissant'),
+        !progress.isMet(progressKeyFor('item_croissant')),
     'free tap non-elided/non-partitive countable item_croissant falls back to forms.clipId',
   );
 
@@ -297,7 +299,8 @@ Future<void> main() async {
     'WalkAway clears prompt',
   );
   _assert(
-    !progress.isMet('item_water') && progress.word('item_water') == null,
+    !progress.isMet(progressKeyFor('item_water')) &&
+        progress.word(progressKeyFor('item_water')) == null,
     'RepeatPrompt and WalkAway incur zero misses',
   );
 
@@ -313,7 +316,9 @@ Future<void> main() async {
     'listening pick item_water passes',
   );
   _assert(
-    progress.isMet('item_water') && progress.word('item_water')!.ear.bien == 1,
+    progress.isMet(progressKeyFor('item_water')) &&
+        progress.word(progressKeyFor('item_water'))!.ear.bien == 1 &&
+        !progress.isMet('item_water'),
     'Skill.ear graded ok: true for item_water',
   );
 
@@ -339,7 +344,9 @@ Future<void> main() async {
     'partitive speaking outcome for item_jam: $jamPass',
   );
   _assert(
-    progress.isMet('item_jam') && progress.word('item_jam')!.mouth.bien == 1,
+    progress.isMet(progressKeyFor('item_jam')) &&
+        progress.word(progressKeyFor('item_jam'))!.mouth.bien == 1 &&
+        !progress.isMet('item_jam'),
     'Skill.mouth graded ok: true for item_jam',
   );
 
@@ -403,7 +410,8 @@ Future<void> main() async {
     'wrongValidItem for item_apple/croissant: $wrongItemEv',
   );
   _assert(
-    !progress.isMet('item_apple') && progress.word('item_apple') == null,
+    !progress.isMet(progressKeyFor('item_apple')) &&
+        progress.word(progressKeyFor('item_apple')) == null,
     'zero progress penalty before confirm on wrongValidItem',
   );
   engine.retrySpeakingPrompt();
@@ -441,7 +449,8 @@ Future<void> main() async {
     'empty ASR unrecognized: $emptyEv',
   );
   _assert(
-    !progress.isMet('item_bread') && progress.word('item_bread') == null,
+    !progress.isMet(progressKeyFor('item_bread')) &&
+        progress.word(progressKeyFor('item_bread')) == null,
     'unrecognized ASR incurs zero miss',
   );
   engine.dispatch(const WalkAway());
@@ -608,8 +617,9 @@ Future<void> main() async {
     'Quiet mode listening pick succeeds',
   );
   _assert(
-    progress.word('item_cheese')!.ear.bien == 1 &&
-        progress.word('item_cheese')!.mouth.n == 0,
+    progress.word(progressKeyFor('item_cheese'))!.ear.bien == 1 &&
+        progress.word(progressKeyFor('item_cheese'))!.mouth.n == 0 &&
+        !progress.isMet('item_cheese'),
     'Quiet mode grades ear only, never Skill.mouth',
   );
 
