@@ -735,12 +735,15 @@ class _CoquiRunState extends State<_CoquiRun> {
       townEngine: town,
       townPack: town?.pack,
     );
-    final modules = coquiModules(
-      bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
-      voiceTest: l.voiceTest,
-      check: l.check,
-      phoneVoice: p.phoneVoice,
-    );
+    // a Town-only refresh keeps the modules, so the shell keeps the parts' tabs and screens
+    final modules =
+        (had != null ? _modules : null) ??
+        coquiModules(
+          bookImageUrl: (path) => bookImageUrl(p.contentBase, path),
+          voiceTest: l.voiceTest,
+          check: l.check,
+          phoneVoice: p.phoneVoice,
+        );
     _modules = modules;
     _nav.answers = (route) {
       // a story the course does not have is not an address of the app
@@ -1079,6 +1082,7 @@ class _ScreensState extends State<_Screens>
           reduceMotion: still,
           services: parts,
           modules: parts == null ? const [] : app._modules!,
+          partsKey: parts == null ? null : app._loaded,
           languages: const ProfileModule().screenFor(
             const LanguagesRoute(),
             chrome,

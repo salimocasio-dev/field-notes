@@ -1,24 +1,27 @@
 // The active Town's engine and pack reach the parts' Services (Me) and the shell's own (Your languages), and both are
 // made again when that engine changes. Pack content (a building sign) and identities are checked here, not feature_profile's
 // wording.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:app/src/app.dart';
+import 'package:app/src/navigator.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/town_runtime.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/coqui_progress.dart';
+import 'package:coqui_testing/coqui_testing.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'support/harness.dart';
 
 // Spanish's A1 start building: its sign is pack content.
 const _spanishStart = 'Casa de la Familia';
-// the legacy course's first place, which Me falls back to without a Town pack
-const _legacyPlace = 'La casa';
 
 String _townSave() => jsonEncode(
   TownSave(
@@ -105,6 +108,46 @@ Services _servicesOf(WidgetTester tester, String screen) {
 Services _partsServices(TestApp app) =>
     app.tester.widget<AppShell>(find.byType(AppShell)).services!;
 
+// A tab that counts its taps and says which Services it was built on.
+class _Probe extends StatefulWidget {
+  const _Probe(this.services, this.onInit);
+  final Services services;
+  final void Function() onInit;
+  @override
+  State<_Probe> createState() => _ProbeState();
+}
+
+class _ProbeState extends State<_Probe> {
+  int taps = 0;
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () => setState(() => taps++),
+    child: Text('probe:$taps:${identityHashCode(widget.services)}'),
+  );
+}
+
+class _ProbeModule implements FeatureModule {
+  const _ProbeModule(this.onInit);
+  final void Function() onInit;
+  @override
+  String get id => 'words';
+  @override
+  FeatureTab? tab(Services s) => FeatureTab(
+    id: 'words',
+    label: 'words',
+    icon: Icons.circle,
+    builder: (_) => _Probe(s, onInit),
+  );
+  @override
+  Widget? screenFor(AppRoute route, Services s) => null;
+}
+
 void main() {
   testWidgets('Me gets the Town\'s engine and pack and shows its building', (
     tester,
@@ -121,8 +164,11 @@ void main() {
       identical(yo.services.townPack, (town.townEngine! as AppTownEngine).pack),
       isTrue,
     );
-    expect(find.textContaining(_spanishStart), findsWidgets);
-    expect(find.text(_legacyPlace), findsNothing);
+    // the live Town's building and its 14 places, in Me's own place texts
+    String textOf(String key) =>
+        tester.widget<Text>(find.byKey(Key(key))).data!;
+    expect(textOf('me-place-name'), _spanishStart);
+    expect(textOf('me-place-progress'), contains('14'));
   });
 
   testWidgets('Your languages gets the same engine and pack and shows the '
@@ -135,8 +181,13 @@ void main() {
     final sheet = (services: _servicesOf(tester, 'LanguagesSheet'));
     expect(identical(sheet.services.townEngine, town.townEngine), isTrue);
     expect(identical(sheet.services.townPack, town.townPack), isTrue);
-    expect(find.textContaining(_spanishStart), findsWidgets);
-    expect(find.text(_legacyPlace), findsNothing);
+    // the active language's card counts the Town's 14 places (it shows no building name)
+    final card = find.byKey(const ValueKey('language-card-es'));
+    expect(card, findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.textContaining('14')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the parts\' and the shell\'s Services are made again when the '
@@ -201,5 +252,126 @@ void main() {
     expect(identical(sheet.services.townEngine, newEngine), isTrue);
     expect(identical(sheet.services.townEngine, oldEngine), isFalse);
     expect(identical(sheet.services.townPack, newEngine.pack), isTrue);
+  });
+
+  testWidgets('a delayed Town load keeps an unsaved add-word draft and '
+      'gives the parts the new engine', (tester) async {
+    final gate = Completer<LoadedTownPack>();
+    final app = TestApp(tester)..loadTownPack = (code) => gate.future;
+    await app.open(initialStorage: _spanishWithCharacter());
+    await app.until(
+      () => tester.widget<AppShell>(find.byType(AppShell)).services != null,
+      what: 'the parts',
+    );
+    // the Town starts loading and is held
+    await app.openTab(NocheTabs.map);
+    await app.settle(rounds: 5);
+    await app.openTab('words');
+    await app.go(const AddWordRoute());
+    final field = find.byKey(const Key('add-word-field'));
+    expect(field, findsOneWidget);
+    await tester.enterText(field, 'testdraft');
+    await tester.pump();
+    final before = _partsServices(app);
+    expect(before.townEngine, isNull);
+
+    gate.complete(await _realPack('es'));
+    await app.until(
+      () => _partsServices(app).townEngine != null,
+      what: 'the parts on the Town engine',
+    );
+    await app.settle(rounds: 10);
+    expect(identical(_partsServices(app), before), isFalse);
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .controller
+          .text,
+      'testdraft',
+    );
+  });
+
+  group('the shell and new Services', () {
+    Future<void> run(
+      WidgetTester tester, {
+      required Object? firstKey,
+      required Object? secondKey,
+      required bool kept,
+    }) async {
+      final course = FakeCourseCatalog();
+      await course.load();
+      final nav = ShellNavigator();
+      final router = GoRouter(
+        initialLocation: '/tab/words',
+        routes: [
+          GoRoute(path: '/tab/:id', builder: (_, _) => const SizedBox.shrink()),
+        ],
+      );
+      addTearDown(router.dispose);
+      addTearDown(nav.dispose);
+      nav.router = router;
+      var made = 0;
+      final modules = [_ProbeModule(() => made++)];
+      Future<void> pump(Services s, Object? key) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: testShell(
+                services: s,
+                modules: modules,
+                nav: nav,
+                route: const TabRoute('words'),
+                partsKey: key,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final first = fakeServices(course: course, nav: nav);
+      final second = fakeServices(course: course, nav: nav);
+      await pump(first, firstKey);
+      await tester.tap(find.textContaining('probe:0'));
+      await tester.pump();
+      expect(find.textContaining('probe:1'), findsOneWidget);
+      await pump(second, secondKey);
+      if (kept) {
+        // same parts on new Services: the state stays, the tab is on the new Services
+        expect(made, 1);
+        expect(
+          find.text('probe:1:${identityHashCode(second)}'),
+          findsOneWidget,
+        );
+      } else {
+        // new parts: the state is gone
+        expect(made, 2);
+        expect(
+          find.text('probe:0:${identityHashCode(second)}'),
+          findsOneWidget,
+        );
+      }
+    }
+
+    testWidgets('new Services under the same partsKey keep the tab state', (
+      tester,
+    ) async {
+      final key = Object();
+      await run(tester, firstKey: key, secondKey: key, kept: true);
+    });
+
+    testWidgets('a new partsKey (a course load) resets the tab state', (
+      tester,
+    ) async {
+      await run(tester, firstKey: Object(), secondKey: Object(), kept: false);
+    });
+
+    testWidgets('without a partsKey any new Services reset the tab state', (
+      tester,
+    ) async {
+      await run(tester, firstKey: null, secondKey: null, kept: false);
+    });
   });
 }

@@ -58,7 +58,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   lesson takes the whole screen), and `languages` still opens. A tab is built the first time it is shown and then kept
   (offstage, tickers off, out of focus when not shown: Hablar reads `call.available`, which loads the ElevenLabs
   library, only once it is shown; the tabs are kept and followed by `coqui_ui`'s `NocheFollowDeck`). The parts' tabs and
-  screens are keyed by an epoch, so new `services` or `modules` discard their state; home's key never changes. The bar's
+  screens are keyed by an epoch, so new parts (new `modules`, or a new `partsKey`, which the app sets to each course load) discard their state, while new `services` for the same parts (the active Town's engine changing) rebuild the kept tabs and screens on them without discarding their state; home's key never changes. The bar's
   names are `tabs` (`FeatureTab.icon` and `FeatureTab.label` are not used). A lesson screen is over everything, the bar
   hidden. `Directionality` sets the course language's direction on lesson routes (`isLessonRoute`) while the tabs, the
   bar and the other routes stay LTR. Its `PopScope` is the shell's only back handler: away from home the system back is
