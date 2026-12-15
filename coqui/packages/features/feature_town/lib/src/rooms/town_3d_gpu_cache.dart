@@ -48,11 +48,13 @@ class Town3dGpuImageCache extends ChangeNotifier {
   final LinkedHashMap<String, ui.Image> _actorCache = LinkedHashMap();
   final LinkedHashMap<String, ui.Image> _staticCache = LinkedHashMap();
   final Map<String, ui.Image> _slotFallback = {};
+  final Map<String, String> _slotFallbackKey = {};
   final Map<String, Future<void>> _inFlight = {};
   final Map<String, Set<String>> _inFlightSlots = {};
   final Map<String, bool> _inFlightIsActor = {};
   ({Object key, ui.Picture picture})? _background;
   int _missingImageReads = 0;
+  int _debugSlotFallbackWrites = 0;
   bool _disposed = false;
 
   /// Number of GPU images currently cached across both buckets.
@@ -66,6 +68,9 @@ class Town3dGpuImageCache extends ChangeNotifier {
 
   @visibleForTesting
   bool hasFallbackForSlot(String slotKey) => _slotFallback.containsKey(slotKey);
+
+  @visibleForTesting
+  int get debugSlotFallbackWrites => _debugSlotFallbackWrites;
 
   static bool _isActorSlot(String? slotKey) =>
       slotKey != null &&
@@ -95,7 +100,7 @@ class Town3dGpuImageCache extends ChangeNotifier {
       final isActor = _isActorSlot(slotKey);
       final hit = _takeAndRefresh(key, isActor: isActor);
       if (hit != null) {
-        if (slotKey != null) _setSlotFallback(slotKey, hit);
+        if (slotKey != null) _setSlotFallback(slotKey, key, hit);
         return hit;
       }
       if (slotKey != null) {
@@ -136,10 +141,19 @@ class Town3dGpuImageCache extends ChangeNotifier {
     return null;
   }
 
-  void _setSlotFallback(String slotKey, ui.Image image) {
+  void _setSlotFallback(String slotKey, String key, ui.Image image) {
+    if (_slotFallbackKey[slotKey] == key &&
+        _slotFallback.containsKey(slotKey)) {
+      return;
+    }
     final prev = _slotFallback[slotKey];
-    if (prev != null && prev.isCloneOf(image)) return;
+    if (prev != null && prev.isCloneOf(image)) {
+      _slotFallbackKey[slotKey] = key;
+      return;
+    }
     _slotFallback[slotKey] = image.clone();
+    _slotFallbackKey[slotKey] = key;
+    _debugSlotFallbackWrites++;
     prev?.dispose();
   }
 
@@ -168,7 +182,7 @@ class Town3dGpuImageCache extends ChangeNotifier {
         _insert(key, img, isActor: targetActor);
         if (waitingSlots != null) {
           for (final slot in waitingSlots) {
-            _setSlotFallback(slot, img);
+            _setSlotFallback(slot, key, img);
           }
         }
         notifyListeners();
@@ -270,7 +284,9 @@ class Town3dGpuImageCache extends ChangeNotifier {
           _isActorSlot(entry.slotKey) || _isActorCacheKey(entry.key);
       final hit = _takeAndRefresh(entry.key, isActor: isActor);
       if (hit != null) {
-        if (entry.slotKey != null) _setSlotFallback(entry.slotKey!, hit);
+        if (entry.slotKey != null) {
+          _setSlotFallback(entry.slotKey!, entry.key, hit);
+        }
         continue;
       }
       if (entry.slotKey != null) {
@@ -307,6 +323,7 @@ class Town3dGpuImageCache extends ChangeNotifier {
       img.dispose();
     }
     _slotFallback.clear();
+    _slotFallbackKey.clear();
     _inFlight.clear();
     _inFlightSlots.clear();
     _inFlightIsActor.clear();

@@ -329,6 +329,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
       const SizedBox(height: 18),
       _ScrollAffordancePartRow(
         category: CharacterPartCategory.body,
+        semanticLabel: TownWording.outfitLabel,
         child: CharacterPartPicker(
           label: TownWording.outfitLabel,
           category: CharacterPartCategory.body,
@@ -343,6 +344,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
       const SizedBox(height: 18),
       _ScrollAffordancePartRow(
         category: CharacterPartCategory.hairStyle,
+        semanticLabel: TownWording.hairStyleLabel,
         child: CharacterPartPicker(
           label: TownWording.hairStyleLabel,
           category: CharacterPartCategory.hairStyle,
@@ -357,6 +359,7 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
       const SizedBox(height: 18),
       _ScrollAffordancePartRow(
         category: CharacterPartCategory.gear,
+        semanticLabel: TownWording.gearLabel,
         child: CharacterPartPicker.multi(
           label: TownWording.gearLabel,
           hint: TownWording.gearHint,
@@ -566,9 +569,14 @@ class _CharacterCreatorScreenState extends State<CharacterCreatorScreen> {
 }
 
 class _ScrollAffordancePartRow extends StatefulWidget {
-  const _ScrollAffordancePartRow({required this.category, required this.child});
+  const _ScrollAffordancePartRow({
+    required this.category,
+    required this.semanticLabel,
+    required this.child,
+  });
 
   final CharacterPartCategory category;
+  final String semanticLabel;
   final Widget child;
 
   @override
@@ -613,15 +621,11 @@ class _ScrollAffordancePartRowState extends State<_ScrollAffordancePartRow> {
         pos.maxScrollExtent <= 0.5) {
       return;
     }
-    final rawDelta = event.scrollDelta.dx.abs() >= event.scrollDelta.dy.abs()
-        ? event.scrollDelta.dx
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final delta = event.scrollDelta.dx.abs() >= event.scrollDelta.dy.abs()
+        ? (isRtl ? -event.scrollDelta.dx : event.scrollDelta.dx)
         : event.scrollDelta.dy;
-    if (rawDelta == 0.0) return;
-    final delta =
-        rawDelta == event.scrollDelta.dy &&
-            Directionality.of(context) == TextDirection.rtl
-        ? -rawDelta
-        : rawDelta;
+    if (delta == 0.0) return;
     final canMove =
         (delta > 0 && pos.pixels < pos.maxScrollExtent - 0.5) ||
         (delta < 0 && pos.pixels > pos.minScrollExtent + 0.5);
@@ -718,6 +722,9 @@ class _ScrollAffordancePartRowState extends State<_ScrollAffordancePartRow> {
                 ),
                 enabled: canScrollBackward,
                 forward: false,
+                semanticLabel: TownWording.scrollOptionsBackSemantic(
+                  widget.semanticLabel,
+                ),
                 onTap: () => _scrollBy(-step),
               ),
               const SizedBox(width: 6),
@@ -771,6 +778,9 @@ class _ScrollAffordancePartRowState extends State<_ScrollAffordancePartRow> {
                 ),
                 enabled: canScrollForward,
                 forward: true,
+                semanticLabel: TownWording.scrollOptionsForwardSemantic(
+                  widget.semanticLabel,
+                ),
                 onTap: () => _scrollBy(step),
               ),
             ],
@@ -786,11 +796,13 @@ class _CreatorScrollChevron extends StatelessWidget {
     super.key,
     required this.enabled,
     required this.forward,
+    required this.semanticLabel,
     required this.onTap,
   });
 
   final bool enabled;
   final bool forward;
+  final String semanticLabel;
   final VoidCallback onTap;
 
   @override
@@ -800,20 +812,32 @@ class _CreatorScrollChevron extends StatelessWidget {
       size: 14,
       color: enabled ? NocheColors.text : NocheColors.dimLine,
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: semanticLabel,
+      excludeSemantics: true,
       onTap: enabled ? onTap : null,
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
-        alignment: AlignmentDirectional.center,
-        decoration: BoxDecoration(
-          color: enabled ? NocheColors.panel : NocheColors.ground,
-          borderRadius: BorderRadius.circular(NocheSize.grid),
-          border: Border.all(
-            color: enabled ? NocheColors.line : NocheColors.dimLine,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: Center(
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+              alignment: AlignmentDirectional.center,
+              decoration: BoxDecoration(
+                color: enabled ? NocheColors.panel : NocheColors.ground,
+                borderRadius: BorderRadius.circular(NocheSize.grid),
+                border: Border.all(
+                  color: enabled ? NocheColors.line : NocheColors.dimLine,
+                ),
+              ),
+              child: forward ? Transform.flip(flipX: true, child: icon) : icon,
+            ),
           ),
         ),
-        child: forward ? Transform.flip(flipX: true, child: icon) : icon,
       ),
     );
   }

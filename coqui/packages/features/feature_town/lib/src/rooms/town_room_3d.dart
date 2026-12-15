@@ -592,7 +592,9 @@ abstract class Town3dRoomScene {
           castShadow: floorZ <= 0.01 ? castShadow : surfaceContactShadow,
           shadowRadius: floorZ <= 0.01 ? math.max(0.18, propScale * 0.42) : 0.0,
           cacheKey: 'angled|$propId|${propCorner.name}|${xSlice ?? ''}',
-          slotKey: 'prop:$propId',
+          slotKey: xSlice == null
+              ? 'prop:$id'
+              : 'prop:$id:slice:${xSlice.$1}-${xSlice.$2}',
         );
       }
     }

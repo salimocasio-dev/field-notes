@@ -188,6 +188,7 @@ class RoomScreenView extends StatelessWidget {
           final showFloorPlan =
               HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
               !isListeningPrompt;
+          final floorPlanShown = session.floorPlanOpen && showFloorPlan;
           final shiftBubbleAboveChoices =
               (activeScript?.speechPrompt?.bubbleChoices.isNotEmpty ?? false) ||
               (session.quietMode && (prompt?.options.isNotEmpty ?? false));
@@ -470,8 +471,7 @@ class RoomScreenView extends StatelessWidget {
                     parts: parts,
                     geometry: geometry,
                   ),
-                if (activeScript?.showMicUnavailable == true &&
-                    !session.floorPlanOpen)
+                if (activeScript?.showMicUnavailable == true && !floorPlanShown)
                   RoomHudLayer.micNotice(
                     pad.top,
                     maxW,
@@ -479,7 +479,7 @@ class RoomScreenView extends StatelessWidget {
                         ? math.min(desktopCaptionWidth, displayW)
                         : null,
                   ),
-                if (session.floorPlanOpen && showFloorPlan)
+                if (floorPlanShown)
                   HouseFloorPlan.buildOverlay(
                     host: host,
                     session: session,

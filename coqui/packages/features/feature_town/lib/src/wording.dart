@@ -64,6 +64,10 @@ abstract final class TownWording {
   static const String hairStyleLabel = 'Hair style';
   static const String gearLabel = 'Gear';
   static const String gearHint = 'Pick any';
+  static String scrollOptionsBackSemantic(String label) =>
+      'Show previous $label options';
+  static String scrollOptionsForwardSemantic(String label) =>
+      'Show more $label options';
   static const String startButton = 'Start';
   static const String saveButton = 'Save';
   static const String homeTitle = 'Home';

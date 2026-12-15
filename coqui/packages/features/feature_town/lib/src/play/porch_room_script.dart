@@ -200,6 +200,7 @@ class PorchRoomScript extends RoomScript {
   void onEnter(RoomCtx c) {
     _pointSpotId = null;
     _pose = 'idle';
+    _abuelaArriving = false;
     if (_s.held != null &&
         (c.houseSave.heldItemId == null ||
             (c.houseSave.heldPropId != null &&
@@ -888,7 +889,7 @@ class PorchRoomScript extends RoomScript {
 
   @override
   void onBeatStart(RoomCtx c, String lineKey) {
-    if (lineKey == 'water_offer') {
+    if (lineKey != 'water_offer') {
       _abuelaArriving = false;
     }
   }
@@ -896,6 +897,13 @@ class PorchRoomScript extends RoomScript {
   @override
   void onBeatComplete(RoomCtx c, String lineKey, {bool recordWrites = true}) {
     if (lineKey == 'water_offer') {
+      _abuelaArriving = false;
+    }
+  }
+
+  @override
+  void onBeatsInterrupted(Set<String> lineKeys) {
+    if (lineKeys.contains('water_offer')) {
       _abuelaArriving = false;
     }
   }

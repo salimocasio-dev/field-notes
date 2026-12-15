@@ -54,9 +54,6 @@ class _TownMapCanvasViewState extends State<TownMapCanvasView> {
     widget.repaint,
     _imageCache,
   ]);
-  int? _downPointer;
-  Offset? _downPos;
-  bool _tapHandled = false;
 
   @override
   void didUpdateWidget(covariant TownMapCanvasView oldWidget) {
@@ -81,9 +78,6 @@ class _TownMapCanvasViewState extends State<TownMapCanvasView> {
   }
 
   void _handleTapUp(TapUpDetails details) {
-    _tapHandled = true;
-    _downPointer = null;
-    _downPos = null;
     _dispatchLogicalTap(details.localPosition);
   }
 
@@ -95,49 +89,19 @@ class _TownMapCanvasViewState extends State<TownMapCanvasView> {
       label: widget.semanticLabel,
       hitTestBehavior: ui.SemanticsHitTestBehavior.transparent,
       child: RepaintBoundary(
-        child: Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: (event) {
-            _downPointer = event.pointer;
-            _downPos = event.localPosition;
-            _tapHandled = false;
-          },
-          onPointerMove: (event) {
-            if (event.pointer != _downPointer || _downPos == null) return;
-            if ((event.localPosition - _downPos!).distance > 12.0) {
-              _downPos = null;
-            }
-          },
-          onPointerUp: (event) {
-            final down = _downPos;
-            final same = event.pointer == _downPointer;
-            _downPointer = null;
-            _downPos = null;
-            if (!_tapHandled &&
-                same &&
-                down != null &&
-                (event.localPosition - down).distance <= 12.0) {
-              _dispatchLogicalTap(event.localPosition);
-            }
-          },
-          onPointerCancel: (_) {
-            _downPointer = null;
-            _downPos = null;
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: _handleTapUp,
-            child: SizedBox(
-              width: widget.width,
-              height: widget.height,
-              child: CustomPaint(
-                isComplex: true,
-                willChange: true,
-                painter: TownMapCanvasPainter(
-                  frameState: widget.frameState,
-                  imageCache: _imageCache,
-                  repaint: _mergedRepaint,
-                ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: _handleTapUp,
+          child: SizedBox(
+            width: widget.width,
+            height: widget.height,
+            child: CustomPaint(
+              isComplex: true,
+              willChange: true,
+              painter: TownMapCanvasPainter(
+                frameState: widget.frameState,
+                imageCache: _imageCache,
+                repaint: _mergedRepaint,
               ),
             ),
           ),
@@ -794,7 +758,7 @@ final class TownMapCanvasPainter extends CustomPainter {
               npc.w,
               npc.h,
               npc.px,
-              slotKey: 'map:npc',
+              slotKey: 'map:npc:${b.id}',
             );
             if (img != null) {
               const targetW = 13.0;
