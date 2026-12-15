@@ -14,11 +14,16 @@ import 'gallery/noche_lesson.dart';
 import 'gallery/noche_mic.dart';
 import 'gallery/noche_pieces.dart';
 import 'gallery/noche_tag.dart';
+import 'gallery/package_fonts.dart';
 import 'gallery/script_inputs.dart';
 import 'gallery/town_hud.dart';
 import 'gallery/town_ui.dart';
 
-void main() => runApp(const GalleryApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await loadPackageFonts();
+  runApp(const GalleryApp());
+}
 
 class GalleryApp extends StatelessWidget {
   const GalleryApp({super.key});

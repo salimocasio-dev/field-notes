@@ -24,21 +24,14 @@ flutter:
   # match each other: the npm package @fontsource/roboto 5.3.0 (the latin subset, converted from .woff2
   # to .ttf with fonttools; it holds Latin-1, the curly quotes, the dashes, the ellipsis, the middle dot
   # and the digits). CSS 600 is drawn with the SemiBold file, never with Bold. Nothing is synthesised.
-  # Licence: SIL OFL 1.1, fonts/LICENSE-roboto.txt (the package's own). `Roboto` is the name other
-  # packages see as `packages/coqui_ui/Roboto`; the second name is what this package's own entry
-  # (tool/dev_main.dart) needs to find the same files with `package: 'coqui_ui'`.
+  # Licence: SIL OFL 1.1, fonts/LICENSE-roboto.txt (the package's own). Every family below is declared
+  # once. An app that depends on coqui_ui sees each one as `packages/coqui_ui/<family>`, which is what
+  # `TextStyle(package: 'coqui_ui')` asks for. This package's own gallery (tool/dev_main.dart), where
+  # coqui_ui is the app and the names carry no prefix, registers the same files under
+  # `packages/coqui_ui/<family>` itself at start (tool/gallery/package_fonts.dart), so the web app never
+  # fetches a font file twice.
   fonts:
     - family: Roboto
-      fonts:
-        - asset: fonts/Roboto-Regular.ttf
-          weight: 400
-        - asset: fonts/Roboto-Medium.ttf
-          weight: 500
-        - asset: fonts/Roboto-SemiBold.ttf
-          weight: 600
-        - asset: fonts/Roboto-Bold.ttf
-          weight: 700
-    - family: packages/coqui_ui/Roboto
       fonts:
         - asset: fonts/Roboto-Regular.ttf
           weight: 400
@@ -60,35 +53,13 @@ flutter:
           weight: 700
         - asset: fonts/AtkinsonHyperlegibleNext-800.ttf
           weight: 800
-    - family: packages/coqui_ui/Atkinson Hyperlegible Next
-      fonts:
-        - asset: fonts/AtkinsonHyperlegibleNext-400.ttf
-          weight: 400
-        - asset: fonts/AtkinsonHyperlegibleNext-500.ttf
-          weight: 500
-        - asset: fonts/AtkinsonHyperlegibleNext-600.ttf
-          weight: 600
-        - asset: fonts/AtkinsonHyperlegibleNext-700.ttf
-          weight: 700
-        - asset: fonts/AtkinsonHyperlegibleNext-800.ttf
-          weight: 800
     - family: Bricolage Grotesque
       fonts:
         - asset: fonts/BricolageGrotesque-700.ttf
           weight: 700
         - asset: fonts/BricolageGrotesque-800.ttf
           weight: 800
-    - family: packages/coqui_ui/Bricolage Grotesque
-      fonts:
-        - asset: fonts/BricolageGrotesque-700.ttf
-          weight: 700
-        - asset: fonts/BricolageGrotesque-800.ttf
-          weight: 800
     - family: Bricolage Grotesque Display
-      fonts:
-        - asset: fonts/BricolageGrotesqueDisplay-800.ttf
-          weight: 800
-    - family: packages/coqui_ui/Bricolage Grotesque Display
       fonts:
         - asset: fonts/BricolageGrotesqueDisplay-800.ttf
           weight: 800
@@ -100,29 +71,11 @@ flutter:
           weight: 500
         - asset: fonts/Literata-600.ttf
           weight: 600
-    - family: packages/coqui_ui/Literata
-      fonts:
-        - asset: fonts/Literata-400.ttf
-          weight: 400
-        - asset: fonts/Literata-500.ttf
-          weight: 500
-        - asset: fonts/Literata-600.ttf
-          weight: 600
     - family: Literata Italic
       fonts:
         - asset: fonts/LiterataItalic-400.ttf
           weight: 400
-    - family: packages/coqui_ui/Literata Italic
-      fonts:
-        - asset: fonts/LiterataItalic-400.ttf
-          weight: 400
     - family: Lexend
-      fonts:
-        - asset: fonts/Lexend-400.ttf
-          weight: 400
-        - asset: fonts/Lexend-500.ttf
-          weight: 500
-    - family: packages/coqui_ui/Lexend
       fonts:
         - asset: fonts/Lexend-400.ttf
           weight: 400
@@ -134,10 +87,3 @@ flutter:
           weight: 500
         - asset: fonts/NotoSansArabic-700.ttf
           weight: 700
-    - family: packages/coqui_ui/Noto Sans Arabic
-      fonts:
-        - asset: fonts/NotoSansArabic-500.ttf
-          weight: 500
-        - asset: fonts/NotoSansArabic-700.ttf
-          weight: 700
-
