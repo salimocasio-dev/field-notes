@@ -2,7 +2,9 @@
   "schemaVersion": 1,
   "packCode": "ar",
   "files": {
-    "places": "town_layout.json"
+    "places": "town_layout.json",
+    "signs": "signs.json",
+    "audioManifest": "audio_manifest.json"
   },
   "language": {
     "code": "ar-XA",

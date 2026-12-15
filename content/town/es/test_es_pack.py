@@ -154,6 +154,17 @@ class SpanishTownPackTest(unittest.TestCase):
   def test_manifest_and_language_chrome(self) -> None:
     self.assertEqual(self.manifest["schemaVersion"], 1)
     self.assertEqual(self.manifest["packCode"], "es")
+    self.assertEqual(
+      self.manifest["files"],
+      {
+        "places": "town_layout.json",
+        "signs": "signs.json",
+        "audioManifest": "audio_manifest.json",
+        "houseTurns": "house_v4_turns.json",
+      },
+    )
+    for rel in self.manifest["files"].values():
+      self.assertTrue((PACK_DIR / rel).is_file(), f"missing declared file {rel}")
     lang = self.manifest["language"]
     for k, v in [("code","es-PR"),("recognitionLocale","es-PR"),("direction","ltr"),("script","Latn"),("partnerName","Danny"),("callAgentId","agent_3301m795q3xtfpx8c99zc0s870vm")]:
       self.assertEqual(lang[k], v)
