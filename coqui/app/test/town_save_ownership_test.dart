@@ -358,6 +358,33 @@ void main() {
       },
     );
 
+    test('an outside a1Stage is ignored once the character exists', () async {
+      final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+      final engine = make(store);
+      addTearDown(engine.dispose);
+      final engineStage = engine.exportSave().worldFlags['a1Stage'];
+      var emitted = 0;
+      final sub = engine.changes.listen((_) => emitted++);
+      addTearDown(sub.cancel);
+
+      await engine.writeExternalSave(
+        _enc(
+          _with(
+            engine.exportSave(),
+            flags: {'a1Stage': 'a1_stale_stage', 'roomScript': 'late'},
+          ),
+        ),
+      );
+      await engine.flushWrites();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(emitted, 0);
+      for (final saved in [engine.exportSave(), _stored(store)]) {
+        expect(saved.worldFlags['a1Stage'], engineStage);
+        expect(saved.worldFlags['roomScript'], 'late');
+      }
+    });
+
     test(
       'before the character is made, any life stage may be chosen',
       () async {
