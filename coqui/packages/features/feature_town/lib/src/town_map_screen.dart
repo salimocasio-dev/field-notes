@@ -1099,15 +1099,18 @@ class TownMapScreenState extends State<TownMapScreen>
       dir: dir,
     );
 
-    final badgeWidgets = <Widget>[];
-    final tagWidgets = <Widget>[];
+    final lockedHitWidgets = <Widget>[];
+    final planWidgets = <Widget>[];
+    final needBadgeWidgets = <Widget>[];
+    final openTagWidgets = <Widget>[];
+    final revealedLockedTagWidgets = <Widget>[];
 
     for (final b in layout.buildings) {
       final m = buildingMeta[b.id]!;
       final p = placed[b.id]!;
       if (p.needBadgeRect case final r?) {
         final topNeed = m.topNeed!;
-        badgeWidgets.add(
+        needBadgeWidgets.add(
           PositionedDirectional(
             start: r.left,
             top: r.top,
@@ -1123,7 +1126,7 @@ class TownMapScreenState extends State<TownMapScreen>
         );
       }
       if (p.planRect case final r?) {
-        badgeWidgets.add(
+        planWidgets.add(
           PositionedDirectional(
             start: r.left,
             top: r.top,
@@ -1157,7 +1160,7 @@ class TownMapScreenState extends State<TownMapScreen>
           topNeed: m.topNeed?.area,
           hasPlan: m.hasPlan,
         );
-        tagWidgets.add(
+        openTagWidgets.add(
           PositionedDirectional(
             start: chipRect.left - NocheTag.touchInset,
             top: chipRect.top - NocheTag.touchInset,
@@ -1189,7 +1192,7 @@ class TownMapScreenState extends State<TownMapScreen>
         final hitTop = (m.footprint.center.dy - hitH * 0.5)
             .clamp(0.0, math.max(0.0, stageH - hitH))
             .toDouble();
-        tagWidgets.add(
+        lockedHitWidgets.add(
           PositionedDirectional(
             start: hitLeft,
             top: hitTop,
@@ -1211,7 +1214,7 @@ class TownMapScreenState extends State<TownMapScreen>
         );
         if (m.showLockedTag) {
           final chipRect = p.tagChipRect!;
-          tagWidgets.add(
+          revealedLockedTagWidgets.add(
             PositionedDirectional(
               start: chipRect.left - NocheTag.touchInset,
               top: chipRect.top - NocheTag.touchInset,
@@ -1259,8 +1262,11 @@ class TownMapScreenState extends State<TownMapScreen>
               onTapLogical: _handleTapLogical,
               semanticLabel: TownWording.townMapButton,
             ),
-            ...badgeWidgets,
-            ...tagWidgets,
+            ...lockedHitWidgets,
+            ...planWidgets,
+            ...needBadgeWidgets,
+            ...openTagWidgets,
+            ...revealedLockedTagWidgets,
           ],
         ),
       ),

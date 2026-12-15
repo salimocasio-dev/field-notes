@@ -488,37 +488,45 @@ class _HousePlanTileState extends State<_HousePlanTile>
         final dx = math.sin(t * math.pi * 4.0) * 4.0;
         return Transform.translate(offset: Offset(dx, 0.0), child: child);
       },
-      child: Pressable(
-        onPressed: _handlePress,
-        semanticLabel: semantic,
+      child: Semantics(
+        key: TownRoomKeys.housePlanTileKey(widget.roomId),
+        container: true,
+        button: true,
         selected: isCurrent,
-        rimRadius: BorderRadius.circular(NocheSize.tileRadius),
-        builder: (context, pressed) => Container(
-          key: TownRoomKeys.housePlanTileKey(widget.roomId),
-          height: 72.0,
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 6.0),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(NocheSize.tileRadius),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              NocheIcon(icon, size: 24.0, color: iconFg),
-              const SizedBox(height: 8.0),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                locale: Locale(widget.pack.language.code),
-                textDirection: widget.pack.language.uiTextDirection,
-                style: NocheType.forScript(
-                  NocheType.buttonStrong,
-                  widget.pack.language.script,
-                ).copyWith(color: fg),
+        enabled: !widget.disabled,
+        label: semantic,
+        onTap: _handlePress,
+        child: ExcludeSemantics(
+          child: Pressable(
+            onPressed: _handlePress,
+            rimRadius: BorderRadius.circular(NocheSize.tileRadius),
+            builder: (context, pressed) => Container(
+              height: 72.0,
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 6.0),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(NocheSize.tileRadius),
               ),
-            ],
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  NocheIcon(icon, size: 24.0, color: iconFg),
+                  const SizedBox(height: 8.0),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    locale: Locale(widget.pack.language.code),
+                    textDirection: widget.pack.language.uiTextDirection,
+                    style: NocheType.forScript(
+                      NocheType.buttonStrong,
+                      widget.pack.language.script,
+                    ).copyWith(color: fg),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

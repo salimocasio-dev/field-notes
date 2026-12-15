@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_testing/coqui_testing.dart';
@@ -11,6 +12,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/room/house_floor_plan.dart';
+import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_hud_layer.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
@@ -443,7 +445,7 @@ void main() {
           pack: a1Pack,
           layout: a1Pack.rooms['family_house_front']!,
         )) {
-          if (prop.id == 'item_drinking_glass') continue;
+          if (prop.id == 'item_window') continue;
           TownA1Layer.recordItemMetInProgress(progress, prop);
         }
         final engine = FakeTownEngine(
@@ -471,9 +473,9 @@ void main() {
         );
         st.setCameraZoom(1, pin: true);
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
         await tester.pump();
         expect(st.activeGuidanceBeat?.targetDoorwayId, 'door_to_living');
         expect(tagForDoor(tester, 'door_to_living').state, NocheTagState.next);
@@ -515,44 +517,72 @@ void main() {
     testWidgets(
       'C12: Locked room tile in switcher shows lock + label, shakes & plays 240Hz without prose',
       (tester) async {
-        final clips = FakeClipPlayer();
-        var dismisses = 0;
-        setViewport(tester, const Size(390, 844));
-        await tester.pumpWidget(
-          harness(
-            HouseFloorPlanOverlay(
-              currentRoomId: 'family_house_front',
-              pack: esPack,
-              unlockedRoomIds: const {
-                'family_house_front',
-                'family_house_living',
-              },
-              onSelectRoom: (_) {},
-              onLockedTap: () =>
-                  clips.tone(240.0, dur: 0.06, wave: 'sine', vol: 0.03),
-              onDismiss: () => dismisses++,
+        final semHandle = tester.ensureSemantics();
+        try {
+          final clips = FakeClipPlayer();
+          var dismisses = 0;
+          setViewport(tester, const Size(390, 844));
+          await tester.pumpWidget(
+            harness(
+              HouseFloorPlanOverlay(
+                currentRoomId: 'family_house_front',
+                pack: esPack,
+                unlockedRoomIds: const {
+                  'family_house_front',
+                  'family_house_living',
+                },
+                onSelectRoom: (_) {},
+                onLockedTap: () =>
+                    clips.tone(240.0, dur: 0.06, wave: 'sine', vol: 0.03),
+                onDismiss: () => dismisses++,
+              ),
+              size: const Size(390, 844),
+              dir: TextDirection.ltr,
             ),
-            size: const Size(390, 844),
-            dir: TextDirection.ltr,
-          ),
-        );
-        await tester.pump();
-        await tester.pump(NocheMotion.pageIn);
+          );
+          await tester.pump();
+          await tester.pump(NocheMotion.pageIn);
 
-        final bedTile = find.byKey(
-          TownRoomKeys.housePlanTileKey('family_house_bedroom'),
-        );
-        expect(bedTile, findsOneWidget);
-        final pressable = tester.widget<Pressable>(
-          find.ancestor(of: bedTile, matching: find.byType(Pressable)).first,
-        );
-        expect(pressable.semanticLabel, endsWith(', locked'));
-        await tester.tap(bedTile);
-        await tester.pump(const Duration(milliseconds: 80));
-        expect(find.byKey(TownRoomKeys.housePlanOverlayKey), findsOneWidget);
-        expect(dismisses, 0);
-        expect(clips.tones.length, 1);
-        await tester.pump(NocheMotion.move);
+          final bedTile = find.byKey(
+            TownRoomKeys.housePlanTileKey('family_house_bedroom'),
+          );
+          expect(bedTile, findsOneWidget);
+          final bedSem = tester.getSemantics(bedTile).getSemanticsData();
+          expect(bedSem.label, endsWith(', locked'));
+          expect(bedSem.flagsCollection.isButton, isTrue);
+          expect(bedSem.flagsCollection.isEnabled, Tristate.isFalse);
+          expect(bedSem.flagsCollection.isSelected, Tristate.isFalse);
+          expect(bedSem.flagsCollection.isToggled, Tristate.none);
+          expect(bedSem.hasAction(SemanticsAction.tap), isTrue);
+
+          final frontTile = find.byKey(
+            TownRoomKeys.housePlanTileKey('family_house_front'),
+          );
+          final frontSem = tester.getSemantics(frontTile).getSemanticsData();
+          expect(frontSem.flagsCollection.isButton, isTrue);
+          expect(frontSem.flagsCollection.isEnabled, Tristate.isTrue);
+          expect(frontSem.flagsCollection.isSelected, Tristate.isTrue);
+          expect(frontSem.flagsCollection.isToggled, Tristate.none);
+          expect(frontSem.hasAction(SemanticsAction.tap), isTrue);
+
+          final livingTile = find.byKey(
+            TownRoomKeys.housePlanTileKey('family_house_living'),
+          );
+          final livingSem = tester.getSemantics(livingTile).getSemanticsData();
+          expect(livingSem.flagsCollection.isButton, isTrue);
+          expect(livingSem.flagsCollection.isEnabled, Tristate.isTrue);
+          expect(livingSem.flagsCollection.isSelected, Tristate.isFalse);
+          expect(livingSem.flagsCollection.isToggled, Tristate.none);
+
+          await tester.tap(bedTile);
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(find.byKey(TownRoomKeys.housePlanOverlayKey), findsOneWidget);
+          expect(dismisses, 0);
+          expect(clips.tones.length, 1);
+          await tester.pump(NocheMotion.move);
+        } finally {
+          semHandle.dispose();
+        }
       },
     );
 
@@ -702,5 +732,271 @@ void main() {
         }
       });
     }
+
+    for (final size in const [
+      Size(390, 844),
+      Size(412, 915),
+      Size(1280, 800),
+    ]) {
+      testWidgets(
+        'Map hit-test regression: locked hit boxes never intercept open tags or need badges at ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          const openIds = [
+            'home',
+            'family_house',
+            'town_square',
+            'grocery_store',
+          ];
+          final lockedIds = [
+            for (final b in esPack.layout.buildings)
+              if (!openIds.contains(b.id)) b.id,
+          ];
+          final snap = TownSnapshot(
+            currentBuildingId: 'home',
+            currentRoomId: 'home_living',
+            timeBlock: TownTimeBlock.morning,
+            townDay: 1,
+            money: 20,
+            learnerLevel: CefrLevel.a2,
+            appearance: CreatorCatalog.defaultKidAppearance,
+            unlockedBuildingIds: openIds.toSet(),
+            buildingNeeds: const {
+              'home': {NeedArea.hungry},
+              'family_house': {NeedArea.tired},
+              'town_square': {NeedArea.lonely},
+              'grocery_store': {NeedArea.bills},
+            },
+          );
+
+          var pumpCount = 0;
+          Future<TownMapScreenState> pumpMap({
+            required VoidCallback onBackToRoom,
+          }) async {
+            pumpCount++;
+            setViewport(tester, size);
+            await tester.pumpWidget(
+              harness(
+                TownMapScreen(
+                  key: ValueKey<int>(pumpCount),
+                  services: makeRoomServices(
+                    engine: FakeTownEngine(initialState: snap),
+                    pack: esPack,
+                    clips: FakeClipPlayer(),
+                  ),
+                  spritePack: creators,
+                  worldSprites: world,
+                  onBackToRoom: onBackToRoom,
+                ),
+                size: size,
+                dir: TextDirection.ltr,
+              ),
+            );
+            await tester.pump();
+            await tester.pump();
+            return tester.state<TownMapScreenState>(find.byType(TownMapScreen));
+          }
+
+          for (final id in openIds) {
+            var backCalls = 0;
+            final mapState = await pumpMap(onBackToRoom: () => backCalls++);
+            final tagFinder = find.byKey(TownMapKeys.buildingCardKey(id));
+            expect(tagFinder, findsOneWidget);
+            await tester.tapAt(tester.getCenter(tagFinder));
+            await tester.pump();
+            if (id == 'home') {
+              expect(
+                backCalls,
+                1,
+                reason: 'Tapping open tag $id should trigger current building',
+              );
+            } else {
+              expect(
+                mapState.isTravelling,
+                isTrue,
+                reason: 'Tapping open tag $id should start travel',
+              );
+              expect(mapState.travellingToBuildingId, id);
+            }
+            for (final lid in lockedIds) {
+              expect(
+                find.byKey(TownMapKeys.buildingLockKey(lid)),
+                findsNothing,
+                reason: 'Tapping open tag $id must never hit locked $lid',
+              );
+            }
+
+            final badgeFinder = find.byKey(TownMapKeys.needBadgeKey(id));
+            if (badgeFinder.evaluate().isNotEmpty) {
+              var badgeBackCalls = 0;
+              final badgeMapState = await pumpMap(
+                onBackToRoom: () => badgeBackCalls++,
+              );
+              await tester.tapAt(tester.getCenter(badgeFinder));
+              await tester.pump();
+              if (id == 'home') {
+                expect(
+                  badgeBackCalls,
+                  1,
+                  reason: 'Tapping need badge for $id should trigger $id',
+                );
+              } else {
+                expect(badgeMapState.isTravelling, isTrue);
+                expect(badgeMapState.travellingToBuildingId, id);
+              }
+              for (final lid in lockedIds) {
+                expect(
+                  find.byKey(TownMapKeys.buildingLockKey(lid)),
+                  findsNothing,
+                  reason: 'Tapping need badge $id must never hit locked $lid',
+                );
+              }
+            }
+          }
+        },
+      );
+    }
+
+    test('Doorway layout: expanded chip/touch avoids neighboring doorway tags and resting discs stay on thresholds', () {
+      final doors = esPack.rooms['family_house_living']!.doorways;
+
+      // 1) Codex scenario: anchors at (100, 260) and (160, 260), first is named/next (120 px).
+      for (final openState in const [NocheTagState.named, NocheTagState.next]) {
+        final slots = RoomDoorwayLayout.placeDoorTags(
+          anchors: [
+            (
+              doorway: doors[0],
+              threshold: const Offset(100, 260),
+              state: openState,
+              screenDir: TownDoorwayDirection.north,
+              openChipWidth: 120.0,
+            ),
+            (
+              doorway: doors[1],
+              threshold: const Offset(160, 260),
+              state: NocheTagState.rest,
+              screenDir: TownDoorwayDirection.north,
+              openChipWidth: 120.0,
+            ),
+          ],
+          visLeft: 0,
+          visRight: 390,
+          visTop: 0,
+          visBottom: 844,
+          hudTopClear: 60,
+          bottomClear: 700,
+          dir: TextDirection.ltr,
+          characterRects: const [],
+        );
+        final openTouch = Rect.fromLTWH(
+          slots[0].slotLeft,
+          slots[0].slotTop,
+          slots[0].slotWidth,
+          NocheSize.touch,
+        );
+        final openChip = Rect.fromLTWH(
+          slots[0].slotLeft + NocheTag.touchInset,
+          slots[0].slotTop + NocheTag.touchInset,
+          slots[0].slotWidth - 2 * NocheTag.touchInset,
+          NocheSize.chipHeight,
+        );
+        final neighborTouch = Rect.fromLTWH(
+          slots[1].slotLeft,
+          slots[1].slotTop,
+          slots[1].slotWidth,
+          NocheSize.touch,
+        );
+        expect(openTouch.overlaps(neighborTouch), isFalse);
+        expect(openChip.overlaps(neighborTouch), isFalse);
+        // Second (resting) door stays anchored at (160, 260).
+        expect(neighborTouch.center.dx, closeTo(160.0, 1.0));
+        expect(neighborTouch.center.dy, closeTo(260.0, 1.0));
+      }
+
+      // 2) Flip-to-opposite-side scenario: (120, 260) and (180, 260) fits left at exact threshold.
+      final flipped = RoomDoorwayLayout.placeDoorTags(
+        anchors: [
+          (
+            doorway: doors[0],
+            threshold: const Offset(120, 260),
+            state: NocheTagState.named,
+            screenDir: TownDoorwayDirection.north,
+            openChipWidth: 120.0,
+          ),
+          (
+            doorway: doors[1],
+            threshold: const Offset(180, 260),
+            state: NocheTagState.rest,
+            screenDir: TownDoorwayDirection.north,
+            openChipWidth: 120.0,
+          ),
+        ],
+        visLeft: 0,
+        visRight: 390,
+        visTop: 0,
+        visBottom: 844,
+        hudTopClear: 60,
+        bottomClear: 700,
+        dir: TextDirection.ltr,
+        characterRects: const [],
+      );
+      expect(flipped[0].growToward, NocheTagGrow.start);
+      final flippedTouch = Rect.fromLTWH(
+        flipped[0].slotLeft,
+        flipped[0].slotTop,
+        flipped[0].slotWidth,
+        NocheSize.touch,
+      );
+      final restNeighborTouch = Rect.fromLTWH(
+        flipped[1].slotLeft,
+        flipped[1].slotTop,
+        flipped[1].slotWidth,
+        NocheSize.touch,
+      );
+      expect(flippedTouch.center.dy, closeTo(260.0, 1.0));
+      expect(flippedTouch.overlaps(restNeighborTouch), isFalse);
+
+      // 3) Resting door discs remain anchored on their projected thresholds even
+      // when props (avoidRects) overlap the threshold.
+      final rested = RoomDoorwayLayout.placeDoorTags(
+        anchors: [
+          (
+            doorway: doors[0],
+            threshold: const Offset(100, 240),
+            state: NocheTagState.rest,
+            screenDir: TownDoorwayDirection.west,
+            openChipWidth: 110.0,
+          ),
+          (
+            doorway: doors[1],
+            threshold: const Offset(280, 320),
+            state: NocheTagState.rest,
+            screenDir: TownDoorwayDirection.east,
+            openChipWidth: 110.0,
+          ),
+        ],
+        visLeft: 0,
+        visRight: 390,
+        visTop: 0,
+        visBottom: 844,
+        hudTopClear: 60,
+        bottomClear: 700,
+        dir: TextDirection.ltr,
+        characterRects: const [],
+        avoidRects: const [
+          Rect.fromLTWH(70, 210, 60, 60),
+          Rect.fromLTWH(250, 290, 60, 60),
+        ],
+      );
+      expect(
+        rested[0].slotLeft + NocheTag.iconCentreInset,
+        closeTo(100.0, 1.0),
+      );
+      expect(rested[0].slotTop + NocheTag.iconCentreInset, closeTo(240.0, 1.0));
+      expect(
+        rested[1].slotLeft + NocheTag.iconCentreInset,
+        closeTo(280.0, 1.0),
+      );
+      expect(rested[1].slotTop + NocheTag.iconCentreInset, closeTo(320.0, 1.0));
+    });
   });
 }

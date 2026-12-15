@@ -98,11 +98,21 @@ class RoomDoorwaySigns extends StatelessWidget {
       avoidRects: avoidRects,
       labelFor: (d) => TownDoorwaySign.resolveLabel(d, pack),
     );
+    final orderedSlots = [
+      for (final slot in slots)
+        if (slot.state == NocheTagState.rest ||
+            slot.state == NocheTagState.locked)
+          slot,
+      for (final slot in slots)
+        if (slot.state != NocheTagState.rest &&
+            slot.state != NocheTagState.locked)
+          slot,
+    ];
     return Stack(
       fit: StackFit.expand,
       children: [
         ...under,
-        for (final slot in slots)
+        for (final slot in orderedSlots)
           PositionedDirectional(
             start: slot.slotLeft,
             top: slot.slotTop,

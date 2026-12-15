@@ -64,6 +64,8 @@ enum _OpenDir { right, left, center }
 /// [NocheTag]s.
 abstract final class RoomDoorwayLayout {
   static const double _minTouchPitch = NocheSize.touch + NocheSize.grid;
+  static const int _maxChipWidthCacheEntries = 256;
+  static final Map<(String, String), double> _chipWidthCache = {};
 
   static const List<TownDoorwayDirection> _compass = [
     TownDoorwayDirection.north,
@@ -162,6 +164,9 @@ abstract final class RoomDoorwayLayout {
     required Locale locale,
     required TextDirection textDirection,
   }) {
+    final key = (label, script);
+    final cached = _chipWidthCache[key];
+    if (cached != null) return cached;
     final painter = TextPainter(
       text: TextSpan(
         text: label,
@@ -171,9 +176,14 @@ abstract final class RoomDoorwayLayout {
       textDirection: textDirection,
       locale: locale,
     )..layout();
-    return (painter.width.ceilToDouble() + 44.0)
+    final width = (painter.width.ceilToDouble() + 44.0)
         .clamp(NocheSize.chipHeight, NocheTag.maxChipWidth)
         .toDouble();
+    if (_chipWidthCache.length >= _maxChipWidthCacheEntries) {
+      _chipWidthCache.clear();
+    }
+    _chipWidthCache[key] = width;
+    return width;
   }
 
   /// Places threshold-centred doorway tags so every 48x48 touch box stays
@@ -326,15 +336,32 @@ abstract final class RoomDoorwayLayout {
       _OpenDir.center => NocheTagGrow.center,
     };
 
+    final otherDoorRects = List<Rect>.generate(
+      n,
+      (i) => Rect.fromCenter(
+        center: Offset(cx[i], cy[i]),
+        width: NocheSize.touch,
+        height: NocheSize.touch,
+      ),
+    );
+
     ({
       double touchLeft,
       double touchRight,
+      Rect touchRect,
       Rect chipRect,
       bool fitsSafe,
       double charOverlap,
+      double doorOverlap,
       double propOverlap,
     })
-    evalCandidate(_OpenDir openDir, double x, double y, double chipW) {
+    evalCandidate(
+      int selfIdx,
+      _OpenDir openDir,
+      double x,
+      double y,
+      double chipW,
+    ) {
       final double chipLeft;
       final double touchLeft;
       final double touchRight;
@@ -360,6 +387,12 @@ abstract final class RoomDoorwayLayout {
         chipW,
         NocheSize.chipHeight,
       );
+      final touchRect = Rect.fromLTWH(
+        touchLeft,
+        y - NocheTag.iconCentreInset,
+        touchRight - touchLeft,
+        NocheSize.touch,
+      );
       final fitsSafe =
           chipLeft >= safeLeft &&
           chipRight <= safeRight &&
@@ -374,6 +407,15 @@ abstract final class RoomDoorwayLayout {
           charOverlap += inter.width * inter.height;
         }
       }
+      var doorOverlap = 0.0;
+      for (var k = 0; k < n; k++) {
+        if (k == selfIdx) continue;
+        final other = otherDoorRects[k];
+        if (touchRect.overlaps(other)) {
+          final inter = touchRect.intersect(other);
+          doorOverlap += inter.width * inter.height;
+        }
+      }
       var propOverlap = 0.0;
       for (final r in avoidRects) {
         if (chipRect.overlaps(r)) {
@@ -384,15 +426,17 @@ abstract final class RoomDoorwayLayout {
       return (
         touchLeft: touchLeft,
         touchRight: touchRight,
+        touchRect: touchRect,
         chipRect: chipRect,
         fitsSafe: fitsSafe,
         charOverlap: charOverlap,
+        doorOverlap: doorOverlap,
         propOverlap: propOverlap,
       );
     }
 
     final stageCenterX = (visLeft + visRight) * 0.5;
-    final placed = <DoorwayTagSlot>[];
+    final placedByIndex = List<DoorwayTagSlot?>.filled(n, null);
 
     bool clearsOthersAt(int selfIdx, double tx, double ty) {
       for (var k = 0; k < n; k++) {
@@ -418,92 +462,69 @@ abstract final class RoomDoorwayLayout {
       128,
     ];
 
+    List<_OpenDir> preferredOrder(double x) => x <= stageCenterX
+        ? const [_OpenDir.right, _OpenDir.left, _OpenDir.center]
+        : const [_OpenDir.left, _OpenDir.right, _OpenDir.center];
+
+    // Pass 1: place resting and locked doorway discs directly on their
+    // projected thresholds (clamped to safeArea and wall-slid only from other
+    // doorway touch boxes).
     for (var i = 0; i < n; i++) {
       final a = anchors[i];
-      final preferRight = cx[i] <= stageCenterX;
-      final order = preferRight
-          ? const [_OpenDir.right, _OpenDir.left, _OpenDir.center]
-          : const [_OpenDir.left, _OpenDir.right, _OpenDir.center];
-
-      if (a.state == NocheTagState.rest || a.state == NocheTagState.locked) {
-        var chosenDir = order.first;
+      if (a.state != NocheTagState.rest && a.state != NocheTagState.locked) {
+        continue;
+      }
+      final order = preferredOrder(cx[i]);
+      var chosenDir = order.first;
+      var foundClean = false;
+      for (final d in order) {
+        final m = evalCandidate(i, d, cx[i], cy[i], a.openChipWidth);
+        if (m.fitsSafe && m.doorOverlap == 0.0) {
+          chosenDir = d;
+          foundClean = true;
+          break;
+        }
+      }
+      if (!foundClean) {
         for (final d in order) {
-          if (evalCandidate(d, cx[i], cy[i], a.openChipWidth).fitsSafe) {
+          if (evalCandidate(i, d, cx[i], cy[i], a.openChipWidth).fitsSafe) {
             chosenDir = d;
             break;
           }
         }
-        var pickedX = cx[i];
-        var pickedY = cy[i];
-        final restOverlap = avoidRects.any(
-          (r) => Rect.fromCenter(
-            center: Offset(pickedX, pickedY),
-            width: NocheSize.chipHeight,
-            height: NocheSize.chipHeight,
-          ).overlaps(r),
-        );
-        if (restOverlap) {
-          var bestChar = double.infinity;
-          var bestProp = double.infinity;
-          var bestDistSq = double.infinity;
-          for (final dy in searchOffsets) {
-            for (final dx in searchOffsets) {
-              final x = (cx[i] + dx).clamp(minCx, maxCx).toDouble();
-              final y = (cy[i] + dy).clamp(minCy, maxCy).toDouble();
-              if (!clearsOthersAt(i, x, y)) continue;
-              final disc = Rect.fromCenter(
-                center: Offset(x, y),
-                width: NocheSize.chipHeight,
-                height: NocheSize.chipHeight,
-              );
-              var co = 0.0;
-              for (final r in characterRects) {
-                if (disc.overlaps(r)) {
-                  final inter = disc.intersect(r);
-                  co += inter.width * inter.height;
-                }
-              }
-              var po = 0.0;
-              for (final r in avoidRects) {
-                if (disc.overlaps(r)) {
-                  final inter = disc.intersect(r);
-                  po += inter.width * inter.height;
-                }
-              }
-              final d2 = (x - cx[i]) * (x - cx[i]) + (y - cy[i]) * (y - cy[i]);
-              if (co < bestChar ||
-                  (co == bestChar && po < bestProp) ||
-                  (co == bestChar && po == bestProp && d2 < bestDistSq)) {
-                bestChar = co;
-                bestProp = po;
-                bestDistSq = d2;
-                pickedX = x;
-                pickedY = y;
-              }
-            }
-          }
-        }
-        cx[i] = pickedX;
-        cy[i] = pickedY;
-        placed.add((
-          doorway: a.doorway,
-          state: a.state,
-          growToward: growFor(chosenDir),
-          slotLeft: pickedX - NocheTag.iconCentreInset,
-          slotTop: pickedY - NocheTag.iconCentreInset,
-          slotWidth: NocheSize.touch,
-        ));
-        continue;
       }
+      placedByIndex[i] = (
+        doorway: a.doorway,
+        state: a.state,
+        growToward: growFor(chosenDir),
+        slotLeft: cx[i] - NocheTag.iconCentreInset,
+        slotTop: cy[i] - NocheTag.iconCentreInset,
+        slotWidth: NocheSize.touch,
+      );
+    }
 
-      // Open tag (`named` or `next`): avoid characters & props inside safeArea.
+    // Pass 2: place expanded (`next` first, then `named`) doorway chips so they
+    // stay inside safeArea and avoid characters, props, and all other doorway
+    // touch/chip rects.
+    final openIndices = [
+      for (var i = 0; i < n; i++)
+        if (anchors[i].state == NocheTagState.next) i,
+      for (var i = 0; i < n; i++)
+        if (anchors[i].state == NocheTagState.named) i,
+    ];
+    for (final i in openIndices) {
+      final a = anchors[i];
+      final order = preferredOrder(cx[i]);
       _OpenDir? pickedDir;
       var pickedX = cx[i];
       var pickedY = cy[i];
 
       for (final d in order) {
-        final m = evalCandidate(d, cx[i], cy[i], a.openChipWidth);
-        if (m.fitsSafe && m.charOverlap == 0.0 && m.propOverlap == 0.0) {
+        final m = evalCandidate(i, d, cx[i], cy[i], a.openChipWidth);
+        if (m.fitsSafe &&
+            m.charOverlap == 0.0 &&
+            m.doorOverlap == 0.0 &&
+            m.propOverlap == 0.0) {
           pickedDir = d;
           break;
         }
@@ -511,6 +532,7 @@ abstract final class RoomDoorwayLayout {
 
       if (pickedDir == null) {
         var bestChar = double.infinity;
+        var bestDoor = double.infinity;
         var bestProp = double.infinity;
         var bestDistSq = double.infinity;
         void tryPoint(double tx, double ty) {
@@ -519,14 +541,19 @@ abstract final class RoomDoorwayLayout {
           if (!clearsOthersAt(i, x, y)) return;
           final distSq = (x - cx[i]) * (x - cx[i]) + (y - cy[i]) * (y - cy[i]);
           for (final d in order) {
-            final m = evalCandidate(d, x, y, a.openChipWidth);
+            final m = evalCandidate(i, d, x, y, a.openChipWidth);
             if (!m.fitsSafe) continue;
             if (m.charOverlap < bestChar ||
-                (m.charOverlap == bestChar && m.propOverlap < bestProp) ||
+                (m.charOverlap == bestChar && m.doorOverlap < bestDoor) ||
                 (m.charOverlap == bestChar &&
+                    m.doorOverlap == bestDoor &&
+                    m.propOverlap < bestProp) ||
+                (m.charOverlap == bestChar &&
+                    m.doorOverlap == bestDoor &&
                     m.propOverlap == bestProp &&
                     distSq < bestDistSq)) {
               bestChar = m.charOverlap;
+              bestDoor = m.doorOverlap;
               bestProp = m.propOverlap;
               bestDistSq = distSq;
               pickedDir = d;
@@ -541,7 +568,7 @@ abstract final class RoomDoorwayLayout {
             tryPoint(cx[i] + dx, cy[i] + dy);
           }
         }
-        if (bestChar > 0.0) {
+        if (bestChar > 0.0 || bestDoor > 0.0) {
           for (var y = minCy; y <= maxCy + 0.01; y += 20.0) {
             for (var x = minCx; x <= maxCx + 0.01; x += 24.0) {
               tryPoint(x, y);
@@ -552,6 +579,7 @@ abstract final class RoomDoorwayLayout {
 
       final finalDir = pickedDir ?? order.first;
       final finalEval = evalCandidate(
+        i,
         finalDir,
         pickedX,
         pickedY,
@@ -559,7 +587,8 @@ abstract final class RoomDoorwayLayout {
       );
       cx[i] = pickedX;
       cy[i] = pickedY;
-      placed.add((
+      otherDoorRects[i] = finalEval.touchRect;
+      placedByIndex[i] = (
         doorway: a.doorway,
         state: a.state,
         growToward: growFor(finalDir),
@@ -569,10 +598,10 @@ abstract final class RoomDoorwayLayout {
           NocheSize.touch,
           finalEval.touchRight - finalEval.touchLeft,
         ),
-      ));
+      );
     }
 
-    return placed;
+    return List<DoorwayTagSlot>.generate(n, (i) => placedByIndex[i]!);
   }
 
   /// Screen offset of [doorway]'s threshold relative to stage top-left.

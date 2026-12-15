@@ -11,10 +11,10 @@ void main() {
     'assets/town_world_smooth_angled_sprites.bin',
   ];
 
-  // Permanent 14 MiB combined disk-size guard (14 * 1024 * 1024 = 14,680,064).
-  const maxCombinedBytes = 14 * 1024 * 1024;
+  // Permanent 14 MB combined disk-size guard (14 * 1000 * 1000 = 14,000,000 bytes).
+  const maxCombinedBytes = 14 * 1000 * 1000;
 
-  test('smooth sprite manifests + .bin packs stay within 14 MiB and carry v2 tight-crop metadata', () {
+  test('smooth sprite manifests + .bin packs stay within 14 MB and carry v2 tight-crop metadata', () {
     var totalBytes = 0;
     for (final path in assetFiles) {
       final f = File(path);
