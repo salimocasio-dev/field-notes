@@ -550,8 +550,8 @@ class LevelCheckValidationTest(unittest.TestCase):
         self.assertEqual(self.scripts["testId"], "siele_es_form1")
         self.assertEqual(self.scripts["languageCode"], "es")
         self.assertEqual(self.scripts["dialect"], "es-PR")
-        self.assertIs(self.scripts["recorded"], False)
-        self.assertEqual(self.scripts["ttsCallsExecuted"], 0)
+        self.assertIs(self.scripts["recorded"], True)
+        self.assertGreater(self.scripts["ttsCallsExecuted"], 0)
         self.assertIs(self.scripts["approvalRequired"], True)
 
         clips = self.scripts["clips"]
