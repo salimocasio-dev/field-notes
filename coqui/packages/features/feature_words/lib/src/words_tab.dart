@@ -566,7 +566,7 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
             ),
           ),
           for (var i = 0; i < skillView.rows.length; i++)
-            _WordRow(
+            WordRow(
               entry: skillView.rows[i],
               stageMax: v.stageMax,
               script: lang.script,
@@ -774,8 +774,10 @@ class _WordsHeader extends StatelessWidget {
   }
 }
 
-class _WordRow extends StatelessWidget {
-  const _WordRow({
+@visibleForTesting
+class WordRow extends StatelessWidget {
+  const WordRow({
+    super.key,
     required this.entry,
     required this.stageMax,
     required this.script,
@@ -798,8 +800,6 @@ class _WordRow extends StatelessWidget {
       script,
     ).copyWith(color: NocheColors.text);
     final dueStyle = NocheType.bodySmall.copyWith(
-      fontSize: 12,
-      height: 16 / 12,
       color: entry.isDueToday ? NocheColors.next : NocheColors.label,
     );
     final semanticLabel = WordsWording.wordRowSemanticLabel(

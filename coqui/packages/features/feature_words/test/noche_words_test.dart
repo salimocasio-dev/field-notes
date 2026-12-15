@@ -297,15 +297,24 @@ void main() {
         final todayLine = tester.widget<Text>(
           find.text(WordsWording.backToday),
         );
-        expect(todayLine.style?.color, NocheColors.next);
+        expect(
+          todayLine.style,
+          NocheType.bodySmall.copyWith(color: NocheColors.next),
+        );
         final twoDaysLine = tester.widget<Text>(
           find.text(WordsWording.backInDays(2)),
         );
-        expect(twoDaysLine.style?.color, NocheColors.label);
+        expect(
+          twoDaysLine.style,
+          NocheType.bodySmall.copyWith(color: NocheColors.label),
+        );
         final goodLine = tester.widget<Text>(
           find.text(WordsWording.goodDue(WordsWording.backInWeeks(3))),
         );
-        expect(goodLine.style?.color, NocheColors.label);
+        expect(
+          goodLine.style,
+          NocheType.bodySmall.copyWith(color: NocheColors.label),
+        );
 
         // Content language locale on words.
         expect(
@@ -607,6 +616,100 @@ void main() {
           'Start review (pad.bottom == 0)',
         );
         await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'WordRow renders NocheType.bodySmall due lines at 2.0 text scale on phone without overflow',
+      (tester) async {
+        const phoneSize = Size(390, 844);
+        const dpr = 3.0;
+        tester.view.physicalSize = phoneSize * dpr;
+        tester.view.devicePixelRatio = dpr;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        final dueSkill = SkillRecord(etapa: 2, due: 0);
+        final futureSkill = SkillRecord(etapa: 4, due: 21 * 86400000);
+        final dueEntry = WordRowEntry(
+          record: WordRecord(w: 'la cuchara', primera: 0, ear: dueSkill),
+          skillRecord: dueSkill,
+          stage: 2,
+          effectiveDue: 0,
+          daysUntilDue: 0,
+          bucket: DueBucket.today,
+          dueLine: WordsWording.backToday,
+          isDueToday: true,
+          isGood: false,
+        );
+        final futureEntry = WordRowEntry(
+          record: WordRecord(w: 'la mesa', primera: 0, ear: futureSkill),
+          skillRecord: futureSkill,
+          stage: 4,
+          effectiveDue: 21 * 86400000,
+          daysUntilDue: 21,
+          bucket: DueBucket.later,
+          dueLine: WordsWording.goodDue(WordsWording.backInWeeks(3)),
+          isDueToday: false,
+          isGood: true,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: coquiTheme(),
+            home: Scaffold(
+              backgroundColor: NocheColors.ground,
+              body: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    WordRow(
+                      entry: dueEntry,
+                      stageMax: 4,
+                      script: 'Latn',
+                      locale: const Locale('es'),
+                      showDivider: true,
+                      onTap: () {},
+                    ),
+                    WordRow(
+                      entry: futureEntry,
+                      stageMax: 4,
+                      script: 'Latn',
+                      locale: const Locale('es'),
+                      showDivider: false,
+                      onTap: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+
+        final todayLine = tester.widget<Text>(
+          find.text(WordsWording.backToday),
+        );
+        expect(
+          todayLine.style,
+          NocheType.bodySmall.copyWith(color: NocheColors.next),
+        );
+
+        final goodLine = tester.widget<Text>(
+          find.text(WordsWording.goodDue(WordsWording.backInWeeks(3))),
+        );
+        expect(
+          goodLine.style,
+          NocheType.bodySmall.copyWith(color: NocheColors.label),
+        );
+
+        for (final w in ['la cuchara', 'la mesa']) {
+          expect(tester.getSize(wordRow(w)).height, greaterThanOrEqualTo(56));
+        }
       },
     );
   });

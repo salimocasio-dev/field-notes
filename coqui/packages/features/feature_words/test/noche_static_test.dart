@@ -135,4 +135,24 @@ void main() {
       );
     }
   });
+
+  test('no raw fontSize: overrides anywhere under feature_words lib/', () {
+    final fontSizeRe = RegExp(r'\bfontSize\s*:');
+    final dartFiles =
+        Directory('lib')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.dart'))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    expect(dartFiles, isNotEmpty);
+    for (final file in dartFiles) {
+      final content = file.readAsStringSync();
+      expect(
+        fontSizeRe.allMatches(content),
+        isEmpty,
+        reason: '${file.path} contains a raw fontSize: override',
+      );
+    }
+  });
 }
