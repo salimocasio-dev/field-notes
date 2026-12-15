@@ -24,7 +24,7 @@ import 'package:feature_words/src/word_parts.dart'
 import 'package:feature_words/src/word_sheet.dart';
 import 'package:feature_words/src/wording.dart';
 import 'package:feature_words/src/words_view.dart';
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/rendering.dart' show OverflowBoxFit, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 
 /// The Words tab. Reads [Services.progress], [Services.course], and
@@ -445,38 +445,41 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
                               ],
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsetsDirectional.fromSTEB(
-                              16,
-                              24,
-                              16,
-                              0,
-                            ),
-                            child: NocheSegmented<WordsSkill>(
-                              role: NocheSegmentedRole.tabList,
-                              semanticLabel:
-                                  WordsWording.skillSwitchSemanticLabel,
-                              selected: effectiveSkill,
-                              onChanged: _selectSkill,
-                              options: [
-                                const NocheSegmentOption(
-                                  value: WordsSkill.listening,
-                                  label: WordsWording.listening,
-                                ),
-                                const NocheSegmentOption(
-                                  value: WordsSkill.speaking,
-                                  label: WordsWording.speaking,
-                                ),
-                                if (v.tracksReading)
-                                  const NocheSegmentOption(
-                                    value: WordsSkill.reading,
-                                    label: WordsWording.reading,
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
                         ],
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          24,
+                          16,
+                          8,
+                        ),
+                        child: _TabBarSemanticsClip(
+                          child: NocheSegmented<WordsSkill>(
+                            role: NocheSegmentedRole.tabList,
+                            semanticLabel:
+                                WordsWording.skillSwitchSemanticLabel,
+                            selected: effectiveSkill,
+                            onChanged: _selectSkill,
+                            options: [
+                              const NocheSegmentOption(
+                                value: WordsSkill.listening,
+                                label: WordsWording.listening,
+                              ),
+                              const NocheSegmentOption(
+                                value: WordsSkill.speaking,
+                                label: WordsWording.speaking,
+                              ),
+                              if (v.tracksReading)
+                                const NocheSegmentOption(
+                                  value: WordsSkill.reading,
+                                  label: WordsWording.reading,
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     SliverToBoxAdapter(
@@ -508,8 +511,10 @@ class _WordsTabState extends State<WordsTab> with WidgetsBindingObserver {
             ],
           ),
         ),
+        // 16 px bottom clearance keeps the CTA comfortably clear above the
+        // elevated Pueblo bottom-nav disc (which sits at NocheSize.aboveTabBar).
         Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 0),
+          padding: const EdgeInsetsDirectional.all(16),
           child: NocheArrive(
             delay: WordsMotion.reviewActionDelay,
             next: _reviewAction(v, effectiveSkill),
@@ -662,6 +667,21 @@ class _NoticeBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TabBarSemanticsClip extends SingleChildRenderObjectWidget {
+  const _TabBarSemanticsClip({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTabBarSemanticsClip();
+}
+
+/// Keeps the tab bar and its tab buttons clipped together for semantics so
+/// partial scroll-edge clipping never leaves an empty `SemanticsRole.tabBar`.
+class _RenderTabBarSemanticsClip extends RenderProxyBox {
+  @override
+  Rect? describeSemanticsClip(RenderObject? child) => Offset.zero & size;
 }
 
 class _SkillListViewport extends StatelessWidget {
