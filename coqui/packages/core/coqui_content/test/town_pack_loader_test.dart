@@ -213,6 +213,7 @@ Map<String, String> _basePackFiles({
   Map<String, Object?>? numbersOverride,
   Map<String, Object?>? signsOverride,
   Object? audioOverride,
+  String? houseTurnsJson,
   Map<String, Map<String, Object?>>? roomsOverride,
 }) {
   String p(String rel) =>
@@ -238,6 +239,11 @@ Map<String, String> _basePackFiles({
             'packCode': packCode,
             'language': _validLanguageJson(code: packCode),
             'rooms': rooms.keys.toList(),
+            'files': {
+              'signs': 'signs.json',
+              'audioManifest': 'audio_manifest.json',
+              if (houseTurnsJson != null) 'houseTurns': 'house_v4_turns.json',
+            },
           },
     ),
     p('items.json'): jsonEncode(
@@ -306,6 +312,7 @@ Map<String, String> _basePackFiles({
             ],
           },
     ),
+    p('house_v4_turns.json'): ?houseTurnsJson,
   };
 
   for (final room in rooms.entries) {
@@ -447,12 +454,90 @@ void main() {
           overlayCode,
         );
 
-        expect(files.count(sharedPath), 2);
+        expect(files.count(sharedPath), 1);
         expect(error.issues.map((issue) => (issue.code, issue.path)), [
           ('missing_file', sharedPath),
         ]);
       },
     );
+  });
+
+  group('TownPackLoader optional layer files', () {
+    const baseCode = 'es-PR';
+    const overlayCode = 'leaf';
+    const optionalFiles = {
+      'signs': 'signs.json',
+      'audioManifest': 'audio_manifest.json',
+      'houseTurns': 'house_v4_turns.json',
+    };
+
+    test('skips undeclared files even when present in both layers', () async {
+      final files = Files({
+        ..._basePackFiles(
+          manifestOverride: {
+            'language': _validLanguageJson(),
+            'rooms': ['home_living', 'bakery_front'],
+            'signs': {'welcome_sign': 'Inline welcome'},
+          },
+        ),
+        '$baseCode/house_v4_turns.json': '{',
+        '$overlayCode/manifest.json': jsonEncode({'extends': baseCode}),
+        for (final name in optionalFiles.values) '$overlayCode/$name': '{',
+      });
+
+      final pack = await TownPackLoader(files.call).load(overlayCode);
+
+      expect(pack.signs, {'welcome_sign': 'Inline welcome'});
+      expect(pack.audioManifest, isEmpty);
+      expect(pack.houseTurns, isNull);
+      for (final code in [baseCode, overlayCode]) {
+        for (final name in optionalFiles.values) {
+          final path = '$code/$name';
+          expect(files.files, contains(path));
+          expect(files.count(path), 0, reason: path);
+        }
+      }
+    });
+
+    for (final issueCode in ['missing_file', 'invalid_json']) {
+      test('reports $issueCode for declared files in both layers', () async {
+        final paths = [
+          for (final code in [baseCode, overlayCode])
+            for (final name in optionalFiles.values) '$code/$name',
+        ];
+        final fixture = _basePackFiles(
+          manifestOverride: {
+            'language': _validLanguageJson(),
+            'rooms': ['home_living', 'bakery_front'],
+            'files': optionalFiles,
+          },
+        );
+        fixture['$overlayCode/manifest.json'] = jsonEncode({
+          'extends': baseCode,
+          'files': optionalFiles,
+        });
+        for (final path in paths) {
+          if (issueCode == 'missing_file') {
+            fixture.remove(path);
+          } else {
+            fixture[path] = '{';
+          }
+        }
+        final files = Files(fixture);
+
+        final error = await _expectValidationFailure(
+          TownPackLoader(files.call),
+          overlayCode,
+        );
+
+        expect(error.issues.map((issue) => (issue.code, issue.path)), [
+          for (final path in paths) (issueCode, path),
+        ]);
+        for (final path in paths) {
+          expect(files.count(path), 1, reason: path);
+        }
+      });
+    }
   });
 
   group('TownPackLoader house turns', () {
@@ -520,7 +605,7 @@ void main() {
           ),
         ];
         for (final entry in cases) {
-          final files = Files({..._basePackFiles(), turnsPath: entry.json});
+          final files = Files(_basePackFiles(houseTurnsJson: entry.json));
           final error = await _expectValidationFailure(
             TownPackLoader(files.call),
             baseCode,
@@ -575,12 +660,12 @@ void main() {
               rule('elsewhere', quest: 'other_quest'),
               rule('model'),
             ],
-          ),
-          turnsPath: turnsJson(
-            coreItemId: 'missing_core',
-            bonusItemIds: ['pan', 'missing_bonus', 'another_missing_bonus'],
-            modelLineKey: 'elsewhere',
-            replayLineKey: 'rule_model',
+            houseTurnsJson: turnsJson(
+              coreItemId: 'missing_core',
+              bonusItemIds: ['pan', 'missing_bonus', 'another_missing_bonus'],
+              modelLineKey: 'elsewhere',
+              replayLineKey: 'rule_model',
+            ),
           ),
         });
         final error = await _expectValidationFailure(
@@ -610,8 +695,10 @@ void main() {
       'inherits turns and validates them against the final items and rules',
       () async {
         final files = Files({
-          ..._basePackFiles(rulesOverride: [rule('model'), rule('replay')]),
-          turnsPath: turnsJson(coreItemId: 'new_item'),
+          ..._basePackFiles(
+            rulesOverride: [rule('model'), rule('replay')],
+            houseTurnsJson: turnsJson(coreItemId: 'new_item'),
+          ),
           'middle/manifest.json': jsonEncode({'extends': baseCode}),
           'middle/items.json': jsonEncode([_validItemJson(id: 'new_item')]),
           'leaf/manifest.json': jsonEncode({'extends': 'middle'}),
@@ -638,8 +725,10 @@ void main() {
       'takes the nearest whole document from an explicitly named file',
       () async {
         final files = Files({
-          ..._basePackFiles(rulesOverride: [rule('model'), rule('replay')]),
-          turnsPath: turnsJson(coreItemId: 'absent_in_all_layers'),
+          ..._basePackFiles(
+            rulesOverride: [rule('model'), rule('replay')],
+            houseTurnsJson: turnsJson(coreItemId: 'absent_in_all_layers'),
+          ),
           'middle/manifest.json': jsonEncode({
             'extends': baseCode,
             'files': {'houseTurns': 'extra/turns.json'},
@@ -649,15 +738,19 @@ void main() {
         });
         final pack = await TownPackLoader(files.call).load('leaf');
         expect(pack.houseTurns!.slots.map((slot) => slot.id), ['S02']);
+        expect(files.count('middle/extra/turns.json'), 1);
+        expect(files.count('middle/house_v4_turns.json'), 0);
       },
     );
 
     test('includes the typed turns in LoadedTownPack value equality', () async {
-      final base = _basePackFiles(
-        rulesOverride: [rule('model'), rule('replay')],
-      );
       Future<LoadedTownPack> load([String? turns]) {
-        final files = Files({...base, turnsPath: ?turns});
+        final files = Files(
+          _basePackFiles(
+            rulesOverride: [rule('model'), rule('replay')],
+            houseTurnsJson: turns,
+          ),
+        );
         return TownPackLoader(files.call).load(baseCode);
       }
 
@@ -1294,6 +1387,7 @@ void main() {
           'files': {
             'items': 'data/vocab.json',
             'dialogueRules': 'data/rules.json',
+            'audioManifest': 'audio_manifest.json',
           },
         }),
         'ar-EG/data/vocab.json': jsonEncode({
@@ -1601,6 +1695,7 @@ void main() {
           'schemaVersion': 1,
           'packCode': 'es-419',
           'extends': 'es-PR',
+          'files': {'audioManifest': 'audio_manifest.json'},
           'language': {
             'code': 'es-419',
             'nativeName': 'Español (Latinoamérica)',
@@ -1663,6 +1758,10 @@ void main() {
           'packCode': 'base',
           'language': _validLanguageJson(code: 'base'),
           'rooms': ['home_living', 'bakery_front'],
+          'files': {
+            'signs': 'signs.json',
+            'audioManifest': 'audio_manifest.json',
+          },
           'signs': {
             'manifest_only': 'FromManifest',
             'shared_sign': 'ManifestVal',
@@ -1680,6 +1779,7 @@ void main() {
           'schemaVersion': 1,
           'packCode': 'mid',
           'extends': 'base',
+          'files': {'signs': 'signs.json'},
           'rooms': ['home_living'],
         }),
         'mid/places.json': jsonEncode({
@@ -1728,6 +1828,7 @@ void main() {
           'schemaVersion': 1,
           'packCode': 'leaf',
           'extends': 'mid',
+          'files': {'signs': 'signs.json'},
         }),
         'leaf/signs.json': jsonEncode({'welcome_sign': 'LeafWelcome'}),
       };
@@ -1761,7 +1862,7 @@ void main() {
       expect(pack.signs.containsKey('drop_me'), isFalse);
     });
 
-    test('fails loudly with invalid_json when optional overlay file has malformed JSON', () async {
+    test('reports invalid_json in an undeclared overlay items file', () async {
       final files = Files({
         ..._basePackFiles(packCode: 'es-PR'),
         'es-419/manifest.json': jsonEncode({
@@ -1847,6 +1948,7 @@ void main() {
         'leaf/manifest.json': jsonEncode({
           'extends': 'es-PR',
           'rooms': ['home_living'],
+          'files': {'signs': 'signs.json'},
         }),
         'leaf/rooms/home_living.json': jsonEncode({
           'id': 'home_living',
