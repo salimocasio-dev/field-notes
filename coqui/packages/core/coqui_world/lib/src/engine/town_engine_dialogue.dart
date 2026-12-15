@@ -1,6 +1,5 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/engine/town_engine_state.dart';
-import 'package:coqui_world/src/town_a1.dart' as a1;
 import 'package:coqui_world/src/town_dialogue_selector.dart';
 
 /// Builds the current dialogue context for encounters and challenges.
@@ -29,27 +28,6 @@ final class TownEngineDialogue {
     TownPromptKind? promptKind,
     int? count,
   }) {
-    final currentStage = _world.a1Stage;
-    final includeWeather =
-        _hasWeatherCriteriaRules && _world.dailyState.weather.isNotEmpty;
-    final worldFlags =
-        (_world.externalWorldFlags.isEmpty &&
-            !includeWeather &&
-            _world.lifeStage == null &&
-            _world.movedOutFlag == null &&
-            currentStage == null)
-        ? const <String, Object?>{}
-        : <String, Object?>{
-            ..._world.externalWorldFlags,
-            if (_world.dailyState.weather.isNotEmpty)
-              'weather': _world.dailyState.weather,
-            if (_world.lifeStage != null)
-              a1.kTownLifeStageFlag: _world.lifeStage,
-            if (_world.movedOutFlag != null)
-              a1.kTownMovedOutFlag: _world.movedOutFlag,
-            a1.kTownA1StageFlag: ?currentStage,
-          };
-
     return _world.dialogueSelector.select(
       DialogueContext(
         event: event,
@@ -63,7 +41,9 @@ final class TownEngineDialogue {
         promptKind: promptKind,
         count: count,
         item: item,
-        worldFlags: worldFlags,
+        worldFlags: _world.effectiveWorldFlags(
+          includeWeather: _hasWeatherCriteriaRules,
+        ),
         dueProgressKeys: _collectActiveDueProgressKeys(),
       ),
       rng: _world.rng,

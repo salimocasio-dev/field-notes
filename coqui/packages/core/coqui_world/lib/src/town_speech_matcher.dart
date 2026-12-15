@@ -145,11 +145,15 @@ int _tokenCount(String form) =>
 
 /// Evaluates ONLY the top-1 ASR hypothesis (`result.topGuess`) against
 /// [targetWordId] and valid items in [sceneItemIds].
+/// A saved target contributes its surface word, and [acceptedPhrases] can
+/// explicitly add other target forms.
 TownSpeechMatchResult matchTopOneSpeech({
   required TownPack pack,
   required SpeechResult result,
   required String targetWordId,
   required Iterable<String> sceneItemIds,
+  ProgressStore? progress,
+  Iterable<String> acceptedPhrases = const [],
   double minConfidence = kDefaultMinSpeechConfidence,
 }) {
   if (result.error != null && result.error!.trim().isNotEmpty) {
@@ -185,12 +189,18 @@ TownSpeechMatchResult matchTopOneSpeech({
 
   final normalizedTrimmed = normalized.trim();
   final targetItem = pack.items[targetWordId];
-  final targetForms = targetItem != null
+  final baseForms = targetItem != null
       ? normalizedFormsForItem(pack, targetItem)
-      : <String>[
-          if (normalizeTownSpeech(pack, targetWordId).isNotEmpty)
-            normalizeTownSpeech(pack, targetWordId),
+      : [
+          normalizeTownSpeech(
+            pack,
+            progress?.addedWord(targetWordId)?.word ?? targetWordId,
+          ),
         ];
+  final targetForms = {
+    ...baseForms,
+    for (final phrase in acceptedPhrases) normalizeTownSpeech(pack, phrase),
+  }..remove('');
 
   final pairs = <({bool isTarget, String itemId, String form, int tokenCount})>[
     for (final form in targetForms)

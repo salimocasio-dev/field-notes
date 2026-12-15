@@ -165,7 +165,6 @@ void assertRuleMaxOneDueWord(TownDialogueRule rule) {
   }
 }
 
-/// Resolves an item ID in [pack] to its saved key, or keeps a raw word as is.
 final Map<String, String> _cachedProgressKeysByLemma = <String, String>{};
 
 /// Returns the canonical saved progress key for [item], cached by lemma so
@@ -181,13 +180,16 @@ String cachedItemProgressKey(TownItem item) {
   return computed;
 }
 
+/// Resolves a pack item ID or a saved word to its progress key.
+/// Unknown words keep their original spelling.
 String canonicalProgressKey(
   ProgressStore progress,
   TownPack pack,
   String wordId,
 ) {
   final item = pack.items[wordId];
-  return item != null ? cachedItemProgressKey(item) : wordId;
+  if (item != null) return cachedItemProgressKey(item);
+  return progress.addedWord(wordId)?.key ?? wordId;
 }
 
 /// Returns whether [wordId] is currently due in [progress] at [atMs] for
@@ -229,6 +231,22 @@ String canonicalItemId(TownPack pack, String rawWordId) {
   return trimmed;
 }
 
+/// Resolves a dialogue word to a due key. Saved-word identity takes precedence
+/// over fuzzy pack aliases so accents still distinguish separate records.
+String dialogueDueWordKey(
+  TownPack pack,
+  String wordId, {
+  ProgressStore? progress,
+}) {
+  final directItem = pack.items[wordId];
+  if (directItem != null) return cachedItemProgressKey(directItem);
+  final added = progress?.addedWord(wordId);
+  if (added != null) return added.key;
+  final id = canonicalItemId(pack, wordId);
+  final item = pack.items[id];
+  return item == null ? id : cachedItemProgressKey(item);
+}
+
 /// Enforces the max-1-due-word invariant across a graded interaction's
 /// [rule], [targetWordId], explicit [dueWordIds], and [lineWordIds].
 void assertGradedLineMaxOneDueWord({
@@ -244,18 +262,15 @@ void assertGradedLineMaxOneDueWord({
     assertRuleMaxOneDueWord(rule);
   }
 
-  final conflicting = <String, String>{};
-  void addWord(String id) {
-    final canonicalId = canonicalItemId(pack, id);
-    final key = canonicalProgressKey(progress, pack, canonicalId);
-    conflicting.putIfAbsent(key, () => canonicalId);
-  }
+  String dueWordKey(String id) =>
+      dialogueDueWordKey(pack, id, progress: progress);
 
+  final conflicting = <String>{};
   for (final id in dueWordIds) {
-    if (id.trim().isNotEmpty) addWord(id);
+    if (id.trim().isNotEmpty) conflicting.add(dueWordKey(id));
   }
   if (targetWordId != null && targetWordId.trim().isNotEmpty) {
-    addWord(targetWordId);
+    conflicting.add(dueWordKey(targetWordId));
   }
 
   if (lineWordIds.any((w) => w.trim().isNotEmpty)) {
@@ -267,17 +282,16 @@ void assertGradedLineMaxOneDueWord({
 
     for (final rawWordId in lineWordIds) {
       if (rawWordId.trim().isEmpty) continue;
-      final canonicalId = canonicalItemId(pack, rawWordId);
-      final key = canonicalProgressKey(progress, pack, canonicalId);
+      final key = dueWordKey(rawWordId);
       if (earDue.contains(key) ||
           mouthDue.contains(key) ||
           readDue.contains(key)) {
-        conflicting.putIfAbsent(key, () => canonicalId);
+        conflicting.add(key);
       }
     }
   }
 
-  assertMaxOneDueWord(conflicting.values, context: rule?.id ?? targetWordId);
+  assertMaxOneDueWord(conflicting, context: rule?.id ?? targetWordId);
 }
 
 void _shuffleDeterministic(List<String> items, Rng rng) {

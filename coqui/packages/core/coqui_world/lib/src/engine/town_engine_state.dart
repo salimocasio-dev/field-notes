@@ -20,6 +20,7 @@ final class TownActiveChallenge {
     this.correctionClipId,
     this.ruleId,
     this.isIntroOnly = false,
+    this.acceptedPhrases = const [],
   });
 
   final String targetWordId;
@@ -30,7 +31,7 @@ final class TownActiveChallenge {
   final String? correctionClipId;
   final String? ruleId;
   final bool isIntroOnly;
-  bool firstPickGraded = false;
+  final List<String> acceptedPhrases;
   String? pendingWrongItemId;
   String? pendingWrongSpokenText;
 }
@@ -102,6 +103,7 @@ final class TownEngineState {
   int stopsCompletedInTownDay = 0;
   int needsClearedToday = 0;
   int newWordsMetToday = 0;
+  bool savedWordCompletedToday = false;
   int newWordsMetYesterday = 0;
   int bingeSurplus = 0;
   String? streakRecordedDayUtc;
@@ -120,13 +122,27 @@ final class TownEngineState {
   List<TownPlan> activePlans = [];
   final Set<String> recurringPlanIds = <String>{};
   final Set<String> gradedPlanWordsToday = <String>{};
+  final Set<String> externalLearningOutcomeIdsToday = <String>{};
   final List<TownPlanResolvedEvent> lastResolvedPlans =
       <TownPlanResolvedEvent>[];
   int nextPlanSeq = 0;
   CharacterAppearance appearance;
-  late final DialogueSelector dialogueSelector = DialogueSelector(pack);
+  late final DialogueSelector dialogueSelector = DialogueSelector(
+    pack,
+    progress: progress,
+  );
 
   Map<String, Object?> externalWorldFlags = {};
+
+  Map<String, Object?> effectiveWorldFlags({bool includeWeather = true}) => {
+    ...externalWorldFlags,
+    if (includeWeather && dailyState.weather.isNotEmpty)
+      'weather': dailyState.weather,
+    a1.kTownLifeStageFlag: ?lifeStage,
+    a1.kTownMovedOutFlag: ?movedOutFlag,
+    a1.kTownA1StageFlag: ?a1Stage,
+  };
+
   TownActivePrompt? activePrompt;
   TownActiveChallenge? activeChallenge;
   String? armedQuietBubbleOptionId;
@@ -141,14 +157,14 @@ final class TownEngineState {
       newWordsMetYesterday >= bingeNewWordThreshold(normalDailyNeedTarget) ||
       bingeSurplus > 0;
 
-  /// Whether today's Town needs are met: at least one need cleared or new word
-  /// met today, and no active need remaining in the Town.
+  /// Whether the learner did qualifying work today and no Town need remains.
   bool get dailyNeedsMet =>
-      (needsClearedToday >= 1 || newWordsMetToday >= 1) &&
+      (needsClearedToday >= 1 ||
+          newWordsMetToday >= 1 ||
+          savedWordCompletedToday) &&
       !inspectNeeds().hasAnyNeed;
 
-  /// Records today as a streak day in [progress] when [dailyNeedsMet] is true,
-  /// at most once per Town day (`lastRealDayUtc`).
+  /// Saved-word practice counts as activity. All needs must still be met.
   void recordStreakDayIfMet() {
     if (streakRecordedDayUtc == lastRealDayUtc) return;
     if (!dailyNeedsMet) return;
@@ -328,7 +344,10 @@ final class TownEngineState {
 
   bool isItemEligibleForSpeaking(String itemId) {
     final item = pack.items[itemId];
-    if (item == null) return false;
+    if (item == null) {
+      final added = progress.addedWord(itemId);
+      return added != null && progress.openForSpeaking(added.key);
+    }
     return unlocks.isItemEligibleForSpeaking(
       progress,
       item,
@@ -338,7 +357,13 @@ final class TownEngineState {
 
   Set<Skill> eligibleSkillsFor(String itemId) {
     final item = pack.items[itemId];
-    if (item == null) return const {Skill.ear, Skill.read};
+    if (item == null) {
+      return {
+        Skill.ear,
+        Skill.read,
+        if (isItemEligibleForSpeaking(itemId)) Skill.mouth,
+      };
+    }
     return unlocks.eligibleSkillsForItem(
       progress,
       item,
