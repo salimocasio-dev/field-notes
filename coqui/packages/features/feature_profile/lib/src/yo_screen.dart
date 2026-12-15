@@ -462,8 +462,7 @@ class _YoScreenState extends State<YoScreen> {
                           child: Text(
                             meBuildLabel(_s.info.build),
                             key: const Key('build-number'),
-                            style: NocheType.bodySmall.copyWith(
-                              fontSize: 12,
+                            style: NocheType.tabLabel.copyWith(
                               height: 16 / 12,
                               color: NocheColors.label,
                             ),
@@ -1026,19 +1025,13 @@ class _LevelCheckRow extends StatelessWidget {
                   yoLevelCheck,
                   style: NocheType.rowTitle.copyWith(
                     fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                    height: 20 / 15,
                     color: NocheColors.text,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   help,
-                  style: NocheType.bodySmall.copyWith(
-                    fontSize: 12,
-                    height: 16 / 12,
-                    color: NocheColors.label,
-                  ),
+                  style: NocheType.bodySmall.copyWith(color: NocheColors.label),
                 ),
               ],
             ),
@@ -1111,15 +1104,13 @@ class _AboutRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            aboutRow,
-            style: NocheType.rowTitle.copyWith(
-              fontWeight: FontWeight.w600,
-              fontSize: 15,
-              height: 20 / 15,
-              color: NocheColors.text,
+          Expanded(
+            child: Text(
+              aboutRow,
+              style: NocheType.rowTitle.copyWith(color: NocheColors.text),
             ),
           ),
+          const SizedBox(width: NocheSize.grid),
           ExcludeSemantics(
             child: Text(
               '›',

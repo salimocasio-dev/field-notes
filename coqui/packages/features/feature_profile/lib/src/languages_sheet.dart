@@ -276,8 +276,7 @@ class _LanguageRadioCard extends StatelessWidget {
     final name = entry.language.englishName;
     final summary = entry.summaryLine;
     final titleStyle = NocheType.row.copyWith(color: NocheColors.text);
-    final summaryStyle = NocheType.bodySmall.copyWith(
-      fontSize: 14,
+    final summaryStyle = NocheType.body.copyWith(
       height: 16 / 14,
       color: NocheColors.label,
     );

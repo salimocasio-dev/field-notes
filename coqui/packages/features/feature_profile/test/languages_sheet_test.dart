@@ -368,6 +368,7 @@ Future<void> _pumpSheet(
   VoidCallback? onClose,
   TextDirection textDirection = TextDirection.ltr,
   bool disableAnimations = false,
+  TextScaler textScaler = TextScaler.noScaling,
   Size size = const Size(390, 844),
   double dpr = 3.0,
   Widget? backdrop,
@@ -399,8 +400,10 @@ Future<void> _pumpSheet(
       theme: coquiTheme(),
       home: Builder(
         builder: (context) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(disableAnimations: disableAnimations),
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: disableAnimations,
+            textScaler: textScaler,
+          ),
           child: Directionality(
             textDirection: textDirection,
             child: Scaffold(backgroundColor: NocheColors.ground, body: body),
@@ -1097,6 +1100,13 @@ void main() {
         expect(nameText.style?.fontSize, NocheType.row.fontSize);
         expect(nameText.style?.height, NocheType.row.height);
 
+        // Line 2 uses NocheType.body with NocheColors.label.
+        final summaryText = tester.widget<Text>(
+          find.text('A1 · place 3 of 10 · 96 words'),
+        );
+        expect(summaryText.style?.fontSize, NocheType.body.fontSize);
+        expect(summaryText.style?.color, NocheColors.label);
+
         // "Add a language" heading & rows hidden; never show sample languages.
         expect(find.text('ADD A LANGUAGE'), findsNothing);
         expect(find.text('Add a language'), findsNothing);
@@ -1694,6 +1704,89 @@ void main() {
 
         expect(find.byKey(const ValueKey('language-card-ar')), findsNothing);
         expect(find.byKey(const ValueKey('add-language-ar')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'renders without overflow across phone widths at 2.0x text scaling with started and addable languages',
+      (tester) async {
+        final clock = FakeClock(referenceNowMs);
+        final esCourse = DevCourse();
+        final arCourse = _TenPlaceCourse(
+          language: arabicTestLanguage,
+          fetch: arabicSampleFile,
+        );
+        await arCourse.load();
+        final frLanguage = Language(
+          code: 'fr',
+          englishName: 'French',
+          nativeName: 'Français',
+          recognitionLocale: 'fr-FR',
+          direction: LanguageDirection.ltr,
+          script: 'Latn',
+          partnerName: 'Camille',
+          callAgentId: 'agent_fr',
+          micWords: Language.spanish.micWords,
+          tabNames: Language.spanish.tabNames,
+        );
+        final frCourse = _TenPlaceCourse(language: frLanguage);
+
+        final shared = FakeProgressStore(clock: clock);
+        final esStore = FakeProgressStore(clock: clock);
+        final arStore = FakeProgressStore(clock: clock);
+        final frStore = FakeProgressStore(clock: clock, language: frLanguage);
+        _finishPlaces(esStore, esCourse, 2);
+        _seedWords(esStore, 96);
+        _seedWords(arStore, 12, prefix: 'ar');
+
+        final services = fakeServices(
+          progress: shared,
+          course: esCourse,
+          clock: clock,
+        );
+        final source = CatalogLanguagesSource(
+          courses: [esCourse, arCourse, frCourse],
+          storeFor: (l) => switch (l.code) {
+            'ar' => arStore,
+            'fr' => frStore,
+            _ => esStore,
+          },
+          sharedStore: shared,
+        );
+
+        for (final size in const [
+          Size(320, 844),
+          Size(390, 844),
+          Size(412, 915),
+        ]) {
+          await _pumpSheet(
+            tester,
+            services: services,
+            source: source,
+            size: size,
+            textScaler: const TextScaler.linear(2.0),
+          );
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'LanguagesSheet overflowed at $size with 2.0x text scale',
+          );
+          expect(
+            find.byKey(const ValueKey('language-card-es')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('language-card-ar')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const ValueKey('add-language-fr')), findsOneWidget);
+
+          final summaryText = tester.widget<Text>(
+            find.text('A1 · place 3 of 10 · 96 words'),
+          );
+          expect(summaryText.style?.fontSize, NocheType.body.fontSize);
+          expect(summaryText.style?.color, NocheColors.label);
+        }
       },
     );
   });
