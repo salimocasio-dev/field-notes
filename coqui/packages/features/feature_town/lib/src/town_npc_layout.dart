@@ -19,6 +19,40 @@ class TownNpcLayout {
       bake.projectWorld(seat.wx, seat.wy - .6, seat.seatZ).x <
       bake.projectWorld(seat.wx, seat.wy, seat.seatZ).x;
 
+  /// Whether two floor points stand far enough apart that their bodies do
+  /// not stack on screen.
+  static bool floorSeparated(TownPoint a, TownPoint b) {
+    final dx = a.x - b.x;
+    final dy = a.y - b.y;
+    if (dx * dx + dy * dy < 28.0 * 28.0) return false;
+    if (dy.abs() < 18.0 && dx.abs() < 34.0) return false;
+    return true;
+  }
+
+  /// Floor offsets, nearest first, tried when an actor must stand aside.
+  static const separationOffsets = <(double, double)>[
+    (38, 0),
+    (-38, 0),
+    (46, 0),
+    (-46, 0),
+    (38, 22),
+    (-38, 22),
+    (38, -22),
+    (-38, -22),
+    (0, 30),
+    (0, -30),
+    (56, 0),
+    (-56, 0),
+    (44, 32),
+    (-44, 32),
+    (44, -32),
+    (-44, -32),
+    (70, 0),
+    (-70, 0),
+    (0, 44),
+    (0, -44),
+  ];
+
   TownPoint reserve(
     TownPoint initialSpot,
     double hitW,
@@ -39,10 +73,7 @@ class TownNpcLayout {
 
     bool isSpotSeparated(double cx, double cy, double w, double h) {
       for (final other in placedActors) {
-        final dx = cx - other.x;
-        final dy = cy - other.y;
-        if (dx * dx + dy * dy < 28.0 * 28.0) return false;
-        if (dy.abs() < 18.0 && dx.abs() < 34.0) return false;
+        if (!floorSeparated((x: cx, y: cy), other)) return false;
       }
       final candPos = bake3d?.projectFloor(cx, cy);
       final candRect = hitRectFor(candPos?.x ?? cx, candPos?.y ?? cy, w, h);
@@ -52,34 +83,11 @@ class TownNpcLayout {
       return true;
     }
 
-    const candidateOffsets = <(double, double)>[
-      (38, 0),
-      (-38, 0),
-      (46, 0),
-      (-46, 0),
-      (38, 22),
-      (-38, 22),
-      (38, -22),
-      (-38, -22),
-      (0, 30),
-      (0, -30),
-      (56, 0),
-      (-56, 0),
-      (44, 32),
-      (-44, 32),
-      (44, -32),
-      (-44, -32),
-      (70, 0),
-      (-70, 0),
-      (0, 44),
-      (0, -44),
-    ];
-
     var spot = initialSpot;
     if (!fixed && !isSpotSeparated(spot.x, spot.y, hitW, hitH)) {
       ({double x, double y})? bestSpot;
       var bestDistSq = double.infinity;
-      for (final offset in candidateOffsets) {
+      for (final offset in separationOffsets) {
         final cand = bundle.runtime.clampToWalkable(
           initialSpot.x + offset.$1,
           initialSpot.y + offset.$2,

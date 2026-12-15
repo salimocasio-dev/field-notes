@@ -282,6 +282,9 @@ final class RoomStageTapHandler {
         guided: hasGuidedTarget,
         reduceMotion: host.services.reduceMotion,
       );
+      // With reduce motion the kid lands at once, so she may be drawn aside
+      // at once too; otherwise she walks aside when the kid stops (#1564).
+      if (host.services.reduceMotion) npc.kidLanded();
     }
   }
 

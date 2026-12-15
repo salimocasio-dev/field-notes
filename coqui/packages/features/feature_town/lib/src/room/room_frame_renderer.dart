@@ -64,10 +64,8 @@ final class RoomFrameRenderer {
   TownPicRect? get needBadge {
     final live = frame3d;
     if (live == null) return null;
-    final rect = Town3dCanvasFeedback.activeNeedCueRect(live);
-    return rect == null
-        ? null
-        : (x: rect.left, y: rect.top, w: rect.width, h: rect.height);
+    final r = Town3dCanvasFeedback.activeNeedCueRect(live);
+    return r == null ? null : (x: r.left, y: r.top, w: r.width, h: r.height);
   }
 
   Map<String, TownPicRect> npcHitRects = const {};
@@ -118,9 +116,7 @@ final class RoomFrameRenderer {
     final snapshot = host.snapshot;
     final pack = host.services.townPack;
     final bundle = host.currentVisualBundle;
-    if (snapshot == null || pack == null || bundle == null) {
-      return;
-    }
+    if (snapshot == null || pack == null || bundle == null) return;
 
     final roomScript = session.activeScript;
     final effectiveSnapshot = RoomStageMotion.effectiveSnapshot(
@@ -186,24 +182,18 @@ final class RoomFrameRenderer {
     );
 
     final angled = angledSpritePack();
-    final charPack = (angled != null && angled.isAngled)
-        ? angled
-        : spritePack();
-    final expectedLen = charPack != null
-        ? charPack.cellWidth * charPack.cellHeight
-        : _spritePixelCount;
-    if (playerPixels.length != expectedLen) {
-      playerPixels = Uint32List(expectedLen);
-    }
+    final charPack = (angled?.isAngled ?? false) ? angled : spritePack();
+    final len = charPack == null
+        ? _spritePixelCount
+        : charPack.cellWidth * charPack.cellHeight;
+    if (playerPixels.length != len) playerPixels = Uint32List(len);
 
     final prompt = host.effectiveActivePrompt;
-    final listeningIds =
-        prompt != null && prompt.kind == TownPromptKind.listening
-        ? [
-            for (final opt in prompt.options)
-              if ((opt.itemId ?? opt.id).isNotEmpty) (opt.itemId ?? opt.id),
-          ]
-        : const <String>[];
+    final listeningIds = [
+      if (prompt?.kind == TownPromptKind.listening)
+        for (final opt in prompt!.options)
+          if ((opt.itemId ?? opt.id).isNotEmpty) (opt.itemId ?? opt.id),
+    ];
 
     final lifeStage = host.resolvedLifeStage();
     final worldFlags = host.worldFlags;
@@ -224,8 +214,8 @@ final class RoomFrameRenderer {
       pack,
       roomScript?.heldItem == null ? null : actors.facePropKey,
     );
-    final forceWindowGuest =
-        roomScript?.forceWindowGuestForBeat(playingLineKey) ?? false;
+    final companionId = host.activeCompanionId;
+    final reduceMotion = host.services.reduceMotion;
     npcDrawn.clear();
     npcSpots.clear();
     playerHitRect = null;
@@ -236,7 +226,7 @@ final class RoomFrameRenderer {
         activePropStates,
         host.audio.current,
         _animTick,
-        host.services.reduceMotion,
+        reduceMotion,
         player: actors.playerPos,
         animTickFloat: _animTimeSeconds * 14.0,
       ),
@@ -265,8 +255,15 @@ final class RoomFrameRenderer {
       listeningOptionItemIds: listeningIds,
       heldCorrectionItemId: session.heldCorrectionItemId,
       counterPlacedItemId: session.counterPlacedItemId,
-      companionNpcId: host.activeCompanionId,
-      companionPosition: npc.position,
+      companionNpcId: companionId,
+      companionPosition: npc.standClear(
+        bundle,
+        actors.standingAt,
+        reduceMotion: reduceMotion,
+        companionNpcId: companionId,
+        roomScript: roomScript,
+      ),
+      companionDrawnAt: npc.drawnAt,
       companionDirection: npc.direction,
       companionPose: companion.pose,
       companionWarmReaction: companion.isWarmReactionActive,
@@ -290,7 +287,7 @@ final class RoomFrameRenderer {
         for (final npc in roomScript?.npcs.values ?? const <NpcStageView>[])
           if (npc.visible && npc.wantMet) npc.npcId,
       },
-      reduceMotion: host.services.reduceMotion,
+      reduceMotion: reduceMotion,
       idleEscalationStage: session.idleEscalationStage,
       tapRingPicPos: session.tapRingPicPos,
       tapRingIsInteractive: session.tapRingIsInteractive,
@@ -302,7 +299,8 @@ final class RoomFrameRenderer {
       tappedTargetHighlightId: session.tappedTargetHighlightId,
       softOutlineTargetIds: activeSoftOutlineTargetIds,
       propStates: activePropStates,
-      forceWindowGuest: forceWindowGuest,
+      forceWindowGuest:
+          roomScript?.forceWindowGuestForBeat(playingLineKey) ?? false,
       topClearPicY:
           cam[1] +
           math.max(
