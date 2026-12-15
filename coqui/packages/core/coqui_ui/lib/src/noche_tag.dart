@@ -1,0 +1,380 @@
+/// The Town's room and place name chip, [NocheTag].
+library;
+
+import 'package:coqui_ui/src/noche_icons.dart';
+import 'package:coqui_ui/src/noche_motion.dart';
+import 'package:coqui_ui/src/noche_tokens.dart';
+import 'package:coqui_ui/src/pressable.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// What a [NocheTag] says about its place.
+enum NocheTagState {
+  /// Quiet: only the icon, a 32 px disc.
+  rest,
+
+  /// The name is shown beside the icon.
+  named,
+
+  /// The place to go next, in the accent colour.
+  next,
+
+  /// The place the learner is in.
+  here,
+
+  /// A place not open yet: always the padlock, and the name if there is one.
+  locked,
+}
+
+/// Where a [NocheTag]'s name opens to. The parent aligns the tag with
+/// [NocheTag.anchorFor] so the icon stays where it is.
+enum NocheTagGrow {
+  /// The name opens toward the start; the icon stays at the end edge.
+  start,
+
+  /// The name opens toward the end; the icon stays at the start edge.
+  end,
+
+  /// The chip grows both ways about its centre.
+  center,
+}
+
+/// One borderless room/place name chip for the Town (Fable's room-names
+/// redesign §3): five states ([NocheTagState]), a 32 px chip inside an
+/// invisible 48 px touch box.
+///
+/// Geometry. The chip is [NocheSize.chipHeight] high with
+/// [NocheSize.chipRadius] corners, a fill and nothing else: no border and no
+/// shadow in any state. The touch box is the chip plus [touchInset] on all
+/// four sides, so it is [NocheSize.touch] high and at least that wide, and the
+/// whole box takes the touch; the focus ring and hover rim of [Pressable] lie
+/// on the chip. The icon is [iconSize] px. With an icon the chip reads, from
+/// its start edge: 8, icon, 8, then the name and 12. Closed (`rest`, or no
+/// name) that is a 32 px disc. With no icon the chip is 12, the name, 12. The
+/// chip is at most [maxChipWidth] wide: a longer name ends in an ellipsis on
+/// one line.
+///
+/// Growing. [anchorFor] gives the alignment a parent uses for a
+/// [NocheTagGrow]: with `growToward: end` the tag sits at the start of its
+/// space, with `start` at its end, so the icon is [iconCentreInset] from that
+/// edge of the touch box in every state and never moves when the name opens.
+/// With `center` the parent centres the tag, so the chip grows both ways and
+/// the icon moves by half of the growth; the never-moves guarantee is for
+/// `start` and `end` only.
+///
+/// Motion. The name opens over [NocheMotion.move] with [NocheMotion.enter] and
+/// closes with [NocheMotion.exit]; a change of fill or colour runs over
+/// [NocheMotion.quick]. With reduced motion both are instant. A tag that is
+/// built open is open: nothing animates on mount.
+///
+/// The tag takes its natural size: give it loose constraints.
+class NocheTag extends StatefulWidget {
+  const NocheTag({
+    super.key,
+    required this.state,
+    this.icon,
+    this.name,
+    this.script = 'Latn',
+    this.locale,
+    this.textDirection,
+    this.growToward = NocheTagGrow.end,
+    this.onPressed,
+    this.semanticLabel,
+  });
+
+  final NocheTagState state;
+
+  /// The glyph, drawn [iconSize] px. Null: a text-only tag. A `locked` tag
+  /// draws [NocheIcons.lock] instead of any icon given.
+  final NocheIconData? icon;
+
+  /// The place's name. Null: an icon-only tag.
+  final String? name;
+
+  /// ISO 15924 script of [name], for [NocheType.forScript].
+  final String script;
+
+  /// The language of [name], set on its text.
+  final Locale? locale;
+
+  /// When given, the whole tag is drawn in this direction; else the ambient one.
+  final TextDirection? textDirection;
+
+  /// Which way the name opens; see [anchorFor].
+  final NocheTagGrow growToward;
+
+  /// Null: the tag is not a button.
+  final VoidCallback? onPressed;
+
+  /// What a screen reader says; defaults to [name].
+  final String? semanticLabel;
+
+  /// The icon glyph's side.
+  static const double iconSize = 16;
+
+  /// The widest a chip gets; a longer name is cut with an ellipsis.
+  static const double maxChipWidth = 176;
+
+  /// The invisible ear around the chip on every side:
+  /// `(NocheSize.touch - NocheSize.chipHeight) / 2`.
+  static const double touchInset = 8;
+
+  /// From the edge of the touch box the tag is anchored to, to the icon's
+  /// centre, in every state: [touchInset] + 8 + half of [iconSize].
+  static const double iconCentreInset = 24;
+
+  static const Key chipKey = ValueKey('noche-tag-chip');
+  static const Key iconKey = ValueKey('noche-tag-icon');
+  static const Key nameKey = ValueKey('noche-tag-name');
+
+  // The chip's insets.
+  static const double _before = 8;
+  static const double _between = 8;
+  static const double _after = 12;
+  static const double _textOnly = 12;
+
+  /// The alignment a parent gives a tag so its icon never moves: `end` is
+  /// [AlignmentDirectional.centerStart], `start` is
+  /// [AlignmentDirectional.centerEnd], `center` is [Alignment.center].
+  static AlignmentGeometry anchorFor(NocheTagGrow grow) => switch (grow) {
+    NocheTagGrow.end => AlignmentDirectional.centerStart,
+    NocheTagGrow.start => AlignmentDirectional.centerEnd,
+    NocheTagGrow.center => Alignment.center,
+  };
+
+  @override
+  State<NocheTag> createState() => _NocheTagState();
+}
+
+typedef _Look = ({Color fill, Color foreground});
+
+_Look _lookOf(NocheTagState state) => switch (state) {
+  NocheTagState.rest => (
+    fill: NocheColors.panel.withValues(alpha: 0.72),
+    foreground: NocheColors.text.withValues(alpha: 0.90),
+  ),
+  NocheTagState.named => (
+    fill: NocheColors.panel.withValues(alpha: 0.92),
+    foreground: NocheColors.text,
+  ),
+  NocheTagState.next => (
+    fill: NocheColors.next,
+    foreground: NocheColors.onAccent,
+  ),
+  NocheTagState.here => (fill: NocheColors.chip, foreground: NocheColors.text),
+  NocheTagState.locked => (
+    fill: NocheColors.panel.withValues(alpha: 0.92),
+    foreground: NocheColors.label,
+  ),
+};
+
+class _NocheTagState extends State<NocheTag>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _open;
+
+  /// Whether the name shows: a name, and not at rest.
+  static bool _nameShows(NocheTag tag) =>
+      tag.name != null && tag.state != NocheTagState.rest;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: NocheMotion.move,
+      value: _nameShows(widget) ? 1 : 0,
+    );
+    _open = CurvedAnimation(
+      parent: _controller,
+      curve: NocheMotion.enter,
+      reverseCurve: NocheMotion.exit,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Reduced motion turned on in the middle of a change: finish it now.
+    if (NocheMotion.of(context).reduced && _controller.isAnimating) {
+      _controller.value = _nameShows(widget) ? 1 : 0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(NocheTag oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final shows = _nameShows(widget);
+    if (shows == _nameShows(oldWidget)) return;
+    if (NocheMotion.of(context).reduced) {
+      _controller.value = shows ? 1 : 0;
+    } else if (shows) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = NocheMotion.of(context);
+    final look = _lookOf(widget.state);
+    final colourTime = motion.reduced ? Duration.zero : motion.quick;
+
+    final label = widget.semanticLabel ?? widget.name;
+    Widget tag = TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: look.fill),
+      duration: colourTime,
+      curve: NocheMotion.enter,
+      builder: (context, fill, _) => TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: look.foreground),
+        duration: colourTime,
+        curve: NocheMotion.enter,
+        builder: (context, foreground, _) => _box(fill!, foreground!),
+      ),
+    );
+    if (widget.onPressed != null) {
+      final face = tag;
+      tag = Pressable(
+        onPressed: widget.onPressed,
+        semanticLabel: label,
+        rimRadius: BorderRadius.circular(NocheSize.chipRadius),
+        rimInset: NocheTag.touchInset,
+        builder: (context, pressed) => face,
+      );
+    } else if (label != null) {
+      tag = Semantics(
+        container: true,
+        label: label,
+        child: ExcludeSemantics(child: tag),
+      );
+    }
+    final direction = widget.textDirection;
+    return direction == null
+        ? tag
+        : Directionality(textDirection: direction, child: tag);
+  }
+
+  /// The touch box: the chip with the invisible ear around it.
+  Widget _box(Color fill, Color foreground) {
+    final lock = widget.state == NocheTagState.locked;
+    final icon = lock ? NocheIcons.lock : widget.icon;
+    final Widget content = icon == null
+        ? _textOnly(foreground)
+        : _withIcon(icon, foreground);
+    return Padding(
+      padding: const EdgeInsetsDirectional.all(NocheTag.touchInset),
+      child: SizedBox(
+        height: NocheSize.chipHeight,
+        child: DecoratedBox(
+          key: NocheTag.chipKey,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+          ),
+          child: content,
+        ),
+      ),
+    );
+  }
+
+  Widget _name(Color foreground, double maxWidth) => ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: maxWidth),
+    child: Text(
+      widget.name!,
+      key: NocheTag.nameKey,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      locale: widget.locale,
+      style: NocheType.forScript(
+        NocheType.buttonStrong,
+        widget.script,
+      ).copyWith(color: foreground),
+    ),
+  );
+
+  /// No icon: an empty disc at rest, else 12, the name, 12.
+  Widget _textOnly(Color foreground) {
+    if (!_nameShows(widget)) {
+      return const SizedBox.square(dimension: NocheSize.chipHeight);
+    }
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: NocheTag._textOnly,
+      ),
+      child: Center(
+        widthFactor: 1,
+        child: _name(
+          foreground,
+          NocheTag.maxChipWidth - 2 * NocheTag._textOnly,
+        ),
+      ),
+    );
+  }
+
+  Widget _withIcon(NocheIconData icon, Color foreground) {
+    final glyph = NocheIcon(
+      icon,
+      key: NocheTag.iconKey,
+      size: NocheTag.iconSize,
+      color: foreground,
+    );
+    final hasName = widget.name != null;
+    // The icon side of the chip: 8, icon, 8 (or the mirror).
+    const double fixed =
+        NocheTag._before + NocheTag.iconSize + NocheTag._between;
+    final nameMax = NocheTag.maxChipWidth - fixed - NocheTag._after;
+    final grow = widget.growToward;
+    final nameFirst = grow == NocheTagGrow.start;
+
+    Widget reveal() => AnimatedBuilder(
+      animation: _open,
+      builder: (context, _) {
+        final t = _open.value.clamp(0.0, 1.0);
+        if (t <= 0) return const SizedBox.shrink();
+        final inset = SizedBox(width: NocheTag._after);
+        return ClipRect(
+          child: Align(
+            alignment: nameFirst
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
+            widthFactor: t,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (nameFirst) inset,
+                _name(foreground, nameMax),
+                if (!nameFirst) inset,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (nameFirst && hasName) reveal(),
+        if (nameFirst)
+          const SizedBox(width: NocheTag._between)
+        else
+          const SizedBox(width: NocheTag._before),
+        glyph,
+        if (nameFirst)
+          const SizedBox(width: NocheTag._before)
+        else
+          const SizedBox(width: NocheTag._between),
+        if (!nameFirst && hasName) reveal(),
+      ],
+    );
+  }
+}

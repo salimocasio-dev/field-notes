@@ -1,0 +1,584 @@
+import 'dart:io';
+
+import 'package:coqui_ui/coqui_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../tool/gallery/noche_tag.dart';
+
+const _icon = NocheIconData([
+  NocheIconShape('M4 10H20V16H4Z'),
+  NocheIconShape('M6 16V19M18 16V19'),
+]);
+
+const _name = 'La sala';
+const _long = 'La habitación de los abuelos y de las abuelas de la casa';
+
+Future<void> _loadFonts() async {
+  for (final entry in nocheFontFiles.entries) {
+    for (final prefix in ['', 'packages/coqui_ui/']) {
+      final loader = FontLoader('$prefix${entry.key}');
+      for (final path in entry.value.values) {
+        loader.addFont(
+          Future.value(ByteData.sublistView(File(path).readAsBytesSync())),
+        );
+      }
+      await loader.load();
+    }
+  }
+}
+
+Widget _host(
+  Widget child, {
+  TextDirection textDirection = TextDirection.ltr,
+  bool disableAnimations = true,
+}) => Directionality(
+  textDirection: textDirection,
+  child: MediaQuery(
+    data: MediaQueryData(
+      size: const Size(600, 400),
+      disableAnimations: disableAnimations,
+    ),
+    child: Material(
+      color: NocheColors.ground,
+      child: Align(alignment: AlignmentDirectional.topStart, child: child),
+    ),
+  ),
+);
+
+NocheTag _tag({
+  NocheTagState state = NocheTagState.named,
+  NocheIconData? icon = _icon,
+  String? name = _name,
+  String script = 'Latn',
+  Locale? locale,
+  NocheTagGrow grow = NocheTagGrow.end,
+  VoidCallback? onPressed,
+  String? semanticLabel,
+}) => NocheTag(
+  state: state,
+  icon: icon,
+  name: name,
+  script: script,
+  locale: locale,
+  growToward: grow,
+  onPressed: onPressed,
+  semanticLabel: semanticLabel,
+);
+
+Rect _rect(WidgetTester tester, Finder finder) => tester.getRect(finder);
+
+Rect _touch(WidgetTester tester) => _rect(tester, find.byType(NocheTag));
+
+Rect _chip(WidgetTester tester) => _rect(tester, find.byKey(NocheTag.chipKey));
+
+double _nameWidth(WidgetTester tester) =>
+    tester.getSize(find.byKey(NocheTag.nameKey)).width;
+
+BoxDecoration _decoration(WidgetTester tester) =>
+    tester.widget<DecoratedBox>(find.byKey(NocheTag.chipKey)).decoration
+        as BoxDecoration;
+
+Color _iconColour(WidgetTester tester) {
+  final paint = tester.widget<CustomPaint>(
+    find.descendant(
+      of: find.byKey(NocheTag.iconKey),
+      matching: find.byType(CustomPaint),
+    ),
+  );
+  // The painter's colour is what draws the glyph.
+  return (paint.painter! as dynamic).color as Color;
+}
+
+Color _nameColour(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(NocheTag.nameKey)).style!.color!;
+
+void main() {
+  setUpAll(_loadFonts);
+
+  group('sizes', () {
+    testWidgets('rest with an icon is a 32 disc in a 48 touch box', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(_tag(state: NocheTagState.rest)));
+      expect(_touch(tester).size, const Size(48, 48));
+      expect(_chip(tester).size, const Size(32, 32));
+      expect(find.byKey(NocheTag.nameKey), findsNothing);
+      expect(_decoration(tester).borderRadius, BorderRadius.circular(16));
+    });
+
+    testWidgets('named with an icon is 8 + 16 + 8 + name + 12', (tester) async {
+      await tester.pumpWidget(_host(_tag()));
+      final text = _nameWidth(tester);
+      expect(text, greaterThan(20));
+      expect(_chip(tester).width, 8 + 16 + 8 + text + 12);
+      expect(_chip(tester).height, 32);
+      expect(_touch(tester).width, _chip(tester).width + 16);
+      expect(_touch(tester).height, 48);
+      // The chip sits 8 in from every side of the touch box.
+      expect(_chip(tester).left - _touch(tester).left, 8);
+      expect(_chip(tester).top - _touch(tester).top, 8);
+    });
+
+    testWidgets('named with growToward start is the same size', (tester) async {
+      await tester.pumpWidget(_host(_tag(grow: NocheTagGrow.start)));
+      expect(_chip(tester).width, 8 + 16 + 8 + _nameWidth(tester) + 12);
+    });
+
+    testWidgets('text only named is 12 + name + 12; at rest an empty disc', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(_tag(icon: null)));
+      expect(_chip(tester).width, 12 + _nameWidth(tester) + 12);
+      expect(find.byKey(NocheTag.iconKey), findsNothing);
+
+      await tester.pumpWidget(
+        _host(_tag(icon: null, state: NocheTagState.rest)),
+      );
+      expect(_chip(tester).size, const Size(32, 32));
+      expect(find.byKey(NocheTag.iconKey), findsNothing);
+      expect(find.byKey(NocheTag.nameKey), findsNothing);
+    });
+
+    testWidgets('icon only is a 32 disc in every state', (tester) async {
+      for (final state in NocheTagState.values) {
+        await tester.pumpWidget(_host(_tag(state: state, name: null)));
+        expect(_chip(tester).size, const Size(32, 32), reason: '$state');
+        expect(_touch(tester).size, const Size(48, 48), reason: '$state');
+      }
+    });
+
+    testWidgets('a long name stops at 176 with an ellipsis on one line', (
+      tester,
+    ) async {
+      for (final icon in [_icon, null]) {
+        await tester.pumpWidget(_host(_tag(name: _long, icon: icon)));
+        expect(_chip(tester).width, 176, reason: 'icon $icon');
+        final text = tester.widget<Text>(find.byKey(NocheTag.nameKey));
+        expect(text.overflow, TextOverflow.ellipsis);
+        expect(text.maxLines, 1);
+        expect(text.softWrap, isFalse);
+      }
+      // The touch box stays 16 wider than the chip.
+      expect(_touch(tester).width, 176 + 16);
+    });
+
+    testWidgets('the touch box is 48 x 48 or more in every state', (
+      tester,
+    ) async {
+      for (final state in NocheTagState.values) {
+        for (final icon in [_icon, null]) {
+          for (final name in [_name, null]) {
+            for (final pressable in [true, false]) {
+              await tester.pumpWidget(
+                _host(
+                  _tag(
+                    state: state,
+                    icon: icon,
+                    name: name,
+                    onPressed: pressable ? () {} : null,
+                  ),
+                ),
+              );
+              final size = _touch(tester).size;
+              final reason =
+                  '$state icon $icon name $name pressable $pressable';
+              expect(size.height, 48, reason: reason);
+              expect(size.width, greaterThanOrEqualTo(48), reason: reason);
+              if (pressable) {
+                final hit = tester.getSize(
+                  find.descendant(
+                    of: find.byType(NocheTag),
+                    matching: find.byType(GestureDetector),
+                  ),
+                );
+                expect(hit, size, reason: reason);
+              }
+            }
+          }
+        }
+      }
+    });
+  });
+
+  group('colours', () {
+    final table = <NocheTagState, (Color, Color)>{
+      NocheTagState.rest: (
+        NocheColors.panel.withValues(alpha: 0.72),
+        NocheColors.text.withValues(alpha: 0.90),
+      ),
+      NocheTagState.named: (
+        NocheColors.panel.withValues(alpha: 0.92),
+        NocheColors.text,
+      ),
+      NocheTagState.next: (NocheColors.next, NocheColors.onAccent),
+      NocheTagState.here: (NocheColors.chip, NocheColors.text),
+      NocheTagState.locked: (
+        NocheColors.panel.withValues(alpha: 0.92),
+        NocheColors.label,
+      ),
+    };
+
+    for (final entry in table.entries) {
+      testWidgets(
+        '${entry.key.name}: fill, icon and name, no border or shadow',
+        (tester) async {
+          final (fill, foreground) = entry.value;
+          await tester.pumpWidget(_host(_tag(state: entry.key)));
+          final decoration = _decoration(tester);
+          expect(decoration.color, fill);
+          expect(decoration.border, isNull);
+          expect(decoration.boxShadow, isNull);
+          expect(decoration.gradient, isNull);
+          expect(
+            _iconColour(tester),
+            entry.key == NocheTagState.locked ? NocheColors.label : foreground,
+          );
+          if (entry.key != NocheTagState.rest) {
+            expect(_nameColour(tester), foreground);
+          }
+        },
+      );
+    }
+
+    testWidgets('locked draws the lock, with or without a given icon', (
+      tester,
+    ) async {
+      for (final icon in [_icon, null]) {
+        for (final name in [_name, null]) {
+          await tester.pumpWidget(
+            _host(_tag(state: NocheTagState.locked, icon: icon, name: name)),
+          );
+          final painted = tester.widget<NocheIcon>(
+            find.byKey(NocheTag.iconKey),
+          );
+          expect(painted.data, same(NocheIcons.lock));
+          expect(painted.color, NocheColors.label);
+          expect(painted.size, 16);
+          if (name != null) {
+            expect(_nameColour(tester), NocheColors.label);
+          }
+        }
+      }
+    });
+
+    testWidgets('the fill change takes NocheMotion.quick', (tester) async {
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.here), disableAnimations: false),
+      );
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.next), disableAnimations: false),
+      );
+      await tester.pump(NocheMotion.quick ~/ 2);
+      final mid = _decoration(tester).color!;
+      expect(mid, isNot(NocheColors.chip));
+      expect(mid, isNot(NocheColors.next));
+      await tester.pump(NocheMotion.quick ~/ 2);
+      expect(_decoration(tester).color, NocheColors.next);
+    });
+  });
+
+  group('the icon never shifts', () {
+    for (final dir in TextDirection.values) {
+      for (final grow in [NocheTagGrow.end, NocheTagGrow.start]) {
+        testWidgets('${grow.name} in ${dir.name}', (tester) async {
+          const hostKey = ValueKey('guide');
+          Widget tag(NocheTagState state) => _host(
+            Center(
+              child: SizedBox(
+                key: hostKey,
+                width: 400,
+                height: 48,
+                child: Align(
+                  alignment: NocheTag.anchorFor(grow),
+                  child: _tag(state: state, grow: grow),
+                ),
+              ),
+            ),
+            textDirection: dir,
+            disableAnimations: false,
+          );
+
+          await tester.pumpWidget(tag(NocheTagState.rest));
+          final rest = _rect(tester, find.byKey(NocheTag.iconKey));
+          await tester.pumpWidget(tag(NocheTagState.named));
+          await tester.pumpAndSettle();
+          final named = _rect(tester, find.byKey(NocheTag.iconKey));
+          expect(named, rest);
+          // Part way, too.
+          await tester.pumpWidget(tag(NocheTagState.rest));
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pumpWidget(tag(NocheTagState.named));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(_rect(tester, find.byKey(NocheTag.iconKey)), rest);
+          await tester.pumpAndSettle();
+
+          // The icon's centre is 24 from the anchored edge of the guide.
+          final guide = _rect(tester, find.byKey(hostKey));
+          final fromStart = dir == TextDirection.ltr
+              ? named.center.dx - guide.left
+              : guide.right - named.center.dx;
+          final fromEnd = dir == TextDirection.ltr
+              ? guide.right - named.center.dx
+              : named.center.dx - guide.left;
+          expect(
+            grow == NocheTagGrow.end ? fromStart : fromEnd,
+            NocheTag.iconCentreInset,
+          );
+          expect(
+            _rect(tester, find.byKey(NocheTag.iconKey)).size,
+            const Size(16, 16),
+          );
+        });
+      }
+    }
+
+    testWidgets('center keeps the chip centred', (tester) async {
+      Widget tag(NocheTagState state) => _host(
+        Center(
+          child: SizedBox(
+            width: 400,
+            height: 48,
+            child: Align(
+              alignment: NocheTag.anchorFor(NocheTagGrow.center),
+              child: _tag(state: state, grow: NocheTagGrow.center),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(tag(NocheTagState.rest));
+      final rest = _chip(tester).center;
+      await tester.pumpWidget(tag(NocheTagState.named));
+      expect(_chip(tester).center.dx, closeTo(rest.dx, 0.001));
+    });
+
+    test('anchorFor', () {
+      expect(
+        NocheTag.anchorFor(NocheTagGrow.end),
+        AlignmentDirectional.centerStart,
+      );
+      expect(
+        NocheTag.anchorFor(NocheTagGrow.start),
+        AlignmentDirectional.centerEnd,
+      );
+      expect(NocheTag.anchorFor(NocheTagGrow.center), Alignment.center);
+    });
+  });
+
+  group('motion', () {
+    testWidgets('the name opens over NocheMotion.move', (tester) async {
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.rest), disableAnimations: false),
+      );
+      expect(_chip(tester).width, 32);
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.named), disableAnimations: false),
+      );
+      await tester.pump(NocheMotion.move ~/ 2);
+      final mid = _chip(tester).width;
+      expect(mid, greaterThan(32));
+      await tester.pump(NocheMotion.move ~/ 2);
+      final full = _chip(tester).width;
+      expect(full, greaterThan(mid));
+      expect(full, 8 + 16 + 8 + _nameWidth(tester) + 12);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_chip(tester).width, full);
+    });
+
+    testWidgets('the name closes over NocheMotion.move', (tester) async {
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.named), disableAnimations: false),
+      );
+      final full = _chip(tester).width;
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.rest), disableAnimations: false),
+      );
+      await tester.pump(NocheMotion.move ~/ 2);
+      final mid = _chip(tester).width;
+      expect(mid, lessThan(full));
+      expect(mid, greaterThan(32));
+      await tester.pump(NocheMotion.move ~/ 2);
+      expect(_chip(tester).width, 32);
+    });
+
+    testWidgets('nothing animates on mount', (tester) async {
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.named), disableAnimations: false),
+      );
+      expect(_chip(tester).width, 8 + 16 + 8 + _nameWidth(tester) + 12);
+    });
+
+    testWidgets('reduced motion is instant', (tester) async {
+      await tester.pumpWidget(_host(_tag(state: NocheTagState.rest)));
+      expect(_chip(tester).width, 32);
+      await tester.pumpWidget(_host(_tag(state: NocheTagState.next)));
+      await tester.pump();
+      expect(_chip(tester).width, 8 + 16 + 8 + _nameWidth(tester) + 12);
+      expect(_decoration(tester).color, NocheColors.next);
+      await tester.pumpWidget(_host(_tag(state: NocheTagState.rest)));
+      await tester.pump();
+      expect(_chip(tester).width, 32);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+  });
+
+  group('text', () {
+    for (final (script, locale) in const [
+      ('Latn', Locale('es')),
+      ('Arab', Locale('ar')),
+    ]) {
+      testWidgets('$script uses the button style of its script', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          _host(
+            _tag(
+              name: script == 'Arab' ? 'الصالة' : _name,
+              script: script,
+              locale: locale,
+            ),
+            textDirection: script == 'Arab'
+                ? TextDirection.rtl
+                : TextDirection.ltr,
+          ),
+        );
+        final text = tester.widget<Text>(find.byKey(NocheTag.nameKey));
+        final want = NocheType.forScript(NocheType.buttonStrong, script);
+        expect(text.style!.fontFamily, want.fontFamily);
+        expect(text.style!.fontSize, want.fontSize);
+        expect(text.style!.fontWeight, want.fontWeight);
+        expect(text.style!.height, want.height);
+        expect(text.locale, locale);
+      });
+    }
+
+    testWidgets('textDirection sets the direction of the whole tag', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          NocheTag(
+            state: NocheTagState.named,
+            icon: _icon,
+            name: _name,
+            textDirection: TextDirection.rtl,
+          ),
+        ),
+      );
+      final box = _touch(tester);
+      // The icon is at the end edge of the chip: the chip's left in rtl.
+      expect(
+        _rect(tester, find.byKey(NocheTag.iconKey)).center.dx,
+        greaterThan(_chip(tester).center.dx),
+      );
+      expect(box.left, 0);
+    });
+  });
+
+  group('touch and semantics', () {
+    testWidgets('the label is the name, once', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(_host(_tag(onPressed: () {})));
+      expect(find.bySemanticsLabel(_name), findsOneWidget);
+      await tester.pumpWidget(_host(_tag()));
+      expect(find.bySemanticsLabel(_name), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('semanticLabel wins', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final onPressed in <VoidCallback?>[() {}, null]) {
+        await tester.pumpWidget(
+          _host(_tag(semanticLabel: 'Salón', onPressed: onPressed)),
+        );
+        expect(find.bySemanticsLabel('Salón'), findsOneWidget);
+        expect(find.bySemanticsLabel(_name), findsNothing);
+      }
+      handle.dispose();
+    });
+
+    testWidgets('an icon-only tag has no label unless given', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(_host(_tag(name: null, semanticLabel: 'Sala')));
+      expect(find.bySemanticsLabel('Sala'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('a tap in the ear, outside the chip, presses', (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(_host(_tag(onPressed: () => taps++)));
+      final box = _touch(tester);
+      final chip = _chip(tester);
+      for (final point in [
+        box.topLeft + const Offset(1, 1),
+        box.bottomRight - const Offset(1, 1),
+        Offset(box.center.dx, box.top + 1),
+        Offset(box.center.dx, box.bottom - 1),
+      ]) {
+        expect(chip.contains(point), isFalse, reason: '$point');
+        await tester.tapAt(point);
+      }
+      expect(taps, 4);
+      await tester.tapAt(chip.center);
+      expect(taps, 5);
+      // Past the ear it does not press.
+      await tester.tapAt(box.topLeft - const Offset(2, 2));
+      expect(taps, 5);
+    });
+
+    testWidgets('no onPressed takes no tap', (tester) async {
+      await tester.pumpWidget(_host(_tag()));
+      expect(
+        find.descendant(
+          of: find.byType(NocheTag),
+          matching: find.byType(GestureDetector),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
+  group('goldens', () {
+    Future<Finder> pumpBoard(WidgetTester tester, {required bool rtl}) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 1500);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 1500),
+            devicePixelRatio: 1,
+            disableAnimations: true,
+          ),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: coquiTheme(),
+            home: Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: NocheTagBoard(rtl: rtl),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byKey(NocheTagBoard.boardKey)).width, 390);
+      expect(
+        tester.getSize(find.byKey(NocheTagBoard.boardKey)).height,
+        lessThan(1500),
+      );
+      return find.byKey(NocheTagBoard.boardKey);
+    }
+
+    for (final (rtl, name) in const [(false, 'ltr'), (true, 'rtl')]) {
+      testWidgets('$name board matches its golden', (tester) async {
+        final board = await pumpBoard(tester, rtl: rtl);
+        await expectLater(
+          board,
+          matchesGoldenFile('goldens/noche_tag_$name.png'),
+        );
+      });
+    }
+  });
+}
