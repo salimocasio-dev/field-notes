@@ -10,6 +10,7 @@ import 'package:feature_town/src/rooms/town_3d_canvas_painter.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_frame.dart';
+import 'package:feature_town/src/town_npc_poses.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,7 +20,8 @@ typedef _W = ({double x, double y});
 
 /// A closed world-space rectangle of `colmado_interior` floor that the
 /// player must never stand on: the furniture footprint together with the
-/// floor behind it, up to the walls (#1564, #1566).
+/// floor behind it, up to the walls (#1564, #1566), and the clerk's staff
+/// zone behind checkout (#1568).
 typedef _Pocket = ({
   String name,
   double minX,
@@ -38,6 +40,15 @@ const List<_Pocket> _pockets = [
     minY: -2.80,
     maxX: -2.60,
     maxY: -2.22,
+  ),
+  // The staff zone behind checkout where Don Luis stands: a customer in it
+  // hides behind him (#1568).
+  (
+    name: 'behind_counter_clerk_zone',
+    minX: -1.10,
+    minY: -2.22,
+    maxX: 1.10,
+    maxY: -1.52,
   ),
   // West wall to the front of each produce bin.
   (
@@ -78,6 +89,16 @@ String? _pocketAt(_W w, {double tol = 1e-9}) {
 double _gx(int i, int stepCm) => (-325 + i * stepCm) / 100;
 double _gy(int j, int stepCm) => (-280 + j * stepCm) / 100;
 
+/// Behind-counter staff spots: they stand in the blocked staff zone, never a
+/// customer's floor (#1568, as in `town_room_shots_test.dart`).
+const Set<String> _staffSpots = {'clerk', 'colmado_clerk'};
+
+/// The front face of `shop_counter`: customer floor at checkout starts here.
+const double _counterFrontWy = -0.96;
+
+/// The QA taps below the eggs (#1566, #1568) on each viewport.
+const _qaTaps = [(390, 844, 3, (290, 423)), (1280, 800, 6, (854, 400))];
+
 double _dist(TownPoint a, TownPoint b) {
   final dx = a.x - b.x;
   final dy = a.y - b.y;
@@ -103,11 +124,11 @@ void main() {
     esContent = TownShotContent.load('es');
   });
 
-  TownRoomVisualBundle colmado() {
+  TownRoomVisualBundle colmado({List<String> cast = const []}) {
     final room = esContent.rooms['colmado_interior']!;
     return TownRoomVisualBundle.build(
       layout: room,
-      pack: esContent.castPack(room, const []),
+      pack: esContent.castPack(room, cast),
       isHomeBuilding: false,
       angledPropPack: angledProps,
     );
@@ -131,6 +152,98 @@ void main() {
               layout: space.toLayout(_gx(i, stepCm), _gy(j, stepCm)),
             ),
     ];
+  }
+
+  /// The cameras the egg-tap QA saw: the overview, following the kid at the
+  /// egg stand, moved in on the eggs, and following the kid at spawn.
+  List<List<int>> qaCameras(TownRoomVisualBundle bundle, int viewW, int viewH) {
+    final frame = StoryFrame(bundle.pictureW, bundle.pictureH, 1);
+    final bake = bundle.scene3d.bakeFor(
+      TownTimeBlock.morning,
+      TownRoomCorner.se,
+    );
+    final eggTarget = bake.hitTargets.singleWhere(
+      (t) => t.touchAreaId == 'ta_colmado_egg',
+    );
+    final eggStand = eggTarget.standPoint!;
+    final eggPic = bake.projectWorld(
+      eggTarget.worldCenter.x,
+      eggTarget.worldCenter.y,
+      eggTarget.worldCenter.z,
+    );
+    final spawn = bundle.layout.spots['spawn']!;
+    return [
+      bundle.cameraAt(
+        eggStand.x,
+        eggStand.y,
+        frame: frame,
+        overview: true,
+        viewW: viewW,
+        viewH: viewH,
+      ),
+      bundle.cameraAt(
+        eggStand.x,
+        eggStand.y,
+        frame: frame,
+        viewW: viewW,
+        viewH: viewH,
+      ),
+      bundle.cameraAt(
+        eggStand.x,
+        eggStand.y,
+        frame: frame,
+        focusPicX: eggPic.x,
+        focusPicY: eggPic.y,
+        viewW: viewW,
+        viewH: viewH,
+      ),
+      bundle.cameraAt(
+        spawn.x,
+        spawn.y,
+        frame: frame,
+        viewW: viewW,
+        viewH: viewH,
+      ),
+    ];
+  }
+
+  /// The floor under screen tap ([sx], [sy]) and where the kid is sent:
+  /// what `RoomStageView` and `RoomTapRouter` do with a floor tap.
+  ({TownPoint floor, TownPoint dest}) tapAt(
+    TownRoomVisualBundle bundle,
+    List<int> cam,
+    int viewW,
+    int viewH,
+    int sx,
+    int sy,
+  ) {
+    final pic = (
+      x: cam[0] + (sx + 0.5) * cam[2] / viewW,
+      y: cam[1] + (sy + 0.5) * cam[3] / viewH,
+    );
+    final floor = bundle.unprojectFloor(pic.x, pic.y);
+    return (
+      floor: floor,
+      dest: bundle.runtime.clampToWalkable(floor.x, floor.y),
+    );
+  }
+
+  /// Where tapping Don Luis sends the kid from [start]: what
+  /// `RoomScreenParts._npcStandSpot` does for a standing NPC.
+  TownPoint donLuisStand(
+    TownRoomVisualBundle bundle,
+    TownPoint start,
+    TownRoomCorner corner,
+  ) {
+    final anchor = bundle.layout.spots['colmado_clerk']!;
+    return TownNpcPoses.pickStandSpotBesideNpc(
+      bundle: bundle,
+      anchor: anchor,
+      player: start,
+      avoidAnchors: [anchor],
+      corner: corner,
+      block: TownTimeBlock.morning,
+    );
   }
 
   /// Fails when any point on [path] (sampled every layout pixel) or the
@@ -190,6 +303,18 @@ void main() {
       expect(byId['produce_bins_north']!.minWx, floor.minWx);
       expect(byId['produce_bins_south']!.minWx, floor.minWx);
       expect(byId['supply_crate_se']!.maxWx, floor.maxWx);
+      // The staff zone behind checkout fills the floor between the shelving,
+      // the counter and the cooler alley edge to edge (#1568).
+      final zone = byId['behind_counter_clerk_zone']!;
+      expect(
+        (zone.minWx, zone.minWy, zone.maxWx, zone.maxWy),
+        (-1.10, -2.22, 1.10, -1.52),
+      );
+      expect(zone.minWy, byId['north_shelves']!.maxWy);
+      expect(zone.maxWy, byId['shop_counter']!.minWy);
+      expect(zone.minWx, byId['shop_counter']!.minWx);
+      expect(zone.maxWx, byId['shop_counter']!.maxWx);
+      expect(zone.maxWx, byId['behind_cooler_alley']!.minWx);
 
       for (var i = 0; i < spec.obstacles.length; i++) {
         final a = spec.obstacles[i];
@@ -210,7 +335,8 @@ void main() {
     });
 
     test('no floor point behind north_shelves, the produce bins, the supply '
-        'crate or the cooler is walkable (1 cm scan, walls included)', () {
+        'crate, the cooler or the checkout counter is walkable (1 cm scan, '
+        'walls included)', () {
       final bundle = colmado();
       final space = bundle.scene3d.roomFloorSpace;
       var sampled = 0;
@@ -229,7 +355,7 @@ void main() {
           }
         }
       }
-      expect(sampled, greaterThan(60000));
+      expect(sampled, greaterThan(130000));
     });
 
     test('every walkable floor point (5 cm grid) is outside the pockets, sits '
@@ -286,7 +412,7 @@ void main() {
           }
         }
       }
-      expect(walkable, greaterThan(9000));
+      expect(walkable, greaterThan(8900));
     });
 
     test('free taps anywhere on the floor never place or route the player '
@@ -300,6 +426,7 @@ void main() {
         space.toLayout(egg.standWorld!.x, egg.standWorld!.y),
         colmadoInteriorSafeSpots['produce']!,
         colmadoInteriorSafeSpots['cooler']!,
+        donLuisStand(bundle, bundle.layout.spots['spawn']!, TownRoomCorner.se),
       ];
       var taps = 0;
       for (var i = 0; i <= 650 ~/ 10; i++) {
@@ -329,75 +456,23 @@ void main() {
         'including the QA taps below the eggs, never reach a pocket', () {
       final bundle = colmado();
       final space = bundle.scene3d.roomFloorSpace;
-      final frame = StoryFrame(bundle.pictureW, bundle.pictureH, 1);
       final bake = bundle.scene3d.bakeFor(
         TownTimeBlock.morning,
         TownRoomCorner.se,
       );
-      final eggTarget = bake.hitTargets.singleWhere(
-        (t) => t.touchAreaId == 'ta_colmado_egg',
-      );
-      final eggStand = eggTarget.standPoint!;
-      final eggPic = bake.projectWorld(
-        eggTarget.worldCenter.x,
-        eggTarget.worldCenter.y,
-        eggTarget.worldCenter.z,
-      );
+      final eggStand = bake.hitTargets
+          .singleWhere((t) => t.touchAreaId == 'ta_colmado_egg')
+          .standPoint!;
       final spawn = bundle.layout.spots['spawn']!;
       // One route check per 5 cm cell of destinations.
       final checkedDest = <(int, int)>{};
       var taps = 0;
-      for (final (viewW, viewH, stride, qaTap) in const [
-        (390, 844, 3, (290, 423)),
-        (1280, 800, 6, (854, 400)),
-      ]) {
-        final cams = <List<int>>[
-          bundle.cameraAt(
-            eggStand.x,
-            eggStand.y,
-            frame: frame,
-            overview: true,
-            viewW: viewW,
-            viewH: viewH,
-          ),
-          bundle.cameraAt(
-            eggStand.x,
-            eggStand.y,
-            frame: frame,
-            viewW: viewW,
-            viewH: viewH,
-          ),
-          bundle.cameraAt(
-            eggStand.x,
-            eggStand.y,
-            frame: frame,
-            focusPicX: eggPic.x,
-            focusPicY: eggPic.y,
-            viewW: viewW,
-            viewH: viewH,
-          ),
-          bundle.cameraAt(
-            spawn.x,
-            spawn.y,
-            frame: frame,
-            viewW: viewW,
-            viewH: viewH,
-          ),
-        ];
-        for (final cam in cams) {
-          TownPoint destFor(int sx, int sy) {
-            // What `RoomStageView` and `RoomTapRouter` do with a tap.
-            final pic = (
-              x: cam[0] + (sx + 0.5) * cam[2] / viewW,
-              y: cam[1] + (sy + 0.5) * cam[3] / viewH,
-            );
-            final floor = bundle.unprojectFloor(pic.x, pic.y);
-            return bundle.runtime.clampToWalkable(floor.x, floor.y);
-          }
-
+      var qaBehindCheckout = 0;
+      for (final (viewW, viewH, stride, qaTap) in _qaTaps) {
+        for (final cam in qaCameras(bundle, viewW, viewH)) {
           for (var sy = 0; sy < viewH; sy += stride) {
             for (var sx = 0; sx < viewW; sx += stride) {
-              final dest = destFor(sx, sy);
+              final dest = tapAt(bundle, cam, viewW, viewH, sx, sy).dest;
               final w = space.toWorld(dest.x, dest.y);
               expect(
                 _pocketAt(w, tol: -1e-6),
@@ -417,16 +492,99 @@ void main() {
               }
             }
           }
-          final qa = destFor(qaTap.$1, qaTap.$2);
-          expectRouteClear(bundle, eggStand, qa, 'QA tap $qaTap');
-          expectRouteClear(bundle, spawn, qa, 'QA tap $qaTap from spawn');
+          final qa = tapAt(bundle, cam, viewW, viewH, qaTap.$1, qaTap.$2);
+          final qaFloor = space.toWorld(qa.floor.x, qa.floor.y);
+          final qaDest = space.toWorld(qa.dest.x, qa.dest.y);
+          expect(
+            _pocketAt(qaDest, tol: -1e-6),
+            isNull,
+            reason: 'QA tap $qaTap cam $cam lands at $qaDest',
+          );
+          // Where the QA tap hits the floor behind checkout (the counter
+          // and the staff zone), the kid now waits at the counter front
+          // instead of behind Don Luis (#1568). A tap on the back shelving
+          // goes to the nearest open floor; the SE visibility test below
+          // renders every QA destination with Don Luis.
+          if (qaFloor.x >= -1.10 &&
+              qaFloor.x <= 1.10 &&
+              qaFloor.y >= -2.22 &&
+              qaFloor.y <= _counterFrontWy) {
+            qaBehindCheckout++;
+            expect(
+              qaDest.y,
+              greaterThanOrEqualTo(_counterFrontWy - 1e-6),
+              reason:
+                  'QA tap $qaTap cam $cam on floor $qaFloor lands at '
+                  '$qaDest, behind checkout',
+            );
+          }
+          expectRouteClear(bundle, eggStand, qa.dest, 'QA tap $qaTap');
+          expectRouteClear(bundle, spawn, qa.dest, 'QA tap $qaTap from spawn');
         }
       }
       expect(taps, greaterThan(100000));
+      // Both viewports' follow cameras: the taps QA reported (#1568).
+      expect(qaBehindCheckout, greaterThanOrEqualTo(3));
     });
 
-    test('every prop stand spot, safe spot, and the doorway stay walkable '
-        'and reachable from spawn, outside every pocket', () {
+    test('Don Luis keeps his spot behind checkout, and tapping him walks the '
+        'kid to the counter front, never into the staff zone', () {
+      final bundle = colmado(cast: const ['colmado_clerk']);
+      final space = bundle.scene3d.roomFloorSpace;
+      final spot = bundle.layout.spots['colmado_clerk']!;
+      final spotW = space.toWorld(spot.x, spot.y);
+      expect(spotW.x, closeTo(0.24, 1e-9));
+      expect(spotW.y, closeTo(-1.88, 1e-9));
+      expect(_pocketAt(spotW), 'behind_counter_clerk_zone');
+      expect(bundle.runtime.isWalkable(spot.x, spot.y), isFalse);
+
+      final spec = colmadoInterior3dSpec(layout: bundle.layout);
+      final starts = <String, TownPoint>{
+        'spawn': bundle.layout.spots['spawn']!,
+        'door': colmadoInteriorSafeSpots['door']!,
+        'produce': colmadoInteriorSafeSpots['produce']!,
+        'cooler': colmadoInteriorSafeSpots['cooler']!,
+        // The egg, bread, sopa, café and rice stand spots.
+        for (final (name, x, y) in const [
+          ('egg', 0.48, -0.58),
+          ('bread', 1.42, -0.40),
+          ('sopa', -1.16, -1.96),
+          ('cafe', -1.70, -1.96),
+          ('rice', -2.24, -1.96),
+        ])
+          name: space.toLayout(x, y),
+      };
+      final standWorlds = {
+        for (final p in spec.props)
+          if (p.standWorld != null) (p.standWorld!.x, p.standWorld!.y),
+      };
+      for (final (x, y) in const [
+        (0.48, -0.58),
+        (1.42, -0.40),
+        (-1.16, -1.96),
+        (-1.70, -1.96),
+        (-2.24, -1.96),
+      ]) {
+        expect(standWorlds.contains((x, y)), isTrue, reason: '($x, $y)');
+      }
+      expect(starts, hasLength(9));
+      for (final MapEntry(key: from, value: start) in starts.entries) {
+        for (final corner in TownRoomCorner.values) {
+          final stand = donLuisStand(bundle, start, corner);
+          final w = space.toWorld(stand.x, stand.y);
+          final why = 'tap Don Luis from $from ($corner) -> $w';
+          expect(_pocketAt(w, tol: -1e-6), isNull, reason: why);
+          expect(w.y, greaterThanOrEqualTo(_counterFrontWy), reason: why);
+          expect(w.y, lessThan(-0.40), reason: '$why: not at the counter');
+          expect((w.x - spotW.x).abs(), lessThan(0.30), reason: why);
+          expectRouteClear(bundle, start, stand, why);
+        }
+      }
+    });
+
+    test('every prop stand spot, customer safe spot, and the doorway stay '
+        'walkable and reachable from spawn, outside every pocket; staff spots '
+        'stay behind checkout', () {
       final bundle = colmado();
       final runtime = bundle.runtime;
       final space = bundle.scene3d.roomFloorSpace;
@@ -442,8 +600,9 @@ void main() {
                 .hitTargets)
           if (t.standPoint != null) 'target ${t.id}': t.standPoint!,
         for (final e in colmadoInteriorSafeSpots.entries)
-          'safe ${e.key}': e.value,
-        for (final e in bundle.layout.spots.entries) 'layout ${e.key}': e.value,
+          if (!_staffSpots.contains(e.key)) 'safe ${e.key}': e.value,
+        for (final e in bundle.layout.spots.entries)
+          if (!_staffSpots.contains(e.key)) 'layout ${e.key}': e.value,
         for (final d in spec.doorways) ...{
           'door ${d.id} stand': space.toLayout(d.standWorld.x, d.standWorld.y),
           'door ${d.id} threshold': space.toLayout(
@@ -453,6 +612,20 @@ void main() {
         },
       };
       expect(points.keys.where((k) => k.startsWith('prop ')), hasLength(28));
+      // Behind-counter staff spots stand in the blocked staff zone (#1568).
+      for (final id in _staffSpots) {
+        for (final p in [
+          colmadoInteriorSafeSpots[id]!,
+          bundle.layout.spots[id]!,
+        ]) {
+          expect(
+            _pocketAt(space.toWorld(p.x, p.y)),
+            'behind_counter_clerk_zone',
+            reason: '$id is not behind checkout',
+          );
+          expect(runtime.isWalkable(p.x, p.y), isFalse, reason: id);
+        }
+      }
       for (final MapEntry(key: name, value: p) in points.entries) {
         expect(runtime.isWalkable(p.x, p.y), isTrue, reason: '$name blocked');
         expect(
@@ -471,14 +644,41 @@ void main() {
     });
 
     test(
-      'at every walkable floor point (20 cm grid) the kid shows in the SE '
-      'view: most of the head and a quarter of the body are unoccluded '
-      'pixels',
+      'at every walkable floor point (20 cm grid), each QA tap and the Don '
+      'Luis stand spot, the kid shows in the SE view with Don Luis at his '
+      'counter: most of the head and a quarter of the body are unoccluded '
+      'pixels (#1566, #1568)',
       timeout: const Timeout(Duration(minutes: 2)),
       () async {
-        final bundle = colmado();
+        const cast = ['colmado_clerk'];
+        final bundle = colmado(cast: cast);
         final room = bundle.layout;
-        final pack = esContent.castPack(room, const []);
+        final space = bundle.scene3d.roomFloorSpace;
+        final pack = esContent.castPack(room, cast);
+        final clerkSpot = room.spots['colmado_clerk']!;
+        // The 20 cm grid, then every QA tap destination and where tapping
+        // Don Luis sends the kid.
+        final points = <({_W world, TownPoint layout})>[
+          ...walkableGrid(bundle, 20),
+          for (final (viewW, viewH, _, qaTap) in _qaTaps)
+            for (final cam in qaCameras(bundle, viewW, viewH))
+              () {
+                final d = tapAt(
+                  bundle,
+                  cam,
+                  viewW,
+                  viewH,
+                  qaTap.$1,
+                  qaTap.$2,
+                ).dest;
+                return (world: space.toWorld(d.x, d.y), layout: d);
+              }(),
+          for (final corner in TownRoomCorner.values)
+            () {
+              final d = donLuisStand(bundle, room.spots['spawn']!, corner);
+              return (world: space.toWorld(d.x, d.y), layout: d);
+            }(),
+        ];
         final snap = TownSnapshot(
           currentBuildingId: room.buildingId,
           currentRoomId: room.id,
@@ -504,7 +704,8 @@ void main() {
             op.maxSy > player.minSy - 2;
         var checked = 0;
         var rasterized = 0;
-        for (final pt in walkableGrid(bundle, 20)) {
+        for (final pt in points) {
+          final npcSpots = <String, TownPoint>{};
           bundle.renderFrame(
             frame: frame,
             cam: cam,
@@ -523,8 +724,19 @@ void main() {
             playerWorldYaw: TownRoomCorner.se.yaw + math.pi * 0.5,
             isA1KidMode: true,
             corner: TownRoomCorner.se,
+            npcSpotsOut: npcSpots,
           );
           final f = bundle.last3dFrame!;
+          // Don Luis is drawn at his exact spot behind checkout.
+          expect(npcSpots['colmado_clerk'], clerkSpot, reason: '${pt.world}');
+          expect(
+            f.sortedInteriorOps.any(
+              (op) =>
+                  op is Town3dSpriteOp && op.slotKey == 'actor:colmado_clerk',
+            ),
+            isTrue,
+            reason: 'Don Luis not drawn with the kid at ${pt.world}',
+          );
           final playerIdx = f.sortedInteriorOps.indexWhere(
             (op) => op is Town3dSpriteOp && op.slotKey == 'actor:player',
           );
@@ -557,7 +769,15 @@ void main() {
               for (final op in f.dynamicPreOps)
                 if (op.layer != Town3dDrawLayer.shadow) op,
             ],
-            actorOps: withKid ? f.actorOps : const [],
+            // Only the kid leaves: every other actor's sprite (Don Luis)
+            // must still be painted over the floor the kid stood on (#1568).
+            actorOps: [
+              for (final op in f.actorOps)
+                if (withKid ||
+                    !(identical(op, playerOp) ||
+                        (op is Town3dSpriteOp && op.slotKey == 'actor:player')))
+                  op,
+            ],
             dynamicPostOps: f.dynamicPostOps,
             sortedInteriorOps: [
               for (final op in f.sortedInteriorOps)

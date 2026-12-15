@@ -261,7 +261,46 @@ abstract final class TownNpcPoses {
         return approach;
       }
     }
+    final rawAnchor = anchor;
     anchor = bundle.runtime.clampToWalkable(anchor.x, anchor.y);
+    // An actor standing where the player may not (a clerk in the staff zone
+    // behind a counter, #1568) is faced across that edge: step a short way
+    // out from the nearest walkable floor, so the player waits at the counter
+    // front instead of out in the middle of the room.
+    if (!bundle.runtime.isWalkable(rawAnchor.x, rawAnchor.y)) {
+      final space = scene3d.roomFloorSpace;
+      final rawW = space.toWorld(rawAnchor.x, rawAnchor.y);
+      final edgeW = space.toWorld(anchor.x, anchor.y);
+      final dx = edgeW.x - rawW.x;
+      final dy = edgeW.y - rawW.y;
+      final len = math.sqrt(dx * dx + dy * dy);
+      if (len > 1e-6) {
+        const stepOutWorld = 0.38;
+        final out = space.toLayout(
+          edgeW.x + dx / len * stepOutWorld,
+          edgeW.y + dy / len * stepOutWorld,
+        );
+        final front = bundle.runtime.clampToWalkable(out.x, out.y);
+        final path = bundle.runtime.findPath(player, front);
+        final reachable =
+            player == front ||
+            (path.isNotEmpty &&
+                (path.last.x - front.x).abs() <= 1 &&
+                (path.last.y - front.y).abs() <= 1);
+        final clearOfOthers = avoidAnchors.every((p) {
+          if (p == rawAnchor) return true;
+          final ox = front.x - p.x;
+          final oy = front.y - p.y;
+          return ox * ox + oy * oy >= 28.0 * 28.0 &&
+              !(oy.abs() < 18.0 && ox.abs() < 34.0);
+        });
+        if (reachable &&
+            clearOfOthers &&
+            !scene3d.isDisfavoredApproachPoint(front)) {
+          return front;
+        }
+      }
+    }
     final avoidProj = [
       for (final p in avoidAnchors)
         bundle.projectFloorPoint(p.x, p.y, corner: corner, block: block),

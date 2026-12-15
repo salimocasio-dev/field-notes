@@ -160,6 +160,19 @@ Town3dRoomSpec colmadoInterior3dSpec({TownRoomLayout? layout}) {
         maxWx: 1.10,
         maxWy: -0.96,
       ),
+      // The clerk's staff zone behind checkout (between `north_shelves` and
+      // `shop_counter`, the counter's full width) is where Don Luis stands;
+      // a customer who walked in there would hide behind him (#1568). This
+      // footprint touches `north_shelves`, `shop_counter` and
+      // `behind_cooler_alley` edge to edge without overlapping them. Don Luis
+      // keeps his fixed, un-clamped spot inside it.
+      Town3dObstacleSpec(
+        id: 'behind_counter_clerk_zone',
+        minWx: -1.10,
+        minWy: -2.22,
+        maxWx: 1.10,
+        maxWy: -1.52,
+      ),
       Town3dObstacleSpec(
         id: 'produce_bins_north',
         minWx: -3.25,
