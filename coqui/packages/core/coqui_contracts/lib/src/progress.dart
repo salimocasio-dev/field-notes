@@ -570,6 +570,80 @@ extension TownProgress on ProgressStore {
   }
 }
 
+/// Optional interface for a [ProgressStore] that places Level Check words one
+/// skill at a time.
+///
+/// Kept separate from [ProgressStore] and [TownProgressStore] (same pattern as
+/// [CallProgressStore] and [LevelProgressStore]) so existing stores keep
+/// compiling unchanged.
+abstract interface class SkillPlacementProgressStore {
+  /// Level Check placement of [words] for one [skill].
+  ///
+  /// 1. Level Check placement for one skill at a time. Only [Skill.read] and
+  ///    [Skill.mouth] are accepted; [Skill.ear] throws [ArgumentError]
+  ///    (listening placement stays on [TownProgressStore.presumeSpread]).
+  /// 2. Throws [ArgumentError] when [minDays] is below 1 or [maxDays] is below
+  ///    [minDays]. All argument checks happen before anything changes.
+  /// 3. Each entry of [words] is a saved name (`wordProgressKey(word)`); a
+  ///    word listed twice is placed at most once.
+  /// 4. A word is placed only when its record for [skill] is untouched
+  ///    ([SkillRecord.isUntouched], or no record for that skill yet). A word
+  ///    with any evidence or schedule for [skill] is skipped and left exactly
+  ///    as it was.
+  /// 5. Placing a word changes only that word's [skill] record: it is marked
+  ///    presumed known and given a cold check due `d` whole days from now,
+  ///    where `d = minDays + (rng.next() * (maxDays - minDays + 1)).floor()`
+  ///    (clamped to [maxDays]). It draws exactly one `rng.next()` per placed
+  ///    word, in list order, and none for skipped words.
+  /// 6. Nothing else on the word changes: its other skills, whether it is met
+  ///    ([TownProgressStore.isMet]), and any pending same-session re-check
+  ///    ([TownProgressStore.needsSessionRecheck]) stay as they were.
+  /// 7. A placement records no answer: no attempt, no success, no failure. For
+  ///    [Skill.mouth] it only schedules a speaking check; it never makes
+  ///    [TownProgressStore.isFullyLearned] true. Only a successful spoken
+  ///    answer the app heard and graded
+  ///    (`ProgressStore.answer(w, Skill.mouth, ok: true)`) can award spoken
+  ///    mastery.
+  /// 8. Returns the words it placed, in the order given, as an unmodifiable
+  ///    list. When it places nothing it changes nothing and does not save.
+  List<String> presumeSkillSpread(
+    Skill skill,
+    List<String> words, {
+    required Rng rng,
+    required int minDays,
+    required int maxDays,
+  });
+}
+
+/// Skill-specific placement on [ProgressStore], delegating to
+/// [SkillPlacementProgressStore] when implemented.
+extension SkillPlacementProgress on ProgressStore {
+  /// Delegates to [SkillPlacementProgressStore.presumeSkillSpread]. Throws
+  /// [UnsupportedError] when this store does not implement it: this is a
+  /// write, so it is never a quiet no-op.
+  List<String> presumeSkillSpread(
+    Skill skill,
+    List<String> words, {
+    required Rng rng,
+    required int minDays,
+    required int maxDays,
+  }) {
+    final p = this;
+    if (p is SkillPlacementProgressStore) {
+      return (p as SkillPlacementProgressStore).presumeSkillSpread(
+        skill,
+        words,
+        rng: rng,
+        minDays: minDays,
+        maxDays: maxDays,
+      );
+    }
+    throw UnsupportedError(
+      'This ProgressStore does not support skill-specific placement.',
+    );
+  }
+}
+
 const List<String> _cefrLevels = <String>['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 const String _defaultCefrLevel = 'A1';
 
