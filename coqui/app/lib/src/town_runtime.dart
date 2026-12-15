@@ -430,6 +430,9 @@ class AppTownEngine implements TownEngine {
   /// Every other value is the engine's and is ignored. A value that is not a
   /// readable save is written verbatim.
   ///
+  /// Once the character is made and has moved out, an outside write cannot
+  /// change life stage, moved-out or A1 stage back.
+  ///
   /// Rethrows if the underlying store throws so callers with their own
   /// error UI keep working.
   Future<void> writeExternalSave(String value) {
@@ -437,31 +440,32 @@ class AppTownEngine implements TownEngine {
     if (parsed == null) {
       return _enqueueWrite(() => _writeRaw(() => value, rethrowOnError: true));
     }
+    final wasCreated = characterCreated;
     _featureFlags = _featureFlagsOf(parsed);
-    _adoptExternalValues(parsed);
+    _adoptExternalValues(parsed, wasCreated: wasCreated);
     return _persist(rethrowOnError: true);
   }
 
-  void _adoptExternalValues(TownSave parsed) {
+  void _adoptExternalValues(TownSave parsed, {required bool wasCreated}) {
     final current = exportSave();
-    final stage = parsed.worldFlags[kTownA1StageFlag];
+    // grow-up is one-way; a late room save built on an older snapshot must not undo it
+    final movedOut =
+        current.worldFlags[kTownMovedOutFlag] == true ||
+        current.worldFlags[kTownLifeStageFlag] == kTownLifeStageAdult;
+    final keepStage = wasCreated && movedOut;
+    const stageKeys = [kTownLifeStageFlag, kTownMovedOutFlag, kTownA1StageFlag];
     final changed =
         jsonEncode(parsed.appearance.toJson()) !=
             jsonEncode(current.appearance.toJson()) ||
-        parsed.worldFlags[kTownLifeStageFlag] !=
-            current.worldFlags[kTownLifeStageFlag] ||
-        parsed.worldFlags[kTownMovedOutFlag] !=
-            current.worldFlags[kTownMovedOutFlag] ||
-        stage != current.worldFlags[kTownA1StageFlag] ||
+        (!keepStage &&
+            stageKeys.any(
+              (k) => parsed.worldFlags[k] != current.worldFlags[k],
+            )) ||
         parsed.currentBuildingId != current.currentBuildingId ||
         parsed.currentRoomId != current.currentRoomId;
     if (!changed) return;
     final flags = {...current.worldFlags};
-    for (final key in const [
-      kTownLifeStageFlag,
-      kTownMovedOutFlag,
-      kTownA1StageFlag,
-    ]) {
+    for (final key in keepStage ? const <String>[] : stageKeys) {
       if (parsed.worldFlags.containsKey(key)) {
         flags[key] = parsed.worldFlags[key];
       } else {

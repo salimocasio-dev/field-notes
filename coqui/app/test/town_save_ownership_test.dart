@@ -110,9 +110,11 @@ void main() {
     ).load('es');
   });
 
+  late ProgressStore lastProgress;
+
   AppTownEngine make(_Store store) {
     final clock = FakeClock(seedNow);
-    final progress = ProgressStores(
+    final progress = lastProgress = ProgressStores(
       FakeKeyValueStore(),
       clock,
     ).forLanguage(Language.spanish);
@@ -293,26 +295,93 @@ void main() {
       },
     );
 
-    test('a swap through dispatch keeps feature flags in the store', () async {
-      final store = _Store({AppTownEngine.saveKey: _enc(_save())});
-      final engine = make(store);
-      addTearDown(engine.dispose);
-      await engine.writeExternalSave(
-        _enc(
-          _with(
-            engine.exportSave(),
-            flags: {'roomScript': 'done', 'movedOut': true},
+    test(
+      'a home swap through dispatch keeps feature flags in the store',
+      () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        await engine.writeExternalSave(
+          _enc(_with(engine.exportSave(), flags: {'roomScript': 'done'})),
+        );
+        await engine.flushWrites();
+        expect(engine.homeBuildingId, 'family_house');
+
+        lastProgress.markA1Done();
+        engine.dispatch(const TravelTo('grocery_store'));
+        await engine.flushWrites();
+
+        expect(engine.homeBuildingId, 'home');
+        final stored = _stored(store);
+        expect(stored.worldFlags['roomScript'], 'done');
+        expect(stored.currentBuildingId, 'grocery_store');
+        expect(engine.exportSave().worldFlags['roomScript'], 'done');
+      },
+    );
+
+    test(
+      'a late room save built on a kid snapshot cannot undo grow-up',
+      () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        final stale = {...engine.exportSave().worldFlags};
+
+        await engine.writeExternalSave(
+          _enc(
+            _with(
+              engine.exportSave(),
+              flags: {'lifeStage': 'a2_adult', 'movedOut': true},
+            ),
           ),
-        ),
-      );
-      engine.dispatch(const TravelTo('grocery_store'));
-      await engine.flushWrites();
-      expect(engine.homeBuildingId, 'home');
-      final stored = _stored(store);
-      expect(stored.worldFlags['roomScript'], 'done');
-      expect(stored.worldFlags['movedOut'], isTrue);
-      expect(stored.currentBuildingId, 'grocery_store');
-    });
+        );
+        engine.dispatch(const TravelTo('home'));
+        await engine.flushWrites();
+        expect(engine.homeBuildingId, 'home');
+
+        final fresh = engine.exportSave();
+        await engine.writeExternalSave(
+          _enc(_with(fresh, flags: {...stale, 'roomScript': 'late'})),
+        );
+        await engine.flushWrites();
+
+        expect(engine.homeBuildingId, 'home');
+        for (final saved in [engine.exportSave(), _stored(store)]) {
+          expect(saved.worldFlags['movedOut'], isTrue);
+          expect(saved.worldFlags['lifeStage'], 'a2_adult');
+          expect(saved.worldFlags['roomScript'], 'late');
+        }
+        final again = make(store);
+        addTearDown(again.dispose);
+        expect(again.homeBuildingId, 'home');
+        expect(again.exportSave().worldFlags['lifeStage'], 'a2_adult');
+      },
+    );
+
+    test(
+      'before the character is made, any life stage may be chosen',
+      () async {
+        final store = _Store();
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        expect(engine.characterCreated, isFalse);
+        final base = _save(flags: {'characterCreated': null});
+
+        await engine.writeExternalSave(
+          _enc(_with(base, flags: {'lifeStage': 'a2_adult', 'movedOut': true})),
+        );
+        expect(engine.exportSave().worldFlags['lifeStage'], 'a2_adult');
+        expect(engine.characterCreated, isFalse);
+
+        await engine.writeExternalSave(
+          _enc(_with(base, flags: {'lifeStage': 'a1_kid', 'movedOut': false})),
+        );
+        await engine.flushWrites();
+        expect(engine.exportSave().worldFlags['lifeStage'], 'a1_kid');
+        expect(engine.exportSave().worldFlags['movedOut'], isFalse);
+        expect(_stored(store).worldFlags['lifeStage'], 'a1_kid');
+      },
+    );
 
     test(
       'a room-flag-only external write does not reload the world engine',
