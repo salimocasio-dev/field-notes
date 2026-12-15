@@ -23,10 +23,11 @@ const _maxInheritanceDepth = 8;
 
 /// Loads, merges (`"extends"`), and strictly validates Town content packs.
 ///
-/// For optional overlay files not explicitly named in `manifest.files`, any
-/// error thrown by [FetchText] is treated as file absence (matching
-/// [ContentCatalog]), whereas listing a file in `manifest.files` or
-/// `manifest.rooms` makes fetch errors hard `missing_file` validation failures.
+/// Each layer fetches signs, audioManifest and houseTurns only when listed in
+/// its own `manifest.files`. For other undeclared overlay files, a [FetchText]
+/// error counts as absence (matching [ContentCatalog]). A fetch error for any
+/// file listed in `manifest.files` or `manifest.rooms` produces a `missing_file`
+/// validation failure.
 final class TownPackLoader {
   const TownPackLoader(this._fetch, {this.basePath = ''});
 
