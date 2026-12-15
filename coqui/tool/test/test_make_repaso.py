@@ -19,11 +19,13 @@ import contextlib
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -1824,8 +1826,37 @@ def mr_bucket(n):
     return "1" if n == 1 else "2" if n == 2 else "3-4" if n <= 4 else "5-9" if n <= 9 else "10+"
 
 
+class SheetFont(unittest.TestCase):
+    def test_loads_the_bundled_face_from_an_open_file(self):
+        from PIL import ImageFont
+
+        with mock.patch.object(ImageFont, "truetype", wraps=ImageFont.truetype) as truetype:
+            font = mr.load_font(36)
+
+        truetype.assert_called_once()
+        source, size = truetype.call_args.args
+        self.assertEqual(Path(source.name), mr.FONT_PATH)
+        self.assertEqual(size, 36)
+        self.assertEqual(font.getname(), ("DejaVu Sans", "Bold"))
+
+    def test_missing_bundled_face_fails_before_pillow_can_look_for_a_font(self):
+        from PIL import ImageFont
+
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / mr.FONT_PATH.name
+            with (mock.patch.object(mr, "FONT_PATH", missing),
+                  mock.patch.object(ImageFont, "truetype") as truetype,
+                  mock.patch.object(ImageFont, "load_default") as default):
+                with self.assertRaises(FileNotFoundError) as raised:
+                    mr.load_font(36)
+
+        self.assertEqual(raised.exception.filename, str(missing))
+        truetype.assert_not_called()
+        default.assert_not_called()
+
+
 class RealData(unittest.TestCase):
-    """The tool on this repo's real stories with made-up verdicts (nothing about the real pictures is judged): sizes and invariants."""
+    """Sizes and invariants for the real stories, with a separate check of the recorded pair sheets."""
 
     @classmethod
     def setUpClass(cls):
@@ -1936,6 +1967,35 @@ class RealData(unittest.TestCase):
         self.assertTrue(all(p["si"].is_file() and p["no"].is_file() and p["letter"] in "AB" for p in plans.values()))
         self.assertEqual({p["letter"] for p in plans.values()}, {"A", "B"})
         self.assertEqual(list(plans), [w["word"] for w in self.R["words"] if w["pair"]])         # course order
+
+    def test_arrastra_checks_recorded_pair_sheets_and_rejects_a_changed_pixel(self):
+        from PIL import Image
+
+        repaso = self.root / "coqui" / "tool" / "repaso"
+        record = mr.read_json(repaso / "arrastre.json")["palabras"]
+        verdicts = mr.load_veredictos(repaso / "veredictos", self.S)
+        items, _ = mr.collect_items(self.R, verdicts)
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, stops = mr.write_hojas_par(self.R, items, tmp)
+            self.assertEqual(stops, [])
+            cmd = [sys.executable, str(repaso / "arrastra.py"), "--check", "--ahora", tmp]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            slug = next(iter(record))
+            picture = Path(tmp) / "par" / slug / "par.png"
+            with Image.open(picture) as image:
+                changed = image.copy()
+            pixel = (12, 56)  # top-left pixel of the first picture
+            red, green, blue = changed.getpixel(pixel)
+            changed.putpixel(pixel, (red ^ 1, green, blue))
+            mr.save_pair_png(changed, picture)
+
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            faults, summary = result.stdout.splitlines()
+            self.assertIn(f"{slug}: par.png is not the recorded one", faults)
+            self.assertTrue(summary.startswith("FAILED, 1 faults:"), summary)
 
     def test_made_up_pair_verdicts(self):
         items_of, _ = mr.collect_items(self.R, self.book_verdicts())
