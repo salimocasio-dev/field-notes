@@ -149,6 +149,58 @@ void main() {
       }
     });
 
+    testWidgets('a text-only chip is never narrower than 32', (tester) async {
+      for (final state in NocheTagState.values) {
+        for (final pressable in [true, false]) {
+          await tester.pumpWidget(
+            _host(
+              _tag(
+                state: state,
+                icon: null,
+                name: 'I',
+                onPressed: pressable ? () {} : null,
+              ),
+            ),
+          );
+          final reason = '$state pressable $pressable';
+          expect(_chip(tester).width, greaterThanOrEqualTo(32), reason: reason);
+          expect(_chip(tester).height, 32, reason: reason);
+          expect(
+            _touch(tester).width,
+            greaterThanOrEqualTo(48),
+            reason: reason,
+          );
+          expect(_touch(tester).height, 48, reason: reason);
+        }
+      }
+      // Named, the short name sits in the middle of the 32.
+      await tester.pumpWidget(_host(_tag(icon: null, name: 'I')));
+      expect(_chip(tester).width, 32);
+      expect(
+        tester.getRect(find.byKey(NocheTag.nameKey)).center.dx,
+        closeTo(_chip(tester).center.dx, 0.001),
+      );
+    });
+
+    testWidgets('a short text-only name taps at the edge of its box', (
+      tester,
+    ) async {
+      var taps = 0;
+      await tester.pumpWidget(
+        _host(_tag(icon: null, name: 'I', onPressed: () => taps++)),
+      );
+      final box = _touch(tester);
+      expect(box.size.width, greaterThanOrEqualTo(48));
+      expect(box.size.height, 48);
+      for (final point in [
+        box.topLeft + const Offset(1, 1),
+        box.bottomRight - const Offset(1, 1),
+      ]) {
+        await tester.tapAt(point);
+      }
+      expect(taps, 2);
+    });
+
     testWidgets('a long name stops at 176 with an ellipsis on one line', (
       tester,
     ) async {
@@ -400,6 +452,111 @@ void main() {
       expect(mid, greaterThan(32));
       await tester.pump(NocheMotion.move ~/ 2);
       expect(_chip(tester).width, 32);
+    });
+
+    group('text only', () {
+      Future<void> pumpState(
+        WidgetTester tester,
+        NocheTagState state, {
+        NocheTagGrow grow = NocheTagGrow.end,
+        bool animate = true,
+      }) => tester.pumpWidget(
+        _host(
+          _tag(icon: null, state: state, grow: grow),
+          disableAnimations: !animate,
+        ),
+      );
+
+      testWidgets('rest to named opens from the disc over move', (
+        tester,
+      ) async {
+        await pumpState(tester, NocheTagState.rest);
+        expect(_chip(tester).width, 32);
+        await pumpState(tester, NocheTagState.named);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 110));
+        final mid = _chip(tester).width;
+        await tester.pump(const Duration(milliseconds: 110));
+        final full = _chip(tester).width;
+        expect(mid, greaterThan(32));
+        expect(mid, lessThan(full));
+        expect(full, 12 + _nameWidth(tester) + 12);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(_chip(tester).width, full);
+      });
+
+      testWidgets('named to rest closes to the 32 disc', (tester) async {
+        await pumpState(tester, NocheTagState.named);
+        final full = _chip(tester).width;
+        expect(full, 12 + _nameWidth(tester) + 12);
+        await pumpState(tester, NocheTagState.rest);
+        await tester.pump();
+        // Sample the whole close: it only narrows, is strictly between the
+        // open width and 32 at some point, and ends at 32.
+        var last = full;
+        var between = false;
+        for (var ms = 0; ms < 220; ms += 10) {
+          await tester.pump(const Duration(milliseconds: 10));
+          final width = _chip(tester).width;
+          expect(width, lessThanOrEqualTo(last), reason: '$ms ms');
+          expect(width, greaterThanOrEqualTo(32), reason: '$ms ms');
+          between |= width > 32 && width < full;
+          last = width;
+        }
+        expect(between, isTrue);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(_chip(tester).width, 32);
+        expect(find.byKey(NocheTag.nameKey), findsNothing);
+      });
+
+      testWidgets('the name keeps its anchored edge while it opens', (
+        tester,
+      ) async {
+        for (final grow in [NocheTagGrow.end, NocheTagGrow.start]) {
+          await pumpState(tester, NocheTagState.rest, grow: grow);
+          await pumpState(tester, NocheTagState.named, grow: grow);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 110));
+          final chip = _chip(tester);
+          final name = tester.getRect(find.byKey(NocheTag.nameKey));
+          if (grow == NocheTagGrow.end) {
+            expect(name.left - chip.left, closeTo(12, 0.001), reason: '$grow');
+          } else {
+            expect(
+              chip.right - name.right,
+              closeTo(12, 0.001),
+              reason: '$grow',
+            );
+          }
+          await tester.pumpAndSettle();
+        }
+      });
+
+      testWidgets('reduced motion is instant', (tester) async {
+        await pumpState(tester, NocheTagState.rest, animate: false);
+        await pumpState(tester, NocheTagState.named, animate: false);
+        await tester.pump();
+        expect(_chip(tester).width, 12 + _nameWidth(tester) + 12);
+        await pumpState(tester, NocheTagState.rest, animate: false);
+        await tester.pump();
+        expect(_chip(tester).width, 32);
+        expect(tester.hasRunningAnimations, isFalse);
+      });
+
+      testWidgets('built open, nothing animates on mount', (tester) async {
+        await pumpState(tester, NocheTagState.named);
+        expect(_chip(tester).width, 12 + _nameWidth(tester) + 12);
+      });
+
+      testWidgets('no name at any state is the empty disc', (tester) async {
+        for (final state in NocheTagState.values) {
+          if (state == NocheTagState.locked) continue;
+          await tester.pumpWidget(
+            _host(_tag(icon: null, name: null, state: state)),
+          );
+          expect(_chip(tester).size, const Size(32, 32), reason: '$state');
+        }
+      });
     });
 
     testWidgets('nothing animates on mount', (tester) async {

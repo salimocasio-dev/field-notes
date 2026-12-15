@@ -49,9 +49,11 @@ enum NocheTagGrow {
 /// whole box takes the touch; the focus ring and hover rim of [Pressable] lie
 /// on the chip. The icon is [iconSize] px. With an icon the chip reads, from
 /// its start edge: 8, icon, 8, then the name and 12. Closed (`rest`, or no
-/// name) that is a 32 px disc. With no icon the chip is 12, the name, 12. The
-/// chip is at most [maxChipWidth] wide: a longer name ends in an ellipsis on
-/// one line.
+/// name) that is a 32 px disc. With no icon the chip is 12, the name, 12, and
+/// a closed one is the same empty 32 px disc. The chip is at least
+/// [NocheSize.chipHeight] wide in every state (a narrower content is centred),
+/// so the touch box is never under 48 x 48, and at most [maxChipWidth] wide: a
+/// longer name ends in an ellipsis on one line.
 ///
 /// Growing. [anchorFor] gives the alignment a parent uses for a
 /// [NocheTagGrow]: with `growToward: end` the tag sits at the start of its
@@ -62,7 +64,8 @@ enum NocheTagGrow {
 /// `start` and `end` only.
 ///
 /// Motion. The name opens over [NocheMotion.move] with [NocheMotion.enter] and
-/// closes with [NocheMotion.exit]; a change of fill or colour runs over
+/// closes with [NocheMotion.exit], with an icon or without one (a text-only
+/// tag opens from the empty disc); a change of fill or colour runs over
 /// [NocheMotion.quick]. With reduced motion both are instant. A tag that is
 /// built open is open: nothing animates on mount.
 ///
@@ -270,19 +273,45 @@ class _NocheTagState extends State<NocheTag>
         : _withIcon(icon, foreground);
     return Padding(
       padding: const EdgeInsetsDirectional.all(NocheTag.touchInset),
-      child: SizedBox(
-        height: NocheSize.chipHeight,
-        child: DecoratedBox(
-          key: NocheTag.chipKey,
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+      child: ConstrainedBox(
+        // Never narrower than it is high, so the touch box is 48 x 48 at least.
+        constraints: const BoxConstraints(minWidth: NocheSize.chipHeight),
+        child: SizedBox(
+          height: NocheSize.chipHeight,
+          child: DecoratedBox(
+            key: NocheTag.chipKey,
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+            ),
+            // A narrow content sits in the middle of the minimum width.
+            child: Center(widthFactor: 1, child: content),
           ),
-          child: content,
         ),
       ),
     );
   }
+
+  /// Shows [child] by [_open]: nothing at 0, then the part of it nearest the
+  /// anchored edge grows to the full width. [fromEnd]: it opens toward the
+  /// start, so the end edge stays.
+  Widget _reveal({required bool fromEnd, required Widget child}) =>
+      AnimatedBuilder(
+        animation: _open,
+        builder: (context, _) {
+          final t = _open.value.clamp(0.0, 1.0);
+          if (t <= 0) return const SizedBox.shrink();
+          return ClipRect(
+            child: Align(
+              alignment: fromEnd
+                  ? AlignmentDirectional.centerEnd
+                  : AlignmentDirectional.centerStart,
+              widthFactor: t,
+              child: child,
+            ),
+          );
+        },
+      );
 
   Widget _name(Color foreground, double maxWidth) => ConstrainedBox(
     constraints: BoxConstraints(maxWidth: maxWidth),
@@ -300,17 +329,16 @@ class _NocheTagState extends State<NocheTag>
     ),
   );
 
-  /// No icon: an empty disc at rest, else 12, the name, 12.
+  /// No icon: an empty disc (the chip's minimum width) at rest, else 12, the
+  /// name, 12, opened over the same fraction as the icon tags.
   Widget _textOnly(Color foreground) {
-    if (!_nameShows(widget)) {
-      return const SizedBox.square(dimension: NocheSize.chipHeight);
-    }
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: NocheTag._textOnly,
-      ),
-      child: Center(
-        widthFactor: 1,
+    if (widget.name == null) return const SizedBox.shrink();
+    return _reveal(
+      fromEnd: widget.growToward == NocheTagGrow.start,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: NocheTag._textOnly,
+        ),
         child: _name(
           foreground,
           NocheTag.maxChipWidth - 2 * NocheTag._textOnly,
@@ -334,30 +362,20 @@ class _NocheTagState extends State<NocheTag>
     final grow = widget.growToward;
     final nameFirst = grow == NocheTagGrow.start;
 
-    Widget reveal() => AnimatedBuilder(
-      animation: _open,
-      builder: (context, _) {
-        final t = _open.value.clamp(0.0, 1.0);
-        if (t <= 0) return const SizedBox.shrink();
-        final inset = SizedBox(width: NocheTag._after);
-        return ClipRect(
-          child: Align(
-            alignment: nameFirst
-                ? AlignmentDirectional.centerEnd
-                : AlignmentDirectional.centerStart,
-            widthFactor: t,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (nameFirst) inset,
-                _name(foreground, nameMax),
-                if (!nameFirst) inset,
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    Widget reveal() {
+      const inset = SizedBox(width: NocheTag._after);
+      return _reveal(
+        fromEnd: nameFirst,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (nameFirst) inset,
+            _name(foreground, nameMax),
+            if (!nameFirst) inset,
+          ],
+        ),
+      );
+    }
 
     return Row(
       mainAxisSize: MainAxisSize.min,
