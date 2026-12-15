@@ -40,6 +40,7 @@ class GameSnap {
     : entry = s.entry!,
       item = s.item!,
       pictureProviders = Map.unmodifiable(pictureProviders),
+      picturesReady = s.picturesReady,
       streak = s.streak,
       sentencePlaying = s.sentencePlaying,
       canReplay = s.canReplay,
@@ -57,6 +58,7 @@ class GameSnap {
 
   final QueueEntry entry;
   final Map<String, ImageProvider> pictureProviders;
+  final bool picturesReady;
   final GameItem item;
   final int streak;
   final bool sentencePlaying;

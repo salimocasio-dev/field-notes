@@ -196,6 +196,10 @@ class RepasoSession extends LessonBase {
   resolvePictures;
   static const _mediaLoadMs = 6000;
   final _stopped = Completer<void>();
+  bool _picturesReady = false;
+
+  /// Both pictures for the current ¿Cuál? entry have resolved before timeout.
+  bool get picturesReady => _picturesReady;
 
   Future<bool> _awaitPictures(List<String> paths) async {
     final resolve = resolvePictures;
@@ -671,6 +675,7 @@ class RepasoSession extends LessonBase {
 
   void _clear() {
     choices = [];
+    _picturesReady = false;
     speakers = [];
     selectedSpeaker = null;
     placed = [];
@@ -849,10 +854,15 @@ class RepasoSession extends LessonBase {
   Future<bool> _cual(CualItem it, bool again) async {
     final asset = it.asset;
     if (asset == null || !asset.isUsable) return _skipItem();
+    final owner = entry;
     choices = [for (var k = 0; k < 2; k++) Choice(right: k == it.rightPanel)];
     final ready = _awaitPictures([asset.yesAsset.trim(), asset.noAsset.trim()]);
     changed();
-    if (!await ready) return _skipItem();
+    final resolved = await ready;
+    _checkActive();
+    if (!identical(owner, entry)) return true;
+    if (!resolved) return _skipItem();
+    _picturesReady = true;
     return _playScoredChoices(it, again: again, answer: it.rightPanel);
   }
 

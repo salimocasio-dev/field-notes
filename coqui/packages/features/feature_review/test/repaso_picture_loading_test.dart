@@ -46,18 +46,35 @@ class _HeldFrame extends ImageStreamCompleter {
   void failDecode() =>
       reportError(exception: StateError('image failed to decode'));
 
+  void resolveFrame(ui.Image image) => setImage(ImageInfo(image: image));
+
   ui.Image resolveImage({int width = 128, int height = 128}) {
     final recorder = ui.PictureRecorder();
     Canvas(recorder).drawColor(NocheColors.right, BlendMode.src);
     final picture = recorder.endRecording();
     final image = picture.toImageSync(width, height);
     picture.dispose();
-    setImage(ImageInfo(image: image));
+    resolveFrame(image);
     return image;
   }
 }
 
 String _path(String name) => 'word_assets/$name.png';
+
+final _historia = '${repoRoot.path}/historia';
+final _pictureIndexJson = jsonDecode(
+  File('$_historia/$wordPictureIndexPath').readAsStringSync(),
+) as Map<String, dynamic>;
+
+Future<ui.Image> _decodeWordPicture(String path) async {
+  final bytes = File('$_historia/libros/$path').readAsBytesSync();
+  final codec = await ui.instantiateImageCodec(bytes);
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+  }
+}
 
 CualItem _pictureItem(Screen screen, {String suffix = ''}) {
   const word = 'puerta';
@@ -76,12 +93,8 @@ void main() {
   test(
     'the production module wires the 65 exact validated word-asset paths',
     () async {
-      final historia = '${repoRoot.path}/historia';
-      final raw = jsonDecode(
-        File('$historia/$wordPictureIndexPath').readAsStringSync(),
-      ) as Map<String, dynamic>;
-      final index = WordPictureIndex.fromJson(raw);
-      final entries = raw['palabras'] as List;
+      final index = WordPictureIndex.fromJson(_pictureIndexJson);
+      final entries = _pictureIndexJson['palabras'] as List;
       final expected = <String, String>{
         for (final entry in entries.cast<Map<String, dynamic>>())
           if (entry['picturable'] == true && entry['img'] is String)
@@ -105,18 +118,95 @@ void main() {
         expect(asset.word, entry.key);
         expect(WordPictureEntry.isValidAssetPath(entry.value), isTrue);
         expect(screen.imageUrl(entry.value), 'libros/${entry.value}?v=39');
-        final bytes = File('$historia/libros/${entry.value}').readAsBytesSync();
-        final codec = await ui.instantiateImageCodec(bytes);
+        final frame = await _decodeWordPicture(entry.value);
         try {
-          final frame = await codec.getNextFrame();
-          expect((frame.image.width, frame.image.height), (128, 128));
-          frame.image.dispose();
+          expect((frame.width, frame.height), (128, 128));
         } finally {
-          codec.dispose();
+          frame.dispose();
         }
       }
     },
   );
+
+  for (final rightPanel in [0, 1]) {
+    testWidgets(
+      'Cual reveals both indexed PNGs together with mesa in slot $rightPanel',
+      (t) async {
+        final index = WordPictureIndex.fromJson(_pictureIndexJson);
+        final mesa = index.entryFor('mesa')!.picturePath!;
+        final silla = index.entryFor('silla')!.picturePath!;
+        final paths = rightPanel == 0 ? [mesa, silla] : [silla, mesa];
+        final providers = {for (final path in paths) path: _HeldPicture()};
+        final frames = (await t.runAsync(() async {
+          return {
+            for (final path in paths) path: await _decodeWordPicture(path),
+          };
+        }))!;
+        for (final image in frames.values) {
+          addTearDown(image.dispose);
+        }
+
+        final screen = Screen(t);
+        await screen.open(
+          imageProvider: (url) => providers.entries
+              .singleWhere((entry) => defaultBookImageUrl(entry.key) == url)
+              .value,
+        );
+        final item = CualItem(
+          word: 'mesa',
+          pair: screen.services.course.pairFor('mesa')!,
+          line: realRepaso.word('mesa')!.pairLines.first,
+          rightPanel: rightPanel,
+          asset: WordPictureAsset(word: 'mesa', yesAsset: mesa, noAsset: silla),
+        );
+        screen.s.queue = [QueueEntry.scored(item)];
+        await t.tap(find.byKey(const Key('review-start-disc')));
+        await screen.settle();
+        final cards = find.byType(NochePictureChoice);
+        final images = find.descendant(
+          of: cards,
+          matching: find.byType(RawImage),
+        );
+        expect(cards, findsNWidgets(2));
+        expect(images, findsNothing);
+        final slots = [t.getRect(cards.first), t.getRect(cards.last)];
+
+        providers[paths.first]!.frame.resolveFrame(
+          frames[paths.first]!.clone(),
+        );
+        await screen.settle();
+        expect(cards, findsNWidgets(2));
+        expect(images, findsNothing, reason: 'one frame must stay hidden');
+        expect(screen.clips.plays, isEmpty);
+        expect(screen.s.yourTurn, isFalse);
+
+        providers[paths.last]!.frame.resolveFrame(frames[paths.last]!.clone());
+        await screen.settle();
+        expect([t.getRect(cards.first), t.getRect(cards.last)], slots);
+        expect(screen.s.answers, isEmpty);
+        for (final (i, path) in paths.indexed) {
+          final book = find.descendant(
+            of: cards.at(i),
+            matching: find.byType(BookImage),
+          );
+          expect(t.widget<BookImage>(book).provider, same(providers[path]));
+          final raw = find.descendant(
+            of: book,
+            matching: find.byType(RawImage),
+          );
+          expect(
+            t.widget<RawImage>(raw).image?.isCloneOf(frames[path]!),
+            isTrue,
+          );
+        }
+
+        await screen.vt.runUntil(() => screen.s.yourTurn);
+        await screen.settle();
+        await screen.down(cards.at(rightPanel));
+        expect(screen.s.answers.single.ok, isTrue);
+      },
+    );
+  }
 
   testWidgets(
     'desktop Cual shows rounded pictures during read-in and takes a late first tap',
@@ -398,7 +488,9 @@ void main() {
         }
         await screen.down(find.byType(NochePictureChoice).first);
         await screen.vt.advance(5500);
+        await screen.settle();
         expect(screen.s.item, same(first));
+        expect(find.byType(RawImage), findsNothing);
         expect(screen.s.yourTurn, isFalse);
         expect(screen.clips.plays, isEmpty);
 
@@ -417,6 +509,7 @@ void main() {
         await screen.settle();
         expect(screen.s.yourTurn, isFalse);
         expect(screen.clips.plays, isEmpty);
+        expect(find.byType(RawImage), findsNothing);
 
         final loading = find.byWidgetPredicate(
           (widget) => widget is BookImage && widget.provider == incoming,
