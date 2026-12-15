@@ -157,27 +157,56 @@ void main() {
 
     List<CheckSkill> skills(CheckTest t) => [for (final p in t.papers) p.skill];
 
-    test(
-      'no recordings yet: reading and writing only, no sound test',
-      () async {
-        final asked = <String>[];
-        final c = await loadCheckContent((path) {
-          asked.add(path);
-          return fetch(path);
-        }, 'es');
-        expect(skills(c.levelCheck!), [CheckSkill.reading, CheckSkill.writing]);
-        expect(skills(c.stageExams[CheckLevel.a1]!), [
-          CheckSkill.reading,
-          CheckSkill.writing,
-        ]);
-        expect(c.stageExams.keys, [CheckLevel.a1]);
-        expect(c.clips, isEmpty);
+    // each test's recordings land on their own: its scripts' `"recorded"` says which of the two it is now
+    bool recorded(String scripts) =>
+        (jsonDecode(_read(scripts)) as Map<String, dynamic>)['recorded'] ==
+        true;
+
+    test('the papers and sound tests follow what is recorded (no recordings: reading and writing only)', () async {
+      final levelCheckRecorded = recorded(
+        'check/es/level_check_form1_scripts.json',
+      );
+      final stageExamA1Recorded = recorded(
+        'check/es/stage_exam_a1_form1_scripts.json',
+      );
+      final asked = <String>[];
+      final c = await loadCheckContent((path) {
+        asked.add(path);
+        return fetch(path);
+      }, 'es');
+      const all = [
+        CheckSkill.reading,
+        CheckSkill.listening,
+        CheckSkill.writing,
+        CheckSkill.speaking,
+      ];
+      const silent = [CheckSkill.reading, CheckSkill.writing];
+      expect(c.stageExams.keys, [CheckLevel.a1]);
+
+      if (levelCheckRecorded) {
+        expect(skills(c.levelCheck!), all);
+        expect(c.clips, isNotEmpty);
+        expect(c.soundTestClipId, 'lc_es_sound_test');
+      } else {
+        expect(skills(c.levelCheck!), silent);
         expect(c.soundTestClipId, isNull);
+      }
+
+      if (stageExamA1Recorded) {
+        expect(skills(c.stageExams[CheckLevel.a1]!), all);
+        expect(c.clips, isNotEmpty);
+        expect(c.stageExamSoundTestClipId, isNotNull);
+      } else {
+        expect(skills(c.stageExams[CheckLevel.a1]!), silent);
         expect(c.stageExamSoundTestClipId, isNull);
-        expect(asked.every((p) => p.startsWith('check/es/')), isTrue);
-        expect(asked.every((p) => p.endsWith('.json')), isTrue);
-      },
-    );
+      }
+
+      if (!levelCheckRecorded && !stageExamA1Recorded) {
+        expect(c.clips, isEmpty);
+      }
+      expect(asked.every((p) => p.startsWith('check/es/')), isTrue);
+      expect(asked.every((p) => p.endsWith('.json')), isTrue);
+    });
 
     test('no split fetch: no check content', () async {
       final c = await loadCheckContent(null, 'es');
