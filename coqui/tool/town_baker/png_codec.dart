@@ -68,7 +68,12 @@ Uint8List _pngChunk(String type, List<int> data) {
   return out;
 }
 
-Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
+Uint8List encodeRgbaPng(
+  int width,
+  int height,
+  Uint8List rgbaBytes, {
+  bool optimizeSize = false,
+}) {
   if (width <= 0 || height <= 0) {
     throw ArgumentError('PNG dimensions must be positive: ${width}x$height');
   }
@@ -79,6 +84,11 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
   }
   final stride = width * 4;
   final raw = Uint8List((1 + stride) * height);
+  // Row scores estimate entropy, but changing filters can break repeated
+  // strings between rows. Compare whole-image predictors on final packs only.
+  final fixed = optimizeSize
+      ? List.generate(5, (_) => Uint8List(raw.length))
+      : const <Uint8List>[];
   final candidates = List.generate(4, (_) => Uint8List(stride));
   final [sub, up, average, paeth] = candidates;
   for (
@@ -113,6 +123,15 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
       averageScore += _residualMagnitude(averageByte);
       paethScore += _residualMagnitude(paethByte);
     }
+    for (var f = 0; f < fixed.length; f++) {
+      fixed[f][dst] = f;
+      fixed[f].setRange(
+        dst + 1,
+        dst + 1 + stride,
+        f == 0 ? rgbaBytes : candidates[f - 1],
+        f == 0 ? src : 0,
+      );
+    }
     // Break score ties in PNG filter order.
     final scores = [noneScore, subScore, upScore, averageScore, paethScore];
     var filter = 0;
@@ -134,7 +153,12 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
     ..setUint8(10, 0)
     ..setUint8(11, 0)
     ..setUint8(12, 0);
-  final compressed = ZLibCodec(level: 9).encode(raw);
+  final codec = ZLibCodec(level: 9);
+  var compressed = codec.encode(raw);
+  for (final candidate in fixed) {
+    final encoded = codec.encode(candidate);
+    if (encoded.length < compressed.length) compressed = encoded;
+  }
   final out = BytesBuilder(copy: false)
     ..add(_pngSignature)
     ..add(_pngChunk('IHDR', Uint8List.sublistView(ihdr)))

@@ -6,6 +6,7 @@ import 'math3d.dart';
 import 'palette.dart';
 import 'skeleton.dart';
 import 'smooth_sampling.dart';
+import 'smooth_outfit.dart';
 
 enum BakeDirection {
   front('front', 0.0),
@@ -734,8 +735,17 @@ class OrthoPixelRasterizer {
     final splitZ = hairSplitViewZ ?? camera.yawDepth(headCenterView);
     final worldUp = camera.dirToView(Vec3.unitY, viewDir);
 
+    // A tilted view sees the rear of the crown above the yaw split. Keep
+    // those samples in front of the scalp, without moving the lower fringe.
+    final shortHair =
+        smooth != null &&
+        camera.tilted &&
+        classifier.assetId == 'hair_short_messy';
+    final crownY = camera.projectView(headCenterView).y * factor;
     for (final prim in pose.primitives) {
-      final mat = model.materials[prim.materialIndex];
+      final mat = prim is SmoothHem
+          ? SmoothHem.material
+          : model.materials[prim.materialIndex];
       final pos = prim.positions;
       final norm = prim.normals;
       final uvs = prim.texCoords;
@@ -838,8 +848,8 @@ class OrthoPixelRasterizer {
               final splitDepth = camera.tilted
                   ? w0 * hairDepth[i0] + w1 * hairDepth[i1] + w2 * hairDepth[i2]
                   : z;
-              if ((splitDepth >= splitZ) ==
-                  (hairFilter == HairLayerFilter.backOnly)) {
+              final front = splitDepth >= splitZ || (shortHair && sy <= crownY);
+              if (front == (hairFilter == HairLayerFilter.backOnly)) {
                 continue;
               }
             }
@@ -888,24 +898,32 @@ class OrthoPixelRasterizer {
                 w1 * pos[i1 * 3 + 2] +
                 w2 * pos[i2 * 3 + 2];
 
-            final band = classifier.classifyBand(
-              r: cr,
-              g: cg,
-              b: cb,
-              a: ca,
-              material: mat,
-              boneRegion: domBone,
-              modelZ: modelZ,
-            );
+            final band = prim is SmoothHem
+                ? PaletteBand.primary
+                : classifier.classifyBand(
+                    r: cr,
+                    g: cg,
+                    b: cb,
+                    a: ca,
+                    material: mat,
+                    boneRegion: domBone,
+                    modelZ: modelZ,
+                  );
 
             if (smooth != null) {
               final light = smoothLightMultiplier(nVec, worldUp);
+              final tint = band == PaletteBand.primary
+                  ? classifier.smoothPrimaryRgb ??
+                        (prim is SmoothHem
+                            ? classifier.bodyProfile!.primaryRgb
+                            : null)
+                  : null;
               smooth.write(
                 pixIdx,
                 depth: z,
-                r: (texel!.$1 * light).round().clamp(0, 255),
-                g: (texel.$2 * light).round().clamp(0, 255),
-                b: (texel.$3 * light).round().clamp(0, 255),
+                r: ((tint?[0] ?? texel!.$1) * light).round().clamp(0, 255),
+                g: ((tint?[1] ?? texel!.$2) * light).round().clamp(0, 255),
+                b: ((tint?[2] ?? texel!.$3) * light).round().clamp(0, 255),
                 alpha: coverage,
                 band: smoothBandId(band),
                 light: light,

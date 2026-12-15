@@ -138,13 +138,30 @@ outputs stay in a temporary directory.
 models=/path/to/town-models
 out="$(mktemp -d)"
 dart run tool/bake_town_sprites.dart --input "$models" --output "$out/baked" \
-    --smooth --angled-characters --angled-props --walk-frames 12 --idle-frames 6
+    --smooth --town-runtime --angled-characters --angled-props --walk-frames 8 --idle-frames 4
 dart run tool/pack_town_world_sprites.dart --input "$out/baked" --output "$out/packed" \
     --smooth --angled
 dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out/packed" \
     --smooth --angled --poses idle,walk
 ```
 
+This example matches the Town app's frame set. For full-precision, standalone
+RGBA art, omit `--town-runtime`. Both packers crop the baked PNGs losslessly.
+
+- `--town-runtime` is only for Town's swatch compositor. It preserves alpha,
+  fixed pixels, accessory colors and every mask byte. Body and hair samples
+  that are always recolored store a neutral RGB value. The values preserve
+  the dark-eye predicate and the blue-denim test used by the compositor.
+  Always supply all body swatches and the hair swatch when drawing these
+  cells. The world bake rounds each RGB channel to the nearest multiple of
+  three (maximum error 1 out of 255). No cell is resized. The bake manifest
+  records `townRuntime: true`.
+- Smooth `body_kid_dress` needs `body_child` in the same input catalog. The
+  dress supplies its fabric color. Both outfits use the child's mesh, clips,
+  camera and anchors. A fitted skirt flares around the moving thighs, and a
+  shorter version covers the tee seam on `body_child` and `body_casual_tee`.
+  The tilted `hair_short_messy` front layer includes the entire projected
+  crown so the body layer cannot cover it.
 - `--smooth` uses 2× supersampling on each axis. Set `--ssaa 4` for 4× on each
   axis. Either explicit `--ssaa 2` or `--ssaa 4` enables smooth mode by itself.
   The smooth renderer uses repeated bilinear texture sampling around texel
@@ -185,7 +202,8 @@ dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out
 
 Both pack manifests have `version: 2` and `encoding: "rgba_png"`. The binary
 is a concatenation of complete 8-bit RGBA PNGs, encoded with adaptive row
-filters and ZLib level 9. Each frame gives `offset` and `length`. Slice the
+filters and ZLib level 9. The packer compares each adaptive stream to all
+five fixed filters and keeps the smallest compressed result. Each frame gives `offset` and `length`. Slice the
 binary at `[offset, offset + length)` and pass those bytes to a PNG decoder.
 Byte-identical PNGs share their offset and length within a pack. Read each
 slice by its declared range.
@@ -221,7 +239,7 @@ The mask is opaque RGBA data with these channels.
 | B | Reserved, always 0 |
 | A | Always 255 |
 
-The color PNG is the default appearance, including the model's textured
+Without `--town-runtime`, the color PNG is the default appearance, including the model's textured
 colors and lighting. For a customized band, look up the selected RGB color
 by the band ID and multiply each component by the decoded lighting value.
 Round and clamp each channel to 0–255, and copy alpha from the color PNG.

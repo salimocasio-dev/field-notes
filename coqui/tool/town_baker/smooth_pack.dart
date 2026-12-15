@@ -363,7 +363,9 @@ class SmoothPackWriter {
         ? const PixelRect(x: 0, y: 0, width: 1, height: 1)
         : cell.visible.rect;
     final color = empty ? Uint8List(4) : cell._crop(cell.color, crop);
-    final colorBytes = encodeRgbaPng(crop.width, crop.height, color);
+    Uint8List encode(Uint8List rgba) =>
+        encodeRgbaPng(crop.width, crop.height, rgba, optimizeSize: true);
+    final colorBytes = encode(color);
     final offset = _appendPng(colorBytes);
     final sourceMask = cell.mask;
     Uint8List? maskBytes;
@@ -376,7 +378,7 @@ class SmoothPackWriter {
           if (pixels[i] == smoothAccentBand) pixels[i] = smoothHairBand;
         }
       }
-      maskBytes = encodeRgbaPng(crop.width, crop.height, pixels);
+      maskBytes = encode(pixels);
     }
     return {
       'offset': offset,
