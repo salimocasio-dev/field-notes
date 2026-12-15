@@ -105,11 +105,11 @@ import argparse
 import hashlib
 import itertools
 import json
-import os
 import random
 import re
 import sys
 import unicodedata
+import zlib
 from collections import Counter, OrderedDict, defaultdict
 from pathlib import Path
 
@@ -141,8 +141,7 @@ PALABRAS_FILE = "palabras-solas"             # the one file of historia/cuentos/
 PALABRAS_TIPO = "palabras"                   # its `tipo`: a file of single words, not a story
 ENGINE_ALLRIGHT = {"lost": 0, "wet": 0}      # what the engine holds when every answer is right
 ENGINE_VARS = ("ok", "x", "elegido")          # keys the engine itself assigns in decide / elige
-FONT_CANDIDATES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
-                   "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf")
+FONT_PATH = Path(__file__).resolve().parent / "repaso" / "fonts" / "DejaVuSans-Bold.ttf"
 
 
 # ---------------------------------------------------------------------------------------------------------------- text
@@ -1438,10 +1437,9 @@ def write_resumen(D, words, cands, parejas, pstats, falsas, walks, classes, stop
 
 def load_font(size):
     from PIL import ImageFont
-    for p in FONT_CANDIDATES:
-        if os.path.exists(p):
-            return ImageFont.truetype(p, size)
-    return ImageFont.load_default(size)
+    # A file object prevents Pillow from searching system font folders.
+    with FONT_PATH.open("rb") as font:
+        return ImageFont.truetype(font, size)
 
 
 def write_sheets(D, cands, out_dir, stops):
@@ -1848,6 +1846,23 @@ def pair_sheet(first, second, font):
     return sheet
 
 
+def save_pair_png(sheet, path):
+    """Write a fresh RGB pair sheet with no ancillary PNG chunks."""
+    from PIL import PngImagePlugin
+
+    # Pillow can use zlib-ng. Recompress its filtered rows with stdlib zlib
+    # to match the PNG bytes recorded with the original zlib encoder.
+    chunks = PngImagePlugin.getchunks(sheet, compress_level=0)
+    filtered = zlib.decompress(b"".join(data for kind, data, _ in chunks if kind == b"IDAT"))
+    encoder = zlib.compressobj(6, zlib.DEFLATED, 15, 9, zlib.Z_FILTERED)
+    compressed = encoder.compress(filtered) + encoder.flush()
+    with path.open("wb") as out:
+        out.write(b"\x89PNG\r\n\x1a\n")
+        PngImagePlugin.putchunk(out, b"IHDR", chunks[0][1])
+        PngImagePlugin.putchunk(out, b"IDAT", compressed)
+        PngImagePlugin.putchunk(out, b"IEND")
+
+
 def pair_groups(counts, n=PAR_GROUPS):
     """Cut `counts` (the number of sentences of each word, course order) into n runs of about equal sums: the cut after word i that is
     nearest to total * g / n (the earlier on a tie), for g = 1 .. n - 1, each run with at least one word (fewer than n runs when there are
@@ -1880,7 +1895,7 @@ def write_hojas_par(R, items_of, out_dir):
         folder = base / slug
         folder.mkdir(exist_ok=True)
         first, second = (pl["si"], pl["no"]) if pl["letter"] == "A" else (pl["no"], pl["si"])
-        pair_sheet(first, second, font).save(folder / "par.png", compress_level=6)
+        save_pair_png(pair_sheet(first, second, font), folder / "par.png")
         docs[slug] = pair_doc(slug, word, pairs[word]["text"], items_of[word])
         jdump(docs[slug], folder / "frases.json")
         index[slug] = word
