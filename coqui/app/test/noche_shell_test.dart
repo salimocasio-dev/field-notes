@@ -536,6 +536,8 @@ void main() {
         final oldDirect = TestApp(tester);
         await oldDirect.open(stored: seed('curso'), location: old);
         expect(oldDirect.townShown, isTrue, reason: old);
+        // no character yet: the creator fills home and the bar is gone until it is made
+        if (oldDirect.townOnboarding) await oldDirect.makeCharacter();
         expect(oldDirect.tabBarShown, isTrue, reason: old);
         expect(oldDirect.selectedTab, 'map', reason: old);
         expect(findShellRoute(const PlaceRoute('casa')), findsNothing);

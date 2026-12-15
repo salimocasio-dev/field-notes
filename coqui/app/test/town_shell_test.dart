@@ -1363,7 +1363,9 @@ void main() {
       for (final code in ['fr', 'ar']) {
         await app.chooseLanguage(code);
         expect(find.byKey(TownHostKeys.screen), findsNothing);
-        expect(find.byKey(shellLoadingKey), findsOneWidget);
+        // a Town was shown before: the dots from the first frame, not the start's loading
+        expect(find.byKey(shellPartLoadingKey), findsOneWidget);
+        expect(find.byKey(shellLoadingKey), findsNothing);
         expectNames(code, 'loading');
 
         held.last.completeError(const SocketException('offline'));

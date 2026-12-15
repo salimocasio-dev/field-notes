@@ -63,6 +63,8 @@ class TownHostScreen extends StatefulWidget {
     required this.welcome,
     required this.ensureStorageAndStores,
     required this.chips,
+    this.loadPack,
+    this.quietLoading = false,
     this.active = true,
     this.requestedPackCode,
     this.onPackRequestApplied,
@@ -82,6 +84,13 @@ class TownHostScreen extends StatefulWidget {
 
   /// Drawn over the top of the Town, in every phase, except while a room fills home.
   final Widget chips;
+
+  /// Loads a Town pack by code; the app's one cache of them. Null: [AppPlatform.loadPack].
+  final Future<LoadedTownPack> Function(String packCode)? loadPack;
+
+  /// Whether the loading phase shows the ground alone, no dots and no line: the welcome is over the Town and would
+  /// slice a line of its own at its top edge.
+  final bool quietLoading;
 
   /// Whether the Town is what shows. It stays alive when it is not.
   final bool active;
@@ -127,6 +136,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
   bool _reportedCreating = false;
   bool _inRoom = false;
   bool? _pendingRoomMode;
+  // a load has ended in this host, ready or failed: a later load (a language switch, a retry) shows the dots from its
+  // first frame, with no silent delay
+  bool _hasShownTown = false;
 
   _TownLoaded? _loaded;
   Services? _cachedServices;
@@ -257,7 +269,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
         _phase = _TownHostPhase.loading;
       });
 
-      final pack = await widget.platform.loadPack(packCode);
+      final pack = await (widget.loadPack ?? widget.platform.loadPack)(
+        packCode,
+      );
       if (!mounted || ticket != _loadTicket) return;
 
       final storeLang = storeLanguageForPack(packCode, pack.language);
@@ -300,9 +314,11 @@ class _TownHostScreenState extends State<TownHostScreen> {
       widget.onActiveClipsChanged?.call(clips);
       widget.onActiveEngineChanged?.call(engine);
 
+      _hasShownTown = true;
       setState(() => _phase = _TownHostPhase.ready);
     } on Object {
       if (!mounted || ticket != _loadTicket) return;
+      _hasShownTown = true;
       setState(() => _phase = _TownHostPhase.failed);
     }
   }
@@ -361,7 +377,10 @@ class _TownHostScreenState extends State<TownHostScreen> {
   Widget _buildPhase(BuildContext context) {
     switch (_phase) {
       case _TownHostPhase.loading:
-        return const ShellLoading();
+        if (widget.quietLoading) {
+          return const ColoredBox(color: NocheColors.ground);
+        }
+        return _hasShownTown ? const ShellLoading.part() : const ShellLoading();
       case _TownHostPhase.failed:
         return LoadFailed(onRetry: () => unawaited(_loadPack()));
       case _TownHostPhase.ready:
