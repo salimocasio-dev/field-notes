@@ -61,8 +61,11 @@ class StoryGenerator {
     if (previous.contains(draft.body)) return null;
     final coverage = readingCoverage(draft.body, vocabulary);
     final unknown = coverage.unknown;
+    // readingCoverage evaluates unique known vs. unique unknown words;
+    // StoryGenerator still enforces unknown.length <= maxStoryNewWords and
+    // count >= 2 per unknown word.
     if (!meetsReadingCoverage(coverage) ||
-        unknown.length > 3 ||
+        unknown.length > maxStoryNewWords ||
         unknown.values.any((count) => count < 2)) {
       return null;
     }
