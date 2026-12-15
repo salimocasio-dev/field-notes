@@ -119,6 +119,58 @@ void main() {
     expect(await c.usedBytes(), 0);
   });
 
+  test(
+    'a read racing a bigger put of the same id keeps the new meta',
+    () async {
+      final c = WebQuestMediaCache(databaseName: db);
+      await c.putClip('a', fixtureBytes(100));
+      final bigger = fixtureBytes(250, tag: 5);
+      await Future.wait([
+        c.readBytes('a'),
+        c.putClip('a', bigger, extension: 'm4a'),
+      ]);
+      final fresh = WebQuestMediaCache(databaseName: db);
+      final s = (await fresh.find('a'))!;
+      expect(s.length, 250);
+      expect(s.extension, 'm4a');
+      expect(await fresh.readBytes('a'), bigger);
+    },
+  );
+
+  test('a find racing a remove cannot bring the clip back', () async {
+    final c = WebQuestMediaCache(databaseName: db);
+    await c.putClip('a', fixtureBytes(100));
+    await Future.wait([c.find('a'), c.remove('a')]);
+    final fresh = WebQuestMediaCache(databaseName: db);
+    expect(await fresh.find('a'), isNull);
+    expect(await fresh.usedBytes(), 0);
+  });
+
+  test('two instances on one database share one budget', () async {
+    final a = WebQuestMediaCache(databaseName: db, maxBytes: 100);
+    final b = WebQuestMediaCache(databaseName: db, maxBytes: 100);
+    expect(await a.putClip('x', fixtureBytes(60)), isTrue);
+    expect(await b.clipIds(), ['x']); // b is first used after a's put
+    expect(await b.putClip('y', fixtureBytes(60)), isTrue);
+    expect(await a.usedBytes(), lessThanOrEqualTo(100));
+    expect(await b.usedBytes(), lessThanOrEqualTo(100));
+    expect(await a.find('x'), isNull);
+    expect(await a.clipIds(), ['y']);
+    await a.putClip('z', fixtureBytes(30));
+    expect((await b.find('z'))!.length, 30);
+  });
+
+  test('two instances put at once: the budget holds', () async {
+    final a = WebQuestMediaCache(databaseName: db, maxBytes: 100);
+    final b = WebQuestMediaCache(databaseName: db, maxBytes: 100);
+    await Future.wait([
+      a.putClip('p', fixtureBytes(60)),
+      b.putClip('q', fixtureBytes(60)),
+    ]);
+    expect(await a.usedBytes(), lessThanOrEqualTo(100));
+    expect(await b.clipIds(), hasLength(1));
+  });
+
   test('createQuestMediaCache gives a QuestMediaCache', () {
     expect(createQuestMediaCache(), isA<QuestMediaCache>());
     expect(identical(createQuestMediaCache(), createQuestMediaCache()), isTrue);

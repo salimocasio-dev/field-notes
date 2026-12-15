@@ -15,9 +15,10 @@ const String _clipsStore = 'clips';
 const String _metaStore = 'meta';
 
 /// The [QuestMediaCache] of the web: one IndexedDB database with two object stores, `clips` (key =
-/// clip id, value = the bytes) and `meta` (key = clip id, value = `{ext, bytes, used}`). Every put is
-/// one transaction over both stores, so it is all or nothing; the in-memory index changes only when the
-/// transaction completes. When IndexedDB is missing, throws or cannot be opened (Safari Private
+/// clip id, value = the bytes) and `meta` (key = clip id, value = `{ext, bytes, used}`). IndexedDB is
+/// the only source of truth: every operation is one transaction that first reads the whole `meta` store
+/// (a fresh LRU index) and then does its work in that same transaction, so a put is all or nothing and
+/// two tabs on one database share one budget. When IndexedDB is missing, throws or cannot be opened (Safari Private
 /// Browsing), the instance keeps its clips in RAM for its whole life ([MemoryQuestMediaCache],
 /// capped at [questMediaMemoryMaxBytes]) and never throws for it.
 class WebQuestMediaCache implements QuestMediaCache {
@@ -42,7 +43,6 @@ class WebQuestMediaCache implements QuestMediaCache {
 
   final SerialLock _lock = SerialLock();
   MemoryQuestMediaCache? _fallback;
-  ClipLruIndex? _index;
   Future<web.IDBDatabase>? _db;
   web.IDBDatabase? _opened;
 
@@ -172,84 +172,88 @@ class WebQuestMediaCache implements QuestMediaCache {
     'used': e.used,
   }.jsify()!;
 
-  /// The index from the `meta` store; null when IndexedDB cannot be used (the instance then keeps its
-  /// clips in RAM). Inside [_lock] only.
-  Future<ClipLruIndex?> _ready() async {
-    if (_fallback != null) return null;
-    final have = _index;
-    if (have != null) return have;
-    try {
-      JSAny? keys;
-      JSAny? values;
-      await _run<void>(
-        stores: [_metaStore],
-        mode: 'readonly',
-        action: (tx) {
-          final store = tx.objectStore(_metaStore);
-          final k = store.getAllKeys();
-          k.onsuccess = ((web.Event _) => keys = k.result).toJS;
-          final v = store.getAll();
-          v.onsuccess = ((web.Event _) => values = v.result).toJS;
-        },
-        result: () {},
+  /// The LRU index of the `meta` records [keys] / [values] (the results of `getAllKeys` and `getAll`);
+  /// a record that is not well formed is left out.
+  ClipLruIndex _parse(JSAny? keys, JSAny? values) {
+    final index = ClipLruIndex(maxBytes);
+    if (keys == null ||
+        values == null ||
+        !keys.isA<JSArray>() ||
+        !values.isA<JSArray>()) {
+      return index;
+    }
+    final kl = (keys as JSArray<JSAny?>).toDart;
+    final vl = (values as JSArray<JSAny?>).toDart;
+    for (var i = 0; i < kl.length && i < vl.length; i++) {
+      final key = kl[i];
+      final val = vl[i];
+      if (key == null || !key.isA<JSString>() || val == null) continue;
+      if (!val.isA<JSObject>()) continue;
+      final id = (key as JSString).toDart;
+      final obj = val as JSObject;
+      final ext = obj.getProperty<JSAny?>('ext'.toJS);
+      final bytes = obj.getProperty<JSAny?>('bytes'.toJS);
+      final used = obj.getProperty<JSAny?>('used'.toJS);
+      if (ext == null || !ext.isA<JSString>()) continue;
+      if (bytes == null || !bytes.isA<JSNumber>()) continue;
+      if (used == null || !used.isA<JSNumber>()) continue;
+      final extension = (ext as JSString).toDart;
+      if (!isValidClipId(id) || !dynamicClipExtensions.contains(extension)) {
+        continue;
+      }
+      index.load(
+        ClipEntry(
+          id: id,
+          extension: extension,
+          length: (bytes as JSNumber).toDartInt,
+          used: (used as JSNumber).toDartInt,
+        ),
       );
-      final index = ClipLruIndex(maxBytes);
-      final ks = keys;
-      final vs = values;
-      if (ks != null && vs != null && ks.isA<JSArray>() && vs.isA<JSArray>()) {
-        final kl = (ks as JSArray<JSAny?>).toDart;
-        final vl = (vs as JSArray<JSAny?>).toDart;
-        for (var i = 0; i < kl.length && i < vl.length; i++) {
-          final key = kl[i];
-          final val = vl[i];
-          if (key == null || !key.isA<JSString>() || val == null) continue;
-          if (!val.isA<JSObject>()) continue;
-          final id = (key as JSString).toDart;
-          final obj = val as JSObject;
-          final ext = obj.getProperty<JSAny?>('ext'.toJS);
-          final bytes = obj.getProperty<JSAny?>('bytes'.toJS);
-          final used = obj.getProperty<JSAny?>('used'.toJS);
-          if (ext == null || !ext.isA<JSString>()) continue;
-          if (bytes == null || !bytes.isA<JSNumber>()) continue;
-          if (used == null || !used.isA<JSNumber>()) continue;
-          final extension = (ext as JSString).toDart;
-          if (!isValidClipId(id) ||
-              !dynamicClipExtensions.contains(extension)) {
-            continue;
-          }
-          index.load(
-            ClipEntry(
-              id: id,
-              extension: extension,
-              length: (bytes as JSNumber).toDartInt,
-              used: (used as JSNumber).toDartInt,
-            ),
-          );
-        }
-      }
-      // a lowered budget: evict the least recently used until it fits, and persist
-      final over = index.trimToFit();
-      if (over.isNotEmpty) {
+    }
+    return index;
+  }
+
+  /// Runs one transaction over [stores] (which include `meta`): it reads the whole `meta` store into a
+  /// fresh [ClipLruIndex], then [work] issues its further requests from that read's callback, in the
+  /// same transaction. A throw in [work] aborts the transaction.
+  Future<T> _withIndex<T>({
+    required List<String> stores,
+    required String mode,
+    required void Function(web.IDBTransaction tx, ClipLruIndex index) work,
+    required T Function() result,
+  }) => _run<T>(
+    stores: stores,
+    mode: mode,
+    action: (tx) {
+      final meta = tx.objectStore(_metaStore);
+      JSAny? keys;
+      final k = meta.getAllKeys();
+      k.onsuccess = ((web.Event _) => keys = k.result).toJS;
+      final v = meta.getAll();
+      v.onsuccess = ((web.Event _) {
         try {
-          await _run<void>(
-            stores: [_clipsStore, _metaStore],
-            mode: 'readwrite',
-            action: (tx) {
-              for (final e in over) {
-                tx.objectStore(_clipsStore).delete(e.id.toJS);
-                tx.objectStore(_metaStore).delete(e.id.toJS);
-              }
-            },
-            result: () {},
-          );
-        } catch (_) {}
-      }
-      return _index = index;
+          work(tx, _parse(keys, v.result));
+        } catch (_) {
+          try {
+            tx.abort();
+          } catch (_) {}
+        }
+      }).toJS;
+    },
+    result: result,
+  );
+
+  /// True when IndexedDB can be opened; false (for good) when this instance keeps its clips in RAM.
+  Future<bool> _idb() async {
+    if (_fallback != null) return false;
+    try {
+      await _openDb();
+      return true;
     } catch (_) {
       _fallback = MemoryQuestMediaCache(
         maxBytes: math.min(maxBytes, questMediaMemoryMaxBytes),
       );
-      return null;
+      return false;
     }
   }
 
@@ -258,39 +262,37 @@ class WebQuestMediaCache implements QuestMediaCache {
     checkClipBatch(clips);
     return _lock.run(() async {
       if (clips.isEmpty) return true;
-      final index = await _ready();
-      if (index == null) return _fallback!.putClips(clips);
-      final evict = index.plan(clips);
-      if (evict == null) return false;
+      if (!await _idb()) return _fallback!.putClips(clips);
       try {
-        final next = index.copy();
-        for (final id in evict) {
-          next.remove(id);
-        }
-        final puts = <ClipEntry>[
-          for (final c in clips)
-            next.put(c.clipId, c.extension, c.bytes.length),
-        ];
-        await _run<void>(
+        await _withIndex<void>(
           stores: [_clipsStore, _metaStore],
           mode: 'readwrite',
-          action: (tx) {
+          work: (tx, index) {
             final clipStore = tx.objectStore(_clipsStore);
             final metaStore = tx.objectStore(_metaStore);
+            // a lowered budget: the least recently used go first
+            for (final e in index.trimToFit()) {
+              clipStore.delete(e.id.toJS);
+              metaStore.delete(e.id.toJS);
+            }
+            final evict = index.plan(clips);
+            if (evict == null) {
+              tx.abort();
+              return;
+            }
             for (final id in evict) {
+              index.remove(id);
               clipStore.delete(id.toJS);
               metaStore.delete(id.toJS);
             }
-            for (var i = 0; i < clips.length; i++) {
-              clipStore.put(
-                Uint8List.fromList(clips[i].bytes).toJS,
-                clips[i].clipId.toJS,
-              );
-              metaStore.put(_metaValue(puts[i]), clips[i].clipId.toJS);
+            for (final c in clips) {
+              final e = index.put(c.clipId, c.extension, c.bytes.length);
+              clipStore.put(Uint8List.fromList(c.bytes).toJS, c.clipId.toJS);
+              metaStore.put(_metaValue(e), c.clipId.toJS);
             }
             debugOnWrite?.call(tx);
           },
-          result: () => _index = next,
+          result: () {},
         );
         return true;
       } catch (_) {
@@ -306,68 +308,62 @@ class WebQuestMediaCache implements QuestMediaCache {
     String extension = 'mp3',
   }) => putClips([DynamicClipBytes(clipId, bytes, extension: extension)]);
 
-  /// Writes one clip's `meta` after a use; a failure is ignored.
-  void _persistUse(ClipEntry e) {
-    unawaited(
-      _lock.run(() async {
-        try {
-          await _run<void>(
-            stores: [_metaStore],
-            mode: 'readwrite',
-            action: (tx) {
-              tx.objectStore(_metaStore).put(_metaValue(e), e.id.toJS);
-            },
-            result: () {},
-          );
-        } catch (_) {}
-      }),
-    );
+  /// The entry of [clipId] counted as a use, written back in the same transaction; with [withBytes]
+  /// its bytes are read there too. Null when it is not stored.
+  Future<(ClipEntry, Uint8List?)?> _use(
+    String clipId, {
+    required bool withBytes,
+  }) async {
+    ClipEntry? entry;
+    JSAny? value;
+    try {
+      await _withIndex<void>(
+        stores: withBytes ? [_clipsStore, _metaStore] : [_metaStore],
+        mode: 'readwrite',
+        work: (tx, index) {
+          final e = index.touch(clipId);
+          if (e == null) return;
+          entry = e;
+          tx.objectStore(_metaStore).put(_metaValue(e), clipId.toJS);
+          if (withBytes) {
+            final get = tx.objectStore(_clipsStore).get(clipId.toJS);
+            get.onsuccess = ((web.Event _) => value = get.result).toJS;
+          }
+        },
+        result: () {},
+      );
+    } catch (_) {
+      return null;
+    }
+    final e = entry;
+    if (e == null) return null;
+    if (!withBytes) return (e, null);
+    final v = value;
+    if (v == null || !v.isA<JSUint8Array>()) return null;
+    return (e, Uint8List.fromList((v as JSUint8Array).toDart));
   }
 
   @override
   Future<StoredClip?> find(String clipId) => _lock.run(() async {
     if (!isValidClipId(clipId)) return null;
-    final index = await _ready();
-    if (index == null) return _fallback!.find(clipId);
-    final e = index.touch(clipId);
-    if (e == null) return null;
-    _persistUse(e);
+    if (!await _idb()) return _fallback!.find(clipId);
+    final r = await _use(clipId, withBytes: false);
+    if (r == null) return null;
+    final e = r.$1;
     return StoredClip(clipId: e.id, extension: e.extension, length: e.length);
   });
 
   @override
   Future<Uint8List?> readBytes(String clipId) => _lock.run(() async {
     if (!isValidClipId(clipId)) return null;
-    final index = await _ready();
-    if (index == null) return _fallback!.readBytes(clipId);
-    final e = index.touch(clipId);
-    if (e == null) return null;
-    _persistUse(e);
-    try {
-      JSAny? value;
-      await _run<void>(
-        stores: [_clipsStore],
-        mode: 'readonly',
-        action: (tx) {
-          final get = tx.objectStore(_clipsStore).get(clipId.toJS);
-          get.onsuccess = ((web.Event _) => value = get.result).toJS;
-        },
-        result: () {},
-      );
-      final v = value;
-      if (v == null || !v.isA<JSUint8Array>()) return null;
-      return Uint8List.fromList((v as JSUint8Array).toDart);
-    } catch (_) {
-      return null;
-    }
+    if (!await _idb()) return _fallback!.readBytes(clipId);
+    return (await _use(clipId, withBytes: true))?.$2;
   });
 
   @override
   Future<void> remove(String clipId) => _lock.run(() async {
     if (!isValidClipId(clipId)) return;
-    final index = await _ready();
-    if (index == null) return _fallback!.remove(clipId);
-    if (index.get(clipId) == null) return;
+    if (!await _idb()) return _fallback!.remove(clipId);
     try {
       await _run<void>(
         stores: [_clipsStore, _metaStore],
@@ -376,29 +372,41 @@ class WebQuestMediaCache implements QuestMediaCache {
           tx.objectStore(_clipsStore).delete(clipId.toJS);
           tx.objectStore(_metaStore).delete(clipId.toJS);
         },
-        result: () => index.remove(clipId),
+        result: () {},
       );
     } catch (_) {}
   });
 
+  Future<ClipLruIndex?> _read() async {
+    ClipLruIndex? got;
+    try {
+      await _withIndex<void>(
+        stores: [_metaStore],
+        mode: 'readonly',
+        work: (tx, index) => got = index,
+        result: () {},
+      );
+    } catch (_) {
+      return null;
+    }
+    return got;
+  }
+
   @override
   Future<List<String>> clipIds() => _lock.run(() async {
-    final index = await _ready();
-    if (index == null) return _fallback!.clipIds();
-    return index.idsLruFirst;
+    if (!await _idb()) return _fallback!.clipIds();
+    return (await _read())?.idsLruFirst ?? <String>[];
   });
 
   @override
   Future<int> usedBytes() => _lock.run(() async {
-    final index = await _ready();
-    if (index == null) return _fallback!.usedBytes();
-    return index.usedBytes;
+    if (!await _idb()) return _fallback!.usedBytes();
+    return (await _read())?.usedBytes ?? 0;
   });
 
   @override
   Future<void> clear() => _lock.run(() async {
-    final index = await _ready();
-    if (index == null) return _fallback!.clear();
+    if (!await _idb()) return _fallback!.clear();
     try {
       await _run<void>(
         stores: [_clipsStore, _metaStore],
@@ -407,7 +415,7 @@ class WebQuestMediaCache implements QuestMediaCache {
           tx.objectStore(_clipsStore).clear();
           tx.objectStore(_metaStore).clear();
         },
-        result: index.clear,
+        result: () {},
       );
     } catch (_) {}
   });

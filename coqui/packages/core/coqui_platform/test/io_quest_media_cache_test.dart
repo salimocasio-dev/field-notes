@@ -220,6 +220,44 @@ void main() {
     expect(await c.find('a'), isNotNull);
   });
 
+  test(
+    'a read racing a bigger put of the same id keeps the new entry',
+    () async {
+      final c = make();
+      await c.putClip('a', fixtureBytes(100));
+      final bigger = fixtureBytes(250, tag: 5);
+      await Future.wait([
+        c.readBytes('a'),
+        c.putClip('a', bigger, extension: 'm4a'),
+      ]);
+      await c.usedBytes();
+      final fresh = make();
+      final s = (await fresh.find('a'))!;
+      expect(s.length, 250);
+      expect(s.extension, 'm4a');
+      expect(await fresh.readBytes('a'), bigger);
+    },
+  );
+
+  test('a find racing a remove cannot bring the clip back', () async {
+    final c = make();
+    await c.putClip('a', fixtureBytes(100));
+    await Future.wait([c.find('a'), c.remove('a')]);
+    await c.usedBytes();
+    final fresh = make();
+    expect(await fresh.find('a'), isNull);
+    expect(await fresh.usedBytes(), 0);
+    expect(names().where((n) => n != 'index.json'), isEmpty);
+  });
+
+  test('a find racing a clear cannot bring the clip back', () async {
+    final c = make();
+    await c.putClip('a', fixtureBytes(100));
+    await Future.wait([c.find('a'), c.clear()]);
+    await c.usedBytes();
+    expect(await make().clipIds(), isEmpty);
+  });
+
   test('parallel puts are serialized', () async {
     final c = make();
     await Future.wait([
