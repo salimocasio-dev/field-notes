@@ -3133,6 +3133,103 @@ class SpanishTownPackTest(unittest.TestCase):
       [{"phrases": ["hola"], "replayLineKey": "q14_5_u3"}],
     )
 
+  _REQUIRED_CAST_VOICE_KEYS = {
+    "slotId",
+    "characterId",
+    "dialect",
+    "earTrainingDialect",
+    "languageCode",
+    "fallbackLanguageCode",
+    "voiceId",
+    "voiceKind",
+    "speed",
+    "speedMultiplier",
+    "status",
+    "wave",
+    "overrideDialects",
+    "notes",
+  }
+  _STORED_CUSTOM_VOICE_ID_RX = re.compile(r"^voice_[a-z0-9]+$")
+  _PREBUILT_VOICE_ID_RX = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+
+  def _validate_cast_voices_config(
+    self,
+    pack_code: str,
+    vdata: dict,
+    pack_npcs: list[dict],
+    audio_clips: dict[str, dict],
+  ) -> tuple[dict[str, dict], dict[str, dict]]:
+    self.assertEqual(vdata.get("schemaVersion"), 1, pack_code)
+    self.assertEqual(vdata.get("packCode"), pack_code, pack_code)
+    self.assertEqual(vdata.get("provider"), "google_gemini_tts", pack_code)
+    self.assertEqual(vdata.get("model"), "gemini-3.8-flash-tts", pack_code)
+    presets = vdata.get("speedPresets")
+    self.assertIsInstance(presets, dict, pack_code)
+    self.assertGreater(len(presets), 0, pack_code)
+    for pname, pval in presets.items():
+      self.assertGreater(pval.get("multiplier", 0), 0, f"{pack_code}.{pname}")
+      self.assertTrue(isinstance(pval.get("styleGuidance"), str) and pval["styleGuidance"].strip(), f"{pack_code}.{pname}")
+
+    entries = vdata.get("voices")
+    self.assertIsInstance(entries, list, pack_code)
+    seen_pairs: set[tuple[str, str]] = set()
+    seen_slots: set[str] = set()
+    by_char: dict[str, dict] = {}
+    by_slot: dict[str, dict] = {}
+    for entry in entries:
+      self.assertEqual(set(entry.keys()), self._REQUIRED_CAST_VOICE_KEYS, f"{pack_code} entry keys")
+      cid = entry["characterId"]
+      dialect = entry["dialect"]
+      slot = entry["slotId"]
+      self.assertEqual(slot, f"{cid}__{dialect}", f"{pack_code} slotId mismatch")
+      self.assertNotIn((cid, dialect), seen_pairs, f"{pack_code} duplicate ({cid}, {dialect})")
+      seen_pairs.add((cid, dialect))
+      self.assertNotIn(slot, seen_slots, f"{pack_code} duplicate slotId {slot}")
+      seen_slots.add(slot)
+      self.assertIn(entry["speed"], presets, f"{pack_code} {slot} unknown speed")
+      self.assertEqual(entry["speedMultiplier"], presets[entry["speed"]]["multiplier"], f"{pack_code} {slot} multiplier")
+      self.assertIsInstance(entry["overrideDialects"], list, f"{pack_code} {slot}")
+      status = entry["status"]
+      voice_kind = entry["voiceKind"]
+      voice_id = entry["voiceId"]
+      if status == "active":
+        self.assertIn(voice_kind, ("stored_custom", "prebuilt"), f"{pack_code} {slot} voiceKind")
+        self.assertTrue(isinstance(voice_id, str) and bool(voice_id.strip()), f"{pack_code} {slot} active missing voiceId")
+        if voice_kind == "stored_custom":
+          self.assertRegex(
+            voice_id,
+            self._STORED_CUSTOM_VOICE_ID_RX,
+            f"{pack_code} {slot} invalid stored_custom voiceId {voice_id!r}",
+          )
+        else:
+          self.assertRegex(
+            voice_id,
+            self._PREBUILT_VOICE_ID_RX,
+            f"{pack_code} {slot} invalid prebuilt voiceId {voice_id!r}",
+          )
+          self.assertFalse(
+            voice_id.startswith("voice_"),
+            f"{pack_code} {slot} prebuilt voiceId must not start with voice_: {voice_id!r}",
+          )
+      else:
+        self.assertEqual(status, "pending", f"{pack_code} {slot} status")
+        self.assertIsNone(voice_id, f"{pack_code} {slot} pending voiceId must be null")
+        self.assertEqual(voice_kind, "unassigned", f"{pack_code} {slot} voiceKind")
+      by_char[cid] = entry
+      by_slot[slot] = entry
+
+    for npc in pack_npcs:
+      self.assertIn(npc["id"], by_char, f"{pack_code}/cast_voices.json missing NPC {npc['id']}")
+      self.assertIn(npc["voiceId"], by_slot, f"{pack_code}/cast_voices.json missing slotId {npc['voiceId']}")
+      self.assertEqual(by_slot[npc["voiceId"]]["characterId"], npc["id"], f"{pack_code} slot {npc['voiceId']} characterId mismatch")
+
+    for cid_clip, clip in audio_clips.items():
+      clip_slot = clip.get("voiceId")
+      self.assertTrue(isinstance(clip_slot, str) and clip_slot in by_slot, f"{pack_code} audio_manifest clip {cid_clip} voiceId {clip_slot} missing from cast_voices.json")
+      self.assertEqual(by_slot[clip_slot]["characterId"], clip["speakerId"], f"{pack_code} audio_manifest clip {cid_clip} speakerId mismatch")
+
+    return by_char, by_slot
+
   def test_night_schedules_adult_room_touch_areas_and_cast_voices_config(self) -> None:
     npcs_by_id = {n["id"]: n for n in self.npcs}
     night_scheduled = {
@@ -3250,22 +3347,6 @@ class SpanishTownPackTest(unittest.TestCase):
           oy = ta["y"] < dw["y"] + dw["h"] and dw["y"] < ta["y"] + ta["h"]
           self.assertFalse(ox and oy, f"{rid} {ta['id']} overlaps doorway {dw['id']}")
 
-    required_voice_keys = {
-      "slotId",
-      "characterId",
-      "dialect",
-      "earTrainingDialect",
-      "languageCode",
-      "fallbackLanguageCode",
-      "voiceId",
-      "voiceKind",
-      "speed",
-      "speedMultiplier",
-      "status",
-      "wave",
-      "overrideDialects",
-      "notes",
-    }
     expected_es_ear_training = {
       "vecina": "es-DO",
       "tienda_clerk": "es-CO",
@@ -3277,60 +3358,18 @@ class SpanishTownPackTest(unittest.TestCase):
       "coworker": "es-MX",
       "spouse_m": "es-CO",
     }
-    recorded_voices_by_speaker: dict[str, set[str]] = {}
-    for clip in self.audio["clips"].values():
-      rv = clip.get("recordedVoice")
-      if isinstance(rv, str) and rv.strip():
-        recorded_voices_by_speaker.setdefault(clip["speakerId"], set()).add(rv)
 
     for pack_code in ("es", "fr", "ar"):
       pack_dir = REPO_ROOT / "content" / "town" / pack_code
       vdata = json.loads((pack_dir / "cast_voices.json").read_text(encoding="utf-8"))
-      self.assertEqual(vdata.get("schemaVersion"), 1, pack_code)
-      self.assertEqual(vdata.get("packCode"), pack_code, pack_code)
-      self.assertEqual(vdata.get("provider"), "google_gemini_tts", pack_code)
-      self.assertEqual(vdata.get("model"), "gemini-3.8-flash-tts", pack_code)
-      presets = vdata.get("speedPresets")
-      self.assertIsInstance(presets, dict, pack_code)
-      self.assertGreater(len(presets), 0, pack_code)
-      for pname, pval in presets.items():
-        self.assertGreater(pval.get("multiplier", 0), 0, f"{pack_code}.{pname}")
-        self.assertTrue(isinstance(pval.get("styleGuidance"), str) and pval["styleGuidance"].strip(), f"{pack_code}.{pname}")
-
-      entries = vdata.get("voices")
-      self.assertIsInstance(entries, list, pack_code)
-      seen_pairs: set[tuple[str, str]] = set()
-      seen_slots: set[str] = set()
-      by_char: dict[str, dict] = {}
-      by_slot: dict[str, dict] = {}
-      for entry in entries:
-        self.assertEqual(set(entry.keys()), required_voice_keys, f"{pack_code} entry keys")
-        cid = entry["characterId"]
-        dialect = entry["dialect"]
-        slot = entry["slotId"]
-        self.assertEqual(slot, f"{cid}__{dialect}", f"{pack_code} slotId mismatch")
-        self.assertNotIn((cid, dialect), seen_pairs, f"{pack_code} duplicate ({cid}, {dialect})")
-        seen_pairs.add((cid, dialect))
-        self.assertNotIn(slot, seen_slots, f"{pack_code} duplicate slotId {slot}")
-        seen_slots.add(slot)
-        self.assertIn(entry["speed"], presets, f"{pack_code} {slot} unknown speed")
-        self.assertEqual(entry["speedMultiplier"], presets[entry["speed"]]["multiplier"], f"{pack_code} {slot} multiplier")
-        self.assertIsInstance(entry["overrideDialects"], list, f"{pack_code} {slot}")
-        if entry["status"] == "active":
-          self.assertTrue(isinstance(entry["voiceId"], str) and entry["voiceId"].strip(), f"{pack_code} {slot} active missing voiceId")
-          self.assertIn(entry["voiceKind"], ("stored_custom", "prebuilt"), f"{pack_code} {slot} voiceKind")
-        else:
-          self.assertEqual(entry["status"], "pending", f"{pack_code} {slot} status")
-          self.assertIsNone(entry["voiceId"], f"{pack_code} {slot} pending voiceId must be null")
-          self.assertEqual(entry["voiceKind"], "unassigned", f"{pack_code} {slot} voiceKind")
-        by_char[cid] = entry
-        by_slot[slot] = entry
-
       pack_npcs = json.loads((pack_dir / "npcs.json").read_text(encoding="utf-8"))["npcs"]
-      for npc in pack_npcs:
-        self.assertIn(npc["id"], by_char, f"{pack_code}/cast_voices.json missing NPC {npc['id']}")
-        self.assertIn(npc["voiceId"], by_slot, f"{pack_code}/cast_voices.json missing slotId {npc['voiceId']}")
-        self.assertEqual(by_slot[npc["voiceId"]]["characterId"], npc["id"], f"{pack_code} slot {npc['voiceId']} characterId mismatch")
+      audio_clips = (
+        self.audio["clips"]
+        if pack_code == "es"
+        else json.loads((pack_dir / "audio_manifest.json").read_text(encoding="utf-8"))["clips"]
+      )
+      by_char, _ = self._validate_cast_voices_config(pack_code, vdata, pack_npcs, audio_clips)
+      entries = vdata["voices"]
 
       if pack_code == "es":
         self.assertEqual(len(entries), 26)
@@ -3340,19 +3379,8 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertEqual(by_char["abuela"]["status"], "active")
         self.assertGreater(by_char["abuela"]["speedMultiplier"], 1.0)
         self.assertEqual(by_char["abuela"]["speed"], "a1_gentle_slow_faster")
-        for cid_clip, clip in self.audio["clips"].items():
-          clip_slot = clip["voiceId"]
-          self.assertIn(clip_slot, by_slot, f"audio_manifest clip {cid_clip} voiceId {clip_slot} missing from cast_voices.json")
-          self.assertEqual(by_slot[clip_slot]["characterId"], clip["speakerId"], f"audio_manifest clip {cid_clip} speakerId mismatch")
         wave1_active = [e for e in entries if e["wave"] == 1 and e["status"] == "active"]
         self.assertEqual(len(wave1_active), 13)
-        for entry in wave1_active:
-          cid = entry["characterId"]
-          self.assertIn(
-            entry["voiceId"],
-            recorded_voices_by_speaker.get(cid, set()),
-            f"Wave 1 active voiceId {entry['voiceId']} for {cid} not found in audio_manifest recordedVoice",
-          )
         for entry in entries:
           cid = entry["characterId"]
           self.assertEqual(entry["dialect"], "es-PR", f"{cid} dialect must be es-PR")
@@ -3374,6 +3402,38 @@ class SpanishTownPackTest(unittest.TestCase):
         self.assertEqual(by_char["jara"]["dialect"], "ar-EG")
         for entry in entries:
           self.assertIsNone(entry["earTrainingDialect"], entry["slotId"])
+
+  def test_cast_voices_config_only_swap_regression(self) -> None:
+    es_voices = json.loads((PACK_DIR / "cast_voices.json").read_text(encoding="utf-8"))
+
+    # (a) Swap papa__es-PR from Algieba to prebuilt Aoede without re-recording audio.
+    swapped_prebuilt = copy.deepcopy(es_voices)
+    papa_entry = next(e for e in swapped_prebuilt["voices"] if e["slotId"] == "papa__es-PR")
+    papa_entry["voiceKind"] = "prebuilt"
+    papa_entry["voiceId"] = "Aoede"
+    self._validate_cast_voices_config("es", swapped_prebuilt, self.npcs, self.audio["clips"])
+
+    # (b) Swap papa__es-PR to a new company-account stored_custom voice ID without re-recording audio.
+    swapped_custom = copy.deepcopy(es_voices)
+    papa_custom = next(e for e in swapped_custom["voices"] if e["slotId"] == "papa__es-PR")
+    papa_custom["voiceKind"] = "stored_custom"
+    papa_custom["voiceId"] = "voice_newcompany123"
+    self._validate_cast_voices_config("es", swapped_custom, self.npcs, self.audio["clips"])
+
+    # (c) Negative check: mutating vecina__es-PR slotId to vecina__es-DO must fail validation.
+    bad_slot = copy.deepcopy(es_voices)
+    vecina_entry = next(e for e in bad_slot["voices"] if e["slotId"] == "vecina__es-PR")
+    vecina_entry["slotId"] = "vecina__es-DO"
+    with self.assertRaises(AssertionError):
+      self._validate_cast_voices_config("es", bad_slot, self.npcs, self.audio["clips"])
+
+    # (d) Negative check: invalid stored_custom voiceId on active entry must fail validation.
+    bad_custom = copy.deepcopy(es_voices)
+    mama_entry = next(e for e in bad_custom["voices"] if e["slotId"] == "mama__es-PR")
+    mama_entry["voiceKind"] = "stored_custom"
+    mama_entry["voiceId"] = "bad_id"
+    with self.assertRaises(AssertionError):
+      self._validate_cast_voices_config("es", bad_custom, self.npcs, self.audio["clips"])
 
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
