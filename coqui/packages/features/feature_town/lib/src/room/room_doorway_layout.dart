@@ -8,6 +8,7 @@ import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_walk_step.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
+import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_room_visuals.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,6 +67,61 @@ abstract final class RoomDoorwayLayout {
   static const double _minTouchPitch = NocheSize.touch + NocheSize.grid;
   static const int _maxChipWidthCacheEntries = 256;
   static final Map<(String, String), double> _chipWidthCache = {};
+
+  static const List<double> _propUpwardNudgeOffsets = [
+    -16.0,
+    -24.0,
+    -32.0,
+    -40.0,
+    -48.0,
+    -56.0,
+    -64.0,
+    -72.0,
+  ];
+  static const List<double> _propDownwardNudgeOffsets = [
+    16.0,
+    24.0,
+    32.0,
+    40.0,
+    48.0,
+    56.0,
+    64.0,
+  ];
+  static const List<double> _xSearchOffsets = [
+    0,
+    -16,
+    16,
+    -32,
+    32,
+    -48,
+    48,
+    -72,
+    72,
+    -96,
+    96,
+    -128,
+    128,
+  ];
+  static const List<double> _ySearchOffsets = [
+    0,
+    -16,
+    -24,
+    -32,
+    -40,
+    -48,
+    -56,
+    -64,
+    -72,
+    -96,
+    -128,
+    16,
+    24,
+    32,
+    48,
+    72,
+    96,
+    128,
+  ];
 
   static const List<TownDoorwayDirection> _compass = [
     TownDoorwayDirection.north,
@@ -187,9 +243,11 @@ abstract final class RoomDoorwayLayout {
   }
 
   /// Places threshold-centred doorway tags so every 48x48 touch box stays
-  /// inside the visible safe area with >= 8 px between pairs, and every open
-  /// (`named`/`next`) chip opens toward the room's inside without covering any
-  /// rect in [characterRects] or leaving the safe area.
+  /// inside the visible safe area with >= 8 px between pairs, nudging
+  /// vertically along the door panel only when a rect in [propCenters]
+  /// overlaps the resting threshold touch box, and every open (`named`/`next`)
+  /// chip opens toward the room's inside without covering any rect in
+  /// [characterRects], [avoidRects], or [propCenters], or leaving the safe area.
   static List<DoorwayTagSlot> placeDoorTags({
     required List<DoorwayTagAnchor> anchors,
     required double visLeft,
@@ -201,6 +259,7 @@ abstract final class RoomDoorwayLayout {
     required TextDirection dir,
     required List<Rect> characterRects,
     List<Rect> avoidRects = const [],
+    List<Rect> propCenters = const [],
   }) {
     if (anchors.isEmpty) return const [];
     final safeLeft = visLeft + NocheSize.grid;
@@ -230,6 +289,73 @@ abstract final class RoomDoorwayLayout {
 
     bool boxesTooClose(double ax, double ay, double bx, double by) =>
         (ax - bx).abs() < _minTouchPitch && (ay - by).abs() < _minTouchPitch;
+
+    double rectOverlapArea(Rect rect, List<Rect> rects) {
+      var area = 0.0;
+      for (final r in rects) {
+        if (rect.overlaps(r)) {
+          final inter = rect.intersect(r);
+          area += inter.width * inter.height;
+        }
+      }
+      return area;
+    }
+
+    double propCenterOverlapAt(double tx, double ty) {
+      if (propCenters.isEmpty) return 0.0;
+      return rectOverlapArea(
+        Rect.fromCenter(
+          center: Offset(tx, ty),
+          width: NocheSize.touch,
+          height: NocheSize.touch,
+        ),
+        propCenters,
+      );
+    }
+
+    double resolvePropNudgedY(
+      double x,
+      double baseY, {
+      bool Function(double candY)? extraClear,
+    }) {
+      if (propCenters.isEmpty) return baseY;
+      final baseOverlap = propCenterOverlapAt(x, baseY);
+      if (baseOverlap == 0.0 && (extraClear == null || extraClear(baseY))) {
+        return baseY;
+      }
+      var bestY = baseY;
+      var bestOverlap = baseOverlap;
+      for (final dy in _propUpwardNudgeOffsets) {
+        final candY = (baseY + dy).clamp(minCy, maxCy).toDouble();
+        if (extraClear != null && !extraClear(candY)) continue;
+        final overlap = propCenterOverlapAt(x, candY);
+        if (overlap == 0.0) return candY;
+        if (overlap < bestOverlap) {
+          bestOverlap = overlap;
+          bestY = candY;
+        }
+      }
+      for (final dy in _propDownwardNudgeOffsets) {
+        final candY = (baseY + dy).clamp(minCy, maxCy).toDouble();
+        if (extraClear != null && !extraClear(candY)) continue;
+        final overlap = propCenterOverlapAt(x, candY);
+        if (overlap == 0.0) return candY;
+        if (overlap < bestOverlap) {
+          bestOverlap = overlap;
+          bestY = candY;
+        }
+      }
+      return bestY;
+    }
+
+    // Before pair separation and expanded chip placement, nudge any doorway
+    // whose resting 48x48 touch box overlaps a prop center strictly upward
+    // along the door panel (dx = 0). Unobstructed thresholds stay at dy = 0.
+    if (propCenters.isNotEmpty) {
+      for (var i = 0; i < n; i++) {
+        cy[i] = resolvePropNudgedY(cx[i], cy[i]);
+      }
+    }
 
     void pushPair(int i, int j, {required bool vertical}) {
       if (vertical) {
@@ -301,6 +427,7 @@ abstract final class RoomDoorwayLayout {
       if (!collides) continue;
       double bestX = cx[i];
       double bestY = cy[i];
+      var bestProp = double.infinity;
       var bestDistSq = double.infinity;
       for (var y = minCy; y <= maxCy + 0.01; y += 16.0) {
         final cyCand = y.clamp(minCy, maxCy).toDouble();
@@ -314,10 +441,13 @@ abstract final class RoomDoorwayLayout {
             }
           }
           if (!ok) continue;
+          final propArea = propCenterOverlapAt(cxCand, cyCand);
           final d2 =
               (cxCand - cx[i]) * (cxCand - cx[i]) +
               (cyCand - cy[i]) * (cyCand - cy[i]);
-          if (d2 < bestDistSq) {
+          if (propArea < bestProp ||
+              (propArea == bestProp && d2 < bestDistSq)) {
+            bestProp = propArea;
             bestDistSq = d2;
             bestX = cxCand;
             bestY = cyCand;
@@ -326,6 +456,28 @@ abstract final class RoomDoorwayLayout {
       }
       cx[i] = bestX;
       cy[i] = bestY;
+    }
+
+    bool clearsOthersAt(int selfIdx, double tx, double ty) {
+      for (var k = 0; k < n; k++) {
+        if (k == selfIdx) continue;
+        if (boxesTooClose(tx, ty, cx[k], cy[k])) return false;
+      }
+      return true;
+    }
+
+    // If pair separation pushed a doorway onto a prop center, nudge it clear
+    // vertically while staying separated from all other doorways.
+    if (propCenters.isNotEmpty) {
+      for (var i = 0; i < n; i++) {
+        if (propCenterOverlapAt(cx[i], cy[i]) > 0.0) {
+          cy[i] = resolvePropNudgedY(
+            cx[i],
+            cy[i],
+            extraClear: (candY) => clearsOthersAt(i, cx[i], candY),
+          );
+        }
+      }
     }
 
     NocheTagGrow growFor(_OpenDir openDir) => switch (openDir) {
@@ -400,13 +552,7 @@ abstract final class RoomDoorwayLayout {
           chipRect.bottom <= safeBottom &&
           touchLeft >= visLeft &&
           touchRight <= visRight;
-      var charOverlap = 0.0;
-      for (final r in characterRects) {
-        if (chipRect.overlaps(r)) {
-          final inter = chipRect.intersect(r);
-          charOverlap += inter.width * inter.height;
-        }
-      }
+      final charOverlap = rectOverlapArea(chipRect, characterRects);
       var doorOverlap = 0.0;
       for (var k = 0; k < n; k++) {
         if (k == selfIdx) continue;
@@ -416,13 +562,9 @@ abstract final class RoomDoorwayLayout {
           doorOverlap += inter.width * inter.height;
         }
       }
-      var propOverlap = 0.0;
-      for (final r in avoidRects) {
-        if (chipRect.overlaps(r)) {
-          final inter = chipRect.intersect(r);
-          propOverlap += inter.width * inter.height;
-        }
-      }
+      final propOverlap =
+          rectOverlapArea(chipRect, avoidRects) +
+          rectOverlapArea(touchRect, propCenters);
       return (
         touchLeft: touchLeft,
         touchRight: touchRight,
@@ -437,30 +579,6 @@ abstract final class RoomDoorwayLayout {
 
     final stageCenterX = (visLeft + visRight) * 0.5;
     final placedByIndex = List<DoorwayTagSlot?>.filled(n, null);
-
-    bool clearsOthersAt(int selfIdx, double tx, double ty) {
-      for (var k = 0; k < n; k++) {
-        if (k == selfIdx) continue;
-        if (boxesTooClose(tx, ty, cx[k], cy[k])) return false;
-      }
-      return true;
-    }
-
-    const searchOffsets = <double>[
-      0,
-      -16,
-      16,
-      -32,
-      32,
-      -48,
-      48,
-      -72,
-      72,
-      -96,
-      96,
-      -128,
-      128,
-    ];
 
     List<_OpenDir> preferredOrder(double x) => x <= stageCenterX
         ? const [_OpenDir.right, _OpenDir.left, _OpenDir.center]
@@ -534,11 +652,13 @@ abstract final class RoomDoorwayLayout {
         var bestChar = double.infinity;
         var bestDoor = double.infinity;
         var bestProp = double.infinity;
+        var bestDownward = true;
         var bestDistSq = double.infinity;
         void tryPoint(double tx, double ty) {
           final x = tx.clamp(minCx, maxCx).toDouble();
           final y = ty.clamp(minCy, maxCy).toDouble();
           if (!clearsOthersAt(i, x, y)) return;
+          final isDownward = y > cy[i] + 0.01;
           final distSq = (x - cx[i]) * (x - cx[i]) + (y - cy[i]) * (y - cy[i]);
           for (final d in order) {
             final m = evalCandidate(i, d, x, y, a.openChipWidth);
@@ -551,10 +671,16 @@ abstract final class RoomDoorwayLayout {
                 (m.charOverlap == bestChar &&
                     m.doorOverlap == bestDoor &&
                     m.propOverlap == bestProp &&
+                    (!isDownward && bestDownward)) ||
+                (m.charOverlap == bestChar &&
+                    m.doorOverlap == bestDoor &&
+                    m.propOverlap == bestProp &&
+                    isDownward == bestDownward &&
                     distSq < bestDistSq)) {
               bestChar = m.charOverlap;
               bestDoor = m.doorOverlap;
               bestProp = m.propOverlap;
+              bestDownward = isDownward;
               bestDistSq = distSq;
               pickedDir = d;
               pickedX = x;
@@ -563,12 +689,12 @@ abstract final class RoomDoorwayLayout {
           }
         }
 
-        for (final dy in searchOffsets) {
-          for (final dx in searchOffsets) {
+        for (final dy in _ySearchOffsets) {
+          for (final dx in _xSearchOffsets) {
             tryPoint(cx[i] + dx, cy[i] + dy);
           }
         }
-        if (bestChar > 0.0 || bestDoor > 0.0) {
+        if (bestChar > 0.0 || bestDoor > 0.0 || bestProp > 0.0) {
           for (var y = minCy; y <= maxCy + 0.01; y += 20.0) {
             for (var x = minCx; x <= maxCx + 0.01; x += 24.0) {
               tryPoint(x, y);
@@ -602,6 +728,48 @@ abstract final class RoomDoorwayLayout {
     }
 
     return List<DoorwayTagSlot>.generate(n, (i) => placedByIndex[i]!);
+  }
+
+  /// Collects ephemeral feedback bubble rects (`avoidRects`) and foreground
+  /// interactive prop center boxes (`propCenters`) in stage coordinates.
+  static ({List<Rect> avoidRects, List<Rect> propCenters})
+  collectStageObstacles({
+    required TownRoomVisualBundle bundle,
+    required Town3dFrameState? rendered,
+    required Set<String> excludedTouchAreaIds,
+    required Rect Function(TownPicRect rect) onStage,
+  }) {
+    if (rendered == null) {
+      return (avoidRects: const [], propCenters: const []);
+    }
+    final avoidRects = <Rect>[
+      for (final r in Town3dCanvasFeedback.bubbleRects(rendered))
+        onStage((x: r.left, y: r.top, w: r.width, h: r.height)),
+    ];
+    final propCenters = <Rect>[];
+    for (final hit in bundle.scene3d.resolveHitTargets(
+      rendered.bake,
+      propStates: rendered.propStates,
+    )) {
+      if (hit.doorwayId != null ||
+          hit.touchAreaId == null ||
+          hit.itemId == 'item_door' ||
+          hit.itemId == 'item_house' ||
+          excludedTouchAreaIds.contains(hit.touchAreaId)) {
+        continue;
+      }
+      final box = onStage(
+        hit.screenRect(rendered.bake.width, rendered.bake.height),
+      );
+      propCenters.add(
+        Rect.fromCenter(
+          center: box.center,
+          width: math.min(box.width, 32.0),
+          height: math.min(box.height, 28.0),
+        ),
+      );
+    }
+    return (avoidRects: avoidRects, propCenters: propCenters);
   }
 
   /// Screen offset of [doorway]'s threshold relative to stage top-left.
@@ -653,6 +821,7 @@ abstract final class RoomDoorwayLayout {
     required Set<String> suppressedDoorwayIds,
     required List<Rect> characterRects,
     List<Rect> avoidRects = const [],
+    List<Rect> propCenters = const [],
     required String Function(TownRoomDoorway doorway) labelFor,
   }) {
     final RoomDoorwayViewport(:availW, :availH, :displayW, :displayH) =
@@ -774,6 +943,7 @@ abstract final class RoomDoorwayLayout {
       dir: dir,
       characterRects: characterRects,
       avoidRects: avoidRects,
+      propCenters: propCenters,
     );
   }
 }

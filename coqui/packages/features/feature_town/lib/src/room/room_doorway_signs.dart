@@ -34,6 +34,7 @@ class RoomDoorwaySigns extends StatelessWidget {
     this.hideAllTags = false,
     this.characterRects = const [],
     this.avoidRects = const [],
+    this.propCenters = const [],
     this.needBadge,
     this.doorMode = HouseDoorMode.quiet,
     this.playerWorldPos,
@@ -71,6 +72,7 @@ class RoomDoorwaySigns extends StatelessWidget {
   final bool hideAllTags;
   final List<Rect> characterRects;
   final List<Rect> avoidRects;
+  final List<Rect> propCenters;
   final Rect? needBadge;
 
   @override
@@ -96,6 +98,7 @@ class RoomDoorwaySigns extends StatelessWidget {
       suppressedDoorwayIds: suppressedDoorwayIds,
       characterRects: [...characterRects, ?needBadge],
       avoidRects: avoidRects,
+      propCenters: propCenters,
       labelFor: (d) => TownDoorwaySign.resolveLabel(d, pack),
     );
     final orderedSlots = [

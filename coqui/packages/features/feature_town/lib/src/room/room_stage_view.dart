@@ -6,6 +6,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/room_script.dart';
+import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_doorway_signs.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
@@ -387,29 +388,12 @@ class _RoomStageViewState extends State<RoomStageView> {
     );
     final rendered = picture.frame3d();
     final badge = live.needBadge();
-    final avoid = <Rect>[
-      if (rendered != null) ...[
-        for (final r in Town3dCanvasFeedback.bubbleRects(rendered))
-          onStage((x: r.left, y: r.top, w: r.width, h: r.height)),
-        for (final hit in bundle.scene3d.resolveHitTargets(
-          rendered.bake,
-          propStates: rendered.propStates,
-        ))
-          if (hit.doorwayId == null &&
-              hit.touchAreaId != null &&
-              !live.excludedTouchAreaIds().contains(hit.touchAreaId))
-            () {
-              final box = onStage(
-                hit.screenRect(rendered.bake.width, rendered.bake.height),
-              );
-              return Rect.fromCenter(
-                center: box.center,
-                width: math.min(box.width, 32.0),
-                height: math.min(box.height, 28.0),
-              );
-            }(),
-      ],
-    ];
+    final obstacles = RoomDoorwayLayout.collectStageObstacles(
+      bundle: bundle,
+      rendered: rendered,
+      excludedTouchAreaIds: live.excludedTouchAreaIds(),
+      onStage: onStage,
+    );
     return RoomDoorwaySigns(
       viewport: RoomDoorwayViewport(
         availW: availW,
@@ -439,7 +423,8 @@ class _RoomStageViewState extends State<RoomStageView> {
       suppressedDoorwayIds: live.suppressedDoorwayIds(),
       reduceMotion: picture.reduceMotion,
       needBadge: badge == null ? null : onStage(badge),
-      avoidRects: avoid,
+      avoidRects: obstacles.avoidRects,
+      propCenters: obstacles.propCenters,
       characterRects: [
         for (final r in [...live.npcHitRects().values, ?live.playerRect()])
           onStage(r),

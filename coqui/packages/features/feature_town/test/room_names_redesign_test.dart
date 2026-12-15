@@ -445,7 +445,7 @@ void main() {
           pack: a1Pack,
           layout: a1Pack.rooms['family_house_front']!,
         )) {
-          if (prop.id == 'item_window') continue;
+          if (prop.id == 'item_drinking_glass') continue;
           TownA1Layer.recordItemMetInProgress(progress, prop);
         }
         final engine = FakeTownEngine(
@@ -473,9 +473,41 @@ void main() {
         );
         st.setCameraZoom(1, pin: true);
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+
+        Rect propScreenRect(String touchAreaId) {
+          final bundle = st.currentVisualBundle!;
+          final cam = st.currentCamera;
+          final stageBox = tester.getRect(
+            find.byKey(TownRoomKeys.stageViewKey),
+          );
+          final r = bundle.projectedRectForItemOrTouchArea(
+            touchAreaId,
+            corner: st.activeRoomCorner,
+          )!;
+          return Rect.fromLTWH(
+            stageBox.left + (r.x - cam[0]) * stageBox.width / cam[2],
+            stageBox.top + (r.y - cam[1]) * stageBox.height / cam[3],
+            r.w * stageBox.width / cam[2],
+            r.h * stageBox.height / cam[3],
+          );
+        }
+
+        final glassRect = propScreenRect('ta_fh_front_drinking_glass');
+        final juiceRect = propScreenRect('ta_fh_front_juice');
+        final restDoorTouch = tester.getRect(
+          find.byKey(TownRoomKeys.doorwaySignKey('door_to_living')),
+        );
+        expect(restDoorTouch.contains(glassRect.center), isFalse);
+        expect(restDoorTouch.contains(juiceRect.center), isFalse);
+
+        // Tapping juice must reach the prop, never the doorway tag.
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
         await tester.pump();
-        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_window');
+        expect(st.pendingDoorway, isNull);
+
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
+        await tester.pump();
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_drinking_glass');
         await tester.pump();
         expect(st.activeGuidanceBeat?.targetDoorwayId, 'door_to_living');
         expect(tagForDoor(tester, 'door_to_living').state, NocheTagState.next);
@@ -488,6 +520,16 @@ void main() {
           st.currentVisualBundle?.last3dFrame?.feedback.guidedIsDoorway,
           isTrue,
         );
+
+        // Next chip sits above the porch side table and leaves glass & juice 100% tappable.
+        final nextDoorTouch = tester.getRect(
+          find.byKey(TownRoomKeys.doorwaySignKey('door_to_living')),
+        );
+        expect(nextDoorTouch.contains(glassRect.center), isFalse);
+        expect(nextDoorTouch.contains(juiceRect.center), isFalse);
+        await tapScenePixel(tester, 0, 0, area: 'ta_fh_front_juice');
+        await tester.pump();
+        expect(st.pendingDoorway, isNull);
 
         // C9: Guided 'next' chip stays within visible stage and never covers a person's rect.
         final chipRect = chipRectForDoor(tester, 'door_to_living');
@@ -955,8 +997,8 @@ void main() {
       expect(flippedTouch.center.dy, closeTo(260.0, 1.0));
       expect(flippedTouch.overlaps(restNeighborTouch), isFalse);
 
-      // 3) Resting door discs remain anchored on their projected thresholds even
-      // when props (avoidRects) overlap the threshold.
+      // 3) Unobstructed resting door discs remain anchored on their exact
+      // projected thresholds (even when ephemeral bubble avoidRects overlap).
       final rested = RoomDoorwayLayout.placeDoorTags(
         anchors: [
           (
@@ -986,6 +1028,7 @@ void main() {
           Rect.fromLTWH(70, 210, 60, 60),
           Rect.fromLTWH(250, 290, 60, 60),
         ],
+        propCenters: const [Rect.fromLTWH(10, 10, 24, 24)],
       );
       expect(
         rested[0].slotLeft + NocheTag.iconCentreInset,
@@ -997,6 +1040,48 @@ void main() {
         closeTo(280.0, 1.0),
       );
       expect(rested[1].slotTop + NocheTag.iconCentreInset, closeTo(320.0, 1.0));
+
+      // 4) Obstructed resting & expanded door tags nudge strictly upward along
+      // the door panel (dx = 0) by the smallest upward shift that clears propCenters.
+      final propObstacle = Rect.fromCenter(
+        center: const Offset(270, 310),
+        width: 32,
+        height: 28,
+      );
+      for (final st in const [NocheTagState.rest, NocheTagState.next]) {
+        final nudged = RoomDoorwayLayout.placeDoorTags(
+          anchors: [
+            (
+              doorway: doors[0],
+              threshold: const Offset(270, 300),
+              state: st,
+              screenDir: TownDoorwayDirection.north,
+              openChipWidth: 100.0,
+            ),
+          ],
+          visLeft: 0,
+          visRight: 390,
+          visTop: 0,
+          visBottom: 844,
+          hudTopClear: 60,
+          bottomClear: 700,
+          dir: TextDirection.ltr,
+          characterRects: const [],
+          propCenters: [propObstacle],
+        );
+        final touchBox = Rect.fromLTWH(
+          nudged[0].slotLeft,
+          nudged[0].slotTop,
+          nudged[0].slotWidth,
+          NocheSize.touch,
+        );
+        expect(touchBox.overlaps(propObstacle), isFalse);
+        expect(touchBox.center.dy, lessThan(300.0));
+        expect(
+          nudged[0].slotTop + NocheTag.iconCentreInset,
+          closeTo(268.0, 1.0),
+        );
+      }
     });
   });
 }
