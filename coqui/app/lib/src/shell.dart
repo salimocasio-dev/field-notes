@@ -118,8 +118,8 @@ String _slotOf(String tabId) => tabId == homeTab ? NocheTabs.map : tabId;
 /// (Hablar's open call card loads the call's voice library, as the old page's `precarga` does when Hablar shows it).
 /// The tabs that are not shown are offstage, their tickers stopped; they are
 /// kept, and followed when the tab changes, by coqui_ui's `NocheFollowDeck`.
-/// New [services] or [modules] drop the parts' tabs and screens; home stays as
-/// it is. [townInRoom] says a Town room fills home, and [townOnboarding] that the first-run character creator does: then,
+/// New parts (new [modules], or a new [partsKey]) drop the parts' tabs and screens; new [services] for the same parts
+/// rebuild the kept tabs and screens on them and keep their state. Home stays as it is. [townInRoom] says a Town room fills home, and [townOnboarding] that the first-run character creator does: then,
 /// while home is the tab shown, the bar is hidden.
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -132,6 +132,7 @@ class AppShell extends StatefulWidget {
     this.reduceMotion = false,
     this.services,
     this.modules = const [],
+    this.partsKey,
     this.languages,
     this.cover,
     this.animateLoadArrival = false,
@@ -158,6 +159,11 @@ class AppShell extends StatefulWidget {
 
   /// The parts.
   final List<FeatureModule> modules;
+
+  /// Which load of the parts [services] and [modules] belong to. When it is given, new [services] with the same key and
+  /// the same [modules] are the same parts, refreshed: the kept tabs and screens are rebuilt on the new services and
+  /// keep their state. When it is null, any new [services] counts as new parts.
+  final Object? partsKey;
 
   /// The languages sheet, for [LanguagesRoute].
   final Widget? languages;
@@ -343,12 +349,23 @@ class _AppShellState extends State<AppShell> with TickerProviderStateMixin {
   void didUpdateWidget(AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     final partsChanged =
-        !identical(oldWidget.services, widget.services) ||
-        oldWidget.modules != widget.modules;
+        oldWidget.modules != widget.modules ||
+        (oldWidget.services == null) != (widget.services == null) ||
+        (widget.partsKey == null
+            ? !identical(oldWidget.services, widget.services)
+            : !identical(oldWidget.partsKey, widget.partsKey));
     if (partsChanged) {
       _tabs.clear();
       _pageWidgets.clear();
       _epoch++;
+    } else if (!identical(oldWidget.services, widget.services)) {
+      // the same parts on new services: the kept tabs are made again on them, under the same keys
+      final slots = _tabs.keys.toList();
+      _tabs.clear();
+      for (final slot in slots) {
+        _tab(slot);
+      }
+      _pageWidgets.clear();
     }
 
     if (widget.route != oldWidget.route || partsChanged) {

@@ -43,7 +43,10 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   list are migrated to added words (`PalabrasStore.migrateLegacyExtra`); goals and other text stay. Parts'
   `Services`: `Mulberry32` seeded once from the clock; `reduceMotion` from `MediaQuery.disableAnimations` when the
   app first shows (fixed for the session); `NoPictures()` as the
-  picture source; storage spaces by name; `progressStores` and `availableCourses`.
+  picture source; storage spaces by name; `progressStores` and `availableCourses`. The active Town's engine and its pack
+  (`townEngine`, `townPack`, reported by `TownHostScreen.onActiveEngineChanged`) go into both the parts' `Services` and the shell's
+  own (languages sheet, welcome, chips), and both are made again, after the frame, when that engine changes (a Town load, reload or
+  language switch), so Yo and the languages sheet show the live Town's places.
 - `lib/src/town_host_screen.dart`, `town_runtime.dart`: the Town (below). `lib/src/home_chips.dart`: the two chips over
   it. `lib/src/home_speech.dart`: the Town's recogniser. `lib/src/welcome_once.dart`: the welcome is asked once per
   app. `lib/src/shell_names.dart`: the Town's name on the bar and the French and Arabic languages
@@ -55,7 +58,7 @@ The shell: tabs, routes, wiring, web/, android/, ios/.
   lesson takes the whole screen), and `languages` still opens. A tab is built the first time it is shown and then kept
   (offstage, tickers off, out of focus when not shown: Hablar reads `call.available`, which loads the ElevenLabs
   library, only once it is shown; the tabs are kept and followed by `coqui_ui`'s `NocheFollowDeck`). The parts' tabs and
-  screens are keyed by an epoch, so new `services` or `modules` discard their state; home's key never changes. The bar's
+  screens are keyed by an epoch, so new parts (new `modules`, or a new `partsKey`, which the app sets to each course load) discard their state, while new `services` for the same parts (the active Town's engine changing) rebuild the kept tabs and screens on them without discarding their state; home's key never changes. The bar's
   names are `tabs` (`FeatureTab.icon` and `FeatureTab.label` are not used). A lesson screen is over everything, the bar
   hidden. `Directionality` sets the course language's direction on lesson routes (`isLessonRoute`) while the tabs, the
   bar and the other routes stay LTR. Its `PopScope` is the shell's only back handler: away from home the system back is

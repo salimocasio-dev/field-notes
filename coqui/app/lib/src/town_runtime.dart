@@ -288,6 +288,10 @@ class AppTownEngine implements TownEngine {
   static const String unreadableSaveKey = 'town_save_unreadable';
 
   final LoadedTownPack _pack;
+
+  /// The pack this engine runs on.
+  LoadedTownPack get pack => _pack;
+
   final ProgressStore _progress;
   final Clock _clock;
   final Rng _rng;

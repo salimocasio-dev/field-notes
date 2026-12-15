@@ -575,6 +575,7 @@ AppShell testShell({
   Widget home = const Center(child: Text('home')),
   String? homeName,
   Widget? languages,
+  Object? partsKey,
   bool townInRoom = false,
   bool townOnboarding = false,
 }) => AppShell(
@@ -589,6 +590,7 @@ AppShell testShell({
   reduceMotion: services.reduceMotion,
   services: services,
   modules: modules,
+  partsKey: partsKey,
   languages: languages,
   townInRoom: townInRoom,
   townOnboarding: townOnboarding,
