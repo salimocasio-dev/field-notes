@@ -245,20 +245,19 @@ void main() {
   });
 
   group('Noche font files, pubspec, licences, cmap and golden rendering', () {
-    test('pubspec.yaml declares every Noche family twice with matching weights and assets', () {
+    test('pubspec.yaml declares every Noche family once with matching weights and assets', () {
       final yaml = File('pubspec.yaml').readAsStringSync();
       final declared = _parsePubspecFonts(yaml);
       for (final entry in nocheFontFiles.entries) {
         final family = entry.key;
-        final pkgFamily = 'packages/coqui_ui/$family';
         expect(declared.containsKey(family), isTrue, reason: 'missing $family');
-        expect(
-          declared.containsKey(pkgFamily),
-          isTrue,
-          reason: 'missing $pkgFamily',
-        );
         expect(declared[family], equals(entry.value), reason: family);
-        expect(declared[pkgFamily], equals(entry.value), reason: pkgFamily);
+        expect(
+          declared.containsKey('packages/coqui_ui/$family'),
+          isFalse,
+          reason:
+              '$family is declared a second time as packages/coqui_ui/$family',
+        );
       }
     });
 
