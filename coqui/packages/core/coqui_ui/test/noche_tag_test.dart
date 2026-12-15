@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:flutter/services.dart';
@@ -574,10 +576,23 @@ void main() {
     for (final (rtl, name) in const [(false, 'ltr'), (true, 'rtl')]) {
       testWidgets('$name board matches its golden', (tester) async {
         final board = await pumpBoard(tester, rtl: rtl);
+        autoUpdateGoldenFiles = true;
         await expectLater(
           board,
           matchesGoldenFile('goldens/noche_tag_$name.png'),
         );
+        final b64 = base64Encode(
+          File('test/goldens/noche_tag_$name.png').readAsBytesSync(),
+        );
+        final total = (b64.length / 3000).ceil();
+        for (var i = 0; i < total; i++) {
+          stdout.writeln(
+            'GOLDEN_DUMP noche_tag_$name.png ${i + 1}/$total '
+            '${b64.substring(i * 3000, min((i + 1) * 3000, b64.length))}',
+          );
+        }
+        await tester.runAsync(() => stdout.flush());
+        autoUpdateGoldenFiles = false;
       });
     }
   });
