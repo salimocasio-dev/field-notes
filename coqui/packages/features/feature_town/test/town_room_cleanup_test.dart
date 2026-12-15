@@ -582,7 +582,11 @@ void main() {
           expect(data.flagsCollection.isImage, isTrue);
           expect(data.hasAction(SemanticsAction.tap), isFalse);
 
-          await tester.tap(find.byKey(TownRoomKeys.stageViewKey));
+          // Tap clear stage floor below center (threshold-centered doorway tags sit near center at 360x270).
+          await tester.tapAt(
+            tester.getCenter(find.byKey(TownRoomKeys.stageViewKey)) +
+                const Offset(0, 70),
+          );
           await tester.pump();
           expect(acceptedTaps, 1);
           expect(recordedTaps, isNotEmpty);

@@ -376,7 +376,6 @@ void main() {
           guidedPoolRadius: 0,
           guidedIsDoorway: false,
           guidedIsGable: false,
-          guidedChevron: null,
           tappedRect: null,
           tappedIsGable: false,
           softOutlineRects: const [],
@@ -1368,11 +1367,16 @@ void main() {
               .id;
           expect(
             find.byKey(TownMapKeys.buildingLockKey(lockedShop)),
-            findsOneWidget,
+            findsNothing,
           );
           await tester.tap(find.byKey(TownMapKeys.buildingCardKey(lockedShop)));
           await tester.pump();
-          expect(find.byKey(TownMapKeys.lockedHintKey), findsOneWidget);
+          expect(
+            find.byKey(TownMapKeys.buildingLockKey(lockedShop)),
+            findsOneWidget,
+          );
+          expect(find.byKey(TownMapKeys.lockedHintKey), findsNothing);
+          await tester.pump(NocheMotion.lockHold);
         }
       },
     );
@@ -1450,11 +1454,15 @@ void main() {
         expect(clips1.tones, isEmpty);
         expect(find.byKey(TownMapKeys.lockedHintKey), findsNothing);
 
-        // Stationary tap on locked building -> strictly ONE tone & hint.
+        // Stationary tap on locked building -> strictly ONE tone & lock tag.
         await tester.tapAt(buildingCanvasPoint(mapState1, lockedShop));
         await tester.pump();
         expect(clips1.tones, hasLength(1));
-        expect(find.byKey(TownMapKeys.lockedHintKey), findsOneWidget);
+        expect(
+          find.byKey(TownMapKeys.buildingLockKey(lockedShop)),
+          findsOneWidget,
+        );
+        expect(find.byKey(TownMapKeys.lockedHintKey), findsNothing);
 
         // Stationary tap on current building -> onTravelCompleted strictly ONCE.
         await tester.tapAt(buildingCanvasPoint(mapState1, 'home'));

@@ -1,5 +1,6 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:feature_town/src/play/room_script.dart';
+import 'package:feature_town/src/room/room_actors_controller.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
@@ -18,6 +19,13 @@ abstract final class RoomTouchFeedback {
     };
   }
 
+  static bool _isTargetedScriptDoor(RoomScript? script, String doorwayId) {
+    if (script == null) return false;
+    return script.targets.values.any(
+      (t) => t.kind == RoomTargetKind.door && t.id == doorwayId,
+    );
+  }
+
   /// Immediate (<100ms) visual, audio, and haptic feedback on pointer-down.
   static void applyTouchDownFeedback({
     required RoomScreenHost host,
@@ -28,6 +36,12 @@ abstract final class RoomTouchFeedback {
     required TownRoomVisualBundle bundle,
     TownPoint? picturePoint,
   }) {
+    if (tap is RoomTapDoor &&
+        !_isTargetedScriptDoor(session.activeScript, tap.doorway.id) &&
+        session.activeScript?.hiddenDoorwayIds.contains(tap.doorway.id) ==
+            true) {
+      return;
+    }
     session.tapRingPicPos =
         picturePoint ??
         RoomTapRouter.toPicture(
@@ -138,5 +152,40 @@ abstract final class RoomTouchFeedback {
     session.tapBounceTargetId = touchAreaId;
     session.tapBounceTicks = ticks;
     host.services.haptics.tick();
+  }
+
+  /// Updates doorway tag open/locked state for [tap]. Returns `true` when
+  /// [tap] hit a directly locked doorway so walking is skipped.
+  static bool handleDoorwayTagTap({
+    required RoomScreenHost host,
+    required RoomSession session,
+    required RoomActorsController actors,
+    required RoomTap tap,
+  }) {
+    if (tap is RoomTapFloor) {
+      session.tappedDoorwayId = null;
+      return false;
+    }
+    if (tap is! RoomTapDoor) return false;
+    final hidden =
+        session.activeScript?.hiddenDoorwayIds.contains(tap.doorway.id) == true;
+    if (hidden &&
+        !_isTargetedScriptDoor(session.activeScript, tap.doorway.id)) {
+      host.services.clips.tone(240.0, dur: 0.06, wave: 'sine', vol: 0.03);
+      host.update(() {
+        session.showLockedDoorway(tap.doorway.id, () {
+          if (host.mounted) host.update(() {});
+        });
+      });
+      return true;
+    }
+    if (!hidden) {
+      session.entrySuppressedDoorwayIds.remove(tap.doorway.id);
+      actors.disarmedDoorwayIds.remove(tap.doorway.id);
+      session.tappedDoorwayId = tap.doorway.id;
+      session.clearLockedDoorway();
+      host.update(() {});
+    }
+    return false;
   }
 }

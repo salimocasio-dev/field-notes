@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:ui' show VoidCallback;
 
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/room_screen_host.dart';
 import 'package:feature_town/src/room/room_session.dart';
+import 'package:flutter/scheduler.dart';
 
 /// The room's title plate and the caption card: whether each shows, and when
 /// the card folds into its replay chip and the chip goes away.
@@ -53,12 +53,12 @@ final class RoomTitleCaption {
     roomTitleText = title;
     roomTitleVisible = title.isNotEmpty;
     roomTitleMounted = title.isNotEmpty;
-    if (!roomTitleMounted || persistent) return;
+    if (!roomTitleMounted) return;
     _roomTitleTimer = Timer(TownMotion.roomTitleDisplay, () {
       if (!host.mounted) return;
       host.update(() {
         roomTitleVisible = false;
-        if (host.services.reduceMotion) {
+        if (!persistent && host.services.reduceMotion) {
           roomTitleMounted = false;
         }
       });
@@ -160,7 +160,15 @@ final class RoomTitleCaption {
   }
 
   void handleRoomTitleFadeEnd() {
-    if (!host.mounted || roomTitleVisible) return;
+    if (!host.mounted || roomTitleVisible || !roomTitleMounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!host.mounted || roomTitleVisible || !roomTitleMounted) return;
+        host.update(() => roomTitleMounted = false);
+      });
+      return;
+    }
     host.update(() => roomTitleMounted = false);
   }
 }

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show VoidCallback;
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
@@ -220,8 +222,41 @@ final class RoomSession {
   /// Active 3D seat ID when the kid sits or lies down outside a room script.
   String? activePlayerSeatId;
 
+  /// Doorway tag tapped by the learner so its name stays open while walking.
+  String? tappedDoorwayId;
+
+  /// Locked doorway ID showing a temporary padlock tag for [NocheMotion.lockHold].
+  String? lockedDoorwayId;
+  Timer? _lockedDoorwayTimer;
+
+  /// Doorways near the kid's spawn on room entry that stay `rest` until the
+  /// kid leaves their 1.5 m threshold circle once.
+  final Set<String> entrySuppressedDoorwayIds = <String>{};
+
+  /// Shows a temporary lock tag on [doorwayId] for [NocheMotion.lockHold].
+  void showLockedDoorway(String doorwayId, VoidCallback onExpire) {
+    _lockedDoorwayTimer?.cancel();
+    lockedDoorwayId = doorwayId;
+    _lockedDoorwayTimer = Timer(NocheMotion.lockHold, () {
+      if (lockedDoorwayId == doorwayId) {
+        lockedDoorwayId = null;
+        onExpire();
+      }
+    });
+  }
+
+  /// Clears any active locked-doorway tag timer and state.
+  void clearLockedDoorway() {
+    _lockedDoorwayTimer?.cancel();
+    _lockedDoorwayTimer = null;
+    lockedDoorwayId = null;
+  }
+
   /// Releases timers held by session-owned prop controllers.
-  void dispose() => houseProps.dispose();
+  void dispose() {
+    _lockedDoorwayTimer?.cancel();
+    houseProps.dispose();
+  }
 }
 
 final class _RoomFeedbackCountdown {

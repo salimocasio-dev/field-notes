@@ -1,14 +1,83 @@
+import 'dart:math' as math;
+
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:coqui_wiring/coqui_wiring.dart';
-import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The top row of the room HUD: the Map button at the start, and at the end
-/// either [goalRing] (a scripted room) or the needs and the items gear.
+enum _HudSlot { start, center, end }
+
+class _HudRowDelegate extends MultiChildLayoutDelegate {
+  _HudRowDelegate({required this.textDirection});
+
+  final TextDirection textDirection;
+
+  @override
+  void performLayout(Size size) {
+    final totalW = size.width;
+    final totalH = size.height;
+    final startSize = hasChild(_HudSlot.start)
+        ? layoutChild(_HudSlot.start, BoxConstraints.loose(size))
+        : Size.zero;
+    final startW = startSize.width;
+    final maxEndW = math.max(0.0, totalW - (startW > 0 ? startW + 8.0 : 0.0));
+    final endSize = hasChild(_HudSlot.end)
+        ? layoutChild(
+            _HudSlot.end,
+            BoxConstraints(maxWidth: maxEndW, maxHeight: totalH),
+          )
+        : Size.zero;
+    final endW = endSize.width;
+
+    if (hasChild(_HudSlot.start)) {
+      final startX = textDirection == TextDirection.ltr ? 0.0 : totalW - startW;
+      positionChild(
+        _HudSlot.start,
+        Offset(startX, (totalH - startSize.height) * 0.5),
+      );
+    }
+    if (hasChild(_HudSlot.end)) {
+      final endX = textDirection == TextDirection.ltr ? totalW - endW : 0.0;
+      positionChild(
+        _HudSlot.end,
+        Offset(endX, (totalH - endSize.height) * 0.5),
+      );
+    }
+    if (hasChild(_HudSlot.center)) {
+      final freeStart = startW + 8.0;
+      final freeEnd = totalW - endW - 8.0;
+      final freeSpan = math.max(0.0, freeEnd - freeStart);
+      final centerSize = layoutChild(
+        _HudSlot.center,
+        BoxConstraints(maxWidth: freeSpan, maxHeight: NocheSize.touch),
+      );
+      final tagW = centerSize.width;
+      final centeredStart = (totalW - tagW) * 0.5;
+      final logicalStart =
+          (centeredStart >= freeStart && centeredStart + tagW <= freeEnd)
+          ? centeredStart
+          : freeStart + math.max(0.0, (freeSpan - tagW) * 0.5);
+      final physX = textDirection == TextDirection.ltr
+          ? logicalStart
+          : totalW - logicalStart - tagW;
+      positionChild(
+        _HudSlot.center,
+        Offset(physX, (totalH - centerSize.height) * 0.5),
+      );
+    }
+  }
+
+  @override
+  bool shouldRelayout(_HudRowDelegate oldDelegate) =>
+      textDirection != oldDelegate.textDirection;
+}
+
+/// The top row of the room HUD: the Map button at the start, optional [roomTag]
+/// centred in the row, and at the end either [goalRing] (a scripted room) or
+/// the needs and the items gear.
 class TownRoomHudOverlay extends StatelessWidget {
   const TownRoomHudOverlay({
     super.key,
@@ -21,6 +90,7 @@ class TownRoomHudOverlay extends StatelessWidget {
     this.selectedNeed,
     this.onTapNeedBadge,
     this.goalRing,
+    this.roomTag,
     this.scripted = false,
   });
 
@@ -38,6 +108,9 @@ class TownRoomHudOverlay extends StatelessWidget {
 
   /// The goal ring button of a scripted room, or null when nothing is open.
   final Widget? goalRing;
+
+  /// Optional room name / switcher tag centred in the HUD row.
+  final Widget? roomTag;
 
   /// Whether the room is scripted: it then shows only [goalRing] at the end.
   final bool scripted;
@@ -58,72 +131,71 @@ class TownRoomHudOverlay extends StatelessWidget {
     // The gear has a job in a shop, and at home once something is owned.
     final showItemsToggle = !isHome || snapshot.ownedHomeItems.isNotEmpty;
     final needs = actionableNeeds.take(maxNeedBadges).toList();
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        if (onOpenMap != null)
-          TownRoomRoundButton(
-            key: TownRoomKeys.mapButtonKey,
-            icon: NocheIcons.map,
-            semanticLabel: TownWording.townMapButton,
-            onPressed: onOpenMap,
-          )
-        else
-          const SizedBox(height: NocheSize.touch),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Align(
+    final endChild = scripted
+        ? (goalRing ?? const SizedBox.shrink())
+        : FittedBox(
+            fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerEnd,
-            child: scripted
-                ? (goalRing ?? const SizedBox.shrink())
-                : FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < needs.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 4),
-                          TownNeedBadge.forKind(
-                            key: TownRoomKeys.needBadgeKey(needs[i].area),
-                            kind: needs[i].area.uiNeedKind,
-                            level: needs[i].severity.uiNeedLevel,
-                            selected: selectedNeed == needs[i].area,
-                            semanticLabel: TownWording.needVisualSemantic(
-                              needs[i].area,
-                            ),
-                            onPressed: onTapNeedBadge != null
-                                ? () => onTapNeedBadge!(needs[i].area)
-                                : null,
-                          ),
-                        ],
-                        if (showItemsToggle) ...[
-                          if (needs.isNotEmpty) const SizedBox(width: 4),
-                          TownRoomRoundButton(
-                            key: TownRoomKeys.itemsDrawerToggleKey,
-                            icon: TownIcons.gear,
-                            semanticLabel: isHome
-                                ? TownWording.homeItemsButton
-                                : TownWording.shopItemsButton,
-                            onPressed: onToggleItemsDrawer,
-                          ),
-                        ],
-                        if (goalRing != null) ...[
-                          if (needs.isNotEmpty || showItemsToggle)
-                            const SizedBox(width: 4),
-                          goalRing!,
-                        ],
-                      ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < needs.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  TownNeedBadge.forKind(
+                    key: TownRoomKeys.needBadgeKey(needs[i].area),
+                    kind: needs[i].area.uiNeedKind,
+                    level: needs[i].severity.uiNeedLevel,
+                    selected: selectedNeed == needs[i].area,
+                    semanticLabel: TownWording.needVisualSemantic(
+                      needs[i].area,
                     ),
+                    onPressed: onTapNeedBadge != null
+                        ? () => onTapNeedBadge!(needs[i].area)
+                        : null,
                   ),
-          ),
+                ],
+                if (showItemsToggle) ...[
+                  if (needs.isNotEmpty) const SizedBox(width: 4),
+                  TownRoomRoundButton(
+                    key: TownRoomKeys.itemsDrawerToggleKey,
+                    icon: TownIcons.gear,
+                    semanticLabel: isHome
+                        ? TownWording.homeItemsButton
+                        : TownWording.shopItemsButton,
+                    onPressed: onToggleItemsDrawer,
+                  ),
+                ],
+                if (goalRing != null) ...[
+                  if (needs.isNotEmpty || showItemsToggle)
+                    const SizedBox(width: 4),
+                  goalRing!,
+                ],
+              ],
+            ),
+          );
+
+    return CustomMultiChildLayout(
+      delegate: _HudRowDelegate(textDirection: Directionality.of(context)),
+      children: [
+        LayoutId(
+          id: _HudSlot.start,
+          child: onOpenMap != null
+              ? TownRoomRoundButton(
+                  key: TownRoomKeys.mapButtonKey,
+                  icon: NocheIcons.map,
+                  semanticLabel: TownWording.townMapButton,
+                  onPressed: onOpenMap,
+                )
+              : const SizedBox(height: NocheSize.touch),
         ),
+        if (roomTag != null) LayoutId(id: _HudSlot.center, child: roomTag!),
+        LayoutId(id: _HudSlot.end, child: endChild),
       ],
     );
   }
 }
 
-/// Compact in-world doorway sign pill showing icon + localized destination name.
+/// Thin wrapper over [NocheTag] for in-world doorway signs.
 class TownDoorwaySign extends StatelessWidget {
   const TownDoorwaySign({
     super.key,
@@ -132,21 +204,25 @@ class TownDoorwaySign extends StatelessWidget {
     required this.dir,
     required this.locale,
     required this.onTap,
-    this.isGuided = false,
+    this.state = NocheTagState.rest,
+    this.growToward = NocheTagGrow.end,
     this.isHousePlate = false,
-    this.opacity = 1.0,
-    this.reduceMotion = false,
   });
 
   final TownRoomDoorway doorway;
   final TownPack pack;
   final TextDirection dir;
   final Locale locale;
-  final VoidCallback onTap;
-  final bool isGuided;
+  final VoidCallback? onTap;
+  final NocheTagState state;
+  final NocheTagGrow growToward;
   final bool isHousePlate;
-  final double opacity;
-  final bool reduceMotion;
+
+  static const NocheIconData _eastChevron = NocheIconData(
+    [NocheIconShape('M9 6L15 12L9 18')],
+    strokeWidth: 2.5,
+    matchTextDirection: true,
+  );
 
   static String? _cleanSign(String? raw) {
     final trimmed = raw?.trim();
@@ -184,158 +260,68 @@ class TownDoorwaySign extends StatelessWidget {
     return TownWording.townMapButton;
   }
 
-  Widget _buildIcon(Color color) {
+  /// Resolves the 16 px icon glyph for [doorway].
+  static NocheIconData resolveIcon(
+    TownRoomDoorway doorway, {
+    bool isHousePlate = false,
+  }) {
     if (isHousePlate) {
-      return NocheIcon(
-        HouseDoorIcons.forDoorwayId(
-          doorway.id,
-          targetRoomId: doorway.targetRoomId,
-        ),
-        size: 22.0,
-        color: color,
+      return HouseDoorIcons.forDoorwayId(
+        doorway.id,
+        targetRoomId: doorway.targetRoomId,
       );
     }
     if (doorway.targetKind == TownDoorwayTargetKind.townMap) {
-      return NocheIcon(NocheIcons.map, size: 12, color: color);
+      return NocheIcons.map;
     }
     final targetRoomId = doorway.targetRoomId ?? '';
     if (targetRoomId.contains('kitchen')) {
-      return NocheIcon(TownIcons.hungry, size: 12, color: color);
+      return TownIcons.hungry;
     }
     if (targetRoomId.contains('bedroom')) {
-      return NocheIcon(TownIcons.tired, size: 12, color: color);
+      return TownIcons.tired;
     }
     return switch (doorway.direction) {
-      TownDoorwayDirection.north => NocheIcon(
-        NocheIcons.chevronUp,
-        size: 12,
-        color: color,
-      ),
-      TownDoorwayDirection.south || TownDoorwayDirection.exit => NocheIcon(
-        NocheIcons.chevronDown,
-        size: 12,
-        color: color,
-      ),
-      TownDoorwayDirection.west => Directionality(
-        textDirection: TextDirection.ltr,
-        child: NocheIcon(NocheIcons.back, size: 12, color: color),
-      ),
-      TownDoorwayDirection.east => Directionality(
-        textDirection: TextDirection.ltr,
-        child: Transform.flip(
-          flipX: true,
-          child: NocheIcon(NocheIcons.back, size: 12, color: color),
-        ),
-      ),
+      TownDoorwayDirection.north => NocheIcons.chevronUp,
+      TownDoorwayDirection.south ||
+      TownDoorwayDirection.exit => NocheIcons.chevronDown,
+      TownDoorwayDirection.west => NocheIcons.back,
+      TownDoorwayDirection.east => _eastChevron,
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final label = resolveLabel(doorway, pack);
-    final borderColor = isGuided ? NocheColors.next : NocheColors.line;
-    final fgColor = isGuided ? NocheColors.next : NocheColors.text;
-    final plate = Container(
-      constraints: isHousePlate
-          ? const BoxConstraints(minHeight: 44.0, maxWidth: 128.0)
-          : null,
-      padding: EdgeInsetsDirectional.symmetric(
-        horizontal: isHousePlate ? 10.0 : 6.0,
-        vertical: isHousePlate ? 8.0 : 3.0,
-      ),
-      decoration: BoxDecoration(
-        color: NocheColors.panel.withValues(alpha: isHousePlate ? 0.92 : 0.88),
-        borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-        border: Border.all(
-          color: borderColor,
-          width: isHousePlate && isGuided ? 2.0 : 1.0,
-        ),
-        boxShadow: isHousePlate && isGuided
-            ? [
-                BoxShadow(
-                  color: NocheColors.next.withValues(alpha: 0.42),
-                  blurRadius: 8.0,
-                  spreadRadius: 1.0,
-                ),
-              ]
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildIcon(fgColor),
-          SizedBox(width: isHousePlate ? 6.0 : 4.0),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              textDirection: dir,
-              locale: locale,
-              style: NocheType.forScript(
-                NocheType.label,
-                pack.language.script,
-              ).copyWith(color: fgColor),
-            ),
-          ),
-        ],
-      ),
-    );
-    final body = isHousePlate && isGuided && !reduceMotion
-        ? _GuidedPlatePulse(child: plate)
-        : plate;
-    return Semantics(
-      button: true,
-      label: TownWording.returnDoorwaySemantic(label),
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Opacity(
-        opacity: opacity.clamp(0.0, 1.0),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: body,
-        ),
-      ),
+    if (state == NocheTagState.locked) {
+      return NocheTag(
+        state: NocheTagState.locked,
+        icon: NocheIcons.lock,
+        name: null,
+        script: pack.language.script,
+        locale: locale,
+        textDirection: dir,
+        growToward: growToward,
+        onPressed: null,
+        semanticLabel: TownWording.lockedPlaceSemantic(label),
+      );
+    }
+    return NocheTag(
+      state: state,
+      icon: resolveIcon(doorway, isHousePlate: isHousePlate),
+      name: label,
+      script: pack.language.script,
+      locale: locale,
+      textDirection: dir,
+      growToward: growToward,
+      onPressed: onTap,
+      semanticLabel: TownWording.returnDoorwaySemantic(label),
     );
   }
 }
 
-class _GuidedPlatePulse extends StatefulWidget {
-  const _GuidedPlatePulse({required this.child});
-  final Widget child;
-
-  @override
-  State<_GuidedPlatePulse> createState() => _GuidedPlatePulseState();
-}
-
-class _GuidedPlatePulseState extends State<_GuidedPlatePulse>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: TownMotion.guidedDoorPulse,
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (_, child) =>
-          Transform.scale(scale: 1.0 + 0.03 * _controller.value, child: child),
-      child: widget.child,
-    );
-  }
-}
-
-/// Room title plate shown upon entering a room (tappable floor-plan trigger
-/// inside `family_house_*` rooms).
+/// Room title tag shown in the HUD row upon entering a room (tappable
+/// switcher trigger inside `family_house_*` rooms).
 class TownRoomTitlePlate extends StatelessWidget {
   const TownRoomTitlePlate({
     super.key,
@@ -343,79 +329,36 @@ class TownRoomTitlePlate extends StatelessWidget {
     required this.script,
     required this.dir,
     required this.locale,
+    this.state = NocheTagState.named,
+    this.icon,
     this.onTap,
     this.showFloorPlanToggle = false,
-    this.floorPlanOpen = false,
   });
 
   final String title;
   final String script;
   final TextDirection dir;
   final Locale locale;
+  final NocheTagState state;
+  final NocheIconData? icon;
   final VoidCallback? onTap;
   final bool showFloorPlanToggle;
-  final bool floorPlanOpen;
 
   @override
   Widget build(BuildContext context) {
-    final pill = Container(
+    return NocheTag(
       key: TownRoomKeys.roomTitlePlateKey,
-      constraints: showFloorPlanToggle
-          ? const BoxConstraints(minHeight: 44.0)
-          : null,
-      padding: EdgeInsetsDirectional.symmetric(
-        horizontal: 12.0,
-        vertical: showFloorPlanToggle ? 8.0 : 6.0,
-      ),
-      decoration: BoxDecoration(
-        color: NocheColors.panel.withValues(alpha: 0.90),
-        borderRadius: BorderRadius.circular(NocheSize.chipRadius),
-        border: Border.all(
-          color: floorPlanOpen ? NocheColors.next : NocheColors.line,
-          width: floorPlanOpen ? 1.5 : 1.0,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(
-              title,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              textDirection: dir,
-              locale: locale,
-              style: NocheType.forScript(
-                NocheType.labelStrong,
-                script,
-              ).copyWith(color: NocheColors.text),
-            ),
-          ),
-          if (showFloorPlanToggle) ...[
-            const SizedBox(width: 4.0),
-            NocheIcon(
-              floorPlanOpen ? NocheIcons.chevronUp : NocheIcons.chevronDown,
-              size: 16.0,
-              color: NocheColors.text,
-            ),
-          ],
-        ],
-      ),
-    );
-    if (onTap == null) {
-      return IgnorePointer(child: pill);
-    }
-    return Semantics(
-      button: true,
-      label: TownWording.housePlanToggleSemantic(title),
-      excludeSemantics: true,
-      onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: pill,
-      ),
+      state: state,
+      icon: icon,
+      name: title,
+      script: script,
+      locale: locale,
+      textDirection: dir,
+      growToward: NocheTagGrow.center,
+      onPressed: onTap,
+      semanticLabel: showFloorPlanToggle || onTap != null
+          ? TownWording.housePlanToggleSemantic(title)
+          : title,
     );
   }
 }

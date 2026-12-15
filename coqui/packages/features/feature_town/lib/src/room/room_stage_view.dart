@@ -6,6 +6,7 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/house_door_guide.dart';
 import 'package:feature_town/src/play/room_script.dart';
+import 'package:feature_town/src/room/room_doorway_layout.dart';
 import 'package:feature_town/src/room/room_doorway_signs.dart';
 import 'package:feature_town/src/room/room_sign_placements.dart';
 import 'package:feature_town/src/room/room_tap_router.dart';
@@ -104,11 +105,16 @@ class RoomStageLive {
     this.playerWorldPos = _noWorldPos,
     this.propStates = _emptyMap,
     this.scriptTargets = _noTargets,
+    this.hideDoorTags = _no,
+    this.tappedDoorwayId = _noStr,
+    this.lockedDoorwayId = _noStr,
+    this.suppressedDoorwayIds = _emptySet,
   });
 
   final TownPicRect? Function() needBadge;
   static TownPicRect? _noRect() => null;
   static TownPoint? _noWorldPos() => null;
+  static String? _noStr() => null;
   static bool _no() => false;
   static HouseDoorMode _quietDoorMode() => HouseDoorMode.quiet;
   static Map<String, String> _emptyMap() => const <String, String>{};
@@ -130,6 +136,10 @@ class RoomStageLive {
   final TownPoint? Function() playerWorldPos;
   final Map<String, String> Function() propStates;
   final Map<String, RoomTarget>? Function() scriptTargets;
+  final bool Function() hideDoorTags;
+  final String? Function() tappedDoorwayId;
+  final String? Function() lockedDoorwayId;
+  final Set<String> Function() suppressedDoorwayIds;
 }
 
 /// What a tap on the stage does.
@@ -378,32 +388,13 @@ class _RoomStageViewState extends State<RoomStageView> {
     );
     final rendered = picture.frame3d();
     final badge = live.needBadge();
-    final propCenters = <Rect>[];
-    if (rendered != null) {
-      final excluded = live.excludedTouchAreaIds();
-      for (final hit in bundle.scene3d.resolveHitTargets(
-        rendered.bake,
-        propStates: rendered.propStates,
-      )) {
-        if (hit.doorwayId != null ||
-            hit.touchAreaId == null ||
-            excluded.contains(hit.touchAreaId)) {
-          continue;
-        }
-        final box = onStage(
-          hit.screenRect(rendered.bake.width, rendered.bake.height),
-        );
-        propCenters.add(
-          Rect.fromCenter(
-            center: box.center,
-            width: math.min(box.width, 32.0),
-            height: math.min(box.height, 28.0),
-          ),
-        );
-      }
-    }
+    final obstacles = RoomDoorwayLayout.collectStageObstacles(
+      bundle: bundle,
+      rendered: rendered,
+      excludedTouchAreaIds: live.excludedTouchAreaIds(),
+      onStage: onStage,
+    );
     return RoomDoorwaySigns(
-      scripted: live.scriptTargets() != null,
       viewport: RoomDoorwayViewport(
         availW: availW,
         availH: geometry.availH,
@@ -424,16 +415,16 @@ class _RoomStageViewState extends State<RoomStageView> {
       guidedDoorwayId: live.guidedDoorwayId(),
       ignoreTaps: scene.isListeningPrompt,
       hideTownMapDoorways: live.hideTownMapDoorways(),
+      hideAllTags: live.hideDoorTags(),
       doorMode: live.doorMode(),
       playerWorldPos: live.playerWorldPos(),
+      tappedDoorwayId: live.tappedDoorwayId(),
+      lockedDoorwayId: live.lockedDoorwayId(),
+      suppressedDoorwayIds: live.suppressedDoorwayIds(),
       reduceMotion: picture.reduceMotion,
       needBadge: badge == null ? null : onStage(badge),
-      bubbleRects: [
-        if (rendered != null)
-          for (final r in Town3dCanvasFeedback.bubbleRects(rendered))
-            onStage((x: r.left, y: r.top, w: r.width, h: r.height)),
-      ],
-      propCenters: propCenters,
+      avoidRects: obstacles.avoidRects,
+      propCenters: obstacles.propCenters,
       characterRects: [
         for (final r in [...live.npcHitRects().values, ?live.playerRect()])
           onStage(r),

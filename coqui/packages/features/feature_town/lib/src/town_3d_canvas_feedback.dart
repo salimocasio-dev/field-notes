@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:coqui_contracts/coqui_contracts.dart' show NeedArea;
 import 'package:coqui_ui/coqui_ui.dart' show NocheColors;
+import 'package:feature_town/src/motion.dart';
 import 'package:feature_town/src/play/room_views.dart'
     show RoomNeedCue, RoomNeedIcon;
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
@@ -32,7 +33,6 @@ final class Town3dFeedbackState {
     required this.guidedPoolRadius,
     required this.guidedIsDoorway,
     required this.guidedIsGable,
-    required this.guidedChevron,
     required this.tappedRect,
     required this.tappedIsGable,
     required this.softOutlineRects,
@@ -71,7 +71,6 @@ final class Town3dFeedbackState {
   final double guidedPoolRadius;
   final bool guidedIsDoorway;
   final bool guidedIsGable;
-  final ({double x, double y, int dir})? guidedChevron;
   final TownPicRect? tappedRect;
   final bool tappedIsGable;
   final List<TownPicRect> softOutlineRects;
@@ -511,6 +510,29 @@ abstract final class Town3dCanvasFeedback {
 
     if (fb.guidedIsGable) {
       _drawGable(canvas, frame.bake.projection, _gold);
+    } else if (fb.guidedRect != null && fb.guidedIsDoorway) {
+      final r = fb.guidedRect!;
+      final pulseSec = TownMotion.guidedDoorPulse.inMilliseconds / 1000.0;
+      final pulseTime = fb.animTimeSeconds > 0.0
+          ? fb.animTimeSeconds
+          : fb.animTick * 0.05;
+      final pulseOpacity = fb.reduceMotion
+          ? 1.0
+          : 0.55 +
+                0.45 * (0.5 + 0.5 * math.sin(pulseTime * math.pi / pulseSec));
+      final doorRect = Rect.fromLTWH(r.x, r.y, r.w, r.h);
+      canvas.drawRect(
+        doorRect,
+        Paint()
+          ..color = NocheColors.next.withValues(alpha: 0.22 * pulseOpacity),
+      );
+      canvas.drawRect(
+        doorRect,
+        Paint()
+          ..color = NocheColors.next.withValues(alpha: pulseOpacity)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.0,
+      );
     } else if (fb.guidedRect != null) {
       final r = fb.guidedRect!;
       if (fb.guidedPoolCenter != null) {
@@ -526,35 +548,14 @@ abstract final class Town3dCanvasFeedback {
         Rect.fromLTWH(r.x, r.y + microDy, r.w, r.h),
         breath: breath,
       );
-      if (!fb.guidedIsDoorway) {
-        _drawDownPip(
-          canvas,
-          Offset(
-            (r.x + r.w * 0.5).clamp(14.0, pw - 14.0),
-            (r.y - 16.0 + microDy + bounce).clamp(14.0, ph - 14.0),
-          ),
-          guidedCol,
-        );
-      } else {
-        final ay = r.y + r.h + 26.0 <= ph - 6.0
-            ? r.y + r.h + 16.0 + microDy + bounce
-            : math.max(16.0, r.y - 18.0 + microDy + bounce);
-        _drawGuideArrow(
-          canvas,
-          Offset((r.x + r.w * 0.5).clamp(16.0, pw - 16.0), ay),
-          guidedCol,
-        );
-        if (fb.guidedChevron != null) {
-          final c = fb.guidedChevron!;
-          _drawChevronPulse(
-            canvas,
-            Offset(c.x, c.y),
-            c.dir,
-            t,
-            fb.reduceMotion,
-          );
-        }
-      }
+      _drawDownPip(
+        canvas,
+        Offset(
+          (r.x + r.w * 0.5).clamp(14.0, pw - 14.0),
+          (r.y - 16.0 + microDy + bounce).clamp(14.0, ph - 14.0),
+        ),
+        guidedCol,
+      );
       if (fb.idleEscalationStage >= 3) {
         final phase = fb.reduceMotion ? 0.4 : (t * 0.05) % 1.0;
         final radius = (12.0 + phase * 16.0) * 2.2;
@@ -874,76 +875,6 @@ abstract final class Town3dCanvasFeedback {
         ..strokeJoin = StrokeJoin.round,
     );
     canvas.drawPath(path, Paint()..color = color);
-  }
-
-  static void _drawGuideArrow(Canvas canvas, Offset center, Color color) {
-    final path = Path()
-      ..moveTo(center.dx, center.dy - 10.0)
-      ..lineTo(center.dx + 11.0, center.dy + 2.0)
-      ..lineTo(center.dx + 4.5, center.dy + 2.0)
-      ..lineTo(center.dx + 4.5, center.dy + 11.0)
-      ..lineTo(center.dx - 4.5, center.dy + 11.0)
-      ..lineTo(center.dx - 4.5, center.dy + 2.0)
-      ..lineTo(center.dx - 11.0, center.dy + 2.0)
-      ..close();
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = _outline
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0
-        ..strokeJoin = StrokeJoin.round,
-    );
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  static void _drawChevronPulse(
-    Canvas canvas,
-    Offset center,
-    int dir,
-    double t,
-    bool reduceMotion,
-  ) {
-    final pulse = reduceMotion ? 0.7 : (0.5 + 0.5 * math.sin(t * 0.45));
-    const halfW = 12.0;
-    for (var k = 0; k < 3; k++) {
-      final fade =
-          (k == 0 ? 0.78 : (k == 1 ? 0.60 : 0.42)) * (0.65 + 0.35 * pulse);
-      final alpha = (fade * 255).round().clamp(0, 255);
-      final shift = k * 8.0;
-      final path = Path();
-      switch (dir) {
-        case 0:
-          path
-            ..moveTo(center.dx - halfW, center.dy + shift + 6.0)
-            ..lineTo(center.dx, center.dy + shift)
-            ..lineTo(center.dx + halfW, center.dy + shift + 6.0);
-        case 2:
-          path
-            ..moveTo(center.dx - halfW, center.dy - shift - 6.0)
-            ..lineTo(center.dx, center.dy - shift)
-            ..lineTo(center.dx + halfW, center.dy - shift - 6.0);
-        case 1:
-          path
-            ..moveTo(center.dx - shift - 6.0, center.dy - halfW)
-            ..lineTo(center.dx - shift, center.dy)
-            ..lineTo(center.dx - shift - 6.0, center.dy + halfW);
-        default:
-          path
-            ..moveTo(center.dx + shift + 6.0, center.dy - halfW)
-            ..lineTo(center.dx + shift, center.dy)
-            ..lineTo(center.dx + shift + 6.0, center.dy + halfW);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = _goldSoft.withValues(alpha: (alpha / 255.0).clamp(0.0, 1.0))
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.2
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
   }
 
   static void _drawGable(

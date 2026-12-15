@@ -358,6 +358,14 @@ final class RoomStageTapHandler {
     session.plannedRoomQueue.clear();
     session.floorPlanOpen = false;
     idleNudge.recordUserTap();
+    if (RoomTouchFeedback.handleDoorwayTagTap(
+      host: host,
+      session: session,
+      actors: actors,
+      tap: tap,
+    )) {
+      return;
+    }
     try {
       actors.dispatch(tap, bundle);
     } finally {

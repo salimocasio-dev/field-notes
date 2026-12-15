@@ -18,7 +18,12 @@ final class _SmoothCellCache {
     required this.maskLength,
     required this.width,
     required this.height,
-  });
+    this.cropX = 0,
+    this.cropY = 0,
+    int? cropWidth,
+    int? cropHeight,
+  }) : cropWidth = cropWidth ?? width,
+       cropHeight = cropHeight ?? height;
 
   final Uint8List bin;
   final int colorOffset;
@@ -27,9 +32,16 @@ final class _SmoothCellCache {
   final int maskLength;
   final int width;
   final int height;
+  final int cropX;
+  final int cropY;
+  final int cropWidth;
+  final int cropHeight;
 
   Uint32List? _colorPixels;
   Uint8List? _maskRgba;
+
+  bool get _isCropped =>
+      cropX != 0 || cropY != 0 || cropWidth != width || cropHeight != height;
 
   Uint32List get colorPixels {
     final cached = _colorPixels;
@@ -41,10 +53,20 @@ final class _SmoothCellCache {
     );
     final decoded = decodeRgbaPng(
       slice,
-      expectedWidth: width,
-      expectedHeight: height,
+      expectedWidth: cropWidth,
+      expectedHeight: cropHeight,
     );
-    return _colorPixels = rgbaBytesToAbgr32(decoded.rgba);
+    final cropped = rgbaBytesToAbgr32(decoded.rgba);
+    if (!_isCropped) {
+      return _colorPixels = cropped;
+    }
+    final out = Uint32List(width * height);
+    for (var y = 0; y < cropHeight; y++) {
+      final srcRow = y * cropWidth;
+      final dstRow = (cropY + y) * width + cropX;
+      out.setRange(dstRow, dstRow + cropWidth, cropped, srcRow);
+    }
+    return _colorPixels = out;
   }
 
   Uint8List get maskRgba {
@@ -57,10 +79,25 @@ final class _SmoothCellCache {
     );
     final decoded = decodeRgbaPng(
       slice,
-      expectedWidth: width,
-      expectedHeight: height,
+      expectedWidth: cropWidth,
+      expectedHeight: cropHeight,
     );
-    return _maskRgba = decoded.rgba;
+    if (!_isCropped) {
+      return _maskRgba = decoded.rgba;
+    }
+    final out = Uint8List(width * height * 4);
+    for (var i = 3; i < out.length; i += 4) {
+      out[i] = 255;
+    }
+    final srcRowBytes = cropWidth * 4;
+    final dstRowBytes = width * 4;
+    final dstXBytes = cropX * 4;
+    for (var y = 0; y < cropHeight; y++) {
+      final srcRow = y * srcRowBytes;
+      final dstRow = (cropY + y) * dstRowBytes + dstXBytes;
+      out.setRange(dstRow, dstRow + srcRowBytes, decoded.rgba, srcRow);
+    }
+    return _maskRgba = out;
   }
 }
 
@@ -87,6 +124,10 @@ final class CreatorSpriteCell {
     required int maskLength,
     required int width,
     required int height,
+    int cropX = 0,
+    int cropY = 0,
+    int? cropWidth,
+    int? cropHeight,
     required this.headX,
     required this.headY,
     required this.headRadiusPx,
@@ -101,6 +142,10 @@ final class CreatorSpriteCell {
          maskLength: maskLength,
          width: width,
          height: height,
+         cropX: cropX,
+         cropY: cropY,
+         cropWidth: cropWidth,
+         cropHeight: cropHeight,
        );
 
   final Uint8List indices;
@@ -218,6 +263,18 @@ final class CreatorHairDirectionData {
     required int frontMaskLength,
     required int width,
     required int height,
+    int? backWidth,
+    int? backHeight,
+    int backCropX = 0,
+    int backCropY = 0,
+    int? backCropWidth,
+    int? backCropHeight,
+    int? frontWidth,
+    int? frontHeight,
+    int frontCropX = 0,
+    int frontCropY = 0,
+    int? frontCropWidth,
+    int? frontCropHeight,
     required this.headX,
     required this.headY,
     required this.headRadiusPx,
@@ -229,8 +286,12 @@ final class CreatorHairDirectionData {
          colorLength: backLength,
          maskOffset: backMaskOffset,
          maskLength: backMaskLength,
-         width: width,
-         height: height,
+         width: backWidth ?? width,
+         height: backHeight ?? height,
+         cropX: backCropX,
+         cropY: backCropY,
+         cropWidth: backCropWidth,
+         cropHeight: backCropHeight,
        ),
        _frontSmooth = _SmoothCellCache(
          bin: bin,
@@ -238,8 +299,12 @@ final class CreatorHairDirectionData {
          colorLength: frontLength,
          maskOffset: frontMaskOffset,
          maskLength: frontMaskLength,
-         width: width,
-         height: height,
+         width: frontWidth ?? width,
+         height: frontHeight ?? height,
+         cropX: frontCropX,
+         cropY: frontCropY,
+         cropWidth: frontCropWidth,
+         cropHeight: frontCropHeight,
        );
 
   final Uint8List back;
@@ -619,6 +684,12 @@ class CreatorSpritePack {
           final frontLength = (frontRef['length'] as num).toInt();
           final frontMaskOffset = (frontRef['maskOffset'] as num).toInt();
           final frontMaskLength = (frontRef['maskLength'] as num).toInt();
+          final backWidth = (backRef['width'] as num?)?.toInt() ?? cellW;
+          final backHeight = (backRef['height'] as num?)?.toInt() ?? cellH;
+          final frontWidth = (frontRef['width'] as num?)?.toInt() ?? cellW;
+          final frontHeight = (frontRef['height'] as num?)?.toInt() ?? cellH;
+          final backCrop = _parseCrop(backRef, backWidth, backHeight);
+          final frontCrop = _parseCrop(frontRef, frontWidth, frontHeight);
           _validateSlice(binBytes.length, backOffset, backLength);
           _validateSlice(binBytes.length, backMaskOffset, backMaskLength);
           _validateSlice(binBytes.length, frontOffset, frontLength);
@@ -633,8 +704,20 @@ class CreatorSpritePack {
             frontLength: frontLength,
             frontMaskOffset: frontMaskOffset,
             frontMaskLength: frontMaskLength,
-            width: (backRef['width'] as num?)?.toInt() ?? cellW,
-            height: (backRef['height'] as num?)?.toInt() ?? cellH,
+            width: backWidth,
+            height: backHeight,
+            backWidth: backWidth,
+            backHeight: backHeight,
+            backCropX: backCrop.cropX,
+            backCropY: backCrop.cropY,
+            backCropWidth: backCrop.cropWidth,
+            backCropHeight: backCrop.cropHeight,
+            frontWidth: frontWidth,
+            frontHeight: frontHeight,
+            frontCropX: frontCrop.cropX,
+            frontCropY: frontCrop.cropY,
+            frontCropWidth: frontCrop.cropWidth,
+            frontCropHeight: frontCrop.cropHeight,
             headX: (dJson['headX'] as num).toDouble(),
             headY: (dJson['headY'] as num).toDouble(),
             headRadiusPx: (dJson['headRadiusPx'] as num).toDouble(),
@@ -712,6 +795,33 @@ class CreatorSpritePack {
       bodies: Map.unmodifiable(bodies),
       hairs: Map.unmodifiable(hairs),
       gears: Map.unmodifiable(gears),
+    );
+  }
+
+  static ({int cropX, int cropY, int cropWidth, int cropHeight}) _parseCrop(
+    Map<String, dynamic> json,
+    int width,
+    int height,
+  ) {
+    final cropX = (json['cropX'] as num?)?.toInt() ?? 0;
+    final cropY = (json['cropY'] as num?)?.toInt() ?? 0;
+    final cropWidth = (json['cropWidth'] as num?)?.toInt() ?? width;
+    final cropHeight = (json['cropHeight'] as num?)?.toInt() ?? height;
+    if (cropWidth <= 0 ||
+        cropHeight <= 0 ||
+        cropX < 0 ||
+        cropY < 0 ||
+        cropX + cropWidth > width ||
+        cropY + cropHeight > height) {
+      throw FormatException(
+        'Invalid creator crop ($cropX, $cropY, $cropWidth, $cropHeight) for cell ${width}x$height',
+      );
+    }
+    return (
+      cropX: cropX,
+      cropY: cropY,
+      cropWidth: cropWidth,
+      cropHeight: cropHeight,
     );
   }
 
@@ -794,6 +904,9 @@ class CreatorSpritePack {
     if (isSmooth) {
       final maskOffset = (cellJson['maskOffset'] as num).toInt();
       final maskLength = (cellJson['maskLength'] as num).toInt();
+      final w = (cellJson['width'] as num?)?.toInt() ?? cellW;
+      final h = (cellJson['height'] as num?)?.toInt() ?? cellH;
+      final crop = _parseCrop(cellJson, w, h);
       _validateSlice(binBytes.length, offset, length);
       _validateSlice(binBytes.length, maskOffset, maskLength);
       return CreatorSpriteCell.smooth(
@@ -802,8 +915,12 @@ class CreatorSpritePack {
         length: length,
         maskOffset: maskOffset,
         maskLength: maskLength,
-        width: (cellJson['width'] as num?)?.toInt() ?? cellW,
-        height: (cellJson['height'] as num?)?.toInt() ?? cellH,
+        width: w,
+        height: h,
+        cropX: crop.cropX,
+        cropY: crop.cropY,
+        cropWidth: crop.cropWidth,
+        cropHeight: crop.cropHeight,
         headX: headX,
         headY: headY,
         headRadiusPx: headRadiusPx,

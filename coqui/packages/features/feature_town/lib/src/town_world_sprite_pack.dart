@@ -36,6 +36,10 @@ final class TownSpriteDirection {
     required this.bboxY,
     required this.bboxW,
     required this.bboxH,
+    this.cropX = 0,
+    this.cropY = 0,
+    this.cropWidth = 0,
+    this.cropHeight = 0,
   });
 
   final int offset;
@@ -44,6 +48,10 @@ final class TownSpriteDirection {
   final int bboxY;
   final int bboxW;
   final int bboxH;
+  final int cropX;
+  final int cropY;
+  final int cropWidth;
+  final int cropHeight;
 }
 
 /// One packed world sprite (`prop_*`, `ext_*`, `veh_*`, `ani_*`).
@@ -174,6 +182,8 @@ class TownWorldSpritePack {
       for (var i = 0; i < pal.length; i++) {
         palette[i] = (pal[i] as num).toInt();
       }
+      final cellWidth = (j['cellWidth'] as num).toInt();
+      final cellHeight = (j['cellHeight'] as num).toInt();
       final poses = j['poses'] as Map<String, dynamic>;
       final pose =
           (poses['default'] ?? poses.values.first) as Map<String, dynamic>;
@@ -186,15 +196,7 @@ class TownWorldSpritePack {
         final list = rawList as List<dynamic>?;
         if (list == null || list.isEmpty) continue;
         final c = list.first as Map<String, dynamic>;
-        final bbox = c['bbox'] as Map<String, dynamic>;
-        dirs[f] = TownSpriteDirection(
-          offset: (c['offset'] as num).toInt(),
-          length: (c['length'] as num).toInt(),
-          bboxX: (bbox['x'] as num).toInt(),
-          bboxY: (bbox['y'] as num).toInt(),
-          bboxW: (bbox['w'] as num).toInt(),
-          bboxH: (bbox['h'] as num).toInt(),
-        );
+        dirs[f] = _parseDirection(c, cellWidth, cellHeight);
       }
       if (isSmooth && dirs[TownSpriteFacing.front] == null) {
         final fallback =
@@ -203,14 +205,10 @@ class TownWorldSpritePack {
                 as List<dynamic>?;
         if (fallback != null && fallback.isNotEmpty) {
           final c = fallback.first as Map<String, dynamic>;
-          final bbox = c['bbox'] as Map<String, dynamic>;
-          dirs[TownSpriteFacing.front] = TownSpriteDirection(
-            offset: (c['offset'] as num).toInt(),
-            length: (c['length'] as num).toInt(),
-            bboxX: (bbox['x'] as num).toInt(),
-            bboxY: (bbox['y'] as num).toInt(),
-            bboxW: (bbox['w'] as num).toInt(),
-            bboxH: (bbox['h'] as num).toInt(),
+          dirs[TownSpriteFacing.front] = _parseDirection(
+            c,
+            cellWidth,
+            cellHeight,
           );
         }
       }
@@ -219,8 +217,8 @@ class TownWorldSpritePack {
       }
       assets[entry.key] = TownWorldSpriteAsset(
         id: entry.key,
-        cellWidth: (j['cellWidth'] as num).toInt(),
-        cellHeight: (j['cellHeight'] as num).toInt(),
+        cellWidth: cellWidth,
+        cellHeight: cellHeight,
         rgba: encoding == 'rgba_rle',
         isSmooth: isSmooth,
         palette: palette,
@@ -228,6 +226,40 @@ class TownWorldSpritePack {
       );
     }
     return TownWorldSpritePack._(binBytes, Map.unmodifiable(assets));
+  }
+
+  static TownSpriteDirection _parseDirection(
+    Map<String, dynamic> c,
+    int cellWidth,
+    int cellHeight,
+  ) {
+    final bbox = c['bbox'] as Map<String, dynamic>;
+    final cropX = (c['cropX'] as num?)?.toInt() ?? 0;
+    final cropY = (c['cropY'] as num?)?.toInt() ?? 0;
+    final cropWidth = (c['cropWidth'] as num?)?.toInt() ?? cellWidth;
+    final cropHeight = (c['cropHeight'] as num?)?.toInt() ?? cellHeight;
+    if (cropWidth <= 0 ||
+        cropHeight <= 0 ||
+        cropX < 0 ||
+        cropY < 0 ||
+        cropX + cropWidth > cellWidth ||
+        cropY + cropHeight > cellHeight) {
+      throw FormatException(
+        'Invalid world sprite crop ($cropX, $cropY, $cropWidth, $cropHeight) for cell ${cellWidth}x$cellHeight',
+      );
+    }
+    return TownSpriteDirection(
+      offset: (c['offset'] as num).toInt(),
+      length: (c['length'] as num).toInt(),
+      bboxX: (bbox['x'] as num).toInt(),
+      bboxY: (bbox['y'] as num).toInt(),
+      bboxW: (bbox['w'] as num).toInt(),
+      bboxH: (bbox['h'] as num).toInt(),
+      cropX: cropX,
+      cropY: cropY,
+      cropWidth: cropWidth,
+      cropHeight: cropHeight,
+    );
   }
 
   bool contains(String id) => _assets.containsKey(id);
@@ -332,13 +364,28 @@ class TownWorldSpritePack {
       );
     }
     if (a.isSmooth) {
+      final cropW = d.cropWidth > 0 ? d.cropWidth : a.cellWidth;
+      final cropH = d.cropHeight > 0 ? d.cropHeight : a.cellHeight;
       final slice = Uint8List.sublistView(bin, d.offset, d.offset + d.length);
       final decoded = decodeRgbaPng(
         slice,
-        expectedWidth: a.cellWidth,
-        expectedHeight: a.cellHeight,
+        expectedWidth: cropW,
+        expectedHeight: cropH,
       );
-      return rgbaBytesToAbgr32(decoded.rgba);
+      final cropped = rgbaBytesToAbgr32(decoded.rgba);
+      if (d.cropX == 0 &&
+          d.cropY == 0 &&
+          cropW == a.cellWidth &&
+          cropH == a.cellHeight) {
+        return cropped;
+      }
+      final out = Uint32List(size);
+      for (var y = 0; y < cropH; y++) {
+        final srcRow = y * cropW;
+        final dstRow = (d.cropY + y) * a.cellWidth + d.cropX;
+        out.setRange(dstRow, dstRow + cropW, cropped, srcRow);
+      }
+      return out;
     }
     final out = Uint32List(size);
     var pos = 0;

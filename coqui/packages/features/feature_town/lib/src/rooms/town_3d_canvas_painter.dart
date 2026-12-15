@@ -1186,7 +1186,6 @@ Future<Uint32List> rasterize3dBakeForTest(
       guidedPoolRadius: 0,
       guidedIsDoorway: false,
       guidedIsGable: false,
-      guidedChevron: null,
       tappedRect: null,
       tappedIsGable: false,
       softOutlineRects: [],

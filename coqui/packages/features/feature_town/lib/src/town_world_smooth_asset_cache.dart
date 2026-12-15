@@ -15,7 +15,7 @@ typedef TownWorldSmoothAssets = ({
 /// `town_world_smooth_angled_sprites.bin`).
 ///
 /// Both `TownWorldSpritePack` and `TownAngledPropPack` read from the exact
-/// same bundle files, so sharing the in-flight future ensures the 14 MB binary
+/// same bundle files, so sharing the in-flight future ensures the binary
 /// and JSON manifest are fetched, decoded, and retained in memory only once even
 /// when both packs start loading concurrently.
 abstract final class TownWorldSmoothAssetCache {

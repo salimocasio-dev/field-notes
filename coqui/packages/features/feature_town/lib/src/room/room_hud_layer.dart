@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_ui/coqui_ui.dart';
 import 'package:feature_town/src/motion.dart';
+import 'package:feature_town/src/room/house_door_icons.dart';
 import 'package:feature_town/src/room/room_overlays.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
@@ -112,6 +113,7 @@ class RoomHudText {
     required this.roomTitleText,
     required this.roomTitleVisible,
     required this.roomTitleMounted,
+    this.roomId,
     this.showFloorPlanToggle = false,
     this.floorPlanOpen = false,
   });
@@ -122,6 +124,7 @@ class RoomHudText {
   final String? roomTitleText;
   final bool roomTitleVisible;
   final bool roomTitleMounted;
+  final String? roomId;
   final bool showFloorPlanToggle;
   final bool floorPlanOpen;
 }
@@ -151,7 +154,7 @@ class RoomHudActions {
 /// The floating top of the room screen: the button row, banners and title.
 class RoomHudLayer extends StatelessWidget {
   static double topClearY(double padTop, {required bool house}) =>
-      padTop + 8 + NocheSize.touch + 6 + (house ? 50.0 : 0.0);
+      padTop + 8 + NocheSize.touch + 6;
 
   static Widget micNotice(
     double top,
@@ -211,27 +214,61 @@ class RoomHudLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     final RoomHudText(:pack, :dir, :locale, :roomTitleText) = text;
     final RoomHudCues(:hasArrivalPlan, :showDueCue, :showGrowUpCue) = cues;
-    final showTitlePlate =
-        !text.floorPlanOpen &&
+    final hasTitle =
         text.roomTitleMounted &&
         roomTitleText != null &&
         roomTitleText.isNotEmpty;
-    final Widget? titlePlateWidget = showTitlePlate
-        ? AnimatedOpacity(
-            opacity: text.roomTitleVisible ? 1.0 : 0.0,
-            duration: reduceMotion ? Duration.zero : TownMotion.roomTitleFade,
-            onEnd: actions.onRoomTitleFadeEnd,
-            child: TownRoomTitlePlate(
-              title: roomTitleText,
-              script: pack.language.script,
-              dir: dir,
-              locale: locale,
-              onTap: actions.onToggleFloorPlan,
-              showFloorPlanToggle: text.showFloorPlanToggle,
-              floorPlanOpen: text.floorPlanOpen,
+    final Widget? roomTagWidget = !hasTitle
+        ? null
+        : text.showFloorPlanToggle
+        ? IgnorePointer(
+            ignoring: text.floorPlanOpen,
+            child: ExcludeSemantics(
+              excluding: text.floorPlanOpen,
+              child: AnimatedOpacity(
+                opacity: text.floorPlanOpen ? 0.0 : 1.0,
+                duration: reduceMotion ? Duration.zero : NocheMotion.quick,
+                child: TownRoomTitlePlate(
+                  title: roomTitleText,
+                  script: pack.language.script,
+                  dir: dir,
+                  locale: locale,
+                  state: text.roomTitleVisible
+                      ? NocheTagState.named
+                      : NocheTagState.rest,
+                  icon: text.roomId != null
+                      ? HouseDoorIcons.forRoomId(text.roomId!)
+                      : null,
+                  onTap: actions.onToggleFloorPlan,
+                  showFloorPlanToggle: true,
+                ),
+              ),
             ),
           )
-        : null;
+        : IgnorePointer(
+            ignoring: true,
+            child: ExcludeSemantics(
+              excluding: text.floorPlanOpen || !text.roomTitleVisible,
+              child: AnimatedOpacity(
+                opacity: (!text.floorPlanOpen && text.roomTitleVisible)
+                    ? 1.0
+                    : 0.0,
+                duration: reduceMotion
+                    ? Duration.zero
+                    : TownMotion.roomTitleFade,
+                onEnd: actions.onRoomTitleFadeEnd,
+                child: TownRoomTitlePlate(
+                  title: roomTitleText,
+                  script: pack.language.script,
+                  dir: dir,
+                  locale: locale,
+                  state: NocheTagState.named,
+                  onTap: null,
+                  showFloorPlanToggle: false,
+                ),
+              ),
+            ),
+          );
 
     final column = Column(
       mainAxisSize: MainAxisSize.min,
@@ -249,6 +286,7 @@ class RoomHudLayer extends StatelessWidget {
             onToggleItemsDrawer: actions.onToggleItemsDrawer,
             onOpenMap: actions.onOpenMap,
             goalRing: status.goalRing,
+            roomTag: roomTagWidget,
             scripted: scripted,
           ),
         ),
@@ -266,10 +304,6 @@ class RoomHudLayer extends StatelessWidget {
               if (showDueCue || showGrowUpCue) Flexible(child: _cueButtons()),
             ],
           ),
-        ],
-        if (showTitlePlate) ...[
-          const SizedBox(height: 6),
-          Center(child: titlePlateWidget),
         ],
         if (status.handBadge != null) ...[
           const SizedBox(height: 6),

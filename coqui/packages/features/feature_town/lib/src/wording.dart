@@ -205,8 +205,6 @@ abstract final class TownWording {
   static const String passedOutMessage = 'You rested at home.';
   static const String travellingMessage = 'On the way…';
   static const String lockedBuildingLabel = 'Locked';
-  static const String buildingLockedHint =
-      'Locked for now. Explore open places to unlock it.';
   static const String travelUnavailableHint =
       'This place is not open to visit right now.';
   static const String planEncounterLabel = 'Scheduled visit';
@@ -328,8 +326,7 @@ abstract final class TownWording {
   static String housePlanToggleSemantic(String roomName) =>
       'House map, currently in $roomName';
   static const String housePlanCloseSemantic = 'Close house map';
-  static String housePlanRoomLockedHint(String roomName) =>
-      '$roomName is locked right now.';
+  static String lockedPlaceSemantic(String name) => '$name, locked';
   static String housePlanRoomSemantic(
     String roomName, {
     required bool isCurrent,

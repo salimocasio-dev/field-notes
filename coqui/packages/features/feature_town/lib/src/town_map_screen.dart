@@ -10,6 +10,7 @@ import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
 import 'package:feature_town/src/town_map_art.dart';
 import 'package:feature_town/src/town_map_painter.dart';
+import 'package:feature_town/src/town_map_tag_layout.dart';
 import 'package:feature_town/src/town_play_time.dart';
 import 'package:feature_town/src/town_room_chrome.dart';
 import 'package:feature_town/src/town_room_visual_cache.dart';
@@ -120,6 +121,8 @@ class TownMapScreenState extends State<TownMapScreen>
   double _zoomAtScaleStart = 1.0;
   bool _targetRoomPrebaked = false;
   String? _mapHint;
+  String? _revealedLockedBuildingId;
+  Timer? _lockedRevealTimer;
 
   /// Current immutable GPU Town Map frame state.
   TownMapFrameState? get currentFrameState => _currentFrameState;
@@ -262,6 +265,7 @@ class TownMapScreenState extends State<TownMapScreen>
 
   @override
   void dispose() {
+    _lockedRevealTimer?.cancel();
     _snapshotSub?.cancel();
     _progressSub?.cancel();
     _playTime.dispose();
@@ -542,11 +546,24 @@ class TownMapScreenState extends State<TownMapScreen>
 
     if (!_isBuildingOpen(building, snapshot)) {
       widget.services.clips.tone(240.0, dur: 0.06, wave: 'sine', vol: 0.03);
+      _lockedRevealTimer?.cancel();
       setState(() {
-        _mapHint = TownWording.buildingLockedHint;
+        _mapHint = null;
+        _revealedLockedBuildingId = buildingId;
+      });
+      _lockedRevealTimer = Timer(NocheMotion.lockHold, () {
+        if (!mounted) return;
+        setState(() {
+          if (_revealedLockedBuildingId == buildingId) {
+            _revealedLockedBuildingId = null;
+          }
+        });
       });
       return;
     }
+
+    _lockedRevealTimer?.cancel();
+    _revealedLockedBuildingId = null;
 
     final targetLayout = TownRoomVisualCache.resolveRoomLayout(
       pack,
@@ -996,6 +1013,236 @@ class TownMapScreenState extends State<TownMapScreen>
       canvasH: _logicalH,
     );
 
+    final minStageX = math.max(8.0, -stageOffsetX - panX + 8.0);
+    final maxStageX = math.min(
+      stageW - 8.0,
+      -stageOffsetX - panX + viewW - 8.0,
+    );
+    final minStageY = math.max(8.0, -stageOffsetY - panY + pad.top + 56.0);
+    final maxStageY = math.min(
+      stageH - 8.0,
+      -stageOffsetY -
+          panY +
+          viewH -
+          math.max(pad.bottom, NocheSize.aboveTabBar),
+    );
+
+    final buildingMeta =
+        <
+          String,
+          ({
+            TownBuilding building,
+            Rect footprint,
+            bool isOpen,
+            bool isCurrent,
+            String label,
+            String pinLabel,
+            ({NeedArea area, NeedSeverity severity})? topNeed,
+            bool hasPlan,
+            bool showLockedTag,
+          })
+        >{};
+    final layoutInputs = <MapBuildingLayoutInput>[];
+
+    for (final b in layout.buildings) {
+      final picRect =
+          _buildingHitRects[b.id] ?? projection.buildingRect(b, layout);
+      final footprint = Rect.fromLTWH(
+        picRect.x * stageScale,
+        picRect.y * stageScale,
+        picRect.w * stageScale,
+        picRect.h * stageScale,
+      );
+      final isOpen = _isBuildingOpen(b, snapshot);
+      final isCurrent = b.id == snapshot.currentBuildingId;
+      final label = TownRoomTopBar.buildingLabel(b, pack);
+      final pinLabel = _mapPinLabel(label);
+      final topNeed = isOpen ? _topBuildingNeed(b.id, snapshot) : null;
+      final hasPlan =
+          isOpen && snapshot.activePlans.any((p) => p.buildingId == b.id);
+      final showLockedTag = !isOpen && _revealedLockedBuildingId == b.id;
+      buildingMeta[b.id] = (
+        building: b,
+        footprint: footprint,
+        isOpen: isOpen,
+        isCurrent: isCurrent,
+        label: label,
+        pinLabel: pinLabel,
+        topNeed: topNeed,
+        hasPlan: hasPlan,
+        showLockedTag: showLockedTag,
+      );
+      layoutInputs.add((
+        buildingId: b.id,
+        footprint: footprint,
+        chipWidth: TownMapTagLayout.measureChipWidth(
+          pinLabel,
+          script: pack.language.script,
+          locale: locale,
+          textDirection: dir,
+          locked: showLockedTag,
+        ),
+        isOpen: isOpen,
+        isCurrent: isCurrent,
+        hasNeed: topNeed != null,
+        hasPlan: hasPlan,
+        showLockedTag: showLockedTag,
+      ));
+    }
+
+    final placed = TownMapTagLayout.place(
+      items: layoutInputs,
+      minX: minStageX,
+      maxX: maxStageX,
+      minY: minStageY,
+      maxY: maxStageY,
+      dir: dir,
+    );
+
+    final lockedHitWidgets = <Widget>[];
+    final planWidgets = <Widget>[];
+    final needBadgeWidgets = <Widget>[];
+    final openTagWidgets = <Widget>[];
+    final revealedLockedTagWidgets = <Widget>[];
+
+    for (final b in layout.buildings) {
+      final m = buildingMeta[b.id]!;
+      final p = placed[b.id]!;
+      if (p.needBadgeRect case final r?) {
+        final topNeed = m.topNeed!;
+        needBadgeWidgets.add(
+          PositionedDirectional(
+            start: r.left,
+            top: r.top,
+            child: TownNeedBadge.forKind(
+              key: TownMapKeys.needBadgeKey(b.id),
+              kind: topNeed.area.uiNeedKind,
+              level: topNeed.severity.uiNeedLevel,
+              selected: m.isCurrent,
+              semanticLabel: TownWording.needVisualSemantic(topNeed.area),
+              onPressed: () => _selectBuilding(b.id),
+            ),
+          ),
+        );
+      }
+      if (p.planRect case final r?) {
+        planWidgets.add(
+          PositionedDirectional(
+            start: r.left,
+            top: r.top,
+            child: IgnorePointer(
+              child: Container(
+                key: TownMapKeys.planIndicatorKey(b.id),
+                width: TownMapTagLayout.planSize,
+                height: TownMapTagLayout.planSize,
+                alignment: AlignmentDirectional.center,
+                decoration: BoxDecoration(
+                  color: NocheColors.panel.withValues(alpha: 0.92),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: NocheColors.next, width: 1.5),
+                ),
+                child: NocheIcon(
+                  NocheIcons.clock,
+                  size: 11,
+                  color: NocheColors.next,
+                  semanticLabel: TownWording.planEncounterLabel,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      if (m.isOpen) {
+        final chipRect = p.tagChipRect!;
+        final semantic = TownWording.buildingOpenSemantic(
+          m.label,
+          isCurrent: m.isCurrent,
+          topNeed: m.topNeed?.area,
+          hasPlan: m.hasPlan,
+        );
+        openTagWidgets.add(
+          PositionedDirectional(
+            start: chipRect.left - NocheTag.touchInset,
+            top: chipRect.top - NocheTag.touchInset,
+            width: chipRect.width + 2 * NocheTag.touchInset,
+            height: NocheSize.touch,
+            child: Align(
+              alignment: Alignment.center,
+              child: NocheTag(
+                key: TownMapKeys.buildingCardKey(b.id),
+                state: m.isCurrent ? NocheTagState.here : NocheTagState.named,
+                icon: null,
+                name: m.pinLabel,
+                script: pack.language.script,
+                locale: locale,
+                textDirection: dir,
+                growToward: NocheTagGrow.center,
+                onPressed: () => _selectBuilding(b.id),
+                semanticLabel: semantic,
+              ),
+            ),
+          ),
+        );
+      } else {
+        final hitW = math.max(m.footprint.width, NocheSize.touch);
+        final hitH = math.max(m.footprint.height, NocheSize.touch);
+        final hitLeft = (m.footprint.center.dx - hitW * 0.5)
+            .clamp(0.0, math.max(0.0, stageW - hitW))
+            .toDouble();
+        final hitTop = (m.footprint.center.dy - hitH * 0.5)
+            .clamp(0.0, math.max(0.0, stageH - hitH))
+            .toDouble();
+        lockedHitWidgets.add(
+          PositionedDirectional(
+            start: hitLeft,
+            top: hitTop,
+            width: hitW,
+            height: hitH,
+            child: Semantics(
+              button: true,
+              label: TownWording.buildingLockedSemantic(m.label),
+              excludeSemantics: true,
+              onTap: () => _selectBuilding(b.id),
+              child: GestureDetector(
+                key: TownMapKeys.buildingCardKey(b.id),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _selectBuilding(b.id),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        );
+        if (m.showLockedTag) {
+          final chipRect = p.tagChipRect!;
+          revealedLockedTagWidgets.add(
+            PositionedDirectional(
+              start: chipRect.left - NocheTag.touchInset,
+              top: chipRect.top - NocheTag.touchInset,
+              width: chipRect.width + 2 * NocheTag.touchInset,
+              height: NocheSize.touch,
+              child: IgnorePointer(
+                child: KeyedSubtree(
+                  key: TownMapKeys.buildingLockKey(b.id),
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: NocheTag(
+                      state: NocheTagState.locked,
+                      name: m.pinLabel,
+                      script: pack.language.script,
+                      locale: locale,
+                      textDirection: dir,
+                      growToward: NocheTagGrow.center,
+                      onPressed: null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+      }
+    }
+
     return SizedBox(
       width: stageW,
       height: stageH,
@@ -1015,27 +1262,11 @@ class TownMapScreenState extends State<TownMapScreen>
               onTapLogical: _handleTapLogical,
               semanticLabel: TownWording.townMapButton,
             ),
-            for (final b in layout.buildings)
-              ..._buildBuildingOverlays(
-                building: b,
-                rect:
-                    _buildingHitRects[b.id] ??
-                    projection.buildingRect(b, layout),
-                snapshot: snapshot,
-                pack: pack,
-                stageScale: stageScale,
-                stageW: stageW,
-                stageH: stageH,
-                stageOffsetX: stageOffsetX,
-                stageOffsetY: stageOffsetY,
-                panX: panX,
-                panY: panY,
-                viewW: viewW,
-                viewH: viewH,
-                pad: pad,
-                locale: locale,
-                dir: dir,
-              ),
+            ...lockedHitWidgets,
+            ...planWidgets,
+            ...needBadgeWidgets,
+            ...openTagWidgets,
+            ...revealedLockedTagWidgets,
           ],
         ),
       ),
@@ -1054,230 +1285,5 @@ class TownMapScreenState extends State<TownMapScreen>
       return tail;
     }
     return head;
-  }
-
-  List<Widget> _buildBuildingOverlays({
-    required TownBuilding building,
-    required TownPicRect rect,
-    required TownSnapshot snapshot,
-    required TownPack pack,
-    required double stageScale,
-    required double stageW,
-    required double stageH,
-    required double stageOffsetX,
-    required double stageOffsetY,
-    required double panX,
-    required double panY,
-    required double viewW,
-    required double viewH,
-    required EdgeInsets pad,
-    required Locale locale,
-    required TextDirection dir,
-  }) {
-    final overlays = <Widget>[];
-    final isOpen = _isBuildingOpen(building, snapshot);
-    final isCurrent = building.id == snapshot.currentBuildingId;
-    final label = TownRoomTopBar.buildingLabel(building, pack);
-    final pinLabel = _mapPinLabel(label);
-    final topNeed = isOpen ? _topBuildingNeed(building.id, snapshot) : null;
-    final hasPlan =
-        isOpen && snapshot.activePlans.any((p) => p.buildingId == building.id);
-
-    final minStageX = math.max(4.0, -stageOffsetX - panX + 4.0);
-    final maxStageX = math.min(
-      stageW - 4.0,
-      -stageOffsetX - panX + viewW - 4.0,
-    );
-    final minStageY = math.max(2.0, -stageOffsetY - panY + pad.top + 48.0);
-    final maxStageY = math.min(
-      stageH - 4.0,
-      -stageOffsetY - panY + viewH - pad.bottom - 8.0,
-    );
-
-    double clampX(double x, double w) {
-      final hi = math.max(minStageX, maxStageX - w);
-      return x.clamp(minStageX, hi).toDouble();
-    }
-
-    double clampY(double y, double h) {
-      final hi = math.max(minStageY, maxStageY - h);
-      return y.clamp(minStageY, hi).toDouble();
-    }
-
-    if (isOpen) {
-      if (topNeed != null) {
-        final badgeStart = clampX(
-          (rect.x + rect.w) * stageScale - 24.0,
-          NocheSize.touch,
-        );
-        final badgeTop = clampY(rect.y * stageScale - 16.0, NocheSize.touch);
-        overlays.add(
-          PositionedDirectional(
-            start: badgeStart,
-            top: badgeTop,
-            child: TownNeedBadge.forKind(
-              key: TownMapKeys.needBadgeKey(building.id),
-              kind: topNeed.area.uiNeedKind,
-              level: topNeed.severity.uiNeedLevel,
-              selected: isCurrent,
-              semanticLabel: TownWording.needVisualSemantic(topNeed.area),
-              onPressed: () => _selectBuilding(building.id),
-            ),
-          ),
-        );
-      }
-
-      if (hasPlan) {
-        const planSize = 20.0;
-        final planStart = clampX(rect.x * stageScale - 4.0, planSize);
-        final planTop = clampY(rect.y * stageScale - 4.0, planSize);
-        overlays.add(
-          PositionedDirectional(
-            start: planStart,
-            top: planTop,
-            child: IgnorePointer(
-              child: Container(
-                key: TownMapKeys.planIndicatorKey(building.id),
-                width: planSize,
-                height: planSize,
-                alignment: AlignmentDirectional.center,
-                decoration: BoxDecoration(
-                  color: NocheColors.panel.withValues(alpha: 0.92),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: NocheColors.next, width: 1.5),
-                ),
-                child: NocheIcon(
-                  NocheIcons.clock,
-                  size: 11,
-                  color: NocheColors.next,
-                  semanticLabel: TownWording.planEncounterLabel,
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-    }
-
-    // Compact floating map pin anchored right beneath the 3D building footprint.
-    final semantic = isOpen
-        ? TownWording.buildingOpenSemantic(
-            label,
-            isCurrent: isCurrent,
-            topNeed: topNeed?.area,
-            hasPlan: hasPlan,
-          )
-        : TownWording.buildingLockedSemantic(label);
-
-    final maxPinW = viewW >= 720 ? 176.0 : 138.0;
-    const pinH = 26.0;
-    final estPinW = (pinLabel.length * 7.2 + (isOpen ? 18.0 : 34.0)).clamp(
-      44.0,
-      maxPinW,
-    );
-    final hitW = math.max(estPinW, NocheSize.touch);
-    const hitH = NocheSize.touch;
-    final pinStart = clampX(
-      (rect.x + rect.w * 0.5) * stageScale - hitW * 0.5,
-      hitW,
-    );
-    final pinTop = clampY(
-      (rect.y + rect.h) * stageScale - 4.0 - (hitH - pinH) * 0.5,
-      hitH,
-    );
-
-    final pinBg = isCurrent && isOpen
-        ? NocheColors.chip.withValues(alpha: 0.92)
-        : (isOpen
-              ? NocheColors.panel.withValues(alpha: 0.86)
-              : NocheColors.ground.withValues(alpha: 0.82));
-    final pinBorder = isCurrent && isOpen
-        ? NocheColors.next
-        : (isOpen ? NocheColors.line : NocheColors.dimLine);
-
-    overlays.add(
-      PositionedDirectional(
-        start: pinStart,
-        top: pinTop,
-        child: Semantics(
-          button: true,
-          label: semantic,
-          excludeSemantics: true,
-          onTap: () => _selectBuilding(building.id),
-          child: GestureDetector(
-            key: TownMapKeys.buildingCardKey(building.id),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _selectBuilding(building.id),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minWidth: NocheSize.touch,
-                minHeight: NocheSize.touch,
-              ),
-              child: Align(
-                alignment: AlignmentDirectional.center,
-                child: Container(
-                  constraints: BoxConstraints(
-                    minWidth: 36,
-                    maxWidth: maxPinW,
-                    minHeight: 22,
-                    maxHeight: pinH,
-                  ),
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: pinBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: pinBorder,
-                      width: isCurrent && isOpen ? 1.5 : 1.0,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!isOpen) ...[
-                        NocheIcon(
-                          NocheIcons.lock,
-                          key: TownMapKeys.buildingLockKey(building.id),
-                          size: 12,
-                          color: NocheColors.label,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: AlignmentDirectional.center,
-                          child: Text(
-                            pinLabel,
-                            maxLines: 1,
-                            softWrap: false,
-                            textDirection: dir,
-                            locale: locale,
-                            style:
-                                NocheType.forScript(
-                                  NocheType.labelStrong,
-                                  pack.language.script,
-                                ).copyWith(
-                                  color: isOpen
-                                      ? NocheColors.text
-                                      : NocheColors.label,
-                                ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    return overlays;
   }
 }

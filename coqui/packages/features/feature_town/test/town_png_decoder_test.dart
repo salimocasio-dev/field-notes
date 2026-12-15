@@ -324,6 +324,8 @@ void main() {
 
         final w = creatorManifest['cellWidth'] as int;
         final h = creatorManifest['cellHeight'] as int;
+        final cropW = (cell['cropWidth'] as num?)?.toInt() ?? w;
+        final cropH = (cell['cropHeight'] as num?)?.toInt() ?? h;
         final cOff = cell['offset'] as int;
         final cLen = cell['length'] as int;
         final mOff = cell['maskOffset'] as int;
@@ -331,16 +333,16 @@ void main() {
 
         final color = decodeRgbaPng(
           Uint8List.sublistView(creatorBin, cOff, cOff + cLen),
-          expectedWidth: w,
-          expectedHeight: h,
+          expectedWidth: cropW,
+          expectedHeight: cropH,
         );
         final mask = decodeRgbaPng(
           Uint8List.sublistView(creatorBin, mOff, mOff + mLen),
-          expectedWidth: w,
-          expectedHeight: h,
+          expectedWidth: cropW,
+          expectedHeight: cropH,
         );
-        expect(color.rgba.length, w * h * 4);
-        expect(mask.rgba.length, w * h * 4);
+        expect(color.rgba.length, cropW * cropH * 4);
+        expect(mask.rgba.length, cropW * cropH * 4);
 
         // Verify smooth alpha (both translucent AA pixels and band mask R in 0..4).
         var hasSemiAlpha = false;
@@ -369,13 +371,21 @@ void main() {
         final frontRight = frontRightList.first as Map<String, dynamic>;
         final wOff = frontRight['offset'] as int;
         final wLen = frontRight['length'] as int;
+        final coquiFullW = coqui['cellWidth'] as int;
+        final coquiFullH = coqui['cellHeight'] as int;
+        final coquiCropW =
+            (frontRight['cropWidth'] as num?)?.toInt() ?? coquiFullW;
+        final coquiCropH =
+            (frontRight['cropHeight'] as num?)?.toInt() ?? coquiFullH;
         final worldDec = decodeRgbaPng(
           Uint8List.sublistView(worldBin, wOff, wOff + wLen),
-          expectedWidth: coqui['cellWidth'] as int,
-          expectedHeight: coqui['cellHeight'] as int,
+          expectedWidth: coquiCropW,
+          expectedHeight: coquiCropH,
         );
-        expect(worldDec.width, 256);
-        expect(worldDec.height, 256);
+        expect(worldDec.width, coquiCropW);
+        expect(worldDec.height, coquiCropH);
+        expect(worldDec.width, lessThanOrEqualTo(256));
+        expect(worldDec.height, lessThanOrEqualTo(256));
       },
     );
 
@@ -439,9 +449,10 @@ void main() {
         }
       }
 
-      slices.sort((a, b) => a.offset.compareTo(b.offset));
+      final uniqueSlices = slices.toSet().toList()
+        ..sort((a, b) => a.offset.compareTo(b.offset));
       var cursor = 0;
-      for (final slice in slices) {
+      for (final slice in uniqueSlices) {
         expect(slice.offset, cursor);
         cursor += slice.length;
       }

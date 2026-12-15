@@ -502,13 +502,6 @@ abstract final class Town3dStagePainter {
       }
     }
 
-    final lockedRects = <TownPicRect>[
-      for (final taId in lockedTouchAreaIds) ?bake.touchRects[taId],
-    ];
-    final listeningRects = <TownPicRect>[
-      for (final id in listeningOptionItemIds) ?rect3d(id),
-    ];
-
     final activeTargetKey =
         (guidedTargetItemId != null &&
             !listeningOptionItemIds.contains(guidedTargetItemId))
@@ -519,42 +512,47 @@ abstract final class Town3dStagePainter {
     TownPicRect? guidedRect;
     Offset? guidedPoolCenter;
     var guidedPoolRadius = 0.0;
-    ({double x, double y, int dir})? guidedChevron;
 
     if (activeTargetKey == 'ta_fh_front_house') {
       guidedIsGable = true;
     } else if (activeTargetKey != null &&
         propStates['bedroom_bed'] != 'tucked_in') {
-      final r = rect3d(activeTargetKey);
+      final isDoorwayGuide =
+          (guidedTargetItemId == null ||
+              listeningOptionItemIds.contains(guidedTargetItemId)) &&
+          guidedDoorwayId != null;
+      var r = rect3d(activeTargetKey);
+      if (isDoorwayGuide && (r == null || r.w <= 0 || r.h <= 0)) {
+        final d = layout.doorways
+            .where((e) => e.id == guidedDoorwayId)
+            .firstOrNull;
+        if (d != null) {
+          final tp = doorwayThresholdPoint(d);
+          final p = bake.projectFloor(tp.x, tp.y);
+          final x = (p.x - 28.0)
+              .clamp(2.0, math.max(2.0, pw - 58.0))
+              .toDouble();
+          final y = (p.y - 10.0)
+              .clamp(2.0, math.max(2.0, ph - 22.0))
+              .toDouble();
+          r = (x: x, y: y, w: 56.0, h: 20.0);
+        }
+      }
       if (r != null) {
         guidedRect = r;
-        final hitTarget = TownNpcPoses.find3dHitTarget(
-          scene3d,
-          bake,
-          activeTargetKey,
-          propStates: propStates,
-        );
-        final poolPos = hitTarget != null
-            ? bake.projectWorld(
-                hitTarget.worldCenter.x,
-                hitTarget.worldCenter.y,
-                0.0,
-              )
-            : (x: r.x + r.w * 0.5, y: r.y + r.h, d: 0.0);
-        guidedPoolCenter = Offset(poolPos.x, poolPos.y);
-        guidedPoolRadius = math.max(36.0, r.w * 0.65);
-        if (guidedTargetItemId == null ||
-            listeningOptionItemIds.contains(guidedTargetItemId)) {
-          if (guidedDoorwayId != null) {
-            guidedIsDoorway = true;
-            for (final d in layout.doorways) {
-              if (d.id != guidedDoorwayId) continue;
-              final tp = doorwayThresholdPoint(d);
-              final tProj = bake.projectFloor(tp.x, tp.y);
-              guidedChevron = (x: tProj.x, y: tProj.y, dir: 2);
-              break;
-            }
-          }
+        guidedIsDoorway = isDoorwayGuide;
+        if (!isDoorwayGuide) {
+          final ht = TownNpcPoses.find3dHitTarget(
+            scene3d,
+            bake,
+            activeTargetKey,
+            propStates: propStates,
+          );
+          final pp = ht != null
+              ? bake.projectWorld(ht.worldCenter.x, ht.worldCenter.y, 0.0)
+              : (x: r.x + r.w * 0.5, y: r.y + r.h, d: 0.0);
+          guidedPoolCenter = Offset(pp.x, pp.y);
+          guidedPoolRadius = math.max(36.0, r.w * 0.65);
         }
       }
     }
@@ -663,14 +661,15 @@ abstract final class Town3dStagePainter {
         playerProjY: playerProjY,
         playerSpriteH: playerRoomSprite.h.toDouble(),
         slumpOffsetY: slumpOffsetY,
-        lockedRects: lockedRects,
-        listeningRects: listeningRects,
+        lockedRects: [
+          for (final id in lockedTouchAreaIds) ?bake.touchRects[id],
+        ],
+        listeningRects: [for (final id in listeningOptionItemIds) ?rect3d(id)],
         guidedRect: guidedRect,
         guidedPoolCenter: guidedPoolCenter,
         guidedPoolRadius: guidedPoolRadius,
         guidedIsDoorway: guidedIsDoorway,
         guidedIsGable: guidedIsGable,
-        guidedChevron: guidedChevron,
         tappedRect: tappedRect,
         tappedIsGable: tappedIsGable,
         softOutlineRects: softOutlineRects,
