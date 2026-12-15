@@ -83,13 +83,12 @@ class RepasoGameArea extends StatelessWidget {
     final SayItem item => _say(item),
   };
 
-  Widget _scoredPicture(String path, Size size) {
-    final provider = snap.pictureProviders[path];
-    if (provider == null) return SizedBox.fromSize(size: size);
+  Widget _scoredPicture(String path, ImageProvider provider, Size size) {
     return BookImage(
       provider: provider,
       size: size,
       onResolved: (ok) => onPictureResolved(snap.entry, path, ok),
+      showImage: snap.picturesReady,
     );
   }
 
@@ -180,6 +179,13 @@ class RepasoGameArea extends StatelessWidget {
     if (asset == null || !asset.isUsable) {
       return const SizedBox.shrink();
     }
+    final yesPath = asset.yesAsset.trim();
+    final noPath = asset.noAsset.trim();
+    final yesProvider = snap.pictureProviders[yesPath];
+    final noProvider = snap.pictureProviders[noPath];
+    if (yesProvider == null || noProvider == null) {
+      return const SizedBox.shrink();
+    }
     final size = Size.square(
       pictureChoiceWidth(
         count: 2,
@@ -191,9 +197,10 @@ class RepasoGameArea extends StatelessWidget {
       ),
     );
     Widget pic(int i) {
-      final c = snap.choices[i];
-      final path = (c.right ? asset.yesAsset : asset.noAsset).trim();
-      final picture = _scoredPicture(path, size);
+      final (path, provider) = snap.choices[i].right
+          ? (yesPath, yesProvider)
+          : (noPath, noProvider);
+      final picture = _scoredPicture(path, provider, size);
       // each item's pictures are their own (a new picture is never an old one handed another pair)
       return NocheRiseIn(
         key: ValueKey('review_item_row_${startIdx + i}'),

@@ -21,11 +21,15 @@ class BookImage extends StatefulWidget {
     required this.provider,
     required this.size,
     this.onResolved,
+    this.showImage = true,
   });
 
   final ImageProvider provider;
   final Size size;
   final ValueChanged<bool>? onResolved;
+
+  /// Whether to paint the decoded frame. Loading and resolution still run.
+  final bool showImage;
 
   @override
   State<BookImage> createState() => _BookImageState();
@@ -99,7 +103,7 @@ class _BookImageState extends State<BookImage> {
 
   @override
   Widget build(BuildContext context) {
-    final image = _image;
+    final image = widget.showImage ? _image : null;
     return ExcludeSemantics(
       child: SizedBox.fromSize(
         size: widget.size,
