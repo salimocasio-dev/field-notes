@@ -696,6 +696,172 @@ void main() {
     });
   });
 
+  group('review fixes', () {
+    group('constrained slot', () {
+      for (final (dir, grow) in [
+        (TextDirection.ltr, NocheTagGrow.end),
+        (TextDirection.rtl, NocheTagGrow.start),
+        (TextDirection.ltr, NocheTagGrow.start),
+        (TextDirection.rtl, NocheTagGrow.end),
+      ]) {
+        for (final withIcon in [true, false]) {
+          testWidgets(
+            '${withIcon ? 'icon' : 'text only'} ${grow.name} in ${dir.name}',
+            (tester) async {
+              const slot = ValueKey('slot');
+              await tester.pumpWidget(
+                _host(
+                  Align(
+                    key: slot,
+                    alignment: NocheTag.anchorFor(grow),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: _tag(
+                        name: _long,
+                        icon: withIcon ? _icon : null,
+                        grow: grow,
+                      ),
+                    ),
+                  ),
+                  textDirection: dir,
+                ),
+              );
+              expect(tester.takeException(), isNull);
+              expect(_chip(tester).width, 104);
+              expect(_touch(tester).width, 120);
+              expect(
+                tester.widget<Text>(find.byKey(NocheTag.nameKey)).overflow,
+                TextOverflow.ellipsis,
+              );
+              final touch = _touch(tester);
+              final chip = _chip(tester);
+              expect(chip.left, greaterThanOrEqualTo(touch.left));
+              expect(chip.right, lessThanOrEqualTo(touch.right));
+              final name = _rect(tester, find.byKey(NocheTag.nameKey));
+              expect(name.left, greaterThanOrEqualTo(chip.left));
+              expect(name.right, lessThanOrEqualTo(chip.right));
+              if (withIcon) {
+                final c = _rect(tester, find.byKey(NocheTag.iconKey)).center;
+                final ltr = dir == TextDirection.ltr;
+                final fromStart = ltr ? c.dx - touch.left : touch.right - c.dx;
+                final fromEnd = ltr ? touch.right - c.dx : c.dx - touch.left;
+                expect(
+                  grow == NocheTagGrow.end ? fromStart : fromEnd,
+                  NocheTag.iconCentreInset,
+                );
+              }
+            },
+          );
+        }
+      }
+
+      testWidgets('an unconstrained tag stays 176 at most', (tester) async {
+        await tester.pumpWidget(_host(_tag(name: _long)));
+        expect(_chip(tester).width, 176);
+      });
+    });
+
+    group('the outgoing name', () {
+      testWidgets('icon tag keeps its name through the exit', (tester) async {
+        Widget tag(NocheTagState s, String? name) =>
+            _host(_tag(state: s, name: name), disableAnimations: false);
+        await tester.pumpWidget(tag(NocheTagState.named, _long));
+        final open = _chip(tester).width;
+        expect(open, 176);
+        await tester.pumpWidget(tag(NocheTagState.rest, null));
+        await tester.pump(const Duration(milliseconds: 110));
+        final mid = _chip(tester).width;
+        expect(mid, greaterThan(32));
+        expect(mid, lessThan(open));
+        expect(find.byKey(NocheTag.nameKey), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 110));
+        expect(_chip(tester).width, 32);
+        expect(find.byKey(NocheTag.nameKey), findsNothing);
+      });
+
+      for (final (name, strict) in [
+        ('La sala', false),
+        ('La habitación de los abuelos', true),
+      ]) {
+        testWidgets('text-only tag keeps "$name" through the exit', (
+          tester,
+        ) async {
+          Widget tag(NocheTagState s, String? n) => _host(
+            _tag(state: s, name: n, icon: null),
+            disableAnimations: false,
+          );
+          await tester.pumpWidget(tag(NocheTagState.named, name));
+          final open = _chip(tester).width;
+          expect(open, greaterThan(32));
+          await tester.pumpWidget(tag(NocheTagState.rest, null));
+          await tester.pump(const Duration(milliseconds: 110));
+          final mid = _chip(tester).width;
+          // A short name's half-closed reveal can be under the 32 px disc.
+          if (strict) expect(mid, greaterThan(32));
+          expect(mid, greaterThanOrEqualTo(32));
+          expect(mid, lessThan(open));
+          expect(find.byKey(NocheTag.nameKey), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(_chip(tester).width, 32);
+          expect(find.byKey(NocheTag.nameKey), findsNothing);
+        });
+      }
+
+      testWidgets('the outgoing name is not read', (tester) async {
+        final handle = tester.ensureSemantics();
+        Widget tag(String? name) => _host(
+          _tag(state: NocheTagState.named, name: name, onPressed: () {}),
+          disableAnimations: false,
+        );
+        await tester.pumpWidget(tag('La sala'));
+        await tester.pumpWidget(tag(null));
+        await tester.pump(const Duration(milliseconds: 110));
+        expect(find.byKey(NocheTag.nameKey), findsOneWidget);
+        expect(find.bySemanticsLabel('La sala'), findsNothing);
+        await tester.pumpAndSettle();
+        handle.dispose();
+      });
+
+      testWidgets('reduced motion drops the name at once', (tester) async {
+        Widget tag(NocheTagState s, String? name) =>
+            _host(_tag(state: s, name: name));
+        await tester.pumpWidget(tag(NocheTagState.named, _long));
+        await tester.pumpWidget(tag(NocheTagState.rest, null));
+        await tester.pump();
+        expect(_chip(tester).width, 32);
+        expect(find.byKey(NocheTag.nameKey), findsNothing);
+      });
+
+      testWidgets('a new name while open shows at once', (tester) async {
+        Widget tag(String name) =>
+            _host(_tag(name: name), disableAnimations: false);
+        await tester.pumpWidget(tag('La sala'));
+        await tester.pumpWidget(tag('El patio'));
+        expect(find.text('El patio'), findsOneWidget);
+        expect(find.text('La sala'), findsNothing);
+      });
+    });
+
+    testWidgets('reduced motion finishes colours in the middle of a change', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.rest), disableAnimations: false),
+      );
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.next), disableAnimations: false),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(_decoration(tester).color, isNot(NocheColors.next));
+      await tester.pumpWidget(
+        _host(_tag(state: NocheTagState.next), disableAnimations: true),
+      );
+      await tester.pump();
+      expect(_decoration(tester).color, NocheColors.next);
+      expect(_iconColour(tester), NocheColors.onAccent);
+    });
+  });
+
   group('goldens', () {
     Future<Finder> pumpBoard(WidgetTester tester, {required bool rtl}) async {
       tester.view.devicePixelRatio = 1;

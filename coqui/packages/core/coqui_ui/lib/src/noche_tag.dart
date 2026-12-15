@@ -1,6 +1,8 @@
 /// The Town's room and place name chip, [NocheTag].
 library;
 
+import 'dart:math' as math;
+
 import 'package:coqui_ui/src/noche_icons.dart';
 import 'package:coqui_ui/src/noche_motion.dart';
 import 'package:coqui_ui/src/noche_tokens.dart';
@@ -53,7 +55,9 @@ enum NocheTagGrow {
 /// a closed one is the same empty 32 px disc. The chip is at least
 /// [NocheSize.chipHeight] wide in every state (a narrower content is centred),
 /// so the touch box is never under 48 x 48, and at most [maxChipWidth] wide: a
-/// longer name ends in an ellipsis on one line.
+/// longer name ends in an ellipsis on one line. The chip is at most 176 wide,
+/// or narrower when the parent's max width is less (minus the 8 px ears), so a
+/// tag in a tight slot never overflows it.
 ///
 /// Growing. [anchorFor] gives the alignment a parent uses for a
 /// [NocheTagGrow]: with `growToward: end` the tag sits at the start of its
@@ -65,9 +69,10 @@ enum NocheTagGrow {
 ///
 /// Motion. The name opens over [NocheMotion.move] with [NocheMotion.enter] and
 /// closes with [NocheMotion.exit], with an icon or without one (a text-only
-/// tag opens from the empty disc); a change of fill or colour runs over
-/// [NocheMotion.quick]. With reduced motion both are instant. A tag that is
-/// built open is open: nothing animates on mount.
+/// tag opens from the empty disc); a name that goes away stays drawn until
+/// the close is over. A change of fill or colour runs over
+/// [NocheMotion.quick]. With reduced motion both are instant, even one already
+/// running. A tag that is built open is open: nothing animates on mount.
 ///
 /// The tag takes its natural size: give it loose constraints.
 class NocheTag extends StatefulWidget {
@@ -175,6 +180,10 @@ class _NocheTagState extends State<NocheTag>
   late final AnimationController _controller;
   late final CurvedAnimation _open;
 
+  /// The name being drawn: [NocheTag.name] while there is one, and the last
+  /// one while the name closes after it went away.
+  String? _shownName;
+
   /// Whether the name shows: a name, and not at rest.
   static bool _nameShows(NocheTag tag) =>
       tag.name != null && tag.state != NocheTagState.rest;
@@ -182,6 +191,7 @@ class _NocheTagState extends State<NocheTag>
   @override
   void initState() {
     super.initState();
+    _shownName = widget.name;
     _controller = AnimationController(
       vsync: this,
       duration: NocheMotion.move,
@@ -192,6 +202,16 @@ class _NocheTagState extends State<NocheTag>
       curve: NocheMotion.enter,
       reverseCurve: NocheMotion.exit,
     );
+    _controller.addStatusListener(_onStatus);
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed &&
+        widget.name == null &&
+        _shownName != null &&
+        mounted) {
+      setState(() => _shownName = null);
+    }
   }
 
   @override
@@ -199,6 +219,7 @@ class _NocheTagState extends State<NocheTag>
     super.didChangeDependencies();
     // Reduced motion turned on in the middle of a change: finish it now.
     if (NocheMotion.of(context).reduced && _controller.isAnimating) {
+      if (!_nameShows(widget) && widget.name == null) _shownName = null;
       _controller.value = _nameShows(widget) ? 1 : 0;
     }
   }
@@ -206,19 +227,30 @@ class _NocheTagState extends State<NocheTag>
   @override
   void didUpdateWidget(NocheTag oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A new name shows at once; a name that went away is kept (see
+    // [_shownName]) until the close is over.
+    if (widget.name != null) _shownName = widget.name;
+    final reduced = NocheMotion.of(context).reduced;
     final shows = _nameShows(widget);
-    if (shows == _nameShows(oldWidget)) return;
-    if (NocheMotion.of(context).reduced) {
-      _controller.value = shows ? 1 : 0;
-    } else if (shows) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
+    if (shows != _nameShows(oldWidget)) {
+      if (reduced) {
+        if (widget.name == null) _shownName = null;
+        _controller.value = shows ? 1 : 0;
+      } else if (shows) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
+    if (widget.name == null &&
+        (reduced || _controller.status == AnimationStatus.dismissed)) {
+      _shownName = null;
     }
   }
 
   @override
   void dispose() {
+    _controller.removeStatusListener(_onStatus);
     _open.dispose();
     _controller.dispose();
     super.dispose();
@@ -228,20 +260,23 @@ class _NocheTagState extends State<NocheTag>
   Widget build(BuildContext context) {
     final motion = NocheMotion.of(context);
     final look = _lookOf(widget.state);
-    final colourTime = motion.reduced ? Duration.zero : motion.quick;
 
     final label = widget.semanticLabel ?? widget.name;
-    Widget tag = TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: look.fill),
-      duration: colourTime,
-      curve: NocheMotion.enter,
-      builder: (context, fill, _) => TweenAnimationBuilder<Color?>(
-        tween: ColorTween(end: look.foreground),
-        duration: colourTime,
-        curve: NocheMotion.enter,
-        builder: (context, foreground, _) => _box(fill!, foreground!),
-      ),
-    );
+    // Reduced motion: the final colours at once, even in the middle of a
+    // change (a running tween would not finish by a zero duration).
+    Widget tag = motion.reduced
+        ? _box(look.fill, look.foreground)
+        : TweenAnimationBuilder<Color?>(
+            tween: ColorTween(end: look.fill),
+            duration: motion.quick,
+            curve: NocheMotion.enter,
+            builder: (context, fill, _) => TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: look.foreground),
+              duration: motion.quick,
+              curve: NocheMotion.enter,
+              builder: (context, foreground, _) => _box(fill!, foreground!),
+            ),
+          );
     if (widget.onPressed != null) {
       final face = tag;
       tag = Pressable(
@@ -268,27 +303,37 @@ class _NocheTagState extends State<NocheTag>
   Widget _box(Color fill, Color foreground) {
     final lock = widget.state == NocheTagState.locked;
     final icon = lock ? NocheIcons.lock : widget.icon;
-    final Widget content = icon == null
-        ? _textOnly(foreground)
-        : _withIcon(icon, foreground);
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(NocheTag.touchInset),
-      child: ConstrainedBox(
-        // Never narrower than it is high, so the touch box is 48 x 48 at least.
-        constraints: const BoxConstraints(minWidth: NocheSize.chipHeight),
-        child: SizedBox(
-          height: NocheSize.chipHeight,
-          child: DecoratedBox(
-            key: NocheTag.chipKey,
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // The widest chip: 176, or what the parent leaves minus the ears.
+        final room = constraints.maxWidth - 2 * NocheTag.touchInset;
+        final available = room.isFinite
+            ? math.min(NocheTag.maxChipWidth, room)
+            : NocheTag.maxChipWidth;
+        final Widget content = icon == null
+            ? _textOnly(foreground, available)
+            : _withIcon(icon, foreground, available);
+        return Padding(
+          padding: const EdgeInsetsDirectional.all(NocheTag.touchInset),
+          child: ConstrainedBox(
+            // Never narrower than it is high, so the touch box is 48 x 48 at
+            // least.
+            constraints: const BoxConstraints(minWidth: NocheSize.chipHeight),
+            child: SizedBox(
+              height: NocheSize.chipHeight,
+              child: DecoratedBox(
+                key: NocheTag.chipKey,
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(NocheSize.chipRadius),
+                ),
+                // A narrow content sits in the middle of the minimum width.
+                child: Center(widthFactor: 1, child: content),
+              ),
             ),
-            // A narrow content sits in the middle of the minimum width.
-            child: Center(widthFactor: 1, child: content),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -314,51 +359,52 @@ class _NocheTagState extends State<NocheTag>
       );
 
   Widget _name(Color foreground, double maxWidth) => ConstrainedBox(
-    constraints: BoxConstraints(maxWidth: maxWidth),
-    child: Text(
-      widget.name!,
-      key: NocheTag.nameKey,
-      maxLines: 1,
-      softWrap: false,
-      overflow: TextOverflow.ellipsis,
-      locale: widget.locale,
-      style: NocheType.forScript(
-        NocheType.buttonStrong,
-        widget.script,
-      ).copyWith(color: foreground),
+    constraints: BoxConstraints(maxWidth: math.max(0, maxWidth)),
+    // A name on its way out is drawn but not read.
+    child: ExcludeSemantics(
+      excluding: widget.name == null,
+      child: Text(
+        _shownName!,
+        key: NocheTag.nameKey,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        locale: widget.locale,
+        style: NocheType.forScript(
+          NocheType.buttonStrong,
+          widget.script,
+        ).copyWith(color: foreground),
+      ),
     ),
   );
 
   /// No icon: an empty disc (the chip's minimum width) at rest, else 12, the
   /// name, 12, opened over the same fraction as the icon tags.
-  Widget _textOnly(Color foreground) {
-    if (widget.name == null) return const SizedBox.shrink();
+  Widget _textOnly(Color foreground, double available) {
+    if (_shownName == null) return const SizedBox.shrink();
     return _reveal(
       fromEnd: widget.growToward == NocheTagGrow.start,
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(
           horizontal: NocheTag._textOnly,
         ),
-        child: _name(
-          foreground,
-          NocheTag.maxChipWidth - 2 * NocheTag._textOnly,
-        ),
+        child: _name(foreground, available - 2 * NocheTag._textOnly),
       ),
     );
   }
 
-  Widget _withIcon(NocheIconData icon, Color foreground) {
+  Widget _withIcon(NocheIconData icon, Color foreground, double available) {
     final glyph = NocheIcon(
       icon,
       key: NocheTag.iconKey,
       size: NocheTag.iconSize,
       color: foreground,
     );
-    final hasName = widget.name != null;
+    final hasName = _shownName != null;
     // The icon side of the chip: 8, icon, 8 (or the mirror).
     const double fixed =
         NocheTag._before + NocheTag.iconSize + NocheTag._between;
-    final nameMax = NocheTag.maxChipWidth - fixed - NocheTag._after;
+    final nameMax = available - fixed - NocheTag._after;
     final grow = widget.growToward;
     final nameFirst = grow == NocheTagGrow.start;
 
