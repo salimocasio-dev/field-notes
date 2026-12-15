@@ -406,6 +406,8 @@ void _drawShopArchitecture(
       0.86,
       2.32,
       pal.cap,
+      null,
+      Town3dDrawLayer.backWall,
     );
     b.fastBlock(
       -plan.halfW + 0.01,
@@ -415,6 +417,8 @@ void _drawShopArchitecture(
       0.78,
       2.25,
       pal.accent,
+      null,
+      Town3dDrawLayer.backWall,
     );
   }
 
@@ -635,6 +639,8 @@ void _drawNorthWindow(
     wy + 0.06,
     z1 + 0.06,
     frameColor,
+    null,
+    Town3dDrawLayer.backWall,
   );
   b.planeFace(
     [wx0, wy + 0.064, z0],
@@ -646,6 +652,7 @@ void _drawNorthWindow(
       }
       return e.rgb(166 + v * 36, 212 + v * 22, 238);
     },
+    layerOverride: Town3dDrawLayer.backWall,
   );
 }
 
@@ -660,7 +667,17 @@ void _drawWallHeaderSign(
   required List<num> frameColor,
   required List<num> panelColor,
 }) {
-  b.fastBlock(wx0, wy, z0, wx1, wy + 0.06, z1, frameColor);
+  b.fastBlock(
+    wx0,
+    wy,
+    z0,
+    wx1,
+    wy + 0.06,
+    z1,
+    frameColor,
+    null,
+    Town3dDrawLayer.backWall,
+  );
   b.planeFace(
     [wx0 + 0.07, wy + 0.064, z0 + 0.07],
     [wx1 - wx0 - 0.14, 0.0, 0.0],
@@ -672,6 +689,7 @@ void _drawWallHeaderSign(
       }
       return e.rgb(panelColor[0], panelColor[1], panelColor[2]);
     },
+    layerOverride: Town3dDrawLayer.backWall,
   );
 }
 

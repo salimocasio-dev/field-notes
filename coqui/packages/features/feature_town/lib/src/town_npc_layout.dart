@@ -84,6 +84,10 @@ class TownNpcLayout {
           initialSpot.x + offset.$1,
           initialSpot.y + offset.$2,
         );
+        if (!bundle.runtime.isSegmentWalkable(initialSpot, cand)) continue;
+        if (bundle.is3dRoom && bundle.scene3d.isDisfavoredApproachPoint(cand)) {
+          continue;
+        }
         if (!isSpotSeparated(cand.x, cand.y, hitW, hitH)) continue;
         final dx = cand.x - initialSpot.x;
         final dy = cand.y - initialSpot.y;

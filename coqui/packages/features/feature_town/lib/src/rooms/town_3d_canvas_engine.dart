@@ -54,11 +54,14 @@ int _footOrder(Town3dSpriteOp actor, Town3dDrawOp object) {
   const eps = 1e-4;
   final x = actor.minCx;
   final y = actor.minCy;
-  if (object.minZ > actor.maxZ + eps) return 1;
   final behind = x < object.minCx - eps || y < object.minCy - eps;
   final ahead = x > object.maxCx + eps || y > object.maxCy + eps;
   if (behind && !ahead) return 1;
   if (ahead && !behind) return -1;
+  if (!behind && !ahead) {
+    if (object.minZ > actor.maxZ + eps) return 1;
+    if (object.maxZ <= actor.minZ + eps) return -1;
+  }
 
   final column = (x - y).clamp(
     object.minCx - object.maxCy,
