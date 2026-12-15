@@ -321,6 +321,17 @@ void main() {
     expect((await d.readClip('a'))!.bytes.last, 3);
   });
 
+  test('an id starting with U+0000 is refused', () async {
+    final c = make();
+    await c.putClip('a', fixtureBytes(100));
+    await expectLater(
+      c.putClip('\u0000x', fixtureBytes(10)),
+      throwsArgumentError,
+    );
+    expect(await c.find('\u0000x'), isNull);
+    expect(await c.clipIds(), ['a']);
+  });
+
   test('parallel puts are serialized', () async {
     final c = make();
     await Future.wait([

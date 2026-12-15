@@ -117,4 +117,25 @@ void main() {
     expect(r.bytes.last, 2);
     expect(await cache.readClip('nope'), isNull);
   });
+
+  test('an id starting with U+0000 is refused', () async {
+    await cache.putClip('a', fixtureBytes(100));
+    await expectLater(
+      cache.putClip('\u0000tick', fixtureBytes(10)),
+      throwsArgumentError,
+    );
+    expect(await cache.find('\u0000tick'), isNull);
+    await cache.remove('\u0000tick');
+    expect(await cache.clipIds(), ['a']);
+  });
+
+  test('returned bytes are a copy', () async {
+    final src = fixtureBytes(100, tag: 9);
+    await cache.putClip('a', src);
+    src[0] = 1; // the caller's list is not the stored one
+    final first = (await cache.readClip('a'))!.bytes;
+    expect(first[0], 0xFF);
+    first[0] = 2;
+    expect((await cache.readBytes('a'))![0], 0xFF);
+  });
 }

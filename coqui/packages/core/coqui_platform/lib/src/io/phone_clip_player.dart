@@ -290,13 +290,37 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   Future<String?> _dynamicFile(String id) =>
       _resolveDynamic(id).timeout(loadTimeout, onTimeout: () => null);
 
+  /// Deletes this player's copies of [source]'s clip [id]: all of them, or only those of a version
+  /// lower than [below]. A failure is ignored.
+  void _cleanCopies(DynamicClipSource source, String id, {int? below}) {
+    try {
+      final prefix =
+          '${_safeName(id)}_${_fnv(id)}.${identityHashCode(source)}.';
+      final rest = RegExp(r'^(\d+)\.dyn\.[a-z0-9]+$');
+      for (final e in _dir.listSync()) {
+        if (e is! File) continue;
+        final name = e.uri.pathSegments.last;
+        if (!name.startsWith(prefix)) continue;
+        final m = rest.firstMatch(name.substring(prefix.length));
+        if (m == null) continue;
+        if (below != null && int.parse(m.group(1)!) >= below) continue;
+        try {
+          e.deleteSync();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   Future<String?> _resolveDynamic(String id) async {
     final source = dynamicClips;
     if (source == null) return null;
     File? part;
     try {
       final stored = await source.find(id);
-      if (stored == null) return null;
+      if (stored == null) {
+        _cleanCopies(source, id);
+        return null;
+      }
       final path = stored.path;
       if (path != null && File(path).existsSync()) return path;
       final data = await source.readClip(id);
@@ -316,10 +340,13 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       await tmp.writeAsBytes(data.bytes, mode: FileMode.writeOnly, flush: true);
       // no await between the check and the rename
       if (File(target).existsSync()) {
-        return target; // same source and version: same bytes; ours is dropped
+        // same source and version: same bytes; ours is dropped (the finally deletes it)
+        _cleanCopies(source, id, below: data.clip.version);
+        return target;
       }
       tmp.renameSync(target);
       part = null;
+      _cleanCopies(source, id, below: data.clip.version);
       return target;
     } catch (_) {
       return null;

@@ -71,7 +71,7 @@ class MemoryQuestMediaCache implements QuestMediaCache {
         length: e.length,
         version: e.version,
       ),
-      bytes,
+      Uint8List.fromList(bytes),
     );
   });
 

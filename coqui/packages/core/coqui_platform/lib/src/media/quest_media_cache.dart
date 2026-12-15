@@ -22,6 +22,9 @@ void checkClipId(String id) {
   if (id.isEmpty) {
     throw ArgumentError.value(id, 'clipId', 'a clip id must not be empty');
   }
+  if (id.startsWith('\u0000')) {
+    throw ArgumentError.value(id, 'clipId', 'must not start with U+0000');
+  }
   if (utf8.encode(id).length > maxClipIdBytes) {
     throw ArgumentError.value(
       id,

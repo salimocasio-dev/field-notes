@@ -212,6 +212,23 @@ void main() {
     expect(r.bytes.last, 4);
   });
 
+  test(
+    'an id starting with U+0000 is refused and the tick record is safe',
+    () async {
+      final c = WebQuestMediaCache(databaseName: db);
+      await c.putClip('a', fixtureBytes(100));
+      await expectLater(
+        c.putClip('\u0000tick', fixtureBytes(10)),
+        throwsArgumentError,
+      );
+      expect(await c.find('\u0000tick'), isNull);
+      expect(await c.readBytes('\u0000tick'), isNull);
+      await c.remove('\u0000tick');
+      expect(await c.clipIds(), ['a']);
+      expect(await WebQuestMediaCache(databaseName: db).clipIds(), ['a']);
+    },
+  );
+
   test('createQuestMediaCache gives a QuestMediaCache', () {
     expect(createQuestMediaCache(), isA<QuestMediaCache>());
     expect(identical(createQuestMediaCache(), createQuestMediaCache()), isTrue);

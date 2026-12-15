@@ -229,4 +229,34 @@ void main() {
     expect(await p.play('x'), isFalse);
     expect(await mem.clipIds(), ['x']);
   });
+
+  test(
+    'older copies of a memory clip are deleted; clear removes all',
+    () async {
+      final mem = MemoryQuestMediaCache();
+      final p = make(mem);
+      final clipsDir = Directory(
+        '${Directory.systemTemp.path}/coqui_platform/clips',
+      );
+      List<String> copies() => [
+        for (final e in clipsDir.listSync())
+          if (e is File && e.uri.pathSegments.last.startsWith('cleanme_'))
+            e.uri.pathSegments.last,
+      ];
+      await mem.putClip('cleanme', fixtureBytes(300, tag: 1));
+      expect(await p.play('cleanme'), isTrue);
+      await mem.putClip('cleanme', fixtureBytes(300, tag: 2));
+      expect(await p.play('cleanme'), isTrue);
+      await mem.putClip('cleanme', fixtureBytes(300, tag: 3));
+      expect(await p.play('cleanme'), isTrue);
+      expect(copies(), hasLength(1));
+      expect(
+        File('${clipsDir.path}/${copies().single}').readAsBytesSync().last,
+        3,
+      );
+      await mem.clear();
+      expect(await p.play('cleanme'), isFalse);
+      expect(copies(), isEmpty);
+    },
+  );
 }

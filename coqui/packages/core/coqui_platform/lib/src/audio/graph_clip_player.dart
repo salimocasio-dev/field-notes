@@ -25,10 +25,11 @@ typedef FetchBytes = Future<Uint8List> Function(Uri url);
 /// leaving the caller waiting.
 ///
 /// A clip the catalog does not know ([clipInfo] gives null) is looked up in [dynamicClips] when there is
-/// one: at every [play] and [preload] its entry is asked for first (null: not ready, and its decoded
-/// buffers are dropped), and its bytes are read and decoded as a whole clip under the same load rules
-/// when no buffer of its current version is ready, so a replaced clip never plays its old audio. At
-/// most 4 dynamic reads and decodes of one player run at once. The catalog always wins, and a catalog
+/// one. [preload] only checks that the source has it (its `find`; null means not ready and its decoded
+/// buffers are dropped): a dynamic clip is read and decoded only when it is played, one clip per play,
+/// under [loadTimeout], and the buffer is published only if the clip is still the very version that
+/// was decoded (otherwise that play gives false), so a replaced or cleared clip never plays its old
+/// audio. The catalog always wins, and a catalog
 /// lookup that throws means the clip is not ready. Decoded dynamic clips are kept in RAM
 /// (`core.clips`, under a key no catalog id can have) up to [maxDynamicBuffers] over every player of
 /// one core, least recently loaded or played first out; a source already playing finishes, and a later
@@ -103,12 +104,15 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     }
   }
 
-  /// Drops every buffer this player's source has decoded for [id] (except the one at [keep]).
-  void _dropDynamic(String id, {String? keep}) {
+  /// Drops the buffers this player's source has decoded for [id]: all of them, or only those of a
+  /// version lower than [below].
+  void _dropDynamic(String id, {int? below}) {
     final src = dynamicClips;
     for (final k in [..._recent.keys]) {
       final b = _recent[k]!;
-      if (k != keep && b.id == id && identical(b.source, src)) {
+      if (b.id == id &&
+          identical(b.source, src) &&
+          (below == null || b.version < below)) {
         _recent.remove(k);
         core.clips.remove(k);
       }
@@ -133,9 +137,6 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   /// The loads of dynamic clips, by versioned key (a stale decode is never given for a newer version).
   final Map<String, Future<_Loaded?>> _loadingDyn = {};
   final Map<String, Object> _attemptsDyn = {};
-
-  /// At most this many dynamic reads and decodes of this player are in flight.
-  final _Gate _gate = _Gate(4);
 
   /// Bumped by [stop]; a [play] whose load finishes in a later epoch does not start.
   int _stopEpoch = 0;
@@ -246,40 +247,69 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     String key,
     Object attempt,
   ) async {
-    await _gate.acquire();
     try {
-      if (!identical(_attemptsDyn[key], attempt)) return null;
       final data = await src.readClip(id);
       if (data == null) return null;
       final decoded = await core.ac().decodeAudioData(data.bytes);
       if (!identical(_attemptsDyn[key], attempt)) return null;
-      final at = _dynKey(id, data.clip.version);
+      // publish only if the clip is still the very version just decoded
+      final again = await src.find(id);
+      if (!identical(_attemptsDyn[key], attempt)) return null;
+      if (again == null) {
+        _dropDynamic(id);
+        return null;
+      }
+      final version = data.clip.version;
+      if (again.version != version) return null;
+      final at = _dynKey(id, version);
       final clip = core.clips[at] = GraphClip(decoded, 0, decoded.duration);
-      _publishDynamic(at, _DynBuffer(id, src));
-      _dropDynamic(id, keep: at);
+      _publishDynamic(at, _DynBuffer(id, src, version));
+      _dropDynamic(id, below: version);
       return _Loaded(at, clip);
     } catch (_) {
       return null;
     } finally {
-      _gate.release();
       if (identical(_attemptsDyn[key], attempt)) _attemptsDyn.remove(key);
     }
   }
 
-  /// Loads each clip once (see [load]) and gives back the ids that are not ready, in the order given and
-  /// without duplicates: no [ClipInfo], a failed fetch, a failed decode. A clip already loaded is not
-  /// reported. Never throws for a clip that fails (a throwing catalog lookup included).
+  /// Whether the source has [id] now (no read, no decode); a version it no longer has is dropped.
+  Future<bool> _present(String id) async {
+    final src = dynamicClips;
+    if (src == null) return false;
+    try {
+      final stored = await src.find(id).timeout(loadTimeout);
+      if (stored == null) {
+        _dropDynamic(id);
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Loads each catalog clip once (see [load]) and gives back the ids that are not ready, in the order
+  /// given and without duplicates: a failed fetch, a failed decode, a clip no source has, a catalog
+  /// lookup that throws. A clip already loaded is not reported. A dynamic clip is only checked for
+  /// (the source's `find`); it is read and decoded when it is played. Never throws for a clip that
+  /// fails.
   @override
   Future<List<String>> preload(Iterable<String> clipIds) async {
     final ids = {...clipIds}.toList();
-    // only a bool per clip is kept: no decoded buffer outlives its own load
-    final ready = await Future.wait([
-      for (final id in ids) load(id).then((c) => c != null),
-    ]);
+    final ready = await Future.wait([for (final id in ids) _isReady(id)]);
     return [
       for (var i = 0; i < ids.length; i++)
         if (!ready[i]) ids[i],
     ];
+  }
+
+  Future<bool> _isReady(String id) async {
+    final cat = _catalog(id);
+    if (cat.bad) return false;
+    if (core.clips[id] != null) return true;
+    if (cat.info == null) return _present(id);
+    return await _loadStatic(id) != null;
   }
 
   @override
@@ -355,38 +385,14 @@ class GraphClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
 
 /// A decoded dynamic buffer in `core.clips`: whose clip it is and the source that loaded it.
 class _DynBuffer {
-  _DynBuffer(this.id, this.source);
+  _DynBuffer(this.id, this.source, this.version);
   final String id;
   final Object source;
+  final int version;
 }
 
 class _Loaded {
   _Loaded(this.key, this.clip);
   final String key;
   final GraphClip clip;
-}
-
-/// A counting semaphore.
-class _Gate {
-  _Gate(this._free);
-  int _free;
-  final List<Completer<void>> _waiting = [];
-
-  Future<void> acquire() {
-    if (_free > 0) {
-      _free--;
-      return Future.value();
-    }
-    final c = Completer<void>();
-    _waiting.add(c);
-    return c.future;
-  }
-
-  void release() {
-    if (_waiting.isNotEmpty) {
-      _waiting.removeAt(0).complete();
-    } else {
-      _free++;
-    }
-  }
 }
