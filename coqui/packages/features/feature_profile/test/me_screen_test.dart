@@ -2201,7 +2201,11 @@ void main() {
       expect(entries, hasLength(1));
       expect(entries.first.placeTotal, 14);
       expect(entries.first.placeNumber, 1);
-      expect(entries.first.summaryLine, contains('place 1 of 14'));
+      expect(entries.first.currentPlaceName, 'Casa de la Familia');
+      expect(
+        entries.first.summaryLine,
+        'A1 · place 1 of 14 · Casa de la Familia',
+      );
     });
 
     testWidgets(

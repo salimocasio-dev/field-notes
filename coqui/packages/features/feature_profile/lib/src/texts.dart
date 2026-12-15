@@ -105,6 +105,23 @@ String mePlaceProgressLabel({
   required int placeTotal,
 }) => '$level · place $placeNumber of $placeTotal';
 
+String languageSummaryLine({
+  required String level,
+  required int placeNumber,
+  required int placeTotal,
+  required int wordCount,
+  required String wordUnit,
+  String? placeName,
+}) {
+  final trimmedPlace = placeName?.trim();
+  if (placeTotal > 0 && trimmedPlace != null && trimmedPlace.isNotEmpty) {
+    return '${mePlaceProgressLabel(level: level, placeNumber: placeNumber, placeTotal: placeTotal)} · $trimmedPlace';
+  }
+  final wordsPart = '$wordCount $wordUnit';
+  if (placeTotal <= 0) return '$level · $wordsPart';
+  return '${mePlaceProgressLabel(level: level, placeNumber: placeNumber, placeTotal: placeTotal)} · $wordsPart';
+}
+
 String mePlaceDashesActiveLabel({
   required int done,
   required int currentNumber,
