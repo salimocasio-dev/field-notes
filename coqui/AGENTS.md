@@ -27,10 +27,10 @@ coqui/
   ref/                reference data made from the old code
   app/                the shell
   packages/core/      coqui_contracts, coqui_progress, coqui_content, coqui_platform,
-                      coqui_ui, coqui_testing, coqui_world
-  packages/features/  feature_review, feature_words,
-                      feature_library, feature_speaking, feature_profile, feature_town,
-                      feature_check
+                      coqui_wiring, coqui_ui, coqui_testing, coqui_world
+  packages/features/  feature_review, feature_words, feature_library,
+                      feature_speaking, feature_profile, feature_video,
+                      feature_town, feature_check
 ```
 
 ## Lanes
@@ -54,13 +54,14 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 | coqui_platform | Flutter | contracts, plugins | - |
 | coqui_ui | Flutter | Flutter only | - |
 | coqui_wiring | Flutter | contracts, ui | - |
-| coqui_testing | Flutter | contracts, ui | - |
+| coqui_testing | Flutter | contracts, wiring | - |
 | coqui_world | pure Dart | contracts | coqui_progress |
-| feature_review | Flutter | contracts, ui | coqui_testing |
-| feature_words | Flutter | contracts, ui | coqui_testing |
-| feature_library | Flutter | contracts, ui | coqui_testing |
-| feature_speaking | Flutter | contracts, ui | coqui_testing |
-| feature_profile | Flutter | contracts, ui | coqui_testing |
+| feature_review | Flutter | contracts, wiring, ui | coqui_testing |
+| feature_words | Flutter | contracts, wiring, ui | coqui_testing |
+| feature_library | Flutter | contracts, wiring, ui | coqui_testing |
+| feature_speaking | Flutter | contracts, wiring, ui | coqui_testing |
+| feature_profile | Flutter | contracts, wiring, ui | coqui_testing |
+| feature_video | Flutter | contracts, wiring, ui | coqui_testing |
 | feature_town | Flutter | contracts, wiring, ui | coqui_testing |
 | feature_check | Flutter | contracts, wiring, ui | coqui_testing |
 | app | Flutter | everything | coqui_testing |
@@ -69,7 +70,7 @@ This is the plan's table "Packages: what each replaces and what it may depend on
 
 `coqui_progress` is a dev-only dependency of `coqui_world` (tests and `tool/` only, never `lib/`), matching `coqui_testing`'s dev-only rule.
 
-The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only", then "contracts, Flutter" for page 12, section 3; it is "Flutter only" again: coqui_ui depends on no Coquí package, and `coqui_wiring` (contracts, ui) depends on `coqui_ui`. `coqui_testing` is a dev dependency of the seven features and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`.
+The orchestrator changed two things in the plan's table on Nov 19, 2026. coqui_ui's row was "Flutter only", then "contracts, Flutter" for page 12, section 3; it is "Flutter only" again: coqui_ui depends on no Coquí package, and `coqui_wiring` (contracts, ui) depends on `coqui_ui`. `coqui_testing` is a dev dependency of the eight features and app, so a feature can run and test on the fakes. It is not allowed anywhere else, and never under `dependencies`.
 
 ## The boundary rules
 
@@ -235,7 +236,6 @@ Other rules:
 - One package's tests: `flutter test` in the package; pure Dart packages: `dart test -p vm` and `dart test -p chrome`.
 - The boundary check: `dart run tool/check_boundaries.dart` at `coqui/`.
 - A feature alone: `flutter run -d chrome -t lib/dev_main.dart` in the feature.
-- A story played with no screen: `dart run tool/juega.dart <story> <plan> <seed>` at `coqui/` (after order 15).
 - Git: branch `lane/<package>/<issue number>`, your own clone or worktree. Commit small on your branch. Push the branch and open a pull request as the repo-root `AGENTS.md` says. Never push to main. Never touch `historia/`, `docs/` or another package.
 - Nothing that costs money: no ElevenLabs calls or tests, no push under `historia/cuentos/` (it starts the paid audio job), no accounts, no keys.
 - Report, short: start with the mandatory **Final Status Report** from repo-root `AGENTS.md` (`Status: MERGED | WAITING ON MERGE | WAITING ON REVIEW | BLOCKED | NEEDS SALIM | STOPPED (NO PR)`, verified `Ticket:` `CLOSED`/`OPEN`, `PR:`, `Checks & Reviews:`, `Next:`), then what you did, each check and its number, requests filed, and anything you had to choose. Never claim a check or merge you did not verify.
@@ -264,7 +264,6 @@ Another session adds new stories to the course in two steps. First it pushes the
 - One clip id may be in two files only when both give it the same text and the same voice (`who`). That is how the audio job reuses a line. Any other clash fails the test.
 - The app does not see staged files. Nothing the content catalog loads, lists or counts changes because one exists: the test "staged files are invisible to the app" loads the catalog through a reader that cannot read them and compares everything it lists with the catalog over the whole folder and with the fixture.
 - A staged story's book and pictures may be in `historia/libros/` before the course names the story; the app does not ask for them.
-- "Next story" follows the course. The old page's end screen shows a green "Next story" for any `next` a story file has (unless it is told straight through). The app shows it only when `next` is a story the course names (`course.meta(next)` is not null, the test the shell uses before it opens `#/cuento/<id>`); any other `next`, a staged story such as `que-quieres` after `jugo-de-china`, gives the end screen of a story with no `next`: Map is the main button. The recorded runs hold no end buttons, so the comparison with them is unaffected; `feature_story/test/differential_test.dart` reads the buttons from the view, and its jugo-de-china test is the one to change when the course lists `que-quieres`. An address naming a staged story (`#/cuento/que-quieres`) opens the Town, as any unknown address does (`app/test/start_test.dart` (k)).
 - `coqui/tool/make_repaso.py` and `coqui/tool/make_palabras_solas.py` ignore staged files entirely: they do not read them, so a staged file makes no candidate, gives no word alone and adds no tracked word. Their outputs are the same, byte for byte, with the files and without them. `historia/datos/repaso.json` must still be what `make_repaso.py` makes (`test_all.sh` checks it).
 - Before the course lists a staged story, the Flutter side needs: its scene converted, or the "not in the new app yet" screen for it; its book pictures; `make_repaso.py` run again with new readers' verdicts for the changed books and words; and the counts in `real_tree_test.dart` raised (with its fixture, `fixture/real_expected.json`, made again by `tool/make_expected.mjs`).
 
