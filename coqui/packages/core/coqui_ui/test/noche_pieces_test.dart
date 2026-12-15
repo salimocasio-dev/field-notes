@@ -45,9 +45,9 @@ Finder _barOf(Color color) => find.descendant(
   of: find.byType(NocheBarChart),
   matching: find.byWidgetPredicate(
     (w) =>
-        w is Container &&
+        w is DecoratedBox &&
         w.decoration is BoxDecoration &&
-        (w.decoration! as BoxDecoration).color == color,
+        (w.decoration as BoxDecoration).color == color,
   ),
 );
 
@@ -1241,7 +1241,7 @@ void main() {
           final tallest = _barOf(NocheColors.bar);
           expect(
             tester.getSize(tallest).height,
-            goal == 30 ? 64 : closeTo(41 / 120 * 64, 0.001),
+            goal == 30 ? 64 : closeTo(12 + 41 / 120 * 52, 0.001),
           );
           final lines = find.descendant(
             of: find.byType(NocheBarChart),
@@ -1251,14 +1251,14 @@ void main() {
           final plot = tester.getRect(find.byType(NocheBarChart));
           expect(
             plot.bottom - tester.getRect(lines).bottom,
-            closeTo(goal == 30 ? 24 + 30 / 41 * 64 : 24 + 64, 0.001),
+            closeTo(goal == 30 ? 24 + 12 + 30 / 41 * 52 : 24 + 64, 0.001),
           );
         }
       },
     );
 
     testWidgets(
-      'goal 30 with 0.08 today draws a near-zero bar, not a full one',
+      'goal 30 with 0.08 today draws a minimum-height bar, not a full one',
       (tester) async {
         await tester.pumpWidget(
           _wrap(
@@ -1273,8 +1273,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         final h = tester.getSize(_barOf(NocheColors.next)).height;
-        expect(h, closeTo(0.08 / 30 * 64, 0.001));
-        expect(h, lessThan(1));
+        // Affine: 12 + 0.08 / 30 * 52 (NocheBarChart.minBarHeight floor).
+        expect(h, closeTo(12 + 0.08 / 30 * 52, 0.001));
+        expect(h, lessThan(64));
         final lines = find.descendant(
           of: find.byType(NocheBarChart),
           matching: find.byType(CustomPaint),
@@ -1589,7 +1590,7 @@ void main() {
       GlobalKey captureKey,
     ) async {
       // Wide 390 phone column, tall enough so every piece renders unclipped.
-      const height = 3640.0;
+      const height = 3710.0;
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, height);
       addTearDown(tester.view.reset);
