@@ -1382,6 +1382,8 @@ void main() {
         final pack = await tester.runAsync(() => read(code));
         held.last.complete(pack);
         await _townReady(app);
+        // a language not yet played has no character: the creator fills home, with no bar, until it is made
+        if (app.townOnboarding) await app.makeCharacter();
         expectNames(code, 'ready');
         expect(tester.takeException(), isNull, reason: code);
       }
