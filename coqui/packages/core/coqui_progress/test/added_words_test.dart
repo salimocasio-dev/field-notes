@@ -622,23 +622,28 @@ void main() {
       expect(rec.ear.n, 1);
     });
 
-    test('removeAddedWord removes added-only spelling variants while preserving lowercase story record', () {
-      final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
-      final store = PalabrasStore(kv, SettableClock(_t0));
+    test(
+      'removeAddedWord keeps the canonical schedule after hearing a variant',
+      () {
+        final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);
+        final store = PalabrasStore(kv, SettableClock(_t0));
 
-      store.addAddedWord(AddedWord(word: 'Casa', addedAt: _t0));
-      store.heard('casa', save: true);
+        store.addAddedWord(AddedWord(word: 'Casa', addedAt: _t0));
+        store.heard('casa', save: true);
 
-      expect(store.due(Skill.ear), contains('Casa'));
-      expect(store.removeAddedWord('casa'), isTrue);
-      expect(store.addedWords, isEmpty);
-      expect(store.word('Casa'), isNull);
-      expect(store.due(Skill.ear), isEmpty);
+        expect(store.due(Skill.ear), ['casa']);
+        expect(store.removeAddedWord('casa'), isTrue);
+        expect(store.addedWords, isEmpty);
+        expect(store.word('Casa'), isNull);
+        expect(store.words.map((record) => record.w), ['casa']);
+        expect(store.due(Skill.ear), ['casa']);
 
-      final casa = store.word('casa');
-      expect(casa, isNotNull);
-      expect(casa!.oida, greaterThanOrEqualTo(1));
-    });
+        final casa = store.word('casa');
+        expect(casa, isNotNull);
+        expect(casa!.oida, 1);
+        expect(casa.ear.due, _t0);
+      },
+    );
 
     test('mouth-only word added and removed cleanly restores untouched ear skill while keeping mouth progress', () {
       final kv = MemoryKeyValueStore(key: PalabrasStore.storageKey);

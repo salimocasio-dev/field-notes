@@ -1,14 +1,16 @@
 import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_progress/src/js.dart';
 
 /// Access to `db.palabras` and the legacy word and skill record shapes.
 class PalabrasWordRecords {
-  PalabrasWordRecords(this._db, this._clock);
+  PalabrasWordRecords(this._db, this._clock, {required this._legacyScheduler});
 
   final Map<String, dynamic> _db;
   final Clock _clock;
+  final bool _legacyScheduler;
 
   Map<String, dynamic> get raw => _db['palabras'] as Map<String, dynamic>;
   // Object.values(db.palabras)
@@ -49,8 +51,19 @@ class PalabrasWordRecords {
     'bien': 0,
   };
 
+  String _scheduleKey(String word) {
+    if (_legacyScheduler) return word;
+    final canonical = wordProgressKey(word);
+    return canonical.isNotEmpty && raw[canonical] is Map<String, dynamic>
+        ? canonical
+        : word;
+  }
+
+  Object? scheduledWord(String word) => raw[_scheduleKey(word)];
+
   // palabras.js: rec. It does not save.
-  Map<String, dynamic> ensureWord(String w) {
+  Map<String, dynamic> ensureWord(String word) {
+    final w = _scheduleKey(word);
     final p = raw;
     if (!jsTruthy(p[w])) {
       p[w] = <String, dynamic>{
@@ -86,32 +99,75 @@ class PalabrasWordRecords {
     return true;
   }
 
-  static Map<String, dynamic> _mergeWordRecords(
-    Map<String, dynamic> source,
+  /// Folds added spellings and, on load, duplicate keys that differ only by case.
+  bool foldWordAliases(
+    Set<String> addedKeys, {
+    bool includeCaseDuplicates = false,
+  }) {
+    final records = _db['palabras'];
+    if (records is! Map<String, dynamic>) return false;
+    final groups = <String, Map<String, Map<String, dynamic>>>{};
+    for (final entry in records.entries) {
+      final key = wordProgressKey(entry.key);
+      final value = entry.value;
+      if (key.isEmpty || value is! Map<String, dynamic>) continue;
+      final spelling = value['w'];
+      if (spelling is! String || spelling.trim().isEmpty) continue;
+      if (!addedKeys.contains(key) &&
+          (!includeCaseDuplicates || entry.key.toLowerCase() != key)) {
+        continue;
+      }
+      (groups[key] ??= {})[entry.key] = value;
+    }
+
+    var changed = false;
+    for (final entry in groups.entries) {
+      final key = entry.key;
+      final aliases = entry.value;
+      final canonical = aliases.remove(key);
+      // A malformed destination must stay exactly where it was saved.
+      if (canonical == null && records.containsKey(key)) continue;
+      if (canonical != null) aliases[key] = canonical;
+      if (aliases.length == 1 &&
+          (canonical?['w'] == key || !addedKeys.contains(key))) {
+        continue;
+      }
+      records[key] = aliases.length == 1
+          ? <String, dynamic>{...aliases.values.single, 'w': key}
+          : _mergeCaseAliases(aliases.values, canonical, key);
+      for (final alias in aliases.keys) {
+        if (alias != key) records.remove(alias);
+      }
+      changed = true;
+    }
+    return changed;
+  }
+
+  static void _mergeWordFields(
+    Map<String, dynamic> merged,
     Map<String, dynamic> destination,
     String into,
   ) {
-    final sourceFirst = _finiteNumber(source, 'primera');
+    final sourceFirst = _finiteNumber(merged, 'primera');
     final destinationFirst = _finiteNumber(destination, 'primera');
     final first = sourceFirst == 0 || destinationFirst == 0
         ? sourceFirst + destinationFirst
         : math.min(sourceFirst, destinationFirst);
-    final sourceMet = jsTruthy(source['met']);
+    final sourceMet = jsTruthy(merged['met']);
     final destinationMet = jsTruthy(destination['met']);
     final met = sourceMet || destinationMet;
     final recheck =
         met &&
-        (!sourceMet || jsTruthy(source['recheck'])) &&
+        (!sourceMet || jsTruthy(merged['recheck'])) &&
         (!destinationMet || jsTruthy(destination['recheck']));
-    final merged = <String, dynamic>{
-      ...source,
+    final heard =
+        _finiteNumber(merged, 'oida') + _finiteNumber(destination, 'oida');
+    merged.addAll({
       ...destination,
       'w': into,
       'primera': jsNumberOut(first),
-      'oida': jsNumberOut(
-        _finiteNumber(source, 'oida') + _finiteNumber(destination, 'oida'),
-      ),
-    };
+      'oida': jsNumberOut(heard),
+    });
     if (met) {
       merged['met'] = true;
     } else {
@@ -122,7 +178,15 @@ class PalabrasWordRecords {
     } else {
       merged.remove('recheck');
     }
+  }
 
+  static Map<String, dynamic> _mergeWordRecords(
+    Map<String, dynamic> source,
+    Map<String, dynamic> destination,
+    String into,
+  ) {
+    final merged = Map<String, dynamic>.of(source);
+    _mergeWordFields(merged, destination, into);
     var earOwner = destination;
     for (final skill in Skill.values) {
       final key = skill.name;
@@ -137,8 +201,109 @@ class PalabrasWordRecords {
         merged.remove(key);
       }
     }
-    _mergeAddedWordMarkers(merged, source, destination, earOwner);
+    _mergeAddedWordMarkers(merged, [source, destination], earOwner);
     return merged;
+  }
+
+  static Map<String, dynamic> _mergeCaseAliases(
+    Iterable<Map<String, dynamic>> records,
+    Map<String, dynamic>? canonical,
+    String key,
+  ) {
+    final merged = Map<String, dynamic>.of(records.first);
+    for (final record in records.skip(1)) {
+      _mergeWordFields(merged, record, key);
+    }
+    var earOwner = records.first;
+    for (final skill in Skill.values) {
+      final result = _mergeAliasSkill(records, canonical, skill);
+      if (result == null) {
+        merged.remove(skill.name);
+      } else {
+        merged[skill.name] = result.schedule;
+        if (skill == Skill.ear) earOwner = result.owner;
+      }
+    }
+    _mergeAddedWordMarkers(merged, records, earOwner);
+    return merged;
+  }
+
+  static final _scheduleFields = {...newSkill().keys, 'presunta'};
+
+  // Case aliases contribute lifetime counters and chronological successes to
+  // the latest earned schedule. The explicit Town ID merge keeps one whole
+  // skill using its separate stage-first policy.
+  static ({Map<String, dynamic> owner, Map<String, dynamic> schedule})?
+  _mergeAliasSkill(
+    Iterable<Map<String, dynamic>> records,
+    Map<String, dynamic>? canonical,
+    Skill skill,
+  ) {
+    var owner = canonical;
+    var selected = canonical == null ? null : _skillMap(canonical, skill);
+    final fields = <String, dynamic>{};
+    var attempts = 0.0;
+    var correct = 0.0;
+    List<Object?>? history;
+    for (final record in records) {
+      final candidate = _skillMap(record, skill);
+      if (candidate == null) continue;
+      if (selected == null ||
+          _preferAliasSchedule(candidate, record, selected, owner!, skill)) {
+        owner = record;
+        selected = candidate;
+      }
+      fields.addAll(candidate);
+      attempts += _finiteNumber(candidate, 'n');
+      correct += _finiteNumber(candidate, 'bien');
+      final successes = candidate['aciertos'];
+      if (successes is List) (history ??= []).addAll(successes);
+    }
+    if (selected == null) return null;
+    final schedule = <String, dynamic>{
+      for (final field in fields.entries)
+        if (!_scheduleFields.contains(field.key)) field.key: field.value,
+      ...selected,
+      if (fields.containsKey('n')) 'n': jsNumberOut(attempts),
+      if (fields.containsKey('bien')) 'bien': jsNumberOut(correct),
+      'aciertos': ?history,
+    };
+    if (history != null) {
+      mergeSort(
+        history,
+        compare: (a, b) {
+          final left = jsToNumber(a);
+          final right = jsToNumber(b);
+          return (left.isFinite ? left : double.negativeInfinity).compareTo(
+            right.isFinite ? right : double.negativeInfinity,
+          );
+        },
+      );
+    }
+    return (owner: owner!, schedule: schedule);
+  }
+
+  static bool _preferAliasSchedule(
+    Map<String, dynamic> candidate,
+    Map<String, dynamic> candidateOwner,
+    Map<String, dynamic> selected,
+    Map<String, dynamic> selectedOwner,
+    Skill skill,
+  ) {
+    if (skill == Skill.ear) {
+      if (_isSyntheticEar(candidateOwner) && _hasEarnedEar(selectedOwner)) {
+        return false;
+      }
+      if (_isSyntheticEar(selectedOwner) && _hasEarnedEar(candidateOwner)) {
+        return true;
+      }
+    }
+    final candidateReview = _finiteNumber(candidate, 'ultima');
+    final selectedReview = _finiteNumber(selected, 'ultima');
+    if (candidateReview != selectedReview) {
+      return candidateReview > selectedReview;
+    }
+    return _preferSource(candidate, selected);
   }
 
   static Map<String, dynamic>? _skillMap(
@@ -206,19 +371,19 @@ class PalabrasWordRecords {
 
   static void _mergeAddedWordMarkers(
     Map<String, dynamic> merged,
-    Map<String, dynamic> source,
-    Map<String, dynamic> destination,
+    Iterable<Map<String, dynamic>> records,
     Map<String, dynamic> earOwner,
   ) {
     // Removing an added word may delete the whole record or reset its ear.
     // Keep the whole-record marker only if neither side has independent work.
-    final addedOnly =
-        _isAddedOnlyForMerge(source) && _isAddedOnlyForMerge(destination);
+    final addedOnly = records.every(_isAddedOnlyForMerge);
     if (!addedOnly) merged.remove('agregada');
 
-    final other = identical(earOwner, source) ? destination : source;
     merged.remove('earAgregada');
-    if (_isSyntheticEar(earOwner) && !_hasEarnedEar(other)) {
+    if (_isSyntheticEar(earOwner) &&
+        !records.any(
+          (record) => !identical(record, earOwner) && _hasEarnedEar(record),
+        )) {
       final marker = earOwner['earAgregada'];
       if (jsTruthy(marker)) {
         merged['earAgregada'] = marker;
