@@ -318,6 +318,7 @@ final class Town3dSpriteOp extends Town3dDrawOp {
     this.srcRect,
     this.verticalStretch,
     this.sortAtFoot = false,
+    this.slotKey,
   });
 
   final String cacheKey;
@@ -331,6 +332,11 @@ final class Town3dSpriteOp extends Town3dDrawOp {
   /// Source and destination fractions at the start of a stretched lower band.
   final ({double source, double destination})? verticalStretch;
   final bool sortAtFoot;
+
+  /// Optional semantic slot identity (e.g. `'actor:player'`, `'prop:chair'`)
+  /// used to partition the GPU image cache and retain a fallback frame while
+  /// new animation frames decode asynchronously.
+  final String? slotKey;
 }
 
 /// Soft radial light pool overlay.

@@ -65,22 +65,28 @@ final class Town3dCornerBake {
     Set<String>? excludedTouchAreaIds,
     bool includeDoorways = true,
     List<Town3dHitTarget>? overrideHitTargets,
+    String? preferredTargetId,
   }) {
     final targets = overrideHitTargets ?? hitTargets;
+    bool accepts(Town3dHitTarget t) {
+      if (!includeDoorways && t.doorwayId != null) return false;
+      if (excludedTouchAreaIds != null &&
+          t.touchAreaId != null &&
+          excludedTouchAreaIds.contains(t.touchAreaId)) {
+        return false;
+      }
+      if (allowedItemIds != null &&
+          (t.itemId == null || !allowedItemIds.contains(t.itemId))) {
+        return false;
+      }
+      return true;
+    }
+
     Town3dHitTarget? bestExact;
     var bestDepth = double.negativeInfinity;
 
     for (final t in targets) {
-      if (!includeDoorways && t.doorwayId != null) continue;
-      if (excludedTouchAreaIds != null &&
-          t.touchAreaId != null &&
-          excludedTouchAreaIds.contains(t.touchAreaId)) {
-        continue;
-      }
-      if (allowedItemIds != null &&
-          (t.itemId == null || !allowedItemIds.contains(t.itemId))) {
-        continue;
-      }
+      if (!accepts(t)) continue;
       final d = t.box.frontDepthAt(px, py);
       if (d == null) continue;
       if (d > bestDepth) {
@@ -88,44 +94,71 @@ final class Town3dCornerBake {
         bestExact = t;
       }
     }
-    if (bestExact != null) return bestExact;
 
     // Soft pad around small props (tableware, shelf jars, fruits) so taps stay forgiving.
     final pad = 4.0 * (projection.S / 46.0);
+    Town3dHitTarget? bestElevatedSmall;
+    var bestElevatedDepth = double.negativeInfinity;
+    var bestElevatedDistSq = double.infinity;
     Town3dHitTarget? bestSmall;
     var bestSmallDepth = double.negativeInfinity;
     var bestDistSq = double.infinity;
+
     for (final t in targets) {
-      if (!t.isSmall) continue;
-      if (!includeDoorways && t.doorwayId != null) continue;
-      if (excludedTouchAreaIds != null &&
-          t.touchAreaId != null &&
-          excludedTouchAreaIds.contains(t.touchAreaId)) {
-        continue;
-      }
-      if (allowedItemIds != null &&
-          (t.itemId == null || !allowedItemIds.contains(t.itemId))) {
-        continue;
-      }
+      if (!t.isSmall || !accepts(t)) continue;
+      final isPreferred =
+          preferredTargetId != null &&
+          (t.id == preferredTargetId ||
+              t.touchAreaId == preferredTargetId ||
+              t.itemId == preferredTargetId);
+      final isElevated = t.worldCenter.z > 0.3 || isPreferred;
+      final effPad = isElevated ? pad * 1.75 : pad;
       final r = t.screenRect(projection.W, projection.H);
-      if (px < r.x - pad ||
-          px > r.x + r.w + pad ||
-          py < r.y - pad ||
-          py > r.y + r.h + pad) {
+      if (px < r.x - effPad ||
+          px > r.x + r.w + effPad ||
+          py < r.y - effPad ||
+          py > r.y + r.h + effPad) {
         continue;
       }
       final cx = r.x + r.w * 0.5;
       final cy = r.y + r.h * 0.5;
       final distSq = (px - cx) * (px - cx) + (py - cy) * (py - cy);
       final depth = t.box.maxDepth;
-      if (depth > bestSmallDepth + 1e-6 ||
-          ((depth - bestSmallDepth).abs() <= 1e-6 && distSq < bestDistSq)) {
-        bestSmallDepth = depth;
-        bestDistSq = distSq;
-        bestSmall = t;
+
+      if (isElevated &&
+          (bestExact == null ||
+              (isPreferred &&
+                  bestExact.doorwayId == null &&
+                  !bestExact.isSmall &&
+                  bestExact.id != t.id))) {
+        if (depth > bestElevatedDepth + 1e-6 ||
+            ((depth - bestElevatedDepth).abs() <= 1e-6 &&
+                distSq < bestElevatedDistSq)) {
+          bestElevatedDepth = depth;
+          bestElevatedDistSq = distSq;
+          bestElevatedSmall = t;
+        }
+      }
+      if (bestExact == null &&
+          px >= r.x - pad &&
+          px <= r.x + r.w + pad &&
+          py >= r.y - pad &&
+          py <= r.y + r.h + pad) {
+        if (depth > bestSmallDepth + 1e-6 ||
+            ((depth - bestSmallDepth).abs() <= 1e-6 && distSq < bestDistSq)) {
+          bestSmallDepth = depth;
+          bestDistSq = distSq;
+          bestSmall = t;
+        }
       }
     }
-    return bestSmall;
+
+    if (bestExact != null) {
+      if (bestExact.isSmall && bestExact.worldCenter.z > 0.3) return bestExact;
+      if (bestElevatedSmall != null) return bestElevatedSmall;
+      return bestExact;
+    }
+    return bestElevatedSmall ?? bestSmall;
   }
 
   /// Projects a 3D world point `([wx], [wy], [wz])` into picture coordinates and depth.
@@ -162,7 +195,7 @@ abstract class Town3dRoomScene {
   static const double defaultScale = 138.0;
   static const double defaultOriginX = 0.0;
   static const double defaultOriginY = 150.0;
-  static const int defaultRoomMarginX = 48;
+  static const int defaultRoomMarginX = 0;
   static const int defaultRoomMarginY = 72;
   static const int maxCachedCorners = 4;
 
@@ -559,6 +592,9 @@ abstract class Town3dRoomScene {
           castShadow: floorZ <= 0.01 ? castShadow : surfaceContactShadow,
           shadowRadius: floorZ <= 0.01 ? math.max(0.18, propScale * 0.42) : 0.0,
           cacheKey: 'angled|$propId|${propCorner.name}|${xSlice ?? ''}',
+          slotKey: xSlice == null
+              ? 'prop:$id'
+              : 'prop:$id:slice:${xSlice.$1}-${xSlice.$2}',
         );
       }
     }

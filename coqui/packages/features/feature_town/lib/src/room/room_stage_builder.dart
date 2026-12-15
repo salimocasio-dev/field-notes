@@ -3,6 +3,7 @@ import 'package:feature_town/src/play/house_floor_plan_graph.dart';
 import 'package:feature_town/src/room/room_screen_parts.dart';
 import 'package:feature_town/src/room/room_stage_view.dart';
 import 'package:feature_town/src/room/room_touch_feedback.dart';
+import 'package:feature_town/src/town_3d_room_prewarm.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The stage of the room screen: the picture, what is live on it, and where
@@ -24,6 +25,7 @@ Widget buildRoomStage({
       cornerFadeOpacity: parts.corner.fadeOpacity,
       reduceMotion: reduceMotion,
       frame3d: () => renderer.frame3d,
+      prewarmEntries: (live) => collectTown3dRoomPrewarmEntries(renderer, live),
     ),
     live: RoomStageLive(
       frame: () => renderer.frame,

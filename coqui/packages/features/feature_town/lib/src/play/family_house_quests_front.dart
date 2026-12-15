@@ -572,6 +572,7 @@ abstract final class FamilyHouseQuestsFront {
         s.porchDoor = 'open';
         s.abuelaAt = 'porch';
         s.abuelaSpot = 'guest_abuela_spot';
+        s.abuelaArrivalPending = true;
         c.taught('verb_open');
         FamilyHouseQuestHelpers.say(c, 'q02_2_u2', _mama);
         FamilyHouseQuestHelpers.advanceStep(s, FamilyHouseStep.q2CloseDoor);
@@ -580,6 +581,7 @@ abstract final class FamilyHouseQuestsFront {
         return true;
       case FamilyHouseStep.q2CloseDoor:
         s.porchDoor = 'closed';
+        s.abuelaArrivalPending = false;
         c.taught('verb_close');
         FamilyHouseQuestHelpers.say(c, 'q02_3_u2', _mama);
         FamilyHouseQuestHelpers.completeQuest(c, s, 2);
@@ -922,6 +924,10 @@ abstract final class FamilyHouseQuestsFront {
     if (lineKey == FamilyHouseBeats.abuelaWindowRevealBeatKey) {
       s.porchShutters = 'open';
       s.abuelaAt = 'at_window';
+    }
+    if (lineKey == FamilyHouseBeats.porchArrival &&
+        s.step == FamilyHouseStep.q2CloseDoor) {
+      s.abuelaArrivalPending = false;
     }
   }
 

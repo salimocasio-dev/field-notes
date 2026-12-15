@@ -132,6 +132,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     required double minZ,
     required double maxZ,
     String? cacheKey,
+    String? slotKey,
   }) => blitWindowGuestInQuad3d(
     e,
     guest,
@@ -141,6 +142,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     minZ: minZ,
     maxZ: maxZ,
     cacheKey: cacheKey,
+    slotKey: slotKey,
   );
 
   /// Blits [guest] inside the glass opening of [w].
@@ -149,6 +151,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     Sprite guest,
     Town3dWindowOpeningSpec w, {
     String? cacheKey,
+    String? slotKey,
   }) => blitWindowGuestInQuad(
     e,
     guest,
@@ -158,6 +161,7 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
     minZ: w.minZ + w.glassInset,
     maxZ: w.maxZ - w.glassInset,
     cacheKey: cacheKey,
+    slotKey: slotKey,
   );
 
   /// Resolves an actor's 3D stage placement, bypassing floor clamping when seated.
@@ -405,7 +409,13 @@ final class Town3dSpecRoomScene extends Town3dRoomScene {
         !w.customRendered &&
         guest != null &&
         w.visibleCorners.contains(bake.corner)) {
-      blitWindowGuestInOpening(e, guest, w, cacheKey: windowGuestCacheKey);
+      blitWindowGuestInOpening(
+        e,
+        guest,
+        w,
+        cacheKey: windowGuestCacheKey,
+        slotKey: 'actor:window_guest',
+      );
     }
     spec.customPreActors?.call(
       e,

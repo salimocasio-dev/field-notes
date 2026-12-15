@@ -37,6 +37,7 @@ final class Town3dStageActor {
     this.worldZ = 0.0,
     this.dstW,
     this.dstH,
+    this.slotKey,
   });
 
   factory Town3dStageActor.fromPlacement(
@@ -52,6 +53,7 @@ final class Town3dStageActor {
     String cacheKey = '',
     double? dstW,
     double? dstH,
+    String? slotKey,
   }) => Town3dStageActor(
     sprite: sprite,
     lx: floor.x,
@@ -69,6 +71,7 @@ final class Town3dStageActor {
     worldZ: p.worldZ,
     dstW: dstW,
     dstH: dstH,
+    slotKey: slotKey,
   );
 
   final Sprite sprite;
@@ -82,11 +85,10 @@ final class Town3dStageActor {
   final bool sortAtFoot;
   final int? anchorY;
   final String cacheKey;
-  final double? worldX;
-  final double? worldY;
+  final double? worldX, worldY;
   final double worldZ;
-  final double? dstW;
-  final double? dstH;
+  final double? dstW, dstH;
+  final String? slotKey;
 }
 
 /// Polymorphic 3D stage painter, seat/spot resolver, and window-guest compositor.
@@ -406,6 +408,7 @@ abstract final class Town3dStagePainter {
         dstW: dw,
         dstH: dh,
         sortAtFoot: a.sortAtFoot,
+        slotKey: a.slotKey,
       );
       actorOps.add(actorOp);
       if (!a.seated && a.shadowR > 0.0) {

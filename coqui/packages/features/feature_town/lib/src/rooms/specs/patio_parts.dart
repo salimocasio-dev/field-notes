@@ -536,7 +536,6 @@ void _drawPatioFeatures(
   List<Town3dHitTarget> out,
 ) {
   final smallThreshold = 22.0 * (e.S / 46.0);
-  final northVisible = e.cameraFacing(0, 1) > 0;
 
   _drawTropicalTree(
     e,
@@ -548,8 +547,6 @@ void _drawPatioFeatures(
   _drawSunAndPedestal(
     e,
     b,
-    block,
-    northVisible,
     out,
     spec.floorSpace.toLayout(0.62, -1.45),
     smallThreshold,
@@ -654,8 +651,8 @@ void _drawTropicalTree(
       touchAreaId: 'ta_fh_patio_tree',
       itemId: 'item_tree',
       box: e.projectBox(
-        const (x: 1.55, y: -2.42, z: 0.0),
-        const (x: 2.75, y: -1.28, z: 2.55),
+        const (x: 1.78, y: -2.28, z: 0.0),
+        const (x: 2.68, y: -1.36, z: 2.08),
       ),
       worldCenter: const (x: 2.15, y: -1.85, z: 1.15),
       standPoint: standPoint,
@@ -667,8 +664,6 @@ void _drawTropicalTree(
 void _drawSunAndPedestal(
   Town3dCanvasEngine e,
   Town3dCanvasBuilder b,
-  TownTimeBlock block,
-  bool northVisible,
   List<Town3dHitTarget> out,
   TownPoint standPoint,
   double smallThreshold,
@@ -689,36 +684,16 @@ void _drawSunAndPedestal(
     return e.rgb(252 * l, 214 * l, 72 * l);
   });
 
-  if (northVisible && block != TownTimeBlock.night) {
-    TownRoom3dRenderer.drawFastSphere(e, 0.62, -2.62, 2.28, 0.27, (nx, ny, nz) {
-      final r2 = nx * nx + ny * ny;
-      if (r2 > 0.68) {
-        final ang = math.atan2(ny, nx);
-        final ray = math.sin(ang * 10.0) > 0.15;
-        if (!ray) return 0;
-        return e.rgb(255, 224, 118);
-      }
-      return e.rgb(255, 236, 108);
-    });
-  }
-
   out.add(
     Town3dHitTarget(
       id: 'ta_fh_patio_sun',
       touchAreaId: 'ta_fh_patio_sun',
       itemId: 'item_sun',
-      box: northVisible
-          ? e.projectBox(
-              const (x: 0.34, y: -2.68, z: 2.00),
-              const (x: 0.90, y: -2.52, z: 2.56),
-            )
-          : e.projectBox(
-              const (x: 0.38, y: -2.44, z: 0.72),
-              const (x: 0.86, y: -2.08, z: 1.26),
-            ),
-      worldCenter: northVisible
-          ? const (x: 0.62, y: -2.60, z: 2.28)
-          : const (x: 0.62, y: -2.26, z: 1.04),
+      box: e.projectBox(
+        const (x: 0.38, y: -2.44, z: 0.72),
+        const (x: 0.86, y: -2.08, z: 1.26),
+      ),
+      worldCenter: const (x: 0.62, y: -2.26, z: 1.04),
       standPoint: standPoint,
       smallThreshold: smallThreshold,
     ),

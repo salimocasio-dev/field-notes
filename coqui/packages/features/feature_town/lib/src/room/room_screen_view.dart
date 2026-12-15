@@ -71,10 +71,10 @@ class RoomScreenView extends StatelessWidget {
       color: NocheColors.ground,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final maxW = constraints.maxWidth.isFinite
+          final maxW = constraints.hasBoundedWidth
               ? constraints.maxWidth
               : 390.0;
-          final maxH = constraints.maxHeight.isFinite
+          final maxH = constraints.hasBoundedHeight
               ? constraints.maxHeight
               : 844.0;
 
@@ -188,6 +188,7 @@ class RoomScreenView extends StatelessWidget {
           final showFloorPlan =
               HouseFloorPlan.isHouseRoom(bundle.layout.id) &&
               !isListeningPrompt;
+          final floorPlanShown = session.floorPlanOpen && showFloorPlan;
           final shiftBubbleAboveChoices =
               (activeScript?.speechPrompt?.bubbleChoices.isNotEmpty ?? false) ||
               (session.quietMode && (prompt?.options.isNotEmpty ?? false));
@@ -463,16 +464,6 @@ class RoomScreenView extends StatelessWidget {
                       locale: locale,
                     ),
                   ),
-                if (session.floorPlanOpen &&
-                    !isListeningPrompt &&
-                    HouseFloorPlan.isHouseRoom(bundle.layout.id))
-                  HouseFloorPlan.buildOverlay(
-                    host: host,
-                    session: session,
-                    actors: parts.actors,
-                    bundle: bundle,
-                    pack: pack,
-                  ),
                 if (session.tips != null &&
                     activeScript?.dialogueRoomId != null)
                   FirstQuestOverlay(
@@ -480,13 +471,21 @@ class RoomScreenView extends StatelessWidget {
                     parts: parts,
                     geometry: geometry,
                   ),
-                if (activeScript?.showMicUnavailable == true)
+                if (activeScript?.showMicUnavailable == true && !floorPlanShown)
                   RoomHudLayer.micNotice(
                     pad.top,
                     maxW,
                     maxW >= desktopWidth
                         ? math.min(desktopCaptionWidth, displayW)
                         : null,
+                  ),
+                if (floorPlanShown)
+                  HouseFloorPlan.buildOverlay(
+                    host: host,
+                    session: session,
+                    actors: parts.actors,
+                    bundle: bundle,
+                    pack: pack,
                   ),
                 if (activeScript?.isDimmed == true)
                   RoomBedtimeDimOverlay(onReturnToMap: onOpenMap),

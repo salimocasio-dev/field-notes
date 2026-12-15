@@ -167,6 +167,7 @@ final class Town3dSortedInteriorCache {
           a.anchorX != b.anchorX ||
           a.anchorY != b.anchorY ||
           a.cacheKey != b.cacheKey ||
+          a.slotKey != b.slotKey ||
           a.dstW != b.dstW ||
           a.dstH != b.dstH ||
           !identical(a.sprite, b.sprite)) {

@@ -281,16 +281,45 @@ List<Town3dDrawOp> mergeDynamicOpsIntoSorted(
 
   while (out.length < total) {
     if (ready.isEmpty) {
-      // Static operations already have a baked order. Only release incoming
-      // transient edges, even if they form a cycle through several static ops.
+      // Static operations already have a baked order. Prefer releasing an
+      // undone dynamic op that has a directed path to `staticHead` through
+      // dynamic ops so unrelated static->dynamic pairs (like planter -> soil)
+      // stay intact while genuine cycles through `staticHead` still break cleanly.
+      final reachesHead = Uint8List(total);
+      if (staticHead < n) {
+        for (var i = n; i < total; i++) {
+          if (done[i] == 0 && adj[i].contains(staticHead)) {
+            reachesHead[i] = 1;
+          }
+        }
+        var changed = true;
+        while (changed) {
+          changed = false;
+          for (var i = n; i < total; i++) {
+            if (done[i] != 0 || reachesHead[i] != 0) continue;
+            for (final nxt in adj[i]) {
+              if (nxt >= n && done[nxt] == 0 && reachesHead[nxt] != 0) {
+                reachesHead[i] = 1;
+                changed = true;
+                break;
+              }
+            }
+          }
+        }
+      }
       var bestIdx = -1;
+      var bestReachesHead = false;
       for (var i = n; i < total; i++) {
         if (done[i] != 0) continue;
+        final reaches = reachesHead[i] != 0;
         if (bestIdx < 0 ||
-            inDegree[i] < inDegree[bestIdx] ||
-            (inDegree[i] == inDegree[bestIdx] &&
-                compareIndices(i, bestIdx) < 0)) {
+            (reaches && !bestReachesHead) ||
+            (reaches == bestReachesHead &&
+                (inDegree[i] < inDegree[bestIdx] ||
+                    (inDegree[i] == inDegree[bestIdx] &&
+                        compareIndices(i, bestIdx) < 0)))) {
           bestIdx = i;
+          bestReachesHead = reaches;
         }
       }
       assert(bestIdx >= n);
@@ -578,6 +607,7 @@ final class Town3dCanvasBuilder {
     num z1,
     List<num> c, [
     List<num>? top,
+    Town3dDrawLayer? layer,
   ]) {
     final dx0 = math.min(x0.toDouble(), x1.toDouble());
     final dx1 = math.max(x0.toDouble(), x1.toDouble());
@@ -658,15 +688,17 @@ final class Town3dCanvasBuilder {
     );
 
     final isFloorDecal = dz0 >= 0.0 && dz1 <= 0.025;
-    final layer = dz1 <= 0.0
-        ? Town3dDrawLayer.slab
-        : isFloorDecal
-        ? Town3dDrawLayer.floor
-        : Town3dDrawLayer.interior;
+    final resolvedLayer =
+        layer ??
+        (dz1 <= 0.0
+            ? Town3dDrawLayer.slab
+            : isFloorDecal
+            ? Town3dDrawLayer.floor
+            : Town3dDrawLayer.interior);
 
     e.addOp(
       Town3dBoxOp(
-        layer: layer,
+        layer: resolvedLayer,
         minCx: aabb.minCx,
         maxCx: aabb.maxCx,
         minCy: aabb.minCy,

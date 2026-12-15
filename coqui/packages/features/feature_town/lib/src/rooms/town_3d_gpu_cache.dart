@@ -30,43 +30,141 @@ String spritePixelHash(Sprite sprite) {
   return token;
 }
 
-/// Bounded LRU cache of decoded GPU [ui.Image]s for 3D room sprites and
-/// custom-authored UV textures.
-class Town3dGpuImageCache extends ChangeNotifier {
-  static const int maxEntries = 320;
+typedef Town3dGpuPrewarmEntry = ({
+  String key,
+  int width,
+  int height,
+  Uint32List pixels,
+  String? slotKey,
+});
 
-  final LinkedHashMap<String, ui.Image> _cache = LinkedHashMap();
+/// Bounded partitioned LRU cache of decoded GPU [ui.Image]s for 3D room
+/// sprites and custom-authored UV textures.
+class Town3dGpuImageCache extends ChangeNotifier {
+  static const int maxActorEntries = 512;
+  static const int maxStaticEntries = 512;
+  static const int maxEntries = maxStaticEntries;
+
+  final LinkedHashMap<String, ui.Image> _actorCache = LinkedHashMap();
+  final LinkedHashMap<String, ui.Image> _staticCache = LinkedHashMap();
+  final Map<String, ui.Image> _slotFallback = {};
+  final Map<String, String> _slotFallbackKey = {};
   final Map<String, Future<void>> _inFlight = {};
+  final Map<String, Set<String>> _inFlightSlots = {};
+  final Map<String, bool> _inFlightIsActor = {};
   ({Object key, ui.Picture picture})? _background;
   int _missingImageReads = 0;
+  int _debugSlotFallbackWrites = 0;
   bool _disposed = false;
 
-  /// Number of GPU images currently cached.
-  int get cachedCount => _cache.length;
+  /// Number of GPU images currently cached across both buckets.
+  int get cachedCount => _actorCache.length + _staticCache.length;
+
+  @visibleForTesting
+  int get actorCachedCount => _actorCache.length;
+
+  @visibleForTesting
+  int get staticCachedCount => _staticCache.length;
+
+  @visibleForTesting
+  bool hasFallbackForSlot(String slotKey) => _slotFallback.containsKey(slotKey);
+
+  @visibleForTesting
+  int get debugSlotFallbackWrites => _debugSlotFallbackWrites;
+
+  static bool _isActorSlot(String? slotKey) =>
+      slotKey != null &&
+      (slotKey.startsWith('actor:') || slotKey.startsWith('map:'));
+
+  static bool _isActorCacheKey(String key) =>
+      key.startsWith('actor|') ||
+      key.startsWith('player3d|') ||
+      key.startsWith('npc3d|') ||
+      key.startsWith('winguest|');
 
   /// Returns the cached [ui.Image] for [key] (refreshing LRU order), or kicks
   /// off an asynchronous `ui.decodeImageFromPixels` decode once per in-flight
-  /// key and returns `null` until ready.
-  ui.Image? imageFor(String key, int width, int height, Uint32List rgbaPixels) {
+  /// key. When [slotKey] is provided and a previous frame for that slot is
+  /// cached, returns the fallback [ui.Image] so animated actors never flicker.
+  ui.Image? imageFor(
+    String key,
+    int width,
+    int height,
+    Uint32List rgbaPixels, {
+    String? slotKey,
+  }) {
     if (!_disposed &&
         width > 0 &&
         height > 0 &&
         rgbaPixels.length >= width * height) {
-      final hit = _takeAndRefresh(key);
-      if (hit != null) return hit;
-      unawaited(_decode(key, width, height, rgbaPixels));
+      final isActor = _isActorSlot(slotKey);
+      final hit = _takeAndRefresh(key, isActor: isActor);
+      if (hit != null) {
+        if (slotKey != null) _setSlotFallback(slotKey, key, hit);
+        return hit;
+      }
+      if (slotKey != null) {
+        (_inFlightSlots[key] ??= <String>{}).add(slotKey);
+      }
+      unawaited(_decode(key, width, height, rgbaPixels, isActor: isActor));
+      final fallback = slotKey == null ? null : _slotFallback[slotKey];
+      if (fallback != null) return fallback;
     }
     _missingImageReads++;
     return null;
   }
 
-  ui.Image? _takeAndRefresh(String key) {
-    final hit = _cache.remove(key);
-    if (hit != null) _cache[key] = hit;
-    return hit;
+  ui.Image? _takeAndRefresh(String key, {required bool isActor}) {
+    if (isActor) {
+      final hit = _actorCache.remove(key);
+      if (hit != null) {
+        _actorCache[key] = hit;
+        return hit;
+      }
+      final moved = _staticCache.remove(key);
+      if (moved != null) {
+        _insert(key, moved, isActor: true);
+        return moved;
+      }
+      return null;
+    }
+    final hit = _staticCache.remove(key);
+    if (hit != null) {
+      _staticCache[key] = hit;
+      return hit;
+    }
+    final actorHit = _actorCache.remove(key);
+    if (actorHit != null) {
+      _actorCache[key] = actorHit;
+      return actorHit;
+    }
+    return null;
   }
 
-  Future<void> _decode(String key, int width, int height, Uint32List pixels) {
+  void _setSlotFallback(String slotKey, String key, ui.Image image) {
+    if (_slotFallbackKey[slotKey] == key &&
+        _slotFallback.containsKey(slotKey)) {
+      return;
+    }
+    final prev = _slotFallback[slotKey];
+    if (prev != null && prev.isCloneOf(image)) {
+      _slotFallbackKey[slotKey] = key;
+      return;
+    }
+    _slotFallback[slotKey] = image.clone();
+    _slotFallbackKey[slotKey] = key;
+    _debugSlotFallbackWrites++;
+    prev?.dispose();
+  }
+
+  Future<void> _decode(
+    String key,
+    int width,
+    int height,
+    Uint32List pixels, {
+    required bool isActor,
+  }) {
+    if (isActor) _inFlightIsActor[key] = true;
     final existing = _inFlight[key];
     if (existing != null) return existing;
     final completer = Completer<void>();
@@ -76,10 +174,17 @@ class Town3dGpuImageCache extends ChangeNotifier {
       ui.Image img,
     ) {
       _inFlight.remove(key);
+      final waitingSlots = _inFlightSlots.remove(key);
+      final targetActor = (_inFlightIsActor.remove(key) ?? false) || isActor;
       if (_disposed) {
         img.dispose();
       } else {
-        _insert(key, img);
+        _insert(key, img, isActor: targetActor);
+        if (waitingSlots != null) {
+          for (final slot in waitingSlots) {
+            _setSlotFallback(slot, key, img);
+          }
+        }
         notifyListeners();
       }
       completer.complete();
@@ -125,13 +230,17 @@ class Town3dGpuImageCache extends ChangeNotifier {
     }
   }
 
-  void _insert(String key, ui.Image img) {
-    final prev = _cache.remove(key);
-    prev?.dispose();
-    _cache[key] = img;
-    while (_cache.length > maxEntries) {
-      final oldestKey = _cache.keys.first;
-      final evicted = _cache.remove(oldestKey);
+  void _insert(String key, ui.Image img, {required bool isActor}) {
+    final prevActor = _actorCache.remove(key);
+    if (prevActor != null && !identical(prevActor, img)) prevActor.dispose();
+    final prevStatic = _staticCache.remove(key);
+    if (prevStatic != null && !identical(prevStatic, img)) prevStatic.dispose();
+    final bucket = isActor ? _actorCache : _staticCache;
+    final limit = isActor ? maxActorEntries : maxStaticEntries;
+    bucket[key] = img;
+    while (bucket.length > limit) {
+      final oldestKey = bucket.keys.first;
+      final evicted = bucket.remove(oldestKey);
       evicted?.dispose();
     }
   }
@@ -139,7 +248,28 @@ class Town3dGpuImageCache extends ChangeNotifier {
   /// Synchronously awaits GPU decoding for all [entries] (for deterministic tests
   /// and headless test rasterization).
   Future<void> prewarm(
-    Iterable<({String key, int width, int height, Uint32List pixels})> entries,
+    Iterable<({String key, int width, int height, Uint32List pixels})>
+    entries, {
+    String? slotKey,
+    Map<String, String>? slotKeys,
+  }) => prewarmSlots([
+    for (final entry in entries)
+      (
+        key: entry.key,
+        width: entry.width,
+        height: entry.height,
+        pixels: entry.pixels,
+        slotKey: slotKeys?[entry.key] ?? slotKey,
+      ),
+  ]);
+
+  /// Synchronously awaits GPU decoding for [entries] with optional per-entry
+  /// [slotKey]s.
+  Future<void> prewarmSlots(
+    Iterable<
+      ({String key, int width, int height, Uint32List pixels, String? slotKey})
+    >
+    entries,
   ) async {
     final pending = <Future<void>>[];
     final seen = <String>{};
@@ -147,12 +277,31 @@ class Town3dGpuImageCache extends ChangeNotifier {
       if (_disposed ||
           entry.width <= 0 ||
           entry.height <= 0 ||
-          entry.pixels.length < entry.width * entry.height ||
-          !seen.add(entry.key)) {
+          entry.pixels.length < entry.width * entry.height) {
         continue;
       }
-      if (_takeAndRefresh(entry.key) != null) continue;
-      pending.add(_decode(entry.key, entry.width, entry.height, entry.pixels));
+      final isActor =
+          _isActorSlot(entry.slotKey) || _isActorCacheKey(entry.key);
+      final hit = _takeAndRefresh(entry.key, isActor: isActor);
+      if (hit != null) {
+        if (entry.slotKey != null) {
+          _setSlotFallback(entry.slotKey!, entry.key, hit);
+        }
+        continue;
+      }
+      if (entry.slotKey != null) {
+        (_inFlightSlots[entry.key] ??= <String>{}).add(entry.slotKey!);
+      }
+      if (!seen.add(entry.key)) continue;
+      pending.add(
+        _decode(
+          entry.key,
+          entry.width,
+          entry.height,
+          entry.pixels,
+          isActor: isActor,
+        ),
+      );
     }
     await Future.wait(pending);
   }
@@ -162,11 +311,22 @@ class Town3dGpuImageCache extends ChangeNotifier {
     _disposed = true;
     _background?.picture.dispose();
     _background = null;
-    for (final img in _cache.values) {
+    for (final img in _actorCache.values) {
       img.dispose();
     }
-    _cache.clear();
+    _actorCache.clear();
+    for (final img in _staticCache.values) {
+      img.dispose();
+    }
+    _staticCache.clear();
+    for (final img in _slotFallback.values) {
+      img.dispose();
+    }
+    _slotFallback.clear();
+    _slotFallbackKey.clear();
     _inFlight.clear();
+    _inFlightSlots.clear();
+    _inFlightIsActor.clear();
     super.dispose();
   }
 }

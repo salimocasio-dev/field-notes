@@ -453,16 +453,15 @@ class CreatorSpritePack {
   }
 
   static Future<CreatorSpritePack> _loadFromBundle(AssetBundle bundle) async {
-    final manifestStr = await _loadStringWithFallback(
+    final manifestFuture = _loadStringWithFallback(
       bundle,
       _pkgManifestKey,
       _localManifestKey,
     );
-    final binData = await _loadBytesWithFallback(
-      bundle,
-      _pkgBinKey,
-      _localBinKey,
-    );
+    final binFuture = _loadBytesWithFallback(bundle, _pkgBinKey, _localBinKey);
+    await Future.wait<Object>([manifestFuture, binFuture]);
+    final manifestStr = await manifestFuture;
+    final binData = await binFuture;
     final binBytes = binData.buffer.asUint8List(
       binData.offsetInBytes,
       binData.lengthInBytes,

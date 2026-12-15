@@ -2905,7 +2905,7 @@ void main() {
 
         final leftWalkPt = bundle.projectFloorPoint(
           65.0,
-          320.0,
+          260.0,
           corner: state.activeRoomCorner,
         );
         for (var step = 0; step < 3; step++) {

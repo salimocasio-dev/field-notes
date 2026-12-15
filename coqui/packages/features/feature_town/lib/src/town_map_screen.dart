@@ -541,6 +541,7 @@ class TownMapScreenState extends State<TownMapScreen>
     _playTime.recordActivity();
 
     if (!_isBuildingOpen(building, snapshot)) {
+      widget.services.clips.tone(240.0, dur: 0.06, wave: 'sine', vol: 0.03);
       setState(() {
         _mapHint = TownWording.buildingLockedHint;
       });
@@ -618,6 +619,17 @@ class TownMapScreenState extends State<TownMapScreen>
     for (final entry in entries) {
       final r = entry.value;
       if (lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h) {
+        _selectBuilding(entry.key);
+        return;
+      }
+    }
+    const pad = 8.0;
+    for (final entry in entries) {
+      final r = entry.value;
+      if (lx >= r.x - pad &&
+          lx < r.x + r.w + pad &&
+          ly >= r.y - pad &&
+          ly < r.y + r.h + pad) {
         _selectBuilding(entry.key);
         return;
       }
@@ -1222,39 +1234,41 @@ class TownMapScreenState extends State<TownMapScreen>
                       width: isCurrent && isOpen ? 1.5 : 1.0,
                     ),
                   ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.center,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!isOpen) ...[
-                          NocheIcon(
-                            NocheIcons.lock,
-                            key: TownMapKeys.buildingLockKey(building.id),
-                            size: 11,
-                            color: NocheColors.label,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Text(
-                          pinLabel,
-                          maxLines: 1,
-                          softWrap: false,
-                          textDirection: dir,
-                          locale: locale,
-                          style:
-                              NocheType.forScript(
-                                NocheType.labelStrong,
-                                pack.language.script,
-                              ).copyWith(
-                                color: isOpen
-                                    ? NocheColors.text
-                                    : NocheColors.label,
-                              ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isOpen) ...[
+                        NocheIcon(
+                          NocheIcons.lock,
+                          key: TownMapKeys.buildingLockKey(building.id),
+                          size: 12,
+                          color: NocheColors.label,
                         ),
+                        const SizedBox(width: 4),
                       ],
-                    ),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.center,
+                          child: Text(
+                            pinLabel,
+                            maxLines: 1,
+                            softWrap: false,
+                            textDirection: dir,
+                            locale: locale,
+                            style:
+                                NocheType.forScript(
+                                  NocheType.labelStrong,
+                                  pack.language.script,
+                                ).copyWith(
+                                  color: isOpen
+                                      ? NocheColors.text
+                                      : NocheColors.label,
+                                ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -374,6 +374,27 @@ abstract final class TownNpcPoses {
   static Uint32List _rampForId(String id) =>
       CharacterCompositor.rampFromColor(TownCharacterSwatches.byId(id)!.color);
 
+  static bool _matchesSwatch(int c, String swatchId) {
+    if ((c >>> 24) < 128) return false;
+    final sw = TownCharacterSwatches.byId(swatchId)!.color;
+    final sr = (sw.r * 255).round();
+    final sg = (sw.g * 255).round();
+    final sb = (sw.b * 255).round();
+    final r = c & 0xFF;
+    final g = (c >>> 8) & 0xFF;
+    final b = (c >>> 16) & 0xFF;
+    final chroma =
+        math.max(sr, math.max(sg, sb)) - math.min(sr, math.min(sg, sb));
+    if (chroma < 18) {
+      final dr = r - sr;
+      final dg = g - sg;
+      final db = b - sb;
+      return dr * dr + dg * dg + db * db <= 56 * 56;
+    }
+    return (r * sg - g * sr).abs() <= 20 * math.max(1, sr + sg) &&
+        (g * sb - b * sg).abs() <= 20 * math.max(1, sg + sb);
+  }
+
   static CharacterAppearance houseAppearance(CharacterAppearance raw) =>
       raw.copyWith(
         gearIds: raw.gearIds
@@ -470,14 +491,19 @@ abstract final class TownNpcPoses {
     final dx = math.cos(angle), dy = math.sin(angle);
     final side = (rightShoulder ?? dx >= 0) ? 1 : -1;
     final center = (minX + maxX) * .5;
+    final radius = math.max(1.15, bodyH * .033);
     final sx = shoulder?.x ?? center + side * bodyW * .18;
+    // Extend pointing upper arm slightly into the shoulder/sleeve silhouette
+    // when connecting onto anti-aliased sprites without shifting fingertip reach.
+    final minAlong = (shoulder != null && raisedPalm == null)
+        ? -math.max(2.0, radius * 1.1)
+        : 0.0;
     final sy =
         shoulder?.y ??
         minY + bodyH * _shoulderHeight(kneeling || alreadyKneeling, seated);
     // Keep the resting silhouette intact. The far arm emerges from behind
     // the torso, so it cannot paint over the face, hem or trouser seams.
     // Shade the upper arm, forearm and fingertip at native resolution.
-    final radius = math.max(1.15, bodyH * .033);
     final length = bodyH * .245;
     final tip = length + radius * 1.65;
     final elbow = (x: sx + side * length * .56, y: sy + length * .48);
@@ -506,7 +532,7 @@ abstract final class TownNpcPoses {
       ) {
         final along = (x - sx) * dx + (y - sy) * dy;
         final across = ((y - sy) * dx - (x - sx) * dy) * side;
-        final end = along.clamp(0.0, length);
+        final end = along.clamp(minAlong, length);
         final finger = along.clamp(length, tip);
         final upper = raisedPalm == null
             ? 0.0
@@ -522,12 +548,27 @@ abstract final class TownNpcPoses {
               )
             : math.min(upper - radius, forearm - radius * .72);
         final i = y * w + x;
-        if (origCopy[i] >>> 24 != 0 &&
-            (rearFacing ||
-                y >= minY + bodyH * .55 ||
-                (!skin.contains(origCopy[i]) &&
-                    !sleeve.contains(origCopy[i])))) {
-          continue;
+        final origPx = origCopy[i];
+        final origAlpha = origPx >>> 24;
+        if (origAlpha != 0) {
+          final isSkinOrSleeve =
+              skin.contains(origPx) ||
+              sleeve.contains(origPx) ||
+              _matchesSwatch(origPx, colors.skinToneId) ||
+              _matchesSwatch(origPx, colors.primaryColorId);
+          final isShoulderSeamEdge =
+              along >= -radius &&
+              along <= radius * 1.5 &&
+              across.abs() <= radius * 1.15 &&
+              (origAlpha < 230 ||
+                  ((origPx & 0xFF) < 70 &&
+                      ((origPx >>> 8) & 0xFF) < 70 &&
+                      ((origPx >>> 16) & 0xFF) < 70));
+          if (rearFacing ||
+              y >= minY + bodyH * .55 ||
+              (!isSkinOrSleeve && !isShoulderSeamEdge)) {
+            continue;
+          }
         }
         if (dist <= 0) {
           final sleevePixel = raisedPalm == null
@@ -1115,24 +1156,12 @@ abstract final class TownNpcPoses {
     final colors = CreatorCatalog.normalizeAppearance(appearance);
     final skin = _rampForId(colors.skinToneId);
     final sleeve = _rampForId(colors.primaryColorId);
-    bool matchesSwatch(int c, String swatchId) {
-      if ((c >>> 24) < 128) return false;
-      final sw = TownCharacterSwatches.byId(swatchId)!.color;
-      final sr = (sw.r * 255).round();
-      final sg = (sw.g * 255).round();
-      final sb = (sw.b * 255).round();
-      final r = c & 0xFF;
-      final g = (c >>> 8) & 0xFF;
-      final b = (c >>> 16) & 0xFF;
-      return (r * sg - g * sr).abs() <= 20 * math.max(1, sr + sg) &&
-          (g * sb - b * sg).abs() <= 20 * math.max(1, sg + sb);
-    }
 
     bool armColor(int c) =>
         skin.contains(c) ||
         sleeve.contains(c) ||
-        matchesSwatch(c, colors.skinToneId) ||
-        matchesSwatch(c, colors.primaryColorId);
+        _matchesSwatch(c, colors.skinToneId) ||
+        _matchesSwatch(c, colors.primaryColorId);
     final flank = w ~/ 2 + (height * .07).round();
     if (flank >= w) return null;
     int? seam;
@@ -1409,71 +1438,4 @@ abstract final class TownNpcPoses {
     forceWindowGuest: forceWindowGuest,
     applyLight: applyLight,
   )?.sprite;
-
-  /// Composes and pose-resolves the player sprite with full semantic CPU caching,
-  /// avoiding per-frame pixel allocation and hashing across 60 fps ticks.
-  static ({Sprite sprite, int? anchorY, String cacheKey})
-  composeAndResolvePlayerSprite({
-    required CharacterAppearance appearance,
-    required CreatorSpritePack? spritePack,
-    required CreatorSpritePack? angledSpritePack,
-    required bool useAngled3d,
-    required CharacterDirection8? playerDir8,
-    required CreatorDirection playerDirection,
-    required CreatorPose playerPose,
-    required int frameIndex,
-    required bool canDrawMoustache,
-    required Town3dCornerBake? bake3d,
-    required Town3dSeatSpec? playerSeat,
-    required SlumpTier slumpTier,
-    required bool tuckedIn,
-    Uint32List? playerSpriteOut,
-  }) => TownActorSpriteCache.composeAndResolvePlayerSprite(
-    appearance: appearance,
-    spritePack: spritePack,
-    angledSpritePack: angledSpritePack,
-    useAngled3d: useAngled3d,
-    playerDir8: playerDir8,
-    playerDirection: playerDirection,
-    playerPose: playerPose,
-    frameIndex: frameIndex,
-    canDrawMoustache: canDrawMoustache,
-    bake3d: bake3d,
-    playerSeat: playerSeat,
-    slumpTier: slumpTier,
-    tuckedIn: tuckedIn,
-    playerSpriteOut: playerSpriteOut,
-  );
-
-  /// Applies slump and optional seat/lie pose adjustments plus 3D scaling to the player sprite.
-  static ({Sprite sprite, int? anchorY, String cacheKey})
-  resolvePlayerPoseSprite({
-    required Uint32List composedPlayer,
-    required Town3dCornerBake? bake3d,
-    required Town3dSeatSpec? playerSeat,
-    required SlumpTier slumpTier,
-    required bool tuckedIn,
-    required bool useAngled3d,
-    required CreatorSpritePack? angledSpritePack,
-    required String appearanceKey,
-    required String directionId,
-    required String poseId,
-    required int frameIndex,
-    required String bodyId,
-    required bool canDrawMoustache,
-  }) => TownActorSpriteCache.resolvePlayerPoseSprite(
-    composedPlayer: composedPlayer,
-    bake3d: bake3d,
-    playerSeat: playerSeat,
-    slumpTier: slumpTier,
-    tuckedIn: tuckedIn,
-    useAngled3d: useAngled3d,
-    angledSpritePack: angledSpritePack,
-    appearanceKey: appearanceKey,
-    directionId: directionId,
-    poseId: poseId,
-    frameIndex: frameIndex,
-    bodyId: bodyId,
-    canDrawMoustache: canDrawMoustache,
-  );
 }

@@ -87,6 +87,7 @@ List<TownSignPlacement> placeRoomSigns({
   required Map<String, String> signs,
   required double topHudClearPicY,
   required int frameH,
+  int? frameW,
 }) {
   String? promotedSignAnchorId;
   for (final anchor in anchors) {
@@ -97,19 +98,30 @@ List<TownSignPlacement> placeRoomSigns({
       break;
     }
   }
+  const margin = 8.0;
+  double clampW(double rawW) => frameW == null
+      ? rawW
+      : math.min(rawW, math.max(0.0, frameW - 2 * margin));
+  double clampX(double rawX, double w) => frameW == null
+      ? rawX
+      : rawX.clamp(margin, math.max(margin, frameW - margin - w));
+
   final rawSigns = <TownSignPlacement>[
     for (final rect in visibleSigns)
       if (rect.id != promotedSignAnchorId &&
           !rect.textKey.startsWith('quest_') &&
           (signs[rect.textKey] ?? '').isNotEmpty)
-        TownSignPlacement(
-          id: rect.id,
-          text: signs[rect.textKey]!,
-          x: rect.x,
-          y: rect.y,
-          w: rect.w,
-          h: rect.h,
-        ),
+        () {
+          final w = clampW(rect.w);
+          return TownSignPlacement(
+            id: rect.id,
+            text: signs[rect.textKey]!,
+            x: clampX(rect.x, w),
+            y: rect.y,
+            w: w,
+            h: rect.h,
+          );
+        }(),
   ];
   final signPlacements = <TownSignPlacement>[];
   if (topHudClearPicY > 0.0 && rawSigns.isNotEmpty) {

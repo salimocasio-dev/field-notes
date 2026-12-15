@@ -140,13 +140,11 @@ abstract final class RoomTapRouter {
     final id = hit.touchAreaId ?? hit.id;
     if (id.isEmpty) return null;
     final stand = hit.standPoint;
-    final x = stand != null ? stand.x - 12.0 : bundle.layout.sizeW * 0.5 - 12.0;
-    final y = stand != null ? stand.y - 24.0 : bundle.layout.sizeH * 0.5 - 24.0;
     return TownTouchArea(
       id: id,
       itemId: hit.itemId ?? id,
-      x: x,
-      y: y,
+      x: (stand?.x ?? bundle.layout.sizeW * 0.5) - 12.0,
+      y: (stand?.y ?? bundle.layout.sizeH * 0.5) - 24.0,
       w: 24.0,
       h: 24.0,
     );
@@ -311,6 +309,7 @@ abstract final class RoomTapRouter {
       excludedTouchAreaIds: excludedTouchAreaIds,
       includeDoorways: true,
       propStates: propStates,
+      preferredTargetId: priorityHighlightTargetId,
     );
     final overlayRect = npcHitRects[overlayNpcId];
     if (overlayNpcId != null &&

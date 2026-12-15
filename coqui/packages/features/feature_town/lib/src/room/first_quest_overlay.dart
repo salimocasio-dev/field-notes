@@ -272,6 +272,7 @@ class _FirstQuestOverlayState extends State<FirstQuestOverlay> {
       case FirstQuestTip.need:
         final glass = litProp();
         if (glass == null || !stage.contains(glass.center)) return null;
+        lit = glass;
         name = nameOf(script.activeNeedCue?.targetId);
         target = badge;
       case FirstQuestTip.ownNeed:

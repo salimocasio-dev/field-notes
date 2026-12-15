@@ -69,13 +69,16 @@ class _TownMapCanvasViewState extends State<TownMapCanvasView> {
     super.dispose();
   }
 
-  void _handleTapUp(TapUpDetails details) {
+  void _dispatchLogicalTap(Offset localPosition) {
     final cb = widget.onTapLogical;
     if (cb == null || widget.width <= 0 || widget.height <= 0) return;
-    final lx = (details.localPosition.dx / widget.width) * widget.logicalWidth;
-    final ly =
-        (details.localPosition.dy / widget.height) * widget.logicalHeight;
+    final lx = (localPosition.dx / widget.width) * widget.logicalWidth;
+    final ly = (localPosition.dy / widget.height) * widget.logicalHeight;
     cb(lx, ly);
+  }
+
+  void _handleTapUp(TapUpDetails details) {
+    _dispatchLogicalTap(details.localPosition);
   }
 
   @override
@@ -425,6 +428,7 @@ final class TownMapCanvasPainter extends CustomPainter {
             targetW: 17.0,
             targetH: 23.0,
             bob: bob,
+            slotKey: 'map:mama',
           ),
         ));
       }
@@ -446,6 +450,7 @@ final class TownMapCanvasPainter extends CustomPainter {
           targetW: snap.learnerLevel == CefrLevel.a1 ? 15.0 : 18.0,
           targetH: snap.learnerLevel == CefrLevel.a1 ? 20.0 : 24.0,
           bob: bob,
+          slotKey: 'map:player',
         ),
       ));
       return;
@@ -484,6 +489,7 @@ final class TownMapCanvasPainter extends CustomPainter {
           targetW: 16.0,
           targetH: 22.0,
           bob: 0.0,
+          slotKey: 'map:mama',
         ),
       ));
     }
@@ -506,6 +512,7 @@ final class TownMapCanvasPainter extends CustomPainter {
           targetW: snap.learnerLevel == CefrLevel.a1 ? 14.0 : 17.0,
           targetH: snap.learnerLevel == CefrLevel.a1 ? 19.0 : 23.0,
           bob: 0.0,
+          slotKey: 'map:player',
         );
         final p = proj.projectWorld(sw.x, sw.y, 0.0);
         final arrowY =
@@ -529,6 +536,7 @@ final class TownMapCanvasPainter extends CustomPainter {
     required double targetW,
     required double targetH,
     required double bob,
+    String? slotKey,
   }) {
     final p = proj.projectWorld(wx, wy, 0.0);
     canvas.drawOval(
@@ -559,11 +567,11 @@ final class TownMapCanvasPainter extends CustomPainter {
     );
     final charW = spritePack?.cellWidth ?? 48;
     final charH = spritePack?.cellHeight ?? 64;
-    final img = imageCache.imageFor(key, charW, charH, px);
+    final img = imageCache.imageFor(key, charW, charH, px, slotKey: slotKey);
     if (img == null) return;
     canvas.drawImageRect(
       img,
-      Rect.fromLTWH(0, 0, charW.toDouble(), charH.toDouble()),
+      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
       Rect.fromLTWH(
         p.x - targetW * 0.5,
         p.y + 2.0 - targetH - bob,
@@ -745,7 +753,13 @@ final class TownMapCanvasPainter extends CustomPainter {
               spritePack: frame.spritePack,
               waveFrame: waveFrame,
             );
-            final img = imageCache.imageFor(key, npc.w, npc.h, npc.px);
+            final img = imageCache.imageFor(
+              key,
+              npc.w,
+              npc.h,
+              npc.px,
+              slotKey: 'map:npc:${b.id}',
+            );
             if (img != null) {
               const targetW = 13.0;
               const targetH = 18.0;
@@ -756,7 +770,12 @@ final class TownMapCanvasPainter extends CustomPainter {
               );
               canvas.drawImageRect(
                 img,
-                Rect.fromLTWH(0, 0, npc.w.toDouble(), npc.h.toDouble()),
+                Rect.fromLTWH(
+                  0,
+                  0,
+                  img.width.toDouble(),
+                  img.height.toDouble(),
+                ),
                 Rect.fromLTWH(nx, ny, targetW, targetH),
                 Paint()
                   ..isAntiAlias = true

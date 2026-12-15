@@ -68,6 +68,9 @@ class CharacterPreviewStage extends StatefulWidget {
   static const Key dragRotateKey = ValueKey<String>(
     'town_creator_stage_drag_rotate',
   );
+  static const Key loadingPlaceholderKey = Key(
+    'character_preview_loading_placeholder',
+  );
 
   final CharacterAppearance appearance;
   final CreatorDirection direction;
@@ -338,7 +341,22 @@ class CharacterPreviewStageState extends State<CharacterPreviewStage>
                 image: true,
                 label: semanticSummary,
                 child: _gpuImage == null
-                    ? const SizedBox.expand()
+                    ? Container(
+                        key: CharacterPreviewStage.loadingPlaceholderKey,
+                        alignment: AlignmentDirectional.center,
+                        decoration: BoxDecoration(
+                          color: NocheColors.panel,
+                          border: Border.all(color: NocheColors.line, width: 1),
+                          borderRadius: BorderRadius.circular(
+                            NocheSize.cardRadius,
+                          ),
+                        ),
+                        child: NocheIcon(
+                          NocheIcons.me,
+                          size: 42,
+                          color: NocheColors.label,
+                        ),
+                      )
                     : RawImage(
                         image: _gpuImage,
                         width: 144,

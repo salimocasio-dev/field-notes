@@ -200,12 +200,29 @@ final class Town3dFrameState {
   /// (used by `rasterize3dFrameForTest` to prewarm synchronously).
   Iterable<({String key, int width, int height, Uint32List pixels})>
   get requiredGpuImages sync* {
+    for (final entry in requiredGpuImageEntries) {
+      yield (
+        key: entry.key,
+        width: entry.width,
+        height: entry.height,
+        pixels: entry.pixels,
+      );
+    }
+  }
+
+  /// Collects every GPU image texture/sprite entry referenced by this frame
+  /// along with its optional [slotKey] for partitioned caching and fallbacks.
+  Iterable<
+    ({String key, int width, int height, Uint32List pixels, String? slotKey})
+  >
+  get requiredGpuImageEntries sync* {
     for (final tex in bake.canvasScene.textures) {
       yield (
         key: tex.key,
         width: tex.width,
         height: tex.height,
         pixels: tex.pixels,
+        slotKey: null,
       );
     }
     for (final sp in bake.canvasScene.sprites) {
@@ -214,6 +231,7 @@ final class Town3dFrameState {
         width: sp.sprite.w,
         height: sp.sprite.h,
         pixels: sp.sprite.px,
+        slotKey: sp.slotKey,
       );
     }
     for (final op in [...dynamicPreOps, ...actorOps, ...dynamicPostOps]) {
@@ -223,6 +241,7 @@ final class Town3dFrameState {
           width: op.texture.width,
           height: op.texture.height,
           pixels: op.texture.pixels,
+          slotKey: null,
         );
       } else if (op is Town3dSpriteOp) {
         yield (
@@ -230,6 +249,7 @@ final class Town3dFrameState {
           width: op.sprite.w,
           height: op.sprite.h,
           pixels: op.sprite.px,
+          slotKey: op.slotKey,
         );
       }
     }
@@ -241,6 +261,7 @@ final class Town3dFrameState {
           width: s.w,
           height: s.h,
           pixels: s.px,
+          slotKey: null,
         );
       }
     }
@@ -253,6 +274,7 @@ final class Town3dFrameState {
           width: s.w,
           height: s.h,
           pixels: s.px,
+          slotKey: null,
         );
       }
     }
@@ -265,6 +287,7 @@ final class Town3dFrameState {
           width: s.w,
           height: s.h,
           pixels: s.px,
+          slotKey: null,
         );
       }
     }

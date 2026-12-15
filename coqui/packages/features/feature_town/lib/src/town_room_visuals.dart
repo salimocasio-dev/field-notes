@@ -6,12 +6,14 @@ import 'package:feature_town/src/creator_catalog.dart';
 import 'package:feature_town/src/creator_sprite_pack.dart';
 import 'package:feature_town/src/play/room_script.dart';
 import 'package:feature_town/src/play/room_views.dart';
+import 'package:feature_town/src/rooms/specs/park_inhabitants.dart';
 import 'package:feature_town/src/rooms/town_3d_gpu_cache.dart';
 import 'package:feature_town/src/rooms/town_room_3d.dart';
 import 'package:feature_town/src/rooms/town_room_3d_registry.dart';
 import 'package:feature_town/src/town_3d_canvas_feedback.dart';
 import 'package:feature_town/src/town_3d_stage_painter.dart';
 import 'package:feature_town/src/town_a1_layer.dart';
+import 'package:feature_town/src/town_actor_sprite_cache.dart';
 import 'package:feature_town/src/town_angled_prop_pack.dart';
 import 'package:feature_town/src/town_frame.dart';
 import 'package:feature_town/src/town_item_art.dart';
@@ -391,6 +393,7 @@ class TownRoomVisualBundle {
     Set<String>? excludedTouchAreaIds,
     bool includeDoorways = true,
     Map<String, String> propStates = const {},
+    String? preferredTargetId,
   }) {
     final bake = scene3d.bakeFor(block, corner);
     return bake.hitTest(
@@ -399,6 +402,7 @@ class TownRoomVisualBundle {
       allowedItemIds: allowedItemIds,
       excludedTouchAreaIds: excludedTouchAreaIds,
       includeDoorways: includeDoorways,
+      preferredTargetId: preferredTargetId,
       overrideHitTargets: propStates.isEmpty
           ? null
           : scene3d.resolveHitTargets(bake, propStates: propStates),
@@ -785,7 +789,7 @@ class TownRoomVisualBundle {
     };
     final effectiveSlumpOffsetY = slumpOffsetY * 3;
 
-    final resolvedPlayer = TownNpcPoses.composeAndResolvePlayerSprite(
+    final resolvedPlayer = TownActorSpriteCache.composeAndResolvePlayerSprite(
       appearance: snapshot.appearance,
       spritePack: spritePack,
       angledSpritePack: effectiveAngledPack,
@@ -897,6 +901,7 @@ class TownRoomVisualBundle {
         syOffset: effectiveSlumpOffsetY.toDouble(),
         anchorY: playerAnchorY,
         cacheKey: playerCacheKey,
+        slotKey: 'actor:player',
       ),
     );
 
@@ -928,6 +933,7 @@ class TownRoomVisualBundle {
           dstH: rawHeld.h * 3.0,
           cacheKey:
               'held3d|${held.itemId}|${held.poursLeft}|${held.maxPours}|${held.liquidId}',
+          slotKey: 'actor:player_held',
         ),
       );
     }
@@ -1191,6 +1197,7 @@ class TownRoomVisualBundle {
             syOffset: hop,
             anchorY: npcAnchorY,
             cacheKey: npcCacheKey,
+            slotKey: 'actor:${npc.id}',
           ),
         );
       });
@@ -1218,6 +1225,20 @@ class TownRoomVisualBundle {
     npcSpotsOut?.addAll(positions.spots);
     for (final paint in paintActors) {
       paint();
+    }
+    if (layout.id == 'park_path' || layout.id == 'park_grounds') {
+      final hasInhabitants = ParkInhabitants.appendActors(
+        out: actors3d,
+        scene3d: scene3d,
+        bake: bake3d,
+        corner: corner,
+        animTick: animTick,
+        spritePack: spritePack,
+        angledSpritePack: effectiveAngledPack,
+        useAngled3d: useAngled3d,
+        playerFloor: clampedPlayer,
+      );
+      hasIdleNpcFrames |= hasInhabitants;
     }
 
     final activePlacedItems =
@@ -1250,6 +1271,7 @@ class TownRoomVisualBundle {
             dstW: size.dstW,
             dstH: size.dstH,
             cacheKey: 'placed_home|$itemId|${spritePixelHash(sprite)}',
+            slotKey: 'prop:placed_home:$itemId',
           ),
         );
         final isActive =

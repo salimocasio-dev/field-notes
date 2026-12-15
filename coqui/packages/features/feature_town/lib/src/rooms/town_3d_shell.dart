@@ -575,6 +575,7 @@ void blitWindowGuestInQuad3d(
   required double minZ,
   required double maxZ,
   String? cacheKey,
+  String? slotKey,
 }) {
   final s0 = e.project(minX, y, minZ);
   final s1 = e.project(maxX, y, minZ);
@@ -637,6 +638,7 @@ void blitWindowGuestInQuad3d(
       anchorY: dstH,
       dstW: dstW,
       dstH: dstH,
+      slotKey: slotKey,
       srcRect: Rect.fromLTWH(0, 0, guest.w.toDouble(), cropH),
       verticalStretch: dstH > naturalH
           ? (source: shoulderLine, destination: shoulderLine * naturalH / dstH)
