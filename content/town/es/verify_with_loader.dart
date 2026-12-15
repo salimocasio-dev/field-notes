@@ -56,6 +56,186 @@ bool _pointInPolygon(double x, double y, List<TownPoint> poly) {
   return inside;
 }
 
+final _storedCustomVoiceIdRx = RegExp(r'^voice_[a-z0-9]+$');
+final _prebuiltVoiceIdRx = RegExp(r'^[A-Za-z][A-Za-z0-9_-]*$');
+const _requiredCastVoiceKeys = <String>{
+  'slotId',
+  'characterId',
+  'dialect',
+  'earTrainingDialect',
+  'languageCode',
+  'fallbackLanguageCode',
+  'voiceId',
+  'voiceKind',
+  'speed',
+  'speedMultiplier',
+  'status',
+  'wave',
+  'overrideDialects',
+  'notes',
+};
+
+Map<String, dynamic> _deepCopyJsonMap(Map<String, dynamic> source) =>
+    jsonDecode(jsonEncode(source)) as Map<String, dynamic>;
+
+void _assertThrowsStateError(void Function() fn, String message) {
+  var threw = false;
+  try {
+    fn();
+  } on StateError {
+    threw = true;
+  }
+  _assert(threw, message);
+}
+
+({
+  Map<String, Map<String, dynamic>> byChar,
+  Map<String, Map<String, dynamic>> bySlot,
+})
+_validateCastVoicesConfig(
+  String packCode,
+  Map<String, dynamic> voicesJson,
+  List<dynamic> npcs,
+  Map<String, dynamic> audioClips,
+) {
+  _assert(voicesJson['schemaVersion'] == 1, '$packCode voices schemaVersion');
+  _assert(voicesJson['packCode'] == packCode, '$packCode voices packCode');
+  _assert(
+    voicesJson['provider'] == 'google_gemini_tts',
+    '$packCode voices provider',
+  );
+  _assert(
+    voicesJson['model'] == 'gemini-3.8-flash-tts',
+    '$packCode voices model',
+  );
+  final rawPresets = voicesJson['speedPresets'];
+  _assert(
+    rawPresets is Map<String, dynamic> && rawPresets.isNotEmpty,
+    '$packCode speedPresets empty',
+  );
+  final presets = rawPresets as Map<String, dynamic>;
+  for (final presetEntry in presets.entries) {
+    final pval = presetEntry.value;
+    _assert(
+      pval is Map<String, dynamic>,
+      '$packCode.${presetEntry.key} must be map',
+    );
+    final presetMap = pval as Map<String, dynamic>;
+    final mult = presetMap['multiplier'];
+    final guidance = presetMap['styleGuidance'];
+    _assert(
+      mult is num && mult > 0,
+      '$packCode.${presetEntry.key} invalid multiplier',
+    );
+    _assert(
+      guidance is String && guidance.trim().isNotEmpty,
+      '$packCode.${presetEntry.key} missing styleGuidance',
+    );
+  }
+  final rawEntries = voicesJson['voices'];
+  _assert(rawEntries is List<dynamic>, '$packCode voices must be list');
+  final entries = rawEntries as List<dynamic>;
+  final seenPairs = <String>{};
+  final seenSlots = <String>{};
+  final byChar = <String, Map<String, dynamic>>{};
+  final bySlot = <String, Map<String, dynamic>>{};
+  for (final raw in entries) {
+    final entry = raw as Map<String, dynamic>;
+    _assert(
+      entry.keys.length == _requiredCastVoiceKeys.length &&
+          entry.keys.toSet().containsAll(_requiredCastVoiceKeys),
+      '$packCode entry keys mismatch',
+    );
+    final cid = entry['characterId'] as String;
+    final dialect = entry['dialect'] as String;
+    final slotId = entry['slotId'] as String;
+    _assert(slotId == '${cid}__$dialect', '$packCode slotId $slotId');
+    _assert(
+      seenPairs.add('$cid::$dialect'),
+      '$packCode duplicate ($cid, $dialect)',
+    );
+    _assert(seenSlots.add(slotId), '$packCode duplicate slotId $slotId');
+    final speed = entry['speed'] as String;
+    _assert(presets.containsKey(speed), '$packCode $slotId unknown speed');
+    final preset = presets[speed] as Map<String, dynamic>;
+    _assert(
+      entry['speedMultiplier'] == preset['multiplier'],
+      '$packCode $slotId speedMultiplier mismatch',
+    );
+    _assert(
+      entry['overrideDialects'] is List<dynamic>,
+      '$packCode $slotId overrideDialects must be list',
+    );
+    final status = entry['status'];
+    final voiceKind = entry['voiceKind'];
+    final voiceId = entry['voiceId'];
+    if (status == 'active') {
+      _assert(
+        voiceKind == 'stored_custom' || voiceKind == 'prebuilt',
+        '$packCode $slotId active voiceKind $voiceKind',
+      );
+      _assert(
+        voiceId is String && voiceId.trim().isNotEmpty,
+        '$packCode $slotId active missing voiceId',
+      );
+      final vid = voiceId as String;
+      if (voiceKind == 'stored_custom') {
+        _assert(
+          _storedCustomVoiceIdRx.hasMatch(vid),
+          '$packCode $slotId invalid stored_custom voiceId $vid',
+        );
+      } else {
+        _assert(
+          _prebuiltVoiceIdRx.hasMatch(vid) && !vid.startsWith('voice_'),
+          '$packCode $slotId invalid prebuilt voiceId $vid',
+        );
+      }
+    } else {
+      _assert(status == 'pending', '$packCode $slotId status');
+      _assert(
+        voiceId == null,
+        '$packCode $slotId pending voiceId must be null',
+      );
+      _assert(
+        voiceKind == 'unassigned',
+        '$packCode $slotId pending voiceKind must be unassigned',
+      );
+    }
+    byChar[cid] = entry;
+    bySlot[slotId] = entry;
+  }
+  for (final rawNpc in npcs) {
+    final npcMap = rawNpc as Map<String, dynamic>;
+    final nid = npcMap['id'] as String;
+    final npcVoiceId = npcMap['voiceId'] as String;
+    _assert(
+      byChar.containsKey(nid),
+      '$packCode/cast_voices.json missing NPC $nid',
+    );
+    _assert(
+      bySlot.containsKey(npcVoiceId),
+      '$packCode/cast_voices.json missing slotId $npcVoiceId for $nid',
+    );
+    _assert(
+      bySlot[npcVoiceId]!['characterId'] == nid,
+      '$packCode slot $npcVoiceId characterId mismatch',
+    );
+  }
+  for (final clipEntry in audioClips.entries) {
+    final clip = clipEntry.value as Map<String, dynamic>;
+    final clipSlot = clip['voiceId'];
+    _assert(
+      clipSlot is String && bySlot.containsKey(clipSlot),
+      '$packCode audio_manifest clip ${clipEntry.key} voiceId $clipSlot missing from cast_voices.json',
+    );
+    _assert(
+      bySlot[clipSlot]!['characterId'] == clip['speakerId'],
+      '$packCode audio_manifest clip ${clipEntry.key} speakerId mismatch',
+    );
+  }
+  return (byChar: byChar, bySlot: bySlot);
+}
+
 Future<void> main() async {
   final repoRoot = _findRepoRoot();
 
@@ -360,11 +540,15 @@ Future<void> main() async {
         sortedStageKeys.last == 'a1_10',
     'stage keys=$sortedStageKeys',
   );
+  final buildingsById = {for (final b in pack.layout.buildings) b.id: b};
   final earliestBuildingIdx = <String, int>{};
   for (var i = 0; i < sortedStageKeys.length; i++) {
     final ids = stageItems[sortedStageKeys[i]]!;
     for (final room in pack.rooms.values) {
-      if (room.buildingId == 'home') continue;
+      if (room.buildingId == 'home' ||
+          buildingsById[room.buildingId]?.lockedUntilLevel != CefrLevel.a1) {
+        continue;
+      }
       if (room.touchAreas.any(
         (ta) => ta.itemId != null && ids.contains(ta.itemId),
       )) {
@@ -690,7 +874,7 @@ Future<void> main() async {
 
   final worldManifest = jsonDecode(
     await diskFetch(
-      'coqui/packages/features/feature_town/assets/town_world_manifest.json',
+      'coqui/packages/features/feature_town/assets/town_world_smooth_angled_manifest.json',
     ),
   ) as Map<String, dynamic>;
   final worldSprites = (worldManifest['sprites'] as Map<String, dynamic>).keys
@@ -1847,6 +2031,314 @@ Future<void> main() async {
       'family_house_living.spots.papa (${papaSpot.x}, ${papaSpot.y}) overlaps touchArea ${ta.id}',
     );
   }
+
+  const expectedNightRooms = {
+    'mama': 'family_house_living',
+    'papa': 'family_house_living',
+    'abuela': 'family_house_kitchen',
+    'abuelo': 'plaza_square',
+    'hermana': 'family_house_patio',
+    'duena': 'home_doorstep',
+    'colmado_clerk': 'colmado_interior',
+    'fonda_cook': 'diner_interior',
+    'fonda_mesera': 'diner_interior',
+    'vecino': 'home_doorstep',
+    'tienda_clerk': 'clothing_shop_interior',
+    'guagua_driver': 'bus_stop_platform',
+    'mechanic': 'garage_bay',
+    'bank_clerk': 'bank_lobby',
+    'friend_m': 'park_grounds',
+    'friend_f': 'park_grounds',
+    'doctor': 'clinic_reception',
+    'pharmacist': 'pharmacy_counter',
+    'boss': 'workplace_office',
+    'coworker': 'workplace_office',
+    'police_civic': 'plaza_square',
+    'vendor_plaza': 'beach_shade',
+    'coqui_mascota': 'family_house_patio',
+  };
+  final nightScheduledCount = pack.npcs.values
+      .where((n) => n.roomForBlock(TownTimeBlock.night) != null)
+      .length;
+  _assert(
+    nightScheduledCount >= 15,
+    'expected >= 15 NPCs scheduled at night, got $nightScheduledCount',
+  );
+  for (final entry in expectedNightRooms.entries) {
+    final actualRoom = pack.npcs[entry.key]?.roomForBlock(TownTimeBlock.night);
+    _assert(
+      actualRoom == entry.value,
+      '${entry.key} night schedule expected ${entry.value}, got $actualRoom',
+    );
+  }
+  for (final nid in const ['vecina', 'spouse_f', 'spouse_m']) {
+    _assert(
+      pack.npcs[nid]?.roomForBlock(TownTimeBlock.night) == null,
+      '$nid night schedule must be null',
+    );
+  }
+  const expectedEveningRooms = {
+    'tienda_clerk': 'clothing_shop_interior',
+    'mechanic': 'garage_bay',
+    'bank_clerk': 'bank_lobby',
+    'doctor': 'clinic_reception',
+    'boss': 'workplace_office',
+    'coworker': 'workplace_office',
+    'vendor_plaza': 'beach_shade',
+    'friend_f': 'park_grounds',
+  };
+  for (final entry in expectedEveningRooms.entries) {
+    final actualRoom = pack.npcs[entry.key]?.roomForBlock(
+      TownTimeBlock.evening,
+    );
+    _assert(
+      actualRoom == entry.value,
+      '${entry.key} evening schedule expected ${entry.value}, got $actualRoom',
+    );
+  }
+  for (final nid in const ['hermana', 'duena', 'police_civic']) {
+    _assert(
+      pack.npcs[nid]?.roomForBlock(TownTimeBlock.evening) == null,
+      '$nid evening schedule must be null',
+    );
+  }
+  for (final continuousRoom in const [
+    'clinic_reception',
+    'clothing_shop_interior',
+    'garage_bay',
+    'bank_lobby',
+    'workplace_office',
+    'beach_shade',
+    'park_grounds',
+  ]) {
+    _assert(
+      pack.npcs.values.any(
+        (n) => n.roomForBlock(TownTimeBlock.evening) == continuousRoom,
+      ),
+      '$continuousRoom must stay populated in evening',
+    );
+    _assert(
+      pack.npcs.values.any(
+        (n) => n.roomForBlock(TownTimeBlock.night) == continuousRoom,
+      ),
+      '$continuousRoom must stay populated at night',
+    );
+  }
+
+  const adultRoomIds = [
+    'bank_lobby',
+    'clinic_reception',
+    'clothing_shop_interior',
+    'garage_bay',
+    'pharmacy_counter',
+    'workplace_office',
+  ];
+  for (final rid in adultRoomIds) {
+    final rm = pack.rooms[rid]!;
+    _assert(rm.touchAreas.isNotEmpty, '$rid must have non-empty touchAreas');
+    for (var i = 0; i < rm.touchAreas.length; i++) {
+      final ta = rm.touchAreas[i];
+      _assert(
+        ta.itemId != null && pack.items.containsKey(ta.itemId),
+        '$rid ${ta.id} unknown itemId ${ta.itemId}',
+      );
+      _assert(
+        ta.w >= 24 &&
+            ta.h >= 24 &&
+            ta.x >= 0 &&
+            ta.y >= 0 &&
+            ta.x + ta.w <= rm.sizeW &&
+            ta.y + ta.h <= rm.sizeH,
+        '$rid ${ta.id} out of bounds or <24x24',
+      );
+      for (var j = i + 1; j < rm.touchAreas.length; j++) {
+        _assert(
+          !_rectsOverlap(ta, rm.touchAreas[j]),
+          '$rid overlapping touchAreas ${ta.id} & ${rm.touchAreas[j].id}',
+        );
+      }
+      for (final sp in rm.spots.entries) {
+        final inSpot =
+            sp.value.x >= ta.x &&
+            sp.value.x <= ta.x + ta.w &&
+            sp.value.y >= ta.y &&
+            sp.value.y <= ta.y + ta.h;
+        _assert(!inSpot, '$rid ${ta.id} overlaps spot ${sp.key}');
+      }
+      for (final dw in rm.doorways) {
+        final overlapDoor =
+            ta.x < dw.x + dw.w &&
+            dw.x < ta.x + ta.w &&
+            ta.y < dw.y + dw.h &&
+            dw.y < ta.y + ta.h;
+        _assert(!overlapDoor, '$rid ${ta.id} overlaps doorway ${dw.id}');
+      }
+    }
+  }
+
+  const expectedEsEarTraining = <String, String>{
+    'vecina': 'es-DO',
+    'tienda_clerk': 'es-CO',
+    'mechanic': 'es-MX',
+    'bank_clerk': 'es-PE',
+    'friend_m': 'es-VE',
+    'friend_f': 'es-AR',
+    'pharmacist': 'es-CU',
+    'coworker': 'es-MX',
+    'spouse_m': 'es-CO',
+  };
+  late Map<String, dynamic> esVoicesJson;
+  late List<dynamic> esNpcsList;
+
+  for (final packCode in const ['es', 'fr', 'ar']) {
+    final voicesJson = jsonDecode(
+      await diskFetch('content/town/$packCode/cast_voices.json'),
+    ) as Map<String, dynamic>;
+    final npcsRaw = jsonDecode(
+      await diskFetch('content/town/$packCode/npcs.json'),
+    ) as Map<String, dynamic>;
+    final npcsList = npcsRaw['npcs'] as List<dynamic>;
+    final clipsMap = packCode == 'es'
+        ? rawClips
+        : (jsonDecode(
+                await diskFetch('content/town/$packCode/audio_manifest.json'),
+              ) as Map<String, dynamic>)['clips']
+              as Map<String, dynamic>;
+    final validated = _validateCastVoicesConfig(
+      packCode,
+      voicesJson,
+      npcsList,
+      clipsMap,
+    );
+    final byChar = validated.byChar;
+    final bySlot = validated.bySlot;
+    final entries = voicesJson['voices'] as List<dynamic>;
+
+    if (packCode == 'es') {
+      esVoicesJson = voicesJson;
+      esNpcsList = npcsList;
+      _assert(entries.length == 26, 'es voices count=${entries.length}');
+      _assert(
+        byChar['mama']?['voiceId'] == 'voice_thlgpp3y3u7y' &&
+            byChar['mama']?['status'] == 'active',
+        'es mama voiceId mismatch',
+      );
+      _assert(
+        byChar['abuela']?['voiceId'] == 'voice_470806xpb2y3' &&
+            byChar['abuela']?['status'] == 'active' &&
+            (byChar['abuela']?['speedMultiplier'] as num) > 1.0 &&
+            byChar['abuela']?['speed'] == 'a1_gentle_slow_faster',
+        'es abuela voice config mismatch',
+      );
+      for (final clipEntry in pack.audioManifest.entries) {
+        final clipSlot = clipEntry.value.voiceId;
+        _assert(
+          clipSlot != null && bySlot.containsKey(clipSlot),
+          'es audio_manifest clip ${clipEntry.key} voiceId $clipSlot missing from cast_voices.json',
+        );
+        _assert(
+          bySlot[clipSlot]!['characterId'] == clipEntry.value.speakerId,
+          'es audio_manifest clip ${clipEntry.key} speakerId mismatch',
+        );
+      }
+      var wave1ActiveCount = 0;
+      for (final raw in entries) {
+        final entry = raw as Map<String, dynamic>;
+        final cid = entry['characterId'] as String;
+        _assert(entry['dialect'] == 'es-PR', '$cid dialect must be es-PR');
+        _assert(
+          entry['slotId'] == '${cid}__es-PR',
+          '$cid slotId must be ${cid}__es-PR',
+        );
+        final expectedEt = expectedEsEarTraining[cid];
+        _assert(
+          entry['earTrainingDialect'] == expectedEt,
+          '$cid earTrainingDialect expected $expectedEt, got ${entry['earTrainingDialect']}',
+        );
+        _assert(
+          entry['languageCode'] == (expectedEt ?? 'es-PR'),
+          '$cid languageCode mismatch',
+        );
+        if (entry['wave'] == 1 && entry['status'] == 'active') {
+          wave1ActiveCount++;
+        }
+      }
+      _assert(
+        wave1ActiveCount == 13,
+        'expected 13 Wave 1 active voices, got $wave1ActiveCount',
+      );
+    } else if (packCode == 'fr') {
+      _assert(
+        byChar.keys.toSet().length == 2 &&
+            byChar.keys.toSet().containsAll(const {'epicier', 'voisine'}),
+        'fr cast_voices characters mismatch',
+      );
+      for (final raw in entries) {
+        final entry = raw as Map<String, dynamic>;
+        _assert(
+          entry['earTrainingDialect'] == null,
+          '$packCode ${entry['slotId']} earTrainingDialect must be null',
+        );
+      }
+    } else if (packCode == 'ar') {
+      _assert(
+        byChar.keys.toSet().length == 2 &&
+            byChar.keys.toSet().containsAll(const {'baqqal', 'jara'}),
+        'ar cast_voices characters mismatch',
+      );
+      _assert(
+        byChar['jara']?['voiceId'] == 'voice_8sux89qs7ga5' &&
+            byChar['jara']?['status'] == 'active' &&
+            byChar['jara']?['dialect'] == 'ar-EG',
+        'ar jara voice config mismatch',
+      );
+      for (final raw in entries) {
+        final entry = raw as Map<String, dynamic>;
+        _assert(
+          entry['earTrainingDialect'] == null,
+          '$packCode ${entry['slotId']} earTrainingDialect must be null',
+        );
+      }
+    }
+  }
+
+  // Config-only voice-swap regression checks (zero file/audio mutations).
+  final swappedPrebuilt = _deepCopyJsonMap(esVoicesJson);
+  final papaPrebuilt = (swappedPrebuilt['voices'] as List<dynamic>)
+      .cast<Map<String, dynamic>>()
+      .firstWhere((e) => e['slotId'] == 'papa__es-PR');
+  papaPrebuilt['voiceKind'] = 'prebuilt';
+  papaPrebuilt['voiceId'] = 'Aoede';
+  _validateCastVoicesConfig('es', swappedPrebuilt, esNpcsList, rawClips);
+
+  final swappedCustom = _deepCopyJsonMap(esVoicesJson);
+  final papaCustom = (swappedCustom['voices'] as List<dynamic>)
+      .cast<Map<String, dynamic>>()
+      .firstWhere((e) => e['slotId'] == 'papa__es-PR');
+  papaCustom['voiceKind'] = 'stored_custom';
+  papaCustom['voiceId'] = 'voice_newcompany123';
+  _validateCastVoicesConfig('es', swappedCustom, esNpcsList, rawClips);
+
+  final badSlot = _deepCopyJsonMap(esVoicesJson);
+  final vecinaBad = (badSlot['voices'] as List<dynamic>)
+      .cast<Map<String, dynamic>>()
+      .firstWhere((e) => e['slotId'] == 'vecina__es-PR');
+  vecinaBad['slotId'] = 'vecina__es-DO';
+  _assertThrowsStateError(
+    () => _validateCastVoicesConfig('es', badSlot, esNpcsList, rawClips),
+    'mutating vecina__es-PR slotId to vecina__es-DO must fail validation',
+  );
+
+  final badCustom = _deepCopyJsonMap(esVoicesJson);
+  final mamaBad = (badCustom['voices'] as List<dynamic>)
+      .cast<Map<String, dynamic>>()
+      .firstWhere((e) => e['slotId'] == 'mama__es-PR');
+  mamaBad['voiceKind'] = 'stored_custom';
+  mamaBad['voiceId'] = 'bad_id';
+  _assertThrowsStateError(
+    () => _validateCastVoicesConfig('es', badCustom, esNpcsList, rawClips),
+    'setting active stored_custom voiceId to bad_id must fail validation',
+  );
 
   stdout.writeln(
     'VERIFIED TownPackLoader(es): ${pack.items.length} items '

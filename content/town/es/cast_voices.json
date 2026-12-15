@@ -1,0 +1,502 @@
+{
+  "schemaVersion": 1,
+  "packCode": "es",
+  "language": "es",
+  "defaultDialect": "es-PR",
+  "provider": "google_gemini_tts",
+  "model": "gemini-3.8-flash-tts",
+  "accountProfile": "default",
+  "speedPresets": {
+    "a1_gentle_slow": {
+      "multiplier": 1.0,
+      "styleGuidance": "Warm, patient delivery speaking slowly and clearly for an A1 beginner learning Spanish, steady unhurried cadence with crisp consonants and natural pauses."
+    },
+    "a1_gentle_slow_faster": {
+      "multiplier": 1.15,
+      "styleGuidance": "Warm, clear delivery for an A1 beginner with natural steady conversational-leaning tempo — brisker than slow A1 pacing, crisp consonants without dragging syllables."
+    },
+    "conversational_clear": {
+      "multiplier": 1.0,
+      "styleGuidance": "Natural, warm conversational cadence for A2+ learners with crisp consonants and clean word boundaries."
+    }
+  },
+  "voices": [
+    {
+      "slotId": "mama__es-PR",
+      "characterId": "mama",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "voice_thlgpp3y3u7y",
+      "voiceKind": "stored_custom",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Locked Wave 1 custom Mami voice (A1 Gentle Slow baseline)."
+    },
+    {
+      "slotId": "abuela__es-PR",
+      "characterId": "abuela",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "voice_470806xpb2y3",
+      "voiceKind": "stored_custom",
+      "speed": "a1_gentle_slow_faster",
+      "speedMultiplier": 1.15,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Preserves live custom Abuela voice (replaced earlier prebuilt Gacrux which sounded too close to Mama); target faster speaking pace on synthesis."
+    },
+    {
+      "slotId": "papa__es-PR",
+      "characterId": "papa",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Algieba",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "abuelo__es-PR",
+      "characterId": "abuelo",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Algenib",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "hermana__es-PR",
+      "characterId": "hermana",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Leda",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "colmado_clerk__es-PR",
+      "characterId": "colmado_clerk",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Achird",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "fonda_cook__es-PR",
+      "characterId": "fonda_cook",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Rasalgethi",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "fonda_mesera__es-PR",
+      "characterId": "fonda_mesera",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Laomedeia",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "guagua_driver__es-PR",
+      "characterId": "guagua_driver",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Schedar",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "doctor__es-PR",
+      "characterId": "doctor",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Vindemiatrix",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "police_civic__es-PR",
+      "characterId": "police_civic",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Orus",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "vendor_plaza__es-PR",
+      "characterId": "vendor_plaza",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Sadachbia",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "coqui_mascota__es-PR",
+      "characterId": "coqui_mascota",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": "Puck",
+      "voiceKind": "prebuilt",
+      "speed": "a1_gentle_slow",
+      "speedMultiplier": 1.0,
+      "status": "active",
+      "wave": 1,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 1 active prebuilt voice slot."
+    },
+    {
+      "slotId": "duena__es-PR",
+      "characterId": "duena",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 2 core es-PR anchor pending voice design."
+    },
+    {
+      "slotId": "vecino__es-PR",
+      "characterId": "vecino",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 2 core es-PR anchor pending voice design."
+    },
+    {
+      "slotId": "boss__es-PR",
+      "characterId": "boss",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 2 core es-PR anchor pending voice design."
+    },
+    {
+      "slotId": "spouse_f__es-PR",
+      "characterId": "spouse_f",
+      "dialect": "es-PR",
+      "earTrainingDialect": null,
+      "languageCode": "es-PR",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-419"
+      ],
+      "notes": "Wave 2 core es-PR anchor pending voice design."
+    },
+    {
+      "slotId": "vecina__es-PR",
+      "characterId": "vecina",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-DO",
+      "languageCode": "es-DO",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Dominican ear-training voice pending voice design."
+    },
+    {
+      "slotId": "tienda_clerk__es-PR",
+      "characterId": "tienda_clerk",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-CO",
+      "languageCode": "es-CO",
+      "fallbackLanguageCode": "es-419",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Colombian (Bogota) ear-training voice pending voice design."
+    },
+    {
+      "slotId": "mechanic__es-PR",
+      "characterId": "mechanic",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-MX",
+      "languageCode": "es-MX",
+      "fallbackLanguageCode": "es-419",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Mexican (CDMX) ear-training voice pending voice design."
+    },
+    {
+      "slotId": "bank_clerk__es-PR",
+      "characterId": "bank_clerk",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-PE",
+      "languageCode": "es-PE",
+      "fallbackLanguageCode": "es-419",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Peruvian (Lima) ear-training voice pending voice design."
+    },
+    {
+      "slotId": "friend_m__es-PR",
+      "characterId": "friend_m",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-VE",
+      "languageCode": "es-VE",
+      "fallbackLanguageCode": "es-419",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Venezuelan (Caracas) ear-training voice pending voice design."
+    },
+    {
+      "slotId": "friend_f__es-PR",
+      "characterId": "friend_f",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-AR",
+      "languageCode": "es-AR",
+      "fallbackLanguageCode": "es-419",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Argentine (Rioplatense) ear-training voice pending voice design."
+    },
+    {
+      "slotId": "pharmacist__es-PR",
+      "characterId": "pharmacist",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-CU",
+      "languageCode": "es-CU",
+      "fallbackLanguageCode": "es-US",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Cuban (Havana) ear-training voice pending voice design."
+    },
+    {
+      "slotId": "coworker__es-PR",
+      "characterId": "coworker",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-MX",
+      "languageCode": "es-MX",
+      "fallbackLanguageCode": "es-419",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Mexican (Guadalajara/Northern-Neutral) ear-training voice pending voice design."
+    },
+    {
+      "slotId": "spouse_m__es-PR",
+      "characterId": "spouse_m",
+      "dialect": "es-PR",
+      "earTrainingDialect": "es-CO",
+      "languageCode": "es-CO",
+      "fallbackLanguageCode": "es-419",
+      "voiceId": null,
+      "voiceKind": "unassigned",
+      "speed": "conversational_clear",
+      "speedMultiplier": 1.0,
+      "status": "pending",
+      "wave": 2,
+      "overrideDialects": [
+        "es-PR",
+        "es-419"
+      ],
+      "notes": "Wave 2 Colombian (Medellin/Paisa) ear-training voice pending voice design."
+    }
+  ]
+}
