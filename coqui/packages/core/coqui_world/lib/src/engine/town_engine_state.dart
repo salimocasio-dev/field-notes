@@ -164,11 +164,10 @@ final class TownEngineState {
           savedWordCompletedToday) &&
       !inspectNeeds().hasAnyNeed;
 
-  /// Records a streak day when the learner meets today's needs or succeeds
-  /// on a saved word, guarded by the current real day.
+  /// Saved-word practice counts as activity. All needs must still be met.
   void recordStreakDayIfMet() {
     if (streakRecordedDayUtc == lastRealDayUtc) return;
-    if (!savedWordCompletedToday && !dailyNeedsMet) return;
+    if (!dailyNeedsMet) return;
     streakRecordedDayUtc = lastRealDayUtc;
     progress.recordStreakDay();
   }

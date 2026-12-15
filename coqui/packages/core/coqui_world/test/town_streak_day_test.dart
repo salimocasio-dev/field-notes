@@ -268,7 +268,7 @@ void main() {
     });
 
     test(
-      'an already-met saved word earns the streak with unrelated needs open',
+      'saved-word activity survives reload but waits for the last open need',
       () {
         final clock = TestClock();
         final kv = _MemKv();
@@ -299,8 +299,8 @@ void main() {
         expect(progress.word(key)?.read?.bien, 1);
         expect(progress.word(key)?.mouth.n, 0);
         expect(progress.word('   AGUA   FRESCA '), isNull);
-        expect(progress.streak, 1);
-        expect(progress.recordStreakDayCalls, 1);
+        expect(progress.streak, 0);
+        expect(progress.recordStreakDayCalls, 0);
         final after = engine.inspectNeeds();
         expect(after.areaNeeds, needs.areaNeeds);
         expect(after.buildingNeeds, needs.buildingNeeds);
@@ -316,21 +316,32 @@ void main() {
           optionItemIds: [key, 'pollo', 'sopa'],
         );
         engine.dispatch(const SubmitListeningPick(key));
-        expect(progress.recordStreakDayCalls, 1);
+        expect(progress.recordStreakDayCalls, 0);
         expect(progress.word(key)?.ear.bien, 1);
 
         final save = engine.exportSave();
-        final restoredProgress = _StreakSpyStore(_MemKv(), clock);
-        _makeEarDue(restoredProgress, clock, 'pan');
         final restored = _createEnv(
           clock: clock,
-          progress: restoredProgress,
+          progress: progress,
           initialSave: save,
         ).engine;
-        expect(restoredProgress.streak, 1);
-        expect(restoredProgress.recordStreakDayCalls, 1);
+        expect(progress.streak, 0);
+        expect(progress.recordStreakDayCalls, 0);
         expect(restored.dailyNeedsMet, isFalse);
         expect(restored.inspectNeeds().hasAnyNeed, isTrue);
+
+        // Clearing the last due word on another surface leaves the saved
+        // interaction as the only qualifying Town activity on reload.
+        progress.answer('pan', Skill.ear, ok: true);
+        restored.loadSave(save);
+        expect(restored.needsClearedToday, 0);
+        expect(restored.newWordsMetToday, 0);
+        expect(restored.inspectNeeds().hasAnyNeed, isFalse);
+        expect(restored.dailyNeedsMet, isTrue);
+        expect(progress.streak, 1);
+        expect(progress.recordStreakDayCalls, 1);
+        restored.completeStop(countsAsNeed: false);
+        expect(progress.recordStreakDayCalls, 1);
 
         clock.advanceDays(1);
         restored.syncClock();
@@ -338,7 +349,7 @@ void main() {
           restored.exportSave().worldFlags['world.savedWordCompletedToday'],
           isFalse,
         );
-        expect(restoredProgress.recordStreakDayCalls, 1);
+        expect(progress.recordStreakDayCalls, 1);
       },
     );
 
