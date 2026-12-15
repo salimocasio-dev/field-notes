@@ -4,7 +4,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app/src/shell.dart';
 import 'package:app/src/town_host_screen.dart';
+import 'package:coqui_ui/coqui_ui.dart' show NocheTabs;
 import 'package:app/src/town_runtime.dart';
 import 'package:coqui_content/coqui_content.dart';
 import 'package:coqui_contracts/coqui_contracts.dart';
@@ -105,6 +107,7 @@ Map<String, String> _spanishStored() => {
     'minutos': 0,
     'v': 1,
   }),
+  'coqui.${townPackStorageSpace('es')}.town_save': _enc(_save()),
 };
 
 void main() {
@@ -533,13 +536,20 @@ void main() {
     );
   });
 
-  group('platform-wide services in every tree', () {
-    testWidgets('the Town and the parts get the platform phoneVoice', (
-      tester,
-    ) async {
+  group('the Town phone voice', () {
+    Future<(TestApp, FakePhoneVoice)> openTown(
+      WidgetTester tester, {
+      bool withVoice = true,
+    }) async {
       final fake = FakePhoneVoice(supportedLocales: ['es-US']);
-      final app = TestApp(tester)..phoneVoice = fake;
-      await app.open(parts: false, initialStorage: _spanishStored());
+      final app = TestApp(tester);
+      if (withVoice) app.phoneVoice = fake;
+      await app.open(initialStorage: _spanishStored());
+      await app.until(
+        () => tester.widget<AppShell>(find.byType(AppShell)).services != null,
+        what: 'the parts',
+      );
+      await app.openTab(NocheTabs.map);
       await app.until(
         () => find
             .byKey(TownHostKeys.screen, skipOffstage: false)
@@ -547,10 +557,75 @@ void main() {
             .isNotEmpty,
         what: 'the Town',
       );
-      final town = TownHostScreen.debugServicesOf(
-        tester.element(find.byKey(TownHostKeys.screen, skipOffstage: false)),
-      )!;
-      expect(town.phoneVoice, same(fake));
+      await app.settle(rounds: 5);
+      await app.leaveTownRoom();
+      return (app, fake);
+    }
+
+    PhoneVoice? townVoice(WidgetTester tester) =>
+        TownHostScreen.debugServicesOf(
+          tester.element(find.byKey(TownHostKeys.screen, skipOffstage: false)),
+        )!.phoneVoice;
+
+    testWidgets('the Town gets its own voice that reaches the platform one', (
+      tester,
+    ) async {
+      final (_, fake) = await openTown(tester);
+      final voice = townVoice(tester)!;
+
+      expect(voice, isNot(same(fake)));
+      expect(voice.canSpeak('es-US'), isTrue);
+      unawaited(voice.speak('hola', locale: 'es-US'));
+      expect(fake.spoken, [(text: 'hola', locale: 'es-US')]);
+    });
+
+    testWidgets('with no platform voice the Town has none', (tester) async {
+      await openTown(tester, withVoice: false);
+      expect(townVoice(tester), isNull);
+    });
+
+    testWidgets(
+      'leaving the Town stops a word in flight and then says nothing',
+      (tester) async {
+        final (app, fake) = await openTown(tester);
+        final voice = townVoice(tester)!;
+        final said = voice.speak('hola', locale: 'es-US');
+        final stopsBefore = fake.stops;
+
+        await app.openTab('words');
+        expect(fake.stops, stopsBefore + 1);
+        expect(await said, isFalse);
+
+        final spokenBefore = fake.spoken.length;
+        expect(await voice.speak('adios', locale: 'es-US'), isFalse);
+        expect(fake.spoken.length, spokenBefore);
+      },
+    );
+
+    testWidgets('leaving the Town while it is not speaking stops nothing', (
+      tester,
+    ) async {
+      final (app, fake) = await openTown(tester);
+      final voice = townVoice(tester)!;
+      unawaited(voice.speak('hola', locale: 'es-US'));
+      fake.finish();
+      await tester.pump();
+      final stopsBefore = fake.stops;
+
+      await app.openTab('words');
+      expect(fake.stops, stopsBefore);
+    });
+
+    testWidgets('coming back to the Town lets it speak again', (tester) async {
+      final (app, fake) = await openTown(tester);
+      final voice = townVoice(tester)!;
+      await app.openTab('words');
+      expect(await voice.speak('no', locale: 'es-US'), isFalse);
+
+      await app.openTab(NocheTabs.map);
+      final spokenBefore = fake.spoken.length;
+      unawaited(voice.speak('si', locale: 'es-US'));
+      expect(fake.spoken.length, spokenBefore + 1);
     });
   });
 }

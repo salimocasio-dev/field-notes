@@ -145,10 +145,15 @@ class _TownHostScreenState extends State<TownHostScreen> {
   TownModule? _cachedTownModule;
   bool? _cachedReduceMotion;
 
+  // The Town's own voice: the platform's, silenced while the Town is not shown. None without a platform voice.
+  _TownPhoneVoice? _townVoice;
+
   @override
   void initState() {
     super.initState();
     _speech.active = widget.active;
+    final voice = widget.platform.phoneVoice;
+    if (voice != null) _townVoice = _TownPhoneVoice(voice, widget.active);
     _request = tryNormalizeTownPackCode(widget.requestedPackCode);
     unawaited(_loadPack());
   }
@@ -160,6 +165,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
     if (oldWidget.active && !widget.active) {
       final clips = _loaded?.clips;
       if (clips != null) unawaited(clips.stop());
+      _townVoice?.deactivate();
+    } else if (!oldWidget.active && widget.active) {
+      _townVoice?.activate();
     }
     if (widget.requestedPackCode != oldWidget.requestedPackCode) {
       final requested = tryNormalizeTownPackCode(widget.requestedPackCode);
@@ -179,6 +187,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
   }
 
   void _teardownActiveRuntime() {
+    _townVoice?.deactivate();
     final active = _loaded;
     if (active == null) return;
     _loaded = null;
@@ -312,6 +321,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       );
       _cachedServices = null;
       _cachedReduceMotion = null;
+      if (widget.active) _townVoice?.activate();
       widget.onActiveClipsChanged?.call(clips);
       widget.onActiveEngineChanged?.call(engine);
 
@@ -360,6 +370,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       townEngine: loaded.engine,
       townPack: loaded.pack,
       onTownRoomModeChanged: _reportRoomMode,
+      phoneVoice: _townVoice,
     );
     _cachedServices = services;
     _cachedReduceMotion = reduceMotion;
@@ -531,4 +542,35 @@ class _TownSpaceStore implements KeyValueStore {
     }
     _written();
   }
+}
+
+/// The platform's [PhoneVoice] for the Town only: once the Town is not shown it
+/// says nothing, and stops what it was saying, but never stops another
+/// screen's speech.
+class _TownPhoneVoice implements PhoneVoice {
+  _TownPhoneVoice(this._inner, this._active);
+
+  final PhoneVoice _inner;
+  bool _active;
+  int _inFlight = 0;
+
+  @override
+  bool canSpeak(String locale) => _inner.canSpeak(locale);
+
+  @override
+  Future<bool> speak(String text, {required String locale}) {
+    if (!_active) return Future.value(false);
+    _inFlight++;
+    return _inner.speak(text, locale: locale).whenComplete(() => _inFlight--);
+  }
+
+  @override
+  Future<void> stop() => _inner.stop();
+
+  void deactivate() {
+    _active = false;
+    if (_inFlight > 0) unawaited(_inner.stop());
+  }
+
+  void activate() => _active = true;
 }

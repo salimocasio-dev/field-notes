@@ -13,6 +13,9 @@ import 'package:coqui_wiring/coqui_wiring.dart';
 /// wired here once, so it reaches all three trees at the same time and none
 /// is left null in one of them.
 ///
+/// [phoneVoice] replaces the platform's voice for one tree (the Town's, which
+/// goes quiet when the Town is not shown); left null, the platform's is used.
+///
 /// The values that differ per tree (progress, course, clips, speech, call,
 /// navigation, rng, storage, motion, and the optional course, backup, video
 /// and Town values) are parameters.
@@ -34,6 +37,7 @@ Services appServices({
   TownPack? townPack,
   TownEngine? townEngine,
   void Function(bool inRoom)? onTownRoomModeChanged,
+  PhoneVoice? phoneVoice,
 }) => Services(
   progress: progress,
   course: course,
@@ -56,7 +60,7 @@ Services appServices({
   filePicker: platform.filePicker,
   bookFiles: platform.bookFiles,
   webPages: platform.webPages,
-  phoneVoice: platform.phoneVoice,
+  phoneVoice: phoneVoice ?? platform.phoneVoice,
   dictionary: platform.dictionary,
   townEngine: townEngine,
   townPack: townPack,
