@@ -975,7 +975,13 @@ class ReadingVocabulary {
     return true;
   }
 
-  Map<String, int> unknownCounts(List<String> words) {
+  Map<String, int> unknownCounts(List<String> words) =>
+      classifyWords(words).unknown;
+
+  ({Set<String> known, Map<String, int> unknown}) classifyWords(
+    List<String> words,
+  ) {
+    final known = <String>{};
     final unknown = <String, int>{};
     var i = 0;
     while (i < words.length) {
@@ -984,42 +990,73 @@ class ReadingVocabulary {
           ?.where((phrase) => _matches(words, i, phrase))
           .firstOrNull;
       if (phrase != null) {
+        known.add(phrase.join(' '));
         i += phrase.length;
         continue;
       }
-      if (stage(word) < knownStage) {
+      if (stage(word) >= knownStage) {
+        known.add(word);
+      } else {
         unknown.update(word, (count) => count + 1, ifAbsent: () => 1);
       }
       i++;
     }
-    return unknown;
+    return (known: known, unknown: unknown);
   }
+}
+
+/// Maximum number of unique unknown target words a generated story may introduce.
+const int maxStoryNewWords = 3;
+
+/// Unique known vs. unique unknown word coverage for a text.
+class ReadingCoverage {
+  const ReadingCoverage({required this.known, required this.unknown});
+
+  /// Number of unique known words and phrases matched in the text.
+  final int known;
+
+  /// Unique unknown words mapped to how many times each appears in the text.
+  final Map<String, int> unknown;
+
+  /// Total unique words (known + unknown) in the text.
+  int get total => known + unknown.length;
 }
 
 /// Coverage is checked within utterances so a known phrase can't match
 /// across sentence boundaries.
-({int total, Map<String, int> unknown}) readingCoverage(
-  String body,
-  ReadingVocabulary vocabulary,
-) {
-  var total = 0;
+ReadingCoverage readingCoverage(String body, ReadingVocabulary vocabulary) {
+  final known = <String>{};
   final unknown = <String, int>{};
   for (final line in readingLines(body)) {
     final words = readingWords(line, language: vocabulary.language);
-    total += words.length;
-    vocabulary.unknownCounts(words).forEach((word, count) {
+    final result = vocabulary.classifyWords(words);
+    known.addAll(result.known);
+    result.unknown.forEach((word, count) {
       unknown.update(word, (n) => n + count, ifAbsent: () => count);
     });
   }
-  return (total: total, unknown: unknown);
+  return ReadingCoverage(
+    known: known.length,
+    unknown: Map.unmodifiable(unknown),
+  );
 }
 
-bool meetsReadingCoverage(({int total, Map<String, int> unknown}) coverage) {
-  final missed = coverage.unknown.values.fold(
-    0,
-    (total, count) => total + count,
-  );
-  return coverage.total > 0 && missed * 100 <= coverage.total * 2;
+/// Evaluates unique known vs. unique unknown words so repeating a target new
+/// word does not penalize short stories.
+///
+/// Passes when the text has at least one word and either:
+/// - at least 98% of unique words are known (`unknown * 100 <= total * 2`), or
+/// - a short story introduces at most [maxStoryNewWords] (3) unique unknown
+///   words while keeping at least 90% of unique words known
+///   (`unknown * 100 <= total * 10`).
+bool meetsReadingCoverage(ReadingCoverage coverage) {
+  if (coverage.known < 0) return false;
+  final total = coverage.total;
+  if (total <= 0) return false;
+  final unknownCount = coverage.unknown.length;
+  if (unknownCount == 0) return true;
+  if (unknownCount * 100 <= total * 2) return true;
+  return unknownCount <= maxStoryNewWords && unknownCount * 100 <= total * 10;
 }
 
 bool tracksReading(ProgressStore progress) {
