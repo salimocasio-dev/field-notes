@@ -5,6 +5,7 @@ import 'package:coqui_world/src/engine/town_challenge_handler.dart';
 import 'package:coqui_world/src/engine/town_encounter_handler.dart';
 import 'package:coqui_world/src/engine/town_engine_dialogue.dart';
 import 'package:coqui_world/src/engine/town_engine_state.dart';
+import 'package:coqui_world/src/engine/town_learning_outcome_handler.dart';
 import 'package:coqui_world/src/engine/town_navigation_handler.dart';
 import 'package:coqui_world/src/engine/town_save_codec.dart';
 import 'package:coqui_world/src/town_a1.dart' as a1;
@@ -52,8 +53,14 @@ class TownWorldEngine implements TownEngine {
       utcOffset: utcOffset,
     );
     final dialogue = TownEngineDialogue(_world);
-    _navigation = TownNavigationHandler(_world);
-    _challenges = TownChallengeHandler(_world, _navigation, dialogue);
+    _learning = TownLearningOutcomeHandler(_world);
+    _navigation = TownNavigationHandler(_world, _learning);
+    _challenges = TownChallengeHandler(
+      _world,
+      _navigation,
+      dialogue,
+      _learning,
+    );
     _encounters = TownEncounterHandler(
       _world,
       _navigation,
@@ -97,6 +104,7 @@ class TownWorldEngine implements TownEngine {
   }
 
   late final TownEngineState _world;
+  late final TownLearningOutcomeHandler _learning;
   late final TownNavigationHandler _navigation;
   late final TownChallengeHandler _challenges;
   late final TownEncounterHandler _encounters;
@@ -135,8 +143,8 @@ class TownWorldEngine implements TownEngine {
   int get newWordsMetToday => _world.newWordsMetToday;
   bool get bingeImmunityActive => _world.bingeImmunityActive;
 
-  /// Whether today's Town needs are met (`inspectNeeds().hasAnyNeed == false`
-  /// and at least one need cleared or new word met today).
+  /// Whether no Town need remains and the learner cleared a need, met a new
+  /// word, or completed a graded saved-word activity today.
   bool get dailyNeedsMet => _world.dailyNeedsMet;
 
   TownDailyState get dailyState => _world.dailyState;
@@ -198,6 +206,7 @@ class TownWorldEngine implements TownEngine {
     required String targetWordId,
     String? speakerId,
     List<String>? sceneItemIds,
+    Iterable<String> acceptedPhrases = const [],
     String? promptText,
     String? clipId,
     TownDialogueRule? rule,
@@ -207,6 +216,7 @@ class TownWorldEngine implements TownEngine {
     targetWordId: targetWordId,
     speakerId: speakerId,
     sceneItemIds: sceneItemIds,
+    acceptedPhrases: acceptedPhrases,
     promptText: promptText,
     clipId: clipId,
     rule: rule,
@@ -332,15 +342,35 @@ class TownWorldEngine implements TownEngine {
   /// days through the slump machine and refreshing [state].
   TownDayAdvancedEvent? syncClock() => _navigation.syncClock(emit: true);
 
-  /// Marks [wordId] met in [ProgressStore] if not already met, tracks new-word
-  /// daily volume for binge-day immunity, and refreshes [state].
+  /// Records a validated scripted or quest outcome in shared progress.
+  ///
+  /// Provide one unique opaque [outcomeId] per result and skill. A replay
+  /// must retain the same ID and original [occurredAtMs]. Only results from
+  /// the current real local day are accepted. Returns true when accepted.
+  bool recordLearningOutcome({
+    required String outcomeId,
+    required int occurredAtMs,
+    required String wordId,
+    required Skill skill,
+    required bool ok,
+  }) {
+    _navigation.syncClock(emit: true, deferSameTimestampRefresh: true);
+    final accepted = _learning.recordExternal(
+      outcomeId: outcomeId,
+      occurredAtMs: occurredAtMs,
+      wordId: wordId,
+      skill: skill,
+      ok: ok,
+    );
+    if (accepted) _world.refreshSnapshotAndEmit(forceEmit: true);
+    return accepted;
+  }
+
+  /// Marks [wordId] met in [ProgressStore] and refreshes [state].
+  /// New Town words count toward daily volume for binge-day immunity.
   void recordWordMet(String wordId) {
     _navigation.syncClock(emit: true, deferSameTimestampRefresh: true);
-    _world.ensureWordMet(
-      canonicalProgressKey(_world.progress, _world.pack, wordId),
-    );
-    _world.syncA1StageProgress();
-    _world.recordStreakDayIfMet();
+    _learning.recordWordMet(wordId);
     _world.refreshSnapshotAndEmit();
   }
 

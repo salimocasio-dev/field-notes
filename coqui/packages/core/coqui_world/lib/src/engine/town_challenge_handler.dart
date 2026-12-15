@@ -1,20 +1,26 @@
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/engine/town_engine_dialogue.dart';
 import 'package:coqui_world/src/engine/town_engine_state.dart';
+import 'package:coqui_world/src/engine/town_learning_outcome_handler.dart';
 import 'package:coqui_world/src/engine/town_navigation_handler.dart';
 import 'package:coqui_world/src/town_interactions.dart';
-import 'package:coqui_world/src/town_slump.dart';
 import 'package:coqui_world/src/town_speech_matcher.dart';
 import 'package:coqui_world/src/town_unlocks.dart' as unlocks;
 import 'package:collection/collection.dart';
 
 /// Prompt activation, submissions, grading, and Quiet-mode responses.
 final class TownChallengeHandler {
-  TownChallengeHandler(this._world, this._navigation, this._dialogue);
+  TownChallengeHandler(
+    this._world,
+    this._navigation,
+    this._dialogue,
+    this._learning,
+  );
 
   final TownEngineState _world;
   final TownNavigationHandler _navigation;
   final TownEngineDialogue _dialogue;
+  final TownLearningOutcomeHandler _learning;
 
   void setQuietMode(bool enabled) {
     if (_world.quietMode == enabled) return;
@@ -97,6 +103,7 @@ final class TownChallengeHandler {
     required String targetWordId,
     String? speakerId,
     List<String>? sceneItemIds,
+    Iterable<String> acceptedPhrases = const [],
     String? promptText,
     String? clipId,
     TownDialogueRule? rule,
@@ -132,6 +139,7 @@ final class TownChallengeHandler {
       sceneItemIds: sceneItemIds != null
           ? List<String>.from(sceneItemIds)
           : _collectCurrentSceneItemIds(),
+      acceptedPhrases: acceptedPhrases,
       promptText: promptText,
       clipId: clipId,
       rule: rule,
@@ -179,6 +187,7 @@ final class TownChallengeHandler {
     required String? speakerId,
     required List<TownPromptOption> options,
     required List<String> sceneItemIds,
+    Iterable<String> acceptedPhrases = const [],
     required String? promptText,
     required String? clipId,
     String? correctionClipId,
@@ -242,6 +251,7 @@ final class TownChallengeHandler {
     _world.activeChallenge = TownActiveChallenge(
       targetWordId: targetWordId,
       sceneItemIds: sceneItemIds,
+      acceptedPhrases: List.unmodifiable(acceptedPhrases),
       speakingPromptText: text,
       speakingClipId: resolvedClip,
       speakerId: speakerId,
@@ -302,22 +312,15 @@ final class TownChallengeHandler {
   }
 
   TownSpeechOutcomeEvent _completeWrongItemMiss({
-    required String targetWordId,
+    required TownActiveChallenge challenge,
     required String? speakerId,
     required String? wrongId,
     required String? spokenText,
   }) {
-    final key = canonicalProgressKey(
-      _world.progress,
-      _world.pack,
-      targetWordId,
-    );
-    _world.ensureWordMet(key);
-    _world.progress.answer(key, Skill.mouth, ok: false);
-    _world.recordStreakDayIfMet();
+    _learning.recordChallenge(challenge, skill: Skill.mouth, ok: false);
     _world.clearPromptState();
     return _speechOutcome(
-      targetWordId: targetWordId,
+      targetWordId: challenge.targetWordId,
       kind: TownSpeechOutcomeKind.missed,
       event: 'speech_missed',
       item: wrongId == null ? null : _world.pack.items[wrongId],
@@ -387,7 +390,7 @@ final class TownChallengeHandler {
       if (cmd.itemId == kWrongItemConfirmOptionId ||
           cmd.itemId == challenge.pendingWrongItemId) {
         final outcome = _completeWrongItemMiss(
-          targetWordId: targetWordId,
+          challenge: challenge,
           speakerId: prompt.speakerId,
           wrongId: challenge.pendingWrongItemId,
           spokenText: challenge.pendingWrongSpokenText,
@@ -416,19 +419,7 @@ final class TownChallengeHandler {
 
     if (challenge.isIntroOnly) {
       if (correct) {
-        final key = canonicalProgressKey(
-          _world.progress,
-          _world.pack,
-          targetWordId,
-        );
-        if (_world.progress is TownProgressStore) {
-          _world.ensureWordMet(key);
-          _world.syncA1StageProgress();
-        } else {
-          _world.progress.answer(key, Skill.ear, ok: true, intro: true);
-          _world.syncA1StageProgress();
-        }
-        _world.recordStreakDayIfMet();
+        _learning.recordChallenge(challenge, skill: Skill.ear, ok: true);
         _world.clearPromptState(emitSnapshot: true);
         return TownListeningOutcomeEvent(
           targetWordId: targetWordId,
@@ -448,15 +439,7 @@ final class TownChallengeHandler {
       );
     }
 
-    if (!challenge.firstPickGraded) {
-      challenge.firstPickGraded = true;
-      _recordGradedOutcome(
-        wordId: targetWordId,
-        skill: Skill.ear,
-        ok: correct,
-        atMs: _world.clock.nowMs(),
-      );
-    }
+    _learning.recordChallenge(challenge, skill: Skill.ear, ok: correct);
 
     if (correct) {
       _world.clearPromptState(emitSnapshot: true);
@@ -496,18 +479,14 @@ final class TownChallengeHandler {
       result: cmd.result,
       targetWordId: targetWordId,
       sceneItemIds: challenge.sceneItemIds,
+      progress: _world.progress,
+      acceptedPhrases: challenge.acceptedPhrases,
       minConfidence: _world.interactionConfig.minSpeechConfidence,
     );
 
     switch (match.kind) {
       case TownSpeechOutcomeKind.accepted:
-        _recordGradedOutcome(
-          wordId: targetWordId,
-          skill: Skill.mouth,
-          ok: true,
-          atMs: _world.clock.nowMs(),
-          checkSpeakingEligibility: true,
-        );
+        _learning.recordChallenge(challenge, skill: Skill.mouth, ok: true);
         _world.clearPromptState(emitSnapshot: true);
         return _speechOutcome(
           targetWordId: targetWordId,
@@ -635,42 +614,12 @@ final class TownChallengeHandler {
     return ids.toList()..sort();
   }
 
-  void _recordGradedOutcome({
-    required String wordId,
-    required Skill skill,
-    required bool ok,
-    required int atMs,
-    bool checkSpeakingEligibility = false,
-  }) {
-    final key = canonicalProgressKey(_world.progress, _world.pack, wordId);
-    final item = _world.itemByWordOrLemma(wordId);
-    final area = item?.area;
-    final contributesToNeed = item != null && item.isCore && area != null;
-    bool isSelectedDue() => _world.progress.due(skill, at: atMs).contains(key);
-    final wasDue =
-        (!checkSpeakingEligibility ||
-            _world.isItemEligibleForSpeaking(wordId)) &&
-        isSelectedDue();
-    final hadActiveNeed =
-        contributesToNeed && wasDue && _world.hasActiveNeedForArea(area);
-    _world.ensureWordMet(key);
-    _world.progress.answer(key, skill, ok: ok);
-    _world.syncA1StageProgress();
-    if (ok && hadActiveNeed && !isSelectedDue()) {
-      _world.needsClearedToday += 1;
-      if (_world.slumpLevel > 0) {
-        _world.slumpLevel = recoverSlumpOnNeedCleared(_world.slumpLevel);
-      }
-    }
-    _world.recordStreakDayIfMet();
-  }
-
   void confirmWrongItemPurchase(String itemId) {
     if (_world.activePrompt?.kind == TownPromptKind.wrongItemConfirm &&
         itemId == _world.activeChallenge?.pendingWrongItemId) {
       _world.emitEvent(
         _completeWrongItemMiss(
-          targetWordId: _world.activePrompt!.dueWordId!,
+          challenge: _world.activeChallenge!,
           speakerId: _world.activePrompt!.speakerId,
           wrongId: itemId,
           spokenText: _world.activeChallenge!.pendingWrongSpokenText,

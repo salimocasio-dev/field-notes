@@ -119,14 +119,7 @@ final class TownEncounterHandler {
     final companion = _world.companionNpc;
     final isCompanion =
         _world.isA1KidMode && companion != null && cmd.npcId == companion.id;
-    final presentAtBuilding =
-        isCompanion ||
-        npc.homeBuildingId == _world.currentBuildingId ||
-        (_world.dailyState.npcPresence[_world.currentBuildingId]?.contains(
-              cmd.npcId,
-            ) ??
-            false);
-    if (!presentAtBuilding) {
+    if (!_isNpcPresent(npc, isCompanion: isCompanion)) {
       return const TownNoOpEvent(reason: 'npc_not_present');
     }
 
@@ -217,6 +210,35 @@ final class TownEncounterHandler {
       clipId: greetingClipId,
       ruleId: greetingRule?.id,
     );
+  }
+
+  late final bool _packPlacesNpcsInRooms = _world.pack.npcs.values.any(
+    (npc) => npc.hasRoomPlacement,
+  );
+
+  bool _isNpcPresent(TownNpc npc, {required bool isCompanion}) {
+    final level = _world.learnerLevel;
+    final lifeStage = _world.isA1KidMode
+        ? TownLifeStage.a1Kid
+        : (_world.movedOut || level.index >= CefrLevel.a2.index)
+        ? TownLifeStage.a2Adult
+        : TownLifeStage.a1Kid;
+    if (!npc.isVisibleFor(
+      learnerLevel: level,
+      lifeStage: lifeStage,
+      worldFlags: _world.effectiveWorldFlags(),
+    )) {
+      return false;
+    }
+    if (npc.hasRoomPlacement) {
+      final roomId = npc.roomForBlock(_world.timeBlock);
+      return roomId != null && (roomId == _world.currentRoomId || isCompanion);
+    }
+    if (isCompanion) return true;
+    if (_packPlacesNpcsInRooms) return false;
+    final buildingId = _world.currentBuildingId;
+    return npc.homeBuildingId == buildingId ||
+        (_world.dailyState.npcPresence[buildingId]?.contains(npc.id) ?? false);
   }
 
   TownActivePrompt? startA1SessionRecheckPrompt({String? speakerId}) {

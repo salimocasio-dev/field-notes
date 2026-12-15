@@ -24,6 +24,13 @@ class _StreakSpyStore extends PalabrasStore {
 
   int recordStreakDayCalls = 0;
   int addMinutesCalls = 0;
+  final markMetCalls = <String>[];
+
+  @override
+  void markMet(String word) {
+    markMetCalls.add(word);
+    super.markMet(word);
+  }
 
   @override
   void recordStreakDay() {
@@ -226,6 +233,114 @@ void main() {
       expect(progress.minutes, 0);
       expect(progress.addMinutesCalls, 0);
     });
+
+    test('earned saved-word history survives removing the saved entry', () {
+      final (:clock, :progress, :engine, kv: _) = _createEnv();
+      const key = 'agua fresca';
+      final at = clock.nowMs();
+      progress.addAddedWord(AddedWord(word: key, addedAt: at));
+      expect(progress.isMet(key), isFalse);
+
+      bool record() => engine.recordLearningOutcome(
+        outcomeId: 'read-and-answer',
+        occurredAtMs: at,
+        wordId: ' AGUA   FRESCA ',
+        skill: Skill.ear,
+        ok: true,
+      );
+
+      expect(record(), isTrue);
+      expect(progress.isMet(key), isTrue);
+      expect(record(), isFalse);
+      expect(progress.markMetCalls, [key]);
+      final before = progress.word(key)!.ear;
+      expect((before.n, before.bien), (1, 1));
+      expect(progress.removeAddedWord(key), isTrue);
+      expect(progress.addedWord(key), isNull);
+      expect(progress.isMet(key), isTrue);
+      final after = progress.word(key)!.ear;
+      expect(
+        (after.n, after.bien, after.due),
+        (before.n, before.bien, before.due),
+      );
+      expect(engine.newWordsMetToday, 0);
+      expect(engine.needsClearedToday, 0);
+    });
+
+    test(
+      'an already-met saved word earns the streak with unrelated needs open',
+      () {
+        final clock = TestClock();
+        final kv = _MemKv();
+        final progress = _StreakSpyStore(kv, clock);
+        _makeEarDue(progress, clock, 'pan');
+        const key = 'agua fresca';
+        progress.addAddedWord(AddedWord(word: key, addedAt: clock.nowMs()));
+        progress.markMet(key);
+        final (:engine, clock: _, progress: _, kv: _) = _createEnv(
+          clock: clock,
+          progress: progress,
+          kv: kv,
+          initialSave: mkSave(clock, slump: 2, utcOffset: Duration.zero),
+        );
+
+        final needs = engine.inspectNeeds();
+        expect(needs.hasAnyNeed, isTrue);
+        expect(
+          engine.recordLearningOutcome(
+            outcomeId: 'quest-read',
+            occurredAtMs: clock.nowMs(),
+            wordId: '   AGUA   FRESCA ',
+            skill: Skill.read,
+            ok: true,
+          ),
+          isTrue,
+        );
+        expect(progress.word(key)?.read?.bien, 1);
+        expect(progress.word(key)?.mouth.n, 0);
+        expect(progress.word('   AGUA   FRESCA '), isNull);
+        expect(progress.streak, 1);
+        expect(progress.recordStreakDayCalls, 1);
+        final after = engine.inspectNeeds();
+        expect(after.areaNeeds, needs.areaNeeds);
+        expect(after.buildingNeeds, needs.buildingNeeds);
+        expect(after.metCoreCounts, needs.metCoreCounts);
+        expect(after.dueCoreCounts, needs.dueCoreCounts);
+        expect(engine.dailyNeedsMet, isFalse);
+        expect(engine.needsClearedToday, 0);
+        expect(engine.newWordsMetToday, 0);
+        expect(engine.slumpLevel, 2);
+
+        engine.startListeningChallenge(
+          targetWordId: key,
+          optionItemIds: [key, 'pollo', 'sopa'],
+        );
+        engine.dispatch(const SubmitListeningPick(key));
+        expect(progress.recordStreakDayCalls, 1);
+        expect(progress.word(key)?.ear.bien, 1);
+
+        final save = engine.exportSave();
+        final restoredProgress = _StreakSpyStore(_MemKv(), clock);
+        _makeEarDue(restoredProgress, clock, 'pan');
+        final restored = _createEnv(
+          clock: clock,
+          progress: restoredProgress,
+          initialSave: save,
+        ).engine;
+        expect(restoredProgress.streak, 1);
+        expect(restoredProgress.recordStreakDayCalls, 1);
+        expect(restored.dailyNeedsMet, isFalse);
+        expect(restored.inspectNeeds().hasAnyNeed, isTrue);
+
+        clock.advanceDays(1);
+        restored.syncClock();
+        expect(
+          restored.exportSave().worldFlags['world.savedWordCompletedToday'],
+          isFalse,
+        );
+        expect(restoredProgress.recordStreakDayCalls, 1);
+      },
+    );
 
     test(
       'new word met on a day with no needs marks streak day via recordWordMet',

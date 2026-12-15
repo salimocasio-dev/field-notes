@@ -18,6 +18,8 @@ final class TownSaveCodec {
     _world.syncA1StageProgress();
     final sortedRecurring = [..._world.recurringPlanIds]..sort();
     final sortedGradedToday = [..._world.gradedPlanWordsToday]..sort();
+    final isCurrentRealDay =
+        _world.lastRealDayUtc == _world.calendar.dayKey(_world.clock.nowMs());
     final currentStage = _world.a1Stage;
     final worldFlags = <String, Object?>{
       ..._world.externalWorldFlags,
@@ -41,6 +43,11 @@ final class TownSaveCodec {
       'world.quietMode': _world.quietMode,
       'world.recurringPlanIds': sortedRecurring,
       'world.gradedPlanWordsToday': sortedGradedToday,
+      'world.savedWordCompletedToday':
+          isCurrentRealDay && _world.savedWordCompletedToday,
+      'world.externalLearningOutcomeIdsToday': isCurrentRealDay
+          ? ([..._world.externalLearningOutcomeIdsToday]..sort())
+          : <String>[],
       'world.nextPlanSeq': _world.nextPlanSeq,
       'world.dailyState': _world.dailyState.toJson(),
     };
@@ -230,6 +237,18 @@ final class TownSaveCodec {
       }
     }
     _world.nextPlanSeq = _readIntFlag(flags['world.nextPlanSeq']);
+
+    final sameRealDay =
+        save.lastRealDayUtc == _world.calendar.dayKey(_world.clock.nowMs());
+    _world.savedWordCompletedToday =
+        sameRealDay && flags['world.savedWordCompletedToday'] == true;
+    _world.externalLearningOutcomeIdsToday.clear();
+    final rawOutcomeIds = flags['world.externalLearningOutcomeIdsToday'];
+    if (sameRealDay && rawOutcomeIds is List) {
+      _world.externalLearningOutcomeIdsToday.addAll(
+        rawOutcomeIds.whereType<String>().where((id) => id.trim().isNotEmpty),
+      );
+    }
 
     final rawDaily = flags['world.dailyState'];
     if (rawDaily is Map) {

@@ -2,9 +2,9 @@ import 'dart:collection';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_world/src/engine/town_engine_state.dart';
+import 'package:coqui_world/src/engine/town_learning_outcome_handler.dart';
 import 'package:coqui_world/src/town_a1.dart' as a1;
 import 'package:coqui_world/src/town_calendar.dart';
-import 'package:coqui_world/src/town_interactions.dart';
 import 'package:coqui_world/src/town_needs.dart';
 import 'package:coqui_world/src/town_plans.dart';
 import 'package:coqui_world/src/town_slump.dart';
@@ -12,9 +12,10 @@ import 'package:coqui_world/src/town_unlocks.dart' as unlocks;
 
 /// Travel, scheduled plans, and transitions of the Town and UTC clocks.
 final class TownNavigationHandler {
-  TownNavigationHandler(this._world);
+  TownNavigationHandler(this._world, this._learning);
 
   final TownEngineState _world;
+  final TownLearningOutcomeHandler _learning;
 
   TownPlan schedulePlan({
     required String wordId,
@@ -92,6 +93,10 @@ final class TownNavigationHandler {
       currentDay,
     );
     final clampedFutureDay = rawDaysElapsed < 0;
+    if (rawDaysElapsed != 0) {
+      _world.savedWordCompletedToday = false;
+      _world.externalLearningOutcomeIdsToday.clear();
+    }
     if (clampedFutureDay) {
       final previousDay = _world.lastRealDayUtc;
       _world.lastRealDayUtc = currentDay;
@@ -367,44 +372,7 @@ final class TownNavigationHandler {
       }
 
       final remembered = isDueNow;
-      final graded = canGradePlanWordOnRealClock(
-        pack: _world.pack,
-        progress: _world.progress,
-        wordId: plan.wordId,
-        nowMs: _world.clock.nowMs(),
-        gradedPlanWordsToday: _world.gradedPlanWordsToday,
-        calendar: _world.calendar,
-      );
-      if (graded) {
-        final key = canonicalProgressKey(
-          _world.progress,
-          _world.pack,
-          plan.wordId,
-        );
-        final item = _world.itemByWordOrLemma(plan.wordId);
-        final area = item?.area;
-        final contributesToNeed = item != null && item.isCore && area != null;
-        final hadActiveNeed =
-            remembered &&
-            contributesToNeed &&
-            _world.hasActiveNeedForArea(area);
-        _world.progress.answer(key, Skill.ear, ok: remembered);
-        _world.gradedPlanWordsToday.add(key);
-        if (remembered &&
-            hadActiveNeed &&
-            !isWordDueInProgress(
-              _world.progress,
-              _world.pack,
-              plan.wordId,
-              atMs: _world.clock.nowMs(),
-              skill: Skill.ear,
-            )) {
-          _world.needsClearedToday += 1;
-          if (_world.slumpLevel > 0) {
-            _world.slumpLevel = recoverSlumpOnNeedCleared(_world.slumpLevel);
-          }
-        }
-      }
+      final graded = _learning.recordPlan(plan.wordId, remembered: remembered);
 
       if (_world.recurringPlanIds.remove(plan.id)) {
         final nextTownDay = plan.townDay >= _world.townDay

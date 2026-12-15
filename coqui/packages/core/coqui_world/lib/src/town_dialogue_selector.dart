@@ -68,7 +68,11 @@ final class DialogueSelection {
 /// L4D2-style rule-based dialogue selector with specificity ranking, anti-repeat
 /// cooldowns, deterministic RNG tie-breaking, and max-1-due-word enforcement.
 final class DialogueSelector {
-  DialogueSelector(this.pack, {Map<String, int> initialCooldowns = const {}}) {
+  DialogueSelector(
+    this.pack, {
+    Map<String, int> initialCooldowns = const {},
+    this._progress,
+  }) {
     setCooldowns(initialCooldowns);
   }
 
@@ -84,6 +88,7 @@ final class DialogueSelector {
   static final RegExp _countRangeRe = RegExp(r'^\s*(-?\d+)\s*-\s*(-?\d+)\s*$');
 
   final TownPack pack;
+  final ProgressStore? _progress;
   final Map<String, int> _cooldowns = {};
   final Map<TownDialogueRule, bool> _structuralViolationCache =
       Map<TownDialogueRule, bool>.identity();
@@ -460,11 +465,8 @@ final class DialogueSelector {
         context.promptKind == TownPromptKind.speaking;
   }
 
-  String _progressKeyForWordId(String rawWordId) {
-    final id = canonicalItemId(pack, rawWordId);
-    final item = pack.items[id];
-    return item != null ? cachedItemProgressKey(item) : id;
-  }
+  String _progressKeyForWordId(String rawWordId) =>
+      dialogueDueWordKey(pack, rawWordId, progress: _progress);
 
   bool _violatesRuntimeDueWordBudget(
     TownDialogueRule rule,
