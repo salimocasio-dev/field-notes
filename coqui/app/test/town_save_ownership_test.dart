@@ -1,0 +1,360 @@
+// One owner for the Town save: AppTownEngine is the record, the store only keeps it, and every key has one owner
+// (engine-owned: the world's state, `world.*`, lifeStage, movedOut, a1Stage; feature-owned: every other world flag).
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:app/src/town_host_screen.dart';
+import 'package:app/src/town_runtime.dart';
+import 'package:coqui_content/coqui_content.dart';
+import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:coqui_progress/coqui_progress.dart';
+import 'package:coqui_testing/coqui_testing.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/harness.dart';
+
+class _Store implements KeyValueStore {
+  _Store([Map<String, String>? initial]) : values = {...?initial};
+  final Map<String, String> values;
+
+  @override
+  String? read(String key) => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+}
+
+TownSave _save({
+  int money = 20,
+  String building = 'family_house',
+  String room = 'family_living',
+  String tone = 'tone_2',
+  Map<String, Object?> flags = const {},
+}) => TownSave(
+  townDay: 1,
+  timeBlock: TownTimeBlock.morning,
+  currentBuildingId: building,
+  currentRoomId: room,
+  money: money,
+  slumpLevel: 0,
+  appearance: CharacterAppearance(
+    bodyId: 'kid_default',
+    skinToneId: tone,
+    hairId: 'hair_1',
+    hairColorId: 'black',
+    accentColorId: 'coral',
+  ),
+  worldFlags: {
+    'characterCreated': true,
+    'lifeStage': 'a1_kid',
+    'movedOut': false,
+    ...flags,
+  },
+  normalDailyNeedTarget: 3,
+  lastRealDayUtc: '2026-11-19',
+);
+
+TownSave _stored(_Store store) => TownSave.fromJson(
+  jsonDecode(store.read(AppTownEngine.saveKey)!) as Map<String, dynamic>,
+);
+
+String _enc(TownSave s) => jsonEncode(s.toJson());
+
+// [exportSave] with [flags] set (a null value removes the key) and other fields replaced as given.
+TownSave _with(
+  TownSave s, {
+  Map<String, Object?> flags = const {},
+  int? money,
+  String? room,
+  String? building,
+}) {
+  final merged = {...s.worldFlags};
+  flags.forEach((k, v) => v == null ? merged.remove(k) : merged[k] = v);
+  return TownSave(
+    townDay: s.townDay,
+    timeBlock: s.timeBlock,
+    currentBuildingId: building ?? s.currentBuildingId,
+    currentRoomId: room ?? s.currentRoomId,
+    money: money ?? s.money,
+    slumpLevel: s.slumpLevel,
+    ownedHomeItems: s.ownedHomeItems,
+    activePlans: s.activePlans,
+    appearance: s.appearance,
+    dialogueCooldowns: s.dialogueCooldowns,
+    worldFlags: merged,
+    normalDailyNeedTarget: s.normalDailyNeedTarget,
+    lastRealDayUtc: s.lastRealDayUtc,
+  );
+}
+
+Map<String, String> _spanishStored() => {
+  PalabrasStore.sharedStorageKey: jsonEncode({'v': 1, 'idioma': 'es'}),
+  PalabrasStore.storageKeyFor('es'): jsonEncode({
+    'palabras': <String, Object?>{},
+    'dias': <String, Object?>{},
+    'cuentos': <String, Object?>{},
+    'ajustes': {'min': 30, 'todo': 0, 'bienvenida': 1, 'habla': 1},
+    'minutos': 0,
+    'v': 1,
+  }),
+};
+
+void main() {
+  late LoadedTownPack esPack;
+
+  setUpAll(() async {
+    esPack = await TownPackLoader(
+      (path) async => File('$repoRoot/content/town/$path').readAsStringSync(),
+    ).load('es');
+  });
+
+  AppTownEngine make(_Store store) {
+    final clock = FakeClock(seedNow);
+    final progress = ProgressStores(
+      FakeKeyValueStore(),
+      clock,
+    ).forLanguage(Language.spanish);
+    return AppTownEngine(
+      pack: esPack,
+      progress: progress,
+      clock: clock,
+      rng: Mulberry32(1),
+      townStore: store,
+    );
+  }
+
+  AppTownEngine started({Map<String, Object?> flags = const {}}) {
+    final store = _Store({AppTownEngine.saveKey: _enc(_save(flags: flags))});
+    return make(store);
+  }
+
+  group('AppTownEngine save ownership', () {
+    test(
+      'feature flags and engine state round trip through the store',
+      () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+
+        await engine.writeExternalSave(
+          _enc(
+            _with(
+              engine.exportSave(),
+              flags: {'characterCreated': true, 'enteredLiving': true},
+            ),
+          ),
+        );
+        engine.dispatch(const SleepAtHome());
+        await engine.flushWrites();
+
+        final stored = _stored(store);
+        expect(stored.worldFlags['enteredLiving'], isTrue);
+        expect(stored.worldFlags['characterCreated'], isTrue);
+        expect(stored.townDay, 2);
+
+        final again = make(store);
+        addTearDown(again.dispose);
+        final restored = again.exportSave();
+        expect(restored.worldFlags['enteredLiving'], isTrue);
+        expect(restored.townDay, 2);
+        expect(again.characterCreated, isTrue);
+      },
+    );
+
+    test(
+      'a stale external save does not roll back engine-owned values',
+      () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        engine.dispatch(const SleepAtHome());
+        await engine.flushWrites();
+        final fresh = engine.exportSave();
+        final worldKeys = fresh.worldFlags.keys
+            .where((k) => k.startsWith('world.'))
+            .toList();
+
+        final stale = _with(
+          fresh,
+          money: fresh.money - 15,
+          flags: {
+            for (final k in worldKeys) k: 'stale',
+            'world.staleOnly': true,
+            'a1Stage': 'stale',
+          },
+        );
+        // the writer may carry its own a1Stage; an unchanged one must not matter, a stale one is the writer's to change
+        final before = engine.exportSave();
+        await engine.writeExternalSave(
+          _enc(
+            TownSave(
+              townDay: 0,
+              timeBlock: stale.timeBlock,
+              currentBuildingId: before.currentBuildingId,
+              currentRoomId: before.currentRoomId,
+              money: stale.money,
+              slumpLevel: stale.slumpLevel,
+              appearance: before.appearance,
+              worldFlags: {
+                for (final k in worldKeys) k: 'stale',
+                'world.staleOnly': true,
+                ...{
+                  for (final e in before.worldFlags.entries)
+                    if (e.key == 'a1Stage') e.key: e.value,
+                },
+                'lifeStage': before.worldFlags['lifeStage'],
+                'movedOut': before.worldFlags['movedOut'],
+                'characterCreated': true,
+              },
+              normalDailyNeedTarget: 1,
+              lastRealDayUtc: '2000-01-01',
+            ),
+          ),
+        );
+        await engine.flushWrites();
+
+        for (final saved in [engine.exportSave(), _stored(store)]) {
+          expect(saved.money, fresh.money);
+          expect(saved.townDay, fresh.townDay);
+          expect(saved.lastRealDayUtc, fresh.lastRealDayUtc);
+          expect(saved.worldFlags.containsKey('world.staleOnly'), isFalse);
+          for (final k in worldKeys) {
+            expect(saved.worldFlags[k], fresh.worldFlags[k]);
+          }
+          expect(saved.worldFlags['a1Stage'], fresh.worldFlags['a1Stage']);
+        }
+      },
+    );
+
+    test('two external writes built on exportSave both keep their keys; a removed key stays removed', () async {
+      final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+      final engine = make(store);
+      addTearDown(engine.dispose);
+
+      await engine.writeExternalSave(
+        _enc(_with(engine.exportSave(), flags: {'porchSeen': true})),
+      );
+      await engine.writeExternalSave(
+        _enc(_with(engine.exportSave(), flags: {'roomScript': 'done'})),
+      );
+      expect(engine.exportSave().worldFlags['porchSeen'], isTrue);
+      expect(engine.exportSave().worldFlags['roomScript'], 'done');
+
+      await engine.writeExternalSave(
+        _enc(_with(engine.exportSave(), flags: {'porchSeen': null})),
+      );
+      engine.dispatch(const TravelTo('grocery_store'));
+      await engine.flushWrites();
+
+      for (final saved in [engine.exportSave(), _stored(store)]) {
+        expect(saved.worldFlags.containsKey('porchSeen'), isFalse);
+        expect(saved.worldFlags['roomScript'], 'done');
+      }
+    });
+
+    test(
+      'a home swap keeps money, day, world flags, feature flags and appearance',
+      () async {
+        final engine = started(flags: {'roomScript': 'done'});
+        addTearDown(engine.dispose);
+        expect(engine.homeBuildingId, 'family_house');
+        engine.dispatch(const SleepAtHome());
+        final before = engine.exportSave();
+        var emitted = 0;
+        final sub = engine.changes.listen((_) => emitted++);
+        addTearDown(sub.cancel);
+
+        final moved = _with(
+          before,
+          flags: {'movedOut': true, 'lifeStage': 'a2_adult'},
+        );
+        await engine.writeExternalSave(_enc(moved));
+        await engine.flushWrites();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(engine.homeBuildingId, 'home');
+        expect(emitted, greaterThan(0));
+        final after = engine.exportSave();
+        expect(after.money, before.money);
+        expect(after.townDay, before.townDay);
+        for (final e in before.worldFlags.entries.where(
+          (e) => e.key.startsWith('world.'),
+        )) {
+          expect(after.worldFlags[e.key], e.value);
+        }
+        expect(after.worldFlags['roomScript'], 'done');
+        expect(after.worldFlags['movedOut'], isTrue);
+        expect(
+          jsonEncode(after.appearance.toJson()),
+          jsonEncode(before.appearance.toJson()),
+        );
+      },
+    );
+
+    test('a swap through dispatch keeps feature flags in the store', () async {
+      final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+      final engine = make(store);
+      addTearDown(engine.dispose);
+      await engine.writeExternalSave(
+        _enc(
+          _with(
+            engine.exportSave(),
+            flags: {'roomScript': 'done', 'movedOut': true},
+          ),
+        ),
+      );
+      engine.dispatch(const TravelTo('grocery_store'));
+      await engine.flushWrites();
+      expect(engine.homeBuildingId, 'home');
+      final stored = _stored(store);
+      expect(stored.worldFlags['roomScript'], 'done');
+      expect(stored.worldFlags['movedOut'], isTrue);
+      expect(stored.currentBuildingId, 'grocery_store');
+    });
+
+    test(
+      'a room-flag-only external write does not reload the world engine',
+      () async {
+        final store = _Store({AppTownEngine.saveKey: _enc(_save())});
+        final engine = make(store);
+        addTearDown(engine.dispose);
+        var emitted = 0;
+        final sub = engine.changes.listen((_) => emitted++);
+        addTearDown(sub.cancel);
+
+        await engine.writeExternalSave(
+          _enc(_with(engine.exportSave(), flags: {'roomScript': 'x'})),
+        );
+        await engine.flushWrites();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(emitted, 0);
+        expect(engine.exportSave().worldFlags['roomScript'], 'x');
+        expect(_stored(store).worldFlags['roomScript'], 'x');
+      },
+    );
+  });
+
+  group('platform-wide services in every tree', () {
+    testWidgets('the Town and the parts get the platform phoneVoice', (
+      tester,
+    ) async {
+      final fake = FakePhoneVoice(supportedLocales: ['es-US']);
+      final app = TestApp(tester)..phoneVoice = fake;
+      await app.open(parts: false, initialStorage: _spanishStored());
+      await app.until(
+        () => find
+            .byKey(TownHostKeys.screen, skipOffstage: false)
+            .evaluate()
+            .isNotEmpty,
+        what: 'the Town',
+      );
+      final town = TownHostScreen.debugServicesOf(
+        tester.element(find.byKey(TownHostKeys.screen, skipOffstage: false)),
+      )!;
+      expect(town.phoneVoice, same(fake));
+    });
+  });
+}

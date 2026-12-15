@@ -7,8 +7,8 @@ import 'dart:async';
 import 'package:app/src/home_chips.dart';
 import 'package:app/src/home_speech.dart';
 import 'package:app/src/loading.dart';
-import 'package:app/src/no_pictures.dart';
 import 'package:app/src/platform.dart';
+import 'package:app/src/shared_services.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/town_runtime.dart';
@@ -339,18 +339,15 @@ class _TownHostScreenState extends State<TownHostScreen> {
       return existing;
     }
     final p = widget.platform;
-    final services = Services(
+    final services = appServices(
+      platform: p,
       progress: loaded.progress,
       course: TownCourseCatalogAdapter(loaded.pack),
       clips: loaded.clips,
       speech: _speech,
       call: const TownNoOpCallSession(),
       nav: widget.nav,
-      clock: p.clock,
       rng: widget.rng,
-      haptics: p.haptics,
-      info: p.info,
-      pictures: const NoPictures(),
       storage: (space) => space == townPrefsStorageSpace
           ? _TownSpaceStore(
               loaded.storage.space(townPackStorageSpace(loaded.packCode)),
@@ -359,8 +356,6 @@ class _TownHostScreenState extends State<TownHostScreen> {
             )
           : loaded.storage.space(space),
       reduceMotion: reduceMotion,
-      entitlements: p.entitlements,
-      dictionary: p.dictionary,
       progressStores: loaded.stores,
       townEngine: loaded.engine,
       townPack: loaded.pack,

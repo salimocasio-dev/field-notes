@@ -10,11 +10,11 @@ import 'package:app/src/content.dart';
 import 'package:app/src/home_chips.dart';
 import 'package:app/src/loading.dart';
 import 'package:app/src/modules.dart';
-import 'package:app/src/no_pictures.dart';
 import 'package:app/src/navigator.dart';
 import 'package:app/src/platform.dart';
 import 'package:app/src/progress_backup.dart';
 import 'package:app/src/scoped_clip_player.dart';
+import 'package:app/src/shared_services.dart';
 import 'package:app/src/shell.dart';
 import 'package:app/src/shell_names.dart';
 import 'package:app/src/started_languages.dart';
@@ -402,7 +402,8 @@ class _CoquiRunState extends State<_CoquiRun> {
     final p = widget.platform;
     final stores = _stores!;
     final loaded = of.course;
-    return _chrome = Services(
+    return _chrome = appServices(
+      platform: p,
       progress: stores.forLanguage(of.language),
       progressStores: _startedLanguageStores(stores),
       course: loaded != null && loaded.language == of.language
@@ -413,17 +414,10 @@ class _CoquiRunState extends State<_CoquiRun> {
       speech: p.speech,
       call: const TownNoOpCallSession(),
       nav: _nav,
-      clock: p.clock,
       rng: _rng,
-      haptics: p.haptics,
-      info: p.info,
-      pictures: const NoPictures(),
       storage: _openStorage!.space,
       reduceMotion: still,
-      entitlements: p.entitlements,
-      dictionary: p.dictionary,
       progressBackup: _backup,
-      backupFileSaver: p.backupFileSaver,
       townEngine: of.town,
       townPack: of.town?.pack,
     );
@@ -702,36 +696,25 @@ class _CoquiRunState extends State<_CoquiRun> {
     final l = _loaded!;
     final p = widget.platform;
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final s = Services(
+    final s = appServices(
+      platform: p,
       progress: l.progress,
       course: l.course,
       clips: l.clips,
       speech: p.speech,
       call: l.call,
       nav: _nav,
-      clock: p.clock,
       rng: _rng,
-      haptics: p.haptics,
-      info: p.info,
-      pictures: const NoPictures(),
       storage: l.storage.space,
       reduceMotion: reduce,
-      entitlements: p.entitlements,
-      filePicker: p.filePicker,
-      bookFiles: p.bookFiles,
-      webPages: p.webPages,
-      phoneVoice: p.phoneVoice,
-      dictionary: p.dictionary,
       videoShelf: createVideoShelfSource(
         storage: l.storage.space,
         progress: l.progress,
         languageCode: () => l.course.language.code,
       ),
-      openExternalUrl: p.openExternalUrl,
       progressStores: _startedLanguageStores(_stores!),
       availableCourses: _courses(l.course),
       progressBackup: _backup,
-      backupFileSaver: p.backupFileSaver,
       townEngine: town,
       townPack: town?.pack,
     );
