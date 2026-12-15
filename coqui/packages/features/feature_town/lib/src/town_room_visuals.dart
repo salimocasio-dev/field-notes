@@ -1134,7 +1134,9 @@ class TownRoomVisualBundle {
             isCounterClerk ||
             isAnchoredScriptGuest ||
             npcStageView?.spotId == 'mama_crossing_spot' ||
-            walkingGuest,
+            walkingGuest ||
+            isWalkingNpc ||
+            (isCompanion && playerPose == CreatorPose.walk),
       );
 
       final npcAnchorY = npcSeat != null

@@ -584,14 +584,130 @@ abstract final class RoomDoorwayLayout {
         ? const [_OpenDir.right, _OpenDir.left, _OpenDir.center]
         : const [_OpenDir.left, _OpenDir.right, _OpenDir.center];
 
+    double charDiscOverlapAt(double tx, double ty) {
+      if (characterRects.isEmpty) return 0.0;
+      return rectOverlapArea(
+        Rect.fromCenter(
+          center: Offset(tx, ty),
+          width: NocheSize.chipHeight + 4.0,
+          height: NocheSize.chipHeight + 4.0,
+        ),
+        characterRects,
+      );
+    }
+
     // Pass 1: place resting and locked doorway discs directly on their
     // projected thresholds (clamped to safeArea and wall-slid only from other
-    // doorway touch boxes).
+    // doorway touch boxes), nudging clear only when a character silhouette
+    // overlaps the resting disc.
     for (var i = 0; i < n; i++) {
       final a = anchors[i];
       if (a.state != NocheTagState.rest && a.state != NocheTagState.locked) {
         continue;
       }
+      if (characterRects.isNotEmpty && charDiscOverlapAt(cx[i], cy[i]) > 0.0) {
+        final baseX = cx[i];
+        final baseY = cy[i];
+        var bestX = baseX;
+        var bestY = baseY;
+        var foundUpwardClean = false;
+        var bestUpwardDist = double.infinity;
+
+        final exactTopCandidates = <double>[
+          for (final r in characterRects)
+            r.top - NocheSize.chipHeight * 0.5 - 4.0,
+        ];
+        final upwardYs = <double>[
+          ...exactTopCandidates,
+          for (final step in const [
+            -24.0,
+            -36.0,
+            -48.0,
+            -64.0,
+            -80.0,
+            -96.0,
+            -112.0,
+            -128.0,
+          ])
+            baseY + step,
+        ];
+        for (final rawY in upwardYs) {
+          final ty = rawY.clamp(minCy, maxCy).toDouble();
+          if (ty > baseY + 0.01) continue;
+          if (!clearsOthersAt(i, baseX, ty)) continue;
+          if (charDiscOverlapAt(baseX, ty) == 0.0 &&
+              propCenterOverlapAt(baseX, ty) == 0.0) {
+            final dist = (ty - baseY).abs();
+            if (!foundUpwardClean || dist < bestUpwardDist) {
+              foundUpwardClean = true;
+              bestUpwardDist = dist;
+              bestX = baseX;
+              bestY = ty;
+            }
+          }
+        }
+
+        if (!foundUpwardClean) {
+          var bestChar = charDiscOverlapAt(baseX, baseY);
+          var bestProp = propCenterOverlapAt(baseX, baseY);
+          var bestDownward = false;
+          var bestDistSq = 0.0;
+          final allYs = <double>[
+            for (final dy in const [
+              0.0,
+              -24.0,
+              -40.0,
+              -56.0,
+              -72.0,
+              24.0,
+              40.0,
+              56.0,
+            ])
+              baseY + dy,
+            ...exactTopCandidates,
+          ];
+          for (final dx in const [0.0, -32.0, 32.0, -48.0, 48.0, -64.0, 64.0]) {
+            final tx = (baseX + dx).clamp(minCx, maxCx).toDouble();
+            for (final rawY in allYs) {
+              final ty = rawY.clamp(minCy, maxCy).toDouble();
+              if (!clearsOthersAt(i, tx, ty)) continue;
+              final charOv = charDiscOverlapAt(tx, ty);
+              final propOv = propCenterOverlapAt(tx, ty);
+              final downward = ty > baseY + 0.01;
+              final distSq =
+                  (tx - baseX) * (tx - baseX) + (ty - baseY) * (ty - baseY);
+              final better =
+                  charOv < bestChar ||
+                  (charOv == bestChar && propOv < bestProp) ||
+                  (charOv == bestChar &&
+                      propOv == bestProp &&
+                      !downward &&
+                      bestDownward) ||
+                  (charOv == bestChar &&
+                      propOv == bestProp &&
+                      downward == bestDownward &&
+                      distSq < bestDistSq);
+              if (better) {
+                bestChar = charOv;
+                bestProp = propOv;
+                bestDownward = downward;
+                bestDistSq = distSq;
+                bestX = tx;
+                bestY = ty;
+              }
+            }
+          }
+        }
+
+        cx[i] = bestX;
+        cy[i] = bestY;
+        otherDoorRects[i] = Rect.fromCenter(
+          center: Offset(bestX, bestY),
+          width: NocheSize.touch,
+          height: NocheSize.touch,
+        );
+      }
+
       final order = preferredOrder(cx[i]);
       var chosenDir = order.first;
       var foundClean = false;

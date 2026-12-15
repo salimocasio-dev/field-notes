@@ -909,18 +909,22 @@ class TownRoomItemsDrawer extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          item.lemma,
-                          textDirection: dir,
-                          locale: locale,
-                          style: NocheType.forScript(
-                            NocheType.bodyLarge,
-                            pack.language.script,
-                          ).copyWith(color: NocheColors.text),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            item.lemma,
+                            textDirection: dir,
+                            locale: locale,
+                            style: NocheType.forScript(
+                              NocheType.bodyLarge,
+                              pack.language.script,
+                            ).copyWith(color: NocheColors.text),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Flexible(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 140),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: AlignmentDirectional.centerEnd,
@@ -960,19 +964,23 @@ class TownRoomItemsDrawer extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        pack.items[id]?.lemma ??
-                            TownWording.itemFallbackLabel(id),
-                        textDirection: dir,
-                        locale: locale,
-                        style: NocheType.forScript(
-                          NocheType.bodyLarge,
-                          pack.language.script,
-                        ).copyWith(color: NocheColors.text),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          pack.items[id]?.lemma ??
+                              TownWording.itemFallbackLabel(id),
+                          textDirection: dir,
+                          locale: locale,
+                          style: NocheType.forScript(
+                            NocheType.bodyLarge,
+                            pack.language.script,
+                          ).copyWith(color: NocheColors.text),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 140),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerEnd,

@@ -73,17 +73,20 @@ void drawColmadoGeometry(
   // East glass-front beverage cooler (wx: 2.24..3.18, wy: -2.55..-0.45).
   const coolerBody = [226, 236, 240];
   const coolerInner = [164, 212, 228];
-  b.fastBlock(2.26, -2.54, 0.0, 3.16, -0.46, 0.56, coolerBody);
-  // Recess the top teal cooler canopy back behind the drink shelf front face
-  // so it never occludes top-shelf drinks (`ta_colmado_juice`) or shelf items.
-  b.fastBlock(2.68, -2.54, 2.22, 3.16, -0.52, 2.36, const [48, 128, 146]);
+  b.fastBlock(2.26, -2.54, 0.0, 3.16, -0.46, 0.36, coolerBody);
+  b.fastBlock(2.25, -2.55, 0.36, 3.17, -0.45, 0.44, const [
+    48,
+    128,
+    146,
+  ], coolerBody);
   for (final yCol in const [-2.54, -1.52, -0.52]) {
-    b.fastBlock(2.26, yCol - 0.025, 0.56, 2.33, yCol + 0.025, 2.16, coolerBody);
+    b.fastBlock(2.26, yCol - 0.025, 0.44, 2.33, yCol + 0.025, 1.41, coolerBody);
   }
   if (eastVis) {
-    b.fastBlock(3.04, -2.50, 0.56, 3.16, -0.50, 2.16, coolerInner);
+    b.fastBlock(3.04, -2.50, 0.44, 3.16, -0.50, 1.84, coolerInner);
+    b.fastBlock(3.04, -2.54, 1.84, 3.16, -0.46, 1.96, const [48, 128, 146]);
   }
-  for (final zCool in const [1.16, 1.76]) {
+  for (final zCool in const [0.90, 1.36]) {
     b.fastBlock(2.28, -2.50, zCool, 3.12, -0.50, zCool + 0.05, coolerInner);
   }
 
