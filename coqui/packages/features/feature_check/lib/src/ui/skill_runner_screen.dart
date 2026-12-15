@@ -9,6 +9,7 @@ import 'package:feature_check/src/logic/check_store.dart';
 import 'package:feature_check/src/motion.dart';
 import 'package:feature_check/src/ui/check_icons.dart';
 import 'package:feature_check/src/ui/check_runner_chrome.dart';
+import 'package:feature_check/src/ui/reading_passage_card.dart';
 import 'package:feature_check/src/ui/reading_passage_view.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,8 +59,6 @@ class SkillRunnerScreen extends StatefulWidget {
 }
 
 class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
-  static final RegExp _gapTokenRegex = RegExp(r'\{(\d+)\}');
-
   late _RunnerPhase _phase;
   late int _taskIndex;
   late int _itemIndex;
@@ -664,6 +663,18 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.paper.skill == CheckSkill.reading &&
+        _phase == _RunnerPhase.run &&
+        const {2, 4, 5}.contains(widget.paper.tasks[_taskIndex].number)) {
+      return LayoutBuilder(
+        builder: (context, constraints) =>
+            _buildScaffold(wideReading: constraints.maxWidth >= 1000),
+      );
+    }
+    return _buildScaffold(wideReading: false);
+  }
+
+  Widget _buildScaffold({required bool wideReading}) {
     final skillName = CheckWording.skillName(widget.paper.skill);
     final totalTasks = math.max(1, widget.paper.tasks.length);
     final displayedTaskNumber = _phase == _RunnerPhase.jump
@@ -681,6 +692,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
       totalTasks: totalTasks,
       currentTask: segIndex,
       centerBody: widget.paper.skill == CheckSkill.reading,
+      bodyMaxWidth: wideReading ? 1160 : 720,
       onClose: () {
         if (_phase == _RunnerPhase.soundTest) {
           _leaveFromSoundTest();
@@ -695,7 +707,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
           onStart: _startFromSoundTest,
           onLeave: _leaveFromSoundTest,
         ),
-        _RunnerPhase.run => _buildRunView(),
+        _RunnerPhase.run => _buildRunView(wideReading: wideReading),
         _RunnerPhase.jump => _JumpView(
           finishedTaskNumber: _justFinishedTaskNumber,
           nextTaskNumber: _taskIndex + 1,
@@ -709,7 +721,7 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
     );
   }
 
-  Widget _buildRunView() {
+  Widget _buildRunView({required bool wideReading}) {
     final task = widget.paper.tasks[_taskIndex];
     final scored = task.scoredItems;
     final examples = [
@@ -749,6 +761,8 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
           answeredCount: answeredCount,
           totalToAnswer: totalToAnswer,
           isSingleMultiSelect: isSingleMulti,
+          isReading: !isListening,
+          fillHeight: wideReading,
           onSelectOption: (option) {
             if (currentItem != null) {
               _selectOption(task, currentItem, option);
@@ -803,35 +817,44 @@ class _SkillRunnerScreenState extends State<SkillRunnerScreen> {
           task,
           currentItem,
         );
+        final passage = ReadingPassageView(
+          key: ValueKey((task.id, activePassageIndex)),
+          task: task,
+          activePassageIndex: activePassageIndex,
+          onPassageChanged: (index) => _selectReadingPassage(task, index),
+          example: examples.isEmpty
+              ? null
+              : _ExampleCallout(
+                  example: examples.first,
+                  options: _optionsFor(task, examples.first),
+                ),
+          passage: task.passages.isEmpty
+              ? null
+              : ReadingPassageCard(
+                  task: task,
+                  passage: task.passages[activePassageIndex],
+                  scoredItems: scored,
+                  activeItemIndex: safeItemIndex,
+                  answers: _answers,
+                  optionsFor: (item) => _optionsFor(task, item),
+                  onTapGap: (gapIdx) =>
+                      _goToItem(gapIdx, clearPassageOverride: true),
+                ),
+        );
+        if (wideReading) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: passage),
+              const SizedBox(width: 8),
+              Expanded(child: dock),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: ReadingPassageView(
-                task: task,
-                activePassageIndex: activePassageIndex,
-                onPassageChanged: (index) => _selectReadingPassage(task, index),
-                example: examples.isEmpty
-                    ? null
-                    : _ExampleCallout(
-                        example: examples.first,
-                        options: _optionsFor(task, examples.first),
-                      ),
-                passage: task.passages.isEmpty
-                    ? null
-                    : _PassageCard(
-                        task: task,
-                        passage: task.passages[activePassageIndex],
-                        scoredItems: scored,
-                        activeItemIndex: safeItemIndex,
-                        answers: _answers,
-                        optionsFor: (item) => _optionsFor(task, item),
-                        gapTokenRegex: _gapTokenRegex,
-                        onTapGap: (gapIdx) =>
-                            _goToItem(gapIdx, clearPassageOverride: true),
-                      ),
-              ),
-            ),
+            Expanded(child: passage),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: dockMaxHeight),
@@ -1207,184 +1230,6 @@ class _ExampleCallout extends StatelessWidget {
   }
 }
 
-class _PassageCard extends StatelessWidget {
-  const _PassageCard({
-    required this.task,
-    required this.passage,
-    required this.scoredItems,
-    required this.activeItemIndex,
-    required this.answers,
-    required this.optionsFor,
-    required this.gapTokenRegex,
-    required this.onTapGap,
-  });
-
-  final CheckTask task;
-  final CheckPassage passage;
-  final List<CheckItem> scoredItems;
-  final int activeItemIndex;
-  final Map<String, Object?> answers;
-  final List<CheckOption> Function(CheckItem item) optionsFor;
-  final RegExp gapTokenRegex;
-  final ValueChanged<int> onTapGap;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = passage.title;
-    final body = passage.text ?? '';
-    final paragraphs = [
-      for (final line in body.split('\n'))
-        if (line.trim().isNotEmpty) line.trim(),
-    ];
-
-    final textStyle = NocheType.lessonPrompt.copyWith(
-      color: NocheColors.text,
-      height: task.kind == CheckTaskKind.fillGap ? 1.85 : 1.55,
-    );
-
-    return Container(
-      key: Key('check-passage-${passage.id}'),
-      padding: const EdgeInsetsDirectional.all(16),
-      decoration: BoxDecoration(
-        color: NocheColors.lessonPanel,
-        border: Border.all(color: NocheColors.chip, width: 1),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title != null && title.isNotEmpty) ...[
-            Text(
-              title.toUpperCase(),
-              style: NocheType.label.copyWith(color: NocheColors.label),
-            ),
-            const SizedBox(height: 8),
-          ],
-          for (var i = 0; i < paragraphs.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            _buildParagraph(paragraphs[i], textStyle),
-          ],
-          for (final point in passage.points) ...[
-            const SizedBox(height: 8),
-            Text(
-              point,
-              style: NocheType.bodyLarge.copyWith(color: NocheColors.text),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildParagraph(String paragraph, TextStyle style) {
-    if (task.kind != CheckTaskKind.fillGap) {
-      return Text(paragraph, style: style);
-    }
-    final matches = gapTokenRegex.allMatches(paragraph).toList();
-    if (matches.isEmpty) {
-      return Text(paragraph, style: style);
-    }
-
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final match in matches) {
-      if (match.start > cursor) {
-        spans.add(TextSpan(text: paragraph.substring(cursor, match.start)));
-      }
-      final gapNumber = int.tryParse(match.group(1)!) ?? 0;
-      final gapIndex = gapNumber - 1;
-      if (gapIndex >= 0 && gapIndex < scoredItems.length) {
-        final item = scoredItems[gapIndex];
-        final opts = optionsFor(item);
-        final selectedId = answers[item.id] as String?;
-        final selectedIdx = selectedId == null
-            ? -1
-            : opts.indexWhere((o) => o.id == selectedId);
-        String label = '$gapNumber';
-        if (selectedIdx >= 0) {
-          final opt = opts[selectedIdx];
-          final text = opt.text ?? opt.label ?? '';
-          if (text.isNotEmpty && text.length <= 16 && opts.length <= 4) {
-            label = '$gapNumber · $text';
-          } else {
-            final letter = _letterFor(selectedIdx, uppercase: opts.length > 3);
-            label = '$gapNumber · $letter';
-          }
-        }
-        spans.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: _GapChip(
-              key: Key('check-gap-$gapNumber'),
-              label: label,
-              isCurrent: gapIndex == activeItemIndex,
-              semanticLabel: CheckWording.gapOf(gapNumber, scoredItems.length),
-              onTap: () => onTapGap(gapIndex),
-            ),
-          ),
-        );
-      } else {
-        spans.add(TextSpan(text: match.group(0)));
-      }
-      cursor = match.end;
-    }
-    if (cursor < paragraph.length) {
-      spans.add(TextSpan(text: paragraph.substring(cursor)));
-    }
-    return Text.rich(TextSpan(style: style, children: spans));
-  }
-}
-
-class _GapChip extends StatelessWidget {
-  const _GapChip({
-    super.key,
-    required this.label,
-    required this.isCurrent,
-    required this.semanticLabel,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool isCurrent;
-  final String semanticLabel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 3),
-      child: Pressable(
-        onPressed: onTap,
-        semanticLabel: '$semanticLabel, $label',
-        selected: isCurrent,
-        builder: (context, _) => ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 32),
-          child: Container(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 4,
-            ),
-            decoration: BoxDecoration(
-              color: isCurrent ? NocheColors.listening : NocheColors.panel,
-              border: Border.all(
-                color: isCurrent ? NocheColors.listening : NocheColors.label,
-                width: 1.5,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              label,
-              style: NocheType.rowTitle.copyWith(
-                color: isCurrent ? NocheColors.ground : NocheColors.text,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _QuestionDock extends StatelessWidget {
   const _QuestionDock({
     required this.task,
@@ -1396,6 +1241,8 @@ class _QuestionDock extends StatelessWidget {
     required this.answeredCount,
     required this.totalToAnswer,
     required this.isSingleMultiSelect,
+    required this.isReading,
+    required this.fillHeight,
     required this.onSelectOption,
     required this.onPrev,
     required this.onNext,
@@ -1411,6 +1258,8 @@ class _QuestionDock extends StatelessWidget {
   final int answeredCount;
   final int totalToAnswer;
   final bool isSingleMultiSelect;
+  final bool isReading;
+  final bool fillHeight;
   final ValueChanged<CheckOption> onSelectOption;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
@@ -1426,9 +1275,35 @@ class _QuestionDock extends StatelessWidget {
             options.length >= 10) ||
         task.kind == CheckTaskKind.pictureOptions;
     final useUppercaseLetters =
+        isReading ||
         task.kind == CheckTaskKind.match ||
         task.kind == CheckTaskKind.optionBank ||
         (task.kind == CheckTaskKind.fillGap && options.length > 3);
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          unitLabel.toUpperCase(),
+          style: NocheType.label.copyWith(color: NocheColors.label),
+        ),
+        if (promptText.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            promptText,
+            style: NocheType.lessonPrompt.copyWith(
+              color: NocheColors.text,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (useTwoCols)
+          _buildTwoColumnOptions(useUppercaseLetters)
+        else
+          _buildSingleColumnOptions(useUppercaseLetters),
+      ],
+    );
 
     return DecoratedBox(
       key: const Key('check-question-dock'),
@@ -1445,33 +1320,27 @@ class _QuestionDock extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    unitLabel.toUpperCase(),
-                    style: NocheType.label.copyWith(color: NocheColors.label),
-                  ),
-                  if (promptText.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      promptText,
-                      style: NocheType.lessonPrompt.copyWith(
-                        color: NocheColors.text,
-                        fontWeight: FontWeight.w700,
-                      ),
+            fit: fillHeight ? FlexFit.tight : FlexFit.loose,
+            child: isReading
+                ? ReadingScrollView(
+                    key: ValueKey((task.id, currentItem?.id)),
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      16,
+                      14,
+                      16,
+                      24,
                     ),
-                  ],
-                  const SizedBox(height: 10),
-                  if (useTwoCols)
-                    _buildTwoColumnOptions(useUppercaseLetters)
-                  else
-                    _buildSingleColumnOptions(useUppercaseLetters),
-                ],
-              ),
-            ),
+                    child: content,
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      16,
+                      14,
+                      16,
+                      6,
+                    ),
+                    child: content,
+                  ),
           ),
           _DockFooter(
             answeredLabel: isSingleMultiSelect
@@ -1523,7 +1392,7 @@ class _QuestionDock extends StatelessWidget {
             option: options[i],
             letter: isSingleMultiSelect
                 ? null
-                : _letterFor(i, uppercase: uppercase),
+                : checkLetterFor(i, uppercase: uppercase),
             selected: _isSelected(options[i]),
             compact: options.length >= 5,
             onTap: () => onSelectOption(options[i]),
@@ -1550,7 +1419,7 @@ class _QuestionDock extends StatelessWidget {
                   option: leftOpt,
                   letter: isSingleMultiSelect
                       ? null
-                      : _letterFor(i, uppercase: uppercase),
+                      : checkLetterFor(i, uppercase: uppercase),
                   selected: _isSelected(leftOpt),
                   compact: true,
                   onTap: () => onSelectOption(leftOpt),
@@ -1565,7 +1434,7 @@ class _QuestionDock extends StatelessWidget {
                         option: rightOpt,
                         letter: isSingleMultiSelect
                             ? null
-                            : _letterFor(i + 1, uppercase: uppercase),
+                            : checkLetterFor(i + 1, uppercase: uppercase),
                         selected: _isSelected(rightOpt),
                         compact: true,
                         onTap: () => onSelectOption(rightOpt),
@@ -1948,14 +1817,6 @@ class _JumpView extends StatelessWidget {
   }
 }
 
-String _letterFor(int index, {required bool uppercase}) {
-  final base = uppercase ? 65 : 97;
-  if (index >= 0 && index < 26) {
-    return String.fromCharCode(base + index);
-  }
-  return '${index + 1}';
-}
-
 // ── The pieces above, with names the stage exam may use ─────────────────────
 
 /// The state of a listening recording (see [_AudioPhase]).
@@ -1972,7 +1833,3 @@ typedef CheckOptionTile = _OptionTile;
 
 /// The round letter of an option.
 typedef CheckLetterBadge = _LetterBadge;
-
-/// `A`, `B`, ... for the option at [index].
-String checkLetterFor(int index, {required bool uppercase}) =>
-    _letterFor(index, uppercase: uppercase);

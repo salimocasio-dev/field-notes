@@ -9,6 +9,15 @@ import 'package:feature_check/src/ui/level_check_frame.dart';
 import 'package:feature_check/src/wording.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// The displayed letter for an option at [index].
+String checkLetterFor(int index, {required bool uppercase}) {
+  final base = uppercase ? 65 : 97;
+  if (index >= 0 && index < 26) {
+    return String.fromCharCode(base + index);
+  }
+  return '${index + 1}';
+}
+
 /// Formats remaining seconds as `m:ss`.
 String formatCheckClock(int remainingSeconds) {
   final safe = math.max(0, remainingSeconds);
@@ -172,6 +181,7 @@ class CheckRunnerScaffold extends StatelessWidget {
     required this.onClose,
     required this.child,
     this.centerBody = false,
+    this.bodyMaxWidth = 720,
   });
 
   final String skillUpper;
@@ -182,6 +192,7 @@ class CheckRunnerScaffold extends StatelessWidget {
   final VoidCallback onClose;
   final Widget child;
   final bool centerBody;
+  final double bodyMaxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -199,7 +210,11 @@ class CheckRunnerScaffold extends StatelessWidget {
         Expanded(child: child),
       ],
     );
-    return NocheScreen(body: centerBody ? LevelCheckFrame(child: body) : body);
+    return NocheScreen(
+      body: centerBody
+          ? LevelCheckFrame(maxWidth: bodyMaxWidth, child: body)
+          : body,
+    );
   }
 }
 
