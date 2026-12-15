@@ -303,7 +303,6 @@ def stored_assignments(
     prebuilt = {}
     custom = {}
     aliases = {}
-    history = {}
     explicit = {}
 
     def remember(slot, voice, *, recorded=True):
@@ -313,9 +312,7 @@ def stored_assignments(
             if not (is_stored_voice(voice) or is_prebuilt_voice(voice)):
                 source = "recorded " if recorded else ""
                 raise RecorderError(f"Invalid {source}Gemini voice for {slot}")
-            if recorded:
-                history.setdefault(slot, set()).add(voice)
-            elif explicit.setdefault(slot, voice) != voice:
+            if not recorded and explicit.setdefault(slot, voice) != voice:
                 raise RecorderError(f"Conflicting explicit voices for {slot}")
             return
         if is_stored_voice(voice):
@@ -364,16 +361,9 @@ def stored_assignments(
             remember(slot, voice, recorded=False)
 
     if cast is not None:
-        # Pending slots can inherit a single recorded voice or the old default.
-        # Mixed history cannot identify a default. Active slots use the registry.
-        assigned = {slot: entry.voice for slot, entry in cast.items() if entry.voice is not None}
-        for slot, voices in history.items():
-            if slot not in assigned:
-                stored = {voice for voice in voices if is_stored_voice(voice)}
-                candidates = stored or voices
-                if len(candidates) == 1:
-                    assigned[slot] = next(iter(candidates))
-        return {**assigned, **explicit}
+        # A pending slot must stay silent even after a one-off override was
+        # recorded. History describes existing files, never the next request.
+        return {slot: explicit.get(slot, entry.voice) for slot, entry in cast.items()}
 
     # An explicit cast can fill an unrecorded slot ahead of its default. A slot
     # with recorded prebuilt audio also considers a newly stored default.
@@ -471,7 +461,7 @@ def parse_clip(clip_id, raw, directory, name, dialect, wave1, stored, cast, paci
         if cast_slot is None or cast_slot.speaker != speaker:
             raise RecorderError(f"Clip {clip_id} has no matching cast slot for {speaker}: {slot}")
     default_voice, persona = VOICES.get(speaker, (None, ""))
-    voice = stored.get(slot, default_voice)
+    voice = stored[slot] if cast is not None else stored.get(slot, default_voice)
     meta = require_object(raw.get("metadata"), f"metadata of {clip_id}")
     wave = meta.get("wave")
     if wave is not None and (type(wave) is not int or wave not in (1, 2)):

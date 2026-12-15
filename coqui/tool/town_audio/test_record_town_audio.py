@@ -473,7 +473,7 @@ class TownAudioTest(unittest.TestCase):
     def test_real_manifests_wave_filter_order_and_voice_uniqueness(self):
         pack = load_pack(cli.REPO, "es")
         wave1, skipped = pack.selection("wave1_a1", set(), None, False)
-        all_clips, _ = pack.selection("all", set(), None, False)
+        all_clips = pack.matching_clips("all", set())
         self.assertGreaterEqual(len(wave1), 860)
         self.assertLessEqual(len(wave1), 3200)
         self.assertEqual(len(all_clips) - len(wave1), 370)
@@ -483,7 +483,9 @@ class TownAudioTest(unittest.TestCase):
             k for k, c in pack.data["clips"].items() if c["metadata"].get("wave") == 1
         ])
         self.assertEqual(len({c.voice for c in wave1}), 13)
-        self.assertEqual(len({c.voice for c in all_clips}), len({c.speaker for c in all_clips}))
+        recordable, _ = pack.selection("all", set(), None, False)
+        self.assertEqual(recordable, [c for c in all_clips if c.cast.voice is not None])
+        self.assertEqual(len({c.voice for c in recordable}), len({c.speaker for c in recordable}))
         grandma = next(clip for clip in wave1 if clip.speaker == "abuela")
         self.assertEqual(grandma.cast.speed, "a1_gentle_slow_faster")
         self.assertEqual(grandma.cast.speed_multiplier, Decimal("1.15"))
@@ -491,8 +493,11 @@ class TownAudioTest(unittest.TestCase):
         for code in ("fr", "ar"):
             with self.subTest(pack=code):
                 proof = load_pack(cli.REPO, code)
-                self.assertEqual(len(proof.selection("wave1_a1", set(), None, False)[0]), 56)
-                self.assertTrue(all(c.voice and c.cast.speed == "a1_gentle_slow" for c in proof.clips.values()))
+                matches = proof.matching_clips("wave1_a1", set())
+                self.assertEqual(len(matches), 56)
+                self.assertTrue(all(c.cast.speed == "a1_gentle_slow" for c in matches))
+                self.assertEqual(proof.selection("wave1_a1", set(), None, False)[0],
+                                 [c for c in matches if c.cast.voice is not None])
 
     def test_cast_defaults_and_pacing_reach_the_offline_request(self):
         self.write_cast()
@@ -577,26 +582,37 @@ class TownAudioTest(unittest.TestCase):
         voice_map.write_text(json.dumps({"mama__es-PR": "voice_BAD"}))
         self.assertIn("Invalid Gemini voice", self.run_cli(*args)[2])
 
-    def test_pending_cast_uses_legacy_fallback_and_leaves_other_slots_recordable(self):
+    def test_pending_cast_requires_explicit_override_even_after_a_recording(self):
         def set_pending(data):
             data["voices"][1].update(voiceId=None, voiceKind="unassigned", status="pending")
 
         self.write_cast(set_pending)
         pack = load_pack(self.root, "es")
-        self.assertEqual(pack.clips["first"].voice, "Algieba")
+        self.assertIsNone(pack.clips["first"].voice)
         self.assertIn(FAST_GUIDANCE, pack.clips["first"].style)
-        with patch.dict(VOICES) as defaults:
-            del defaults["papa"]
-            code, out, err = self.run_cli("--dry-run")
-            self.assertEqual((code, err), (0, ""))
-            self.assertIn("papa (papa__es-PR): unassigned | faster (1.15x)", out)
-            with self.offline((200, reply()), (200, reply())) as (http, _):
-                self.assertEqual(self.run_cli()[0], 0)
-            voices = [
-                json.loads(req[3])["generationConfig"]["speechConfig"]["voiceConfig"]
-                for req in http.requests
-            ]
-            self.assertEqual(voices, [{"voice": "voice_registry"}] * 2)
+        code, out, err = self.run_cli("--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("papa (papa__es-PR): unassigned | faster (1.15x)", out)
+        self.assertIn("Skipping unassigned cast slots: papa__es-PR", out)
+        with self.offline((200, reply()), (200, reply())) as (http, _):
+            self.assertEqual(self.run_cli()[0], 0)
+        voices = [
+            json.loads(req[3])["generationConfig"]["speechConfig"]["voiceConfig"]
+            for req in http.requests
+        ]
+        self.assertEqual(voices, [{"voice": "voice_registry"}] * 2)
+
+        voice_map = self.root / "voices.json"
+        voice_map.write_text(json.dumps({"papa__es-PR": "voice_once"}))
+        with self.offline((200, reply())) as (http, _):
+            self.assertEqual(self.run_cli("--voices", str(voice_map))[0], 0)
+        self.assertEqual(len(http.requests), 1)
+        self.assertEqual(self.data()["clips"]["first"]["recordedVoice"], "voice_once")
+        with self.offline() as (http, _):
+            self.assertEqual(self.run_cli("--speakers", "papa", "--no-resume")[0], 0)
+        self.assertFalse(http.requests)
+        override = load_pack(self.root, "es", voice_overrides={"papa": "voice_next"})
+        self.assertEqual(override.clips["first"].voice, "voice_next")
 
     def test_invalid_cast_is_refused_before_dependencies_or_calls(self):
         cases = (

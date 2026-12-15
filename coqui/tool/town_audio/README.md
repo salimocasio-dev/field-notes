@@ -38,9 +38,9 @@ accept stored IDs and prebuilt names. Python also accepts
 `--voice-override mama=voice_abc123` for a stored ID. Use the same voice
 if a slot is specified through both options.
 
-A pending slot in Python can use a recorded assignment or the recorder's
-legacy voice. Dart uses an explicit map to fill a pending slot. Both
-report and skip slots that have no effective voice. Packs without a
+Both recorders report and skip pending slots unless you explicitly
+override them for the run. A previous recording leaves the slot pending.
+Packs without a
 registry keep the original recorded or default assignments in Python and
 require a complete stored-ID map to record in Dart. A Python map for a
 legacy pack still requires stored IDs for the clips selected for recording.
