@@ -27,12 +27,12 @@ Once the first few **free A1 starter quests** are proven, that exact quest formu
 
 | What happens | How it works | Usual cost (Dec 2026) | Usual cost (Jan 2027+) | Hard max (Jan 2027+) |
 | --- | --- | --- | --- | --- |
-| Learner drops into Town needing a quest | **Google Cloud Run** server makes **1 LLM call** to fill in natural Puerto Rican Spanish story/dialogue around app-selected pass rules + voices its 4–6 lines via `gemini-3.8-flash-tts` and converts to compact MP3s | **$0.016** (Hydrogen) / **$0.006** (Haiku) | **$0.020** (Hydrogen) / **$0.010** (Haiku) | **$0.072** (Hydrogen) / **$0.023** (Haiku) |
+| Learner drops into Town needing a quest | **Google Cloud Run** server makes **1 LLM call** to fill in natural Puerto Rican Spanish story/dialogue around app-selected pass rules + voices its 4–6 lines via `gemini-3.8-flash-tts` and converts to compact MP3s | **$0.016** (Hydrogen) / **$0.006** (Haiku) | **$0.020** (Hydrogen) / **$0.010** (Haiku) | **$0.067** (Hydrogen) / **$0.022** (Haiku) |
 | Playing, re-listening, or going offline mid-quest | Cached quest JSON + MP3s run locally on device (IndexedDB on Web; app-support storage on iOS/Android) with 0 ms latency | **$0** | **$0** | **$0** |
 | Offline or at daily/monthly spend cap | Graceful fallback to local Town interactions | **$0** | **$0** | **$0** |
 
 - **Backend (locked Dec 15):** **Google Cloud** (**Cloud Run** + **Cloud Storage** + **Firestore** + **Firebase Auth** + Gemini LLM & Gemini 3.8 Flash TTS) — one company account, covered by Google Cloud startup credits, able to run native MP3 audio conversion cleanly, with transactional Firestore spending caps and a direct path to hosting a custom fine-tuned language-teaching model later.
-- **Default LLM:** **Gemini 4 Hydrogen** (`gemini-4-hydrogen`), validated first by a **blind Puerto Rican Spanish test** against **Claude Haiku 5.5** (`claude-haiku-5-5`) and **Claude Sonnet 5.5** (`claude-sonnet-5-5`) capped at **≤ $0.288** (Section 6).
+- **Default LLM:** **Gemini 4 Hydrogen** (`gemini-4-hydrogen`), validated first by a **blind Puerto Rican Spanish test** against **Claude Haiku 5.5** (`claude-haiku-5-5`) and **Claude Sonnet 5.5** (`claude-sonnet-5-5`) capped at **≤ $0.288** JSON + **≤ $0.005** 1-line TTS check = **≤ $0.293 combined** (Section 6).
 - **Voices:** **Swappable voice config table** (`character + language + dialect -> voice_id + speed`) on the server so moving to a company Google Cloud account or adding/swapping voices for any language is a 1-file config swap. Abuela's live voice is kept (with faster pacing).
 
 ---
@@ -108,13 +108,13 @@ Every quest line is genuinely voiced—never shown silent:
 
 | Model + Gemini 3.8 Flash TTS | Dec 2026 (usual / max) | Jan 2027+ (usual / max) | Voiced quests per $10/month (2027 usual) |
 | --- | --- | --- | --- |
-| **Claude Haiku 5.5** (`$0.10/$0.50`) + TTS | `$0.006 / $0.012` | `$0.010 / $0.022` | **~1,000 quests** (~33/day) |
-| **Gemini 4 Hydrogen** (`$1.50/$7.50`) + TTS *(default)* | **`$0.016 / $0.057`** | **`$0.020 / $0.067`** | **~500 quests** (~16/day) |
-| **Claude Sonnet 5.5** (`$2.00/$10.00`) + TTS | `$0.020 / $0.073` | `$0.024 / $0.083` | **~415 quests** (~13/day) |
+| **Claude Haiku 5.5** (`$0.10/$0.50`) + TTS | `$0.006 / $0.013` | `$0.010 / $0.022` | **~1,000 quests** (~33/day) |
+| **Gemini 4 Hydrogen** (`$1.50/$7.50`) + TTS *(default)* | **`$0.016 / $0.058`** | **`$0.020 / $0.067`** | **~500 quests** (~16/day) |
+| **Claude Sonnet 5.5** (`$2.00/$10.00`) + TTS | `$0.020 / $0.074` | `$0.024 / $0.083` | **~415 quests** (~13/day) |
 
 ---
 
-## 6. Blind Puerto Rican Spanish test (≤ $0.288 hard max)
+## 6. Blind Puerto Rican Spanish test & 1-line TTS smoke check (≤ $0.293 combined hard max)
 
 Before building live LLM integration, run **5 realistic learner snapshots** across **3 models** (**Gemini 4 Hydrogen**, **Claude Haiku 5.5**, **Claude Sonnet 5.5**) — **15 quests total, 1 try each, JSON only (no TTS)**, with max output capped at **2,200 tokens** (`$0.120` Hydrogen + `$0.008` Haiku + `$0.160` Sonnet = **$0.288 theoretical maximum**, strictly under `$0.30`):
 
@@ -124,7 +124,7 @@ Before building live LLM integration, run **5 realistic learner snapshots** acro
 4. A2 learner with abstract/book words (no 3D prop in Town)
 5. B1 Level-Check learner with due/saved vocabulary
 
-Plus a separate **1-line live TTS smoke test** through Cloud Run to verify MP3 playback on Safari, iOS, and Android.
+Plus a **1-line live TTS smoke test** through Cloud Run (capped at `200` text input + `250` audio output tokens, 1 try: **$0.0024** Dec 2026 / **$0.0047** Jan 2027+, hard-capped at **$0.005**) to verify MP3 playback on Safari, iOS, and Android. **Combined Gate A hard ceiling: `$0.288 + $0.005 = $0.293`** (strictly under `$0.30`).
 
 ---
 
@@ -180,6 +180,6 @@ One story per lane, gated behind `--dart-define=COQUI_GENERATE_URL=...`:
 
 Nothing paid runs until you explicitly approve:
 
-- [ ] **Gate A — Blind test (≤ $0.288) + 1-line TTS playback check:** Run the 15-quest blind test comparing **Gemini 4 Hydrogen**, **Claude Haiku 5.5**, and **Claude Sonnet 5.5** + 1 live TTS line to verify Safari/iOS/Android MP3 playback.
+- [ ] **Gate A — Blind test + 1-line TTS check (≤ $0.293 combined hard max: ≤ $0.288 JSON + ≤ $0.005 TTS):** Run the 15-quest blind test comparing **Gemini 4 Hydrogen**, **Claude Haiku 5.5**, and **Claude Sonnet 5.5** plus 1 live TTS line to verify Safari/iOS/Android MP3 playback.
 - [ ] **Gate B — Stage 1 build ($2.00/day, $10.00/month cap on Google Cloud Run):** Build Voiced Dynamic Town Quests on the blind-test winner + Gemini 3.8 Flash TTS.
 - [ ] **Changes requested:** ______
