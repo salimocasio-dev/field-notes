@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:coqui_contracts/coqui_contracts.dart';
+import 'package:feature_check/src/logic/listening_placement.dart';
 
 /// Result of completing one skill check, including prior result and the kept
 /// best result (retakes never lower a stored level).
@@ -30,6 +31,9 @@ final class CheckStateStore {
     required this.progress,
     required this.fallbackStorage,
     this.onStorageError,
+    this._course,
+    this._townPack,
+    this._rng,
   });
 
   static const String _resultsKey = 'results';
@@ -38,9 +42,16 @@ final class CheckStateStore {
   final ProgressStore progress;
   final KeyValueStore fallbackStorage;
   final void Function(Object error, StackTrace stackTrace)? onStorageError;
+  final CourseCatalog? _course;
+  final TownPack? _townPack;
+  final Rng? _rng;
 
   Map<CheckSkill, SkillCheckResult>? _fallbackResultsCache;
   Map<CheckSkill, SkillCheckInProgress>? _fallbackInProgressCache;
+  bool _hasPresumedListeningWords = false;
+
+  /// Whether this store has applied a listening placement during this flow.
+  bool get hasPresumedListeningWords => _hasPresumedListeningWords;
 
   Map<CheckSkill, SkillCheckResult> get results {
     final p = progress;
@@ -115,11 +126,32 @@ final class CheckStateStore {
       _writeFallbackResults(map);
       clearInProgress(attempt.skill);
     }
+    _placeListeningWords();
     return SkillAttemptOutcome(
       previous: existing,
       attempt: attempt,
       kept: kept,
     );
+  }
+
+  void _placeListeningWords() {
+    final course = _course;
+    final rng = _rng;
+    if (course == null || rng == null) return;
+    final keptResults = results;
+    final listening = keptResults[CheckSkill.listening];
+    if (keptResults.length != CheckSkill.values.length || listening == null) {
+      return;
+    }
+    if (presumeListeningWords(
+      progress: progress,
+      course: course,
+      townPack: _townPack,
+      rng: rng,
+      listeningLevel: listening.level,
+    )) {
+      _hasPresumedListeningWords = true;
+    }
   }
 
   /// Placement stage once all four skills are recorded, or `null` otherwise.
