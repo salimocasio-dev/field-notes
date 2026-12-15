@@ -286,7 +286,9 @@ class _NocheTagState extends State<NocheTag>
         rimInset: NocheTag.touchInset,
         builder: (context, pressed) => face,
       );
-    } else if (label != null) {
+    } else {
+      // Always wrapped, even with no label, so a name that comes or goes
+      // never adds or removes a widget above the colour tweens.
       tag = Semantics(
         container: true,
         label: label,
@@ -381,7 +383,10 @@ class _NocheTagState extends State<NocheTag>
   /// No icon: an empty disc (the chip's minimum width) at rest, else 12, the
   /// name, 12, opened over the same fraction as the icon tags.
   Widget _textOnly(Color foreground, double available) {
-    if (_shownName == null) return const SizedBox.shrink();
+    // No room for a name (a slot under 41 px): the empty disc.
+    if (_shownName == null || available - 2 * NocheTag._textOnly <= 0) {
+      return const SizedBox.shrink();
+    }
     return _reveal(
       fromEnd: widget.growToward == NocheTagGrow.start,
       child: Padding(
@@ -400,11 +405,13 @@ class _NocheTagState extends State<NocheTag>
       size: NocheTag.iconSize,
       color: foreground,
     );
-    final hasName = _shownName != null;
     // The icon side of the chip: 8, icon, 8 (or the mirror).
     const double fixed =
         NocheTag._before + NocheTag.iconSize + NocheTag._between;
     final nameMax = available - fixed - NocheTag._after;
+    // No room for a name (a slot of 48 to 60 px): the whole reveal, inset
+    // included, is left out, so the chip is the disc and nothing overflows.
+    final hasName = _shownName != null && nameMax > 0;
     final grow = widget.growToward;
     final nameFirst = grow == NocheTagGrow.start;
 

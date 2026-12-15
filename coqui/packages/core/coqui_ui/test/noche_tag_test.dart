@@ -761,6 +761,108 @@ void main() {
       });
     });
 
+    group('narrow slots under 60 px', () {
+      for (final w in [48.0, 56.0, 59.0, 60.0]) {
+        for (final (dir, grow) in [
+          (TextDirection.ltr, NocheTagGrow.end),
+          (TextDirection.rtl, NocheTagGrow.start),
+          (TextDirection.ltr, NocheTagGrow.start),
+          (TextDirection.rtl, NocheTagGrow.end),
+        ]) {
+          testWidgets('icon tag in $w px, ${grow.name} in ${dir.name}', (
+            tester,
+          ) async {
+            Widget tag(NocheTagState s) => _host(
+              Align(
+                alignment: NocheTag.anchorFor(grow),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: w),
+                  child: _tag(state: s, name: _long, grow: grow),
+                ),
+              ),
+              textDirection: dir,
+              disableAnimations: false,
+            );
+            double fromAnchor() {
+              final touch = _touch(tester);
+              final c = _rect(tester, find.byKey(NocheTag.iconKey)).center;
+              final ltr = dir == TextDirection.ltr;
+              final fromStart = ltr ? c.dx - touch.left : touch.right - c.dx;
+              final fromEnd = ltr ? touch.right - c.dx : c.dx - touch.left;
+              return grow == NocheTagGrow.end ? fromStart : fromEnd;
+            }
+
+            await tester.pumpWidget(tag(NocheTagState.rest));
+            expect(tester.takeException(), isNull);
+            expect(fromAnchor(), NocheTag.iconCentreInset);
+            await tester.pumpWidget(tag(NocheTagState.named));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(fromAnchor(), NocheTag.iconCentreInset);
+            if (w < 60) {
+              expect(_chip(tester).width, 32);
+              expect(find.byKey(NocheTag.nameKey), findsNothing);
+            }
+          });
+        }
+      }
+
+      testWidgets('a text-only tag with no room for a name has no name', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          _host(
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 40),
+                child: _tag(name: _long, icon: null),
+              ),
+            ),
+          ),
+        );
+        // The parent allows 40 px, under the 48 px touch box: the chip is
+        // what the parent leaves, and no name is drawn or overflows.
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(NocheTag.nameKey), findsNothing);
+      });
+    });
+
+    group('a tag with no press and no label', () {
+      Widget tag(NocheTagState s, String? name) =>
+          _host(_tag(state: s, name: name), disableAnimations: false);
+
+      testWidgets('rest to next blends the colours over 140 ms', (
+        tester,
+      ) async {
+        await tester.pumpWidget(tag(NocheTagState.rest, null));
+        final rest = _decoration(tester).color;
+        await tester.pumpWidget(tag(NocheTagState.next, 'Test'));
+        await tester.pump(const Duration(milliseconds: 40));
+        final mid = _decoration(tester).color;
+        expect(mid, isNot(rest));
+        expect(mid, isNot(NocheColors.next));
+        await tester.pump(const Duration(milliseconds: 140));
+        expect(_decoration(tester).color, NocheColors.next);
+      });
+
+      testWidgets('next to rest blends the colours over 140 ms', (
+        tester,
+      ) async {
+        await tester.pumpWidget(tag(NocheTagState.next, 'Test'));
+        await tester.pumpWidget(tag(NocheTagState.rest, null));
+        await tester.pump(const Duration(milliseconds: 40));
+        final mid = _decoration(tester).color;
+        expect(mid, isNot(NocheColors.next));
+        await tester.pump(const Duration(milliseconds: 140));
+        final settled = _decoration(tester).color;
+        expect(mid, isNot(settled));
+        await tester.pumpAndSettle();
+        expect(_decoration(tester).color, settled);
+        expect(settled, isNot(NocheColors.next));
+      });
+    });
+
     group('the outgoing name', () {
       testWidgets('icon tag keeps its name through the exit', (tester) async {
         Widget tag(NocheTagState s, String? name) =>
