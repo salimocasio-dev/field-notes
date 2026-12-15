@@ -255,8 +255,98 @@ class TownCourseCatalogAdapter extends LanguageOnlyCatalog {
   final LoadedTownPack pack;
 }
 
+/// The drains of retiring Town engines, by pack: each one finishes the engine's
+/// queued save writes. A new engine for the same pack waits for them, so it
+/// reads the store after those writes land, and a backup, restore or erase
+/// waits for all of them.
+class TownSaveDrains {
+  final Map<String, Future<void>> _byPack = {};
+
+  /// Records [drain] for [packCode], after any earlier one for that pack.
+  /// Errors are swallowed.
+  void track(String packCode, Future<void> drain) {
+    final earlier = _byPack[packCode];
+    late final Future<void> chained;
+    chained =
+        Future.wait<void>([
+          ?earlier,
+          drain.then<void>((_) {}, onError: (Object _) {}),
+        ]).then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+          if (identical(_byPack[packCode], chained)) _byPack.remove(packCode);
+        });
+    _byPack[packCode] = chained;
+  }
+
+  /// Completes when every tracked drain for [packCode] is done.
+  Future<void> forPack(String packCode) async {
+    Future<void>? seen;
+    while (true) {
+      final current = _byPack[packCode];
+      if (current == null || identical(current, seen)) return;
+      seen = current;
+      await current;
+    }
+  }
+
+  /// Completes when no drain is tracked, drains added while waiting included.
+  Future<void> all() async {
+    while (_byPack.isNotEmpty) {
+      await Future.wait(_byPack.values.toList());
+    }
+  }
+}
+
+/// Deep equality of decoded JSON values: maps, lists and scalars.
+bool _jsonEquals(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_jsonEquals(a[key], b[key])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_jsonEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+/// What an outside write changes in the record it was built from: world flags
+/// to set or remove (feature flags, and life stage, moved-out and A1 stage
+/// where allowed), a new appearance, and a new place.
+class _ExternalChange {
+  const _ExternalChange({
+    this.set = const {},
+    this.removed = const {},
+    this.appearance,
+    this.place,
+  });
+
+  final Map<String, Object?> set;
+  final Set<String> removed;
+  final CharacterAppearance? appearance;
+  final ({String building, String? room})? place;
+
+  /// Whether it sets the life stage or moved-out.
+  bool get isMove =>
+      set.containsKey(kTownLifeStageFlag) ||
+      set.containsKey(kTownMovedOutFlag) ||
+      removed.contains(kTownLifeStageFlag) ||
+      removed.contains(kTownMovedOutFlag);
+}
+
 /// Shell [TownEngine] wrapper over [TownWorldEngine] that resolves the A1
-/// family house vs. A2 home building and persists world commands into `townStore`.
+/// family house vs. A2 home building and persists the Town save.
+///
+/// This engine is the one record of the Town save; the store only keeps it.
+/// Every key has one owner ([isEngineOwnedFlag]): the world engine owns its
+/// own state and `world.*`, `lifeStage`, `movedOut`, `a1Stage`; the feature
+/// (through [writeExternalSave]) owns every other world flag. Nothing is
+/// merged back from the store after start.
 class AppTownEngine implements TownEngine {
   AppTownEngine({
     required LoadedTownPack pack,
@@ -269,6 +359,9 @@ class AppTownEngine implements TownEngine {
        _clock = clock,
        _rng = rng {
     final saved = _readSaved();
+    if (saved != null) {
+      _featureFlags = _featureFlagsOf(saved);
+    }
     final homeId = resolveHomeBuildingId(pack, progress, saved);
     _inner = TownWorldEngine(
       pack: pack,
@@ -287,6 +380,23 @@ class AppTownEngine implements TownEngine {
   /// Backup key where a non-empty unreadable `town_save` is copied untouched.
   static const String unreadableSaveKey = 'town_save_unreadable';
 
+  /// The world flag the character creator sets once the character is made.
+  static const String _characterCreatedFlag = 'characterCreated';
+
+  /// Whether the world engine owns the world flag [key]: every `world.*` key
+  /// and the life-stage, moved-out and A1-stage flags. Every other key is
+  /// owned by the feature that wrote it and kept in [_featureFlags].
+  static bool isEngineOwnedFlag(String key) =>
+      key.startsWith('world.') ||
+      key == kTownLifeStageFlag ||
+      key == kTownMovedOutFlag ||
+      key == kTownA1StageFlag;
+
+  static Map<String, Object?> _featureFlagsOf(TownSave save) => {
+    for (final e in save.worldFlags.entries)
+      if (!isEngineOwnedFlag(e.key)) e.key: e.value,
+  };
+
   final LoadedTownPack _pack;
 
   /// The pack this engine runs on.
@@ -303,12 +413,10 @@ class AppTownEngine implements TownEngine {
   late TownWorldEngine _inner;
   StreamSubscription<TownSnapshot>? _innerSub;
   bool _disposed = false;
+  Map<String, Object?> _featureFlags = const {};
   String? _lastRawSave;
-  TownSave? _cachedSaved;
-  TownSave? _failedWriteSave;
-  String? _rawAtFailure;
-  TownSave? _pendingExternalSave;
-  int _pendingExternalWrites = 0;
+  bool _lastRawReadable = false;
+  bool _retryPending = false;
   int _pendingWrites = 0;
   Future<void> _writeQueue = Future<void>.value();
 
@@ -344,13 +452,19 @@ class AppTownEngine implements TownEngine {
   /// stick when read back). Turns `false` again as soon as a write succeeds.
   ValueListenable<bool> get saveFailed => _saveFailed;
 
-  /// Waits for every queued Town save write to finish. The app's backup awaits
-  /// it, so no queued write lands after a backup is made or progress erased.
-  Future<void> flushWrites() => _writeQueue;
+  /// Waits until no Town save write is queued or running, including writes
+  /// queued while it waits. The app's backup awaits it, so no queued write
+  /// lands after a backup is made or progress erased.
+  Future<void> flushWrites() async {
+    Future<void> seen;
+    do {
+      seen = _writeQueue;
+      await seen;
+    } while (!identical(seen, _writeQueue) || _pendingWrites > 0);
+  }
 
-  /// Whether the saved Town says the character has been made.
-  bool get characterCreated =>
-      _latestSaved()?.worldFlags['characterCreated'] == true;
+  /// Whether the Town says the character has been made.
+  bool get characterCreated => _featureFlags[_characterCreatedFlag] == true;
 
   @override
   TownSnapshot get state => _inner.state;
@@ -358,11 +472,36 @@ class AppTownEngine implements TownEngine {
   @override
   Stream<TownSnapshot> get changes => _changes.stream;
 
+  /// The one record: the world engine's own state and engine-owned flags,
+  /// plus the feature-owned flags.
   @override
-  TownSave exportSave() => _inner.exportSave();
+  TownSave exportSave() {
+    final inner = _inner.exportSave();
+    return TownSave(
+      schemaVersion: inner.schemaVersion,
+      townDay: inner.townDay,
+      timeBlock: inner.timeBlock,
+      currentBuildingId: inner.currentBuildingId,
+      currentRoomId: inner.currentRoomId,
+      money: inner.money,
+      slumpLevel: inner.slumpLevel,
+      ownedHomeItems: inner.ownedHomeItems,
+      activePlans: inner.activePlans,
+      appearance: inner.appearance,
+      dialogueCooldowns: inner.dialogueCooldowns,
+      worldFlags: {
+        for (final e in inner.worldFlags.entries)
+          if (isEngineOwnedFlag(e.key)) e.key: e.value,
+        ..._featureFlags,
+      },
+      normalDailyNeedTarget: inner.normalDailyNeedTarget,
+      lastRealDayUtc: inner.lastRealDayUtc,
+    );
+  }
 
   @override
   void loadSave(TownSave save) {
+    _featureFlags = _featureFlagsOf(save);
     final desiredHomeId = resolveHomeBuildingId(_pack, _progress, save);
     if (desiredHomeId != _inner.homeBuildingId) {
       _swapInner(desiredHomeId, save);
@@ -371,64 +510,170 @@ class AppTownEngine implements TownEngine {
     _inner.loadSave(save);
   }
 
-  /// Writes an externally-encoded `town_save` value (for example from the
-  /// character creator or world-flag sync), preserving any unreadable save
-  /// first, verifying read-back, and updating [saveFailed].
+  /// Takes an externally-encoded `town_save` value (for example from the
+  /// character creator or world-flag sync) into the one record, then writes
+  /// the record, preserving any unreadable save first, verifying read-back,
+  /// and updating [saveFailed].
+  ///
+  /// An outside write is taken as the change it makes to the record it was
+  /// built from (read when it is called). A change that moves the learner
+  /// between life stages is applied only once its own save is written, on top
+  /// of whatever changed meanwhile; if that save throws, nothing changes. A
+  /// value that is not a readable save is written verbatim.
+  ///
+  /// Once the character is made, an outside write never changes the A1 stage
+  /// (the engine alone computes it), and once it has also moved out, an outside
+  /// write cannot change life stage or moved-out back.
   ///
   /// Rethrows if the underlying store throws so callers with their own
   /// error UI keep working.
   Future<void> writeExternalSave(String value) {
     final parsed = _tryDecodeSave(value);
-    if (parsed != null) {
-      _pendingExternalSave = parsed;
+    if (parsed == null) {
+      return _enqueueWrite(() => _writeRaw(() => value, rethrowOnError: true));
     }
-    _pendingExternalWrites++;
-    return _enqueueWrite(() async {
-      try {
-        final unreadable = _unreadableSaveToBackup();
-        if (unreadable != null) {
-          await _writeUnreadableBackupIfAbsent(unreadable);
-        }
-        try {
-          await _townStore.write(saveKey, value);
-        } on Object {
-          _recordFailedWrite(value);
-          rethrow;
-        }
-        final stored = _safeRead(saveKey);
-        if (stored == value) {
-          _lastRawSave = value;
-          _cachedSaved = parsed;
-          _failedWriteSave = null;
-          _rawAtFailure = null;
-          _setSaveFailed(false);
-        } else {
-          _recordFailedWrite(value);
-        }
-      } finally {
-        _pendingExternalWrites--;
-        if (_pendingExternalWrites == 0) {
-          _pendingExternalSave = null;
-        }
+    final change = _changeOf(
+      parsed,
+      exportSave(),
+      wasCreated: characterCreated,
+    );
+    if (change.isMove) {
+      // memory takes the move only after its own write; until then it lives in the write
+      var written = '';
+      return _enqueueWrite(
+        () => _writeRaw(
+          () =>
+              written = jsonEncode(_withChange(exportSave(), change).toJson()),
+          rethrowOnError: true,
+          onWritten: () {
+            _applyChange(change);
+            if (jsonEncode(exportSave().toJson()) != written) {
+              unawaited(_persist(rethrowOnError: false));
+            }
+          },
+        ),
+      );
+    }
+    _applyChange(change);
+    return _persist(rethrowOnError: true);
+  }
+
+  static const List<String> _stageKeys = [
+    kTownLifeStageFlag,
+    kTownMovedOutFlag,
+    kTownA1StageFlag,
+  ];
+
+  /// The change [parsed] makes to [base], structurally. Pure.
+  static _ExternalChange _changeOf(
+    TownSave parsed,
+    TownSave base, {
+    required bool wasCreated,
+  }) {
+    // the engine alone computes a1Stage once the character exists; grow-up is one-way,
+    // so a late room save built on an older snapshot must not undo it
+    final movedOut =
+        base.worldFlags[kTownMovedOutFlag] == true ||
+        base.worldFlags[kTownLifeStageFlag] == kTownLifeStageAdult;
+    final stageKeys = {
+      if (!(wasCreated && movedOut)) ...[kTownLifeStageFlag, kTownMovedOutFlag],
+      if (!wasCreated) kTownA1StageFlag,
+    };
+    bool owned(String key) =>
+        stageKeys.contains(key) ||
+        (!isEngineOwnedFlag(key) && !_stageKeys.contains(key));
+    final set = <String, Object?>{};
+    final removed = <String>{};
+    for (final e in parsed.worldFlags.entries) {
+      if (!owned(e.key)) continue;
+      if (!base.worldFlags.containsKey(e.key) ||
+          !_jsonEquals(base.worldFlags[e.key], e.value)) {
+        set[e.key] = e.value;
       }
-    });
+    }
+    for (final key in base.worldFlags.keys) {
+      if (owned(key) && !parsed.worldFlags.containsKey(key)) removed.add(key);
+    }
+    final appearanceSame = _jsonEquals(
+      parsed.appearance.toJson(),
+      base.appearance.toJson(),
+    );
+    final placeSame =
+        parsed.currentBuildingId == base.currentBuildingId &&
+        parsed.currentRoomId == base.currentRoomId;
+    return _ExternalChange(
+      set: set,
+      removed: removed,
+      appearance: appearanceSame ? null : parsed.appearance,
+      place: placeSame
+          ? null
+          : (building: parsed.currentBuildingId, room: parsed.currentRoomId),
+    );
+  }
+
+  /// [record] with only [change] applied. Pure.
+  static TownSave _withChange(TownSave record, _ExternalChange change) {
+    final flags = {...record.worldFlags}
+      ..removeWhere((k, _) => change.removed.contains(k))
+      ..addAll(change.set);
+    final place = change.place;
+    return TownSave(
+      schemaVersion: record.schemaVersion,
+      townDay: record.townDay,
+      timeBlock: record.timeBlock,
+      currentBuildingId: place?.building ?? record.currentBuildingId,
+      currentRoomId: place != null ? place.room : record.currentRoomId,
+      money: record.money,
+      slumpLevel: record.slumpLevel,
+      ownedHomeItems: record.ownedHomeItems,
+      activePlans: record.activePlans,
+      appearance: change.appearance ?? record.appearance,
+      dialogueCooldowns: record.dialogueCooldowns,
+      worldFlags: flags,
+      normalDailyNeedTarget: record.normalDailyNeedTarget,
+      lastRealDayUtc: record.lastRealDayUtc,
+    );
+  }
+
+  // Applies [change] to memory now. A change of feature flags alone never reloads the world engine.
+  void _applyChange(_ExternalChange change) {
+    final current = exportSave();
+    final next = _withChange(current, change);
+    _featureFlags = _featureFlagsOf(next);
+    bool engineFlags(TownSave s) => _jsonEquals(
+      {
+        for (final e in s.worldFlags.entries)
+          if (isEngineOwnedFlag(e.key)) e.key: e.value,
+      },
+      {
+        for (final e in current.worldFlags.entries)
+          if (isEngineOwnedFlag(e.key)) e.key: e.value,
+      },
+    );
+    final engineChanged =
+        !_jsonEquals(next.appearance.toJson(), current.appearance.toJson()) ||
+        next.currentBuildingId != current.currentBuildingId ||
+        next.currentRoomId != current.currentRoomId ||
+        !engineFlags(next);
+    if (!engineChanged) return;
+    final desiredHomeId = resolveHomeBuildingId(_pack, _progress, next);
+    if (desiredHomeId != _inner.homeBuildingId) {
+      _swapInner(desiredHomeId, next);
+    } else {
+      _inner.loadSave(next);
+    }
   }
 
   @override
   TownEvent dispatch(TownCommand cmd) {
     final event = _inner.dispatch(cmd);
-    final saved = _latestSaved();
-    if (saved != null) {
-      final desiredHomeId = resolveHomeBuildingId(_pack, _progress, saved);
-      if (_inner.homeBuildingId != desiredHomeId) {
-        final merged = _mergeExternalFlags(_inner.exportSave(), saved);
-        _swapInner(desiredHomeId, merged);
-      }
+    final record = exportSave();
+    final desiredHomeId = resolveHomeBuildingId(_pack, _progress, record);
+    if (_inner.homeBuildingId != desiredHomeId) {
+      _swapInner(desiredHomeId, record);
     }
-    if (cmd is! UpdateAppearance &&
-        (saved?.worldFlags['characterCreated'] == true ||
-            _failedWriteSave != null)) {
-      unawaited(_persistSave(_inner.exportSave(), fallbackSaved: saved));
+    if (cmd is! UpdateAppearance && (characterCreated || _retryPending)) {
+      unawaited(_persist(rethrowOnError: false));
     }
     return event;
   }
@@ -438,7 +683,7 @@ class AppTownEngine implements TownEngine {
     _disposed = true;
     await _innerSub?.cancel();
     _innerSub = null;
-    await _writeQueue;
+    await flushWrites();
     _saveFailed.dispose();
     if (!_changes.isClosed) {
       await _changes.close();
@@ -452,7 +697,9 @@ class AppTownEngine implements TownEngine {
     }
   }
 
-  void _swapInner(String homeId, TownSave initialSave) {
+  /// Replaces the world engine with one for [homeId] that starts from [save],
+  /// which callers pass as the full record (engine and feature flags).
+  void _swapInner(String homeId, TownSave save) {
     final oldInner = _inner;
     final oldSub = _innerSub;
     final nextInner = TownWorldEngine(
@@ -461,7 +708,7 @@ class AppTownEngine implements TownEngine {
       clock: _clock,
       rng: _rng,
       homeBuildingId: homeId,
-      initialSave: initialSave,
+      initialSave: save,
     );
     _inner = nextInner;
     _innerSub = nextInner.changes.listen(_onInnerChanged);
@@ -472,87 +719,59 @@ class AppTownEngine implements TownEngine {
     }
   }
 
-  TownSave? _latestSaved() {
-    if (_pendingExternalSave != null) return _pendingExternalSave;
-    final storeSaved = _readSaved();
-    final rawNow = _safeRead(saveKey);
-    if (_failedWriteSave != null && rawNow == _rawAtFailure) {
-      return _failedWriteSave;
-    }
-    return storeSaved;
-  }
-
   TownSave? _readSaved() {
     final raw = _safeRead(saveKey);
-    if (raw == _lastRawSave) return _cachedSaved;
     if (raw == null || raw.isEmpty) {
       _lastRawSave = raw;
-      _cachedSaved = null;
+      _lastRawReadable = false;
       return null;
     }
     final parsed = _tryDecodeSave(raw);
     _lastRawSave = raw;
-    _cachedSaved = parsed;
+    _lastRawReadable = parsed != null;
     if (parsed == null) {
       unawaited(_enqueueWrite(() => _writeUnreadableBackupIfAbsent(raw)));
     }
     return parsed;
   }
 
-  TownSave _mergeExternalFlags(TownSave current, TownSave saved) {
-    final mergedFlags = <String, Object?>{
-      ...current.worldFlags,
-      for (final entry in saved.worldFlags.entries)
-        if (!entry.key.startsWith('world.')) entry.key: entry.value,
-    };
-    return TownSave(
-      schemaVersion: current.schemaVersion,
-      townDay: current.townDay,
-      timeBlock: current.timeBlock,
-      currentBuildingId: current.currentBuildingId,
-      currentRoomId: current.currentRoomId,
-      money: current.money,
-      slumpLevel: current.slumpLevel,
-      ownedHomeItems: current.ownedHomeItems,
-      activePlans: current.activePlans,
-      appearance: current.appearance,
-      dialogueCooldowns: current.dialogueCooldowns,
-      worldFlags: mergedFlags,
-      normalDailyNeedTarget: current.normalDailyNeedTarget,
-      lastRealDayUtc: current.lastRealDayUtc,
-    );
-  }
+  /// Queues a write of the record as it is when the write runs.
+  Future<void> _persist({required bool rethrowOnError}) => _enqueueWrite(
+    () => _writeRaw(
+      () => jsonEncode(exportSave().toJson()),
+      rethrowOnError: rethrowOnError,
+    ),
+  );
 
-  Future<void> _persistSave(TownSave snapshot, {TownSave? fallbackSaved}) {
-    return _enqueueWrite(() async {
-      final latest = _latestSaved() ?? fallbackSaved;
-      final toWrite = latest != null
-          ? _mergeExternalFlags(snapshot, latest)
-          : snapshot;
-      final encoded = jsonEncode(toWrite.toJson());
-      final unreadable = _unreadableSaveToBackup();
-      if (unreadable != null) {
-        await _writeUnreadableBackupIfAbsent(unreadable);
-      }
-      var ok = false;
-      try {
-        await _townStore.write(saveKey, encoded);
-        ok = _townStore.read(saveKey) == encoded;
-      } on Object {
-        ok = false;
-      }
-      if (ok) {
-        _lastRawSave = encoded;
-        _cachedSaved = toWrite;
-        _failedWriteSave = null;
-        _rawAtFailure = null;
-        _setSaveFailed(false);
-      } else {
-        _failedWriteSave = toWrite;
-        _rawAtFailure = _safeRead(saveKey);
-        _setSaveFailed(true);
-      }
-    });
+  // [onWritten] runs once the store took the write without throwing (it stuck or was silently dropped).
+  Future<void> _writeRaw(
+    String Function() valueOf, {
+    required bool rethrowOnError,
+    void Function()? onWritten,
+  }) async {
+    final encoded = valueOf();
+    final unreadable = _unreadableSaveToBackup();
+    if (unreadable != null) {
+      await _writeUnreadableBackupIfAbsent(unreadable);
+    }
+    try {
+      await _townStore.write(saveKey, encoded);
+    } on Object {
+      _retryPending = true;
+      _setSaveFailed(true);
+      if (rethrowOnError) rethrow;
+      return;
+    }
+    onWritten?.call();
+    if (_safeRead(saveKey) == encoded) {
+      _lastRawSave = encoded;
+      _lastRawReadable = _tryDecodeSave(encoded) != null;
+      _retryPending = false;
+      _setSaveFailed(false);
+    } else {
+      _retryPending = true;
+      _setSaveFailed(true);
+    }
   }
 
   Future<T> _enqueueWrite<T>(Future<T> Function() task) {
@@ -591,7 +810,7 @@ class AppTownEngine implements TownEngine {
   String? _unreadableSaveToBackup() {
     final currentRaw = _safeRead(saveKey);
     if (currentRaw == null || currentRaw.isEmpty) return null;
-    if (currentRaw == _lastRawSave && _cachedSaved != null) return null;
+    if (currentRaw == _lastRawSave && _lastRawReadable) return null;
     if (_tryDecodeSave(currentRaw) != null) return null;
     final existing = _safeRead(unreadableSaveKey);
     if (existing != null && existing.isNotEmpty) return null;
@@ -607,15 +826,6 @@ class AppTownEngine implements TownEngine {
     } on Object {
       // Best-effort backup; never crash read or write path.
     }
-  }
-
-  void _recordFailedWrite(String value) {
-    final parsed = _tryDecodeSave(value);
-    if (parsed != null) {
-      _failedWriteSave = parsed;
-      _rawAtFailure = _safeRead(saveKey);
-    }
-    _setSaveFailed(true);
   }
 
   void _setSaveFailed(bool value) {

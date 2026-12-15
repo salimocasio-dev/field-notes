@@ -7,8 +7,8 @@ import 'dart:async';
 import 'package:app/src/home_chips.dart';
 import 'package:app/src/home_speech.dart';
 import 'package:app/src/loading.dart';
-import 'package:app/src/no_pictures.dart';
 import 'package:app/src/platform.dart';
+import 'package:app/src/shared_services.dart';
 import 'package:app/src/scoped_clip_player.dart';
 import 'package:app/src/switches.dart';
 import 'package:app/src/town_runtime.dart';
@@ -72,9 +72,13 @@ class TownHostScreen extends StatefulWidget {
     this.onActiveEngineChanged,
     this.onRoomModeChanged,
     this.onCreatingCharacterChanged,
+    this.saveDrains,
   });
 
   final AppPlatform platform;
+
+  /// Where a retiring engine's save drain is recorded. Null: the host keeps its own.
+  final TownSaveDrains? saveDrains;
   final AppSwitches switches;
   final AppNavigator nav;
   final Rng rng;
@@ -141,14 +145,20 @@ class _TownHostScreenState extends State<TownHostScreen> {
   bool _loadStartedBefore = false;
 
   _TownLoaded? _loaded;
+  late final TownSaveDrains _drains = widget.saveDrains ?? TownSaveDrains();
   Services? _cachedServices;
   TownModule? _cachedTownModule;
   bool? _cachedReduceMotion;
+
+  // The Town's own voice: the platform's, silenced while the Town is not shown. None without a platform voice.
+  _TownPhoneVoice? _townVoice;
 
   @override
   void initState() {
     super.initState();
     _speech.active = widget.active;
+    final voice = widget.platform.phoneVoice;
+    if (voice != null) _townVoice = _TownPhoneVoice(voice, widget.active);
     _request = tryNormalizeTownPackCode(widget.requestedPackCode);
     unawaited(_loadPack());
   }
@@ -160,6 +170,9 @@ class _TownHostScreenState extends State<TownHostScreen> {
     if (oldWidget.active && !widget.active) {
       final clips = _loaded?.clips;
       if (clips != null) unawaited(clips.stop());
+      _townVoice?.deactivate();
+    } else if (!oldWidget.active && widget.active) {
+      _townVoice?.activate();
     }
     if (widget.requestedPackCode != oldWidget.requestedPackCode) {
       final requested = tryNormalizeTownPackCode(widget.requestedPackCode);
@@ -179,6 +192,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
   }
 
   void _teardownActiveRuntime() {
+    _townVoice?.deactivate();
     final active = _loaded;
     if (active == null) return;
     _loaded = null;
@@ -188,7 +202,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
     widget.onActiveEngineChanged?.call(null);
     _speech.abort();
     unawaited(active.clips.stop());
-    unawaited(active.engine.dispose());
+    _drains.track(active.packCode, active.engine.dispose());
   }
 
   // The app's language as a pack: Spanish for one with no pack, and nothing is
@@ -280,6 +294,10 @@ class _TownHostScreenState extends State<TownHostScreen> {
       // old Town records saved under item ids become the word itself, before
       // the engine, the welcome or any tab reads this store
       mergeTownItemIdWords(pack, progress);
+      // the old engine for this pack finishes its saves before a new one reads the store
+      if (_loaded?.packCode == packCode) _teardownActiveRuntime();
+      await _drains.forPack(packCode);
+      if (!mounted || ticket != _loadTicket) return;
       final townStore = storage.space(townPackStorageSpace(packCode));
       final engine = AppTownEngine(
         pack: pack,
@@ -312,6 +330,7 @@ class _TownHostScreenState extends State<TownHostScreen> {
       );
       _cachedServices = null;
       _cachedReduceMotion = null;
+      if (widget.active) _townVoice?.activate();
       widget.onActiveClipsChanged?.call(clips);
       widget.onActiveEngineChanged?.call(engine);
 
@@ -339,18 +358,15 @@ class _TownHostScreenState extends State<TownHostScreen> {
       return existing;
     }
     final p = widget.platform;
-    final services = Services(
+    final services = appServices(
+      platform: p,
       progress: loaded.progress,
       course: TownCourseCatalogAdapter(loaded.pack),
       clips: loaded.clips,
       speech: _speech,
       call: const TownNoOpCallSession(),
       nav: widget.nav,
-      clock: p.clock,
       rng: widget.rng,
-      haptics: p.haptics,
-      info: p.info,
-      pictures: const NoPictures(),
       storage: (space) => space == townPrefsStorageSpace
           ? _TownSpaceStore(
               loaded.storage.space(townPackStorageSpace(loaded.packCode)),
@@ -359,12 +375,11 @@ class _TownHostScreenState extends State<TownHostScreen> {
             )
           : loaded.storage.space(space),
       reduceMotion: reduceMotion,
-      entitlements: p.entitlements,
-      dictionary: p.dictionary,
       progressStores: loaded.stores,
       townEngine: loaded.engine,
       townPack: loaded.pack,
       onTownRoomModeChanged: _reportRoomMode,
+      phoneVoice: _townVoice,
     );
     _cachedServices = services;
     _cachedReduceMotion = reduceMotion;
@@ -536,4 +551,36 @@ class _TownSpaceStore implements KeyValueStore {
     }
     _written();
   }
+}
+
+/// The platform's [PhoneVoice] for the Town only: once the Town is not shown it
+/// says nothing, and stops what it was saying, but never stops another
+/// screen's speech.
+class _TownPhoneVoice implements PhoneVoice {
+  _TownPhoneVoice(this._inner, this._active);
+
+  final PhoneVoice _inner;
+  bool _active;
+  int _inFlight = 0;
+
+  @override
+  bool canSpeak(String locale) => _inner.canSpeak(locale);
+
+  @override
+  Future<bool> speak(String text, {required String locale}) {
+    if (!_active) return Future.value(false);
+    _inFlight++;
+    return _inner.speak(text, locale: locale).whenComplete(() => _inFlight--);
+  }
+
+  @override
+  // only its own speech: the voice is shared, and another screen may be speaking
+  Future<void> stop() => _inFlight > 0 ? _inner.stop() : Future<void>.value();
+
+  void deactivate() {
+    _active = false;
+    if (_inFlight > 0) unawaited(_inner.stop());
+  }
+
+  void activate() => _active = true;
 }
