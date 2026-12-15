@@ -49,31 +49,6 @@ class PalabrasAddedWords {
     return deduplicateAddedWords(parsed);
   }
 
-  ({String key, Map<String, dynamic> record})? _findWordRecordByKey(
-    String key, {
-    String? rawWord,
-  }) {
-    if (key.isEmpty) return null;
-    if (rawWord != null && rawWord.isNotEmpty) {
-      final exactRaw = _records.raw[rawWord];
-      if (jsTruthy(exactRaw) && exactRaw is Map<String, dynamic>) {
-        return (key: rawWord, record: exactRaw);
-      }
-    }
-    final exact = _records.raw[key];
-    if (jsTruthy(exact) && exact is Map<String, dynamic>) {
-      return (key: key, record: exact);
-    }
-    for (final entry in _records.raw.entries) {
-      if (addedWordKey(entry.key) == key &&
-          jsTruthy(entry.value) &&
-          entry.value is Map<String, dynamic>) {
-        return (key: entry.key, record: entry.value as Map<String, dynamic>);
-      }
-    }
-    return null;
-  }
-
   bool _hasEarProgress(Map<String, dynamic> r) {
     final ear = r['ear'];
     if (ear is! Map<String, dynamic>) return false;
@@ -84,9 +59,11 @@ class PalabrasAddedWords {
   }
 
   void _scheduleAddedWordRecord(String word, int nowMs) {
-    final existing = _findWordRecordByKey(addedWordKey(word), rawWord: word);
-    if (existing == null) {
-      final r = _records.ensureWord(word);
+    final key = addedWordKey(word);
+    final records = _db['palabras'];
+    if (key.isEmpty || records is! Map<String, dynamic>) return;
+    if (!records.containsKey(key)) {
+      final r = _records.ensureWord(key);
       r['agregada'] = 1;
       final ear = _records.skillOf(r, 'ear');
       ear['etapa'] = 1;
@@ -94,10 +71,14 @@ class PalabrasAddedWords {
       ear['due'] = nowMs;
       return;
     }
-    if (!_hasEarProgress(existing.record) &&
-        jsNumberAt(existing.record, 'oida') == 0) {
-      existing.record['earAgregada'] = 1;
-      final ear = _records.ensureSkill(existing.record, 'ear');
+    final existing = records[key];
+    if (existing is Map<String, dynamic> &&
+        existing['w'] is String &&
+        (existing['w'] as String).trim().isNotEmpty &&
+        !_hasEarProgress(existing) &&
+        jsNumberAt(existing, 'oida') == 0) {
+      existing['earAgregada'] = 1;
+      final ear = _records.ensureSkill(existing, 'ear');
       ear['etapa'] = 1;
       ear['gap'] = 1;
       ear['due'] = nowMs;
@@ -120,6 +101,7 @@ class PalabrasAddedWords {
     }
     final next = [...current, entry];
     _db['addedWords'] = [for (final e in next) e.toJson()];
+    _records.foldWordAliases({entry.key});
     _scheduleAddedWordRecord(entry.word, _clock.nowMs());
     return (entry: entry, changed: true);
   }
@@ -177,7 +159,26 @@ class PalabrasAddedWords {
   }
 
   ({bool changed, List<AddedWord> migrated}) migrateLegacyExtra(
+    Iterable<String> courseWords, {
+    bool foldOnLoad = false,
+  }) {
+    final nowMs = _clock.nowMs();
+    final result = _collectLegacyExtra(courseWords, nowMs);
+    final toFold = foldOnLoad ? readAddedWords() : result.migrated;
+    final folded =
+        (foldOnLoad || toFold.isNotEmpty) &&
+        _records.foldWordAliases({
+          for (final entry in toFold) entry.key,
+        }, includeCaseDuplicates: foldOnLoad);
+    for (final entry in result.migrated) {
+      _scheduleAddedWordRecord(entry.word, nowMs);
+    }
+    return (changed: folded || result.changed, migrated: result.migrated);
+  }
+
+  ({bool changed, List<AddedWord> migrated}) _collectLegacyExtra(
     Iterable<String> courseWords,
+    int nowMs,
   ) {
     final rawExtra = _db['extra'];
     if (rawExtra is! List || rawExtra.isEmpty) {
@@ -198,7 +199,6 @@ class PalabrasAddedWords {
     final remainingExtra = <Object?>[];
     final migrated = <AddedWord>[];
     var changed = false;
-    final nowMs = _clock.nowMs();
     final addedAt = nowMs < 0 ? 0 : nowMs;
 
     for (final item in rawExtra) {
@@ -219,7 +219,6 @@ class PalabrasAddedWords {
           entries.add(added);
           existingKeys.add(key);
           migrated.add(added);
-          _scheduleAddedWordRecord(canonical, nowMs);
         }
       } else {
         remainingExtra.add(item);

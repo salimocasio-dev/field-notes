@@ -82,7 +82,7 @@ class PalabrasScheduler {
 
   /// Whether a story decision is a return of a previously due word.
   bool isStoryReturn(String word, int at) {
-    final record = _records.raw[word];
+    final record = _records.scheduledWord(word);
     if (!jsTruthy(record)) return false;
     final ear = _records.skillOf(record, 'ear');
     return jsTruthy(ear['due']) && jsNumberAt(ear, 'due') <= at;
@@ -366,19 +366,19 @@ class PalabrasScheduler {
   }
 
   bool isMet(String w) {
-    final r = _records.raw[w];
+    final r = _records.scheduledWord(w);
     if (r is! Map) return false;
     return jsTruthy(r['met']);
   }
 
   bool needsSessionRecheck(String w) {
-    final r = _records.raw[w];
+    final r = _records.scheduledWord(w);
     if (r is! Map) return false;
     return jsTruthy(r['recheck']);
   }
 
   bool markMet(String w) {
-    final existing = _records.raw[w];
+    final existing = _records.scheduledWord(w);
     if (existing is Map && jsTruthy(existing['met'])) return false;
     final r = _records.ensureWord(w);
     r.remove('agregada');
@@ -388,7 +388,7 @@ class PalabrasScheduler {
   }
 
   bool isFullyLearned(String w) {
-    final r = _records.raw[w];
+    final r = _records.scheduledWord(w);
     if (r is! Map) return false;
     final mouth = r['mouth'];
     if (mouth is! Map<String, dynamic>) return false;
@@ -397,7 +397,7 @@ class PalabrasScheduler {
 
   // palabras.js: abiertaHabla.
   bool openForSpeaking(String w) {
-    final r = _records.raw[w];
+    final r = _records.scheduledWord(w);
     if (!jsTruthy(r)) return false;
     final m = r as Map<String, dynamic>;
     final ear = m['ear'];

@@ -71,12 +71,9 @@ class PalabrasStore
     if (language != null) {
       shared_store.migrateLegacySpanish(_kv, _shared!);
     }
-    _load();
+    final changed = _load();
     _shared?.addListener(_onSharedChanged);
-    if (_courseWords != null &&
-        _addedWords.migrateLegacyExtra(_courseWords).changed) {
-      _save();
-    }
+    if (changed) _save();
   }
 
   /// Internal constructor used by `ProgressStores` so multiple languages share one
@@ -99,12 +96,9 @@ class PalabrasStore
        _palabrasJsIntroMiss = false,
        _palabrasJsLevel = false,
        _palabrasJsScheduler = false {
-    _load();
+    final changed = _load();
     shared.addListener(_onSharedChanged);
-    if (_courseWords != null &&
-        _addedWords.migrateLegacyExtra(_courseWords).changed) {
-      _save();
-    }
+    if (changed) _save();
   }
 
   /// The legacy key the JSON is kept under when constructed without a [Language].
@@ -158,7 +152,8 @@ class PalabrasStore
   late Map<String, dynamic> _db;
   int _saveCount = 0;
 
-  PalabrasWordRecords get _wordRecords => PalabrasWordRecords(_db, _clock);
+  PalabrasWordRecords get _wordRecords =>
+      PalabrasWordRecords(_db, _clock, legacyScheduler: _palabrasJsScheduler);
 
   PalabrasScheduler get _scheduler => PalabrasScheduler(
     _wordRecords,
@@ -181,7 +176,7 @@ class PalabrasStore
 
   // ---- palabras.js lines 17 to 23: the store, save, now, nextMorning -------------------------
 
-  void _load() {
+  bool _load() {
     _db = _emptyDb();
     try {
       final t = _kv.read(_storageKey);
@@ -191,7 +186,7 @@ class PalabrasStore
     } catch (_) {
       // palabras.js line 18: a store that cannot be read, or is not JSON, is ignored.
     }
-    _fixLoaded();
+    return _fixLoaded();
   }
 
   void _onSharedChanged(Object? source) {
@@ -218,7 +213,7 @@ class PalabrasStore
   };
 
   // palabras.js line 19
-  void _fixLoaded() {
+  bool _fixLoaded() {
     _db['cuentos'] = jsTruthy(_db['cuentos'])
         ? _db['cuentos']
         : <String, dynamic>{};
@@ -231,6 +226,12 @@ class PalabrasStore
     if (!_palabrasJsScheduler) {
       PalabrasScheduler.clearLegacyParks(_db['palabras']);
     }
+    return _addedWords
+        .migrateLegacyExtra(
+          _courseWords ?? const [],
+          foldOnLoad: !_palabrasJsScheduler,
+        )
+        .changed;
   }
 
   // palabras.js: save. A store that cannot be written is ignored: the data stays in memory.
@@ -843,9 +844,6 @@ class PalabrasStore
     _db = _emptyDb();
     jsAssign(_db, parsed);
     _fixLoaded();
-    if (_courseWords != null) {
-      _addedWords.migrateLegacyExtra(_courseWords);
-    }
     _save();
   }
 }
