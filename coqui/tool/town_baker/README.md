@@ -138,13 +138,31 @@ outputs stay in a temporary directory.
 models=/path/to/town-models
 out="$(mktemp -d)"
 dart run tool/bake_town_sprites.dart --input "$models" --output "$out/baked" \
-    --smooth --angled-characters --angled-props --walk-frames 12 --idle-frames 6
+    --smooth --town-runtime --angled-characters --angled-props --walk-frames 8 --idle-frames 4
 dart run tool/pack_town_world_sprites.dart --input "$out/baked" --output "$out/packed" \
     --smooth --angled
 dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out/packed" \
-    --smooth --angled
+    --smooth --angled --poses idle,walk
 ```
 
+This example matches the Town app's frame set. For full-precision, standalone
+RGBA art, omit `--town-runtime`. Both packers crop the baked PNGs losslessly.
+
+- `--town-runtime` is only for Town's swatch compositor. It preserves alpha,
+  fixed pixels, accessory colors and every mask byte. Dark pupil samples in
+  the skin band (RGB sum below 160) keep their original color. Other tinted
+  body and hair samples store neutral values that preserve the eye and
+  glasses brightness checks and the overalls' blue-denim test.
+  Always supply all body swatches and the hair swatch when drawing these
+  cells. The world bake rounds each RGB channel to the nearest multiple of
+  three (maximum error 1 out of 255). No cell is resized. The bake manifest
+  records `townRuntime: true`.
+- Smooth `body_kid_dress` needs `body_child` in the same input catalog. The
+  dress supplies its fabric color. Both outfits use the child's mesh, clips,
+  camera and anchors. A fitted skirt flares around the moving thighs, and a
+  shorter version covers the tee seam on `body_child` and `body_casual_tee`.
+  The tilted `hair_short_messy` front layer includes the entire projected
+  crown so the body layer cannot cover it.
 - `--smooth` uses 2× supersampling on each axis. Set `--ssaa 4` for 4× on each
   axis. Either explicit `--ssaa 2` or `--ssaa 4` enables smooth mode by itself.
   The smooth renderer uses repeated bilinear texture sampling around texel
@@ -172,8 +190,11 @@ dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out
 - The world filenames are `town_world_smooth_angled_manifest.json` and
   `town_world_smooth_angled_sprites.bin`. The creator filenames are
   `creator_smooth_angled_manifest.json` and `creator_smooth_angled_sprites.bin`.
-  Creator packs include idle, walk and run for each body, both hair layers and
-  gear with the same mount and anchor corrections as the legacy pack.
+  Smooth creator packs default to idle, walk and run for each body. Use
+  `--poses <csv>` or the `packCreatorSprites(poses: ...)` option to select at
+  least one of those poses. Selected poses are written in idle, walk, run
+  order. Both hair layers and gear are packed with their usual mount and
+  anchor corrections regardless of pose selection.
   `--input` overrides and `--exclude` still apply to the creator catalog.
   Every input to a smooth pack must be a v2 bake with the appropriate angled
   views. The legacy commands still accept their v1 inputs.
@@ -181,16 +202,33 @@ dart run tool/pack_town_creator_sprites.dart --input "$out/baked" --output "$out
 ### Decode the v2 binary
 
 Both pack manifests have `version: 2` and `encoding: "rgba_png"`. The binary
-is a concatenation of complete 8-bit RGBA PNGs. Each frame gives `offset`,
-`length`, `width` and `height`. Slice the binary at
-`[offset, offset + length)` and pass those bytes to a PNG decoder. Frame sizes,
-visible bounds, and all anchors use resolved cell pixels. The world manifest
+is a concatenation of complete 8-bit RGBA PNGs, encoded with adaptive row
+filters and ZLib level 9. The packer compares each adaptive stream to all
+five fixed filters and keeps the smallest compressed result. Each frame gives `offset` and `length`. Slice the
+binary at `[offset, offset + length)` and pass those bytes to a PNG decoder.
+Byte-identical PNGs share their offset and length within a pack. Read each
+slice by its declared range.
+
+Frame `width` and `height` are the full logical cell dimensions. The PNG
+dimensions are `cropWidth` and `cropHeight`. To restore the color cell, fill
+the full cell with `[0, 0, 0, 0]` and copy the decoded PNG into it at
+`(cropX, cropY)`. The crop is the tight box containing every pixel with alpha
+greater than zero. Split hair layers have independent crops. Empty and
+intentionally blank frames use a transparent 1×1 PNG at `(0, 0)`.
+For earlier v2 packs without crop fields, use the full `width` and `height`
+at `(0, 0)`. The baker's loose PNG files keep the full dimensions.
+
+Visible bounds, `cellWidth`/`cellHeight`, and all anchors use full cell
+coordinates. The world manifest
 keeps the feet anchor as `ax` and `ay`, the visible `bbox`, and all source
 `anchors`. The creator manifest keeps its mount fields and placement anchors
 such as `headX`, `headY`, `headRadiusPx`, `handX` and `handY`.
 
 Creator frame entries give a second PNG slice through `maskOffset` and
-`maskLength`, with the same dimensions as the color PNG. The creator manifest
+`maskLength`, with the same crop as the color PNG. To restore the mask cell,
+fill the full cell with `[0, 0, 0, 255]` and copy the decoded mask into it at
+`(cropX, cropY)`. The packer requires these color and mask padding values
+wherever cropping discards pixels. The creator manifest
 declares `maskEncoding: "band_light_rgba8"`. Treat the mask channels as bytes.
 Read mask texels with nearest sampling and disable color-space conversions.
 The mask is opaque RGBA data with these channels.
@@ -202,7 +240,7 @@ The mask is opaque RGBA data with these channels.
 | B | Reserved, always 0 |
 | A | Always 255 |
 
-The color PNG is the default appearance, including the model's textured
+Without `--town-runtime`, the color PNG is the default appearance, including the model's textured
 colors and lighting. For a customized band, look up the selected RGB color
 by the band ID and multiply each component by the decoded lighting value.
 Round and clamp each channel to 0–255, and copy alpha from the color PNG.

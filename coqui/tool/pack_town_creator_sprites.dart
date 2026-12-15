@@ -2,7 +2,7 @@
 //
 // Usage, at coqui/:
 //   dart run tool/pack_town_creator_sprites.dart --input <baked> [--input <baked> ...] \
-//       --output <dir> [--exclude <csv of ids>] [--angled]
+//       --output <dir> [--exclude <csv of ids>] [--angled] [--smooth] [--poses <csv>]
 //
 // --input     a baked folder (manifest.json + sprites/). Repeat it: a later
 //             folder wins per asset. A `_rigged` suffix on an id is ignored.
@@ -22,10 +22,11 @@ export 'town_baker/creator_sprite_packer.dart';
 
 const _usage =
     'Usage: dart run tool/pack_town_creator_sprites.dart --input <baked> '
-    '[--input <baked> ...] --output <dir> [--exclude <csv>] [--angled] [--smooth]\n'
+    '[--input <baked> ...] --output <dir> [--exclude <csv>] [--angled] [--smooth] [--poses <csv>]\n'
     '  Baked cells must share the same width and height.\n'
     '  --angled  Pack the eight 30° views baked with --angled-characters.\n'
-    '  --smooth  With --angled, write v2 creator_smooth_angled PNG cells and masks.';
+    '  --smooth  With --angled, write v2 creator_smooth_angled PNG cells and masks.\n'
+    '  --poses   With --smooth, select body poses (default idle,walk,run).';
 
 /// Returns the exit code: 0 done, 1 error, 2 usage error.
 int runPackTownCreatorSprites(
@@ -36,6 +37,7 @@ int runPackTownCreatorSprites(
   final inputs = <String>[];
   String? output;
   final exclude = <String>{};
+  Set<String>? poses;
   var angled = false;
   var smooth = false;
   for (var i = 0; i < args.length; i++) {
@@ -48,8 +50,9 @@ int runPackTownCreatorSprites(
         angled = true;
       case '--smooth':
         smooth = true;
-      case '--input' || '--output' || '--exclude':
-        if (i + 1 >= args.length) {
+      case '--input' || '--output' || '--exclude' || '--poses':
+        if (i + 1 >= args.length ||
+            (a == '--poses' && args[i + 1].startsWith('--'))) {
           err.writeln('Error: $a needs a value\n$_usage');
           return 2;
         }
@@ -59,6 +62,8 @@ int runPackTownCreatorSprites(
             inputs.add(v);
           case '--output':
             output = v;
+          case '--poses':
+            (poses ??= {}).addAll(v.split(',').map((s) => s.trim()));
           default:
             exclude.addAll(
               v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty),
@@ -88,6 +93,7 @@ int runPackTownCreatorSprites(
       exclude: exclude,
       angled: angled,
       smooth: smooth,
+      poses: poses,
     );
   } on CreatorPackError catch (e) {
     err.writeln('Error: $e');

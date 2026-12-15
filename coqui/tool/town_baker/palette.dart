@@ -517,12 +517,14 @@ class PixelClassifier {
     required this.category,
     required this.assetId,
     this.bodyProfile,
+    this.smoothPrimaryRgb,
     this.maxModelZ = 0.2,
   });
 
   final AssetCategory category;
   final String assetId;
   final BodyColorProfile? bodyProfile;
+  final List<int>? smoothPrimaryRgb;
   final double maxModelZ;
 
   PaletteBand classifyBand({

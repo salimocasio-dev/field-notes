@@ -68,7 +68,12 @@ Uint8List _pngChunk(String type, List<int> data) {
   return out;
 }
 
-Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
+Uint8List encodeRgbaPng(
+  int width,
+  int height,
+  Uint8List rgbaBytes, {
+  bool optimizeSize = false,
+}) {
   if (width <= 0 || height <= 0) {
     throw ArgumentError('PNG dimensions must be positive: ${width}x$height');
   }
@@ -79,11 +84,66 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
   }
   final stride = width * 4;
   final raw = Uint8List((1 + stride) * height);
-  for (var y = 0; y < height; y++) {
-    final dst = y * (1 + stride);
-    raw[dst] = 0;
-    final src = y * stride;
-    raw.setRange(dst + 1, dst + 1 + stride, rgbaBytes, src);
+  // Row scores estimate entropy, but changing filters can break repeated
+  // strings between rows. Compare whole-image predictors on final packs only.
+  final fixed = optimizeSize
+      ? List.generate(5, (_) => Uint8List(raw.length))
+      : const <Uint8List>[];
+  final candidates = List.generate(4, (_) => Uint8List(stride));
+  final [sub, up, average, paeth] = candidates;
+  for (
+    var src = 0, dst = 0;
+    src < stride * height;
+    src += stride, dst += stride + 1
+  ) {
+    var noneScore = 0,
+        subScore = 0,
+        upScore = 0,
+        averageScore = 0,
+        paethScore = 0;
+    final previous = src - stride;
+    for (var i = 0; i < stride; i++) {
+      final value = rgbaBytes[src + i];
+      final left = i >= 4 ? rgbaBytes[src + i - 4] : 0;
+      final above = previous >= 0 ? rgbaBytes[previous + i] : 0;
+      final upperLeft = previous >= 0 && i >= 4
+          ? rgbaBytes[previous + i - 4]
+          : 0;
+      final subByte = (value - left) & 255;
+      final upByte = (value - above) & 255;
+      final averageByte = (value - ((left + above) >> 1)) & 255;
+      final paethByte = (value - _paethPredictor(left, above, upperLeft)) & 255;
+      sub[i] = subByte;
+      up[i] = upByte;
+      average[i] = averageByte;
+      paeth[i] = paethByte;
+      noneScore += _residualMagnitude(value);
+      subScore += _residualMagnitude(subByte);
+      upScore += _residualMagnitude(upByte);
+      averageScore += _residualMagnitude(averageByte);
+      paethScore += _residualMagnitude(paethByte);
+    }
+    for (var f = 0; f < fixed.length; f++) {
+      fixed[f][dst] = f;
+      fixed[f].setRange(
+        dst + 1,
+        dst + 1 + stride,
+        f == 0 ? rgbaBytes : candidates[f - 1],
+        f == 0 ? src : 0,
+      );
+    }
+    // Break score ties in PNG filter order.
+    final scores = [noneScore, subScore, upScore, averageScore, paethScore];
+    var filter = 0;
+    for (var i = 1; i < scores.length; i++) {
+      if (scores[i] < scores[filter]) filter = i;
+    }
+    raw[dst] = filter;
+    if (filter == 0) {
+      raw.setRange(dst + 1, dst + 1 + stride, rgbaBytes, src);
+    } else {
+      raw.setRange(dst + 1, dst + 1 + stride, candidates[filter - 1]);
+    }
   }
   final ihdr = ByteData(13)
     ..setUint32(0, width)
@@ -93,7 +153,12 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
     ..setUint8(10, 0)
     ..setUint8(11, 0)
     ..setUint8(12, 0);
-  final compressed = ZLibCodec(level: 6).encode(raw);
+  final codec = ZLibCodec(level: 9);
+  var compressed = codec.encode(raw);
+  for (final candidate in fixed) {
+    final encoded = codec.encode(candidate);
+    if (encoded.length < compressed.length) compressed = encoded;
+  }
   final out = BytesBuilder(copy: false)
     ..add(_pngSignature)
     ..add(_pngChunk('IHDR', Uint8List.sublistView(ihdr)))
@@ -101,6 +166,9 @@ Uint8List encodeRgbaPng(int width, int height, Uint8List rgbaBytes) {
     ..add(_pngChunk('IEND', const []));
   return out.toBytes();
 }
+
+// PNG filter residuals are bytes. Score their signed two's-complement values.
+int _residualMagnitude(int byte) => byte < 128 ? byte : 256 - byte;
 
 Uint8List encodeIndexedPng(
   int width,

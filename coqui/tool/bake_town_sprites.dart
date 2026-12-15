@@ -13,8 +13,10 @@ import 'town_baker/png_codec.dart';
 import 'town_baker/point_pack_writer.dart';
 import 'town_baker/rasterizer.dart';
 import 'town_baker/skeleton.dart';
+import 'town_baker/smooth_outfit.dart';
 import 'town_baker/smooth_pack.dart';
 import 'town_baker/smooth_sampling.dart';
+import 'town_baker/town_runtime_color.dart';
 
 class BakeConfig {
   const BakeConfig({
@@ -27,6 +29,7 @@ class BakeConfig {
     this.angledCharacters = false,
     this.angledProps = false,
     this.outline = 1,
+    this.townRuntime = false,
     bool smooth = false,
     int? ssaa,
     this.walkFrames,
@@ -46,6 +49,7 @@ class BakeConfig {
   final int? walkFrames;
   final int? idleFrames;
 
+  final bool townRuntime;
   bool get smooth => ssaa != null;
 }
 
@@ -136,6 +140,7 @@ class _DiscoveredAssetSpec {
     required this.id,
     required this.category,
     required this.primaryPath,
+    this.dressPath,
     this.walkPath,
     this.runPath,
   });
@@ -143,6 +148,8 @@ class _DiscoveredAssetSpec {
   final String id;
   final AssetCategory category;
   final String primaryPath;
+  final String? dressPath;
+  String get baseId => id.replaceFirst(RegExp(r'_rigged$'), '');
   final String? walkPath;
   final String? runPath;
 }
@@ -457,6 +464,14 @@ class _SmoothCellWriter {
       paths.add(path);
     }
 
+    if (params.config.townRuntime) {
+      applyTownRuntimeColor(
+        item.category,
+        item.baseId,
+        cell.rgba,
+        cell.maskRgba,
+      );
+    }
     writePng(cell.rgba);
     if (cell.maskRgba case final mask?) writePng(mask, mask: true);
     return cell.anchors;
@@ -557,8 +572,18 @@ _SingleAssetResult _bakeSingleAsset(
       );
     }
     final profile = calibrateBodyColors(model, idlePose, smooth: config.smooth);
+    List<int>? dressRgb;
+    if (item.dressPath case final path?) {
+      final dress = loadGlb(File(path).readAsBytesSync());
+      dressRgb = calibrateBodyColors(
+        dress,
+        SkeletonEvaluator(dress).evaluateRest(),
+        smooth: true,
+      ).primaryRgb;
+    }
     final classifier = PixelClassifier(
       category: AssetCategory.body,
+      smoothPrimaryRgb: dressRgb,
       assetId: item.id,
       bodyProfile: profile,
     );
@@ -591,7 +616,7 @@ _SingleAssetResult _bakeSingleAsset(
           for (final dir in dirs) dir.id: [],
         };
         for (var f = 0; f < count; f++) {
-          final evaluated = evaluateFrame(pose, f);
+          final evaluated = fitSmoothHem(evaluateFrame(pose, f), item.baseId);
           final yShift = idleBbox.min.y - evaluated.metrics.feetY;
           for (final dir in dirs) {
             anchors[dir.id]!.add(
@@ -789,7 +814,7 @@ _SingleAssetResult _bakeSingleAsset(
         );
   final classifier = PixelClassifier(
     category: item.category,
-    assetId: item.id,
+    assetId: config.smooth ? item.baseId : item.id,
     maxModelZ: math.max(0.05, bbox.max.z),
   );
   final filters = isHair
@@ -1012,6 +1037,7 @@ BakeResult _finalizeCatalogOutput({
     if (config.smooth) ...{
       'encoding': smoothPngEncoding,
       'ssaa': config.ssaa,
+      if (config.townRuntime) 'townRuntime': true,
     } else
       'paletteIndexContract': _paletteSlotsFor(AssetCategory.body),
     'version': config.smooth ? 2 : 1,
@@ -1098,6 +1124,9 @@ _prepareCatalog(BakeConfig config) {
   if (config.ssaa case final factor? when !supportedSsaa(factor)) {
     throw ArgumentError.value(factor, 'ssaa', 'Expected 2 or 4');
   }
+  if (config.townRuntime && !config.smooth) {
+    throw ArgumentError('--town-runtime requires --smooth or --ssaa');
+  }
   if (config.smooth && config.contactSheets) {
     throw ArgumentError('Contact sheets require a legacy bake');
   }
@@ -1139,6 +1168,7 @@ _prepareCatalog(BakeConfig config) {
     angledProps: config.angledProps,
     outline: config.outline,
     ssaa: config.ssaa,
+    townRuntime: config.townRuntime,
     walkFrames: config.walkFrames,
     idleFrames: config.idleFrames,
   );
@@ -1146,6 +1176,24 @@ _prepareCatalog(BakeConfig config) {
   final spritesDir = Directory('${effectiveConfig.outputDir.path}/sprites')
     ..createSync(recursive: true);
   final discovered = _discoverAssets(effectiveConfig.inputDir);
+  if (config.smooth) {
+    // Outfit changes must keep the exact same camera, joints and clips.
+    final child = discovered.where((a) => a.baseId == 'body_child').firstOrNull;
+    for (final (index, item) in discovered.indexed) {
+      if (item.baseId != 'body_kid_dress') continue;
+      if (child == null) {
+        throw ArgumentError('Smooth body_kid_dress needs the body_child rig');
+      }
+      discovered[index] = _DiscoveredAssetSpec(
+        id: item.id,
+        primaryPath: child.primaryPath,
+        category: item.category,
+        walkPath: child.walkPath,
+        runPath: child.runPath,
+        dressPath: item.primaryPath,
+      );
+    }
+  }
   return (
     effectiveConfig: effectiveConfig,
     spritesDirPath: spritesDir.path,
@@ -1277,6 +1325,7 @@ Options:
   --angled-characters  Export bodies, hair and accessories at 30° pitch and 8 yaws
   --angled-props       Export props and animals at 30° pitch and 4 diagonal yaws
   --smooth             Export v2 RGBA cells with 2x supersampling per axis
+  --town-runtime       Bake for Town swatches and compact world RGB (smooth only)
   --ssaa <2|4>         Set supersampling per axis and enable smooth mode
   --walk-frames <n>    Smooth walk and run frames, 8 through 12 (default: 12)
   --idle-frames <n>    Smooth breathing idle frames, 4 through 6 (default: 6)
@@ -1366,6 +1415,7 @@ Future<void> main(List<String> args) async {
   var angledProps = false;
   var outline = 1;
   var smooth = false;
+  var townRuntime = false;
   int? ssaa, walkFrames, idleFrames;
 
   String nextArg(int index, String flag) {
@@ -1431,6 +1481,8 @@ Future<void> main(List<String> args) async {
         angledCharacters = true;
       case '--angled-props':
         angledProps = true;
+      case '--town-runtime':
+        townRuntime = true;
       case '--smooth':
         smooth = true;
       case '--ssaa':
@@ -1487,6 +1539,7 @@ Future<void> main(List<String> args) async {
         angledProps: angledProps,
         outline: outline,
         smooth: smooth,
+        townRuntime: townRuntime,
         ssaa: ssaa,
         walkFrames: walkFrames,
         idleFrames: idleFrames,

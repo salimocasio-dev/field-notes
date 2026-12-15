@@ -13,9 +13,11 @@ import '../town_baker/math3d.dart';
 import '../town_baker/palette.dart';
 import '../town_baker/png_codec.dart';
 import '../town_baker/rasterizer.dart';
+import '../town_baker/sample_fixtures.dart';
 import '../town_baker/skeleton.dart';
 import '../town_baker/smooth_pack.dart';
 import '../town_baker/smooth_sampling.dart';
+import '../town_baker/town_runtime_color.dart';
 
 const _fixtureDir = 'tool/test/fixtures/town_baker';
 
@@ -89,16 +91,44 @@ SkinnedPrimitive _triangle(double z, int material) => SkinnedPrimitive(
 Map<String, dynamic> _json(File file) =>
     jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
 
-DecodedPng _slice(Uint8List bin, Map cell, {bool mask = false}) {
+DecodedPng _restore(Uint8List bin, Map cell, {bool mask = false}) {
   final offset = cell[mask ? 'maskOffset' : 'offset'] as int;
   final length = cell[mask ? 'maskLength' : 'length'] as int;
+  final width = cell['width'] as int, height = cell['height'] as int;
+  final x = cell['cropX'] as int, y = cell['cropY'] as int;
   final image = decodePng(
     Uint8List.sublistView(bin, offset, offset + length),
     strictRgba: true,
   );
-  expect(image.width, cell['width']);
-  expect(image.height, cell['height']);
-  return image;
+  expect(image.width, cell['cropWidth']);
+  expect(image.height, cell['cropHeight']);
+  expect(x, inInclusiveRange(0, width - image.width));
+  expect(y, inInclusiveRange(0, height - image.height));
+  if (!mask) {
+    final rect = rgbaBounds(image.rgba, image.width).rect;
+    expect((rect.x, rect.y), (0, 0));
+    if (rect.width == 0) {
+      expect((x, y, image.width, image.height), (0, 0, 1, 1));
+    } else {
+      expect((rect.width, rect.height), (image.width, image.height));
+    }
+  }
+  final rgba = Uint8List(width * height * 4);
+  if (mask) {
+    for (var i = 3; i < rgba.length; i += 4) {
+      rgba[i] = 255;
+    }
+  }
+  for (var row = 0; row < image.height; row++) {
+    final start = ((y + row) * width + x) * 4;
+    rgba.setRange(
+      start,
+      start + image.width * 4,
+      image.rgba,
+      row * image.width * 4,
+    );
+  }
+  return DecodedPng(width: width, height: height, rgba: rgba);
 }
 
 Iterable<int> _channel(DecodedPng image, int channel) sync* {
@@ -108,19 +138,391 @@ Iterable<int> _channel(DecodedPng image, int channel) sync* {
 }
 
 void _checkSliceOffsets(List<Map> cells, int total, {bool mask = false}) {
-  var offset = 0;
-  for (final cell in cells) {
-    expect(cell['offset'], offset);
-    offset += cell['length'] as int;
-    if (mask) {
-      expect(cell['maskOffset'], offset);
-      offset += cell['maskLength'] as int;
+  var end = 0;
+  final lengths = <int, int>{};
+  void check(int offset, int length) {
+    if (lengths.containsKey(offset)) {
+      expect(length, lengths[offset]);
+    } else {
+      expect(offset, end);
+      expect(length, greaterThan(0));
+      lengths[offset] = length;
+      end += length;
     }
   }
-  expect(offset, total);
+
+  for (final cell in cells) {
+    check(cell['offset'] as int, cell['length'] as int);
+    if (mask) {
+      check(cell['maskOffset'] as int, cell['maskLength'] as int);
+    }
+  }
+  expect(end, total);
+}
+
+int _filterZeroPngLength(int width, int height, Uint8List pixels) {
+  final stride = width * 4;
+  final scanlines = Uint8List((stride + 1) * height);
+  for (var y = 0; y < height; y++) {
+    final start = y * (stride + 1) + 1;
+    scanlines.setRange(start, start + stride, pixels, y * stride);
+  }
+  // Signature, 13-byte IHDR and three 12-byte chunk wrappers.
+  return 57 + ZLibCodec(level: 9).encode(scanlines).length;
 }
 
 void main() {
+  group('Town runtime color', () {
+    test('world RGB rounds within one byte and preserves every alpha', () {
+      final original = Uint8List.fromList([
+        for (var value = 0; value < 256; value++) ...[
+          value,
+          255 - value,
+          (value + 37) % 256,
+          value,
+        ],
+      ]);
+      for (final category in [
+        AssetCategory.animal,
+        AssetCategory.exterior,
+        AssetCategory.prop,
+        AssetCategory.vehicle,
+      ]) {
+        final rgba = Uint8List.fromList(original);
+        applyTownRuntimeColor(category, category.id, rgba, null);
+        for (var pixel = 0; pixel < rgba.length; pixel += 4) {
+          for (var channel = 0; channel < 3; channel++) {
+            final offset = pixel + channel;
+            final value = original[offset];
+            final reason = '${category.id}, channel $channel, input $value';
+            expect(
+              (rgba[offset] - value).abs(),
+              lessThanOrEqualTo(1),
+              reason: reason,
+            );
+            expect(rgba[offset] % 3, 0, reason: reason);
+          }
+          expect(rgba[pixel + 3], original[pixel + 3]);
+        }
+      }
+    });
+
+    test('preserves fixed RGB, mask bytes, accessory RGBA, and alpha', () {
+      final original = Uint8List.fromList([
+        ...[11, 79, 215, 92],
+        ...[70, 81, 95, 0],
+        ...[63, 59, 43, 1],
+        ...[88, 41, 61, 128],
+        ...[208, 172, 44, 255],
+      ]);
+      final originalMask = Uint8List.fromList([
+        ...[smoothFixedBand, 137, 42, 17],
+        ...[smoothSkinBand, 61, 27, 83],
+        ...[smoothHairBand, 218, 7, 255],
+        ...[smoothPrimaryBand, 55, 28, 245],
+        ...[smoothAccentBand, 42, 14, 64],
+      ]);
+      final rgba = Uint8List.fromList(original);
+
+      final mask = Uint8List.fromList(originalMask);
+      applyTownRuntimeColor(AssetCategory.body, 'body_child', rgba, mask);
+      expect(rgba.take(4), original.take(4));
+      expect(mask, originalMask);
+      for (var alpha = 3; alpha < rgba.length; alpha += 4) {
+        expect(rgba[alpha], original[alpha]);
+      }
+
+      for (final accessoryMask in [null, mask]) {
+        rgba.setAll(0, original);
+        applyTownRuntimeColor(
+          AssetCategory.accessory,
+          'acc_glasses_round',
+          rgba,
+          accessoryMask,
+        );
+        expect(rgba, original);
+        expect(mask, originalMask);
+      }
+    });
+
+    test(
+      'dark eye candidates require all three channels below 65 and no skin',
+      () {
+        for (final (band, r, g, b, isEye) in [
+          (smoothHairBand, 64, 64, 64, true),
+          (smoothHairBand, 65, 64, 64, false),
+          (smoothHairBand, 64, 65, 64, false),
+          (smoothHairBand, 64, 64, 65, false),
+          (smoothPrimaryBand, 30, 40, 50, true),
+          (smoothAccentBand, 30, 40, 50, true),
+          (smoothSkinBand, 30, 40, 50, false),
+          (smoothFixedBand, 30, 40, 50, true),
+        ]) {
+          final rgba = Uint8List.fromList([r, g, b, 137]);
+          final mask = Uint8List.fromList([band, 127, 0, 255]);
+          applyTownRuntimeColor(AssetCategory.body, 'body_child', rgba, mask);
+          expect(
+            band != smoothSkinBand && rgba.take(3).every((value) => value < 65),
+            isEye,
+            reason: 'band $band, RGB ($r, $g, $b)',
+          );
+        }
+      },
+    );
+
+    test('glasses retain the hoodie pupil and both brightness cutoffs', () {
+      // body_hoodie idle/front frame 0, (75, 52), is the sole right pupil.
+      for (final (band, r, g, b) in [
+        (smoothSkinBand, 64, 32, 15),
+        (smoothSkinBand, 95, 32, 32),
+        (smoothSkinBand, 64, 48, 48),
+        (smoothSkinBand, 64, 64, 64),
+        (smoothPrimaryBand, 120, 120, 119),
+        (smoothPrimaryBand, 120, 120, 120),
+      ]) {
+        final original = Uint8List.fromList([r, g, b, 255]);
+        final rgba = Uint8List.fromList(original);
+        final mask = Uint8List.fromList([band, 82, 0, 255]);
+        applyTownRuntimeColor(AssetCategory.body, 'body_hoodie', rgba, mask);
+        final cutoff = band == smoothSkinBand ? 160 : 360;
+        expect(rgba[0] + rgba[1] + rgba[2] < cutoff, r + g + b < cutoff);
+        if (band == smoothSkinBand && r + g + b < cutoff) {
+          expect(rgba, original);
+        }
+      }
+    });
+
+    test('overalls keep the strict blue denim test on the primary band', () {
+      for (final (id, band, r, b, isDenim) in [
+        ('body_kid_overalls', smoothPrimaryBand, 90, 102, false),
+        ('body_kid_overalls', smoothPrimaryBand, 90, 103, true),
+        ('body_kid_overalls', smoothPrimaryBand, 30, 43, true),
+        ('body_kid_overalls', smoothPrimaryBand, 103, 90, false),
+        ('body_kid_overalls', smoothAccentBand, 90, 103, false),
+        ('body_child', smoothPrimaryBand, 90, 103, false),
+      ]) {
+        final rgba = Uint8List.fromList([r, 45, b, 192]);
+        final mask = Uint8List.fromList([band, 127, 0, 255]);
+        applyTownRuntimeColor(AssetCategory.body, id, rgba, mask);
+        expect(
+          rgba[2] > rgba[0] + 12,
+          isDenim,
+          reason: '$id, band $band, red $r, blue $b',
+        );
+      }
+    });
+
+    test(
+      'runtime swatches reproduce all tinted samples at every mask light',
+      () {
+        // Mirror Town's mask and swatch calculation without importing the feature.
+        const swatches = {
+          smoothSkinBand: [185, 135, 93],
+          smoothHairBand: [66, 31, 21],
+          smoothPrimaryBand: [230, 72, 32],
+          smoothAccentBand: [32, 91, 219],
+        };
+        const colors = [
+          [0, 0, 0],
+          [30, 45, 43],
+          [64, 64, 64],
+          [65, 64, 64],
+          [64, 65, 64],
+          [64, 64, 65],
+          [90, 150, 102],
+          [90, 150, 103],
+          [230, 255, 6],
+          [255, 255, 255],
+        ];
+        final rgba = Uint8List.fromList([
+          for (final band in swatches.keys)
+            for (final rgb in colors)
+              for (var light = 0; light < 256; light++) ...[
+                ...rgb,
+                (light + band * 47) % 256,
+              ],
+        ]);
+        final mask = Uint8List.fromList([
+          for (final band in swatches.keys)
+            for (final _ in colors)
+              for (var light = 0; light < 256; light++) ...[
+                band,
+                light,
+                0,
+                255,
+              ],
+        ]);
+
+        Uint8List recolor(Uint8List input, Uint8List mask, bool splitDenim) {
+          final result = Uint8List(input.length);
+          for (var i = 0; i < input.length; i += 4) {
+            final alpha = input[i + 3];
+            if (alpha == 0) continue;
+            final band = mask[i];
+            final denim =
+                splitDenim &&
+                band == smoothPrimaryBand &&
+                input[i + 2] > input[i] + 12;
+            final swatch = swatches[denim ? smoothAccentBand : band]!;
+            final light = 2 * mask[i + 1] / 255;
+            result.setAll(i, [
+              for (final channel in swatch)
+                (channel * light).round().clamp(0, 255),
+              alpha,
+            ]);
+          }
+          return result;
+        }
+
+        for (final (category, id, splitDenim) in [
+          (AssetCategory.body, 'body_child', false),
+          (AssetCategory.body, 'body_kid_overalls', true),
+          (AssetCategory.hair, 'hair_short_messy', false),
+        ]) {
+          final runtimeRgba = Uint8List.fromList(rgba);
+          final runtimeMask = Uint8List.fromList(mask);
+          applyTownRuntimeColor(category, id, runtimeRgba, runtimeMask);
+          expect(runtimeRgba, isNot(equals(rgba)), reason: id);
+          expect(runtimeMask, mask, reason: id);
+          expect(
+            recolor(runtimeRgba, runtimeMask, splitDenim),
+            recolor(rgba, mask, splitDenim),
+            reason: id,
+          );
+        }
+      },
+    );
+
+    test('bake CLI rejects --town-runtime without smooth mode', () {
+      final temp = Directory.systemTemp.createTempSync('town-runtime-options-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final output = Directory('${temp.path}/baked');
+      final result = Process.runSync(Platform.resolvedExecutable, [
+        'run',
+        'tool/bake_town_sprites.dart',
+        '--input',
+        temp.path,
+        '--output',
+        output.path,
+        '--town-runtime',
+      ]);
+      expect(result.exitCode, 2, reason: '${result.stderr}');
+      expect(
+        result.stderr,
+        contains('--town-runtime requires --smooth or --ssaa'),
+      );
+      expect(output.existsSync(), isFalse);
+    });
+  });
+
+  test('scores all five PNG filters against unfiltered rows and breaks ties by filter number', () {
+    const rows = [
+      [108, 3, 166, 40, 30, 81, 10, 33],
+      [237, 32, 66, 176, 255, 41, 98, 97],
+      [238, 70, 123, 228, 167, 198, 7, 114],
+      [149, 152, 57, 177, 156, 17, 215, 179],
+      [165, 225, 155, 198, 73, 117, 37, 31],
+    ];
+    final pixels = Uint8List.fromList([for (final row in rows) ...row]);
+    final png = encodeRgbaPng(2, 5, pixels);
+    // The sole IDAT chunk follows the 33-byte signature and IHDR.
+    final idatEnd = 41 + ByteData.sublistView(png).getUint32(33);
+    final scanlines = zlib.decode(Uint8List.sublistView(png, 41, idatEnd));
+    expect([for (var y = 0; y < 5; y++) scanlines[y * 9]], [0, 1, 2, 3, 4]);
+    expect(decodePng(png, strictRgba: true).rgba, pixels);
+  });
+
+  test('adaptive RGBA filtering compresses a gradient better than filter 0 at level 9', () {
+    const width = 192, height = 128;
+    final pixels = Uint8List(width * height * 4);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < width; x++) {
+        final i = (y * width + x) * 4;
+        pixels[i] = x + 2 * y;
+        pixels[i + 1] = 3 * x + y;
+        pixels[i + 2] = 5 * x + 7 * y;
+        pixels[i + 3] = x + y;
+      }
+    }
+    final png = encodeRgbaPng(width, height, pixels);
+    expect(
+      png.length,
+      lessThan(_filterZeroPngLength(width, height, pixels) ~/ 4),
+    );
+    expect(decodePng(png, strictRgba: true).rgba, pixels);
+    expect(encodeRgbaPng(width, height, pixels), png);
+  });
+
+  test(
+    'cropping preserves transparent holes and partial alpha byte for byte',
+    () {
+      const width = 5, height = 4;
+      final color = Uint8List(width * height * 4);
+      final mask = Uint8List(width * height * 4);
+      for (var i = 3; i < mask.length; i += 4) {
+        mask[i] = 255;
+      }
+      final emptyMask = Uint8List.fromList(mask);
+      color.setAll((width + 1) * 4, [
+        23,
+        51,
+        80,
+        1,
+        24,
+        99,
+        7,
+        0,
+        8,
+        7,
+        6,
+        173,
+      ]);
+      mask.setAll((width + 1) * 4, [
+        1,
+        40,
+        0,
+        255,
+        0,
+        88,
+        0,
+        255,
+        4,
+        123,
+        0,
+        255,
+      ]);
+      final bin = BytesBuilder(copy: false);
+      final writer = SmoothPackWriter(bin);
+      Map<String, int> append(Uint8List rgba, Uint8List mask) => writer.append(
+        SmoothPngCell(
+          color: rgba,
+          mask: mask,
+          width: width,
+          height: height,
+          visible: rgbaBounds(rgba, width),
+        ),
+      );
+      final cropped = append(color, mask);
+      final clear = Uint8List(width * height * 4);
+      final empty = append(clear, emptyMask);
+      final bytes = bin.takeBytes();
+      expect(
+        (
+          cropped['cropX'],
+          cropped['cropY'],
+          cropped['cropWidth'],
+          cropped['cropHeight'],
+        ),
+        (1, 1, 3, 1),
+      );
+      expect(_restore(bytes, cropped).rgba, color);
+      expect(_restore(bytes, cropped, mask: true).rgba, mask);
+      expect(_restore(bytes, empty).rgba, clear);
+      expect(_restore(bytes, empty, mask: true).rgba, emptyMask);
+      _checkSliceOffsets([cropped, empty], bytes.length, mask: true);
+    },
+  );
+
   test(
     'wrapped texel-center bilinear sampling multiplies all four factors',
     () {
@@ -315,6 +717,101 @@ void main() {
     );
   });
 
+  test('Dress shares the Casual rig and covers the moving thighs in both views', () {
+    final temp = Directory.systemTemp.createTempSync('smooth-outfits-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final input = Directory('${temp.path}/models')..createSync();
+    final output = Directory('${temp.path}/baked');
+    File('${input.path}/body_kid_dress.glb').writeAsBytesSync(
+      buildTestBodyGlb(skirt: true, topRgb: const [208, 60, 43]),
+    );
+    final config = BakeConfig(
+      inputDir: input,
+      outputDir: output,
+      smooth: true,
+      angledCharacters: true,
+      walkFrames: 8,
+      idleFrames: 4,
+      cellSizeOverride: (width: 72, height: 96),
+    );
+    expect(() => bakeTownCatalog(config), throwsArgumentError);
+    File('${input.path}/body_child_rigged.glb')
+        .writeAsBytesSync(buildTestBodyGlb(scaleFactor: 0.68, headScale: 1.48));
+    File('$_fixtureDir/body_casual_tee_walk.glb')
+        .copySync('${input.path}/body_child_walk.glb');
+    File('$_fixtureDir/hair_bob.glb')
+        .copySync('${input.path}/hair_short_messy.glb');
+    final assets = _json(File(bakeTownCatalog(config).manifestPath))['assets'];
+    final child = assets['body_child_rigged'], dress = assets['body_kid_dress'];
+    final hair = assets['hair_short_messy'];
+    Uint8List read(
+      Map asset,
+      int row,
+      int col, {
+      String layer = 'main',
+      bool mask = false,
+    }) => decodePng(
+      File(
+        '${output.path}/${asset['cellDirectory']}/${smoothCellFilename(row, col, layer, mask: mask)}',
+      ).readAsBytesSync(),
+    ).rgba;
+    for (final (row, dir) in BakeDirection.eightYaws.indexed) {
+      final whole = read(hair, row, 0);
+      final front = read(hair, row, 0, layer: 'front');
+      final back = read(hair, row, 0, layer: 'back');
+      final headY =
+          hair['poses']['default']['anchors'][dir.id][0]['head']['y'] as num;
+      final end = headY.floor() * 72 * 4;
+      expect(whole.take(end).any((byte) => byte != 0), isTrue);
+      expect(front.take(end), whole.take(end), reason: 'crown at ${dir.id}');
+      expect(back.take(end), everyElement(0));
+      for (final pose in ['idle', 'walk']) {
+        final spec = dress['poses'][pose];
+        for (var f = 0; f < spec['frameCount']; f++) {
+          final a = spec['anchors'][dir.id][f];
+          final b = child['poses'][pose]['anchors'][dir.id][f];
+          for (final k in [
+            'feet',
+            'head',
+            'headRadiusPx',
+            'handRight',
+            'handLeft',
+          ]) {
+            expect(a[k], b[k], reason: '$pose/${dir.id}/$f $k');
+          }
+          if (dir != BakeDirection.front && dir != BakeDirection.back) continue;
+          final col = (spec['startColumn'] as int) + f;
+          final center = (a['feet']['x'] as num).round();
+          int hem(Map asset) {
+            final pixels = read(asset, row, col, mask: true);
+            var bottom = -1;
+            for (var x = center - 2; x <= center + 2; x++) {
+              var foundPants = false;
+              var count = 0;
+              for (var y = 0; y < 96; y++) {
+                final band = pixels[4 * (y * 72 + x)];
+                if (band == smoothAccentBand) foundPants = true;
+                if (band == smoothPrimaryBand) {
+                  expect(
+                    foundPants,
+                    isFalse,
+                    reason: 'pants above hem at $pose/${dir.id}/$f ($x,$y)',
+                  );
+                  count++;
+                  bottom = math.max(bottom, y);
+                }
+              }
+              expect(count, greaterThan(2));
+            }
+            return bottom;
+          }
+
+          expect(hem(dress), greaterThan(hem(child)));
+        }
+      }
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   group('v2 fixture catalog', () {
     late Directory temp;
     late Directory input;
@@ -489,8 +986,16 @@ void main() {
           cells.add(cell);
           expect(cell['anchors'], original[dir.id][0]);
           expect(cell['ax'], original[dir.id][0]['feet']['x']);
+          expect(cell['ay'], original[dir.id][0]['feet']['y']);
+          final bbox = original[dir.id][0]['bbox2d'] as Map;
+          expect(cell['bbox'], {
+            'x': bbox['x'],
+            'y': bbox['y'],
+            'w': bbox['width'],
+            'h': bbox['height'],
+          });
           expect(
-            _slice(bytes, cell).rgba,
+            _restore(bytes, cell).rgba,
             decodePng(sourceCell(id, i, 0).readAsBytesSync()).rgba,
           );
         }
@@ -516,6 +1021,7 @@ void main() {
         final data = jsonDecode(a.manifestJson);
         expect(data['version'], 2);
         expect(data['maskEncoding'], smoothMaskEncoding);
+        expect((data['cellWidth'], data['cellHeight']), (36, 48));
         final cells = <Map>[];
         for (final id in ['body_child', 'body_casual_tee']) {
           final body = data['bodies'][id]['poses'] as Map;
@@ -529,16 +1035,29 @@ void main() {
               for (final (frame, cell) in frames.cast<Map>().indexed) {
                 cells.add(cell);
                 expect(cell['anchors'], source['anchors'][dir.id][frame]);
+                expect(cell['headX'], cell['anchors']['head']['x']);
+                expect(cell['headY'], cell['anchors']['head']['y']);
                 expect(cell['handX'], cell['anchors']['handRight']['x']);
+                expect(cell['handY'], cell['anchors']['handRight']['y']);
+                final bbox = cell['anchors']['bbox2d'];
+                expect(
+                  (
+                    cell['cropX'],
+                    cell['cropY'],
+                    cell['cropWidth'],
+                    cell['cropHeight'],
+                  ),
+                  (bbox['x'], bbox['y'], bbox['width'], bbox['height']),
+                );
                 final col = (source['startColumn'] as int) + frame;
                 expect(
-                  _slice(a.bin, cell).rgba,
+                  _restore(a.bin, cell).rgba,
                   decodePng(
                     sourceCell('${id}_rigged', row, col).readAsBytesSync(),
                   ).rgba,
                 );
                 expect(
-                  _slice(a.bin, cell, mask: true).rgba,
+                  _restore(a.bin, cell, mask: true).rgba,
                   decodePng(
                     sourceCell(
                       '${id}_rigged',
@@ -552,17 +1071,31 @@ void main() {
             }
           }
         }
+        Map? blankTail;
+        var independentHairCrops = false;
         for (final id in ['hair_bob', 'hair_ponytail']) {
           final dirs = data['hairs'][id]['directions'] as Map;
           for (final (row, dir) in BakeDirection.eightYaws.indexed) {
+            final back = dirs[dir.id]['back'] as Map;
+            final front = dirs[dir.id]['front'] as Map;
+            independentHairCrops |= [
+              'cropX',
+              'cropY',
+              'cropWidth',
+              'cropHeight',
+            ].any((key) => back[key] != front[key]);
             for (final layer in ['back', 'front']) {
               final cell = dirs[dir.id][layer] as Map;
               cells.add(cell);
-              final color = _slice(a.bin, cell);
-              final mask = _slice(a.bin, cell, mask: true);
+              final color = _restore(a.bin, cell);
+              final mask = _restore(a.bin, cell, mask: true);
               if (id == 'hair_ponytail' && layer == 'back' && row == 0) {
-                expect(_channel(color, 3).toSet(), {0});
+                blankTail = cell;
+                expect(color.rgba, everyElement(0));
                 expect(_channel(mask, 0).toSet(), {0});
+                expect(_channel(mask, 1).toSet(), {0});
+                expect(_channel(mask, 2).toSet(), {0});
+                expect(_channel(mask, 3).toSet(), {255});
               } else {
                 expect(
                   color.rgba,
@@ -597,36 +1130,47 @@ void main() {
             );
           }
         }
+        expect(independentHairCrops, isTrue);
         final gears = data['gears'] as Map;
         expect(gears['acc_glasses_round']['mount'], 'head');
         expect(gears['acc_mustache']['mount'], 'face');
         expect(gears['acc_sunhat']['mount'], 'hat');
         expect(gears['acc_tote_bag']['mount'], 'hand');
-        for (final id in gears.keys) {
+        for (final id in gears.keys.cast<String>()) {
           final dirs = gears[id]['directions'] as Map;
-          for (final dir in BakeDirection.eightYaws) {
+          for (final (row, dir) in BakeDirection.eightYaws.indexed) {
             final cell = dirs[dir.id] as Map;
             cells.add(cell);
+            final color = _restore(a.bin, cell);
+            final mask = _restore(a.bin, cell, mask: true);
+            if (id == 'acc_mustache' && dir == BakeDirection.back) {
+              expect(color.rgba, everyElement(0));
+              expect(cell['offset'], blankTail!['offset']);
+              expect(cell['maskOffset'], blankTail['maskOffset']);
+              continue;
+            }
+            expect(
+              color.rgba,
+              decodePng(sourceCell(id, row, 0).readAsBytesSync()).rgba,
+            );
+            final originalMask = decodePng(
+              sourceCell(id, row, 0, mask: true).readAsBytesSync(),
+            ).rgba;
             if (id == 'acc_mustache') {
-              final mask = _slice(a.bin, cell, mask: true);
-              final visible = _channel(mask, 0).toSet();
-              expect(
-                visible,
-                dir == BakeDirection.back ? {0} : {0, smoothHairBand},
-              );
-              final box = rgbaBounds(
-                _slice(a.bin, cell).rgba,
-                a.cellSize.width,
-              );
+              for (var i = 0; i < originalMask.length; i += 4) {
+                if (originalMask[i] == smoothAccentBand) {
+                  originalMask[i] = smoothHairBand;
+                }
+              }
+              expect(_channel(mask, 0).toSet(), {0, smoothHairBand});
               if (dir == BakeDirection.front) {
                 expect(
                   cell['headRadiusPx'],
-                  closeTo(box.rect.width / 1.5, 0.01),
+                  closeTo((cell['cropWidth'] as int) / 1.5, 0.01),
                 );
-              } else if (dir == BakeDirection.back) {
-                expect(box.count, 0);
               }
             }
+            expect(mask.rgba, originalMask);
           }
         }
         _checkSliceOffsets(cells, a.bin.length, mask: true);
@@ -725,7 +1269,75 @@ void main() {
       },
     );
 
-    test('both pack CLIs write separate smooth output filenames', () {
+    test('rejects meaningful color or mask data outside the crop', () {
+      CreatorPack pack() => packCreatorSprites(
+        [baked],
+        exclude: exclude,
+        angled: true,
+        smooth: true,
+        poses: {'idle'},
+      );
+      final colorFile = sourceCell('body_child_rigged', 0, 0);
+      final maskFile = sourceCell('body_child_rigged', 0, 0, mask: true);
+      final color = decodePng(colorFile.readAsBytesSync());
+      final bbox = rgbaBounds(color.rgba, color.width).rect;
+      expect(bbox.y, greaterThan(0));
+      for (final (file, channel) in [(colorFile, 0), (maskFile, 1)]) {
+        final saved = file.readAsBytesSync();
+        final png = decodePng(saved);
+        png.rgba[channel] = 1;
+        try {
+          file.writeAsBytesSync(encodeRgbaPng(png.width, png.height, png.rgba));
+          expect(
+            pack,
+            throwsA(
+              isA<CreatorPackError>().having(
+                (error) => error.message,
+                'message',
+                contains('noncanonical crop padding'),
+              ),
+            ),
+          );
+        } finally {
+          file.writeAsBytesSync(saved);
+        }
+      }
+    });
+
+    test('creator API selects body poses in canonical order and validates the selection', () {
+      CreatorPack pack(Set<String> poses, {bool smooth = true}) =>
+          packCreatorSprites(
+            [baked],
+            exclude: exclude,
+            angled: true,
+            smooth: smooth,
+            poses: poses,
+          );
+      final selected = pack({'run', 'idle'});
+      final repeat = pack({'idle', 'run'});
+      expect(selected.manifestJson, repeat.manifestJson);
+      expect(selected.bin, repeat.bin);
+      final data = jsonDecode(selected.manifestJson);
+      for (final body in (data['bodies'] as Map).values) {
+        expect((body['poses'] as Map).keys, ['idle', 'run']);
+      }
+      expect((data['hairs'] as Map).length, 2);
+      expect((data['gears'] as Map).length, 4);
+      expect(() => pack({}), throwsA(isA<CreatorPackError>()));
+      expect(() => pack({'idle', 'seated'}), throwsA(isA<CreatorPackError>()));
+      expect(
+        () => pack({'idle'}, smooth: false),
+        throwsA(
+          isA<CreatorPackError>().having(
+            (error) => error.message,
+            'message',
+            contains('--poses requires --smooth'),
+          ),
+        ),
+      );
+    });
+
+    test('pack CLIs write separate smooth outputs and creator selects idle and walk', () {
       final out = Directory('${temp.path}/cli');
       final world = Process.runSync(Platform.resolvedExecutable, [
         'run',
@@ -750,6 +1362,8 @@ void main() {
             exclude.join(','),
             '--smooth',
             '--angled',
+            '--poses',
+            ' walk, idle ',
           ],
           out: StringBuffer(),
           err: err,
@@ -766,6 +1380,29 @@ void main() {
           'creator_smooth_angled_sprites.bin',
         ]),
       );
+      final data = _json(
+        File('${out.path}/creator_smooth_angled_manifest.json'),
+      );
+      for (final body in (data['bodies'] as Map).values) {
+        expect((body['poses'] as Map).keys, ['idle', 'walk']);
+      }
+      for (final (options, code, message) in [
+        (['--smooth', '--poses'], 2, '--poses needs a value'),
+        (['--smooth', '--poses', '--help'], 2, '--poses needs a value'),
+        (['--smooth', '--poses', ''], 1, '--poses must select'),
+        (['--smooth', '--poses', 'idle,'], 1, '--poses must select'),
+        (['--smooth', '--poses', 'swim'], 1, '--poses must select'),
+        (['--poses', 'idle'], 1, '--poses requires --smooth'),
+      ]) {
+        final err = StringBuffer();
+        final codeActual = runPackTownCreatorSprites(
+          ['--input', baked.path, '--output', out.path, '--angled', ...options],
+          out: StringBuffer(),
+          err: err,
+        );
+        expect(codeActual, code, reason: '$err');
+        expect('$err', contains(message));
+      }
     });
   });
 

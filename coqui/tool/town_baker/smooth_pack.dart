@@ -209,8 +209,9 @@ class SmoothBakeAsset {
       throw FormatException('$id has no $layer cell for $pose/$dir/$frame');
     }
     final col = spec.startColumn + frame;
-    final (color, pixels) = _read(smoothCellFilename(row, col, layer));
-    final visible = rgbaBounds(pixels, width);
+    final filename = smoothCellFilename(row, col, layer);
+    final color = _read(filename);
+    final visible = rgbaBounds(color, width);
     if (layer == 'main') {
       final bbox = spec.anchors[dir]![frame]['bbox2d'] as Map;
       final rect = visible.rect;
@@ -224,33 +225,63 @@ class SmoothBakeAsset {
       }
     }
 
-    Uint8List? maskBytes;
-    Uint8List? maskPixels;
+    Uint8List? mask;
     if (hasMask) {
-      final filename = smoothCellFilename(row, col, layer, mask: true);
-      (maskBytes, maskPixels) = _read(filename);
-      for (var i = 0; i < maskPixels.length; i += 4) {
-        final band = maskPixels[i];
+      final maskFilename = smoothCellFilename(row, col, layer, mask: true);
+      mask = _read(maskFilename);
+      for (var i = 0; i < mask.length; i += 4) {
+        final band = mask[i];
         if (band > smoothAccentBand ||
-            maskPixels[i + 2] != 0 ||
-            maskPixels[i + 3] != 255 ||
-            (pixels[i + 3] == 0 && band != smoothFixedBand)) {
-          throw FormatException('$id has invalid band/light data in $filename');
+            mask[i + 2] != 0 ||
+            mask[i + 3] != 255 ||
+            (color[i + 3] == 0 && band != smoothFixedBand)) {
+          throw FormatException(
+            '$id has invalid band/light data in $maskFilename',
+          );
         }
       }
     }
+    _checkCropPadding(color, mask, visible.rect, filename);
 
     return SmoothPngCell(
       color: color,
-      mask: maskBytes,
-      maskRgba: maskPixels,
+      mask: mask,
       width: width,
       height: height,
       visible: visible,
     );
   }
 
-  (Uint8List, Uint8List) _read(String filename) {
+  void _checkCropPadding(
+    Uint8List color,
+    Uint8List? mask,
+    PixelRect crop,
+    String filename,
+  ) {
+    void checkRange(int start, int end) {
+      for (var i = start; i < end; i += 4) {
+        if ((color[i] | color[i + 1] | color[i + 2]) != 0 ||
+            (mask != null && mask[i + 1] != 0)) {
+          throw FormatException(
+            '$id has noncanonical crop padding in $filename',
+          );
+        }
+      }
+    }
+
+    for (var y = 0; y < height; y++) {
+      final start = y * width * 4;
+      final end = start + width * 4;
+      if (y < crop.y || y >= crop.y + crop.height) {
+        checkRange(start, end);
+      } else {
+        checkRange(start, start + crop.x * 4);
+        checkRange(start + (crop.x + crop.width) * 4, end);
+      }
+    }
+  }
+
+  Uint8List _read(String filename) {
     final file = File('${directory.path}/$filename');
     if (!file.existsSync()) {
       throw FormatException('Missing smooth cell ${file.path}');
@@ -264,7 +295,7 @@ class SmoothBakeAsset {
       );
     }
     try {
-      return (bytes, decodePng(bytes, strictRgba: true).rgba);
+      return decodePng(bytes, strictRgba: true).rgba;
     } on FormatException catch (error) {
       throw FormatException('${file.path}: ${error.message}');
     }
@@ -275,7 +306,6 @@ class SmoothPngCell {
   const SmoothPngCell({
     required this.color,
     required this.mask,
-    required this.maskRgba,
     required this.width,
     required this.height,
     required this.visible,
@@ -283,45 +313,84 @@ class SmoothPngCell {
 
   final Uint8List color;
   final Uint8List? mask;
-  final Uint8List? maskRgba;
   final int width;
   final int height;
   final ({PixelRect rect, int count}) visible;
 
+  Uint8List _crop(Uint8List pixels, PixelRect rect) {
+    final stride = rect.width * 4;
+    final cropped = Uint8List(stride * rect.height);
+    for (var y = 0; y < rect.height; y++) {
+      final start = ((rect.y + y) * width + rect.x) * 4;
+      cropped.setRange(y * stride, (y + 1) * stride, pixels, start);
+    }
+    return cropped;
+  }
+}
+
+/// Writes v2 slices into one pack. Byte-identical PNGs share an offset.
+class SmoothPackWriter {
+  SmoothPackWriter(this._bin);
+
+  final BytesBuilder _bin;
+  final _slices = <(int, int), List<({int offset, Uint8List bytes})>>{};
+
+  int _appendPng(Uint8List png) {
+    // The encoder's IDAT CRC precedes the 12-byte IEND chunk. Use it as a
+    // lookup key and verify the whole PNG before reusing an offset.
+    final crc = ByteData.sublistView(png).getUint32(png.length - 16);
+    final matches = _slices.putIfAbsent((png.length, crc), () => []);
+    for (final match in matches) {
+      var i = 0;
+      while (i < png.length && png[i] == match.bytes[i]) {
+        i++;
+      }
+      if (i == png.length) return match.offset;
+    }
+    final offset = _bin.length;
+    matches.add((offset: offset, bytes: png));
+    _bin.add(png);
+    return offset;
+  }
+
   Map<String, int> append(
-    BytesBuilder bin, {
+    SmoothPngCell cell, {
     bool blank = false,
     bool face = false,
   }) {
-    var colorBytes = color;
-    var maskBytes = mask;
-    if (blank) {
-      final clear = Uint8List(width * height * 4);
-      colorBytes = encodeRgbaPng(width, height, clear);
-      if (mask != null) {
-        for (var i = 3; i < clear.length; i += 4) {
-          clear[i] = 255;
+    final empty = blank || cell.visible.count == 0;
+    final crop = empty
+        ? const PixelRect(x: 0, y: 0, width: 1, height: 1)
+        : cell.visible.rect;
+    final color = empty ? Uint8List(4) : cell._crop(cell.color, crop);
+    Uint8List encode(Uint8List rgba) =>
+        encodeRgbaPng(crop.width, crop.height, rgba, optimizeSize: true);
+    final colorBytes = encode(color);
+    final offset = _appendPng(colorBytes);
+    final sourceMask = cell.mask;
+    Uint8List? maskBytes;
+    if (sourceMask != null) {
+      final pixels = empty
+          ? Uint8List.fromList([0, 0, 0, 255])
+          : cell._crop(sourceMask, crop);
+      if (face) {
+        for (var i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] == smoothAccentBand) pixels[i] = smoothHairBand;
         }
-        maskBytes = encodeRgbaPng(width, height, clear);
       }
-    } else if (face) {
-      final pixels = Uint8List.fromList(maskRgba!);
-      for (var i = 0; i < pixels.length; i += 4) {
-        if (pixels[i] == smoothAccentBand) pixels[i] = smoothHairBand;
-      }
-      maskBytes = encodeRgbaPng(width, height, pixels);
+      maskBytes = encode(pixels);
     }
-    final offset = bin.length;
-    bin.add(colorBytes);
-    final maskOffset = bin.length;
-    if (maskBytes != null) bin.add(maskBytes);
     return {
       'offset': offset,
       'length': colorBytes.length,
-      'width': width,
-      'height': height,
+      'width': cell.width,
+      'height': cell.height,
+      'cropX': crop.x,
+      'cropY': crop.y,
+      'cropWidth': crop.width,
+      'cropHeight': crop.height,
       if (maskBytes != null) ...{
-        'maskOffset': maskOffset,
+        'maskOffset': _appendPng(maskBytes),
         'maskLength': maskBytes.length,
       },
     };
