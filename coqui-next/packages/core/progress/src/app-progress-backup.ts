@@ -38,6 +38,13 @@ export interface AppProgressBackupOptions {
   readonly flush: () => Promise<void>;
   readonly onRestored: () => void;
   readonly onErased: () => void;
+  readonly storage?: {
+    replaceAll(next: {
+      keys: Readonly<Record<string, string>>;
+      books: Readonly<Record<string, string>>;
+    }): Promise<void>;
+    eraseAll(): Promise<void>;
+  };
 }
 
 interface InspectedBackup {
@@ -220,6 +227,18 @@ export class AppProgressBackup implements ProgressBackup {
     const file = this.inspectFile(text);
     await this.options.flush();
 
+    const storage = this.options.storage;
+    if (storage !== undefined) {
+      const next = { keys: Object.fromEntries(file.keys), books: Object.fromEntries(file.books) };
+      try {
+        await storage.replaceAll(next);
+      } catch (error) {
+        throw new BackupFileError('writeFailed', String(error));
+      }
+      this.options.onRestored();
+      return;
+    }
+
     const keptKeys = new Map<string, string>();
     const keptBooks = new Map<string, string>();
     try {
@@ -266,6 +285,17 @@ export class AppProgressBackup implements ProgressBackup {
 
   async eraseAll(): Promise<void> {
     await this.options.flush();
+    const storage = this.options.storage;
+    if (storage !== undefined) {
+      try {
+        await storage.eraseAll();
+      } catch (error) {
+        throw new BackupFileError('writeFailed', String(error));
+      }
+      this.options.onErased();
+      return;
+    }
+
     for (const key of this.keys.keys()) {
       if (key.startsWith(BACKUP_KEY_PREFIX)) await this.keys.delete(key);
     }
