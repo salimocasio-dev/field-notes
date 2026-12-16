@@ -218,7 +218,7 @@ def _unrestricted_next_violations(
         if ws.name == "flutter":
             continue
         for path in changed:
-            if path.startswith(ws.root) and path not in already:
+            if (path.startswith(ws.root) or path == ws.root.rstrip("/")) and path not in already:
                 out.append(
                     (
                         path,

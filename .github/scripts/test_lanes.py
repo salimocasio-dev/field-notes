@@ -1048,6 +1048,18 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
                     self.assertNotEqual(res.returncode, 0, res.stdout)
                     self.assertIn(expected, res.stdout)
 
+    def test_unprefixed_branch_cannot_add_bare_coqui_next_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = TempGitRepo(Path(tmp))
+            repo.write("docs/x.md", "x\n")
+            repo.commit("docs")
+            repo.branch("fix/thing")
+            os.symlink("docs", str(repo.root / "coqui-next"))
+            repo.commit("symlink")
+            res = self._run_check_lanes(repo, "fix/thing")
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("::error file=coqui-next::", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

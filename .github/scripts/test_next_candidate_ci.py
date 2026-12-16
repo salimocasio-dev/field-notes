@@ -52,6 +52,36 @@ def _write(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+FORBIDDEN_TOKENS = (
+    "secrets.", "secrets[", "environment:", "workflow_run", "workflow_call", "repository_dispatch",
+    "workflow_dispatch", "gh workflow", "/dispatches", "deploy-pages",
+    "upload-pages-artifact", "configure-pages", "upload-artifact", "coqui/BUILD",
+    "build_sitio", "index.html", "prueba/", "historia/", "voz", "town-audio", "git push",
+)
+
+
+def forbidden_token_problems(workflow_text: str) -> list[str]:
+    text = _strip_comments(workflow_text)
+    return [t for t in FORBIDDEN_TOKENS if t in text]
+
+
+def install_step_problems(workflow_text: str) -> list[str]:
+    """The only work step: gated, in coqui-next/, pnpm install with lifecycle scripts off."""
+    text = _strip_comments(workflow_text)
+    for block in re.split(r"\n      - ", text):
+        if "pnpm install" not in block:
+            continue
+        problems = []
+        if not re.search(r"^\s+if: steps\.gate\.outputs\.run == 'true'\s*$", block, re.M):
+            problems.append("install step is not gated on steps.gate.outputs.run")
+        if not re.search(r"^\s+working-directory: coqui-next\s*$", block, re.M):
+            problems.append("install step does not run in coqui-next")
+        if not re.search(r"^\s+pnpm install --frozen-lockfile --ignore-scripts\s*$", block, re.M):
+            problems.append("install command is not 'pnpm install --frozen-lockfile --ignore-scripts'")
+        return problems
+    return ["install step missing"]
+
+
 class NextCandidateWorkflowTests(unittest.TestCase):
     def setUp(self) -> None:
         self.assertTrue((WORKFLOWS / "coqui-next.yml").is_file(), "coqui-next.yml missing")
@@ -68,15 +98,29 @@ class NextCandidateWorkflowTests(unittest.TestCase):
             self.assertNotIn(key, self.text)
 
     def test_no_forbidden_tokens(self) -> None:
-        forbidden = (
-            "secrets.", "environment:", "workflow_run", "workflow_call", "repository_dispatch",
-            "workflow_dispatch", "gh workflow", "/dispatches", "deploy-pages",
-            "upload-pages-artifact", "configure-pages", "upload-artifact", "coqui/BUILD",
-            "build_sitio", "prueba/index.html", "historia/", "voz", "town-audio", "git push",
-        )
-        for token in forbidden:
-            with self.subTest(token=token):
-                self.assertNotIn(token, self.text)
+        self.assertEqual(forbidden_token_problems(self.raw), [])
+
+    def test_install_step_is_exact(self) -> None:
+        self.assertEqual(install_step_problems(self.raw), [])
+
+    def test_checkers_catch_mutated_workflows(self) -> None:
+        raw = self.raw
+        install = raw[raw.index("      - name: Install the workspace"):]
+        cases = {
+            "install step removed": (raw.replace(install, ""), install_step_problems),
+            "--ignore-scripts removed": (raw.replace(" --ignore-scripts", ""), install_step_problems),
+            "gate condition removed": (
+                raw.replace("        if: steps.gate.outputs.run == 'true'\n", ""), install_step_problems),
+            "secrets bracket syntax": (
+                raw + "      - run: echo ${{ secrets['EXAMPLE'] }}\n", forbidden_token_problems),
+            "root publication copy": (raw + "      - run: cp x ../index.html\n", forbidden_token_problems),
+            "coqui/BUILD": (raw + "      - run: cat coqui/BUILD\n", forbidden_token_problems),
+            "prueba path": (raw + "      - run: ls prueba/x\n", forbidden_token_problems),
+        }
+        for name, (mutated, checker) in cases.items():
+            with self.subTest(mutation=name):
+                self.assertNotEqual(mutated, raw)
+                self.assertTrue(checker(mutated), f"checker accepted mutation: {name}")
 
     def test_checkout_is_credentialless_and_actions_are_sha_pinned(self) -> None:
         self.assertIn("persist-credentials: false", self.text)
