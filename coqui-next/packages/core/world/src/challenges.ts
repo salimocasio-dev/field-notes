@@ -62,7 +62,7 @@ export class TownChallenges {
     world.refresh();
   }
 
-  startListeningChallenge(input: ListeningChallengeInput & { readonly isIntroOnly?: boolean }): TownActivePrompt {
+  startListeningChallenge(input: ListeningChallengeInput & { readonly isIntroOnly?: boolean; readonly isSessionRecheck?: boolean }): TownActivePrompt {
     const world = this.world;
     this.navigation.syncClock({ deferSameTimestampRefresh: true });
     assertGradedLineMaxOneDueWord(world.pack, world.progress, world.clock.nowMs(), input);
@@ -116,7 +116,7 @@ export class TownChallenges {
   private activate(
     kind: 'listening' | 'speaking',
     input: ChallengeInput & Pick<ListeningChallengeInput, 'correctionClipId'> &
-      Pick<SpeakingChallengeInput, 'acceptedPhrases'> & { readonly isIntroOnly?: boolean },
+      Pick<SpeakingChallengeInput, 'acceptedPhrases'> & { readonly isIntroOnly?: boolean; readonly isSessionRecheck?: boolean },
     options: readonly TownPromptOption[], sceneItemIds: readonly string[],
   ): TownActivePrompt {
     const world = this.world;
@@ -139,7 +139,7 @@ export class TownChallenges {
       targetWordId, sceneItemIds: [...sceneItemIds], acceptedPhrases: [...input.acceptedPhrases ?? []],
       speakingPromptText: text, speakingClipId: clipId, speakerId,
       correctionClipId: playableClip(world.pack, input.correctionClipId) ?? itemClip, ruleId: rule?.id ?? null,
-      isIntroOnly: input.isIntroOnly ?? false, pendingWrongItemId: null, pendingWrongSpokenText: null,
+      isIntroOnly: input.isIntroOnly ?? false, isSessionRecheck: input.isSessionRecheck ?? false, pendingWrongItemId: null, pendingWrongSpokenText: null,
     };
     world.refresh();
     return prompt;
@@ -191,7 +191,7 @@ export class TownChallenges {
     const { targetWordId } = challenge;
     const correct = pickedItemId === targetWordId;
     this.learning.recordChallenge(challenge, 'ear', correct);
-    if (correct) world.clearPrompt();
+    if (correct || challenge.isSessionRecheck) world.clearPrompt();
     world.refresh();
     return {
       type: 'townListeningOutcomeEvent', targetWordId, pickedItemId, correct,

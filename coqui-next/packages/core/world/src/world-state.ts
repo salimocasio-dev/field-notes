@@ -15,6 +15,7 @@ import {
   findCompanionNpc, isItemEligibleForSpeaking, itemUnlocked, packSupportsA1KidMode,
   resolveLearnerLevel, roomCast,
 } from './unlocks';
+import type { FamilyHouseOptions } from './family-house-session';
 import { DialogueSelector } from './dialogue';
 import { equalValues, ownValue } from './data';
 import { TownInteractionConfig, type TownInteractionOptions } from './interaction';
@@ -67,6 +68,7 @@ export interface TownWorldEngineOptions {
   readonly interactionConfig?: TownInteractionOptions;
   readonly quietMode?: boolean;
   readonly initialSave?: TownSave;
+  readonly familyHouse?: FamilyHouseOptions;
   readonly utcOffsetMinutes?: number;
 }
 
@@ -80,6 +82,7 @@ export interface ActiveChallenge {
   readonly correctionClipId: string | null;
   readonly ruleId: string | null;
   readonly isIntroOnly: boolean;
+  readonly isSessionRecheck: boolean;
   pendingWrongItemId: string | null;
   pendingWrongSpokenText: string | null;
 }
@@ -124,6 +127,7 @@ export class WorldState {
   quietMode: boolean;
   lifeStage: TownLifeStage | null = null;
   movedOutFlag: boolean | null = null;
+  growUpHandledInSession = false;
   storedA1Stage: string | null = null;
   companionPokeCycle = 0;
   a1ExtraIntroQueue: string[] = [];

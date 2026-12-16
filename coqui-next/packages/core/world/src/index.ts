@@ -26,3 +26,16 @@ export {
   isItemEligibleForSpeaking, isWordKnown, itemA1StageKeys, packSupportsA1KidMode,
   resolveLearnerLevel, roomCast, shouldTriggerGrowUp, type TownA1Stage, type TownRoomCastMember,
 } from './unlocks';
+export {
+  FAMILY_HOUSE_ROOMS, FAMILY_HOUSE_STEPS, HOUSE_DRAWS, houseQuestNumber,
+  type FamilyHouseRoom, type FamilyHouseStep, type HouseDraw,
+} from './family-house-steps';
+export { FAMILY_HOUSE_GRAPH, type FamilyHouseGraph, type FamilyHouseStepSpec, type HouseChoice } from './family-house-table';
+export {
+  familyHouseBeat, initialFamilyHouseState, reduceFamilyHouse, finishFamilyHouseSleep,
+  type FamilyHouseContent, type FamilyHouseContext, type FamilyHouseEntropy, type FamilyHouseInput,
+  type FamilyHousePlayback, type FamilyHouseState, type FamilyHouseTransition,
+} from './family-house';
+export { type FamilyHouseOptions, type FamilyHouseView } from './family-house-session';
+export { validateFamilyHouseGraph, type FamilyHouseGraphIssue, type FamilyHouseGraphReport } from './family-house-validate';
+export { type A1StageExamHandoff, type TownMoveOut } from './graduation';

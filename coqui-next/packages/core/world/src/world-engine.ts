@@ -1,5 +1,5 @@
 import type {
-  LearningOutcome, LearningOutcomeTownEngine, NeedArea, Skill, Subscribable, TownActivePrompt,
+  CharacterAppearance, LearningOutcome, LearningOutcomeTownEngine, NeedArea, Skill, Subscribable, TownActivePrompt,
   TownCommand, TownEngine, TownEvent, TownItem, TownNpc, TownPlan, TownSave, TownSnapshot,
 } from '@coqui/contracts';
 import {
@@ -8,10 +8,13 @@ import {
 import type { TownDailyState, TownNeedReport } from './daily';
 import { TownEncounters, WorldDialogue } from './encounters';
 import { WRONG_ITEM_CONFIRM_OPTION_ID, WRONG_ITEM_RETRY_OPTION_ID } from './interaction';
+import { FamilyHouseSession, type FamilyHouseView } from './family-house-session';
+import type { FamilyHouseInput } from './family-house';
+import { a1StageExamHandoff, mayMoveOut, moveOut, type A1StageExamHandoff, type TownMoveOut } from './graduation';
 import { LearningOutcomes } from './learning';
 import { TownNavigation, type CompleteStopInput, type SchedulePlanInput } from './navigation';
 import { exportTownSave, loadTownSave } from './save';
-import { isA1GraduationReadyForPack, normalizeSituationId, type TownA1Stage, type TownRoomCastMember } from './unlocks';
+import { isA1GraduationReady, normalizeSituationId, type TownA1Stage, type TownRoomCastMember } from './unlocks';
 import {
   copyAppearance, inventoryChanged, noOp, WorldState,
   type Command, type DayAdvanced, type PlanResolved, type TownWorldEngineOptions,
@@ -31,6 +34,7 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   readonly #navigation: TownNavigation;
   readonly #challenges: TownChallenges;
   readonly #encounters: TownEncounters;
+  readonly #house: FamilyHouseSession | null;
   readonly #unsubscribeProgress: () => void;
 
   constructor(options: TownWorldEngineOptions) {
@@ -41,7 +45,12 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
     this.#navigation = new TownNavigation(world, this.#learning);
     this.#challenges = new TownChallenges(world, this.#navigation, dialogue, this.#learning);
     this.#encounters = new TownEncounters(world, this.#navigation, this.#challenges, dialogue);
-    if (options.initialSave !== undefined) loadTownSave(world, this.#navigation, options.initialSave, false);
+    this.#house = options.familyHouse === undefined ? null
+      : new FamilyHouseSession(world, options.familyHouse, this.#navigation, this.#learning);
+    if (options.initialSave !== undefined) {
+      loadTownSave(world, this.#navigation, options.initialSave, false);
+      this.#house?.reload();
+    }
     this.#unsubscribeProgress = world.progress.changes.subscribe(() => { world.refresh(true, false); });
   }
 
@@ -68,7 +77,28 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   get a1Stages(): readonly TownA1Stage[] { return this.#world.a1Stages; }
   get unlockedA1Stages(): ReadonlySet<string> { return this.#world.unlockedA1Stages; }
   get a1Stage(): string | null { return this.#world.a1Stage; }
-  get isA1GraduationReady(): boolean { return isA1GraduationReadyForPack(this.#world.pack, this.#world.progress); }
+  get isA1GraduationReady(): boolean { return isA1GraduationReady(this.#world.pack, this.#world.progress); }
+  get a1ExamHandoff(): A1StageExamHandoff | null { return a1StageExamHandoff(this.#world); }
+  get canMoveOut(): boolean { return mayMoveOut(this.#world, this.exportSave()); }
+
+  completeMoveOut(appearance?: CharacterAppearance): TownMoveOut | null {
+    const world = this.#world;
+    if (!moveOut(world, this.exportSave(), appearance) || world.currentRoomId === null) return null;
+    this.#house?.reload();
+    world.refresh();
+    return { kind: 'movedOut', buildingId: world.currentBuildingId, roomId: world.currentRoomId, save: this.exportSave() };
+  }
+
+  get familyHouse(): FamilyHouseView | null { return this.#house?.view() ?? null; }
+
+  dispatchFamilyHouse(cue: object, input: FamilyHouseInput): boolean {
+    return this.#house?.apply(cue, input) ?? false;
+  }
+
+  setFamilyHouseSpeechAvailable(available: boolean): void { this.#house?.setSpeechAvailable(available); }
+
+  commitFamilyHouseSleep(cue: object): TownEvent | null { return this.#house?.sleep(cue) ?? null; }
+
   get companionNpc(): TownNpc | null { return this.#world.companionNpc; }
   get pendingA1ExtraIntroIds(): readonly string[] { return Object.freeze([...this.#world.a1ExtraIntroQueue]); }
   get unlockedSituations(): ReadonlySet<string> { return this.#world.unlockedSituations; }
@@ -85,7 +115,13 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   priceOf(id: string): number { return this.#world.economy.priceFor(id); }
   inspectNeeds(): TownNeedReport { return this.#world.inspectNeeds(); }
   syncClock(): DayAdvanced | null { return this.#navigation.syncClock(); }
-  setQuietMode(enabled: boolean): void { this.#challenges.setQuietMode(enabled); }
+  setQuietMode(enabled: boolean): void {
+    if (enabled === this.#world.quietMode) return;
+    const current = this.familyHouse;
+    if (enabled && current?.canSpeak === true) this.dispatchFamilyHouse(current.cue, { kind: 'speechUnavailable' });
+    this.#challenges.setQuietMode(enabled);
+    this.#house?.onQuietModeChanged();
+  }
 
   startListeningChallenge(input: ListeningChallengeInput): TownActivePrompt {
     return this.#challenges.startListeningChallenge(input);
@@ -101,6 +137,13 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
 
   startA1SessionRecheckPrompt(speakerId?: string): TownActivePrompt | null {
     return this.#encounters.startA1SessionRecheckPrompt(speakerId);
+  }
+
+  submitA1SessionRecheck(prompt: TownActivePrompt, itemId: string): TownEvent {
+    if (this.#world.activePrompt !== prompt || this.#world.activeChallenge?.isSessionRecheck !== true) {
+      return noOp('stale_session_recheck');
+    }
+    return this.dispatch({ type: 'submitListeningPick', itemId });
   }
 
   startA1DuePrompt(speakerId?: string, includeSessionRecheck = true): TownActivePrompt | null {
@@ -181,6 +224,10 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   }
 
   private handleCommand(cmd: TownCommand): TownEvent {
+    if (this.#house?.active === true &&
+        ['tapObject', 'tapPerson', 'travelTo', 'sleepAtHome', 'submitSpeech', 'submitQuietBubble'].includes(cmd.type)) {
+      return noOp('family_house_action_requires_cue');
+    }
     switch (cmd.type) {
       case 'travelTo': return this.#navigation.travel(cmd);
       case 'sleepAtHome': return this.#navigation.sleep();
@@ -252,7 +299,10 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   }
 
   exportSave(): TownSave { return exportTownSave(this.#world); }
-  loadSave(save: TownSave): void { loadTownSave(this.#world, this.#navigation, save, true); }
+  loadSave(save: TownSave): void {
+    loadTownSave(this.#world, this.#navigation, save, true);
+    this.#house?.reload();
+  }
 
   dispose(): void {
     this.#unsubscribeProgress();

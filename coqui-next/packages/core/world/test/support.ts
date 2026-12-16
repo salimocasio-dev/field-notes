@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TownPackLoader } from '@coqui/content';
@@ -10,8 +10,18 @@ import { TownWorldEngine, type TownWorldEngineOptions } from '../src/index';
 const repository = pathToFileURL(resolve(import.meta.dirname, '../../../../..') + sep);
 export const readRepo = (path: string): Promise<string> => readFile(new URL(path, repository), 'utf8');
 
+export async function repoFileSize(path: string): Promise<number> {
+  const info = await stat(new URL(path, repository)).catch(() => null);
+  return info?.isFile() === true ? info.size : 0;
+}
+
 export function loadSpanish() {
   return new TownPackLoader(readRepo).load('es');
+}
+
+export function requireValue<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error('Missing test fixture value');
+  return value;
 }
 
 export class FakeClock implements Clock {

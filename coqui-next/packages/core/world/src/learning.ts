@@ -1,7 +1,8 @@
 import {
-  addedWordKey, findAddedWord, isMet, markMet, supportsTownProgress, townItemProgressKey,
+  addedWordKey, findAddedWord, isMet, markMet, needsSessionRecheck, supportsTownProgress, townItemProgressKey,
   type LearningOutcome, type Skill, type TownItem,
 } from '@coqui/contracts';
+import { isRecord, ownValue } from './data';
 import { TownCalendar } from './daily';
 import { canonicalProgressKey, type ActiveChallenge, type WorldState } from './world-state';
 
@@ -65,6 +66,59 @@ export class LearningOutcomes {
     this.grade(target.item === undefined ? target : { ...target, key: townItemProgressKey(target.item) }, skill, ok, true);
     this.world.recordStreakDayIfMet();
     return true;
+  }
+
+  recordFamilyHouseMet(id: string): string | null {
+    const item = ownValue(this.world.pack.items, id);
+    if (item === undefined) return null;
+    const key = townItemProgressKey(item);
+    const { progress } = this.world;
+    if (isMet(progress, key)) return null;
+    if (!supportsTownProgress(progress)) {
+      const ear = progress.word(key)?.ear;
+      if ((ear?.n ?? 0) > 0) return null;
+      progress.answer(key, 'ear', { ok: true, intro: true });
+    } else {
+      this.recordWordMet(id);
+    }
+    return key;
+  }
+
+  recordFamilyHouseCheck(id: string, passed: boolean, quest: number, taughtLedger: Record<string, unknown>): void {
+    const item = ownValue(this.world.pack.items, id);
+    if (item === undefined) return;
+    const key = townItemProgressKey(item);
+    const { progress, clock } = this.world;
+    const now = clock.nowMs();
+    const ear = progress.word(key)?.ear;
+    const entry = taughtLedger[key];
+    // room_script_host.dart: two quests or ten minutes after the teaching encounter.
+    if (isRecord(entry) && typeof entry['quest'] === 'number' && quest - entry['quest'] < 2 &&
+        typeof (entry['atMs'] ?? entry['at']) === 'number' &&
+        now - Number(entry['atMs'] ?? entry['at']) < 10 * 60 * 1000) return;
+    if ((ear?.n ?? 0) > 0 && (ear?.due ?? 0) > now) return;
+    if (needsSessionRecheck(progress, key) || progress.due('ear', now).includes(key)) {
+      this.grade({ key, item, saved: false }, 'ear', passed, false);
+      if (!passed) taughtLedger[key] = { quest, atMs: now };
+      this.world.recordStreakDayIfMet();
+    }
+  }
+
+  canSpeakFamilyHouseItem(id: string): boolean {
+    const item = ownValue(this.world.pack.items, id);
+    return item !== undefined && this.world.progress.openForSpeaking(townItemProgressKey(item));
+  }
+
+  recordFamilyHouseSpeech(id: string): void {
+    const item = ownValue(this.world.pack.items, id);
+    if (item === undefined || this.world.quietMode || !this.canSpeakFamilyHouseItem(id)) return;
+    this.grade({ key: townItemProgressKey(item), item, saved: false }, 'mouth', true, true);
+    this.world.recordStreakDayIfMet();
+  }
+
+  familyHouseMouthAttempts(id: string): number {
+    const item = ownValue(this.world.pack.items, id);
+    return item === undefined ? 0 : this.world.progress.word(townItemProgressKey(item))?.mouth.n ?? 0;
   }
 
   private resolve(id: string): Target {

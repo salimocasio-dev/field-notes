@@ -235,7 +235,7 @@ export class TownEncounters {
       this.candidateUnlocked(item) && needsSessionRecheck(progress, townItemProgressKey(item)));
     const item = candidates.find(({ id }) => room.has(id)) ?? candidates[0];
     return item === undefined ? null : this.challenges.startListeningChallenge({
-      targetWordId: item.id, speakerId: speakerId ?? this.world.companionNpc?.id ?? null,
+      targetWordId: item.id, speakerId: speakerId ?? this.world.companionNpc?.id ?? null, isSessionRecheck: true,
     });
   }
 

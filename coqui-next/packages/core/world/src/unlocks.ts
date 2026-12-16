@@ -133,6 +133,11 @@ export function isA1GraduationReady(
   ), progress, threshold);
 }
 
+export function isLegacyKidSave(save: TownSave): boolean {
+  return save.worldFlags['lifeStage'] == null && save.worldFlags['characterCreated'] === true &&
+    ['body_child', 'body_kid_overalls', 'body_kid_dress', 'body_kid_hoodie', 'body_toddler'].includes(save.appearance.bodyId);
+}
+
 // town_a1_layer.dart: shouldTriggerGrowUp
 export function shouldTriggerGrowUp(
   snapshot: Pick<TownSnapshot, 'learnerLevel'>, progress: ProgressStore,
@@ -140,9 +145,7 @@ export function shouldTriggerGrowUp(
 ): boolean {
   if (alreadyHandledInSession || save === null || save.worldFlags['movedOut'] === true) return false;
   const lifeStage = save.worldFlags['lifeStage'];
-  const legacyKid = lifeStage == null && save.worldFlags['characterCreated'] === true &&
-    ['body_child', 'body_kid_overalls', 'body_kid_dress', 'body_kid_hoodie', 'body_toddler'].includes(save.appearance.bodyId);
-  return (lifeStage === 'a1_kid' || legacyKid) &&
+  return (lifeStage === 'a1_kid' || isLegacyKidSave(save)) &&
     (snapshot.learnerLevel !== 'a1' || a1Done(progress));
 }
 

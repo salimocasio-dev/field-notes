@@ -3,6 +3,7 @@ import {
   type NeedArea, type TownEvent, type TownLayout, type TownPlan, type TownPlanKind, type TownTimeBlock,
 } from '@coqui/contracts';
 import { evaluateRealDayRollover, TownCalendar } from './daily';
+import { FAMILY_HOUSE_FLAG, readFamilyHouseFlag } from './family-house-save';
 import type { LearningOutcomes } from './learning';
 import { byId } from './unlocks';
 import { noOp, type Command, type DayAdvanced, type PlanResolved, type WorldState } from './world-state';
@@ -132,8 +133,14 @@ export class TownNavigation {
       world.streakRecordedDayUtc = null;
       world.gradedPlanWordsToday.clear();
       if (rollover.passedOut) {
+        // A scripted turn can only resolve in its room. The kid is already
+        // home, so keep the room while still advancing the day and needs.
+        const house = readFamilyHouseFlag(world.externalWorldFlags[FAMILY_HOUSE_FLAG]);
+        const step = readFamilyHouseFlag(house['scriptState'])['step'];
+        const inHouseQuest = world.isA1KidMode && world.activeHomeBuildingId === 'family_house' &&
+          world.currentBuildingId === 'family_house' && typeof step === 'string' && step !== 'q15Done';
         world.currentBuildingId = world.activeHomeBuildingId;
-        world.currentRoomId = world.entryRoom(world.currentBuildingId);
+        if (!inHouseQuest) world.currentRoomId = world.entryRoom(world.currentBuildingId);
         this.advanceTownDay();
         const resolved = this.resolvePlansInternal();
         resolvedPlansOut?.push(...resolved);
@@ -195,7 +202,8 @@ export class TownNavigation {
     const { layout } = world.pack;
     const target = buildingById(layout, cmd.buildingId);
     if (target === null) return noOp('unknown_building');
-    if (!world.unlockedBuildingIds.has(target.id)) return noOp('building_locked');
+    if (!world.unlockedBuildingIds.has(target.id) ||
+        (target.id === 'home' && world.isA1KidMode && world.activeHomeBuildingId !== 'home')) return noOp('building_locked');
     const roomId = cmd.roomId ?? target.entryRoomId;
     if (Object.keys(world.pack.rooms).length > 0 && world.pack.rooms[roomId]?.buildingId !== target.id) {
       return noOp('unknown_room');
@@ -203,10 +211,6 @@ export class TownNavigation {
     const fromBuildingId = world.currentBuildingId;
     const from = buildingById(layout, fromBuildingId)?.nodeId;
     const routeStreetIds = from === undefined ? [] : shortestStreetPath(layout, from, target.nodeId);
-    if (target.id === 'home' && (world.isA1KidMode || world.movedOutFlag === false)) {
-      world.lifeStage = 'a2_adult';
-      world.movedOutFlag = true;
-    }
     if (target.id !== fromBuildingId) world.a1ExtraIntroQueue = [];
     world.armedBedTouchAreaId = null;
     world.currentBuildingId = target.id;
