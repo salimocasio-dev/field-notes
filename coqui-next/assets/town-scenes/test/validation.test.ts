@@ -503,7 +503,15 @@ function getPortraitCameraPositions(
 }
 
 describe('Gate B (#1674) family_house_bedroom & family_house_patio hitbox regressions', () => {
-  it('keeps bedroom_pillow flush on bedroom_bed_prop and ensures raycast hits pillow first from all portrait cameras', () => {
+  const MEASURED_BED_WIDTH = 1.5;
+  const MEASURED_BED_BOLSTER_Y = 0.94;
+  const MEASURED_BED_MATTRESS_Y = 0.79;
+  const MEASURED_BED_LENGTH = 2.25;
+  const MEASURED_BED_BOLSTER_MIN_Z = -2.85;
+  const MEASURED_BED_BOLSTER_MAX_Z = -2.35;
+  const MEASURED_PILLOW_SIZE = [0.54, 0.29, 0.5] as const;
+
+  it('keeps bedroom_pillow flush on bedroom_bed_prop and ensures raycast hits pillow, bed, and night painting cleanly from all portrait cameras', () => {
     const bedroom = getTownScene('family_house_bedroom');
     expect(bedroom).not.toBeNull();
     if (bedroom === null) throw new Error('Missing family_house_bedroom');
@@ -512,15 +520,30 @@ describe('Gate B (#1674) family_house_bedroom & family_house_patio hitbox regres
 
     const bed = bedroom.props.find((p) => p.id === 'bedroom_bed_prop');
     const pillow = bedroom.props.find((p) => p.id === 'bedroom_pillow');
+    const night = bedroom.props.find((p) => p.id === 'bedroom_night_painting');
     expect(bed).toBeDefined();
     expect(pillow).toBeDefined();
-    if (bed === undefined || pillow === undefined) {
-      throw new Error('Missing bedroom_bed_prop or bedroom_pillow');
+    expect(night).toBeDefined();
+    if (bed === undefined || pillow === undefined || night === undefined) {
+      throw new Error('Missing bedroom_bed_prop, bedroom_pillow, or bedroom_night_painting');
     }
 
     expect(bed.touchAreaId).toBe('ta_fh_bedroom_bed');
     expect(pillow.touchAreaId).toBe('ta_fh_bedroom_pillow');
+    expect(night.touchAreaId).toBe('ta_fh_bedroom_night');
+
+    expect(bed.hitBox.maxY).toBe(MEASURED_BED_BOLSTER_Y);
+    expect(bed.hitBox.maxY).toBeGreaterThan(MEASURED_BED_MATTRESS_Y);
+    expect(bed.hitBox.maxX - bed.hitBox.minX).toBeCloseTo(MEASURED_BED_WIDTH, 6);
+    expect(bed.hitBox.maxZ - bed.hitBox.minZ).toBeCloseTo(MEASURED_BED_LENGTH, 6);
+
     expect(pillow.hitBox.minY).toBe(bed.hitBox.maxY);
+    expect(pillow.hitBox.maxX - pillow.hitBox.minX).toBeCloseTo(MEASURED_PILLOW_SIZE[0], 6);
+    expect(pillow.hitBox.maxY - pillow.hitBox.minY).toBeCloseTo(MEASURED_PILLOW_SIZE[1], 6);
+    expect(pillow.hitBox.maxZ - pillow.hitBox.minZ).toBeCloseTo(MEASURED_PILLOW_SIZE[2], 6);
+    expect(pillow.hitBox.minZ).toBeGreaterThanOrEqual(MEASURED_BED_BOLSTER_MIN_Z);
+    expect(pillow.hitBox.maxZ).toBeLessThanOrEqual(MEASURED_BED_BOLSTER_MAX_Z);
+
     expect(bed.bounds3d).toEqual(bed.hitBox);
     expect(pillow.bounds3d).toEqual(pillow.hitBox);
 
@@ -532,6 +555,7 @@ describe('Gate B (#1674) family_house_bedroom & family_house_patio hitbox regres
 
     const pillowCenter = boxCenter(pillow.hitBox);
     const bedCenter = boxCenter(bed.hitBox);
+    const nightCenter = boxCenter(night.hitBox);
 
     for (const viewport of [
       [360, 800],
@@ -548,13 +572,60 @@ describe('Gate B (#1674) family_house_bedroom & family_house_patio hitbox regres
         }
 
         const bedHits = castRayOrderedHits(cam.position, bedCenter, colliders);
-        // `family_house_bedroom` sets `supportsCornerTurn: false`; from the synthetic `overview_ne`
-        // vantage behind the north wall, the wall-mounted `ta_fh_bedroom_electricity` lies directly
-        // on the sightline to the bed center, so exclude only that behind-wall prop for `overview_ne`.
-        const effectiveBedHits = cam.label.endsWith(':overview_ne')
-          ? bedHits.filter((h) => h.id !== 'ta_fh_bedroom_electricity')
-          : bedHits;
-        expect(effectiveBedHits[0]?.id, `${cam.label} bed ray first hit`).toBe('ta_fh_bedroom_bed');
+        expect(bedHits[0]?.id, `${cam.label} bed ray first hit`).toBe('ta_fh_bedroom_bed');
+
+        const nightHits = castRayOrderedHits(cam.position, nightCenter, colliders);
+        expect(nightHits[0]?.id, `${cam.label} night painting ray first hit`).toBe(
+          'ta_fh_bedroom_night',
+        );
+      }
+    }
+
+    const tapCameras: Array<{ readonly label: string; readonly position: Vec3 }> = [
+      { label: 'scene.camera', position: bedroom.camera.position },
+    ];
+    for (const viewport of [
+      [360, 800],
+      [390, 844],
+    ] as const) {
+      const authored = getPortraitCameraPositions(bedroom, viewport).find((cam) =>
+        cam.label.endsWith(':overview_authored_yaw_0'),
+      );
+      expect(authored).toBeDefined();
+      if (authored !== undefined) {
+        tapCameras.push(authored);
+      }
+    }
+
+    const bolsterXs = [-2.05, -1.85, -1.55, -1.25, -1.05] as const;
+    const mattressXs = [-2.05, -1.55, -1.05] as const;
+    const mattressZs = [-2.05, -1.55, -1.05] as const;
+
+    for (const cam of tapCameras) {
+      for (const x of bolsterXs) {
+        const hits = castRayOrderedHits(
+          cam.position,
+          vec3(x, MEASURED_BED_BOLSTER_Y, -2.6),
+          colliders,
+        );
+        expect(
+          ['ta_fh_bedroom_bed', 'ta_fh_bedroom_pillow'],
+          `${cam.label} bolster (${String(x)}, ${String(MEASURED_BED_BOLSTER_Y)}, -2.6) first hit`,
+        ).toContain(hits[0]?.id);
+      }
+
+      for (const z of mattressZs) {
+        for (const x of mattressXs) {
+          const hits = castRayOrderedHits(
+            cam.position,
+            vec3(x, MEASURED_BED_MATTRESS_Y, z),
+            colliders,
+          );
+          expect(
+            hits[0]?.id,
+            `${cam.label} mattress (${String(x)}, ${String(MEASURED_BED_MATTRESS_Y)}, ${String(z)}) first hit`,
+          ).toBe('ta_fh_bedroom_bed');
+        }
       }
     }
   });
