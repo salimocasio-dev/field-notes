@@ -15,6 +15,7 @@
     "check:motion": "pnpm --filter @coqui/guardrails --fail-if-no-match run check:motion",
     "check:pedagogy": "pnpm --filter @coqui/guardrails --fail-if-no-match run check:pedagogy",
     "check:release": "pnpm --filter @coqui/guardrails --fail-if-no-match run check:release",
+    "check:assets": "pnpm --filter @coqui/asset-pipeline --fail-if-no-match run check:assets",
     "test": "pnpm -r --if-present run test",
     "test:visual": "pnpm -r --if-present run test:visual",
     "build": "pnpm -r --if-present run build"
@@ -24,8 +25,10 @@
     "@coqui/content": "workspace:*",
     "@coqui/contracts": "workspace:*",
     "@coqui/progress": "workspace:*",
+    "@coqui/testing": "workspace:*",
     "@coqui/ui": "workspace:*",
     "@coqui/wiring": "workspace:*",
+    "@coqui/world": "workspace:*",
     "@eslint/js": "catalog:",
     "@testing-library/dom": "catalog:",
     "@testing-library/jest-dom": "catalog:",
