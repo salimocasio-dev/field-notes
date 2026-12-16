@@ -49,6 +49,7 @@
 /coqui-next/tsconfig.base.json @salimocasio-dev
 /coqui-next/eslint.config.mjs @salimocasio-dev
 /coqui-next/.npmrc @salimocasio-dev
+/coqui-next/pnpm-workspace.yaml @salimocasio-dev
 # Guardrails (boundaries, 1,500-line cap, Noche, pedagogy) = check_boundaries.dart + ratchet
 /coqui-next/tools/guardrails/ @salimocasio-dev
 # Publication and release, Flutter retirement
@@ -57,10 +58,14 @@
 # Danny call relay and the native call transport (= coqui_platform call/ + ElevenLabs locks)
 /coqui-next/services/call-relay/ @salimocasio-dev
 /coqui-next/packages/core/platform/src/call/ @salimocasio-dev
+/coqui-next/packages/core/platform/assets/elevenlabs/ @salimocasio-dev
+/coqui-next/**/libsamplerate.worklet.js @salimocasio-dev
 # Native hosts: signing/release config, permissions, entitlements, native audio plugins
 /coqui-next/apps/coqui/android/ @salimocasio-dev
 /coqui-next/apps/coqui/ios/ @salimocasio-dev
 /coqui-next/apps/coqui/capacitor.config.ts @salimocasio-dev
+# App entry point: Content-Security-Policy and translate=no
+/coqui-next/apps/coqui/index.html @salimocasio-dev
 # Native plugin code of @coqui/platform (Capacitor audio, speech, mic permissions)
 /coqui-next/packages/core/platform/android/ @salimocasio-dev
 /coqui-next/packages/core/platform/ios/ @salimocasio-dev

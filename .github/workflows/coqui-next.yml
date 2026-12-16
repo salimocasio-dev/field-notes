@@ -48,6 +48,11 @@ jobs:
             run=true
             reason="push to main"
           fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ ! -f coqui-next/package.json ] \
+            && git cat-file -e "origin/${BASE_REF}:coqui-next/package.json" 2>/dev/null; then
+            echo "::error::coqui-next/package.json was deleted; the candidate workspace cannot be removed by a PR"
+            exit 1
+          fi
           if [ "$run" = "true" ] && [ ! -f coqui-next/package.json ]; then
             run=false
             reason="coqui-next/ workspace not created yet (#1574)"

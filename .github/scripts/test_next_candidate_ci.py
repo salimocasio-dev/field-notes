@@ -94,7 +94,12 @@ class GateBlockTests(unittest.TestCase):
         self.assertIsNotNone(m)
         return "\n".join(ln[10:] for ln in m.group(1).splitlines())
 
-    def _run(self, changed: str) -> str:
+    def _run(self, changed: str, manifest: str = "both") -> str:
+        out_text, rc = self._run_full(changed, manifest)
+        self.assertEqual(rc, 0)
+        return out_text
+
+    def _run_full(self, changed: str, manifest: str) -> tuple[str, int]:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
             repo.mkdir()
@@ -103,12 +108,18 @@ class GateBlockTests(unittest.TestCase):
             _git(repo, "init", "-q", "-b", "main")
             _git(repo, "config", "user.name", "Test Bot")
             _git(repo, "config", "user.email", "test@example.com")
-            _write(repo / "coqui-next" / "package.json", "{}\n")
+            if manifest in ("both", "deleted"):
+                _write(repo / "coqui-next" / "package.json", "{}\n")
+            else:
+                _write(repo / "README.md", "x\n")
             _git(repo, "add", "-A")
             _git(repo, "commit", "-q", "-m", "initial")
             _git(repo, "update-ref", "refs/remotes/origin/main", _git(repo, "rev-parse", "HEAD"))
             _git(repo, "checkout", "-q", "-b", "change")
-            _write(repo / changed, "x\n")
+            if manifest == "deleted":
+                (repo / "coqui-next" / "package.json").unlink()
+            if changed:
+                _write(repo / changed, "x\n")
             _git(repo, "add", "-A")
             _git(repo, "commit", "-q", "-m", "change")
             env = os.environ.copy()
@@ -117,8 +128,16 @@ class GateBlockTests(unittest.TestCase):
                 ["bash", "-c", self._gate_block()], cwd=str(repo), env=env,
                 capture_output=True, text=True, check=False,
             )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            return out.read_text(encoding="utf-8").strip()
+            return out.read_text(encoding="utf-8").strip(), proc.returncode
+
+    def test_manifest_deleted_by_pr_fails(self) -> None:
+        _out, rc = self._run_full("coqui-next/README.md", "deleted")
+        self.assertNotEqual(rc, 0)
+
+    def test_no_manifest_on_either_side_skips(self) -> None:
+        out, rc = self._run_full("coqui-next/README.md", "none")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, "run=false")
 
     def test_non_ascii_path_in_coqui_next_runs(self) -> None:
         self.assertEqual(self._run("coqui-next/packages/core/ui/src/español.ts"), "run=true")
