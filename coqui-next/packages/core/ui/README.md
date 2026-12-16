@@ -27,6 +27,8 @@ screen in `NocheScreen`. Import only from the package root (`src/index.ts`).
   Use `CourseText` or `courseAttributes`. Words from the course never live in `src/`.
 - **Captions** are a centred, wrapping row. Words keep their natural width (at least 48), the real spaces stay in the text for copying, and the gap is each word's 3.5 px padding. A caption never takes a third row (the type steps
   down 28, 22, 18, 16, 14 and then scrolls inside two rows), and open a popover with the meaning.
+  The replay button comes right after its word in the Tab order and nowhere else, and in a sheet Tab
+  stays in the sheet.
 - **Direction.** CSS uses logical properties only. The popover is placed with physical
   coordinates from script, because the word is where it is on screen. Pointing icons mirror in rtl.
 - **Motion.** Every transition and animation is inside `prefers-reduced-motion: no-preference`.

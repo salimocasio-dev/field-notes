@@ -213,6 +213,65 @@ function measureDir(dir: Dir) {
   };
 }
 
+// Tab from the replay button of a caption whose last word is open, with a hidden group and then a visible
+// Done button behind it: the focus must land on Done and the event must be prevented. Synchronous.
+function Tabbing({ dir, sheet }: { dir: Dir; sheet: boolean }) {
+  const course = dir === "rtl" ? ar : es;
+  const set = dir === "rtl" ? arabic : spanish;
+  const body = (
+    <>
+      <NocheCaption course={course} words={set.seven} defaultOpenIndex={set.seven.length - 1} onReplayWord={nothing} />
+      <div hidden><button type="button">Hidden</button></div>
+      <button type="button" id="tab-done">Done</button>
+    </>
+  );
+  return (
+    <NocheRoot dir={dir}>
+      <div data-probe="tab">
+        {sheet ? <NocheSheet open title="Sheet" onClose={nothing}>{body}</NocheSheet> : body}
+      </div>
+    </NocheRoot>
+  );
+}
+
+function tabFromReplay(): { prevented: boolean; onDone: boolean } {
+  const replay = document.querySelector<HTMLElement>('button[aria-label="Play again"]');
+  if (!replay) return { prevented: false, onDone: false };
+  replay.focus();
+  const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  replay.dispatchEvent(event);
+  return { prevented: event.defaultPrevented, onDone: document.activeElement === document.getElementById("tab-done") };
+}
+
+// A sheet that opens with a word's popover, with normal motion: where the popover is once the sheet has
+// slid in. The probe scrolls and resizes nothing. Chrome may scroll the dialog by itself when it focuses
+// the close button, which also moves the popover; the jsdom test covers the animation events alone.
+// The virtual clock does not run CSS animations, and under --virtual-time-budget Chrome does not deliver
+// animationend even after finish(). So this check has its own run in real time, at "?entrance".
+async function entrance(root: Root, dir: Dir) {
+  flushSync(() => { root.render(<Gallery startDirection={dir} startOpen="sheet-popover" />); });
+  const surface = document.querySelector(".noche-sheet__surface");
+  const animations = surface?.getAnimations() ?? [];
+  const states = animations.map((animation) => animation.playState);
+  const ended = new Promise<boolean>((done) => {
+    surface?.addEventListener("animationend", () => { done(true); }, { once: true });
+    setTimeout(() => { done(false); }, 5000);
+  });
+  await document.fonts.ready;
+  for (const animation of animations) animation.finish();
+  const delivered = await ended;
+  await new Promise((done) => setTimeout(done, 50));
+  const popover = document.querySelector("dialog [data-noche-popover]");
+  const word = document.querySelector('dialog button[aria-expanded="true"]');
+  return {
+    states,
+    delivered,
+    motion: window.matchMedia("(prefers-reduced-motion: no-preference)").matches,
+    popover: popover ? rect(popover) : undefined,
+    word: word ? rect(word) : undefined,
+  };
+}
+
 async function run(): Promise<unknown> {
   await document.fonts.ready;
   const mount = document.getElementById("app");
@@ -266,12 +325,41 @@ async function run(): Promise<unknown> {
     }
   }
   out["gallery"] = gallery;
+  const tab: Record<string, { prevented: boolean; onDone: boolean }> = {};
+  for (const dir of ["ltr", "rtl"] as const) {
+    for (const sheet of [false, true]) {
+      flushSync(() => { root.render(<Tabbing dir={dir} sheet={sheet} />); });
+      tab[`${dir}-${sheet ? "sheet" : "page"}`] = tabFromReplay();
+      root.unmount();
+      root = createRoot(mount);
+    }
+  }
+  out["tab"] = tab;
   out["fonts"] = { loaded: [...document.fonts].filter((face) => face.status === "loaded").length };
   return out;
 }
 
+async function runEntrance(): Promise<unknown> {
+  const mount = document.getElementById("app");
+  if (!mount) throw new Error("no mount");
+  const out: Record<string, unknown> = {};
+  for (const dir of ["ltr", "rtl"] as const) {
+    const root = createRoot(mount);
+    out[dir] = await entrance(root, dir);
+    root.unmount();
+  }
+  return out;
+}
+
 const target = document.getElementById("result");
-run().then(
-  (value) => { if (target) target.textContent = `RESULT${JSON.stringify(value)}END`; },
-  (error: unknown) => { if (target) target.textContent = `ERROR${String(error)}END`; },
-);
+if (new URLSearchParams(window.location.search).has("entrance")) {
+  runEntrance().then(
+    (value) => fetch("result", { method: "POST", body: JSON.stringify(value) }),
+    (error: unknown) => fetch("result", { method: "POST", body: `ERROR${String(error)}` }),
+  );
+} else {
+  run().then(
+    (value) => { if (target) target.textContent = `RESULT${JSON.stringify(value)}END`; },
+    (error: unknown) => { if (target) target.textContent = `ERROR${String(error)}END`; },
+  );
+}
