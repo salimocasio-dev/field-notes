@@ -65,6 +65,30 @@ describe('Town dialogue decks', () => {
     expect(deck.pick('greetings', rules)?.rule.id).toBe('b');
   });
 
+  it('keeps eligible cards before refilling a pool whose candidates shrink mid-cycle', async () => {
+    const a = rule('a', 'Uno');
+    const b = rule('b', 'Dos');
+    const c = rule('c', 'Tres');
+    const pack = await new TownPackLoader(reader([a, b, c])).load('es');
+    const deck = new TownLineDeck(pack, { next: () => 0.9 });
+    expect(deck.pick('room', [a, b, c])?.rule.id).toBe('a');
+    expect(deck.pick('room', [a, c])?.rule.id).toBe('c');
+    expect(deck.pick('room', [a, c])?.rule.id).toBe('a');
+    expect(deck.pick('room', [a])).toBeNull();
+    deck.recordSpoken('Otra frase');
+    expect(deck.pick('room', [a])?.rule.id).toBe('a');
+  });
+
+  it('refills when another speaker used the last card without repeating their line', async () => {
+    const rules = [rule('a', 'Uno'), rule('b', 'Dos')];
+    const pack = await new TownPackLoader(reader(rules)).load('es');
+    const deck = new TownLineDeck(pack, { next: () => 0.9 });
+    expect(deck.pick('room', rules)?.rule.id).toBe('a');
+    deck.recordSpoken(' DOS ');
+    expect(deck.pick('room', rules)?.rule.id).toBe('a');
+    expect(deck.pick('room', rules)?.rule.id).toBe('b');
+  });
+
   it('returns null for a repeated singleton and respects cooldown without consuming the last card', async () => {
     const a = rule('a', 'Uno', 4);
     const b = rule('b', 'Dos');

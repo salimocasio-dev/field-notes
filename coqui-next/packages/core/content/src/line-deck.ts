@@ -103,17 +103,23 @@ export class TownLineDeck {
       else aliases.push(line);
     }
 
+    const lastSpoken = this.lastSpokenNormalized;
+    if (variants.size === 0 || (variants.size === 1 && lastSpoken !== null && variants.has(lastSpoken))) {
+      return null;
+    }
     let deck = this.#decks.get(pool);
-    if (deck === undefined || deck.length === 0) {
+    // A scene change can remove every remaining card. Speech from another
+    // source can also have just used the final card. Keep a partial cycle
+    // if any remaining alternative still belongs to the pool, even on cooldown.
+    if (!deck?.some((key) => key !== lastSpoken && variants.has(key))) {
       deck = [...variants.keys()];
       this.#shuffle(deck);
       this.#decks.set(pool, deck);
     }
-    // Recency and cooldown affect selection, but neither consumes a card or refills a partial cycle.
     const recent = new Set(this.#recent.slice(-3));
     let fallback: { readonly index: number; readonly line: RecordedTownLine } | undefined;
     for (const [index, key] of deck.entries()) {
-      if (key === this.lastSpokenNormalized) continue;
+      if (key === lastSpoken) continue;
       const line = variants.get(key)?.find(({ rule }) => {
         const last = this.#lastUsed.get(rule.id);
         return last === undefined || this.#tick - last >= rule.cooldownTicks;
