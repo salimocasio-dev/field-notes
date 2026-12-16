@@ -371,6 +371,11 @@ function propOverlapsNpcAnchor(
   bounds3d: StageWorldBox3,
   npcs: readonly StageSceneNpcAnchor[],
 ): boolean {
+  const width = bounds3d.maxX - bounds3d.minX;
+  const depth = bounds3d.maxZ - bounds3d.minZ;
+  if (width > 1.2 || depth > 1.2) {
+    return false;
+  }
   const margin = 0.2;
   for (const npc of npcs) {
     if (

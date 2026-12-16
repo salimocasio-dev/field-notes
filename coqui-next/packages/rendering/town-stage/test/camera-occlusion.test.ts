@@ -361,4 +361,53 @@ describe('4-corner diorama camera, hysteresis, orbit lock, and active occlusion'
     }
     stage.dispose();
   });
+
+  it('keeps outdoor south exit doorway visuals visible at default SE camera when no south cutaway wall exists', () => {
+    const southExitDoorway = {
+      id: 'outdoor_south_exit',
+      targetKind: 'townMap' as const,
+      targetRoomId: null,
+      direction: 'exit' as const,
+      labelKey: null,
+      position: { x: 0, y: 0, z: 2.9 },
+      rotationY: 0,
+      walkTo: { x: 0, y: 0, z: 2.1 },
+      arrival: { x: 0, y: 0, z: 2.1 },
+      hitBox: { minX: -0.6, minY: 0, minZ: 2.75, maxX: 0.6, maxY: 2.1, maxZ: 3.05 },
+    };
+
+    const base = makeTestSceneDescriptor('outdoor_patio');
+    const outdoorDescriptor = {
+      ...base,
+      shell: {
+        ...base.shell,
+        kind: 'outdoor' as const,
+        outdoorKind: 'plaza' as const,
+        atmosphere: 'courtyard_sunlight' as const,
+      },
+      doorways: [southExitDoorway],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(outdoorDescriptor, () => null, reg);
+    expect(built.cutawayWalls.some((w) => w.side === 'south')).toBe(false);
+
+    const doorEntry = built.doorwaysById.get('outdoor_south_exit');
+    expect(doorEntry).toBeDefined();
+
+    const occ = new OcclusionManager();
+    occ.configureRoom({ x: 0, y: 0, z: 0 }, built.cutawayWalls, built.occludableProps, built.doorwayWallVisuals);
+    const cam = new THREE.PerspectiveCamera(44, 1.33, 0.1, 100);
+
+    cam.position.set(6, 5, 6); // default SE
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(doorEntry?.visualGroup.visible).toBe(true);
+
+    cam.position.set(-6, 5, 6); // SW
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(doorEntry?.visualGroup.visible).toBe(true);
+
+    occ.dispose();
+    reg.disposeAll();
+  });
 });

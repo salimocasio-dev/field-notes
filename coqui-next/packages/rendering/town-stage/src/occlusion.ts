@@ -88,17 +88,16 @@ export class OcclusionManager {
     );
     if (_camDir.lengthSq() > 1e-6) {
       _camDir.normalize();
-      const hiddenBySide = new Map<CutawayWallSide, boolean>();
+      const hiddenWallSides = new Set<CutawayWallSide>();
       for (const wall of this.walls) {
         const isVisible = wall.outwardNormal.dot(_camDir) <= 0.12;
         wall.object.visible = isVisible;
-        hiddenBySide.set(wall.side, !isVisible);
+        if (!isVisible) {
+          hiddenWallSides.add(wall.side);
+        }
       }
       for (const attached of this.attachedVisuals) {
-        const isWallHidden = hiddenBySide.get(attached.side);
-        const isVisible =
-          isWallHidden !== undefined ? !isWallHidden : attached.outwardNormal.dot(_camDir) <= 0.12;
-        attached.object.visible = isVisible;
+        attached.object.visible = !hiddenWallSides.has(attached.side);
       }
     }
 

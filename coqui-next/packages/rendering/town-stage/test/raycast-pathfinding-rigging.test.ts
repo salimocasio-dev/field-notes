@@ -304,6 +304,83 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
     reg.disposeAll();
   });
 
+  it('keeps wide architectural facades (front_house_facade) visible when overlapping an NPC while hiding character-sized markers', () => {
+    const base = makeTestSceneDescriptor('family_house_front_test');
+    const descriptor = {
+      ...base,
+      npcs: [
+        {
+          id: 'abuela',
+          npcId: 'abuela',
+          bodyModelId: 'body_abuela',
+          hairModelId: null,
+          hairTokenId: 'hair_silver',
+          position: { x: 0.0, y: 0, z: -2.0 },
+          rotationY: 0,
+          walkTo: { x: 0.0, y: 0, z: -1.1 },
+          spotId: 'abuela_window',
+          interactive: true,
+        },
+      ],
+      props: [
+        {
+          id: 'front_house_facade',
+          touchAreaId: null,
+          itemId: 'front_house_facade',
+          modelId: null,
+          displayKind: 'architecture' as const,
+          position: { x: 0, y: 0.16, z: -2.01 },
+          rotationY: 0,
+          bounds3d: { minX: -3.6, minY: 0.16, minZ: -2.18, maxX: 3.6, maxY: 3.68, maxZ: -1.84 },
+          hitBox: { minX: -3.6, minY: 0.16, minZ: -2.18, maxX: 3.6, maxY: 3.68, maxZ: -1.84 },
+          walkTo: null,
+          faceTarget: { x: 0, y: 1.5, z: -2.01 },
+          interactive: false,
+        },
+        {
+          id: 'patio_friend_marker',
+          touchAreaId: 'patio_friend_marker',
+          itemId: 'patio_friend_marker',
+          modelId: null,
+          displayKind: 'custom_sculpt' as const,
+          position: { x: 0.0, y: 0, z: -2.0 },
+          rotationY: 0,
+          bounds3d: { minX: -0.27, minY: 0, minZ: -2.27, maxX: 0.27, maxY: 1.5, maxZ: -1.73 },
+          hitBox: { minX: -0.27, minY: 0, minZ: -2.27, maxX: 0.27, maxY: 1.5, maxZ: -1.73 },
+          walkTo: { x: 0.0, y: 0, z: -1.1 },
+          faceTarget: { x: 0.0, y: 1.0, z: -2.0 },
+          interactive: true,
+        },
+      ],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+
+    const facade = built.propsById.get('front_house_facade');
+    expect(facade).toBeDefined();
+    let facadeVisualMeshes = 0;
+    facade?.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj !== facade.hitProxy) {
+        facadeVisualMeshes += 1;
+      }
+    });
+    expect(facadeVisualMeshes).toBeGreaterThan(0);
+
+    const marker = built.propsById.get('patio_friend_marker');
+    expect(marker).toBeDefined();
+    expect(marker?.hitProxy.layers.isEnabled(HITBOX_LAYER)).toBe(true);
+    let markerVisualMeshes = 0;
+    marker?.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj !== marker.hitProxy) {
+        markerVisualMeshes += 1;
+      }
+    });
+    expect(markerVisualMeshes).toBe(0);
+
+    reg.disposeAll();
+  });
+
   it('contains zero React or React Three Fiber imports in src/**', () => {
     const srcDir = path.resolve(import.meta.dirname, '../src');
     const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.ts'));
