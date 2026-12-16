@@ -13,6 +13,7 @@ export * from './course';
 export * from './dictionary';
 export * from './entitlements';
 export * from './external-url';
+export * from './import-sources';
 export * from './language';
 export * from './mulberry32';
 export * from './normalize';

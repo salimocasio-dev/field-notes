@@ -1,5 +1,5 @@
 // The package is pure: no dependencies, only relative imports inside src, and no host,
-// clock, randomness or renderer in the source. Comments are not scanned.
+// clock, randomness or renderer in the source. Comments and interface member names are not scanned.
 import { readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import ts from 'typescript';
@@ -30,12 +30,17 @@ interface Findings {
 }
 
 function scan(path: string): Findings {
-  const source = ts.createSourceFile(
-    path,
-    readFileSync(new URL(path, SRC), 'utf8'),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  return scanText(path, readFileSync(new URL(path, SRC), 'utf8'));
+}
+
+// An interface member may share a host name (WebPageFetcher.fetch); using the host one may not.
+function isMemberName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return (ts.isMethodSignature(parent) || ts.isPropertySignature(parent)) && parent.name === node;
+}
+
+function scanText(path: string, text: string): Findings {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const specifiers: string[] = [];
   const banned: string[] = [];
   const visit = (node: ts.Node): void => {
@@ -50,7 +55,9 @@ function scan(path: string): Findings {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       specifiers.push(node.arguments[0]?.getText(source) ?? '');
     }
-    if (ts.isIdentifier(node) && BANNED_NAMES.has(node.text)) banned.push(node.text);
+    if (ts.isIdentifier(node) && BANNED_NAMES.has(node.text) && !isMemberName(node)) {
+      banned.push(node.text);
+    }
     if (ts.isPropertyAccessExpression(node)) {
       const text = node.getText(source);
       if (text === 'Date.now' || text === 'Math.random') banned.push(text);
@@ -93,4 +100,13 @@ describe('every source file', () => {
       expect(posix.join(posix.dirname(path), specifier).startsWith('..')).toBe(false);
     }
   });
+});
+
+test('an interface member may be named fetch, but fetch may not be used', () => {
+  const { banned } = scanText(
+    'sample.ts',
+    'interface F { fetch(url: string): void; readonly window: number }\n' +
+      'export const a = fetch;\nexport const b = globalThis.fetch;\n',
+  );
+  expect(banned).toEqual(['fetch', 'fetch']);
 });
