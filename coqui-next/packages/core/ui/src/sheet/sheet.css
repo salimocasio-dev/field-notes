@@ -13,7 +13,9 @@
   border: 0;
   background: transparent;
   color: var(--noche-text);
-  overflow: hidden;
+  /* Not hidden: focus can still scroll a hidden box. showModal focuses Close while the sheet is
+     below the screen, and that scroll cancels the slide. */
+  overflow: clip;
 }
 
 /* The page behind does not scroll while a sheet is open. */

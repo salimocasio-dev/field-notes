@@ -131,20 +131,22 @@ function scanWords(holder: Element | null): Scan {
 
 // Every control of the gallery or an open sheet: 48 contiguous px along both centre lines hit it (counted
 // in whole px from the centre, so a box at a fractional position counts 46 or more).
-function scanControls(scope: ParentNode, exempt: DOMRect | undefined): string[] {
+function scanControls(scope: ParentNode, exempt: DOMRect | undefined): { looked: number; failures: string[] } {
   const failures: string[] = [];
+  let looked = 0;
   for (const control of scope.querySelectorAll<HTMLElement>("button")) {
     control.scrollIntoView({ block: "center", behavior: "instant" });
     const box = control.getBoundingClientRect();
     // Whatever the open popover covers is covered on purpose; the popover's own buttons are checked.
     if (exempt && !control.closest("[data-noche-popover]") && meets(box, exempt)) continue;
+    looked += 1;
     const horizontal = reach(control, "h");
     const vertical = reach(control, "v");
     if (horizontal < 46 || vertical < 46) {
       failures.push(`${control.getAttribute("aria-label") ?? control.textContent} h${String(horizontal)} v${String(vertical)} (${String(Math.round(box.width))}x${String(Math.round(box.height))})`);
     }
   }
-  return failures;
+  return { looked, failures };
 }
 
 const rect = (element: Element) => {
@@ -243,33 +245,108 @@ function tabFromReplay(): { prevented: boolean; onDone: boolean } {
   return { prevented: event.defaultPrevented, onDone: document.activeElement === document.getElementById("tab-done") };
 }
 
-// A sheet that opens with a word's popover, with normal motion: where the popover is once the sheet has
-// slid in. The probe scrolls and resizes nothing. Chrome may scroll the dialog by itself when it focuses
-// the close button, which also moves the popover; the jsdom test covers the animation events alone.
-// The virtual clock does not run CSS animations, and under --virtual-time-budget Chrome does not deliver
-// animationend even after finish(). So this check has its own run in real time, at "?entrance".
+const sleep = (ms: number): Promise<unknown> => new Promise((done) => setTimeout(done, ms));
+
+// The popover is 8 px from its word, above or below, with the word's centre within it.
+function besideWord(popover: DOMRect, word: DOMRect): boolean {
+  const gap = popover.bottom <= word.top + 1 ? word.top - popover.bottom : popover.top - word.bottom;
+  const centre = word.left + word.width / 2;
+  return Math.abs(gap - 8) <= 1 && centre >= popover.left && centre <= popover.right;
+}
+
+// Waits until the popover is beside its word, then returns both. At the deadline it returns what is there,
+// so the test fails with numbers. It only reads the geometry, and calls noteSize before each read.
+async function popoverAndWord(noteSize: () => void): Promise<{ popover: Element | null; word: Element | null }> {
+  const deadline = performance.now() + 3000;
+  for (;;) {
+    await sleep(20);
+    noteSize();
+    const popover = document.querySelector("dialog [data-noche-popover]");
+    const word = document.querySelector('dialog button[aria-expanded="true"]');
+    const beside = popover !== null && word !== null && besideWord(popover.getBoundingClientRect(), word.getBoundingClientRect());
+    if (beside || performance.now() >= deadline) return { popover, word };
+  }
+}
+
+// A sheet that opens with a word's popover, in real time: the virtual clock does not run CSS animations,
+// and under --virtual-time-budget Chrome does not deliver animationend even after finish(). The sheet clips
+// and never scrolls, so only that event moves the popover to the word once the sheet has slid in. It runs
+// once with normal motion and once with reduced motion, at "?entrance". Nothing scrolls, resizes or sends
+// an event before the geometry is recorded.
 async function entrance(root: Root, dir: Dir) {
+  // Late fonts would move words between the measurements.
+  await Promise.all([...document.fonts].map((face) => face.load()));
+  const motion = window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+  // Headless Chrome can resize its window under a run. Measurements of two viewport sizes do not compare,
+  // and the popover's resize listener would hide a broken animation listener.
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  let resized = false;
+  const onResize = (): void => { resized = true; };
+  const noteSize = (): void => {
+    if (window.innerWidth !== width || window.innerHeight !== height) resized = true;
+  };
+  window.addEventListener("resize", onResize);
   flushSync(() => { root.render(<Gallery startDirection={dir} startOpen="sheet-popover" />); });
-  const surface = document.querySelector(".noche-sheet__surface");
-  const animations = surface?.getAnimations() ?? [];
+  const dialog = document.querySelector<HTMLDialogElement>("dialog.noche-sheet");
+  const surface = dialog?.querySelector(".noche-sheet__surface");
+  if (!dialog || !surface) throw new Error("no sheet");
+  let scrolled = false;
+  dialog.addEventListener("scroll", () => { scrolled = true; });
+  noteSize();
+  const first = rect(surface);
+  const firstViewportH = window.innerHeight;
+  const animations = surface.getAnimations();
   const states = animations.map((animation) => animation.playState);
-  const ended = new Promise<boolean>((done) => {
-    surface?.addEventListener("animationend", () => { done(true); }, { once: true });
-    setTimeout(() => { done(false); }, 5000);
-  });
-  await document.fonts.ready;
-  for (const animation of animations) animation.finish();
-  const delivered = await ended;
-  await new Promise((done) => setTimeout(done, 50));
-  const popover = document.querySelector("dialog [data-noche-popover]");
-  const word = document.querySelector('dialog button[aria-expanded="true"]');
-  return {
+
+  const samples: { top: number; scrollTop: number; scrollLeft: number; pageY: number; viewportH: number }[] = [];
+  let delivered = false;
+  let landed: number | undefined;
+  const slide = animations[0];
+  if (motion && slide) {
+    const duration = Number(slide.effect?.getComputedTiming().duration);
+    slide.pause();
+    for (const at of [0, 0.25, 0.5, 0.75]) {
+      slide.currentTime = at * duration;
+      noteSize();
+      samples.push({ top: surface.getBoundingClientRect().top, scrollTop: dialog.scrollTop, scrollLeft: dialog.scrollLeft, pageY: window.scrollY, viewportH: window.innerHeight });
+    }
+    const ended = new Promise<boolean>((done) => {
+      surface.addEventListener("animationend", () => { done(true); }, { once: true });
+      setTimeout(() => { done(false); }, 5000);
+    });
+    for (const animation of animations) animation.finish();
+    delivered = await ended;
+    noteSize();
+    landed = surface.getBoundingClientRect().top;
+  }
+
+  const { popover, word } = await popoverAndWord(noteSize);
+  noteSize();
+  const geometry = {
+    motion,
     states,
     delivered,
-    motion: window.matchMedia("(prefers-reduced-motion: no-preference)").matches,
+    first,
+    firstViewportH,
+    samples,
+    landed,
+    final: rect(surface),
+    viewportH: window.innerHeight,
+    scrollTop: dialog.scrollTop,
+    pageY: window.scrollY,
+    scrolled,
+    focused: document.activeElement !== null && dialog.contains(document.activeElement),
     popover: popover ? rect(popover) : undefined,
     word: word ? rect(word) : undefined,
   };
+  // Last, because the scan scrolls each control into view.
+  const controls = scanControls(dialog, popover?.getBoundingClientRect());
+  // A frame's time, so a resize event that is still pending arrives.
+  await sleep(50);
+  noteSize();
+  window.removeEventListener("resize", onResize);
+  return { ...geometry, controls, resized };
 }
 
 async function run(): Promise<unknown> {
@@ -312,14 +389,14 @@ async function run(): Promise<unknown> {
   }
   const gallery: Record<string, string[]> = {};
   for (const dir of ["ltr", "rtl"] as const) {
-    for (const open of ["none", "popover", "sheet-popover"]) {
+    // The sheet with its popover is scanned in real time, in entrance(): its popover needs animationend.
+    for (const open of ["none", "popover"]) {
       flushSync(() => { root.render(<Gallery startDirection={dir} startOpen={open === "none" ? null : open} />); });
       await document.fonts.ready;
       await new Promise((done) => setTimeout(done, 100));
       for (const animation of document.getAnimations()) if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
       const popover = document.querySelector("[data-noche-popover]")?.getBoundingClientRect();
-      const scope = open === "sheet-popover" ? document.querySelector("dialog") : document.body;
-      gallery[`${dir}-${open}`] = scope ? scanControls(scope, popover) : ["no scope"];
+      gallery[`${dir}-${open}`] = scanControls(document.body, popover).failures;
       root.unmount();
       root = createRoot(mount);
     }
@@ -344,9 +421,17 @@ async function runEntrance(): Promise<unknown> {
   if (!mount) throw new Error("no mount");
   const out: Record<string, unknown> = {};
   for (const dir of ["ltr", "rtl"] as const) {
-    const root = createRoot(mount);
-    out[dir] = await entrance(root, dir);
-    root.unmount();
+    // A run the window resized under is thrown away and done again from a fresh mount, five tries at most.
+    // Only a resize earns another try, never a measurement that looks wrong: that would hide a real fault.
+    let tries = 0;
+    let measured: Awaited<ReturnType<typeof entrance>>;
+    do {
+      tries += 1;
+      const root = createRoot(mount);
+      measured = await entrance(root, dir);
+      root.unmount();
+    } while (measured.resized && tries < 5);
+    out[dir] = { ...measured, tries };
   }
   return out;
 }
