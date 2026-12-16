@@ -115,6 +115,32 @@ test('fallback packs cap casts and enforce quiet rooms even for actors scheduled
   expect(scheduled.dispatch(person('resident'))).toStrictEqual(nops('npc_not_present'));
 });
 
+test('legacy buildings accept saved visitors alongside residents only without authored room placement', () => {
+  const appearance = pack.npcs['mama']?.appearance;
+  if (appearance === undefined) throw new Error('Missing companion appearance.');
+  const local = makeTownNpc({ id: 'local', name: 'L', role: 'resident', appearance, homeBuildingId: 'family_house' });
+  const visitor = makeTownNpc({ id: 'visitor', name: 'V', role: 'resident', appearance, homeBuildingId: 'colmado' });
+  const absent = { ...visitor, id: 'absent' };
+  const engine = testWorld({ ...pack, npcs: { local, visitor, absent } });
+  const save = engine.exportSave();
+  const initialSave = {
+    ...save, currentRoomId: 'family_house_living',
+    worldFlags: {
+      ...save.worldFlags,
+      'world.dailyState': { ...engine.dailyState, npcPresence: { family_house: ['visitor'] } },
+    },
+  };
+  engine.loadSave(initialSave);
+  expect(castIds(engine)).toStrictEqual(['local', 'visitor']);
+  expect(engine.dispatch(person('visitor')).type).toBe('townDialogueEvent');
+  expect(engine.dispatch(person('absent'))).toStrictEqual(nops('npc_not_present'));
+
+  const placed = { ...local, homeRoomId: 'family_house_living' };
+  const scheduled = testWorld({ ...pack, npcs: { local: placed, visitor, absent } }, { initialSave });
+  expect(castIds(scheduled)).toStrictEqual(['local']);
+  expect(scheduled.dispatch(person('visitor'))).toStrictEqual(nops('npc_not_present'));
+});
+
 test('actual bed names itself first and sleeps on a second consecutive tap any time', () => {
   const clock = new FakeClock();
   const engine = testWorld(pack, { clock });

@@ -171,6 +171,7 @@ export function roomCast(
   location: Pick<TownSnapshot, 'currentBuildingId' | 'currentRoomId' | 'timeBlock' | 'townDay' | 'learnerLevel'>,
   lifeStage: TownLifeStage | null,
   worldFlags: Readonly<Record<string, unknown>>,
+  dailyVisitors: readonly string[] = [],
 ): readonly TownRoomCastMember[] {
   const { currentBuildingId, currentRoomId, timeBlock, townDay, learnerLevel } = location;
   if (currentRoomId !== null && QUIET_PERSONAL_ROOM_IDS.has(currentRoomId)) return [];
@@ -180,7 +181,7 @@ export function roomCast(
   const visible = npcs.filter((npc) => isNpcVisibleFor(npc, viewer));
   const scheduled = visible.filter((npc) => hasRoomPlacement(npc)
     ? currentRoomId !== null && roomForBlock(npc, timeBlock) === currentRoomId
-    : !roomPlacedPack && npc.homeBuildingId === currentBuildingId);
+    : !roomPlacedPack && (npc.homeBuildingId === currentBuildingId || dailyVisitors.includes(npc.id)));
   const room = currentRoomId === null ? undefined : pack.rooms[currentRoomId];
   const companion = lifeStage === 'a1_kid' ? findCompanionNpc(pack, room) : null;
   const canTrail = companion !== null && visible.includes(companion) &&

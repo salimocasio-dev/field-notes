@@ -239,7 +239,7 @@ export class WorldState {
     return roomCast(this.pack, {
       currentBuildingId: this.currentBuildingId, currentRoomId: this.currentRoomId,
       timeBlock: this.timeBlock, townDay: this.townDay, learnerLevel: this.learnerLevel,
-    }, this.lifeStage, this.effectiveWorldFlags());
+    }, this.lifeStage, this.effectiveWorldFlags(), this.dailyState.npcPresence[this.currentBuildingId]);
   }
 
   get unlockedSituations(): ReadonlySet<string> {
