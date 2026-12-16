@@ -13,6 +13,10 @@ packages:
 catalog:
   # Wave 7 runtime deps (#1637): Capacitor 8 for @coqui/platform/@coqui/app, Three.js for @coqui/town-stage.
   "@capacitor/core": 8.6.3
+  # M20 #1591 / M38 #1609 Playwright QA and M22 #1593 Capacitor 8 host toolchain (#1671). All four @capacitor/* stay lockstepped.
+  "@capacitor/android": 8.6.3
+  "@capacitor/cli": 8.6.3
+  "@capacitor/ios": 8.6.3
   # Shared test/type/React toolchain for M07/M08+ (#1626). Packages consume these with "catalog:".
   "@eslint/js": 10.0.1
   "@testing-library/dom": 10.4.2
@@ -22,8 +26,10 @@ catalog:
   "@types/react": 19.2.18
   "@types/react-dom": 19.2.7
   "@types/three": 0.187.0
+  "@vitejs/plugin-react": 6.3.1
   eslint: 10.16.0
   jsdom: 31.0.1
+  playwright: 1.65.2
   react: 19.2.9
   react-dom: 19.2.9
   three: 0.187.0
