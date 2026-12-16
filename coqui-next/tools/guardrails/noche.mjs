@@ -208,19 +208,32 @@ function enclosingElement(node) {
   return undefined;
 }
 
+function owningControl(element) {
+  let component;
+  for (let current = element; current; current = enclosingElement(current.parent)) {
+    const tag = jsxTag(current);
+    if (mapTag.test(tag) || nextTag.test(tag) || ["button", "a", "input"].includes(tag)) return current;
+    const opening = ts.isJsxElement(current) ? current.openingElement : current;
+    for (const attr of opening.attributes.properties) {
+      if (!ts.isJsxAttribute(attr)) continue;
+      const name = propertyName(attr.name);
+      if (name === "onClick") return current;
+      const value = attr.initializer;
+      if (name === "role" && folded(value && ts.isJsxExpression(value) ? value.expression : value) === "button")
+        return current;
+    }
+    if (!/^[a-z]/.test(tag)) component ??= current;
+  }
+  return component;
+}
+
 function scriptCheck(tree, ui, at, orangeClasses) {
   const screens = new Map();
-  function useOrange(element) {
-    if (!element || mapTag.test(jsxTag(element))) return;
-    const opening = ts.isJsxElement(element) ? element.openingElement : element;
-    const tag = jsxTag(element);
-    if (/^[a-z][\w]*$/.test(tag) && !["button", "a", "input"].includes(tag)
-      && !opening.attributes.properties.some((attribute) => ts.isJsxAttribute(attribute)
-        && (attribute.name.getText() === "onClick" || folded(attribute.initializer) === "button"))) {
-      const container = enclosingElement(element.parent);
-      if (container && ["button", "a"].includes(jsxTag(container))) element = container;
-      else at(element.getStart(tree))("orange", "Orange belongs to the next-action control or the Map disc.");
-    }
+  function useOrange(descendant) {
+    if (!descendant) return;
+    const element = owningControl(descendant);
+    if (!element) return at(descendant.getStart(tree))("orange", "Orange belongs to the next-action control or the Map disc.");
+    if (mapTag.test(jsxTag(element))) return;
     const screen = screenOf(element);
     if (!screens.has(screen)) screens.set(screen, new Set());
     const actions = screens.get(screen);

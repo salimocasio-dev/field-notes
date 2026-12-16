@@ -140,6 +140,14 @@ test("Noche counts distinct HTML actions by screen, including styles on descenda
     '<button ' + next + '><span ' + next + '>Go</span></button></main>' +
     '<dialog>' + button + '</dialog><section data-screen="next">' + button + '</section>']));
 });
+test("Noche counts deeply nested JSX paint once per owning control", () => {
+  const label = '<span><b style={{color:NocheColors.next}}>Go</b></span>';
+  const button = '<button style={{background:NocheColors.next}}>' + label + '</button>';
+  passes("noche", inputs([screen, '<main>' + button + '<MapDisc>' + label + '</MapDisc></main>']));
+  passes("noche", inputs([screen, '<div role={"button"}>' + label + label + '</div>']));
+  fails("noche", inputs([screen, '<main>' + button + '<a>' + label + '</a></main>']), screen, "orange");
+  fails("noche", inputs([screen, '<div title="button">' + label + '</div>']), screen, "orange");
+});
 test("Noche counts one orange next action and permits the Map disc", () => {
   fails("noche", inputs([screen, '<main><button style={{color: NocheColors.next}}/><button variant="next"/></main>;']),
     screen, "orange");
@@ -164,6 +172,19 @@ test("motion requires an effective CSS override on the same selectors", () => {
     css, "reduced");
   fails("motion", inputs([css, ".tile{animation:fade .2s} @media (prefers-reduced-motion:reduce) and (min-width: 1000px) {.tile{animation:none}}"]),
     css, "reduced");
+});
+test("motion resets must disable the specific property they target", () => {
+  const page = (rule, override) => inputs([css, ".tile{" + rule + "}" +
+    "@media(prefers-reduced-motion:reduce){.tile{" + override + "}}"]);
+  for (const reset of ["initial", "unset"]) {
+    fails("motion", page("animation:fade 1s", "animation-play-state:" + reset), css, "reduced");
+    fails("motion", page("transition:opacity 1s", "transition-property:" + reset), css, "reduced");
+    passes("motion", page("animation:fade 1s", "animation-name:" + reset));
+    passes("motion", page("transition:opacity 1s", "transition-duration:" + reset));
+  }
+  passes("motion", page("animation:fade 1s", "animation-play-state:paused"));
+  passes("motion", page("transition:opacity 1s", "transition-property:none"));
+  fails("motion", page("animation:fade 1s", "animation-duration:none"), css, "reduced");
 });
 test("motion needs proof of a zero duration on every track", () => {
   for (const rule of ["animation: fade 0s, spin var(--duration)",

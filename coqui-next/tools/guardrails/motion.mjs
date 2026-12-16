@@ -14,15 +14,21 @@ const scope = (declaration) => declaration.scopes.filter((scope) => scope.starts
 const propertyGroup = (property) => motionProperty.exec(property)?.slice(1).find(Boolean)?.toLowerCase();
 
 function disabled(property, value) {
+  property = property.replace(/^-webkit-/, "");
   const clean = value.trim().toLowerCase().replace(/\s*!\s*important$/, "");
-  if (property === "scroll-behavior") return /^(?:auto|instant|initial|unset)$/.test(clean);
-  if (/^(?:none|initial|unset|0)$/.test(clean)) return true;
-  if (/animation-play-state$/.test(property) && clean === "paused") return true;
+  if (property === "scroll-behavior") return /^(?:auto|initial|unset)$/.test(clean);
+  // A reset can also mean running (play-state) or all (transition-property).
+  if (/^(?:initial|unset)$/.test(clean))
+    return /^(?:animation|transition|animation-name|(?:animation|transition)-duration)$/.test(property);
+  if (property === "animation-play-state") return clean.split(",").every((part) => part.trim() === "paused");
+  if (property === "animation-name" || property === "transition-property") return clean === "none";
+  const shorthand = property === "animation" || property === "transition";
+  if (!shorthand && !/^(?:animation|transition)-(?:duration|delay)$/.test(property)) return false;
   // A zero duration on one track says nothing about the other tracks. Mask
   // easing functions so commas in steps() and cubic-bezier() stay internal.
   const tracks = clean.replace(/\b(?:cubic-bezier|steps|linear)\([^()]*\)/g, "ease");
   return tracks.split(",").every((item) => {
-    if (item.trim() === "none") return true;
+    if (item.trim() === "none") return shorthand;
     if (item.includes("(")) return false; // Unresolved duration, including var() and calc().
     const times = [...item.matchAll(/(?:^|\s)([+-]?(?:\d*\.)?\d+)m?s\b/g)];
     return times.length > 0 && times.every(([, time]) => Number(time) === 0);
