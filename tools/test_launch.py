@@ -25,9 +25,80 @@ def story(n, lanes, agent="any", status="status:ready", extra=()):
 class ChooseAgent(unittest.TestCase):
     def test_optimal_lane_sets_are_valid_and_disjoint(self):
         known_lanes = set(board.load_lanes().lanes)
-        self.assertFalse(launch.OPTIMAL_CLAUDE_LANES & launch.OPTIMAL_CODEX_LANES)
-        self.assertLessEqual(launch.OPTIMAL_CLAUDE_LANES, known_lanes)
-        self.assertLessEqual(launch.OPTIMAL_CODEX_LANES, known_lanes)
+        sets = (launch.OPTIMAL_CLAUDE_LANES, launch.OPTIMAL_CODEX_LANES, launch.OPTIMAL_GEMINI_LANES)
+        for i, a in enumerate(sets):
+            self.assertLessEqual(a, known_lanes)
+            for b in sets[i + 1:]:
+                self.assertFalse(a & b)
+        self.assertLessEqual(launch.OPTIMAL_FABLE_LANES, launch.OPTIMAL_CLAUDE_LANES)
+
+    def test_every_next_lane_is_in_exactly_one_optimal_set(self):
+        next_lanes = {l for l in board.load_lanes().lanes if l.startswith("next-")}
+        self.assertEqual(len(next_lanes), 31)
+        for lane in sorted(next_lanes):
+            homes = [name for name, group in (
+                ("claude", launch.OPTIMAL_CLAUDE_LANES),
+                ("codex", launch.OPTIMAL_CODEX_LANES),
+                ("gemini", launch.OPTIMAL_GEMINI_LANES),
+            ) if lane in group]
+            self.assertEqual(len(homes), 1, f"{lane} is in {homes}")
+
+    def test_next_lane_routing_table(self):
+        table = {
+            "claude": ["next-contracts", "next-ui", "next-platform", "next-app", "next-workspace",
+                       "next-caption-proxy", "next-call-relay", "next-release", "next-retirement"],
+            "codex": ["next-progress", "next-content", "next-world", "next-wiring", "next-testing",
+                      "next-guardrails", "next-parity", "next-asset-pipeline", "next-visual-qa",
+                      "next-feature-review", "next-feature-check", "next-content-tools", "next-e2e"],
+            "gemini": ["next-town-stage", "next-town-scenes", "next-town-overlays", "next-feature-town",
+                       "next-feature-words", "next-feature-library", "next-feature-video",
+                       "next-feature-profile", "next-feature-speaking"],
+        }
+        self.assertEqual(sum(len(v) for v in table.values()), 31)
+        for expected, lane_list in table.items():
+            for lane in lane_list:
+                with self.subTest(lane=lane):
+                    self.assertEqual(launch.choose_agent(story(1, [lane]), "optimal"), expected)
+
+    def test_fable_plans_ui_and_design_stories_in_optimal_only(self):
+        for lane in ("next-ui", "coqui_ui", "design"):
+            agent, runner = launch.choose_runner(story(1, [lane]), "optimal")
+            self.assertEqual((agent, runner["model"], runner["planner"]), ("claude", "claude-fable-5-2", "Fable"))
+            prompt = launch.render_prompt(agent, story(1, [lane]), "b", runner["planner"])
+            self.assertIn("Fable", prompt)
+            self.assertIn("Sonnet", prompt)
+            self.assertNotIn("Opus", prompt)
+            with patch.object(launch, "t3_bin", return_value="t3"):
+                cmd = launch.t3_start_command(agent, story(1, [lane]), "/repo", runner=runner)
+            joined = " ".join(cmd)
+            self.assertIn("--model claude-fable-5-2", joined)
+            self.assertIn("--option effort=high", joined)
+            self.assertEqual(cmd[cmd.index("--model") + 1], "claude-fable-5-2")
+            self.assertIn("--provider claudeAgent", joined)
+            self.assertIn("effort=high", cmd)
+
+    def test_opus_everywhere_else(self):
+        cases = (
+            (story(1, ["next-app"]), "optimal"),
+            (story(2, ["next-contracts"]), "optimal"),
+            (story(3, ["next-ui"]), "claude"),
+            (story(4, ["coqui_ui"]), "claude"),
+            (story(5, ["next-ui", "next-workspace"], extra=["multi-package-ok"]), "optimal"),
+            (story(6, ["docs"]), "optimal"),
+        )
+        for item, mode in cases:
+            with self.subTest(n=item["number"]):
+                agent, runner = launch.choose_runner(item, mode)
+                self.assertEqual((agent, runner["model"], runner["planner"]), ("claude", "claude-opus-5-5", "Opus"))
+        agent, runner = launch.choose_runner(story(7, ["next-ui"]), "codex")
+        self.assertEqual(agent, "codex")
+        self.assertEqual(launch.choose_runner(story(8, ["next-ui"], agent="gemini"), "optimal")[0], "gemini")
+
+    def test_merge_note_marks_no_auto_merge_lanes(self):
+        lane_map = board.load_lanes()
+        for lane in ("coqui_contracts", "github", "next-contracts", "next-release", "next-retirement"):
+            self.assertIn("no auto-merge", launch.merge_note(story(1, [lane]), lane_map), lane)
+        self.assertEqual(launch.merge_note(story(2, ["next-ui"]), lane_map), "")
 
     def test_non_optimal_mode_always_returns_mode(self):
         for mode in ("claude", "codex", "gemini"):
@@ -161,7 +232,7 @@ class Prompts(unittest.TestCase):
         issue = story(355, ["coqui_ui"])
         for agent in launch.RUNNERS:
             text = launch.render_prompt(agent, issue, "lane/coqui_ui/355")
-            for key in ("{n}", "{title}", "{branch}", "{lanes}"):
+            for key in ("{n}", "{title}", "{branch}", "{lanes}", "{planner}"):
                 self.assertNotIn(key, text, f"{agent} prompt still has {key}")
             self.assertIn("#355", text)
             self.assertIn("lane/coqui_ui/355", text)
@@ -497,7 +568,7 @@ class RunWave(unittest.TestCase):
         board.cmd_claim, board.cmd_release, board.say = self.saved
 
     def starter(self, fail=()):
-        def start(agent, issue, prompt, project):
+        def start(agent, issue, prompt, project, runner=None):
             self.calls.append(("start", issue["number"]))
             self.agent_calls.append(("start", issue["number"], agent))
             self.assertIn(f"#{issue['number']}", prompt)
@@ -554,9 +625,9 @@ class RunWave(unittest.TestCase):
         ]
         prompts = {}
 
-        def recording_start(agent, issue, prompt, project):
+        def recording_start(agent, issue, prompt, project, runner=None):
             prompts[issue["number"]] = prompt
-            return self.starter()(agent, issue, prompt, project)
+            return self.starter()(agent, issue, prompt, project, runner=runner)
 
         r = launch.run_wave("optimal", wave, "/repo", start=recording_start)
         self.assertEqual(self.outcomes(r), [(1, "started"), (2, "started"), (3, "started")])

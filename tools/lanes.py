@@ -3,21 +3,54 @@
 
 Reads `tools/lanes.json` and is shared by `tools/board.py` and
 `.github/scripts/check_lanes.py` (invoked by `.github/scripts/pr_guardrails.sh`).
-Pure Python 3 standard library only.
+Pure Python 3 standard library only. Glob matching and overlap detection live in
+`tools/lane_globs.py` and are re-exported here.
+
+Two workspaces share the map: the Flutter app (`coqui/`, lanes of kind `package`)
+and the TypeScript rewrite (`coqui-next/`, lanes of kind `ts_package` plus one
+`ts_workspace` lane for root files). Rules on top of the path-overlap check:
+- every package root prefix (`package_root_prefixes`) is blocked on unrestricted branches;
+- one lane or branch may never span both workspaces;
+- two primary lanes (no parents, not multi_package) may never overlap, even when they
+  declare `conflicts_with` ("ambiguous ownership");
+- a lockfile (`lockfile_rules`) is owned by exactly one lane; the only way to change it
+  next to a package is an atomic dependency story pairing the owner with one package lane;
+- `no_auto_merge` lanes are listed for the board and launcher.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections import deque
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Sequence
+
+_LANES_DIR = str(Path(__file__).resolve().parent)
+if _LANES_DIR not in sys.path:
+    sys.path.insert(0, _LANES_DIR)
+
+from lane_globs import (  # noqa: E402,F401
+    _ParsedPattern,
+    _concrete_segment,
+    _match_segment,
+    _next_seg_kind,
+    _parse_pattern,
+    _parsed_patterns_overlap,
+    match_pattern,
+    patterns_overlap,
+    segment_overlap,
+    validate_pattern,
+)
 
 _PLACEHOLDER_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
 _LANE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _DIGITS_RE = re.compile(r"^[0-9]+$")
+
+# Lane kinds that count as one "package" when deciding whether a lane spans several.
+PACKAGE_KINDS = ("package", "ts_package")
+_WORKSPACE_LABELS = {"flutter": "Flutter", "next": "TypeScript"}
 
 
 class LaneMapError(ValueError):
@@ -34,6 +67,25 @@ class Lane:
     spans: tuple[str, ...] = ()
     conflicts_with: tuple[str, ...] = ()
     multi_package_ok: bool = False
+    no_auto_merge: bool = False
+
+
+@dataclass(frozen=True)
+class Workspace:
+    name: str
+    root: str
+    package_kind: str
+    package_roots: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LockfileRule:
+    name: str
+    lockfile: str
+    owner_lane: str
+    workspace: str
+    manifest_name: str
+    requires_label: str
 
 
 @dataclass(frozen=True)
@@ -83,6 +135,9 @@ class LaneMap:
     sanctioned_multi_package: dict[str, SanctionedMultiPackage]
     lanes: dict[str, Lane]
     source_path: Path | None = None
+    package_root_prefixes: tuple[str, ...] = ()
+    workspaces: dict[str, Workspace] = field(default_factory=dict)
+    lockfile_rules: dict[str, LockfileRule] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -99,6 +154,7 @@ class BranchResolution:
     conformance_max_changed_lines: int | None = None
     conformance_extensions: tuple[str, ...] = ()
     error: str | None = None
+    required_changed_paths: tuple[str, ...] = ()
 
     @property
     def all_allowed_patterns(self) -> tuple[str, ...]:
@@ -118,205 +174,6 @@ def _dedupe(items: Iterable[str]) -> tuple[str, ...]:
             out.append(item)
     return tuple(out)
 
-
-# ---------------------------------------------------------------------------
-# Pattern validation, matching, and exact regular-language overlap detection
-# ---------------------------------------------------------------------------
-
-
-def validate_pattern(pattern: str) -> str | None:
-    """Validate a repo-relative glob pattern. Returns an error string or None."""
-    if not isinstance(pattern, str) or not pattern:
-        return "pattern must be a non-empty string"
-    if "\\" in pattern:
-        return f"pattern {pattern!r} must use POSIX '/' separators, not '\\'"
-    if pattern.startswith("/"):
-        return f"pattern {pattern!r} must not start with '/'"
-    if pattern.endswith("/"):
-        return f"pattern {pattern!r} must not end with '/' (use '/**' for directories)"
-    segments = pattern.split("/")
-    for idx, seg in enumerate(segments):
-        if not seg:
-            return f"pattern {pattern!r} contains an empty path segment"
-        if seg in (".", ".."):
-            return f"pattern {pattern!r} contains disallowed segment {seg!r}"
-        if "**" in seg:
-            if seg != "**":
-                return f"pattern {pattern!r} uses '**' inside segment {seg!r}; only trailing '/**' is allowed"
-            if idx != len(segments) - 1 or len(segments) < 2:
-                return f"pattern {pattern!r} may only use '**' as a trailing '/**'"
-    return None
-
-
-def _match_segment(pat_seg: str, val_seg: str) -> bool:
-    if "*" not in pat_seg:
-        return pat_seg == val_seg
-    parts = [re.escape(part) for part in pat_seg.split("*")]
-    regex = "^" + "[^/]*".join(parts) + "$"
-    return re.match(regex, val_seg) is not None
-
-
-def match_pattern(pattern: str, path: str) -> bool:
-    """Return True if repo-relative file path matches pattern."""
-    if not path or path.startswith("/") or path.endswith("/") or "\\" in path:
-        return False
-    p_segs = pattern.split("/")
-    f_segs = path.split("/")
-    if any(not s or s in (".", "..") for s in f_segs):
-        return False
-    if p_segs[-1] == "**":
-        prefix = p_segs[:-1]
-        if len(f_segs) <= len(prefix):
-            return False
-        return all(_match_segment(p, f) for p, f in zip(prefix, f_segs))
-    if len(f_segs) != len(p_segs):
-        return False
-    return all(_match_segment(p, f) for p, f in zip(p_segs, f_segs))
-
-
-def _next_seg_kind(kind: int, ch: str) -> int:
-    # 0 = "", 1 = ".", 2 = "..", 3 = valid non-dot-dot non-empty segment
-    if kind == 0:
-        return 1 if ch == "." else 3
-    if kind == 1:
-        return 2 if ch == "." else 3
-    return 3
-
-
-def segment_overlap(pat1: str, pat2: str) -> str | None:
-    """Return a concrete valid segment matching both single-segment patterns, or None."""
-    if "*" not in pat1 and "*" not in pat2:
-        return pat1 if pat1 == pat2 and pat1 not in ("", ".", "..") else None
-    if pat1 and pat2:
-        if pat1[0] != "*" and pat2[0] != "*" and pat1[0] != pat2[0]:
-            return None
-        if pat1[-1] != "*" and pat2[-1] != "*" and pat1[-1] != pat2[-1]:
-            return None
-    n1, n2 = len(pat1), len(pat2)
-    start = (0, 0, 0)
-    queue: deque[tuple[tuple[int, int, int], str]] = deque([(start, "")])
-    visited: set[tuple[int, int, int]] = {start}
-
-    def enqueue(state: tuple[int, int, int], witness: str) -> None:
-        if state not in visited:
-            visited.add(state)
-            queue.append((state, witness))
-
-    while queue:
-        (i, j, kind), witness = queue.popleft()
-        if i == n1 and j == n2 and kind == 3:
-            return witness
-
-        # Epsilon transitions for '*' matching zero characters.
-        if i < n1 and pat1[i] == "*":
-            enqueue((i + 1, j, kind), witness)
-        if j < n2 and pat2[j] == "*":
-            enqueue((i, j + 1, kind), witness)
-
-        # Single-character transitions.
-        if i < n1 and j < n2:
-            c1, c2 = pat1[i], pat2[j]
-            if c1 != "*" and c2 != "*":
-                if c1 == c2:
-                    enqueue((i + 1, j + 1, _next_seg_kind(kind, c1)), witness + c1)
-            elif c1 == "*" and c2 != "*":
-                enqueue((i, j + 1, _next_seg_kind(kind, c2)), witness + c2)
-            elif c1 != "*" and c2 == "*":
-                enqueue((i + 1, j, _next_seg_kind(kind, c1)), witness + c1)
-            else:
-                # Both are '*': emit a concrete non-dot char 'x'.
-                enqueue((i, j, _next_seg_kind(kind, "x")), witness + "x")
-
-    return None
-
-
-def _concrete_segment(pat_seg: str) -> str:
-    stripped = pat_seg.replace("*", "")
-    if stripped not in ("", ".", ".."):
-        return stripped
-    # Replace the first '*' with 'x' and drop remaining '*'.
-    return pat_seg.replace("*", "x", 1).replace("*", "")
-
-
-@dataclass(frozen=True)
-class _ParsedPattern:
-    raw: str
-    segs: tuple[str, ...]
-    rec: bool
-    has_star: tuple[bool, ...]
-
-
-def _parse_pattern(pattern: str) -> _ParsedPattern:
-    parts = pattern.split("/")
-    rec = parts[-1] == "**"
-    segs = tuple(parts[:-1] if rec else parts)
-    return _ParsedPattern(
-        raw=pattern,
-        segs=segs,
-        rec=rec,
-        has_star=tuple("*" in s for s in segs),
-    )
-
-
-def _parsed_patterns_overlap(p1: _ParsedPattern, p2: _ParsedPattern) -> str | None:
-    a, b = p1.segs, p2.segs
-    na, nb = len(a), len(b)
-    if not p1.rec and not p2.rec:
-        if na != nb:
-            return None
-        k = na
-    elif p1.rec and not p2.rec:
-        if nb <= na:
-            return None
-        k = na
-    elif not p1.rec and p2.rec:
-        if na <= nb:
-            return None
-        k = nb
-    else:
-        k = na if na < nb else nb
-
-    # Fast rejection from the deepest shared segment backwards (filenames differ most often).
-    ha, hb = p1.has_star, p2.has_star
-    for i in range(k - 1, -1, -1):
-        if not ha[i] and not hb[i] and a[i] != b[i]:
-            return None
-
-    witness: list[str] = []
-    for i in range(k):
-        if not ha[i] and not hb[i]:
-            witness.append(a[i])
-        else:
-            w = segment_overlap(a[i], b[i])
-            if w is None:
-                return None
-            witness.append(w)
-
-    if not p1.rec and not p2.rec:
-        return "/".join(witness)
-    if p1.rec and not p2.rec:
-        for seg2 in b[na:]:
-            witness.append(_concrete_segment(seg2))
-        return "/".join(witness)
-    if not p1.rec and p2.rec:
-        for seg1 in a[nb:]:
-            witness.append(_concrete_segment(seg1))
-        return "/".join(witness)
-
-    longer = a if na >= nb else b
-    for seg in longer[k:]:
-        witness.append(_concrete_segment(seg))
-    witness.append("file")
-    return "/".join(witness)
-
-
-def patterns_overlap(p1: str, p2: str) -> str | None:
-    """Exact regular-language overlap check.
-
-    Returns a concrete witness file path matching both `p1` and `p2`, or None
-    if the two patterns are provably disjoint.
-    """
-    return _parsed_patterns_overlap(_parse_pattern(p1), _parse_pattern(p2))
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +201,54 @@ def _as_str_list(obj: object, field: str, errors: list[str], *, allow_empty: boo
     return list(obj)
 
 
+def _parse_workspaces(raw: object, errors: list[str]) -> dict[str, Workspace]:
+    out: dict[str, Workspace] = {}
+    if not isinstance(raw, dict):
+        errors.append("workspaces must be an object")
+        return out
+    for name, item in raw.items():
+        if not isinstance(name, str) or not name:
+            errors.append("workspaces keys must be non-empty strings")
+            continue
+        if not isinstance(item, dict):
+            errors.append(f"workspaces.{name} must be an object")
+            continue
+        root, kind = item.get("root"), item.get("package_kind")
+        if not isinstance(root, str) or not root.endswith("/") or root.startswith("/"):
+            errors.append(f"workspaces.{name}.root must be a relative path ending with '/'")
+            continue
+        if not isinstance(kind, str) or not kind:
+            errors.append(f"workspaces.{name}.package_kind must be a non-empty string")
+            continue
+        roots = tuple(_as_str_list(item.get("package_roots"), f"workspaces.{name}.package_roots", errors, allow_empty=False))
+        out[name] = Workspace(name, root, kind, roots)
+    return out
+
+
+def _parse_lockfile_rules(raw: object, errors: list[str]) -> dict[str, LockfileRule]:
+    out: dict[str, LockfileRule] = {}
+    if not isinstance(raw, dict):
+        errors.append("lockfile_rules must be an object")
+        return out
+    for name, item in raw.items():
+        if not isinstance(name, str) or not name:
+            errors.append("lockfile_rules keys must be non-empty strings")
+            continue
+        if not isinstance(item, dict):
+            errors.append(f"lockfile_rules.{name} must be an object")
+            continue
+        fields: dict[str, str] = {}
+        for key in ("lockfile", "owner_lane", "workspace", "manifest_name", "requires_label"):
+            val = item.get(key)
+            if not isinstance(val, str) or not val:
+                errors.append(f"lockfile_rules.{name}.{key} must be a non-empty string")
+            else:
+                fields[key] = val
+        if len(fields) == 5:
+            out[name] = LockfileRule(name=name, **fields)
+    return out
+
+
 def parse_lane_map(data: object, *, source_path: Path | None = None) -> tuple[LaneMap | None, list[str]]:
     errors: list[str] = []
     if not isinstance(data, dict):
@@ -363,6 +268,13 @@ def parse_lane_map(data: object, *, source_path: Path | None = None) -> tuple[La
     if not isinstance(multi_package_label, str) or not multi_package_label:
         errors.append("multi_package_label must be a non-empty string")
         multi_package_label = "multi-package-ok"
+
+    package_root_prefixes: tuple[str, ...] = (package_root_prefix,)
+    raw_prefixes = data.get("package_root_prefixes")
+    if raw_prefixes is not None:
+        package_root_prefixes = tuple(_as_str_list(raw_prefixes, "package_root_prefixes", errors))
+    workspaces = _parse_workspaces(data.get("workspaces", {}), errors)
+    lockfile_rules = _parse_lockfile_rules(data.get("lockfile_rules", {}), errors)
 
     raw_branch_rules = data.get("branch_rules")
     if not isinstance(raw_branch_rules, dict):
@@ -510,6 +422,11 @@ def parse_lane_map(data: object, *, source_path: Path | None = None) -> tuple[La
                 errors.append(f"lanes.{lane_id}.multi_package_ok must be a boolean")
                 multi_ok = False
 
+            no_auto_merge = raw_lane.get("no_auto_merge", tmpl.get("no_auto_merge", False))
+            if not isinstance(no_auto_merge, bool):
+                errors.append(f"lanes.{lane_id}.no_auto_merge must be a boolean")
+                no_auto_merge = False
+
             gen_group = raw_lane.get("generated_group", tmpl.get("generated_group"))
             generated_paths: tuple[str, ...] = ()
             if gen_group is not None:
@@ -534,6 +451,7 @@ def parse_lane_map(data: object, *, source_path: Path | None = None) -> tuple[La
                 spans=spans,
                 conflicts_with=conflicts_with,
                 multi_package_ok=multi_ok,
+                no_auto_merge=no_auto_merge,
             )
 
     raw_sanctioned = data.get("sanctioned_multi_package", {})
@@ -589,6 +507,9 @@ def parse_lane_map(data: object, *, source_path: Path | None = None) -> tuple[La
         sanctioned_multi_package=sanctioned_multi_package,
         lanes=lanes,
         source_path=source_path,
+        package_root_prefixes=package_root_prefixes,
+        workspaces=workspaces,
+        lockfile_rules=lockfile_rules,
     )
     return lane_map, errors
 
@@ -762,7 +683,141 @@ def validate_lane_map(lane_map: LaneMap) -> list[str]:
                 if found_overlap:
                     break
 
+    # Primary lanes own paths outright: no overlap, even when they declare conflicts_with
+    # (undeclared overlaps were reported above).
+    primary = [lid for lid in lane_ids if _is_primary(lane_map.lanes[lid])]
+    for i, lid_a in enumerate(primary):
+        for lid_b in primary[i + 1 :]:
+            if not declared_excl(lid_a, lid_b):
+                continue  # already reported above as "overlapping concurrent lanes"
+            for pa in parsed_by_lane[lid_a]:
+                witness = next(
+                    (w for pb in parsed_by_lane[lid_b] if (w := _parsed_patterns_overlap(pa, pb)) is not None),
+                    None,
+                )
+                if witness is not None:
+                    errors.append(
+                        f"ambiguous ownership: primary lanes {lid_a!r} and {lid_b!r} both own {witness!r} "
+                        "(conflicts_with does not make shared ownership legal)"
+                    )
+                    break
+
+    errors.extend(_validate_workspaces(lane_map))
     return errors
+
+
+def _is_primary(lane: Lane) -> bool:
+    return not lane.parents and lane.kind != "multi_package"
+
+
+def _validate_workspaces(lane_map: LaneMap) -> list[str]:
+    """Check package_root_prefixes, workspaces, lane/workspace fit and lockfile ownership."""
+    errors: list[str] = []
+    wss = lane_map.workspaces
+    prefixes = lane_map.package_root_prefixes or (lane_map.package_root_prefix,)
+
+    seen_prefixes: set[str] = set()
+    for pre in prefixes:
+        if not pre or pre.startswith("/") or not pre.endswith("/"):
+            errors.append(f"package_root_prefixes entry {pre!r} must be a non-empty relative path ending with '/'")
+        if pre in seen_prefixes:
+            errors.append(f"package_root_prefixes lists {pre!r} twice")
+        seen_prefixes.add(pre)
+        if wss and not any(pre.startswith(ws.root) for ws in wss.values()):
+            errors.append(f"package_root_prefixes entry {pre!r} is not inside any workspace root")
+    if lane_map.package_root_prefix not in prefixes:
+        errors.append(f"package_root_prefixes must contain package_root_prefix {lane_map.package_root_prefix!r}")
+
+    kinds: dict[str, str] = {}
+    for ws in wss.values():
+        for other in wss.values():
+            if other.name != ws.name and other.root.startswith(ws.root):
+                errors.append(f"workspace roots overlap: {ws.root!r} ({ws.name}) is a prefix of {other.root!r} ({other.name})")
+        if ws.package_kind in kinds:
+            errors.append(f"workspaces {kinds[ws.package_kind]!r} and {ws.name!r} share package_kind {ws.package_kind!r}")
+        kinds[ws.package_kind] = ws.name
+        for pat in ws.package_roots:
+            err = validate_pattern(pat)
+            if err is not None:
+                errors.append(f"workspaces.{ws.name}.package_roots {pat!r}: {err}")
+            elif "**" in pat:
+                errors.append(f"workspaces.{ws.name}.package_roots {pat!r} must not contain '**'")
+            if not pat.startswith(ws.root):
+                errors.append(f"workspaces.{ws.name}.package_roots {pat!r} must start with root {ws.root!r}")
+
+    for lane in lane_map.lanes.values():
+        for ws in wss.values():
+            if lane.kind != ws.package_kind:
+                continue
+            for path in lane.paths:
+                if not path.endswith("/**") or not any(match_pattern(r, path[:-3]) for r in ws.package_roots):
+                    errors.append(f"lane {lane.id!r} path {path!r} is not a package root of workspace {ws.name!r}")
+        spanned = sorted(lane_workspaces(lane_map, lane.id))
+        if len(spanned) > 1:
+            errors.append(f"lane {lane.id!r} {_mixed_text(lane_map, spanned)} workspaces")
+
+    for rule in lane_map.lockfile_rules.values():
+        where = f"lockfile_rules.{rule.name}"
+        if rule.owner_lane not in lane_map.lanes:
+            errors.append(f"{where}.owner_lane references unknown lane {rule.owner_lane!r}")
+        if rule.workspace not in wss:
+            errors.append(f"{where}.workspace references unknown workspace {rule.workspace!r}")
+        err = validate_pattern(rule.lockfile)
+        if err is not None or "*" in rule.lockfile:
+            errors.append(f"{where}.lockfile {rule.lockfile!r} must be a literal file path")
+            continue
+        if rule.owner_lane in lane_map.lanes:
+            holders = [lid for lid, ln in lane_map.lanes.items() if any(match_pattern(p, rule.lockfile) for p in ln.paths)]
+            if holders != [rule.owner_lane]:
+                errors.append(
+                    f"lockfile {rule.lockfile!r} must be exclusively owned by lane {rule.owner_lane!r} "
+                    f"(matched by: {', '.join(holders) or 'no lane'})"
+                )
+    return errors
+
+
+def lane_workspaces(lane_map: LaneMap, lane_id: str) -> set[str]:
+    """Names of the workspaces whose root any path of `lane_id` can reach."""
+    lane = lane_map.lanes[lane_id]
+    return {
+        ws.name
+        for ws in lane_map.workspaces.values()
+        if any(patterns_overlap(p, ws.root + "**") is not None for p in lane.paths)
+    }
+
+
+def _mixed_text(lane_map: LaneMap, names: Iterable[str]) -> str:
+    parts = [
+        f"{_WORKSPACE_LABELS.get(n, n)} ({lane_map.workspaces[n].root})" for n in sorted(names)
+    ]
+    return "mixes " + " and ".join(parts)
+
+
+def no_auto_merge_lanes(lane_map: LaneMap) -> frozenset[str]:
+    """Lane IDs whose stories never auto-merge (they wait for Salim)."""
+    return frozenset(lid for lid, lane in lane_map.lanes.items() if lane.no_auto_merge)
+
+
+def owners_of(lane_map: LaneMap, path: str) -> list[str]:
+    """Primary lanes whose paths match `path`."""
+    return [
+        lid
+        for lid, lane in lane_map.lanes.items()
+        if _is_primary(lane) and any(match_pattern(p, path) for p in lane.paths)
+    ]
+
+
+def resolve_owner(lane_map: LaneMap, path: str) -> tuple[str | None, str | None]:
+    """Return `(owner_lane, error)` for `path`."""
+    owners = owners_of(lane_map, path)
+    if len(owners) > 1:
+        return None, f"ambiguous ownership: '{path}' is owned by lanes {', '.join(sorted(owners))}"
+    if owners:
+        return owners[0], None
+    prefixes = lane_map.package_root_prefixes or (lane_map.package_root_prefix,)
+    if any(path.startswith(pre) for pre in prefixes):
+        return None, f"unowned package path: '{path}' is under a package root but no lane owns it"
+    return None, None
 
 
 def load_lane_map(path: str | Path | None = None, *, validate: bool = True) -> LaneMap:
@@ -819,13 +874,13 @@ def any_lanes_conflict(
 
 
 def touched_packages(lane_map: LaneMap, lane_id: str) -> set[str]:
-    """Return all `kind == 'package'` lane IDs whose paths overlap `lane_id.paths`."""
+    """Return all package lane IDs (kind in PACKAGE_KINDS) whose paths overlap `lane_id.paths`."""
     if lane_id not in lane_map.lanes:
         return set()
     lane = lane_map.lanes[lane_id]
     pkgs: set[str] = set()
     for pkg_id, pkg_lane in lane_map.lanes.items():
-        if pkg_lane.kind != "package":
+        if pkg_lane.kind not in PACKAGE_KINDS:
             continue
         if any(patterns_overlap(p1, p2) is not None for p1 in lane.paths for p2 in pkg_lane.paths):
             pkgs.add(pkg_id)
@@ -842,6 +897,33 @@ def find_sanctioned_multi_package(
     return None
 
 
+def _mixed_lanes_text(lane_map: LaneMap, lane_ids: Sequence[str]) -> str | None:
+    spanned: set[str] = set()
+    for lid in lane_ids:
+        spanned |= lane_workspaces(lane_map, lid)
+    return _mixed_text(lane_map, spanned) if len(spanned) > 1 else None
+
+
+def _lockfile_pairing(
+    lane_map: LaneMap, lane_ids: Sequence[str]
+) -> tuple[LockfileRule, str | None, str | None] | None:
+    """Lockfile-owner handling for a multi-lane set: `(rule, package_lane, error)` or None."""
+    if len(lane_ids) < 2:
+        return None
+    for rule in lane_map.lockfile_rules.values():
+        if rule.owner_lane not in lane_ids:
+            continue
+        ws = lane_map.workspaces.get(rule.workspace)
+        others = [lid for lid in lane_ids if lid != rule.owner_lane]
+        if len(others) == 1 and ws is not None and lane_map.lanes[others[0]].kind == ws.package_kind:
+            return rule, others[0], None
+        return rule, None, (
+            f"atomic dependency story pairs the lockfile owner {rule.owner_lane!r} ({rule.lockfile}) "
+            "with exactly one package lane"
+        )
+    return None
+
+
 def validate_issue_lanes(
     lane_map: LaneMap,
     lane_ids: Sequence[str],
@@ -855,6 +937,21 @@ def validate_issue_lanes(
     unknown = [lid for lid in lane_ids if lid not in lane_map.lanes]
     if unknown:
         return f"unknown lane(s) {', '.join(repr(u) for u in unknown)} (not in tools/lanes.json)"
+
+    mixed = _mixed_lanes_text(lane_map, lane_ids)
+    if mixed is not None:
+        return f"lanes {'+'.join(sorted(lane_ids))} {mixed} workspaces"
+    pairing = _lockfile_pairing(lane_map, lane_ids)
+    if pairing is not None:
+        rule, _pkg_lane, pair_err = pairing
+        if pair_err is not None:
+            return pair_err
+        if rule.requires_label not in set(issue_labels):
+            return (
+                f"atomic dependency story {'+'.join(sorted(lane_ids))} "
+                f"({rule.lockfile}) requires label {rule.requires_label!r}"
+            )
+        return None
 
     all_pkgs: set[str] = set()
     for lid in lane_ids:
@@ -940,6 +1037,31 @@ def resolve_branch(lane_map: LaneMap, branch: str) -> BranchResolution:
                 branch=branch,
                 restricted=True,
                 error=f"branch '{branch}' names unknown lane '{unknown[0]}' (not in tools/lanes.json)",
+            )
+
+        mixed = _mixed_lanes_text(lane_map, parts)
+        if mixed is not None:
+            return BranchResolution(
+                branch=branch,
+                restricted=True,
+                error=f"branch '{branch}' {mixed} workspaces",
+            )
+        pairing = _lockfile_pairing(lane_map, parts)
+        if pairing is not None:
+            rule, pkg_lane, pair_err = pairing
+            pkg_paths = lane_map.lanes[pkg_lane].paths if pkg_lane else ()
+            if pair_err is None and (len(pkg_paths) != 1 or not pkg_paths[0].endswith("/**")):
+                pair_err = f"atomic dependency lane {pkg_lane!r} must have a single '<dir>/**' path"
+            if pair_err is not None:
+                return BranchResolution(branch=branch, restricted=True, error=f"branch '{branch}': {pair_err}")
+            pkg_dir = pkg_paths[0][: -len("/**")]
+            return BranchResolution(
+                branch=branch,
+                restricted=True,
+                lane_ids=tuple(parts),
+                allowed_paths=(rule.lockfile, f"{pkg_dir}/{rule.manifest_name}"),
+                shared_paths=lane_map.shared_paths,
+                required_changed_paths=(rule.lockfile,),
             )
 
         all_pkgs: set[str] = set()
@@ -1182,19 +1304,52 @@ def check_changed_files(
                                 f"exceeding max {resolution.conformance_max_changed_lines}",
                             )
                         )
-        return violations
-
-    if block_packages_on_unrestricted:
-        prefix = lane_map.package_root_prefix
+        missing = [p for p in resolution.required_changed_paths if p not in files]
+        for path in missing:
+            violations.append(
+                (
+                    path,
+                    f"atomic dependency branch '{resolution.branch}' must change {path}",
+                )
+            )
+    elif block_packages_on_unrestricted:
+        prefixes = lane_map.package_root_prefixes or (lane_map.package_root_prefix,)
+        lockfiles = {r.lockfile: r.owner_lane for r in lane_map.lockfile_rules.values()}
         for path in files:
-            if path.startswith(prefix):
+            if path in lockfiles:
                 violations.append(
                     (
                         path,
-                        f"branch '{resolution.branch}' modifies '{prefix}' with an unauthorized prefix. "
-                        f"Use {lane_map.branch_rules.lane_prefix}<lane>/<n>, "
-                        f"{lane_map.branch_rules.story_prefix}<n>, or "
-                        f"{lane_map.branch_rules.contracts_prefix}<n>.",
+                        f"branch '{resolution.branch}' modifies '{path}', which is owned exclusively "
+                        f"by lane '{lockfiles[path]}'. Use {lane_map.branch_rules.lane_prefix}<lane>/<n>.",
                     )
                 )
+                continue
+            prefix = next((pre for pre in prefixes if path.startswith(pre)), None)
+            if prefix is None:
+                continue
+            owner, _err = resolve_owner(lane_map, path)
+            note = f" (owned by lane '{owner}')" if owner else ""
+            violations.append(
+                (
+                    path,
+                    f"branch '{resolution.branch}' modifies '{prefix}' with an unauthorized prefix. "
+                    f"Use {lane_map.branch_rules.lane_prefix}<lane>/<n>, "
+                    f"{lane_map.branch_rules.story_prefix}<n>, or "
+                    f"{lane_map.branch_rules.contracts_prefix}<n>.{note}",
+                )
+            )
+
+    if lane_map.workspaces:
+        touched = {
+            ws.name
+            for path in files
+            if not any(match_pattern(pat, path) for pat in resolution.shared_paths)
+            for ws in lane_map.workspaces.values()
+            if path.startswith(ws.root)
+        }
+        if len(touched) > 1:
+            violations.append(
+                (None, f"branch '{resolution.branch}' {_mixed_text(lane_map, touched)} edits")
+            )
     return violations

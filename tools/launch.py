@@ -13,9 +13,14 @@ Options:
                            high plans and decides, a Hydrogen high executor does the work.
                            optimal: route each story to its optimal runner across all three
                            vendors (respect explicit agent:<runner> labels; else claude for
-                           contracts/platform/github/app/docs/design/UI lanes, codex for
-                           engines/data/testing/wiring/tool/check/review lanes, and
-                           gemini for feature/content/scene lanes).
+                           contracts/platform/github/app/docs/design/UI lanes and the
+                           next-contracts/ui/platform/app/workspace/services/release/retirement
+                           lanes, codex for engines/data/testing/wiring/tool/check/review lanes
+                           and the next-* engine, guardrail, parity, pipeline and QA lanes, and
+                           gemini for feature/content/scene lanes and the next-* town, asset
+                           and feature lanes). In optimal mode a story whose lanes are all
+                           next-ui, coqui_ui or design runs its planner on Fable 5.2 (Opus
+                           stays the planner for --agent claude).
   --max N                  start at most N stories
   --only 355,366           only these stories (still one per lane)
   --skip 371,373           leave these out
@@ -52,16 +57,26 @@ PROMPTS_DIR = _TOOLS_DIR / "prompts"
 
 # Which T3 provider and model runs each agent's planner thread.
 RUNNERS = {
-    "claude": {"provider": "claudeAgent", "model": "claude-opus-5-5", "options": ["effort=high"]},
-    "codex": {"provider": "codex", "model": "gpt-6.3-astra", "options": ["reasoningEffort=high"]},
-    "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"]},
+    "claude": {"provider": "claudeAgent", "model": "claude-opus-5-5", "options": ["effort=high"], "planner": "Opus"},
+    "codex": {"provider": "codex", "model": "gpt-6.3-astra", "options": ["reasoningEffort=high"], "planner": "Astra"},
+    "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"], "planner": "Neon"},
 }
+
+# Optimal mode only: UI and design stories plan on Fable (the board agent stays `claude`).
+CLAUDE_UI_RUNNER = {
+    "provider": "claudeAgent", "model": "claude-fable-5-2", "options": ["effort=high"], "planner": "Fable",
+}
+OPTIMAL_FABLE_LANES = {"next-ui", "coqui_ui", "design"}
 
 # Three-vendor optimal routing (--agent optimal):
 # - Claude (Opus + Sonnet): architecture, contracts, platform/security boundaries, CODEOWNERS/CI, app/docs owners (AGENTS.md), Noche UI.
 # - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, testing, wiring, tooling.
 # - Gemini (Neon + Hydrogen): default fallback for UI feature packages, content, and scenes.
-OPTIMAL_CLAUDE_LANES = {"coqui_contracts", "coqui_platform", "github", "app", "docs", "design", "coqui_ui"}
+OPTIMAL_CLAUDE_LANES = {
+    "coqui_contracts", "coqui_platform", "github", "app", "docs", "design", "coqui_ui",
+    "next-contracts", "next-ui", "next-platform", "next-app", "next-workspace",
+    "next-caption-proxy", "next-call-relay", "next-release", "next-retirement",
+}
 OPTIMAL_CODEX_LANES = {
     "coqui_progress",
     "coqui_world",
@@ -71,12 +86,33 @@ OPTIMAL_CODEX_LANES = {
     "tool",
     "feature_check",
     "feature_review",
+    "next-progress",
+    "next-content",
+    "next-world",
+    "next-wiring",
+    "next-testing",
+    "next-guardrails",
+    "next-parity",
+    "next-asset-pipeline",
+    "next-visual-qa",
+    "next-feature-review",
+    "next-feature-check",
+    "next-content-tools",
+    "next-e2e",
+}
+OPTIMAL_GEMINI_LANES = {
+    "next-town-stage",
+    "next-town-scenes",
+    "next-town-overlays",
+    "next-feature-town",
+    "next-feature-words",
+    "next-feature-library",
+    "next-feature-video",
+    "next-feature-profile",
+    "next-feature-speaking",
 }
 
 VALID_AGENT_MODES = (*RUNNERS, "optimal")
-
-# Stories in these lanes never auto-merge (AGENTS.md): the wave still runs them, but says so.
-NO_AUTO_MERGE_LANES = {"coqui_contracts", "github"}
 
 
 class LaunchError(Exception):
@@ -173,6 +209,15 @@ def choose_agent(issue, mode):
     return "gemini"
 
 
+def choose_runner(issue, mode):
+    """Return `(agent, runner)`: the board agent and the T3 runner for its planner thread."""
+    agent = choose_agent(issue, mode)
+    lanes = set(board.lane_ids_of(issue))
+    if mode == "optimal" and agent == "claude" and lanes and lanes <= OPTIMAL_FABLE_LANES:
+        return agent, CLAUDE_UI_RUNNER
+    return agent, RUNNERS[agent]
+
+
 def pick_wave(lane_map, agent, ready, held, limit=None, only=None, skip=()):
     """Return (wave, left_out).
 
@@ -201,9 +246,10 @@ def pick_wave(lane_map, agent, ready, held, limit=None, only=None, skip=()):
     return wave, left_out
 
 
-def render_prompt(agent, issue, branch):
+def render_prompt(agent, issue, branch, planner=None):
     text = (PROMPTS_DIR / f"ticket-{agent}.txt").read_text()
     values = {
+        "planner": planner or RUNNERS[agent]["planner"],
         "n": str(issue["number"]),
         "title": issue["title"],
         "branch": branch,
@@ -233,8 +279,8 @@ def project_dir():
     return str(Path(out.stdout.strip()).parent)
 
 
-def t3_start_command(agent, issue, project, *, provider=None):
-    runner = RUNNERS[agent]
+def t3_start_command(agent, issue, project, *, provider=None, runner=None):
+    runner = runner or RUNNERS[agent]
     cmd = [
         t3_bin(), "thread", "start", project, "-",
         "--title", f"#{issue['number']} {issue['title']}",
@@ -274,15 +320,15 @@ def thread_link(stdout):
     return data.get("link") or data.get("threadId")
 
 
-def start_thread(agent, issue, prompt, project, *, codex_provider=None):
+def start_thread(agent, issue, prompt, project, *, codex_provider=None, runner=None):
     """Start the T3 thread. Returns its link; raises LaunchError if it did not start."""
     if agent != "codex":
-        return _start_with_provider(agent, issue, prompt, project, RUNNERS[agent]["provider"])
+        return _start_with_provider(agent, issue, prompt, project, (runner or RUNNERS[agent])["provider"], runner)
 
     explicit = codex_provider or os.environ.get("COQUI_CODEX_PROVIDER", "").strip()
     provider = explicit or resolve_codex_provider()
     try:
-        return _start_with_provider(agent, issue, prompt, project, provider)
+        return _start_with_provider(agent, issue, prompt, project, provider, runner)
     except ProviderRejected as exc:
         if explicit:
             raise
@@ -290,11 +336,11 @@ def start_thread(agent, issue, prompt, project, *, codex_provider=None):
 
     # The rejected attempt created no thread. Retry once in the same T3 project.
     provider = resolve_codex_provider(project_id=project_id, excluded=provider)
-    return _start_with_provider(agent, issue, prompt, project_id, provider)
+    return _start_with_provider(agent, issue, prompt, project_id, provider, runner)
 
 
-def _start_with_provider(agent, issue, prompt, project, provider):
-    cmd = t3_start_command(agent, issue, project, provider=provider)
+def _start_with_provider(agent, issue, prompt, project, provider, runner=None):
+    cmd = t3_start_command(agent, issue, project, provider=provider, runner=runner)
     try:
         out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -335,12 +381,12 @@ def run_wave(agent, wave, project, start=start_thread):
     unavailable = {}
     for idx, (issue, branch) in enumerate(wave):
         n = issue["number"]
-        story_agent = choose_agent(issue, agent)
+        story_agent, runner = choose_runner(issue, agent)
         if story_agent in unavailable:
             results.append((n, "failed", f"{unavailable[story_agent]} (not claimed)"))
             continue
         try:
-            prompt = render_prompt(story_agent, issue, branch)
+            prompt = render_prompt(story_agent, issue, branch, runner["planner"])
         except OSError as exc:
             results.append((n, "failed", f"prompt file unreadable, not claimed: {exc}"))
             results += [(i["number"], "not-tried", "wave stopped") for i, _ in wave[idx + 1:]]
@@ -351,7 +397,7 @@ def run_wave(agent, wave, project, start=start_thread):
             results.append((n, "not-claimed", str(exc)))
             continue
         try:
-            link = start(story_agent, issue, prompt, project)
+            link = start(story_agent, issue, prompt, project, runner=runner)
         except LaunchError as exc:
             # CLI diagnostics and settings can identify personal accounts or local paths.
             why = "launch.py could not start the T3 thread. See the local launch output for details."
@@ -373,8 +419,8 @@ def run_wave(agent, wave, project, start=start_thread):
     return results
 
 
-def merge_note(issue):
-    if set(board.lane_ids_of(issue)) & NO_AUTO_MERGE_LANES:
+def merge_note(issue, lane_map):
+    if set(board.lane_ids_of(issue)) & board.lane_lib.no_auto_merge_lanes(lane_map):
         return "  (no auto-merge: waits for your OK)"
     return ""
 
@@ -443,8 +489,8 @@ def runner_tag(issue, mode):
     """Display tag for `main()` when routing with `--agent optimal`."""
     if mode != "optimal":
         return ""
-    story_agent = choose_agent(issue, mode)
-    return f" [{story_agent}/{RUNNERS[story_agent]['model']}]"
+    story_agent, runner = choose_runner(issue, mode)
+    return f" [{story_agent}/{runner['model']}]"
 
 
 def starting_models_summary(mode, wave):
@@ -453,7 +499,7 @@ def starting_models_summary(mode, wave):
         return RUNNERS[mode]["model"]
     counts = {}
     for issue, _ in wave:
-        model = RUNNERS[choose_agent(issue, mode)]["model"]
+        model = choose_runner(issue, mode)[1]["model"]
         counts[model] = counts.get(model, 0) + 1
     return ", ".join(f"{n}x {model}" for model, n in counts.items())
 
@@ -468,7 +514,7 @@ def main(argv):
 
     print(f"WAVE for {agent}: {len(wave)} stories can run at the same time")
     for issue, branch in wave:
-        print(f"  #{issue['number']:<4} {'+'.join(board.lanes_of(issue)):<26} {issue['title']}{runner_tag(issue, agent)}{merge_note(issue)}")
+        print(f"  #{issue['number']:<4} {'+'.join(board.lanes_of(issue)):<26} {issue['title']}{runner_tag(issue, agent)}{merge_note(issue, lane_map)}")
     if left_out:
         print(f"\nNEXT WAVE ({len(left_out)} waiting)")
         for issue, why in left_out:
@@ -476,10 +522,10 @@ def main(argv):
 
     if args["prompts"]:
         for issue, branch in wave:
-            story_agent = choose_agent(issue, agent)
+            story_agent, runner = choose_runner(issue, agent)
             tag = runner_tag(issue, agent)
             print(f"\n{'=' * 72}\n#{issue['number']}  ->  new {story_agent} thread{tag}\n{'=' * 72}")
-            print(render_prompt(story_agent, issue, branch))
+            print(render_prompt(story_agent, issue, branch, runner["planner"]))
 
     if not wave:
         return
