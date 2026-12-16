@@ -69,7 +69,7 @@ class WebNode<N extends AudioNode> implements AudioNodeH {
   constructor(readonly node: N) {}
 
   connect(to: AudioNodeH): void {
-    this.node.connect((to as WebNode<AudioNode>).node);
+    this.node.connect((to as AudioNodeH & { readonly node: AudioNode }).node);
   }
 }
 
@@ -163,7 +163,7 @@ class WebSource extends WebNode<AudioBufferSourceNode> implements BufferSourceH 
   }
 
   setBuffer(buffer: AudioBufferH): void {
-    this.node.buffer = (buffer as WebBuffer).buffer;
+    this.node.buffer = (buffer as AudioBufferH & { readonly buffer: AudioBuffer }).buffer;
   }
 
   setLoop(loop: boolean): void {

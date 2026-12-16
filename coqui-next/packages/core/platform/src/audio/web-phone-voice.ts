@@ -16,10 +16,11 @@ interface WebVoice extends SynthesisVoice {
 function webVoice(js: SpeechSynthesisVoice): WebVoice {
   const lang: unknown = Reflect.get(js, 'lang');
   // only a real boolean true is a voice on the device
+  const local: unknown = Reflect.get(js, 'localService');
   return {
     js,
     lang: typeof lang === 'string' ? lang : '',
-    local: Reflect.get(js, 'localService') === true,
+    local: local === true,
   };
 }
 

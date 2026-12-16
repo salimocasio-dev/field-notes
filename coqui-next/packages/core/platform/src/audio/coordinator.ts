@@ -161,7 +161,13 @@ class Coordinator implements AudioCoordinator {
     this.core = new SoundCore(options.makeGraph ?? (() => createWebAudioGraph()), {
       startTimer: this.startTimer,
       onStart: (clipId) => {
-        for (const listener of [...this.clipStartListeners]) listener(clipId);
+        for (const listener of [...this.clipStartListeners]) {
+          try {
+            listener(clipId);
+          } catch {
+            // a listener's failure is not the clip's
+          }
+        }
       },
     });
     this.player = new GraphClipPlayer({

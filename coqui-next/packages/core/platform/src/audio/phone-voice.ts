@@ -235,7 +235,10 @@ export class SynthesisPhoneVoice<V extends SynthesisVoice> implements PhoneVoice
 
 const sameVoices = (a: readonly NativeVoice[], b: readonly NativeVoice[]): boolean =>
   a.length === b.length &&
-  a.every((x, i) => x.id === b[i]?.id && x.lang === b[i]?.lang && x.local === b[i]?.local);
+  a.every((x, i) => {
+    const y = b[i];
+    return y !== undefined && x.id === y.id && x.lang === y.lang && x.local === y.local;
+  });
 
 const ignore = (): void => undefined;
 

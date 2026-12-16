@@ -1,0 +1,28 @@
+{
+  "ios": [
+    { "name": "the app's main frame", "isMainFrame": true, "scheme": "capacitor", "host": "localhost", "type": "microphone", "allow": true },
+    { "name": "an iframe of the app's origin", "isMainFrame": false, "scheme": "capacitor", "host": "localhost", "type": "microphone", "allow": false },
+    { "name": "an https page", "isMainFrame": true, "scheme": "https", "host": "localhost", "type": "microphone", "allow": false },
+    { "name": "another host", "isMainFrame": true, "scheme": "capacitor", "host": "example.com", "type": "microphone", "allow": false },
+    { "name": "a host that only starts like it", "isMainFrame": true, "scheme": "capacitor", "host": "localhost.example.com", "type": "microphone", "allow": false },
+    { "name": "no host", "isMainFrame": true, "scheme": "capacitor", "host": "", "type": "microphone", "allow": false },
+    { "name": "the camera", "isMainFrame": true, "scheme": "capacitor", "host": "localhost", "type": "camera", "allow": false },
+    { "name": "camera and microphone", "isMainFrame": true, "scheme": "capacitor", "host": "localhost", "type": "cameraAndMicrophone", "allow": false }
+  ],
+  "android": [
+    { "name": "the app", "appUrl": "https://localhost", "origin": "https://localhost/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": true },
+    { "name": "the default port written out", "appUrl": "https://localhost", "origin": "https://localhost:443/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": true },
+    { "name": "upper case", "appUrl": "https://localhost", "origin": "HTTPS://LOCALHOST/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": true },
+    { "name": "a dev server, path ignored", "appUrl": "http://192.168.0.2:3000/app", "origin": "http://192.168.0.2:3000/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": true },
+    { "name": "another port", "appUrl": "https://localhost", "origin": "https://localhost:8443/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": false },
+    { "name": "http for an https app", "appUrl": "https://localhost", "origin": "http://localhost/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": false },
+    { "name": "an allowNavigation host", "appUrl": "https://localhost", "origin": "https://api.elevenlabs.io/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": false },
+    { "name": "a host that only starts like it", "appUrl": "https://localhost", "origin": "https://localhost.example.com/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": false },
+    { "name": "a user in the origin", "appUrl": "https://localhost", "origin": "https://user@localhost/", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": false },
+    { "name": "video", "appUrl": "https://localhost", "origin": "https://localhost/", "resources": ["android.webkit.resource.VIDEO_CAPTURE"], "allow": false },
+    { "name": "audio and video", "appUrl": "https://localhost", "origin": "https://localhost/", "resources": ["android.webkit.resource.AUDIO_CAPTURE", "android.webkit.resource.VIDEO_CAPTURE"], "allow": false },
+    { "name": "no resources", "appUrl": "https://localhost", "origin": "https://localhost/", "resources": [], "allow": false },
+    { "name": "an opaque origin", "appUrl": "https://localhost", "origin": "null", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": false },
+    { "name": "a data page", "appUrl": "https://localhost", "origin": "data:text/html,x", "resources": ["android.webkit.resource.AUDIO_CAPTURE"], "allow": false }
+  ]
+}

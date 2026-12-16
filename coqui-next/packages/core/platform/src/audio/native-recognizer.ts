@@ -355,7 +355,7 @@ class PluginRecognizer implements Recognizer {
   }
 
   // Ended, or a newer recogniser owns the phone's recogniser: nothing more happens here.
-  private get stale(): boolean {
+  private stale(): boolean {
     return this.ended || !this.owns;
   }
 
@@ -363,14 +363,14 @@ class PluginRecognizer implements Recognizer {
     this.owner.markAsked();
     if (!(await this.owner.init())) {
       const permitted = await this.owner.hasPermission();
-      if (this.stale) return;
+      if (this.stale()) return;
       this.onerror?.(permitted ? 'service-not-allowed' : 'not-allowed');
       this.finish();
       return;
     }
-    if (this.stale) return;
+    if (this.stale()) return;
     const onDevice = await this.owner.supportsOnDevice(this.lang === '' ? null : this.lang);
-    if (this.stale) return;
+    if (this.stale()) return;
     this.usedOnDevice = onDevice;
     await this.beginAttempt(onDevice, false);
   }
@@ -381,7 +381,7 @@ class PluginRecognizer implements Recognizer {
     this.audioOver = false;
     if (retry) this.onattemptstart?.();
     await this.owner.plugin().cancel().catch(ignore);
-    if (this.stale || this.owner.attempt() !== my) return;
+    if (this.stale() || this.owner.attempt() !== my) return;
     this.myAttempt = my;
     try {
       await this.owner.plugin().listen({ sessionId: my, localeId: this.lang, onDevice });
@@ -389,7 +389,7 @@ class PluginRecognizer implements Recognizer {
     } catch (error) {
       const raw = errorCode(error);
       const code = raw === 'UNIMPLEMENTED' ? null : raw;
-      const current = !this.stale && this.owner.attempt() === my;
+      const current = !this.stale() && this.owner.attempt() === my;
       if (
         onDevice &&
         !this.retriedWithoutOnDevice &&
