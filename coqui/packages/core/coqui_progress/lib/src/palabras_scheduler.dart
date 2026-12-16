@@ -337,14 +337,8 @@ class PalabrasScheduler {
     required int minDays,
     required int maxDays,
   }) {
-    if (minDays < 1) {
-      throw ArgumentError.value(minDays, 'minDays', 'must be >= 1');
-    }
-    if (maxDays < minDays) {
-      throw ArgumentError.value(maxDays, 'maxDays', 'must be >= minDays');
-    }
+    _validateSpreadRange(minDays, maxDays);
     final t = _clock.nowMs();
-    final span = maxDays - minDays + 1;
     for (final w in words) {
       final r = _records.ensureWord(w);
       r.remove('agregada');
@@ -353,8 +347,7 @@ class PalabrasScheduler {
       r.remove('recheck');
       final e = _records.skillOf(r, 'ear');
       if (jsNumberAt(e, 'etapa') < 3) {
-        final offset = (rng.next() * span).floor().clamp(0, span - 1);
-        final days = minDays + offset;
+        final days = _drawSpreadDays(rng, minDays, maxDays);
         e['etapa'] = 3;
         e['paso'] = jsNumberOut(math.max(jsNumberAt(e, 'paso'), 2.0));
         e['gap'] = days;
@@ -363,6 +356,60 @@ class PalabrasScheduler {
       }
     }
     return t;
+  }
+
+  List<String> presumeSkillSpread(
+    Skill skill,
+    List<String> words, {
+    required Rng rng,
+    required int minDays,
+    required int maxDays,
+  }) {
+    if (skill != Skill.read && skill != Skill.mouth) {
+      throw ArgumentError.value(skill, 'skill', 'must be read or mouth');
+    }
+    _validateSpreadRange(minDays, maxDays);
+    final t = _clock.nowMs();
+    final sk = skill.name;
+    final placed = <String>[];
+    for (final word in words) {
+      final existing = _records.scheduledWord(word);
+      final target = existing is Map ? existing[sk] : null;
+      if (target is Map<String, dynamic> &&
+          !SkillRecord.fromJson(target).isUntouched) {
+        continue;
+      }
+
+      final record = _records.ensureWord(word, at: t);
+      final schedule = _records.ensureSkill(record, sk);
+      // Older untouched records can omit fields used by grading.
+      for (final field in PalabrasWordRecords.newSkill().entries) {
+        schedule[field.key] ??= field.value;
+      }
+      final days = _drawSpreadDays(rng, minDays, maxDays);
+      schedule['etapa'] = 3;
+      schedule['paso'] = 2;
+      schedule['presunta'] = 1;
+      schedule['gap'] = days;
+      schedule['due'] = t + days * _day.toInt();
+      placed.add(word);
+    }
+    return placed;
+  }
+
+  static void _validateSpreadRange(int minDays, int maxDays) {
+    if (minDays < 1) {
+      throw ArgumentError.value(minDays, 'minDays', 'must be >= 1');
+    }
+    if (maxDays < minDays) {
+      throw ArgumentError.value(maxDays, 'maxDays', 'must be >= minDays');
+    }
+  }
+
+  static int _drawSpreadDays(Rng rng, int minDays, int maxDays) {
+    final span = maxDays - minDays + 1;
+    final offset = (rng.next() * span).floor().clamp(0, span - 1);
+    return minDays + offset;
   }
 
   bool isMet(String w) {
