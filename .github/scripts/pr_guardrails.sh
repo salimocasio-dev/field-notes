@@ -127,6 +127,7 @@ check_sensitive_paths() {
   return "$rc"
 }
 
+# PR labels (multi-package-ok) are read by check_lanes.py itself from GITHUB_EVENT_PATH.
 check_branch_boundaries() {
   python3 "$SCRIPT_DIR/check_lanes.py" --base "$DIFF_BASE" --head-ref "$HEAD_REF"
 }
@@ -167,6 +168,10 @@ check_coqui_ci_gate() {
   python3 "$SCRIPT_DIR/test_coqui_ci_gate.py"
 }
 
+check_next_candidate_ci() {
+  python3 "$SCRIPT_DIR/test_next_candidate_ci.py"
+}
+
 check_lanes_tests() {
   if [ "${COQUI_SKIP_LANES_SELF_TEST:-0}" = "1" ]; then
     return 0
@@ -184,6 +189,7 @@ check_claude_pr_review || overall_rc=1
 check_gemini_pr_review || overall_rc=1
 check_publish_workflows || overall_rc=1
 check_coqui_ci_gate || overall_rc=1
+check_next_candidate_ci || overall_rc=1
 check_lanes_tests || overall_rc=1
 
 exit "$overall_rc"

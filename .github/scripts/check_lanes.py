@@ -3,12 +3,20 @@
 
 Usage:
   python3 .github/scripts/check_lanes.py [--base <ref>] [--head-ref <branch>] [--lane-map <path>]
+                                         [--event-path <file>] [--event-name <name>]
+
+PR labels (e.g. `multi-package-ok`) are read ONLY from the trusted GitHub event payload
+(`GITHUB_EVENT_PATH`, when `GITHUB_EVENT_NAME` is `pull_request` or `pull_request_target`).
+There is no `--label` flag and labels are never taken from branch names or PR text. Any other
+event gives no labels; a malformed payload fails closed.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -139,6 +147,88 @@ def _changed_file_stats(base_ref: str, repo_root: Path) -> tuple[list[str], dict
     return files, stats
 
 
+def _pr_labels_from_event(event_path: str | None, event_name: str | None) -> tuple[str, ...]:
+    """Return PR label names from the trusted event payload (fail closed on bad payloads)."""
+    if event_name not in ("pull_request", "pull_request_target"):
+        return ()
+    if not event_path:
+        return ()
+    path = Path(event_path)
+    if not path.is_file():
+        return ()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"event payload '{event_path}' is not readable JSON: {exc}") from exc
+    pr = payload.get("pull_request") if isinstance(payload, dict) else None
+    raw = pr.get("labels") if isinstance(pr, dict) else None
+    if not isinstance(raw, list):
+        raise RuntimeError(f"event payload '{event_path}' has no pull_request.labels list.")
+    names: list[str] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise RuntimeError(f"event payload '{event_path}' has a malformed label entry.")
+        name = item.get("name")
+        if isinstance(name, str) and name not in names:
+            names.append(name)
+    return tuple(names)
+
+
+def _next_branch_violations(
+    lane_map: lane_lib.LaneMap, resolution: lane_lib.BranchResolution
+) -> list[tuple[str | None, str]]:
+    """coqui-next lanes require exactly lane/<spec>/<story number>."""
+    if not resolution.restricted or resolution.error is not None:
+        return []
+    if not any(lane_lib.lane_workspaces(lane_map, lid) == {"next"} for lid in resolution.lane_ids):
+        return []
+    prefix = lane_map.branch_rules.lane_prefix
+    if len(resolution.lane_ids) > 1 and resolution.required_label is None:
+        return [
+            (
+                None,
+                f"branch '{resolution.branch}' combines coqui-next lane(s) with other lanes; "
+                f"use one {prefix}<next-lane>/<n>, or the atomic dependency pair "
+                f"{prefix}<next-pkg>+next-workspace/<n>",
+            )
+        ]
+    rest = resolution.branch[len(prefix) :].split("/", 1)[-1] if resolution.branch.startswith(prefix) else ""
+    if re.fullmatch(r"[0-9]+", rest):
+        return []
+    return [
+        (
+            None,
+            f"branch '{resolution.branch}' for coqui-next lane(s) must match "
+            f"'{prefix}<lane>/<story number>'",
+        )
+    ]
+
+
+def _unrestricted_next_violations(
+    lane_map: lane_lib.LaneMap,
+    resolution: lane_lib.BranchResolution,
+    changed: list[str],
+    already: set[str],
+) -> list[tuple[str | None, str]]:
+    """Unrestricted branches may not touch any non-Flutter workspace (coqui-next/)."""
+    if resolution.restricted:
+        return []
+    out: list[tuple[str | None, str]] = []
+    for ws in lane_map.workspaces.values():
+        if ws.name == "flutter":
+            continue
+        for path in changed:
+            if (path.startswith(ws.root) or path == ws.root.rstrip("/")) and path not in already:
+                out.append(
+                    (
+                        path,
+                        f"branch '{resolution.branch}' modifies '{path}' under {ws.root}; "
+                        f"use {lane_map.branch_rules.lane_prefix}<next-lane>/<n>.",
+                    )
+                )
+    return out
+
+
 def _emit_error(file_path: str | None, message: str) -> None:
     single_line = " | ".join(line.strip() for line in message.splitlines() if line.strip())
     if file_path:
@@ -152,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default=None, help="Git base ref (default: BASE_REF, origin/main, or main)")
     parser.add_argument("--head-ref", default=None, help="Head branch name (default: HEAD_REF or current branch)")
     parser.add_argument("--lane-map", default=None, help="Path to lanes.json (default: <repo>/tools/lanes.json)")
+    parser.add_argument("--event-path", default=None, help="GitHub event payload (default: GITHUB_EVENT_PATH)")
+    parser.add_argument("--event-name", default=None, help="GitHub event name (default: GITHUB_EVENT_NAME)")
     args = parser.parse_args(argv)
 
     repo_root = _resolve_repo_root()
@@ -167,6 +259,10 @@ def main(argv: list[str] | None = None) -> int:
         base_ref = _resolve_base(args.base, repo_root)
         head_ref = _resolve_head_ref(args.head_ref, repo_root)
         changed, file_stats = _changed_file_stats(base_ref, repo_root)
+        labels = _pr_labels_from_event(
+            args.event_path if args.event_path is not None else os.environ.get("GITHUB_EVENT_PATH"),
+            args.event_name if args.event_name is not None else os.environ.get("GITHUB_EVENT_NAME"),
+        )
     except RuntimeError as exc:
         _emit_error(None, str(exc))
         return 1
@@ -178,7 +274,11 @@ def main(argv: list[str] | None = None) -> int:
         changed,
         block_packages_on_unrestricted=True,
         file_stats=file_stats,
+        labels=labels,
     )
+    violations.extend(_next_branch_violations(lane_map, resolution))
+    reported = {fp for fp, _ in violations if fp}
+    violations.extend(_unrestricted_next_violations(lane_map, resolution, changed, reported))
 
     if violations:
         for file_path, message in violations:

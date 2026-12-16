@@ -504,10 +504,24 @@ class BoardTests(unittest.TestCase):
 
 
 class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
-    def _run_check_lanes(self, repo: TempGitRepo, head_ref: str, base: str = "main") -> subprocess.CompletedProcess[str]:
+    def _run_check_lanes(
+        self,
+        repo: TempGitRepo,
+        head_ref: str,
+        base: str = "main",
+        event_name: str | None = None,
+        event_path: Path | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_EVENT_")}
+        cmd = [sys.executable, str(SCRIPTS_DIR / "check_lanes.py"), "--base", base, "--head-ref", head_ref]
+        if event_name is not None:
+            cmd += ["--event-name", event_name]
+        if event_path is not None:
+            cmd += ["--event-path", str(event_path)]
         return subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "check_lanes.py"), "--base", base, "--head-ref", head_ref],
+            cmd,
             cwd=str(repo.root),
+            env=env,
             capture_output=True,
             text=True,
             check=False,
@@ -898,6 +912,153 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
                     res_fail.stdout,
                 )
                 self.assertNotIn("coqui/requests/694-check.md", res_fail.stdout)
+
+    # --- coqui-next lanes, labels and unprefixed-branch rules (#1573) ---
+
+    def _next_repo(self, tmp: str, branch: str, files: dict[str, str]) -> TempGitRepo:
+        repo = TempGitRepo(Path(tmp))
+        repo.branch(branch)
+        for rel, content in files.items():
+            repo.write(rel, content)
+        repo.commit("work")
+        return repo
+
+    def test_next_lane_allows_own_package_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(tmp, "lane/next-ui/1579", {"coqui-next/packages/core/ui/src/index.ts": "x\n"})
+            res = self._run_check_lanes(repo, "lane/next-ui/1579")
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(tmp, "lane/next-ui/1579", {"coqui-next/packages/core/wiring/src/index.ts": "x\n"})
+            res = self._run_check_lanes(repo, "lane/next-ui/1579")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("::error file=coqui-next/packages/core/wiring/src/index.ts::", res.stdout)
+
+    def test_next_lane_branch_needs_story_number_but_flutter_does_not(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(tmp, "lane/next-ui/foo", {"coqui-next/packages/core/ui/src/index.ts": "x\n"})
+            res = self._run_check_lanes(repo, "lane/next-ui/foo")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("must match 'lane/<lane>/<story number>'", res.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(
+                tmp, "lane/feature_words/foo", {"coqui/packages/features/feature_words/lib/a.dart": "x\n"}
+            )
+            res = self._run_check_lanes(repo, "lane/feature_words/foo")
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_next_and_flutter_workspaces_cannot_mix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(tmp, "lane/coqui_ui+next-ui/1579", {"coqui-next/packages/core/ui/src/index.ts": "x\n"})
+            res = self._run_check_lanes(repo, "lane/coqui_ui+next-ui/1579")
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(
+                tmp,
+                "lane/next-ui/1579",
+                {
+                    "coqui-next/packages/core/ui/src/index.ts": "x\n",
+                    "coqui/packages/core/coqui_ui/lib/x.dart": "x\n",
+                },
+            )
+            res = self._run_check_lanes(repo, "lane/next-ui/1579")
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+
+    def test_unprefixed_branch_cannot_touch_next_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(tmp, "fix/thing", {"coqui-next/package.json": "{}\n"})
+            res = self._run_check_lanes(repo, "fix/thing")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("::error file=coqui-next/package.json::", res.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(tmp, "fix/thing", {"coqui-next/pnpm-lock.yaml": "lock\n"})
+            res = self._run_check_lanes(repo, "fix/thing")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual(res.stdout.count("::error file=coqui-next/pnpm-lock.yaml::"), 1, res.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._next_repo(tmp, "fix/thing", {"docs/x.md": "x\n"})
+            res = self._run_check_lanes(repo, "fix/thing")
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_atomic_dependency_branch_label_comes_from_trusted_event_only(self) -> None:
+        branch = "lane/next-ui+next-workspace/1579"
+        files = {
+            "coqui-next/pnpm-lock.yaml": "lock\n",
+            "coqui-next/packages/core/ui/package.json": "{}\n",
+        }
+
+        def event(tmp: str, labels: list[str]) -> Path:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps({"pull_request": {"labels": [{"name": n} for n in labels]}}), encoding="utf-8")
+            return path
+
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as evtmp:
+            repo = self._next_repo(tmp, branch, files)
+            res = self._run_check_lanes(
+                repo, branch, event_name="pull_request", event_path=event(evtmp, ["x", "multi-package-ok"])
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            res = self._run_check_lanes(repo, branch, event_name="pull_request_target", event_path=event(evtmp, ["multi-package-ok"]))
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            res = self._run_check_lanes(repo, branch, event_name="pull_request", event_path=event(evtmp, []))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("multi-package-ok", res.stdout)
+            res = self._run_check_lanes(repo, branch, event_name="push", event_path=event(evtmp, ["multi-package-ok"]))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("multi-package-ok", res.stdout)
+            res = self._run_check_lanes(repo, branch)
+            self.assertNotEqual(res.returncode, 0)
+            bad = Path(evtmp) / "bad.json"
+            bad.write_text("{not json", encoding="utf-8")
+            res = self._run_check_lanes(repo, branch, event_name="pull_request", event_path=bad)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("::error::", res.stdout)
+            wrong = Path(evtmp) / "wrong.json"
+            wrong.write_text(json.dumps({"pull_request": {}}), encoding="utf-8")
+            res = self._run_check_lanes(repo, branch, event_name="pull_request", event_path=wrong)
+            self.assertEqual(res.returncode, 1)
+
+    def test_next_lane_cannot_combine_with_other_lanes(self) -> None:
+        def event(tmp: str) -> Path:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps({"pull_request": {"labels": [{"name": "multi-package-ok"}]}}), encoding="utf-8")
+            return path
+
+        cases = (
+            (
+                "lane/next-ui+content/1579",
+                {"coqui-next/packages/core/ui/src/español.ts": "x\n", "content/lines/es/words.json": "{}\n"},
+            ),
+            (
+                "lane/next-ui+docs/1579",
+                {"coqui-next/packages/core/ui/src/español.ts": "x\n", "docs/x.md": "x\n"},
+            ),
+        )
+        for branch, files in cases:
+            # lanes.py itself rejects lane/next-ui+docs (docs spans both workspaces) first.
+            expected = (
+                "combines coqui-next lane(s) with other lanes"
+                if "content" in branch
+                else "mixes Flutter (coqui/) and TypeScript (coqui-next/) workspaces"
+            )
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as evtmp:
+                repo = self._next_repo(tmp, branch, files)
+                for kwargs in ({}, {"event_name": "pull_request", "event_path": event(evtmp)}):
+                    res = self._run_check_lanes(repo, branch, **kwargs)
+                    self.assertNotEqual(res.returncode, 0, res.stdout)
+                    self.assertIn(expected, res.stdout)
+
+    def test_unprefixed_branch_cannot_add_bare_coqui_next_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = TempGitRepo(Path(tmp))
+            repo.write("docs/x.md", "x\n")
+            repo.commit("docs")
+            repo.branch("fix/thing")
+            os.symlink("docs", str(repo.root / "coqui-next"))
+            repo.commit("symlink")
+            res = self._run_check_lanes(repo, "fix/thing")
+            self.assertNotEqual(res.returncode, 0, res.stdout)
+            self.assertIn("::error file=coqui-next::", res.stdout)
 
 
 if __name__ == "__main__":
