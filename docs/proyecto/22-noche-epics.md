@@ -964,7 +964,7 @@ The three boards above are the November drawings. Salim's Dec 3 and Dec 5 2026 r
 
 ### Epic N9. Videos, redrawn (#960)
 
-What Salim decided, Dec 3 2026: a video is opened first and can be saved after that, because Open next to Save was confusing. The Known / Learning / New marks go, because they make no sense. "Counts as listening" goes, because it has no connection to the app's engine. The flow to test is generating subtitles. Dec 5 2026: videos in the Library need a thumbnail. Dec 6 2026: the redrawn shelf is approved to build.
+What Salim decided, Dec 3 2026: a video is opened first and can be saved after that, because Open next to Save was confusing. The Known / Learning / New marks go, because they make no sense. "Counts as listening" goes, because it has no connection to the app's engine. The flow to test is generating subtitles. Dec 5 2026: videos in the Library look ugly and need something like a thumbnail. Dec 6 2026: the redrawn shelf, with thumbnails, is approved to build.
 
 Boards (Dec 3 to Dec 6 2026), each with its picture next to it:
 

@@ -4,7 +4,7 @@ Written Dec 13, 2026; updated Dec 15, 2026 after 3-model architecture review (Ca
 
 ## What Salim decided
 
-- *(Dec 13, 2026)* The goal is quests and actions that respond to the player's own words, using an LLM.
+- *(Dec 13, 2026)* Salim asked whether an LLM could make quests and actions respond to the player's own words. This was a question to explore, not an approval.
 - *(Dec 13, 2026)* The problem to solve: a learner who mostly uses the app's other tools and then opens the Town gets bored if it is scripted, with nothing to do.
 - *(Dec 13, 2026)* Quests need to be voiced.
 - *(Dec 13, 2026)* Scripts do not solve it at A1 either. People may already know the words and not want to sit through scripts about them.

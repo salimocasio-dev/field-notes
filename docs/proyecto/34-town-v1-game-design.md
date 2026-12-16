@@ -17,7 +17,7 @@
   - `/Users/salimocasio/coqui-qwen/town-assets/baked/manifest.json` (`137` baked assets: `14` bodies, `10` hair, `14` accessories, `79` props, `8` exteriors, `7` vehicles, `5` animals)
   - Contract fields from section 2.1 (added in #760): [`coqui/packages/core/coqui_contracts/lib/src/town.dart`](../../coqui/packages/core/coqui_contracts/lib/src/town.dart)
 
-> **What Salim decided (`#759`):**
+> **What Salim decided (recorded in `#759`, opened Dec 3, 2026):**
 > - The Town as it stood was rejected. It did not look built on the engine.
 > - The earlier game design was rejected too. It put nearly every character in one room at once, which made no sense.
 > - This page has to be a real game design.
