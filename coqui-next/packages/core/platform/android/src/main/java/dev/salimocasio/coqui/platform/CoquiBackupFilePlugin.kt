@@ -15,7 +15,6 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
@@ -24,21 +23,15 @@ import org.json.JSONObject
 private const val STAGING_FOLDER = "coqui_backup_staging"
 private const val PENDING_NAME = "pendingName"
 
-private class ActiveSave(val pending: File, val marker: String)
-
-// Per process, not per plugin instance: an instance made again with the activity must not
-// take the staged file of a save that is still running.
+// Per process, not per plugin instance: there can be more than one instance, and none may
+// take the staged file of a save that is still running or start a second one.
 private val purgedAtStart = AtomicBoolean(false)
+// The pending file of the one running save: from `save` until it is copied and removed.
 private val activeFile = AtomicReference<String?>(null)
-private val activeSaves = ConcurrentHashMap<String, ActiveSave>()
 
 /** Saves the backup file where the learner picks on the system "create document" screen. */
 @CapacitorPlugin(name = "CoquiBackupFile")
 class CoquiBackupFilePlugin : Plugin() {
-    // From `save` until its pending file is copied and removed.
-    private val busy = AtomicBoolean(false)
-    @Volatile private var currentSave: ActiveSave? = null
-
     // No save can be active when the process starts, so every staged file is an abandoned one.
     override fun load() {
         if (purgedAtStart.compareAndSet(false, true)) {
@@ -72,21 +65,16 @@ class CoquiBackupFilePlugin : Plugin() {
             call.reject("save needs fileName and text", "BAD_ARGUMENT")
             return
         }
-        if (!busy.compareAndSet(false, true)) {
+        // Its own name, so no other save can overwrite or delete it.
+        val marker = "${UUID.randomUUID()}.json"
+        if (!activeFile.compareAndSet(null, marker)) {
             call.reject("A backup file is already being saved", "BUSY")
             return
         }
-        // Its own name, so no other save can overwrite or delete it.
-        // Keep the exact String reference put in `activeFile`, so `compareAndSet` matches identity.
-        val marker = "${UUID.randomUUID()}.json"
-        val state = ActiveSave(File(stagingFolder(), marker), marker)
-        currentSave = state
-        activeSaves[marker] = state
-        activeFile.set(marker)
         try {
             // Capacitor copies the pending call into the saved instance state, which has a
             // small limit: the text waits in a file instead.
-            writeAtomically(state.pending, text.toByteArray(Charsets.UTF_8))
+            writeAtomically(File(stagingFolder(), marker), text.toByteArray(Charsets.UTF_8))
             call.data.remove("text")
             call.data.put(PENDING_NAME, marker)
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -95,7 +83,7 @@ class CoquiBackupFilePlugin : Plugin() {
                 .putExtra(Intent.EXTRA_TITLE, fileName)
             startActivityForResult(call, intent, "saveResult")
         } catch (e: Exception) {
-            finish(state)
+            finish(marker)
             call.reject(e.message ?: e.javaClass.simpleName, "IO", e)
         }
     }
@@ -104,29 +92,23 @@ class CoquiBackupFilePlugin : Plugin() {
     private fun saveResult(call: PluginCall?, result: ActivityResult) {
         val name = call?.getString(PENDING_NAME)
         if (call == null || name == null) {
-            currentSave?.let { finish(it) }
-            busy.set(false)
+            activeFile.get()?.let { finish(it) }
             call?.reject("The backup to save is gone", "IO")
             return
         }
-        // An instance made again while the picker was open has not seen `save`.
-        // Look up the original state by value so `finish` CASes with the exact stored reference.
-        busy.set(true)
-        val state = activeSaves[name] ?: ActiveSave(File(stagingFolder(), name), name).also {
-            activeSaves[it.marker] = it
-            activeFile.compareAndSet(null, it.marker)
-        }
+        // A process started again while the picker was open has not seen `save`.
+        activeFile.compareAndSet(null, name)
         val uri = result.data?.data
         if (result.resultCode != Activity.RESULT_OK || uri == null) {
-            finish(state)
+            finish(name)
             call.resolve(JSObject().put("location", JSONObject.NULL))
             return
         }
         PluginWork.run(call) {
             try {
-                write(state.pending, uri)
+                write(File(stagingFolder(), name), uri)
             } finally {
-                finish(state)
+                finish(name)
             }
             JSObject().put("location", uri.toString())
         }
@@ -144,12 +126,11 @@ class CoquiBackupFilePlugin : Plugin() {
         }
     }
 
-    private fun finish(state: ActiveSave) {
-        if (currentSave === state) currentSave = null
-        activeSaves.remove(state.marker, state)
-        state.pending.delete()
-        activeFile.compareAndSet(state.marker, null)
-        busy.set(false)
+    private fun finish(name: String) {
+        File(stagingFolder(), name).delete()
+        // `compareAndSet` matches identity: `name` may be an equal copy of the marker that is held.
+        val held = activeFile.get()
+        if (held == name) activeFile.compareAndSet(held, null)
     }
 
     private fun stagingFolder() = File(context.cacheDir, STAGING_FOLDER)

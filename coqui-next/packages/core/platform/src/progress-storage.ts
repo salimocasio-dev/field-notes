@@ -499,13 +499,18 @@ export class ProgressStorage {
       throw error;
     }
     if (!(await this.clearToCommit())) throw new Error('the restore journal could not be cleared');
-    this.resume();
-    const stagedJournals = (await this.journal.stagingNames?.()) ?? [];
-    if (stagedJournals.length > 0) {
-      throw new ErasureIncompleteError(
-        [],
-        stagedJournals.map((name) => `journal-staging:${name}`),
-      );
+    // No record can be replayed now, so writes come back however the last check ends, but only
+    // after it: nothing may be written while the erasure is still being verified.
+    try {
+      const stagedJournals = (await this.journal.stagingNames?.()) ?? [];
+      if (stagedJournals.length > 0) {
+        throw new ErasureIncompleteError(
+          [],
+          stagedJournals.map((name) => `journal-staging:${name}`),
+        );
+      }
+    } finally {
+      this.resume();
     }
   }
 

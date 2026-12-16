@@ -1,13 +1,14 @@
 import Capacitor
 import Foundation
 
-// What `writeAtomically(..., hiddenTemporary: true)` leaves in Documents when the app is killed
-// before `rename`: `.<fileName>.<milliseconds>-<sequence>.tmp`, for a plain `fileName`.
-private let backupStagingPattern = "^\\.[^./\\\\][^/\\\\]*\\.[0-9]+-[0-9]+\\.tmp$"
+// In Library/Caches; holds only backups on their way into Documents. Nothing in Documents is
+// ever listed or deleted: every file there may be the learner's own.
+private let stagingFolderName = "coqui_backup_staging"
 
 private let stateLock = NSLock()
 private var purgedAtStart = false
-private var activeTemporaryNames: Set<String> = []
+private var stagingSequence = 0
+private var activeStagingNames: Set<String> = []
 
 /// Writes the backup file into the app's Documents folder, shown in the Files app.
 @objc(CoquiBackupFilePlugin)
@@ -19,8 +20,8 @@ public class CoquiBackupFilePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "purgeStaging", returnType: CAPPluginReturnPromise)
     ]
 
-    // No save can be active before the first load in this process, so any hidden temporary
-    // backup in Documents is from an earlier interrupted run.
+    // No save can be active before the first load in this process, so every staged file is
+    // from an earlier interrupted run.
     override public func load() {
         let shouldPurge: Bool = {
             stateLock.lock()
@@ -30,13 +31,13 @@ public class CoquiBackupFilePlugin: CAPPlugin, CAPBridgedPlugin {
             return true
         }()
         if shouldPurge {
-            _ = try? purgeDocumentsStaging()
+            _ = try? purgeStagingFolder()
         }
     }
 
     @objc func purgeStaging(_ call: CAPPluginCall) {
         do {
-            call.resolve(["remaining": try purgeDocumentsStaging()])
+            call.resolve(["remaining": try purgeStagingFolder()])
         } catch {
             call.reject(error.localizedDescription, isStorageFull(error) ? "STORAGE_FULL" : "IO", error)
         }
@@ -54,42 +55,60 @@ public class CoquiBackupFilePlugin: CAPPlugin, CAPBridgedPlugin {
             let documents = try FileManager.default.url(
                 for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             let target = documents.appendingPathComponent(fileName)
-            let temporary = makeTemporaryURL(for: target, hidden: true)
-            let temporaryName = temporary.lastPathComponent
-            stateLock.lock()
-            activeTemporaryNames.insert(temporaryName)
-            stateLock.unlock()
-            defer {
-                stateLock.lock()
-                activeTemporaryNames.remove(temporaryName)
-                stateLock.unlock()
+            let staged = try stagingFolder().appendingPathComponent(beginStaging())
+            defer { endStaging(staged.lastPathComponent) }
+            try writeAtomically(Data(text.utf8), to: staged)
+            // Same volume, so the finished export appears all at once or not at all.
+            guard rename(staged.path, target.path) == 0 else {
+                let code = errno
+                unlink(staged.path)
+                throw PosixFailure(code: code)
             }
-            try writeAtomically(
-                Data(text.utf8), to: target, hiddenTemporary: true, temporary: temporary)
             call.resolve(["location": target.path])
         } catch {
             call.reject(error.localizedDescription, isStorageFull(error) ? "STORAGE_FULL" : "IO", error)
         }
     }
 
-    private func purgeDocumentsStaging() throws -> [String] {
-        let documents = try FileManager.default.url(
-            for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-        guard FileManager.default.fileExists(atPath: documents.path) else { return [] }
+    private func stagingFolder() throws -> URL {
+        let caches = try FileManager.default.url(
+            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return caches.appendingPathComponent(stagingFolderName, isDirectory: true)
+    }
+
+    /// The name of a new staged file, in use until `endStaging`.
+    private func beginStaging() -> String {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        stagingSequence += 1
+        let milliseconds = Int(Date().timeIntervalSince1970 * 1000)
+        let name = "\(milliseconds)-\(stagingSequence).json.tmp"
+        activeStagingNames.insert(name)
+        return name
+    }
+
+    private func endStaging(_ name: String) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        activeStagingNames.remove(name)
+    }
+
+    /// Deletes the abandoned staged files and returns the names of those still there.
+    private func purgeStagingFolder() throws -> [String] {
+        let folder = try stagingFolder()
+        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
         let files = try FileManager.default
             .contentsOfDirectory(
-                at: documents, includingPropertiesForKeys: [.isRegularFileKey], options: [])
+                at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [])
             .filter { try $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true }
         var remaining: [String] = []
         for file in files {
             let name = file.lastPathComponent
-            guard name.range(of: backupStagingPattern, options: .regularExpression) != nil else {
-                continue
-            }
+            // The running save's file, or the temporary file it is being written to.
             let inUse: Bool = {
                 stateLock.lock()
                 defer { stateLock.unlock() }
-                return activeTemporaryNames.contains(name)
+                return activeStagingNames.contains { name == $0 || name.hasPrefix("\($0).") }
             }()
             if inUse {
                 remaining.append(name)

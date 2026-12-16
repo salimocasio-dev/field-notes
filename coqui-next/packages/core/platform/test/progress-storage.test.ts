@@ -1012,6 +1012,41 @@ describe('a staged restore journal left in the app', () => {
     await expect(progress.eraseAll()).rejects.toThrow('no support listing');
   });
 
+  it.each(['passes', 'fails'])(
+    'refuses writes while the last listing runs, and takes them again when it %s',
+    async (outcome) => {
+      const { plugin, storage, books, progress } = await nativeDevice();
+      const list = plugin.journalStagingNames.bind(plugin);
+      let reached = (): void => undefined;
+      const listing = new Promise<void>((resolve) => (reached = resolve));
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      plugin.journalStagingNames = async () => {
+        reached();
+        await held;
+        if (outcome === 'fails') throw pluginError('IO', 'no support listing');
+        return list();
+      };
+
+      const erased = progress.eraseAll().then(
+        () => 'passes',
+        () => 'fails',
+      );
+      await listing;
+      await expect(storage.progress.write('coqui.shared.v1', 'autosave')).rejects.toThrow(
+        'writes are suspended',
+      );
+      await expect(books.writeBook('a', 'autosave')).rejects.toThrow('writes are suspended');
+      release();
+
+      expect(await erased).toBe(outcome);
+      expect(plugin.prefs.has('coqui.shared.v1')).toBe(false);
+      expect(plugin.files.size).toBe(0);
+      await storage.progress.write('coqui.shared.v1', 'fresh');
+      await books.writeBook('a', 'fresh');
+    },
+  );
+
   it('does not roll back a committed restore when only staged cleanup fails', async () => {
     const { plugin, storage, books, journal, progress } = await nativeDevice();
     plugin.supportFiles.set(stagedName, JSON.stringify(before));

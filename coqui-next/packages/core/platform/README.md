@@ -56,6 +56,7 @@ copies an interrupted save left in the app, and fails if any stays. The file the
 never touched. On Android the copies are in `cacheDir/coqui_backup_staging/`, and are also removed
 when the process starts, so a save that Android killed the app in the middle of fails and has to be
 made again.
+On iOS a backup is staged in `Library/Caches/coqui_backup_staging/`, emptied in the same ways, and then moved into Documents, where nothing else is listed or deleted.
 
 Before the journal is cleared, preferences are flushed. On Android a change is on disk when the
 write resolves. On iOS `UserDefaults.synchronize()` asks for the write, but whether it survives a

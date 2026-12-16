@@ -6,32 +6,19 @@ struct PosixFailure: LocalizedError {
     var errorDescription: String? { String(cString: strerror(code)) }
 }
 
-private let sequenceLock = NSLock()
 private var temporarySequence = 0
-
-func makeTemporaryURL(for target: URL, hidden: Bool = false) -> URL {
-    sequenceLock.lock()
-    temporarySequence += 1
-    let sequence = temporarySequence
-    sequenceLock.unlock()
-    let milliseconds = Int(Date().timeIntervalSince1970 * 1000)
-    let prefix = hidden ? "." : ""
-    return target.deletingLastPathComponent().appendingPathComponent(
-        "\(prefix)\(target.lastPathComponent).\(milliseconds)-\(sequence).tmp")
-}
 
 /// Writes `data` to a temporary file beside `target`, flushes it to disk and renames it
 /// over `target`, so a failure leaves the earlier file as it was.
 /// Only called from plugin methods, which Capacitor runs on one serial queue.
-func writeAtomically(
-    _ data: Data,
-    to target: URL,
-    hiddenTemporary: Bool = false,
-    temporary: URL? = nil
-) throws {
+func writeAtomically(_ data: Data, to target: URL, hiddenTemporary: Bool = false) throws {
     let folder = target.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let temporary = temporary ?? makeTemporaryURL(for: target, hidden: hiddenTemporary)
+    temporarySequence += 1
+    let milliseconds = Int(Date().timeIntervalSince1970 * 1000)
+    let prefix = hiddenTemporary ? "." : ""
+    let temporary = folder.appendingPathComponent(
+        "\(prefix)\(target.lastPathComponent).\(milliseconds)-\(temporarySequence).tmp")
 
     let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
     guard descriptor >= 0 else { throw PosixFailure(code: errno) }
