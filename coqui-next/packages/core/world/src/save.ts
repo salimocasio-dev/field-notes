@@ -4,12 +4,20 @@ import {
 import { copyFlag, isRecord, strings } from './data';
 import { DEFAULT_NORMAL_DAILY_NEED_TARGET, MAX_SLUMP_LEVEL, TownCalendar } from './daily';
 import type { TownNavigation } from './navigation';
-import { packSupportsA1KidMode } from './unlocks';
+import { isLegacyKidSave, packSupportsA1KidMode } from './unlocks';
 import { canonicalProgressKey, copyAppearance, type WorldState } from './world-state';
 
 const jsonInt = (number: number): number => Number.isFinite(number) ? Math.trunc(number) : 0;
 
-const RESERVED_FLAGS = new Set(['lifeStage', 'movedOut', 'a1Stage']);
+const RESERVED_FLAGS = new Set([
+  'lifeStage', 'movedOut', 'a1Stage',
+  ...[
+    'homeItemStates', 'placedHomeItemSpots', 'purchasedConsumables', 'paidExpenses',
+    'stopsCompletedInTownDay', 'needsClearedToday', 'newWordsMetToday', 'newWordsMetYesterday',
+    'bingeSurplus', 'quietMode', 'recurringPlanIds', 'gradedPlanWordsToday',
+    'savedWordCompletedToday', 'externalLearningOutcomeIdsToday', 'nextPlanSeq', 'dailyState',
+  ].map((key) => `world.${key}`),
+]);
 
 function matchingRecord<T>(raw: unknown, parse: (value: unknown) => T | undefined): Record<string, T> {
   const entries: [string, T][] = [];
@@ -77,13 +85,15 @@ export function loadTownSave(world: WorldState, navigation: TownNavigation, save
   const rawLifeStage = flags['lifeStage'];
   const rawMovedOut = flags['movedOut'];
   const supportsKid = packSupportsA1KidMode(world.pack);
-  const legacyAdult = rawLifeStage == null && rawMovedOut == null &&
+  const savedKid = rawLifeStage === 'a1_kid' || isLegacyKidSave(save);
+  const completedMoveInSession = world.growUpHandledInSession;
+  const legacyAdult = !savedKid && rawLifeStage == null && rawMovedOut == null &&
     supportsKid && save.currentBuildingId === 'home' && hasWorldFlags;
-  if (rawLifeStage === 'a2_adult' || rawMovedOut === true || legacyAdult ||
-      (rawLifeStage !== 'a1_kid' && world.learnerLevel !== 'a1')) {
+  if (completedMoveInSession || rawLifeStage === 'a2_adult' || rawMovedOut === true || legacyAdult ||
+      (!savedKid && world.learnerLevel !== 'a1')) {
     world.lifeStage = 'a2_adult';
     world.movedOutFlag = true;
-  } else if (rawLifeStage === 'a1_kid' || supportsKid) {
+  } else if (savedKid || supportsKid) {
     world.lifeStage = 'a1_kid';
     world.movedOutFlag = false;
   } else {
@@ -94,7 +104,7 @@ export function loadTownSave(world: WorldState, navigation: TownNavigation, save
   const stage = flags['a1Stage'];
   world.storedA1Stage = typeof stage === 'string' && stage.trim() !== '' ? stage.trim() : null;
   world.externalWorldFlags = Object.fromEntries(Object.entries(flags).filter(
-    ([key]) => !key.startsWith('world.') && !RESERVED_FLAGS.has(key),
+    ([key]) => !RESERVED_FLAGS.has(key),
   ).map(([key, value]) => [key, copyFlag(value)]));
   world.a1ExtraIntroQueue = [];
   world.companionPokeCycle = 0;
@@ -102,7 +112,8 @@ export function loadTownSave(world: WorldState, navigation: TownNavigation, save
   world.townDay = Math.max(1, save.townDay);
   world.timeBlock = save.timeBlock;
   const { layout, rooms } = world.pack;
-  world.currentBuildingId = layout.buildings.length > 0 && buildingById(layout, save.currentBuildingId) === null
+  const staleKidLocation = completedMoveInSession && rawMovedOut !== true;
+  world.currentBuildingId = staleKidLocation || (layout.buildings.length > 0 && buildingById(layout, save.currentBuildingId) === null)
     ? world.activeHomeBuildingId : save.currentBuildingId;
   const entryRoomId = world.entryRoom(world.currentBuildingId);
   const candidateRoom = save.currentRoomId ?? entryRoomId;
@@ -113,7 +124,7 @@ export function loadTownSave(world: WorldState, navigation: TownNavigation, save
   world.slumpLevel = Math.min(MAX_SLUMP_LEVEL, Math.max(0, save.slumpLevel));
   world.ownedHomeItems = [...save.ownedHomeItems];
   world.activePlans = save.activePlans.map((plan) => Object.freeze({ ...plan }));
-  world.appearance = copyAppearance(save.appearance);
+  if (!staleKidLocation) world.appearance = copyAppearance(save.appearance);
   world.dialogue.setCooldowns(save.dialogueCooldowns);
   world.normalDailyNeedTarget = save.normalDailyNeedTarget > 0
     ? save.normalDailyNeedTarget : DEFAULT_NORMAL_DAILY_NEED_TARGET;

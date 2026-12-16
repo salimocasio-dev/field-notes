@@ -195,7 +195,8 @@ export class TownNavigation {
     const { layout } = world.pack;
     const target = buildingById(layout, cmd.buildingId);
     if (target === null) return noOp('unknown_building');
-    if (!world.unlockedBuildingIds.has(target.id)) return noOp('building_locked');
+    if (!world.unlockedBuildingIds.has(target.id) ||
+        (target.id === 'home' && world.isA1KidMode && world.activeHomeBuildingId !== 'home')) return noOp('building_locked');
     const roomId = cmd.roomId ?? target.entryRoomId;
     if (Object.keys(world.pack.rooms).length > 0 && world.pack.rooms[roomId]?.buildingId !== target.id) {
       return noOp('unknown_room');
@@ -203,10 +204,6 @@ export class TownNavigation {
     const fromBuildingId = world.currentBuildingId;
     const from = buildingById(layout, fromBuildingId)?.nodeId;
     const routeStreetIds = from === undefined ? [] : shortestStreetPath(layout, from, target.nodeId);
-    if (target.id === 'home' && (world.isA1KidMode || world.movedOutFlag === false)) {
-      world.lifeStage = 'a2_adult';
-      world.movedOutFlag = true;
-    }
     if (target.id !== fromBuildingId) world.a1ExtraIntroQueue = [];
     world.armedBedTouchAreaId = null;
     world.currentBuildingId = target.id;
