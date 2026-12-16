@@ -45,6 +45,7 @@ Salim's words come first. If anything here disagrees with what he said, do what 
   - Agent: `agent:claude`, `agent:codex`, `agent:gemini`, or `agent:any`.
   - Lane: `lane:<package>` (one package of `coqui/`), or `lane:app`, `lane:content`, `lane:docs`.
 - The repo is public, so the board is public until Salim makes the repo private. Never put keys, money, accounts or anything personal on the board.
+- Never paste Salim's chat into issues, pull requests, commits or docs. Write what he decided in plain words, with its date, and never present an AI's own choice as his. This replaces any older request to quote him.
 - Live backlog and new tickets are tracked exclusively on GitHub Issues / the GitHub Project board (Drive `01 Backlog` is archived).
 
 ## The rule that keeps you apart
@@ -140,8 +141,8 @@ Every agent must end its work with this exact status block at the **very top** o
 ## A story
 
 ```
-## Salim's words
-(quoted, from the backlog or the chat)
+## What Salim decided
+(the decision in plain words, with its date. Never paste his chat: this repo is public. Mark anything that is an AI's own choice.)
 
 ## Done when
 - (each line something a reviewer can check)
