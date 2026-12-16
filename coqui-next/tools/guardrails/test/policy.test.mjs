@@ -100,6 +100,16 @@ test("Noche checks packed Three.js colors without checking unrelated bitmasks", 
     fails("noche", inputs([stage, code]), stage, "color");
   fails("noche", inputs([theme, "new Color(0xff0000);"]), theme, "red");
 });
+test("Three.js color setters and constructors cannot opt into red", () => {
+  const stage = root.stage + "/src/scene.ts";
+  for (const code of [
+    'new Color("red")', 'new THREE.Color("crimson")', 'mat.color.set("red")',
+    'mat.emissive.set(0xff0000)', 'mat.specular.set("dark" + "red")',
+    'new Color(1, 0, 0)', 'mat.color.setRGB(1, 0, 0)', 'light.color.setStyle("RED")',
+  ]) fails("noche", inputs([stage, code]), stage, "red");
+  passes("noche", inputs([stage, 'const label = "red"; map.set("red", 1); mat.color.set(NocheColors.text);'],
+    [screen, '<path strokeWidth={2} fillOpacity={1} style={{ borderWidth: 1 }} />;']));
+});
 test("Noche checks HTML style blocks and attributes and ignores comments", () => {
   passes("noche", inputs([index, [
     '<!-- <div style="color:#f00; font-size:21px"></div> -->',
@@ -133,6 +143,12 @@ test("motion requires an effective CSS override on the same selectors", () => {
     css, "reduced");
   fails("motion", inputs([css, ".tile{animation:fade .2s} @media (prefers-reduced-motion:reduce) and (min-width: 1000px) {.tile{animation:none}}"]),
     css, "reduced");
+});
+test("motion needs proof of a zero duration on every track", () => {
+  for (const rule of ["animation: fade 0s, spin var(--duration)",
+    "transition: opacity 0s, transform var(--duration)", "animation: spin var(--duration) 0s"])
+    fails("motion", inputs([css, ".tile{" + rule + "}"]), css, "reduced");
+  passes("motion", inputs([css, ".tile{animation:fade 0s steps(2, end), spin 0ms}"]));
 });
 test("motion requires a reduction rule that wins the CSS cascade", () => {
   const base = ".tile { animation: fade 1s !important; }";
@@ -190,6 +206,13 @@ test("pedagogy keeps browser translation disabled in HTML and JSX subtrees", () 
     [screen, '<section translate="no" />;']));
   fails("pedagogy", inputs([index, html.replace("<body>", '<body translate="yes">')]), index, "translate");
   fails("pedagogy", inputs([screen, '\n<section translate="yes" />;']), screen, "translate", 2);
+});
+test("pedagogy checks inline script labels separately from HTML text", () => {
+  const page = (markup) => inputs([index, html.replace("</body>", markup + "</body>")]);
+  fails("pedagogy", page('<button id="speak"></button><script>\ndocument.getElementById("speak").textContent = "I said it";</script>'),
+    index, "honor", 2);
+  fails("pedagogy", page('<script type="module">node.title = "mi " + "amor"</script>'), index, "pet-name");
+  passes("pedagogy", page('<script>/* I said it */ node.title = "Mami";</script><script type="application/json">{"example":"I said it"}</script>'));
 });
 test("pedagogy checks encoded labels and visible text split by inline markup", () => {
   passes("pedagogy", inputs([index, html.replace("</body>", "<p>Hola, <em>Mami</em>.</p></body>")],

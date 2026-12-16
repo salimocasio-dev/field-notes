@@ -52,6 +52,30 @@ function jsxText(node) {
   return " ";
 }
 
+function inspectScript(tree, reportAt) {
+  walk(tree, (node) => {
+    if (ts.isJsxAttribute(node) && node.name.getText(tree).toLowerCase() === "translate") {
+      const value = node.initializer;
+      const flag = folded(value && ts.isJsxExpression(value) ? value.expression : value);
+      if (flag?.toLowerCase() !== "no")
+        reportAt(node.getStart(tree))("translate", "Do not re-enable browser translation in a subtree.");
+    }
+    if (node.parent && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)) &&
+      node.parent.moduleSpecifier === node) return;
+    if (ts.isIdentifier(node) && /^(?:iSaidIt|swipeToRate)$/i.test(node.text)) {
+      reportAt(node.getStart(tree))("honor", "Learners cannot verify speech or rate recall themselves.");
+      return;
+    }
+    const value = folded(node);
+    if (value !== undefined) {
+      const label = ts.isStringLiteral(node) && ts.isJsxAttribute(node.parent) ? decodeEntities(value) : value;
+      inspect(label, reportAt(node.getStart(tree)));
+    }
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node))
+      inspect(jsxText(node), reportAt(node.getStart(tree)));
+  });
+}
+
 export function pedagogy(workspace, emit, directories) {
   const { files, owner } = workspace;
   if (directories?.includes("apps/coqui") || [...files.keys()].some((file) => within(file, "apps/coqui"))) {
@@ -66,27 +90,7 @@ export function pedagogy(workspace, emit, directories) {
       tree ? lineAt(tree, offset) : text.slice(0, offset).split(/\r\n|\n|\r/).length,
       "pedagogy." + rule, message);
     if (tree) {
-      walk(tree, (node) => {
-        if (ts.isJsxAttribute(node) && node.name.getText(tree).toLowerCase() === "translate") {
-          const value = node.initializer;
-          const flag = folded(value && ts.isJsxExpression(value) ? value.expression : value);
-          if (flag?.toLowerCase() !== "no")
-            reportAt(node.getStart(tree))("translate", "Do not re-enable browser translation in a subtree.");
-        }
-        if (node.parent && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)) &&
-          node.parent.moduleSpecifier === node) return;
-        if (ts.isIdentifier(node) && /^(?:iSaidIt|swipeToRate)$/i.test(node.text)) {
-          reportAt(node.getStart(tree))("honor", "Learners cannot verify speech or rate recall themselves.");
-          return;
-        }
-        const value = folded(node);
-        if (value !== undefined) {
-          const label = ts.isStringLiteral(node) && ts.isJsxAttribute(node.parent) ? decodeEntities(value) : value;
-          inspect(label, reportAt(node.getStart(tree)));
-        }
-        if (ts.isJsxElement(node) || ts.isJsxFragment(node))
-          inspect(jsxText(node), reportAt(node.getStart(tree)));
-      });
+      inspectScript(tree, reportAt);
     } else if (file.endsWith(".json")) {
       try {
         JSON.parse(text);
@@ -105,6 +109,12 @@ export function pedagogy(workspace, emit, directories) {
         label = "";
       };
       for (const token of htmlTokens(text)) {
+        if (token.script !== undefined) {
+          const line = text.slice(0, token.offset).split(/\r\n|\n|\r/).length;
+          const inline = source(file + ".js", token.script, (_, row, rule, message) =>
+            emit(file, line + row - 1, rule, message));
+          inspectScript(inline, (offset) => reportAt(token.offset + offset));
+        }
         if (token.attributes.has("translate") && token.attributes.get("translate").toLowerCase() !== "no")
           reportAt(token.offset)("translate", "Do not re-enable browser translation in a subtree.");
         // Hosted YouTube captions have no authored text. Their URL and caption

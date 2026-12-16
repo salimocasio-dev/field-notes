@@ -21,6 +21,8 @@ export function* htmlTokens(text) {
       if (closing && tag === raw.tag) {
         if (tag === "style") yield { tag, closing, attributes: new Map(), text: "",
           css: text.slice(raw.start, match.index), offset: raw.start };
+        if (tag === "script" && raw.inline) yield { tag, closing, attributes: new Map(), text: "",
+          script: text.slice(raw.start, match.index), offset: raw.start };
         raw = undefined;
       }
       continue;
@@ -37,6 +39,10 @@ export function* htmlTokens(text) {
         // HTML uses the first duplicate attribute.
         if (!attributes.has(key)) attributes.set(key, decodeEntities(double ?? single ?? bare ?? ""));
       }
+    }
+    if (raw && tag === "script") {
+      const type = (attributes.get("type") ?? "").split(";")[0].trim();
+      raw.inline = !attributes.has("src") && /^(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i.test(type);
     }
     yield { tag, closing, attributes, text: tag ? "" : decodeEntities(value), offset: match.index };
   }

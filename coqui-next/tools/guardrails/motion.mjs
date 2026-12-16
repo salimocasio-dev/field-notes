@@ -18,8 +18,15 @@ function disabled(property, value) {
   if (property === "scroll-behavior") return /^(?:auto|instant|initial|unset)$/.test(clean);
   if (/^(?:none|initial|unset|0)$/.test(clean)) return true;
   if (/animation-play-state$/.test(property) && clean === "paused") return true;
-  const times = [...clean.matchAll(/(?:^|[\s,])([+-]?[\d.]+)m?s\b/g)];
-  return times.length > 0 && times.every(([, time]) => Number(time) === 0);
+  // A zero duration on one track says nothing about the other tracks. Mask
+  // easing functions so commas in steps() and cubic-bezier() stay internal.
+  const tracks = clean.replace(/\b(?:cubic-bezier|steps|linear)\([^()]*\)/g, "ease");
+  return tracks.split(",").every((item) => {
+    if (item.trim() === "none") return true;
+    if (item.includes("(")) return false; // Unresolved duration, including var() and calc().
+    const times = [...item.matchAll(/(?:^|\s)([+-]?(?:\d*\.)?\d+)m?s\b/g)];
+    return times.length > 0 && times.every(([, time]) => Number(time) === 0);
+  });
 }
 
 function motionMedia(scopes, choice) {

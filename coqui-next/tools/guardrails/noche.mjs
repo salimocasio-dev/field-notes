@@ -1,11 +1,12 @@
 import ts from "typescript";
 import { cssDeclarations, decodeEntities, htmlStyles } from "./markup.mjs";
-import { folded, lineAt, memberName, production, propertyName, script, source, walk, within } from "./workspace.mjs";
+import { folded, lineAt, memberName, production, propertyName, script, source, unwrap, walk, within } from "./workspace.mjs";
 
 const colorLiteral = /(?<![\w#])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])|\b(?:rgb|hsl)a?\([^)]*\)/gi;
 const colorProperty = /color|fill|stroke|background|border|shadow|outline|decoration|emissive|specular/i;
+const colorSlot = /(?:color|emissive|specular|background|fill|stroke|tint)$/i;
 const fontProperty = /^(?:font|font-?family|font-?size)$/i;
-const namedRed = /(?<![\w-])(?:red|darkred|firebrick|crimson|indianred|tomato|orangered)(?![\w-])/i;
+const namedRed = /(?<![\w-])(?:red|darkred|firebrick|crimson|indianred|tomato|orangered|maroon|lightcoral|salmon)(?![\w-])/i;
 const nextToken = /\bvar\(\s*--(?:(?:coqui|noche)-)?(?:colou?rs?-)?(?:next(?:-action)?|orange)\s*[,)]/i;
 const orangeClass = /^(?:(?:noche-)?next-action|(?:noche-)?(?:button|cta)-(?:next|primary)|bg-(?:(?:noche-)?next|orange(?:-\d+)?))$/i;
 const redClass = /^(?:(?:bg|text|border|fill|stroke|outline|ring)-red(?:-\d+)?|(?:noche-)?(?:bg|text)-danger)$/i;
@@ -65,26 +66,39 @@ function tokenExpression(node) {
   return /^(?:next|orange)$/i.test(name) && /^(?:NocheColou?rs|colou?rs|palette|tokens)$/i.test(context);
 }
 
-// Three.js accepts packed RGB numbers. Do not classify unrelated IDs or bit masks as colors.
-function packedColor(node, tree) {
-  if (!ts.isNumericLiteral(node) || !/^0x[\da-f_]{1,11}$/i.test(node.getText(tree))) return undefined;
-  const value = Number(node.text);
-  if (value > 0xffffff) return undefined;
-  const parent = node.parent;
-  let name;
-  if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
-    if (parent.arguments?.[0] !== node) return undefined;
-    name = memberName(parent.expression);
-    if (name === "set") name = memberName(parent.expression.expression);
-    if (!/^(?:Color|setHex|setColor|setClearColor|Fog|FogExp2|\w*Light)$/i.test(name ?? "")) return undefined;
-  } else {
-    if (ts.isPropertyAssignment(parent)) name = propertyName(parent.name);
-    if (ts.isBinaryExpression(parent) && parent.right === node) name = memberName(parent.left);
-    if (ts.isVariableDeclaration(parent)) name = propertyName(parent.name);
-    if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) name = propertyName(parent.parent.name);
-    if (!colorProperty.test(name ?? "")) return undefined;
+// Recognize Three.js color contexts before interpreting literals. A label saying
+// "red", a Map.set key and a bit mask are not color declarations.
+function colorInput(node) {
+  if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+    const name = memberName(node.expression);
+    const setter = name === "set" && colorSlot.test(memberName(node.expression.expression) ?? "");
+    if (!setter && !/^(?:Color|setHex|setColor|setClearColor|setStyle|setRGB|Fog|FogExp2|\w*Light)$/.test(name ?? ""))
+      return undefined;
+    const args = node.arguments ?? [];
+    if ((setter || name === "Color" || name === "setRGB") && args.length >= 3) {
+      const channels = args.slice(0, 3).map(unwrap);
+      if (!channels.every(ts.isNumericLiteral)) return undefined;
+      return "rgb(" + channels.map((channel) => Number(channel.text) * 255).join(" ") + ")";
+    }
+    return unwrap(args[0]);
   }
-  return "#" + value.toString(16).padStart(6, "0");
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && colorSlot.test(memberName(node.left) ?? "")) return unwrap(node.right);
+  if ((ts.isPropertyAssignment(node) || ts.isVariableDeclaration(node) || ts.isJsxAttribute(node))
+      && colorSlot.test(propertyName(node.name) ?? "")) {
+    const value = node.initializer;
+    return unwrap(value && ts.isJsxExpression(value) ? value.expression : value);
+  }
+  return undefined;
+}
+
+function colorValue(node) {
+  const input = colorInput(node);
+  if (typeof input === "string" || !input) return input;
+  if (!ts.isNumericLiteral(input)) return folded(input);
+  const value = Number(input.text);
+  if (Number.isInteger(value) && value >= 0 && value <= 0xffffff)
+    return "#" + value.toString(16).padStart(6, "0");
 }
 
 function cssCheck(text, ui, at, orangeClasses) {
@@ -153,8 +167,8 @@ function scriptCheck(tree, ui, at, orangeClasses) {
   }
   walk(tree, (node) => {
     const report = at(node.getStart(tree));
-    const packed = packedColor(node, tree);
-    if (packed && styleValue(packed, "color", ui, report)) useOrange(enclosingElement(node));
+    const color = colorValue(node);
+    if (color && styleValue(color, "color", ui, report)) useOrange(enclosingElement(node));
     const value = folded(node);
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = jsxTag(node);
