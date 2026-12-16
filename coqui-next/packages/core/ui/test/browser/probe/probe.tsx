@@ -214,7 +214,8 @@ function measureDir(dir: Dir) {
 }
 
 // A sheet that opens with a word's popover, with normal motion: where the popover is once the sheet has
-// slid in. Nothing is scrolled or resized here, so only the end of the animation can move it.
+// slid in. The probe scrolls and resizes nothing. Chrome may scroll the dialog by itself when it focuses
+// the close button, which also moves the popover; the jsdom test covers the animation events alone.
 // The virtual clock does not run CSS animations, and under --virtual-time-budget Chrome does not deliver
 // animationend even after finish(). So this check has its own run in real time, at "?entrance".
 async function entrance(root: Root, dir: Dir) {
