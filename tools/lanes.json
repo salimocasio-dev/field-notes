@@ -4,6 +4,52 @@
     "coqui/requests/**"
   ],
   "package_root_prefix": "coqui/packages/",
+  "package_root_prefixes": [
+    "coqui/packages/",
+    "coqui-next/packages/",
+    "coqui-next/apps/",
+    "coqui-next/assets/",
+    "coqui-next/services/",
+    "coqui-next/tools/",
+    "coqui-next/e2e/"
+  ],
+  "workspaces": {
+    "flutter": {
+      "root": "coqui/",
+      "package_kind": "package",
+      "package_roots": [
+        "coqui/packages/core/*",
+        "coqui/packages/features/*",
+        "coqui/app"
+      ],
+      "unguarded_roots": [
+        "coqui/app"
+      ]
+    },
+    "next": {
+      "root": "coqui-next/",
+      "package_kind": "ts_package",
+      "package_roots": [
+        "coqui-next/packages/core/*",
+        "coqui-next/packages/rendering/*",
+        "coqui-next/packages/features/*",
+        "coqui-next/apps/coqui",
+        "coqui-next/assets/*",
+        "coqui-next/services/*",
+        "coqui-next/tools/*",
+        "coqui-next/e2e/*"
+      ]
+    }
+  },
+  "lockfile_rules": {
+    "pnpm": {
+      "lockfile": "coqui-next/pnpm-lock.yaml",
+      "owner_lane": "next-workspace",
+      "workspace": "next",
+      "manifest_name": "package.json",
+      "requires_label": "multi-package-ok"
+    }
+  },
   "multi_package_label": "multi-package-ok",
   "branch_rules": {
     "lane_prefix": "lane/",
@@ -28,7 +74,13 @@
     ],
     "contracts_max_conformance_changed_lines": 6
   },
-  "generated_path_groups": {},
+  "generated_path_groups": {
+    "asset_pipeline_outputs": [
+      "coqui-next/assets/manifests/**",
+      "coqui-next/assets/notices/**",
+      "coqui-next/assets/packs/**"
+    ]
+  },
   "templates": {
     "content_lines": {
       "kind": "language",
@@ -67,7 +119,8 @@
       "kind": "package",
       "paths": [
         "coqui/packages/core/coqui_contracts/**"
-      ]
+      ],
+      "no_auto_merge": true
     },
     "coqui_progress": {
       "kind": "package",
@@ -169,7 +222,8 @@
       "kind": "non_package",
       "paths": [
         ".github/**"
-      ]
+      ],
+      "no_auto_merge": true
     },
     "docs": {
       "kind": "non_package",
@@ -411,6 +465,200 @@
         "wiring_move",
         "town_scaffold",
         "classic_out"
+      ]
+    },
+    "next-workspace": {
+      "kind": "ts_workspace",
+      "paths": [
+        "coqui-next/package.json",
+        "coqui-next/pnpm-workspace.yaml",
+        "coqui-next/pnpm-lock.yaml",
+        "coqui-next/tsconfig.base.json",
+        "coqui-next/eslint.config.mjs"
+      ]
+    },
+    "next-contracts": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/contracts/**"
+      ],
+      "no_auto_merge": true
+    },
+    "next-ui": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/ui/**"
+      ]
+    },
+    "next-wiring": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/wiring/**"
+      ]
+    },
+    "next-testing": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/testing/**"
+      ]
+    },
+    "next-progress": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/progress/**"
+      ]
+    },
+    "next-content": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/content/**"
+      ]
+    },
+    "next-platform": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/platform/**"
+      ]
+    },
+    "next-world": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/core/world/**"
+      ]
+    },
+    "next-town-stage": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/rendering/town-stage/**"
+      ]
+    },
+    "next-feature-words": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/words/**"
+      ]
+    },
+    "next-feature-review": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/review/**"
+      ]
+    },
+    "next-feature-check": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/check/**"
+      ]
+    },
+    "next-feature-library": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/library/**"
+      ]
+    },
+    "next-feature-video": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/video/**"
+      ]
+    },
+    "next-feature-profile": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/profile/**"
+      ]
+    },
+    "next-feature-town": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/town/**"
+      ]
+    },
+    "next-feature-speaking": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/packages/features/speaking/**"
+      ]
+    },
+    "next-app": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/apps/coqui/**"
+      ]
+    },
+    "next-caption-proxy": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/services/caption-proxy/**"
+      ]
+    },
+    "next-call-relay": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/services/call-relay/**"
+      ]
+    },
+    "next-town-scenes": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/assets/town-scenes/**"
+      ]
+    },
+    "next-town-overlays": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/assets/town-overlays/**"
+      ]
+    },
+    "next-guardrails": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/tools/guardrails/**"
+      ]
+    },
+    "next-parity": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/tools/parity/**"
+      ]
+    },
+    "next-asset-pipeline": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/tools/asset-pipeline/**"
+      ],
+      "generated_group": "asset_pipeline_outputs"
+    },
+    "next-content-tools": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/tools/content-verification/**"
+      ]
+    },
+    "next-release": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/tools/release/**"
+      ],
+      "no_auto_merge": true
+    },
+    "next-retirement": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/tools/retirement/**"
+      ],
+      "no_auto_merge": true
+    },
+    "next-visual-qa": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/e2e/town-visual-qa/**"
+      ]
+    },
+    "next-e2e": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/e2e/acceptance/**"
       ]
     }
   }

@@ -25,6 +25,9 @@ import lanes as lane_lib  # noqa: E402
 
 REPO = os.environ.get("COQUI_REPO", "salimocasio-dev/field-notes")
 AGENTS = ("claude", "codex", "gemini")
+NO_AUTO_MERGE_REVIEW_NOTE = (
+    "No auto-merge: after CI and the cross-company review pass on HEAD, this waits for Salim's merge."
+)
 STATUSES = ("status:ready", "status:claimed", "status:in-review", "status:blocked", "status:needs-salim")
 
 
@@ -171,9 +174,11 @@ def cmd_ready(agent):
     held = held_issues_from_github()
     ready = open_issues("type:story,status:ready")
     available = filter_ready_stories(lane_map, agent, ready, held)
+    no_merge = lane_lib.no_auto_merge_lanes(lane_map)
     for i in available:
         who = pick(i, "agent:")
-        print(f"#{i['number']:<4} {'+'.join(lanes_of(i)):<24} {who:<13} {i['title']}")
+        note = "  (no auto-merge)" if no_merge & set(lane_ids_of(i)) else ""
+        print(f"#{i['number']:<4} {'+'.join(lanes_of(i)):<24} {who:<13} {i['title']}{note}")
     if not available:
         print("Nothing for you right now. Check `status`, or review an open PR from another agent.")
 
@@ -216,9 +221,17 @@ def cmd_claim(n, agent):
 
 def cmd_review(n, agent, pr):
     need_agent(agent)
+    lane_map = load_lanes()
+    issue = gh("GET", f"issues/{n}")
+    no_merge = bool(lane_lib.no_auto_merge_lanes(lane_map) & set(lane_ids_of(issue)))
     set_status(n, "status:in-review")
-    say(n, f"IN REVIEW {agent}\nPR #{pr}. Reviewer: an agent from a different company than {agent}.")
+    text = f"IN REVIEW {agent}\nPR #{pr}. Reviewer: an agent from a different company than {agent}."
+    if no_merge:
+        text += f"\n{NO_AUTO_MERGE_REVIEW_NOTE}"
+    say(n, text)
     print(f"#{n} is in review (PR #{pr}). The lane stays yours until the PR is merged or closed.")
+    if no_merge:
+        print(NO_AUTO_MERGE_REVIEW_NOTE)
 
 
 def cmd_release(n, agent, why):
@@ -303,6 +316,36 @@ def cmd_dry_run(lane_map_path=None):
     expect_ok(held_design, _mock_issue(601, "Noche visual polish", ["design"]), "claude")
     expect_blocked(held_design, _mock_issue(602, "coqui_ui token edit", ["coqui_ui"]), "gemini")
     expect_blocked(held_design, _mock_issue(603, "Docs update", ["docs"]), "codex")
+
+    print("\n3. coqui-next lanes: workspaces, lockfile pairing, mixed-workspace stories")
+    ml = "multi-package-ok"
+    held_next = []
+    expect_ok(held_next, _mock_issue(701, "Next UI tokens", ["next-ui"]), "claude")
+    expect_ok(held_next, _mock_issue(702, "Next wiring", ["next-wiring"]), "codex")
+    expect_ok(held_next, _mock_issue(703, "Next town stage", ["next-town-stage"]), "gemini")
+    expect_ok(held_next, _mock_issue(704, "Flutter UI tokens beside next-ui", ["coqui_ui"]), "gemini")
+
+    held_dep = []
+    expect_blocked(held_dep, _mock_issue(711, "Add dep to ui", ["next-ui", "next-workspace"]), "claude")
+    expect_ok(held_dep, _mock_issue(712, "Add dep to ui", ["next-ui", "next-workspace"], extra_labels=[ml]), "claude")
+    expect_blocked(held_dep, _mock_issue(713, "Workspace root edit", ["next-workspace"]), "claude")
+    expect_blocked(held_dep, _mock_issue(714, "More ui work", ["next-ui"]), "claude")
+
+    held_mixed = []
+    expect_blocked(held_mixed, _mock_issue(721, "Flutter + TS", ["coqui_ui", "next-ui"], extra_labels=[ml]), "claude")
+    expect_blocked(held_mixed, _mock_issue(722, "Two TS packages", ["next-ui", "next-wiring"], extra_labels=[ml]), "claude")
+    expect_blocked(
+        held_mixed,
+        _mock_issue(723, "Owner plus two packages", ["next-workspace", "next-ui", "next-wiring"], extra_labels=[ml]),
+        "claude",
+    )
+    expect_blocked(held_mixed, _mock_issue(724, "Owner plus docs", ["next-workspace", "docs"], extra_labels=[ml]), "claude")
+
+    no_merge_ids = sorted(lane_lib.no_auto_merge_lanes(lane_map))
+    print(f"\nno auto-merge lanes: {no_merge_ids}")
+    expected = ["coqui_contracts", "github", "next-contracts", "next-release", "next-retirement"]
+    if no_merge_ids != expected:
+        failures.append(f"EXPECTED no-auto-merge lanes {expected}, got {no_merge_ids}")
 
     if failures:
         sys.exit("dry-run failed:\n" + "\n".join(failures))
