@@ -5,12 +5,17 @@ import {
   type TownSave,
   type TownSnapshot,
   type TownStageActorView,
+  type TownStageAnimation,
   type TownStageSnapshot,
 } from '@coqui/contracts';
 import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
 import { roomCast } from '@coqui/world';
 
 export const PLAYER_ID = 'player';
+
+// Everyone here stands still. The stage itself holds that pose under reduced motion, from the
+// snapshot's `reducedMotion`.
+const animation: TownStageAnimation = 'idle';
 
 /** The yaw of a scene anchor as a stage heading. */
 const headingOf = (yaw: number): number => yaw - Math.PI / 2;
@@ -51,7 +56,7 @@ export function homeSnapshot(input: HomeSnapshotInput): TownStageSnapshot {
       kind: 'player',
       position: player,
       heading: headingOf(0),
-      animation: 'idle',
+      animation,
       appearance: state.appearance,
     });
     const cast = roomCast(
@@ -74,7 +79,7 @@ export function homeSnapshot(input: HomeSnapshotInput): TownStageSnapshot {
               })
             : worldPointToLayout(scene.floorSpace, anchor.position),
         heading: headingOf(anchor?.rotationY ?? 0),
-        animation: 'idle',
+        animation,
         appearance: null,
       });
     });

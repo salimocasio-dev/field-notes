@@ -1,4 +1,4 @@
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
@@ -8,7 +8,8 @@ import { contentPlugin, hasModels, starterPackFolder } from './vite/content.ts';
 import { devContentSecurityPolicy } from './vite/csp.ts';
 import { workletPlugin } from './vite/worklet.ts';
 
-const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+// A folder on disk, not a module path: the build reads content and the worklet from the repository.
+const repoRoot = resolve(import.meta.dirname, '../../..');
 
 export default defineConfig(() => {
   const starterPack = starterPackFolder(process.env['COQUI_STARTER_PACK_DIR']);

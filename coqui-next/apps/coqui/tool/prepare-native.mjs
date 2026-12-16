@@ -6,7 +6,6 @@
 //    wrapper is not committed.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 
 const app = join(import.meta.dirname, '..');
@@ -24,8 +23,8 @@ if (!existsSync(join(link, 'package.json'))) {
 const android = join(app, 'android');
 const wrapper = ['gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar'];
 if (wrapper.some((file) => !existsSync(join(android, file)))) {
-  const cli = createRequire(import.meta.url).resolve('@capacitor/cli/package.json');
-  const template = join(dirname(cli), 'assets/android-template.tar.gz');
+  // The workspace pins the CLI at its root.
+  const template = join(app, '../../node_modules/@capacitor/cli/assets/android-template.tar.gz');
   execFileSync('tar', ['-xzf', template, '-C', android, ...wrapper]);
   chmodSync(join(android, 'gradlew'), 0o755);
 }
