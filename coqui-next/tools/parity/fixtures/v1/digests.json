@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "algorithm": "sha256",
+  "files": {
+    "palabras_scheduler.json": "876009ef38f9e3e3b30b8185f4ecf07daefa191893063256812fd5fd90e5f511",
+    "placement_spread.json": "e6d58157cd80a3508dea969cb2f20cbbeed9ec5a764649a0bcc4a8dc7e9bae0f",
+    "progress_backup.json": "a086b04b837c13e8cc90f53e9ed5d9265c8740fce5286769026a8373aa0a76e1",
+    "rng.json": "f28a7fa65e92e33bb9ebb2c518cc13bb42b23a1c8b7476357463956abeae61cc",
+    "study_calendar.json": "df8b9625e7b4a2be575342b55f611e759bef9a4a278136594d59d9c4b23b4e7a",
+    "town_a1.json": "ccdfe0efafeb1dda3c81ed847f4f22dde8b64da7c097ac11b5e2206268811d93",
+    "town_engine_state.json": "105113fc8001e60f1c233133c5bd7e3bde6ff01bab07187be0181ab2ccda6034",
+    "town_graduation.json": "35e71bae0b4642b13df63a4eeae925a660179773e0c8bf3cba9808ae5a512d76",
+    "word_keys.json": "9996638925b95662758873fd033471d813dfae963c6a40e557324c1084705b32"
+  }
+}

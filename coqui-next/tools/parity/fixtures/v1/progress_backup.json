@@ -1,0 +1,406 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "progress_backup",
+  "scenarios": [
+    {
+      "id": "multilingual_backup_rollback_retry",
+      "setup": {
+        "startMs": 1795176000000,
+        "utcOffsetMinutes": 0,
+        "languages": [
+          "es",
+          "fr"
+        ]
+      },
+      "steps": [
+        {
+          "operation": "studyAndRecordStreak",
+          "input": {
+            "language": "es",
+            "word": "pan",
+            "minutes": 12.5
+          },
+          "expected": {
+            "activeLanguage": "es",
+            "languagesWithProgress": [
+              "es"
+            ],
+            "sharedMinutes": 12.5,
+            "sharedStreak": 1,
+            "minutesOnStartDay": 12.5,
+            "stores": {
+              "es": {
+                "words": [
+                  "pan"
+                ],
+                "minutes": 12.5,
+                "streak": 1
+              },
+              "fr": {
+                "words": [],
+                "minutes": 12.5,
+                "streak": 1
+              }
+            },
+            "persistedKeys": [
+              "coqui.es.palabras.v1",
+              "coqui.shared.v1"
+            ]
+          }
+        },
+        {
+          "operation": "studyAndRecordStreak",
+          "input": {
+            "language": "fr",
+            "word": "pain",
+            "minutes": 5.0
+          },
+          "expected": {
+            "activeLanguage": "fr",
+            "languagesWithProgress": [
+              "es",
+              "fr"
+            ],
+            "sharedMinutes": 17.5,
+            "sharedStreak": 1,
+            "minutesOnStartDay": 17.5,
+            "stores": {
+              "es": {
+                "words": [
+                  "pan"
+                ],
+                "minutes": 17.5,
+                "streak": 1
+              },
+              "fr": {
+                "words": [
+                  "pain"
+                ],
+                "minutes": 17.5,
+                "streak": 1
+              }
+            },
+            "persistedKeys": [
+              "coqui.es.palabras.v1",
+              "coqui.fr.palabras.v1",
+              "coqui.shared.v1"
+            ]
+          }
+        },
+        {
+          "operation": "reloadStores",
+          "input": {},
+          "expected": {
+            "activeLanguage": "fr",
+            "languagesWithProgress": [
+              "es",
+              "fr"
+            ],
+            "sharedMinutes": 17.5,
+            "sharedStreak": 1,
+            "minutesOnStartDay": 17.5,
+            "stores": {
+              "es": {
+                "words": [
+                  "pan"
+                ],
+                "minutes": 17.5,
+                "streak": 1
+              },
+              "fr": {
+                "words": [
+                  "pain"
+                ],
+                "minutes": 17.5,
+                "streak": 1
+              }
+            }
+          }
+        },
+        {
+          "operation": "saveTownAndBooks",
+          "input": {
+            "townKey": "coqui.town_es.town_save",
+            "townSave": {
+              "schemaVersion": 1,
+              "townDay": 1,
+              "timeBlock": "morning",
+              "currentBuildingId": "home",
+              "currentRoomId": "home_room",
+              "money": 20,
+              "slumpLevel": 0,
+              "ownedHomeItems": [],
+              "activePlans": [],
+              "appearance": {
+                "sex": "male",
+                "bodyId": "default",
+                "skinToneId": "default",
+                "hairId": "default",
+                "hairColorId": "default",
+                "primaryColorId": "shirt_teal",
+                "accentColorId": "default",
+                "gearIds": []
+              },
+              "dialogueCooldowns": {},
+              "worldFlags": {
+                "world.homeItemStates": {},
+                "world.placedHomeItemSpots": {},
+                "world.purchasedConsumables": {},
+                "world.paidExpenses": [],
+                "world.stopsCompletedInTownDay": 0,
+                "world.needsClearedToday": 0,
+                "world.newWordsMetToday": 0,
+                "world.newWordsMetYesterday": 0,
+                "world.bingeSurplus": 0,
+                "world.quietMode": false,
+                "world.recurringPlanIds": [],
+                "world.gradedPlanWordsToday": [],
+                "world.savedWordCompletedToday": false,
+                "world.externalLearningOutcomeIdsToday": [],
+                "world.nextPlanSeq": 0,
+                "world.dailyState": {
+                  "weather": "rainy",
+                  "shopStock": {
+                    "colmado": [
+                      "arroz",
+                      "pan",
+                      "sopa",
+                      "bollo",
+                      "pollo"
+                    ]
+                  },
+                  "npcPresence": {}
+                }
+              },
+              "normalDailyNeedTarget": 4,
+              "lastRealDayUtc": "2026-11-20"
+            },
+            "shelfKey": "coqui.biblioteca.texts",
+            "shelf": [
+              {
+                "id": "sample-1"
+              },
+              {
+                "id": "sample-2"
+              }
+            ],
+            "books": {
+              "sample-1": "Una página de prueba.",
+              "sample-2": "Otra página de prueba."
+            }
+          },
+          "expected": {
+            "keys": {
+              "coqui.shared.v1": "{\"dias\":{\"2026-11-20\":1},\"minutos\":17.5,\"minutosDia\":{\"2026-11-20\":17.5},\"idiomas\":[\"es\",\"fr\"],\"idioma\":\"fr\",\"v\":1}",
+              "coqui.es.palabras.v1": "{\"palabras\":{\"pan\":{\"w\":\"pan\",\"primera\":1795176000000,\"oida\":1,\"ear\":{\"etapa\":1,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":1,\"due\":1795233600000,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0},\"mouth\":{\"etapa\":0,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":0,\"due\":0,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0}}},\"dias\":{},\"cuentos\":{},\"ajustes\":{\"min\":30,\"todo\":0,\"bienvenida\":0,\"habla\":1},\"minutos\":0,\"v\":1,\"nivel\":{\"cefr\":\"A1\"}}",
+              "coqui.fr.palabras.v1": "{\"palabras\":{\"pain\":{\"w\":\"pain\",\"primera\":1795176000000,\"oida\":1,\"ear\":{\"etapa\":1,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":1,\"due\":1795233600000,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0},\"mouth\":{\"etapa\":0,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":0,\"due\":0,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0}}},\"dias\":{},\"cuentos\":{},\"ajustes\":{\"min\":30,\"todo\":0,\"bienvenida\":0,\"habla\":1},\"minutos\":0,\"v\":1,\"nivel\":{\"cefr\":\"A1\"}}",
+              "coqui.town_es.town_save": "{\"schemaVersion\":1,\"townDay\":1,\"timeBlock\":\"morning\",\"currentBuildingId\":\"home\",\"currentRoomId\":\"home_room\",\"money\":20,\"slumpLevel\":0,\"ownedHomeItems\":[],\"activePlans\":[],\"appearance\":{\"sex\":\"male\",\"bodyId\":\"default\",\"skinToneId\":\"default\",\"hairId\":\"default\",\"hairColorId\":\"default\",\"primaryColorId\":\"shirt_teal\",\"accentColorId\":\"default\",\"gearIds\":[]},\"dialogueCooldowns\":{},\"worldFlags\":{\"world.homeItemStates\":{},\"world.placedHomeItemSpots\":{},\"world.purchasedConsumables\":{},\"world.paidExpenses\":[],\"world.stopsCompletedInTownDay\":0,\"world.needsClearedToday\":0,\"world.newWordsMetToday\":0,\"world.newWordsMetYesterday\":0,\"world.bingeSurplus\":0,\"world.quietMode\":false,\"world.recurringPlanIds\":[],\"world.gradedPlanWordsToday\":[],\"world.savedWordCompletedToday\":false,\"world.externalLearningOutcomeIdsToday\":[],\"world.nextPlanSeq\":0,\"world.dailyState\":{\"weather\":\"rainy\",\"shopStock\":{\"colmado\":[\"arroz\",\"pan\",\"sopa\",\"bollo\",\"pollo\"]},\"npcPresence\":{}}},\"normalDailyNeedTarget\":4,\"lastRealDayUtc\":\"2026-11-20\"}",
+              "coqui.biblioteca.texts": "[{\"id\":\"sample-1\"},{\"id\":\"sample-2\"}]"
+            },
+            "books": {
+              "sample-1": "Una página de prueba.",
+              "sample-2": "Otra página de prueba."
+            }
+          }
+        },
+        {
+          "operation": "makeFile",
+          "input": {
+            "build": "parity-v1"
+          },
+          "expected": {
+            "file": {
+              "format": "coqui-progress",
+              "version": 1,
+              "made": "2026-11-20T07:00:00-05:00",
+              "build": "parity-v1",
+              "keys": {
+                "coqui.biblioteca.texts": "[{\"id\":\"sample-1\"},{\"id\":\"sample-2\"}]",
+                "coqui.es.palabras.v1": "{\"palabras\":{\"pan\":{\"w\":\"pan\",\"primera\":1795176000000,\"oida\":1,\"ear\":{\"etapa\":1,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":1,\"due\":1795233600000,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0},\"mouth\":{\"etapa\":0,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":0,\"due\":0,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0}}},\"dias\":{},\"cuentos\":{},\"ajustes\":{\"min\":30,\"todo\":0,\"bienvenida\":0,\"habla\":1},\"minutos\":0,\"v\":1,\"nivel\":{\"cefr\":\"A1\"}}",
+                "coqui.fr.palabras.v1": "{\"palabras\":{\"pain\":{\"w\":\"pain\",\"primera\":1795176000000,\"oida\":1,\"ear\":{\"etapa\":1,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":1,\"due\":1795233600000,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0},\"mouth\":{\"etapa\":0,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":0,\"due\":0,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0}}},\"dias\":{},\"cuentos\":{},\"ajustes\":{\"min\":30,\"todo\":0,\"bienvenida\":0,\"habla\":1},\"minutos\":0,\"v\":1,\"nivel\":{\"cefr\":\"A1\"}}",
+                "coqui.shared.v1": "{\"dias\":{\"2026-11-20\":1},\"minutos\":17.5,\"minutosDia\":{\"2026-11-20\":17.5},\"idiomas\":[\"es\",\"fr\"],\"idioma\":\"fr\",\"v\":1}",
+                "coqui.town_es.town_save": "{\"schemaVersion\":1,\"townDay\":1,\"timeBlock\":\"morning\",\"currentBuildingId\":\"home\",\"currentRoomId\":\"home_room\",\"money\":20,\"slumpLevel\":0,\"ownedHomeItems\":[],\"activePlans\":[],\"appearance\":{\"sex\":\"male\",\"bodyId\":\"default\",\"skinToneId\":\"default\",\"hairId\":\"default\",\"hairColorId\":\"default\",\"primaryColorId\":\"shirt_teal\",\"accentColorId\":\"default\",\"gearIds\":[]},\"dialogueCooldowns\":{},\"worldFlags\":{\"world.homeItemStates\":{},\"world.placedHomeItemSpots\":{},\"world.purchasedConsumables\":{},\"world.paidExpenses\":[],\"world.stopsCompletedInTownDay\":0,\"world.needsClearedToday\":0,\"world.newWordsMetToday\":0,\"world.newWordsMetYesterday\":0,\"world.bingeSurplus\":0,\"world.quietMode\":false,\"world.recurringPlanIds\":[],\"world.gradedPlanWordsToday\":[],\"world.savedWordCompletedToday\":false,\"world.externalLearningOutcomeIdsToday\":[],\"world.nextPlanSeq\":0,\"world.dailyState\":{\"weather\":\"rainy\",\"shopStock\":{\"colmado\":[\"arroz\",\"pan\",\"sopa\",\"bollo\",\"pollo\"]},\"npcPresence\":{}}},\"normalDailyNeedTarget\":4,\"lastRealDayUtc\":\"2026-11-20\"}"
+              },
+              "books": {
+                "sample-1": "Una página de prueba.",
+                "sample-2": "Otra página de prueba."
+              }
+            },
+            "callbacks": [
+              "source.flush"
+            ]
+          }
+        },
+        {
+          "operation": "inspect",
+          "input": {
+            "fileFrom": "makeFile"
+          },
+          "expected": {
+            "madeUtc": "2026-11-20T12:00:00.000Z",
+            "build": "parity-v1",
+            "wordsByLanguage": {
+              "es": 1,
+              "fr": 1
+            },
+            "streakDays": 1,
+            "totalMinutes": 17,
+            "bookCount": 2,
+            "savedVideoCount": 0
+          }
+        },
+        {
+          "operation": "restore",
+          "input": {
+            "fileFrom": "makeFile",
+            "initialDestination": {
+              "keys": {
+                "coqui.palabras.v1": "{\"palabras\":{}}",
+                "coqui.fixture.old": "original key",
+                "unrelated.setting": "keep"
+              },
+              "books": {
+                "original": "Original synthetic body."
+              }
+            },
+            "failOnceOnBookWrite": "sample-2"
+          },
+          "expected": {
+            "reason": "writeFailed",
+            "bookWriteAttempts": [
+              "sample-1",
+              "sample-2",
+              "original"
+            ],
+            "destination": {
+              "keys": {
+                "unrelated.setting": "keep",
+                "coqui.palabras.v1": "{\"palabras\":{}}",
+                "coqui.fixture.old": "original key"
+              },
+              "books": {
+                "original": "Original synthetic body."
+              }
+            },
+            "callbacks": [
+              "source.flush",
+              "destination.flush"
+            ]
+          }
+        },
+        {
+          "operation": "restore",
+          "input": {
+            "fileFrom": "makeFile"
+          },
+          "expected": {
+            "reason": null,
+            "destination": {
+              "keys": {
+                "unrelated.setting": "keep",
+                "coqui.biblioteca.texts": "[{\"id\":\"sample-1\"},{\"id\":\"sample-2\"}]",
+                "coqui.es.palabras.v1": "{\"palabras\":{\"pan\":{\"w\":\"pan\",\"primera\":1795176000000,\"oida\":1,\"ear\":{\"etapa\":1,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":1,\"due\":1795233600000,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0},\"mouth\":{\"etapa\":0,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":0,\"due\":0,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0}}},\"dias\":{},\"cuentos\":{},\"ajustes\":{\"min\":30,\"todo\":0,\"bienvenida\":0,\"habla\":1},\"minutos\":0,\"v\":1,\"nivel\":{\"cefr\":\"A1\"}}",
+                "coqui.fr.palabras.v1": "{\"palabras\":{\"pain\":{\"w\":\"pain\",\"primera\":1795176000000,\"oida\":1,\"ear\":{\"etapa\":1,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":1,\"due\":1795233600000,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0},\"mouth\":{\"etapa\":0,\"paso\":1,\"seguidas\":0,\"fallos\":0,\"gap\":0,\"due\":0,\"aciertos\":[],\"ultima\":0,\"aparcada\":0,\"marca\":0,\"n\":0,\"bien\":0}}},\"dias\":{},\"cuentos\":{},\"ajustes\":{\"min\":30,\"todo\":0,\"bienvenida\":0,\"habla\":1},\"minutos\":0,\"v\":1,\"nivel\":{\"cefr\":\"A1\"}}",
+                "coqui.shared.v1": "{\"dias\":{\"2026-11-20\":1},\"minutos\":17.5,\"minutosDia\":{\"2026-11-20\":17.5},\"idiomas\":[\"es\",\"fr\"],\"idioma\":\"fr\",\"v\":1}",
+                "coqui.town_es.town_save": "{\"schemaVersion\":1,\"townDay\":1,\"timeBlock\":\"morning\",\"currentBuildingId\":\"home\",\"currentRoomId\":\"home_room\",\"money\":20,\"slumpLevel\":0,\"ownedHomeItems\":[],\"activePlans\":[],\"appearance\":{\"sex\":\"male\",\"bodyId\":\"default\",\"skinToneId\":\"default\",\"hairId\":\"default\",\"hairColorId\":\"default\",\"primaryColorId\":\"shirt_teal\",\"accentColorId\":\"default\",\"gearIds\":[]},\"dialogueCooldowns\":{},\"worldFlags\":{\"world.homeItemStates\":{},\"world.placedHomeItemSpots\":{},\"world.purchasedConsumables\":{},\"world.paidExpenses\":[],\"world.stopsCompletedInTownDay\":0,\"world.needsClearedToday\":0,\"world.newWordsMetToday\":0,\"world.newWordsMetYesterday\":0,\"world.bingeSurplus\":0,\"world.quietMode\":false,\"world.recurringPlanIds\":[],\"world.gradedPlanWordsToday\":[],\"world.savedWordCompletedToday\":false,\"world.externalLearningOutcomeIdsToday\":[],\"world.nextPlanSeq\":0,\"world.dailyState\":{\"weather\":\"rainy\",\"shopStock\":{\"colmado\":[\"arroz\",\"pan\",\"sopa\",\"bollo\",\"pollo\"]},\"npcPresence\":{}}},\"normalDailyNeedTarget\":4,\"lastRealDayUtc\":\"2026-11-20\"}"
+              },
+              "books": {
+                "sample-1": "Una página de prueba.",
+                "sample-2": "Otra página de prueba."
+              }
+            },
+            "progress": {
+              "activeLanguage": "fr",
+              "languagesWithProgress": [
+                "es",
+                "fr"
+              ],
+              "sharedMinutes": 17.5,
+              "sharedStreak": 1,
+              "minutesOnStartDay": 17.5,
+              "stores": {
+                "es": {
+                  "words": [
+                    "pan"
+                  ],
+                  "minutes": 17.5,
+                  "streak": 1
+                },
+                "fr": {
+                  "words": [
+                    "pain"
+                  ],
+                  "minutes": 17.5,
+                  "streak": 1
+                }
+              }
+            },
+            "townSave": {
+              "schemaVersion": 1,
+              "townDay": 1,
+              "timeBlock": "morning",
+              "currentBuildingId": "home",
+              "currentRoomId": "home_room",
+              "money": 20,
+              "slumpLevel": 0,
+              "ownedHomeItems": [],
+              "activePlans": [],
+              "appearance": {
+                "sex": "male",
+                "bodyId": "default",
+                "skinToneId": "default",
+                "hairId": "default",
+                "hairColorId": "default",
+                "primaryColorId": "shirt_teal",
+                "accentColorId": "default",
+                "gearIds": []
+              },
+              "dialogueCooldowns": {},
+              "worldFlags": {
+                "world.homeItemStates": {},
+                "world.placedHomeItemSpots": {},
+                "world.purchasedConsumables": {},
+                "world.paidExpenses": [],
+                "world.stopsCompletedInTownDay": 0,
+                "world.needsClearedToday": 0,
+                "world.newWordsMetToday": 0,
+                "world.newWordsMetYesterday": 0,
+                "world.bingeSurplus": 0,
+                "world.quietMode": false,
+                "world.recurringPlanIds": [],
+                "world.gradedPlanWordsToday": [],
+                "world.savedWordCompletedToday": false,
+                "world.externalLearningOutcomeIdsToday": [],
+                "world.nextPlanSeq": 0,
+                "world.dailyState": {
+                  "weather": "rainy",
+                  "shopStock": {
+                    "colmado": [
+                      "arroz",
+                      "pan",
+                      "sopa",
+                      "bollo",
+                      "pollo"
+                    ]
+                  },
+                  "npcPresence": {}
+                }
+              },
+              "normalDailyNeedTarget": 4,
+              "lastRealDayUtc": "2026-11-20"
+            },
+            "callbacks": [
+              "source.flush",
+              "destination.flush",
+              "destination.flush",
+              "destination.onRestored"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

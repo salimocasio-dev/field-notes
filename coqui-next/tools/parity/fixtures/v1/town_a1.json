@@ -1,0 +1,496 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "town_a1",
+  "scenarios": [
+    {
+      "id": "sequential_unlocks",
+      "setup": {
+        "packPath": "content/town/es",
+        "startMs": 1795176000000,
+        "utcOffsetMinutes": 0,
+        "seed": 1577
+      },
+      "steps": [
+        {
+          "operation": "inspectStages",
+          "input": {},
+          "expected": {
+            "stage": "a1_1",
+            "unlocked": [
+              "a1_1"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "grande",
+              "pequeña",
+              "aquí",
+              "no",
+              "allá",
+              "bien",
+              "sí",
+              "niño",
+              "hermano",
+              "silla",
+              "papá",
+              "puerta",
+              "familia",
+              "amigo",
+              "niña",
+              "casa",
+              "jugo",
+              "mamá",
+              "hermana",
+              "sol",
+              "agua",
+              "soy",
+              "adiós",
+              "hola",
+              "¿cómo estás?",
+              "me llamo",
+              "por favor",
+              "hasta mañana",
+              "gracias",
+              "¿qué es esto?",
+              "de nada",
+              "él",
+              "yo",
+              "ella",
+              "tú",
+              "cierra",
+              "ven",
+              "toma",
+              "toca",
+              "vamos",
+              "mira",
+              "abre",
+              "se sienta",
+              "quiero"
+            ]
+          },
+          "expected": {
+            "stage": "a1_2",
+            "unlocked": [
+              "a1_1",
+              "a1_2"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "negro",
+              "azul",
+              "verde",
+              "contento",
+              "rojo",
+              "triste",
+              "cansado",
+              "blanco",
+              "amarillo",
+              "más",
+              "bola",
+              "pájaro",
+              "gato",
+              "perro",
+              "pato",
+              "pez",
+              "señora",
+              "hombre",
+              "parque",
+              "señor",
+              "mujer",
+              "uno",
+              "dos",
+              "tres",
+              "dame",
+              "¿dónde está?",
+              "mi",
+              "tu",
+              "coge",
+              "bebe",
+              "come",
+              "tiene",
+              "salta",
+              "duerme",
+              "hay",
+              "tira",
+              "espera",
+              "camina"
+            ]
+          },
+          "expected": {
+            "stage": "a1_3",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "frío",
+              "vacío",
+              "lleno",
+              "caliente",
+              "comida",
+              "nevera",
+              "fruta",
+              "cocina",
+              "olla",
+              "sal",
+              "azúcar",
+              "mesa",
+              "no me gusta",
+              "me gusta",
+              "tengo hambre",
+              "tengo sed",
+              "no hay",
+              "¿qué quieres?",
+              "busca",
+              "hace",
+              "pone",
+              "quieres"
+            ]
+          },
+          "expected": {
+            "stage": "a1_4",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "manzana",
+              "aguacate",
+              "guineo",
+              "habichuelas",
+              "caja",
+              "pan",
+              "mantequilla",
+              "lata",
+              "queso",
+              "pollo",
+              "café",
+              "huevo",
+              "colmado",
+              "limón",
+              "leche",
+              "chavos",
+              "cebolla",
+              "china",
+              "piña",
+              "plátano",
+              "papa",
+              "arroz",
+              "tomate",
+              "cuatro",
+              "cinco",
+              "¿tiene?",
+              "buenas tardes",
+              "buenos días",
+              "aquí tiene",
+              "compra",
+              "necesito"
+            ]
+          },
+          "expected": {
+            "stage": "a1_5",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4",
+              "a1_5"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "nuevo",
+              "banco",
+              "edificio",
+              "guagua",
+              "parada",
+              "carro",
+              "hospital",
+              "gente",
+              "farmacia",
+              "escuela",
+              "tienda",
+              "calle",
+              "perdón",
+              "¿para dónde vas?",
+              "llega",
+              "viene",
+              "se monta",
+              "voy",
+              "vas",
+              "va",
+              "se va"
+            ]
+          },
+          "expected": {
+            "stage": "a1_6",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4",
+              "a1_5",
+              "a1_6"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "cocinero",
+              "doctor",
+              "inglés",
+              "nombre",
+              "banco",
+              "español",
+              "estudiante",
+              "maestra",
+              "vendedor",
+              "tengo años",
+              "¿cuántos años tienes?",
+              "vivo en",
+              "soy de",
+              "mucho gusto",
+              "¿cómo te llamas?",
+              "¿de dónde eres?",
+              "hablo",
+              "entiendo"
+            ]
+          },
+          "expected": {
+            "stage": "a1_7",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4",
+              "a1_5",
+              "a1_6",
+              "a1_7"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "seco",
+              "bonito",
+              "mojado",
+              "playa",
+              "oreja",
+              "pelo",
+              "mano",
+              "sombrero",
+              "luna",
+              "noche",
+              "lluvia",
+              "arena",
+              "piragua",
+              "camisa",
+              "zapatos",
+              "cielo",
+              "bote",
+              "estrella",
+              "traje de baño",
+              "ola",
+              "me duele",
+              "hace frío",
+              "hace calor",
+              "está lloviendo",
+              "puedo",
+              "puedes"
+            ]
+          },
+          "expected": {
+            "stage": "a1_8",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4",
+              "a1_5",
+              "a1_6",
+              "a1_7",
+              "a1_8"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "delicioso",
+              "tarjeta",
+              "efectivo",
+              "fonda",
+              "bebida",
+              "pescado",
+              "flan",
+              "hielo",
+              "mantecado",
+              "limonada",
+              "carne",
+              "mofongo",
+              "cuenta",
+              "refresco",
+              "propina",
+              "tostones",
+              "para mí",
+              "para dos",
+              "buenas noches",
+              "estoy lleno",
+              "está bien",
+              "me da",
+              "hasta luego",
+              "bienvenido",
+              "con",
+              "sin"
+            ]
+          },
+          "expected": {
+            "stage": "a1_9",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4",
+              "a1_5",
+              "a1_6",
+              "a1_7",
+              "a1_8",
+              "a1_9"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "la tarde",
+              "baño",
+              "cama",
+              "cuarto",
+              "libro",
+              "cepillo",
+              "ropa",
+              "peinilla",
+              "computadora",
+              "luz",
+              "lámpara",
+              "espejo",
+              "la mañana",
+              "noche",
+              "papel",
+              "teléfono",
+              "almohada",
+              "ducha",
+              "televisión",
+              "a las siete",
+              "tiene sueño",
+              "llama",
+              "levantarse",
+              "acostarse",
+              "escucha",
+              "lee",
+              "habla",
+              "despertarse",
+              "ve"
+            ]
+          },
+          "expected": {
+            "stage": "a1_10",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4",
+              "a1_5",
+              "a1_6",
+              "a1_7",
+              "a1_8",
+              "a1_9",
+              "a1_10"
+            ]
+          }
+        },
+        {
+          "operation": "markMetAndInspectStages",
+          "input": {
+            "progressKeys": [
+              "feliz",
+              "claro",
+              "cumpleaños",
+              "bizcocho",
+              "vela",
+              "tambor",
+              "bandera",
+              "fuerte",
+              "muralla",
+              "guitarra",
+              "música",
+              "fiesta",
+              "canción",
+              "sorpresa",
+              "año",
+              "vamos a jugar",
+              "voy a comer",
+              "¡felicidades!",
+              "para ti",
+              "¡qué bueno!",
+              "nos vemos",
+              "hasta pronto",
+              "gracias por venir",
+              "¿quieres venir?",
+              "¿quieres bailar?",
+              "todos",
+              "da"
+            ]
+          },
+          "expected": {
+            "stage": "a1_10",
+            "unlocked": [
+              "a1_1",
+              "a1_2",
+              "a1_3",
+              "a1_4",
+              "a1_5",
+              "a1_6",
+              "a1_7",
+              "a1_8",
+              "a1_9",
+              "a1_10"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

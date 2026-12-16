@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "study_calendar",
+  "scenarios": [
+    {
+      "id": "spring_forward",
+      "setup": {
+        "fixedOffsetMinutes": null
+      },
+      "steps": [
+        {
+          "operation": "nextMorning",
+          "input": {
+            "atMs": 1772874000000
+          },
+          "expected": {
+            "startDayKey": "2026-03-07",
+            "nextDayKey": "2026-03-08",
+            "dueMs": 1772956800000,
+            "civilHour": 4,
+            "startOffsetMinutes": -300,
+            "dueOffsetMinutes": -240,
+            "elapsedHours": 23.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "fall_back",
+      "setup": {
+        "fixedOffsetMinutes": null
+      },
+      "steps": [
+        {
+          "operation": "nextMorning",
+          "input": {
+            "atMs": 1793433600000
+          },
+          "expected": {
+            "startDayKey": "2026-10-31",
+            "nextDayKey": "2026-11-01",
+            "dueMs": 1793523600000,
+            "civilHour": 4,
+            "startOffsetMinutes": -240,
+            "dueOffsetMinutes": -300,
+            "elapsedHours": 25.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "fixed_offset",
+      "setup": {
+        "fixedOffsetMinutes": 345
+      },
+      "steps": [
+        {
+          "operation": "nextMorning",
+          "input": {
+            "atMs": 1772923500000
+          },
+          "expected": {
+            "startDayKey": "2026-03-08",
+            "nextDayKey": "2026-03-09",
+            "dueMs": 1773008100000,
+            "civilHour": 4,
+            "startOffsetMinutes": 345,
+            "dueOffsetMinutes": 345,
+            "elapsedHours": 23.5
+          }
+        }
+      ]
+    }
+  ]
+}

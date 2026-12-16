@@ -1,0 +1,17 @@
+{
+  "name": "@coqui/parity",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": "./src/replay.ts",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "replay": "node src/fixtures.mjs",
+    "inventory": "node src/inventory.mjs",
+    "capture": "node src/capture.mjs"
+  }
+}
