@@ -299,6 +299,57 @@ describe("NocheCaption", () => {
     expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
   });
 
+  // jsdom refuses the focus inside a disabled fieldset, as a browser does inside a hidden group.
+  const off = (
+    <fieldset disabled>
+      <button type="button">Off</button>
+    </fieldset>
+  );
+
+  it("Tab from the replay button skips a group that refuses the focus and reaches the next control", () => {
+    renderScreen(
+      <>
+        {caption({ onReplayWord: vi.fn() })}
+        {off}
+        <button type="button">Done</button>
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    expect(fireEvent.keyDown(replay, { key: "Tab" })).toBe(false);
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+  });
+
+  it("in a sheet, Tab from the replay button skips a group that refuses the focus and reaches the next control", () => {
+    renderScreen(
+      <NocheSheet open title="Sheet" onClose={vi.fn()}>
+        {caption({ onReplayWord: vi.fn() })}
+        {off}
+        <button type="button">Done</button>
+      </NocheSheet>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    expect(fireEvent.keyDown(replay, { key: "Tab" })).toBe(false);
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+  });
+
+  it("in a sheet where only a group that refuses the focus follows, Tab from the replay button wraps to Close", () => {
+    renderScreen(
+      <NocheSheet open title="Sheet" onClose={vi.fn()}>
+        {caption({ onReplayWord: vi.fn() })}
+        {off}
+      </NocheSheet>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    expect(fireEvent.keyDown(replay, { key: "Tab" })).toBe(false);
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
   it.each(["animationend", "animationcancel"])("in a sheet, the popover finds its word again on %s", (type) => {
     renderScreen(
       <NocheSheet open title="Sheet" onClose={vi.fn()}>

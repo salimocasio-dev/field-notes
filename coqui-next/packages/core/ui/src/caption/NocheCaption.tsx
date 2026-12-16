@@ -163,12 +163,20 @@ export function NocheCaption({
       word?.focus();
       return;
     }
-    const dialog = word?.closest("dialog");
+    if (!word) return;
+    const dialog = word.closest("dialog");
     const order = tabbables(dialog ?? document);
-    const next = word ? (order[order.indexOf(word) + 1] ?? (dialog ? order[0] : undefined)) : undefined;
-    if (next) {
-      event.preventDefault();
-      next.focus();
+    const at = order.indexOf(word);
+    // An element can look reachable and still refuse the focus (a hidden or disabled group around it), so
+    // each candidate is tried: the first one that really takes the focus gets the Tab. If none does, the
+    // browser's own Tab runs.
+    const candidates = [...order.slice(at + 1), ...(dialog ? order.slice(0, at + 1) : [])];
+    for (const candidate of candidates) {
+      candidate.focus();
+      if (document.activeElement === candidate) {
+        event.preventDefault();
+        return;
+      }
     }
   }
 

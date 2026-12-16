@@ -29,11 +29,11 @@ const arabicMeanings: Glossary = {
   "كبير": "big", "قرب": "near", "البحر": "the sea", "حيث": "where", "نفطر": "we have breakfast", "دائما": "always", "قبل": "before",
   "المشي": "walking", "الخبز": "bread", "مع": "with", "الزبدة": "butter", "أن": "that", "نمشي": "we walk", "على": "on",
   "الشاطئ": "the beach", "حتى": "as far as", "القرية": "the village", "المجاورة": "neighbouring", "ثم": "then", "نعود": "we return",
-  "مساء": "in the evening", "إلى": "to",
+  "مساء": "in the evening", "إلى": "to", "جدا": "very",
 };
 
-function words(texts: readonly string[], glossary: Glossary, skip: readonly number[] = []): CaptionWord[] {
-  return texts.map((text, index) => (skip.includes(index) ? { text } : { text, meaning: glossary[text] }));
+function words(texts: readonly string[], glossary: Glossary): CaptionWord[] {
+  return texts.map((text) => ({ text, meaning: glossary[text] }));
 }
 
 export const spanishSample: Sample = {
@@ -41,7 +41,7 @@ export const spanishSample: Sample = {
   dir: "ltr",
   place: "El patio",
   other: "La cocina",
-  caption: words(["La", "casa", "es", "muy", "azul"], spanishMeanings, [2]),
+  caption: words(["La", "casa", "es", "muy", "azul"], spanishMeanings),
   twelve: words(["La", "casa", "de", "mi", "abuela", "tiene", "una", "puerta", "grande", "cerca", "del", "mar"], spanishMeanings),
   long: words(
     "La casa de mi abuela tiene una puerta grande cerca del mar donde siempre desayunamos pan con mantequilla antes de caminar por la playa hasta el pueblo vecino".split(" "),
@@ -64,7 +64,7 @@ export const arabicSample: Sample = {
   dir: "rtl",
   place: "الفناء",
   other: "المطبخ",
-  caption: words(["البيت", "أزرق", "جدا", "وكبير"], arabicMeanings, [2]),
+  caption: words(["البيت", "أزرق", "جدا", "وكبير"], arabicMeanings),
   twelve: words(["بيت", "جدتي", "له", "باب", "كبير", "قرب", "البحر", "حيث", "نفطر", "دائما", "قبل", "المشي"], arabicMeanings),
   long: words(
     "بيت جدتي له باب كبير قرب البحر حيث نفطر دائما الخبز مع الزبدة قبل أن نمشي على الشاطئ حتى القرية المجاورة ثم نعود مساء إلى البيت".split(" "),

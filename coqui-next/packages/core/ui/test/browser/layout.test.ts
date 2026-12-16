@@ -33,7 +33,7 @@ interface DirResult {
 }
 interface SheetResult { animations: string[]; dragMoved: number; handleTop: number; closeTransform: string; closeRect: Box | undefined; modal: boolean }
 interface Entrance { states: string[]; delivered: boolean; motion: boolean; popover: Box | undefined; word: Box | undefined }
-type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number }; gallery: Record<string, string[]> };
+type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number }; gallery: Record<string, string[]>; tab: Record<string, { prevented: boolean; onDone: boolean }> };
 
 const chrome = findChrome();
 if (chrome === undefined && onCi) throw new Error("Chrome is required when CI is set: install it or set CHROME_PATH");
@@ -253,6 +253,12 @@ suite("layout in headless Chrome at 360 px", () => {
   it.each(["ltr", "rtl"] as const)("every control of the gallery, with a popover open and in an open sheet, is reachable along both centre lines (%s)", (direction) => {
     for (const open of ["none", "popover", "sheet-popover"]) {
       expect(result.gallery[`${direction}-${open}`], `${direction} ${open}`).toEqual([]);
+    }
+  });
+
+  it.each(["ltr", "rtl"] as const)("Tab from the replay button skips a hidden group, outside and inside a sheet, and reaches Done (%s)", (direction) => {
+    for (const where of ["page", "sheet"]) {
+      expect(result.tab[`${direction}-${where}`], `${direction} ${where}`).toEqual({ prevented: true, onDone: true });
     }
   });
 
