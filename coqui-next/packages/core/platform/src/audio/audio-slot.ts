@@ -63,6 +63,8 @@ export class AudioSlot {
   private current: Activity | null = null;
   private pending: Activity | null = null;
   private backgrounded = false;
+  /** Generations of the activities whose own permission request is not answered yet. */
+  private readonly held = new Set<number>();
   private busy = 0;
   private readonly queue = serialQueue();
   private readonly listeners = new Set<(state: AudioState) => void>();
@@ -90,6 +92,30 @@ export class AudioSlot {
         // a listener's failure is not the audio's
       }
     }
+  }
+
+  /**
+   * The app left the foreground: every request from now on ends at once, and so does what runs,
+   * unless it is held. A held activity lasts until its hold is released or something ends it.
+   */
+  background(): void {
+    this.backgrounded = true;
+    if (this.current !== null && this.held.has(this.current.generation)) return;
+    this.interrupt(true);
+  }
+
+  /**
+   * Keeps this activity, and no other, through a background while its permission request is
+   * unanswered. Returns the release: if the app is still in the background and the activity still
+   * owns the audio, it is interrupted; otherwise the release changes nothing.
+   */
+  hold(lease: AudioLease): () => void {
+    const { generation } = lease;
+    this.held.add(generation);
+    return () => {
+      this.held.delete(generation);
+      if (this.backgrounded && this.current?.generation === generation) this.interrupt(true);
+    };
   }
 
   /** While the app is in the background every request ends at once. */
@@ -127,9 +153,15 @@ export class AudioSlot {
   cancel(activity: Activity): void {
     if (this.current !== activity && this.pending !== activity) return;
     this.generation++;
-    if (this.current === activity) this.dropCurrent('cancelled', true);
+    if (this.current === activity) this.dropCurrent('cancelled', !this.backgrounded);
     else this.dropPending('cancelled');
-    this.setState('idle');
+    this.setState(this.restingState());
+  }
+
+  // Where an activity that ended leaves the slot. A held one may end in the background: the app is
+  // then interrupted, and the session is restored by resume.
+  private restingState(): AudioState {
+    return this.backgrounded ? 'interrupted' : 'idle';
   }
 
   cancelKind(kind: AudioActivityKind): void {
@@ -188,8 +220,11 @@ export class AudioSlot {
     this.current = null;
     activity.over = true;
     // the restore is queued before anyone hears of `idle`, so what they start waits for it
-    const ready = activity.kind === 'clip' ? Promise.resolve() : this.cleanUp(undefined, true);
-    this.setState('idle');
+    const ready =
+      activity.kind === 'clip' || this.backgrounded
+        ? Promise.resolve()
+        : this.cleanUp(undefined, true);
+    this.setState(this.restingState());
     return ready;
   }
 

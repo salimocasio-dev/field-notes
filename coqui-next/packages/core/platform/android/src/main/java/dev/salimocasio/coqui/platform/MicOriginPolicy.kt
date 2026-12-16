@@ -24,8 +24,8 @@ object MicOriginPolicy {
             val scheme = parsed.scheme?.lowercase() ?: return null
             val host = parsed.host?.lowercase()
             if (host.isNullOrEmpty() || parsed.rawUserInfo != null) return null
-            // no port and port 0 are the scheme's default
-            val port = if (parsed.port > 0) {
+            // only no port (-1) is the scheme's default; an explicit 0 is a port of its own
+            val port = if (parsed.port != -1) {
                 parsed.port
             } else {
                 when (scheme) {

@@ -4,7 +4,7 @@
 
 export const ANDROID_AUDIO_CAPTURE = 'android.webkit.resource.AUDIO_CAPTURE';
 
-/** An origin as the native side reports it. A port of 0 or none is the scheme's default. */
+/** An origin as WebKit reports it. Its port is 0 (or -1, or none) when the origin names none. */
 export interface MicOrigin {
   readonly scheme: string;
   readonly host: string;
@@ -26,12 +26,21 @@ export interface IosCaptureRequest {
 // `capacitor` and other custom schemes have none: only "no port" matches no port.
 const DEFAULT_PORTS: Readonly<Record<string, number>> = { http: 80, https: 443 };
 
-/** Scheme, host and effective port as one string; null without a scheme or a host. */
-function originKey({ scheme, host, port }: MicOrigin): string | null {
+/**
+ * Scheme, host and effective port as one string; null without a scheme or a host. Only a null port
+ * is the scheme's default: 0 is a port of its own.
+ */
+function originKey(scheme: string, host: string, port: number | null): string | null {
   if (scheme === '' || host === '') return null;
   const name = scheme.toLowerCase();
-  const effective = port !== undefined && port !== null && port > 0 ? port : DEFAULT_PORTS[name];
+  const effective = port ?? DEFAULT_PORTS[name];
   return `${name}://${host.toLowerCase()}:${String(effective ?? '')}`;
+}
+
+// iOS only: `WKSecurityOrigin.port` is 0 for an origin without a port.
+function webKitOriginKey({ scheme, host, port }: MicOrigin): string | null {
+  const named = port !== undefined && port !== null && port > 0 ? port : null;
+  return originKey(scheme, host, named);
 }
 
 /**
@@ -40,8 +49,12 @@ function originKey({ scheme, host, port }: MicOrigin): string | null {
  */
 export function iosAllowsMicCapture(request: IosCaptureRequest): boolean {
   if (!request.isMainFrame || request.type !== 'microphone') return false;
-  const app = originKey(request.app);
-  return app !== null && originKey(request.origin) === app && originKey(request.frame) === app;
+  const app = webKitOriginKey(request.app);
+  return (
+    app !== null &&
+    webKitOriginKey(request.origin) === app &&
+    webKitOriginKey(request.frame) === app
+  );
 }
 
 function urlOrigin(url: string | null): string | null {
@@ -53,11 +66,12 @@ function urlOrigin(url: string | null): string | null {
     return null;
   }
   if (parsed.username !== '' || parsed.password !== '') return null;
-  return originKey({
-    scheme: parsed.protocol.slice(0, -1),
-    host: parsed.hostname,
-    port: Number(parsed.port),
-  });
+  // the URL parser leaves `port` empty for none and for the scheme's default, and keeps `:0`
+  return originKey(
+    parsed.protocol.slice(0, -1),
+    parsed.hostname,
+    parsed.port === '' ? null : Number(parsed.port),
+  );
 }
 
 /**

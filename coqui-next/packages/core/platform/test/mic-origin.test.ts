@@ -12,7 +12,7 @@ describe('the mic-origin rule', () => {
     expect(androidAllowsMicCapture(v.resources, v.origin, v.appUrl)).toBe(v.allow);
   });
 
-  it('a port of -1 or none is the default, like 0', () => {
+  it('iOS: a port of -1 or none is the default, like WebKit\'s 0', () => {
     const app = { scheme: 'https', host: 'localhost' };
     const request = { isMainFrame: true, app, frame: app, type: 'microphone' };
     expect(iosAllowsMicCapture({ ...request, origin: { ...app, port: -1 } })).toBe(true);

@@ -11,7 +11,7 @@ import type {
   SpeechTurn,
   VariableSpeedClipPlayer,
 } from '@coqui/contracts';
-import { createAppLifecycle, type AppLifecycle, type AppState } from '../lifecycle';
+import { createAppLifecycle, type AppLifecycle } from '../lifecycle';
 import { isNativeHost } from '../native-host';
 import { createWebAudioGraph, type AudioGraph } from './audio-graph';
 import {
@@ -146,10 +146,8 @@ class Coordinator implements AudioCoordinator {
   private mode: AudioSessionMode | null = null;
   private micKnownGranted = false;
   private permissionRequests = 0;
-  /** Permission requests of the coordinator's own that are not answered yet. */
-  private permissionPending = 0;
-  /** The app's last lifecycle state. */
-  private appState: AppState = 'active';
+  /** The newest speech turn's lease: a permission the recogniser asks for is that turn's. */
+  private listeningLease: AudioLease | null = null;
 
   constructor(private readonly options: AudioCoordinatorOptions) {
     this.native = options.native ?? isNativeHost();
@@ -267,10 +265,12 @@ class Coordinator implements AudioCoordinator {
     const lifecycle = this.options.lifecycle ?? createAppLifecycle();
     this.removers.push(
       lifecycle.onStateChange((state) => {
-        this.appState = state;
-        if (state === 'active') this.slot.resume(true);
-        // a pending permission request decides when it is answered (askingPermission)
-        else if (this.permissionPending === 0) this.enterBackground();
+        if (state === 'active') {
+          this.slot.resume(true);
+          return;
+        }
+        this.mode = null;
+        this.slot.background();
       }),
     );
     if (!this.native) return;
@@ -284,21 +284,18 @@ class Coordinator implements AudioCoordinator {
     });
   }
 
-  private enterBackground(): void {
-    this.mode = null;
-    this.slot.interrupt(true);
-  }
-
   // Android pauses the activity for its own permission dialog, which arrives here as
-  // "background". So while a request is unanswered that ends nothing; when it is answered, an app
-  // that is still in the background is treated as one.
-  private async askingPermission<T>(request: () => Promise<T>): Promise<T> {
-    this.permissionPending++;
+  // "background". So the activity that is asking outlives it, and only that one (AudioSlot.hold);
+  // when the request is answered, an app that is still in the background is treated as one.
+  private async askingPermission<T>(
+    lease: AudioLease | null,
+    request: () => Promise<T>,
+  ): Promise<T> {
+    const release = lease === null ? ignore : this.slot.hold(lease);
     try {
       return await request();
     } finally {
-      this.permissionPending--;
-      if (this.permissionPending === 0 && this.appState === 'background') this.enterBackground();
+      release();
     }
   }
 
@@ -329,7 +326,7 @@ class Coordinator implements AudioCoordinator {
       onPermissionGranted: () => {
         this.micKnownGranted = true;
       },
-      duringPermissionRequest: (request) => this.askingPermission(request),
+      duringPermissionRequest: (request) => this.askingPermission(this.listeningLease, request),
     });
     this.removers.push(() => {
       phone.dispose();
@@ -454,6 +451,7 @@ class Coordinator implements AudioCoordinator {
     const activity = this.slot.request(
       'listening',
       (lease) => {
+        this.listeningLease = lease;
         void this.setMode('record');
         if (!this.native && !this.micKnownGranted) this.permissionRequests++;
         const turn = this.listener.listen(options);
@@ -544,7 +542,7 @@ class Coordinator implements AudioCoordinator {
     let mic: OpenMic;
     try {
       const open = () => this.capture.open();
-      mic = await (mayAsk ? this.askingPermission(open) : open());
+      mic = await (mayAsk ? this.askingPermission(lease, open) : open());
     } catch (error) {
       this.settle(lease, () => {
         done.resolve({ ok: false, error: captureError(error) });

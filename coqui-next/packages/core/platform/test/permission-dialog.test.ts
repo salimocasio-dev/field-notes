@@ -115,3 +115,102 @@ describe('the permission dialog of the first mic capture', () => {
     expect(h.coordinator.state).toBe('interrupted');
   });
 });
+
+describe('the background exception is the asking activity\'s own', () => {
+  const settle = () => step(50);
+
+  /** A first capture whose `getUserMedia` waits `askMs`, as behind the dialog. */
+  async function asking(askMs: number) {
+    const h = harness();
+    await step();
+    h.media.delayMs = askMs;
+    const first = h.coordinator.mic.start();
+    await settle();
+    return { ...h, first };
+  }
+
+  it('a capture that replaced the asking one is interrupted at once', async () => {
+    const h = await asking(10_000);
+    h.permissions.granted = true;
+    h.media.delayMs = 5;
+    const second = h.coordinator.mic.start();
+    expect(await h.first).toEqual({ ok: false, error: 'aborted' });
+    expect(await drive(second)).toMatchObject({ ok: true });
+    expect(h.coordinator.stats.liveMicTracks).toBe(1);
+
+    h.lifecycle.emit('background');
+    expect(h.coordinator.stats.liveMicTracks).toBe(0);
+    expect(h.coordinator.state).toBe('interrupted');
+
+    // the first request is answered now: nothing changes
+    await step(11_000);
+    expect(h.media.tracks).toHaveLength(2);
+    expect(h.coordinator.stats.liveMicTracks).toBe(0);
+    expect(h.coordinator.state).toBe('interrupted');
+  });
+
+  it('nothing new starts during a deferred background', async () => {
+    const h = await asking(100);
+    h.lifecycle.emit('background');
+
+    expect(await drive(h.coordinator.mic.start())).toEqual({ ok: false, error: 'aborted' });
+    expect(await drive(h.coordinator.clips.play('c1'))).toBe(false);
+    const turn = h.coordinator.speech.listen(LISTEN);
+    expect(await drive(turn.result)).toMatchObject({ error: 'aborted', kind: 'interrupted' });
+    expect(await drive(h.coordinator.voice.speak('hola', 'es-MX'))).toBe(false);
+    expect(h.media.constraints).toHaveLength(1);
+    expect(h.speech.listens).toEqual([]);
+    expect(h.voice.spoken).toEqual([]);
+
+    // the asking capture is untouched
+    expect(h.coordinator.state).toBe('capture');
+    h.lifecycle.emit('active');
+    expect(await drive(h.first)).toMatchObject({ ok: true });
+    expect(h.coordinator.stats.liveMicTracks).toBe(1);
+  });
+
+  it('cancelling the asking turn during a deferred background interrupts at once', async () => {
+    const h = await dialog();
+    const turn = h.coordinator.speech.listen(LISTEN);
+    await step(40);
+    h.lifecycle.emit('background');
+    turn.cancel();
+    expect(h.coordinator.state).toBe('interrupted');
+    expect(await drive(h.coordinator.mic.start())).toEqual({ ok: false, error: 'aborted' });
+    expect(h.media.constraints).toEqual([]);
+    h.answer();
+    await step(100);
+    expect(h.speech.listens).toEqual([]);
+    expect(h.coordinator.state).toBe('interrupted');
+  });
+
+  it('a turn that ends by itself during a deferred background leaves it interrupted', async () => {
+    const h = await dialog();
+    const turn = h.coordinator.speech.listen(LISTEN);
+    await step(40);
+    h.lifecycle.emit('background');
+    // the turn's audio-start watchdog runs out while the dialog is still up
+    expect(await drive(turn.result)).toMatchObject({ error: 'audio-capture' });
+    expect(h.coordinator.state).toBe('interrupted');
+    expect(await drive(h.coordinator.clips.play('c1'))).toBe(false);
+    h.answer();
+    await step(100);
+    expect(h.speech.listens).toEqual([]);
+    expect(h.coordinator.state).toBe('interrupted');
+  });
+
+  it('an audio interruption during a deferred background keeps the background', async () => {
+    const h = await asking(100);
+    h.lifecycle.emit('background');
+    h.session.interruption('began');
+    expect(await h.first).toEqual({ ok: false, error: 'aborted' });
+    h.session.interruption('ended');
+    expect(h.coordinator.state).toBe('interrupted');
+    expect(await drive(h.coordinator.mic.start())).toEqual({ ok: false, error: 'aborted' });
+    await step(200);
+    expect(h.media.constraints).toHaveLength(1);
+    expect(h.coordinator.stats.liveMicTracks).toBe(0);
+    h.lifecycle.emit('active');
+    expect(h.coordinator.state).toBe('idle');
+  });
+});
