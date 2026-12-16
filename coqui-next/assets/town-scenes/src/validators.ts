@@ -1,0 +1,485 @@
+import {
+  HELD_PROP_MAX_TRIANGLES,
+  MOBILE_SCENE_GUARDRAILS,
+  MODEL_CATALOG,
+  PLAYER_MAX_BODY_HAIR_TRIANGLES,
+} from './model-catalog.ts';
+import {
+  AVATAR_RADIUS,
+  findPath,
+  hasClearLineOfSight,
+  pointBlocked,
+  runDisconnectedBarrierCheck,
+} from './pathfinding.ts';
+import type {
+  AssetBudgetIssue,
+  AssetBudgetModelUsage,
+  AssetBudgetReport,
+  AssetBudgetValidationResult,
+  ModelAssetEntry,
+  SceneValidationResult,
+  SpatialValidationIssue,
+  SpatialValidationResult,
+  TownSceneDescriptor,
+  Vec3,
+  WorldBox3,
+} from './types.ts';
+
+function isFiniteVec3(v: Vec3): boolean {
+  return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+}
+
+function isValidBox3(b: WorldBox3): boolean {
+  return (
+    Number.isFinite(b.minX) &&
+    Number.isFinite(b.minY) &&
+    Number.isFinite(b.minZ) &&
+    Number.isFinite(b.maxX) &&
+    Number.isFinite(b.maxY) &&
+    Number.isFinite(b.maxZ) &&
+    b.maxX - b.minX > 1e-4 &&
+    b.maxY - b.minY > 1e-4 &&
+    b.maxZ - b.minZ > 1e-4
+  );
+}
+
+function checkUniqueIds(
+  sceneId: string,
+  label: string,
+  ids: readonly string[],
+  issues: SpatialValidationIssue[],
+): void {
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) {
+      issues.push({
+        code: 'E_DUPLICATE_ID',
+        sceneId,
+        targetId: id,
+        message: `Duplicate ${label} id "${id}" in scene "${sceneId}".`,
+      });
+    }
+    seen.add(id);
+  }
+}
+
+function checkReachableTarget(
+  scene: TownSceneDescriptor,
+  targetId: string,
+  pt: Vec3,
+  issues: SpatialValidationIssue[],
+): void {
+  if (!isFiniteVec3(pt)) {
+    issues.push({
+      code: 'E_INVALID_BOUNDS',
+      sceneId: scene.id,
+      targetId,
+      message: `Target "${targetId}" has non-finite walkTo/arrival coordinates.`,
+    });
+    return;
+  }
+  if (pointBlocked(pt.x, pt.z, scene.walkBounds, scene.obstacles, AVATAR_RADIUS)) {
+    issues.push({
+      code: 'E_UNREACHABLE_TARGET',
+      sceneId: scene.id,
+      targetId,
+      message: `Target "${targetId}" (${pt.x.toFixed(2)}, ${pt.z.toFixed(2)}) lacks ${String(AVATAR_RADIUS)}m obstacle/wall clearance.`,
+    });
+    return;
+  }
+  const path = findPath(scene.spawn, pt, scene.walkBounds, scene.obstacles);
+  if (!path.reachable || path.points.length === 0) {
+    issues.push({
+      code: 'E_UNREACHABLE_TARGET',
+      sceneId: scene.id,
+      targetId,
+      message: `Target "${targetId}" (${pt.x.toFixed(2)}, ${pt.z.toFixed(2)}) is unreachable via A* from spawn.`,
+    });
+    return;
+  }
+  const last = path.points[path.points.length - 1];
+  if (last === undefined || Math.hypot(last.x - pt.x, last.z - pt.z) > 0.05) {
+    issues.push({
+      code: 'E_UNREACHABLE_TARGET',
+      sceneId: scene.id,
+      targetId,
+      message: `Path to "${targetId}" did not reach exact target point.`,
+    });
+    return;
+  }
+  let prev = scene.spawn;
+  for (let i = 0; i < path.points.length; i += 1) {
+    const segPt = path.points[i];
+    if (
+      segPt === undefined ||
+      !hasClearLineOfSight(prev, segPt, scene.walkBounds, scene.obstacles, AVATAR_RADIUS)
+    ) {
+      issues.push({
+        code: 'E_UNREACHABLE_TARGET',
+        sceneId: scene.id,
+        targetId,
+        message: `Path segment ${String(i)} to "${targetId}" violates ${String(AVATAR_RADIUS)}m clearance.`,
+      });
+      return;
+    }
+    prev = segPt;
+  }
+}
+
+export function validateSceneSpatialLayout(
+  scene: TownSceneDescriptor,
+): SpatialValidationResult {
+  const issues: SpatialValidationIssue[] = [];
+
+  if (!runDisconnectedBarrierCheck()) {
+    issues.push({
+      code: 'E_BARRIER_CHECK_FAILED',
+      sceneId: scene.id,
+      message: 'Pathfinding disconnected barrier self-check failed.',
+    });
+  }
+
+  const { walkBounds } = scene;
+  if (
+    !Number.isFinite(walkBounds.minX) ||
+    !Number.isFinite(walkBounds.maxX) ||
+    !Number.isFinite(walkBounds.minZ) ||
+    !Number.isFinite(walkBounds.maxZ) ||
+    walkBounds.minX >= walkBounds.maxX ||
+    walkBounds.minZ >= walkBounds.maxZ
+  ) {
+    issues.push({
+      code: 'E_INVALID_BOUNDS',
+      sceneId: scene.id,
+      message: `Invalid walkBounds in scene "${scene.id}".`,
+    });
+  }
+
+  if (!isFiniteVec3(scene.spawn)) {
+    issues.push({
+      code: 'E_INVALID_BOUNDS',
+      sceneId: scene.id,
+      message: `Non-finite spawn in scene "${scene.id}".`,
+    });
+  }
+
+  for (const ob of scene.obstacles) {
+    if (
+      !Number.isFinite(ob.minX) ||
+      !Number.isFinite(ob.maxX) ||
+      !Number.isFinite(ob.minZ) ||
+      !Number.isFinite(ob.maxZ) ||
+      ob.minX >= ob.maxX ||
+      ob.minZ >= ob.maxZ
+    ) {
+      issues.push({
+        code: 'E_INVALID_BOUNDS',
+        sceneId: scene.id,
+        targetId: ob.id,
+        message: `Invalid obstacle bounds for "${ob.id}".`,
+      });
+    }
+  }
+
+  checkUniqueIds(
+    scene.id,
+    'obstacle',
+    scene.obstacles.map((o) => o.id),
+    issues,
+  );
+  checkUniqueIds(
+    scene.id,
+    'doorway',
+    scene.doorways.map((d) => d.id),
+    issues,
+  );
+  checkUniqueIds(
+    scene.id,
+    'prop',
+    scene.props.map((p) => p.id),
+    issues,
+  );
+  checkUniqueIds(
+    scene.id,
+    'npc',
+    scene.npcs.map((n) => n.id),
+    issues,
+  );
+
+  const touchIds: string[] = [];
+  for (const p of scene.props) {
+    if (p.touchAreaId !== null) touchIds.push(p.touchAreaId);
+  }
+  for (const d of scene.doorways) {
+    if (d.touchAreaId !== undefined) touchIds.push(d.touchAreaId);
+  }
+  checkUniqueIds(scene.id, 'touchArea', touchIds, issues);
+
+  const floorObs = scene.obstacles.filter((o) => o.surfaceGroup === undefined);
+  for (let i = 0; i < floorObs.length; i += 1) {
+    for (let j = i + 1; j < floorObs.length; j += 1) {
+      const a = floorObs[i];
+      const b = floorObs[j];
+      if (a === undefined || b === undefined) continue;
+      const overlapX = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+      const overlapZ = Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ);
+      if (overlapX > 1e-6 && overlapZ > 1e-6) {
+        issues.push({
+          code: 'E_SPATIAL_OVERLAP',
+          sceneId: scene.id,
+          targetId: `${a.id}:${b.id}`,
+          message: `Floor obstacles "${a.id}" and "${b.id}" overlap (${overlapX.toFixed(2)}m x ${overlapZ.toFixed(2)}m).`,
+        });
+      }
+    }
+  }
+
+  for (let i = 0; i < scene.props.length; i += 1) {
+    for (let j = i + 1; j < scene.props.length; j += 1) {
+      const a = scene.props[i];
+      const b = scene.props[j];
+      if (
+        a === undefined ||
+        b === undefined ||
+        a.surfaceGroup === undefined ||
+        a.surfaceGroup !== b.surfaceGroup
+      ) {
+        continue;
+      }
+      const overlapX = Math.min(a.bounds3d.maxX, b.bounds3d.maxX) - Math.max(a.bounds3d.minX, b.bounds3d.minX);
+      const overlapY = Math.min(a.bounds3d.maxY, b.bounds3d.maxY) - Math.max(a.bounds3d.minY, b.bounds3d.minY);
+      const overlapZ = Math.min(a.bounds3d.maxZ, b.bounds3d.maxZ) - Math.max(a.bounds3d.minZ, b.bounds3d.minZ);
+      if (overlapX > 0.02 && overlapY > 0.02 && overlapZ > 0.02) {
+        issues.push({
+          code: 'E_SURFACE_OVERLAP',
+          sceneId: scene.id,
+          targetId: `${a.id}:${b.id}`,
+          message: `Props "${a.id}" and "${b.id}" on surface "${a.surfaceGroup}" overlap in 3D (${overlapX.toFixed(2)}m x ${overlapY.toFixed(2)}m x ${overlapZ.toFixed(2)}m).`,
+        });
+      }
+    }
+  }
+
+  for (const d of scene.doorways) {
+    if (!isValidBox3(d.hitBox)) {
+      issues.push({
+        code: 'E_INVALID_HITBOX',
+        sceneId: scene.id,
+        targetId: d.id,
+        message: `Doorway "${d.id}" has degenerate or non-finite hitBox.`,
+      });
+    }
+  }
+
+  for (const p of scene.props) {
+    if (!isValidBox3(p.hitBox) || !isValidBox3(p.bounds3d)) {
+      issues.push({
+        code: 'E_INVALID_HITBOX',
+        sceneId: scene.id,
+        targetId: p.id,
+        message: `Prop "${p.id}" has degenerate or non-finite hitBox/bounds3d.`,
+      });
+    }
+  }
+
+  const spawnBlocked =
+    isFiniteVec3(scene.spawn) &&
+    pointBlocked(scene.spawn.x, scene.spawn.z, scene.walkBounds, scene.obstacles, AVATAR_RADIUS);
+  if (spawnBlocked) {
+    issues.push({
+      code: 'E_SPAWN_BLOCKED',
+      sceneId: scene.id,
+      targetId: 'spawn',
+      message: `Spawn (${scene.spawn.x.toFixed(2)}, ${scene.spawn.z.toFixed(2)}) is blocked or out of bounds.`,
+    });
+  }
+
+  if (!spawnBlocked && isFiniteVec3(scene.spawn)) {
+    for (const d of scene.doorways) {
+      checkReachableTarget(scene, `${d.id}.walkTo`, d.walkTo, issues);
+      checkReachableTarget(scene, `${d.id}.arrival`, d.arrival, issues);
+    }
+    for (const p of scene.props) {
+      if (!p.interactive) continue;
+      if (p.walkTo === null) {
+        issues.push({
+          code: 'E_UNREACHABLE_TARGET',
+          sceneId: scene.id,
+          targetId: p.id,
+          message: `Interactive prop "${p.id}" is missing a walkTo point.`,
+        });
+      } else {
+        checkReachableTarget(scene, p.id, p.walkTo, issues);
+      }
+    }
+    for (const n of scene.npcs) {
+      if (!n.interactive) continue;
+      checkReachableTarget(scene, n.id, n.walkTo, issues);
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    sceneId: scene.id,
+    issues,
+  };
+}
+
+export function validateSceneAssetBudget(
+  scene: TownSceneDescriptor,
+  catalog: Readonly<Record<string, ModelAssetEntry>> = MODEL_CATALOG,
+): AssetBudgetValidationResult {
+  const issues: AssetBudgetIssue[] = [];
+  const { guardrails } = scene;
+
+  if (
+    !Number.isFinite(guardrails.maxDevicePixelRatio) ||
+    guardrails.maxDevicePixelRatio <= 0 ||
+    guardrails.maxDevicePixelRatio > MOBILE_SCENE_GUARDRAILS.maxDevicePixelRatio ||
+    guardrails.shadowMapEnabled ||
+    guardrails.floatPmremEnabled ||
+    guardrails.maxConcurrentGlbs <= 0 ||
+    guardrails.maxConcurrentGlbs > MOBILE_SCENE_GUARDRAILS.maxConcurrentGlbs ||
+    guardrails.maxTextureEdge <= 0 ||
+    guardrails.maxTextureEdge > MOBILE_SCENE_GUARDRAILS.maxTextureEdge ||
+    guardrails.maxVisibleTriangles <= 0 ||
+    guardrails.maxVisibleTriangles > MOBILE_SCENE_GUARDRAILS.maxVisibleTriangles ||
+    guardrails.maxDrawCalls <= 0 ||
+    guardrails.maxDrawCalls > MOBILE_SCENE_GUARDRAILS.maxDrawCalls
+  ) {
+    issues.push({
+      code: 'E_MOBILE_GUARDRAIL',
+      sceneId: scene.id,
+      message: `Scene "${scene.id}" guardrails violate mobile budgets (DPR<=1.5, shadows=false, floatPmrem=false, maxConcurrentGlbs<=6, maxTextureEdge<=512, maxVisibleTriangles<=50000, maxDrawCalls<=60).`,
+    });
+  }
+
+  const counts = new Map<string, number>();
+  const addRef = (modelId: string): void => {
+    counts.set(modelId, (counts.get(modelId) ?? 0) + 1);
+  };
+
+  for (const prop of scene.props) {
+    if (prop.modelId !== null) {
+      addRef(prop.modelId);
+    }
+  }
+  for (const npc of scene.npcs) {
+    addRef(npc.bodyModelId);
+    if (npc.hairModelId !== null) {
+      addRef(npc.hairModelId);
+    }
+  }
+
+  let sceneModelTriangles = 0;
+  let modelDrawCalls = 0;
+  let maxTextureEdgeUsed = 0;
+  const models: AssetBudgetModelUsage[] = [];
+
+  for (const [modelId, count] of [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const entry = Object.hasOwn(catalog, modelId) ? catalog[modelId] : undefined;
+    if (entry === undefined) {
+      issues.push({
+        code: 'E_UNKNOWN_MODEL',
+        sceneId: scene.id,
+        modelId,
+        message: `Unknown model "${modelId}" referenced in scene "${scene.id}".`,
+      });
+      continue;
+    }
+
+    if (entry.maxTextureEdge > MOBILE_SCENE_GUARDRAILS.maxTextureEdge) {
+      issues.push({
+        code: 'E_TEXTURE_BUDGET',
+        sceneId: scene.id,
+        modelId,
+        message: `Model "${modelId}" texture edge ${String(entry.maxTextureEdge)}px exceeds ${String(MOBILE_SCENE_GUARDRAILS.maxTextureEdge)}px.`,
+      });
+    }
+
+    if (scene.buildingId === 'family_house' && entry.pack !== 'starter') {
+      issues.push({
+        code: 'E_STARTER_PACK_VIOLATION',
+        sceneId: scene.id,
+        modelId,
+        message: `Family House scene "${scene.id}" must use only starter pack models; found "${modelId}" (${entry.pack}).`,
+      });
+    }
+
+    const totalTriangles = entry.triangles * count;
+    sceneModelTriangles += totalTriangles;
+    modelDrawCalls += entry.drawCalls * count;
+    if (entry.maxTextureEdge > maxTextureEdgeUsed) {
+      maxTextureEdgeUsed = entry.maxTextureEdge;
+    }
+
+    models.push({
+      modelId,
+      count,
+      unitTriangles: entry.triangles,
+      totalTriangles,
+      pack: entry.pack,
+      maxTextureEdge: entry.maxTextureEdge,
+    });
+  }
+
+  const playerTriangles = PLAYER_MAX_BODY_HAIR_TRIANGLES;
+  const heldPropTriangles = HELD_PROP_MAX_TRIANGLES;
+  const estimatedArchitectureTriangles = scene.estimatedArchitectureTriangles;
+  const totalVisibleTriangles =
+    sceneModelTriangles + playerTriangles + heldPropTriangles + estimatedArchitectureTriangles;
+
+  const estimatedDrawCalls =
+    modelDrawCalls + 2 + 1 + scene.estimatedArchitectureDrawCalls;
+
+  if (totalVisibleTriangles > MOBILE_SCENE_GUARDRAILS.maxVisibleTriangles) {
+    issues.push({
+      code: 'E_TRIANGLE_BUDGET',
+      sceneId: scene.id,
+      message: `Scene "${scene.id}" visible triangles ${String(totalVisibleTriangles)} exceed mobile limit ${String(MOBILE_SCENE_GUARDRAILS.maxVisibleTriangles)}.`,
+    });
+  }
+
+  if (estimatedDrawCalls > MOBILE_SCENE_GUARDRAILS.maxDrawCalls) {
+    issues.push({
+      code: 'E_DRAW_CALL_BUDGET',
+      sceneId: scene.id,
+      message: `Scene "${scene.id}" estimated draw calls ${String(estimatedDrawCalls)} exceed mobile limit ${String(MOBILE_SCENE_GUARDRAILS.maxDrawCalls)}.`,
+    });
+  }
+
+  const report: AssetBudgetReport = {
+    sceneId: scene.id,
+    sceneModelTriangles,
+    playerTriangles,
+    heldPropTriangles,
+    estimatedArchitectureTriangles,
+    totalVisibleTriangles,
+    estimatedDrawCalls,
+    maxTextureEdgeUsed,
+    uniqueModelCount: models.length,
+    models,
+  };
+
+  return {
+    ok: issues.length === 0,
+    sceneId: scene.id,
+    report,
+    issues,
+  };
+}
+
+export function validateTownScene(
+  scene: TownSceneDescriptor,
+  catalog: Readonly<Record<string, ModelAssetEntry>> = MODEL_CATALOG,
+): SceneValidationResult {
+  const spatial = validateSceneSpatialLayout(scene);
+  const budget = validateSceneAssetBudget(scene, catalog);
+  return {
+    ok: spatial.ok && budget.ok,
+    sceneId: scene.id,
+    spatial,
+    budget,
+    issues: [...spatial.issues, ...budget.issues],
+  };
+}
