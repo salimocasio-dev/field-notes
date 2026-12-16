@@ -11,6 +11,8 @@ packages:
   - e2e/*
 
 catalog:
+  # Wave 7 runtime deps (#1637): Capacitor 8 for @coqui/platform/@coqui/app, Three.js for @coqui/town-stage.
+  "@capacitor/core": 8.6.3
   # Shared test/type/React toolchain for M07/M08+ (#1626). Packages consume these with "catalog:".
   "@eslint/js": 10.0.1
   "@testing-library/dom": 10.4.2
@@ -19,10 +21,12 @@ catalog:
   "@types/node": 22.20.7
   "@types/react": 19.2.18
   "@types/react-dom": 19.2.7
+  "@types/three": 0.187.0
   eslint: 10.16.0
   jsdom: 31.0.1
   react: 19.2.9
   react-dom: 19.2.9
+  three: 0.187.0
   typescript: 6.0.3
   typescript-eslint: 8.74.0
   vite: 8.4.2

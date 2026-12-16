@@ -66,6 +66,8 @@ export function NocheCaption({
   const [opened, setOpened] = useState<Open | undefined>(() =>
     defaultOpenIndex === undefined ? undefined : { index: defaultOpenIndex, key },
   );
+  // A different sentence forgets the open word: the same sentence coming back starts closed.
+  if (opened !== undefined && opened.key !== key) setOpened(undefined);
   const open = opened?.key === key ? opened.index : undefined;
   const openWord = open === undefined ? undefined : words[open];
   const anchor = open === undefined ? undefined : buttons.current.get(open);
@@ -145,7 +147,8 @@ export function NocheCaption({
   }
 
   // The popover is drawn elsewhere in the page, so Tab is steered by hand: the word, the replay
-  // button, then whatever follows the word.
+  // button (which has no other place in the Tab order), then whatever follows the word. A modal
+  // sheet wraps inside itself.
   function wordKey(event: ReactKeyboardEvent<HTMLButtonElement>, index: number): void {
     if (event.key === "Tab" && !event.shiftKey && open === index && replay.current) {
       event.preventDefault();
@@ -160,11 +163,20 @@ export function NocheCaption({
       word?.focus();
       return;
     }
-    const order = tabbables().filter((element) => !element.closest("[data-noche-popover]"));
-    const next = word ? order[order.indexOf(word) + 1] : undefined;
-    if (next) {
-      event.preventDefault();
-      next.focus();
+    if (!word) return;
+    const dialog = word.closest("dialog");
+    const order = tabbables(dialog ?? document);
+    const at = order.indexOf(word);
+    // An element can look reachable and still refuse the focus (a hidden or disabled group around it), so
+    // each candidate is tried: the first one that really takes the focus gets the Tab. If none does, the
+    // browser's own Tab runs.
+    const candidates = [...order.slice(at + 1), ...(dialog ? order.slice(0, at + 1) : [])];
+    for (const candidate of candidates) {
+      candidate.focus();
+      if (document.activeElement === candidate) {
+        event.preventDefault();
+        return;
+      }
     }
   }
 

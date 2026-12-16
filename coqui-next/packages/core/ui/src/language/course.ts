@@ -57,7 +57,10 @@ const traditionalRegions = new Set(["TW", "HK", "MO"]);
 export function resolveCourseLanguage(course: CourseLanguage): ResolvedCourseLanguage {
   const parts = course.lang.split(/[-_]/);
   const primary = (parts[0] ?? "").toLowerCase();
-  const subtags = parts.slice(1);
+  const rest = parts.slice(1);
+  // A single character starts an extension or private use, whose subtags name no script or region.
+  const singleton = rest.findIndex((part) => part.length === 1);
+  const subtags = singleton === -1 ? rest : rest.slice(0, singleton);
   const tagScript = subtags.find((part) => /^[A-Za-z]{4}$/.test(part));
   const region = subtags.find((part) => /^(?:[A-Za-z]{2}|\d{3})$/.test(part))?.toUpperCase();
   const named = tagScript ? tagScript.charAt(0).toUpperCase() + tagScript.slice(1).toLowerCase() : undefined;

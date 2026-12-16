@@ -199,4 +199,3 @@ export function Gallery({ startDirection = "ltr", startOpen = null }: GalleryPro
     </NocheRoot>
   );
 }
-

@@ -19,7 +19,7 @@ export interface MeaningPopoverProps {
   readonly replayLabel: string;
   readonly onReplay?: (() => void) | undefined;
   readonly replayRef?: Ref<HTMLButtonElement>;
-  /** Tab and Shift+Tab on the replay button. */
+  /** Tab and Shift+Tab on the replay button, which is reached only through its word. */
   readonly onReplayKey: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
 }
 
@@ -33,7 +33,7 @@ const tailReach = 5 * Math.SQRT2;
 /**
  * The meaning of a tapped word in a dark popover over the word. It is `position: fixed` and placed
  * with physical coordinates set from script, because the word is where it really is on screen, in
- * either direction. It follows scrolling and resizing.
+ * either direction. It follows scrolling, resizing and the end of an animation.
  */
 export function MeaningPopover({ anchor, word, meaning, course, meaningLanguage, replayLabel, onReplay, replayRef, onReplayKey }: MeaningPopoverProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -58,9 +58,14 @@ export function MeaningPopover({ anchor, word, meaning, course, meaningLanguage,
     place();
     window.addEventListener("resize", place);
     document.addEventListener("scroll", place, true);
+    // An ancestor that slid in, a sheet, has reached its place.
+    document.addEventListener("animationend", place, true);
+    document.addEventListener("animationcancel", place, true);
     return () => {
       window.removeEventListener("resize", place);
       document.removeEventListener("scroll", place, true);
+      document.removeEventListener("animationend", place, true);
+      document.removeEventListener("animationcancel", place, true);
     };
   }, [place, word, meaning]);
 
@@ -81,8 +86,9 @@ export function MeaningPopover({ anchor, word, meaning, course, meaningLanguage,
           {meaning}
         </span>
       </div>
+      {/* Out of the native Tab order: the word sends the focus here, and this button sends it on. */}
       {onReplay && (
-        <button ref={replayRef} type="button" className="noche-popover__replay" aria-label={replayLabel} onClick={onReplay} onKeyDown={onReplayKey}>
+        <button ref={replayRef} type="button" tabIndex={-1} className="noche-popover__replay" aria-label={replayLabel} onClick={onReplay} onKeyDown={onReplayKey}>
           <span className="noche-popover__disc">
             <NocheIcon icon="speaker" size={22} />
           </span>

@@ -1,8 +1,9 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { NocheCaption } from "../src/caption/NocheCaption.tsx";
 import type { CaptionWord } from "../src/caption/NocheCaption.tsx";
 import { fitCaption, rowsOf, stepsFrom } from "../src/caption/fit.ts";
+import { tabbables } from "../src/internal/tabbable.ts";
 import { NocheSheet } from "../src/sheet/NocheSheet.tsx";
 import { arabic, renderScreen, spanish } from "./render.tsx";
 
@@ -16,6 +17,22 @@ const words: CaptionWord[] = [
 function caption(extra: Partial<Parameters<typeof NocheCaption>[0]> = {}) {
   return <NocheCaption course={spanish} words={words} {...extra} />;
 }
+
+/**
+ * Presses Tab the way a browser does: what no handler prevented moves the focus to the next element of
+ * the page in document order. Answers false when there is none.
+ */
+function pressTab(): boolean {
+  const from = document.activeElement ?? document.body;
+  if (!fireEvent.keyDown(from, { key: "Tab" })) return true;
+  const next = tabbables().find((element) => from.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+  act(() => {
+    next?.focus();
+  });
+  return next !== undefined;
+}
+
+const nameOf = (element: Element | null): string => element?.getAttribute("aria-label") ?? element?.textContent ?? "";
 
 describe("NocheCaption", () => {
   it("a word with a meaning is a button, a word without is plain text", () => {
@@ -163,6 +180,18 @@ describe("NocheCaption", () => {
     expect(document.querySelector("[data-noche-popover]")).not.toBeNull();
   });
 
+  it("another sentence forgets the open word: the first one comes back closed", () => {
+    const view = renderScreen(caption());
+    fireEvent.click(screen.getByRole("button", { name: "casa" }));
+    view.rerender(caption({ words: [{ text: "El", meaning: "the" }, { text: "perro", meaning: "dog" }] }));
+    view.rerender(caption());
+    expect(document.querySelector("[data-noche-popover]")).toBeNull();
+    for (const button of screen.getAllByRole("button")) expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "casa" }));
+    expect(screen.getByRole("button", { name: "casa" })).toHaveAttribute("aria-expanded", "true");
+    expect(document.querySelector("[data-noche-popover]")).not.toBeNull();
+  });
+
   it("without a replay handler there is no replay button", () => {
     renderScreen(caption());
     fireEvent.click(screen.getByRole("button", { name: "casa" }));
@@ -218,6 +247,128 @@ describe("NocheCaption", () => {
     replay.focus();
     fireEvent.keyDown(replay, { key: "Tab", shiftKey: true });
     expect(casa).toHaveFocus();
+  });
+
+  it("Tab visits the replay button once, right after its word, and moves on without a loop", () => {
+    renderScreen(
+      <>
+        <button type="button">before</button>
+        {caption({ onReplayWord: vi.fn() })}
+        <button type="button">after</button>
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "casa" }));
+    screen.getByRole("button", { name: "before" }).focus();
+    const visited = [nameOf(document.activeElement)];
+    let ended = false;
+    for (let step = 0; step < 12 && !ended; step += 1) {
+      if (pressTab()) visited.push(nameOf(document.activeElement));
+      else ended = true;
+    }
+    expect(visited).toEqual(["before", "La", "casa", "Play again", "azul", "after"]);
+    expect(ended).toBe(true);
+  });
+
+  it("in a sheet, Tab from the replay button wraps inside the sheet, never to the page behind", () => {
+    renderScreen(
+      <>
+        <NocheSheet open title="Sheet" onClose={vi.fn()}>
+          {caption({ onReplayWord: vi.fn() })}
+        </NocheSheet>
+        <button type="button">Behind</button>
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    fireEvent.keyDown(replay, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
+  it("in a sheet, Tab from the replay button goes to the control after the caption", () => {
+    renderScreen(
+      <NocheSheet open title="Sheet" onClose={vi.fn()}>
+        {caption({ onReplayWord: vi.fn() })}
+        <button type="button">Done</button>
+      </NocheSheet>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    fireEvent.keyDown(replay, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+  });
+
+  // jsdom refuses the focus inside a disabled fieldset, as a browser does inside a hidden group.
+  const off = (
+    <fieldset disabled>
+      <button type="button">Off</button>
+    </fieldset>
+  );
+
+  it("Tab from the replay button skips a group that refuses the focus and reaches the next control", () => {
+    renderScreen(
+      <>
+        {caption({ onReplayWord: vi.fn() })}
+        {off}
+        <button type="button">Done</button>
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    expect(fireEvent.keyDown(replay, { key: "Tab" })).toBe(false);
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+  });
+
+  it("in a sheet, Tab from the replay button skips a group that refuses the focus and reaches the next control", () => {
+    renderScreen(
+      <NocheSheet open title="Sheet" onClose={vi.fn()}>
+        {caption({ onReplayWord: vi.fn() })}
+        {off}
+        <button type="button">Done</button>
+      </NocheSheet>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    expect(fireEvent.keyDown(replay, { key: "Tab" })).toBe(false);
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+  });
+
+  it("in a sheet where only a group that refuses the focus follows, Tab from the replay button wraps to Close", () => {
+    renderScreen(
+      <NocheSheet open title="Sheet" onClose={vi.fn()}>
+        {caption({ onReplayWord: vi.fn() })}
+        {off}
+      </NocheSheet>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "azul" }));
+    const replay = screen.getByRole("button", { name: "Play again" });
+    replay.focus();
+    expect(fireEvent.keyDown(replay, { key: "Tab" })).toBe(false);
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
+  it.each(["animationend", "animationcancel"])("in a sheet, the popover finds its word again on %s", (type) => {
+    renderScreen(
+      <NocheSheet open title="Sheet" onClose={vi.fn()}>
+        {caption({ defaultOpenIndex: 1 })}
+      </NocheSheet>,
+    );
+    let top = 600;
+    const word = screen.getByRole("button", { name: "casa" });
+    vi.spyOn(word, "getBoundingClientRect").mockImplementation(() => new DOMRect(100, top, 48, 48));
+    const popover = document.querySelector<HTMLElement>("[data-noche-popover]");
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(popover?.style.top).toBe("592px");
+    top = 300;
+    act(() => {
+      document.querySelector(".noche-sheet__surface")?.dispatchEvent(new Event(type, { bubbles: true }));
+    });
+    expect(popover?.style.top).toBe("292px");
   });
 
   it("a caption of only plain words has no buttons", () => {
