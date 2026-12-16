@@ -1,0 +1,10 @@
+export type Fault = 'clean' | 'overlap' | 'drift';
+export const PLAYER = 'qa-player';
+export const FRONT = 'family_house_front';
+export const KITCHEN = 'family_house_kitchen';
+export const MUG = 'kitchen_cup';
+export const MUG_TARGET = 'ta_fh_kitchen_cup';
+export const MAMA_OBSTACLE = 'npc_mama_front';
+export const BISTRO_TABLE = 'bistro_table';
+export const HIT_LIMIT = 4;
+export const CORNERS = ['se', 'sw', 'nw', 'ne'] as const;
