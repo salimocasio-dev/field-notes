@@ -1,0 +1,24 @@
+# Owned by lane `next-workspace` (CODEOWNERS-locked). Every package root below
+# matches tools/lanes.json workspaces.next.package_roots.
+packages:
+  - packages/core/*
+  - packages/rendering/*
+  - packages/features/*
+  - apps/*
+  - assets/*
+  - services/*
+  - tools/*
+  - e2e/*
+
+catalog:
+  "@eslint/js": 10.0.1
+  eslint: 10.16.0
+  typescript: 6.0.3
+  typescript-eslint: 8.74.0
+
+# Dependency lifecycle scripts never run unless a package is listed here (reviewed in this lane).
+onlyBuiltDependencies: []
+# Exact versions when adding dependencies.
+savePrefix: ""
+# Supply chain: refuse versions younger than 7 days.
+minimumReleaseAge: 10080
