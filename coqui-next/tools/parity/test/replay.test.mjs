@@ -5,9 +5,9 @@ import { join, sep } from "node:path";
 import { pathToFileURL, URL } from "node:url";
 import { test } from "node:test";
 
+import { parseFixture, replay } from "@coqui/parity";
 import { goldens, loadGoldens } from "../src/fixtures.mjs";
 import { verifyInventory } from "../src/inventory.mjs";
-import { parseFixture, replay } from "../src/replay.ts";
 
 function copiedFixtures(t) {
   const dir = mkdtempSync(join(tmpdir(), "coqui-parity-test-"));
