@@ -244,6 +244,17 @@ List<Json> wordKeyScenarios() {
     );
   }
 
+  final idOnly = {
+    'item_bed': {
+      'w': 'item_bed',
+      'primera': 25,
+      'oida': 2,
+      'met': true,
+      'recheck': true,
+      'ear': {'etapa': 2, 'due': baseMs},
+      'annotation': ['retained'],
+    },
+  };
   return [
     scenario('normalization', {}, [
       for (final word in [
@@ -258,21 +269,18 @@ List<Json> wordKeyScenarios() {
       ])
         step('wordProgressKey', {'word': word}, wordProgressKey(word)),
     ]),
+    // Explicit merges use exact storage keys, unlike wordProgressKey.
+    merge('missing_exact_key', idOnly, ' item_BED ', '  CAMA  '),
+    merge('same_key', idOnly, 'item_bed', 'item_bed'),
+    merge('move', idOnly, 'item_bed', 'cama'),
     merge(
-      'move',
+      'recheck_already_passed',
       {
-        'item_bed': {
-          'w': 'item_bed',
-          'primera': 25,
-          'oida': 2,
-          'met': true,
-          'recheck': true,
-          'ear': {'etapa': 2, 'due': baseMs},
-          'annotation': ['retained'],
-        },
+        ...idOnly,
+        'cama': {'w': 'cama', 'met': true, 'primera': 0},
       },
-      ' item_BED ',
-      '  CAMA  ',
+      'item_bed',
+      'cama',
     ),
     merge(
       'collision',

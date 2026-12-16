@@ -113,3 +113,21 @@ test("replay rejects differing output and identifies the operation", async () =>
     /rng\/seed_0 step 1 \(next\): expected .* received \[\]/,
   );
 });
+
+test("exact-key moves preserve the record across reload and completed rechecks stay complete", () => {
+  const { scenarios } = loadGoldens().find(({ name }) => name === "word_keys");
+  const byId = (id) => scenarios.find((scenario) => scenario.id === id);
+  const { setup, steps } = byId("move");
+  const moved = { cama: { ...setup.initialWords.item_bed, w: "cama" } };
+  assert.deepEqual(steps[0].expected, { changed: true, words: moved });
+  assert.deepEqual(steps[1].expected.words, moved);
+  assert.deepEqual(steps[2].expected, { changed: false, words: moved });
+  for (const id of ["missing_exact_key", "same_key"]) {
+    const scenario = byId(id);
+    assert.deepEqual(scenario.steps[0].expected, { changed: false, words: scenario.setup.initialWords });
+  }
+  const completed = byId("recheck_already_passed").steps[0].expected.words.cama;
+  assert.equal(completed.met, true);
+  assert.equal(completed.primera, 25);
+  assert.equal(Object.hasOwn(completed, "recheck"), false);
+});

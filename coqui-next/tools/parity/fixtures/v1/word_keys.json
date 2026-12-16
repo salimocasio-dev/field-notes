@@ -68,7 +68,7 @@
       ]
     },
     {
-      "id": "move",
+      "id": "missing_exact_key",
       "setup": {
         "startMs": 1795176000000,
         "initialWords": {
@@ -152,6 +152,302 @@
                 "oida": 2,
                 "met": true,
                 "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "same_key",
+      "setup": {
+        "startMs": 1795176000000,
+        "initialWords": {
+          "item_bed": {
+            "w": "item_bed",
+            "primera": 25,
+            "oida": 2,
+            "met": true,
+            "recheck": true,
+            "ear": {
+              "etapa": 2,
+              "due": 1795176000000
+            },
+            "annotation": [
+              "retained"
+            ]
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "item_bed"
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "item_bed": {
+                "w": "item_bed",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "words": {
+              "item_bed": {
+                "w": "item_bed",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "item_bed"
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "item_bed": {
+                "w": "item_bed",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "move",
+      "setup": {
+        "startMs": 1795176000000,
+        "initialWords": {
+          "item_bed": {
+            "w": "item_bed",
+            "primera": 25,
+            "oida": 2,
+            "met": true,
+            "recheck": true,
+            "ear": {
+              "etapa": 2,
+              "due": 1795176000000
+            },
+            "annotation": [
+              "retained"
+            ]
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": true,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "recheck_already_passed",
+      "setup": {
+        "startMs": 1795176000000,
+        "initialWords": {
+          "item_bed": {
+            "w": "item_bed",
+            "primera": 25,
+            "oida": 2,
+            "met": true,
+            "recheck": true,
+            "ear": {
+              "etapa": 2,
+              "due": 1795176000000
+            },
+            "annotation": [
+              "retained"
+            ]
+          },
+          "cama": {
+            "w": "cama",
+            "met": true,
+            "primera": 0
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": true,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
                 "ear": {
                   "etapa": 2,
                   "due": 1795176000000
