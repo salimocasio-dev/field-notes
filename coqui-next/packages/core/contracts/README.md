@@ -13,7 +13,7 @@ surface.
 
 | Area | Files |
 | --- | --- |
-| Platform seams | `platform.ts`, `audio.ts`, `speech.ts`, `phone-voice.ts`, `external-url.ts`, `subscribable.ts`, `time.ts` |
+| Platform seams | `platform.ts`, `audio.ts`, `speech.ts`, `phone-voice.ts`, `external-url.ts`, `import-sources.ts`, `subscribable.ts`, `time.ts` |
 | Text rules | `normalize.ts`, `latin-rules.ts`, `normalize-table.ts`, `language.ts`, `dart-lowercase.ts`, `dart-unicode-classes.ts` |
 | Words and progress | `word-progress-key.ts`, `word-keys.ts`, `added-words.ts`, `progress-records.ts`, `progress-store.ts` |
 | Saved data | `storage-keys.ts`, `backup.ts`, `backup-envelope.ts`, `backup-books.ts`, `book-store.ts` |
@@ -33,7 +33,7 @@ surface.
 - `video_shelf.dart`
 - `video_link.dart`
 - `word_pictures.dart`
-- `import_sources.dart`
+- the rest of `import_sources.dart` (`ScannedPageReader`, `WebPageBlockedException` and the Share inbox types; only `FetchedWebPage` and `WebPageFetcher` are here)
 - the file picker types of `book_import.dart` (only `BookFileStore` and its
   storage-full error are here)
 - what depends on the files above: the stage exam route, and the `CourseCatalog`
