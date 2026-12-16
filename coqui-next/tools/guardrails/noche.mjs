@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { cssDeclarations, decodeEntities, htmlStyles } from "./markup.mjs";
+import { cssDeclarations, decodeEntities, htmlTokens } from "./markup.mjs";
 import { folded, lineAt, memberName, production, propertyName, scriptTrees, unwrap, walk, within } from "./workspace.mjs";
 
 const colorLiteral = /(?<![\w#])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])|\b(?:rgb|hsl)a?\([^)]*\)/gi;
@@ -7,6 +7,23 @@ const colorProperty = /color|fill|stroke|background|border|shadow|outline|decora
 const colorSlot = /(?:color|emissive|specular|background|fill|stroke|tint)$/i;
 const fontProperty = /^(?:font|font-?family|font-?size)$/i;
 const namedRed = /(?<![\w-])(?:red|darkred|firebrick|crimson|indianred|tomato|orangered|maroon|lightcoral|salmon)(?![\w-])/i;
+// CSS named colors, excluding context-dependent keywords like currentColor.
+const namedColors = new Set([
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood",
+  "cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod",
+  "darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon",
+  "darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray",
+  "dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green",
+  "greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon",
+  "lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon",
+  "lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta",
+  "maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen",
+  "mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive",
+  "olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff",
+  "peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen",
+  "seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle",
+  "tomato turquoise violet wheat white whitesmoke yellow yellowgreen",
+].join(" ").split(" "));
 const nextToken = /\bvar\(\s*--(?:(?:coqui|noche)-)?(?:colou?rs?-)?(?:next(?:-action)?|orange)\s*[,)]/i;
 const orangeClass = /^(?:(?:noche-)?next-action|(?:noche-)?(?:button|cta)-(?:next|primary)|bg-(?:(?:noche-)?next|orange(?:-\d+)?))$/i;
 const redClass = /^(?:(?:bg|text|border|fill|stroke|outline|ring)-red(?:-\d+)?|(?:noche-)?(?:bg|text)-danger)$/i;
@@ -44,18 +61,21 @@ function colorHue(color) {
 
 function styleValue(value, property, ui, report) {
   // CSS url() fragments are references rather than colors.
-  const literals = [...value.replace(/\burl\([^)]*\)/gi, "").matchAll(colorLiteral)].map(([color]) => color);
-  if (!ui && literals.length)
+  const paint = value.replace(/\burl\([^)]*\)/gi, "");
+  const literals = [...paint.matchAll(colorLiteral)].map(([color]) => color);
+  const inColor = colorProperty.test(property) || property.startsWith("--");
+  const named = inColor && (paint.toLowerCase().match(/[\w-]+/g) ?? []).some((word) => namedColors.has(word));
+  if (!ui && (literals.length || named))
     report("color", "Use a Noche color token in place of a raw color.");
   const hues = literals.map(colorHue);
   if (hues.some((angle) => angle !== undefined && (angle < 15 || angle >= 345))
-    || ((colorProperty.test(property) || property.startsWith("--")) && namedRed.test(value))
+    || (inColor && namedRed.test(paint))
     || /var\(--(?:noche-)?(?:color-)?red\b/i.test(value))
     report("red", "Noche forbids red.");
   const font = value.replace(/var\([^(),]+\)/g, "var()").trim();
   if (!ui && fontProperty.test(property) && !/^(?:inherit|unset|initial|revert(?:-layer)?|var\(\)(?:\s+var\(\))*)$/i.test(font))
     report("font", "Use Noche typography tokens for font families and sizes.");
-  return nextToken.test(value) || (colorProperty.test(property) && /(?<![\w-])orange(?![\w-])/i.test(value))
+  return nextToken.test(value) || (inColor && /(?<![\w-])(?:dark)?orange(?![\w-])/i.test(paint))
     || hues.some((angle) => angle !== undefined && angle >= 15 && angle < 50);
 }
 
@@ -96,6 +116,8 @@ function colorValue(node) {
   const input = colorInput(node);
   if (typeof input === "string" || !input) return input;
   if (!ts.isNumericLiteral(input)) return folded(input);
+  // Outside color calls a decimal integer can be a palette index or ID.
+  if (!ts.isCallExpression(node) && !ts.isNewExpression(node) && !/^0x/i.test(input.getText())) return undefined;
   const value = Number(input.text);
   if (Number.isInteger(value) && value >= 0 && value <= 0xffffff)
     return "#" + value.toString(16).padStart(6, "0");
@@ -127,6 +149,47 @@ function cssCheck(text, ui, at, orangeClasses) {
 function jsxTag(node) {
   const tag = ts.isJsxElement(node) ? node.openingElement.tagName : node.tagName;
   return tag?.getText() ?? "";
+}
+
+const voidElement = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/;
+
+function htmlCheck(text, ui, at, orangeClasses) {
+  const stack = [];
+  const page = new Set();
+  for (const { tag, closing, attributes, offset } of htmlTokens(text)) {
+    if (!tag) continue;
+    if (closing) {
+      const index = stack.findLastIndex((frame) => frame.tag === tag);
+      if (index >= 0) stack.length = index;
+      continue;
+    }
+    const parent = stack.at(-1);
+    const boundary = tag === "main" || tag === "dialog" || attributes.has("data-screen");
+    const screen = boundary ? new Set() : parent?.screen ?? page;
+    const classes = (attributes.get("class") ?? "").split(/\s+/);
+    const map = classes.some((name) => mapClass.test(name)) || (!boundary && parent?.map);
+    const control = ["button", "a", "input"].includes(tag) || attributes.get("role") === "button"
+      || attributes.has("onclick");
+    const action = control ? offset : boundary ? undefined : parent?.action;
+    if (!voidElement.test(tag)) stack.push({ tag, screen, map, action });
+
+    const report = at(offset);
+    if (classes.some((name) => redClass.test(name))) report("red", "Noche forbids red.");
+    let orange = classes.some((name) => orangeClass.test(name) || orangeClasses.has(name))
+      || /^(?:next|orange|primary)$/.test(attributes.get("data-variant") ?? "");
+    for (const { property, value } of cssDeclarations(attributes.get("style") ?? "")) {
+      if (styleValue(value, property, ui, report) && !property.startsWith("--")) orange = true;
+    }
+    for (const name of ["color", "bgcolor", "fill", "stroke", "stop-color", "font-size", "font-family"]) {
+      if (attributes.has(name) && styleValue(attributes.get(name), name, ui, report)) orange = true;
+    }
+    if (!orange || map) continue;
+    if (action === undefined) report("orange", "Orange belongs to the next-action control or the Map disc.");
+    else {
+      if (screen.size && !screen.has(action)) report("orange", "A screen may show only one orange next action.");
+      screen.add(action);
+    }
+  }
 }
 
 function screenOf(element) {
@@ -244,10 +307,14 @@ export function noche(workspace, emit) {
     if (/\.css$/i.test(file)) cssCheck(text, isUI(file),
       at(file, (offset) => text.slice(0, offset).split(/\r\n|\n|\r/).length), orangeClasses);
     if (/\.html$/i.test(file)) {
-      for (const { css, offset } of htmlStyles(text))
-        cssCheck(css, isUI(file), at(file, (pos) =>
+      for (const { css, offset } of htmlTokens(text))
+        if (css !== undefined) cssCheck(css, isUI(file), at(file, (pos) =>
           text.slice(0, offset + pos).split(/\r\n|\n|\r/).length), orangeClasses);
     }
+  }
+  for (const [file, text] of files) {
+    if (/\.html$/i.test(file)) htmlCheck(text, isUI(file),
+      at(file, (offset) => text.slice(0, offset).split(/\r\n|\n|\r/).length), orangeClasses);
   }
   for (const [file, tree] of scriptTrees(files, emit)) {
     scriptCheck(tree, isUI(file), at(file, (offset) => lineAt(tree, offset)), orangeClasses);

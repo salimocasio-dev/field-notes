@@ -119,6 +119,27 @@ test("Noche checks HTML style blocks and attributes and ignores comments", () =>
   fails("noche", inputs([index, "<style>\n.card { color: #f00 }\n</style>"]), index, "color", 2);
   fails("noche", inputs([index, '\n<div style="font-family:Arial"></div>']), index, "font", 2);
 });
+test("Noche named colors are checked in paint contexts, not ordinary words or token names", () => {
+  const stage = root.stage + "/src/scene.ts";
+  fails("noche", inputs([css, ".card { color: blue; background: white; }"]), css, "color");
+  fails("noche", inputs([stage, 'new Color("blue");']), stage, "color");
+  fails("noche", inputs([screen, '<path stroke="RebeccaPurple"/>;']), screen, "color");
+  fails("noche", inputs([css, ".card { border: 1px solid var(--edge, navy) }"]), css, "color");
+  passes("noche", inputs([ui, ".card { color: blue }"],
+    [css, ".card { color: inherit; fill: currentColor; background: url(blue.svg) var(--white) }"],
+    [screen, '<span title="white">blue</span>; const selectedColor = 2;']));
+});
+test("Noche counts distinct HTML actions by screen, including styles on descendants", () => {
+  const next = 'style="color:var(--noche-next)"';
+  const button = '<button ' + next + '>Go</button>';
+  fails("noche", inputs([index, button + "\n" + button]), index, "orange", 2);
+  fails("noche", inputs([index, '<style>.advance{background:var(--noche-next)}</style>' +
+    '<button class="advance"></button>' + button]), index, "orange");
+  fails("noche", inputs([index, '<p ' + next + '>Decoration</p>']), index, "orange");
+  passes("noche", inputs([index, '<main><button class="map-disc" ' + next + '>Map</button>' +
+    '<button ' + next + '><span ' + next + '>Go</span></button></main>' +
+    '<dialog>' + button + '</dialog><section data-screen="next">' + button + '</section>']));
+});
 test("Noche counts one orange next action and permits the Map disc", () => {
   fails("noche", inputs([screen, '<main><button style={{color: NocheColors.next}}/><button variant="next"/></main>;']),
     screen, "orange");
