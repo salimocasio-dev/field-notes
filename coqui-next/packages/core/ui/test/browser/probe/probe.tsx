@@ -55,6 +55,14 @@ function Page({ dir, sheet }: { dir: Dir; sheet: boolean }) {
         <NocheScreen as="section">
           <div data-case="popover"><NocheCaption course={course} words={set.seven} defaultOpenIndex={1} onReplayWord={nothing} /></div>
         </NocheScreen>
+        <NocheScreen as="section">
+          <div data-case="single" style={{ padding: "0 40px" }}>
+            <NocheCaption course={course} words={[{ text: "y", meaning: "m" }]} />
+          </div>
+          <div data-case="mixed">
+            <NocheCaption course={course} words={[{ text: "La", meaning: "the" }, { text: "es" }, { text: "azul", meaning: "blue" }]} />
+          </div>
+        </NocheScreen>
         <button id={`opener-${dir}`} type="button">opener</button>
         <NocheSheet open={sheet} title="Sheet" onClose={nothing}>
           <p>inside</p>
@@ -95,6 +103,27 @@ function measureDir(dir: Dir) {
     const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     hits.push({ word: word.textContent, centre: target !== null && word.contains(target) });
   }
+  // A one-letter word alone in a caption: its hit area is at least 48 wide and centred on it.
+  const single = scope.querySelector('[data-case="single"] button[data-word]');
+  const singleBox = single?.getBoundingClientRect();
+  const singleHits: Record<string, boolean> = {};
+  if (single && singleBox) {
+    const middle = singleBox.x + singleBox.width / 2;
+    const y = singleBox.y + singleBox.height / 2;
+    for (const offset of [-23, 23, -27, 27]) {
+      const target = document.elementFromPoint(middle + offset, y);
+      singleHits[String(offset)] = target !== null && single.contains(target);
+    }
+  }
+  // The text of words with and without a meaning sits at the same height.
+  const tops = [...scope.querySelectorAll('[data-case="mixed"] [data-word]')].map((word) => {
+    const walker = document.createTreeWalker(word, NodeFilter.SHOW_TEXT);
+    const node = walker.nextNode();
+    if (!node) return -1;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getBoundingClientRect().top;
+  });
   const icon = (label: string) => {
     const button = scope.querySelector(`button[aria-label="${label}"]`);
     const svg = button?.querySelector("svg");
@@ -105,6 +134,9 @@ function measureDir(dir: Dir) {
   return {
     buttons,
     wordHeights,
+    singleWidth: singleBox?.width ?? 0,
+    singleHits,
+    textTops: tops,
     captions,
     hits,
     backTransform: icon("Back"),
@@ -132,11 +164,20 @@ async function run(): Promise<unknown> {
     flushSync(() => { root.render(<Page dir={dir} sheet />); });
     const surface = document.querySelector(".noche-sheet__surface");
     const handle = document.querySelector(".noche-sheet__handle");
+    // After the opening animation has ended, an inline transform still moves the surface.
+    // Jump to the end of the opening animation: the virtual clock does not run CSS animations.
+    for (const animation of surface?.getAnimations() ?? []) animation.finish();
+    const before = surface?.getBoundingClientRect().top ?? 0;
+    if (surface instanceof HTMLElement) surface.style.transform = "translateY(50px)";
+    const after = surface?.getBoundingClientRect().top ?? 0;
+    if (surface instanceof HTMLElement) surface.style.transform = "";
     const close = document.querySelector('.noche-sheet button[aria-label="Close"] svg');
     out[`${dir}Sheet`] = {
       handleTop: surface && handle ? handle.getBoundingClientRect().top - surface.getBoundingClientRect().top : -1,
       closeTransform: close?.parentElement ? getComputedStyle(close.parentElement).transform : "missing",
       closeRect: close ? rect(close) : undefined,
+      dragMoved: after - before,
+      animations: surface?.getAnimations().map((a) => `${a.playState}:${String(a.effect?.getComputedTiming().fill)}`) ?? [],
       modal: document.querySelector("dialog")?.matches(":modal") ?? false,
     };
     flushSync(() => { root.render(<Page dir={dir} sheet={false} />); });

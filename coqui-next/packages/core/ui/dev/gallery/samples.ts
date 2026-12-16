@@ -48,7 +48,7 @@ export const arabicSample: Sample = {
   dir: "rtl",
   place: "الفناء",
   other: "المطبخ",
-  caption: words(["البيت", "أزرق", "جدا", "وكبير"], [2]),
+  caption: [{ text: "البيت", meaning: "the house" }, { text: "أزرق", meaning: "blue" }, { text: "جدا" }, { text: "وكبير", meaning: "and big" }],
   twelve: words(["بيت", "جدتي", "له", "باب", "كبير", "قرب", "البحر", "حيث", "نفطر", "دائما", "قبل", "المشي"]),
   long: words(
     "بيت جدتي له باب كبير قرب البحر حيث نفطر دائما الخبز مع الزبدة قبل أن نمشي على الشاطئ حتى القرية المجاورة ثم نعود مساء إلى البيت".split(" "),

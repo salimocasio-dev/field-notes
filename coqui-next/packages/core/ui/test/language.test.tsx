@@ -27,6 +27,19 @@ describe("resolveCourseLanguage", () => {
     expect(resolveCourseLanguage({ lang })).toEqual({ lang, dir, script });
   });
 
+  it("direction follows an explicit script, by prop or by tag, else the language", () => {
+    expect(resolveCourseLanguage({ lang: "az", script: "Arab" }).dir).toBe("rtl");
+    expect(resolveCourseLanguage({ lang: "ar", script: "Latn" }).dir).toBe("ltr");
+    expect(resolveCourseLanguage({ lang: "ar-Latn" }).dir).toBe("ltr");
+    expect(resolveCourseLanguage({ lang: "az-Arab" }).dir).toBe("rtl");
+    expect(resolveCourseLanguage({ lang: "ar" }).dir).toBe("rtl");
+    expect(resolveCourseLanguage({ lang: "ar", script: "Latn", dir: "rtl" }).dir).toBe("rtl");
+  });
+
+  it("the made-up language tag rtl is not a right-to-left language", () => {
+    expect(resolveCourseLanguage({ lang: "rtl" }).dir).toBe("ltr");
+  });
+
   it("an explicit script subtag wins over the language", () => {
     expect(resolveCourseLanguage({ lang: "az-Arab" })).toEqual({ lang: "az-Arab", dir: "rtl", script: "Arab" });
     expect(resolveCourseLanguage({ lang: "pa-Arab" })).toMatchObject({ dir: "rtl", script: "Arab" });

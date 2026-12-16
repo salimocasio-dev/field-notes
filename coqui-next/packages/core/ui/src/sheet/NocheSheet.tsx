@@ -34,14 +34,18 @@ function OpenSheet({ title, titleCourse, onClose, closeLabel, children }: Omit<N
   const dragged = useRef(0);
   const closeNow = useRef(onClose);
   const scrimDown = useRef(false);
+  // True while this component is being taken down, so its own close() is not reported as a close.
+  const leaving = useRef(false);
 
   // showModal gives the focus trap, the inert page, Escape and the focus return. Closing it by
   // hand on unmount returns the focus too, which removing the node alone does not.
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return undefined;
+    leaving.current = false;
     if (!dialog.open) dialog.showModal();
     return () => {
+      leaving.current = true;
       if (dialog.open) dialog.close();
     };
   }, []);
@@ -93,9 +97,15 @@ function OpenSheet({ title, titleCourse, onClose, closeLabel, children }: Omit<N
         onPointerDown={(event) => {
           scrimDown.current = event.target === event.currentTarget;
         }}
-        onPointerUp={(event) => {
-          if (scrimDown.current && event.target === event.currentTarget) onClose();
+        // On click, not on pointerup: the click a touch makes afterwards must not land on the page.
+        onClick={(event) => {
+          const onScrim = scrimDown.current && event.target === event.currentTarget;
           scrimDown.current = false;
+          if (onScrim) onClose();
+        }}
+        // Chrome closes a dialog on a second Escape even when the first was cancelled.
+        onClose={(event) => {
+          if (!leaving.current && !event.currentTarget.open) closeNow.current();
         }}
       >
         <div className="noche-sheet__stage">

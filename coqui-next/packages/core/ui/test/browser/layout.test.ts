@@ -20,6 +20,9 @@ interface Box { x: number; y: number; w: number; h: number; r: number; b: number
 interface Captioned { rows: number; overflow: string | undefined; clientH: number; scrollH: number; fit: string | undefined }
 interface DirResult {
   wordHeights: number[];
+  singleWidth: number;
+  singleHits: Record<string, boolean>;
+  textTops: number[];
   buttons: ({ name: string } & Box)[];
   captions: Record<string, Captioned>;
   hits: { word: string; centre: boolean }[];
@@ -29,7 +32,7 @@ interface DirResult {
   popover: Box | undefined;
   viewport: { w: number; h: number };
 }
-interface SheetResult { handleTop: number; closeTransform: string; closeRect: Box | undefined; modal: boolean }
+interface SheetResult { animations: string[]; dragMoved: number; handleTop: number; closeTransform: string; closeRect: Box | undefined; modal: boolean }
 type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number } };
 
 const chrome = findChrome();
@@ -133,6 +136,25 @@ suite("layout in headless Chrome at 360 px", () => {
       it("the middle of a word hits the word itself", () => {
         expect(result[direction].hits.length).toBeGreaterThan(3);
         for (const hit of result[direction].hits) expect(hit.centre, hit.word).toBe(true);
+      });
+
+      it("the hit area of a one-letter word is at least 48 wide and centred on it", () => {
+        const hits = result[direction].singleHits;
+        expect(result[direction].singleWidth).toBeLessThan(40);
+        expect(hits["-23"]).toBe(true);
+        expect(hits["23"]).toBe(true);
+        expect(hits["-27"]).toBe(false);
+        expect(hits["27"]).toBe(false);
+      });
+
+      it("words with and without a meaning have their text at the same height", () => {
+        const tops = result[direction].textTops;
+        expect(tops).toHaveLength(3);
+        for (const top of tops) expect(Math.abs(top - (tops[0] ?? 0))).toBeLessThan(0.5);
+      });
+
+      it("after the opening animation, an inline drag transform moves the sheet", () => {
+        expect(result[`${direction}Sheet`].dragMoved, JSON.stringify(result[`${direction}Sheet`].animations)).toBeCloseTo(50, 0);
       });
 
       it("the popover is inside the viewport", () => {

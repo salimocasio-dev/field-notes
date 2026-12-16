@@ -29,7 +29,7 @@ export { NocheRoot } from "./screen/NocheRoot.tsx";
 export type { NocheRootProps } from "./screen/NocheRoot.tsx";
 export { NocheScreen } from "./screen/NocheScreen.tsx";
 export type { NocheScreenProps } from "./screen/NocheScreen.tsx";
-export { NextActionStore, useNextAction } from "./screen/nextAction.ts";
+export { useNextAction } from "./screen/nextAction.ts";
 
 export { NocheNextButton } from "./controls/NocheNextButton.tsx";
 export type { NocheNextButtonProps } from "./controls/NocheNextButton.tsx";

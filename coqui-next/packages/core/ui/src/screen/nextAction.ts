@@ -26,8 +26,9 @@ export class NextActionStore {
     };
   }
 
+  /** True for the first claim, and for any asker while there are no claims yet (the first render). */
   isGranted(id: string): boolean {
-    return this.claims[0] === id;
+    return this.claims.length === 0 || this.claims[0] === id;
   }
 
   /** Whether another claim comes before this one. */

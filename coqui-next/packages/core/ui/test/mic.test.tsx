@@ -235,6 +235,33 @@ describe("NocheMic", () => {
     expect(container.querySelector(".noche-mic")).toHaveAttribute("data-look", "ready");
   });
 
+  it("a quiet ready mic still asks for the orange disc, with the bars removed", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { container } = renderScreen(
+      <>
+        <NocheMic state="ready" words={words} course={spanish} onPress={vi.fn()} quiet />
+        <NocheNextButton label="Go" onPress={vi.fn()} />
+      </>,
+    );
+    // The mic came first, so it holds the screen's orange and the button is the quiet one.
+    expect(container.querySelector(".noche-mic")).toHaveAttribute("data-look", "ready");
+    expect(container.querySelector(".noche-mic")).toHaveAttribute("data-quiet", "true");
+    expect(screen.getByRole("button", { name: "Go" })).toHaveAttribute("data-look", "text");
+  });
+
+  it("a ready mic with no handler makes no claim and draws quiet", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { container } = renderScreen(
+      <>
+        <NocheMic state="ready" words={words} course={spanish} />
+        <NocheNextButton label="Go" onPress={vi.fn()} />
+      </>,
+    );
+    expect(container.querySelector(".noche-mic")).toHaveAttribute("data-look", "ready-quiet");
+    expect(screen.getByRole("button", { name: "Go" })).toHaveAttribute("data-look", "next");
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("only ready claims the orange", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     renderScreen(

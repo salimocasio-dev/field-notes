@@ -16,6 +16,11 @@
   overflow: hidden;
 }
 
+/* The page behind does not scroll while a sheet is open. */
+html:has(dialog.noche-sheet[open]) {
+  overflow: hidden;
+}
+
 .noche-sheet::backdrop {
   background: var(--noche-scrim);
 }
@@ -91,11 +96,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .noche-sheet[open] .noche-sheet__surface {
-    animation: noche-sheet-in var(--noche-motion-move) var(--noche-ease-enter) both;
+    animation: noche-sheet-in var(--noche-motion-move) var(--noche-ease-enter) backwards;
   }
 
   .noche-sheet[open]::backdrop {
-    animation: noche-scrim-in var(--noche-motion-move) var(--noche-ease-enter) both;
+    animation: noche-scrim-in var(--noche-motion-move) var(--noche-ease-enter) backwards;
   }
 }
 

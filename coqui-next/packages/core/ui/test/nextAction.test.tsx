@@ -31,8 +31,16 @@ describe("NextActionStore", () => {
     releaseB();
     expect(store.isGranted("c")).toBe(true);
     releaseC();
-    expect(store.isGranted("c")).toBe(false);
+    expect(store.isBlocked("c")).toBe(false);
     expect(heard).toHaveBeenCalled();
+  });
+
+  it("while nothing has claimed yet, any asker is granted (the first render)", () => {
+    const store = new NextActionStore();
+    expect(store.isGranted("a")).toBe(true);
+    expect(store.isGranted("b")).toBe(true);
+    store.claim("a");
+    expect(store.isGranted("b")).toBe(false);
   });
 
   it("a claim made twice is one claim", () => {
@@ -47,6 +55,37 @@ describe("NextActionStore", () => {
 });
 
 describe("useNextAction", () => {
+  it("a lone next button is orange on its very first render", () => {
+    const seen: boolean[] = [];
+    function Probe() {
+      const granted = useNextAction(true, "Probe");
+      seen.push(granted);
+      return <i />;
+    }
+    render(
+      <NocheRoot>
+        <NocheScreen>
+          <Probe />
+        </NocheScreen>
+      </NocheRoot>,
+    );
+    expect(seen[0]).toBe(true);
+    expect(seen.every(Boolean)).toBe(true);
+  });
+
+  it("two asks on first render still end with exactly one orange", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { container } = render(
+      <NocheRoot>
+        <NocheScreen>
+          <NocheNextButton label="A" onPress={vi.fn()} />
+          <NocheNextButton label="B" onPress={vi.fn()} />
+        </NocheScreen>
+      </NocheRoot>,
+    );
+    expect(container.querySelectorAll('[data-look="next"]')).toHaveLength(1);
+  });
+
   it("grants one of two claims on a screen and says so in development", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     render(

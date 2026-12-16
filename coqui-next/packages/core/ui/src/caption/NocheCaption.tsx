@@ -183,7 +183,7 @@ export function NocheCaption({
           {index > 0 && " "}
           {word.meaning === undefined ? (
             <span data-word="" className="noche-caption__plain">
-              {word.text}
+              <span className="noche-caption__text">{word.text}</span>
             </span>
           ) : (
             <button

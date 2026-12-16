@@ -1,5 +1,8 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { NocheRoot } from "../src/screen/NocheRoot.tsx";
+import { NocheScreen } from "../src/screen/NocheScreen.tsx";
 import { NocheNextButton } from "../src/controls/NocheNextButton.tsx";
 import { NocheSheet, nocheSheetDragToClose } from "../src/sheet/NocheSheet.tsx";
 import { markEscapeHandled } from "../src/internal/escape.ts";
@@ -76,12 +79,51 @@ describe("NocheSheet", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("a press and release on the scrim closes", () => {
+  it("a press and its click on the scrim close; the pointerup alone does not", () => {
     const onClose = vi.fn();
     renderScreen(sheet(onClose));
     fireEvent.pointerDown(dialog());
     fireEvent.pointerUp(dialog());
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(dialog());
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a click on the scrim that did not begin on it does not close", () => {
+    const onClose = vi.fn();
+    renderScreen(sheet(onClose));
+    fireEvent.click(dialog());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a close event while still mounted and shut (a second Escape in Chrome) asks to close", () => {
+    const onClose = vi.fn();
+    renderScreen(sheet(onClose));
+    dialog().removeAttribute("open");
+    dialog().dispatchEvent(new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a close event while the dialog is open does not close", () => {
+    const onClose = vi.fn();
+    renderScreen(sheet(onClose));
+    dialog().dispatchEvent(new Event("close"));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("unmounting, and a StrictMode remount, do not report a close", () => {
+    const onClose = vi.fn();
+    const view = render(
+      <StrictMode>
+        <NocheRoot>
+          <NocheScreen>{sheet(onClose)}</NocheScreen>
+        </NocheRoot>
+      </StrictMode>,
+    );
+    expect(dialog()).toHaveAttribute("open");
+    expect(onClose).not.toHaveBeenCalled();
+    view.unmount();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("a press that starts inside and ends on the scrim does not close", () => {
@@ -89,6 +131,7 @@ describe("NocheSheet", () => {
     renderScreen(sheet(onClose));
     fireEvent.pointerDown(screen.getByText("Inside"));
     fireEvent.pointerUp(dialog());
+    fireEvent.click(dialog());
     expect(onClose).not.toHaveBeenCalled();
   });
 

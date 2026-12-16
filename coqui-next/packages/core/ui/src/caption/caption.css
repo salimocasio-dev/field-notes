@@ -44,9 +44,8 @@
   content: "";
   position: absolute;
   inset-block: 0;
-  inset-inline: 0;
-  inline-size: max(100%, 48px);
-  margin-inline: auto;
+  /* Centred on the word and at least 48 wide: a negative inset only when the word is narrower. */
+  inset-inline: min(0px, calc((100% - 48px) / 2));
   z-index: -1;
 }
 

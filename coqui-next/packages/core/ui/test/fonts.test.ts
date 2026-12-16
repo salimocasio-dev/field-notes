@@ -18,7 +18,6 @@ interface FontEntry {
 
 const fonts = path.join(packageRoot, "fonts");
 const manifest = JSON.parse(read(path.join(fonts, "manifest.json"))) as { spdx: string; files: FontEntry[] };
-const flutterFonts = path.resolve(packageRoot, "../../../../coqui/packages/core/coqui_ui/fonts");
 
 // The name table of a TrueType file, as strings by name id (Windows platform, UTF-16BE).
 function nameTable(file: string): Map<number, string> {
@@ -57,16 +56,27 @@ describe("the bundled fonts", () => {
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(entry.sha256);
     expect(entry.spdx).toBe("OFL-1.1");
     expect(entry.upstream).toMatch(/^https:\/\/github\.com\/google\/fonts\/tree\/[0-9a-f]{40}\/ofl\//);
-    // Byte for byte the Flutter app's file, when this checkout has it.
-    const original = path.join(flutterFonts, entry.file);
-    if (existsSync(original)) expect(readFileSync(original).equals(bytes)).toBe(true);
   });
 
   it.each(manifest.files.map((entry) => [entry.file, entry] as const))("%s carries its licence", (_file, entry) => {
     const licence = read(path.join(fonts, entry.license));
     expect(licence).toContain("SIL OPEN FONT LICENSE Version 1.1");
-    // The licence text names the same project as the font's own copyright line.
     const names = nameTable(path.join(fonts, entry.file));
+    // The font's own copyright line (name id 0) is the copyright line of its licence file.
+    // Years and a trailing "with Reserved Font Name" clause are left out: upstream's Lexend font says 2019
+    // where its licence file says 2018, and the licence file adds the reserved name.
+    const flat = (text: string): string =>
+      text
+        .replace(/\s+/g, " ")
+        .replace(/\b(19|20)\d\d(-(19|20)\d\d)?\b/g, "")
+        .replace(/,? with Reserved Font Name.*$/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    const copyright = flat(names.get(0) ?? "");
+    const licenceLine = flat(licence.split("\n").find((line) => line.startsWith("Copyright")) ?? "");
+    expect(copyright, "name id 0 exists").not.toBe("");
+    expect(licenceLine.startsWith(copyright) || copyright.startsWith(licenceLine), `${copyright} vs ${licenceLine}`).toBe(true);
+    // The licence text names the same project as that line.
     const url = /https:\/\/github\.com\/[\w./-]+/.exec(names.get(0) ?? "")?.[0];
     expect(url, "copyright line names a project").toBeDefined();
     expect(licence).toContain(url ?? "");

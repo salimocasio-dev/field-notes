@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { CourseLanguage } from "../language/course.ts";
 import { a11yLabel } from "../a11y/labels.ts";
+import { courseAttributes } from "../language/course.ts";
 import { NocheIcon } from "../icons/NocheIcon.tsx";
 import { ControlLabel } from "./ControlLabel.tsx";
 import "./controls.css";
@@ -28,10 +29,23 @@ export function NochePill({ label, course, onPress, selected, locked = false, le
         className="noche-pressable noche-pill"
         data-look="locked"
         aria-disabled={onPress === undefined ? "true" : undefined}
-        aria-label={ariaLabel ?? label ?? a11yLabel("locked")}
+        aria-label={ariaLabel}
         onClick={onPress}
       >
         <NocheIcon icon="lock" size={20} />
+        {ariaLabel === undefined && (
+          <>
+            {label !== undefined && (
+              <span {...(course ? { ...courseAttributes(course), translate: "no" as const } : { lang: "en" })} className="noche-visually-hidden">
+                {label}
+              </span>
+            )}
+            <span lang="en" className="noche-visually-hidden">
+              {label !== undefined ? ", " : ""}
+              {a11yLabel("locked")}
+            </span>
+          </>
+        )}
       </button>
     );
   }

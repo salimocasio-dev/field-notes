@@ -33,7 +33,7 @@ export interface NocheMicProps {
   readonly level?: number;
   /** Absent: the disc is not pressable (it stays focusable, so focus survives state changes). */
   readonly onPress?: (() => void) | undefined;
-  /** No bars, and the word in the text colour. */
+  /** No bars, and the word in the text colour. The disc is unchanged. */
   readonly quiet?: boolean;
   /** The 14 px word instead of 16 px. */
   readonly compactLabel?: boolean;
@@ -90,7 +90,7 @@ function Face({ state }: { readonly state: NocheMicState }) {
  * replay icon, never red and never shaking. Nothing here lets a learner mark themselves right.
  */
 export function NocheMic({ state, words, course, level = 0, onPress, quiet = false, compactLabel = false, labelGap = 16, ariaLabel }: NocheMicProps) {
-  const granted = useNextAction(state === "ready" && !quiet, "NocheMic");
+  const granted = useNextAction(state === "ready" && onPress !== undefined, "NocheMic");
   const look = state === "ready" && !granted ? "ready-quiet" : state;
   const bars = !quiet && (state === "listening" || state === "theySpeak");
   const tone = state === "listening" ? "listening" : "other";

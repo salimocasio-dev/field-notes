@@ -112,11 +112,12 @@ describe("pill", () => {
       </>,
     );
     const quiet = screen.getByRole("button", { name: "Locked" });
+    expect(screen.getByRole("button", { name: "Stage 2, Locked" })).toBeInTheDocument();
     expect(quiet).toHaveAttribute("data-look", "locked");
     expect(quiet).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(quiet);
     expect(onPress).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Stage 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stage 2, Locked" }));
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
