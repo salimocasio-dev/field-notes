@@ -14,6 +14,14 @@ MUST_NOT_MATCH = (
     "coqui/packages/core/coqui_scenes/AGENTS.md",
     "coqui/app/lib/main.dart",
     "coqui/packages/core/coqui_contracts/lib/coqui_contracts.dart",
+    "coqui-next/pnpm-lock.yaml",
+    "coqui-next/pnpm-workspace.yaml",
+    "coqui-next/packages/core/ui/src/index.ts",
+    "coqui-next/packages/features/words/package.json",
+    "coqui-next/apps/coqui/src/main.tsx",
+    "coqui-next/services/caption-proxy/src/index.ts",
+    "coqui-next/packages/core/platform/src/storage/index.ts",
+    "coqui-next/AGENTS.md",
 )
 
 MUST_MATCH = (
@@ -43,6 +51,22 @@ MUST_MATCH = (
     "coqui/app/android/app/build.gradle.kts",
     "coqui/tool/check_boundaries.dart",
     "coqui/tool/file_size_ratchet.json",
+    "tools/lane_globs.py",
+    "coqui-next/package.json",
+    "coqui-next/tsconfig.base.json",
+    "coqui-next/eslint.config.mjs",
+    "coqui-next/.npmrc",
+    "coqui-next/tools/guardrails/src/check_size.ts",
+    "coqui-next/tools/release/src/sign.ts",
+    "coqui-next/tools/retirement/src/tag.ts",
+    "coqui-next/services/call-relay/src/index.ts",
+    "coqui-next/packages/core/platform/src/call/transport.ts",
+    "coqui-next/apps/coqui/android/app/build.gradle",
+    "coqui-next/apps/coqui/android/app/src/main/AndroidManifest.xml",
+    "coqui-next/apps/coqui/ios/App/App/Info.plist",
+    "coqui-next/apps/coqui/ios/App/App/CoquiAudioPlugin.swift",
+    "coqui-next/apps/coqui/capacitor.config.ts",
+    ".github/workflows/coqui-next.yml",
 )
 
 KEY_SUMMARY_PATHS = (

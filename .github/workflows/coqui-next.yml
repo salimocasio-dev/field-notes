@@ -1,0 +1,59 @@
+# Candidate CI for the TypeScript rewrite in coqui-next/ (epic #1571).
+# Isolated on purpose (#1573): read-only token, no secrets, no environments, no Pages,
+# no artifacts, never starts or chains another workflow. It never runs or publishes the
+# Flutter site (coqui/BUILD, index.html, prueba/index.html) and never starts paid audio
+# (voz.yml, town-audio.yml). Story #1576 (M05) adds the pnpm check steps.
+name: Coquí next (candidate)
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ["coqui-next/**", ".github/workflows/coqui-next.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  candidate:
+    name: coqui-next candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether coqui-next changed
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          run=false
+          reason="no coqui-next/ change"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+            while IFS= read -r f; do
+              case "$f" in
+                coqui-next/*|.github/workflows/coqui-next.yml) run=true; reason="changed path: $f"; break ;;
+              esac
+            done <<< "$changed"
+          else
+            run=true
+            reason="push to main"
+          fi
+          if [ "$run" = "true" ] && [ ! -f coqui-next/package.json ]; then
+            run=false
+            reason="coqui-next/ workspace not created yet (#1574)"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "run=$run ($reason)"
+      - name: Install the workspace (lifecycle scripts off)
+        if: steps.gate.outputs.run == 'true'
+        working-directory: coqui-next
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts

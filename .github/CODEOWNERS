@@ -39,3 +39,25 @@
 /coqui/app/android/app/build.gradle.kts @salimocasio-dev
 /coqui/tool/check_boundaries.dart @salimocasio-dev
 /coqui/tool/file_size_ratchet.json @salimocasio-dev
+
+# Lane matcher moved out of tools/lanes.py in #1572 (keeps its owner lock)
+/tools/lane_globs.py @salimocasio-dev
+
+# coqui-next/ (TypeScript + Capacitor rewrite, epic #1571): the same locks as the Flutter app.
+# Governance: root workspace scripts CI runs, strict TypeScript and lint bans, registry config
+/coqui-next/package.json @salimocasio-dev
+/coqui-next/tsconfig.base.json @salimocasio-dev
+/coqui-next/eslint.config.mjs @salimocasio-dev
+/coqui-next/.npmrc @salimocasio-dev
+# Guardrails (boundaries, 1,500-line cap, Noche, pedagogy) = check_boundaries.dart + ratchet
+/coqui-next/tools/guardrails/ @salimocasio-dev
+# Publication and release, Flutter retirement
+/coqui-next/tools/release/ @salimocasio-dev
+/coqui-next/tools/retirement/ @salimocasio-dev
+# Danny call relay and the native call transport (= coqui_platform call/ + ElevenLabs locks)
+/coqui-next/services/call-relay/ @salimocasio-dev
+/coqui-next/packages/core/platform/src/call/ @salimocasio-dev
+# Native hosts: signing/release config, permissions, entitlements, native audio plugins
+/coqui-next/apps/coqui/android/ @salimocasio-dev
+/coqui-next/apps/coqui/ios/ @salimocasio-dev
+/coqui-next/apps/coqui/capacitor.config.ts @salimocasio-dev
