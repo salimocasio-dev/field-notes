@@ -1,0 +1,17 @@
+{
+  "name": "@coqui/app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite --configLoader runner",
+    "build": "vite build --configLoader runner",
+    "preview": "vite preview --configLoader runner",
+    "cap:sync": "cap sync",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

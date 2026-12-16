@@ -1,0 +1,41 @@
+import type { ReadText } from '@coqui/content';
+import type {
+  AppInfo,
+  BackupFileSaver,
+  Clock,
+  ExternalUrlOpener,
+  Haptics,
+  Rng,
+  TownStageAssetResolver,
+  TownStageFactory,
+} from '@coqui/contracts';
+import type {
+  AppLifecycle,
+  AudioCoordinator,
+  AudioCoordinatorOptions,
+  BackupStaging,
+  CoquiStorage,
+  CredentialStore,
+  ProgressStorageOptions,
+} from '@coqui/platform';
+
+/** Everything the app takes from where it runs. Tests give fakes. */
+export interface Host {
+  readonly appInfo: AppInfo;
+  readonly lifecycle: AppLifecycle;
+  readonly clock: Clock;
+  readonly rng: Rng;
+  readonly haptics: Haptics;
+  readonly openExternal: ExternalUrlOpener;
+  /** The folder the app's files are served from, ending in a slash. */
+  readonly base: string;
+  readonly readText: ReadText;
+  readonly stageFactory: TownStageFactory<HTMLElement>;
+  readonly stageAssets: TownStageAssetResolver;
+  openStorage(): Promise<CoquiStorage>;
+  createBooks(): ProgressStorageOptions['books'];
+  createRestoreJournal(): ProgressStorageOptions['journal'];
+  createCredentials(): CredentialStore;
+  createBackupSaver(): { readonly saver: BackupFileSaver; readonly staging?: BackupStaging };
+  createAudio(options: AudioCoordinatorOptions): AudioCoordinator;
+}
