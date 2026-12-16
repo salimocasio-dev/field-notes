@@ -80,6 +80,9 @@ importers:
       '@coqui/testing':
         specifier: workspace:*
         version: link:packages/core/testing
+      '@coqui/town-scenes':
+        specifier: workspace:*
+        version: link:assets/town-scenes
       '@coqui/ui':
         specifier: workspace:*
         version: link:packages/core/ui
@@ -140,6 +143,8 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@22.20.7)(jsdom@31.0.1)(vite@8.4.2(@types/node@22.20.7))
+
+  assets/town-scenes: {}
 
   packages/core/content: {}
 
