@@ -40,7 +40,7 @@ const LEGACY = legacyProgress(['perro']);
 function fakePreferences(seed: Readonly<Record<string, string>> = {}) {
   const entries = new Map(Object.entries(seed));
   const sets: string[] = [];
-  let refuses = (_key: string): boolean => false;
+  let refuses: (key: string) => boolean = () => false;
   const plugin = {
     prefsGetAll: () => Promise.resolve({ entries: Object.fromEntries(entries) }),
     prefsKeys: () => Promise.resolve({ keys: [...entries.keys()] }),
