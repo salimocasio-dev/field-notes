@@ -27,7 +27,7 @@ async function run(
   return { res, ...h };
 }
 
-test('native request returns VTT without CORS headers', async () => {
+void test('native request returns VTT without CORS headers', async () => {
   const { res } = await run(req(`v=${VIDEO_ID}&lang=es`));
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('Content-Type'), 'text/vtt; charset=utf-8');
@@ -36,7 +36,7 @@ test('native request returns VTT without CORS headers', async () => {
   assert.equal(await res.text(), expectedVtt);
 });
 
-test('allowed https origin gets exact ACAO', async () => {
+void test('allowed https origin gets exact ACAO', async () => {
   const env = { ALLOWED_ORIGINS: 'https://app.example.com' };
   const { res } = await run(
     req(`v=${VIDEO_ID}`, { headers: { Origin: 'https://app.example.com' } }),
@@ -46,7 +46,7 @@ test('allowed https origin gets exact ACAO', async () => {
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://app.example.com');
 });
 
-test('loopback and capacitor origins are blocked even when listed', async () => {
+void test('loopback and capacitor origins are blocked even when listed', async () => {
   for (const origin of ['http://localhost:5173', 'capacitor://localhost']) {
     const { res, calls } = await run(req(`v=${VIDEO_ID}`, { headers: { Origin: origin } }), {
       ALLOWED_ORIGINS: origin,
@@ -58,12 +58,12 @@ test('loopback and capacitor origins are blocked even when listed', async () => 
   }
 });
 
-test('no allowlist plus any Origin is 403', async () => {
+void test('no allowlist plus any Origin is 403', async () => {
   const { res } = await run(req(`v=${VIDEO_ID}`, { headers: { Origin: 'https://example.com' } }));
   assert.equal(res.status, 403);
 });
 
-test('OPTIONS from allowed origin is 204 with CORS', async () => {
+void test('OPTIONS from allowed origin is 204 with CORS', async () => {
   const { res } = await run(
     req('', { method: 'OPTIONS', headers: { Origin: 'https://example.com' } }),
     { ALLOWED_ORIGINS: 'https://example.com' },
@@ -73,13 +73,13 @@ test('OPTIONS from allowed origin is 204 with CORS', async () => {
   assert.equal(res.headers.get('Access-Control-Allow-Methods'), 'GET, OPTIONS');
 });
 
-test('POST is 405', async () => {
+void test('POST is 405', async () => {
   const { res } = await run(req(`v=${VIDEO_ID}`, { method: 'POST' }));
   assert.equal(res.status, 405);
   assert.equal(await res.text(), 'Method not allowed');
 });
 
-test('invalid video id is 400 with zero upstream calls', async () => {
+void test('invalid video id is 400 with zero upstream calls', async () => {
   for (const q of ['', 'v=short', 'v=has space!!']) {
     const { res, calls } = await run(req(q));
     assert.equal(res.status, 400);
@@ -88,23 +88,23 @@ test('invalid video id is 400 with zero upstream calls', async () => {
   }
 });
 
-test('invalid lang falls back to es', async () => {
+void test('invalid lang falls back to es', async () => {
   const { calls, cache } = await run(req(`v=${VIDEO_ID}&lang=not%20valid!!`));
   assert.equal(calls.length, 2);
   assert.ok(cache.store.has(`https://coqui-caption-cache.internal/${VIDEO_ID}/es`));
 });
 
-test('upstream player body and user agent match the legacy worker', async () => {
+void test('upstream player body and user agent match the legacy worker', async () => {
   const { calls } = await run(req(`v=${VIDEO_ID}`));
   const player = calls[0];
   assert.equal(player?.url, 'https://www.youtube.com/youtubei/v1/player');
-  assert.equal(player?.init?.method, 'POST');
-  assert.deepEqual(player?.init?.headers, {
+  assert.equal(player.init?.method, 'POST');
+  assert.deepEqual(player.init.headers, {
     'Content-Type': 'application/json',
     'User-Agent': 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3 like Mac OS X)',
   });
   assert.equal(
-    player?.init?.body,
+    player.init.body,
     JSON.stringify({
       context: { client: { clientName: 'IOS', clientVersion: '20.10.4' } },
       videoId: VIDEO_ID,
@@ -114,7 +114,7 @@ test('upstream player body and user agent match the legacy worker', async () => 
   assert.equal(caption?.url, `${ES_BASE_URL}&fmt=json3`);
 });
 
-test('player failures map to 502', async () => {
+void test('player failures map to 502', async () => {
   const cases: FakeUpstreamOptions[] = [
     { player: () => new Response('no', { status: 500 }) },
     {
@@ -131,13 +131,13 @@ test('player failures map to 502', async () => {
   }
 });
 
-test('no tracks is 404', async () => {
+void test('no tracks is 404', async () => {
   const { res } = await run(req(`v=${VIDEO_ID}`), {}, { player: () => jsonResponse({}) });
   assert.equal(res.status, 404);
   assert.equal(await res.text(), 'No captions available');
 });
 
-test('baseUrl outside youtube https is 502 and never fetched', async () => {
+void test('baseUrl outside youtube https is 502 and never fetched', async () => {
   for (const bad of ['https://evil.example/api/timedtext', 'http://www.youtube.com/api/timedtext', 'not a url']) {
     const { res, calls } = await run(req(`v=${VIDEO_ID}`), {}, {
       player: () => jsonResponse(playerJson(bad)),
@@ -148,7 +148,7 @@ test('baseUrl outside youtube https is 502 and never fetched', async () => {
   }
 });
 
-test('caption failures map to 502', async () => {
+void test('caption failures map to 502', async () => {
   const cases: FakeUpstreamOptions[] = [
     { caption: () => new Response('no', { status: 503 }) },
     {
@@ -165,13 +165,13 @@ test('caption failures map to 502', async () => {
   }
 });
 
-test('stage-only captions are 404', async () => {
+void test('stage-only captions are 404', async () => {
   const { res } = await run(req(`v=${VIDEO_ID}`), {}, { caption: () => jsonResponse(stageOnlyJson3) });
   assert.equal(res.status, 404);
   assert.equal(await res.text(), 'No timed captions found');
 });
 
-test('second request is served from cache and cache holds no CORS headers', async () => {
+void test('second request is served from cache and cache holds no CORS headers', async () => {
   const h = makeDeps();
   const env = { ALLOWED_ORIGINS: 'https://example.com' };
   const mk = () => req(`v=${VIDEO_ID}`, { headers: { Origin: 'https://example.com' } });
@@ -192,12 +192,12 @@ test('second request is served from cache and cache holds no CORS headers', asyn
   assert.equal(await second.text(), expectedVtt);
 });
 
-test('cache key lowercases the language like the legacy worker', async () => {
+void test('cache key lowercases the language like the legacy worker', async () => {
   const { cache } = await run(req(`v=${VIDEO_ID}&lang=es-MX`));
   assert.ok(cache.store.has(`https://coqui-caption-cache.internal/${VIDEO_ID}/es-mx`));
 });
 
-test('normalised loopback origins are blocked with no CORS and no upstream calls', async () => {
+void test('normalised loopback origins are blocked with no CORS and no upstream calls', async () => {
   const forms = ['https://localhost.', 'https://[::ffff:7f00:1]'];
   for (const origin of forms) {
     const { res, calls } = await run(req(`v=${VIDEO_ID}`, { headers: { Origin: origin } }), {
@@ -209,14 +209,14 @@ test('normalised loopback origins are blocked with no CORS and no upstream calls
   }
 });
 
-test('both upstream fetches use redirect manual', async () => {
+void test('both upstream fetches use redirect manual', async () => {
   const { calls } = await run(req(`v=${VIDEO_ID}`));
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.init?.redirect, 'manual');
   assert.equal(calls[1]?.init?.redirect, 'manual');
 });
 
-test('redirects from upstream are 502 and never followed', async () => {
+void test('redirects from upstream are 502 and never followed', async () => {
   const redirect = () =>
     new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } });
   const p = await run(req(`v=${VIDEO_ID}`), {}, { player: redirect });

@@ -15,7 +15,7 @@ function fake(status: number, data: unknown) {
   return { http, calls };
 }
 
-test('disabled for undefined, empty and whitespace', async () => {
+void test('disabled for undefined, empty and whitespace', async () => {
   for (const proxyUrl of [undefined, '', '  ']) {
     const { http, calls } = fake(200, 'WEBVTT\n');
     const client = createNativeCaptionClient({ proxyUrl, http });
@@ -25,7 +25,7 @@ test('disabled for undefined, empty and whitespace', async () => {
   }
 });
 
-test('invalid proxy URLs throw TypeError', () => {
+void test('invalid proxy URLs throw TypeError', () => {
   const { http } = fake(200, '');
   for (const proxyUrl of [
     'http://proxy.example/',
@@ -43,7 +43,7 @@ test('invalid proxy URLs throw TypeError', () => {
   }
 });
 
-test('request shape: url, headers, timeouts, responseType', async () => {
+void test('request shape: url, headers, timeouts, responseType', async () => {
   const { http, calls } = fake(200, 'WEBVTT\n');
   const client = createNativeCaptionClient({ proxyUrl: PROXY, http, timeoutMs: 1234 });
   assert.equal(client.enabled, true);
@@ -64,20 +64,20 @@ test('request shape: url, headers, timeouts, responseType', async () => {
   assert.equal(call.responseType, 'text');
 });
 
-test('default timeout is 10000 ms', async () => {
+void test('default timeout is 10000 ms', async () => {
   const { http, calls } = fake(200, 'WEBVTT\n');
   await createNativeCaptionClient({ proxyUrl: PROXY, http }).fetchCaptions(ID);
   assert.equal(calls[0]?.connectTimeout, 10000);
 });
 
-test('invalid id is rejected without a call', async () => {
+void test('invalid id is rejected without a call', async () => {
   const { http, calls } = fake(200, 'WEBVTT\n');
   const client = createNativeCaptionClient({ proxyUrl: PROXY, http });
   assert.deepEqual(await client.fetchCaptions('short'), { kind: 'invalid-request' });
   assert.equal(calls.length, 0);
 });
 
-test('lang normalisation', async () => {
+void test('lang normalisation', async () => {
   const { http, calls } = fake(200, 'WEBVTT\n');
   const client = createNativeCaptionClient({ proxyUrl: PROXY, http });
   await client.fetchCaptions(ID);
@@ -87,7 +87,7 @@ test('lang normalisation', async () => {
   assert.deepEqual(langs, ['es', 'es', 'en']);
 });
 
-test('status mapping', async () => {
+void test('status mapping', async () => {
   const expectations: ReadonlyArray<readonly [number, unknown]> = [
     [400, { kind: 'invalid-request' }],
     [403, { kind: 'forbidden' }],
@@ -106,7 +106,7 @@ test('status mapping', async () => {
   }
 });
 
-test('200 handling: ok, BOM, non-string, non-WEBVTT, oversize', async () => {
+void test('200 handling: ok, BOM, non-string, non-WEBVTT, oversize', async () => {
   const ok = createNativeCaptionClient({ proxyUrl: PROXY, http: fake(200, 'WEBVTT\n\nx').http });
   assert.deepEqual(await ok.fetchCaptions(ID), { kind: 'ok', vtt: 'WEBVTT\n\nx' });
 
@@ -126,13 +126,13 @@ test('200 handling: ok, BOM, non-string, non-WEBVTT, oversize', async () => {
   assert.deepEqual(await big.fetchCaptions(ID), { kind: 'bad-response', status: 200 });
 });
 
-test('thrown http maps to network-error', async () => {
+void test('thrown http maps to network-error', async () => {
   const http: NativeHttpGet = () => Promise.reject(new Error('offline'));
   const client = createNativeCaptionClient({ proxyUrl: PROXY, http });
   assert.deepEqual(await client.fetchCaptions(ID), { kind: 'network-error' });
 });
 
-test('WEBVTT signature must be followed by whitespace or end', async () => {
+void test('WEBVTT signature must be followed by whitespace or end', async () => {
   const bad = createNativeCaptionClient({ proxyUrl: PROXY, http: fake(200, 'WEBVTTgarbage').http });
   assert.deepEqual(await bad.fetchCaptions(ID), { kind: 'bad-response', status: 200 });
   for (const vtt of ['WEBVTT', 'WEBVTT\n\nx', 'WEBVTT Kind: captions\nx']) {

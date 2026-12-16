@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { corsHeaders, decideOrigin, parseAllowedOrigins } from '../src/worker/origin-policy.ts';
 
-test('parse drops unsafe and malformed entries', () => {
+void test('parse drops unsafe and malformed entries', () => {
   const raw = [
     'http://localhost:8080',
     'http://127.0.0.1:5173',
@@ -30,13 +30,13 @@ test('parse drops unsafe and malformed entries', () => {
   assert.equal(parseAllowedOrigins(raw).size, 0);
 });
 
-test('parse keeps https origins, normalised', () => {
+void test('parse keeps https origins, normalised', () => {
   const set = parseAllowedOrigins(' https://app.example.com , https://example.com/ ');
   assert.deepEqual([...set].sort(), ['https://app.example.com', 'https://example.com']);
   assert.equal(parseAllowedOrigins(undefined).size, 0);
 });
 
-test('decideOrigin', () => {
+void test('decideOrigin', () => {
   const allowed = parseAllowedOrigins('https://example.com');
   assert.deepEqual(decideOrigin(null, allowed), { kind: 'native' });
   assert.deepEqual(decideOrigin('https://example.com', allowed), {
@@ -49,7 +49,7 @@ test('decideOrigin', () => {
   assert.deepEqual(decideOrigin(null, new Set()), { kind: 'native' });
 });
 
-test('corsHeaders', () => {
+void test('corsHeaders', () => {
   const native = corsHeaders({ kind: 'native' });
   assert.deepEqual(native, { Vary: 'Origin' });
   const allowed = corsHeaders({ kind: 'allowed', origin: 'https://example.com' });

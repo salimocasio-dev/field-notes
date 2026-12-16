@@ -18,7 +18,7 @@ Two intentional differences from the Flutter worker (`coqui/packages/features/fe
 
 Native requests carry no `Origin` header, are accepted, and receive no `Access-Control-*` headers (only `Vary: Origin`). Allowed browser origins get an exact `Access-Control-Allow-Origin`, never `*`.
 
-Further hardening: the caption `baseUrl` must be `https:` on `www.youtube.com` or `youtube.com` (otherwise 502), and any thrown upstream fetch or JSON parse error becomes a 502 with the matching message instead of a crash. Parsing, track choice, caching key and upstream request shape are otherwise identical to the Flutter worker (`test/legacy-parity.test.ts` compares them while the legacy worker exists).
+Further hardening: the caption `baseUrl` must be `https:` on `www.youtube.com` or `youtube.com` (otherwise 502), and any thrown upstream fetch or JSON parse error becomes a 502 with the matching message instead of a crash. Parsing, track choice, caching key and upstream request shape are otherwise identical to the Flutter worker (`test/legacy-parity.test.ts` compares them against responses recorded from the legacy worker in `test/fixtures/legacy-golden.ts`).
 
 ## Native adapter
 

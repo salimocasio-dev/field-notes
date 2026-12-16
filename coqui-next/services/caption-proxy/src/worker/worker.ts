@@ -49,7 +49,7 @@ function extractTracks(playerJson: unknown): readonly CaptionTrack[] {
   if (!isRecord(renderer)) return [];
   const tracks = renderer['captionTracks'];
   if (!Array.isArray(tracks)) return [];
-  return (tracks as unknown[]).filter(isRecord) as CaptionTrack[];
+  return (tracks as unknown[]).filter(isRecord);
 }
 
 function parseCaptionUrl(baseUrl: string): URL | null {
@@ -177,7 +177,7 @@ export function createCaptionWorker(deps: Partial<CaptionWorkerDeps> = {}): Capt
         fetch: deps.fetch ?? ((input, init) => globalThis.fetch(input, init)),
         cache: deps.cache !== undefined ? deps.cache : (g.caches?.default ?? null),
       };
-      return handleCaptionRequest(request, env, resolved, (p) => ctx.waitUntil(p));
+      return handleCaptionRequest(request, env, resolved, (p) => { ctx.waitUntil(p); });
     },
   };
 }
