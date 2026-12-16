@@ -62,6 +62,12 @@ export function createWebBackupFileSaver(host?: WebDownloadHost): BackupFileSave
   };
 }
 
+/** The app's own copies of a backup on its way out. Never the file the learner picked. */
+export interface BackupStaging {
+  /** Deletes the copies no save is using and names the ones still there. */
+  purgeStaging(): Promise<readonly string[]>;
+}
+
 /**
  * Android: the system "create document" screen. iOS: the app's Documents folder, shown in
  * Files. Resolves the place to tell the learner, or null when they cancel.
@@ -69,13 +75,17 @@ export function createWebBackupFileSaver(host?: WebDownloadHost): BackupFileSave
 export function createNativeBackupFileSaver(
   plugin: NativeBackupFilePlugin = nativeBackupFilePlugin,
   platform: () => string = () => Capacitor.getPlatform(),
-): BackupFileSaver {
+): BackupFileSaver & BackupStaging {
   return {
     async save(fileName, text) {
       checkBackupFileName(fileName);
       const { location } = await plugin.save({ fileName, text });
       if (location === undefined || location === null) return null;
       return platform() === 'ios' ? IOS_PLACE : ANDROID_PLACE;
+    },
+
+    async purgeStaging() {
+      return (await plugin.purgeStaging()).remaining;
     },
   };
 }

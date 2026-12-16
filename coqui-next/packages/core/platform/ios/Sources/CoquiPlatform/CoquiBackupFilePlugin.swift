@@ -7,8 +7,14 @@ public class CoquiBackupFilePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "CoquiBackupFilePlugin"
     public let jsName = "CoquiBackupFile"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "purgeStaging", returnType: CAPPluginReturnPromise)
     ]
+
+    // Saving stages nothing here: the file is written straight to Documents.
+    @objc func purgeStaging(_ call: CAPPluginCall) {
+        call.resolve(["remaining": [String]()])
+    }
 
     @objc func save(_ call: CAPPluginCall) {
         guard let fileName = call.getString("fileName"), let text = call.getString("text"),

@@ -12,6 +12,11 @@ The app host (M22) should:
 - add the iOS keys `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, for the backup
   saved in the Documents folder;
 - call `ProgressStorage.recover()` at app start, before any progress read;
+- give `ProgressStorage` this package's book store (`createNativeBookFileStore()`, or
+  `createWebBookFileStore()` in a browser) and write books through that same object, never through
+  another store or a wrapper: only that object refuses book writes during a restore;
+- create the backup saver with `createNativeBackupFileSaver()` and pass it to `ProgressStorage` as
+  `backupStaging`, or start over leaves an interrupted backup copy in the app;
 - keep the Flutter app's `dev.salimocasio.coqui` bundle id and application id, or the stored
   progress is not found.
 

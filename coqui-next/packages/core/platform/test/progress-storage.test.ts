@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type CoquiStorage,
   createMemoryRestoreJournal,
+  createWebBookFileStore,
+  createWebRestoreJournal,
   createNativeBookFileStore,
   createNativeCredentialStore,
   createNativeRestoreJournal,
@@ -10,11 +12,12 @@ import {
   openNativeStorage,
   openWebStorage,
   ProgressStorage,
+  type ProgressStorageOptions,
   RestoreFailedError,
   type RestoreJournal,
   type StorageSnapshot,
 } from '../src/index';
-import { fakeLock, FakeNativeStorage, FakeStorage, pluginError } from './fakes';
+import { fakeLock, FakeIdb, FakeNativeStorage, FakeStorage, pluginError } from './fakes';
 
 const before: StorageSnapshot = {
   keys: { 'coqui.shared.v1': 'old shared', 'coqui.es.palabras.v1': 'old words' },
@@ -25,6 +28,10 @@ const next: StorageSnapshot = {
   books: { a: 'new a', c: 'new c' },
 };
 const excluded = { 'coqui.palabras.v1': 'legacy', 'coqui.hablaprueba.run': 'diag' };
+
+/** A `ProgressStorage` as the phone app makes it: one page, with or without Web Locks. */
+const onPhone = (options: ProgressStorageOptions): ProgressStorage =>
+  new ProgressStorage({ isNativeHost: () => true, ...options });
 
 async function device(): Promise<{
   plugin: FakeNativeStorage;
@@ -39,7 +46,7 @@ async function device(): Promise<{
   for (const [id, body] of Object.entries(before.books)) await books.writeBook(id, body);
   const journal = createMemoryRestoreJournal();
   const make = async (): Promise<ProgressStorage> =>
-    new ProgressStorage({ storage: await openNativeStorage(plugin), books, journal });
+    onPhone({ storage: await openNativeStorage(plugin), books, journal });
   return { plugin, journal, make };
 }
 
@@ -238,7 +245,7 @@ describe('eraseAll', () => {
   it('on the web, a delete that fails silently is still caught', async () => {
     const raw = new FakeStorage({ 'coqui.a': '1' });
     raw.removeItem = () => undefined;
-    const progress = new ProgressStorage({
+    const progress = onPhone({
       storage: openWebStorage(raw),
       books: createNativeBookFileStore(new FakeNativeStorage()),
       journal: createMemoryRestoreJournal(),
@@ -282,7 +289,7 @@ describe('two instances of one origin', () => {
     });
     const alive = <T>(action: () => Promise<T>): Promise<T> =>
       dead ? Promise.reject(pluginError('KILLED')) : action();
-    const progress = new ProgressStorage({
+    const progress = onPhone({
       storage: await openNativeStorage(view),
       books: createNativeBookFileStore(view),
       journal: {
@@ -372,7 +379,7 @@ describe('a pending recovery', () => {
     journal.clear = () => Promise.reject(new Error('locked'));
     const storage = await openNativeStorage(plugin);
     const books = createNativeBookFileStore(plugin);
-    const progress = new ProgressStorage({ storage, books, journal });
+    const progress = onPhone({ storage, books, journal });
     return {
       plugin,
       journal,
@@ -413,7 +420,7 @@ describe('a pending recovery', () => {
     const { plugin, journal, progress, repair } = await open();
     await progress.replaceAll(next).catch(() => undefined);
     const storage = await openNativeStorage(plugin);
-    const restarted = new ProgressStorage({
+    const restarted = onPhone({
       storage,
       books: createNativeBookFileStore(plugin),
       journal,
@@ -429,7 +436,7 @@ describe('a pending recovery', () => {
   it('refuses writes while a restore is running', async () => {
     const { plugin, journal } = await device();
     const storage = await openNativeStorage(plugin);
-    const progress = new ProgressStorage({
+    const progress = onPhone({
       storage,
       books: createNativeBookFileStore(plugin),
       journal,
@@ -451,7 +458,7 @@ describe('a pending recovery', () => {
   it('a commit that cannot be read back is left for recover, not rolled back', async () => {
     const { plugin, journal } = await device();
     const storage = await openNativeStorage(plugin);
-    const progress = new ProgressStorage({
+    const progress = onPhone({
       storage,
       books: createNativeBookFileStore(plugin),
       journal,
@@ -489,7 +496,7 @@ describe('a pending recovery', () => {
 describe('preferences are flushed before the journal goes', () => {
   async function open(): Promise<{ plugin: FakeNativeStorage; progress: ProgressStorage }> {
     const { plugin } = await device();
-    const progress = new ProgressStorage({
+    const progress = onPhone({
       storage: await openNativeStorage(plugin),
       books: createNativeBookFileStore(plugin),
       journal: createNativeRestoreJournal(plugin),
@@ -544,7 +551,7 @@ describe('what a restore or start over must not leave behind', () => {
       if (key !== 'coqui.palabras.v1') remove(key);
     };
     const journal = createMemoryRestoreJournal();
-    const progress = new ProgressStorage({
+    const progress = onPhone({
       storage: openWebStorage(raw),
       books: createNativeBookFileStore(new FakeNativeStorage()),
       journal,
@@ -628,5 +635,313 @@ describe('credential isolation', () => {
     expect(local.length).toBe(0);
     expect(JSON.stringify([...plugin.prefs, ...plugin.files])).not.toContain('sk-secret');
     expect(await progress.snapshot()).toEqual(start);
+  });
+});
+
+describe('without Web Locks', () => {
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+  const noLocks = (): void => {
+    vi.stubGlobal('navigator', {});
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function browser(): Promise<{
+    raw: FakeStorage;
+    idb: FakeIdb;
+    journal: RestoreJournal;
+    tab: () => ProgressStorage;
+  }> {
+    noLocks();
+    const raw = new FakeStorage(before.keys);
+    const idb = new FakeIdb();
+    const books = createWebBookFileStore(idb.factory);
+    for (const [id, body] of Object.entries(before.books)) await books.writeBook(id, body);
+    const journal = createWebRestoreJournal(idb.factory);
+    const tab = (): ProgressStorage =>
+      new ProgressStorage({
+        storage: openWebStorage(raw),
+        books: createWebBookFileStore(idb.factory),
+        journal,
+        isNativeHost: () => false,
+      });
+    return { raw, idb, journal, tab };
+  }
+
+  const stored = (raw: FakeStorage, idb: FakeIdb): unknown => ({
+    keys: Object.fromEntries(raw.data),
+    books: Object.fromEntries(idb.store('coqui_books', 'books')),
+  });
+
+  it('a browser refuses to restore or start over, with nothing touched', async () => {
+    const { raw, idb, journal, tab } = await browser();
+    const start = stored(raw, idb);
+    const write = vi.spyOn(journal, 'write');
+    const clear = vi.spyOn(journal, 'clear');
+    const refused = { name: 'RestoreFailedError', rolledBack: true, detail: 'no exclusive lock' };
+    await expect(tab().replaceAll(next)).rejects.toMatchObject(refused);
+    await expect(tab().eraseAll()).rejects.toMatchObject(refused);
+    expect(stored(raw, idb)).toEqual(start);
+    expect(write).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(await tab().snapshot()).toEqual(before);
+    expect(await tab().recover()).toBe('none');
+  });
+
+  it('a browser keeps a journal it cannot replay safely', async () => {
+    const { raw, idb, journal, tab } = await browser();
+    const record = JSON.stringify({ version: 1, previous: before, target: { keys: [], books: [] } });
+    await journal.write(record);
+    const start = stored(raw, idb);
+    await expect(tab().recover()).rejects.toMatchObject({
+      rolledBack: false,
+      detail: 'no exclusive lock',
+    });
+    expect(await journal.read()).toBe(record);
+    expect(stored(raw, idb)).toEqual(start);
+  });
+
+  it('on a phone every instance in the page waits its turn', async () => {
+    noLocks();
+    const { plugin, journal, make } = await device();
+    const start = state(plugin);
+    let paused = false;
+    const isPaused = (): boolean => paused;
+    let resume = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const first = new Proxy(plugin, {
+      get: (target, name) => {
+        const method = Reflect.get(target, name) as (options?: unknown) => Promise<unknown>;
+        return async (options?: { key?: string }) => {
+          const result = await method.call(target, options);
+          if (name === 'prefsRemove' && options?.key === 'coqui.shared.v1' && !paused) {
+            paused = true;
+            await gate;
+          }
+          return result;
+        };
+      },
+    });
+    const restoring = onPhone({
+      storage: await openNativeStorage(first),
+      books: createNativeBookFileStore(plugin),
+      journal,
+    }).replaceAll(next);
+    while (!isPaused()) await settle();
+    let recovered = false;
+    const recovering = (await make()).recover().then((result) => {
+      recovered = true;
+      return result;
+    });
+    for (let i = 0; i < 5; i++) await settle();
+    expect(recovered).toBe(false);
+    expect(await journal.read()).not.toBeNull();
+    resume();
+    await restoring;
+    expect(await recovering).toBe('none');
+    expect(state(plugin)).not.toEqual(start);
+    expect(await (await make()).snapshot()).toEqual(next);
+  });
+});
+
+describe('book writes while a restore is running or waiting', () => {
+  it.each(['phone', 'browser'])('are refused like key writes (%s)', async (host) => {
+    const idb = new FakeIdb();
+    const books =
+      host === 'phone'
+        ? createNativeBookFileStore(new FakeNativeStorage())
+        : createWebBookFileStore(idb.factory);
+    for (const [id, body] of Object.entries(before.books)) await books.writeBook(id, body);
+    const journal = createMemoryRestoreJournal();
+    const clear = journal.clear.bind(journal);
+    journal.clear = () => Promise.reject(new Error('locked'));
+    const progress = onPhone({ storage: openWebStorage(new FakeStorage()), books, journal });
+
+    await expect(progress.replaceAll(next)).rejects.toMatchObject({ rolledBack: false });
+    await expect(books.writeBook('a', 'saved later')).rejects.toThrow('suspended');
+    await expect(books.deleteBook('b')).rejects.toThrow('suspended');
+    expect(await books.readBook('a')).toBe('old a');
+
+    journal.clear = clear;
+    expect(await progress.recover()).toBe('rolledBack');
+    await books.writeBook('a', 'saved after');
+    expect(await progress.recover()).toBe('none');
+    expect(await books.readBook('a')).toBe('saved after');
+  });
+
+  it('start over writes through the gate and opens it again', async () => {
+    const books = createWebBookFileStore(new FakeIdb().factory);
+    await books.writeBook('a', 'x');
+    const journal = createMemoryRestoreJournal();
+    const progress = onPhone({ storage: openWebStorage(new FakeStorage()), books, journal });
+    await progress.eraseAll();
+    expect(await books.bookIds()).toEqual([]);
+    await books.writeBook('a', 'fresh');
+    expect(await books.readBook('a')).toBe('fresh');
+  });
+});
+
+describe('a preference a restore cannot keep', () => {
+  it('is never overwritten or rolled back over', async () => {
+    const { plugin, journal, make } = await device();
+    plugin.otherPrefs.set('coqui.count', 17);
+    const start = state(plugin);
+    const progress = await make();
+    plugin.calls.length = 0;
+    let failed = false;
+    plugin.fail = (call) => {
+      if (call !== 'booksDelete 61.book' || failed) return null;
+      failed = true;
+      return pluginError('IO');
+    };
+    await expect(
+      progress.replaceAll({ keys: { 'coqui.count': 'text' }, books: {} }),
+    ).rejects.toMatchObject({ name: 'RestoreFailedError', rolledBack: true });
+    expect(plugin.otherPrefs.get('coqui.count')).toBe(17);
+    expect(state(plugin)).toEqual(start);
+    expect(plugin.calls.filter((call) => /^(prefs(Set|Remove)|books(Write|Delete)) /.test(call)))
+      .toEqual([]);
+    expect(await journal.read()).toBeNull();
+  });
+});
+
+describe('the commit is confirmed once', () => {
+  async function open(): Promise<{
+    storage: CoquiStorage;
+    journal: RestoreJournal;
+    progress: ProgressStorage;
+  }> {
+    const { plugin, journal } = await device();
+    const storage = await openNativeStorage(plugin);
+    const progress = onPhone({ storage, books: createNativeBookFileStore(plugin), journal });
+    return { storage, journal, progress };
+  }
+
+  /** Reads after `clear` fail, except the first `good` ones. */
+  function failReadsAfterClear(journal: RestoreJournal, good: number): () => void {
+    const read = journal.read.bind(journal);
+    const clear = journal.clear.bind(journal);
+    let reads: number | null = null;
+    journal.clear = () => {
+      reads = 0;
+      return clear();
+    };
+    journal.read = () =>
+      reads !== null && ++reads > good ? Promise.reject(new Error('gone')) : read();
+    return () => {
+      journal.read = read;
+      journal.clear = clear;
+    };
+  }
+
+  it.each(['replaceAll', 'eraseAll'] as const)(
+    '%s that resolves leaves writes allowed',
+    async (operation) => {
+      const { storage, journal, progress } = await open();
+      failReadsAfterClear(journal, 1);
+      await (operation === 'replaceAll' ? progress.replaceAll(next) : progress.eraseAll());
+      await storage.progress.write('coqui.shared.v1', 'later');
+    },
+  );
+
+  it.each(['replaceAll', 'eraseAll'] as const)(
+    '%s whose confirmation cannot be read rejects and keeps writes refused',
+    async (operation) => {
+      const { storage, journal, progress } = await open();
+      const repair = failReadsAfterClear(journal, 0);
+      await expect(
+        operation === 'replaceAll' ? progress.replaceAll(next) : progress.eraseAll(),
+      ).rejects.toMatchObject({
+        name: 'RestoreFailedError',
+        rolledBack: false,
+        detail: 'commit not confirmed',
+      });
+      await expect(storage.progress.write('coqui.shared.v1', 'x')).rejects.toThrow('suspended');
+      repair();
+      expect(await progress.recover()).toBe('none');
+      await storage.progress.write('coqui.shared.v1', 'x');
+    },
+  );
+});
+
+describe('a cache read before another instance committed', () => {
+  it.each(['recover', 'snapshot'] as const)('is read again inside the lock by %s', async (how) => {
+    const { plugin, journal, make } = await device();
+    const writer = await make();
+    // Opened while the preferences were as before.
+    const stale = await openNativeStorage(plugin);
+    const reader = onPhone({
+      storage: stale,
+      books: createNativeBookFileStore(plugin),
+      journal,
+    });
+    await writer.replaceAll(next);
+    if (how === 'recover') {
+      expect(await reader.recover()).toBe('none');
+      expect(stale.progress.read('coqui.shared.v1')).toBe('new shared');
+    } else {
+      expect(await reader.snapshot()).toEqual(next);
+    }
+  });
+
+  it('is read again before start over lists what to delete', async () => {
+    const { plugin, journal } = await device();
+    const stale = await openNativeStorage(plugin);
+    plugin.prefs.set('coqui.late', 'x');
+    plugin.calls.length = 0;
+    await onPhone({
+      storage: stale,
+      books: createNativeBookFileStore(plugin),
+      journal,
+    }).eraseAll();
+    expect(plugin.calls[0]).toBe('prefsGetAll');
+    expect(plugin.prefs.size).toBe(0);
+  });
+});
+
+describe('a staged backup left in the app', () => {
+  it('is removed by start over', async () => {
+    const { plugin, journal } = await device();
+    let purged = 0;
+    await onPhone({
+      storage: await openNativeStorage(plugin),
+      books: createNativeBookFileStore(plugin),
+      journal,
+      backupStaging: {
+        purgeStaging: () => {
+          purged++;
+          return Promise.resolve([]);
+        },
+      },
+    }).eraseAll();
+    expect(purged).toBe(1);
+  });
+
+  it('that stays fails start over', async () => {
+    const { plugin, journal } = await device();
+    const progress = onPhone({
+      storage: await openNativeStorage(plugin),
+      books: createNativeBookFileStore(plugin),
+      journal,
+      backupStaging: { purgeStaging: () => Promise.resolve(['pending.json']) },
+    });
+    await expect(progress.eraseAll()).rejects.toMatchObject({
+      name: 'ErasureIncompleteError',
+      remainingBooks: ['backup-staging:pending.json'],
+    });
+  });
+
+  it('that cannot be checked fails start over', async () => {
+    const { plugin, journal } = await device();
+    const progress = onPhone({
+      storage: await openNativeStorage(plugin),
+      books: createNativeBookFileStore(plugin),
+      journal,
+      backupStaging: { purgeStaging: () => Promise.reject(pluginError('IO', 'no listing')) },
+    });
+    await expect(progress.eraseAll()).rejects.toThrow('no listing');
   });
 });

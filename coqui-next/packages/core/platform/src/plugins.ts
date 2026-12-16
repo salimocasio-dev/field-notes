@@ -73,6 +73,8 @@ export interface NativeLifecyclePlugin {
 /** `CoquiBackupFile`: saving the learner's backup file. */
 export interface NativeBackupFilePlugin {
   save(options: { fileName: string; text: string }): Promise<{ readonly location?: string | null }>;
+  /** Deletes the staged copies no save is using; `remaining` names the ones still there. */
+  purgeStaging(): Promise<{ readonly remaining: readonly string[] }>;
 }
 
 export const nativeStoragePlugin = registerPlugin<NativeStoragePlugin>('CoquiStorage');

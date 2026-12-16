@@ -31,7 +31,7 @@ export function pluginError(code: string, message = code, data?: unknown): Error
 }
 
 /** A half-written book, as `AtomicFiles` names it. */
-const STAGING = /^[0-9a-f]+\.book\.[^/]+\.tmp$/;
+const STAGING = /^[0-9a-f]+\.book\.[0-9]+-[0-9]+\.tmp$/;
 
 /** An exclusive lock several instances can share, as the Web Lock is shared by a whole origin. */
 export function fakeLock(): <T>(work: () => Promise<T>) => Promise<T> {

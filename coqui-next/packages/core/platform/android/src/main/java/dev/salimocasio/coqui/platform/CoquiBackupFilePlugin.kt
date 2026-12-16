@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.result.ActivityResult
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -15,16 +16,47 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
-private const val PENDING_PREFIX = "coqui_backup_pending"
+// In cacheDir; holds only backups on their way to the file the learner picked.
+private const val STAGING_FOLDER = "coqui_backup_staging"
 private const val PENDING_NAME = "pendingName"
+
+// Per process, not per plugin instance: an instance made again with the activity must not
+// take the staged file of a save that is still running.
+private val purgedAtStart = AtomicBoolean(false)
+private val activeFile = AtomicReference<String?>(null)
 
 /** Saves the backup file where the learner picks on the system "create document" screen. */
 @CapacitorPlugin(name = "CoquiBackupFile")
 class CoquiBackupFilePlugin : Plugin() {
     // From `save` until its pending file is copied and removed.
     private val busy = AtomicBoolean(false)
+
+    // No save can be active when the process starts, so every staged file is an abandoned one.
+    override fun load() {
+        if (purgedAtStart.compareAndSet(false, true)) {
+            stagingFolder().listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    @PluginMethod
+    fun purgeStaging(call: PluginCall) {
+        try {
+            val active = activeFile.get()
+            val remaining = JSArray()
+            for (file in stagedFiles()) {
+                // The running save's file, or the temporary file it is being written to.
+                val inUse = active != null &&
+                    (file.name == active || file.name.startsWith("$active."))
+                if (inUse || (!file.delete() && file.exists())) remaining.put(file.name)
+            }
+            call.resolve(JSObject().put("remaining", remaining))
+        } catch (e: Exception) {
+            call.reject(e.message ?: e.javaClass.simpleName, "IO", e)
+        }
+    }
 
     @PluginMethod
     fun save(call: PluginCall) {
@@ -39,9 +71,9 @@ class CoquiBackupFilePlugin : Plugin() {
             return
         }
         // Its own name, so no other save can overwrite or delete it.
-        val pending = File(context.cacheDir, "$PENDING_PREFIX-${UUID.randomUUID()}.json")
+        val pending = File(stagingFolder(), "${UUID.randomUUID()}.json")
+        activeFile.set(pending.name)
         try {
-            deleteLeftovers()
             // Capacitor copies the pending call into the saved instance state, which has a
             // small limit: the text waits in a file instead.
             writeAtomically(pending, text.toByteArray(Charsets.UTF_8))
@@ -53,8 +85,7 @@ class CoquiBackupFilePlugin : Plugin() {
                 .putExtra(Intent.EXTRA_TITLE, fileName)
             startActivityForResult(call, intent, "saveResult")
         } catch (e: Exception) {
-            pending.delete()
-            busy.set(false)
+            finish(pending)
             call.reject(e.message ?: e.javaClass.simpleName, "IO", e)
         }
     }
@@ -69,11 +100,11 @@ class CoquiBackupFilePlugin : Plugin() {
         }
         // An instance made again while the picker was open has not seen `save`.
         busy.set(true)
-        val pending = File(context.cacheDir, name)
+        activeFile.set(name)
+        val pending = File(stagingFolder(), name)
         val uri = result.data?.data
         if (result.resultCode != Activity.RESULT_OK || uri == null) {
-            pending.delete()
-            busy.set(false)
+            finish(pending)
             call.resolve(JSObject().put("location", JSONObject.NULL))
             return
         }
@@ -81,8 +112,7 @@ class CoquiBackupFilePlugin : Plugin() {
             try {
                 write(pending, uri)
             } finally {
-                pending.delete()
-                busy.set(false)
+                finish(pending)
             }
             JSObject().put("location", uri.toString())
         }
@@ -100,10 +130,18 @@ class CoquiBackupFilePlugin : Plugin() {
         }
     }
 
-    // Backups of an earlier run that never came back from the picker.
-    private fun deleteLeftovers() {
-        context.cacheDir.listFiles()
-            ?.filter { it.name.startsWith(PENDING_PREFIX) }
-            ?.forEach { it.delete() }
+    private fun finish(pending: File) {
+        pending.delete()
+        activeFile.compareAndSet(pending.name, null)
+        busy.set(false)
+    }
+
+    private fun stagingFolder() = File(context.cacheDir, STAGING_FOLDER)
+
+    // A listing that fails must not look like an empty folder.
+    private fun stagedFiles(): List<File> {
+        val folder = stagingFolder()
+        if (!folder.exists()) return emptyList()
+        return folder.listFiles()?.toList() ?: throw IOException("Could not list ${folder.name}")
     }
 }

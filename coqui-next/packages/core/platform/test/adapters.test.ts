@@ -14,6 +14,8 @@ import {
 } from '../src/index';
 import { pluginError } from './fakes';
 
+const purgeStaging = (): Promise<{ remaining: string[] }> => Promise.resolve({ remaining: [] });
+
 const fileName = 'coqui-progress-2026-12-08.json';
 
 describe('backup file saver', () => {
@@ -82,7 +84,7 @@ describe('backup file saver', () => {
   it.each(['', 'a/b', 'a\\b', '..', '.', '.x'])('refuses the file name "%s"', async (bad) => {
     let calls = 0;
     const saver = createNativeBackupFileSaver(
-      { save: () => Promise.resolve({ location: String(++calls) }) },
+      { save: () => Promise.resolve({ location: String(++calls) }), purgeStaging },
       () => 'android',
     );
     await expect(saver.save(bad, 'x')).rejects.toThrow(TypeError);
@@ -102,6 +104,7 @@ describe('backup file saver', () => {
           seen.push(options);
           return Promise.resolve({ location });
         },
+        purgeStaging,
       },
       () => platform,
     );
@@ -113,10 +116,23 @@ describe('backup file saver', () => {
 
   it('a native failure rejects', async () => {
     const saver = createNativeBackupFileSaver(
-      { save: () => Promise.reject(pluginError('IO', 'no')) },
+      { save: () => Promise.reject(pluginError('IO', 'no')), purgeStaging },
       () => 'android',
     );
     await expect(saver.save(fileName, 'x')).rejects.toThrow('no');
+  });
+});
+
+describe('the native backup saver staging', () => {
+  it('purges through the plugin and names what stays', async () => {
+    const saver = createNativeBackupFileSaver(
+      {
+        save: () => Promise.resolve({}),
+        purgeStaging: () => Promise.resolve({ remaining: ['pending.json'] }),
+      },
+      () => 'android',
+    );
+    await expect(saver.purgeStaging()).resolves.toEqual(['pending.json']);
   });
 });
 

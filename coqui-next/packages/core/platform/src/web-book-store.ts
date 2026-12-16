@@ -9,6 +9,7 @@ import {
 } from '@coqui/contracts';
 import { checkBookId } from './book-ids';
 import { SingleStoreDatabase } from './idb';
+import { gateBooks } from './write-gate';
 
 function failure(what: string, name: string | null, message: string | null): Error {
   return new Error(`IndexedDB ${what} failed: ${String(name)}: ${String(message)}`);
@@ -20,8 +21,8 @@ function failure(what: string, name: string | null, message: string | null): Err
  */
 export function createWebBookFileStore(idb?: IDBFactory): BookFileStore & ListableBookFileStore {
   const db = new SingleStoreDatabase(idb, BOOK_DB_NAME, BOOK_DB_VERSION, BOOK_DB_STORE);
-  return {
-    async writeBook(id, content) {
+  return gateBooks({
+    async writeBook(id: string, content: string) {
       checkBookId(id);
       await db.run({
         mode: 'readwrite',
@@ -35,7 +36,7 @@ export function createWebBookFileStore(idb?: IDBFactory): BookFileStore & Listab
       });
     },
 
-    async readBook(id) {
+    async readBook(id: string) {
       checkBookId(id);
       return db.run({
         mode: 'readonly',
@@ -50,7 +51,7 @@ export function createWebBookFileStore(idb?: IDBFactory): BookFileStore & Listab
       });
     },
 
-    async deleteBook(id) {
+    async deleteBook(id: string) {
       checkBookId(id);
       await db.run({
         mode: 'readwrite',
@@ -72,5 +73,5 @@ export function createWebBookFileStore(idb?: IDBFactory): BookFileStore & Listab
         onError: (name, message) => failure('listing of books', name, message),
       });
     },
-  };
+  });
 }

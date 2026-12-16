@@ -11,7 +11,7 @@ fetching, backup files and the app's lifecycle. TypeScript in `src/`, five Capac
 | Progress keys (`CoquiStorage`) | `openWebStorage()` | `openNativeStorage()` |
 | Book bodies | `createWebBookFileStore()` | `createNativeBookFileStore()` |
 | Restore journal | `createWebRestoreJournal()` | `createNativeRestoreJournal()` |
-| Snapshot, restore, start over | `new ProgressStorage({ storage, books, journal })` | same |
+| Snapshot, restore, start over | `new ProgressStorage({ storage, books, journal })` | same, plus `backupStaging` |
 | Backup file | `createWebBackupFileSaver()` | `createNativeBackupFileSaver()` |
 | Secrets | `createMemoryCredentialStore()` | `createNativeCredentialStore()` |
 | Web pages | none (the browser cannot) | `createNativeWebPageFetcher()` |
@@ -27,13 +27,35 @@ journal commits the restore. A `RestoreFailedError` with `rolledBack: false` mea
 is not verified back, or the journal is not confirmed gone, so `recover()` has to run again.
 
 A journal that stays could be replayed over later progress. So from before it is written until it is
-confirmed gone, every `write` and `delete` on that `CoquiStorage` rejects, also when `recover()`
-fails. A successful `recover()` or `eraseAll()` allows them again.
+confirmed gone, every `write` and `delete` on that `CoquiStorage`, and every `writeBook` and
+`deleteBook` on that book store, rejects, also when `recover()` fails. A successful `recover()` or
+`eraseAll()` allows them again. A commit that cannot be read back rejects with
+`detail: 'commit not confirmed'` and keeps writes refused until `recover()`.
+
+Only the book stores of this package can refuse writes, and only on the instance that
+`ProgressStorage` was given: pass it `createNativeBookFileStore()` or `createWebBookFileStore()`, and
+write books through that same object. Another store, or a wrapper around one of these, still works
+but is not held back, so a book saved while a recovery is waiting is lost when it runs.
 
 `snapshot`, `replaceAll`, `recover` and `eraseAll` hold one exclusive Web Lock for the origin, so two
-tabs cannot take each other's journal. Refusing writes is per `CoquiStorage`: another tab that is
-already open can still write progress keys until it calls `recover()` itself. Without Web Locks the
-lock is per instance; `lock` in the options replaces it.
+tabs cannot take each other's journal. Each reads the preferences again inside the lock. Refusing
+writes is per instance: another tab that is already open can still write until it calls `recover()`
+itself.
+
+Without Web Locks, the phone app queues every `ProgressStorage` of its one page. A browser has no
+safe way to keep another tab out, so there `replaceAll()` and `eraseAll()` reject with
+`detail: 'no exclusive lock'` and change nothing, and `recover()` resolves `'none'` without a journal
+and rejects, keeping the journal, with one. `snapshot()` still works. `lock` in the options replaces
+all of this.
+
+`replaceAll()` also changes nothing when a key it would write holds something that is not text, since
+a rollback could not put that back.
+
+On a phone, give `ProgressStorage` the backup saver as `backupStaging`. `eraseAll()` then removes the
+copies an interrupted save left in the app, and fails if any stays. The file the learner picked is
+never touched. On Android the copies are in `cacheDir/coqui_backup_staging/`, and are also removed
+when the process starts, so a save that Android killed the app in the middle of fails and has to be
+made again.
 
 Before the journal is cleared, preferences are flushed. On Android a change is on disk when the
 write resolves. On iOS `UserDefaults.synchronize()` asks for the write, but whether it survives a
@@ -55,7 +77,7 @@ learner's progress. They apply only if the new app keeps that bundle id / applic
 Only `coqui.` keys with text values are read. On Android, values with the Flutter plugin's list,
 double or big-integer prefixes are not text: they are skipped on read and refused on write. Start
 over removes every `coqui.` key, whatever it holds, and the temporary files an interrupted book or
-journal write left behind.
+journal write left behind (`<name>.<milliseconds>-<number>.tmp`, nothing else).
 
 New in this package: secrets are in the iOS Keychain (service `<bundle id>.credentials`, this
 device only, not synchronised) and, on Android, in `noBackupFilesDir/coqui_credentials/`,

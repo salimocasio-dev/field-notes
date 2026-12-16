@@ -6,8 +6,8 @@ private let bookFolderName = "coqui_books"
 private let journalFileName = "coqui_restore_journal.json"
 private let maxBookFileName = 205
 // What `writeAtomically` leaves behind when the app is killed before the rename.
-private let bookStagingPattern = "^[0-9a-f]+\\.book\\.[^/]+\\.tmp$"
-private let journalStagingPattern = "^coqui_restore_journal\\.json\\.[^/]+\\.tmp$"
+private let bookStagingPattern = "^[0-9a-f]+\\.book\\.[0-9]+-[0-9]+\\.tmp$"
+private let journalStagingPattern = "^coqui_restore_journal\\.json\\.[0-9]+-[0-9]+\\.tmp$"
 
 private struct BadArgument: LocalizedError {
     let message: String

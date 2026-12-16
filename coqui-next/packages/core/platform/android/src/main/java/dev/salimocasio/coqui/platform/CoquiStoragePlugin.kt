@@ -33,8 +33,8 @@ private const val BOOK_FOLDER = "coqui_books"
 private const val JOURNAL_FILE = "coqui_restore_journal.json"
 private val BOOK_FILE_NAME = Regex("^[0-9a-f]+\\.book$")
 // What `writeAtomically` leaves behind when the app is killed before the rename.
-private val BOOK_STAGING_NAME = Regex("^[0-9a-f]+\\.book\\.[^/]+\\.tmp$")
-private val JOURNAL_STAGING_NAME = Regex("^coqui_restore_journal\\.json\\.[^/]+\\.tmp$")
+private val BOOK_STAGING_NAME = Regex("^[0-9a-f]+\\.book\\.[0-9]+-[0-9]+\\.tmp$")
+private val JOURNAL_STAGING_NAME = Regex("^coqui_restore_journal\\.json\\.[0-9]+-[0-9]+\\.tmp$")
 private const val MAX_BOOK_FILE_NAME = 205
 
 // One DataStore per process for this file; a second instance would throw.

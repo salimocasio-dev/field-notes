@@ -3,6 +3,10 @@ import { BookStorageFullError, type BookFileStore, type ListableBookFileStore } 
 import { bookFileName, bookIdFromFileName } from './book-ids';
 import { errorCode, errorMessage } from './native-error';
 import { nativeStoragePlugin, type NativeStoragePlugin } from './plugins';
+import { gateBooks } from './write-gate';
+
+// What `writeAtomically` (AtomicFiles.kt, .swift) leaves behind: `<book>.<milliseconds>-<n>.tmp`.
+const STAGING_NAME = /^[0-9a-f]+\.book\.[0-9]+-[0-9]+\.tmp$/;
 
 /** What an interrupted write can leave behind. IndexedDB has no such thing. */
 export interface StagingBookFileStore {
@@ -15,8 +19,8 @@ export interface StagingBookFileStore {
 export function createNativeBookFileStore(
   plugin: NativeStoragePlugin = nativeStoragePlugin,
 ): BookFileStore & ListableBookFileStore & Required<StagingBookFileStore> {
-  return {
-    async writeBook(id, content) {
+  return gateBooks({
+    async writeBook(id: string, content: string) {
       const fileName = bookFileName(id);
       try {
         await plugin.booksWrite({ fileName, content });
@@ -28,12 +32,12 @@ export function createNativeBookFileStore(
       }
     },
 
-    async readBook(id) {
+    async readBook(id: string) {
       const { content } = await plugin.booksRead({ fileName: bookFileName(id) });
       return content ?? null;
     },
 
-    async deleteBook(id) {
+    async deleteBook(id: string) {
       await plugin.booksDelete({ fileName: bookFileName(id) });
     },
 
@@ -43,11 +47,11 @@ export function createNativeBookFileStore(
     },
 
     async stagingNames() {
-      return [...(await plugin.booksList()).stagingNames];
+      return (await plugin.booksList()).stagingNames.filter((name) => STAGING_NAME.test(name));
     },
 
-    async deleteStaging(name) {
+    async deleteStaging(name: string) {
       await plugin.booksDeleteStaging({ fileName: name });
     },
-  };
+  });
 }
