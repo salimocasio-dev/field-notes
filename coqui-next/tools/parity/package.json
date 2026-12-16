@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=22.18"
   },
-  "exports": "./src/replay.ts",
+  "exports": "./src/index.ts",
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json",
