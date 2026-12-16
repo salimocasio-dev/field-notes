@@ -1,0 +1,531 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "word_keys",
+  "scenarios": [
+    {
+      "id": "normalization",
+      "setup": {},
+      "steps": [
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "  CAMA  "
+          },
+          "expected": "cama"
+        },
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "cama"
+          },
+          "expected": "cama"
+        },
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "\t¿CÓMO\n  ESTÁS?  "
+          },
+          "expected": "¿cómo estás?"
+        },
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "¿como estás?"
+          },
+          "expected": "¿como estás?"
+        },
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "papa"
+          },
+          "expected": "papa"
+        },
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "papá"
+          },
+          "expected": "papá"
+        },
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "cama!"
+          },
+          "expected": "cama!"
+        },
+        {
+          "operation": "wordProgressKey",
+          "input": {
+            "word": "  \n"
+          },
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "id": "move",
+      "setup": {
+        "startMs": 1795176000000,
+        "initialWords": {
+          "item_bed": {
+            "w": "item_bed",
+            "primera": 25,
+            "oida": 2,
+            "met": true,
+            "recheck": true,
+            "ear": {
+              "etapa": 2,
+              "due": 1795176000000
+            },
+            "annotation": [
+              "retained"
+            ]
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": " item_BED ",
+            "into": "  CAMA  "
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "item_bed": {
+                "w": "item_bed",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "words": {
+              "item_bed": {
+                "w": "item_bed",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": " item_BED ",
+            "into": "  CAMA  "
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "item_bed": {
+                "w": "item_bed",
+                "primera": 25,
+                "oida": 2,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "due": 1795176000000
+                },
+                "annotation": [
+                  "retained"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "collision",
+      "setup": {
+        "startMs": 1795176000000,
+        "initialWords": {
+          "item_bed": {
+            "w": "item_bed",
+            "primera": 75,
+            "oida": 4,
+            "met": true,
+            "recheck": true,
+            "ear": {
+              "etapa": 3,
+              "bien": 1,
+              "ultima": 10,
+              "aciertos": [
+                10
+              ],
+              "gap": 1.25
+            },
+            "mouth": {
+              "etapa": 2,
+              "bien": 5,
+              "ultima": 1000
+            },
+            "read": {
+              "etapa": "2",
+              "bien": 3,
+              "ultima": 50,
+              "sourceSlot": true
+            },
+            "sourceOnly": [
+              1,
+              2
+            ],
+            "shared": {
+              "from": 1
+            }
+          },
+          "cama": {
+            "w": "cama",
+            "primera": 100,
+            "oida": 6,
+            "ear": {
+              "etapa": 2,
+              "bien": 100,
+              "ultima": 100
+            },
+            "mouth": {
+              "etapa": 2,
+              "bien": 6,
+              "ultima": 10,
+              "due": 123.5
+            },
+            "read": {
+              "etapa": 2,
+              "bien": 3,
+              "ultima": 40
+            },
+            "destinationOnly": null,
+            "shared": {
+              "into": 2
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": true,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 75,
+                "oida": 10,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 3,
+                  "bien": 1,
+                  "ultima": 10,
+                  "aciertos": [
+                    10
+                  ],
+                  "gap": 1.25
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 6,
+                  "ultima": 10,
+                  "due": 123.5
+                },
+                "read": {
+                  "etapa": "2",
+                  "bien": 3,
+                  "ultima": 50,
+                  "sourceSlot": true
+                },
+                "sourceOnly": [
+                  1,
+                  2
+                ],
+                "shared": {
+                  "into": 2
+                },
+                "destinationOnly": null
+              }
+            }
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 75,
+                "oida": 10,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 3,
+                  "bien": 1,
+                  "ultima": 10,
+                  "aciertos": [
+                    10
+                  ],
+                  "gap": 1.25
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 6,
+                  "ultima": 10,
+                  "due": 123.5
+                },
+                "read": {
+                  "etapa": "2",
+                  "bien": 3,
+                  "ultima": 50,
+                  "sourceSlot": true
+                },
+                "sourceOnly": [
+                  1,
+                  2
+                ],
+                "shared": {
+                  "into": 2
+                },
+                "destinationOnly": null
+              }
+            }
+          }
+        },
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "primera": 75,
+                "oida": 10,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 3,
+                  "bien": 1,
+                  "ultima": 10,
+                  "aciertos": [
+                    10
+                  ],
+                  "gap": 1.25
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 6,
+                  "ultima": 10,
+                  "due": 123.5
+                },
+                "read": {
+                  "etapa": "2",
+                  "bien": 3,
+                  "ultima": 50,
+                  "sourceSlot": true
+                },
+                "sourceOnly": [
+                  1,
+                  2
+                ],
+                "shared": {
+                  "into": 2
+                },
+                "destinationOnly": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "destination_tie",
+      "setup": {
+        "startMs": 1795176000000,
+        "initialWords": {
+          "item_bed": {
+            "w": "item_bed",
+            "ear": {
+              "etapa": "2",
+              "bien": "3",
+              "ultima": 100,
+              "due": 200
+            },
+            "mouth": {
+              "etapa": "2",
+              "bien": "3",
+              "ultima": 100,
+              "due": 200
+            },
+            "read": {
+              "etapa": "2",
+              "bien": "3",
+              "ultima": 100,
+              "due": 200
+            }
+          },
+          "cama": {
+            "w": "cama",
+            "ear": {
+              "etapa": 2,
+              "bien": 3,
+              "ultima": 100,
+              "due": 300
+            },
+            "mouth": {
+              "etapa": 2,
+              "bien": 3,
+              "ultima": 100,
+              "due": 300
+            },
+            "read": {
+              "etapa": 2,
+              "bien": 3,
+              "ultima": 100,
+              "due": 300
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": true,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "ear": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "read": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "primera": 0,
+                "oida": 0
+              }
+            }
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "words": {
+              "cama": {
+                "w": "cama",
+                "ear": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "read": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "primera": 0,
+                "oida": 0
+              }
+            }
+          }
+        },
+        {
+          "operation": "mergeWordKey",
+          "input": {
+            "from": "item_bed",
+            "into": "cama"
+          },
+          "expected": {
+            "changed": false,
+            "words": {
+              "cama": {
+                "w": "cama",
+                "ear": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "read": {
+                  "etapa": 2,
+                  "bien": 3,
+                  "ultima": 100,
+                  "due": 300
+                },
+                "primera": 0,
+                "oida": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,355 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "town_engine_state",
+  "scenarios": [
+    {
+      "id": "qualifying_activity_and_rollover",
+      "setup": {
+        "pack": {
+          "language": "es",
+          "layout": {
+            "nodes": [
+              {
+                "id": "n_home",
+                "x": 0,
+                "y": 0
+              },
+              {
+                "id": "n_colmado",
+                "x": 10,
+                "y": 0
+              }
+            ],
+            "streets": [
+              {
+                "id": "st_main",
+                "fromNodeId": "n_home",
+                "toNodeId": "n_colmado",
+                "waypoints": []
+              }
+            ],
+            "buildings": [
+              {
+                "id": "home",
+                "nodeId": "n_home",
+                "lockedUntilLevel": "a1",
+                "unlockWords": [],
+                "entryRoomId": "home_room",
+                "primaryArea": "messyHome"
+              },
+              {
+                "id": "colmado",
+                "nodeId": "n_colmado",
+                "lockedUntilLevel": "a1",
+                "unlockWords": [],
+                "entryRoomId": "colmado_room",
+                "primaryArea": "hungry"
+              }
+            ]
+          },
+          "items": [
+            {
+              "id": "pan",
+              "lemma": "pan",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "pan",
+                "clipId": "clip_pan"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "pollo",
+              "lemma": "pollo",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "pollo",
+                "clipId": "clip_pollo"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "bollo",
+              "lemma": "bollo",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "bollo",
+                "clipId": "clip_bollo"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "sopa",
+              "lemma": "sopa",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "sopa",
+                "clipId": "clip_sopa"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "arroz",
+              "lemma": "arroz",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "arroz",
+                "clipId": "clip_arroz"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            }
+          ],
+          "rooms": [
+            {
+              "id": "home_room",
+              "buildingId": "home",
+              "level": "a1",
+              "sizeW": 320,
+              "sizeH": 240,
+              "spots": {},
+              "touchAreas": [],
+              "signAnchors": [],
+              "walkablePolygon": [],
+              "dynamicOverlays": []
+            },
+            {
+              "id": "colmado_room",
+              "buildingId": "colmado",
+              "level": "a1",
+              "sizeW": 320,
+              "sizeH": 240,
+              "spots": {},
+              "touchAreas": [
+                {
+                  "id": "ta_pan",
+                  "itemId": "pan",
+                  "x": 10,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_pollo",
+                  "itemId": "pollo",
+                  "x": 50,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_bollo",
+                  "itemId": "bollo",
+                  "x": 90,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_sopa",
+                  "itemId": "sopa",
+                  "x": 130,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_arroz",
+                  "itemId": "arroz",
+                  "x": 170,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                }
+              ],
+              "signAnchors": [],
+              "walkablePolygon": [],
+              "dynamicOverlays": []
+            }
+          ]
+        },
+        "startMs": 1795176000000,
+        "utcOffsetMinutes": 0,
+        "initialMoney": 20,
+        "seed": 1577
+      },
+      "steps": [
+        {
+          "operation": "addLearningMinutesAndSync",
+          "input": {
+            "minutes": 12.5
+          },
+          "expected": {
+            "lastRealDayUtc": "2026-11-20",
+            "townDay": 1,
+            "needsClearedToday": 0,
+            "hasAnyNeed": false,
+            "dailyNeedsMet": false,
+            "streak": 0,
+            "streakCalls": 0,
+            "minutes": 12.5
+          }
+        },
+        {
+          "operation": "makeListeningDue",
+          "input": {
+            "word": "pan"
+          },
+          "expected": {
+            "dueMs": 1795176600000
+          }
+        },
+        {
+          "operation": "makeListeningDue",
+          "input": {
+            "word": "pollo"
+          },
+          "expected": {
+            "dueMs": 1795176600000
+          }
+        },
+        {
+          "operation": "syncClock",
+          "input": {
+            "atMs": 1795176900000
+          },
+          "expected": {
+            "lastRealDayUtc": "2026-11-20",
+            "townDay": 1,
+            "needsClearedToday": 0,
+            "hasAnyNeed": true,
+            "dailyNeedsMet": false,
+            "streak": 0,
+            "streakCalls": 0,
+            "minutes": 12.5
+          }
+        },
+        {
+          "operation": "travelTo",
+          "input": {
+            "buildingId": "colmado"
+          },
+          "expected": {
+            "buildingId": "colmado"
+          }
+        },
+        {
+          "operation": "completeListeningChallenge",
+          "input": {
+            "targetWordId": "pan",
+            "pick": "pan"
+          },
+          "expected": {
+            "correct": true,
+            "lastRealDayUtc": "2026-11-20",
+            "townDay": 1,
+            "needsClearedToday": 1,
+            "hasAnyNeed": true,
+            "dailyNeedsMet": false,
+            "streak": 0,
+            "streakCalls": 0,
+            "minutes": 12.5
+          }
+        },
+        {
+          "operation": "completeListeningChallenge",
+          "input": {
+            "targetWordId": "pollo",
+            "pick": "pollo"
+          },
+          "expected": {
+            "correct": true,
+            "lastRealDayUtc": "2026-11-20",
+            "townDay": 1,
+            "needsClearedToday": 2,
+            "hasAnyNeed": false,
+            "dailyNeedsMet": true,
+            "streak": 1,
+            "streakCalls": 1,
+            "minutes": 12.5
+          }
+        },
+        {
+          "operation": "recordWordMet",
+          "input": {
+            "wordId": "bollo"
+          },
+          "expected": {
+            "lastRealDayUtc": "2026-11-20",
+            "townDay": 1,
+            "needsClearedToday": 2,
+            "hasAnyNeed": false,
+            "dailyNeedsMet": true,
+            "streak": 1,
+            "streakCalls": 1,
+            "minutes": 12.5
+          }
+        },
+        {
+          "operation": "syncClock",
+          "input": {
+            "atMs": 1795219200000
+          },
+          "expected": {
+            "lastRealDayUtc": "2026-11-21",
+            "townDay": 1,
+            "needsClearedToday": 0,
+            "hasAnyNeed": false,
+            "dailyNeedsMet": false,
+            "streak": 1,
+            "streakCalls": 1,
+            "minutes": 12.5
+          }
+        },
+        {
+          "operation": "recordWordMet",
+          "input": {
+            "wordId": "sopa"
+          },
+          "expected": {
+            "lastRealDayUtc": "2026-11-21",
+            "townDay": 1,
+            "needsClearedToday": 0,
+            "hasAnyNeed": false,
+            "dailyNeedsMet": true,
+            "streak": 2,
+            "streakCalls": 2,
+            "minutes": 12.5
+          }
+        }
+      ]
+    }
+  ]
+}

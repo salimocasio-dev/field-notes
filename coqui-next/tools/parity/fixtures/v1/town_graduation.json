@@ -1,0 +1,1282 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "town_graduation",
+  "scenarios": [
+    {
+      "id": "graduation_and_grow_up",
+      "setup": {
+        "pack": {
+          "language": "es",
+          "layout": {
+            "nodes": [
+              {
+                "id": "n_home",
+                "x": 0,
+                "y": 0
+              },
+              {
+                "id": "n_colmado",
+                "x": 10,
+                "y": 0
+              }
+            ],
+            "streets": [
+              {
+                "id": "st_main",
+                "fromNodeId": "n_home",
+                "toNodeId": "n_colmado",
+                "waypoints": []
+              }
+            ],
+            "buildings": [
+              {
+                "id": "home",
+                "nodeId": "n_home",
+                "lockedUntilLevel": "a1",
+                "unlockWords": [],
+                "entryRoomId": "home_room",
+                "primaryArea": "messyHome"
+              },
+              {
+                "id": "colmado",
+                "nodeId": "n_colmado",
+                "lockedUntilLevel": "a1",
+                "unlockWords": [],
+                "entryRoomId": "colmado_room",
+                "primaryArea": "hungry"
+              }
+            ]
+          },
+          "items": [
+            {
+              "id": "pan",
+              "lemma": "pan",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "pan",
+                "clipId": "clip_pan"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "pollo",
+              "lemma": "pollo",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "pollo",
+                "clipId": "clip_pollo"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "bollo",
+              "lemma": "bollo",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "bollo",
+                "clipId": "clip_bollo"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "sopa",
+              "lemma": "sopa",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "sopa",
+                "clipId": "clip_sopa"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            },
+            {
+              "id": "arroz",
+              "lemma": "arroz",
+              "kind": "word",
+              "level": "a1",
+              "speakingTier": "active",
+              "area": "hungry",
+              "isFalseFriend": false,
+              "forms": {
+                "singular": "arroz",
+                "clipId": "clip_arroz"
+              },
+              "synonyms": [],
+              "tags": [],
+              "isCore": true
+            }
+          ],
+          "rooms": [
+            {
+              "id": "home_room",
+              "buildingId": "home",
+              "level": "a1",
+              "sizeW": 320,
+              "sizeH": 240,
+              "spots": {},
+              "touchAreas": [],
+              "signAnchors": [],
+              "walkablePolygon": [],
+              "dynamicOverlays": []
+            },
+            {
+              "id": "colmado_room",
+              "buildingId": "colmado",
+              "level": "a1",
+              "sizeW": 320,
+              "sizeH": 240,
+              "spots": {},
+              "touchAreas": [
+                {
+                  "id": "ta_pan",
+                  "itemId": "pan",
+                  "x": 10,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_pollo",
+                  "itemId": "pollo",
+                  "x": 50,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_bollo",
+                  "itemId": "bollo",
+                  "x": 90,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_sopa",
+                  "itemId": "sopa",
+                  "x": 130,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                },
+                {
+                  "id": "ta_arroz",
+                  "itemId": "arroz",
+                  "x": 170,
+                  "y": 20,
+                  "w": 30,
+                  "h": 30
+                }
+              ],
+              "signAnchors": [],
+              "walkablePolygon": [],
+              "dynamicOverlays": []
+            }
+          ]
+        },
+        "startMs": 1795176000000,
+        "utcOffsetMinutes": 0,
+        "seed": 1577
+      },
+      "steps": [
+        {
+          "operation": "markMetAndCheckGraduation",
+          "input": {
+            "progressKeys": [
+              "pan",
+              "pollo",
+              "bollo"
+            ]
+          },
+          "expected": {
+            "worldReady": false,
+            "featureReady": false
+          }
+        },
+        {
+          "operation": "markMetAndCheckGraduation",
+          "input": {
+            "progressKeys": [
+              "sopa"
+            ]
+          },
+          "expected": {
+            "worldReady": true,
+            "featureReady": true
+          }
+        },
+        {
+          "operation": "shouldTriggerGrowUp",
+          "input": {
+            "snapshotLearnerLevel": "a1",
+            "markA1Done": false,
+            "alreadyHandledInSession": false,
+            "save": {
+              "schemaVersion": 1,
+              "townDay": 1,
+              "timeBlock": "morning",
+              "currentBuildingId": "family_house",
+              "currentRoomId": "family_house_front",
+              "money": 0,
+              "slumpLevel": 0,
+              "ownedHomeItems": [],
+              "activePlans": [],
+              "appearance": {
+                "sex": "male",
+                "bodyId": "default",
+                "skinToneId": "default",
+                "hairId": "default",
+                "hairColorId": "default",
+                "primaryColorId": "shirt_teal",
+                "accentColorId": "default",
+                "gearIds": []
+              },
+              "dialogueCooldowns": {},
+              "worldFlags": {
+                "lifeStage": "a1_kid",
+                "movedOut": false,
+                "a1Stage": "a1_1",
+                "world.homeItemStates": {},
+                "world.placedHomeItemSpots": {},
+                "world.purchasedConsumables": {},
+                "world.paidExpenses": [],
+                "world.stopsCompletedInTownDay": 0,
+                "world.needsClearedToday": 0,
+                "world.newWordsMetToday": 0,
+                "world.newWordsMetYesterday": 0,
+                "world.bingeSurplus": 0,
+                "world.quietMode": false,
+                "world.recurringPlanIds": [],
+                "world.gradedPlanWordsToday": [],
+                "world.savedWordCompletedToday": false,
+                "world.externalLearningOutcomeIdsToday": [],
+                "world.nextPlanSeq": 0,
+                "world.dailyState": {
+                  "weather": "rainy",
+                  "shopStock": {
+                    "bank": [
+                      "item_card",
+                      "item_atm",
+                      "item_letter",
+                      "item_dollar",
+                      "item_form",
+                      "item_utility_bill"
+                    ],
+                    "bus_stop": [
+                      "item_bus_stop",
+                      "item_bus",
+                      "item_corner",
+                      "item_bicycle",
+                      "item_hospital",
+                      "item_pharmacy"
+                    ],
+                    "clinic": [
+                      "item_medicine",
+                      "item_appointment",
+                      "item_prescription",
+                      "item_chair",
+                      "item_fever",
+                      "item_head_cold"
+                    ],
+                    "clothing_shop": [
+                      "item_shirt",
+                      "item_sneakers",
+                      "item_jeans",
+                      "item_receipt",
+                      "item_glasses",
+                      "item_dress"
+                    ],
+                    "diner": [
+                      "item_meat",
+                      "item_soup",
+                      "item_napkin",
+                      "item_tostones",
+                      "item_total",
+                      "item_flan"
+                    ],
+                    "family_house": [
+                      "item_fridge",
+                      "item_sister",
+                      "item_bathroom",
+                      "item_food",
+                      "item_clothes",
+                      "item_pillow"
+                    ],
+                    "garage": [
+                      "item_key",
+                      "item_gasoline",
+                      "item_tire",
+                      "item_car",
+                      "item_driver_license",
+                      "item_suitcase"
+                    ],
+                    "grocery_store": [
+                      "item_avocado",
+                      "item_soda",
+                      "item_tomato",
+                      "item_lime",
+                      "item_coffee",
+                      "item_banana"
+                    ],
+                    "home": [
+                      "item_fridge",
+                      "item_bed",
+                      "item_sofa",
+                      "item_table",
+                      "item_hallway",
+                      "item_window"
+                    ],
+                    "pharmacy": [
+                      "item_wound",
+                      "item_medicine",
+                      "item_toothbrush",
+                      "item_pill",
+                      "item_soap",
+                      "item_shopping_bag"
+                    ],
+                    "town_beach": [
+                      "item_leg",
+                      "item_beach",
+                      "item_sandals",
+                      "item_pants",
+                      "item_head",
+                      "item_ear"
+                    ],
+                    "town_fort": [
+                      "item_fort",
+                      "item_guitar",
+                      "item_song",
+                      "item_month",
+                      "item_candle",
+                      "item_gift"
+                    ],
+                    "town_park": [
+                      "item_cat",
+                      "item_ball",
+                      "item_tree",
+                      "item_water",
+                      "item_madam_lady",
+                      "item_man"
+                    ],
+                    "town_square": [
+                      "item_work_job",
+                      "item_music",
+                      "item_guitar",
+                      "item_ice_cream",
+                      "item_flower",
+                      "item_shaved_ice"
+                    ],
+                    "workplace": [
+                      "item_coffee",
+                      "item_chair",
+                      "item_contract",
+                      "item_phone",
+                      "item_work_schedule",
+                      "item_computer"
+                    ]
+                  },
+                  "npcPresence": {
+                    "town_park": [
+                      "abuela",
+                      "fonda_cook",
+                      "friend_m",
+                      "police_civic",
+                      "vecino",
+                      "vendor_plaza"
+                    ],
+                    "grocery_store": [
+                      "abuelo",
+                      "boss",
+                      "colmado_clerk",
+                      "coworker",
+                      "pharmacist",
+                      "tienda_clerk"
+                    ],
+                    "family_house": [
+                      "coqui_mascota",
+                      "doctor",
+                      "duena",
+                      "fonda_mesera",
+                      "friend_f",
+                      "hermana",
+                      "mama",
+                      "mechanic",
+                      "papa",
+                      "spouse_f",
+                      "spouse_m"
+                    ]
+                  }
+                }
+              },
+              "normalDailyNeedTarget": 4,
+              "lastRealDayUtc": "2026-11-20"
+            }
+          },
+          "expected": false
+        },
+        {
+          "operation": "shouldTriggerGrowUp",
+          "input": {
+            "snapshotLearnerLevel": "a2",
+            "markA1Done": false,
+            "alreadyHandledInSession": false,
+            "save": {
+              "schemaVersion": 1,
+              "townDay": 1,
+              "timeBlock": "morning",
+              "currentBuildingId": "family_house",
+              "currentRoomId": "family_house_front",
+              "money": 0,
+              "slumpLevel": 0,
+              "ownedHomeItems": [],
+              "activePlans": [],
+              "appearance": {
+                "sex": "male",
+                "bodyId": "default",
+                "skinToneId": "default",
+                "hairId": "default",
+                "hairColorId": "default",
+                "primaryColorId": "shirt_teal",
+                "accentColorId": "default",
+                "gearIds": []
+              },
+              "dialogueCooldowns": {},
+              "worldFlags": {
+                "lifeStage": "a1_kid",
+                "movedOut": false,
+                "a1Stage": "a1_1",
+                "world.homeItemStates": {},
+                "world.placedHomeItemSpots": {},
+                "world.purchasedConsumables": {},
+                "world.paidExpenses": [],
+                "world.stopsCompletedInTownDay": 0,
+                "world.needsClearedToday": 0,
+                "world.newWordsMetToday": 0,
+                "world.newWordsMetYesterday": 0,
+                "world.bingeSurplus": 0,
+                "world.quietMode": false,
+                "world.recurringPlanIds": [],
+                "world.gradedPlanWordsToday": [],
+                "world.savedWordCompletedToday": false,
+                "world.externalLearningOutcomeIdsToday": [],
+                "world.nextPlanSeq": 0,
+                "world.dailyState": {
+                  "weather": "rainy",
+                  "shopStock": {
+                    "bank": [
+                      "item_card",
+                      "item_atm",
+                      "item_letter",
+                      "item_dollar",
+                      "item_form",
+                      "item_utility_bill"
+                    ],
+                    "bus_stop": [
+                      "item_bus_stop",
+                      "item_bus",
+                      "item_corner",
+                      "item_bicycle",
+                      "item_hospital",
+                      "item_pharmacy"
+                    ],
+                    "clinic": [
+                      "item_medicine",
+                      "item_appointment",
+                      "item_prescription",
+                      "item_chair",
+                      "item_fever",
+                      "item_head_cold"
+                    ],
+                    "clothing_shop": [
+                      "item_shirt",
+                      "item_sneakers",
+                      "item_jeans",
+                      "item_receipt",
+                      "item_glasses",
+                      "item_dress"
+                    ],
+                    "diner": [
+                      "item_meat",
+                      "item_soup",
+                      "item_napkin",
+                      "item_tostones",
+                      "item_total",
+                      "item_flan"
+                    ],
+                    "family_house": [
+                      "item_fridge",
+                      "item_sister",
+                      "item_bathroom",
+                      "item_food",
+                      "item_clothes",
+                      "item_pillow"
+                    ],
+                    "garage": [
+                      "item_key",
+                      "item_gasoline",
+                      "item_tire",
+                      "item_car",
+                      "item_driver_license",
+                      "item_suitcase"
+                    ],
+                    "grocery_store": [
+                      "item_avocado",
+                      "item_soda",
+                      "item_tomato",
+                      "item_lime",
+                      "item_coffee",
+                      "item_banana"
+                    ],
+                    "home": [
+                      "item_fridge",
+                      "item_bed",
+                      "item_sofa",
+                      "item_table",
+                      "item_hallway",
+                      "item_window"
+                    ],
+                    "pharmacy": [
+                      "item_wound",
+                      "item_medicine",
+                      "item_toothbrush",
+                      "item_pill",
+                      "item_soap",
+                      "item_shopping_bag"
+                    ],
+                    "town_beach": [
+                      "item_leg",
+                      "item_beach",
+                      "item_sandals",
+                      "item_pants",
+                      "item_head",
+                      "item_ear"
+                    ],
+                    "town_fort": [
+                      "item_fort",
+                      "item_guitar",
+                      "item_song",
+                      "item_month",
+                      "item_candle",
+                      "item_gift"
+                    ],
+                    "town_park": [
+                      "item_cat",
+                      "item_ball",
+                      "item_tree",
+                      "item_water",
+                      "item_madam_lady",
+                      "item_man"
+                    ],
+                    "town_square": [
+                      "item_work_job",
+                      "item_music",
+                      "item_guitar",
+                      "item_ice_cream",
+                      "item_flower",
+                      "item_shaved_ice"
+                    ],
+                    "workplace": [
+                      "item_coffee",
+                      "item_chair",
+                      "item_contract",
+                      "item_phone",
+                      "item_work_schedule",
+                      "item_computer"
+                    ]
+                  },
+                  "npcPresence": {
+                    "town_park": [
+                      "abuela",
+                      "fonda_cook",
+                      "friend_m",
+                      "police_civic",
+                      "vecino",
+                      "vendor_plaza"
+                    ],
+                    "grocery_store": [
+                      "abuelo",
+                      "boss",
+                      "colmado_clerk",
+                      "coworker",
+                      "pharmacist",
+                      "tienda_clerk"
+                    ],
+                    "family_house": [
+                      "coqui_mascota",
+                      "doctor",
+                      "duena",
+                      "fonda_mesera",
+                      "friend_f",
+                      "hermana",
+                      "mama",
+                      "mechanic",
+                      "papa",
+                      "spouse_f",
+                      "spouse_m"
+                    ]
+                  }
+                }
+              },
+              "normalDailyNeedTarget": 4,
+              "lastRealDayUtc": "2026-11-20"
+            }
+          },
+          "expected": true
+        },
+        {
+          "operation": "shouldTriggerGrowUp",
+          "input": {
+            "snapshotLearnerLevel": "a1",
+            "markA1Done": true,
+            "alreadyHandledInSession": false,
+            "save": {
+              "schemaVersion": 1,
+              "townDay": 1,
+              "timeBlock": "morning",
+              "currentBuildingId": "family_house",
+              "currentRoomId": "family_house_front",
+              "money": 0,
+              "slumpLevel": 0,
+              "ownedHomeItems": [],
+              "activePlans": [],
+              "appearance": {
+                "sex": "male",
+                "bodyId": "default",
+                "skinToneId": "default",
+                "hairId": "default",
+                "hairColorId": "default",
+                "primaryColorId": "shirt_teal",
+                "accentColorId": "default",
+                "gearIds": []
+              },
+              "dialogueCooldowns": {},
+              "worldFlags": {
+                "lifeStage": "a1_kid",
+                "movedOut": false,
+                "a1Stage": "a1_1",
+                "world.homeItemStates": {},
+                "world.placedHomeItemSpots": {},
+                "world.purchasedConsumables": {},
+                "world.paidExpenses": [],
+                "world.stopsCompletedInTownDay": 0,
+                "world.needsClearedToday": 0,
+                "world.newWordsMetToday": 0,
+                "world.newWordsMetYesterday": 0,
+                "world.bingeSurplus": 0,
+                "world.quietMode": false,
+                "world.recurringPlanIds": [],
+                "world.gradedPlanWordsToday": [],
+                "world.savedWordCompletedToday": false,
+                "world.externalLearningOutcomeIdsToday": [],
+                "world.nextPlanSeq": 0,
+                "world.dailyState": {
+                  "weather": "rainy",
+                  "shopStock": {
+                    "bank": [
+                      "item_card",
+                      "item_atm",
+                      "item_letter",
+                      "item_dollar",
+                      "item_form",
+                      "item_utility_bill"
+                    ],
+                    "bus_stop": [
+                      "item_bus_stop",
+                      "item_bus",
+                      "item_corner",
+                      "item_bicycle",
+                      "item_hospital",
+                      "item_pharmacy"
+                    ],
+                    "clinic": [
+                      "item_medicine",
+                      "item_appointment",
+                      "item_prescription",
+                      "item_chair",
+                      "item_fever",
+                      "item_head_cold"
+                    ],
+                    "clothing_shop": [
+                      "item_shirt",
+                      "item_sneakers",
+                      "item_jeans",
+                      "item_receipt",
+                      "item_glasses",
+                      "item_dress"
+                    ],
+                    "diner": [
+                      "item_meat",
+                      "item_soup",
+                      "item_napkin",
+                      "item_tostones",
+                      "item_total",
+                      "item_flan"
+                    ],
+                    "family_house": [
+                      "item_fridge",
+                      "item_sister",
+                      "item_bathroom",
+                      "item_food",
+                      "item_clothes",
+                      "item_pillow"
+                    ],
+                    "garage": [
+                      "item_key",
+                      "item_gasoline",
+                      "item_tire",
+                      "item_car",
+                      "item_driver_license",
+                      "item_suitcase"
+                    ],
+                    "grocery_store": [
+                      "item_avocado",
+                      "item_soda",
+                      "item_tomato",
+                      "item_lime",
+                      "item_coffee",
+                      "item_banana"
+                    ],
+                    "home": [
+                      "item_fridge",
+                      "item_bed",
+                      "item_sofa",
+                      "item_table",
+                      "item_hallway",
+                      "item_window"
+                    ],
+                    "pharmacy": [
+                      "item_wound",
+                      "item_medicine",
+                      "item_toothbrush",
+                      "item_pill",
+                      "item_soap",
+                      "item_shopping_bag"
+                    ],
+                    "town_beach": [
+                      "item_leg",
+                      "item_beach",
+                      "item_sandals",
+                      "item_pants",
+                      "item_head",
+                      "item_ear"
+                    ],
+                    "town_fort": [
+                      "item_fort",
+                      "item_guitar",
+                      "item_song",
+                      "item_month",
+                      "item_candle",
+                      "item_gift"
+                    ],
+                    "town_park": [
+                      "item_cat",
+                      "item_ball",
+                      "item_tree",
+                      "item_water",
+                      "item_madam_lady",
+                      "item_man"
+                    ],
+                    "town_square": [
+                      "item_work_job",
+                      "item_music",
+                      "item_guitar",
+                      "item_ice_cream",
+                      "item_flower",
+                      "item_shaved_ice"
+                    ],
+                    "workplace": [
+                      "item_coffee",
+                      "item_chair",
+                      "item_contract",
+                      "item_phone",
+                      "item_work_schedule",
+                      "item_computer"
+                    ]
+                  },
+                  "npcPresence": {
+                    "town_park": [
+                      "abuela",
+                      "fonda_cook",
+                      "friend_m",
+                      "police_civic",
+                      "vecino",
+                      "vendor_plaza"
+                    ],
+                    "grocery_store": [
+                      "abuelo",
+                      "boss",
+                      "colmado_clerk",
+                      "coworker",
+                      "pharmacist",
+                      "tienda_clerk"
+                    ],
+                    "family_house": [
+                      "coqui_mascota",
+                      "doctor",
+                      "duena",
+                      "fonda_mesera",
+                      "friend_f",
+                      "hermana",
+                      "mama",
+                      "mechanic",
+                      "papa",
+                      "spouse_f",
+                      "spouse_m"
+                    ]
+                  }
+                }
+              },
+              "normalDailyNeedTarget": 4,
+              "lastRealDayUtc": "2026-11-20"
+            }
+          },
+          "expected": true
+        },
+        {
+          "operation": "shouldTriggerGrowUp",
+          "input": {
+            "snapshotLearnerLevel": "a2",
+            "markA1Done": true,
+            "alreadyHandledInSession": true,
+            "save": {
+              "schemaVersion": 1,
+              "townDay": 1,
+              "timeBlock": "morning",
+              "currentBuildingId": "family_house",
+              "currentRoomId": "family_house_front",
+              "money": 0,
+              "slumpLevel": 0,
+              "ownedHomeItems": [],
+              "activePlans": [],
+              "appearance": {
+                "sex": "male",
+                "bodyId": "default",
+                "skinToneId": "default",
+                "hairId": "default",
+                "hairColorId": "default",
+                "primaryColorId": "shirt_teal",
+                "accentColorId": "default",
+                "gearIds": []
+              },
+              "dialogueCooldowns": {},
+              "worldFlags": {
+                "lifeStage": "a1_kid",
+                "movedOut": false,
+                "a1Stage": "a1_1",
+                "world.homeItemStates": {},
+                "world.placedHomeItemSpots": {},
+                "world.purchasedConsumables": {},
+                "world.paidExpenses": [],
+                "world.stopsCompletedInTownDay": 0,
+                "world.needsClearedToday": 0,
+                "world.newWordsMetToday": 0,
+                "world.newWordsMetYesterday": 0,
+                "world.bingeSurplus": 0,
+                "world.quietMode": false,
+                "world.recurringPlanIds": [],
+                "world.gradedPlanWordsToday": [],
+                "world.savedWordCompletedToday": false,
+                "world.externalLearningOutcomeIdsToday": [],
+                "world.nextPlanSeq": 0,
+                "world.dailyState": {
+                  "weather": "rainy",
+                  "shopStock": {
+                    "bank": [
+                      "item_card",
+                      "item_atm",
+                      "item_letter",
+                      "item_dollar",
+                      "item_form",
+                      "item_utility_bill"
+                    ],
+                    "bus_stop": [
+                      "item_bus_stop",
+                      "item_bus",
+                      "item_corner",
+                      "item_bicycle",
+                      "item_hospital",
+                      "item_pharmacy"
+                    ],
+                    "clinic": [
+                      "item_medicine",
+                      "item_appointment",
+                      "item_prescription",
+                      "item_chair",
+                      "item_fever",
+                      "item_head_cold"
+                    ],
+                    "clothing_shop": [
+                      "item_shirt",
+                      "item_sneakers",
+                      "item_jeans",
+                      "item_receipt",
+                      "item_glasses",
+                      "item_dress"
+                    ],
+                    "diner": [
+                      "item_meat",
+                      "item_soup",
+                      "item_napkin",
+                      "item_tostones",
+                      "item_total",
+                      "item_flan"
+                    ],
+                    "family_house": [
+                      "item_fridge",
+                      "item_sister",
+                      "item_bathroom",
+                      "item_food",
+                      "item_clothes",
+                      "item_pillow"
+                    ],
+                    "garage": [
+                      "item_key",
+                      "item_gasoline",
+                      "item_tire",
+                      "item_car",
+                      "item_driver_license",
+                      "item_suitcase"
+                    ],
+                    "grocery_store": [
+                      "item_avocado",
+                      "item_soda",
+                      "item_tomato",
+                      "item_lime",
+                      "item_coffee",
+                      "item_banana"
+                    ],
+                    "home": [
+                      "item_fridge",
+                      "item_bed",
+                      "item_sofa",
+                      "item_table",
+                      "item_hallway",
+                      "item_window"
+                    ],
+                    "pharmacy": [
+                      "item_wound",
+                      "item_medicine",
+                      "item_toothbrush",
+                      "item_pill",
+                      "item_soap",
+                      "item_shopping_bag"
+                    ],
+                    "town_beach": [
+                      "item_leg",
+                      "item_beach",
+                      "item_sandals",
+                      "item_pants",
+                      "item_head",
+                      "item_ear"
+                    ],
+                    "town_fort": [
+                      "item_fort",
+                      "item_guitar",
+                      "item_song",
+                      "item_month",
+                      "item_candle",
+                      "item_gift"
+                    ],
+                    "town_park": [
+                      "item_cat",
+                      "item_ball",
+                      "item_tree",
+                      "item_water",
+                      "item_madam_lady",
+                      "item_man"
+                    ],
+                    "town_square": [
+                      "item_work_job",
+                      "item_music",
+                      "item_guitar",
+                      "item_ice_cream",
+                      "item_flower",
+                      "item_shaved_ice"
+                    ],
+                    "workplace": [
+                      "item_coffee",
+                      "item_chair",
+                      "item_contract",
+                      "item_phone",
+                      "item_work_schedule",
+                      "item_computer"
+                    ]
+                  },
+                  "npcPresence": {
+                    "town_park": [
+                      "abuela",
+                      "fonda_cook",
+                      "friend_m",
+                      "police_civic",
+                      "vecino",
+                      "vendor_plaza"
+                    ],
+                    "grocery_store": [
+                      "abuelo",
+                      "boss",
+                      "colmado_clerk",
+                      "coworker",
+                      "pharmacist",
+                      "tienda_clerk"
+                    ],
+                    "family_house": [
+                      "coqui_mascota",
+                      "doctor",
+                      "duena",
+                      "fonda_mesera",
+                      "friend_f",
+                      "hermana",
+                      "mama",
+                      "mechanic",
+                      "papa",
+                      "spouse_f",
+                      "spouse_m"
+                    ]
+                  }
+                }
+              },
+              "normalDailyNeedTarget": 4,
+              "lastRealDayUtc": "2026-11-20"
+            }
+          },
+          "expected": false
+        },
+        {
+          "operation": "shouldTriggerGrowUp",
+          "input": {
+            "snapshotLearnerLevel": "a2",
+            "markA1Done": true,
+            "alreadyHandledInSession": false,
+            "save": {
+              "schemaVersion": 1,
+              "townDay": 1,
+              "timeBlock": "morning",
+              "currentBuildingId": "family_house",
+              "currentRoomId": "family_house_front",
+              "money": 0,
+              "slumpLevel": 0,
+              "ownedHomeItems": [],
+              "activePlans": [],
+              "appearance": {
+                "sex": "male",
+                "bodyId": "default",
+                "skinToneId": "default",
+                "hairId": "default",
+                "hairColorId": "default",
+                "primaryColorId": "shirt_teal",
+                "accentColorId": "default",
+                "gearIds": []
+              },
+              "dialogueCooldowns": {},
+              "worldFlags": {
+                "lifeStage": "a1_kid",
+                "movedOut": true,
+                "a1Stage": "a1_1",
+                "world.homeItemStates": {},
+                "world.placedHomeItemSpots": {},
+                "world.purchasedConsumables": {},
+                "world.paidExpenses": [],
+                "world.stopsCompletedInTownDay": 0,
+                "world.needsClearedToday": 0,
+                "world.newWordsMetToday": 0,
+                "world.newWordsMetYesterday": 0,
+                "world.bingeSurplus": 0,
+                "world.quietMode": false,
+                "world.recurringPlanIds": [],
+                "world.gradedPlanWordsToday": [],
+                "world.savedWordCompletedToday": false,
+                "world.externalLearningOutcomeIdsToday": [],
+                "world.nextPlanSeq": 0,
+                "world.dailyState": {
+                  "weather": "rainy",
+                  "shopStock": {
+                    "bank": [
+                      "item_card",
+                      "item_atm",
+                      "item_letter",
+                      "item_dollar",
+                      "item_form",
+                      "item_utility_bill"
+                    ],
+                    "bus_stop": [
+                      "item_bus_stop",
+                      "item_bus",
+                      "item_corner",
+                      "item_bicycle",
+                      "item_hospital",
+                      "item_pharmacy"
+                    ],
+                    "clinic": [
+                      "item_medicine",
+                      "item_appointment",
+                      "item_prescription",
+                      "item_chair",
+                      "item_fever",
+                      "item_head_cold"
+                    ],
+                    "clothing_shop": [
+                      "item_shirt",
+                      "item_sneakers",
+                      "item_jeans",
+                      "item_receipt",
+                      "item_glasses",
+                      "item_dress"
+                    ],
+                    "diner": [
+                      "item_meat",
+                      "item_soup",
+                      "item_napkin",
+                      "item_tostones",
+                      "item_total",
+                      "item_flan"
+                    ],
+                    "family_house": [
+                      "item_fridge",
+                      "item_sister",
+                      "item_bathroom",
+                      "item_food",
+                      "item_clothes",
+                      "item_pillow"
+                    ],
+                    "garage": [
+                      "item_key",
+                      "item_gasoline",
+                      "item_tire",
+                      "item_car",
+                      "item_driver_license",
+                      "item_suitcase"
+                    ],
+                    "grocery_store": [
+                      "item_avocado",
+                      "item_soda",
+                      "item_tomato",
+                      "item_lime",
+                      "item_coffee",
+                      "item_banana"
+                    ],
+                    "home": [
+                      "item_fridge",
+                      "item_bed",
+                      "item_sofa",
+                      "item_table",
+                      "item_hallway",
+                      "item_window"
+                    ],
+                    "pharmacy": [
+                      "item_wound",
+                      "item_medicine",
+                      "item_toothbrush",
+                      "item_pill",
+                      "item_soap",
+                      "item_shopping_bag"
+                    ],
+                    "town_beach": [
+                      "item_leg",
+                      "item_beach",
+                      "item_sandals",
+                      "item_pants",
+                      "item_head",
+                      "item_ear"
+                    ],
+                    "town_fort": [
+                      "item_fort",
+                      "item_guitar",
+                      "item_song",
+                      "item_month",
+                      "item_candle",
+                      "item_gift"
+                    ],
+                    "town_park": [
+                      "item_cat",
+                      "item_ball",
+                      "item_tree",
+                      "item_water",
+                      "item_madam_lady",
+                      "item_man"
+                    ],
+                    "town_square": [
+                      "item_work_job",
+                      "item_music",
+                      "item_guitar",
+                      "item_ice_cream",
+                      "item_flower",
+                      "item_shaved_ice"
+                    ],
+                    "workplace": [
+                      "item_coffee",
+                      "item_chair",
+                      "item_contract",
+                      "item_phone",
+                      "item_work_schedule",
+                      "item_computer"
+                    ]
+                  },
+                  "npcPresence": {
+                    "town_park": [
+                      "abuela",
+                      "fonda_cook",
+                      "friend_m",
+                      "police_civic",
+                      "vecino",
+                      "vendor_plaza"
+                    ],
+                    "grocery_store": [
+                      "abuelo",
+                      "boss",
+                      "colmado_clerk",
+                      "coworker",
+                      "pharmacist",
+                      "tienda_clerk"
+                    ],
+                    "family_house": [
+                      "coqui_mascota",
+                      "doctor",
+                      "duena",
+                      "fonda_mesera",
+                      "friend_f",
+                      "hermana",
+                      "mama",
+                      "mechanic",
+                      "papa",
+                      "spouse_f",
+                      "spouse_m"
+                    ]
+                  }
+                }
+              },
+              "normalDailyNeedTarget": 4,
+              "lastRealDayUtc": "2026-11-20"
+            }
+          },
+          "expected": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,691 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "placement_spread",
+  "scenarios": [
+    {
+      "id": "read",
+      "setup": {
+        "startMs": 1795176000000,
+        "utcOffsetMinutes": 0,
+        "seed": 1577,
+        "initialWords": {
+          "sol": {
+            "w": "sol",
+            "read": {
+              "etapa": 2,
+              "n": 1,
+              "bien": 1,
+              "due": 1795176000000
+            }
+          },
+          "luna": {
+            "w": "luna",
+            "primera": 1795089600000,
+            "met": true,
+            "recheck": true,
+            "ear": {
+              "etapa": 2,
+              "n": 4,
+              "due": 1795176000000
+            },
+            "mouth": {
+              "etapa": 2,
+              "bien": 1,
+              "extra": "other skill"
+            },
+            "read": {
+              "extra": "target skill"
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "presumeSkillSpread",
+          "input": {
+            "skill": "read",
+            "words": [
+              "luna",
+              "sol",
+              "nube",
+              "LUNA",
+              "  nube  ",
+              "mar"
+            ],
+            "minDays": 2,
+            "maxDays": 5
+          },
+          "expected": {
+            "placed": [
+              "luna",
+              "nube",
+              "mar"
+            ],
+            "words": {
+              "sol": {
+                "w": "sol",
+                "read": {
+                  "etapa": 2,
+                  "n": 1,
+                  "bien": 1,
+                  "due": 1795176000000
+                }
+              },
+              "luna": {
+                "w": "luna",
+                "primera": 1795089600000,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "n": 4,
+                  "due": 1795176000000
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 1,
+                  "extra": "other skill"
+                },
+                "read": {
+                  "extra": "target skill",
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 4,
+                  "due": 1795521600000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "nube": {
+                "w": "nube",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "read": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 5,
+                  "due": 1795608000000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "mar": {
+                "w": "mar",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "read": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 3,
+                  "due": 1795435200000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              }
+            },
+            "draws": 3
+          }
+        },
+        {
+          "operation": "presumeSkillSpread",
+          "input": {
+            "skill": "read",
+            "words": [
+              "luna",
+              "sol",
+              "nube",
+              "LUNA",
+              "  nube  ",
+              "mar"
+            ],
+            "minDays": 2,
+            "maxDays": 5
+          },
+          "expected": {
+            "placed": [],
+            "words": {
+              "sol": {
+                "w": "sol",
+                "read": {
+                  "etapa": 2,
+                  "n": 1,
+                  "bien": 1,
+                  "due": 1795176000000
+                }
+              },
+              "luna": {
+                "w": "luna",
+                "primera": 1795089600000,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "n": 4,
+                  "due": 1795176000000
+                },
+                "mouth": {
+                  "etapa": 2,
+                  "bien": 1,
+                  "extra": "other skill"
+                },
+                "read": {
+                  "extra": "target skill",
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 4,
+                  "due": 1795521600000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "nube": {
+                "w": "nube",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "read": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 5,
+                  "due": 1795608000000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "mar": {
+                "w": "mar",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "read": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 3,
+                  "due": 1795435200000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              }
+            },
+            "draws": 3
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "matchesPlacement": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mouth",
+      "setup": {
+        "startMs": 1795176000000,
+        "utcOffsetMinutes": 0,
+        "seed": 1577,
+        "initialWords": {
+          "sol": {
+            "w": "sol",
+            "mouth": {
+              "etapa": 2,
+              "n": 1,
+              "bien": 1,
+              "due": 1795176000000
+            }
+          },
+          "luna": {
+            "w": "luna",
+            "primera": 1795089600000,
+            "met": true,
+            "recheck": true,
+            "ear": {
+              "etapa": 2,
+              "n": 4,
+              "due": 1795176000000
+            },
+            "read": {
+              "etapa": 2,
+              "bien": 1,
+              "extra": "other skill"
+            },
+            "mouth": {
+              "extra": "target skill"
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "operation": "presumeSkillSpread",
+          "input": {
+            "skill": "mouth",
+            "words": [
+              "luna",
+              "sol",
+              "nube",
+              "LUNA",
+              "  nube  ",
+              "mar"
+            ],
+            "minDays": 2,
+            "maxDays": 5
+          },
+          "expected": {
+            "placed": [
+              "luna",
+              "nube",
+              "mar"
+            ],
+            "words": {
+              "sol": {
+                "w": "sol",
+                "mouth": {
+                  "etapa": 2,
+                  "n": 1,
+                  "bien": 1,
+                  "due": 1795176000000
+                }
+              },
+              "luna": {
+                "w": "luna",
+                "primera": 1795089600000,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "n": 4,
+                  "due": 1795176000000
+                },
+                "read": {
+                  "etapa": 2,
+                  "bien": 1,
+                  "extra": "other skill"
+                },
+                "mouth": {
+                  "extra": "target skill",
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 4,
+                  "due": 1795521600000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "nube": {
+                "w": "nube",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 5,
+                  "due": 1795608000000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "mar": {
+                "w": "mar",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 3,
+                  "due": 1795435200000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              }
+            },
+            "draws": 3
+          }
+        },
+        {
+          "operation": "presumeSkillSpread",
+          "input": {
+            "skill": "mouth",
+            "words": [
+              "luna",
+              "sol",
+              "nube",
+              "LUNA",
+              "  nube  ",
+              "mar"
+            ],
+            "minDays": 2,
+            "maxDays": 5
+          },
+          "expected": {
+            "placed": [],
+            "words": {
+              "sol": {
+                "w": "sol",
+                "mouth": {
+                  "etapa": 2,
+                  "n": 1,
+                  "bien": 1,
+                  "due": 1795176000000
+                }
+              },
+              "luna": {
+                "w": "luna",
+                "primera": 1795089600000,
+                "met": true,
+                "recheck": true,
+                "ear": {
+                  "etapa": 2,
+                  "n": 4,
+                  "due": 1795176000000
+                },
+                "read": {
+                  "etapa": 2,
+                  "bien": 1,
+                  "extra": "other skill"
+                },
+                "mouth": {
+                  "extra": "target skill",
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 4,
+                  "due": 1795521600000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "nube": {
+                "w": "nube",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 5,
+                  "due": 1795608000000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              },
+              "mar": {
+                "w": "mar",
+                "primera": 1795176000000,
+                "oida": 0,
+                "ear": {
+                  "etapa": 0,
+                  "paso": 1,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 0,
+                  "due": 0,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0
+                },
+                "mouth": {
+                  "etapa": 3,
+                  "paso": 2,
+                  "seguidas": 0,
+                  "fallos": 0,
+                  "gap": 3,
+                  "due": 1795435200000,
+                  "aciertos": [],
+                  "ultima": 0,
+                  "aparcada": 0,
+                  "marca": 0,
+                  "n": 0,
+                  "bien": 0,
+                  "presunta": 1
+                }
+              }
+            },
+            "draws": 3
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {},
+          "expected": {
+            "matchesPlacement": true
+          }
+        }
+      ]
+    }
+  ]
+}

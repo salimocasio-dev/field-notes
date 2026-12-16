@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "baseline": "330a65b0c90b77f86a3a235dc95c5155fbd0ab05",
+  "timeZone": "America/New_York",
+  "seed": 1577,
+  "name": "palabras_scheduler",
+  "scenarios": [
+    {
+      "id": "on_time_2000_ms",
+      "setup": {
+        "initialWords": {
+          "pan": {
+            "w": "pan",
+            "ear": {
+              "etapa": 4,
+              "paso": 3,
+              "seguidas": 0,
+              "fallos": 0,
+              "gap": 2,
+              "due": 1795176000000,
+              "aciertos": [
+                1793448000000,
+                1794744000000,
+                1795003200000
+              ],
+              "ultima": 1795003200000,
+              "aparcada": 0,
+              "marca": 0,
+              "n": 4,
+              "bien": 4
+            }
+          }
+        },
+        "utcOffsetMinutes": 0,
+        "startMs": 1795176000000,
+        "legacyScheduler": false
+      },
+      "steps": [
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795176000000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": true,
+            "responseMs": 2000
+          },
+          "expected": {
+            "etapa": 4,
+            "paso": 3,
+            "seguidas": 1,
+            "fallos": 0,
+            "gap": 5,
+            "due": 1795608000000,
+            "aciertos": [
+              1793448000000,
+              1794744000000,
+              1795003200000,
+              1795176000000
+            ],
+            "ultima": 1795176000000,
+            "aparcada": 0,
+            "marca": 0,
+            "n": 5,
+            "bien": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "on_time_2001_ms",
+      "setup": {
+        "initialWords": {
+          "pan": {
+            "w": "pan",
+            "ear": {
+              "etapa": 4,
+              "paso": 3,
+              "seguidas": 0,
+              "fallos": 0,
+              "gap": 2,
+              "due": 1795176000000,
+              "aciertos": [
+                1793448000000,
+                1794744000000,
+                1795003200000
+              ],
+              "ultima": 1795003200000,
+              "aparcada": 0,
+              "marca": 0,
+              "n": 4,
+              "bien": 4
+            }
+          }
+        },
+        "utcOffsetMinutes": 0,
+        "startMs": 1795176000000,
+        "legacyScheduler": false
+      },
+      "steps": [
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795176000000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": true,
+            "responseMs": 2001
+          },
+          "expected": {
+            "etapa": 4,
+            "paso": 3,
+            "seguidas": 1,
+            "fallos": 0,
+            "gap": 2,
+            "due": 1795348800000,
+            "aciertos": [
+              1793448000000,
+              1794744000000,
+              1795003200000,
+              1795176000000
+            ],
+            "ultima": 1795176000000,
+            "aparcada": 0,
+            "marca": 0,
+            "n": 5,
+            "bien": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "three_misses",
+      "setup": {
+        "initialWords": {
+          "pan": {
+            "w": "pan",
+            "ear": {
+              "etapa": 4,
+              "paso": 3,
+              "seguidas": 0,
+              "fallos": 0,
+              "gap": 2,
+              "due": 1795176000000,
+              "aciertos": [
+                1793448000000,
+                1794744000000,
+                1795003200000
+              ],
+              "ultima": 1795003200000,
+              "aparcada": 0,
+              "marca": 0,
+              "n": 4,
+              "bien": 4
+            }
+          }
+        },
+        "utcOffsetMinutes": 0,
+        "startMs": 1795176000000,
+        "legacyScheduler": false
+      },
+      "steps": [
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795176000000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": false,
+            "responseMs": null
+          },
+          "expected": {
+            "etapa": 3,
+            "paso": 2,
+            "seguidas": 0,
+            "fallos": 1,
+            "gap": 1,
+            "due": 1795176600000,
+            "aciertos": [
+              1793448000000,
+              1794744000000,
+              1795003200000
+            ],
+            "ultima": 1795176000000,
+            "aparcada": 0,
+            "marca": 0,
+            "n": 5,
+            "bien": 4
+          }
+        },
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795176600000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": false,
+            "responseMs": null
+          },
+          "expected": {
+            "etapa": 3,
+            "paso": 1,
+            "seguidas": 0,
+            "fallos": 2,
+            "gap": 1,
+            "due": 1795177200000,
+            "aciertos": [
+              1793448000000,
+              1794744000000,
+              1795003200000
+            ],
+            "ultima": 1795176600000,
+            "aparcada": 0,
+            "marca": 0,
+            "n": 6,
+            "bien": 4
+          }
+        },
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795177200000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": false,
+            "responseMs": null
+          },
+          "expected": {
+            "etapa": 2,
+            "paso": 1,
+            "seguidas": 0,
+            "fallos": 0,
+            "gap": 1,
+            "due": 1795177800000,
+            "aciertos": [],
+            "ultima": 1795177200000,
+            "aparcada": 0,
+            "marca": 1,
+            "n": 7,
+            "bien": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "legacy_park_and_clear",
+      "setup": {
+        "initialWords": {
+          "pan": {
+            "w": "pan",
+            "ear": {
+              "etapa": 4,
+              "paso": 3,
+              "seguidas": 0,
+              "fallos": 0,
+              "gap": 2,
+              "due": 1795176000000,
+              "aciertos": [
+                1793448000000,
+                1794744000000,
+                1795003200000
+              ],
+              "ultima": 1795003200000,
+              "aparcada": 0,
+              "marca": 0,
+              "n": 4,
+              "bien": 4
+            }
+          }
+        },
+        "utcOffsetMinutes": 0,
+        "startMs": 1795176000000,
+        "legacyScheduler": true
+      },
+      "steps": [
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795176000000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": false,
+            "responseMs": null
+          },
+          "expected": {
+            "etapa": 3,
+            "paso": 2,
+            "seguidas": 0,
+            "fallos": 1,
+            "gap": 1,
+            "due": 1795176600000,
+            "aciertos": [
+              1793448000000,
+              1794744000000,
+              1795003200000
+            ],
+            "ultima": 1795176000000,
+            "aparcada": 0,
+            "marca": 0,
+            "n": 5,
+            "bien": 4
+          }
+        },
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795176600000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": false,
+            "responseMs": null
+          },
+          "expected": {
+            "etapa": 3,
+            "paso": 1,
+            "seguidas": 0,
+            "fallos": 2,
+            "gap": 1,
+            "due": 1795177200000,
+            "aciertos": [
+              1793448000000,
+              1794744000000,
+              1795003200000
+            ],
+            "ultima": 1795176600000,
+            "aparcada": 0,
+            "marca": 0,
+            "n": 6,
+            "bien": 4
+          }
+        },
+        {
+          "operation": "answer",
+          "input": {
+            "atMs": 1795177200000,
+            "word": "pan",
+            "skill": "ear",
+            "ok": false,
+            "responseMs": null
+          },
+          "expected": {
+            "etapa": 2,
+            "paso": 1,
+            "seguidas": 0,
+            "fallos": 0,
+            "gap": 1,
+            "due": 1795782000000,
+            "aciertos": [],
+            "ultima": 1795177200000,
+            "aparcada": 1795782000000,
+            "marca": 1,
+            "n": 7,
+            "bien": 4
+          }
+        },
+        {
+          "operation": "reload",
+          "input": {
+            "legacyScheduler": false
+          },
+          "expected": {
+            "etapa": 2,
+            "paso": 1,
+            "seguidas": 0,
+            "fallos": 0,
+            "gap": 1,
+            "due": 1795177800000,
+            "aciertos": [],
+            "ultima": 1795177200000,
+            "aparcada": 0,
+            "marca": 1,
+            "n": 7,
+            "bien": 4
+          }
+        }
+      ]
+    }
+  ]
+}
