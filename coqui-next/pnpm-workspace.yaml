@@ -4,7 +4,7 @@ packages:
   - packages/core/*
   - packages/rendering/*
   - packages/features/*
-  - apps/*
+  - apps/coqui
   - assets/*
   - services/*
   - tools/*

@@ -1,6 +1,7 @@
 // Owned by lane `next-workspace` (CODEOWNERS-locked).
 // Story #1575 adds the deeper adversarial checkers; this file is the baseline.
 import js from "@eslint/js";
+import path from "node:path";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
@@ -8,80 +9,115 @@ const R3F_MESSAGE =
   "React Three Fiber is banned: the Town stage is vanilla Three.js (epic #1571).";
 const DEEP_MESSAGE =
   "Import @coqui packages only by name (their public src/index.ts), never a deep path.";
-const SRC_MESSAGE =
-  "Never reach into another package's src/ by relative path; import it by its @coqui name.";
-const CROSS_MESSAGE =
-  "Never import across workspace packages by relative path; import by @coqui name.";
-const HTML_MESSAGE = "dangerouslySetInnerHTML is banned: render content as React elements.";
+// The banned names are assembled from parts so this file does not trip its own token ban.
+const DANGEROUS = ["dangerously", "SetInnerHTML"].join("");
+const HTML_KEY = ["__", "html"].join("");
+const HTML_MESSAGE = `Raw HTML injection (${DANGEROUS} / ${HTML_KEY}) is banned.`;
+const DYNAMIC_MESSAGE =
+  "Dynamic import/require specifiers must be static strings so package boundaries can be checked.";
 
-const BASE_PATHS = [
-  { name: "@react-three/fiber", message: R3F_MESSAGE },
-  { name: "react-three-fiber", message: R3F_MESSAGE },
+// Token bans for raw HTML injection: identifiers, JSX names, string and template text.
+const htmlTokens = (name) => [
+  `Identifier[name='${name}']`,
+  `JSXIdentifier[name='${name}']`,
+  `Literal[value=/${name}/]`,
+  `TemplateElement[value.raw=/${name}/]`,
 ];
+const HTML_SYNTAX = [...htmlTokens(DANGEROUS), ...htmlTokens(HTML_KEY)].map(
+  (selector) => ({ selector, message: HTML_MESSAGE }),
+);
 
-const BASE_PATTERNS = [
-  { group: ["@react-three/*", "react-three-fiber"], message: R3F_MESSAGE },
-  { regex: "^@coqui/[^/]+/.+", message: DEEP_MESSAGE },
-  { regex: "^(\\.\\./)+([^./][^/]*/)+src(/|$)", message: SRC_MESSAGE },
-  {
-    regex: "^(\\.\\./){2,}(packages|apps|services|tools|assets|e2e)(/|$)",
-    message: CROSS_MESSAGE,
-  },
-];
-
-const CORE_RENDERING_PATTERN = {
-  group: ["@coqui/feature-*", "@coqui/app"],
-  message: "Core and rendering packages never import features or the app.",
-};
-const FEATURE_PATTERN = {
-  group: ["@coqui/feature-*", "@coqui/app"],
-  message: "A feature never imports another feature or the app.",
-};
-const NO_REACT_PATTERN = {
-  group: ["react", "react/*", "react-dom", "react-dom/*"],
-  message: "town-stage is decoupled vanilla Three.js: no React.",
+// Package root of a path relative to coqui-next/ ("" is the workspace root).
+const packageRoot = (rel) => {
+  const seg = rel.split("/");
+  if (seg[0] === "packages" && ["core", "rendering", "features"].includes(seg[1] ?? ""))
+    return seg.slice(0, 3).join("/");
+  if (["apps", "assets", "services", "tools", "e2e"].includes(seg[0] ?? ""))
+    return seg.slice(0, 2).join("/");
+  return "";
 };
 
-const BASE_SYNTAX = [
-  { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: HTML_MESSAGE },
-  { selector: "Property[key.name='dangerouslySetInnerHTML']", message: HTML_MESSAGE },
-  { selector: "Property[key.value='dangerouslySetInnerHTML']", message: HTML_MESSAGE },
-  { selector: "MemberExpression[property.name='dangerouslySetInnerHTML']", message: HTML_MESSAGE },
-  {
-    selector: "ImportExpression[source.value=/^@react-three\\//]",
-    message: R3F_MESSAGE,
-  },
-  {
-    selector: "ImportExpression[source.value=/^@coqui\\/[^/]+\\/./]",
-    message: DEEP_MESSAGE,
-  },
-  {
-    selector: "CallExpression[callee.name='require'][arguments.0.value=/^@react-three\\//]",
-    message: R3F_MESSAGE,
-  },
-  {
-    selector: "CallExpression[callee.name='require'][arguments.0.value=/^@coqui\\/[^/]+\\/./]",
-    message: DEEP_MESSAGE,
-  },
-];
+// The one import rule: static specifiers only, and the package boundaries of the workspace.
+const importBoundaries = {
+  meta: { type: "problem", schema: [] },
+  create(context) {
+    const rel = path.relative(import.meta.dirname, context.filename).split(path.sep).join("/");
+    const from = packageRoot(rel);
+    const inArea = (prefix) => from === prefix || from.startsWith(`${prefix}/`);
+    const isFeature = from.startsWith("packages/features/");
+    const isCoreOrRendering =
+      from.startsWith("packages/core/") || from.startsWith("packages/rendering/");
+    const isTownStage = from === "packages/rendering/town-stage" || inArea("packages/rendering/town-stage");
 
-const NO_REACT_SYNTAX = [
-  {
-    selector: "ImportExpression[source.value=/^react(-dom)?(\\/|$)/]",
-    message: NO_REACT_PATTERN.message,
+    // String literal or template literal without expressions -> its value, else null.
+    const staticValue = (node) => {
+      if (node?.type === "Literal" && typeof node.value === "string") return node.value;
+      if (node?.type === "TemplateLiteral" && node.expressions.length === 0)
+        return node.quasis[0]?.value.cooked ?? null;
+      return null;
+    };
+
+    const check = (node, spec) => {
+      const report = (message) => context.report({ node, message });
+      if (spec.startsWith(".")) {
+        const target = path.posix.normalize(
+          path.posix.join(path.posix.dirname(rel), spec.split("\\").join("/")),
+        );
+        if (target === ".." || target.startsWith("../"))
+          return report("Relative import escapes coqui-next/.");
+        const to = packageRoot(target);
+        if (to !== from)
+          report(
+            `Relative import crosses a package boundary (${from || "root"} -> ${to || "root"}); import the other package by its @coqui name.`,
+          );
+        return undefined;
+      }
+      if (spec === "@react-three" || spec.startsWith("@react-three/") || spec === "react-three-fiber")
+        report(R3F_MESSAGE);
+      if (/^@coqui\/[^/]+\/./.test(spec)) report(DEEP_MESSAGE);
+      if ((isFeature || isCoreOrRendering) && (/^@coqui\/feature-/.test(spec) || spec === "@coqui/app"))
+        report(
+          isFeature
+            ? "A feature never imports another feature or the app."
+            : "Core and rendering packages never import features or the app.",
+        );
+      if (isTownStage && /^react(-dom)?(\/|$)/.test(spec))
+        report("town-stage is decoupled vanilla Three.js: no React.");
+      return undefined;
+    };
+
+    // `dynamic` specifiers (import(), require()) must be static; others always are strings.
+    const visit = (node, source, dynamic) => {
+      const spec = staticValue(source);
+      if (spec === null) {
+        if (dynamic) context.report({ node, message: DYNAMIC_MESSAGE });
+        return;
+      }
+      check(node, spec);
+    };
+
+    return {
+      ImportDeclaration: (n) => visit(n, n.source, false),
+      ExportNamedDeclaration: (n) => n.source && visit(n, n.source, false),
+      ExportAllDeclaration: (n) => visit(n, n.source, false),
+      ImportExpression: (n) => visit(n, n.source, true),
+      TSImportType: (n) => visit(n, n.argument?.literal ?? n.argument, false),
+      TSExternalModuleReference: (n) => visit(n, n.expression, false),
+      CallExpression(n) {
+        const c = n.callee;
+        const isRequire =
+          (c.type === "Identifier" && c.name === "require") ||
+          (c.type === "MemberExpression" &&
+            c.object.type === "Identifier" &&
+            c.object.name === "module" &&
+            !c.computed &&
+            c.property.type === "Identifier" &&
+            c.property.name === "require");
+        if (isRequire) visit(n, n.arguments[0], true);
+      },
+    };
   },
-];
-
-const restrictImports = (...extraPatterns) => ({
-  "no-restricted-imports": [
-    "error",
-    { paths: BASE_PATHS, patterns: [...BASE_PATTERNS, ...extraPatterns] },
-  ],
-});
-
-const restrictSyntax = (...extra) => ({
-  "no-restricted-syntax": ["error", ...BASE_SYNTAX, ...extra],
-});
+};
 
 const ALL_FILES = ["**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"];
 
@@ -147,21 +183,10 @@ export default defineConfig(
   },
   {
     files: ALL_FILES,
-    rules: { ...restrictImports(), ...restrictSyntax() },
-  },
-  {
-    files: ["packages/features/**"],
-    rules: { ...restrictImports(FEATURE_PATTERN), ...restrictSyntax() },
-  },
-  {
-    files: ["packages/core/**", "packages/rendering/**"],
-    rules: { ...restrictImports(CORE_RENDERING_PATTERN), ...restrictSyntax() },
-  },
-  {
-    files: ["packages/rendering/town-stage/**"],
+    plugins: { coqui: { rules: { "import-boundaries": importBoundaries } } },
     rules: {
-      ...restrictImports(CORE_RENDERING_PATTERN, NO_REACT_PATTERN),
-      ...restrictSyntax(...NO_REACT_SYNTAX),
+      "coqui/import-boundaries": "error",
+      "no-restricted-syntax": ["error", ...HTML_SYNTAX],
     },
   },
 );
