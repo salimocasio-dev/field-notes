@@ -84,7 +84,7 @@ export class LearningOutcomes {
     return key;
   }
 
-  recordFamilyHouseCheck(id: string, quest: number, taughtLedger: Readonly<Record<string, unknown>>): void {
+  recordFamilyHouseCheck(id: string, passed: boolean, quest: number, taughtLedger: Record<string, unknown>): void {
     const item = ownValue(this.world.pack.items, id);
     if (item === undefined) return;
     const key = townItemProgressKey(item);
@@ -98,7 +98,8 @@ export class LearningOutcomes {
         now - Number(entry['atMs'] ?? entry['at']) < 10 * 60 * 1000) return;
     if ((ear?.n ?? 0) > 0 && (ear?.due ?? 0) > now) return;
     if (needsSessionRecheck(progress, key) || progress.due('ear', now).includes(key)) {
-      this.grade({ key, item, saved: false }, 'ear', true, false);
+      this.grade({ key, item, saved: false }, 'ear', passed, false);
+      if (!passed) taughtLedger[key] = { quest, atMs: now };
       this.world.recordStreakDayIfMet();
     }
   }

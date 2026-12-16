@@ -60,7 +60,7 @@ export type FamilyHouseInput =
 export interface FamilyHouseTransition {
   readonly state: FamilyHouseState;
   readonly met: readonly string[];
-  readonly check: string | null;
+  readonly check: { readonly itemId: string; readonly passed: boolean } | null;
   readonly spoken: string | null;
   readonly turnUsed: string | null;
 }
@@ -245,7 +245,7 @@ function allowedEdge(state: FamilyHouseState, edge: HouseEdge): boolean {
 }
 
 function transition(
-  state: FamilyHouseState, met: readonly string[] = [], check: string | null = null, spoken: string | null = null,
+  state: FamilyHouseState, met: readonly string[] = [], check: FamilyHouseTransition['check'] = null, spoken: string | null = null,
   turnUsed: string | null = null,
 ): FamilyHouseTransition {
   return { state, met, check, spoken, turnUsed };
@@ -274,8 +274,12 @@ function applyAction(
     const choiceItem = event.kind === 'choice' ? slotForStep(context.houseTurns, state.step)?.options.find(
       (option) => option.id === event.option,
     )?.coreItemId : undefined;
-    const eligibleBallCheck = state.step !== 'q12Ball2' || state.fields['q12Ball2WrongCancelled'] !== true;
-    const check = eligibleBallCheck && state.fields['helpShown'] !== true ? edge.check ?? null : null;
+    // The ball game explicitly cancels a check on a wrong throw. Other
+    // assisted checks still resolve, but the answer is a miss.
+    const cancelled = (state.step === 'q12Ball1' && state.fields['q12Ball1WrongCancelled'] === true) ||
+      (state.step === 'q12Ball2' && state.fields['q12Ball2WrongCancelled'] === true);
+    const check = cancelled || edge.check === undefined ? null
+      : { itemId: edge.check, passed: state.fields['helpShown'] !== true };
     const met = [...edge.met ?? [], ...(choiceItem === undefined ? [] : [choiceItem]), ...edge.check === undefined ? [] : [edge.check]];
     return transition(next, met, check, null, event.kind === 'choice'
       ? slotForStep(context.houseTurns, state.step)?.id ?? null : null);

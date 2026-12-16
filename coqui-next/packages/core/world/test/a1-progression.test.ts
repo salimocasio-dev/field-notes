@@ -130,8 +130,10 @@ it('preserves pending listening rechecks across wrong, stale and resumed answers
   const wrong = prompt?.options.find((option) => option.itemId !== item.id);
   expect(wrong).toBeDefined();
   expect(world.submitA1SessionRecheck(requireValue(prompt), requireValue(wrong).id)).toMatchObject({ correct: false });
+  expect(world.state.activePrompt).toBeNull();
+  expect(world.submitA1SessionRecheck(requireValue(prompt), item.id)).toMatchObject({ type: 'townNoOpEvent' });
   expect(progress.needsSessionRecheck(key)).toBe(true);
-  expect(progress.word(key)?.ear.n).toBe(0);
+  expect(progress.word(key)?.ear).toMatchObject({ n: 1, bien: 0, fallos: 1 });
 
   const resumed = testWorld(pack, { progress, initialSave: world.exportSave(), familyHouse: options });
   expect(progress.needsSessionRecheck(key)).toBe(true);
@@ -141,6 +143,6 @@ it('preserves pending listening rechecks across wrong, stale and resumed answers
   expect(resumed.submitA1SessionRecheck(requireValue(fresh), item.id)).toMatchObject({ correct: true });
   expect(progress.needsSessionRecheck(key)).toBe(false);
   expect(resumed.submitA1SessionRecheck(requireValue(fresh), item.id)).toMatchObject({ type: 'townNoOpEvent' });
-  expect(progress.word(key)?.ear.n).toBe(1);
+  expect(progress.word(key)?.ear).toMatchObject({ n: 2, bien: 1 });
   expect(progress.word(key)?.mouth.n).toBe(0);
 });

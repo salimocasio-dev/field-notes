@@ -190,8 +190,8 @@ export class TownChallenges {
     const pickedItemId = option.itemId ?? option.id;
     const { targetWordId } = challenge;
     const correct = pickedItemId === targetWordId;
-    if (correct || !challenge.isSessionRecheck) this.learning.recordChallenge(challenge, 'ear', correct);
-    if (correct) world.clearPrompt();
+    this.learning.recordChallenge(challenge, 'ear', correct);
+    if (correct || challenge.isSessionRecheck) world.clearPrompt();
     world.refresh();
     return {
       type: 'townListeningOutcomeEvent', targetWordId, pickedItemId, correct,

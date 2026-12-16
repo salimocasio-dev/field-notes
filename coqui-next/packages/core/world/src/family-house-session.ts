@@ -163,7 +163,9 @@ export class FamilyHouseSession {
     const raw = this.flag;
     const ledger = { ...readFamilyHouseFlag(raw['taughtLedger']) };
     const quest = houseQuestNumber(previous.step);
-    if (result.check !== null) this.learning.recordFamilyHouseCheck(result.check, quest, ledger);
+    if (result.check !== null) {
+      this.learning.recordFamilyHouseCheck(result.check.itemId, result.check.passed, quest, ledger);
+    }
     for (const item of result.met) {
       const met = this.learning.recordFamilyHouseMet(item);
       if (met !== null) ledger[met] = { quest, atMs: world.clock.nowMs() };

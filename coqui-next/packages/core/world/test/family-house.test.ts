@@ -249,6 +249,30 @@ describe('V4.1 Family House', () => {
     expect(testWorld(pack, { progress, familyHouse: options, initialSave: world.exportSave() }).familyHouse?.step).toBe('q15Done');
   });
 
+  it('records an assisted house check as a miss and restarts its teaching interval across saves', () => {
+    const { pack, options } = fixture;
+    const clock = new FakeClock();
+    const progress = testProgress(clock);
+    const key = townItemProgressKey(requireValue(pack.items['item_window']));
+    progress.markMet(key);
+    const base = testWorld(pack, { clock, progress }).exportSave();
+    const world = testWorld(pack, { clock, progress, familyHouse: options, initialSave: {
+      ...base, worldFlags: { ...base.worldFlags, 'quest.family_house': {
+        questNumber: 7, scriptState: { scriptVersion: 4, step: 'q7CheckVentana' },
+        taughtLedger: { [key]: { quest: 1, atMs: clock.now } },
+      } },
+    } });
+    play(world);
+    tap(world, 'door', 'door_to_living');
+    expect(progress.word(key)?.ear.n).toBe(0);
+    const resumed = testWorld(pack, { clock, progress, familyHouse: options, initialSave: world.exportSave() });
+    tap(resumed, 'prop', 'porch_shutters');
+    expect(current(resumed).step).toBe('q7CloseWindow');
+    expect(progress.word(key)?.ear).toMatchObject({ n: 1, bien: 0, fallos: 1 });
+    expect(progress.needsSessionRecheck(key)).toBe(true);
+    expect(flag(resumed.exportSave())).toMatchObject({ taughtLedger: { [key]: { quest: 7, atMs: clock.now } } });
+  });
+
   it('resumes a pending kitchen choice after a pass-out without trapping the player at the front door', () => {
     const { pack, options } = fixture;
     const clock = new FakeClock();
