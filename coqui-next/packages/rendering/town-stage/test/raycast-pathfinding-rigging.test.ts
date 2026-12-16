@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
+import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
+import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { describe, expect, it } from 'vitest';
+import {
+  attachHandProp,
+  auditRoomLayout,
+  buildFallbackCharacter,
+  buildRiggedCharacter,
+  clearHandProp,
+  createTownStageFactory,
+  DisposableRegistry,
+  findPath,
+  runDisconnectedBarrierCheck,
+  snapPointToWalkable,
+  updateCharacterAnimation,
+  updateNpcHeadLook,
+} from '../src/index.ts';
+import {
+  createMockRendererHandle,
+  DEFAULT_APPEARANCE,
+  DEFAULT_VIEWPORT,
+  flushMicrotasks,
+  makeTestSceneDescriptor,
+  makeTestSnapshot,
+} from './helpers.ts';
+
+function makeSkeletonBodyGltf(): GLTF {
+  const root = new THREE.Group();
+  const hips = new THREE.Bone();
+  hips.name = 'Hips';
+  hips.position.set(0, 0.55, 0);
+
+  const spine = new THREE.Bone();
+  spine.name = 'Spine';
+  spine.position.set(0, 0.25, 0);
+  hips.add(spine);
+
+  const head = new THREE.Bone();
+  head.name = 'Head';
+  head.position.set(0, 0.3, 0);
+  spine.add(head);
+
+  const rightArm = new THREE.Bone();
+  rightArm.name = 'RightArm';
+  rightArm.position.set(-0.2, 0.2, 0);
+  spine.add(rightArm);
+
+  const rightForeArm = new THREE.Bone();
+  rightForeArm.name = 'RightForeArm';
+  rightForeArm.position.set(-0.18, -0.1, 0);
+  rightArm.add(rightForeArm);
+
+  const rightHand = new THREE.Bone();
+  rightHand.name = 'RightHand';
+  rightHand.position.set(-0.15, -0.1, 0);
+  rightForeArm.add(rightHand);
+
+  const leftFoot = new THREE.Bone();
+  leftFoot.name = 'LeftFoot';
+  leftFoot.position.set(0.1, -0.55, 0);
+  hips.add(leftFoot);
+
+  const rightFoot = new THREE.Bone();
+  rightFoot.name = 'RightFoot';
+  rightFoot.position.set(-0.1, -0.55, 0);
+  hips.add(rightFoot);
+
+  const geo = new THREE.BoxGeometry(0.3, 1.1, 0.2);
+  geo.translate(0, 0.55, 0);
+  const mat = new THREE.MeshStandardMaterial();
+  const mesh = new THREE.Mesh(geo, mat);
+  root.add(hips, mesh);
+
+  const walkTrack = new THREE.QuaternionKeyframeTrack(
+    'RightArm.quaternion',
+    [0, 0.5, 1.0],
+    [0, 0, 0, 1, 0.2, 0, 0, 0.98, 0, 0, 0, 1],
+  );
+  const walkClip = new THREE.AnimationClip('walk', 1.0, [walkTrack]);
+
+  return {
+    scene: root,
+    scenes: [root],
+    animations: [walkClip],
+    cameras: [],
+    asset: { version: '2.0' },
+    userData: {},
+  } as unknown as GLTF;
+}
+
+describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () => {
+  it('picks interactables with zero drift using projected hitbox centers and falls back to floor TownPoint', async () => {
+    const mock = createMockRendererHandle();
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => makeTestSceneDescriptor(id),
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({ reducedMotion: true }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    await flushMicrotasks();
+
+    stage.setCorner('sw');
+    stage.setZoomStep(1); // overview so all targets are clearly inside viewport and unobstructed
+
+    const targets = [
+      { kind: 'actor' as const, id: 'player' },
+      { kind: 'item' as const, id: 'sofa' },
+      { kind: 'doorway' as const, id: 'door_to_kitchen' },
+    ];
+
+    for (const target of targets) {
+      const proj = stage.projectTargetToScreen(target);
+      expect(proj).not.toBeNull();
+      expect(proj?.visible).toBe(true);
+      if (proj) {
+        const picked = stage.pickTargetAtScreenPos(proj.x, proj.y);
+        expect(picked).toEqual(target);
+      }
+    }
+
+    // Floor point fallback when clicking open floor area
+    const openFloorProj = stage.projectTargetToScreen({
+      kind: 'point',
+      point: { x: 60, y: 330 },
+    });
+    expect(openFloorProj).not.toBeNull();
+    if (openFloorProj) {
+      const pickedFloor = stage.pickTargetAtScreenPos(openFloorProj.x, openFloorProj.y);
+      expect(pickedFloor?.kind).toBe('point');
+    }
+
+    stage.dispose();
+  });
+
+  it('verifies A* pathfinding, barrier checks, walkable snapping, and layout auditing', () => {
+    expect(runDisconnectedBarrierCheck()).toBe(true);
+
+    const bounds = { minX: -3, maxX: 3, minZ: -3, maxZ: 3 };
+    const obstacles = [{ id: 'center', minX: -0.5, maxX: 0.5, minZ: -0.5, maxZ: 0.5 }];
+    const path = findPath({ x: 0, y: 0, z: 1.5 }, { x: 0, y: 0, z: -1.5 }, bounds, obstacles);
+    expect(path.reachable).toBe(true);
+    expect(path.points.length).toBeGreaterThan(1);
+
+    const snapped = snapPointToWalkable({ x: 0, y: 0, z: 0 }, bounds, obstacles);
+    expect(snapped).not.toBeNull();
+
+    const audit = auditRoomLayout('test_room', { x: 0, y: 0, z: 1.5 }, bounds, obstacles, [
+      { id: 'far', walkTo: { x: 0, y: 0, z: -1.5 } },
+    ]);
+    expect(audit.ok).toBe(true);
+  });
+
+  it('animates fallback and rigged characters across idle, walk, talk, wave, head-look, and hand props', () => {
+    const reg = new DisposableRegistry();
+    const fallback = buildFallbackCharacter(DEFAULT_APPEARANCE, reg);
+    updateCharacterAnimation(fallback, 0.05, 0.25, 'walk', 0, false);
+    updateCharacterAnimation(fallback, 0.05, 0.3, 'wave', 0, false);
+    updateCharacterAnimation(fallback, 0.05, 0.35, 'talk', 0, false);
+    updateNpcHeadLook(fallback, new THREE.Vector3(1.5, 0, 1.5), 0.1, false);
+    expect(fallback.headLookYaw).not.toBe(0);
+
+    const propGltf = {
+      scene: new THREE.Group(),
+      scenes: [],
+      animations: [],
+      cameras: [],
+      asset: { version: '2.0' },
+      userData: {},
+    } as unknown as GLTF;
+    propGltf.scene.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.1), new THREE.MeshStandardMaterial()));
+    attachHandProp(fallback, propGltf, 0.22);
+    expect(fallback.heldPropGroup).not.toBeNull();
+    clearHandProp(fallback);
+    expect(fallback.heldPropGroup).toBeNull();
+
+    const bodyGltf = makeSkeletonBodyGltf();
+    const rigged = buildRiggedCharacter(bodyGltf, null, 'hair_short_messy', null, reg);
+    updateCharacterAnimation(rigged, 0.05, 0.4, 'idle', 0, false);
+    updateCharacterAnimation(rigged, 0.05, 0.45, 'wave', 0, false);
+    updateCharacterAnimation(rigged, 0.05, 0.5, 'talk', 0, false);
+    updateNpcHeadLook(rigged, new THREE.Vector3(1, 0, 1), 0.1, false);
+
+    reg.disposeAll();
+  });
+
+  it('contains zero React or React Three Fiber imports in src/**', () => {
+    const srcDir = path.resolve(import.meta.dirname, '../src');
+    const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(5);
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(srcDir, file), 'utf8');
+      expect(content).not.toMatch(/from\s+['"](?:react|react-dom|@react-three|react-three-fiber)/);
+      expect(content).not.toMatch(/require\(['"](?:react|react-dom|@react-three|react-three-fiber)/);
+    }
+  });
+});
