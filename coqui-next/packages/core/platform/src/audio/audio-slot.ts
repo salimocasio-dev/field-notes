@@ -102,20 +102,25 @@ export class AudioSlot {
     activity.generation = ++this.generation;
     this.dropPending('cancelled');
     this.dropCurrent('cancelled', true);
+    // the slot is this activity's before anyone is told: a listener may end or replace it
+    this.pending = activity;
     this.setState(kind);
     if (this.busy === 0) {
-      this.activate(activity, begin);
-    } else {
-      this.pending = activity;
+      this.startPending(activity, begin);
+    } else if (this.pending === activity) {
       void this.transition(() => {
-        if (this.pending === activity) {
-          this.pending = null;
-          this.activate(activity, begin);
-        }
+        this.startPending(activity, begin);
         return Promise.resolve();
       });
     }
     return activity;
+  }
+
+  // Starts the activity only while the slot is still its own.
+  private startPending(activity: Activity, begin: Begin): void {
+    if (this.pending !== activity) return;
+    this.pending = null;
+    this.activate(activity, begin);
   }
 
   /** The caller stops its own activity; anything else is left alone. */
@@ -145,8 +150,9 @@ export class AudioSlot {
   resume(foreground: boolean): void {
     if (foreground) this.backgrounded = false;
     if (this.backgrounded || this.state !== 'interrupted') return;
-    this.setState('idle');
+    // the restore is queued before anyone hears of `idle`, so what they start waits for it
     void this.cleanUp(undefined, true);
+    this.setState('idle');
   }
 
   private activate(activity: Activity, begin: Begin): void {
@@ -181,8 +187,10 @@ export class AudioSlot {
     if (this.current !== activity) return Promise.resolve();
     this.current = null;
     activity.over = true;
+    // the restore is queued before anyone hears of `idle`, so what they start waits for it
+    const ready = activity.kind === 'clip' ? Promise.resolve() : this.cleanUp(undefined, true);
     this.setState('idle');
-    return activity.kind === 'clip' ? Promise.resolve() : this.cleanUp(undefined, true);
+    return ready;
   }
 
   private dropPending(why: EndReason): void {

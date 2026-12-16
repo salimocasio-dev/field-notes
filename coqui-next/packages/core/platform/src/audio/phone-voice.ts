@@ -2,7 +2,9 @@
 // channel_synthesizer.dart: the phone's own text-to-speech (`CoquiVoice`) as that Synthesizer.
 // The browser's Synthesizer is web-phone-voice.ts.
 import type { PhoneVoice } from '@coqui/contracts';
+import { remover } from '../native-listener';
 import type { NativeVoice, NativeVoicePlugin } from './native-audio-plugins';
+import { takeNativeId } from './native-ids';
 import { deferred, startTimeout, type StartTimer } from './timers';
 
 /** One voice of the device's speech synthesis, as far as choosing one needs. */
@@ -264,7 +266,8 @@ export class NativeSynthesizer implements Synthesizer<NativeVoice> {
   private loaded = false;
   private loading = false;
   private loadAgain = false;
-  private nextId = 0;
+  private disposed = false;
+  private readonly removers: (() => void)[];
 
   constructor(
     private readonly plugin: NativeVoicePlugin,
@@ -272,16 +275,29 @@ export class NativeSynthesizer implements Synthesizer<NativeVoice> {
     private readonly onStale: () => void = ignore,
   ) {
     // Both listener calls reach native before any later call, so no event is missed.
-    void plugin.addListener('voicesChanged', () => {
-      this.requestLoad();
-    }).catch(ignore);
-    void plugin.addListener('done', (event) => {
-      this.finish(event.id, event.ok);
-    }).catch(ignore);
+    this.removers = [
+      remover(
+        plugin.addListener('voicesChanged', () => {
+          this.requestLoad();
+        }),
+      ),
+      remover(
+        plugin.addListener('done', (event) => {
+          this.finish(event.id, event.ok);
+        }),
+      ),
+    ];
     this.requestLoad();
   }
 
+  /** Removes the native listeners, also those still being added. */
+  dispose(): void {
+    this.disposed = true;
+    for (const remove of this.removers.splice(0)) remove();
+  }
+
   private requestLoad(): void {
+    if (this.disposed) return;
     if (this.loading) {
       this.loadAgain = true;
       return;
@@ -350,7 +366,7 @@ export class NativeSynthesizer implements Synthesizer<NativeVoice> {
   }
 
   speak(text: string, voice: NativeVoice, callbacks: { onEnd(): void; onError(): void }): void {
-    const id = this.nextId++;
+    const id = takeNativeId(this.plugin, 0);
     this.pending.set(id, callbacks);
     void this.plugin.speak({ id, text, voice: voice.id }).then(
       ({ started }) => {

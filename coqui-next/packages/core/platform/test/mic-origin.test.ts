@@ -12,6 +12,14 @@ describe('the mic-origin rule', () => {
     expect(androidAllowsMicCapture(v.resources, v.origin, v.appUrl)).toBe(v.allow);
   });
 
+  it('a port of -1 or none is the default, like 0', () => {
+    const app = { scheme: 'https', host: 'localhost' };
+    const request = { isMainFrame: true, app, frame: app, type: 'microphone' };
+    expect(iosAllowsMicCapture({ ...request, origin: { ...app, port: -1 } })).toBe(true);
+    expect(iosAllowsMicCapture({ ...request, origin: { ...app, port: null } })).toBe(true);
+    expect(iosAllowsMicCapture({ ...request, origin: { ...app, port: 444 } })).toBe(false);
+  });
+
   it('a missing origin or app URL is refused', () => {
     const audio = ['android.webkit.resource.AUDIO_CAPTURE'];
     expect(androidAllowsMicCapture(audio, null, 'https://localhost')).toBe(false);

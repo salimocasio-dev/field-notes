@@ -4,27 +4,47 @@
 
 export const ANDROID_AUDIO_CAPTURE = 'android.webkit.resource.AUDIO_CAPTURE';
 
-export interface IosCaptureRequest {
-  readonly isMainFrame: boolean;
+/** An origin as the native side reports it. A port of 0 or none is the scheme's default. */
+export interface MicOrigin {
   readonly scheme: string;
   readonly host: string;
+  readonly port?: number | null;
+}
+
+export interface IosCaptureRequest {
+  readonly isMainFrame: boolean;
+  /** The app's own origin (`bridge.config.localURL`). */
+  readonly app: MicOrigin;
+  /** The origin WebKit names as asking. */
+  readonly origin: MicOrigin;
+  /** The asking frame's security origin. */
+  readonly frame: MicOrigin;
   /** `microphone`, `camera` or `cameraAndMicrophone`. */
   readonly type: string;
 }
 
-/** iOS: the app's own main frame at `capacitor://localhost`, asking for the microphone only. */
-export function iosAllowsMicCapture(request: IosCaptureRequest): boolean {
-  return (
-    request.isMainFrame &&
-    request.scheme === 'capacitor' &&
-    request.host === 'localhost' &&
-    request.type === 'microphone'
-  );
+// `capacitor` and other custom schemes have none: only "no port" matches no port.
+const DEFAULT_PORTS: Readonly<Record<string, number>> = { http: 80, https: 443 };
+
+/** Scheme, host and effective port as one string; null without a scheme or a host. */
+function originKey({ scheme, host, port }: MicOrigin): string | null {
+  if (scheme === '' || host === '') return null;
+  const name = scheme.toLowerCase();
+  const effective = port !== undefined && port !== null && port > 0 ? port : DEFAULT_PORTS[name];
+  return `${name}://${host.toLowerCase()}:${String(effective ?? '')}`;
 }
 
-const DEFAULT_PORTS: Readonly<Record<string, string>> = { 'http:': '80', 'https:': '443' };
+/**
+ * iOS: the app's own main frame asking for the microphone only, where both the named origin and the
+ * frame's origin are exactly the app's (scheme, host and effective port).
+ */
+export function iosAllowsMicCapture(request: IosCaptureRequest): boolean {
+  if (!request.isMainFrame || request.type !== 'microphone') return false;
+  const app = originKey(request.app);
+  return app !== null && originKey(request.origin) === app && originKey(request.frame) === app;
+}
 
-function originParts(url: string | null): string | null {
+function urlOrigin(url: string | null): string | null {
   if (url === null) return null;
   let parsed: URL;
   try {
@@ -32,9 +52,12 @@ function originParts(url: string | null): string | null {
   } catch {
     return null;
   }
-  if (parsed.hostname === '' || parsed.username !== '' || parsed.password !== '') return null;
-  const port = parsed.port !== '' ? parsed.port : (DEFAULT_PORTS[parsed.protocol] ?? '');
-  return `${parsed.protocol}//${parsed.hostname.toLowerCase()}:${port}`;
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  return originKey({
+    scheme: parsed.protocol.slice(0, -1),
+    host: parsed.hostname,
+    port: Number(parsed.port),
+  });
 }
 
 /**
@@ -47,6 +70,6 @@ export function androidAllowsMicCapture(
   appUrl: string | null,
 ): boolean {
   if (resources.length !== 1 || resources[0] !== ANDROID_AUDIO_CAPTURE) return false;
-  const asking = originParts(origin);
-  return asking !== null && asking === originParts(appUrl);
+  const asking = urlOrigin(origin);
+  return asking !== null && asking === urlOrigin(appUrl);
 }

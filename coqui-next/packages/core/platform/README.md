@@ -127,6 +127,11 @@ the raw players are not exported. `base` is the absolute URL the clips' URLs are
 - The app going to the background, or an audio interruption, ends the activity and leaves the state
   `interrupted`. While in the background every request ends at once. A request made while the app is
   in front takes over, also when the interruption never reported its end. Nothing restarts by itself.
+- Android pauses the app for its own permission dialog. While a permission request the coordinator
+  started is unanswered, going to the background ends nothing; if the app is still in the
+  background when the answer comes, it counts then.
+- `dispose()` removes the coordinator's native listeners. Session and utterance ids are never
+  repeated for a plugin, so a late event of a disposed coordinator matches nothing in a new one.
 - After listening, speaking or capture the playback session is put back and the audio context
   resumed before the next clip.
 - `tone`, `noiseBurst` and `loop` are made sounds beside all this: a running loop goes on through
@@ -146,9 +151,10 @@ Clips and made sounds play in the WebView on Web Audio. Speech recognition and t
 
 ### Who gets the microphone in the WebView
 
-Only the app's own page, and only the microphone: `capacitor://localhost` in the main frame on iOS;
-on Android an origin with the app URL's scheme, host and port. `allowNavigation` hosts are refused,
-which Capacitor's own handlers would trust. The rule is in `src/audio/mic-origin.ts`,
+Only the app's own page, and only the microphone. The asking origin must have exactly the app
+origin's scheme, host and effective port: on iOS the bridge's `localURL` (`capacitor://localhost`),
+for both the named origin and the main frame's own; on Android the bridge's app URL.
+`allowNavigation` hosts are refused, which Capacitor's own handlers would trust. The rule is in `src/audio/mic-origin.ts`,
 `MicOriginPolicy.swift` and `MicOriginPolicy.kt`, with vectors in
 `test/fixtures/mic-origins.json`. **`CoquiAudioSession` installs it when it loads**: without that
 plugin the WebView keeps Capacitor's looser rule.

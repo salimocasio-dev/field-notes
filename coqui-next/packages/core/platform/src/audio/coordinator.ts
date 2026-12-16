@@ -11,7 +11,7 @@ import type {
   SpeechTurn,
   VariableSpeedClipPlayer,
 } from '@coqui/contracts';
-import { createAppLifecycle, type AppLifecycle } from '../lifecycle';
+import { createAppLifecycle, type AppLifecycle, type AppState } from '../lifecycle';
 import { isNativeHost } from '../native-host';
 import { createWebAudioGraph, type AudioGraph } from './audio-graph';
 import {
@@ -146,6 +146,10 @@ class Coordinator implements AudioCoordinator {
   private mode: AudioSessionMode | null = null;
   private micKnownGranted = false;
   private permissionRequests = 0;
+  /** Permission requests of the coordinator's own that are not answered yet. */
+  private permissionPending = 0;
+  /** The app's last lifecycle state. */
+  private appState: AppState = 'active';
 
   constructor(private readonly options: AudioCoordinatorOptions) {
     this.native = options.native ?? isNativeHost();
@@ -263,12 +267,10 @@ class Coordinator implements AudioCoordinator {
     const lifecycle = this.options.lifecycle ?? createAppLifecycle();
     this.removers.push(
       lifecycle.onStateChange((state) => {
-        if (state === 'background') {
-          this.mode = null;
-          this.slot.interrupt(true);
-        } else {
-          this.slot.resume(true);
-        }
+        this.appState = state;
+        if (state === 'active') this.slot.resume(true);
+        // a pending permission request decides when it is answered (askingPermission)
+        else if (this.permissionPending === 0) this.enterBackground();
       }),
     );
     if (!this.native) return;
@@ -280,6 +282,24 @@ class Coordinator implements AudioCoordinator {
     this.removers.push(() => {
       void added.then((handle) => handle.remove()).catch(ignore);
     });
+  }
+
+  private enterBackground(): void {
+    this.mode = null;
+    this.slot.interrupt(true);
+  }
+
+  // Android pauses the activity for its own permission dialog, which arrives here as
+  // "background". So while a request is unanswered that ends nothing; when it is answered, an app
+  // that is still in the background is treated as one.
+  private async askingPermission<T>(request: () => Promise<T>): Promise<T> {
+    this.permissionPending++;
+    try {
+      return await request();
+    } finally {
+      this.permissionPending--;
+      if (this.permissionPending === 0 && this.appState === 'background') this.enterBackground();
+    }
   }
 
   private makeListener(): SpeechListener {
@@ -297,7 +317,7 @@ class Coordinator implements AudioCoordinator {
           : { recognizerClass: this.options.recognizerClass }),
       });
     }
-    return new PhoneSpeech({
+    const phone = new PhoneSpeech({
       ...clock,
       plugin: this.speechPlugin,
       onStale: () => {
@@ -309,7 +329,12 @@ class Coordinator implements AudioCoordinator {
       onPermissionGranted: () => {
         this.micKnownGranted = true;
       },
-    }).listener();
+      duringPermissionRequest: (request) => this.askingPermission(request),
+    });
+    this.removers.push(() => {
+      phone.dispose();
+    });
+    return phone.listener();
   }
 
   private makeVoice(): PhoneVoice {
@@ -322,6 +347,9 @@ class Coordinator implements AudioCoordinator {
     }
     const synthesizer = new NativeSynthesizer(this.options.voicePlugin ?? nativeVoicePlugin, () => {
       this.slot.dropStale();
+    });
+    this.removers.push(() => {
+      synthesizer.dispose();
     });
     return new SynthesisPhoneVoice(synthesizer, { startTimer: this.startTimer });
   }
@@ -511,11 +539,12 @@ class Coordinator implements AudioCoordinator {
   ): Promise<void> {
     await this.setMode('duplex');
     if (!lease.current()) return;
-    await this.countCapturePermission();
+    const mayAsk = await this.countCapturePermission();
     if (!lease.current()) return;
     let mic: OpenMic;
     try {
-      mic = await this.capture.open();
+      const open = () => this.capture.open();
+      mic = await (mayAsk ? this.askingPermission(open) : open());
     } catch (error) {
       this.settle(lease, () => {
         done.resolve({ ok: false, error: captureError(error) });
@@ -539,15 +568,17 @@ class Coordinator implements AudioCoordinator {
     });
   }
 
-  private async countCapturePermission(): Promise<void> {
-    if (this.micKnownGranted) return;
+  // Whether opening the mic may ask the learner; such a request is counted.
+  private async countCapturePermission(): Promise<boolean> {
+    if (this.micKnownGranted) return false;
     if (this.native) {
       try {
-        if ((await this.speechPlugin.hasPermission()).granted) return;
+        if ((await this.speechPlugin.hasPermission()).granted) return false;
       } catch {
         // cannot tell: count it
       }
     }
     this.permissionRequests++;
+    return true;
   }
 }

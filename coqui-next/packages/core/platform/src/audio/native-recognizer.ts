@@ -7,7 +7,9 @@
 // does not give: the moment speech starts (so `msToSound` is null).
 import { normalizeConfidence, type SpeechListener } from '@coqui/contracts';
 import { errorCode } from '../native-error';
+import { remover } from '../native-listener';
 import type { NativeSpeechPlugin } from './native-audio-plugins';
+import { takeNativeId } from './native-ids';
 import { webSpeechError } from './speech-errors';
 import {
   MemorySpeechLatch,
@@ -30,6 +32,8 @@ export interface PhoneSpeechOptions {
   /** The system is about to be asked for a permission it has not given yet. */
   onPermissionRequest?: () => void;
   onPermissionGranted?: () => void;
+  /** Runs a call that shows the system's permission dialog; default: just the call. */
+  duringPermissionRequest?: <T>(request: () => Promise<T>) => Promise<T>;
 }
 
 // phone_speech.dart: PhoneSpeech
@@ -40,13 +44,16 @@ export class PhoneSpeech {
   private asked = false;
   private deviceLacksOnDevice = false;
   private readonly unsupportedOnDeviceLocales = new Set<string>();
-  // The session ids: one number per attempt (the first, and every retry). `listeningSeen` is the
-  // attempt whose `listening` was taken, so its audio start fires once.
+  // The session ids: one number per attempt (the first, and every retry), never repeated for the
+  // plugin (native-ids.ts). `listeningSeen` is the attempt whose `listening` was taken, so its audio
+  // start fires once.
   private attempt = 0;
   private listeningSeen = 0;
   private current: PluginRecognizer | null = null;
   private initializing: Promise<boolean> | null = null;
   private listening = false;
+  private disposed = false;
+  private readonly removers: (() => void)[] = [];
 
   constructor(private readonly options: PhoneSpeechOptions) {}
 
@@ -71,9 +78,7 @@ export class PhoneSpeech {
 
   private async initOnce(): Promise<boolean> {
     try {
-      await this.addListeners();
-      if (!(await this.hasPermission())) this.options.onPermissionRequest?.();
-      this.ready = (await this.plugin.initialize()).available;
+      this.ready = await this.initializePlugin();
       if (this.ready) this.options.onPermissionGranted?.();
     } catch {
       this.ready = false;
@@ -82,12 +87,36 @@ export class PhoneSpeech {
     return this.ready;
   }
 
+  private async initializePlugin(): Promise<boolean> {
+    if (this.disposed) return false;
+    await this.addListeners();
+    const asks = !(await this.hasPermission());
+    // disposed while waiting: nothing is asked
+    if (this.isDisposed()) return false;
+    const initialize = () => this.plugin.initialize();
+    if (!asks) return (await initialize()).available;
+    this.options.onPermissionRequest?.();
+    const during = this.options.duringPermissionRequest;
+    return (await (during === undefined ? initialize() : during(initialize))).available;
+  }
+
+  // Read through a method: dispose may run while a call is awaited.
+  private isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  /** Removes the native listeners, also those still being added. Nothing is asked after this. */
+  dispose(): void {
+    this.disposed = true;
+    for (const remove of this.removers.splice(0)) remove();
+  }
+
   // One listener of each kind for the plugin's life.
   private async addListeners(): Promise<void> {
     if (this.listening) return;
     this.listening = true;
     try {
-      await Promise.all([
+      const registrations = [
         this.plugin.addListener('status', (event) => {
           this.deliver((rec) => rec.status(event.sessionId, event.status));
         }),
@@ -104,7 +133,9 @@ export class PhoneSpeech {
         this.plugin.addListener('outcome', (event) => {
           this.deliver((rec) => rec.outcome(event.sessionId, event.error ?? null));
         }),
-      ]);
+      ];
+      this.removers.push(...registrations.map(remover));
+      await Promise.all(registrations);
     } catch (error) {
       this.listening = false;
       throw error;
@@ -183,7 +214,7 @@ export class PhoneSpeech {
   private readonly internals: Internals = {
     plugin: () => this.plugin,
     attempt: () => this.attempt,
-    nextAttempt: () => ++this.attempt,
+    nextAttempt: () => (this.attempt = takeNativeId(this.plugin, 1)),
     listeningSeen: () => this.listeningSeen,
     setListeningSeen: (value) => {
       this.listeningSeen = value;

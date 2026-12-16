@@ -7,9 +7,12 @@ import WebKit
 final class CoquiMediaCaptureDelegate: NSObject, WKUIDelegate {
     // Strong: the WebView holds its delegate weakly, and nothing else may let the original go.
     private let original: WKUIDelegate?
+    private let app: MicOriginPolicy.Origin
 
-    init(original: WKUIDelegate?) {
+    /// `appURL` is the bridge's `config.localURL`.
+    init(original: WKUIDelegate?, appURL: URL?) {
         self.original = original
+        app = appURL.map { MicOriginPolicy.Origin(url: $0) } ?? MicOriginPolicy.fallbackApp
         super.init()
     }
 
@@ -38,10 +41,15 @@ final class CoquiMediaCaptureDelegate: NSObject, WKUIDelegate {
         case .camera: asked = "camera"
         default: asked = "cameraAndMicrophone"
         }
+        let requesting = MicOriginPolicy.Origin(
+            scheme: origin.protocol, host: origin.host, port: origin.port)
+        let framed = MicOriginPolicy.Origin(
+            scheme: frame.securityOrigin.protocol, host: frame.securityOrigin.host,
+            port: frame.securityOrigin.port)
         guard
             MicOriginPolicy.allows(
-                isMainFrame: frame.isMainFrame, scheme: frame.securityOrigin.protocol,
-                host: frame.securityOrigin.host, type: asked)
+                isMainFrame: frame.isMainFrame, app: app, origin: requesting, frame: framed,
+                type: asked)
         else {
             decisionHandler(.deny)
             return

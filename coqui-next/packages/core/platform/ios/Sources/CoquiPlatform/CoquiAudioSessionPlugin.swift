@@ -18,7 +18,8 @@ public class CoquiAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
 
     override public func load() {
         if let webView = bridge?.webView {
-            let delegate = CoquiMediaCaptureDelegate(original: webView.uiDelegate)
+            let delegate = CoquiMediaCaptureDelegate(
+                original: webView.uiDelegate, appURL: bridge?.config.localURL)
             captureDelegate = delegate
             webView.uiDelegate = delegate
         }
