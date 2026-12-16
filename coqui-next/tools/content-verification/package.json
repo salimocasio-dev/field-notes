@@ -1,0 +1,13 @@
+{
+  "name": "@coqui/content-verification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node build.mjs && vitest run",
+    "score": "node build.mjs score && node dist/score.mjs",
+    "audio-plan": "node build.mjs audio-plan && node dist/audio-plan.mjs",
+    "verify-town": "node build.mjs verify-town && node dist/verify-town.mjs"
+  }
+}
