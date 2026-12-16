@@ -1,8 +1,12 @@
 import type { TownStageAssetResolver } from '@coqui/contracts';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { disposeTextureSafely } from './materials.ts';
+import {
+  collectAllMaterialTextures,
+  disposeTextureSafely,
+  releaseObjectTreeGpuResources,
+} from './materials.ts';
 import { getUserData, isMesh, MOBILE_STAGE_LIMITS } from './types.ts';
 
 export type GltfLoadFn = (url: string) => Promise<GLTF>;
@@ -21,6 +25,7 @@ interface MeshoptDecoderContract {
 const typedMeshoptDecoder = MeshoptDecoder as unknown as MeshoptDecoderContract;
 
 function clampAndTagGltfResources(gltf: GLTF): void {
+  const matTextures = new Set<THREE.Texture>();
   gltf.scene.traverse((obj) => {
     if (!isMesh(obj)) return;
     obj.castShadow = false;
@@ -30,36 +35,27 @@ function clampAndTagGltfResources(gltf: GLTF): void {
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
       getUserData(mat)['isSharedGlbAsset'] = true;
-
-      if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
-        const maps = [mat.map, mat.bumpMap, mat.roughnessMap, mat.normalMap, mat.emissiveMap];
-        for (const tex of maps) {
-          if (!tex) continue;
-          getUserData(tex)['isSharedGlbAsset'] = true;
-          tex.anisotropy = 1;
-        }
-      } else if (mat instanceof THREE.MeshBasicMaterial && mat.map) {
-        getUserData(mat.map)['isSharedGlbAsset'] = true;
-        mat.map.anisotropy = 1;
+      matTextures.clear();
+      collectAllMaterialTextures(mat, matTextures);
+      for (const tex of matTextures) {
+        getUserData(tex)['isSharedGlbAsset'] = true;
+        tex.anisotropy = 1;
       }
     }
   });
 }
 
 function disposeGltf(gltf: GLTF, closedBitmaps: Set<ImageBitmap>): void {
+  const matTextures = new Set<THREE.Texture>();
   gltf.scene.traverse((obj) => {
     if (!isMesh(obj)) return;
     obj.geometry.dispose();
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
-      if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
-        disposeTextureSafely(mat.map, closedBitmaps);
-        disposeTextureSafely(mat.bumpMap, closedBitmaps);
-        disposeTextureSafely(mat.roughnessMap, closedBitmaps);
-        disposeTextureSafely(mat.normalMap, closedBitmaps);
-        disposeTextureSafely(mat.emissiveMap, closedBitmaps);
-      } else if (mat instanceof THREE.MeshBasicMaterial) {
-        disposeTextureSafely(mat.map, closedBitmaps);
+      matTextures.clear();
+      collectAllMaterialTextures(mat, matTextures);
+      for (const tex of matTextures) {
+        disposeTextureSafely(tex, closedBitmaps);
       }
       mat.dispose();
     }
@@ -230,6 +226,12 @@ export class GlbAssetLoader {
     );
     if (unique.length === 0) return;
     await Promise.all(unique.map((id) => this.loadOne(id, onError)));
+  }
+
+  releaseGpuResources(visited: Set<object> = new Set()): void {
+    for (const gltf of this.cache.values()) {
+      releaseObjectTreeGpuResources(gltf.scene, visited);
+    }
   }
 
   dispose(): void {

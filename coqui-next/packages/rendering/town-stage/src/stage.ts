@@ -15,7 +15,11 @@ import * as THREE from 'three';
 import { GuideBeacon, TapPulseRing } from './beacon.ts';
 import { shortestAngleDiff, TownCameraController } from './camera.ts';
 import { GlbAssetLoader } from './glb-loader.ts';
-import { createBackdropTexture, DisposableRegistry } from './materials.ts';
+import {
+  createBackdropTexture,
+  DisposableRegistry,
+  releaseObjectTreeGpuResources,
+} from './materials.ts';
 import { OcclusionManager } from './occlusion.ts';
 import { resolveAtmosphereLighting } from './palette.ts';
 import {
@@ -317,19 +321,56 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
   };
 
+  private releaseLostContextGpuResources(): void {
+    const visited = new Set<object>();
+    if (this.scene && this.scene.background instanceof THREE.Texture) {
+      if (!visited.has(this.scene.background)) {
+        visited.add(this.scene.background);
+        this.scene.background.dispose();
+      }
+      this.scene.background = null;
+    }
+    this.backdropRegistry?.disposeAll();
+    this.backdropRegistry = null;
+    if (
+      this.scene &&
+      this.scene.environment instanceof THREE.Texture &&
+      !visited.has(this.scene.environment)
+    ) {
+      visited.add(this.scene.environment);
+      this.scene.environment.dispose();
+    }
+    if (this.scene) {
+      releaseObjectTreeGpuResources(this.scene, visited);
+    }
+    this.roomRegistry?.releaseGpuResources(visited);
+    for (const actor of this.actors.values()) {
+      actor.registry.releaseGpuResources(visited);
+    }
+    for (const item of this.dynamicItems.values()) {
+      item.registry.releaseGpuResources(visited);
+    }
+    this.glbLoader.releaseGpuResources(visited);
+  }
+
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
+    if (this.disposed) return;
     this.contextLost = true;
     this.contextLostCount += 1;
     this.stopLoop();
     this.rejectAllActiveWalks('unreachable');
+    this.releaseLostContextGpuResources();
     this.emit({ type: 'contextLost' });
   };
 
   private readonly handleContextRestored = (): void => {
+    if (this.disposed) return;
     this.contextLost = false;
     if (this.renderer && this.camera) {
       this.renderer.shadowMap.enabled = false;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = BASE_TONE_MAPPING_EXPOSURE;
       this.renderer.setPixelRatio(this.dprController.currentPixelRatio);
       this.renderer.setSize(
         Math.max(1, Math.round(this.viewport.width)),
@@ -338,6 +379,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       );
       this.applyLighting();
       this.syncCamera(true);
+      this.updateOcclusion();
       this.renderNow();
     }
     this.scheduleLoopIfNeeded();
