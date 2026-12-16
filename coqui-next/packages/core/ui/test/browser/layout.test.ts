@@ -32,6 +32,7 @@ interface DirResult {
   viewport: { w: number; h: number };
 }
 interface SheetResult { animations: string[]; dragMoved: number; handleTop: number; closeTransform: string; closeRect: Box | undefined; modal: boolean }
+interface Entrance { states: string[]; delivered: boolean; motion: boolean; popover: Box | undefined; word: Box | undefined }
 type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number }; gallery: Record<string, string[]> };
 
 const chrome = findChrome();
@@ -43,6 +44,7 @@ suite("layout in headless Chrome at 360 px", () => {
   let dir = "";
   let server: Server | undefined;
   let result: Probe;
+  let entrance: Record<"ltr" | "rtl", Entrance>;
 
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "noche-probe-"));
@@ -54,7 +56,18 @@ suite("layout in headless Chrome at 360 px", () => {
       build: { outDir: path.join(dir, "site"), emptyOutDir: true },
     });
     const site = path.join(dir, "site");
+    let answer: (body: string) => void = () => undefined;
+    const posted = new Promise<string>((done) => { answer = done; });
     server = createServer((request, response) => {
+      if (request.method === "POST") {
+        let body = "";
+        request.on("data", (chunk: Buffer) => { body += chunk.toString(); });
+        request.on("end", () => {
+          response.writeHead(204).end();
+          answer(body);
+        });
+        return;
+      }
       const name = decodeURIComponent((request.url ?? "/").split("?")[0] ?? "/");
       const file = path.join(site, name === "/" ? "index.html" : name);
       if (!file.startsWith(site) || !existsSync(file) || !statSync(file).isFile()) {
@@ -67,11 +80,13 @@ suite("layout in headless Chrome at 360 px", () => {
     await new Promise<void>((done) => server?.listen(0, "127.0.0.1", done));
     const address = server.address();
     const port = typeof address === "object" && address ? address.port : 0;
-    const flags = ["--headless=new", "--disable-gpu", `--user-data-dir=${path.join(dir, "profile")}`, "--window-size=500,2000", "--virtual-time-budget=15000", "--dump-dom"];
+    // Motion is on, whatever the machine is set to.
+    const flags = ["--headless=new", "--disable-gpu", "--window-size=500,2000", "--force-prefers-no-reduced-motion"];
     if (onCi) flags.push("--no-sandbox");
+    const page = `http://127.0.0.1:${String(port)}/`;
     // Asynchronous: the server above must keep answering while Chrome runs.
     const output = await new Promise<{ stdout: string; stderr: string }>((done, fail) => {
-      const child = spawn(chrome ?? "", [...flags, `http://127.0.0.1:${String(port)}/`]);
+      const child = spawn(chrome ?? "", [...flags, `--user-data-dir=${path.join(dir, "profile")}`, "--virtual-time-budget=15000", "--dump-dom", page]);
       let stdout = "";
       let stderr = "";
       const timer = setTimeout(() => {
@@ -89,14 +104,34 @@ suite("layout in headless Chrome at 360 px", () => {
     const match = /RESULT(.*?)END/s.exec(output.stdout);
     if (!match?.[1]) throw new Error(`the probe produced no result: ${output.stdout.slice(-600)} ${output.stderr.slice(-600)}`);
     result = JSON.parse(match[1]) as Probe;
-  }, 120_000);
+
+    // A second run in real time, for what needs CSS animations to run; the page posts its answer.
+    const live = spawn(chrome ?? "", [...flags, `--user-data-dir=${path.join(dir, "profile-live")}`, `${page}?entrance`], { stdio: "ignore" });
+    const closed = new Promise<void>((done) => { live.on("close", () => { done(); }); });
+    let late: NodeJS.Timeout | undefined;
+    try {
+      const body = await Promise.race([
+        posted,
+        new Promise<never>((_, fail) => {
+          live.on("error", fail);
+          late = setTimeout(() => { fail(new Error("Chrome posted nothing in 60 seconds")); }, 60_000);
+        }),
+      ]);
+      if (body.startsWith("ERROR")) throw new Error(body);
+      entrance = JSON.parse(body) as Record<"ltr" | "rtl", Entrance>;
+    } finally {
+      clearTimeout(late);
+      live.kill("SIGKILL");
+      await closed;
+    }
+  }, 200_000);
 
   afterAll(async () => {
     await new Promise<void>((done) => {
       if (server) server.close(() => { done(); });
       else done();
     });
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
 
   for (const direction of ["ltr", "rtl"] as const) {
@@ -174,6 +209,21 @@ suite("layout in headless Chrome at 360 px", () => {
         expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
         expect(box?.r ?? 9999).toBeLessThanOrEqual(view.w);
         expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+      });
+
+      it("a popover opened with the sheet is beside its word once the sheet has slid in", () => {
+        const found = entrance[direction];
+        expect(found.motion).toBe(true);
+        expect(found.states.length).toBeGreaterThan(0);
+        for (const state of found.states) expect(state).toBe("running");
+        expect(found.delivered).toBe(true);
+        const { popover, word } = found;
+        if (!popover || !word) throw new Error("no popover or no open word");
+        const gap = popover.b <= word.y + 1 ? word.y - popover.b : popover.y - word.b;
+        expect(Math.abs(gap - 8), `gap ${String(gap)}`).toBeLessThanOrEqual(1);
+        const centre = word.x + word.w / 2;
+        expect(centre).toBeGreaterThanOrEqual(popover.x);
+        expect(centre).toBeLessThanOrEqual(popover.r);
       });
 
       it("the sheet handle sits 12 px from the top of the sheet and the sheet is modal", () => {

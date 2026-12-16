@@ -15,10 +15,25 @@ export interface Sample {
   readonly button: string;
 }
 
-const meanings = ["the", "house", "is", "very", "blue", "and", "has", "a", "big", "door", "near", "sea"];
+type Glossary = Readonly<Record<string, string>>;
 
-function words(texts: readonly string[], skip: readonly number[] = []): CaptionWord[] {
-  return texts.map((text, index) => (skip.includes(index) ? { text } : { text, meaning: meanings[index % meanings.length] }));
+const spanishMeanings: Glossary = {
+  La: "the", la: "the", casa: "house", es: "is", muy: "very", azul: "blue", de: "of", mi: "my", abuela: "grandmother", tiene: "has",
+  una: "a", puerta: "door", grande: "big", cerca: "near", del: "of the", mar: "sea", donde: "where", siempre: "always",
+  desayunamos: "we have breakfast", pan: "bread", con: "with", mantequilla: "butter", antes: "before", caminar: "to walk",
+  por: "along", playa: "beach", hasta: "as far as", el: "the", pueblo: "town", vecino: "neighbouring",
+};
+
+const arabicMeanings: Glossary = {
+  "البيت": "the house", "أزرق": "blue", "وكبير": "and big", "بيت": "house", "جدتي": "my grandmother", "له": "it has", "باب": "door",
+  "كبير": "big", "قرب": "near", "البحر": "the sea", "حيث": "where", "نفطر": "we have breakfast", "دائما": "always", "قبل": "before",
+  "المشي": "walking", "الخبز": "bread", "مع": "with", "الزبدة": "butter", "أن": "that", "نمشي": "we walk", "على": "on",
+  "الشاطئ": "the beach", "حتى": "as far as", "القرية": "the village", "المجاورة": "neighbouring", "ثم": "then", "نعود": "we return",
+  "مساء": "in the evening", "إلى": "to",
+};
+
+function words(texts: readonly string[], glossary: Glossary, skip: readonly number[] = []): CaptionWord[] {
+  return texts.map((text, index) => (skip.includes(index) ? { text } : { text, meaning: glossary[text] }));
 }
 
 export const spanishSample: Sample = {
@@ -26,10 +41,11 @@ export const spanishSample: Sample = {
   dir: "ltr",
   place: "El patio",
   other: "La cocina",
-  caption: words(["La", "casa", "es", "muy", "azul"], [2]),
-  twelve: words(["La", "casa", "de", "mi", "abuela", "tiene", "una", "puerta", "grande", "cerca", "del", "mar"]),
+  caption: words(["La", "casa", "es", "muy", "azul"], spanishMeanings, [2]),
+  twelve: words(["La", "casa", "de", "mi", "abuela", "tiene", "una", "puerta", "grande", "cerca", "del", "mar"], spanishMeanings),
   long: words(
     "La casa de mi abuela tiene una puerta grande cerca del mar donde siempre desayunamos pan con mantequilla antes de caminar por la playa hasta el pueblo vecino".split(" "),
+    spanishMeanings,
   ),
   mic: {
     ready: "Toca y habla",
@@ -48,10 +64,11 @@ export const arabicSample: Sample = {
   dir: "rtl",
   place: "الفناء",
   other: "المطبخ",
-  caption: [{ text: "البيت", meaning: "the house" }, { text: "أزرق", meaning: "blue" }, { text: "جدا" }, { text: "وكبير", meaning: "and big" }],
-  twelve: words(["بيت", "جدتي", "له", "باب", "كبير", "قرب", "البحر", "حيث", "نفطر", "دائما", "قبل", "المشي"]),
+  caption: words(["البيت", "أزرق", "جدا", "وكبير"], arabicMeanings, [2]),
+  twelve: words(["بيت", "جدتي", "له", "باب", "كبير", "قرب", "البحر", "حيث", "نفطر", "دائما", "قبل", "المشي"], arabicMeanings),
   long: words(
     "بيت جدتي له باب كبير قرب البحر حيث نفطر دائما الخبز مع الزبدة قبل أن نمشي على الشاطئ حتى القرية المجاورة ثم نعود مساء إلى البيت".split(" "),
+    arabicMeanings,
   ),
   mic: {
     ready: "المس وتكلم",

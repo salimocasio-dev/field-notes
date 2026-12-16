@@ -59,6 +59,18 @@ describe("resolveCourseLanguage", () => {
     expect(resolveCourseLanguage({ lang })).toMatchObject({ dir: "rtl", script });
   });
 
+  it.each([
+    ["ar-u-nu-latn", "rtl", "Arab"],
+    ["ar-EG-u-nu-latn", "rtl", "Arab"],
+    ["ar-Latn-u-nu-arab", "ltr", "Latn"],
+    ["es-x-arab", "ltr", "Latn"],
+    ["zh-u-rg-twzzzz", "ltr", "Hans"],
+    ["zh-TW-u-nu-hant", "ltr", "Hant"],
+    ["zh-x-tw", "ltr", "Hans"],
+  ])("%s takes nothing from an extension or private use: %s in %s", (lang, dir, script) => {
+    expect(resolveCourseLanguage({ lang })).toEqual({ lang, dir, script });
+  });
+
   it("reads the subtag in any case and with an underscore", () => {
     expect(resolveCourseLanguage({ lang: "AR" })).toMatchObject({ dir: "rtl" });
     expect(resolveCourseLanguage({ lang: "sr_cyrl" })).toMatchObject({ script: "Cyrl", dir: "ltr" });
