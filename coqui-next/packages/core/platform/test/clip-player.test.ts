@@ -145,6 +145,16 @@ describe('every play finishes', () => {
     expect(graph.sources).toHaveLength(0);
   });
 
+  it('a play started after stop on the same pending load still plays', async () => {
+    const { player: p, fetched } = player();
+    const first = p.play('a');
+    await p.stop();
+    const second = p.play('a');
+    expect(await first).toBe(false);
+    expect(await drive(second)).toBe(true);
+    expect(fetched).toHaveLength(1);
+  });
+
   it('an unknown clip and an offline fetch are false at once', async () => {
     const { player: p } = player();
     expect(await p.play('none')).toBe(false);

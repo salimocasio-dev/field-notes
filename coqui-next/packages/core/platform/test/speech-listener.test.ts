@@ -231,3 +231,62 @@ describe('available and the latch', () => {
     expect(latch.reason).toBeNull();
   });
 });
+
+// speech_test.dart: confidence, maxAlternatives and the timers of a new attempt.
+describe('confidence and alternatives', () => {
+  const heard = async (
+    say: (r: FakeRecognizer) => void,
+    maxAlternatives?: number,
+  ) => {
+    const { listener, recognizer } = setup();
+    const turn = listener.listen(
+      maxAlternatives === undefined ? options : { ...options, maxAlternatives },
+    );
+    say(recognizer());
+    recognizer().onend?.();
+    return { result: await turn.result, asked: recognizer().maxAlternatives };
+  };
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, null])('%s is no confidence', async (raw) => {
+    const { result } = await heard((r) => r.onresult?.(['hola'], raw));
+    expect([result.confidence, result.alternatives]).toEqual([null, ['hola']]);
+  });
+
+  it('the latest result replaces the alternatives and the confidence', async () => {
+    const { result } = await heard((r) => {
+      r.onresult?.(['uno'], 0.8);
+      r.onresult?.([], 0.95);
+    });
+    expect([result.alternatives, result.confidence]).toEqual([[], null]);
+  });
+
+  it.each([0, -3])('maxAlternatives %s is 1', async (asked) => {
+    const got = await heard((r) => r.onresult?.(['uno', 'dos'], 0.7), asked);
+    expect([got.asked, got.result.alternatives]).toEqual([1, ['uno']]);
+  });
+});
+
+describe('a new attempt', () => {
+  it('re-arms: the old timers never fire, and the new one has its own limit', async () => {
+    const { listener, recognizer } = setup();
+    listener.listen(options);
+    const r = recognizer();
+    await vi.advanceTimersByTimeAsync(10_000);
+    r.onattemptstart?.();
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(r.calls).toEqual(['start']);
+    r.onaudiostart?.();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(r.calls).toEqual(['start', 'stop']);
+  });
+
+  it('a finished turn leaves no timer', async () => {
+    const { listener, recognizer } = setup();
+    const turn = listener.listen(options);
+    recognizer().onaudiostart?.();
+    recognizer().onresult?.(['hola'], null);
+    recognizer().onend?.();
+    await turn.result;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
