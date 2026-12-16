@@ -1,0 +1,8 @@
+# @coqui/content
+
+Provide an async `ReadText(path)` that reads UTF-8 from repository-relative paths and rejects when a file is unavailable. The package uses it for all input. Hosts resolve asset URLs and own playback.
+
+- `ContentCatalog` implements the contracts course catalog. `load()` reads metadata, review sets, calls and audio indexes. Books and other stories load on demand. `SplitStoryLoader` reads the shared game, requested language lines and word table under `content/`. Declared language overlays inherit in order and story words override table defaults. Spanish course files can use the existing `historia/` story when its split game is absent. Requests for missing French or Arabic story lines reject.
+- `TownPackLoader.load('es' | 'fr' | 'ar')` reads the canonical Town packs. `audioReport.skippedIds` reports manifest entries without recording evidence. Use `recordedTownLine` to get an audio entry together with its verbatim rendered subtitle. For rotating dialogue, keep one `TownLineDeck` per session with an injected `Rng`. Use a stable pool key for each candidate pool and call `recordSpoken` for lines played outside that deck. A temporarily blocked remaining card stays in the cycle and can cause `pick` to return null.
+- `OfflineDictionary.load(readText)` uses the canonical Spanish TSV. `SPANISH_DICTIONARY_NOTICE_PATH` points to the original attribution and license terms for hosts bundling it. A missing or malformed dictionary returns empty lookups.
+- `StageExamLoader.load('es')` returns the original A1 form and scripts with validated clip and picture references. `missingRecordedClipIds` reports unavailable recordings. The separate level-check audio manifest is outside this exam.
