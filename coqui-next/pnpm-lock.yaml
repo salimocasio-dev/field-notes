@@ -74,12 +74,18 @@ importers:
       '@coqui/contracts':
         specifier: workspace:*
         version: link:packages/core/contracts
+      '@coqui/platform':
+        specifier: workspace:*
+        version: link:packages/core/platform
       '@coqui/progress':
         specifier: workspace:*
         version: link:packages/core/progress
       '@coqui/testing':
         specifier: workspace:*
         version: link:packages/core/testing
+      '@coqui/town-overlays':
+        specifier: workspace:*
+        version: link:assets/town-overlays
       '@coqui/town-scenes':
         specifier: workspace:*
         version: link:assets/town-scenes
@@ -144,11 +150,15 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@22.20.7)(jsdom@31.0.1)(vite@8.4.2(@types/node@22.20.7))
 
+  assets/town-overlays: {}
+
   assets/town-scenes: {}
 
   packages/core/content: {}
 
   packages/core/contracts: {}
+
+  packages/core/platform: {}
 
   packages/core/progress: {}
 
