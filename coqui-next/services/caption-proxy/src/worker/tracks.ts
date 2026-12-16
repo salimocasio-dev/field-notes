@@ -16,7 +16,7 @@ export function pickTrack<T extends CaptionTrack>(
   const target = (lang || 'es').toLowerCase();
   const baseLang = target.split('-')[0] ?? target;
   const matches = (t: T, exact: boolean): boolean => {
-    const code = String(t.languageCode || '').toLowerCase();
+    const code = typeof t.languageCode === 'string' ? t.languageCode.toLowerCase() : '';
     return exact ? code === target : code === baseLang || code.startsWith(`${baseLang}-`);
   };
   return (

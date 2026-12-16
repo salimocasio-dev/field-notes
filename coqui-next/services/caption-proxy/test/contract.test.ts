@@ -31,7 +31,7 @@ function wire(env: CaptionWorkerEnv, opts: FakeUpstreamOptions = {}) {
   };
 }
 
-test('native round trip works with ALLOWED_ORIGINS unset and set', async () => {
+void test('native round trip works with ALLOWED_ORIGINS unset and set', async () => {
   for (const env of [{}, { ALLOWED_ORIGINS: 'https://app.example.com' }]) {
     const { client, seenHeaders } = wire(env);
     assert.deepEqual(await client.fetchCaptions(VIDEO_ID, 'es'), { kind: 'ok', vtt: expectedVtt });
@@ -39,21 +39,21 @@ test('native round trip works with ALLOWED_ORIGINS unset and set', async () => {
   }
 });
 
-test('invalid lang falls back identically on both sides', async () => {
+void test('invalid lang falls back identically on both sides', async () => {
   const { client, h } = wire({});
   const result = await client.fetchCaptions(VIDEO_ID, 'bad lang!');
   assert.equal(result.kind, 'ok');
   assert.ok(h.cache.store.has(`https://coqui-caption-cache.internal/${VIDEO_ID}/es`));
 });
 
-test('404 and 502 map to no-captions and upstream-error', async () => {
+void test('404 and 502 map to no-captions and upstream-error', async () => {
   const none = wire({}, { caption: () => jsonResponse(stageOnlyJson3) });
   assert.deepEqual(await none.client.fetchCaptions(VIDEO_ID), { kind: 'no-captions' });
   const bad = wire({}, { player: () => new Response('x', { status: 500 }) });
   assert.deepEqual(await bad.client.fetchCaptions(VIDEO_ID), { kind: 'upstream-error', status: 502 });
 });
 
-test('browser-style loopback and capacitor origins are 403 while native succeeds', async () => {
+void test('browser-style loopback and capacitor origins are 403 while native succeeds', async () => {
   const env = { ALLOWED_ORIGINS: 'http://localhost:5173,capacitor://localhost' };
   const { client, h } = wire(env);
   for (const origin of ['http://localhost:5173', 'capacitor://localhost']) {
