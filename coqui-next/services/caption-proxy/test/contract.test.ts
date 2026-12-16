@@ -32,7 +32,7 @@ function wire(env: CaptionWorkerEnv, opts: FakeUpstreamOptions = {}) {
 }
 
 test('native round trip works with ALLOWED_ORIGINS unset and set', async () => {
-  for (const env of [{}, { ALLOWED_ORIGINS: 'https://salimocasio-dev.github.io' }]) {
+  for (const env of [{}, { ALLOWED_ORIGINS: 'https://app.example.com' }]) {
     const { client, seenHeaders } = wire(env);
     assert.deepEqual(await client.fetchCaptions(VIDEO_ID, 'es'), { kind: 'ok', vtt: expectedVtt });
     assert.deepEqual(seenHeaders[0], ['Accept']);

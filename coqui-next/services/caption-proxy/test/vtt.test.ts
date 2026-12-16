@@ -27,7 +27,7 @@ test('cleanCueText collapses whitespace and neutralises arrows', () => {
 
 test('min cue length applies when end is not after start', () => {
   const out = json3ToWebVtt({
-    events: [{ tStartMs: 1000, dDurationMs: 100, segs: [{ utf8: 'x' }] }],
+    events: [{ tStartMs: 1000, dDurationMs: 0.4, segs: [{ utf8: 'x' }] }],
   });
-  assert.match(out, /00:00:01\.000 --> 00:00:01\.100\n/);
+  assert.match(out, /00:00:01\.000 --> 00:00:01\.250\n/);
 });

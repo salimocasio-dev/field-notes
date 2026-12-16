@@ -37,13 +37,13 @@ test('native request returns VTT without CORS headers', async () => {
 });
 
 test('allowed https origin gets exact ACAO', async () => {
-  const env = { ALLOWED_ORIGINS: 'https://salimocasio-dev.github.io' };
+  const env = { ALLOWED_ORIGINS: 'https://app.example.com' };
   const { res } = await run(
-    req(`v=${VIDEO_ID}`, { headers: { Origin: 'https://salimocasio-dev.github.io' } }),
+    req(`v=${VIDEO_ID}`, { headers: { Origin: 'https://app.example.com' } }),
     env,
   );
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://salimocasio-dev.github.io');
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'https://app.example.com');
 });
 
 test('loopback and capacitor origins are blocked even when listed', async () => {
@@ -195,4 +195,36 @@ test('second request is served from cache and cache holds no CORS headers', asyn
 test('cache key lowercases the language like the legacy worker', async () => {
   const { cache } = await run(req(`v=${VIDEO_ID}&lang=es-MX`));
   assert.ok(cache.store.has(`https://coqui-caption-cache.internal/${VIDEO_ID}/es-mx`));
+});
+
+test('normalised loopback origins are blocked with no CORS and no upstream calls', async () => {
+  const forms = ['https://localhost.', 'https://[::ffff:7f00:1]'];
+  for (const origin of forms) {
+    const { res, calls } = await run(req(`v=${VIDEO_ID}`, { headers: { Origin: origin } }), {
+      ALLOWED_ORIGINS: [...forms, 'https://foo.localhost.', 'https://[::ffff:127.0.0.1]', 'https://[::]', 'https://2130706433'].join(','),
+    });
+    assert.equal(res.status, 403);
+    assert.deepEqual(acHeaders(res), []);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test('both upstream fetches use redirect manual', async () => {
+  const { calls } = await run(req(`v=${VIDEO_ID}`));
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]?.init?.redirect, 'manual');
+  assert.equal(calls[1]?.init?.redirect, 'manual');
+});
+
+test('redirects from upstream are 502 and never followed', async () => {
+  const redirect = () =>
+    new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } });
+  const p = await run(req(`v=${VIDEO_ID}`), {}, { player: redirect });
+  assert.equal(p.res.status, 502);
+  assert.equal(await p.res.text(), 'Upstream player lookup failed');
+  assert.ok(!p.calls.some((c) => c.url.includes('evil.example')));
+  const c = await run(req(`v=${VIDEO_ID}`), {}, { caption: redirect });
+  assert.equal(c.res.status, 502);
+  assert.equal(await c.res.text(), 'Upstream caption fetch failed');
+  assert.ok(!c.calls.some((x) => x.url.includes('evil.example')));
 });

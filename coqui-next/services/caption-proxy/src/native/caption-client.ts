@@ -91,7 +91,7 @@ export function createNativeCaptionClient(
         const data = response.data;
         if (typeof data !== 'string') return { kind: 'bad-response', status };
         const vtt = data.startsWith(BOM) ? data.slice(1) : data;
-        if (!vtt.startsWith('WEBVTT')) return { kind: 'bad-response', status };
+        if (vtt !== 'WEBVTT' && !/^WEBVTT[ \t\r\n]/.test(vtt)) return { kind: 'bad-response', status };
         if (new TextEncoder().encode(vtt).byteLength > maxBytes) {
           return { kind: 'bad-response', status };
         }

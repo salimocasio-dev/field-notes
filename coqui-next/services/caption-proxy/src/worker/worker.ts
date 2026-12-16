@@ -107,6 +107,7 @@ export async function handleCaptionRequest(
   try {
     const playerResp = await deps.fetch(PLAYER_URL, {
       method: 'POST',
+      redirect: 'manual',
       headers: { 'Content-Type': 'application/json', 'User-Agent': IOS_UA },
       body: JSON.stringify({
         context: { client: { clientName: 'IOS', clientVersion: '20.10.4' } },
@@ -133,6 +134,7 @@ export async function handleCaptionRequest(
   try {
     const captionResp = await deps.fetch(captionUrl.toString(), {
       headers: { 'User-Agent': IOS_UA },
+      redirect: 'manual',
     });
     if (!captionResp.ok) return text('Upstream caption fetch failed', 502, cors);
     vtt = json3ToWebVtt(await captionResp.json());

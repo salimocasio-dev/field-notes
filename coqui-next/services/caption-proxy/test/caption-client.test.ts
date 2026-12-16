@@ -34,6 +34,9 @@ test('invalid proxy URLs throw TypeError', () => {
     'https://user:pw@proxy.example/',
     'https://proxy.example/?a=1',
     'https://proxy.example/#h',
+    'https://localhost./',
+    'https://[::ffff:127.0.0.1]/',
+    'https://[::1]/',
     'garbage',
   ]) {
     assert.throws(() => createNativeCaptionClient({ proxyUrl, http }), TypeError, proxyUrl);
@@ -127,4 +130,13 @@ test('thrown http maps to network-error', async () => {
   const http: NativeHttpGet = () => Promise.reject(new Error('offline'));
   const client = createNativeCaptionClient({ proxyUrl: PROXY, http });
   assert.deepEqual(await client.fetchCaptions(ID), { kind: 'network-error' });
+});
+
+test('WEBVTT signature must be followed by whitespace or end', async () => {
+  const bad = createNativeCaptionClient({ proxyUrl: PROXY, http: fake(200, 'WEBVTTgarbage').http });
+  assert.deepEqual(await bad.fetchCaptions(ID), { kind: 'bad-response', status: 200 });
+  for (const vtt of ['WEBVTT', 'WEBVTT\n\nx', 'WEBVTT Kind: captions\nx']) {
+    const c = createNativeCaptionClient({ proxyUrl: PROXY, http: fake(200, vtt).http });
+    assert.deepEqual(await c.fetchCaptions(ID), { kind: 'ok', vtt });
+  }
 });
