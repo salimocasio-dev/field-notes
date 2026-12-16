@@ -1,0 +1,551 @@
+{
+  "models": {
+    "ani_cat": {
+      "original": "animals/ani_cat.glb",
+      "input": "spike"
+    },
+    "ani_coqui": {
+      "original": "animals/ani_coqui.glb",
+      "input": "spike"
+    },
+    "ani_dog": {
+      "original": "animals/ani_dog.glb",
+      "input": "spike"
+    },
+    "body_apron_walking": {
+      "original": "bodies/body_apron_walking.glb",
+      "input": "spike"
+    },
+    "body_cardigan_walking": {
+      "original": "bodies/body_cardigan_walking.glb",
+      "input": "spike"
+    },
+    "body_casual_skirt_walking": {
+      "original": "bodies/body_casual_skirt_walking.glb",
+      "input": "spike"
+    },
+    "body_child_walking": {
+      "original": "bodies/body_child_walking.glb",
+      "input": "spike"
+    },
+    "body_kid_dress_walking": {
+      "original": "bodies/body_kid_dress_walking.glb",
+      "input": "spike"
+    },
+    "body_kid_hoodie_walking": {
+      "original": "bodies/body_kid_hoodie_walking.glb",
+      "input": "spike"
+    },
+    "body_kid_overalls_walking": {
+      "original": "bodies/body_kid_overalls_walking.glb",
+      "input": "spike"
+    },
+    "body_work_shirt_walking": {
+      "original": "bodies/body_work_shirt_walking.glb",
+      "input": "spike"
+    },
+    "ext_park_bench": {
+      "original": "exteriors/ext_park_bench.glb",
+      "input": "spike"
+    },
+    "ext_sidewalk_planter": {
+      "original": "exteriors/ext_sidewalk_planter.glb",
+      "input": "spike"
+    },
+    "ext_street_lamp": {
+      "original": "exteriors/ext_street_lamp.glb",
+      "input": "spike"
+    },
+    "ext_tree_shade": {
+      "original": "exteriors/ext_tree_shade.glb",
+      "input": "spike"
+    },
+    "hair_bob": {
+      "original": "hair/hair_bob.glb",
+      "input": "spike"
+    },
+    "hair_braids": {
+      "original": "hair/hair_braids.glb",
+      "input": "spike"
+    },
+    "hair_bun": {
+      "original": "hair/hair_bun.glb",
+      "input": "spike"
+    },
+    "hair_curly_afro": {
+      "original": "hair/hair_curly_afro.glb",
+      "input": "spike"
+    },
+    "hair_fade": {
+      "original": "hair/hair_fade.glb",
+      "input": "spike"
+    },
+    "hair_ponytail": {
+      "original": "hair/hair_ponytail.glb",
+      "input": "spike"
+    },
+    "hair_short_messy": {
+      "original": "hair/hair_short_messy.glb",
+      "input": "spike"
+    },
+    "hair_side_part": {
+      "original": "hair/hair_side_part.glb",
+      "input": "spike"
+    },
+    "hair_wavy_mid": {
+      "original": "hair/hair_wavy_mid.glb",
+      "input": "spike"
+    },
+    "prop_alarm_clock": {
+      "original": "props/prop_alarm_clock.glb",
+      "input": "spike"
+    },
+    "prop_apple": {
+      "original": "props/prop_apple.glb",
+      "input": "spike"
+    },
+    "prop_avocado": {
+      "original": "props/prop_avocado.glb",
+      "input": "spike"
+    },
+    "prop_banana": {
+      "original": "props/prop_banana.glb",
+      "input": "spike"
+    },
+    "prop_bed": {
+      "original": "props/prop_bed.glb",
+      "input": "spike"
+    },
+    "prop_bistro_chair": {
+      "original": "props/prop_bistro_chair.glb",
+      "input": "spike"
+    },
+    "prop_blanket_folded": {
+      "original": "props/prop_blanket_folded.glb",
+      "input": "spike"
+    },
+    "prop_bread": {
+      "original": "props/prop_bread.glb",
+      "input": "spike"
+    },
+    "prop_broom": {
+      "original": "props/prop_broom.glb",
+      "input": "spike"
+    },
+    "prop_bucket": {
+      "original": "props/prop_bucket.glb",
+      "input": "spike"
+    },
+    "prop_butter": {
+      "original": "props/prop_butter.glb",
+      "input": "spike"
+    },
+    "prop_cheese": {
+      "original": "props/prop_cheese.glb",
+      "input": "spike"
+    },
+    "prop_clipboard": {
+      "original": "props/prop_clipboard.glb",
+      "input": "original"
+    },
+    "prop_clothes_rack": {
+      "original": "props/prop_clothes_rack.glb",
+      "input": "spike"
+    },
+    "prop_coffee_bag": {
+      "original": "props/prop_coffee_bag.glb",
+      "input": "spike"
+    },
+    "prop_cooking_pot": {
+      "original": "props/prop_cooking_pot.glb",
+      "input": "spike"
+    },
+    "prop_cutlery": {
+      "original": "props/prop_cutlery.glb",
+      "input": "spike"
+    },
+    "prop_desk_lamp": {
+      "original": "props/prop_desk_lamp.glb",
+      "input": "spike"
+    },
+    "prop_dining_table": {
+      "original": "props/prop_dining_table.glb",
+      "input": "spike"
+    },
+    "prop_egg_carton": {
+      "original": "props/prop_egg_carton.glb",
+      "input": "spike"
+    },
+    "prop_fan": {
+      "original": "props/prop_fan.glb",
+      "input": "spike"
+    },
+    "prop_folders": {
+      "original": "props/prop_folders.glb",
+      "input": "spike"
+    },
+    "prop_fridge": {
+      "original": "props/prop_fridge.glb",
+      "input": "spike"
+    },
+    "prop_frying_pan": {
+      "original": "props/prop_frying_pan.glb",
+      "input": "spike"
+    },
+    "prop_glass_juice": {
+      "original": "props/prop_glass_juice.glb",
+      "input": "spike"
+    },
+    "prop_houseplant": {
+      "original": "props/prop_houseplant.glb",
+      "input": "spike"
+    },
+    "prop_keys": {
+      "original": "props/prop_keys.glb",
+      "input": "spike"
+    },
+    "prop_laptop": {
+      "original": "props/prop_laptop.glb",
+      "input": "spike"
+    },
+    "prop_lightbulb": {
+      "original": "props/prop_lightbulb.glb",
+      "input": "original"
+    },
+    "prop_mailbox": {
+      "original": "props/prop_mailbox.glb",
+      "input": "spike"
+    },
+    "prop_milk_carton": {
+      "original": "props/prop_milk_carton.glb",
+      "input": "spike"
+    },
+    "prop_mirror_stand": {
+      "original": "props/prop_mirror_stand.glb",
+      "input": "spike"
+    },
+    "prop_mop": {
+      "original": "props/prop_mop.glb",
+      "input": "spike"
+    },
+    "prop_mug": {
+      "original": "props/prop_mug.glb",
+      "input": "spike"
+    },
+    "prop_orange": {
+      "original": "props/prop_orange.glb",
+      "input": "spike"
+    },
+    "prop_phone": {
+      "original": "props/prop_phone.glb",
+      "input": "spike"
+    },
+    "prop_plate": {
+      "original": "props/prop_plate.glb",
+      "input": "spike"
+    },
+    "prop_radio": {
+      "original": "props/prop_radio.glb",
+      "input": "spike"
+    },
+    "prop_rice_bag": {
+      "original": "props/prop_rice_bag.glb",
+      "input": "spike"
+    },
+    "prop_serving_tray": {
+      "original": "props/prop_serving_tray.glb",
+      "input": "spike"
+    },
+    "prop_sofa": {
+      "original": "props/prop_sofa.glb",
+      "input": "spike"
+    },
+    "prop_soup_bowl": {
+      "original": "props/prop_soup_bowl.glb",
+      "input": "spike"
+    },
+    "prop_stove": {
+      "original": "props/prop_stove.glb",
+      "input": "spike"
+    },
+    "prop_suitcase": {
+      "original": "props/prop_suitcase.glb",
+      "input": "spike"
+    },
+    "prop_tissue_box": {
+      "original": "props/prop_tissue_box.glb",
+      "input": "spike"
+    },
+    "prop_tomato": {
+      "original": "props/prop_tomato.glb",
+      "input": "spike"
+    },
+    "prop_toothbrush_soap": {
+      "original": "props/prop_toothbrush_soap.glb",
+      "input": "spike"
+    },
+    "prop_trash_bin": {
+      "original": "props/prop_trash_bin.glb",
+      "input": "spike"
+    },
+    "prop_umbrella_stand": {
+      "original": "props/prop_umbrella_stand.glb",
+      "input": "spike"
+    },
+    "prop_water_bottle": {
+      "original": "props/prop_water_bottle.glb",
+      "input": "spike"
+    },
+    "veh_bicycle": {
+      "original": "vehicles/veh_bicycle.glb",
+      "input": "spike"
+    }
+  },
+  "spikeRooms": {
+    "family_house_bathroom": {
+      "prop_bucket": 1,
+      "prop_mop": 1,
+      "prop_tissue_box": 1,
+      "prop_toothbrush_soap": 1,
+      "prop_trash_bin": 1
+    },
+    "family_house_bedroom": {
+      "prop_alarm_clock": 1,
+      "prop_bed": 1,
+      "prop_blanket_folded": 1,
+      "prop_clothes_rack": 1,
+      "prop_desk_lamp": 1,
+      "prop_suitcase": 1
+    },
+    "family_house_front": {
+      "ani_coqui": 1,
+      "ani_dog": 1,
+      "body_cardigan_walking": 1,
+      "body_casual_skirt_walking": 1,
+      "ext_sidewalk_planter": 2,
+      "hair_bun": 1,
+      "hair_wavy_mid": 1,
+      "prop_bistro_chair": 2,
+      "prop_dining_table": 1,
+      "prop_glass_juice": 1,
+      "prop_houseplant": 1,
+      "prop_water_bottle": 1
+    },
+    "family_house_kitchen": {
+      "body_apron_walking": 1,
+      "body_work_shirt_walking": 1,
+      "hair_bun": 1,
+      "hair_side_part": 1,
+      "prop_apple": 1,
+      "prop_avocado": 1,
+      "prop_banana": 1,
+      "prop_bistro_chair": 2,
+      "prop_bread": 1,
+      "prop_broom": 1,
+      "prop_butter": 1,
+      "prop_cheese": 1,
+      "prop_coffee_bag": 1,
+      "prop_cooking_pot": 1,
+      "prop_cutlery": 1,
+      "prop_dining_table": 1,
+      "prop_egg_carton": 1,
+      "prop_fridge": 1,
+      "prop_frying_pan": 1,
+      "prop_milk_carton": 1,
+      "prop_mug": 1,
+      "prop_orange": 1,
+      "prop_plate": 1,
+      "prop_rice_bag": 1,
+      "prop_serving_tray": 1,
+      "prop_soup_bowl": 1,
+      "prop_stove": 1,
+      "prop_tomato": 1,
+      "prop_trash_bin": 1
+    },
+    "family_house_living": {
+      "ani_cat": 1,
+      "body_casual_skirt_walking": 1,
+      "body_work_shirt_walking": 1,
+      "hair_side_part": 1,
+      "hair_wavy_mid": 1,
+      "prop_bistro_chair": 1,
+      "prop_desk_lamp": 1,
+      "prop_dining_table": 1,
+      "prop_fan": 1,
+      "prop_folders": 1,
+      "prop_houseplant": 1,
+      "prop_keys": 1,
+      "prop_laptop": 1,
+      "prop_phone": 1,
+      "prop_radio": 1,
+      "prop_sofa": 1,
+      "prop_umbrella_stand": 1
+    },
+    "family_house_patio": {
+      "ani_cat": 1,
+      "ani_coqui": 1,
+      "ani_dog": 1,
+      "body_child_walking": 1,
+      "ext_park_bench": 1,
+      "ext_sidewalk_planter": 2,
+      "ext_tree_shade": 1,
+      "hair_ponytail": 1,
+      "prop_houseplant": 2,
+      "veh_bicycle": 1
+    }
+  },
+  "spikeAudioKeys": [
+    "a1_abuela_poke_01",
+    "a1_abuela_poke_02",
+    "a1_abuelo_intro_sun_v1",
+    "a1_coqui_poke_01",
+    "a1_g_abuela_midday",
+    "a1_g_abuela_morning",
+    "a1_g_abuelo_morning",
+    "a1_g_coqui_mascota_morning",
+    "a1_g_hermana_morning",
+    "a1_g_mama_fh_evening",
+    "a1_g_mama_fh_midday",
+    "a1_g_mama_fh_morning",
+    "a1_g_mama_fh_night",
+    "a1_g_papa_afternoon",
+    "a1_g_papa_morning",
+    "a1_hermana_ask_ball_v1",
+    "a1_hermana_cheer_01",
+    "a1_hermana_cheer_ball_v1",
+    "a1_hermana_greet_01",
+    "a1_hermana_intro_ball_v1",
+    "a1_hermana_intro_flower_v1",
+    "a1_hermana_intro_tree_v1",
+    "a1_hermana_poke_01",
+    "a1_house_v3_abuela_aqui_estoy",
+    "a1_house_v3_mama_sientate_en_la_silla",
+    "a1_house_v3_q01_mira_es_abuela",
+    "a1_house_v3_q01_mira_ventana_toca",
+    "a1_house_v3_q01_muy_bien_tocaste_ventana",
+    "a1_house_v3_q02_muy_bien_abriste_puerta",
+    "a1_house_v3_q04_gracias_rico_jugo",
+    "a1_house_v3_q05_que_lindas_matas",
+    "a1_house_v3_q06_muy_bien_tenias_sed",
+    "a1_house_v3_q06_por_favor_toma_jugo",
+    "a1_house_v3_q06_tienes_sed_toma_agua",
+    "a1_house_v3_q08_toca_la_puerta",
+    "a1_house_v3_q08_ven_entra_sala",
+    "a1_house_v3_q09_buen_provecho",
+    "a1_house_v3_q09_toma_el_banana",
+    "a1_house_v3_q13_agua_y_jabon",
+    "a1_house_v4_q04_mmm_mami_toma_jugo",
+    "a1_house_v4_q04_si_quiero_jugo_por_favor",
+    "a1_house_v4_q04_y_tu_quieres_jugo",
+    "a1_house_v4_q05_matas_tienen_sed_agua",
+    "a1_house_v4_q06_no_bueno_para_mami",
+    "a1_house_v4_q06_no_gracias",
+    "a1_house_v4_q08_mira_es_papi",
+    "a1_house_v4_q08_papa_bien_gracias",
+    "a1_house_v4_q09_a_comer_vamos_cocina",
+    "a1_house_v4_q10_papi_hambre_banana",
+    "a1_house_v4_q10_toma_papi_un_banana",
+    "a1_house_v4_q12_ahora_no_gracias",
+    "a1_house_v4_q12_si_quiero_jugar",
+    "a1_house_v4_q12_sofia_a_jugar_pequena",
+    "a1_house_v4_q12_sofia_adios_nos_vemos",
+    "a1_house_v4_q12_sofia_ahora_bola_grande",
+    "a1_house_v4_q12_sofia_mira_la_bola_grande",
+    "a1_house_v4_q12_sofia_mira_quien_llego",
+    "a1_house_v4_q12_sofia_no_bueno_yo_juego",
+    "a1_house_v4_q12_sofia_que_lindas_quieres_jugar",
+    "a1_house_v4_q13_ay_no_manos_vamos_bano",
+    "a1_house_v4_q13_manos_limpias_mira_banana",
+    "a1_mama_ask_banana_v1",
+    "a1_mama_ask_bed_v1",
+    "a1_mama_ask_juice_v1",
+    "a1_mama_ask_shower_v1",
+    "a1_mama_ask_sofa_v1",
+    "a1_mama_cheer_bed_v1",
+    "a1_mama_cheer_shower_v1",
+    "a1_mama_cheer_sofa_v1",
+    "a1_mama_greet_abuela_01",
+    "a1_mama_intro_apple_v1",
+    "a1_mama_intro_banana_v1",
+    "a1_mama_intro_bathroom_v1",
+    "a1_mama_intro_bed_v1",
+    "a1_mama_intro_bed_v3",
+    "a1_mama_intro_bedroom_v1",
+    "a1_mama_intro_book_v1",
+    "a1_mama_intro_bread_v1",
+    "a1_mama_intro_brush_v1",
+    "a1_mama_intro_butter_v1",
+    "a1_mama_intro_chair_v1",
+    "a1_mama_intro_cheese_v1",
+    "a1_mama_intro_clothes_v1",
+    "a1_mama_intro_coffee_v1",
+    "a1_mama_intro_computer_v1",
+    "a1_mama_intro_cup_v1",
+    "a1_mama_intro_door_v1",
+    "a1_mama_intro_drinking_glass_v1",
+    "a1_mama_intro_egg_v1",
+    "a1_mama_intro_electricity_v1",
+    "a1_mama_intro_fork_v1",
+    "a1_mama_intro_fridge_v1",
+    "a1_mama_intro_house",
+    "a1_mama_intro_house_v2",
+    "a1_mama_intro_juice_v1",
+    "a1_mama_intro_kitchen_v1",
+    "a1_mama_intro_lamp_v1",
+    "a1_mama_intro_milk_v1",
+    "a1_mama_intro_mirror_v1",
+    "a1_mama_intro_orange_v1",
+    "a1_mama_intro_phone_v1",
+    "a1_mama_intro_pillow_v1",
+    "a1_mama_intro_plate_v1",
+    "a1_mama_intro_pot_v1",
+    "a1_mama_intro_rice_v1",
+    "a1_mama_intro_shower_v1",
+    "a1_mama_intro_shower_v2",
+    "a1_mama_intro_soap_v1",
+    "a1_mama_intro_sofa_v1",
+    "a1_mama_intro_spoon_v1",
+    "a1_mama_intro_table_v1",
+    "a1_mama_intro_television_v1",
+    "a1_mama_intro_tooth_v3",
+    "a1_mama_intro_towel_v1",
+    "a1_mama_intro_water_v3",
+    "a1_mama_intro_window_v1",
+    "a1_mama_poke_01",
+    "a1_mama_poke_07",
+    "a1_papa_intro_sofa_v1",
+    "a1_papa_poke_01",
+    "a1_papa_poke_02",
+    "a1_sendoff_mama",
+    "a1_tap_afternoon_mama",
+    "a1_tap_avocado",
+    "a1_tap_bed",
+    "a1_tap_lamp",
+    "a1_tap_mailbox",
+    "a1_tap_park_bench",
+    "a1_tap_tomato",
+    "a1_word_soup",
+    "sign_family_bathroom",
+    "sign_family_bedroom",
+    "sign_family_front",
+    "sign_family_kitchen",
+    "sign_family_living",
+    "sign_family_patio",
+    "tap_bicycle",
+    "tap_cat",
+    "tap_dog"
+  ],
+  "plannedAudioKeys": [
+    "g_mama_morning",
+    "p7_s10_u01",
+    "p7_s10_u02",
+    "p7_s10_u03",
+    "p7_s10_u04",
+    "p7_s10_u05",
+    "p7_s10_u06",
+    "p7_s10_u07",
+    "p7_s10_u08",
+    "p7_s10_u09",
+    "p7_s10_u10"
+  ]
+}
