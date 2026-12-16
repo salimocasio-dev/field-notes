@@ -38,8 +38,9 @@ interface Entrance {
   delivered: boolean;
   /** The sheet's surface straight after the render, before anything touches the animation. */
   first: Box;
+  firstViewportH: number;
   /** The slide, paused at 0, 25, 50 and 75 % of its duration. Empty with reduced motion. */
-  samples: { top: number; scrollTop: number; scrollLeft: number; pageY: number }[];
+  samples: { top: number; scrollTop: number; scrollLeft: number; pageY: number; viewportH: number }[];
   /** The surface's top when animationend arrived. Missing with reduced motion. */
   landed?: number;
   final: Box;
@@ -51,6 +52,10 @@ interface Entrance {
   popover: Box | undefined;
   word: Box | undefined;
   controls: { looked: number; failures: string[] };
+  /** The window changed size during the last try: its measurements do not compare. */
+  resized: boolean;
+  /** How many times the entrance ran: a try the window resized under is thrown away. */
+  tries: number;
 }
 type Entrances = Record<"ltr" | "rtl", Entrance>;
 type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number }; gallery: Record<string, string[]>; tab: Record<string, { prevented: boolean; onDone: boolean }> };
@@ -59,6 +64,9 @@ const chrome = findChrome();
 if (chrome === undefined && onCi) throw new Error("Chrome is required when CI is set: install it or set CHROME_PATH");
 const suite = chrome === undefined ? describe.skip : describe;
 if (chrome === undefined) console.warn("layout test skipped: no Chrome found (set CHROME_PATH)");
+
+const heights = ({ tries, firstViewportH, samples, viewportH }: Entrance): string =>
+  `try ${String(tries)}, viewport heights: first ${String(firstViewportH)}, samples ${samples.map((sample) => sample.viewportH).join(" ") || "none"}, final ${String(viewportH)}`;
 
 // The popover is 8 px from the open word, above or below, with the word's centre within it.
 function expectBeside({ popover, word }: Entrance): void {
@@ -148,7 +156,8 @@ suite("layout in headless Chrome at 360 px", () => {
           posted,
           new Promise<never>((_, fail) => {
             live.on("error", fail);
-            late = setTimeout(() => { fail(new Error(`Chrome posted nothing in 60 seconds (${motionFlag})`)); }, 60_000);
+            // Room for five tries in both directions, each running into both of the page's deadlines (8 s).
+            late = setTimeout(() => { fail(new Error(`Chrome posted nothing in 100 seconds (${motionFlag})`)); }, 100_000);
           }),
         ]);
         if (body.startsWith("ERROR")) throw new Error(body);
@@ -161,7 +170,7 @@ suite("layout in headless Chrome at 360 px", () => {
     };
     entrance = await realTime(motionOn, "profile-live");
     reduced = await realTime(motionOff, "profile-reduced");
-  }, 280_000);
+  }, 360_000);
 
   afterAll(async () => {
     await new Promise<void>((done) => {
@@ -248,6 +257,12 @@ suite("layout in headless Chrome at 360 px", () => {
         expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
       });
 
+      it("the window keeps its size while the sheet is measured", () => {
+        for (const found of [entrance[direction], reduced[direction]]) {
+          expect(found.resized, `motion ${String(found.motion)}, ${heights(found)}`).toBe(false);
+        }
+      });
+
       it("a popover opened with the sheet is beside its word once the sheet has slid in", () => {
         const found = entrance[direction];
         expect(found.motion).toBe(true);
@@ -260,7 +275,7 @@ suite("layout in headless Chrome at 360 px", () => {
       it("the sheet slides up from below the screen and stays at the bottom", () => {
         const { samples, final, landed, viewportH } = entrance[direction];
         const tops = samples.map((sample) => sample.top);
-        const seen = `tops ${tops.join(", ")}, final ${String(final.y)}, height ${String(final.h)}`;
+        const seen = `tops ${tops.join(", ")}, final ${String(final.y)}, height ${String(final.h)}, ${heights(entrance[direction])}`;
         expect(tops, seen).toHaveLength(4);
         expect(Math.abs((tops[0] ?? 0) - final.y - final.h), seen).toBeLessThanOrEqual(1);
         for (const [index, top] of tops.entries()) {
@@ -268,7 +283,7 @@ suite("layout in headless Chrome at 360 px", () => {
           expect(top, seen).toBeGreaterThan(final.y);
         }
         expect(Math.abs((landed ?? -1) - final.y), seen).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(final.b - viewportH), `bottom ${String(final.b)}, viewport ${String(viewportH)}`).toBeLessThanOrEqual(1);
+        expect(Math.abs(final.b - viewportH), `bottom ${String(final.b)}, ${heights(entrance[direction])}`).toBeLessThanOrEqual(1);
       });
 
       it("neither the dialog nor the page scrolls while the sheet opens", () => {
@@ -291,8 +306,8 @@ suite("layout in headless Chrome at 360 px", () => {
         const found = reduced[direction];
         expect(found.motion).toBe(false);
         expect(found.states).toEqual([]);
-        expect(Math.abs(found.first.b - found.viewportH), `bottom ${String(found.first.b)}, viewport ${String(found.viewportH)}`).toBeLessThanOrEqual(1);
-        expect(found.final).toEqual(found.first);
+        expect(Math.abs(found.first.b - found.viewportH), `bottom ${String(found.first.b)}, ${heights(found)}`).toBeLessThanOrEqual(1);
+        expect(found.final, heights(found)).toEqual(found.first);
         expect(found.scrollTop).toBe(0);
         expectBeside(found);
       });

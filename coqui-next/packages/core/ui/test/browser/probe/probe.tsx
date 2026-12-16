@@ -255,11 +255,12 @@ function besideWord(popover: DOMRect, word: DOMRect): boolean {
 }
 
 // Waits until the popover is beside its word, then returns both. At the deadline it returns what is there,
-// so the test fails with numbers. It only reads the geometry.
-async function popoverAndWord(): Promise<{ popover: Element | null; word: Element | null }> {
+// so the test fails with numbers. It only reads the geometry, and calls noteSize before each read.
+async function popoverAndWord(noteSize: () => void): Promise<{ popover: Element | null; word: Element | null }> {
   const deadline = performance.now() + 3000;
   for (;;) {
     await sleep(20);
+    noteSize();
     const popover = document.querySelector("dialog [data-noche-popover]");
     const word = document.querySelector('dialog button[aria-expanded="true"]');
     const beside = popover !== null && word !== null && besideWord(popover.getBoundingClientRect(), word.getBoundingClientRect());
@@ -276,17 +277,29 @@ async function entrance(root: Root, dir: Dir) {
   // Late fonts would move words between the measurements.
   await Promise.all([...document.fonts].map((face) => face.load()));
   const motion = window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+  // Headless Chrome can resize its window under a run. Measurements of two viewport sizes do not compare,
+  // and the popover's resize listener would hide a broken animation listener.
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  let resized = false;
+  const onResize = (): void => { resized = true; };
+  const noteSize = (): void => {
+    if (window.innerWidth !== width || window.innerHeight !== height) resized = true;
+  };
+  window.addEventListener("resize", onResize);
   flushSync(() => { root.render(<Gallery startDirection={dir} startOpen="sheet-popover" />); });
   const dialog = document.querySelector<HTMLDialogElement>("dialog.noche-sheet");
   const surface = dialog?.querySelector(".noche-sheet__surface");
   if (!dialog || !surface) throw new Error("no sheet");
   let scrolled = false;
   dialog.addEventListener("scroll", () => { scrolled = true; });
+  noteSize();
   const first = rect(surface);
+  const firstViewportH = window.innerHeight;
   const animations = surface.getAnimations();
   const states = animations.map((animation) => animation.playState);
 
-  const samples: { top: number; scrollTop: number; scrollLeft: number; pageY: number }[] = [];
+  const samples: { top: number; scrollTop: number; scrollLeft: number; pageY: number; viewportH: number }[] = [];
   let delivered = false;
   let landed: number | undefined;
   const slide = animations[0];
@@ -295,7 +308,8 @@ async function entrance(root: Root, dir: Dir) {
     slide.pause();
     for (const at of [0, 0.25, 0.5, 0.75]) {
       slide.currentTime = at * duration;
-      samples.push({ top: surface.getBoundingClientRect().top, scrollTop: dialog.scrollTop, scrollLeft: dialog.scrollLeft, pageY: window.scrollY });
+      noteSize();
+      samples.push({ top: surface.getBoundingClientRect().top, scrollTop: dialog.scrollTop, scrollLeft: dialog.scrollLeft, pageY: window.scrollY, viewportH: window.innerHeight });
     }
     const ended = new Promise<boolean>((done) => {
       surface.addEventListener("animationend", () => { done(true); }, { once: true });
@@ -303,15 +317,18 @@ async function entrance(root: Root, dir: Dir) {
     });
     for (const animation of animations) animation.finish();
     delivered = await ended;
+    noteSize();
     landed = surface.getBoundingClientRect().top;
   }
 
-  const { popover, word } = await popoverAndWord();
+  const { popover, word } = await popoverAndWord(noteSize);
+  noteSize();
   const geometry = {
     motion,
     states,
     delivered,
     first,
+    firstViewportH,
     samples,
     landed,
     final: rect(surface),
@@ -324,7 +341,12 @@ async function entrance(root: Root, dir: Dir) {
     word: word ? rect(word) : undefined,
   };
   // Last, because the scan scrolls each control into view.
-  return { ...geometry, controls: scanControls(dialog, popover?.getBoundingClientRect()) };
+  const controls = scanControls(dialog, popover?.getBoundingClientRect());
+  // A frame's time, so a resize event that is still pending arrives.
+  await sleep(50);
+  noteSize();
+  window.removeEventListener("resize", onResize);
+  return { ...geometry, controls, resized };
 }
 
 async function run(): Promise<unknown> {
@@ -399,9 +421,17 @@ async function runEntrance(): Promise<unknown> {
   if (!mount) throw new Error("no mount");
   const out: Record<string, unknown> = {};
   for (const dir of ["ltr", "rtl"] as const) {
-    const root = createRoot(mount);
-    out[dir] = await entrance(root, dir);
-    root.unmount();
+    // A run the window resized under is thrown away and done again from a fresh mount, five tries at most.
+    // Only a resize earns another try, never a measurement that looks wrong: that would hide a real fault.
+    let tries = 0;
+    let measured: Awaited<ReturnType<typeof entrance>>;
+    do {
+      tries += 1;
+      const root = createRoot(mount);
+      measured = await entrance(root, dir);
+      root.unmount();
+    } while (measured.resized && tries < 5);
+    out[dir] = { ...measured, tries };
   }
   return out;
 }
