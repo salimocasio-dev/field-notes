@@ -55,7 +55,9 @@ describe('book ids', () => {
   });
 
   it('bookIdFromFileName is the inverse of bookFileName', () => {
-    for (const id of ['a', 'la-lluvia', 'canción-niño', '📚', 'x'.repeat(100)]) {
+    // A leading U+FEFF is part of the id, not a byte order mark to drop.
+    expect(bookFileName('\uFEFFa')).toBe('efbbbf61.book');
+    for (const id of ['a', '\uFEFFa', 'la-lluvia', 'canción-niño', '📚', 'x'.repeat(100)]) {
       expect(bookIdFromFileName(bookFileName(id))).toBe(id);
     }
     expect(bookFileName('a')).toBe('61.book');
@@ -72,7 +74,6 @@ describe('book ids', () => {
       '616.book',
       'zz.book',
       'ff.book',
-      'efbbbf61.book',
       '.book',
       '61.txt',
       '61',

@@ -38,7 +38,8 @@ export function bookIdFromFileName(name: string): string | null {
     bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   }
   try {
-    const id = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    // `ignoreBOM` keeps a leading U+FEFF: without it such a book is written but never listed.
+    const id = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     return bookFileName(id) === name ? id : null;
   } catch {
     return null;

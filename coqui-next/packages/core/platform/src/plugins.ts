@@ -6,13 +6,24 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 export interface NativeStoragePlugin {
   prefsGetAll(): Promise<{ readonly entries: Readonly<Record<string, string>> }>;
   prefsSet(options: { key: string; value: string }): Promise<void>;
+  /** Removes the key whatever the type of its value. */
   prefsRemove(options: { key: string }): Promise<void>;
+  /** Every `coqui.` key, also those `prefsGetAll` leaves out as not readable text. */
+  prefsKeys(): Promise<{ readonly keys: readonly string[] }>;
+  /** Resolves once the earlier changes are on disk, as far as the system can say. */
+  prefsFlush(): Promise<void>;
   booksWrite(options: { fileName: string; content: string }): Promise<void>;
   booksRead(options: { fileName: string }): Promise<{ readonly content?: string | null }>;
   booksDelete(options: { fileName: string }): Promise<void>;
-  booksList(): Promise<{ readonly fileNames: readonly string[] }>;
+  booksList(): Promise<{
+    readonly fileNames: readonly string[];
+    /** Temporary files an interrupted book write left behind. */
+    readonly stagingNames: readonly string[];
+  }>;
+  booksDeleteStaging(options: { fileName: string }): Promise<void>;
   journalRead(): Promise<{ readonly text?: string | null }>;
   journalWrite(options: { text: string }): Promise<void>;
+  /** Also removes what an interrupted journal write left behind. */
   journalClear(): Promise<void>;
 }
 

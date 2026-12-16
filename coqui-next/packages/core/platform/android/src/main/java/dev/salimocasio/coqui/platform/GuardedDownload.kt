@@ -5,7 +5,11 @@ import java.io.InterruptedIOException
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
+import java.util.concurrent.Executor
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.Call
 import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.HttpUrl
@@ -41,14 +45,54 @@ private fun refuseBlocked(host: String, addresses: List<InetAddress>) {
     if (addresses.any { BlockedAddress.isBlocked(it) }) throw BlockedAddressException(host)
 }
 
+/**
+ * Runs [work] on [worker] and calls [settle] exactly once: with its outcome, or with TIMEOUT after
+ * [timeoutMs], then calling [cancel]. The timer does not wait for [work], which can be stuck where
+ * nothing interrupts it (the system resolver). A late outcome is dropped.
+ */
+internal fun <T> settleWithin(
+    timeoutMs: Long,
+    worker: Executor,
+    timer: ScheduledExecutorService,
+    work: () -> T,
+    cancel: () -> Unit,
+    settle: (Result<T>) -> Unit,
+) {
+    val settled = AtomicBoolean(false)
+    val deadline = timer.schedule(
+        {
+            if (settled.compareAndSet(false, true)) {
+                settle(Result.failure(FetchFailure("TIMEOUT", "Timed out")))
+                cancel()
+            }
+        },
+        timeoutMs,
+        TimeUnit.MILLISECONDS,
+    )
+    worker.execute {
+        val outcome = runCatching(work)
+        if (settled.compareAndSet(false, true)) {
+            deadline.cancel(false)
+            settle(outcome)
+        }
+    }
+}
+
 // The connection only ever goes to addresses vetted here.
-private object GuardedDns : Dns {
+internal object GuardedDns : Dns {
     override fun lookup(hostname: String): List<InetAddress> =
         Dns.SYSTEM.lookup(hostname).also { refuseBlocked(hostname, it) }
 }
 
 /** One GET of one page, following redirects by hand so every hop is checked. */
-internal class GuardedDownload(private val limits: DownloadLimits, private val userAgent: String) {
+internal class GuardedDownload(
+    private val limits: DownloadLimits,
+    private val userAgent: String,
+    dns: Dns = GuardedDns,
+) {
+    @Volatile private var current: Call? = null
+    @Volatile private var cancelled = false
+
     private val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.timeoutMs)
 
     private val client = OkHttpClient.Builder()
@@ -58,7 +102,7 @@ internal class GuardedDownload(private val limits: DownloadLimits, private val u
         .cache(null)
         // A proxy would resolve names itself, past the guard.
         .proxy(Proxy.NO_PROXY)
-        .dns(GuardedDns)
+        .dns(dns)
         // OkHttp does not ask Dns about some address literals; this sees every connection
         // before the request is sent.
         .addNetworkInterceptor { chain ->
@@ -96,6 +140,12 @@ internal class GuardedDownload(private val limits: DownloadLimits, private val u
         }
     }
 
+    /** Cancels the request under way; no other one gets through. */
+    fun cancel() {
+        cancelled = true
+        current?.cancel()
+    }
+
     private fun check(url: HttpUrl) {
         if (url.encodedUsername.isNotEmpty() || url.encodedPassword.isNotEmpty()) {
             throw FetchFailure("BAD_URL", "The URL has a user name or password")
@@ -120,7 +170,10 @@ internal class GuardedDownload(private val limits: DownloadLimits, private val u
             .readTimeout(remaining, TimeUnit.MILLISECONDS)
             .build()
         val request = Request.Builder().url(url).header("User-Agent", userAgent).get().build()
-        return bounded.newCall(request).execute().use { response ->
+        val call = bounded.newCall(request)
+        current = call
+        if (cancelled) call.cancel()
+        return call.execute().use { response ->
             val location = response.header("Location")?.trim()
             if (response.code in REDIRECTS && !location.isNullOrEmpty()) {
                 if (redirects >= limits.maxRedirects) {

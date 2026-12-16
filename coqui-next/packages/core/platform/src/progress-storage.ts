@@ -8,9 +8,11 @@ import {
   type ListableBookFileStore,
 } from '@coqui/contracts';
 import { checkBookId } from './book-ids';
+import type { StagingBookFileStore } from './native-book-store';
 import type { RestoreJournal } from './restore-journal';
 import { serialQueue } from './serial';
 import type { CoquiStorage } from './storage';
+import { recoveryProgress, resumeWrites, suspendWrites } from './write-gate';
 
 /** The learner's progress: backup keys with their text, and book bodies by id. */
 export interface StorageSnapshot {
@@ -55,10 +57,28 @@ interface JournalRecord {
   readonly target: { readonly keys: readonly string[]; readonly books: readonly string[] };
 }
 
+/** Runs `work` while nothing else holding the same lock runs, and settles with its result. */
+export type StorageLock = <T>(work: () => Promise<T>) => Promise<T>;
+
 export interface ProgressStorageOptions {
   storage: CoquiStorage;
-  books: BookFileStore & ListableBookFileStore;
+  books: BookFileStore & ListableBookFileStore & StagingBookFileStore;
   journal: RestoreJournal;
+  /**
+   * The default is one exclusive Web Lock for the whole origin, because every tab shares the
+   * journal. Without Web Locks, it only orders the calls on this instance.
+   */
+  lock?: StorageLock;
+}
+
+const LOCK_NAME = 'coqui.progress-storage';
+
+function defaultLock(): StorageLock {
+  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+  if (locks === undefined) return serialQueue();
+  // The lock is held until the promise `work` returns settles.
+  return <T>(work: () => Promise<T>): Promise<T> =>
+    locks.request(LOCK_NAME, { mode: 'exclusive' }, () => work());
 }
 
 const isKeptKey = (key: string): boolean => isBackupKey(key) || key === LEGACY_PALABRAS_KEY;
@@ -125,41 +145,76 @@ function parseJournal(text: string): JournalRecord | null {
   return { version: 1, previous: { keys, books }, target: { keys: targetKeys, books: targetBooks } };
 }
 
+/**
+ * A journal that may hold a record can be replayed over whatever is there when it is, so writes
+ * to `storage` are refused from before the journal is written until it is confirmed gone.
+ */
 export class ProgressStorage {
   private readonly storage: CoquiStorage;
-  private readonly books: BookFileStore & ListableBookFileStore;
+  private readonly books: ProgressStorageOptions['books'];
   private readonly journal: RestoreJournal;
   // Snapshot, restore, recovery and erasure never interleave.
-  private readonly queue = serialQueue();
+  private readonly lock: StorageLock;
 
   constructor(options: ProgressStorageOptions) {
     this.storage = options.storage;
     this.books = options.books;
     this.journal = options.journal;
+    this.lock = options.lock ?? defaultLock();
   }
 
   /** Everything that goes into a backup. Rejects rather than leave something out. */
   snapshot(): Promise<StorageSnapshot> {
-    return this.queue(() => this.capture(isBackupKey));
+    return this.lock(() => this.capture(isBackupKey));
   }
 
   /** Replaces all progress with `next`, all or nothing. */
   replaceAll(next: StorageSnapshot): Promise<void> {
-    return this.queue(() => this.replace(next));
+    return this.lock(() => this.replace(next));
   }
 
-  /** Undoes a restore that was interrupted. Call at start, before using the progress. */
+  /**
+   * Undoes a restore that was interrupted. Call at start, before using the progress. When it
+   * rejects, writes stay refused until it succeeds (or `eraseAll` does).
+   */
   recover(): Promise<'none' | 'rolledBack'> {
-    return this.queue(() => this.recoverNow());
+    return this.lock(() => this.recoverNow());
   }
 
   /** Deletes every `coqui.` key and every book. Never resolves on a partial deletion. */
   eraseAll(): Promise<void> {
-    return this.queue(() => this.erase());
+    return this.lock(() => this.withWritesSuspended(() => this.erase()));
   }
 
   private backupKeys(accepts: (key: string) => boolean): string[] {
     return this.storage.progress.keys().filter(accepts);
+  }
+
+  private suspend(): void {
+    this.storage[suspendWrites]('a restore is running or waiting to be recovered');
+  }
+
+  /** Runs `work` with writes refused; they stay refused while a journal record may be there. */
+  private async withWritesSuspended<T>(work: () => Promise<T>): Promise<T> {
+    this.suspend();
+    try {
+      return await work();
+    } finally {
+      if (await this.journalIsGone()) this.storage[resumeWrites]();
+    }
+  }
+
+  private async journalIsGone(): Promise<boolean> {
+    try {
+      return (await this.journal.read()) === null;
+    } catch {
+      return false;
+    }
+  }
+
+  private async clearJournal(): Promise<boolean> {
+    await quietly(() => this.journal.clear());
+    return this.journalIsGone();
   }
 
   private async capture(accepts: (key: string) => boolean): Promise<StorageSnapshot> {
@@ -193,10 +248,17 @@ export class ProgressStorage {
 
     // (b) An earlier interrupted restore is undone first.
     await this.recoverNow();
+    await this.withWritesSuspended(() => this.commit(keys, books));
+  }
+
+  private async commit(keys: [string, string][], books: [string, string][]): Promise<void> {
+    const progress = this.storage[recoveryProgress];
 
     // (c) Keep what is there now.
     let previous: StorageSnapshot;
     try {
+      // Also waits for the writes that were under way before they were refused.
+      await this.storage.reload();
       previous = await this.capture(isKeptKey);
     } catch (error) {
       throw new RestoreFailedError(true, `could not keep the current progress: ${String(error)}`);
@@ -215,17 +277,20 @@ export class ProgressStorage {
         throw new Error('the journal did not read back as written');
       }
     } catch (error) {
-      await quietly(() => this.journal.clear());
-      throw new RestoreFailedError(true, `could not write the restore journal: ${String(error)}`);
+      // Nothing was changed, but a record that stays could be replayed over later progress.
+      throw new RestoreFailedError(
+        await this.clearJournal(),
+        `could not write the restore journal: ${String(error)}`,
+      );
     }
 
     try {
       // (e) Delete, then write and read back.
-      for (const key of Object.keys(previous.keys)) await this.storage.progress.delete(key);
+      for (const key of Object.keys(previous.keys)) await progress.delete(key);
       for (const id of Object.keys(previous.books)) await this.books.deleteBook(id);
       for (const [key, value] of keys) {
-        await this.storage.progress.write(key, value);
-        if (this.storage.progress.read(key) !== value) {
+        await progress.write(key, value);
+        if (progress.read(key) !== value) {
           throw new Error(`${key} did not read back as written`);
         }
       }
@@ -238,20 +303,31 @@ export class ProgressStorage {
       // (f) Exactly the new progress is there.
       await this.storage.reload();
       if (
-        !sameMembers(this.backupKeys(isBackupKey), record.target.keys) ||
+        !sameMembers(this.backupKeys(isKeptKey), record.target.keys) ||
         keys.some(([key, value]) => this.storage.progress.read(key) !== value) ||
         !sameMembers(await this.books.bookIds(), record.target.books)
       ) {
         throw new Error('the stored progress is not the restored one');
       }
-      // (g) Clearing the journal commits the restore.
-      await this.journal.clear();
+      await this.storage.flush();
     } catch (error) {
-      if (!(await this.rollBack(record))) {
-        throw new RestoreFailedError(false, String(error));
-      }
-      await quietly(() => this.journal.clear());
-      throw new RestoreFailedError(true, String(error));
+      // A rollback is only safe once its record cannot be replayed.
+      const rolledBack = (await this.rollBack(record)) && (await this.clearJournal());
+      throw new RestoreFailedError(rolledBack, String(error));
+    }
+
+    // (g) Clearing the journal commits the restore.
+    let left: string | null;
+    await quietly(() => this.journal.clear());
+    try {
+      left = await this.journal.read();
+    } catch (error) {
+      // It may be committed: changing anything now would have no record. `recover` settles it.
+      throw new RestoreFailedError(false, `the commit could not be confirmed: ${String(error)}`);
+    }
+    if (left !== null) {
+      const rolledBack = (await this.rollBack(record)) && (await this.clearJournal());
+      throw new RestoreFailedError(rolledBack, 'the restore journal could not be cleared');
     }
   }
 
@@ -260,29 +336,34 @@ export class ProgressStorage {
     try {
       text = await this.journal.read();
     } catch (error) {
+      this.suspend();
       throw new RestoreFailedError(false, `the restore journal cannot be read: ${String(error)}`);
     }
-    if (text === null) return 'none';
+    if (text === null) {
+      this.storage[resumeWrites]();
+      return 'none';
+    }
+    this.suspend();
     const record = parseJournal(text);
     if (record === null) throw new RestoreFailedError(false, 'the restore journal is damaged');
     if (!(await this.rollBack(record))) {
       throw new RestoreFailedError(false, 'the interrupted restore could not be undone');
     }
-    try {
-      await this.journal.clear();
-    } catch (error) {
-      throw new RestoreFailedError(true, `the journal could not be cleared: ${String(error)}`);
+    if (!(await this.clearJournal())) {
+      throw new RestoreFailedError(false, 'the restore journal could not be cleared');
     }
+    this.storage[resumeWrites]();
     return 'rolledBack';
   }
 
   /** Puts `previous` back and says whether that was verified. */
   private async rollBack(record: JournalRecord): Promise<boolean> {
     const { previous, target } = record;
-    for (const key of target.keys) await quietly(() => this.storage.progress.delete(key));
+    const progress = this.storage[recoveryProgress];
+    for (const key of target.keys) await quietly(() => progress.delete(key));
     for (const id of target.books) await quietly(() => this.books.deleteBook(id));
     for (const [key, value] of Object.entries(previous.keys)) {
-      await quietly(() => this.storage.progress.write(key, value));
+      await quietly(() => progress.write(key, value));
     }
     for (const [id, body] of Object.entries(previous.books)) {
       await quietly(() => this.books.writeBook(id, body));
@@ -298,32 +379,56 @@ export class ProgressStorage {
         if (!listedBooks.has(id) || (await this.books.readBook(id)) !== body) return false;
       }
       // Nothing of the abandoned restore is left.
-      return (
+      const clean =
         target.keys.every((key) => Object.hasOwn(previous.keys, key) || !listedKeys.has(key)) &&
-        target.books.every((id) => Object.hasOwn(previous.books, id) || !listedBooks.has(id))
-      );
+        target.books.every((id) => Object.hasOwn(previous.books, id) || !listedBooks.has(id));
+      if (clean) await this.storage.flush();
+      return clean;
     } catch {
       return false;
     }
   }
 
+  /** Every `coqui.` key, also those that cannot be read as text. */
+  private async storedKeys(): Promise<string[]> {
+    const listed = this.backupKeys((key) => key.startsWith(BACKUP_KEY_PREFIX));
+    return [...new Set([...listed, ...(await this.storage.rawKeys())])];
+  }
+
+  private async stagingNames(): Promise<string[]> {
+    return (await this.books.stagingNames?.()) ?? [];
+  }
+
   private async erase(): Promise<void> {
-    for (const key of this.backupKeys((k) => k.startsWith(BACKUP_KEY_PREFIX))) {
-      await quietly(() => this.storage.progress.delete(key));
-    }
+    const progress = this.storage[recoveryProgress];
+    // A listing that fails here must succeed below for the erasure to resolve.
+    let keys = this.backupKeys((key) => key.startsWith(BACKUP_KEY_PREFIX));
+    await quietly(async () => {
+      keys = await this.storedKeys();
+    });
+    for (const key of keys) await quietly(() => progress.delete(key));
     let ids: readonly string[] = [];
-    try {
+    await quietly(async () => {
       ids = await this.books.bookIds();
-    } catch {
-      // The listing below must succeed for the erasure to resolve.
-    }
+    });
     for (const id of ids) await quietly(() => this.books.deleteBook(id));
+    let staging: readonly string[] = [];
+    await quietly(async () => {
+      staging = await this.stagingNames();
+    });
+    for (const name of staging) {
+      await quietly(async () => {
+        await this.books.deleteStaging?.(name);
+      });
+    }
     await this.storage.reload();
-    const remainingKeys = this.backupKeys((k) => k.startsWith(BACKUP_KEY_PREFIX));
-    const remainingBooks = await this.books.bookIds();
+    const remainingKeys = await this.storedKeys();
+    const remainingBooks = [...(await this.books.bookIds()), ...(await this.stagingNames())];
     if (remainingKeys.length > 0 || remainingBooks.length > 0) {
       throw new ErasureIncompleteError(remainingKeys, remainingBooks);
     }
+    await this.storage.flush();
     await this.journal.clear();
+    if (!(await this.journalIsGone())) throw new Error('the restore journal could not be cleared');
   }
 }

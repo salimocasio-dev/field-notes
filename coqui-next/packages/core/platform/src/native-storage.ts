@@ -43,6 +43,15 @@ class PreferencesBackend implements StringBackend {
     return [...this.cache.keys()];
   }
 
+  // In the queue, so it follows the writes made before it.
+  flush(): Promise<void> {
+    return this.queue(() => this.plugin.prefsFlush());
+  }
+
+  rawKeys(): Promise<string[]> {
+    return this.queue(async () => [...(await this.plugin.prefsKeys()).keys]);
+  }
+
   reload(): Promise<void> {
     return this.queue(async () => {
       const { entries } = await this.plugin.prefsGetAll();

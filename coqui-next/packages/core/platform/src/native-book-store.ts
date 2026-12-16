@@ -4,10 +4,17 @@ import { bookFileName, bookIdFromFileName } from './book-ids';
 import { errorCode, errorMessage } from './native-error';
 import { nativeStoragePlugin, type NativeStoragePlugin } from './plugins';
 
+/** What an interrupted write can leave behind. IndexedDB has no such thing. */
+export interface StagingBookFileStore {
+  /** The file names of half-written books. */
+  stagingNames?(): Promise<string[]>;
+  deleteStaging?(name: string): Promise<void>;
+}
+
 /** One app-private file per book in the `coqui_books` folder, written atomically. */
 export function createNativeBookFileStore(
   plugin: NativeStoragePlugin = nativeStoragePlugin,
-): BookFileStore & ListableBookFileStore {
+): BookFileStore & ListableBookFileStore & Required<StagingBookFileStore> {
   return {
     async writeBook(id, content) {
       const fileName = bookFileName(id);
@@ -33,6 +40,14 @@ export function createNativeBookFileStore(
     async bookIds() {
       const { fileNames } = await plugin.booksList();
       return fileNames.map(bookIdFromFileName).filter((id): id is string => id !== null);
+    },
+
+    async stagingNames() {
+      return [...(await plugin.booksList()).stagingNames];
+    },
+
+    async deleteStaging(name) {
+      await plugin.booksDeleteStaging({ fileName: name });
     },
   };
 }

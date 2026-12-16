@@ -5,6 +5,9 @@ private let keyPrefix = "coqui."
 private let bookFolderName = "coqui_books"
 private let journalFileName = "coqui_restore_journal.json"
 private let maxBookFileName = 205
+// What `writeAtomically` leaves behind when the app is killed before the rename.
+private let bookStagingPattern = "^[0-9a-f]+\\.book\\.[^/]+\\.tmp$"
+private let journalStagingPattern = "^coqui_restore_journal\\.json\\.[^/]+\\.tmp$"
 
 private struct BadArgument: LocalizedError {
     let message: String
@@ -21,10 +24,13 @@ public class CoquiStoragePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "prefsGetAll", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "prefsSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "prefsRemove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "prefsKeys", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "prefsFlush", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "booksWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "booksRead", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "booksDelete", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "booksList", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "booksDeleteStaging", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "journalRead", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "journalWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "journalClear", returnType: CAPPluginReturnPromise)
@@ -33,11 +39,8 @@ public class CoquiStoragePlugin: CAPPlugin, CAPBridgedPlugin {
     // shared_preferences_foundation (the async API): the app's standard defaults, keys as given.
     @objc func prefsGetAll(_ call: CAPPluginCall) {
         run(call) {
-            guard let domain = Bundle.main.bundleIdentifier else {
-                throw BadArgument(message: "The app has no bundle identifier")
-            }
             var entries: [String: String] = [:]
-            for (key, value) in UserDefaults.standard.persistentDomain(forName: domain) ?? [:] {
+            for (key, value) in try appDefaults() {
                 if key.hasPrefix(keyPrefix), let text = value as? String {
                     entries[key] = text
                 }
@@ -57,6 +60,20 @@ public class CoquiStoragePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func prefsRemove(_ call: CAPPluginCall) {
         run(call) {
             UserDefaults.standard.removeObject(forKey: try preferenceKey(call))
+            return nil
+        }
+    }
+
+    @objc func prefsKeys(_ call: CAPPluginCall) {
+        run(call) {
+            ["keys": try appDefaults().keys.filter { $0.hasPrefix(keyPrefix) }]
+        }
+    }
+
+    // The system writes defaults to disk on its own schedule; this asks for it now.
+    @objc func prefsFlush(_ call: CAPPluginCall) {
+        run(call) {
+            guard UserDefaults.standard.synchronize() else { throw PosixFailure(code: EIO) }
             return nil
         }
     }
@@ -85,16 +102,19 @@ public class CoquiStoragePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func booksList(_ call: CAPPluginCall) {
         run(call) {
-            let folder = try bookFolder()
-            guard FileManager.default.fileExists(atPath: folder.path) else {
-                return ["fileNames": [String]()]
+            let names = try regularFiles(in: try bookFolder()).map { $0.lastPathComponent }
+            return ["fileNames": names, "stagingNames": names.filter { matches($0, bookStagingPattern) }]
+        }
+    }
+
+    @objc func booksDeleteStaging(_ call: CAPPluginCall) {
+        run(call) {
+            let name = try string(call, "fileName")
+            guard matches(name, bookStagingPattern) else {
+                throw BadArgument(message: "Not a staging file name")
             }
-            let files = try FileManager.default.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: [.isRegularFileKey])
-            let names = try files
-                .filter { try $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true }
-                .map { $0.lastPathComponent }
-            return ["fileNames": names]
+            try deleteIfPresent(try bookFolder().appendingPathComponent(name))
+            return nil
         }
     }
 
@@ -115,8 +135,30 @@ public class CoquiStoragePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func journalClear(_ call: CAPPluginCall) {
         run(call) {
             try deleteIfPresent(try journalFile())
+            for file in try regularFiles(in: try supportFolder())
+            where matches(file.lastPathComponent, journalStagingPattern) {
+                try deleteIfPresent(file)
+            }
             return nil
         }
+    }
+
+    private func appDefaults() throws -> [String: Any] {
+        guard let domain = Bundle.main.bundleIdentifier else {
+            throw BadArgument(message: "The app has no bundle identifier")
+        }
+        return UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
+    }
+
+    private func regularFiles(in folder: URL) throws -> [URL] {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
+        return try FileManager.default
+            .contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey])
+            .filter { try $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true }
+    }
+
+    private func matches(_ name: String, _ pattern: String) -> Bool {
+        name.range(of: pattern, options: .regularExpression) != nil
     }
 
     private func run(_ call: CAPPluginCall, _ action: () throws -> PluginCallResultData?) {

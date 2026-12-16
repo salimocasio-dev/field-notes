@@ -32,6 +32,9 @@ private const val KEY_PREFIX = "coqui."
 private const val BOOK_FOLDER = "coqui_books"
 private const val JOURNAL_FILE = "coqui_restore_journal.json"
 private val BOOK_FILE_NAME = Regex("^[0-9a-f]+\\.book$")
+// What `writeAtomically` leaves behind when the app is killed before the rename.
+private val BOOK_STAGING_NAME = Regex("^[0-9a-f]+\\.book\\.[^/]+\\.tmp$")
+private val JOURNAL_STAGING_NAME = Regex("^coqui_restore_journal\\.json\\.[^/]+\\.tmp$")
 private const val MAX_BOOK_FILE_NAME = 205
 
 // One DataStore per process for this file; a second instance would throw.
@@ -67,9 +70,23 @@ class CoquiStoragePlugin : Plugin() {
     @PluginMethod
     fun prefsRemove(call: PluginCall) = PluginWork.run(call) {
         val key = preferenceKey(call)
+        // Preference keys are equal by name, so this removes a value of any type.
         preferences.edit { it.remove(stringPreferencesKey(key)) }
         null
     }
+
+    @PluginMethod
+    fun prefsKeys(call: PluginCall) = PluginWork.run(call) {
+        val keys = JSArray()
+        for (key in preferences.data.first().asMap().keys) {
+            if (key.name.startsWith(KEY_PREFIX)) keys.put(key.name)
+        }
+        JSObject().put("keys", keys)
+    }
+
+    // `edit` returns only once the change is on disk; running after the earlier calls is enough.
+    @PluginMethod
+    fun prefsFlush(call: PluginCall) = PluginWork.run(call) { null }
 
     @PluginMethod
     fun booksWrite(call: PluginCall) = PluginWork.run(call) {
@@ -91,13 +108,21 @@ class CoquiStoragePlugin : Plugin() {
 
     @PluginMethod
     fun booksList(call: PluginCall) = PluginWork.run(call) {
-        val folder = bookFolder()
         val names = JSArray()
-        if (folder.exists()) {
-            val files = folder.listFiles() ?: throw IOException("Could not list the books")
-            for (file in files) if (file.isFile) names.put(file.name)
+        val staging = JSArray()
+        for (file in filesIn(bookFolder())) {
+            names.put(file.name)
+            if (BOOK_STAGING_NAME.matches(file.name)) staging.put(file.name)
         }
-        JSObject().put("fileNames", names)
+        JSObject().put("fileNames", names).put("stagingNames", staging)
+    }
+
+    @PluginMethod
+    fun booksDeleteStaging(call: PluginCall) = PluginWork.run(call) {
+        val name = call.requireString("fileName")
+        if (!BOOK_STAGING_NAME.matches(name)) throw BadArgumentException("Not a staging file name")
+        deleteIfPresent(File(bookFolder(), name))
+        null
     }
 
     @PluginMethod
@@ -114,7 +139,16 @@ class CoquiStoragePlugin : Plugin() {
     @PluginMethod
     fun journalClear(call: PluginCall) = PluginWork.run(call) {
         deleteIfPresent(journalFile())
+        for (file in filesIn(context.filesDir)) {
+            if (JOURNAL_STAGING_NAME.matches(file.name)) deleteIfPresent(file)
+        }
         null
+    }
+
+    private fun filesIn(folder: File): List<File> {
+        if (!folder.exists()) return emptyList()
+        val files = folder.listFiles() ?: throw IOException("Could not list ${folder.name}")
+        return files.filter { it.isFile }
     }
 
     private fun isReserved(value: String) = RESERVED_PREFIXES.any { value.startsWith(it) }

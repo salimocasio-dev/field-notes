@@ -30,9 +30,24 @@ export function pluginError(code: string, message = code, data?: unknown): Error
   return Object.assign(new Error(message), { code, data });
 }
 
+/** A half-written book, as `AtomicFiles` names it. */
+const STAGING = /^[0-9a-f]+\.book\.[^/]+\.tmp$/;
+
+/** An exclusive lock several instances can share, as the Web Lock is shared by a whole origin. */
+export function fakeLock(): <T>(work: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const run = tail.then(work);
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}
+
 /** The `CoquiStorage` plugin over maps. `fail` makes matching calls reject. */
 export class FakeNativeStorage implements NativeStoragePlugin {
   readonly prefs = new Map<string, string>();
+  /** Preferences `prefsGetAll` leaves out: not text, or text with a reserved prefix. */
+  readonly otherPrefs = new Map<string, unknown>();
   readonly files = new Map<string, string>();
   journal: string | null = null;
   readonly calls: string[] = [];
@@ -55,7 +70,18 @@ export class FakeNativeStorage implements NativeStoragePlugin {
   prefsRemove({ key }: { key: string }): Promise<void> {
     return this.run(`prefsRemove ${key}`, () => {
       this.prefs.delete(key);
+      this.otherPrefs.delete(key);
     });
+  }
+  prefsKeys(): Promise<{ keys: string[] }> {
+    return this.run('prefsKeys', () => ({
+      keys: [...this.prefs.keys(), ...this.otherPrefs.keys()].filter((key) =>
+        key.startsWith('coqui.'),
+      ),
+    }));
+  }
+  prefsFlush(): Promise<void> {
+    return this.run('prefsFlush', () => undefined);
   }
   booksWrite({ fileName, content }: { fileName: string; content: string }): Promise<void> {
     return this.run(`booksWrite ${fileName}`, () => {
@@ -73,8 +99,17 @@ export class FakeNativeStorage implements NativeStoragePlugin {
       this.files.delete(fileName);
     });
   }
-  booksList(): Promise<{ fileNames: string[] }> {
-    return this.run('booksList', () => ({ fileNames: [...this.files.keys()] }));
+  booksList(): Promise<{ fileNames: string[]; stagingNames: string[] }> {
+    return this.run('booksList', () => ({
+      fileNames: [...this.files.keys()],
+      stagingNames: [...this.files.keys()].filter((name) => STAGING.test(name)),
+    }));
+  }
+  booksDeleteStaging({ fileName }: { fileName: string }): Promise<void> {
+    return this.run(`booksDeleteStaging ${fileName}`, () => {
+      if (!STAGING.test(fileName)) throw new Error('not a staging file name');
+      this.files.delete(fileName);
+    });
   }
   journalRead(): Promise<{ text?: string | null }> {
     return this.run('journalRead', () => ({ text: this.journal }));

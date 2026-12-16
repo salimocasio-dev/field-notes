@@ -24,7 +24,20 @@ fetching, backup files and the app's lifecycle. TypeScript in `src/`, five Capac
 restore that the app was killed in the middle of. `snapshot()` does not do this itself.
 `replaceAll()` is all or nothing: the old progress is written to the journal first, and clearing the
 journal commits the restore. A `RestoreFailedError` with `rolledBack: false` means the old progress
-is not verified back; the journal stays, so `recover()` can try again.
+is not verified back, or the journal is not confirmed gone, so `recover()` has to run again.
+
+A journal that stays could be replayed over later progress. So from before it is written until it is
+confirmed gone, every `write` and `delete` on that `CoquiStorage` rejects, also when `recover()`
+fails. A successful `recover()` or `eraseAll()` allows them again.
+
+`snapshot`, `replaceAll`, `recover` and `eraseAll` hold one exclusive Web Lock for the origin, so two
+tabs cannot take each other's journal. Refusing writes is per `CoquiStorage`: another tab that is
+already open can still write progress keys until it calls `recover()` itself. Without Web Locks the
+lock is per instance; `lock` in the options replaces it.
+
+Before the journal is cleared, preferences are flushed. On Android a change is on disk when the
+write resolves. On iOS `UserDefaults.synchronize()` asks for the write, but whether it survives a
+sudden loss of power is up to the system.
 
 Secrets are never in localStorage, preferences or a backup.
 
@@ -40,7 +53,9 @@ learner's progress. They apply only if the new app keeps that bundle id / applic
 | Restore journal | `files/coqui_restore_journal.json` | `Library/Application Support/coqui_restore_journal.json` | IndexedDB `coqui_restore_journal` v1 |
 
 Only `coqui.` keys with text values are read. On Android, values with the Flutter plugin's list,
-double or big-integer prefixes are not text: they are skipped on read and refused on write.
+double or big-integer prefixes are not text: they are skipped on read and refused on write. Start
+over removes every `coqui.` key, whatever it holds, and the temporary files an interrupted book or
+journal write left behind.
 
 New in this package: secrets are in the iOS Keychain (service `<bundle id>.credentials`, this
 device only, not synchronised) and, on Android, in `noBackupFilesDir/coqui_credentials/`,

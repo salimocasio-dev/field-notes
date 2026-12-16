@@ -184,3 +184,24 @@ describe('native storage', () => {
     expect(plugin.prefs.get('flutter.other')).toBe('x');
   });
 });
+
+describe('what start over and a restore need from native storage', () => {
+  it('flush waits for the writes before it', async () => {
+    const plugin = new FakeNativeStorage();
+    const storage = await openNativeStorage(plugin);
+    await Promise.all([storage.progress.write('coqui.a', '1'), storage.flush()]);
+    expect(plugin.calls).toEqual(['prefsGetAll', 'prefsSet coqui.a', 'prefsFlush']);
+  });
+
+  it('rawKeys lists every coqui. key, also those that are not readable text', async () => {
+    const plugin = new FakeNativeStorage();
+    plugin.prefs.set('coqui.a', '1');
+    plugin.otherPrefs.set('coqui.count', 5);
+    const storage = await openNativeStorage(plugin);
+    expect(storage.progress.keys()).toEqual(['coqui.a']);
+    await expect(storage.rawKeys()).resolves.toEqual(['coqui.a', 'coqui.count']);
+    const web = openWebStorage(new FakeStorage({ 'coqui.b': '1', other: '2' }));
+    await expect(web.rawKeys()).resolves.toEqual(['coqui.b']);
+    await expect(web.flush()).resolves.toBeUndefined();
+  });
+});
