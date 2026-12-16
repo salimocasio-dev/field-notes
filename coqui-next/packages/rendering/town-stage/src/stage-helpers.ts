@@ -466,7 +466,8 @@ export function reconcileDoorwaysState(
     seenDoorways.add(built.spec.id);
     built.open = dwView.open;
     built.highlighted = dwView.highlighted;
-    built.panelPivot.rotation.y = dwView.open ? -Math.PI * 0.42 : 0;
+    built.panelPivot.rotation.y =
+      !built.isLowProfileThreshold && dwView.open ? -Math.PI * 0.42 : 0;
     if (built.highlightMaterial) {
       built.highlightMaterial.emissiveIntensity = dwView.highlighted ? 0.45 : 0;
     }
