@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { TownPackLoader } from '@coqui/content';
 import { Mulberry32, type Clock, type KeyValueStore, type TownPack } from '@coqui/contracts';
 import { PalabrasStore } from '@coqui/progress';
 import { onTestFinished } from 'vitest';
 import { TownWorldEngine, type TownWorldEngineOptions } from '../src/index';
 
-export const repository = new URL('../../../../../', import.meta.url);
+const repository = pathToFileURL(resolve(import.meta.dirname, '../../../../..') + sep);
 export const readRepo = (path: string): Promise<string> => readFile(new URL(path, repository), 'utf8');
 
 export function loadSpanish() {
