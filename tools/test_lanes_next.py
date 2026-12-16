@@ -84,6 +84,14 @@ class RealMapTests(unittest.TestCase):
         self.assertEqual(lm.package_root_prefixes, ("coqui/packages/",))
         self.assertEqual(lm.workspaces, {})
 
+    def test_flutter_workspace_does_not_require_pnpm(self) -> None:
+        data = real_data()
+        data["workspaces"].pop("next")
+        data["package_root_prefixes"] = [data["package_root_prefix"]]
+        data.pop("lockfile_rules")
+        data["lanes"] = {k: v for k, v in data["lanes"].items() if not k.startswith("next-")}
+        self.assertEqual(load_errors(data), [])
+
     def test_no_auto_merge_must_be_bool(self) -> None:
         errs = load_errors(mutated(lambda d: d["lanes"]["docs"].update(no_auto_merge="yes")))
         self.assertTrue(any("no_auto_merge must be a boolean" in e for e in errs), errs)
@@ -185,6 +193,79 @@ class PrefixAndWorkspaceValidation(unittest.TestCase):
             d["generated_path_groups"]["g"] = ["coqui-next/assets/town-scenes/out/**"]
             d["lanes"]["next-asset-pipeline"]["generated_group"] = "g"
         self.assert_rejected(gen, "overlap lane 'next-town-scenes'")
+        lm, parse_errors = lanes.parse_lane_map(mutated(gen))
+        self.assertEqual(parse_errors, [])
+        self.assertTrue(lanes.lanes_conflict(lm, "next-asset-pipeline", "next-town-scenes"))
+        self.assertTrue(lanes.lanes_conflict(lm, "next-town-scenes", "next-asset-pipeline"))
+
+    def test_ts_package_requires_concrete_directory(self) -> None:
+        def template(d: dict) -> None:
+            d.setdefault("templates", {})["next-core"] = {
+                "kind": "ts_package", "paths": ["coqui-next/packages/core/{package}/**"],
+            }
+            d["lanes"]["next-ui"] = {"template": "next-core", "params": {"package": "ui*"}}
+
+        self.assert_rejected(template, "must be a concrete package directory")
+        for path in ("coqui-next/packages/core/ui*/**", "coqui-next/packages/core/ui"):
+            with self.subTest(path=path):
+                self.assert_rejected(
+                    lambda d: d["lanes"]["next-ui"].update(paths=[path]),
+                    "must be a concrete package directory",
+                )
+
+    def test_generated_groups_cannot_overlap_between_lanes(self) -> None:
+        directory = "coqui-next/assets/manifests"
+        path = f"{directory}/town/scene.json"
+        for relation in ({}, {"conflicts_with": ["next-asset-pipeline"]}, {"parents": ["next-asset-pipeline"]}):
+            with self.subTest(relation=relation):
+                data = real_data()
+                data["generated_path_groups"]["town_outputs"] = [f"{directory}/t*/**", path]
+                data["lanes"]["next-ui"].update(generated_group="town_outputs", **relation)
+                errors = load_errors(data)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("overlapping generated_paths of lanes", errors[0])
+                self.assertIn("next-asset-pipeline", errors[0])
+                self.assertIn("next-ui", errors[0])
+
+                lm, parse_errors = lanes.parse_lane_map(data)
+                self.assertEqual(parse_errors, [])
+                self.assertTrue(lanes.lanes_conflict(lm, "next-asset-pipeline", "next-ui"))
+                if "parents" in relation:
+                    self.assertEqual(lanes.resolve_owner(lm, path), ("next-asset-pipeline", None))
+                else:
+                    self.assertCountEqual(lanes.owners_of(lm, path), ["next-asset-pipeline", "next-ui"])
+                    owner, err = lanes.resolve_owner(lm, path)
+                    self.assertIsNone(owner)
+                    self.assertIn("ambiguous ownership", err)
+
+    def test_shared_paths_cannot_overlap_workspace_package_roots(self) -> None:
+        for workspace, path in (
+            ("flutter", "coqui/packages/**"),
+            ("flutter", "coqui/packages/core/future_package/lib/*.dart"),
+            ("flutter", "coqui/a*/lib/main.dart"),
+            ("next", "coqui-next/**"),
+            ("next", "coqui-next/packages/core/future-package/src/*.ts"),
+        ):
+            with self.subTest(workspace=workspace, path=path):
+                errors = load_errors(mutated(lambda d: d["shared_paths"].append(path)))
+                self.assertTrue(
+                    any(f"shared_paths {path!r} overlaps package root" in e and
+                        f"of workspace {workspace!r}" in e for e in errors),
+                    errors,
+                )
+
+    def test_ts_workspace_requires_canonical_pnpm_rule(self) -> None:
+        self.assert_rejected(lambda d: d.pop("lockfile_rules"), "workspace 'next' requires lockfile_rules.pnpm")
+        for field, value, expected in (
+            ("workspace", "flutter", "next"),
+            ("manifest_name", "manifest.json", "package.json"),
+            ("lockfile", "coqui-next/package.json", LOCKFILE),
+        ):
+            with self.subTest(field=field):
+                self.assert_rejected(
+                    lambda d: d["lockfile_rules"]["pnpm"].update({field: value}),
+                    f"lockfile_rules.pnpm.{field} must be {expected!r}",
+                )
 
     def test_lockfile_rules(self) -> None:
         self.assert_rejected(lambda d: d["lockfile_rules"]["pnpm"].update(owner_lane="nope"), "unknown lane")
@@ -211,6 +292,11 @@ class OwnerTests(unittest.TestCase):
         self.assertEqual(lanes.resolve_owner(self.lm, "coqui-next/packages/core/ui/src/a.ts"), ("next-ui", None))
         self.assertEqual(lanes.resolve_owner(self.lm, LOCKFILE), ("next-workspace", None))
         self.assertEqual(lanes.resolve_owner(self.lm, "coqui/packages/core/coqui_ui/lib/a.dart"), ("coqui_ui", None))
+
+    def test_generated_owner(self) -> None:
+        path = "coqui-next/assets/manifests/town/scene.json"
+        self.assertEqual(lanes.owners_of(self.lm, path), ["next-asset-pipeline"])
+        self.assertEqual(lanes.resolve_owner(self.lm, path), ("next-asset-pipeline", None))
 
     def test_unowned_under_prefix(self) -> None:
         owner, err = lanes.resolve_owner(self.lm, "coqui-next/packages/core/newpkg/a.ts")

@@ -69,6 +69,10 @@ class Lane:
     multi_package_ok: bool = False
     no_auto_merge: bool = False
 
+    @property
+    def owned_patterns(self) -> tuple[str, ...]:
+        return (*self.paths, *self.generated_paths)
+
 
 @dataclass(frozen=True)
 class Workspace:
@@ -707,6 +711,26 @@ def validate_lane_map(lane_map: LaneMap) -> list[str]:
                     )
                     break
 
+    generated_by_lane = [
+        (lid, [_parse_pattern(p) for p in lane.generated_paths if validate_pattern(p) is None])
+        for lid, lane in lane_map.lanes.items()
+        if lane.generated_paths
+    ]
+    # Generated outputs must have a single owner, even for related or exclusive lanes.
+    for i, (lid_a, paths_a) in enumerate(generated_by_lane):
+        for lid_b, paths_b in generated_by_lane[i + 1 :]:
+            overlap = next(
+                ((pa.raw, pb.raw, witness) for pa in paths_a for pb in paths_b
+                 if (witness := _parsed_patterns_overlap(pa, pb)) is not None),
+                None,
+            )
+            if overlap is not None:
+                pa, pb, witness = overlap
+                errors.append(
+                    f"overlapping generated_paths of lanes {lid_a!r} and {lid_b!r}: "
+                    f"patterns {pa!r} and {pb!r} both match {witness!r}"
+                )
+
     for lid, lane in lane_map.lanes.items():
         for gp in lane.generated_paths:
             if validate_pattern(gp) is not None:
@@ -750,6 +774,7 @@ def _validate_workspaces(lane_map: LaneMap) -> list[str]:
         errors.append(f"package_root_prefixes must contain package_root_prefix {lane_map.package_root_prefix!r}")
 
     kinds: dict[str, str] = {}
+    shared_patterns = [p for p in lane_map.shared_paths if validate_pattern(p) is None]
     for ws in wss.values():
         for other in wss.values():
             if other.name != ws.name and other.root.startswith(ws.root):
@@ -757,6 +782,18 @@ def _validate_workspaces(lane_map: LaneMap) -> list[str]:
         if ws.package_kind in kinds:
             errors.append(f"workspaces {kinds[ws.package_kind]!r} and {ws.name!r} share package_kind {ws.package_kind!r}")
         kinds[ws.package_kind] = ws.name
+        if ws.package_kind == "ts_package":
+            pnpm = lane_map.lockfile_rules.get("pnpm")
+            if pnpm is None:
+                errors.append(f"workspace {ws.name!r} requires lockfile_rules.pnpm")
+            else:
+                if pnpm.workspace != ws.name:
+                    errors.append(f"lockfile_rules.pnpm.workspace must be {ws.name!r}")
+                lockfile = ws.root + "pnpm-lock.yaml"
+                if pnpm.lockfile != lockfile:
+                    errors.append(f"lockfile_rules.pnpm.lockfile must be {lockfile!r}")
+                if pnpm.manifest_name != "package.json":
+                    errors.append("lockfile_rules.pnpm.manifest_name must be 'package.json'")
         for pat in ws.package_roots:
             err = validate_pattern(pat)
             if err is not None:
@@ -770,13 +807,26 @@ def _validate_workspaces(lane_map: LaneMap) -> list[str]:
                     f"workspaces.{ws.name}.package_roots {pat!r} is not covered by any package_root_prefixes "
                     "entry (add the prefix or list the root in unguarded_roots)"
                 )
+            if err is None and "**" not in pat:
+                for shared in shared_patterns:
+                    witness = patterns_overlap(shared, pat + "/**")
+                    if witness is not None:
+                        errors.append(
+                            f"shared_paths {shared!r} overlaps package root {pat!r} of workspace {ws.name!r} "
+                            f"(both match {witness!r})"
+                        )
         for ug in ws.unguarded_roots:
             if ug not in ws.package_roots:
                 errors.append(f"workspaces.{ws.name}.unguarded_roots {ug!r} is not in package_roots")
 
     for lane in lane_map.lanes.values():
-        if lane.kind == "ts_package" and len(lane.paths) != 1:
-            errors.append(f"lane {lane.id!r} of kind 'ts_package' must have exactly one path")
+        if lane.kind == "ts_package":
+            if len(lane.paths) != 1:
+                errors.append(f"lane {lane.id!r} of kind 'ts_package' must have exactly one path")
+            elif not lane.paths[0].endswith("/**") or "*" in lane.paths[0][:-3]:
+                errors.append(
+                    f"lane {lane.id!r} path {lane.paths[0]!r} must be a concrete package directory ending in '/**'"
+                )
         for ws in wss.values():
             if lane.kind != ws.package_kind:
                 continue
@@ -841,11 +891,11 @@ def no_auto_merge_lanes(lane_map: LaneMap) -> frozenset[str]:
 
 
 def owners_of(lane_map: LaneMap, path: str) -> list[str]:
-    """Primary lanes whose paths match `path`."""
+    """Primary lanes whose source or generated patterns match `path`."""
     return [
         lid
         for lid, lane in lane_map.lanes.items()
-        if _is_primary(lane) and any(match_pattern(p, path) for p in lane.paths)
+        if _is_primary(lane) and any(match_pattern(p, path) for p in lane.owned_patterns)
     ]
 
 
@@ -896,8 +946,8 @@ def lanes_conflict(lane_map: LaneMap, lane_a: str, lane_b: str) -> bool:
         return False
     if are_declared_exclusive(lane_map, lane_a, lane_b):
         return True
-    for pa in lane_map.lanes[lane_a].paths:
-        for pb in lane_map.lanes[lane_b].paths:
+    for pa in lane_map.lanes[lane_a].owned_patterns:
+        for pb in lane_map.lanes[lane_b].owned_patterns:
             if patterns_overlap(pa, pb) is not None:
                 return True
     return False
