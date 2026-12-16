@@ -2,7 +2,11 @@
 # Isolated on purpose (#1573): read-only token, no secrets, no environments, no Pages,
 # no artifacts, never starts or chains another workflow. It never runs or publishes the
 # Flutter site (coqui/BUILD, index.html, prueba/index.html) and never starts paid audio
-# (voz.yml, town-audio.yml). Story #1576 (M05) adds the pnpm check steps.
+# (voz.yml, town-audio.yml).
+# The job installs with the frozen lockfile and then runs, on every PR that changes
+# coqui-next/ (and every push to main touching it): the guardrail checks (boundaries, lanes,
+# strict, noche, motion, size, pedagogy), lint, types, tests, build, and the release scan
+# after the build. Every check runs even when an earlier one fails, so one run shows all failures.
 name: Coquí next (candidate)
 on:
   pull_request:
@@ -59,9 +63,63 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "run=$run ($reason)"
+      - name: Set up Node 22
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
       - name: Install the workspace (lifecycle scripts off)
+        id: install
         if: steps.gate.outputs.run == 'true'
         working-directory: coqui-next
         run: |
           corepack enable
           pnpm install --frozen-lockfile --ignore-scripts
+      - name: check:boundaries
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:boundaries
+      - name: check:lanes
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:lanes
+      - name: check:strict
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:strict
+      - name: check:noche
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:noche
+      - name: check:motion
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:motion
+      - name: check:size
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:size
+      - name: check:pedagogy
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:pedagogy
+      - name: check:lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:lint
+      - name: check:types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:types
+      - name: test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm test
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm build
+      - name: check:release (after build)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: coqui-next
+        run: pnpm run check:release
