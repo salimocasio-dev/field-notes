@@ -15,6 +15,7 @@ import {
   type StageSceneDoorway,
   type StageSceneNpcAnchor,
   type StageScenePropPlacement,
+  type StageSceneShell,
   type StageSceneWindowSpec,
   type StageVec3,
   type StageWorldBox3,
@@ -24,6 +25,7 @@ import {
 export interface BuiltDoorwayEntry {
   readonly spec: StageSceneDoorway;
   readonly wallSide: CutawayWallSide;
+  readonly isLowProfileThreshold: boolean;
   readonly group: THREE.Group;
   readonly visualGroup: THREE.Group;
   readonly panelPivot: THREE.Group;
@@ -48,6 +50,10 @@ export interface BuiltScene {
   readonly group: THREE.Group;
   readonly cutawayWalls: readonly { readonly side: CutawayWallSide; readonly object: THREE.Object3D }[];
   readonly doorwayWallVisuals: readonly {
+    readonly side: CutawayWallSide;
+    readonly object: THREE.Object3D;
+  }[];
+  readonly wallAttachedVisuals: readonly {
     readonly side: CutawayWallSide;
     readonly object: THREE.Object3D;
   }[];
@@ -283,15 +289,14 @@ function resolveDoorwayWallSide(
 
 function buildDoorway(
   spec: StageSceneDoorway,
-  halfW: number,
-  halfD: number,
+  wallSide: CutawayWallSide,
+  isLowProfileThreshold: boolean,
   frameMat: THREE.Material,
   panelMat: THREE.Material,
   registry: DisposableRegistry,
 ): BuiltDoorwayEntry {
   const group = new THREE.Group();
   group.name = `doorway_${spec.id}`;
-  const wallSide = resolveDoorwayWallSide(spec, halfW, halfD);
 
   const boxW = Math.max(0.75, spec.hitBox.maxX - spec.hitBox.minX);
   const boxH = Math.max(1.8, spec.hitBox.maxY - spec.hitBox.minY);
@@ -302,22 +307,7 @@ function buildDoorway(
   visualGroup.position.set(spec.position.x, spec.position.y, spec.position.z);
   visualGroup.rotation.y = spec.rotationY;
 
-  const lintelGeo = new THREE.BoxGeometry(boxW, 0.14, frameDepth);
-  lintelGeo.translate(0, boxH - 0.07, 0);
-  const leftJambGeo = new THREE.BoxGeometry(0.1, boxH, frameDepth);
-  leftJambGeo.translate(-boxW * 0.5 + 0.05, boxH * 0.5, 0);
-  const rightJambGeo = new THREE.BoxGeometry(0.1, boxH, frameDepth);
-  rightJambGeo.translate(boxW * 0.5 - 0.05, boxH * 0.5, 0);
-
-  const frameMesh = new THREE.Mesh(
-    registry.trackGeometry(mergeUniformParts([lintelGeo, leftJambGeo, rightJambGeo])),
-    frameMat,
-  );
-  visualGroup.add(frameMesh);
-
   const panelPivot = new THREE.Group();
-  panelPivot.position.set(-boxW * 0.5 + 0.1, 0, 0);
-
   const highlightEmissive = resolveBeaconColors().diamondEmissive;
   const doorPanelMat = registry.trackMaterial(
     panelMat instanceof THREE.MeshStandardMaterial
@@ -329,21 +319,70 @@ function buildDoorway(
     doorPanelMat.emissiveIntensity = 0;
   }
 
-  const panelW = Math.max(0.45, boxW - 0.2);
-  const panelMesh = new THREE.Mesh(
-    registry.trackGeometry(new THREE.BoxGeometry(panelW, boxH - 0.14, 0.08)),
-    doorPanelMat,
-  );
-  panelMesh.position.set(panelW * 0.5, (boxH - 0.14) * 0.5, 0);
-  panelPivot.add(panelMesh);
-  visualGroup.add(panelPivot);
+  if (isLowProfileThreshold) {
+    const stripGeo = new THREE.BoxGeometry(boxW, 0.04, Math.max(0.28, frameDepth));
+    stripGeo.translate(0, 0.02, 0);
+    const bollardOffsetX = boxW * 0.5 - 0.06;
+    const leftBollard = new THREE.BoxGeometry(0.1, 0.28, 0.14);
+    leftBollard.translate(-bollardOffsetX, 0.14, 0);
+    const rightBollard = new THREE.BoxGeometry(0.1, 0.28, 0.14);
+    rightBollard.translate(bollardOffsetX, 0.14, 0);
+    const leftCap = new THREE.BoxGeometry(0.12, 0.04, 0.16);
+    leftCap.translate(-bollardOffsetX, 0.3, 0);
+    const rightCap = new THREE.BoxGeometry(0.12, 0.04, 0.16);
+    rightCap.translate(bollardOffsetX, 0.3, 0);
 
-  disableShadowsAndHit(visualGroup);
-  visualGroup.traverse((obj) => {
-    if (isMesh(obj)) {
-      getUserData(obj)['occludable'] = true;
-    }
-  });
+    const frameMesh = new THREE.Mesh(
+      registry.trackGeometry(
+        mergeUniformParts([stripGeo, leftBollard, rightBollard, leftCap, rightCap]),
+      ),
+      frameMat,
+    );
+    visualGroup.add(frameMesh);
+
+    panelPivot.position.set(0, 0, 0);
+    const plateW = Math.max(0.45, boxW - 0.24);
+    const plateMesh = new THREE.Mesh(
+      registry.trackGeometry(new THREE.BoxGeometry(plateW, 0.03, 0.24)),
+      doorPanelMat,
+    );
+    plateMesh.position.set(0, 0.035, 0);
+    panelPivot.add(plateMesh);
+    visualGroup.add(panelPivot);
+
+    disableShadowsAndHit(visualGroup);
+  } else {
+    const lintelGeo = new THREE.BoxGeometry(boxW, 0.14, frameDepth);
+    lintelGeo.translate(0, boxH - 0.07, 0);
+    const leftJambGeo = new THREE.BoxGeometry(0.1, boxH, frameDepth);
+    leftJambGeo.translate(-boxW * 0.5 + 0.05, boxH * 0.5, 0);
+    const rightJambGeo = new THREE.BoxGeometry(0.1, boxH, frameDepth);
+    rightJambGeo.translate(boxW * 0.5 - 0.05, boxH * 0.5, 0);
+
+    const frameMesh = new THREE.Mesh(
+      registry.trackGeometry(mergeUniformParts([lintelGeo, leftJambGeo, rightJambGeo])),
+      frameMat,
+    );
+    visualGroup.add(frameMesh);
+
+    panelPivot.position.set(-boxW * 0.5 + 0.1, 0, 0);
+
+    const panelW = Math.max(0.45, boxW - 0.2);
+    const panelMesh = new THREE.Mesh(
+      registry.trackGeometry(new THREE.BoxGeometry(panelW, boxH - 0.14, 0.08)),
+      doorPanelMat,
+    );
+    panelMesh.position.set(panelW * 0.5, (boxH - 0.14) * 0.5, 0);
+    panelPivot.add(panelMesh);
+    visualGroup.add(panelPivot);
+
+    disableShadowsAndHit(visualGroup);
+    visualGroup.traverse((obj) => {
+      if (isMesh(obj)) {
+        getUserData(obj)['occludable'] = true;
+      }
+    });
+  }
   group.add(visualGroup);
 
   const hitProxy = createHitProxy(
@@ -357,6 +396,7 @@ function buildDoorway(
   return {
     spec,
     wallSide,
+    isLowProfileThreshold,
     group,
     visualGroup,
     panelPivot,
@@ -390,20 +430,102 @@ function propOverlapsNpcAnchor(
   return false;
 }
 
+function matchesShellWindow(
+  spec: StageScenePropPlacement,
+  shellWindows: readonly StageSceneWindowSpec[],
+  builtWallSides: ReadonlySet<CutawayWallSide>,
+): boolean {
+  if (spec.modelId !== null) return false;
+  const key = `${spec.id} ${spec.itemId ?? ''} ${spec.touchAreaId ?? ''}`.toLowerCase();
+  const cx = (spec.bounds3d.minX + spec.bounds3d.maxX) * 0.5;
+  const cy = (spec.bounds3d.minY + spec.bounds3d.maxY) * 0.5;
+  const cz = (spec.bounds3d.minZ + spec.bounds3d.maxZ) * 0.5;
+
+  for (const win of shellWindows) {
+    if (!builtWallSides.has(win.wall)) continue;
+    if (
+      win.touchAreaId !== undefined &&
+      (win.touchAreaId === spec.touchAreaId || win.touchAreaId === spec.id)
+    ) {
+      return true;
+    }
+    if (
+      key.includes('window') &&
+      Math.abs(cx - win.position.x) <= 0.35 &&
+      Math.abs(cy - win.position.y) <= 0.35 &&
+      Math.abs(cz - win.position.z) <= 0.35
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolvePropWallSide(
+  spec: StageScenePropPlacement,
+  shell: StageSceneShell,
+  builtWallSides: ReadonlySet<CutawayWallSide>,
+): CutawayWallSide | null {
+  const sg = (spec.surfaceGroup ?? '').toLowerCase();
+  if (sg.includes('north_wall') || sg.includes('upper_facade') || sg.includes('back_wall')) {
+    return builtWallSides.has('north') ? 'north' : null;
+  }
+  if (sg.includes('south_wall')) {
+    return builtWallSides.has('south') ? 'south' : null;
+  }
+  if (sg.includes('west_wall')) {
+    return builtWallSides.has('west') ? 'west' : null;
+  }
+  if (sg.includes('east_wall')) {
+    return builtWallSides.has('east') ? 'east' : null;
+  }
+
+  const key = `${spec.id} ${spec.itemId ?? ''} ${spec.touchAreaId ?? ''}`.toLowerCase();
+  if (key.includes('facade') && spec.position.z < 0 && builtWallSides.has('north')) {
+    return 'north';
+  }
+
+  if (spec.bounds3d.minY >= 0.7 || sg.includes('wall')) {
+    const dz = spec.bounds3d.maxZ - spec.bounds3d.minZ;
+    const dx = spec.bounds3d.maxX - spec.bounds3d.minX;
+    if (builtWallSides.has('north') && Math.abs(spec.bounds3d.minZ - -shell.halfD) <= 0.28 && dz <= 0.45) {
+      return 'north';
+    }
+    if (builtWallSides.has('south') && Math.abs(spec.bounds3d.maxZ - shell.halfD) <= 0.28 && dz <= 0.45) {
+      return 'south';
+    }
+    if (builtWallSides.has('west') && Math.abs(spec.bounds3d.minX - -shell.halfW) <= 0.28 && dx <= 0.45) {
+      return 'west';
+    }
+    if (builtWallSides.has('east') && Math.abs(spec.bounds3d.maxX - shell.halfW) <= 0.28 && dx <= 0.45) {
+      return 'east';
+    }
+  }
+  return null;
+}
+
 function buildPropEntry(
   spec: StageScenePropPlacement,
+  shell: StageSceneShell,
+  builtWallSides: ReadonlySet<CutawayWallSide>,
   npcs: readonly StageSceneNpcAnchor[],
   modelLookup: (modelId: string) => GLTF | null,
   getFloorY: (x: number, z: number) => number,
   registry: DisposableRegistry,
   paletteOverrides?: ThreeTownStagePaletteOverrides,
-): { entry: BuiltPropEntry; isOccludable: boolean } {
+): {
+  entry: BuiltPropEntry;
+  isOccludable: boolean;
+  wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null;
+} {
   const group = new THREE.Group();
   group.name = `prop_${spec.id}`;
   const targetId = spec.itemId ?? spec.touchAreaId ?? spec.id;
 
   const boxH = Math.max(0.04, spec.bounds3d.maxY - spec.bounds3d.minY);
-  let isOccludable = boxH >= 1.15;
+  const wallSide = resolvePropWallSide(spec, shell, builtWallSides);
+  let isOccludable = wallSide === null && boxH >= 1.15;
+  let wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null = null;
 
   const gltf = spec.modelId ? modelLookup(spec.modelId) : null;
 
@@ -453,8 +575,16 @@ function buildPropEntry(
     visualGroup.rotation.y = spec.rotationY;
     disableShadowsAndHit(visualGroup);
     group.add(visualGroup);
-  } else if (spec.modelId === null && propOverlapsNpcAnchor(spec.bounds3d, npcs)) {
-    // Keep only the Layer-1 hitbox proxy when a model-less prop marks an authored NPC spot.
+    if (wallSide !== null) {
+      isOccludable = false;
+      wallAttachment = { side: wallSide, object: visualGroup };
+    }
+  } else if (
+    matchesShellWindow(spec, shell.windows ?? [], builtWallSides) ||
+    (spec.modelId === null && propOverlapsNpcAnchor(spec.bounds3d, npcs))
+  ) {
+    // Keep only the Layer-1 hitbox proxy when a shell window already renders inside its wall
+    // or when a model-less prop marks an authored NPC spot.
     isOccludable = false;
   } else {
     const visualGroup = buildProceduralPropVisual(
@@ -462,9 +592,14 @@ function buildPropEntry(
       isOccludable,
       registry,
       paletteOverrides,
+      shell,
     );
     disableShadowsAndHit(visualGroup);
     group.add(visualGroup);
+    if (wallSide !== null) {
+      isOccludable = false;
+      wallAttachment = { side: wallSide, object: visualGroup };
+    }
   }
 
   const hitProxy = createHitProxy(
@@ -496,6 +631,7 @@ function buildPropEntry(
       resolvedTargetId: targetId,
     },
     isOccludable,
+    wallAttachment,
   };
 }
 
@@ -616,10 +752,12 @@ export function buildSceneFromDescriptor(
   const doorwaysById = new Map<string, BuiltDoorwayEntry>();
   const doorwayWallVisuals: { side: CutawayWallSide; object: THREE.Object3D }[] = [];
   for (const doorwaySpec of descriptor.doorways) {
+    const wallSide = resolveDoorwayWallSide(doorwaySpec, shell.halfW, shell.halfD);
+    const isLowProfileThreshold = isOutdoor && !builtSides.has(wallSide);
     const entry = buildDoorway(
       doorwaySpec,
-      shell.halfW,
-      shell.halfD,
+      wallSide,
+      isLowProfileThreshold,
       trimMat,
       shutterMat,
       registry,
@@ -634,10 +772,13 @@ export function buildSceneFromDescriptor(
   const props: BuiltPropEntry[] = [];
   const propsById = new Map<string, BuiltPropEntry>();
   const occludableProps: THREE.Object3D[] = [];
+  const wallAttachedVisuals: { side: CutawayWallSide; object: THREE.Object3D }[] = [];
 
   for (const propSpec of descriptor.props) {
-    const { entry, isOccludable } = buildPropEntry(
+    const { entry, isOccludable, wallAttachment } = buildPropEntry(
       propSpec,
+      shell,
+      builtSides,
       descriptor.npcs,
       modelLookup,
       getFloorY,
@@ -655,6 +796,9 @@ export function buildSceneFromDescriptor(
     if (isOccludable) {
       occludableProps.push(entry.group);
     }
+    if (wallAttachment) {
+      wallAttachedVisuals.push(wallAttachment);
+    }
     group.add(entry.group);
   }
 
@@ -663,6 +807,7 @@ export function buildSceneFromDescriptor(
     group,
     cutawayWalls,
     doorwayWallVisuals,
+    wallAttachedVisuals,
     occludableProps,
     doorways,
     doorwaysById,

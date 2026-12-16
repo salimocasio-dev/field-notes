@@ -1,0 +1,815 @@
+// @vitest-environment jsdom
+import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
+import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { describe, expect, it } from 'vitest';
+import {
+  buildProceduralPropVisual,
+  buildRiggedCharacter,
+  buildSceneFromDescriptor,
+  createTownStageFactory,
+  DisposableRegistry,
+  HITBOX_LAYER,
+  OcclusionManager,
+  resetCharacterToIdle,
+  resolveMaterialColor,
+  type StageSceneDescriptor,
+  type StageScenePropPlacement,
+  updateCharacterAnimation,
+} from '../src/index.ts';
+import { reconcileDoorwaysState } from '../src/stage-helpers.ts';
+import { isMesh } from '../src/types.ts';
+import {
+  createMockRendererHandle,
+  DEFAULT_VIEWPORT,
+  flushMicrotasks,
+  makeTestSceneDescriptor,
+  makeTestSnapshot,
+} from './helpers.ts';
+
+function colorDistance(a: THREE.Color, b: THREE.Color): number {
+  return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+}
+
+function assertDefined<T>(value: T | null | undefined, label: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Expected ${label} to be defined`);
+  }
+  return value;
+}
+
+function collectVisualMeshes(root: THREE.Object3D, exclude?: THREE.Object3D): THREE.Mesh[] {
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if (isMesh(obj) && obj !== exclude) {
+      meshes.push(obj);
+    }
+  });
+  return meshes;
+}
+
+function collectUniqueVertexColors(mesh: THREE.Mesh): THREE.Color[] {
+  if (!mesh.geometry.hasAttribute('color')) return [];
+  const attr = mesh.geometry.getAttribute('color');
+  const seen = new Map<string, THREE.Color>();
+  for (let i = 0; i < attr.count; i += 1) {
+    const r = attr.getX(i);
+    const g = attr.getY(i);
+    const b = attr.getZ(i);
+    const key = `${r.toFixed(3)},${g.toFixed(3)},${b.toFixed(3)}`;
+    if (!seen.has(key)) {
+      seen.set(key, new THREE.Color(r, g, b));
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function makePropPlacement(
+  overrides: Partial<StageScenePropPlacement> & { readonly id: string },
+): StageScenePropPlacement {
+  const bounds3d = overrides.bounds3d ?? {
+    minX: -0.4,
+    minY: 0,
+    minZ: -0.4,
+    maxX: 0.4,
+    maxY: 0.8,
+    maxZ: 0.4,
+  };
+  return {
+    touchAreaId: overrides.id,
+    itemId: overrides.id,
+    modelId: null,
+    displayKind: 'architecture',
+    position: {
+      x: (bounds3d.minX + bounds3d.maxX) * 0.5,
+      y: bounds3d.minY,
+      z: (bounds3d.minZ + bounds3d.maxZ) * 0.5,
+    },
+    rotationY: 0,
+    bounds3d,
+    hitBox: bounds3d,
+    walkTo: { x: 0, y: 0, z: 1 },
+    faceTarget: {
+      x: (bounds3d.minX + bounds3d.maxX) * 0.5,
+      y: (bounds3d.minY + bounds3d.maxY) * 0.5,
+      z: (bounds3d.minZ + bounds3d.maxZ) * 0.5,
+    },
+    interactive: true,
+    ...overrides,
+  };
+}
+
+function makeTPoseSkeletonGltf(): {
+  readonly gltf: GLTF;
+  readonly restLeftHandX: number;
+  readonly restRightHandX: number;
+} {
+  const root = new THREE.Group();
+
+  const hips = new THREE.Bone();
+  hips.name = 'Hips';
+  hips.position.set(0, 0.82, 0);
+
+  const spine = new THREE.Bone();
+  spine.name = 'Spine';
+  spine.position.set(0, 0.18, 0);
+  hips.add(spine);
+
+  const spine01 = new THREE.Bone();
+  spine01.name = 'Spine01';
+  spine01.position.set(0, 0.22, 0);
+  spine.add(spine01);
+
+  const head = new THREE.Bone();
+  head.name = 'Head';
+  head.position.set(0, 0.2, 0);
+  spine01.add(head);
+
+  // Extended outward horizontally along +X (Left) and -X (Right) near shoulder height (T-pose)
+  const leftArm = new THREE.Bone();
+  leftArm.name = 'LeftArm';
+  leftArm.position.set(0.2, 0.14, 0);
+  spine01.add(leftArm);
+
+  const leftForeArm = new THREE.Bone();
+  leftForeArm.name = 'LeftForeArm';
+  leftForeArm.position.set(0.24, 0, 0);
+  leftArm.add(leftForeArm);
+
+  const leftHand = new THREE.Bone();
+  leftHand.name = 'LeftHand';
+  leftHand.position.set(0.22, 0, 0);
+  leftForeArm.add(leftHand);
+
+  const rightArm = new THREE.Bone();
+  rightArm.name = 'RightArm';
+  rightArm.position.set(-0.2, 0.14, 0);
+  spine01.add(rightArm);
+
+  const rightForeArm = new THREE.Bone();
+  rightForeArm.name = 'RightForeArm';
+  rightForeArm.position.set(-0.24, 0, 0);
+  rightArm.add(rightForeArm);
+
+  const rightHand = new THREE.Bone();
+  rightHand.name = 'RightHand';
+  rightHand.position.set(-0.22, 0, 0);
+  rightForeArm.add(rightHand);
+
+  const leftFoot = new THREE.Bone();
+  leftFoot.name = 'LeftFoot';
+  leftFoot.position.set(0.11, -0.82, 0);
+  hips.add(leftFoot);
+
+  const rightFoot = new THREE.Bone();
+  rightFoot.name = 'RightFoot';
+  rightFoot.position.set(-0.11, -0.82, 0);
+  hips.add(rightFoot);
+
+  const bodyGeo = new THREE.BoxGeometry(0.32, 1.56, 0.2);
+  bodyGeo.translate(0, 0.78, 0);
+  const bodyMesh = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial());
+  root.add(hips, bodyMesh);
+
+  root.updateMatrixWorld(true);
+  const restL = new THREE.Vector3();
+  const restR = new THREE.Vector3();
+  leftHand.getWorldPosition(restL);
+  rightHand.getWorldPosition(restR);
+
+  // Walk clip intentionally animates Spine + RightArm only (omitting LeftArm/ForeArms)
+  // to verify buildIdleClip actively holds relaxed poses on all arm/forearm bones.
+  const walkSpineTrack = new THREE.QuaternionKeyframeTrack(
+    'Spine.quaternion',
+    [0, 0.5, 1.0],
+    [0, 0, 0, 1, 0, 0.08, 0, 0.996, 0, 0, 0, 1],
+  );
+  const walkRightArmTrack = new THREE.QuaternionKeyframeTrack(
+    'RightArm.quaternion',
+    [0, 0.5, 1.0],
+    [0, 0, 0, 1, 0.25, 0, 0, 0.968, 0, 0, 0, 1],
+  );
+  const walkClip = new THREE.AnimationClip('walk', 1.0, [walkSpineTrack, walkRightArmTrack]);
+
+  return {
+    gltf: {
+      scene: root,
+      scenes: [root],
+      animations: [walkClip],
+      cameras: [],
+      asset: { version: '2.0' },
+      userData: {},
+    } as unknown as GLTF,
+    restLeftHandX: restL.x,
+    restRightHandX: restR.x,
+  };
+}
+
+describe('3D visual fidelity regressions (#1679)', () => {
+  it('renders Old San Juan warm ochre porch facade in 1 draw call, non-red Noche hue, and attaches to north cutaway wall', () => {
+    const base = makeTestSceneDescriptor('family_house_front');
+    const descriptor: StageSceneDescriptor = {
+      ...base,
+      shell: {
+        ...base.shell,
+        kind: 'outdoor',
+        outdoorKind: 'plaza',
+        halfW: 3.6,
+        halfD: 3.15,
+        wallHeight: 3.67,
+        wallMaterial: 'ochre_stucco',
+        wallBaseMaterial: 'navy_zocalo',
+        trimMaterial: 'white_plaster',
+        atmosphere: 'old_san_juan_golden_hour',
+        hasNorthWall: true,
+        hasWestWall: false,
+        hasEastWall: false,
+      },
+      props: [
+        makePropPlacement({
+          id: 'front_house_facade',
+          touchAreaId: 'ta_fh_front_house',
+          itemId: 'item_house',
+          displayKind: 'architecture',
+          position: { x: 0, y: 1.92, z: -2.0 },
+          bounds3d: { minX: -3.6, minY: 0.16, minZ: -2.18, maxX: 3.6, maxY: 3.68, maxZ: -1.84 },
+          hitBox: { minX: -3.6, minY: 0.16, minZ: -2.18, maxX: 3.6, maxY: 3.68, maxZ: -1.84 },
+          interactive: false,
+        }),
+      ],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+    const facadeEntry = assertDefined(built.propsById.get('front_house_facade'), 'front_house_facade');
+
+    const visualMeshes = collectVisualMeshes(facadeEntry.group, facadeEntry.hitProxy);
+    expect(visualMeshes).toHaveLength(1);
+    const facadeMesh = assertDefined(visualMeshes[0], 'facade mesh');
+    const colors = collectUniqueVertexColors(facadeMesh);
+    expect(colors.length).toBeGreaterThanOrEqual(3);
+
+    const expectedOchre = resolveMaterialColor('ochre_stucco');
+    const darkMahogany = resolveMaterialColor('mahogany');
+    const hasOchre = colors.some((c) => colorDistance(c, expectedOchre) < 0.02);
+    const allDarkMahogany = colors.every((c) => colorDistance(c, darkMahogany) < 0.05);
+    expect(hasOchre).toBe(true);
+    expect(allDarkMahogany).toBe(false);
+
+    for (const color of colors) {
+      const hsl = { h: 0, s: 0, l: 0 };
+      color.getHSL(hsl);
+      const deg = ((hsl.h * 360) % 360 + 360) % 360;
+      if (hsl.s >= 0.24 && hsl.l >= 0.1) {
+        expect(deg).toBeGreaterThanOrEqual(15);
+        expect(deg).toBeLessThan(345);
+      }
+    }
+
+    // Wall attachment hides facade on NW/NE and shows on SE/SW
+    const occ = new OcclusionManager();
+    occ.configureRoom(
+      { x: 0, y: 0, z: 0 },
+      built.cutawayWalls,
+      built.occludableProps,
+      [...built.doorwayWallVisuals, ...built.wallAttachedVisuals],
+    );
+    const cam = new THREE.PerspectiveCamera(44, 1.33, 0.1, 100);
+    const facadeVisualGroup = built.wallAttachedVisuals.find(
+      (v) => v.side === 'north' && facadeEntry.group.children.includes(v.object),
+    )?.object;
+    expect(facadeVisualGroup).toBeDefined();
+
+    cam.position.set(6, 5, 6); // SE
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(facadeVisualGroup?.visible).toBe(true);
+
+    cam.position.set(-6, 5, 6); // SW
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(facadeVisualGroup?.visible).toBe(true);
+
+    cam.position.set(-6, 5, -6); // NW
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(facadeVisualGroup?.visible).toBe(false);
+
+    cam.position.set(6, 5, -6); // NE
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(facadeVisualGroup?.visible).toBe(false);
+
+    occ.dispose();
+    reg.disposeAll();
+  });
+
+  it('builds distinct multi-tone sculpted geometry (1 draw call each) for doorstep architecture and beach shoreline targets', () => {
+    const reg = new DisposableRegistry();
+    const darkMahogany = resolveMaterialColor('mahogany');
+    const creamTrim = resolveMaterialColor('cream_trim');
+
+    const specs: StageScenePropPlacement[] = [
+      makePropPlacement({
+        id: 'ta_doorstep_balcony',
+        itemId: 'item_balcony',
+        bounds3d: { minX: -0.65, minY: 2.12, minZ: -2.74, maxX: 2.55, maxY: 2.75, maxZ: -2.24 },
+      }),
+      makePropPlacement({
+        id: 'ta_doorstep_carport',
+        itemId: 'item_carport',
+        bounds3d: { minX: -3.05, minY: 0.4, minZ: -2.48, maxX: -1.35, maxY: 2.14, maxZ: -1.52 },
+      }),
+      makePropPlacement({
+        id: 'ta_doorstep_stairs',
+        itemId: 'item_stairs',
+        bounds3d: { minX: 0.48, minY: 0, minZ: -2.28, maxX: 1.62, maxY: 0.38, maxZ: -1.8 },
+      }),
+      makePropPlacement({
+        id: 'ta_beach_shore_beach',
+        itemId: 'item_beach',
+        displayKind: 'easel',
+        bounds3d: { minX: -2.4, minY: 0, minZ: -1.2, maxX: -1.6, maxY: 1.1, maxZ: -0.4 },
+      }),
+      makePropPlacement({
+        id: 'ta_beach_shore_sea',
+        itemId: 'item_sea',
+        displayKind: 'easel',
+        bounds3d: { minX: -1.2, minY: 0, minZ: -1.2, maxX: -0.4, maxY: 0.9, maxZ: -0.4 },
+      }),
+      makePropPlacement({
+        id: 'ta_beach_shore_sand',
+        itemId: 'item_sand',
+        displayKind: 'easel',
+        bounds3d: { minX: 0.0, minY: 0, minZ: -1.2, maxX: 0.8, maxY: 0.7, maxZ: -0.4 },
+      }),
+      makePropPlacement({
+        id: 'ta_beach_shore_wave',
+        itemId: 'item_wave',
+        displayKind: 'easel',
+        bounds3d: { minX: 1.2, minY: 0, minZ: -1.2, maxX: 2.0, maxY: 1.0, maxZ: -0.4 },
+      }),
+      makePropPlacement({
+        id: 'ta_beach_shore_small_boat',
+        itemId: 'item_small_boat',
+        displayKind: 'easel',
+        bounds3d: { minX: -2.4, minY: 0, minZ: 0.2, maxX: -1.4, maxY: 1.1, maxZ: 1.0 },
+      }),
+    ];
+
+    for (const spec of specs) {
+      const group = buildProceduralPropVisual(spec, false, reg);
+      const meshes = collectVisualMeshes(group);
+      expect(meshes).toHaveLength(1);
+      const mesh = assertDefined(meshes[0], `${spec.id} mesh`);
+      const colors = collectUniqueVertexColors(mesh);
+      expect(colors.length).toBeGreaterThanOrEqual(2);
+      // Never dark mahogany boxes or blank cream easels
+      expect(colors.every((c) => colorDistance(c, darkMahogany) < 0.05)).toBe(false);
+      expect(colors.every((c) => colorDistance(c, creamTrim) < 0.05)).toBe(false);
+      // Multi-part sculpt has substantially more geometry than a single 12-tri box
+      const pos = mesh.geometry.getAttribute('position');
+      expect(pos.count).toBeGreaterThan(72);
+
+      if (spec.id === 'ta_doorstep_carport') {
+        const bbox = new THREE.Box3().setFromObject(mesh);
+        // Columns ground to y=0 even when bounds3d.minY=0.4
+        expect(bbox.min.y).toBeCloseTo(0, 2);
+      }
+    }
+
+    reg.disposeAll();
+  });
+
+  it('builds readable multi-tone sculpts for named detail props, easels, counters, and default interior_plaster fallback', () => {
+    const reg = new DisposableRegistry();
+    const darkMahogany = resolveMaterialColor('mahogany');
+    const creamTrim = resolveMaterialColor('cream_trim');
+
+    const namedIds = [
+      'bathroom_sink',
+      'dresser_drawer',
+      'living_television',
+      'patio_niche_sun',
+      'bedroom_room_space',
+      'table_plate',
+      'table_salt',
+      'kitchen_beans',
+      'bath_comb',
+      'living_guitar',
+      'wall_calendar',
+      'park_ice_cream',
+      'sky_cloud',
+      'breeze_wind',
+      'sea_fish',
+      'cup_water',
+      'item_park',
+      'item_man',
+      'kitchen_counter',
+      'generic_easel_sign',
+      'generic_unknown_prop',
+    ];
+
+    for (const id of namedIds) {
+      const spec = makePropPlacement({
+        id,
+        displayKind: id === 'generic_easel_sign' ? 'easel' : 'architecture',
+        bounds3d: { minX: -0.35, minY: 0, minZ: -0.35, maxX: 0.35, maxY: 0.75, maxZ: 0.35 },
+      });
+      const group = buildProceduralPropVisual(spec, false, reg);
+      const meshes = collectVisualMeshes(group);
+      expect(meshes).toHaveLength(1);
+      const mesh = assertDefined(meshes[0], `${id} mesh`);
+      const colors = collectUniqueVertexColors(mesh);
+      expect(colors.length).toBeGreaterThanOrEqual(id === 'sky_cloud' ? 1 : 2);
+      expect(colors.every((c) => colorDistance(c, darkMahogany) < 0.03)).toBe(false);
+      expect(colors.every((c) => colorDistance(c, creamTrim) < 0.03)).toBe(false);
+      if (id === 'kitchen_counter' || id === 'generic_unknown_prop') {
+        expect(colors.some((c) => colorDistance(c, darkMahogany) < 0.03)).toBe(false);
+      }
+    }
+
+    const glassSpec = makePropPlacement({
+      id: 'item_drinking_glass',
+      bounds3d: { minX: -0.1, minY: 0, minZ: -0.1, maxX: 0.1, maxY: 0.25, maxZ: 0.1 },
+    });
+    const glassGroup = buildProceduralPropVisual(glassSpec, false, reg);
+    const glassMeshes = collectVisualMeshes(glassGroup);
+    expect(glassMeshes).toHaveLength(1);
+    const glassMesh = assertDefined(glassMeshes[0], 'drinking glass mesh');
+    const glassMat = glassMesh.material as THREE.MeshStandardMaterial;
+    expect(glassMat.transparent).toBe(true);
+
+    reg.disposeAll();
+  });
+
+  it('deduplicates shell windows and binds wall-mounted props to cutaway walls while keeping Layer-1 picking active', async () => {
+    const base = makeTestSceneDescriptor('home_living');
+    const descriptor: StageSceneDescriptor = {
+      ...base,
+      shell: {
+        ...base.shell,
+        windows: [
+          {
+            id: 'home_living_window',
+            wall: 'north',
+            position: { x: 0, y: 1.65, z: -3.0 },
+            width: 1.04,
+            height: 1.12,
+            touchAreaId: 'ta_living_window',
+          },
+        ],
+      },
+      props: [
+        makePropPlacement({
+          id: 'ta_living_window',
+          touchAreaId: 'ta_living_window',
+          itemId: 'item_window',
+          surfaceGroup: 'home_living_north_wall',
+          position: { x: 0, y: 1.65, z: -3.0 },
+          bounds3d: { minX: -0.52, minY: 1.12, minZ: -3.12, maxX: 0.52, maxY: 2.24, maxZ: -2.92 },
+          hitBox: { minX: -0.52, minY: 1.12, minZ: -3.12, maxX: 0.52, maxY: 2.24, maxZ: -2.92 },
+        }),
+        makePropPlacement({
+          id: 'living_portrait_brother',
+          touchAreaId: 'ta_fh_living_brother',
+          itemId: 'item_brother',
+          surfaceGroup: 'living_north_wall',
+          position: { x: -1.4, y: 1.9, z: -2.95 },
+          bounds3d: { minX: -1.65, minY: 1.65, minZ: -3.01, maxX: -1.15, maxY: 2.15, maxZ: -2.89 },
+          hitBox: { minX: -1.65, minY: 1.65, minZ: -3.01, maxX: -1.15, maxY: 2.15, maxZ: -2.89 },
+        }),
+        makePropPlacement({
+          id: 'living_television',
+          touchAreaId: 'ta_fh_living_television',
+          itemId: 'item_television',
+          surfaceGroup: 'living_north_wall',
+          position: { x: 1.6, y: 1.65, z: -2.95 },
+          bounds3d: { minX: 1.29, minY: 1.3, minZ: -3.03, maxX: 1.91, maxY: 2.0, maxZ: -2.87 },
+          hitBox: { minX: 1.29, minY: 1.3, minZ: -3.03, maxX: 1.91, maxY: 2.0, maxZ: -2.87 },
+        }),
+        makePropPlacement({
+          id: 'patio_niche_sun',
+          touchAreaId: 'ta_fh_patio_sun',
+          itemId: 'item_sun',
+          surfaceGroup: 'patio_north_wall',
+          position: { x: -2.3, y: 1.65, z: -2.95 },
+          bounds3d: { minX: -2.58, minY: 1.25, minZ: -3.03, maxX: -2.02, maxY: 2.05, maxZ: -2.87 },
+          hitBox: { minX: -2.58, minY: 1.25, minZ: -3.03, maxX: -2.02, maxY: 2.05, maxZ: -2.87 },
+        }),
+        makePropPlacement({
+          id: 'ta_doorstep_balcony',
+          touchAreaId: 'ta_doorstep_balcony',
+          itemId: 'item_balcony',
+          surfaceGroup: 'doorstep_upper_facade',
+          position: { x: 0.95, y: 2.42, z: -2.74 },
+          bounds3d: { minX: -0.65, minY: 2.12, minZ: -2.99, maxX: 2.55, maxY: 2.75, maxZ: -2.49 },
+          hitBox: { minX: -0.65, minY: 2.12, minZ: -2.99, maxX: 2.55, maxY: 2.75, maxZ: -2.49 },
+        }),
+      ],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+
+    // 1. Shell window prop produces zero duplicate visual meshes while keeping Layer-1 hitProxy
+    const winProp = assertDefined(built.propsById.get('ta_living_window'), 'ta_living_window');
+    expect(collectVisualMeshes(winProp.group, winProp.hitProxy)).toHaveLength(0);
+    expect(winProp.hitProxy.layers.isEnabled(HITBOX_LAYER)).toBe(true);
+
+    // 2. Non-window north-wall props are bound into built.wallAttachedVisuals
+    const attachedIds = ['living_portrait_brother', 'living_television', 'patio_niche_sun', 'ta_doorstep_balcony'];
+    const attachedVisuals = attachedIds.map((id) => {
+      const prop = assertDefined(built.propsById.get(id), id);
+      const visuals = collectVisualMeshes(prop.group, prop.hitProxy);
+      expect(visuals).toHaveLength(1);
+      const attachment = assertDefined(
+        built.wallAttachedVisuals.find(
+          (v) => v.side === 'north' && prop.group.children.includes(v.object),
+        ),
+        `${id} wallAttachment`,
+      );
+      return { id, prop, visualObject: attachment.object };
+    });
+
+    const occ = new OcclusionManager();
+    occ.configureRoom(
+      { x: 0, y: 0, z: 0 },
+      built.cutawayWalls,
+      built.occludableProps,
+      [...built.doorwayWallVisuals, ...built.wallAttachedVisuals],
+    );
+    const cam = new THREE.PerspectiveCamera(44, 1.33, 0.1, 100);
+
+    cam.position.set(6, 5, 6); // SE: north wall visible
+    occ.update(cam, { x: 0, y: 0, z: 1.5 });
+    for (const item of attachedVisuals) {
+      expect(item.visualObject.visible).toBe(true);
+    }
+
+    cam.position.set(-6, 5, -6); // NW: north wall cut away
+    occ.update(cam, { x: 0, y: 0, z: 1.5 });
+    for (const item of attachedVisuals) {
+      expect(item.visualObject.visible).toBe(false);
+    }
+
+    cam.position.set(6, 5, -6); // NE: north wall cut away
+    occ.update(cam, { x: 0, y: 0, z: 1.5 });
+    for (const item of attachedVisuals) {
+      expect(item.visualObject.visible).toBe(false);
+    }
+
+    occ.dispose();
+    reg.disposeAll();
+
+    // 3. Full stage integration check: Layer-1 picking remains intact when north wall cuts away
+    const mock = createMockRendererHandle();
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => descriptor,
+    });
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        sceneId: 'home_living',
+        reducedMotion: true,
+        items: [
+          { id: 'ta_living_window', position: null, state: 'normal' },
+          { id: 'living_television', position: null, state: 'normal' },
+        ],
+        doorways: [],
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    await flushMicrotasks();
+
+    stage.setZoomStep(1);
+    stage.setCorner('nw');
+    expect(stage.getOcclusionState().hiddenWalls).toContain('north');
+    const winProj = stage.projectTargetToScreen({ kind: 'item', id: 'ta_living_window' });
+    expect(winProj).not.toBeNull();
+    if (winProj) {
+      expect(stage.pickTargetAtScreenPos(winProj.x, winProj.y)).toEqual({
+        kind: 'item',
+        id: 'ta_living_window',
+      });
+    }
+    const tvProj = stage.projectTargetToScreen({ kind: 'item', id: 'living_television' });
+    expect(tvProj).not.toBeNull();
+    if (tvProj) {
+      expect(stage.pickTargetAtScreenPos(tvProj.x, tvProj.y)).toEqual({
+        kind: 'item',
+        id: 'living_television',
+      });
+    }
+
+    stage.dispose();
+  });
+
+  it('renders low-profile outdoor thresholds for unwalled exits while keeping walled outdoor doors full-height', async () => {
+    const base = makeTestSceneDescriptor('park_path');
+    const descriptor: StageSceneDescriptor = {
+      ...base,
+      shell: {
+        ...base.shell,
+        kind: 'outdoor',
+        outdoorKind: 'park',
+        atmosphere: 'tropical_park_day',
+        hasNorthWall: true,
+        hasWestWall: false,
+        hasEastWall: false,
+      },
+      props: [],
+      doorways: [
+        {
+          id: 'door_to_living',
+          targetKind: 'room',
+          targetRoomId: 'home_living',
+          direction: 'north',
+          labelKey: null,
+          position: { x: 0, y: 0, z: -2.9 },
+          rotationY: 0,
+          walkTo: { x: 0, y: 0, z: -2.1 },
+          arrival: { x: 0, y: 0, z: -2.1 },
+          hitBox: { minX: -0.6, minY: 0, minZ: -3.05, maxX: 0.6, maxY: 2.1, maxZ: -2.75 },
+        },
+        {
+          id: 'park_south_exit',
+          targetKind: 'townMap',
+          targetRoomId: null,
+          direction: 'exit',
+          labelKey: null,
+          position: { x: 0, y: 0, z: 2.9 },
+          rotationY: 0,
+          walkTo: { x: 0, y: 0, z: 2.1 },
+          arrival: { x: 0, y: 0, z: 2.1 },
+          hitBox: { minX: -0.8, minY: 0, minZ: 2.75, maxX: 0.8, maxY: 0.35, maxZ: 3.05 },
+          isFrontThreshold: true,
+        },
+      ],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+
+    const northDoor = assertDefined(built.doorwaysById.get('door_to_living'), 'door_to_living');
+    const southExit = assertDefined(built.doorwaysById.get('park_south_exit'), 'park_south_exit');
+    expect(northDoor.isLowProfileThreshold).toBe(false);
+    expect(southExit.isLowProfileThreshold).toBe(true);
+
+    northDoor.visualGroup.updateMatrixWorld(true);
+    southExit.visualGroup.updateMatrixWorld(true);
+    const northBox = new THREE.Box3().setFromObject(northDoor.visualGroup);
+    const southBox = new THREE.Box3().setFromObject(southExit.visualGroup);
+    expect(northBox.max.y).toBeGreaterThanOrEqual(1.8);
+    expect(southBox.max.y).toBeLessThanOrEqual(0.36);
+
+    // Low-profile threshold does not rotate panelPivot sideways on open: true, but glows on highlighted: true
+    reconcileDoorwaysState(
+      built,
+      makeTestSnapshot({
+        sceneId: 'park_path',
+        doorways: [
+          { id: 'door_to_living', open: true, highlighted: false },
+          { id: 'park_south_exit', open: true, highlighted: true },
+        ],
+      }),
+    );
+    expect(northDoor.panelPivot.rotation.y).toBeCloseTo(-Math.PI * 0.42, 4);
+    expect(southExit.panelPivot.rotation.y).toBe(0);
+    expect(southExit.highlightMaterial?.emissiveIntensity).toBeCloseTo(0.45, 3);
+
+    // Occlusion hides north walled door on NW/NE while keeping unwalled south threshold visible at SE/SW
+    const occ = new OcclusionManager();
+    occ.configureRoom(
+      { x: 0, y: 0, z: 0 },
+      built.cutawayWalls,
+      built.occludableProps,
+      [...built.doorwayWallVisuals, ...built.wallAttachedVisuals],
+    );
+    const cam = new THREE.PerspectiveCamera(44, 1.33, 0.1, 100);
+
+    cam.position.set(6, 5, 6); // SE
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(northDoor.visualGroup.visible).toBe(true);
+    expect(southExit.visualGroup.visible).toBe(true);
+
+    cam.position.set(-6, 5, 6); // SW
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(southExit.visualGroup.visible).toBe(true);
+
+    cam.position.set(-6, 5, -6); // NW
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(northDoor.visualGroup.visible).toBe(false);
+
+    occ.dispose();
+    reg.disposeAll();
+
+    // Stage picking check on south threshold
+    const mock = createMockRendererHandle();
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => descriptor,
+    });
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        sceneId: 'park_path',
+        reducedMotion: true,
+        items: [],
+        doorways: [{ id: 'park_south_exit', open: false, highlighted: true }],
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    await flushMicrotasks();
+    stage.setZoomStep(1);
+    stage.setCorner('se');
+    const proj = stage.projectTargetToScreen({ kind: 'doorway', id: 'park_south_exit' });
+    expect(proj).not.toBeNull();
+    if (proj) {
+      expect(stage.pickTargetAtScreenPos(proj.x, proj.y)).toEqual({
+        kind: 'doorway',
+        id: 'park_south_exit',
+      });
+    }
+    stage.dispose();
+  });
+
+  it('keeps BOTH arms relaxed at sides during idle, crossfades walk->idle cleanly, and preserves grounding under reducedMotion', () => {
+    const reg = new DisposableRegistry();
+    const { gltf, restLeftHandX, restRightHandX } = makeTPoseSkeletonGltf();
+    const char = buildRiggedCharacter(gltf, null, 'hair_short_messy', null, reg);
+
+    const leftHandBone = assertDefined(char.leftHandBone, 'leftHandBone');
+    const rightHandBone = assertDefined(char.rightHandBone, 'rightHandBone');
+    const leftArmBone = assertDefined(char.leftArmBone, 'leftArmBone');
+    const rightArmBone = assertDefined(char.rightArmBone, 'rightArmBone');
+    const leftFootBone = assertDefined(char.leftFootBone, 'leftFootBone');
+    const rightFootBone = assertDefined(char.rightFootBone, 'rightFootBone');
+
+    const measureHands = (): {
+      leftHand: THREE.Vector3;
+      rightHand: THREE.Vector3;
+      leftShoulder: THREE.Vector3;
+      rightShoulder: THREE.Vector3;
+      leftFoot: THREE.Vector3;
+      rightFoot: THREE.Vector3;
+    } => {
+      char.root.updateMatrixWorld(true);
+      const leftHand = new THREE.Vector3();
+      const rightHand = new THREE.Vector3();
+      const leftShoulder = new THREE.Vector3();
+      const rightShoulder = new THREE.Vector3();
+      const leftFoot = new THREE.Vector3();
+      const rightFoot = new THREE.Vector3();
+      leftHandBone.getWorldPosition(leftHand);
+      rightHandBone.getWorldPosition(rightHand);
+      leftArmBone.getWorldPosition(leftShoulder);
+      rightArmBone.getWorldPosition(rightShoulder);
+      leftFootBone.getWorldPosition(leftFoot);
+      rightFootBone.getWorldPosition(rightFoot);
+      return { leftHand, rightHand, leftShoulder, rightShoulder, leftFoot, rightFoot };
+    };
+
+    // 1. Initial grounded standing idle: both hands drop well below shoulders & tuck inward toward hips
+    updateCharacterAnimation(char, 0.016, 0.016, 'idle', 0, false);
+    const idlePose = measureHands();
+    expect(idlePose.leftHand.y).toBeLessThan(idlePose.leftShoulder.y - 0.15);
+    expect(idlePose.rightHand.y).toBeLessThan(idlePose.rightShoulder.y - 0.15);
+    expect(Math.abs(idlePose.leftHand.x)).toBeLessThan(Math.abs(restLeftHandX) - 0.1);
+    expect(Math.abs(idlePose.rightHand.x)).toBeLessThan(Math.abs(restRightHandX) - 0.1);
+
+    // 2. Step walk animation -> walkWeight ramps smoothly toward 1
+    let t = 0.016;
+    for (let i = 0; i < 16; i += 1) {
+      t += 0.02;
+      updateCharacterAnimation(char, 0.02, t, 'walk', 0, false);
+    }
+    expect(char.walkWeight).toBeGreaterThan(0.9);
+
+    // 3. Step back to idle -> walkWeight crossfades back to 0 and both hands return to sides
+    for (let i = 0; i < 20; i += 1) {
+      t += 0.02;
+      updateCharacterAnimation(char, 0.02, t, 'idle', 0, false);
+    }
+    expect(char.walkWeight).toBe(0);
+    const returnedIdle = measureHands();
+    expect(returnedIdle.leftHand.y).toBeLessThan(returnedIdle.leftShoulder.y - 0.15);
+    expect(returnedIdle.rightHand.y).toBeLessThan(returnedIdle.rightShoulder.y - 0.15);
+    expect(Math.abs(returnedIdle.leftHand.x)).toBeLessThan(Math.abs(restLeftHandX) - 0.1);
+    expect(Math.abs(returnedIdle.rightHand.x)).toBeLessThan(Math.abs(restRightHandX) - 0.1);
+
+    // 4. reducedMotion: true -> resetCharacterToIdle holds relaxed arms & grounded feet
+    updateCharacterAnimation(char, 0.02, t + 0.02, 'walk', 0, false);
+    expect(char.walkWeight).toBeGreaterThan(0);
+    resetCharacterToIdle(char);
+    updateCharacterAnimation(char, 0.02, t + 0.04, 'idle', 0, true);
+    expect(char.walkWeight).toBe(0);
+    const reducedPose = measureHands();
+    expect(reducedPose.leftHand.y).toBeLessThan(reducedPose.leftShoulder.y - 0.15);
+    expect(reducedPose.rightHand.y).toBeLessThan(reducedPose.rightShoulder.y - 0.15);
+    expect(Math.abs(reducedPose.leftFoot.y - reducedPose.rightFoot.y)).toBeLessThan(0.01);
+
+    reg.disposeAll();
+  });
+});

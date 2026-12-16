@@ -577,7 +577,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       },
       built.cutawayWalls,
       built.occludableProps,
-      built.doorwayWallVisuals,
+      [...built.doorwayWallVisuals, ...built.wallAttachedVisuals],
     );
 
     this.camera.fov = descriptor.camera.fov || 44;
