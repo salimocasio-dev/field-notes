@@ -64,10 +64,13 @@ export async function verifyTownCast(pack: LoadedTownPack, read: ReadPackText): 
   }
   if (code === 'es') {
     assert.equal(bySlot.size, 26, 'Spanish cast size');
-    assert.equal(byCharacter.get('mama')?.['voiceId'], 'voice_thlgpp3y3u7y', 'Mami stored voice');
+    const mama = byCharacter.get('mama');
+    assert(mama?.['voiceId'] === 'voice_thlgpp3y3u7y' && mama['status'] === 'active', 'Mami active stored voice');
     const abuela = byCharacter.get('abuela');
-    assert(abuela?.['voiceId'] === 'voice_470806xpb2y3' && abuela['speed'] === 'a1_gentle_slow_faster',
-      'Abuela stored voice and speed');
+    const speed = abuela?.['speedMultiplier'];
+    assert(abuela?.['voiceId'] === 'voice_470806xpb2y3' && abuela['status'] === 'active' &&
+      abuela['speed'] === 'a1_gentle_slow_faster' && typeof speed === 'number' && speed > 1,
+    'Abuela active stored voice and faster speed');
     assert.equal([...bySlot.values()].filter((entry) => entry['wave'] === 1 && entry['status'] === 'active').length, 13);
     for (const [id, entry] of byCharacter) {
       const ear = Object.hasOwn(esEarTraining, id) ? esEarTraining[id] : null;

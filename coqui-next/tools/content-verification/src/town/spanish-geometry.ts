@@ -2,14 +2,18 @@ import { strict as assert } from 'node:assert';
 import { isNpcVisibleFor, roomForBlock, TOWN_TIME_BLOCKS } from '@coqui/contracts';
 import type { NpcViewer, TownPoint, TownRoomLayout, TownTouchArea } from '@coqui/contracts';
 import type { LoadedTownPack } from '@coqui/content';
+import { isObject, trim } from '../json.ts';
 
-const newA1Rooms = [
+const familyHouseRooms = [
   'family_house_front', 'family_house_living', 'family_house_kitchen', 'family_house_bedroom',
-  'family_house_bathroom', 'family_house_patio', 'park_path', 'park_grounds', 'bus_stop_platform',
+  'family_house_bathroom', 'family_house_patio',
+];
+const newA1Rooms = [
+  ...familyHouseRooms, 'park_path', 'park_grounds', 'bus_stop_platform',
   'beach_shore', 'beach_shade', 'diner_interior', 'fort_approach', 'fort_wall',
 ];
 const v1Rooms = [
-  ...newA1Rooms.slice(0, 6), 'home_living', 'home_kitchen', 'home_doorstep', 'colmado_interior', 'plaza_square',
+  ...familyHouseRooms, 'home_living', 'home_kitchen', 'home_doorstep', 'colmado_interior', 'plaza_square',
 ];
 const quietRooms = new Set(['family_house_bedroom', 'family_house_bathroom', 'home_living', 'home_kitchen']);
 const adultRooms = [
@@ -31,6 +35,14 @@ const eveningRooms = {
   vendor_plaza: 'beach_shade', friend_f: 'park_grounds', hermana: null, duena: null, police_civic: null,
 };
 
+const hiddenFromKids = new Set([
+  'spouse_f', 'spouse_m', 'duena', 'vecino', 'vecina', 'friend_m', 'friend_f',
+  'tienda_clerk', 'mechanic', 'bank_clerk', 'pharmacist', 'boss', 'coworker',
+]);
+const populatedEvenings = [
+  'clinic_reception', 'clothing_shop_interior', 'garage_bay', 'bank_lobby',
+  'workplace_office', 'beach_shade', 'park_grounds',
+];
 const viewers: readonly NpcViewer[] = [
   { learnerLevel: 'a1', lifeStage: 'a1_kid' },
   { learnerLevel: 'a2', lifeStage: 'a2_adult' },
@@ -75,6 +87,18 @@ function roomOf(pack: LoadedTownPack, id: string): TownRoomLayout {
 function verifyTouchAreas(pack: LoadedTownPack, spriteIds: ReadonlySet<string>): void {
   for (const roomId of [...newA1Rooms, 'colmado_interior', 'plaza_square']) {
     assert(roomOf(pack, roomId).spots['mama_spot'], `${roomId} missing mama_spot`);
+  }
+  for (const id of newA1Rooms) {
+    for (const { textKey } of roomOf(pack, id).signAnchors) {
+      if (textKey === 'sign_bus_stop' || textKey === 'sign_diner') continue;
+      assert(Object.hasOwn(pack.audioManifest, textKey), `missing sign clip ${textKey} in ${id}`);
+    }
+  }
+  for (const id of familyHouseRooms) {
+    for (const area of roomOf(pack, id).touchAreas) {
+      const clipId = area.itemId === null ? undefined : pack.items[area.itemId]?.forms['clipId'];
+      assert(trim(clipId ?? '') !== '', `${id}.${area.id} missing non-empty forms.clipId`);
+    }
   }
   for (const room of Object.values(pack.rooms)) {
     const { id, touchAreas } = room;
@@ -121,6 +145,14 @@ function verifyTouchAreas(pack: LoadedTownPack, spriteIds: ReadonlySet<string>):
 
 function verifyPorchSpots(pack: LoadedTownPack): void {
   const front = roomOf(pack, 'family_house_front');
+  assert(!front.touchAreas.some((area) => area.id === 'ta_fh_front_grandparent' || area.itemId === 'item_grandparent'),
+    'family_house_front must not contain a grandparent touch area');
+  const chairs = front.touchAreas.filter(({ id }) => id === 'ta_fh_front_chair_2');
+  assert(chairs.length === 1 && chairs[0]?.itemId === 'item_chair', 'family_house_front second chair touch area');
+  const polygon = front.walkablePolygon;
+  assert(polygon.length > 0 && polygon.every(({ x, y }) => y >= 203 && x >= 36 && x <= 180) &&
+    !inside({ x: 40, y: 360 }, polygon) && !inside({ x: 176, y: 360 }, polygon) &&
+    inside({ x: 108, y: 362 }, polygon), 'family_house_front walkablePolygon bounds mismatch');
   const abuela = ['abuela_window_a1', 'abuela_door_a2', 'abuela_planter_a3'];
   const mama = ['mama_steps_m0', 'mama_door_m1', 'mama_table_m2'];
   for (const [key, x, y] of [['spawn', 108, 332], ['mama_spot', 68, 326], ['balcony_chair', 54, 250]] as const) {
@@ -146,7 +178,24 @@ function verifyPorchSpots(pack: LoadedTownPack): void {
   assert(!living.touchAreas.some((area) => contains(area, papa)), 'papa spot intersects touch area');
 }
 
-function verifySchedules(pack: LoadedTownPack): void {
+// Inspect the authored schedule as well as the runtime model. A missing block and
+// an explicit null both look off-stage to roomForBlock.
+function verifyRawSchedules(value: unknown): void {
+  assert(isObject(value) && Array.isArray(value['npcs']), 'Spanish raw NPC list');
+  for (const npc of value['npcs'] as unknown[]) {
+    assert(isObject(npc) && typeof npc['id'] === 'string', 'invalid raw Spanish NPC');
+    const id = npc['id'];
+    const schedule = npc['roomSchedule'];
+    assert(isObject(schedule), `${id} missing raw roomSchedule`);
+    for (const block of TOWN_TIME_BLOCKS) {
+      assert(Object.hasOwn(schedule, block), `${id} missing raw ${block} schedule`);
+      assert(schedule[block] !== 'off_stage', `${id} uses string off_stage in ${block} schedule`);
+    }
+  }
+}
+
+function verifySchedules(pack: LoadedTownPack, rawNpcs: unknown): void {
+  verifyRawSchedules(rawNpcs);
   const npcs = Object.values(pack.npcs);
   const mama = pack.npcs['mama'];
   assert(mama, 'missing mama NPC');
@@ -157,6 +206,9 @@ function verifySchedules(pack: LoadedTownPack): void {
     for (const block of TOWN_TIME_BLOCKS) {
       const roomId = npc.roomSchedule[block];
       assert(roomId === null || (roomId !== undefined && Object.hasOwn(pack.rooms, roomId)), `${npc.id} invalid ${block} schedule`);
+    }
+    if (npc.level !== 'a1' || npc.minLifeStage === 'a2_adult' || hiddenFromKids.has(npc.id)) {
+      assert(!isNpcVisibleFor(npc, { learnerLevel: 'a1', lifeStage: 'a1_kid' }), `${npc.id} must be hidden from A1 kids`);
     }
     if (['duena', 'vecino', 'vecina'].includes(npc.id)) {
       assert([npc.homeRoomId, ...Object.values(npc.roomSchedule)].every(
@@ -169,6 +221,12 @@ function verifySchedules(pack: LoadedTownPack): void {
       const npc = pack.npcs[id];
       assert(npc, `missing scheduled NPC ${id}`);
       assert.equal(roomForBlock(npc, block), room, `${id} ${block} schedule`);
+    }
+  }
+  assert(npcs.filter((npc) => roomForBlock(npc, 'night') !== null).length >= 15, 'too few NPCs scheduled at night');
+  for (const room of populatedEvenings) {
+    for (const block of ['evening', 'night'] as const) {
+      assert(npcs.some((npc) => roomForBlock(npc, block) === room), `${room} must stay populated in ${block}`);
     }
   }
   for (const id of ['spouse_f', 'spouse_m']) {
@@ -186,11 +244,13 @@ function verifySchedules(pack: LoadedTownPack): void {
     for (const viewer of viewers) {
       const mamaAwake = viewer.learnerLevel === 'a1' && isNpcVisibleFor(mama, viewer) && roomForBlock(mama, block) !== null;
       for (const room of Object.values(pack.rooms)) {
-        const active = npcs.filter((npc) => roomForBlock(npc, block) === room.id && isNpcVisibleFor(npc, viewer)).map(({ id }) => id);
+        const scheduled = npcs.filter((npc) => roomForBlock(npc, block) === room.id && isNpcVisibleFor(npc, viewer)).map(({ id }) => id);
+        const active = [...scheduled];
         if (mamaAwake && room.level === 'a1' && !quietRooms.has(room.id) && active.length < 2 && !active.includes('mama')) active.push('mama');
         const label = `${room.id} at ${block} (${viewer.learnerLevel})`;
         assert(active.length <= 2 && !(active.includes('spouse_f') && active.includes('spouse_m')), `${label} cast overflow`);
         if (room.id === 'family_house_front' && block === 'morning' && viewer.learnerLevel === 'a1') {
+          assert.deepEqual(scheduled, ['mama'], `${label} Day 1 scheduled cast`);
           assert.deepEqual(active, ['mama'], `${label} Day 1 cast`);
         }
         if (room.id === 'colmado_interior' && block !== 'night') {
@@ -214,8 +274,8 @@ function verifySchedules(pack: LoadedTownPack): void {
   }
 }
 
-export function verifySpanishGeometry(pack: LoadedTownPack, spriteIds: ReadonlySet<string>): void {
+export function verifySpanishGeometry(pack: LoadedTownPack, spriteIds: ReadonlySet<string>, rawNpcs: unknown): void {
   verifyTouchAreas(pack, spriteIds);
   verifyPorchSpots(pack);
-  verifySchedules(pack);
+  verifySchedules(pack, rawNpcs);
 }

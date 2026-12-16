@@ -15,12 +15,15 @@ export async function verifySpanishOverlay(base: LoadedTownPack, read: ReadPackT
       language: { code: 'es-419', englishName: 'Spanish (Latin America)', nativeName: 'Español (LatAm)', recognitionLocale: 'es-419' },
     }],
     ['items.json', { items: [
-      { id: 'item_orange', lemma: 'naranja', forms: { singular: 'naranja', plural: 'naranjas', gender: 'f', article: 'la' }, synonyms: ['china'] },
-      { id: 'item_glasses', lemma: 'gafas', forms: { singular: 'gafa', plural: 'gafas', gender: 'f', article: 'las' }, synonyms: ['espejuelos'] },
-      { id: 'item_dress', lemma: 'vestido', forms: { singular: 'vestido', plural: 'vestidos', gender: 'm', article: 'el' }, synonyms: ['traje'] },
+      { id: 'item_orange', lemma: 'naranja', kind: 'word', level: 'a1', area: 'hungry', isCore: true,
+        tags: ['colmado', 'countable', 'stage:a1_3'], forms: { singular: 'naranja', plural: 'naranjas', gender: 'f', article: 'la' }, synonyms: ['china'] },
+      { id: 'item_glasses', lemma: 'gafas', kind: 'word', level: 'a2', speakingTier: 'active',
+        situationId: 's4', area: 'messyHome', isCore: true, tags: ['countable'], forms: { singular: 'gafa', plural: 'gafas', gender: 'f', article: 'las' }, synonyms: ['espejuelos'] },
+      { id: 'item_dress', lemma: 'vestido', kind: 'word', level: 'a2', speakingTier: 'active',
+        situationId: 's4', area: 'messyHome', isCore: true, tags: ['countable'], forms: { singular: 'vestido', plural: 'vestidos', gender: 'm', article: 'el' }, synonyms: ['traje'] },
     ] }],
     ['npcs.json', { npcs: [{
-      id: 'colmado_clerk', name: 'Don Luis', voiceId: 'colmado_clerk__es-419',
+      id: 'colmado_clerk', name: 'Don Luis', role: 'grocer', level: 'a1', homeBuildingId: 'grocery_store', voiceId: 'colmado_clerk__es-419',
       appearance: characterAppearanceToJson(clerk.appearance),
     }] }],
     ['dialogue_rules.json', { rules: [{

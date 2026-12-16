@@ -18,7 +18,7 @@ node coqui-next/tools/content-verification/dist/verify-town.mjs
 node coqui-next/tools/content-verification/dist/verify-town.mjs fr
 ```
 
-Select `es`, `fr`, `ar`, or `all`, with `all` as the default. Use `--root <repo-directory>` to point at another checkout. The Spanish verifier checks canonical cast, schedules, geometry, dialogue, clips, and an in-memory es-419 overlay. The French and Arabic verifiers load the canonical packs and simulate listening, speaking, retry, quiet replies, sleep, and save restoration. They check authored clip references directly and expect the engine to provide playable IDs only when the loader marks those clips as recorded.
+Select `es`, `fr`, `ar`, or `all`, with `all` as the default. Use `--root <repo-directory>` to point at another checkout. The Spanish verifier checks cast schedules, room geometry, building gates, quest signs and dialogue, and an in-memory es-419 overlay. It verifies vocabulary clip transcripts, recorded voices, and non-empty MP3 files for each authored item clip. The French and Arabic verifiers load the canonical packs and simulate listening, speaking, retry, quiet replies, sleep, and save restoration. They check authored clip references directly and expect the engine to provide playable IDs only when the loader marks those clips as recorded.
 
 ## Score Gate #3 sessions
 
