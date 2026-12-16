@@ -1,0 +1,38 @@
+# @coqui/wiring
+
+The React dependency-injection package for Coquí Next, owned by the
+`next-wiring` lane. Import from `@coqui/wiring`. The app shell creates and
+owns the services and passes them to `<CoquiProvider services={services}>`.
+The provider distributes each service by identity. It leaves service
+initialization and disposal to the shell. Service hooks such as `useLanguage()`
+and `useTownEngine()` require a provider ancestor.
+
+Use selectors for discrete UI values. The progress selector reads the current
+`ProgressStore` contract and the world selector reads `TownEngine.state`. Keep
+selectors pure and return a string, number, boolean, null, or undefined. React
+compares each selected value with `Object.is`.
+
+```tsx
+import { useProgressSelector, useWorldSelector } from "@coqui/wiring";
+
+function TownStatus() {
+  const minutes = useProgressSelector((store) => store.minutes);
+  const day = useWorldSelector((world) => world.townDay);
+  return <p>Day {day} · {minutes} study minutes</p>;
+}
+```
+
+A stage host calls `useTownStage({ mount, options, active, onEvent, onError })`
+with a committed host element (for example, from a callback ref) or `null`.
+Pass the current snapshot as `options.initial`, replacing the snapshot object
+when its contents change. Snapshot, viewport, and active updates go directly to
+the stage. Keep the factory and asset resolver references stable to reuse the
+stage. A change to the mount, factory, asset resolver, or quality values creates
+a new stage. The hook owns each instance and disposes it when it is superseded
+or unmounted.
+
+Use `handle.send(command)` to route a command to the attached stage. It returns
+`false` while a stage is unavailable. `onEvent` receives renderer events
+imperatively, and `onError` receives current creation or setup/update failures.
+The hook keeps attachment and events outside React state. The renderer owns
+animation frames.
