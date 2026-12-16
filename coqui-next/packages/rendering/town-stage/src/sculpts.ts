@@ -213,6 +213,7 @@ function finalizeMergedParts(
 interface PropSculptContext {
   readonly spec: StageScenePropPlacement;
   readonly key: string;
+  readonly idKey: string;
   readonly tokens: ReadonlySet<string>;
   readonly boxW: number;
   readonly boxH: number;
@@ -728,7 +729,11 @@ function buildNamedDetailSculpt(ctx: PropSculptContext): THREE.Group | null {
   }
 
   // Floor room-space pads
-  if (key.includes('room_space') || (boxH <= 0.16 && (key.includes('bedroom') || key.includes('bathroom')))) {
+  if (
+    ctx.idKey.includes('room_space') ||
+    key.includes('room_space') ||
+    (boxH <= 0.16 && (key.includes('bedroom') || key.includes('bathroom')))
+  ) {
     const h = Math.min(0.035, Math.max(0.015, boxH));
     const padColor = resolveMaterialColor('bedroom_rug', overrides);
     return finalizeMergedParts(
@@ -1011,7 +1016,12 @@ export function buildProceduralPropVisual(
   overrides?: ThreeTownStagePaletteOverrides,
   shell?: StageSceneShell,
 ): THREE.Group {
-  const key = `${spec.id} ${spec.itemId ?? ''} ${spec.touchAreaId ?? ''}`.toLowerCase();
+  const trimmedItemId = spec.itemId?.trim() ?? '';
+  const semanticKey = (trimmedItemId.length > 0 ? trimmedItemId : spec.id).toLowerCase();
+  const idKey = spec.id.toLowerCase();
+  const key = trimmedItemId.length > 0
+    ? semanticKey
+    : `${spec.id} ${spec.touchAreaId ?? ''}`.toLowerCase();
   const tokens = new Set(key.split(/[^a-z0-9]+/).filter(Boolean));
   const boxW = Math.max(0.16, spec.bounds3d.maxX - spec.bounds3d.minX);
   const boxH = Math.max(0.03, spec.bounds3d.maxY - spec.bounds3d.minY);
@@ -1028,6 +1038,7 @@ export function buildProceduralPropVisual(
   const ctx: PropSculptContext = {
     spec,
     key,
+    idKey,
     tokens,
     boxW,
     boxH,
@@ -1043,6 +1054,7 @@ export function buildProceduralPropVisual(
 
   // 1. Old San Juan warm ochre porch / house facade
   if (
+    idKey.includes('facade') ||
     key.includes('facade') ||
     (spec.displayKind === 'architecture' && key.includes('house') && boxW >= 2.0 && boxH >= 1.8)
   ) {

@@ -430,13 +430,28 @@ function propOverlapsNpcAnchor(
   return false;
 }
 
+const WALL_FIXTURE_KEYWORDS = [
+  'window',
+  'painting',
+  'picture',
+  'portrait',
+  'mirror',
+  'television',
+  'balcony',
+  'niche',
+  'poster',
+  'wall',
+] as const;
+
 function matchesShellWindow(
   spec: StageScenePropPlacement,
   shellWindows: readonly StageSceneWindowSpec[],
   builtWallSides: ReadonlySet<CutawayWallSide>,
 ): boolean {
   if (spec.modelId !== null) return false;
-  const key = `${spec.id} ${spec.itemId ?? ''} ${spec.touchAreaId ?? ''}`.toLowerCase();
+  const key = (spec.itemId ?? spec.id).toLowerCase();
+  const idKey = spec.id.toLowerCase();
+  const fullKey = `${spec.id} ${spec.itemId ?? ''} ${spec.touchAreaId ?? ''}`.toLowerCase();
   const cx = (spec.bounds3d.minX + spec.bounds3d.maxX) * 0.5;
   const cy = (spec.bounds3d.minY + spec.bounds3d.maxY) * 0.5;
   const cz = (spec.bounds3d.minZ + spec.bounds3d.maxZ) * 0.5;
@@ -445,12 +460,13 @@ function matchesShellWindow(
     if (!builtWallSides.has(win.wall)) continue;
     if (
       win.touchAreaId !== undefined &&
-      (win.touchAreaId === spec.touchAreaId || win.touchAreaId === spec.id)
+      (win.touchAreaId === spec.touchAreaId || win.touchAreaId === spec.id) &&
+      (spec.displayKind === 'architecture' || key.includes('window') || idKey.includes('window'))
     ) {
       return true;
     }
     if (
-      key.includes('window') &&
+      fullKey.includes('window') &&
       Math.abs(cx - win.position.x) <= 0.35 &&
       Math.abs(cy - win.position.y) <= 0.35 &&
       Math.abs(cz - win.position.z) <= 0.35
@@ -479,29 +495,64 @@ function resolvePropWallSide(
   if (sg.includes('east_wall')) {
     return builtWallSides.has('east') ? 'east' : null;
   }
+  if (sg.includes('wall')) {
+    const candidates: ReadonlyArray<{ readonly side: CutawayWallSide; readonly dist: number }> = [
+      { side: 'north', dist: Math.abs(spec.bounds3d.minZ - -shell.halfD) },
+      { side: 'south', dist: Math.abs(spec.bounds3d.maxZ - shell.halfD) },
+      { side: 'west', dist: Math.abs(spec.bounds3d.minX - -shell.halfW) },
+      { side: 'east', dist: Math.abs(spec.bounds3d.maxX - shell.halfW) },
+    ];
+    let bestSide: CutawayWallSide | null = null;
+    let bestDist = Infinity;
+    for (const candidate of candidates) {
+      if (!builtWallSides.has(candidate.side)) continue;
+      if (candidate.dist <= 0.35 && candidate.dist < bestDist) {
+        bestDist = candidate.dist;
+        bestSide = candidate.side;
+      }
+    }
+    return bestSide;
+  }
 
-  const key = `${spec.id} ${spec.itemId ?? ''} ${spec.touchAreaId ?? ''}`.toLowerCase();
-  if (key.includes('facade') && spec.position.z < 0 && builtWallSides.has('north')) {
+  const key = (spec.itemId ?? spec.id).toLowerCase();
+  const idKey = spec.id.toLowerCase();
+  if ((idKey.includes('facade') || key.includes('facade')) && spec.position.z < 0 && builtWallSides.has('north')) {
     return 'north';
   }
 
-  if (spec.bounds3d.minY >= 0.7 || sg.includes('wall')) {
-    const dz = spec.bounds3d.maxZ - spec.bounds3d.minZ;
-    const dx = spec.bounds3d.maxX - spec.bounds3d.minX;
-    if (builtWallSides.has('north') && Math.abs(spec.bounds3d.minZ - -shell.halfD) <= 0.28 && dz <= 0.45) {
-      return 'north';
-    }
-    if (builtWallSides.has('south') && Math.abs(spec.bounds3d.maxZ - shell.halfD) <= 0.28 && dz <= 0.45) {
-      return 'south';
-    }
-    if (builtWallSides.has('west') && Math.abs(spec.bounds3d.minX - -shell.halfW) <= 0.28 && dx <= 0.45) {
-      return 'west';
-    }
-    if (builtWallSides.has('east') && Math.abs(spec.bounds3d.maxX - shell.halfW) <= 0.28 && dx <= 0.45) {
-      return 'east';
+  if (sg.length > 0) {
+    return null;
+  }
+
+  if (spec.bounds3d.minY < 0.7) {
+    return null;
+  }
+  if (!WALL_FIXTURE_KEYWORDS.some((kw) => key.includes(kw) || idKey.includes(kw))) {
+    return null;
+  }
+
+  const dz = spec.bounds3d.maxZ - spec.bounds3d.minZ;
+  const dx = spec.bounds3d.maxX - spec.bounds3d.minX;
+  const flushCandidates: ReadonlyArray<{
+    readonly side: CutawayWallSide;
+    readonly dist: number;
+    readonly depth: number;
+  }> = [
+    { side: 'north', dist: Math.abs(spec.bounds3d.minZ - -shell.halfD), depth: dz },
+    { side: 'south', dist: Math.abs(spec.bounds3d.maxZ - shell.halfD), depth: dz },
+    { side: 'west', dist: Math.abs(spec.bounds3d.minX - -shell.halfW), depth: dx },
+    { side: 'east', dist: Math.abs(spec.bounds3d.maxX - shell.halfW), depth: dx },
+  ];
+  let bestSide: CutawayWallSide | null = null;
+  let bestDist = Infinity;
+  for (const candidate of flushCandidates) {
+    if (!builtWallSides.has(candidate.side)) continue;
+    if (candidate.dist <= 0.22 && candidate.depth <= 0.35 && candidate.dist < bestDist) {
+      bestDist = candidate.dist;
+      bestSide = candidate.side;
     }
   }
-  return null;
+  return bestSide;
 }
 
 function buildPropEntry(

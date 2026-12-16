@@ -812,4 +812,248 @@ describe('3D visual fidelity regressions (#1679)', () => {
 
     reg.disposeAll();
   });
+
+  it('preserves perimeter display and shelf items across all 4 cutaway corners while hiding north wall and painting on NW/NE', () => {
+    const base = makeTestSceneDescriptor('colmado_interior');
+    const descriptor: StageSceneDescriptor = {
+      ...base,
+      shell: {
+        ...base.shell,
+        kind: 'home',
+        halfW: 3.5,
+        halfD: 3.0,
+        hasNorthWall: true,
+        hasWestWall: true,
+        hasEastWall: true,
+        windows: [
+          {
+            id: 'colmado_north_window',
+            wall: 'north',
+            position: { x: 0, y: 1.65, z: -3.0 },
+            width: 1.0,
+            height: 1.1,
+            touchAreaId: 'ta_colmado_window',
+          },
+        ],
+      },
+      props: [
+        makePropPlacement({
+          id: 'ta_colmado_window',
+          touchAreaId: 'ta_colmado_window',
+          itemId: 'item_window',
+          surfaceGroup: 'room_north_wall',
+          position: { x: 0, y: 1.65, z: -3.0 },
+          bounds3d: { minX: -0.5, minY: 1.1, minZ: -3.08, maxX: 0.5, maxY: 2.2, maxZ: -2.92 },
+          hitBox: { minX: -0.5, minY: 1.1, minZ: -3.08, maxX: 0.5, maxY: 2.2, maxZ: -2.92 },
+        }),
+        makePropPlacement({
+          id: 'shop_north_painting',
+          touchAreaId: 'ta_shop_painting',
+          itemId: 'item_painting',
+          surfaceGroup: 'room_north_wall',
+          position: { x: -1.6, y: 1.75, z: -2.95 },
+          bounds3d: { minX: -1.9, minY: 1.45, minZ: -3.02, maxX: -1.3, maxY: 2.05, maxZ: -2.88 },
+          hitBox: { minX: -1.9, minY: 1.45, minZ: -3.02, maxX: -1.3, maxY: 2.05, maxZ: -2.88 },
+        }),
+        makePropPlacement({
+          id: 'diner_counter_plate',
+          touchAreaId: 'ta_diner_plate',
+          itemId: 'item_plate',
+          surfaceGroup: 'generic_north',
+          position: { x: -0.7, y: 0.72, z: -2.8 },
+          bounds3d: { minX: -0.9, minY: 0.72, minZ: -2.92, maxX: -0.5, maxY: 0.84, maxZ: -2.68 },
+          hitBox: { minX: -0.9, minY: 0.72, minZ: -2.92, maxX: -0.5, maxY: 0.84, maxZ: -2.68 },
+        }),
+        makePropPlacement({
+          id: 'diner_southeast_cup',
+          touchAreaId: 'ta_diner_cup',
+          itemId: 'item_drinking_glass',
+          surfaceGroup: 'generic_southEast',
+          position: { x: 3.24, y: 0.72, z: 2.7 },
+          bounds3d: { minX: 3.12, minY: 0.72, minZ: 2.55, maxX: 3.36, maxY: 0.96, maxZ: 2.84 },
+          hitBox: { minX: 3.12, minY: 0.72, minZ: 2.55, maxX: 3.36, maxY: 0.96, maxZ: 2.84 },
+        }),
+        makePropPlacement({
+          id: 'colmado_shelf_beans',
+          touchAreaId: 'ta_colmado_beans',
+          itemId: 'item_beans',
+          surfaceGroup: 'colmado_north_shelves',
+          position: { x: 1.28, y: 1.38, z: -2.8 },
+          bounds3d: { minX: 1.1, minY: 1.38, minZ: -2.94, maxX: 1.45, maxY: 1.62, maxZ: -2.66 },
+          hitBox: { minX: 1.1, minY: 1.38, minZ: -2.94, maxX: 1.45, maxY: 1.62, maxZ: -2.66 },
+        }),
+        makePropPlacement({
+          id: 'colmado_top_shelf_sugar',
+          touchAreaId: 'ta_colmado_sugar',
+          itemId: 'item_sugar',
+          surfaceGroup: 'colmado_north_shelves',
+          position: { x: 1.74, y: 2.02, z: -2.8 },
+          bounds3d: { minX: 1.6, minY: 2.02, minZ: -2.92, maxX: 1.88, maxY: 2.26, maxZ: -2.68 },
+          hitBox: { minX: 1.6, minY: 2.02, minZ: -2.92, maxX: 1.88, maxY: 2.26, maxZ: -2.68 },
+        }),
+      ],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+
+    const northWall = assertDefined(
+      built.cutawayWalls.find((w) => w.side === 'north'),
+      'north cutaway wall',
+    );
+    const paintingProp = assertDefined(built.propsById.get('shop_north_painting'), 'shop_north_painting');
+    const paintingAttachment = assertDefined(
+      built.wallAttachedVisuals.find(
+        (v) => v.side === 'north' && paintingProp.group.children.includes(v.object),
+      ),
+      'shop_north_painting wallAttachment',
+    );
+
+    const displayIds = [
+      'diner_counter_plate',
+      'diner_southeast_cup',
+      'colmado_shelf_beans',
+      'colmado_top_shelf_sugar',
+    ];
+    const displayEntries = displayIds.map((id) => {
+      const prop = assertDefined(built.propsById.get(id), id);
+      const meshes = collectVisualMeshes(prop.group, prop.hitProxy);
+      expect(meshes.length).toBeGreaterThanOrEqual(1);
+      expect(built.wallAttachedVisuals.some((v) => prop.group.children.includes(v.object))).toBe(false);
+      return { id, prop, meshes };
+    });
+
+    const occ = new OcclusionManager();
+    occ.configureRoom(
+      { x: 0, y: 0, z: 0 },
+      built.cutawayWalls,
+      built.occludableProps,
+      [...built.doorwayWallVisuals, ...built.wallAttachedVisuals],
+    );
+    const cam = new THREE.PerspectiveCamera(44, 1.33, 0.1, 100);
+
+    const corners: ReadonlyArray<{
+      readonly name: string;
+      readonly pos: readonly [number, number, number];
+      readonly expectNorthVisible: boolean;
+    }> = [
+      { name: 'se', pos: [6, 5, 6], expectNorthVisible: true },
+      { name: 'sw', pos: [-6, 5, 6], expectNorthVisible: true },
+      { name: 'nw', pos: [-6, 5, -6], expectNorthVisible: false },
+      { name: 'ne', pos: [6, 5, -6], expectNorthVisible: false },
+    ];
+
+    for (const corner of corners) {
+      cam.position.set(corner.pos[0], corner.pos[1], corner.pos[2]);
+      occ.update(cam, { x: 0, y: 0, z: 1.5 });
+      expect(northWall.object.visible, `${corner.name} north wall`).toBe(corner.expectNorthVisible);
+      expect(paintingAttachment.object.visible, `${corner.name} painting`).toBe(corner.expectNorthVisible);
+      for (const item of displayEntries) {
+        for (const mesh of item.meshes) {
+          expect(mesh.visible, `${corner.name} ${item.id} mesh`).toBe(true);
+          expect(mesh.parent?.visible ?? true, `${corner.name} ${item.id} parent`).toBe(true);
+        }
+      }
+    }
+
+    occ.dispose();
+    reg.disposeAll();
+  });
+
+  it('isolates beach_shade room prefixes from semantic sculpt matching while preserving facade and room_space sculpts', () => {
+    const reg = new DisposableRegistry();
+    const beachSand = resolveMaterialColor('beach_sand');
+    const whitePlaster = resolveMaterialColor('white_plaster');
+    const coastalWater = resolveMaterialColor('coastal_water');
+    const cedarRafters = resolveMaterialColor('cedar_rafters');
+    const ochreStucco = resolveMaterialColor('ochre_stucco');
+    const navyZocalo = resolveMaterialColor('navy_zocalo');
+    const bedroomRug = resolveMaterialColor('bedroom_rug');
+    const windowGlow = resolveMaterialColor('window_glow');
+
+    const beachSpec = makePropPlacement({
+      id: 'ta_beach_shade_beach',
+      touchAreaId: 'ta_beach_shade_beach',
+      itemId: 'item_beach',
+      displayKind: 'easel',
+    });
+    const cloudSpec = makePropPlacement({
+      id: 'ta_beach_shade_cloud',
+      touchAreaId: 'ta_beach_shade_cloud',
+      itemId: 'item_cloud',
+      displayKind: 'easel',
+    });
+    const windSpec = makePropPlacement({
+      id: 'ta_beach_shade_wind',
+      touchAreaId: 'ta_beach_shade_wind',
+      itemId: 'item_wind',
+      displayKind: 'easel',
+    });
+    const hatSpec = makePropPlacement({
+      id: 'ta_beach_shade_hat',
+      touchAreaId: 'ta_beach_shade_hat',
+      itemId: 'item_hat',
+      displayKind: 'easel',
+    });
+
+    const getMeshColors = (spec: StageScenePropPlacement): { readonly mesh: THREE.Mesh; readonly colors: THREE.Color[] } => {
+      const group = buildProceduralPropVisual(spec, false, reg);
+      const meshes = collectVisualMeshes(group);
+      expect(meshes).toHaveLength(1);
+      const mesh = assertDefined(meshes[0], `${spec.id} mesh`);
+      return { mesh, colors: collectUniqueVertexColors(mesh) };
+    };
+
+    const beach = getMeshColors(beachSpec);
+    expect(beach.colors.some((c) => colorDistance(c, beachSand) < 0.02)).toBe(true);
+
+    const cloud = getMeshColors(cloudSpec);
+    expect(cloud.colors.some((c) => colorDistance(c, beachSand) < 0.02)).toBe(false);
+    expect(cloud.colors.every((c) => colorDistance(c, whitePlaster) < 0.02)).toBe(true);
+
+    const wind = getMeshColors(windSpec);
+    expect(wind.colors.some((c) => colorDistance(c, beachSand) < 0.02)).toBe(false);
+    expect(wind.colors.some((c) => colorDistance(c, coastalWater) < 0.02)).toBe(true);
+    expect(wind.colors.some((c) => colorDistance(c, whitePlaster) < 0.02)).toBe(true);
+
+    const hat = getMeshColors(hatSpec);
+    expect(hat.colors.some((c) => colorDistance(c, beachSand) < 0.02)).toBe(false);
+    expect(hat.colors.some((c) => colorDistance(c, cedarRafters) < 0.02)).toBe(true);
+    expect(hat.colors.some((c) => colorDistance(c, coastalWater) < 0.02)).toBe(true);
+    expect(hat.colors.some((c) => colorDistance(c, ochreStucco) < 0.02)).toBe(true);
+    expect(hat.colors.some((c) => colorDistance(c, windowGlow) < 0.02)).toBe(true);
+
+    // Structural facade & room_space pads with generic itemIds still hit their specialized sculpts
+    const facade = getMeshColors(
+      makePropPlacement({
+        id: 'front_house_facade',
+        touchAreaId: 'ta_fh_front_house',
+        itemId: 'item_house',
+        displayKind: 'architecture',
+        bounds3d: { minX: -1.5, minY: 0, minZ: -2.1, maxX: 1.5, maxY: 2.5, maxZ: -1.8 },
+      }),
+    );
+    expect(facade.colors.some((c) => colorDistance(c, ochreStucco) < 0.02)).toBe(true);
+    expect(facade.colors.some((c) => colorDistance(c, navyZocalo) < 0.02)).toBe(true);
+
+    for (const [id, itemId] of [
+      ['bedroom_room_space', 'item_bedroom'],
+      ['bath_room_space', 'item_bathroom'],
+    ] as const) {
+      const pad = getMeshColors(
+        makePropPlacement({
+          id,
+          touchAreaId: id,
+          itemId,
+          displayKind: 'architecture',
+          bounds3d: { minX: -1, minY: 0, minZ: -1, maxX: 1, maxY: 0.4, maxZ: 1 },
+        }),
+      );
+      expect(pad.colors.some((c) => colorDistance(c, bedroomRug) < 0.02)).toBe(true);
+      const box = new THREE.Box3().setFromObject(pad.mesh);
+      expect(box.max.y - box.min.y).toBeLessThanOrEqual(0.05);
+    }
+
+    reg.disposeAll();
+  });
 });
