@@ -1,4 +1,4 @@
-import type { TownRoomLayout, TownTouchArea } from '@coqui/contracts';
+import type { TownRoomDoorway, TownRoomLayout, TownTouchArea } from '@coqui/contracts';
 import {
   box3,
   box3FromCenter,
@@ -11,6 +11,7 @@ import {
 } from '../helpers.ts';
 import { MOBILE_SCENE_GUARDRAILS, resolveItemModelId } from '../model-catalog.ts';
 import type {
+  SceneDoorway,
   SceneObstacle,
   ScenePropPlacement,
   SceneSpot,
@@ -295,6 +296,153 @@ function placementForParkTouchArea(
   }
 }
 
+function buildParkDoorways(
+  isGrounds: boolean,
+  layoutDoorways?: readonly TownRoomDoorway[],
+): readonly SceneDoorway[] {
+  if (layoutDoorways === undefined || layoutDoorways.length === 0) {
+    return [
+      {
+        id: 'exit_to_town_map',
+        targetKind: 'townMap',
+        targetRoomId: null,
+        direction: 'exit',
+        labelKey: null,
+        position: vec3(0, 0, 2.6),
+        rotationY: 0,
+        walkTo: vec3(0, 0, 2.34),
+        arrival: vec3(0, 0, 2.2),
+        hitBox: box3(-0.88, 0, 2.4, 0.88, 0.3, 2.8),
+        isFrontThreshold: true,
+      },
+    ];
+  }
+
+  const hasNamedExit = layoutDoorways.some((d) => d.id === 'exit_to_town_map');
+  const isPrimarySouthExit = (d: TownRoomDoorway): boolean =>
+    hasNamedExit ? d.id === 'exit_to_town_map' : d.direction === 'exit';
+  const hasPrimaryExit = layoutDoorways.some(isPrimarySouthExit);
+
+  let eastCount = 0;
+  let westCount = 0;
+  let northCount = 0;
+  let southExtraCount = 0;
+  for (const d of layoutDoorways) {
+    if (isPrimarySouthExit(d)) continue;
+    if (d.direction === 'east') eastCount += 1;
+    else if (d.direction === 'west') westCount += 1;
+    else if (d.direction === 'north') northCount += 1;
+    else southExtraCount += 1;
+  }
+
+  let eastIdx = 0;
+  let westIdx = 0;
+  let northIdx = 0;
+  let southExtraIdx = 0;
+
+  return layoutDoorways.map((d): SceneDoorway => {
+    if (isPrimarySouthExit(d)) {
+      return {
+        id: d.id,
+        targetKind: d.targetKind,
+        targetRoomId: d.targetRoomId,
+        direction: d.direction,
+        labelKey: d.labelKey,
+        position: vec3(0, 0, 2.6),
+        rotationY: 0,
+        walkTo: vec3(0, 0, 2.34),
+        arrival: vec3(0, 0, 2.2),
+        hitBox: box3(-0.88, 0, 2.4, 0.88, 0.3, 2.8),
+        isFrontThreshold: true,
+      };
+    }
+
+    if (d.direction === 'east') {
+      const idx = eastIdx;
+      eastIdx += 1;
+      const cz = eastCount === 1 ? -0.35 : -0.55 + (0.4 * idx) / (eastCount - 1);
+      return {
+        id: d.id,
+        targetKind: d.targetKind,
+        targetRoomId: d.targetRoomId,
+        direction: d.direction,
+        labelKey: d.labelKey,
+        position: vec3(HALF_W - 0.2, 0, cz),
+        rotationY: -Math.PI * 0.5,
+        walkTo: vec3(HALF_W - 0.62, 0, cz),
+        arrival: vec3(HALF_W - 0.82, 0, cz),
+        hitBox: box3(HALF_W - 0.5, 0, cz - 0.55, HALF_W, 0.44, cz + 0.55),
+      };
+    }
+
+    if (d.direction === 'west') {
+      const idx = westIdx;
+      westIdx += 1;
+      const westBaseZ = isGrounds ? -0.35 : -0.12;
+      const cz =
+        westCount === 1
+          ? westBaseZ
+          : isGrounds
+            ? -0.55 + (0.4 * idx) / (westCount - 1)
+            : -0.16 + (0.08 * idx) / (westCount - 1);
+      return {
+        id: d.id,
+        targetKind: d.targetKind,
+        targetRoomId: d.targetRoomId,
+        direction: d.direction,
+        labelKey: d.labelKey,
+        position: vec3(-HALF_W + 0.2, 0, cz),
+        rotationY: Math.PI * 0.5,
+        walkTo: vec3(-HALF_W + 0.62, 0, cz),
+        arrival: vec3(-HALF_W + 0.82, 0, cz),
+        hitBox: box3(-HALF_W, 0, cz - 0.55, -HALF_W + 0.5, 0.44, cz + 0.55),
+      };
+    }
+
+    if (d.direction === 'north') {
+      const idx = northIdx;
+      northIdx += 1;
+      const cx = northCount === 1 ? 0 : -1.1 + (2.2 * idx) / (northCount - 1);
+      return {
+        id: d.id,
+        targetKind: d.targetKind,
+        targetRoomId: d.targetRoomId,
+        direction: d.direction,
+        labelKey: d.labelKey,
+        position: vec3(cx, 0, -HALF_D + 0.2),
+        rotationY: 0,
+        walkTo: vec3(cx, 0, -HALF_D + 0.62),
+        arrival: vec3(cx, 0, -HALF_D + 0.82),
+        hitBox: box3(cx - 0.61, 0, -HALF_D, cx + 0.61, 0.44, -HALF_D + 0.5),
+      };
+    }
+
+    const idx = southExtraIdx;
+    southExtraIdx += 1;
+    const cx =
+      !hasPrimaryExit && southExtraCount === 1
+        ? 0
+        : southExtraCount === 1
+          ? 1.35
+          : hasPrimaryExit
+            ? 1.1 + (0.65 * idx) / (southExtraCount - 1)
+            : -0.45 + (1.8 * idx) / (southExtraCount - 1);
+    return {
+      id: d.id,
+      targetKind: d.targetKind,
+      targetRoomId: d.targetRoomId,
+      direction: d.direction,
+      labelKey: d.labelKey,
+      position: vec3(cx, 0, 2.6),
+      rotationY: 0,
+      walkTo: vec3(cx, 0, 2.34),
+      arrival: vec3(cx, 0, 2.2),
+      hitBox: box3(cx - 0.61, 0, 2.4, cx + 0.61, 0.3, 2.8),
+      isFrontThreshold: true,
+    };
+  });
+}
+
 export function buildParkScene(
   roomId: 'park_path' | 'park_grounds',
   layout?: TownRoomLayout,
@@ -383,42 +531,7 @@ export function buildParkScene(
     }
   }
 
-  const doorways =
-    layout !== undefined && layout.doorways.length > 0
-      ? layout.doorways.map((d, idx) => {
-          const cx =
-            layout.doorways.length === 1
-              ? 0
-              : -1.1 + (2.2 * idx) / (layout.doorways.length - 1);
-          return {
-            id: d.id,
-            targetKind: d.targetKind,
-            targetRoomId: d.targetRoomId,
-            direction: d.direction,
-            labelKey: d.labelKey,
-            position: vec3(cx, 0, 2.6),
-            rotationY: 0,
-            walkTo: vec3(cx, 0, 2.34),
-            arrival: vec3(cx, 0, 2.2),
-            hitBox: box3(cx - 0.88, 0, 2.4, cx + 0.88, 0.3, 2.8),
-            isFrontThreshold: true,
-          };
-        })
-      : [
-          {
-            id: 'exit_to_town_map',
-            targetKind: 'townMap' as const,
-            targetRoomId: null,
-            direction: 'exit' as const,
-            labelKey: null,
-            position: vec3(0, 0, 2.6),
-            rotationY: 0,
-            walkTo: vec3(0, 0, 2.34),
-            arrival: vec3(0, 0, 2.2),
-            hitBox: box3(-0.88, 0, 2.4, 0.88, 0.3, 2.8),
-            isFrontThreshold: true,
-          },
-        ];
+  const doorways = buildParkDoorways(isGrounds, layout?.doorways);
 
   return {
     schemaVersion: 1,
