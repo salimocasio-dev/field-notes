@@ -26,6 +26,9 @@ const arabic = {
   long: make("بيت جدتي له باب كبير قرب البحر حيث نفطر دائما الخبز مع الزبدة قبل أن نمشي على الشاطئ حتى القرية المجاورة ثم نعود مساء إلى البيت وننام باكرا".split(" ")),
 };
 
+const spanishAdjacent = make(["Voy", "a", "la", "casa"]);
+const arabicAdjacent = make(["ما", "هو", "في", "البيت"]);
+
 const sizes = ["line", "prompt", "body"] as const;
 
 function Page({ dir, sheet }: { dir: Dir; sheet: boolean }) {
@@ -56,9 +59,11 @@ function Page({ dir, sheet }: { dir: Dir; sheet: boolean }) {
           <div data-case="popover"><NocheCaption course={course} words={set.seven} defaultOpenIndex={1} onReplayWord={nothing} /></div>
         </NocheScreen>
         <NocheScreen as="section">
-          <div data-case="single" style={{ padding: "0 40px" }}>
-            <NocheCaption course={course} words={[{ text: "y", meaning: "m" }]} />
-          </div>
+          {(["line", "body"] as const).map((size) => (
+            <div key={size} data-case={`adjacent-${size}`}>
+              <NocheCaption course={course} words={dir === "rtl" ? arabicAdjacent : spanishAdjacent} size={size} />
+            </div>
+          ))}
           <div data-case="mixed">
             <NocheCaption course={course} words={[{ text: "La", meaning: "the" }, { text: "es" }, { text: "azul", meaning: "blue" }]} />
           </div>
@@ -103,17 +108,31 @@ function measureDir(dir: Dir) {
     const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     hits.push({ word: word.textContent, centre: target !== null && word.contains(target) });
   }
-  // A one-letter word alone in a caption: its hit area is at least 48 wide and centred on it.
-  const single = scope.querySelector('[data-case="single"] button[data-word]');
-  const singleBox = single?.getBoundingClientRect();
-  const singleHits: Record<string, boolean> = {};
-  if (single && singleBox) {
-    const middle = singleBox.x + singleBox.width / 2;
-    const y = singleBox.y + singleBox.height / 2;
-    for (const offset of [-23, 23, -27, 27]) {
-      const target = document.elementFromPoint(middle + offset, y);
-      singleHits[String(offset)] = target !== null && single.contains(target);
+  // Scan along the middle of the row: every word owns a run of at least 48 contiguous px, and no two boxes meet.
+  const adjacent: Record<string, { runs: Record<string, number>; intersect: boolean }> = {};
+  for (const size of ["line", "body"]) {
+    const holder = scope.querySelector(`[data-case="adjacent-${size}"]`);
+    const words = [...(holder?.querySelectorAll<HTMLElement>("button[data-word]") ?? [])];
+    const first = words[0]?.getBoundingClientRect();
+    const runs: Record<string, number> = {};
+    if (first) {
+      const y = first.y + first.height / 2;
+      const origin = scope.getBoundingClientRect().left;
+      for (let x = 0; x < 360; x += 1) {
+        const hit = document.elementFromPoint(origin + x + 0.5, y)?.closest("button[data-word]");
+        if (hit instanceof HTMLElement && words.includes(hit)) runs[hit.textContent] = (runs[hit.textContent] ?? 0) + 1;
+      }
     }
+    let intersect = false;
+    for (const left of words) {
+      for (const right of words) {
+        if (left === right) continue;
+        const one = left.getBoundingClientRect();
+        const two = right.getBoundingClientRect();
+        if (one.left < two.right - 0.01 && two.left < one.right - 0.01 && one.top < two.bottom - 0.01 && two.top < one.bottom - 0.01) intersect = true;
+      }
+    }
+    adjacent[size] = { runs, intersect };
   }
   // The text of words with and without a meaning sits at the same height.
   const tops = [...scope.querySelectorAll('[data-case="mixed"] [data-word]')].map((word) => {
@@ -134,8 +153,7 @@ function measureDir(dir: Dir) {
   return {
     buttons,
     wordHeights,
-    singleWidth: singleBox?.width ?? 0,
-    singleHits,
+    adjacent,
     textTops: tops,
     captions,
     hits,

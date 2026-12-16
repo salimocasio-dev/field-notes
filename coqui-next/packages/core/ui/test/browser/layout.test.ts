@@ -20,8 +20,7 @@ interface Box { x: number; y: number; w: number; h: number; r: number; b: number
 interface Captioned { rows: number; overflow: string | undefined; clientH: number; scrollH: number; fit: string | undefined }
 interface DirResult {
   wordHeights: number[];
-  singleWidth: number;
-  singleHits: Record<string, boolean>;
+  adjacent: Record<string, { runs: Record<string, number>; intersect: boolean }>;
   textTops: number[];
   buttons: ({ name: string } & Box)[];
   captions: Record<string, Captioned>;
@@ -138,13 +137,13 @@ suite("layout in headless Chrome at 360 px", () => {
         for (const hit of result[direction].hits) expect(hit.centre, hit.word).toBe(true);
       });
 
-      it("the hit area of a one-letter word is at least 48 wide and centred on it", () => {
-        const hits = result[direction].singleHits;
-        expect(result[direction].singleWidth).toBeLessThan(40);
-        expect(hits["-23"]).toBe(true);
-        expect(hits["23"]).toBe(true);
-        expect(hits["-27"]).toBe(false);
-        expect(hits["27"]).toBe(false);
+      it("neighbouring short words each own at least 48 contiguous px of the row, and no boxes meet", () => {
+        for (const size of ["line", "body"]) {
+          const found = result[direction].adjacent[size];
+          expect(Object.keys(found?.runs ?? {}), size).toHaveLength(4);
+          for (const [word, run] of Object.entries(found?.runs ?? {})) expect(run, `${size} ${word}`).toBeGreaterThanOrEqual(47);
+          expect(found?.intersect, size).toBe(false);
+        }
       });
 
       it("words with and without a meaning have their text at the same height", () => {

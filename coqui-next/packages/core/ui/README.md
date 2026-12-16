@@ -22,10 +22,10 @@ screen in `NocheScreen`. Import only from the package root (`src/index.ts`).
   next-action store for it. The first claim wins; the others draw quiet and, in development, log
   once. The one exception is `NocheMapDisc`, which is always orange and claims nothing.
   Each `NocheScreen` and each `NocheSheet` is its own scope.
-- **Touch.** Every control is at least 48 by 48 CSS px. Caption words are 48 high.
+- **Touch.** Every control is at least 48 by 48 CSS px. Each tappable caption word is a real 48 by 48 box of its own, so no two hit areas overlap.
 - **Course text** (the language being learned) always carries `lang`, `dir` and `translate="no"`.
   Use `CourseText` or `courseAttributes`. Words from the course never live in `src/`.
-- **Captions** keep natural word widths and real spaces, never take a third row (the type steps
+- **Captions** are a centred, wrapping row. Words keep their natural width (at least 48), the real spaces stay in the text for copying, and the gap is each word's 3.5 px padding. A caption never takes a third row (the type steps
   down 28, 22, 18, 16, 14 and then scrolls inside two rows), and open a popover with the meaning.
 - **Direction.** CSS uses logical properties only. The popover is placed with physical
   coordinates from script, because the word is where it is on screen. Pointing icons mirror in rtl.
