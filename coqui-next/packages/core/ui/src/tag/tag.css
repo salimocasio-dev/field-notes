@@ -1,0 +1,162 @@
+/* A 32 px chip in a 48 px touch box. No border and no shadow in any state (the focus ring is the exception). */
+.noche-tag {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 48px;
+  min-block-size: 48px;
+  max-inline-size: 100%;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button.noche-tag {
+  padding: 8px;
+}
+
+.noche-tag__chip {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  block-size: 32px;
+  min-inline-size: 32px;
+  max-inline-size: min(176px, 100%);
+  padding-inline: 8px 0;
+  border-radius: 16px;
+  background: var(--tag-fill, var(--noche-panel));
+  color: var(--tag-ink, var(--noche-text));
+}
+
+.noche-tag[data-icon="false"] .noche-tag__chip {
+  padding-inline: 0;
+}
+
+/* The name opens toward the inline start: the icon stays at the end edge. */
+.noche-tag[data-grow="start"] .noche-tag__chip {
+  flex-direction: row-reverse;
+  padding-inline: 0 8px;
+}
+
+.noche-tag[data-grow="start"][data-icon="false"] .noche-tag__chip {
+  padding-inline: 0;
+}
+
+.noche-tag__gap {
+  flex: none;
+  inline-size: 8px;
+}
+
+.noche-tag__reveal {
+  display: grid;
+  grid-template-columns: 0fr;
+  min-inline-size: 0;
+}
+
+.noche-tag[data-open="true"] .noche-tag__reveal {
+  grid-template-columns: 1fr;
+}
+
+.noche-tag__clip {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.noche-tag[data-grow="start"] .noche-tag__clip {
+  flex-direction: row-reverse;
+}
+
+.noche-tag__name {
+  display: block;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noche-tag__inset {
+  flex: none;
+  inline-size: 12px;
+}
+
+.noche-tag[data-icon="false"] .noche-tag__clip {
+  padding-inline-start: 12px;
+}
+
+.noche-tag[data-icon="false"][data-grow="start"] .noche-tag__clip {
+  padding-inline: 0 12px;
+}
+
+.noche-tag[data-kind="rest"] {
+  --tag-fill: color-mix(in srgb, var(--noche-panel) 72%, transparent);
+  --tag-ink: color-mix(in srgb, var(--noche-text) 90%, transparent);
+}
+
+.noche-tag[data-kind="named"] {
+  --tag-fill: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+  --tag-ink: var(--noche-text);
+}
+
+.noche-tag[data-kind="next"] {
+  --tag-fill: var(--noche-next);
+  --tag-ink: var(--noche-on-accent);
+}
+
+.noche-tag[data-kind="here"] {
+  --tag-fill: var(--noche-chip);
+  --tag-ink: var(--noche-text);
+}
+
+.noche-tag[data-kind="locked"] {
+  --tag-fill: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+  --tag-ink: var(--noche-label);
+}
+
+/* The hover rim and the focus ring lie on the chip, not on the touch box. */
+.noche-tag.noche-pressable {
+  min-inline-size: 48px;
+}
+
+@media (hover: hover) {
+  .noche-tag.noche-pressable:hover {
+    box-shadow: none;
+  }
+
+  .noche-tag.noche-pressable:hover .noche-tag__chip {
+    box-shadow: inset 0 0 0 1px var(--noche-label);
+  }
+}
+
+.noche-tag.noche-pressable:focus-visible,
+.noche-tag.noche-pressable:focus-visible:hover {
+  outline: none;
+  box-shadow: none;
+}
+
+.noche-tag.noche-pressable:focus-visible .noche-tag__chip {
+  outline: 2px solid var(--noche-text);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--noche-ground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-tag__chip {
+    transition:
+      background-color var(--noche-motion-quick) var(--noche-ease-enter),
+      color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+
+  .noche-tag__reveal {
+    transition: grid-template-columns var(--noche-motion-move) var(--noche-ease-exit);
+  }
+
+  .noche-tag[data-open="true"] .noche-tag__reveal {
+    transition-timing-function: var(--noche-ease-enter);
+  }
+}

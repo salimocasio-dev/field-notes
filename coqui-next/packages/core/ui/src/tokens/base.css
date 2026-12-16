@@ -1,0 +1,33 @@
+/* The ground every Noche screen stands on. Nothing here touches html or body. */
+.noche-root {
+  box-sizing: border-box;
+  background: var(--noche-ground);
+  color: var(--noche-text);
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.noche-root *,
+.noche-root *::before,
+.noche-root *::after {
+  box-sizing: border-box;
+}
+
+/* Read by screen readers, not drawn. */
+.noche-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,0 +1,277 @@
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { NocheCaption, NocheIconButton, NocheNextButton, NocheRoot, NocheScreen, NocheSheet, NocheTag, NocheMic, NochePill } from "../../../src/index.ts";
+import type { CaptionWord, CourseLanguage } from "../../../src/index.ts";
+import { Gallery } from "../../../dev/gallery/gallery.tsx";
+import "../../../src/tokens/fonts.css";
+import "../../../src/tokens/tokens.css";
+import "../../../src/tokens/base.css";
+
+type Dir = "ltr" | "rtl";
+const nothing = (): void => undefined;
+const es: CourseLanguage = { lang: "es" };
+const ar: CourseLanguage = { lang: "ar" };
+
+function make(texts: string[]): CaptionWord[] {
+  return texts.map((text) => ({ text, meaning: "meaning" }));
+}
+const spanish = {
+  seven: make("La casa de mi abuela es azul".split(" ")),
+  twelve: make("La casa de mi abuela tiene una puerta grande cerca del mar".split(" ")),
+  long: make("La casa de mi abuela tiene una puerta grande cerca del mar donde siempre desayunamos pan con mantequilla antes de caminar por la playa hasta el pueblo vecino y volvemos tarde".split(" ")),
+};
+const arabic = {
+  seven: make("بيت جدتي له باب كبير قرب البحر".split(" ")),
+  twelve: make("بيت جدتي له باب كبير قرب البحر حيث نفطر دائما قبل".split(" ")),
+  long: make("بيت جدتي له باب كبير قرب البحر حيث نفطر دائما الخبز مع الزبدة قبل أن نمشي على الشاطئ حتى القرية المجاورة ثم نعود مساء إلى البيت وننام باكرا".split(" ")),
+};
+
+const spanishAdjacent = make(["Voy", "a", "la", "casa"]);
+const arabicAdjacent = make(["ما", "هو", "في", "البيت"]);
+
+const reviewer = make("بيت جدتي له باب كبير قرب البحر".split(" "));
+
+const sizes = ["line", "prompt", "body"] as const;
+
+function Page({ dir, sheet }: { dir: Dir; sheet: boolean }) {
+  const course = dir === "rtl" ? ar : es;
+  const set = dir === "rtl" ? arabic : spanish;
+  const mic = { ready: "r", listening: "l", thinking: "t", theySpeak: "s", right: "y", notYet: "n" };
+  return (
+    <NocheRoot dir={dir}>
+      <div style={{ inlineSize: 360 }} data-probe={dir}>
+        <NocheScreen as="section">
+          <NocheIconButton icon="back" label="Back" onPress={nothing} />
+          <div dir="ltr" data-island=""><NocheIconButton icon="back" label="Island back" onPress={nothing} /></div>
+          <NocheTag kind="rest" icon="map" course={course} onPress={nothing} />
+          <NocheTag kind="named" icon="map" name="x" course={course} onPress={nothing} />
+          <NocheTag kind="locked" name="x" course={course} />
+          <NochePill label="p" onPress={nothing} />
+          <NocheNextButton label="Go" onPress={nothing} />
+          <NocheMic state="ready" words={mic} course={course} onPress={nothing} />
+        </NocheScreen>
+        {sizes.map((size) => (
+          <NocheScreen as="section" key={size}>
+            <div data-case={`seven-${size}`}><NocheCaption course={course} words={set.seven} size={size} /></div>
+            <div data-case={`twelve-${size}`}><NocheCaption course={course} words={set.twelve} size={size} /></div>
+            <div data-case={`long-${size}`}><NocheCaption course={course} words={set.long} size={size} /></div>
+          </NocheScreen>
+        ))}
+        <NocheScreen as="section">
+          <div data-case="popover"><NocheCaption course={course} words={set.seven} defaultOpenIndex={1} onReplayWord={nothing} /></div>
+        </NocheScreen>
+        <NocheScreen as="section">
+          {(["line", "body"] as const).map((size) => (
+            <div key={size} data-case={`adjacent-${size}`}>
+              <NocheCaption course={course} words={dir === "rtl" ? arabicAdjacent : spanishAdjacent} size={size} />
+            </div>
+          ))}
+          <div data-case="reviewer-line">
+            <NocheCaption course={ar} words={reviewer} size="line" />
+          </div>
+          <div data-case="mixed">
+            <NocheCaption course={course} words={[{ text: "La", meaning: "the" }, { text: "es" }, { text: "azul", meaning: "blue" }]} />
+          </div>
+        </NocheScreen>
+        <button id={`opener-${dir}`} type="button">opener</button>
+        <NocheSheet open={sheet} title="Sheet" onClose={nothing}>
+          <p>inside</p>
+        </NocheSheet>
+      </div>
+    </NocheRoot>
+  );
+}
+
+// The px of one line through an element's centre, along an axis, that reach the element.
+function reach(element: Element, axis: "h" | "v"): number {
+  const box = element.getBoundingClientRect();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const hits = (x: number, y: number): boolean => {
+    const target = document.elementFromPoint(x, y);
+    return target !== null && element.contains(target);
+  };
+  if (!hits(cx, cy)) return 0;
+  let count = 1;
+  for (const way of [-1, 1]) {
+    for (let step = 1; step <= 300; step += 1) {
+      if (!(axis === "h" ? hits(cx + way * step, cy) : hits(cx, cy + way * step))) break;
+      count += 1;
+    }
+  }
+  return count;
+}
+
+const meets = (one: DOMRect, two: DOMRect): boolean =>
+  one.left < two.right - 0.01 && two.left < one.right - 0.01 && one.top < two.bottom - 0.01 && two.top < one.bottom - 0.01;
+
+interface Scan { words: number; minH: number; minV: number; intersect: boolean; textInside: boolean }
+
+// Every word of a caption: 48 contiguous px along both centre lines, no meeting boxes, text inside its box.
+function scanWords(holder: Element | null): Scan {
+  const words = [...(holder?.querySelectorAll<HTMLElement>("button[data-word]") ?? [])];
+  let intersect = false;
+  let textInside = true;
+  for (const word of words) {
+    word.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = word.getBoundingClientRect();
+    const text = word.querySelector(".noche-caption__text")?.getBoundingClientRect();
+    if (text && (text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5)) textInside = false;
+    for (const other of words) if (other !== word && meets(box, other.getBoundingClientRect())) intersect = true;
+  }
+  return {
+    words: words.length,
+    minH: Math.min(...words.map((word) => reach(word, "h"))),
+    minV: Math.min(...words.map((word) => reach(word, "v"))),
+    intersect,
+    textInside,
+  };
+}
+
+// Every control of the gallery or an open sheet: 48 contiguous px along both centre lines hit it (counted
+// in whole px from the centre, so a box at a fractional position counts 46 or more).
+function scanControls(scope: ParentNode, exempt: DOMRect | undefined): string[] {
+  const failures: string[] = [];
+  for (const control of scope.querySelectorAll<HTMLElement>("button")) {
+    control.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = control.getBoundingClientRect();
+    // Whatever the open popover covers is covered on purpose; the popover's own buttons are checked.
+    if (exempt && !control.closest("[data-noche-popover]") && meets(box, exempt)) continue;
+    const horizontal = reach(control, "h");
+    const vertical = reach(control, "v");
+    if (horizontal < 46 || vertical < 46) {
+      failures.push(`${control.getAttribute("aria-label") ?? control.textContent} h${String(horizontal)} v${String(vertical)} (${String(Math.round(box.width))}x${String(Math.round(box.height))})`);
+    }
+  }
+  return failures;
+}
+
+const rect = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  return { x: box.x, y: box.y, w: box.width, h: box.height, r: box.right, b: box.bottom };
+};
+
+function rows(box: Element): { rows: number; overflow: string | undefined; clientH: number; scrollH: number } {
+  const tops = new Set([...box.querySelectorAll<HTMLElement>("[data-word]")].map((word) => Math.round(word.offsetTop / 4)));
+  const caption = box.querySelector<HTMLElement>(".noche-caption");
+  return { rows: tops.size, overflow: caption?.dataset["overflow"], clientH: caption?.clientHeight ?? 0, scrollH: caption?.scrollHeight ?? 0 };
+}
+
+function measureDir(dir: Dir) {
+  const scope = document.querySelector(`[data-probe="${dir}"]`);
+  if (!scope) throw new Error("no scope");
+  const buttons = [...scope.querySelectorAll("button")].filter((b) => b.id === "" && !b.hasAttribute("data-word")).map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent, ...rect(b) }));
+  const wordHeights = [...scope.querySelectorAll("button[data-word]")].map((w) => w.getBoundingClientRect().height);
+  const captions: Record<string, ReturnType<typeof rows> & { fit: string | undefined }> = {};
+  for (const size of sizes) {
+    for (const kind of ["seven", "twelve", "long"]) {
+      const holder = scope.querySelector(`[data-case="${kind}-${size}"]`);
+      if (holder) captions[`${kind}-${size}`] = { ...rows(holder), fit: holder.querySelector<HTMLElement>(".noche-caption")?.dataset["fit"] };
+    }
+  }
+  // hit areas: the centre and the points 23 px away must reach the word or its box
+  const hits: { word: string; centre: boolean }[] = [];
+  const popoverHolder = scope.querySelector('[data-case="popover"]');
+  for (const word of popoverHolder?.querySelectorAll<HTMLElement>("button[data-word]") ?? []) {
+    const box = word.getBoundingClientRect();
+    const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    hits.push({ word: word.textContent, centre: target !== null && word.contains(target) });
+  }
+  const scans: Record<string, Scan> = {};
+  for (const name of ["adjacent-line", "adjacent-body", "reviewer-line", "twelve-line", "twelve-prompt", "twelve-body", "seven-line"]) {
+    scans[name] = scanWords(scope.querySelector(`[data-case="${name}"]`));
+  }
+  // The text of words with and without a meaning sits at the same height.
+  const tops = [...scope.querySelectorAll('[data-case="mixed"] [data-word]')].map((word) => {
+    const walker = document.createTreeWalker(word, NodeFilter.SHOW_TEXT);
+    const node = walker.nextNode();
+    if (!node) return -1;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getBoundingClientRect().top;
+  });
+  const icon = (label: string) => {
+    const button = scope.querySelector(`button[aria-label="${label}"]`);
+    const svg = button?.querySelector("svg");
+    return svg?.parentElement ? getComputedStyle(svg.parentElement).transform : "missing";
+  };
+  const tagIcon = scope.querySelector(".noche-tag svg");
+  const popover = document.querySelector<HTMLElement>(`[data-probe="${dir}"] [data-noche-popover]`) ?? document.querySelector<HTMLElement>("[data-noche-popover]");
+  return {
+    buttons,
+    wordHeights,
+    scans,
+    textTops: tops,
+    captions,
+    hits,
+    backTransform: icon("Back"),
+    islandTransform: icon("Island back"),
+    tagIconTransform: tagIcon ? getComputedStyle(tagIcon).transform : "missing",
+    popover: popover ? rect(popover) : undefined,
+    viewport: { w: document.documentElement.clientWidth, h: window.innerHeight },
+  };
+}
+
+async function run(): Promise<unknown> {
+  await document.fonts.ready;
+  const mount = document.getElementById("app");
+  if (!mount) throw new Error("no mount");
+  const out: Record<string, unknown> = {};
+  let root: Root = createRoot(mount);
+  for (const dir of ["ltr", "rtl"] as const) {
+    flushSync(() => { root.render(<Page dir={dir} sheet={false} />); });
+    await document.fonts.ready;
+    await new Promise((done) => setTimeout(done, 50));
+    out[dir] = measureDir(dir);
+    // sheet: handle position and focus return
+    const opener = document.getElementById(`opener-${dir}`);
+    opener?.focus();
+    flushSync(() => { root.render(<Page dir={dir} sheet />); });
+    const surface = document.querySelector(".noche-sheet__surface");
+    const handle = document.querySelector(".noche-sheet__handle");
+    // After the opening animation has ended, an inline transform still moves the surface.
+    // Jump to the end of the opening animation: the virtual clock does not run CSS animations.
+    for (const animation of surface?.getAnimations() ?? []) animation.finish();
+    const before = surface?.getBoundingClientRect().top ?? 0;
+    if (surface instanceof HTMLElement) surface.style.transform = "translateY(50px)";
+    const after = surface?.getBoundingClientRect().top ?? 0;
+    if (surface instanceof HTMLElement) surface.style.transform = "";
+    const close = document.querySelector('.noche-sheet button[aria-label="Close"] svg');
+    out[`${dir}Sheet`] = {
+      handleTop: surface && handle ? handle.getBoundingClientRect().top - surface.getBoundingClientRect().top : -1,
+      closeTransform: close?.parentElement ? getComputedStyle(close.parentElement).transform : "missing",
+      closeRect: close ? rect(close) : undefined,
+      dragMoved: after - before,
+      animations: surface?.getAnimations().map((a) => `${a.playState}:${String(a.effect?.getComputedTiming().fill)}`) ?? [],
+      modal: document.querySelector("dialog")?.matches(":modal") ?? false,
+    };
+    flushSync(() => { root.render(<Page dir={dir} sheet={false} />); });
+    out[`${dir}FocusReturned`] = document.activeElement === document.getElementById(`opener-${dir}`);
+    root.unmount();
+    root = createRoot(mount);
+  }
+  const gallery: Record<string, string[]> = {};
+  for (const dir of ["ltr", "rtl"] as const) {
+    for (const open of ["none", "popover", "sheet-popover"]) {
+      flushSync(() => { root.render(<Gallery startDirection={dir} startOpen={open === "none" ? null : open} />); });
+      await document.fonts.ready;
+      await new Promise((done) => setTimeout(done, 100));
+      for (const animation of document.getAnimations()) if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
+      const popover = document.querySelector("[data-noche-popover]")?.getBoundingClientRect();
+      const scope = open === "sheet-popover" ? document.querySelector("dialog") : document.body;
+      gallery[`${dir}-${open}`] = scope ? scanControls(scope, popover) : ["no scope"];
+      root.unmount();
+      root = createRoot(mount);
+    }
+  }
+  out["gallery"] = gallery;
+  out["fonts"] = { loaded: [...document.fonts].filter((face) => face.status === "loaded").length };
+  return out;
+}
+
+const target = document.getElementById("result");
+run().then(
+  (value) => { if (target) target.textContent = `RESULT${JSON.stringify(value)}END`; },
+  (error: unknown) => { if (target) target.textContent = `ERROR${String(error)}END`; },
+);

@@ -1,0 +1,8 @@
+.noche-screen {
+  box-sizing: border-box;
+  min-block-size: 100%;
+  padding-block-start: env(safe-area-inset-top, 0px);
+  padding-block-end: env(safe-area-inset-bottom, 0px);
+  background: var(--noche-ground);
+  color: var(--noche-text);
+}

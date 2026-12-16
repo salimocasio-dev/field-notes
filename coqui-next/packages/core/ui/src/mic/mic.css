@@ -1,0 +1,205 @@
+.noche-mic {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  max-inline-size: 100%;
+  row-gap: var(--mic-label-gap, 16px);
+}
+
+.noche-mic__row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  column-gap: 16px;
+  block-size: 96px;
+}
+
+/* The halo lies on the stage, so the disc's own hover rim and focus ring stay free. */
+.noche-mic__stage {
+  position: relative;
+  display: block;
+  flex: none;
+  inline-size: 96px;
+  block-size: 96px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 var(--mic-halo, 0px) var(--noche-listening-soft);
+}
+
+.noche-mic__disc {
+  inline-size: 96px;
+  block-size: 96px;
+  border: 2px solid var(--mic-edge, transparent);
+  border-radius: 50%;
+  background: var(--mic-fill, var(--noche-chip));
+  color: var(--mic-ink, var(--noche-text));
+}
+
+/* Disc and word are one action, so one custom property per state sets both. */
+.noche-mic[data-look="ready"] {
+  --mic-fill: var(--noche-next);
+  --mic-ink: var(--noche-on-accent);
+  --mic-word: var(--noche-next);
+}
+
+.noche-mic[data-look="ready-quiet"] {
+  --mic-fill: var(--noche-chip);
+  --mic-ink: var(--noche-text);
+  --mic-word: var(--noche-text);
+}
+
+.noche-mic[data-look="listening"] {
+  --mic-fill: var(--noche-listening);
+  --mic-ink: var(--noche-ground);
+  --mic-word: var(--noche-listening);
+  --mic-halo: 8px;
+}
+
+.noche-mic[data-look="thinking"] {
+  --mic-fill: var(--noche-other-soft);
+  --mic-edge: var(--noche-other);
+  --mic-word: var(--noche-other);
+}
+
+.noche-mic[data-look="theySpeak"] {
+  --mic-fill: var(--noche-mic-resting);
+  --mic-ink: var(--noche-lesson-label);
+  --mic-word: var(--noche-other);
+}
+
+.noche-mic[data-look="right"] {
+  --mic-fill: var(--noche-right);
+  --mic-ink: var(--noche-on-accent);
+  --mic-word: var(--noche-right);
+}
+
+.noche-mic[data-look="notYet"] {
+  --mic-fill: transparent;
+  --mic-edge: var(--noche-text);
+  --mic-ink: var(--noche-text);
+  --mic-word: var(--noche-text);
+}
+
+.noche-mic[data-quiet="true"] {
+  --mic-word: var(--noche-text);
+}
+
+.noche-mic__word {
+  max-inline-size: 100%;
+  overflow: hidden;
+  color: var(--mic-word, var(--noche-text));
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noche-mic__bars {
+  display: flex;
+  align-items: center;
+  column-gap: 4px;
+  --bars-ink: var(--noche-other);
+}
+
+.noche-mic__bars[data-tone="listening"] {
+  --bars-ink: var(--noche-listening);
+}
+
+.noche-mic__bar {
+  flex: none;
+  inline-size: 4px;
+  block-size: var(--bar-still);
+  border-radius: 2px;
+  background: var(--bars-ink);
+}
+
+.noche-mic__dots {
+  display: flex;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.noche-mic__dot {
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+  background: var(--noche-other);
+}
+
+/* The ring that goes out when a word was heard right. It never draws under reduced motion. */
+.noche-mic__ring {
+  position: absolute;
+  inset: 0;
+  display: none;
+  border: 2px solid var(--noche-right);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-mic__stage {
+    transition: box-shadow var(--noche-motion-move) var(--noche-ease-enter);
+  }
+
+  .noche-mic__disc {
+    transition:
+      background-color var(--noche-motion-quick) var(--noche-ease-enter),
+      border-color var(--noche-motion-quick) var(--noche-ease-enter),
+      color var(--noche-motion-quick) var(--noche-ease-enter),
+      transform var(--noche-motion-press-back) var(--noche-ease-enter),
+      filter var(--noche-motion-press-back) var(--noche-ease-enter);
+  }
+
+  .noche-mic__word {
+    transition: color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+
+  .noche-mic__disc:not([aria-disabled="true"]):active {
+    transform: scale(var(--noche-motion-press-scale-disc));
+  }
+
+  .noche-mic[data-state="right"] .noche-mic__ring {
+    display: block;
+    animation: noche-mic-ring var(--noche-motion-settle) var(--noche-ease-enter) both;
+  }
+
+  .noche-mic__bar {
+    animation: noche-mic-bar 640ms cubic-bezier(0.37, 0, 0.63, 1) var(--bar-delay) infinite;
+  }
+
+  .noche-mic__dot {
+    animation: noche-mic-dot 900ms cubic-bezier(0.37, 0, 0.63, 1) var(--dot-delay) infinite;
+  }
+}
+
+@keyframes noche-mic-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes noche-mic-bar {
+  0%,
+  100% {
+    block-size: var(--bar-lo);
+  }
+
+  50% {
+    block-size: var(--bar-hi);
+  }
+}
+
+@keyframes noche-mic-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}

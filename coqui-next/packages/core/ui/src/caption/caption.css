@@ -1,0 +1,91 @@
+/* Words keep their natural width and each tappable word is a real 48 by 48 box of its own, so no two
+   hit areas overlap. The caption is a centred, wrapping row, as in Flutter. The real spaces stay in
+   the text for copying; a flex row does not draw them, the 3.5 px padding of each word is the gap. */
+.noche-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  max-inline-size: 100%;
+  color: var(--noche-text);
+}
+
+/* Two rows stay visible and the rest scrolls inside, so no word is lost. */
+.noche-caption[data-overflow="true"] {
+  max-block-size: 96px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.noche-caption__word,
+.noche-caption__plain {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  max-inline-size: 100%;
+  /* 48, or taller when the line (Arabic at 28 px) plus the highlight needs more: the box holds its text. */
+  block-size: max(48px, calc(1lh + 6px));
+  padding-block: 0;
+  padding-inline: 3.5px;
+  text-align: center;
+}
+
+.noche-caption__word {
+  appearance: none;
+  min-inline-size: 48px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* The highlight reaches 3.5 px past the letters, into the word's own padding. A word longer than the
+   row ends in an ellipsis inside its box. */
+.noche-caption__text {
+  display: block;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: calc(100% + 7px);
+  margin-inline: -3.5px;
+  padding-block: 2px;
+  padding-inline: 3.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-block-end: 2px solid transparent;
+  border-radius: 8px;
+}
+
+.noche-caption__word[aria-expanded="true"] .noche-caption__text {
+  border-block-end-color: var(--noche-listening);
+  background: var(--noche-chip);
+}
+
+@media (hover: hover) {
+  .noche-caption__word:hover .noche-caption__text {
+    box-shadow: inset 0 0 0 1px var(--noche-label);
+  }
+}
+
+.noche-caption__word:focus-visible {
+  outline: none;
+}
+
+.noche-caption__word:focus-visible .noche-caption__text {
+  outline: 2px solid var(--noche-text);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--noche-ground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-caption__text {
+    transition: background-color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+}

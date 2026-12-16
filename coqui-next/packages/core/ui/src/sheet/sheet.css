@@ -1,0 +1,125 @@
+/* The dialog fills the viewport; the surface inside slides. A transform on the dialog itself would
+   trap fixed children, such as the word popover. */
+.noche-sheet {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--noche-text);
+  overflow: hidden;
+}
+
+/* The page behind does not scroll while a sheet is open. */
+html:has(dialog.noche-sheet[open]) {
+  overflow: hidden;
+}
+
+.noche-sheet::backdrop {
+  background: var(--noche-scrim);
+}
+
+.noche-sheet__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  block-size: 100%;
+  pointer-events: none;
+}
+
+.noche-sheet__surface {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 640px;
+  max-block-size: 88dvh;
+  overflow: hidden;
+  border-block-start: 1px solid var(--noche-line);
+  border-start-start-radius: 24px;
+  border-start-end-radius: 24px;
+  background: var(--noche-panel);
+  pointer-events: auto;
+}
+
+.noche-sheet__grab {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  touch-action: none;
+}
+
+/* 12 from the top edge: the 1 px border is above it. */
+.noche-sheet__handle {
+  align-self: center;
+  inline-size: 40px;
+  block-size: 4px;
+  margin-block-start: 11px;
+  border-radius: 2px;
+  background: var(--noche-bar);
+}
+
+.noche-sheet__header {
+  display: flex;
+  align-items: center;
+  block-size: 48px;
+  margin-block-start: 8px;
+  padding-inline: 16px 4px;
+}
+
+.noche-sheet__title {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--noche-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noche-sheet__body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  padding: 8px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-sheet[open] .noche-sheet__surface {
+    animation: noche-sheet-in var(--noche-motion-move) var(--noche-ease-enter) backwards;
+  }
+
+  .noche-sheet[open]::backdrop {
+    animation: noche-scrim-in var(--noche-motion-move) var(--noche-ease-enter) backwards;
+  }
+}
+
+@keyframes noche-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes noche-scrim-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
