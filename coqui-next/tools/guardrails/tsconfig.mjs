@@ -147,11 +147,12 @@ export function resolveAliases(spec, file, root, aliases, workspace) {
         if (substitution.split("/").includes("..") || unsafePath(substitution)) {
           targets.add(undefined);
         } else {
-          targets.add(posix.join(base ?? posix.dirname(paths.file), target.replace("*", substitution)));
+          targets.add(posix.join(base ?? posix.dirname(paths.file), target.replace("*", () => substitution)));
         }
       }
     }
   }
-  return { declared, escapes: [...targets].some((target) => !target || outsideWorkspace(target)
+  const resolved = [...targets];
+  return { declared, targets: resolved, escapes: resolved.some((target) => !target || outsideWorkspace(target)
     || workspace.owner(target) !== root) };
 }
