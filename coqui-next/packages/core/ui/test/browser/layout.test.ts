@@ -32,7 +32,27 @@ interface DirResult {
   viewport: { w: number; h: number };
 }
 interface SheetResult { animations: string[]; dragMoved: number; handleTop: number; closeTransform: string; closeRect: Box | undefined; modal: boolean }
-interface Entrance { states: string[]; delivered: boolean; motion: boolean; popover: Box | undefined; word: Box | undefined }
+interface Entrance {
+  motion: boolean;
+  states: string[];
+  delivered: boolean;
+  /** The sheet's surface straight after the render, before anything touches the animation. */
+  first: Box;
+  /** The slide, paused at 0, 25, 50 and 75 % of its duration. Empty with reduced motion. */
+  samples: { top: number; scrollTop: number; scrollLeft: number; pageY: number }[];
+  /** The surface's top when animationend arrived. Missing with reduced motion. */
+  landed?: number;
+  final: Box;
+  viewportH: number;
+  scrollTop: number;
+  pageY: number;
+  scrolled: boolean;
+  focused: boolean;
+  popover: Box | undefined;
+  word: Box | undefined;
+  controls: { looked: number; failures: string[] };
+}
+type Entrances = Record<"ltr" | "rtl", Entrance>;
 type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number }; gallery: Record<string, string[]>; tab: Record<string, { prevented: boolean; onDone: boolean }> };
 
 const chrome = findChrome();
@@ -40,11 +60,22 @@ if (chrome === undefined && onCi) throw new Error("Chrome is required when CI is
 const suite = chrome === undefined ? describe.skip : describe;
 if (chrome === undefined) console.warn("layout test skipped: no Chrome found (set CHROME_PATH)");
 
+// The popover is 8 px from the open word, above or below, with the word's centre within it.
+function expectBeside({ popover, word }: Entrance): void {
+  if (!popover || !word) throw new Error("no popover or no open word");
+  const gap = popover.b <= word.y + 1 ? word.y - popover.b : popover.y - word.b;
+  expect(Math.abs(gap - 8), `gap ${String(gap)}`).toBeLessThanOrEqual(1);
+  const centre = word.x + word.w / 2;
+  expect(centre).toBeGreaterThanOrEqual(popover.x);
+  expect(centre).toBeLessThanOrEqual(popover.r);
+}
+
 suite("layout in headless Chrome at 360 px", () => {
   let dir = "";
   let server: Server | undefined;
   let result: Probe;
-  let entrance: Record<"ltr" | "rtl", Entrance>;
+  let entrance: Entrances;
+  let reduced: Entrances;
 
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "noche-probe-"));
@@ -57,7 +88,6 @@ suite("layout in headless Chrome at 360 px", () => {
     });
     const site = path.join(dir, "site");
     let answer: (body: string) => void = () => undefined;
-    const posted = new Promise<string>((done) => { answer = done; });
     server = createServer((request, response) => {
       if (request.method === "POST") {
         let body = "";
@@ -80,13 +110,15 @@ suite("layout in headless Chrome at 360 px", () => {
     await new Promise<void>((done) => server?.listen(0, "127.0.0.1", done));
     const address = server.address();
     const port = typeof address === "object" && address ? address.port : 0;
-    // Motion is on, whatever the machine is set to.
-    const flags = ["--headless=new", "--disable-gpu", "--window-size=500,2000", "--force-prefers-no-reduced-motion"];
+    const flags = ["--headless=new", "--disable-gpu", "--window-size=500,2000"];
     if (onCi) flags.push("--no-sandbox");
+    // Motion is on unless a run asks for it off, whatever the machine is set to.
+    const motionOn = "--force-prefers-no-reduced-motion";
+    const motionOff = "--force-prefers-reduced-motion";
     const page = `http://127.0.0.1:${String(port)}/`;
     // Asynchronous: the server above must keep answering while Chrome runs.
     const output = await new Promise<{ stdout: string; stderr: string }>((done, fail) => {
-      const child = spawn(chrome ?? "", [...flags, `--user-data-dir=${path.join(dir, "profile")}`, "--virtual-time-budget=15000", "--dump-dom", page]);
+      const child = spawn(chrome ?? "", [...flags, motionOn, `--user-data-dir=${path.join(dir, "profile")}`, "--virtual-time-budget=15000", "--dump-dom", page]);
       let stdout = "";
       let stderr = "";
       const timer = setTimeout(() => {
@@ -105,26 +137,31 @@ suite("layout in headless Chrome at 360 px", () => {
     if (!match?.[1]) throw new Error(`the probe produced no result: ${output.stdout.slice(-600)} ${output.stderr.slice(-600)}`);
     result = JSON.parse(match[1]) as Probe;
 
-    // A second run in real time, for what needs CSS animations to run; the page posts its answer.
-    const live = spawn(chrome ?? "", [...flags, `--user-data-dir=${path.join(dir, "profile-live")}`, `${page}?entrance`], { stdio: "ignore" });
-    const closed = new Promise<void>((done) => { live.on("close", () => { done(); }); });
-    let late: NodeJS.Timeout | undefined;
-    try {
-      const body = await Promise.race([
-        posted,
-        new Promise<never>((_, fail) => {
-          live.on("error", fail);
-          late = setTimeout(() => { fail(new Error("Chrome posted nothing in 60 seconds")); }, 60_000);
-        }),
-      ]);
-      if (body.startsWith("ERROR")) throw new Error(body);
-      entrance = JSON.parse(body) as Record<"ltr" | "rtl", Entrance>;
-    } finally {
-      clearTimeout(late);
-      live.kill("SIGKILL");
-      await closed;
-    }
-  }, 200_000);
+    // Runs in real time, for what needs CSS animations to run; the page posts its answer.
+    const realTime = async (motionFlag: string, profile: string): Promise<Entrances> => {
+      const posted = new Promise<string>((done) => { answer = done; });
+      const live = spawn(chrome ?? "", [...flags, motionFlag, `--user-data-dir=${path.join(dir, profile)}`, `${page}?entrance`], { stdio: "ignore" });
+      const closed = new Promise<void>((done) => { live.on("close", () => { done(); }); });
+      let late: NodeJS.Timeout | undefined;
+      try {
+        const body = await Promise.race([
+          posted,
+          new Promise<never>((_, fail) => {
+            live.on("error", fail);
+            late = setTimeout(() => { fail(new Error(`Chrome posted nothing in 60 seconds (${motionFlag})`)); }, 60_000);
+          }),
+        ]);
+        if (body.startsWith("ERROR")) throw new Error(body);
+        return JSON.parse(body) as Entrances;
+      } finally {
+        clearTimeout(late);
+        live.kill("SIGKILL");
+        await closed;
+      }
+    };
+    entrance = await realTime(motionOn, "profile-live");
+    reduced = await realTime(motionOff, "profile-reduced");
+  }, 280_000);
 
   afterAll(async () => {
     await new Promise<void>((done) => {
@@ -217,13 +254,47 @@ suite("layout in headless Chrome at 360 px", () => {
         expect(found.states.length).toBeGreaterThan(0);
         for (const state of found.states) expect(state).toBe("running");
         expect(found.delivered).toBe(true);
-        const { popover, word } = found;
-        if (!popover || !word) throw new Error("no popover or no open word");
-        const gap = popover.b <= word.y + 1 ? word.y - popover.b : popover.y - word.b;
-        expect(Math.abs(gap - 8), `gap ${String(gap)}`).toBeLessThanOrEqual(1);
-        const centre = word.x + word.w / 2;
-        expect(centre).toBeGreaterThanOrEqual(popover.x);
-        expect(centre).toBeLessThanOrEqual(popover.r);
+        expectBeside(found);
+      });
+
+      it("the sheet slides up from below the screen and stays at the bottom", () => {
+        const { samples, final, landed, viewportH } = entrance[direction];
+        const tops = samples.map((sample) => sample.top);
+        const seen = `tops ${tops.join(", ")}, final ${String(final.y)}, height ${String(final.h)}`;
+        expect(tops, seen).toHaveLength(4);
+        expect(Math.abs((tops[0] ?? 0) - final.y - final.h), seen).toBeLessThanOrEqual(1);
+        for (const [index, top] of tops.entries()) {
+          if (index > 0) expect(top, seen).toBeLessThan(tops[index - 1] ?? 0);
+          expect(top, seen).toBeGreaterThan(final.y);
+        }
+        expect(Math.abs((landed ?? -1) - final.y), seen).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(final.b - viewportH), `bottom ${String(final.b)}, viewport ${String(viewportH)}`).toBeLessThanOrEqual(1);
+      });
+
+      it("neither the dialog nor the page scrolls while the sheet opens", () => {
+        const { samples, scrollTop, scrolled, pageY } = entrance[direction];
+        expect(samples).toHaveLength(4);
+        expect(samples.map((sample) => sample.scrollTop)).toEqual([0, 0, 0, 0]);
+        expect(samples.map((sample) => sample.scrollLeft)).toEqual([0, 0, 0, 0]);
+        expect(samples.map((sample) => sample.pageY)).toEqual([0, 0, 0, 0]);
+        expect(scrollTop).toBe(0);
+        expect(scrolled).toBe(false);
+        expect(pageY).toBe(0);
+      });
+
+      it("focus lands inside the sheet when it opens", () => {
+        expect(entrance[direction].focused).toBe(true);
+        expect(reduced[direction].focused).toBe(true);
+      });
+
+      it("with reduced motion the sheet is in place at once and the popover is beside its word", () => {
+        const found = reduced[direction];
+        expect(found.motion).toBe(false);
+        expect(found.states).toEqual([]);
+        expect(Math.abs(found.first.b - found.viewportH), `bottom ${String(found.first.b)}, viewport ${String(found.viewportH)}`).toBeLessThanOrEqual(1);
+        expect(found.final).toEqual(found.first);
+        expect(found.scrollTop).toBe(0);
+        expectBeside(found);
       });
 
       it("the sheet handle sits 12 px from the top of the sheet and the sheet is modal", () => {
@@ -251,9 +322,13 @@ suite("layout in headless Chrome at 360 px", () => {
   });
 
   it.each(["ltr", "rtl"] as const)("every control of the gallery, with a popover open and in an open sheet, is reachable along both centre lines (%s)", (direction) => {
-    for (const open of ["none", "popover", "sheet-popover"]) {
+    for (const open of ["none", "popover"]) {
       expect(result.gallery[`${direction}-${open}`], `${direction} ${open}`).toEqual([]);
     }
+    // Scanned in the real-time run: the popover needs a real animationend to reach its place.
+    const { looked, failures } = entrance[direction].controls;
+    expect(looked, `${direction} sheet-popover controls looked at`).toBeGreaterThanOrEqual(3);
+    expect(failures, `${direction} sheet-popover`).toEqual([]);
   });
 
   it.each(["ltr", "rtl"] as const)("Tab from the replay button skips a hidden group, outside and inside a sheet, and reaches Done (%s)", (direction) => {
