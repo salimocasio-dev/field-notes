@@ -1,8 +1,8 @@
 # @coqui/platform
 
 The one place that touches the phone and the browser: storage, book files, secrets, web page
-fetching, backup files and the app's lifecycle. TypeScript in `src/`, five Capacitor 8 plugins in
-`ios/` (SPM only) and `android/`.
+fetching, backup files, the app's lifecycle, and audio, speech and the microphone. TypeScript in
+`src/`, eight Capacitor 8 plugins in `ios/` (SPM only) and `android/`.
 
 ## What it exposes
 
@@ -17,6 +17,7 @@ fetching, backup files and the app's lifecycle. TypeScript in `src/`, five Capac
 | Web pages | none (the browser cannot) | `createNativeWebPageFetcher()` |
 | HTTP for `@coqui/caption-proxy` | none | `createNativeHttpGet()` |
 | Lifecycle and intents | `createAppLifecycle()` | same |
+| Clips, speech, voice, mic | `createAudioCoordinator()` | same |
 
 `isNativeHost()` says which column applies.
 
@@ -109,12 +110,75 @@ upgrades HSTS hosts to `https` itself, which does not count as a redirect.
 `Cookie` headers the caller passes and has **no** SSRF guard, so never give it a learner's URL.
 `CapacitorHttp` may still attach cookies from the platform's own cookie store.
 
+## Audio, speech and the microphone
+
+`createAudioCoordinator({ clipInfo, base })` is the single owner of audio. Its `clips`
+(`ClipPlayer`), `speech` (`SpeechListener`), `voice` (`PhoneVoice`) and `mic` are the only way in;
+the raw players are not exported. `base` is the absolute URL the clips' URLs are resolved against.
+
+- One activity at a time: a clip, a listening turn, a spoken text or a mic capture. A new request
+  ends the one before it at once: `play` and `speak` resolve false, a turn ends `aborted`, a capture
+  answers `{ ok: false }`, and its mic tracks are stopped.
+- The next activity starts when the old one has stopped, or after `stopTimeoutMs` (500), so a hung
+  native stop cannot block. Late callbacks of ended activities are dropped and counted
+  (`stats.staleDropped`).
+- A request for something that cannot happen (an unknown clip, no voice for the locale) ends
+  nothing. Asking to speak blank or unsayable text only stops an earlier text.
+- The app going to the background, or an audio interruption, ends the activity and leaves the state
+  `interrupted`. While in the background every request ends at once. A request made while the app is
+  in front takes over, also when the interruption never reported its end. Nothing restarts by itself.
+- After listening, speaking or capture the playback session is put back and the audio context
+  resumed before the next clip.
+- `tone`, `noiseBurst` and `loop` are made sounds beside all this: a running loop goes on through
+  an interruption, and only `loop(name, false)`, `muted` or `dispose()` ends it.
+
+Clips and made sounds play in the WebView on Web Audio. Speech recognition and the offline voice are
+`CoquiSpeech` and `CoquiVoice` on a phone, and the browser's own on the web.
+
+### Session modes
+
+| Mode | For | iOS category, mode, options | Android audio focus |
+|---|---|---|---|
+| `playback` | clips | `.playback`, `.default`, mix with others | given back |
+| `record` | listening | `.playAndRecord`, `.measurement`, speaker + Bluetooth HFP | transient |
+| `duplex` | mic capture | `.playAndRecord`, `.voiceChat`, speaker + Bluetooth HFP | transient |
+| `spoken` | offline voice | `.playback`, `.spokenAudio`, duck others | transient |
+
+### Who gets the microphone in the WebView
+
+Only the app's own page, and only the microphone: `capacitor://localhost` in the main frame on iOS;
+on Android an origin with the app URL's scheme, host and port. `allowNavigation` hosts are refused,
+which Capacitor's own handlers would trust. The rule is in `src/audio/mic-origin.ts`,
+`MicOriginPolicy.swift` and `MicOriginPolicy.kt`, with vectors in
+`test/fixtures/mic-origins.json`. **`CoquiAudioSession` installs it when it loads**: without that
+plugin the WebView keeps Capacitor's looser rule.
+
+### Gate C and the relay check
+
+`runGateCTorture(coordinator, { clipId, locale })` runs 20 cycles of clip, listen, capture, offline
+voice, interruption and clip again, and reports leaked mic tracks, permission requests, the longest
+time from a mic release to the next clip, dropped late callbacks and failures. `gate-c.test.ts` runs
+it on fakes and also checks that nothing but the clip URLs is requested (no relay, no ElevenLabs,
+no `WebSocket`).
+
+**Release step, not done by the tests:** run `runGateCTorture` on a physical iPhone and a physical
+Pixel and record the result before cutover. Only a device can show whether Android's recogniser takes
+the audio focus for itself (which would end the app's own listening), how many permission dialogs
+the first use shows, and whether ducking ends after a spoken text.
+
+`assets/elevenlabs/libsamplerate.worklet.js` is the pinned worklet of the ElevenLabs client
+(`ELEVENLABS_CLIENT_VERSION`). The app serves it from its own origin;
+`libsampleratePath(appBase)` gives the URL. The call itself is not in this package yet.
+
 ## What the app host must wire
 
 - Android: `android:launchMode="singleTop"` on the main activity, so later intents arrive as events.
-- Register the five plugins: `CoquiStorage`, `CoquiCredentials`, `CoquiWebPage`, `CoquiLifecycle`,
-  `CoquiBackupFile` (Android `registerPlugin` in `MainActivity` if they are not found
-  automatically; iOS add the `CoquiPlatform` SPM product).
+- Register the eight plugins: `CoquiStorage`, `CoquiCredentials`, `CoquiWebPage`, `CoquiLifecycle`,
+  `CoquiBackupFile`, `CoquiSpeech`, `CoquiVoice`, `CoquiAudioSession` (Android `registerPlugin` in
+  `MainActivity` if they are not found automatically; iOS add the `CoquiPlatform` SPM product).
+- iOS: `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` in `Info.plist`.
+  Without them the app is killed at the first permission request.
+- Serve `assets/elevenlabs/libsamplerate.worklet.js` at that path under the app's web root.
 - iOS: `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so saved backups show in the
   Files app.
 - `http://` pages need cleartext traffic allowed on Android and an App Transport Security exception
