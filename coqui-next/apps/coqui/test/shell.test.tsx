@@ -136,7 +136,7 @@ describe('shell', () => {
       live()[0]?.emitError('webglUnavailable', 'gone');
     });
     expect(screen.getByRole('alert').textContent).toBe(
-      'Coquí could not load. Check your connection.',
+      'The Town could not load.',
     );
     expect(screen.getByRole('tablist')).toBeTruthy();
     act(() => {

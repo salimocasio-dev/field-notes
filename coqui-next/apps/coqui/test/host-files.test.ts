@@ -76,6 +76,19 @@ describe('capacitor.config.ts', () => {
   });
 });
 
+describe('iOS host', () => {
+  const file = (name: string) => readFileSync(resolve(process.cwd(), 'ios/App/App', name), 'utf8');
+
+  it('holds the app upright, whatever Info.plist allows', () => {
+    expect(file('CoquiViewController.swift')).toMatch(
+      /override var supportedInterfaceOrientations: UIInterfaceOrientationMask \{ \.portrait \}/u,
+    );
+    // Landscape stays allowed there for the video player of M28.
+    expect(file('Info.plist')).toContain('UIInterfaceOrientationLandscapeLeft');
+    expect(file('SceneDelegate.swift')).toContain('rootViewController = CoquiViewController()');
+  });
+});
+
 describe('worklet', () => {
   const options = { repoRoot, asset: LIBSAMPLERATE_ASSET, gitBlob: LIBSAMPLERATE_WORKLET_GIT_BLOB };
 

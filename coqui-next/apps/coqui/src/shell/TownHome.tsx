@@ -157,7 +157,7 @@ export function TownHome({ run, assets, shown, foreground }: TownHomeProps) {
       {failed ? (
         <NocheScreen as="div" className="town-failed">
           <p className={typeClass('bodyLarge')} role="alert">
-            {WORDS.couldNotLoad}
+            {WORDS.townCouldNotLoad}
           </p>
           <NocheNextButton
             label={WORDS.tryAgain}

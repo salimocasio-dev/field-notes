@@ -3,6 +3,7 @@ export const WORDS = {
   gettingCourse: 'Getting your course',
   loading: 'Loading',
   couldNotLoad: 'Coquí could not load. Check your connection.',
+  townCouldNotLoad: 'The Town could not load.',
   tryAgain: 'Try again',
   backToTown: 'Back to Town',
   partMissing: 'This part is not in this build yet.',

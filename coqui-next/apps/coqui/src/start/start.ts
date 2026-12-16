@@ -26,6 +26,7 @@ import {
   tryNormalizeTownPackCode,
   type TownPackCode,
 } from './town-packs.ts';
+import { createWriteGate } from './write-gate.ts';
 
 /** The services the app builds that are not yet part of `CoquiServices`. */
 export interface ExtraServices {
@@ -83,7 +84,30 @@ async function loadCourse(
   };
 }
 
+/** Takes back one thing a start had already made. */
+type Undo = () => void | Promise<void>;
+
+/**
+ * Starts one run. A start that fails closes what it had made before it rejects, so that trying
+ * again never leaves two live owners of the same storage.
+ */
 export async function startCoqui(host: Host, options: StartOptions): Promise<CoquiRun> {
+  const made: Undo[] = [];
+  try {
+    return await assemble(host, options, made);
+  } catch (error) {
+    for (const undo of made.reverse()) {
+      try {
+        await undo();
+      } catch (undoError) {
+        console.error('could not close a failed start', undoError);
+      }
+    }
+    throw error;
+  }
+}
+
+async function assemble(host: Host, options: StartOptions, made: Undo[]): Promise<CoquiRun> {
   const books = host.createBooks();
   const credentials = host.createCredentials();
   const backupSaver = host.createBackupSaver();
@@ -98,7 +122,12 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
   // Before anything reads progress: an interrupted restore is undone first.
   await progressStorage.recover();
 
-  const stores = new ProgressStores(storage.progress, host.clock);
+  // Every write of this run goes through here. Only `ProgressStorage` uses the raw storage.
+  const gate = createWriteGate();
+  const stores = new ProgressStores(gate.wrap(storage.progress), host.clock);
+  made.push(() => {
+    stores.dispose();
+  });
   const shellNames = await readShellNames(host);
   const requested = stores.currentLanguageCode;
   const packCode = tryNormalizeTownPackCode(requested) ?? 'es';
@@ -113,8 +142,9 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
     progress,
     clock: host.clock,
     rng: host.rng,
-    townStore: storage.space(townPackStorageSpace(packCode)),
+    townStore: gate.wrap(storage.space(townPackStorageSpace(packCode))),
   });
+  made.push(() => engine.dispose());
 
   // Last, so that a load that fails leaves no audio graph behind.
   const audio = host.createAudio({
@@ -139,6 +169,9 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
       return clip === null ? null : { ...clip, url: `historia/${clip.url}` };
     },
   });
+  made.push(() => {
+    audio.dispose();
+  });
   let closed = false;
   const flush = async (): Promise<void> => {
     if (closed) return;
@@ -152,6 +185,7 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
       console.error('could not save when the app left the screen', error);
     });
   });
+  made.push(stopLifecycle);
   // A new language is a new course, pack and dictionary: the app starts again with them.
   stores.changes.subscribe(() => {
     if (!closed && stores.currentLanguageCode !== language.code) options.restart();
@@ -169,7 +203,10 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
     flush,
     onRestored: replaced,
     onErased: replaced,
-    storage: progressStorage,
+    storage: {
+      replaceAll: (next) => gate.replacing(() => progressStorage.replaceAll(next)),
+      eraseAll: () => gate.replacing(() => progressStorage.eraseAll()),
+    },
   });
 
   return {
@@ -184,7 +221,7 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
       wordDictionary: dictionary,
       progressStore: progress,
       townEngine: engine,
-      keyValueStore: storage.space('app'),
+      keyValueStore: gate.wrap(storage.space('app')),
       clock: host.clock,
       rng: host.rng,
       haptics: host.haptics,
@@ -207,6 +244,9 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
     },
     async dispose() {
       stopLifecycle();
+      // A replace or erase that is running holds this run's writes. It needs nothing from the
+      // run, so wait for its outcome: the writes are then dropped or written, never held.
+      await gate.settled();
       try {
         await flush();
       } catch (error) {

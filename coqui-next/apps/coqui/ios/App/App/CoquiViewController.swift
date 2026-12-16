@@ -5,4 +5,8 @@ import UIKit
 ///
 /// The plugins of `@coqui/platform` register themselves from `capacitor.config.json`, and
 /// `CoquiAudioSession` installs the microphone delegate of the WebView. Do not set another here.
-final class CoquiViewController: CAPBridgeViewController {}
+final class CoquiViewController: CAPBridgeViewController {
+    /// Upright, as the Flutter app is (`orientation.dart`: `uprightOnly`). Info.plist still allows
+    /// landscape for the full-screen video player of M28, which is what will turn the phone.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
+}
