@@ -1,4 +1,5 @@
 import 'package:coqui_contracts/src/language.dart';
+import 'package:coqui_contracts/src/progress.dart' show Skill;
 import 'package:coqui_contracts/src/town/town_entities.dart';
 import 'package:coqui_contracts/src/town/town_layout.dart';
 import 'package:coqui_contracts/src/town/town_state.dart';
@@ -68,4 +69,61 @@ abstract interface class TownEngine {
   TownEvent dispatch(TownCommand cmd);
   TownSave exportSave();
   void loadSave(TownSave save);
+}
+
+/// Optional interface for a [TownEngine] that accepts validated scripted or
+/// quest results into the one shared progress record.
+///
+/// Kept separate from [TownEngine] so existing engines keep compiling.
+abstract interface class LearningOutcomeTownEngine {
+  /// Records one validated scripted or quest result (already graded by the
+  /// caller) into the one shared progress record.
+  ///
+  /// The caller gives one unique opaque [outcomeId] per graded result and
+  /// skill. On replay it sends the same [outcomeId] and the original
+  /// [occurredAtMs].
+  ///
+  /// Returns true only when the engine accepted the result into shared
+  /// progress. Returns false, recording nothing, when: [outcomeId] is blank;
+  /// [occurredAtMs] is later than the engine clock's now or not on the current
+  /// real local day; an outcome with that [outcomeId] was already accepted;
+  /// the engine does not know [wordId]; or the engine may not accept that
+  /// [skill] now (for example a [Skill.mouth] result in quiet mode or for a
+  /// word not open for speaking).
+  ///
+  /// Never throws for a rejected outcome.
+  bool recordLearningOutcome({
+    required String outcomeId,
+    required int occurredAtMs,
+    required String wordId,
+    required Skill skill,
+    required bool ok,
+  });
+}
+
+/// Learning-outcome helper on [TownEngine], delegating to
+/// [LearningOutcomeTownEngine] when implemented.
+extension TownEngineLearningOutcome on TownEngine {
+  /// Delegates to [LearningOutcomeTownEngine.recordLearningOutcome]. Returns
+  /// `false` when this engine does not implement it: nothing was recorded, and
+  /// the caller keeps the outcome to replay.
+  bool recordLearningOutcome({
+    required String outcomeId,
+    required int occurredAtMs,
+    required String wordId,
+    required Skill skill,
+    required bool ok,
+  }) {
+    final e = this;
+    if (e is LearningOutcomeTownEngine) {
+      return (e as LearningOutcomeTownEngine).recordLearningOutcome(
+        outcomeId: outcomeId,
+        occurredAtMs: occurredAtMs,
+        wordId: wordId,
+        skill: skill,
+        ok: ok,
+      );
+    }
+    return false;
+  }
 }
