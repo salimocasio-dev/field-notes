@@ -249,6 +249,30 @@ describe('V4.1 Family House', () => {
     expect(testWorld(pack, { progress, familyHouse: options, initialSave: world.exportSave() }).familyHouse?.step).toBe('q15Done');
   });
 
+  it('resumes a pending kitchen choice after a pass-out without trapping the player at the front door', () => {
+    const { pack, options } = fixture;
+    const clock = new FakeClock();
+    const progress = testProgress(clock);
+    const key = townItemProgressKey(requireValue(pack.items['item_juice']));
+    progress.markMet(key);
+    progress.answer(key, 'ear', { ok: false, intro: true });
+    const base = testWorld(pack, { clock, progress }).exportSave();
+    const world = testWorld(pack, { clock, progress, familyHouse: options, initialSave: {
+      ...base, currentRoomId: rooms.kitchen,
+      worldFlags: { ...base.worldFlags, 'quest.family_house': {
+        questNumber: 9, scriptState: { scriptVersion: 4, step: 'q9HungryChoice' },
+      } },
+    } });
+    play(world);
+    expect(current(world).choices).toEqual(['yes', 'no']);
+    const saved = world.exportSave();
+    clock.now += 6 * 86_400_000;
+    const resumed = testWorld(pack, { clock, progress, familyHouse: options, initialSave: saved });
+    expect(resumed.state).toMatchObject({ townDay: saved.townDay + 1, slumpTier: 'passedOut' });
+    pick(resumed, 'yes');
+    expect(current(resumed)).toMatchObject({ room: rooms.kitchen, step: 'q9TakeGuineo' });
+  });
+
   it('opens Q00 speech only after its model and gives zero SRS credit for the tutorial', () => {
     const { pack, options } = fixture;
     const progress = testProgress();

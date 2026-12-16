@@ -3,6 +3,7 @@ import {
   type NeedArea, type TownEvent, type TownLayout, type TownPlan, type TownPlanKind, type TownTimeBlock,
 } from '@coqui/contracts';
 import { evaluateRealDayRollover, TownCalendar } from './daily';
+import { FAMILY_HOUSE_FLAG, readFamilyHouseFlag } from './family-house-save';
 import type { LearningOutcomes } from './learning';
 import { byId } from './unlocks';
 import { noOp, type Command, type DayAdvanced, type PlanResolved, type WorldState } from './world-state';
@@ -132,8 +133,14 @@ export class TownNavigation {
       world.streakRecordedDayUtc = null;
       world.gradedPlanWordsToday.clear();
       if (rollover.passedOut) {
+        // A scripted turn can only resolve in its room. The kid is already
+        // home, so keep the room while still advancing the day and needs.
+        const house = readFamilyHouseFlag(world.externalWorldFlags[FAMILY_HOUSE_FLAG]);
+        const step = readFamilyHouseFlag(house['scriptState'])['step'];
+        const inHouseQuest = world.isA1KidMode && world.activeHomeBuildingId === 'family_house' &&
+          world.currentBuildingId === 'family_house' && typeof step === 'string' && step !== 'q15Done';
         world.currentBuildingId = world.activeHomeBuildingId;
-        world.currentRoomId = world.entryRoom(world.currentBuildingId);
+        if (!inHouseQuest) world.currentRoomId = world.entryRoom(world.currentBuildingId);
         this.advanceTownDay();
         const resolved = this.resolvePlansInternal();
         resolvedPlansOut?.push(...resolved);

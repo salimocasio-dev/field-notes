@@ -89,6 +89,9 @@ it('excludes quest lookup items at the exact 80 percent boundary and waits for a
   expect(adult.lifeStage).toBe('a2_adult');
   expect(adult.familyHouse).toBeNull();
   expect(adult.canMoveOut).toBe(false);
+  adult.loadSave(kid);
+  expect(adult.exportSave().worldFlags).toMatchObject({ lifeStage: 'a2_adult', movedOut: true });
+  expect(adult.activeHomeBuildingId).toBe('home');
 });
 
 it('preserves legacy kid saves until grow-up and starts a fresh A2 learner at the adult home', () => {

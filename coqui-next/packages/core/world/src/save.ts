@@ -87,9 +87,13 @@ export function loadTownSave(world: WorldState, navigation: TownNavigation, save
   const supportsKid = packSupportsA1KidMode(world.pack);
   const savedKid = rawLifeStage === 'a1_kid' || isLegacyKidSave(save);
   const completedMoveInSession = world.growUpHandledInSession;
+  // A restored adult save is just as final as a move completed in this
+  // session. An A2 level alone can still have a pending kid send-off.
+  const savedAdult = rawLifeStage === 'a2_adult' || rawMovedOut === true;
   const legacyAdult = !savedKid && rawLifeStage == null && rawMovedOut == null &&
     supportsKid && save.currentBuildingId === 'home' && hasWorldFlags;
-  if (completedMoveInSession || rawLifeStage === 'a2_adult' || rawMovedOut === true || legacyAdult ||
+  if (savedAdult || legacyAdult) world.growUpHandledInSession = true;
+  if (world.growUpHandledInSession ||
       (!savedKid && world.learnerLevel !== 'a1')) {
     world.lifeStage = 'a2_adult';
     world.movedOutFlag = true;
@@ -112,7 +116,7 @@ export function loadTownSave(world: WorldState, navigation: TownNavigation, save
   world.townDay = Math.max(1, save.townDay);
   world.timeBlock = save.timeBlock;
   const { layout, rooms } = world.pack;
-  const staleKidLocation = completedMoveInSession && rawMovedOut !== true;
+  const staleKidLocation = completedMoveInSession && !savedAdult && !legacyAdult;
   world.currentBuildingId = staleKidLocation || (layout.buildings.length > 0 && buildingById(layout, save.currentBuildingId) === null)
     ? world.activeHomeBuildingId : save.currentBuildingId;
   const entryRoomId = world.entryRoom(world.currentBuildingId);
