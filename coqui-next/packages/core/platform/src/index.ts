@@ -1,4 +1,5 @@
 // The public surface of @coqui/platform.
+export * from './audio/index';
 export * from './backup-file-saver';
 export * from './blocked-address';
 export * from './book-ids';
