@@ -35,12 +35,15 @@ jobs:
           run=false
           reason="no coqui-next/ change"
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-            while IFS= read -r f; do
-              case "$f" in
-                coqui-next/*|.github/workflows/coqui-next.yml) run=true; reason="changed path: $f"; break ;;
-              esac
-            done <<< "$changed"
+            set +e
+            git diff --quiet "origin/${BASE_REF}...HEAD" -- coqui-next .github/workflows/coqui-next.yml
+            rc=$?
+            set -e
+            case "$rc" in
+              0) run=false; reason="no coqui-next/ change" ;;
+              1) run=true; reason="coqui-next/ or this workflow changed" ;;
+              *) echo "git diff failed (exit $rc)" >&2; exit "$rc" ;;
+            esac
           else
             run=true
             reason="push to main"

@@ -22,6 +22,7 @@ MUST_NOT_MATCH = (
     "coqui-next/services/caption-proxy/src/index.ts",
     "coqui-next/packages/core/platform/src/storage/index.ts",
     "coqui-next/AGENTS.md",
+    "coqui-next/packages/core/platform/src/audio/coordinator.ts",
 )
 
 MUST_MATCH = (
@@ -67,6 +68,12 @@ MUST_MATCH = (
     "coqui-next/apps/coqui/ios/App/App/CoquiAudioPlugin.swift",
     "coqui-next/apps/coqui/capacitor.config.ts",
     ".github/workflows/coqui-next.yml",
+    "coqui-next/packages/core/platform/android/src/main/AndroidManifest.xml",
+    "coqui-next/packages/core/platform/android/src/main/java/app/coqui/audio/CoquiAudioPlugin.java",
+    "coqui-next/packages/core/platform/ios/Sources/CoquiAudioPlugin/CoquiAudioPlugin.swift",
+    "coqui-next/packages/features/speaking/android/src/main/AndroidManifest.xml",
+    "coqui-next/apps/coqui/ios/App/App/App.entitlements",
+    "coqui-next/packages/core/platform/ios/Sources/PrivacyInfo.xcprivacy",
 )
 
 KEY_SUMMARY_PATHS = (

@@ -87,6 +87,46 @@ class NextCandidateWorkflowTests(unittest.TestCase):
                 self.assertRegex(ref, r"^[\w./-]+@[0-9a-f]{40}$")
 
 
+class GateBlockTests(unittest.TestCase):
+    def _gate_block(self) -> str:
+        text = _read("coqui-next.yml")
+        m = re.search(r"id: gate\n(?:.*\n)*?        run: \|\n((?:          .*\n|\n)+)", text)
+        self.assertIsNotNone(m)
+        return "\n".join(ln[10:] for ln in m.group(1).splitlines())
+
+    def _run(self, changed: str) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            out = Path(tmp) / "out.txt"
+            out.write_text("", encoding="utf-8")
+            _git(repo, "init", "-q", "-b", "main")
+            _git(repo, "config", "user.name", "Test Bot")
+            _git(repo, "config", "user.email", "test@example.com")
+            _write(repo / "coqui-next" / "package.json", "{}\n")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "initial")
+            _git(repo, "update-ref", "refs/remotes/origin/main", _git(repo, "rev-parse", "HEAD"))
+            _git(repo, "checkout", "-q", "-b", "change")
+            _write(repo / changed, "x\n")
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "change")
+            env = os.environ.copy()
+            env.update({"EVENT_NAME": "pull_request", "BASE_REF": "main", "GITHUB_OUTPUT": str(out)})
+            proc = subprocess.run(
+                ["bash", "-c", self._gate_block()], cwd=str(repo), env=env,
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return out.read_text(encoding="utf-8").strip()
+
+    def test_non_ascii_path_in_coqui_next_runs(self) -> None:
+        self.assertEqual(self._run("coqui-next/packages/core/ui/src/español.ts"), "run=true")
+
+    def test_docs_only_change_skips(self) -> None:
+        self.assertEqual(self._run("docs/x.md"), "run=false")
+
+
 class OtherWorkflowsIsolationTests(unittest.TestCase):
     def test_paid_and_publish_workflows_do_not_trigger_on_next(self) -> None:
         for name in ("voz.yml", "town-audio.yml", "coqui-sitio.yml"):

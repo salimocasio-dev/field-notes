@@ -61,3 +61,11 @@
 /coqui-next/apps/coqui/android/ @salimocasio-dev
 /coqui-next/apps/coqui/ios/ @salimocasio-dev
 /coqui-next/apps/coqui/capacitor.config.ts @salimocasio-dev
+# Native plugin code of @coqui/platform (Capacitor audio, speech, mic permissions)
+/coqui-next/packages/core/platform/android/ @salimocasio-dev
+/coqui-next/packages/core/platform/ios/ @salimocasio-dev
+# Permission and entitlement manifests anywhere in coqui-next
+/coqui-next/**/AndroidManifest.xml @salimocasio-dev
+/coqui-next/**/Info.plist @salimocasio-dev
+/coqui-next/**/*.entitlements @salimocasio-dev
+/coqui-next/**/PrivacyInfo.xcprivacy @salimocasio-dev

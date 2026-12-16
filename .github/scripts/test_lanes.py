@@ -1018,6 +1018,36 @@ class CheckLanesAndGuardrailsIntegrationTests(unittest.TestCase):
             res = self._run_check_lanes(repo, branch, event_name="pull_request", event_path=wrong)
             self.assertEqual(res.returncode, 1)
 
+    def test_next_lane_cannot_combine_with_other_lanes(self) -> None:
+        def event(tmp: str) -> Path:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps({"pull_request": {"labels": [{"name": "multi-package-ok"}]}}), encoding="utf-8")
+            return path
+
+        cases = (
+            (
+                "lane/next-ui+content/1579",
+                {"coqui-next/packages/core/ui/src/español.ts": "x\n", "content/lines/es/words.json": "{}\n"},
+            ),
+            (
+                "lane/next-ui+docs/1579",
+                {"coqui-next/packages/core/ui/src/español.ts": "x\n", "docs/x.md": "x\n"},
+            ),
+        )
+        for branch, files in cases:
+            # lanes.py itself rejects lane/next-ui+docs (docs spans both workspaces) first.
+            expected = (
+                "combines coqui-next lane(s) with other lanes"
+                if "content" in branch
+                else "mixes Flutter (coqui/) and TypeScript (coqui-next/) workspaces"
+            )
+            with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as evtmp:
+                repo = self._next_repo(tmp, branch, files)
+                for kwargs in ({}, {"event_name": "pull_request", "event_path": event(evtmp)}):
+                    res = self._run_check_lanes(repo, branch, **kwargs)
+                    self.assertNotEqual(res.returncode, 0, res.stdout)
+                    self.assertIn(expected, res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

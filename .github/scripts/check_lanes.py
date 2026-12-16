@@ -183,6 +183,15 @@ def _next_branch_violations(
     if not any(lane_lib.lane_workspaces(lane_map, lid) == {"next"} for lid in resolution.lane_ids):
         return []
     prefix = lane_map.branch_rules.lane_prefix
+    if len(resolution.lane_ids) > 1 and resolution.required_label is None:
+        return [
+            (
+                None,
+                f"branch '{resolution.branch}' combines coqui-next lane(s) with other lanes; "
+                f"use one {prefix}<next-lane>/<n>, or the atomic dependency pair "
+                f"{prefix}<next-pkg>+next-workspace/<n>",
+            )
+        ]
     rest = resolution.branch[len(prefix) :].split("/", 1)[-1] if resolution.branch.startswith(prefix) else ""
     if re.fullmatch(r"[0-9]+", rest):
         return []
