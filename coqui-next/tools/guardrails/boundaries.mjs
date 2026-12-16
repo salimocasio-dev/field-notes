@@ -8,7 +8,35 @@ const posix = path.posix;
 const feature = (root) => root?.startsWith("packages/features/");
 const lowerLayer = (root) => /^packages\/(?:core|rendering)\//.test(root ?? "");
 const townStage = "packages/rendering/town-stage";
+const testingPackage = "@coqui/testing";
+const dependencyAlias = /^(?:npm:|workspace:)((?:@[\w.-]+\/)?[a-z][\w./-]*)(?:@.*)?$/i;
 const rawHtml = new Set([["dangerously", "SetInnerHTML"].join(""), ["__", "html"].join("")]);
+
+function withoutResourceSuffix(spec) {
+  const start = spec.startsWith("#") ? 1 : 0;
+  const suffix = spec.slice(start).search(/[?#]/);
+  return suffix < 0 ? spec : spec.slice(0, start + suffix);
+}
+
+const packageName = (spec) => spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+
+function testingUse(file, from, report) {
+  const local = from ? file.slice(from.length + 1) : file;
+  if (!/^(?:test|dev)\//.test(local) && !/\.(?:test|spec)\..+$/.test(posix.basename(local))) {
+    report("testing", "Use @coqui/testing only in test/**, dev/**, *.test.* or *.spec.* files.");
+  }
+}
+
+function checkTestingSpecifier(spec, from, file, workspace, report, mapped = false) {
+  const name = packageName(spec);
+  if (name !== testingPackage && ![from, "."].some((dir) => {
+    const value = workspace.manifests.get(dir)?.devDependencies?.[name];
+    return typeof value === "string" && dependencyAlias.exec(value)?.[1] === testingPackage;
+  })) return;
+  if (spec !== name && (mapped || name !== testingPackage))
+    report("deep", "Use the public @coqui package name.");
+  testingUse(file, from, report);
+}
 
 function validSpecifier(spec, from, file, workspace, report, { glob = false } = {}) {
   // Vite resource queries and fragments do not change the package being loaded.
@@ -45,7 +73,7 @@ function validSpecifier(spec, from, file, workspace, report, { glob = false } = 
     report("town-stage", "town-stage must stay free of React.");
   if (/^@coqui\/[^/]+\//.test(spec))
     report("deep", "Use the public @coqui package name.");
-  const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+  const name = packageName(spec);
   const to = workspace.names.get(name);
   if (name !== spec && to && to !== ".") report("deep", "Use the public workspace package name.");
   if ((feature(from) || lowerLayer(from)) &&
@@ -59,6 +87,24 @@ function targetsOf(value) {
   if (Array.isArray(value)) return value.flatMap(targetsOf);
   if (record(value)) return Object.values(value).flatMap(targetsOf);
   return [undefined];
+}
+
+function packageImportTargets(imports, spec) {
+  if (!record(imports)) return undefined;
+  if (!spec.includes("*") && Object.hasOwn(imports, spec)) return targetsOf(imports[spec]);
+  let match;
+  for (const [key, value] of Object.entries(imports)) {
+    const [prefix, suffix, extra] = key.split("*");
+    if (suffix === undefined || extra !== undefined || spec.length < prefix.length + suffix.length
+        || !spec.startsWith(prefix) || !spec.endsWith(suffix)) continue;
+    // The longest prefix wins, with the longest pattern breaking ties.
+    if (match && (prefix.length < match.prefix || (prefix.length === match.prefix && key.length <= match.length)))
+      continue;
+    match = { prefix: prefix.length, length: key.length, value,
+      substitution: spec.slice(prefix.length, spec.length - suffix.length) };
+  }
+  return match && targetsOf(match.value).map((target) =>
+    typeof target === "string" ? target.replaceAll("*", () => match.substitution) : target);
 }
 
 function checkManifest(file, from, manifest, workspace, report) {
@@ -84,12 +130,14 @@ function checkManifest(file, from, manifest, workspace, report) {
     }
     for (const [name, value] of Object.entries(manifest[group])) {
       validSpecifier(name, from, file, workspace, report);
+      const alias = typeof value === "string" ? dependencyAlias.exec(value)?.[1] : undefined;
+      if (group !== "devDependencies" && (name === testingPackage || alias === testingPackage))
+        report("testing", `Declare @coqui/testing only in devDependencies, never in ${group}.`);
       if (typeof value !== "string" || /^(?:file:|link:|\.\.?[/\\]|\/|[a-z]:[/\\])/i.test(value)) {
         report("dependency", "Use a named dependency in place of a filesystem dependency.");
         continue;
       }
-      const alias = /^(?:npm:|workspace:)((?:@[\w.-]+\/)?[a-z][\w./-]*)(?:@.*)?$/i.exec(value);
-      if (alias) validSpecifier(alias[1], from, file, workspace, report);
+      if (alias) validSpecifier(alias, from, file, workspace, report);
       if (value.startsWith("npm:") && !alias)
         report("dependency", "Dependency aliases must use a package name.");
       if (/^workspace:[./\\]/.test(value) || (/^workspace:/.test(value) && !alias
@@ -153,6 +201,9 @@ function directCall(node) {
 
 export function boundaries(workspace, emit) {
   const aliases = checkAliases(workspace, emit);
+  const testingRoot = workspace.names.get(testingPackage);
+  const pointsToTesting = (target) => testingRoot && target
+    && workspace.owner(withoutResourceSuffix(target)) === testingRoot;
   for (const [dir, manifest] of workspace.manifests) {
     const file = posix.join(dir, "package.json");
     checkManifest(file, workspace.owner(file), manifest, workspace,
@@ -163,9 +214,12 @@ export function boundaries(workspace, emit) {
     if (/\.(?:css|html)$/i.test(file)) {
       const styles = /\.css$/i.test(file) ? [{ css: text, offset: 0 }] : htmlStyles(text);
       for (const { css, offset } of styles) {
-        checkCssImports(css, (pos, spec) => validSpecifier(spec, from, file, workspace,
-          (rule, message) => emit(file, text.slice(0, offset + pos).split(/\r\n|\n|\r/).length,
-            "boundaries." + rule, message)));
+        checkCssImports(css, (pos, spec) => {
+          const report = (rule, message) => emit(file, text.slice(0, offset + pos).split(/\r\n|\n|\r/).length,
+            "boundaries." + rule, message);
+          validSpecifier(spec, from, file, workspace, report);
+          checkTestingSpecifier(withoutResourceSuffix(spec), from, file, workspace, report);
+        });
       }
     }
   }
@@ -179,20 +233,34 @@ export function boundaries(workspace, emit) {
         report("static", "Module specifiers must be static strings.");
         return;
       }
-      const spec = glob ? value.text.replace(/^!/, "") : value.text;
-      const alias = !glob && !spec.startsWith(".") ? resolveAliases(spec, file, from, aliases, workspace) : {};
-      if (alias.escapes)
+      const spec = glob ? value.text.replace(/^!/, "") : withoutResourceSuffix(value.text);
+      // TypeScript and Node can match the literal alias while Vite strips a resource suffix.
+      const spellings = spec === value.text ? [spec] : [spec, value.text];
+      const resolutions = !glob && !spec.startsWith(".")
+        ? spellings.map((name) => resolveAliases(name, file, from, aliases, workspace)) : [];
+      if (resolutions.some(({ escapes }) => escapes))
         report("alias", "Module alias resolves outside the importing package.");
+      if (resolutions.some(({ targets }) => targets.some(pointsToTesting)))
+        testingUse(file, from, report);
       if (spec.startsWith("#") && !glob) {
-        const imports = workspace.manifests.get(from ?? ".")?.imports;
-        const declares = record(imports) && Object.keys(imports).some((key) => {
-          const [prefix, suffix] = key.split("*");
-          return suffix === undefined ? key === spec : spec.startsWith(prefix) && spec.endsWith(suffix);
-        });
-        if (!declares && !alias.declared)
+        const manifestDir = from ?? ".";
+        const imports = workspace.manifests.get(manifestDir)?.imports;
+        const targets = spellings.flatMap((name) => packageImportTargets(imports, name) ?? []);
+        if (!targets.length && !resolutions.some(({ declared }) => declared))
           report("alias", "Unknown package import or TypeScript path alias.");
+        for (const target of targets) {
+          if (typeof target !== "string") continue;
+          const clean = withoutResourceSuffix(target);
+          checkTestingSpecifier(clean, from, file, workspace, report, true);
+          if (clean.startsWith(".") && pointsToTesting(posix.join(manifestDir, clean))
+              && testingRoot !== from) {
+            validSpecifier(clean, from, posix.join(manifestDir, "package.json"), workspace, report);
+            testingUse(file, from, report);
+          }
+        }
       } else {
         validSpecifier(spec, from, file, workspace, report, { glob });
+        if (!glob) checkTestingSpecifier(spec, from, file, workspace, report);
       }
     }
     for (const reference of tree.referencedFiles) {

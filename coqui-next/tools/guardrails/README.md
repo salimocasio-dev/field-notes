@@ -15,6 +15,8 @@ From `coqui-next/`, run `pnpm check:<name>` or `pnpm --filter @coqui/guardrails 
 
 Production checks include all of `src/`, including directories named `build` and `test`. Package-root generated outputs and native hosts follow the workspace ESLint ignore policy, with the release bundle scan described above.
 
+For `boundaries`, declare `@coqui/testing` and its aliases only in `devDependencies`. Use them only under the owning package's or workspace root's `test/` or `dev/`, or in files named `*.test.*` or `*.spec.*`. All other boundary rules still apply in those files.
+
 Noche counts orange next actions in static JSX render trees, stylesheet selector groups and HTML. In HTML, the document is the default screen. Each `main`, `dialog` and element with `data-screen` defines a separate screen. Orange on a control and its styled descendants counts as one action. A second distinct orange control in that screen violates the rule. The tab bar's Map disc is exempt, including HTML elements with the `map-disc` or `noche-map-disc` class. Visual tests cover composed screens and runtime layout.
 
 Boundaries, strictness, Noche, motion, pedagogy and release checks share the same executable inline HTML script scope. Each classic JavaScript or module script is parsed separately, with its own bindings and diagnostics on the original HTML lines. Boundaries also checks `<script type="module" src="...">` against the importing HTML file's package. In `apps/coqui/index.html`, Vite's `/src/` shorthand resolves from the app root.
