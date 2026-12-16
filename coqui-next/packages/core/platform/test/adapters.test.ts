@@ -251,6 +251,15 @@ describe('app lifecycle', () => {
     expect(seen).toEqual(['background', 'active']);
   });
 
+  it('says the current state, also before anyone subscribes', () => {
+    const { doc, lifecycle } = setup();
+    expect(lifecycle.current()).toBe('active');
+    doc.visibilityState = 'hidden';
+    expect(lifecycle.current()).toBe('background');
+    doc.visibilityState = 'visible';
+    expect(lifecycle.current()).toBe('active');
+  });
+
   it('unsubscribe removes every listener it added', async () => {
     const { emit, doc, win, count, lifecycle } = setup();
     const seen: unknown[] = [];

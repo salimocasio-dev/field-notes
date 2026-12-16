@@ -11,7 +11,7 @@ import type {
   SpeechTurn,
   VariableSpeedClipPlayer,
 } from '@coqui/contracts';
-import { createAppLifecycle, type AppLifecycle } from '../lifecycle';
+import { createAppLifecycle, type AppLifecycle, type AppState } from '../lifecycle';
 import { isNativeHost } from '../native-host';
 import { createWebAudioGraph, type AudioGraph } from './audio-graph';
 import {
@@ -263,16 +263,20 @@ class Coordinator implements AudioCoordinator {
 
   private listenToSystem(): void {
     const lifecycle = this.options.lifecycle ?? createAppLifecycle();
-    this.removers.push(
-      lifecycle.onStateChange((state) => {
-        if (state === 'active') {
-          this.slot.resume(true);
-          return;
-        }
-        this.mode = null;
-        this.slot.background();
-      }),
-    );
+    const changed = (state: AppState): void => {
+      if (state === 'active') {
+        this.slot.resume(true);
+        return;
+      }
+      this.mode = null;
+      this.slot.background();
+    };
+    this.removers.push(lifecycle.onStateChange(changed));
+    // only changes are reported, so an app that is hidden already is asked for. A lifecycle
+    // without `current` counts as in front.
+    if (typeof lifecycle.current === 'function' && lifecycle.current() === 'background') {
+      changed('background');
+    }
     if (!this.native) return;
     const added = this.session.addListener('interruption', (event) => {
       if (event.phase === 'began') this.interrupt();

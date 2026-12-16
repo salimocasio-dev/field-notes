@@ -388,6 +388,10 @@ export class FakeMediaDevices {
 export class FakeLifecycle implements AppLifecycle {
   private readonly listeners = new Set<(state: AppState) => void>();
 
+  current(): AppState {
+    return 'active';
+  }
+
   onStateChange(listener: (state: AppState) => void): () => void {
     this.listeners.add(listener);
     return () => {

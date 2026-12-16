@@ -14,6 +14,8 @@ export interface AppIntent {
 }
 
 export interface AppLifecycle {
+  /** The state now, as `onStateChange` first sees it. */
+  current(): AppState;
   /** Called only when the state changes. Returns the unsubscribe. */
   onStateChange(listener: (state: AppState) => void): () => void;
   onNewIntent(listener: (intent: AppIntent) => void): () => void;
@@ -41,6 +43,8 @@ export function createAppLifecycle(options: AppLifecycleOptions = {}): AppLifecy
   const visible = (): AppState => (doc?.visibilityState === 'hidden' ? 'background' : 'active');
 
   return {
+    current: visible,
+
     onStateChange(listener) {
       let last = visible();
       let live = true;
