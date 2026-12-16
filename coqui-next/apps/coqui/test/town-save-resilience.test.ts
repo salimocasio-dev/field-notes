@@ -216,11 +216,31 @@ describe('AppTownEngine save resilience', () => {
     expect(store.calls).toBe(writes);
   });
 
-  it('a save it cannot load stops the start and is left as it was', () => {
-    const newer = encodeSave({ ...makeSave(), lastRealDayUtc: 'not a day' });
-    const store = new ToggleStore({ [TOWN_SAVE_KEY]: newer });
-    expect(() => start(store)).toThrow();
-    expect(store.read(TOWN_SAVE_KEY)).toBe(newer);
-    expect(store.calls).toBe(0);
+  it.each(['not a day', '2026-11-31'])(
+    'keeps a save whose day is %s and starts the Town fresh',
+    async (day) => {
+      const raw = encodeSave({ ...makeSave({ money: 77 }), lastRealDayUtc: day });
+      const store = new ToggleStore({ [TOWN_SAVE_KEY]: raw });
+      const engine = start(store);
+      await engine.flushWrites();
+      expect(engine.characterCreated).toBe(false);
+      expect(store.read(TOWN_UNREADABLE_SAVE_KEY)).toBe(raw);
+      expect(store.read(TOWN_SAVE_KEY)).toBe(raw);
+    },
+  );
+
+  it('takes only the change from a value with a day that is none', async () => {
+    const store = seeded();
+    const engine = start(store);
+    const value = encodeSave({
+      ...makeSave({ flags: { enteredLiving: true } }),
+      lastRealDayUtc: '2026-11-31',
+    });
+    await engine.writeExternalSave(value);
+    await engine.flushWrites();
+    expect(store.payloads).not.toContain(value);
+    expect(storedSave(store).worldFlags['enteredLiving']).toBe(true);
+    expect(storedSave(store).lastRealDayUtc).toBe('2026-11-20');
+    expect(store.read(TOWN_UNREADABLE_SAVE_KEY)).toBeNull();
   });
 });

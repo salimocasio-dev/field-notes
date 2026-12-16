@@ -19,10 +19,11 @@ import {
   type CoquiStorage,
   type CredentialStore,
 } from '@coqui/platform';
-import { AppProgressBackup, ProgressStores } from '@coqui/progress';
+import { ProgressStores } from '@coqui/progress';
 import { prepareActiveTownPack } from '@coqui/town-overlays';
 import type { CoquiServices } from '@coqui/wiring';
 
+import { GuardedProgressBackup } from './backup.ts';
 import { preBillingEntitlements } from './entitlements.ts';
 import type { Host } from './host.ts';
 import type { IntentInbox } from './intents.ts';
@@ -304,7 +305,7 @@ async function assemble(
       throw error;
     }
   };
-  const progressBackup = new AppProgressBackup({
+  const progressBackup = new GuardedProgressBackup({
     keys: storage.progress,
     books,
     build: host.appInfo.build,

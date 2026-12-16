@@ -14,7 +14,7 @@ import {
   type TownSave,
   type TownSnapshot,
 } from '@coqui/contracts';
-import { TownWorldEngine } from '@coqui/world';
+import { TownCalendar, TownWorldEngine } from '@coqui/world';
 
 import { jsonEqual } from './json-equal.ts';
 import {
@@ -67,6 +67,19 @@ function decodeSave(raw: string): TownSave | null {
   } catch {
     return null;
   }
+}
+
+/** A stored Town save the app can open; null for any other text. */
+export function openableTownSave(raw: string): TownSave | null {
+  const save = decodeSave(raw);
+  if (save === null) return null;
+  try {
+    // The parser takes any text for the day, and the world engine refuses to load most.
+    TownCalendar.parseDayKey(save.lastRealDayUtc);
+  } catch {
+    return null;
+  }
+  return save;
 }
 
 function featureFlagsOf(save: TownSave): Record<string, unknown> {
@@ -290,7 +303,7 @@ export class AppTownEngine implements TownEngine {
     this.lastRawSave = raw;
     this.lastRawReadable = false;
     if (raw === null || raw === '') return null;
-    const parsed = decodeSave(raw);
+    const parsed = openableTownSave(raw);
     this.lastRawReadable = parsed !== null;
     if (parsed === null) {
       void this.enqueue(async () => {
@@ -331,7 +344,7 @@ export class AppTownEngine implements TownEngine {
     const stuck = this.read(TOWN_SAVE_KEY) === encoded;
     if (stuck) {
       this.lastRawSave = encoded;
-      this.lastRawReadable = decodeSave(encoded) !== null;
+      this.lastRawReadable = openableTownSave(encoded) !== null;
     }
     this.retryPending = !stuck;
     this.setFailed(!stuck);
@@ -359,7 +372,7 @@ export class AppTownEngine implements TownEngine {
     const current = this.read(TOWN_SAVE_KEY);
     if (current === null || current === '') return null;
     if (current === this.lastRawSave && this.lastRawReadable) return null;
-    if (decodeSave(current) !== null) return null;
+    if (openableTownSave(current) !== null) return null;
     const kept = this.read(TOWN_UNREADABLE_SAVE_KEY);
     return kept === null || kept === '' ? current : null;
   }
