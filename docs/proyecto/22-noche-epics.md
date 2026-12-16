@@ -964,7 +964,7 @@ The three boards above are the November drawings. Salim's Dec 3 and Dec 5 2026 r
 
 ### Epic N9. Videos, redrawn (#960)
 
-Salim, Dec 3 2026: "the open vs Save is confusing UI. it should be open then they can save." "The known learning new also makes no fucking sense." "\"Counts as listening\" why? why does that exist. this is completely disconnected from the engine of the app". "the flow you need to be testing is generate subtitles." Dec 5 2026, on videos in the Library: "its ugly. needs a thumbail or something". Dec 6 2026, on the redrawn shelf: "Yes, build it".
+What Salim decided, Dec 3 2026: a video is opened first and can be saved after that, because Open next to Save was confusing. The Known / Learning / New marks go, because they make no sense. "Counts as listening" goes, because it has no connection to the app's engine. The flow to test is generating subtitles. Dec 5 2026: videos in the Library need a thumbnail. Dec 6 2026: the redrawn shelf is approved to build.
 
 Boards (Dec 3 to Dec 6 2026), each with its picture next to it:
 
