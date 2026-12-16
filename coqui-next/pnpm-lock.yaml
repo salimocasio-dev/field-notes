@@ -141,6 +141,8 @@ importers:
 
   packages/core/progress: {}
 
+  packages/core/testing: {}
+
   packages/core/ui: {}
 
   packages/core/wiring: {}
