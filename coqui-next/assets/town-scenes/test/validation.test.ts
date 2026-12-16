@@ -1,6 +1,8 @@
+import { makeTownRoomDoorway, parseTownRoomLayout } from '@coqui/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   ACTIVE_TOWN_SCENE_IDS,
+  convertTownRoom,
   FAMILY_HOUSE_ROOM_IDS,
   getTownScene,
   HELD_PROP_MAX_TRIANGLES,
@@ -222,5 +224,154 @@ describe('Model catalog provenance & scene spatial/asset-budget validation', () 
     });
     expect(unknownModel.ok).toBe(false);
     expect(unknownModel.issues.some((i) => i.code === 'E_UNKNOWN_MODEL')).toBe(true);
+  });
+
+  it('validates park_path and park_grounds with M18 reciprocal directional doorway overlays', async () => {
+    const rawParkPath = parseTownRoomLayout(
+      await readRepoJson<unknown>('content/town/es/rooms/park_path.json'),
+    );
+    const rawParkGrounds = parseTownRoomLayout(
+      await readRepoJson<unknown>('content/town/es/rooms/park_grounds.json'),
+    );
+
+    const overlaidParkPath = {
+      ...rawParkPath,
+      doorways: [
+        ...rawParkPath.doorways,
+        makeTownRoomDoorway({
+          id: 'door_to_park_grounds',
+          targetKind: 'room',
+          targetRoomId: 'park_grounds',
+          x: 184,
+          y: 260,
+          w: 32,
+          h: 52,
+          direction: 'east',
+          labelKey: 'sign_park_grounds',
+        }),
+      ],
+    };
+    const overlaidParkGrounds = {
+      ...rawParkGrounds,
+      doorways: [
+        ...rawParkGrounds.doorways,
+        makeTownRoomDoorway({
+          id: 'door_to_park_path',
+          targetKind: 'room',
+          targetRoomId: 'park_path',
+          x: 0,
+          y: 260,
+          w: 32,
+          h: 52,
+          direction: 'west',
+          labelKey: 'sign_town_park',
+        }),
+      ],
+    };
+
+    const parkPathScene = convertTownRoom(overlaidParkPath);
+    const parkGroundsScene = convertTownRoom(overlaidParkGrounds);
+
+    for (const scene of [parkPathScene, parkGroundsScene]) {
+      const spatial = validateSceneSpatialLayout(scene);
+      const full = validateTownScene(scene);
+      expect(spatial.issues, `spatial issues in ${scene.id}`).toEqual([]);
+      expect(spatial.ok).toBe(true);
+      expect(full.issues, `validation issues in ${scene.id}`).toEqual([]);
+      expect(full.ok).toBe(true);
+
+      const exitDoor = scene.doorways.find((d) => d.id === 'exit_to_town_map');
+      expect(exitDoor).toMatchObject({
+        id: 'exit_to_town_map',
+        position: vec3(0, 0, 2.6),
+        walkTo: vec3(0, 0, 2.34),
+        arrival: vec3(0, 0, 2.2),
+        isFrontThreshold: true,
+      });
+    }
+
+    const toGroundsDoor = parkPathScene.doorways.find((d) => d.id === 'door_to_park_grounds');
+    expect(toGroundsDoor).toMatchObject({
+      id: 'door_to_park_grounds',
+      position: vec3(3, 0, -0.35),
+      rotationY: -Math.PI * 0.5,
+      walkTo: vec3(2.58, 0, -0.35),
+    });
+    expect(toGroundsDoor?.arrival.x).toBeCloseTo(2.38, 6);
+    expect(toGroundsDoor?.arrival.y).toBe(0);
+    expect(toGroundsDoor?.arrival.z).toBe(-0.35);
+    expect(toGroundsDoor?.isFrontThreshold).toBeUndefined();
+
+    const toPathDoor = parkGroundsScene.doorways.find((d) => d.id === 'door_to_park_path');
+    expect(toPathDoor).toMatchObject({
+      id: 'door_to_park_path',
+      position: vec3(-3, 0, -0.35),
+      rotationY: Math.PI * 0.5,
+      walkTo: vec3(-2.58, 0, -0.35),
+    });
+    expect(toPathDoor?.arrival.x).toBeCloseTo(-2.38, 6);
+    expect(toPathDoor?.arrival.y).toBe(0);
+    expect(toPathDoor?.arrival.z).toBe(-0.35);
+    expect(toPathDoor?.isFrontThreshold).toBeUndefined();
+  });
+
+  it('keeps exit_to_town_map centered and validates opposite/additional park directional doorways', async () => {
+    const rawParkPath = parseTownRoomLayout(
+      await readRepoJson<unknown>('content/town/es/rooms/park_path.json'),
+    );
+    const rawParkGrounds = parseTownRoomLayout(
+      await readRepoJson<unknown>('content/town/es/rooms/park_grounds.json'),
+    );
+
+    const parkPathScene = convertTownRoom({
+      ...rawParkPath,
+      doorways: [
+        ...rawParkPath.doorways,
+        makeTownRoomDoorway({
+          id: 'door_west_trail',
+          targetKind: 'room',
+          targetRoomId: 'park_grounds',
+          x: 0,
+          y: 260,
+          w: 32,
+          h: 52,
+          direction: 'west',
+        }),
+        makeTownRoomDoorway({
+          id: 'door_south_gate',
+          targetKind: 'townMap',
+          x: 150,
+          y: 340,
+          w: 32,
+          h: 40,
+          direction: 'south',
+        }),
+      ],
+    });
+    const parkGroundsScene = convertTownRoom({
+      ...rawParkGrounds,
+      doorways: [
+        ...rawParkGrounds.doorways,
+        makeTownRoomDoorway({
+          id: 'door_east_trail',
+          targetKind: 'room',
+          targetRoomId: 'park_path',
+          x: 184,
+          y: 260,
+          w: 32,
+          h: 52,
+          direction: 'east',
+        }),
+      ],
+    });
+
+    for (const scene of [parkPathScene, parkGroundsScene]) {
+      const spatial = validateSceneSpatialLayout(scene);
+      expect(spatial.issues, `spatial issues in ${scene.id}`).toEqual([]);
+      expect(spatial.ok).toBe(true);
+      expect(scene.doorways.find((d) => d.id === 'exit_to_town_map')?.position).toEqual(
+        vec3(0, 0, 2.6),
+      );
+    }
   });
 });
