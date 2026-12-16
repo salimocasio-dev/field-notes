@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { decodeEntities, htmlTokens } from "./markup.mjs";
-import { folded, lineAt, production, script, source, walk, within } from "./workspace.mjs";
+import { folded, lineAt, production, scriptTrees, walk, within } from "./workspace.mjs";
 
 const entry = "apps/coqui/index.html";
 const pet = /(?<![\p{L}\p{M}\p{N}_])(?:mi\s+amor|nene|nena|cariño)(?![\p{L}\p{M}\p{N}_])/iu;
@@ -82,16 +82,18 @@ export function pedagogy(workspace, emit, directories) {
     if (!files.has(entry)) emit(entry, 1, "pedagogy.translate", "The app requires an HTML entry point.");
     else checkEntry(files.get(entry), emit);
   }
-  for (const [file, text] of files) {
-    if (!production(file, owner(file)) || !(script.test(file) || /\.(?:json|html)$/i.test(file))) continue;
+  const authored = [...files].filter(([file]) => production(file, owner(file)));
+  for (const [file, tree] of scriptTrees(authored, emit)) {
+    inspectScript(tree, (offset) => (rule, message) =>
+      emit(file, lineAt(tree, offset), "pedagogy." + rule, message));
+  }
+  for (const [file, text] of authored) {
+    if (!/\.(?:json|html)$/i.test(file)) continue;
     if (file === "package.json" || file.endsWith("/package.json") || /(?:^|\/)tsconfig[^/]*\.json$/.test(file)) continue;
-    const tree = script.test(file) ? source(file, text, emit) : undefined;
     const reportAt = (offset) => (rule, message) => emit(file,
-      tree ? lineAt(tree, offset) : text.slice(0, offset).split(/\r\n|\n|\r/).length,
+      text.slice(0, offset).split(/\r\n|\n|\r/).length,
       "pedagogy." + rule, message);
-    if (tree) {
-      inspectScript(tree, reportAt);
-    } else if (file.endsWith(".json")) {
+    if (/\.json$/i.test(file)) {
       try {
         JSON.parse(text);
       } catch {
@@ -109,12 +111,6 @@ export function pedagogy(workspace, emit, directories) {
         label = "";
       };
       for (const token of htmlTokens(text)) {
-        if (token.script !== undefined) {
-          const line = text.slice(0, token.offset).split(/\r\n|\n|\r/).length;
-          const inline = source(file + ".js", token.script, (_, row, rule, message) =>
-            emit(file, line + row - 1, rule, message));
-          inspectScript(inline, (offset) => reportAt(token.offset + offset));
-        }
         if (token.attributes.has("translate") && token.attributes.get("translate").toLowerCase() !== "no")
           reportAt(token.offset)("translate", "Do not re-enable browser translation in a subtree.");
         // Hosted YouTube captions have no authored text. Their URL and caption

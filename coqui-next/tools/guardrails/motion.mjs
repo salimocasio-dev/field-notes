@@ -1,7 +1,7 @@
 import ts from "typescript";
 import { guarded } from "./guards.mjs";
 import { cssDeclarations, htmlStyles } from "./markup.mjs";
-import { folded, lineAt, memberName, production, propertyName, script, source, unwrap, walk } from "./workspace.mjs";
+import { folded, lineAt, memberName, production, propertyName, scriptTrees, unwrap, walk } from "./workspace.mjs";
 
 const preference = /\(\s*prefers-reduced-motion\s*:\s*(reduce|no-preference)\s*\)/i;
 const motionProperty = /^(?:-webkit-)?(?:(animation|transition)(?:-|$)|(scroll)-behavior$)/i;
@@ -76,8 +76,8 @@ function jsxMotion(node) {
 }
 
 export function motion(workspace, emit) {
-  for (const [file, text] of workspace.files) {
-    if (!production(file, workspace.owner(file))) continue;
+  const files = [...workspace.files].filter(([file]) => production(file, workspace.owner(file)));
+  for (const [file, text] of files) {
     const report = (line, message) => emit(file, line, "motion.reduced", message);
     if (/\.css$/i.test(file)) {
       cssMotion(text, (offset, message) => report(text.slice(0, offset).split(/\r\n|\n|\r/).length, message));
@@ -86,10 +86,10 @@ export function motion(workspace, emit) {
     if (/\.html$/i.test(file)) {
       for (const { css, offset } of htmlStyles(text))
         cssMotion(css, (pos, message) => report(text.slice(0, offset + pos).split(/\r\n|\n|\r/).length, message));
-      continue;
     }
-    if (!script.test(file)) continue;
-    const tree = source(file, text, emit);
+  }
+  for (const [file, tree] of scriptTrees(files, emit)) {
+    const report = (line, message) => emit(file, line, "motion.reduced", message);
     const motionBindings = new Map();
     const declarations = new Map();
     const hooks = new Set();

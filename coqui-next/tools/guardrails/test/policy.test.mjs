@@ -174,6 +174,20 @@ test("motion checks HTML style blocks and attributes and ignores comments", () =
   fails("motion", inputs([index, "<style>\n.tile { animation: fade 1s; }\n</style>"]), index, "reduced", 2);
   fails("motion", inputs([index, '\n<div style="transition:opacity .2s"></div>']), index, "reduced", 2);
 });
+test("inline JavaScript follows the same motion and source policies as standalone scripts", () => {
+  const page = (code) => inputs([index, '<script type="module">\n' + code + '</script>']);
+  const animate = 'document.querySelector("button").animate([{opacity:0},{opacity:1}],1000);';
+  fails("motion", page(animate), index, "reduced", 2);
+  passes("motion", page('if (!matchMedia("(prefers-reduced-motion: reduce)").matches) ' + animate));
+  passes("motion", inputs([index, '<script type="application/json">{"example":"animate()"}</script>' +
+    '<script src="external.js">animate()</script><!-- <script>animate()</script> -->']));
+  fails("motion", inputs([index, '<script>const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;</script>' +
+    '\n<script>if (!reduced) animate()</script>']), index, "reduced", 2);
+  fails("noche", page('document.body.style.color = "red";'), index, "red", 2);
+  fails("strict", page("// @ts-ignore\nfoo();"), index, "ts-comment", 2);
+  fails("release", page('window["__COQUI_" + "QA__"] = true;'), index, "qa-hook", 2);
+  passes("release", page("if (import.meta.env.DEV) window.__COQUI_QA__ = true;"));
+});
 test("motion requires scripted motion to be guarded by a real preference", () => {
   const setup = 'const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;';
   passes("motion", inputs([screen, setup + 'if (!reduced) node.animate(frames);']));

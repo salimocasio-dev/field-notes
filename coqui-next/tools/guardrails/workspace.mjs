@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
+import { htmlTokens } from "./markup.mjs";
 
 export const script = /\.[cm]?[jt]sx?$/i;
 const packageManifest = /(?:^|\/)package\.json$/;
@@ -105,12 +106,37 @@ export function workspace(files, metadata, emit) {
   return { files, roots, names, manifests, owner };
 }
 
-export function source(file, text, emit) {
-  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+export function source(file, text, emit, kind) {
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   for (const error of tree.parseDiagnostics) {
     emit(file, lineAt(tree, error.start ?? 0), "source.syntax", "Cannot parse source.");
   }
   return tree;
+}
+
+// Each script gets its own scope. Keep the HTML file as the importer and
+// preserve its line numbers without treating markup as executable source.
+export function* scriptTrees(files, emit, { moduleSources = false } = {}) {
+  for (const [file, text] of files) {
+    if (script.test(file)) {
+      yield [file, source(file, text, emit)];
+      continue;
+    }
+    if (!/\.html$/i.test(file)) continue;
+    for (const token of htmlTokens(text)) {
+      let code = token.script;
+      if (moduleSources && token.tag === "script" && token.attributes.has("src")
+          && token.attributes.get("type")?.trim().toLowerCase() === "module") {
+        const src = token.attributes.get("src").trim();
+        // Vite resolves the app entry's /src/ against the app root.
+        const spec = file === "apps/coqui/index.html" && src.startsWith("/src/") ? "." + src : src;
+        code = "import " + JSON.stringify(spec) + ";";
+      }
+      if (code === undefined) continue;
+      const before = text.slice(0, token.offset).split(/\r\n?|\n/).length - 1;
+      yield [file, source(file, "\n".repeat(before) + code, emit, ts.ScriptKind.JS)];
+    }
+  }
 }
 
 export function lineAt(tree, offset) {

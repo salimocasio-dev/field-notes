@@ -103,6 +103,18 @@ test("Vite URL references and CSS imports stay inside their package", () => {
     stylesheet, "relative", 2);
 });
 
+test("HTML module scripts use the owning package and source lines", () => {
+  const page = root.app + "/index.html";
+  const check = (markup) => inputs([page, markup]);
+  const target = "../../packages/features/words/src/private.ts";
+  fails("boundaries", check('<script type="module">\nimport "' + target + '";</script>'), page, "relative", 2);
+  fails("boundaries", check('\n<script src="' + target + '" TYPE=module></script>'), page, "relative", 2);
+  fails("boundaries", check('<script>import("@coqui/ui/src/private")</script>'), page, "deep");
+  passes("boundaries", check('<script type="module" src="/src/main.tsx"></script>' +
+    '<script type="module">import "@coqui/feature-words"</script>' +
+    '<script type="application/json">{"sample":"import bad"}</script>'));
+});
+
 test("real package outputs and native hosts are ignored", () => {
   const code = 'import "@coqui/feature-video/private";';
   passes("boundaries", inputs([root.words + "/build/main.ts", code], [root.app + "/android/main.ts", code],

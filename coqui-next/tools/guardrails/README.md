@@ -15,6 +15,8 @@ From `coqui-next/`, run `pnpm check:<name>` or `pnpm --filter @coqui/guardrails 
 
 Production checks include all of `src/`, including directories named `build` and `test`. Package-root generated outputs and native hosts follow the workspace ESLint ignore policy, with the release bundle scan described above. The token and motion checks inspect authored code, with orange-action counting over static JSX render trees and stylesheet selector groups. Visual tests cover composed screens and runtime layout.
 
+Boundaries, strictness, Noche, motion, pedagogy and release checks share the same executable inline HTML script scope. Each classic JavaScript or module script is parsed separately, with its own bindings and diagnostics on the original HTML lines. Boundaries also checks `<script type="module" src="...">` against the importing HTML file's package. In `apps/coqui/index.html`, Vite's `/src/` shorthand resolves from the app root.
+
 The pure entry point is `runCheck(name, sources, lanes, directories)` in `checks.mjs`. Supply a map of workspace-relative POSIX paths to text, the parsed lane registry and, when relevant, the directory list. Fixtures run without loading the app or calling services.
 
 The guardrails use the workspace root's pinned `typescript` devDependency. Adding a dependency to this package's manifest requires a lockfile change co-owned with `next-workspace`, outside this lane.

@@ -2,7 +2,7 @@ import path from "node:path";
 import ts from "typescript";
 import { htmlStyles } from "./markup.mjs";
 import { checkAliases, outsideWorkspace, resolveAliases, unsafePath } from "./tsconfig.mjs";
-import { folded, lineAt, memberName, record, script, source, unwrap, walk } from "./workspace.mjs";
+import { folded, lineAt, memberName, record, scriptTrees, unwrap, walk } from "./workspace.mjs";
 
 const posix = path.posix;
 const feature = (root) => root?.startsWith("packages/features/");
@@ -168,8 +168,9 @@ export function boundaries(workspace, emit) {
             "boundaries." + rule, message)));
       }
     }
-    if (!script.test(file)) continue;
-    const tree = source(file, text, emit);
+  }
+  for (const [file, tree] of scriptTrees(workspace.files, emit, { moduleSources: true })) {
+    const from = workspace.owner(file);
     function inspect(node, value, glob = false) {
       const report = (rule, message) => emit(file, lineAt(tree, node.getStart(tree)), "boundaries." + rule, message);
       // For module paths stay consistent with ESLint's static literal convention.

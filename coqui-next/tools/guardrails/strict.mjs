@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { readConfigs } from "./tsconfig.mjs";
-import { lineAt, script, source, walk } from "./workspace.mjs";
+import { lineAt, scriptTrees, walk } from "./workspace.mjs";
 
 function* comments(tree) {
   const seen = new Set();
@@ -20,9 +20,8 @@ function* comments(tree) {
 
 export function strict(workspace, emit) {
   readConfigs(workspace, emit, true);
-  for (const [file, text] of workspace.files) {
-    if (!script.test(file)) continue;
-    const tree = source(file, text, emit);
+  for (const [file, tree] of scriptTrees(workspace.files, emit)) {
+    const text = tree.text;
     const report = (offset, rule, message) => emit(file, lineAt(tree, offset), "strict." + rule, message);
     walk(tree, (node) => {
       if (node.kind === ts.SyntaxKind.AnyKeyword)

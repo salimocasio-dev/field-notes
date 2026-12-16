@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { cssDeclarations, decodeEntities, htmlStyles } from "./markup.mjs";
-import { folded, lineAt, memberName, production, propertyName, script, source, unwrap, walk, within } from "./workspace.mjs";
+import { folded, lineAt, memberName, production, propertyName, scriptTrees, unwrap, walk, within } from "./workspace.mjs";
 
 const colorLiteral = /(?<![\w#])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])|\b(?:rgb|hsl)a?\([^)]*\)/gi;
 const colorProperty = /color|fill|stroke|background|border|shadow|outline|decoration|emissive|specular/i;
@@ -249,9 +249,7 @@ export function noche(workspace, emit) {
           text.slice(0, offset + pos).split(/\r\n|\n|\r/).length), orangeClasses);
     }
   }
-  for (const [file, text] of files) {
-    if (!script.test(file)) continue;
-    const tree = source(file, text, emit);
+  for (const [file, tree] of scriptTrees(files, emit)) {
     scriptCheck(tree, isUI(file), at(file, (offset) => lineAt(tree, offset)), orangeClasses);
   }
 }
