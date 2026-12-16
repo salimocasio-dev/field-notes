@@ -11,7 +11,8 @@ import {
 
 export function buildFamilyHouseBedroomScene(layout?: TownRoomLayout): TownSceneDescriptor {
   const floorSpace = makeDefaultFamilyHouseFloorSpace(7.6, 6.6, layout);
-  const mattressY = 0.54;
+  // Measured prop_bed.glb at targetMaxDim 2.25 (1.501 x 1.347 x 2.250 m): mattress top ~0.79 m, head-end bolster z∈[-2.85,-2.35] ~0.94 m.
+  const bedBolsterY = 0.94;
 
   return buildFamilyHouseScene(
     {
@@ -63,7 +64,7 @@ export function buildFamilyHouseBedroomScene(layout?: TownRoomLayout): TownScene
           modelId: 'prop_bed',
           position: vec3(-1.55, 0, -1.85),
           targetMaxDim: 2.25,
-          size: [1.65, 1.1, 2.25],
+          size: [1.5, bedBolsterY, 2.25],
           walkTo: vec3(-0.1, 0, -1.25),
           faceTarget: vec3(-1.55, 0.5, -1.85),
           beaconPos: vec3(-1.55, 1.65, -1.85),
@@ -73,13 +74,13 @@ export function buildFamilyHouseBedroomScene(layout?: TownRoomLayout): TownScene
           touchAreaId: 'ta_fh_bedroom_pillow',
           itemId: 'item_pillow',
           modelId: 'prop_blanket_folded',
-          position: vec3(-1.55, mattressY, -2.45),
-          targetMaxDim: 0.62,
+          position: vec3(-1.55, bedBolsterY, -2.6),
+          targetMaxDim: 0.54,
           surfaceGroup: 'bedroom_bed',
-          size: [0.56, 0.24, 0.56],
+          size: [0.54, 0.29, 0.5],
           walkTo: vec3(-0.1, 0, -1.85),
-          faceTarget: vec3(-1.55, mattressY, -2.45),
-          beaconPos: vec3(-1.55, mattressY + 0.65, -2.45),
+          faceTarget: vec3(-1.55, bedBolsterY, -2.6),
+          beaconPos: vec3(-1.55, bedBolsterY + 0.65, -2.6),
         }),
         glbProp({
           id: 'bedroom_lamp',
@@ -547,11 +548,12 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           id: 'patio_friend_marker',
           touchAreaId: 'ta_fh_patio_friend',
           itemId: 'item_friend',
-          position: vec3(1.45, 0.9, 0.45),
-          surfaceGroup: 'patio_social_group',
-          hitBox: box3FromCenter(1.45, 0.1, 0.45, 0.54, 1.5, 0.54),
-          walkTo: vec3(0.75, 0, 0.85),
-          faceTarget: vec3(1.45, 1.0, 0.45),
+          displayKind: 'easel',
+          position: vec3(1.55, 1.48, -3.52),
+          surfaceGroup: 'patio_north_wall',
+          hitBox: box3FromCenter(1.55, 1.18, -3.52, 0.56, 0.6, 0.16),
+          walkTo: vec3(1.55, 0, -1.35),
+          faceTarget: vec3(1.55, 1.48, -3.52),
         }),
         archProp({
           id: 'patio_girl_marker',

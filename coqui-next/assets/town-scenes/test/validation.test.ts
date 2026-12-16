@@ -12,10 +12,13 @@ import {
   runDisconnectedBarrierCheck,
   STARTER_MODEL_CATALOG,
   TOWN_SCENES,
+  type TownSceneDescriptor,
   validateSceneAssetBudget,
   validateSceneSpatialLayout,
   validateTownScene,
+  type Vec3,
   vec3,
+  type WorldBox3,
 } from '../src/index.ts';
 import { readRepoJson } from './repo.ts';
 
@@ -372,6 +375,320 @@ describe('Model catalog provenance & scene spatial/asset-budget validation', () 
       expect(scene.doorways.find((d) => d.id === 'exit_to_town_map')?.position).toEqual(
         vec3(0, 0, 2.6),
       );
+    }
+  });
+});
+
+function boxCenter(box: WorldBox3): Vec3 {
+  return {
+    x: (box.minX + box.maxX) * 0.5,
+    y: (box.minY + box.maxY) * 0.5,
+    z: (box.minZ + box.maxZ) * 0.5,
+  };
+}
+
+function boxesOverlap3d(a: WorldBox3, b: WorldBox3, margin = 0): boolean {
+  return (
+    a.minX <= b.maxX + margin &&
+    a.maxX >= b.minX - margin &&
+    a.minY <= b.maxY + margin &&
+    a.maxY >= b.minY - margin &&
+    a.minZ <= b.maxZ + margin &&
+    a.maxZ >= b.minZ - margin
+  );
+}
+
+function intersectRayAabb(origin: Vec3, dir: Vec3, box: WorldBox3): number | null {
+  let tMin = 0;
+  let tMax = Number.POSITIVE_INFINITY;
+
+  const axes: ReadonlyArray<readonly [number, number, number, number]> = [
+    [origin.x, dir.x, box.minX, box.maxX],
+    [origin.y, dir.y, box.minY, box.maxY],
+    [origin.z, dir.z, box.minZ, box.maxZ],
+  ];
+
+  for (const [orig, d, minB, maxB] of axes) {
+    if (Math.abs(d) < 1e-12) {
+      if (orig < minB || orig > maxB) return null;
+      continue;
+    }
+    const inv = 1 / d;
+    let t0 = (minB - orig) * inv;
+    let t1 = (maxB - orig) * inv;
+    if (t0 > t1) {
+      const tmp = t0;
+      t0 = t1;
+      t1 = tmp;
+    }
+    tMin = Math.max(tMin, t0);
+    tMax = Math.min(tMax, t1);
+    if (tMax < tMin) return null;
+  }
+
+  return tMax >= 0 ? tMin : null;
+}
+
+interface RayCollider {
+  readonly id: string;
+  readonly box: WorldBox3;
+}
+
+interface RayHit {
+  readonly id: string;
+  readonly t: number;
+}
+
+function castRayOrderedHits(
+  origin: Vec3,
+  target: Vec3,
+  colliders: readonly RayCollider[],
+): RayHit[] {
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const dz = target.z - origin.z;
+  const len = Math.hypot(dx, dy, dz);
+  expect(len).toBeGreaterThan(1e-6);
+  const dir: Vec3 = { x: dx / len, y: dy / len, z: dz / len };
+
+  const hits: RayHit[] = [];
+  for (const collider of colliders) {
+    const t = intersectRayAabb(origin, dir, collider.box);
+    if (t !== null && t > 0) {
+      hits.push({ id: collider.id, t });
+    }
+  }
+  hits.sort((a, b) => a.t - b.t);
+  return hits;
+}
+
+function getPortraitCameraPositions(
+  scene: TownSceneDescriptor,
+  viewport: readonly [number, number],
+): ReadonlyArray<{ readonly label: string; readonly position: Vec3 }> {
+  const [width, height] = viewport;
+  const aspect = Math.max(0.4, width / height);
+  const isPortrait = aspect < 1;
+  const portraitBoost = isPortrait ? Math.min(1.88, Math.max(1.0, 0.92 / aspect)) : 1.0;
+  expect(portraitBoost).toBe(1.88);
+
+  const dist = 9.4 * portraitBoost;
+  const camHeight = 7.4 * portraitBoost;
+  const roomCenterX = (scene.walkBounds.minX + scene.walkBounds.maxX) * 0.5;
+  const roomCenterZ = (scene.walkBounds.minZ + scene.walkBounds.maxZ) * 0.5;
+  const look: Vec3 = { x: roomCenterX, y: 0.85, z: roomCenterZ - 0.25 };
+
+  const overviewYaws: ReadonlyArray<readonly [string, number]> = [
+    ['authored_yaw_0', 0],
+    ['se', Math.PI / 4],
+    ['sw', -Math.PI / 4],
+    ['nw', -(3 * Math.PI) / 4],
+    ['ne', (3 * Math.PI) / 4],
+  ];
+
+  const cameras: Array<{ readonly label: string; readonly position: Vec3 }> = [
+    { label: `${String(width)}x${String(height)}:scene.camera`, position: scene.camera.position },
+  ];
+  for (const [corner, yaw] of overviewYaws) {
+    cameras.push({
+      label: `${String(width)}x${String(height)}:overview_${corner}`,
+      position: {
+        x: look.x + dist * Math.sin(yaw),
+        y: look.y + camHeight,
+        z: look.z + dist * Math.cos(yaw),
+      },
+    });
+  }
+  return cameras;
+}
+
+describe('Gate B (#1674) family_house_bedroom & family_house_patio hitbox regressions', () => {
+  const MEASURED_BED_WIDTH = 1.5;
+  const MEASURED_BED_BOLSTER_Y = 0.94;
+  const MEASURED_BED_MATTRESS_Y = 0.79;
+  const MEASURED_BED_LENGTH = 2.25;
+  const MEASURED_BED_BOLSTER_MIN_Z = -2.85;
+  const MEASURED_BED_BOLSTER_MAX_Z = -2.35;
+  const MEASURED_PILLOW_SIZE = [0.54, 0.29, 0.5] as const;
+
+  it('keeps bedroom_pillow flush on bedroom_bed_prop and ensures raycast hits pillow, bed, and night painting cleanly from all portrait cameras', () => {
+    const bedroom = getTownScene('family_house_bedroom');
+    expect(bedroom).not.toBeNull();
+    if (bedroom === null) throw new Error('Missing family_house_bedroom');
+
+    expect(validateSceneSpatialLayout(bedroom).ok).toBe(true);
+
+    const bed = bedroom.props.find((p) => p.id === 'bedroom_bed_prop');
+    const pillow = bedroom.props.find((p) => p.id === 'bedroom_pillow');
+    const night = bedroom.props.find((p) => p.id === 'bedroom_night_painting');
+    expect(bed).toBeDefined();
+    expect(pillow).toBeDefined();
+    expect(night).toBeDefined();
+    if (bed === undefined || pillow === undefined || night === undefined) {
+      throw new Error('Missing bedroom_bed_prop, bedroom_pillow, or bedroom_night_painting');
+    }
+
+    expect(bed.touchAreaId).toBe('ta_fh_bedroom_bed');
+    expect(pillow.touchAreaId).toBe('ta_fh_bedroom_pillow');
+    expect(night.touchAreaId).toBe('ta_fh_bedroom_night');
+
+    expect(bed.hitBox.maxY).toBe(MEASURED_BED_BOLSTER_Y);
+    expect(bed.hitBox.maxY).toBeGreaterThan(MEASURED_BED_MATTRESS_Y);
+    expect(bed.hitBox.maxX - bed.hitBox.minX).toBeCloseTo(MEASURED_BED_WIDTH, 6);
+    expect(bed.hitBox.maxZ - bed.hitBox.minZ).toBeCloseTo(MEASURED_BED_LENGTH, 6);
+
+    expect(pillow.hitBox.minY).toBe(bed.hitBox.maxY);
+    expect(pillow.hitBox.maxX - pillow.hitBox.minX).toBeCloseTo(MEASURED_PILLOW_SIZE[0], 6);
+    expect(pillow.hitBox.maxY - pillow.hitBox.minY).toBeCloseTo(MEASURED_PILLOW_SIZE[1], 6);
+    expect(pillow.hitBox.maxZ - pillow.hitBox.minZ).toBeCloseTo(MEASURED_PILLOW_SIZE[2], 6);
+    expect(pillow.hitBox.minZ).toBeGreaterThanOrEqual(MEASURED_BED_BOLSTER_MIN_Z);
+    expect(pillow.hitBox.maxZ).toBeLessThanOrEqual(MEASURED_BED_BOLSTER_MAX_Z);
+
+    expect(bed.bounds3d).toEqual(bed.hitBox);
+    expect(pillow.bounds3d).toEqual(pillow.hitBox);
+
+    const colliders: RayCollider[] = bedroom.props
+      .filter((p): p is typeof p & { readonly touchAreaId: string } => p.interactive && p.touchAreaId !== null)
+      .map((p) => ({ id: p.touchAreaId, box: p.hitBox }));
+
+    expect(bedroom.camera.supportsCornerTurn).toBe(false);
+
+    const pillowCenter = boxCenter(pillow.hitBox);
+    const bedCenter = boxCenter(bed.hitBox);
+    const nightCenter = boxCenter(night.hitBox);
+
+    for (const viewport of [
+      [360, 800],
+      [390, 844],
+    ] as const) {
+      for (const cam of getPortraitCameraPositions(bedroom, viewport)) {
+        const pillowHits = castRayOrderedHits(cam.position, pillowCenter, colliders);
+        expect(pillowHits[0]?.id, `${cam.label} pillow ray first hit`).toBe('ta_fh_bedroom_pillow');
+        const bedHitOnPillowRay = pillowHits.find((h) => h.id === 'ta_fh_bedroom_bed');
+        if (bedHitOnPillowRay !== undefined && pillowHits[0] !== undefined) {
+          expect(pillowHits[0].t, `${cam.label} pillow strictly before bed`).toBeLessThan(
+            bedHitOnPillowRay.t,
+          );
+        }
+
+        const bedHits = castRayOrderedHits(cam.position, bedCenter, colliders);
+        expect(bedHits[0]?.id, `${cam.label} bed ray first hit`).toBe('ta_fh_bedroom_bed');
+
+        const nightHits = castRayOrderedHits(cam.position, nightCenter, colliders);
+        expect(nightHits[0]?.id, `${cam.label} night painting ray first hit`).toBe(
+          'ta_fh_bedroom_night',
+        );
+      }
+    }
+
+    const tapCameras: Array<{ readonly label: string; readonly position: Vec3 }> = [
+      { label: 'scene.camera', position: bedroom.camera.position },
+    ];
+    for (const viewport of [
+      [360, 800],
+      [390, 844],
+    ] as const) {
+      const authored = getPortraitCameraPositions(bedroom, viewport).find((cam) =>
+        cam.label.endsWith(':overview_authored_yaw_0'),
+      );
+      expect(authored).toBeDefined();
+      if (authored !== undefined) {
+        tapCameras.push(authored);
+      }
+    }
+
+    const bolsterXs = [-2.05, -1.85, -1.55, -1.25, -1.05] as const;
+    const mattressXs = [-2.05, -1.55, -1.05] as const;
+    const mattressZs = [-2.05, -1.55, -1.05] as const;
+
+    for (const cam of tapCameras) {
+      for (const x of bolsterXs) {
+        const hits = castRayOrderedHits(
+          cam.position,
+          vec3(x, MEASURED_BED_BOLSTER_Y, -2.6),
+          colliders,
+        );
+        expect(
+          ['ta_fh_bedroom_bed', 'ta_fh_bedroom_pillow'],
+          `${cam.label} bolster (${String(x)}, ${String(MEASURED_BED_BOLSTER_Y)}, -2.6) first hit`,
+        ).toContain(hits[0]?.id);
+      }
+
+      for (const z of mattressZs) {
+        for (const x of mattressXs) {
+          const hits = castRayOrderedHits(
+            cam.position,
+            vec3(x, MEASURED_BED_MATTRESS_Y, z),
+            colliders,
+          );
+          expect(
+            hits[0]?.id,
+            `${cam.label} mattress (${String(x)}, ${String(MEASURED_BED_MATTRESS_Y)}, ${String(z)}) first hit`,
+          ).toBe('ta_fh_bedroom_bed');
+        }
+      }
+    }
+  });
+
+  it('keeps patio_friend_marker distinct from hermana and hits each cleanly from all portrait cameras', () => {
+    const patio = getTownScene('family_house_patio');
+    expect(patio).not.toBeNull();
+    if (patio === null) throw new Error('Missing family_house_patio');
+
+    expect(validateSceneSpatialLayout(patio).ok).toBe(true);
+
+    const friendMarker = patio.props.find((p) => p.id === 'patio_friend_marker');
+    const hermana = patio.npcs.find((n) => n.id === 'hermana');
+    expect(friendMarker).toBeDefined();
+    expect(hermana).toBeDefined();
+    if (friendMarker === undefined || hermana === undefined) {
+      throw new Error('Missing patio_friend_marker or hermana');
+    }
+
+    expect(friendMarker.touchAreaId).toBe('ta_fh_patio_friend');
+    expect(friendMarker.itemId).toBe('item_friend');
+
+    const hermanaAnchorBox: WorldBox3 = {
+      minX: hermana.position.x,
+      minY: hermana.position.y,
+      minZ: hermana.position.z,
+      maxX: hermana.position.x,
+      maxY: hermana.position.y,
+      maxZ: hermana.position.z,
+    };
+    expect(boxesOverlap3d(friendMarker.bounds3d, hermanaAnchorBox, 0.2)).toBe(false);
+
+    const hermanaActorBox: WorldBox3 = {
+      minX: hermana.position.x - 0.31,
+      minY: 0,
+      minZ: hermana.position.z - 0.31,
+      maxX: hermana.position.x + 0.31,
+      maxY: 1.56,
+      maxZ: hermana.position.z + 0.31,
+    };
+    expect(boxesOverlap3d(friendMarker.bounds3d, hermanaActorBox, 0.2)).toBe(false);
+
+    const colliders: RayCollider[] = [
+      ...patio.props
+        .filter((p): p is typeof p & { readonly touchAreaId: string } => p.interactive && p.touchAreaId !== null)
+        .map((p) => ({ id: p.touchAreaId, box: p.hitBox })),
+      { id: 'npc:hermana', box: hermanaActorBox },
+    ];
+
+    const friendCenter = boxCenter(friendMarker.hitBox);
+    const hermanaCenter: Vec3 = { x: hermana.position.x, y: 0.78, z: hermana.position.z };
+
+    for (const viewport of [
+      [360, 800],
+      [390, 844],
+    ] as const) {
+      for (const cam of getPortraitCameraPositions(patio, viewport)) {
+        const friendHits = castRayOrderedHits(cam.position, friendCenter, colliders);
+        expect(friendHits[0]?.id, `${cam.label} friend ray first hit`).toBe('ta_fh_patio_friend');
+
+        const hermanaHits = castRayOrderedHits(cam.position, hermanaCenter, colliders);
+        expect(hermanaHits[0]?.id, `${cam.label} hermana ray first hit`).toBe('npc:hermana');
+      }
     }
   });
 });

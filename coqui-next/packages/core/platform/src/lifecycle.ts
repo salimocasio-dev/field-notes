@@ -1,7 +1,7 @@
 // Foreground/background and incoming intents, from the native plugin and the page's own
 // events. Works with a `singleTop` activity: later intents arrive as events.
-import type { PluginListenerHandle } from '@capacitor/core';
 import { errorCode } from './native-error';
+import { remover } from './native-listener';
 import { nativeLifecyclePlugin, type NativeIntent, type NativeLifecyclePlugin } from './plugins';
 
 export type AppState = 'active' | 'background';
@@ -14,6 +14,8 @@ export interface AppIntent {
 }
 
 export interface AppLifecycle {
+  /** The state now, as `onStateChange` first sees it. */
+  current(): AppState;
   /** Called only when the state changes. Returns the unsubscribe. */
   onStateChange(listener: (state: AppState) => void): () => void;
   onNewIntent(listener: (intent: AppIntent) => void): () => void;
@@ -34,25 +36,6 @@ const toIntent = (intent: NativeIntent): AppIntent => ({
   text: intent.text ?? null,
 });
 
-// Removes a native listener, also one that is still being added. On the web there is no
-// native side and the registration rejects.
-function remover(registration: Promise<PluginListenerHandle>): () => void {
-  let handle: PluginListenerHandle | null = null;
-  let removed = false;
-  registration.then(
-    (added) => {
-      if (removed) void added.remove();
-      else handle = added;
-    },
-    () => undefined,
-  );
-  return () => {
-    removed = true;
-    void handle?.remove();
-    handle = null;
-  };
-}
-
 export function createAppLifecycle(options: AppLifecycleOptions = {}): AppLifecycle {
   const plugin = options.plugin ?? nativeLifecyclePlugin;
   const doc = options.doc ?? (typeof document === 'undefined' ? null : document);
@@ -60,6 +43,8 @@ export function createAppLifecycle(options: AppLifecycleOptions = {}): AppLifecy
   const visible = (): AppState => (doc?.visibilityState === 'hidden' ? 'background' : 'active');
 
   return {
+    current: visible,
+
     onStateChange(listener) {
       let last = visible();
       let live = true;

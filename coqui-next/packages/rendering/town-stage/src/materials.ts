@@ -24,22 +24,64 @@ function closeBitmapIfOwned(tex: THREE.Texture, closed: Set<ImageBitmap>): void 
   }
 }
 
-function collectMaterialTextures(mat: THREE.Material, out: Set<THREE.Texture>): void {
-  const addTex = (tex: THREE.Texture | null | undefined): void => {
-    if (!tex) return;
-    const ud = getUserData(tex);
-    if (ud['isSharedGlbAsset'] === true || ud['isSharedPbrAsset'] === true) return;
-    out.add(tex);
-  };
-  if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
-    addTex(mat.map);
-    addTex(mat.bumpMap);
-    addTex(mat.roughnessMap);
-    addTex(mat.normalMap);
-    addTex(mat.emissiveMap);
-  } else if (mat instanceof THREE.MeshBasicMaterial) {
-    addTex(mat.map);
+function isThreeTexture(value: unknown): value is THREE.Texture {
+  return value instanceof THREE.Texture;
+}
+
+export function collectAllMaterialTextures(mat: THREE.Material, out: Set<THREE.Texture>): void {
+  for (const value of Object.values(mat as unknown as Record<string, unknown>)) {
+    if (isThreeTexture(value)) {
+      out.add(value);
+    }
   }
+}
+
+function collectMaterialTextures(mat: THREE.Material, out: Set<THREE.Texture>): void {
+  const all = new Set<THREE.Texture>();
+  collectAllMaterialTextures(mat, all);
+  for (const tex of all) {
+    const ud = getUserData(tex);
+    if (ud['isSharedGlbAsset'] === true || ud['isSharedPbrAsset'] === true) continue;
+    out.add(tex);
+  }
+}
+
+export function releaseObjectTreeGpuResources(
+  root: THREE.Object3D,
+  visited: Set<object> = new Set(),
+): void {
+  const matTextures = new Set<THREE.Texture>();
+  root.traverse((obj) => {
+    if (isInstancedMesh(obj) && !visited.has(obj)) {
+      visited.add(obj);
+      obj.dispose();
+    }
+    if (isSkinnedMesh(obj) && !visited.has(obj.skeleton)) {
+      visited.add(obj.skeleton);
+      obj.skeleton.dispose();
+    }
+    if (isMesh(obj)) {
+      if (!visited.has(obj.geometry)) {
+        visited.add(obj.geometry);
+        obj.geometry.dispose();
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        matTextures.clear();
+        collectAllMaterialTextures(mat, matTextures);
+        for (const tex of matTextures) {
+          if (!visited.has(tex)) {
+            visited.add(tex);
+            tex.dispose();
+          }
+        }
+        if (!visited.has(mat)) {
+          visited.add(mat);
+          mat.dispose();
+        }
+      }
+    }
+  });
 }
 
 /**
@@ -110,6 +152,52 @@ export class DisposableRegistry {
         }
       }
     });
+  }
+
+  releaseGpuResources(visited: Set<object> = new Set()): void {
+    for (const im of this.instancedMeshes) {
+      if (!visited.has(im)) {
+        visited.add(im);
+        im.dispose();
+      }
+    }
+
+    for (const skel of this.skeletons) {
+      if (!visited.has(skel)) {
+        visited.add(skel);
+        skel.dispose();
+      }
+    }
+
+    const matTextures = new Set<THREE.Texture>();
+    for (const mat of this.materials) {
+      matTextures.clear();
+      collectAllMaterialTextures(mat, matTextures);
+      for (const tex of matTextures) {
+        if (!visited.has(tex)) {
+          visited.add(tex);
+          tex.dispose();
+        }
+      }
+      if (!visited.has(mat)) {
+        visited.add(mat);
+        mat.dispose();
+      }
+    }
+
+    for (const tex of this.textures) {
+      if (!visited.has(tex)) {
+        visited.add(tex);
+        tex.dispose();
+      }
+    }
+
+    for (const geo of this.geometries) {
+      if (!visited.has(geo)) {
+        visited.add(geo);
+        geo.dispose();
+      }
+    }
   }
 
   disposeAll(): void {

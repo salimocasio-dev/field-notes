@@ -20,6 +20,8 @@ import {
   type StageAtmospherePreset,
   type StageMaterialPreset,
 } from '../src/index.ts';
+import { collectAllMaterialTextures } from '../src/materials.ts';
+import { isMesh, isSkinnedMesh } from '../src/types.ts';
 import {
   createMockRendererHandle,
   DEFAULT_VIEWPORT,
@@ -431,5 +433,386 @@ describe('Mobile GPU hardening and zero-leak guarantees', () => {
     }
 
     stage.dispose();
+  });
+
+  it('releases pre-loss GPU dispose listeners during webglcontextlost and survives restore, picking, lighting, 10 room switches, and 2 loss cycles with 0 leaks', async () => {
+    const origUaDesc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent');
+    const origNavUaDesc = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+    const origGetContextDesc = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getContext',
+    );
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      get: () => 'TestBrowser/1.0',
+    });
+    const fake2dCtx = {
+      fillStyle: '',
+      createLinearGradient: () => ({
+        addColorStop: () => undefined,
+      }),
+      fillRect: () => undefined,
+    } as unknown as CanvasRenderingContext2D;
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLCanvasElement, contextId: string): RenderingContext | null {
+        if (contextId === '2d') {
+          return fake2dCtx;
+        }
+        const origFn: unknown = origGetContextDesc?.value;
+        if (typeof origFn === 'function') {
+          return Reflect.apply(
+            origFn as (this: HTMLCanvasElement, id: string) => RenderingContext | null,
+            this,
+            [contextId],
+          );
+        }
+        return null;
+      },
+    });
+
+    try {
+      const mock = createMockRendererHandle();
+      let phase: 'context1' | 'lost' | 'restored' | 'switch' | 'dispose' = 'context1';
+      let currentContextTag = 'context1';
+      const sceneRef: { current: THREE.Scene | null } = { current: null };
+      const activeListeners = new Set<object>();
+      const disposeRecords: Array<{
+        readonly label: string;
+        readonly phase: string;
+        readonly contextLost: boolean;
+        readonly contextTag: string;
+      }> = [];
+
+      const watchDisposable = (
+        target: THREE.EventDispatcher<{ dispose: unknown }> & object,
+        label: string,
+      ): void => {
+        if (activeListeners.has(target)) return;
+        activeListeners.add(target);
+        const tag = currentContextTag;
+        const onDispose = (): void => {
+          target.removeEventListener('dispose', onDispose);
+          activeListeners.delete(target);
+          disposeRecords.push({
+            label,
+            phase,
+            contextLost: mock.stats.contextLost,
+            contextTag: tag,
+          });
+        };
+        target.addEventListener('dispose', onDispose);
+      };
+
+      // Cached GLB assets with SkinnedMesh + boneTexture + aoMap + metalnessMap + map
+      const cachedGeo = new THREE.BoxGeometry(0.4, 0.4, 0.4);
+      const vCount = cachedGeo.getAttribute('position').count;
+      const skinIndices = new Uint16Array(vCount * 4);
+      const skinWeights = new Float32Array(vCount * 4);
+      for (let i = 0; i < vCount; i += 1) {
+        skinWeights[i * 4] = 1;
+      }
+      cachedGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+      cachedGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+      const cachedMap = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      const cachedAoMap = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1);
+      const cachedMetalMap = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+      const cachedBoneTex = new THREE.DataTexture(new Uint8Array(16), 2, 2);
+      const cachedMat = new THREE.MeshStandardMaterial({
+        map: cachedMap,
+        aoMap: cachedAoMap,
+        metalnessMap: cachedMetalMap,
+      });
+      const rootBone = new THREE.Bone();
+      rootBone.name = 'Root';
+      const cachedSkinnedMesh = new THREE.SkinnedMesh(cachedGeo, cachedMat);
+      const cachedSkeleton = new THREE.Skeleton([rootBone]);
+      cachedSkeleton.boneTexture = cachedBoneTex;
+      cachedSkinnedMesh.bind(cachedSkeleton);
+      const cachedGltfScene = new THREE.Group();
+      cachedGltfScene.add(rootBone, cachedSkinnedMesh);
+      const cachedGltf = {
+        scene: cachedGltfScene,
+        scenes: [cachedGltfScene],
+        animations: [],
+        cameras: [],
+        asset: { version: '2.0' },
+        userData: {},
+      } as unknown as GLTF;
+
+      const matTexScratch = new Set<THREE.Texture>();
+      const makeActorSkinnedGltf = (): GLTF => {
+        const root = new THREE.Group();
+        const hips = new THREE.Bone();
+        hips.name = 'Hips';
+        const spine = new THREE.Bone();
+        spine.name = 'Spine';
+        const head = new THREE.Bone();
+        head.name = 'Head';
+        hips.add(spine);
+        spine.add(head);
+        const geo = new THREE.BoxGeometry(0.3, 1.0, 0.2);
+        const vc = geo.getAttribute('position').count;
+        const si = new Uint16Array(vc * 4);
+        const sw = new Float32Array(vc * 4);
+        for (let i = 0; i < vc; i += 1) {
+          sw[i * 4] = 1;
+        }
+        geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+        geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+        const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial());
+        const skel = new THREE.Skeleton([hips, spine, head]);
+        mesh.bind(skel);
+        root.add(hips, mesh);
+        return {
+          scene: root,
+          scenes: [root],
+          animations: [],
+          cameras: [],
+          asset: { version: '2.0' },
+          userData: {},
+        } as unknown as GLTF;
+      };
+
+      const factory = createTownStageFactory({
+        createRenderer: (canvas, options) => {
+          const base = mock.createRenderer(canvas, options);
+          return {
+            ...base,
+            render(sceneObj: THREE.Object3D, camera: THREE.Camera): void {
+              base.render(sceneObj, camera);
+              if (sceneObj instanceof THREE.Scene) {
+                sceneRef.current = sceneObj;
+                if (sceneObj.background instanceof THREE.Texture) {
+                  watchDisposable(sceneObj.background, 'backdrop');
+                }
+                sceneObj.traverse((obj) => {
+                  if (isSkinnedMesh(obj)) {
+                    if (!obj.skeleton.boneTexture) {
+                      obj.skeleton.boneTexture = new THREE.DataTexture(new Uint8Array(16), 2, 2);
+                    }
+                    watchDisposable(obj.skeleton.boneTexture, 'boneTexture');
+                  }
+                  if (isMesh(obj)) {
+                    watchDisposable(obj.geometry, 'geo');
+                    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                    for (const mat of mats) {
+                      watchDisposable(mat, 'mat');
+                      matTexScratch.clear();
+                      collectAllMaterialTextures(mat, matTexScratch);
+                      for (const tex of matTexScratch) {
+                        const label =
+                          tex === cachedAoMap
+                            ? 'cached-glb-aoMap'
+                            : tex === cachedMetalMap
+                              ? 'cached-glb-metalnessMap'
+                              : tex === cachedMap
+                                ? 'cached-glb-map'
+                                : 'tex';
+                        watchDisposable(tex, label);
+                      }
+                    }
+                  }
+                });
+              }
+            },
+          };
+        },
+        sceneResolver: (id) => {
+          const base = makeTestSceneDescriptor(id);
+          if (id === 'room_glb') {
+            return {
+              ...base,
+              props: [
+                ...base.props,
+                {
+                  id: 'glb_prop',
+                  touchAreaId: null,
+                  itemId: 'glb_prop',
+                  modelId: 'cached_skinned_prop',
+                  displayKind: 'glb',
+                  position: { x: -0.5, y: 0, z: 0.4 },
+                  rotationY: 0,
+                  bounds3d: { minX: -0.7, minY: 0, minZ: 0.2, maxX: -0.3, maxY: 0.7, maxZ: 0.6 },
+                  hitBox: { minX: -0.7, minY: 0, minZ: 0.2, maxX: -0.3, maxY: 0.8, maxZ: 0.6 },
+                  walkTo: null,
+                  faceTarget: { x: -0.5, y: 0.35, z: 0.4 },
+                  interactive: true,
+                },
+              ],
+            };
+          }
+          return base;
+        },
+        loadGltf: (url) => {
+          if (url.includes('cached_skinned_prop')) {
+            return Promise.resolve(cachedGltf);
+          }
+          return Promise.resolve(makeActorSkinnedGltf());
+        },
+      });
+
+      const mount = document.createElement('div');
+      const stage = await factory.create(mount, {
+        initial: makeTestSnapshot({ sceneId: 'room_glb' }),
+        viewport: DEFAULT_VIEWPORT,
+        quality: MOBILE_TOWN_STAGE_QUALITY,
+        assets: (id) => `/models/${id}.glb`,
+      });
+      const events: TownStageEvent[] = [];
+      stage.subscribe((e) => {
+        events.push(e);
+      });
+      await flushMicrotasks();
+
+      // Switch to room_front so cached_skinned_prop is no longer in the active scene, only in GlbAssetLoader cache
+      stage.apply(makeTestSnapshot({ sceneId: 'room_front' }));
+      await flushMicrotasks();
+
+      const preLossGeosWithCachedGlb = mock.stats.activeGeometries.size;
+      const preLossMatsWithCachedGlb = mock.stats.activeMaterials.size;
+      const preLossTexsWithCachedGlb = mock.stats.activeTextures.size;
+
+      expect(sceneRef.current?.background).toBeInstanceOf(THREE.CanvasTexture);
+      expect(activeListeners.size).toBeGreaterThan(0);
+
+      const canvas = mount.querySelector('canvas');
+      expect(canvas).not.toBeNull();
+
+      // 1. Trigger webglcontextlost -> all pre-loss listeners must fire DURING contextLost
+      const preLossPendingCount = activeListeners.size;
+      expect(preLossPendingCount).toBeGreaterThan(0);
+      phase = 'lost';
+      mock.stats.contextLost = true;
+      canvas?.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+
+      expect(events).toContainEqual({ type: 'contextLost' });
+      expect(stage.getStats().contextLostCount).toBe(1);
+      expect(activeListeners.size).toBe(0);
+      expect(mock.stats.activeGeometries.size).toBe(0);
+      expect(mock.stats.activeMaterials.size).toBe(0);
+      expect(mock.stats.activeTextures.size).toBe(0);
+
+      const lostDisposes = disposeRecords.filter((r) => r.phase === 'lost' && r.contextLost);
+      expect(lostDisposes.length).toBe(preLossPendingCount);
+      expect(lostDisposes.some((r) => r.label === 'backdrop')).toBe(true);
+      expect(lostDisposes.some((r) => r.label === 'cached-glb-aoMap')).toBe(true);
+      expect(lostDisposes.some((r) => r.label === 'cached-glb-metalnessMap')).toBe(true);
+      expect(lostDisposes.some((r) => r.label === 'cached-glb-map')).toBe(true);
+      expect(lostDisposes.some((r) => r.label === 'boneTexture')).toBe(true);
+
+      // 2. Restore context -> zero context1 disposes during restore, resources re-tracked cleanly
+      const countAfterLoss = disposeRecords.length;
+      phase = 'restored';
+      currentContextTag = 'context2';
+      mock.stats.contextLost = false;
+      canvas?.dispatchEvent(new Event('webglcontextrestored'));
+
+      expect(events).toContainEqual({ type: 'contextRestored' });
+      expect(disposeRecords.length).toBe(countAfterLoss);
+      expect(sceneRef.current?.background).toBeInstanceOf(THREE.CanvasTexture);
+
+      const restoredGeos = mock.stats.activeGeometries.size;
+      const restoredMats = mock.stats.activeMaterials.size;
+      const restoredTexs = mock.stats.activeTextures.size;
+      expect(restoredGeos).toBeGreaterThan(0);
+      expect(restoredMats).toBeGreaterThan(0);
+      expect(restoredTexs).toBeGreaterThan(0);
+
+      // Raycast picking and lighting update work cleanly after restore
+      const sofaProj = stage.projectTargetToScreen({ kind: 'item', id: 'sofa' });
+      expect(sofaProj).not.toBeNull();
+      if (sofaProj) {
+        expect(stage.pickTargetAtScreenPos(sofaProj.x, sofaProj.y)).toEqual({
+          kind: 'item',
+          id: 'sofa',
+        });
+      }
+      stage.apply(makeTestSnapshot({ sceneId: 'room_front', timeBlock: 'evening' }));
+      expect(mock.stats.activeTextures.size).toBe(restoredTexs);
+
+      // 3. 10 consecutive room switches (including revisiting room_glb on switch 5) with 0 leaks
+      phase = 'switch';
+      for (let i = 1; i <= 10; i += 1) {
+        const nextScene = i === 5 ? 'room_glb' : i === 10 ? 'room_front' : `room_sw_${String(i)}`;
+        stage.apply(makeTestSnapshot({ sceneId: nextScene }));
+        await flushMicrotasks();
+        if (i === 4) {
+          expect(mock.stats.activeGeometries.size).toBe(restoredGeos);
+          expect(mock.stats.activeMaterials.size).toBe(restoredMats);
+          expect(mock.stats.activeTextures.size).toBe(restoredTexs);
+        }
+      }
+      expect(
+        disposeRecords.filter(
+          (r) => r.contextTag === 'context1' && (r.phase === 'restored' || r.phase === 'switch'),
+        ).length,
+      ).toBe(0);
+      // After revisiting room_glb on switch 5, cached_skinned_prop is re-uploaded on context2,
+      // matching the pre-loss room_front + cached GLB counts with 0 leaks across switches 6..10.
+      expect(mock.stats.activeGeometries.size).toBe(preLossGeosWithCachedGlb);
+      expect(mock.stats.activeMaterials.size).toBe(preLossMatsWithCachedGlb);
+      expect(mock.stats.activeTextures.size).toBe(preLossTexsWithCachedGlb);
+
+      // 4. Second loss / restore cycle
+      phase = 'lost';
+      mock.stats.contextLost = true;
+      canvas?.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+      expect(stage.getStats().contextLostCount).toBe(2);
+      expect(activeListeners.size).toBe(0);
+
+      phase = 'restored';
+      currentContextTag = 'context3';
+      mock.stats.contextLost = false;
+      canvas?.dispatchEvent(new Event('webglcontextrestored'));
+      expect(mock.stats.activeGeometries.size).toBe(restoredGeos);
+      expect(mock.stats.activeMaterials.size).toBe(restoredMats);
+      expect(mock.stats.activeTextures.size).toBe(restoredTexs);
+
+      // 5. Final dispose cleans up to 0/0/0
+      phase = 'dispose';
+      stage.dispose();
+      expect(mock.stats.activeGeometries.size).toBe(0);
+      expect(mock.stats.activeMaterials.size).toBe(0);
+      expect(mock.stats.activeTextures.size).toBe(0);
+    } finally {
+      if (origGetContextDesc) {
+        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContextDesc);
+      }
+      if (origNavUaDesc) {
+        Object.defineProperty(navigator, 'userAgent', origNavUaDesc);
+      } else if (origUaDesc) {
+        Object.defineProperty(navigator, 'userAgent', origUaDesc);
+      } else {
+        delete (navigator as unknown as { userAgent?: string }).userAgent;
+      }
+    }
+  });
+
+  it('cleans up all resources to 0/0/0 when stage.dispose() is called while WebGL context is lost', async () => {
+    const mock = createMockRendererHandle();
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => makeTestSceneDescriptor(id),
+    });
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({ sceneId: 'room_lost_dispose' }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    await flushMicrotasks();
+
+    const canvas = mount.querySelector('canvas');
+    mock.stats.contextLost = true;
+    canvas?.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+
+    stage.dispose();
+    expect(mock.stats.disposed).toBe(true);
+    expect(mock.stats.activeGeometries.size).toBe(0);
+    expect(mock.stats.activeMaterials.size).toBe(0);
+    expect(mock.stats.activeTextures.size).toBe(0);
   });
 });
