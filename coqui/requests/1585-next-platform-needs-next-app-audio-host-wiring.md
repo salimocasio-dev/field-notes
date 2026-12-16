@@ -10,8 +10,13 @@ In the Capacitor host of `coqui-next`:
   WebView.
 - Use one `createAudioCoordinator()` as the only owner of clips, speech, the offline voice and the
   microphone.
-- Serve `assets/elevenlabs/libsamplerate.worklet.js` of `@coqui/platform` from the app's own origin,
-  at that path under the web root.
+- Copy the ElevenLabs worklet byte-identical from
+  `coqui/packages/core/coqui_platform/assets/elevenlabs/libsamplerate.worklet.js` (with its LICENSE
+  section) into the app's own served assets, at the path `libsampleratePath()` returns, so it comes
+  from the app's own origin. `@coqui/platform` holds the path and the hash, not the bytes.
+- Check the copy's git blob hash against `LIBSAMPLERATE_WORKLET_GIT_BLOB`.
+- Exclude that minified vendored file from ESLint, through the workspace's lint config owner
+  (`next-workspace`), since it cannot be linted.
 - Before cutover, run `runGateCTorture` on a physical iPhone and a physical Pixel and record the
   result.
 

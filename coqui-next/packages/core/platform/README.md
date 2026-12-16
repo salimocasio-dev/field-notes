@@ -166,9 +166,10 @@ Pixel and record the result before cutover. Only a device can show whether Andro
 the audio focus for itself (which would end the app's own listening), how many permission dialogs
 the first use shows, and whether ducking ends after a spoken text.
 
-`assets/elevenlabs/libsamplerate.worklet.js` is the pinned worklet of the ElevenLabs client
-(`ELEVENLABS_CLIENT_VERSION`). The app serves it from its own origin;
-`libsampleratePath(appBase)` gives the URL. The call itself is not in this package yet.
+The ElevenLabs client's worklet (`ELEVENLABS_CLIENT_VERSION`) is served by the app host from its
+own origin, never a CDN. This package holds only its path (`libsampleratePath(appBase)` gives the
+URL) and its hash (`LIBSAMPLERATE_WORKLET_GIT_BLOB`), not its bytes. The call itself is not in this
+package yet.
 
 ## What the app host must wire
 
@@ -178,7 +179,9 @@ the first use shows, and whether ducking ends after a spoken text.
   `MainActivity` if they are not found automatically; iOS add the `CoquiPlatform` SPM product).
 - iOS: `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` in `Info.plist`.
   Without them the app is killed at the first permission request.
-- Serve `assets/elevenlabs/libsamplerate.worklet.js` at that path under the app's web root.
+- Serve `libsamplerate.worklet.js` at `assets/elevenlabs/libsamplerate.worklet.js` under the app's
+  web root, byte-identical to the file in
+  `coqui/packages/core/coqui_platform/assets/elevenlabs/` (`LIBSAMPLERATE_WORKLET_GIT_BLOB`).
 - iOS: `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so saved backups show in the
   Files app.
 - `http://` pages need cleartext traffic allowed on Android and an App Transport Security exception

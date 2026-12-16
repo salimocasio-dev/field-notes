@@ -1,24 +1,33 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ELEVENLABS_CLIENT_VERSION, LIBSAMPLERATE_ASSET, libsampleratePath } from '../src/index';
+import {
+  ELEVENLABS_CLIENT_VERSION,
+  LIBSAMPLERATE_WORKLET_GIT_BLOB,
+  libsampleratePath,
+} from '../src/index';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+// test/ -> platform -> core -> packages -> coqui-next -> the repo root.
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
+const reference = join(
+  repoRoot,
+  'coqui/packages/core/coqui_platform/assets/elevenlabs/libsamplerate.worklet.js',
+);
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('the self-hosted worklet', () => {
-  it('is byte for byte the Flutter app\'s (git blob hash)', () => {
-    const bytes = readFileSync(join(root, LIBSAMPLERATE_ASSET));
+  it.skipIf(!existsSync(reference))('is pinned to the Flutter app\'s bytes (git blob hash)', () => {
+    const bytes = readFileSync(reference);
     const hash = createHash('sha1')
       .update(`blob ${String(bytes.length)}\0`)
       .update(bytes)
       .digest('hex');
-    expect(hash).toBe('e2f29d5d3781e3c28b59f4791a73bff81ca1fd4f');
+    expect(LIBSAMPLERATE_WORKLET_GIT_BLOB).toBe(hash);
     expect(ELEVENLABS_CLIENT_VERSION).toBe('1.25.0');
   });
 
