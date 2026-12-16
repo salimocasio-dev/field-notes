@@ -1,9 +1,9 @@
 import ts from "typescript";
-import { cssDeclarations } from "./markup.mjs";
+import { cssDeclarations, decodeEntities, htmlStyles } from "./markup.mjs";
 import { folded, lineAt, memberName, production, propertyName, script, source, walk, within } from "./workspace.mjs";
 
 const colorLiteral = /(?<![\w#])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])|\b(?:rgb|hsl)a?\([^)]*\)/gi;
-const colorProperty = /color|fill|stroke|background|border|shadow|outline|decoration/i;
+const colorProperty = /color|fill|stroke|background|border|shadow|outline|decoration|emissive|specular/i;
 const fontProperty = /^(?:font|font-?family|font-?size)$/i;
 const namedRed = /(?<![\w-])(?:red|darkred|firebrick|crimson|indianred|tomato|orangered)(?![\w-])/i;
 const nextToken = /\bvar\(\s*--(?:(?:coqui|noche)-)?(?:colou?rs?-)?(?:next(?:-action)?|orange)\s*[,)]/i;
@@ -63,6 +63,28 @@ function tokenExpression(node) {
   if (!name || !node.expression) return false;
   const context = memberName(node.expression) ?? "";
   return /^(?:next|orange)$/i.test(name) && /^(?:NocheColou?rs|colou?rs|palette|tokens)$/i.test(context);
+}
+
+// Three.js accepts packed RGB numbers. Do not classify unrelated IDs or bit masks as colors.
+function packedColor(node, tree) {
+  if (!ts.isNumericLiteral(node) || !/^0x[\da-f_]{1,11}$/i.test(node.getText(tree))) return undefined;
+  const value = Number(node.text);
+  if (value > 0xffffff) return undefined;
+  const parent = node.parent;
+  let name;
+  if (ts.isCallExpression(parent) || ts.isNewExpression(parent)) {
+    if (parent.arguments?.[0] !== node) return undefined;
+    name = memberName(parent.expression);
+    if (name === "set") name = memberName(parent.expression.expression);
+    if (!/^(?:Color|setHex|setColor|setClearColor|Fog|FogExp2|\w*Light)$/i.test(name ?? "")) return undefined;
+  } else {
+    if (ts.isPropertyAssignment(parent)) name = propertyName(parent.name);
+    if (ts.isBinaryExpression(parent) && parent.right === node) name = memberName(parent.left);
+    if (ts.isVariableDeclaration(parent)) name = propertyName(parent.name);
+    if (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) name = propertyName(parent.parent.name);
+    if (!colorProperty.test(name ?? "")) return undefined;
+  }
+  return "#" + value.toString(16).padStart(6, "0");
 }
 
 function cssCheck(text, ui, at, orangeClasses) {
@@ -131,6 +153,8 @@ function scriptCheck(tree, ui, at, orangeClasses) {
   }
   walk(tree, (node) => {
     const report = at(node.getStart(tree));
+    const packed = packedColor(node, tree);
+    if (packed && styleValue(packed, "color", ui, report)) useOrange(enclosingElement(node));
     const value = folded(node);
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = jsxTag(node);
@@ -145,7 +169,8 @@ function scriptCheck(tree, ui, at, orangeClasses) {
     if (ts.isJsxAttribute(node)) {
       const name = propertyName(node.name) ?? "";
       const attribute = node.initializer;
-      const string = ts.isJsxExpression(attribute ?? node) ? folded(attribute.expression) : folded(attribute);
+      const expression = attribute && ts.isJsxExpression(attribute) ? attribute.expression : attribute;
+      const string = attribute && ts.isStringLiteral(attribute) ? decodeEntities(attribute.text) : folded(expression);
       const element = enclosingElement(node);
       if (string !== undefined && /^(?:className|class)$/.test(name)) {
         const classes = string.split(/\s+/);
@@ -160,6 +185,11 @@ function scriptCheck(tree, ui, at, orangeClasses) {
       if (name === "style" && string !== undefined) {
         for (const item of cssDeclarations(string))
           if (styleValue(item.value, item.property, ui, report)) useOrange(element);
+      }
+      if (colorProperty.test(name) || fontProperty.test(name)) {
+        if (string !== undefined && styleValue(string, name, ui, report)) useOrange(element);
+        if (!ui && fontProperty.test(name) && expression && ts.isNumericLiteral(expression))
+          report("font", "Use Noche typography tokens for font families and sizes.");
       }
     }
     if (ts.isTaggedTemplateExpression(node) && /^(?:css|styled)$/.test(memberName(node.tag) ?? "")) {
@@ -199,6 +229,11 @@ export function noche(workspace, emit) {
   for (const [file, text] of files) {
     if (/\.css$/i.test(file)) cssCheck(text, isUI(file),
       at(file, (offset) => text.slice(0, offset).split(/\r\n|\n|\r/).length), orangeClasses);
+    if (/\.html$/i.test(file)) {
+      for (const { css, offset } of htmlStyles(text))
+        cssCheck(css, isUI(file), at(file, (pos) =>
+          text.slice(0, offset + pos).split(/\r\n|\n|\r/).length), orangeClasses);
+    }
   }
   for (const [file, text] of files) {
     if (!script.test(file)) continue;

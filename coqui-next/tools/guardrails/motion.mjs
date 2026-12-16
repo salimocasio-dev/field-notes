@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { guarded } from "./guards.mjs";
-import { cssDeclarations } from "./markup.mjs";
+import { cssDeclarations, htmlStyles } from "./markup.mjs";
 import { folded, lineAt, memberName, production, propertyName, script, source, unwrap, walk } from "./workspace.mjs";
 
 const preference = /\(\s*prefers-reduced-motion\s*:\s*(reduce|no-preference)\s*\)/i;
@@ -14,7 +14,7 @@ const scope = (declaration) => declaration.scopes.filter((scope) => scope.starts
 const propertyGroup = (property) => motionProperty.exec(property)?.slice(1).find(Boolean)?.toLowerCase();
 
 function disabled(property, value) {
-  const clean = value.trim().toLowerCase().replace(/\s*!important$/, "");
+  const clean = value.trim().toLowerCase().replace(/\s*!\s*important$/, "");
   if (property === "scroll-behavior") return /^(?:auto|instant|initial|unset)$/.test(clean);
   if (/^(?:none|initial|unset|0)$/.test(clean)) return true;
   if (/animation-play-state$/.test(property) && clean === "paused") return true;
@@ -24,7 +24,7 @@ function disabled(property, value) {
 
 function motionMedia(scopes, choice) {
   return scopes.some((scope) => /^@media\b/i.test(scope) && scope.split(",").every((query) =>
-    !/\bnot\b/i.test(query) && preference.exec(query)?.[1].toLowerCase() === choice));
+    !/\b(?:not|or)\b/i.test(query) && preference.exec(query)?.[1].toLowerCase() === choice));
 }
 
 function cssMotion(text, report) {
@@ -37,11 +37,15 @@ function cssMotion(text, report) {
       if (propertyGroup(override.property) !== group || scope(rule) !== scope(override)) return false;
       if (override.property !== group && override.property !== rule.property
         && !/(?:-duration|-play-state|-name|-property)$/.test(override.property)) return false;
-      const important = /!important\s*$/.test(override.value);
-      if (/!important\s*$/.test(rule.value) && !important) return false;
+      const important = /!\s*important\s*$/i.test(override.value);
+      const originalImportant = /!\s*important\s*$/i.test(rule.value);
+      if (originalImportant && !important) return false;
       const target = selector(override);
-      return (target === selector(rule) && (important || override.offset > rule.offset))
-        || (important && target.split(",").map((item) => item.trim()).includes("*"));
+      if (target === selector(rule))
+        return (important && !originalImportant) || override.offset > rule.offset;
+      // * cannot beat a more specific important rule and doesn't target pseudo-elements.
+      return important && !originalImportant && !selector(rule).includes("::")
+        && target.split(",").some((item) => item.trim() === "*");
     });
     if (!covered) report(rule.offset, "Provide a reduced-motion override for this CSS animation, transition or smooth scroll.");
   }
@@ -70,6 +74,11 @@ export function motion(workspace, emit) {
     const report = (line, message) => emit(file, line, "motion.reduced", message);
     if (/\.css$/i.test(file)) {
       cssMotion(text, (offset, message) => report(text.slice(0, offset).split(/\r\n|\n|\r/).length, message));
+      continue;
+    }
+    if (/\.html$/i.test(file)) {
+      for (const { css, offset } of htmlStyles(text))
+        cssMotion(css, (pos, message) => report(text.slice(0, offset + pos).split(/\r\n|\n|\r/).length, message));
       continue;
     }
     if (!script.test(file)) continue;

@@ -39,7 +39,8 @@ export function release(workspace, emit) {
         const value = ts.isIdentifier(node) ? node.text : folded(node);
         if (value === undefined) return;
         const line = lineAt(tree, node.getStart(tree));
-        if (bundle || prod) checkSecret(value, line);
+        // Vite config can expose values via define even though it is not bundled.
+        if (bundle || prod || /(?:^|\/)vite\.config\.[cm]?[jt]s$/i.test(file)) checkSecret(value, line);
         if (!shipsQa || !qaHook.test(value)) return;
         if (bundle || !guarded(node, devFact)) checkQa(line);
       });

@@ -77,6 +77,8 @@ export function workspace(files, metadata, emit) {
 
   const owner = (file) => [...roots.keys()].find((root) => within(file, root));
   for (const [file, text] of files) {
+    if (script.test(file) && /^(?:packages|apps|services|assets|tools|e2e)\//.test(file) && !owner(file))
+      emit(file, 1, "lanes.owner", "Source has no registered package lane.");
     if (!packageManifest.test(file)) continue;
     const dir = path.posix.dirname(file);
     if (dir !== "." && !roots.has(dir)) {
@@ -156,6 +158,7 @@ export function propertyName(node) {
 }
 
 export function memberName(node) {
+  if (!node) return undefined;
   if (ts.isPropertyAccessExpression(node)) return node.name.text;
   if (ts.isElementAccessExpression(node)) return folded(node.argumentExpression);
   if (ts.isIdentifier(node)) return node.text;

@@ -23,6 +23,11 @@ test("strict checks any, assertions and unsafe comment suppressions in tests and
   fails("strict", inputs([screen, "// @ts-expect-error: short\nconst x = v;"]), screen, "ts-comment");
   fails("strict", inputs([screen, "const x = v; // eslint-disable-line no-unsafe"]), screen, "lint-comment");
 });
+test("strict treats triple-slash TypeScript suppressions as directives", () => {
+  passes("strict", inputs([screen, "/// @ts-expect-error: intentional invalid assignment\nconst n: number = 'bad';"]));
+  fails("strict", inputs([screen, "\n/// @ts-ignore\nconst n: number = 'bad';"]),
+    screen, "ts-comment", 2);
+});
 test("strict detects inherited and local config opt-outs", () => {
   const config = root.words + "/tsconfig.json";
   passes("strict", inputs([config, '{"extends":"./base.json"}'],
@@ -49,6 +54,14 @@ test("size scans service production and production folders that look like tests 
     root.words + "/src/build/long.ts"]) fails("size", inputs([file, text]), file, "limit", 1501);
   passes("size", inputs([root.words + "/build/bundle.ts", text], [root.words + "/test/fixture.ts", text]));
 });
+test("size caps both module and CommonJS TypeScript source files", () => {
+  for (const extension of [".mts", ".cts"]) {
+    const file = root.service + "/src/worker" + extension;
+    const atLimit = "x\r\n".repeat(1500);
+    passes("size", inputs([file, atLimit]));
+    fails("size", inputs([file, atLimit + "x"]), file, "limit", 1501);
+  }
+});
 
 test("Noche allows UI token declarations and token usage", () => {
   passes("noche", inputs(
@@ -67,6 +80,34 @@ test("Noche rejects inline and CSS raw colors, red even in UI, and raw fonts", (
   fails("noche", inputs([screen, '<div className="bg-red-600" />;']), screen, "red");
   fails("noche", inputs([screen, '<div style={{ fontFamily: "Arial", fontSize: 18 }} />;']), screen, "font");
   fails("noche", inputs([css, ".label { font: bold 22px Arial; }"]), css, "font");
+});
+test("Noche checks color and typography on JSX attributes", () => {
+  passes("noche", inputs([screen,
+    '<svg><stop stopColor={NocheColors.text}/><text fill="var(--noche-text)" stroke={NocheColors.text} fontFamily="var(--noche-body-family)" fontSize={NocheType.bodySize}/></svg>;']));
+  for (const code of ['<path fill="#f00"/>;', '<stop stopColor="#123456"/>;', '<path stroke="rgb(18 52 86)"/>;'])
+    fails("noche", inputs([screen, code]), screen, "color");
+  fails("noche", inputs([screen, '<path fill="#f00"/>;']), screen, "red");
+  for (const code of ['<text fontSize={18}/>;', '<text fontFamily="Arial"/>;'])
+    fails("noche", inputs([screen, code]), screen, "font");
+});
+test("Noche checks packed Three.js colors without checking unrelated bitmasks", () => {
+  const stage = root.stage + "/src/scene.ts";
+  const theme = root.ui + "/src/theme.ts";
+  passes("noche", inputs([stage, "const activeMask = 0xff0000;\nconst material = { color: NocheColors.text };"],
+    [theme, "const cool = new Color(0x123456);"]));
+  for (const code of ["new Color(0xff0000);", "mesh.material.color.setHex(0x123456);",
+    "const material = { color: 0x123456 };"])
+    fails("noche", inputs([stage, code]), stage, "color");
+  fails("noche", inputs([theme, "new Color(0xff0000);"]), theme, "red");
+});
+test("Noche checks HTML style blocks and attributes and ignores comments", () => {
+  passes("noche", inputs([index, [
+    '<!-- <div style="color:#f00; font-size:21px"></div> -->',
+    '<style>/* .card{color:#f00} */ .card{color:var(--noche-text)}</style>',
+    '<div style="font-size:var(--noche-body-size)"></div>',
+  ].join("\n")]));
+  fails("noche", inputs([index, "<style>\n.card { color: #f00 }\n</style>"]), index, "color", 2);
+  fails("noche", inputs([index, '\n<div style="font-family:Arial"></div>']), index, "font", 2);
 });
 test("Noche counts one orange next action and permits the Map disc", () => {
   fails("noche", inputs([screen, '<main><button style={{color: NocheColors.next}}/><button variant="next"/></main>;']),
@@ -92,6 +133,30 @@ test("motion requires an effective CSS override on the same selectors", () => {
     css, "reduced");
   fails("motion", inputs([css, ".tile{animation:fade .2s} @media (prefers-reduced-motion:reduce) and (min-width: 1000px) {.tile{animation:none}}"]),
     css, "reduced");
+});
+test("motion requires a reduction rule that wins the CSS cascade", () => {
+  const base = ".tile { animation: fade 1s !important; }";
+  fails("motion", inputs([css, base +
+    " @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }"]), css, "reduced");
+  passes("motion", inputs([css, base +
+    " @media (prefers-reduced-motion: reduce) { .tile { animation: none !important; } }"]));
+});
+test("motion rejects no-preference media disjunctions that allow ungated motion", () => {
+  const motionRule = "{ .tile { animation: fade 1s; } }";
+  const query = "@media (prefers-reduced-motion: no-preference)";
+  passes("motion", inputs([css, query + " and (min-width: 60rem) " + motionRule]));
+  fails("motion", inputs([css, query + " or (min-width: 60rem) " + motionRule]), css, "reduced");
+  fails("motion", inputs([css, query + ", (min-width: 60rem) " + motionRule]), css, "reduced");
+});
+test("motion checks HTML style blocks and attributes and ignores comments", () => {
+  passes("motion", inputs([index, [
+    '<!-- <div style="animation: fade 1s"></div> -->',
+    "<style>/* .tile{animation:fade 1s} */",
+    "@media (prefers-reduced-motion: no-preference) { .tile { animation: fade 1s; } }</style>",
+    '<div style="transition:none"></div>',
+  ].join("\n")]));
+  fails("motion", inputs([index, "<style>\n.tile { animation: fade 1s; }\n</style>"]), index, "reduced", 2);
+  fails("motion", inputs([index, '\n<div style="transition:opacity .2s"></div>']), index, "reduced", 2);
 });
 test("motion requires scripted motion to be guarded by a real preference", () => {
   const setup = 'const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;';
@@ -119,6 +184,21 @@ test("pedagogy requires the actual root and Google meta for an existing app", ()
 test("pedagogy allows family words, word-tap meanings and hosted YouTube captions", () => {
   passes("pedagogy", inputs([index, html.replace("</body>", '<iframe title="YouTube" src="https://www.youtube-nocookie.com/embed/id?cc_load_policy=1"></iframe></body>')],
     [screen, '<p>Mami, Papi, papá y mamá. Nenene, Nenal y encariñado.</p>; const wordTap = { word: "mesa", meaning: "table" };']));
+});
+test("pedagogy keeps browser translation disabled in HTML and JSX subtrees", () => {
+  passes("pedagogy", inputs([index, html.replace("<body>", '<body translate="no">')],
+    [screen, '<section translate="no" />;']));
+  fails("pedagogy", inputs([index, html.replace("<body>", '<body translate="yes">')]), index, "translate");
+  fails("pedagogy", inputs([screen, '\n<section translate="yes" />;']), screen, "translate", 2);
+});
+test("pedagogy checks encoded labels and visible text split by inline markup", () => {
+  passes("pedagogy", inputs([index, html.replace("</body>", "<p>Hola, <em>Mami</em>.</p></body>")],
+    [screen, '<button aria-label="Say &#105;t" />;']));
+  fails("pedagogy", inputs([screen, '<button aria-label="I &#115;aid it" />;']), screen, "honor");
+  fails("pedagogy", inputs([index, html.replace("</body>", "<button>I <b>said</b> it</button></body>")]),
+    index, "honor");
+  fails("pedagogy", inputs([index, html.replace("</body>", "<p>Hola, mi <em>amor</em>.</p></body>")]),
+    index, "pet-name");
 });
 test("pedagogy catches exact Unicode pet names and self-report controls across source and data", () => {
   fails("pedagogy", inputs([screen, '<button>I <b>said</b> it</button>;']), screen, "honor");
@@ -149,4 +229,17 @@ test("release blocks exposed VITE secrets and QA hooks in source and release out
   fails("release", inputs([screen, '// import.meta.env.DEV\nwindow.__COQUI_QA = true;']), screen, "qa-hook", 2);
   fails("release", inputs([screen, 'if (import.meta.env.DEV || ready) window.__COQUI_QA = true;']), screen, "qa-hook");
   fails("release", inputs([releaseFile, 'if(import.meta.env.DEV)window["__COQUI_QA"]=1;']), releaseFile, "qa-hook");
+});
+test("release requires the real Vite DEV guard for QA hook assignments", () => {
+  const hook = "window.__COQUI_QA__ = createHarness();";
+  passes("release", inputs([screen, `if (import.meta.env.DEV) { ${hook} }`]));
+  fails("release", inputs([screen, `const DEV = true;\nif (DEV) { ${hook} }`]), screen, "qa-hook", 2);
+});
+test("release scans Vite config for secret names exposed through define", () => {
+  const config = root.app + "/vite.config.ts";
+  passes("release", inputs([config, 'export default { define: { API: env.VITE_PUBLIC_API_BASE_URL } };']));
+  const diagnostics = runCheck("release", inputs([config,
+    'export default {\n  define: { exposed: "prefix VITE_OPENAI_API_KEY", value: "never-display-value" }\n};']), lanes);
+  assert.deepEqual(diagnostics.map(({ file, line, rule }) => [file, line, rule]), [[config, 2, "release.secret"]]);
+  assert.doesNotMatch(JSON.stringify(diagnostics), /never-display-value/);
 });

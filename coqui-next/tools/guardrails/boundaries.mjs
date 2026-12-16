@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
+import { htmlStyles } from "./markup.mjs";
 import { checkAliases, outsideWorkspace, resolveAliases, unsafePath } from "./tsconfig.mjs";
 import { folded, lineAt, memberName, record, script, source, unwrap, walk } from "./workspace.mjs";
 
@@ -10,12 +11,14 @@ const townStage = "packages/rendering/town-stage";
 const rawHtml = new Set([["dangerously", "SetInnerHTML"].join(""), ["__", "html"].join("")]);
 
 function validSpecifier(spec, from, file, workspace, report, { glob = false } = {}) {
+  // Vite resource queries and fragments do not change the package being loaded.
+  if (!glob && !spec.startsWith("#")) spec = spec.split(/[?#]/, 1)[0];
   if (!spec || unsafePath(spec) && !spec.startsWith("node:")) {
     report("path", "Absolute, file URL, encoded and node_modules module paths are forbidden.");
     return;
   }
   if (spec.startsWith(".")) {
-    const clean = glob ? spec : spec.split(/[?#]/, 1)[0];
+    const clean = spec;
     const target = posix.join(posix.dirname(file), clean);
     const wildcard = clean.search(/[*?{}[\]]/);
     if (outsideWorkspace(target) || workspace.owner(target) !== from) {
@@ -120,6 +123,16 @@ function isMeta(node) {
     && node.name.text === "meta";
 }
 
+function checkCssImports(css, report) {
+  // Skip quoted content and comments. @import accepts both strings and url(...).
+  const cleaned = css.replace(/\/\*[\s\S]*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
+    (text) => text.startsWith("/*") ? text.replace(/[^\r\n]/g, " ") : text);
+  const tokens = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|@import\b\s*(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s);]+))/gi;
+  for (const match of cleaned.matchAll(tokens)) {
+    if (match[0].startsWith("@")) report(match.index, match[1] ?? match[2] ?? match[3]);
+  }
+}
+
 function moduleLoader(node) {
   const name = memberName(node);
   if (name === "require" && ts.isIdentifier(node)) return true;
@@ -146,8 +159,16 @@ export function boundaries(workspace, emit) {
       (rule, message) => emit(file, 1, "boundaries." + rule, message));
   }
   for (const [file, text] of workspace.files) {
-    if (!script.test(file)) continue;
     const from = workspace.owner(file);
+    if (/\.(?:css|html)$/i.test(file)) {
+      const styles = /\.css$/i.test(file) ? [{ css: text, offset: 0 }] : htmlStyles(text);
+      for (const { css, offset } of styles) {
+        checkCssImports(css, (pos, spec) => validSpecifier(spec, from, file, workspace,
+          (rule, message) => emit(file, text.slice(0, offset + pos).split(/\r\n|\n|\r/).length,
+            "boundaries." + rule, message)));
+      }
+    }
+    if (!script.test(file)) continue;
     const tree = source(file, text, emit);
     function inspect(node, value, glob = false) {
       const report = (rule, message) => emit(file, lineAt(tree, node.getStart(tree)), "boundaries." + rule, message);
@@ -197,6 +218,11 @@ export function boundaries(workspace, emit) {
         inspect(node, node.moduleSpecifier);
       if (ts.isImportTypeNode(node)) inspect(node, node.argument.literal);
       if (ts.isExternalModuleReference(node)) inspect(node, node.expression);
+      if (ts.isNewExpression(node) && memberName(node.expression) === "URL") {
+        const base = unwrap(node.arguments?.[1]);
+        if (memberName(base) === "url" && isMeta(base.expression))
+          inspect(node, node.arguments[0]);
+      }
       if (!ts.isCallExpression(node)) return;
 
       const callee = unwrap(node.expression);
@@ -216,6 +242,13 @@ export function boundaries(workspace, emit) {
         const arg = unwrap(node.arguments[0]);
         const patterns = arg && ts.isArrayLiteralExpression(arg) ? arg.elements : [arg];
         for (const pattern of patterns) inspect(node, pattern, true);
+        // A base option changes the origin of *all* patterns, including ../
+        // traversals. Require the default origin so each check above is sound.
+        const options = unwrap(node.arguments[1]);
+        if (options && (!ts.isObjectLiteralExpression(options) || options.properties.some((item) =>
+          !item.name || ts.isComputedPropertyName(item.name) || item.name.text === "base"))) {
+          emit(file, line(), "boundaries.relative", "Use static glob options and the importing file as the base.");
+        }
       }
     });
   }

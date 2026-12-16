@@ -67,6 +67,12 @@ export function pedagogy(workspace, emit, directories) {
       "pedagogy." + rule, message);
     if (tree) {
       walk(tree, (node) => {
+        if (ts.isJsxAttribute(node) && node.name.getText(tree).toLowerCase() === "translate") {
+          const value = node.initializer;
+          const flag = folded(value && ts.isJsxExpression(value) ? value.expression : value);
+          if (flag?.toLowerCase() !== "no")
+            reportAt(node.getStart(tree))("translate", "Do not re-enable browser translation in a subtree.");
+        }
         if (node.parent && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)) &&
           node.parent.moduleSpecifier === node) return;
         if (ts.isIdentifier(node) && /^(?:iSaidIt|swipeToRate)$/i.test(node.text)) {
@@ -74,7 +80,10 @@ export function pedagogy(workspace, emit, directories) {
           return;
         }
         const value = folded(node);
-        if (value !== undefined) inspect(value, reportAt(node.getStart(tree)));
+        if (value !== undefined) {
+          const label = ts.isStringLiteral(node) && ts.isJsxAttribute(node.parent) ? decodeEntities(value) : value;
+          inspect(label, reportAt(node.getStart(tree)));
+        }
         if (ts.isJsxElement(node) || ts.isJsxFragment(node))
           inspect(jsxText(node), reportAt(node.getStart(tree)));
       });
@@ -88,13 +97,25 @@ export function pedagogy(workspace, emit, directories) {
       for (const match of text.matchAll(/"(?:\\.|[^"\\])*"(\s*:)?/g))
         if (!match[1]) inspect(JSON.parse(match[0]), reportAt(match.index));
     } else {
+      // Inline emphasis can split one visible label across several text nodes.
+      let label = "";
+      let start = 0;
+      const flush = () => {
+        if (label.trim()) inspect(label, reportAt(start));
+        label = "";
+      };
       for (const token of htmlTokens(text)) {
+        if (token.attributes.has("translate") && token.attributes.get("translate").toLowerCase() !== "no")
+          reportAt(token.offset)("translate", "Do not re-enable browser translation in a subtree.");
         // Hosted YouTube captions have no authored text. Their URL and caption
         // options therefore need no content exemption or special marker.
-        inspect(token.text, reportAt(token.offset));
-        for (const key of ["aria-label", "title", "placeholder", "alt", "label"])
+        if (token.tag && !/^(?:a|b|i|u|em|strong|span|small|mark|s|sub|sup|code)$/.test(token.tag)) flush();
+        if (!label) start = token.offset;
+        label += token.text;
+        for (const key of ["aria-label", "title", "placeholder", "alt", "label", "value"])
           inspect(token.attributes.get(key) ?? "", reportAt(token.offset));
       }
+      flush();
     }
   }
 }

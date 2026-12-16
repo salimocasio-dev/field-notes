@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import { test } from "node:test";
+import { runCheck } from "../checks.mjs";
 import { fails, inputs, lanes, passes, root } from "./fixtures.mjs";
 
 const tsFile = root.words + "/src/screen.tsx";
@@ -16,6 +18,14 @@ test("lanes rejects unowned and nested manifests", () => {
   const nested = root.service + "/src/shadow/package.json";
   fails("lanes", inputs([orphan, manifest("shadow")]), orphan, "owner");
   fails("lanes", inputs([nested, manifest("shadow")]), nested, "owner");
+});
+test("package source requires a registered lane even without a manifest", () => {
+  const orphan = "packages/features/shadow/src/index.ts";
+  const code = "export {};";
+  passes("lanes", inputs([root.words + "/src/index.ts", code], ["eslint.config.mjs", code]));
+  fails("lanes", inputs([orphan, code]), orphan, "owner");
+  const [diagnostic] = runCheck("boundaries", inputs([orphan, code]), lanes);
+  assert.deepEqual([diagnostic?.file, diagnostic?.line, diagnostic?.rule], [orphan, 1, "lanes.owner"]);
 });
 test("lanes rejects duplicate registrations, package names, and malformed manifests", () => {
   const duplicate = { ...lanes, lanes: { ...lanes.lanes, extra: lanes.lanes.words } };
@@ -50,6 +60,8 @@ const importCases = [
   ["blocks scoped R3F extras", stageFile, 'import "@react-three/drei";', "r3f"],
   ["blocks React from the Town stage", stageFile, 'import "react";', "town-stage"],
   ["blocks React subpaths from the Town stage", stageFile, 'import "react-dom/client";', "town-stage"],
+  ["blocks React resource queries from the Town stage", stageFile, 'import "react?raw";', "town-stage"],
+  ["blocks React subpaths with queries and fragments", stageFile, 'import "react-dom/client?raw#fragment";', "town-stage"],
   ["blocks computed module require paths", tsFile, 'module["require"]("@coqui/ui/internal");', "deep"],
   ["blocks TypeScript require references", tsFile, 'import words = require("@coqui/ui/src/internal");', "deep"],
   ["blocks non-static imports", tsFile, 'await import(spec);', "static"],
@@ -71,6 +83,25 @@ const importCases = [
 ];
 for (const [name, file, code, rule] of importCases)
   test(name, () => fails("boundaries", inputs([file, code]), file, rule));
+
+test("Vite globs resolve from the importer and allow static options that preserve that base", () => {
+  passes("boundaries", inputs([tsFile,
+    'import.meta.glob("./cards/*.tsx", { eager: true, import: "default", query: "?raw" });'],
+  [stageFile, 'import "three?raw";']));
+  for (const options of ['{ base: "../../video" }', '{ ["base"]: "../../video" }', 'options']) {
+    fails("boundaries", inputs([tsFile, `import.meta.glob("./src/*.ts", ${options});`]), tsFile, "relative");
+  }
+});
+
+test("Vite URL references and CSS imports stay inside their package", () => {
+  const stylesheet = root.words + "/src/screen.css";
+  passes("boundaries", inputs([tsFile, 'new URL("./tile.svg", import.meta.url);'],
+    [stylesheet, '@import "./theme.css";']));
+  fails("boundaries", inputs([tsFile, '\nnew URL("../../video/src/private.ts", import.meta.url);']),
+    tsFile, "relative", 2);
+  fails("boundaries", inputs([stylesheet, '\n@import "../../video/src/private.css";']),
+    stylesheet, "relative", 2);
+});
 
 test("real package outputs and native hosts are ignored", () => {
   const code = 'import "@coqui/feature-video/private";';

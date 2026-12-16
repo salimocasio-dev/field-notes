@@ -31,7 +31,8 @@ export function strict(workspace, emit) {
         report(node.getStart(tree), "assertion", "Non-null assertions bypass type checking.");
     });
     for (const { pos, end } of comments(tree)) {
-      const comment = text.slice(pos + 2, end).replace(/\*\/$/, "");
+      // TS also recognises triple-slash directives, including /// @ts-ignore.
+      const comment = text.slice(pos + 2, end).replace(/^\/(?!\/)/, " ").replace(/\*\/$/, "");
       for (const match of comment.matchAll(/^\s*\*?\s*@(ts-ignore|ts-nocheck|ts-expect-error)\b([^\r\n]*)/gm)) {
         const [, directive, reason] = match;
         if (directive !== "ts-expect-error" || reason.trim().length < 10)

@@ -8,7 +8,7 @@ import { diagnostic, excluded, physicalLines, production, workspace } from "./wo
 
 function size({ files, owner }, emit) {
   for (const [file, text] of files) {
-    if (!/\.tsx?$/i.test(file) || !production(file, owner(file))) continue;
+    if (!/\.(?:[cm]?ts|tsx)$/i.test(file) || !production(file, owner(file))) continue;
     const count = physicalLines(text);
     if (count > 1500) emit(file, 1501, "size.limit", `File has ${count} physical lines. The limit is 1500.`);
   }

@@ -5,13 +5,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
-import { fileURLToPath, URL } from "node:url";
 import { lanes, root } from "./fixtures.mjs";
 
 test("CLI resolves its own workspace, reports file and line, and fails closed", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "coqui-guardrails-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const ownPackage = fileURLToPath(new URL("../", import.meta.url));
+  const ownPackage = path.resolve(import.meta.dirname, "..");
   const workspace = path.join(dir, "coqui-next");
   const tool = path.join(workspace, "tools/guardrails");
   const cli = path.join(tool, "cli.mjs");
@@ -19,7 +18,7 @@ test("CLI resolves its own workspace, reports file and line, and fails closed", 
   mkdirSync(path.join(dir, "tools"));
   const registry = path.join(dir, "tools/lanes.json");
   writeFileSync(registry, JSON.stringify(lanes));
-  symlinkSync(fileURLToPath(new URL("../../../node_modules/", import.meta.url)), path.join(workspace, "node_modules"), "dir");
+  symlinkSync(path.resolve(ownPackage, "../../node_modules"), path.join(workspace, "node_modules"), "dir");
 
   const run = (name) => spawnSync(process.execPath, [cli, name], { cwd: dir, encoding: "utf8" });
   const valid = run("lanes");

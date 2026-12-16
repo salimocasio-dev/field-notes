@@ -18,11 +18,15 @@ export function* htmlTokens(text) {
     const tag = matchTag?.[2].toLowerCase();
     const closing = Boolean(matchTag?.[1]);
     if (raw) {
-      if (closing && tag === raw) raw = undefined;
+      if (closing && tag === raw.tag) {
+        if (tag === "style") yield { tag, closing, attributes: new Map(), text: "",
+          css: text.slice(raw.start, match.index), offset: raw.start };
+        raw = undefined;
+      }
       continue;
     }
     if (!closing && ["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noscript", "noframes"].includes(tag))
-      raw = tag;
+      raw = { tag, start: match.index + value.length };
     if (tag === "template") templateDepth += closing ? -Number(templateDepth > 0) : 1;
     if (templateDepth || value.startsWith("<!") || (value.startsWith("<") && !tag)) continue;
     const attributes = new Map();
@@ -35,6 +39,13 @@ export function* htmlTokens(text) {
       }
     }
     yield { tag, closing, attributes, text: tag ? "" : decodeEntities(value), offset: match.index };
+  }
+}
+
+export function* htmlStyles(text) {
+  for (const { attributes, css, offset } of htmlTokens(text)) {
+    if (css !== undefined) yield { css, offset };
+    if (attributes.has("style")) yield { css: attributes.get("style"), offset };
   }
 }
 

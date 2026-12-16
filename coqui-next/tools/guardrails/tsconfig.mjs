@@ -60,7 +60,7 @@ export function readConfigs(workspace, emit, strict = false) {
           || (["noCheck", "allowUnreachableCode", "allowUnusedLabels"].includes(key) && value !== false)
         )) report(`Compiler option ${key} weakens the workspace checks.`);
       }
-      }
+    }
     active.delete(file);
     cache.set(file, options);
     return options;

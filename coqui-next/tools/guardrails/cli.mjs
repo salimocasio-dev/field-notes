@@ -2,12 +2,11 @@ import console from "node:console";
 import process from "node:process";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, URL } from "node:url";
 import { checkNames, runCheck } from "./checks.mjs";
 import { excluded } from "./workspace.mjs";
 
-const workspace = fileURLToPath(new URL("../../", import.meta.url));
-const lanesFile = fileURLToPath(new URL("../../../tools/lanes.json", import.meta.url));
+const workspace = path.resolve(import.meta.dirname, "../..");
+const lanesFile = path.resolve(workspace, "../tools/lanes.json");
 
 const [name, ...extra] = process.argv.slice(2);
 if (!checkNames.includes(name) || extra.length) {
