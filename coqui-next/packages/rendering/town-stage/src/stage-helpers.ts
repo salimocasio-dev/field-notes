@@ -8,10 +8,12 @@ import {
 import * as THREE from 'three';
 import type { GlbAssetLoader } from './glb-loader.ts';
 import { DisposableRegistry } from './materials.ts';
+import { resolveHairColor } from './palette.ts';
 import { layoutPointToWorld } from './raycast.ts';
 import {
   buildFallbackCharacter,
   buildRiggedCharacter,
+  resetCharacterToIdle,
   type RiggedCharacter,
   updateCharacterAnimation,
 } from './rigging.ts';
@@ -19,6 +21,7 @@ import type { BuiltScene } from './room-builder.ts';
 import {
   type CharacterPoseDiagnostics,
   getUserData,
+  HITBOX_LAYER,
   MOBILE_STAGE_LIMITS,
   type StageRigDiagnostics,
   type StageSceneDescriptor,
@@ -80,9 +83,10 @@ export class AdaptiveDprController {
 export interface ActorState {
   readonly id: string;
   readonly kind: 'player' | 'npc';
-  readonly rig: RiggedCharacter;
-  readonly hitProxy: THREE.Mesh;
-  readonly registry: DisposableRegistry;
+  rig: RiggedCharacter;
+  hitProxy: THREE.Mesh;
+  registry: DisposableRegistry;
+  rigSignature: string;
   position: StageVec3;
   yaw: number;
   targetYaw: number | null;
@@ -105,6 +109,76 @@ export function headingToWorldYaw(heading: number): number {
   return Math.PI * 0.5 + heading;
 }
 
+interface ResolvedActorModelSpec {
+  readonly bodyModelId: string | null;
+  readonly hairModelId: string | null;
+  readonly hairColorId: string | null;
+}
+
+function resolveActorModelSpec(
+  view: TownStageSnapshot['actors'][number],
+  descriptor: StageSceneDescriptor,
+): ResolvedActorModelSpec {
+  if (view.kind === 'player' && view.appearance) {
+    return {
+      bodyModelId: view.appearance.bodyId,
+      hairModelId: view.appearance.hairId,
+      hairColorId: view.appearance.hairColorId,
+    };
+  }
+  if (view.kind === 'npc') {
+    const anchor = descriptor.npcs.find((n) => n.npcId === view.id || n.id === view.id);
+    if (anchor) {
+      return {
+        bodyModelId: anchor.bodyModelId,
+        hairModelId: anchor.hairModelId,
+        hairColorId: anchor.hairTokenId,
+      };
+    }
+  }
+  if (view.appearance) {
+    return {
+      bodyModelId: view.appearance.bodyId,
+      hairModelId: view.appearance.hairId,
+      hairColorId: view.appearance.hairColorId,
+    };
+  }
+  return { bodyModelId: null, hairModelId: null, hairColorId: null };
+}
+
+function buildActorVisual(
+  view: TownStageSnapshot['actors'][number],
+  modelSpec: ResolvedActorModelSpec,
+  bodyGltf: ReturnType<GlbAssetLoader['get']>,
+  hairGltf: ReturnType<GlbAssetLoader['get']>,
+  reg: DisposableRegistry,
+): { readonly rig: RiggedCharacter; readonly hitProxy: THREE.Mesh } {
+  const rig = bodyGltf
+    ? buildRiggedCharacter(
+        bodyGltf,
+        hairGltf,
+        modelSpec.hairModelId ?? 'hair_short_messy',
+        modelSpec.hairColorId ? resolveHairColor(modelSpec.hairColorId) : null,
+        reg,
+      )
+    : buildFallbackCharacter(view.appearance, reg);
+
+  const hitGeo = reg.trackGeometry(new THREE.BoxGeometry(0.62, 1.56, 0.62));
+  const hitMat = reg.trackMaterial(
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+  );
+  const hitProxy = new THREE.Mesh(hitGeo, hitMat);
+  hitProxy.position.set(0, 0.78, 0);
+  hitProxy.visible = true;
+  hitProxy.layers.set(HITBOX_LAYER);
+  const ud = getUserData(hitProxy);
+  ud['stageTarget'] = { kind: 'actor', id: view.id };
+  ud['hitPriority'] = 4;
+  ud['isHitProxy'] = true;
+  rig.root.add(hitProxy);
+  return { rig, hitProxy };
+}
+
 export function reconcileActorsState(
   scene: THREE.Scene,
   builtScene: BuiltScene,
@@ -114,11 +188,19 @@ export function reconcileActorsState(
   glbLoader: GlbAssetLoader,
   elapsedSec: number,
   reducedMotion: boolean,
-): void {
+  onRejectWalk: (requestId: string, reason: 'unreachable') => void,
+): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
+  const missingAssets = new Set<string>();
 
   for (const [id, actor] of actors) {
     if (!keepIds.has(id)) {
+      if (actor.activeWalkRequestId !== null) {
+        const reqId = actor.activeWalkRequestId;
+        actor.activeWalkRequestId = null;
+        actor.walkQueue = [];
+        onRejectWalk(reqId, 'unreachable');
+      }
       scene.remove(actor.rig.root);
       actor.registry.disposeAll();
       actors.delete(id);
@@ -136,33 +218,29 @@ export function reconcileActorsState(
     };
     const yaw = headingToWorldYaw(view.heading);
 
+    const modelSpec = resolveActorModelSpec(view, descriptor);
+    const bodyGltf = modelSpec.bodyModelId ? glbLoader.get(modelSpec.bodyModelId) : null;
+    const hairGltf = modelSpec.hairModelId ? glbLoader.get(modelSpec.hairModelId) : null;
+    if (modelSpec.bodyModelId && !bodyGltf) {
+      missingAssets.add(modelSpec.bodyModelId);
+    }
+    if (modelSpec.hairModelId && !hairGltf) {
+      missingAssets.add(modelSpec.hairModelId);
+    }
+
+    const hairColorKey = modelSpec.hairColorId ?? 'default';
+    const nextSignature = bodyGltf
+      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}`
+      : `fallback:${
+          view.appearance
+            ? `${view.appearance.sex}:${view.appearance.bodyId}:${view.appearance.skinToneId}:${view.appearance.hairId}:${view.appearance.hairColorId}:${view.appearance.primaryColorId}:${view.appearance.accentColorId}`
+            : `${modelSpec.bodyModelId ?? 'npc'}:${modelSpec.hairModelId ?? 'none'}:${hairColorKey}`
+        }`;
+
     let actor = actors.get(view.id);
     if (!actor) {
       const reg = new DisposableRegistry();
-      const bodyGltf = view.appearance ? glbLoader.get(view.appearance.bodyId) : null;
-      const hairGltf = view.appearance ? glbLoader.get(view.appearance.hairId) : null;
-      const rig = bodyGltf
-        ? buildRiggedCharacter(
-            bodyGltf,
-            hairGltf,
-            view.appearance?.hairId ?? 'hair_short_messy',
-            null,
-            reg,
-          )
-        : buildFallbackCharacter(view.appearance, reg);
-
-      const hitGeo = reg.trackGeometry(new THREE.BoxGeometry(0.62, 1.56, 0.62));
-      const hitMat = reg.trackMaterial(
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
-      );
-      const hitProxy = new THREE.Mesh(hitGeo, hitMat);
-      hitProxy.position.set(0, 0.78, 0);
-      hitProxy.visible = false;
-      const ud = getUserData(hitProxy);
-      ud['stageTarget'] = { kind: 'actor', id: view.id };
-      ud['hitPriority'] = 4;
-      ud['isHitProxy'] = true;
-      rig.root.add(hitProxy);
+      const { rig, hitProxy } = buildActorVisual(view, modelSpec, bodyGltf, hairGltf, reg);
 
       rig.root.position.set(worldPos.x, worldPos.y, worldPos.z);
       rig.root.rotation.y = yaw;
@@ -174,6 +252,7 @@ export function reconcileActorsState(
         rig,
         hitProxy,
         registry: reg,
+        rigSignature: nextSignature,
         position: worldPos,
         yaw,
         targetYaw: null,
@@ -188,9 +267,26 @@ export function reconcileActorsState(
       if (actor.activeWalkRequestId === null) {
         actor.position = worldPos;
         actor.yaw = yaw;
-        actor.rig.root.position.set(worldPos.x, worldPos.y, worldPos.z);
-        actor.rig.root.rotation.y = yaw;
       }
+      if (actor.rigSignature !== nextSignature) {
+        scene.remove(actor.rig.root);
+        actor.registry.disposeAll();
+        const nextReg = new DisposableRegistry();
+        const { rig: nextRig, hitProxy: nextHitProxy } = buildActorVisual(
+          view,
+          modelSpec,
+          bodyGltf,
+          hairGltf,
+          nextReg,
+        );
+        actor.rig = nextRig;
+        actor.hitProxy = nextHitProxy;
+        actor.registry = nextReg;
+        actor.rigSignature = nextSignature;
+        scene.add(nextRig.root);
+      }
+      actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
+      actor.rig.root.rotation.y = actor.yaw;
       actor.poseKind = view.animation;
     }
 
@@ -203,6 +299,8 @@ export function reconcileActorsState(
       reducedMotion,
     );
   }
+
+  return { missingAssetIds: Array.from(missingAssets) };
 }
 
 export function reconcileItemsState(
@@ -213,12 +311,14 @@ export function reconcileItemsState(
   dynamicItems: Map<string, DynamicItemEntry>,
 ): { readonly guidedPos: StageVec3 | null; readonly guidedFloorY: number } {
   const seenDynamic = new Set<string>();
+  const seenProps = new Set<BuiltScene['props'][number]>();
   let guidedPos: StageVec3 | null = null;
   let guidedFloorY = 0.03;
 
   for (const itemView of snapshot.items) {
     const prop = builtScene.propsById.get(itemView.id);
     if (prop) {
+      seenProps.add(prop);
       getUserData(prop.hitProxy)['stageTarget'] = { kind: 'item', id: itemView.id };
       prop.resolvedTargetId = itemView.id;
 
@@ -274,7 +374,8 @@ export function reconcileItemsState(
         ),
       );
       hitProxy.position.set(0, 0.3, 0);
-      hitProxy.visible = false;
+      hitProxy.visible = true;
+      hitProxy.layers.set(HITBOX_LAYER);
       getUserData(hitProxy)['stageTarget'] = { kind: 'item', id: itemView.id };
       getUserData(hitProxy)['hitPriority'] = 3;
       getUserData(hitProxy)['isHitProxy'] = true;
@@ -297,6 +398,17 @@ export function reconcileItemsState(
     }
   }
 
+  for (const prop of builtScene.props) {
+    if (!seenProps.has(prop)) {
+      const defaultId = prop.spec.itemId ?? prop.spec.touchAreaId ?? prop.spec.id;
+      prop.group.visible = true;
+      prop.group.position.set(0, 0, 0);
+      prop.resolvedTargetId = defaultId;
+      getUserData(prop.hitProxy)['stageTarget'] = { kind: 'item', id: defaultId };
+      getUserData(prop.hitProxy)['hitDisabled'] = !prop.spec.interactive;
+    }
+  }
+
   for (const [id, dyn] of dynamicItems) {
     if (!seenDynamic.has(id)) {
       scene.remove(dyn.group);
@@ -312,14 +424,27 @@ export function reconcileDoorwaysState(
   builtScene: BuiltScene,
   snapshot: TownStageSnapshot,
 ): void {
+  const seenDoorways = new Set<string>();
   for (const dwView of snapshot.doorways) {
     const built = builtScene.doorwaysById.get(dwView.id);
     if (!built) continue;
+    seenDoorways.add(built.spec.id);
     built.open = dwView.open;
     built.highlighted = dwView.highlighted;
     built.panelPivot.rotation.y = dwView.open ? -Math.PI * 0.42 : 0;
     if (built.highlightMaterial) {
       built.highlightMaterial.emissiveIntensity = dwView.highlighted ? 0.45 : 0;
+    }
+  }
+
+  for (const built of builtScene.doorways) {
+    if (!seenDoorways.has(built.spec.id)) {
+      built.open = false;
+      built.highlighted = false;
+      built.panelPivot.rotation.y = 0;
+      if (built.highlightMaterial) {
+        built.highlightMaterial.emissiveIntensity = 0;
+      }
     }
   }
 }
@@ -400,4 +525,63 @@ export function measureStageRigDiagnostics(
     player: player ? measure(player) : null,
     npcs: npcs.map(measure),
   };
+}
+
+export function collectSceneAssetIds(
+  descriptor: StageSceneDescriptor,
+  snapshot: TownStageSnapshot,
+): string[] {
+  const ids = new Set<string>();
+  for (const prop of descriptor.props) {
+    if (prop.modelId) ids.add(prop.modelId);
+  }
+  for (const npc of descriptor.npcs) {
+    ids.add(npc.bodyModelId);
+    if (npc.hairModelId) ids.add(npc.hairModelId);
+  }
+  for (const actor of snapshot.actors) {
+    if (actor.appearance) {
+      ids.add(actor.appearance.bodyId);
+      ids.add(actor.appearance.hairId);
+    }
+  }
+  return Array.from(ids);
+}
+
+export function settleActiveWalksState(
+  actors: ReadonlyMap<string, ActorState>,
+  builtScene: BuiltScene | null,
+): { readonly completedIds: readonly string[]; readonly playerGoalPos: StageVec3 | null } {
+  const completedIds: string[] = [];
+  let playerGoalPos: StageVec3 | null = null;
+
+  for (const actor of actors.values()) {
+    if (actor.activeWalkRequestId === null) continue;
+    const reqId = actor.activeWalkRequestId;
+    const last = actor.walkQueue[actor.walkQueue.length - 1];
+    if (last && builtScene) {
+      const dx = last.x - actor.position.x;
+      const dz = last.z - actor.position.z;
+      if (Math.hypot(dx, dz) > 0.02) {
+        actor.yaw = Math.atan2(dx, dz);
+      }
+      actor.position = {
+        x: last.x,
+        y: builtScene.getFloorY(last.x, last.z),
+        z: last.z,
+      };
+    }
+    actor.walkQueue = [];
+    actor.activeWalkRequestId = null;
+    actor.poseKind = 'idle';
+    resetCharacterToIdle(actor.rig);
+    actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
+    actor.rig.root.rotation.y = actor.yaw;
+    completedIds.push(reqId);
+    if (actor.kind === 'player') {
+      playerGoalPos = actor.position;
+    }
+  }
+
+  return { completedIds, playerGoalPos };
 }

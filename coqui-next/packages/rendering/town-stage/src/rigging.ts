@@ -4,6 +4,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createContactShadowMaterial, type DisposableRegistry } from './materials.ts';
 import { resolveGarmentColor, resolveHairColor, resolveSkinToneColor } from './palette.ts';
+import { mergeColoredParts } from './sculpts.ts';
 import { getUserData, isBone, isMesh } from './types.ts';
 
 interface HairFit {
@@ -790,11 +791,6 @@ export function buildFallbackCharacter(
   const shirtColor = resolveGarmentColor(appearance?.primaryColorId ?? 'shirt_teal');
   const pantsColor = resolveGarmentColor(appearance?.accentColorId ?? 'shirt_navy');
 
-  const skinMat = registry.trackMaterial(new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.78 }));
-  const hairMat = registry.trackMaterial(new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.85 }));
-  const shirtMat = registry.trackMaterial(new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.8 }));
-  const pantsMat = registry.trackMaterial(new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.86 }));
-
   const shadowGeo = registry.trackGeometry(new THREE.CircleGeometry(0.28, 16));
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowDisc = new THREE.Mesh(shadowGeo, createContactShadowMaterial(registry, 0.56, -2));
@@ -810,12 +806,32 @@ export function buildFallbackCharacter(
   torso.position.set(0, 0.56, 0);
   root.add(torso);
 
-  const torsoMesh = new THREE.Mesh(
-    registry.trackGeometry(new THREE.BoxGeometry(0.32, 0.42, 0.18)),
-    shirtMat,
+  const bodyVertexMat = registry.trackMaterial(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }),
   );
-  torsoMesh.position.set(0, 0.21, 0);
-  torso.add(torsoMesh);
+
+  // Merge torso + arms + legs into 1 draw call (<= 2 body meshes + contact shadow disc)
+  const chestGeo = new THREE.BoxGeometry(0.32, 0.42, 0.18);
+  chestGeo.translate(0, 0.21, 0);
+  const leftArmGeo = new THREE.BoxGeometry(0.09, 0.36, 0.09);
+  leftArmGeo.translate(-0.21, 0.23, 0);
+  const rightArmGeo = new THREE.BoxGeometry(0.09, 0.36, 0.09);
+  rightArmGeo.translate(0.21, 0.23, 0);
+  const leftLegGeo = new THREE.BoxGeometry(0.11, 0.54, 0.12);
+  leftLegGeo.translate(-0.085, -0.29, 0);
+  const rightLegGeo = new THREE.BoxGeometry(0.11, 0.54, 0.12);
+  rightLegGeo.translate(0.085, -0.29, 0);
+
+  const mergedBodyGeo = registry.trackGeometry(
+    mergeColoredParts([
+      { geometry: chestGeo, color: shirtColor },
+      { geometry: leftArmGeo, color: shirtColor },
+      { geometry: rightArmGeo, color: shirtColor },
+      { geometry: leftLegGeo, color: pantsColor },
+      { geometry: rightLegGeo, color: pantsColor },
+    ]),
+  );
+  torso.add(new THREE.Mesh(mergedBodyGeo, bodyVertexMat));
 
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 0.44, 0);
@@ -825,34 +841,25 @@ export function buildFallbackCharacter(
   headBone.position.set(0, 0.15, 0);
   headPivot.add(headBone);
 
-  const headMesh = new THREE.Mesh(
-    registry.trackGeometry(new THREE.BoxGeometry(0.26, 0.26, 0.24)),
-    skinMat,
+  const headMeshGeo = new THREE.BoxGeometry(0.26, 0.26, 0.24);
+  headMeshGeo.translate(0, 0.13, 0);
+  const hairCapGeo = new THREE.BoxGeometry(0.28, 0.11, 0.26);
+  hairCapGeo.translate(0, 0.23, -0.01);
+  const mergedHeadGeo = registry.trackGeometry(
+    mergeColoredParts([
+      { geometry: headMeshGeo, color: skinColor },
+      { geometry: hairCapGeo, color: hairColor },
+    ]),
   );
-  headMesh.position.set(0, 0.13, 0);
-  headPivot.add(headMesh);
+  headPivot.add(new THREE.Mesh(mergedHeadGeo, bodyVertexMat));
 
-  const hairCap = new THREE.Mesh(
-    registry.trackGeometry(new THREE.BoxGeometry(0.28, 0.11, 0.26)),
-    hairMat,
-  );
-  hairCap.position.set(0, 0.23, -0.01);
-  headPivot.add(hairCap);
-
-  const armGeo = registry.trackGeometry(new THREE.BoxGeometry(0.09, 0.36, 0.09));
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(-0.21, 0.39, 0);
   torso.add(leftArmPivot);
-  const leftArmMesh = new THREE.Mesh(armGeo, shirtMat);
-  leftArmMesh.position.set(0, -0.16, 0);
-  leftArmPivot.add(leftArmMesh);
 
   const rightArmPivot = new THREE.Group();
   rightArmPivot.position.set(0.21, 0.39, 0);
   torso.add(rightArmPivot);
-  const rightArmMesh = new THREE.Mesh(armGeo, shirtMat);
-  rightArmMesh.position.set(0, -0.16, 0);
-  rightArmPivot.add(rightArmMesh);
 
   const rightHandBone = new THREE.Bone();
   rightHandBone.position.set(0, -0.34, 0);
@@ -862,13 +869,9 @@ export function buildFallbackCharacter(
   handSocket.name = 'hand_socket';
   rightHandBone.add(handSocket);
 
-  const legGeo = registry.trackGeometry(new THREE.BoxGeometry(0.11, 0.54, 0.12));
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.085, 0.56, 0);
   root.add(leftLegPivot);
-  const leftLegMesh = new THREE.Mesh(legGeo, pantsMat);
-  leftLegMesh.position.set(0, -0.27, 0);
-  leftLegPivot.add(leftLegMesh);
   const leftFootBone = new THREE.Bone();
   leftFootBone.position.set(0, -0.54, 0);
   leftLegPivot.add(leftFootBone);
@@ -876,9 +879,6 @@ export function buildFallbackCharacter(
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(0.085, 0.56, 0);
   root.add(rightLegPivot);
-  const rightLegMesh = new THREE.Mesh(legGeo, pantsMat);
-  rightLegMesh.position.set(0, -0.27, 0);
-  rightLegPivot.add(rightLegMesh);
   const rightFootBone = new THREE.Bone();
   rightFootBone.position.set(0, -0.54, 0);
   rightLegPivot.add(rightFootBone);

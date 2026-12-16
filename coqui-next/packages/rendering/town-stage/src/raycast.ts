@@ -2,6 +2,7 @@ import type { TownPoint, TownStageTarget } from '@coqui/contracts';
 import * as THREE from 'three';
 import {
   getUserData,
+  HITBOX_LAYER,
   type StageFloorSpaceMapping,
   type StageScreenProjection,
   type StageVec3,
@@ -82,6 +83,7 @@ export function pickTargetAtScreenPos(
   sceneRoot.updateMatrixWorld(true);
   raycaster.near = 0.05;
   raycaster.far = 200;
+  raycaster.layers.set(HITBOX_LAYER);
   raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
 
   const hits = raycaster.intersectObject(sceneRoot, true);
@@ -188,7 +190,11 @@ export function projectTargetToScreen(
   height: number,
 ): StageScreenProjection {
   camera.updateMatrixWorld();
-  targetObject.updateMatrixWorld(true);
+  let ancestor: THREE.Object3D = targetObject;
+  while (ancestor.parent) {
+    ancestor = ancestor.parent;
+  }
+  ancestor.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(targetObject);
   const center = new THREE.Vector3();
   if (box.isEmpty()) {

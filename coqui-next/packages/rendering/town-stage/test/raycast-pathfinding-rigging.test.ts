@@ -10,6 +10,7 @@ import {
   auditRoomLayout,
   buildFallbackCharacter,
   buildRiggedCharacter,
+  buildSceneFromDescriptor,
   clearHandProp,
   createTownStageFactory,
   DisposableRegistry,
@@ -189,6 +190,51 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
     updateCharacterAnimation(rigged, 0.05, 0.45, 'wave', 0, false);
     updateCharacterAnimation(rigged, 0.05, 0.5, 'talk', 0, false);
     updateNpcHeadLook(rigged, new THREE.Vector3(1, 0, 1), 0.1, false);
+
+    reg.disposeAll();
+  });
+
+  it('builds custom sculpt geometry (SphereGeometry for patio_ball_big) and non-black doorway highlight emissive', () => {
+    const base = makeTestSceneDescriptor('patio_sculpt_room');
+    const descriptor = {
+      ...base,
+      props: [
+        {
+          id: 'patio_ball_big',
+          touchAreaId: null,
+          itemId: 'patio_ball_big',
+          modelId: null,
+          displayKind: 'custom_sculpt' as const,
+          position: { x: 0, y: 0, z: 0 },
+          rotationY: 0,
+          bounds3d: { minX: -0.3, minY: 0, minZ: -0.3, maxX: 0.3, maxY: 0.6, maxZ: 0.3 },
+          hitBox: { minX: -0.35, minY: 0, minZ: -0.35, maxX: 0.35, maxY: 0.7, maxZ: 0.35 },
+          walkTo: null,
+          faceTarget: { x: 0, y: 0.3, z: 0 },
+          interactive: true,
+        },
+      ],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+    const ball = built.propsById.get('patio_ball_big');
+    expect(ball).toBeDefined();
+    let foundSphere = false;
+    ball?.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.SphereGeometry) {
+        foundSphere = true;
+      }
+    });
+    expect(foundSphere).toBe(true);
+
+    const door = built.doorwaysById.get('door_to_kitchen');
+    expect(door?.highlightMaterial).not.toBeNull();
+    const emissiveSum =
+      (door?.highlightMaterial?.emissive.r ?? 0) +
+      (door?.highlightMaterial?.emissive.g ?? 0) +
+      (door?.highlightMaterial?.emissive.b ?? 0);
+    expect(emissiveSum).toBeGreaterThan(0.05);
 
     reg.disposeAll();
   });

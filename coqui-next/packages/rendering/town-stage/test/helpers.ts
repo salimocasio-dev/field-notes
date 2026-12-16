@@ -20,6 +20,8 @@ export interface MockRendererStats {
   readonly activeTextures: Set<THREE.Texture>;
   readonly renderHistory: Array<{ readonly calls: number; readonly triangles: number }>;
   contextLost: boolean;
+  forceContextLostCalled: boolean;
+  lastAntialiasOption: boolean | null;
   disposed: boolean;
 }
 
@@ -49,6 +51,7 @@ function trackDisposable<T extends DisposableGpuObject>(
 
 function collectSceneGpuObjects(
   root: THREE.Object3D,
+  camera: THREE.Object3D | undefined,
   stats: MockRendererStats,
   watched: WeakSet<object>,
 ): { calls: number; triangles: number } {
@@ -72,7 +75,8 @@ function collectSceneGpuObjects(
         }
       }
 
-      if (isVisible) {
+      const layerMatches = camera ? camera.layers.test(mesh.layers) : true;
+      if (isVisible && layerMatches) {
         calls += 1;
         const idx = mesh.geometry.index;
         if (idx) {
@@ -104,12 +108,15 @@ export function createMockRendererHandle(): MockRendererHandle {
     activeTextures: new Set(),
     renderHistory: [],
     contextLost: false,
+    forceContextLostCalled: false,
+    lastAntialiasOption: null,
     disposed: false,
   };
   let currentAdapter: ThreeTownStageRendererAdapter | null = null;
 
-  const createRenderer: ThreeTownStageRendererFactory = (canvas) => {
+  const createRenderer: ThreeTownStageRendererFactory = (canvas, options) => {
     let pixelRatio = 1;
+    stats.lastAntialiasOption = options.antialias;
     const adapter: ThreeTownStageRendererAdapter = {
       domElement: canvas,
       shadowMap: { enabled: false },
@@ -144,9 +151,13 @@ export function createMockRendererHandle(): MockRendererHandle {
           isContextLost: () => stats.contextLost,
         };
       },
-      render(scene: THREE.Object3D): void {
+      forceContextLoss(): void {
+        stats.forceContextLostCalled = true;
+      },
+      render(scene: THREE.Object3D, camera: THREE.Object3D): void {
         if (stats.contextLost || stats.disposed) return;
-        const measured = collectSceneGpuObjects(scene, stats, watched);
+        scene.updateMatrixWorld();
+        const measured = collectSceneGpuObjects(scene, camera, stats, watched);
         stats.renderCount += 1;
         stats.lastDrawCalls = measured.calls;
         stats.lastTriangles = measured.triangles;

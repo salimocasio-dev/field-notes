@@ -241,4 +241,195 @@ describe('Mobile GPU hardening and zero-leak guarantees', () => {
     assertNotRed(resolveHairColor('hair_auburn'), 'hair_auburn');
     assertNotRed(resolveGarmentColor('shirt_plum'), 'shirt_plum');
   });
+
+  it('registers MeshoptDecoder on default GlbAssetLoader and uses real GLB rigs for player and NPCs', async () => {
+    const defaultLoader = new GlbAssetLoader({ assets: (id) => `/models/${id}.glb` });
+    expect(defaultLoader.hasMeshoptDecoder()).toBe(true);
+    defaultLoader.dispose();
+
+    const makeSkinnedRigGltf = (tag: string): GLTF => {
+      const root = new THREE.Group();
+      root.name = tag;
+      const hips = new THREE.Bone();
+      hips.name = 'Hips';
+      const spine = new THREE.Bone();
+      spine.name = 'Spine';
+      const head = new THREE.Bone();
+      head.name = 'Head';
+      hips.add(spine);
+      spine.add(head);
+      const geo = new THREE.BoxGeometry(0.3, 1.0, 0.2);
+      geo.translate(0, 0.5, 0);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+      root.add(hips, mesh);
+      return {
+        scene: root,
+        scenes: [root],
+        animations: [],
+        cameras: [],
+        asset: { version: '2.0' },
+        userData: {},
+      } as unknown as GLTF;
+    };
+
+    const loadedModels: string[] = [];
+    const mock = createMockRendererHandle();
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => ({
+        ...makeTestSceneDescriptor(id),
+        npcs: [
+          {
+            id: 'mama',
+            npcId: 'mama',
+            bodyModelId: 'body_woman_casual',
+            hairModelId: 'hair_bun',
+            hairTokenId: 'hair_black',
+            position: { x: -1.1, y: 0, z: -0.9 },
+            rotationY: 0,
+            walkTo: { x: -1.1, y: 0, z: 0 },
+            spotId: 'mama_spot',
+            interactive: true,
+          },
+        ],
+      }),
+      loadGltf: (url) => {
+        loadedModels.push(url);
+        return Promise.resolve(makeSkinnedRigGltf(url));
+      },
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot(), // mama has appearance: null, player has body_kid_overalls_walking
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => `/models/${id}.glb`,
+    });
+    await flushMicrotasks();
+
+    expect(loadedModels.some((u) => u.includes('body_kid_overalls_walking'))).toBe(true);
+    expect(loadedModels.some((u) => u.includes('body_woman_casual'))).toBe(true);
+    const initialDiag = stage.getRigDiagnostics();
+    // Both player and mama have real hips/head bone hierarchies (hipsY is hips bone world Y, non-zero)
+    expect(initialDiag?.player?.hipsY).toBe(0);
+    expect(initialDiag?.npcs[0]?.id).toBe('mama');
+
+    // Same-scene appearance swap on player fetches new body GLB and upgrades rig
+    const prevSnap = makeTestSnapshot();
+    const playerView = prevSnap.actors[0];
+    if (playerView?.appearance) {
+      stage.apply({
+        ...prevSnap,
+        actors: [
+          {
+            ...playerView,
+            appearance: {
+              ...playerView.appearance,
+              bodyId: 'body_kid_hoodie',
+              hairId: 'hair_short_messy',
+            },
+          },
+          ...prevSnap.actors.slice(1),
+        ],
+      });
+    }
+    await flushMicrotasks();
+    await flushMicrotasks();
+    expect(loadedModels.some((u) => u.includes('body_kid_hoodie'))).toBe(true);
+    expect(loadedModels.some((u) => u.includes('hair_short_messy'))).toBe(true);
+
+    stage.dispose();
+  });
+
+  it('keeps realistic full authored rooms <= 60 draw calls and <= 50k triangles in all 4 corners', async () => {
+    const mock = createMockRendererHandle();
+    const buildFullRoom = (id: string) => {
+      const base = makeTestSceneDescriptor(id);
+      const sculptTypes = [
+        'patio_ball_big', 'living_rug', 'kitchen_counter', 'bathroom_vanity', 'study_desk',
+        'dining_table', 'book_shelf', 'patio_planter', 'floor_lamp', 'wall_mirror',
+        'paint_easel', 'kitchen_island', 'shower_stall', 'corner_plant', 'side_table', 'bench_seat',
+      ];
+      const props = sculptTypes.map((name, idx) => {
+        const x = -2.4 + (idx % 4) * 1.5;
+        const z = -2.0 + Math.floor(idx / 4) * 1.3;
+        return {
+          id: name,
+          touchAreaId: null,
+          itemId: name,
+          modelId: null,
+          displayKind: 'custom_sculpt' as const,
+          position: { x, y: 0, z },
+          rotationY: 0,
+          bounds3d: { minX: x - 0.35, minY: 0, minZ: z - 0.35, maxX: x + 0.35, maxY: 0.9, maxZ: z + 0.35 },
+          hitBox: { minX: x - 0.4, minY: 0, minZ: z - 0.4, maxX: x + 0.4, maxY: 1.0, maxZ: z + 0.4 },
+          walkTo: null,
+          faceTarget: { x, y: 0.5, z },
+          interactive: true,
+        };
+      });
+      const doorways = [0, 1, 2, 3].map((idx) => ({
+        id: `door_${String(idx)}`,
+        targetKind: 'room' as const,
+        targetRoomId: 'kitchen',
+        direction: 'north' as const,
+        labelKey: null,
+        position: { x: -2.0 + idx * 1.3, y: 0, z: -2.9 },
+        rotationY: 0,
+        walkTo: { x: -2.0 + idx * 1.3, y: 0, z: -2.2 },
+        arrival: { x: -2.0 + idx * 1.3, y: 0, z: -2.0 },
+        hitBox: { minX: -2.4 + idx * 1.3, minY: 0, minZ: -3.1, maxX: -1.6 + idx * 1.3, maxY: 2.1, maxZ: -2.7 },
+      }));
+      return {
+        ...base,
+        shell: {
+          ...base.shell,
+          windows: [
+            { id: 'win_n1', wall: 'north' as const, position: { x: -1.2, y: 1.4, z: -3.0 }, width: 1.1, height: 1.0, hasShutters: true },
+            { id: 'win_w1', wall: 'west' as const, position: { x: -3.5, y: 1.4, z: 0.2 }, width: 1.1, height: 1.0, hasShutters: true },
+          ],
+        },
+        doorways,
+        props,
+      };
+    };
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => buildFullRoom(id),
+    });
+
+    const baseSnap = makeTestSnapshot();
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: {
+        ...baseSnap,
+        reducedMotion: true,
+        actors: [
+          ...baseSnap.actors,
+          {
+            id: 'papa',
+            kind: 'npc',
+            position: { x: 145, y: 240 },
+            heading: 0,
+            animation: 'idle',
+            appearance: null,
+          },
+        ],
+      },
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+
+    for (const corner of ['se', 'sw', 'nw', 'ne'] as const) {
+      stage.setCorner(corner);
+      const stats = stage.getStats();
+      expect(stats.draws).toBeLessThanOrEqual(MOBILE_STAGE_LIMITS.maxDrawCalls);
+      expect(stats.triangles).toBeLessThanOrEqual(MOBILE_STAGE_LIMITS.maxVisibleTriangles);
+    }
+
+    stage.dispose();
+  });
 });

@@ -128,26 +128,51 @@ describe('4-corner diorama camera, hysteresis, orbit lock, and active occlusion'
     });
     await flushMicrotasks();
 
-    // Quarter-turn fade dips fadeOpacity < 1 then restores to 1
+    // 2-phase quarter-turn fade dips fadeOpacity/opacity/exposure while staying on old corner,
+    // snaps to SW at midpoint (75ms), then restores to 1 / 1.04
+    const canvas = mount.querySelector('canvas');
+    expect(canvas).not.toBeNull();
     stage.setCorner('sw');
-    expect(stage.getCameraState().fadeOpacity).toBeLessThan(1);
-    let now = 50;
-    for (let i = 0; i < 12; i += 1) {
+    stage.stepFrameForTest(40);
+    const phase1 = stage.getCameraState();
+    expect(phase1.fadeOpacity).toBeLessThan(1);
+    expect(Number(canvas?.style.opacity)).toBeLessThan(1);
+    expect(mock.getAdapter()?.toneMappingExposure ?? 0).toBeLessThan(1.04);
+    expect(Math.sign(phase1.position.x - phase1.target.x)).toBe(1); // still on SE side during fade-down
+
+    stage.stepFrameForTest(90); // past 75ms midpoint -> snaps corner to SW while fading up
+    const phase2 = stage.getCameraState();
+    expect(Math.sign(phase2.position.x - phase2.target.x)).toBe(-1); // snapped to SW side
+
+    let now = 90;
+    for (let i = 0; i < 10; i += 1) {
       now += 20;
       stage.stepFrameForTest(now);
     }
     expect(stage.getCameraState().fadeOpacity).toBe(1);
+    expect(canvas?.style.opacity).toBe('1');
+    expect(mock.getAdapter()?.toneMappingExposure).toBeCloseTo(1.04, 3);
 
-    // Smooth-turn mode interpolates yaw without fade dip
+    // Smooth-turn mode interpolates yaw without fade dip or exposure drop
     stage.setTurnMode('smooth_turn');
     stage.setCorner('nw');
     const midState = stage.getCameraState();
     expect(midState.fadeOpacity).toBe(1);
+    expect(canvas?.style.opacity).toBe('1');
+    expect(mock.getAdapter()?.toneMappingExposure).toBeCloseTo(1.04, 3);
     now += 32;
     stage.stepFrameForTest(now);
     const interpState = stage.getCameraState();
     expect(interpState.fadeOpacity).toBe(1);
     expect(interpState.yawRadians).not.toBeCloseTo(-Math.PI / 4, 2);
+
+    // Under reducedMotion: true, quarter-turn fade keeps fadeOpacity === 1 and exposure === 1.04
+    stage.setTurnMode('quarter_turn_fade');
+    stage.apply(makeTestSnapshot({ reducedMotion: true }));
+    stage.setCorner('ne');
+    expect(stage.getCameraState().fadeOpacity).toBe(1);
+    expect(canvas?.style.opacity).toBe('1');
+    expect(mock.getAdapter()?.toneMappingExposure).toBeCloseTo(1.04, 3);
 
     stage.dispose();
   });

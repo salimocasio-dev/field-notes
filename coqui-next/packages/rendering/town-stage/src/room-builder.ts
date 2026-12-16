@@ -3,14 +3,18 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createMaterialForPreset, type DisposableRegistry } from './materials.ts';
 import type { CutawayWallSide } from './occlusion.ts';
-import { resolveMaterialColor } from './palette.ts';
+import { resolveBeaconColors } from './palette.ts';
 import { layoutPointToWorld } from './raycast.ts';
+import { buildProceduralPropVisual, mergeUniformParts } from './sculpts.ts';
 import {
   getUserData,
+  HITBOX_LAYER,
+  isMesh,
   type StageElevationZone,
   type StageSceneDescriptor,
   type StageSceneDoorway,
   type StageScenePropPlacement,
+  type StageSceneWindowSpec,
   type StageVec3,
   type StageWorldBox3,
   type ThreeTownStagePaletteOverrides,
@@ -71,7 +75,8 @@ function createHitProxy(
   );
   const proxy = new THREE.Mesh(geo, mat);
   proxy.position.set(cx, cy, cz);
-  proxy.visible = false;
+  proxy.visible = true;
+  proxy.layers.set(HITBOX_LAYER);
   proxy.castShadow = false;
   proxy.receiveShadow = false;
 
@@ -111,11 +116,76 @@ function buildFloorYFn(zones: readonly StageElevationZone[]): (x: number, z: num
 function disableShadowsAndHit(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     getUserData(child)['hitDisabled'] = true;
-    if (child instanceof THREE.Mesh) {
+    if (isMesh(child)) {
       child.castShadow = false;
       child.receiveShadow = false;
     }
   });
+}
+
+function addGeometryBucket(
+  buckets: Map<THREE.Material, THREE.BufferGeometry[]>,
+  material: THREE.Material,
+  geometry: THREE.BufferGeometry,
+): void {
+  let list = buckets.get(material);
+  if (!list) {
+    list = [];
+    buckets.set(material, list);
+  }
+  list.push(geometry);
+}
+
+function flushGeometryBuckets(
+  targetGroup: THREE.Group,
+  buckets: Map<THREE.Material, THREE.BufferGeometry[]>,
+  registry: DisposableRegistry,
+): void {
+  for (const [material, geos] of buckets) {
+    if (geos.length === 0) continue;
+    const merged = registry.trackGeometry(mergeUniformParts(geos));
+    targetGroup.add(new THREE.Mesh(merged, material));
+  }
+}
+
+function appendWindowParts(
+  buckets: Map<THREE.Material, THREE.BufferGeometry[]>,
+  win: StageSceneWindowSpec,
+  trimMat: THREE.Material,
+  glassMat: THREE.Material,
+  shutterMat: THREE.Material,
+): void {
+  const rotY = win.wall === 'west' || win.wall === 'east' ? Math.PI / 2 : 0;
+  const place = (geo: THREE.BufferGeometry, lx: number, ly: number, lz: number): THREE.BufferGeometry => {
+    geo.translate(lx, ly, lz);
+    if (rotY !== 0) geo.rotateY(rotY);
+    geo.translate(win.position.x, win.position.y, win.position.z);
+    return geo;
+  };
+
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(win.width + 0.12, win.height + 0.12, 0.16), 0, 0, 0),
+  );
+  addGeometryBucket(
+    buckets,
+    glassMat,
+    place(new THREE.BoxGeometry(win.width, win.height, 0.08), 0, 0, 0),
+  );
+  if (win.hasShutters) {
+    const sw = win.width * 0.28;
+    addGeometryBucket(
+      buckets,
+      shutterMat,
+      place(new THREE.BoxGeometry(sw, win.height, 0.06), -win.width * 0.64, 0, 0.06),
+    );
+    addGeometryBucket(
+      buckets,
+      shutterMat,
+      place(new THREE.BoxGeometry(sw, win.height, 0.06), win.width * 0.64, 0, 0.06),
+    );
+  }
 }
 
 function buildCutawayWall(
@@ -125,6 +195,10 @@ function buildCutawayWall(
   wallHeight: number,
   wallMat: THREE.Material,
   zocaloMat: THREE.Material | null,
+  windows: readonly StageSceneWindowSpec[],
+  trimMat: THREE.Material,
+  glassMat: THREE.Material,
+  shutterMat: THREE.Material,
   registry: DisposableRegistry,
 ): THREE.Group {
   const wallGroup = new THREE.Group();
@@ -132,40 +206,37 @@ function buildCutawayWall(
   const thickness = 0.14;
   const isNorthOrSouth = side === 'north' || side === 'south';
   const span = isNorthOrSouth ? halfW * 2 + thickness : halfD * 2 + thickness;
+  const wallX = side === 'east' ? halfW : side === 'west' ? -halfW : 0;
+  const wallZ = side === 'south' ? halfD : side === 'north' ? -halfD : 0;
 
-  const mainGeo = registry.trackGeometry(
-    new THREE.BoxGeometry(
-      isNorthOrSouth ? span : thickness,
-      wallHeight,
-      isNorthOrSouth ? thickness : span,
-    ),
+  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+
+  const mainGeo = new THREE.BoxGeometry(
+    isNorthOrSouth ? span : thickness,
+    wallHeight,
+    isNorthOrSouth ? thickness : span,
   );
-  const mainMesh = new THREE.Mesh(mainGeo, wallMat);
-  mainMesh.position.set(
-    side === 'east' ? halfW : side === 'west' ? -halfW : 0,
-    wallHeight * 0.5,
-    side === 'south' ? halfD : side === 'north' ? -halfD : 0,
-  );
-  wallGroup.add(mainMesh);
+  mainGeo.translate(wallX, wallHeight * 0.5, wallZ);
+  addGeometryBucket(buckets, wallMat, mainGeo);
 
   if (zocaloMat) {
     const zocaloH = Math.min(0.62, wallHeight * 0.28);
-    const zocaloGeo = registry.trackGeometry(
-      new THREE.BoxGeometry(
-        isNorthOrSouth ? span + 0.01 : thickness + 0.02,
-        zocaloH,
-        isNorthOrSouth ? thickness + 0.02 : span + 0.01,
-      ),
+    const zocaloGeo = new THREE.BoxGeometry(
+      isNorthOrSouth ? span + 0.01 : thickness + 0.02,
+      zocaloH,
+      isNorthOrSouth ? thickness + 0.02 : span + 0.01,
     );
-    const zocaloMesh = new THREE.Mesh(zocaloGeo, zocaloMat);
-    zocaloMesh.position.set(
-      mainMesh.position.x,
-      zocaloH * 0.5,
-      mainMesh.position.z,
-    );
-    wallGroup.add(zocaloMesh);
+    zocaloGeo.translate(wallX, zocaloH * 0.5, wallZ);
+    addGeometryBucket(buckets, zocaloMat, zocaloGeo);
   }
 
+  for (const win of windows) {
+    if (win.wall === side) {
+      appendWindowParts(buckets, win, trimMat, glassMat, shutterMat);
+    }
+  }
+
+  flushGeometryBuckets(wallGroup, buckets, registry);
   disableShadowsAndHit(wallGroup);
   return wallGroup;
 }
@@ -175,7 +246,6 @@ function buildDoorway(
   frameMat: THREE.Material,
   panelMat: THREE.Material,
   registry: DisposableRegistry,
-  paletteOverrides?: ThreeTownStagePaletteOverrides,
 ): BuiltDoorwayEntry {
   const group = new THREE.Group();
   group.name = `doorway_${spec.id}`;
@@ -189,31 +259,32 @@ function buildDoorway(
   visualGroup.position.set(spec.position.x, spec.position.y, spec.position.z);
   visualGroup.rotation.y = spec.rotationY;
 
-  const lintel = new THREE.Mesh(
-    registry.trackGeometry(new THREE.BoxGeometry(boxW, 0.14, frameDepth)),
+  const lintelGeo = new THREE.BoxGeometry(boxW, 0.14, frameDepth);
+  lintelGeo.translate(0, boxH - 0.07, 0);
+  const leftJambGeo = new THREE.BoxGeometry(0.1, boxH, frameDepth);
+  leftJambGeo.translate(-boxW * 0.5 + 0.05, boxH * 0.5, 0);
+  const rightJambGeo = new THREE.BoxGeometry(0.1, boxH, frameDepth);
+  rightJambGeo.translate(boxW * 0.5 - 0.05, boxH * 0.5, 0);
+
+  const frameMesh = new THREE.Mesh(
+    registry.trackGeometry(mergeUniformParts([lintelGeo, leftJambGeo, rightJambGeo])),
     frameMat,
   );
-  lintel.position.set(0, boxH - 0.07, 0);
-  visualGroup.add(lintel);
-
-  const jambGeo = registry.trackGeometry(new THREE.BoxGeometry(0.1, boxH, frameDepth));
-  const leftJamb = new THREE.Mesh(jambGeo, frameMat);
-  leftJamb.position.set(-boxW * 0.5 + 0.05, boxH * 0.5, 0);
-  visualGroup.add(leftJamb);
-
-  const rightJamb = new THREE.Mesh(jambGeo, frameMat);
-  rightJamb.position.set(boxW * 0.5 - 0.05, boxH * 0.5, 0);
-  visualGroup.add(rightJamb);
+  visualGroup.add(frameMesh);
 
   const panelPivot = new THREE.Group();
   panelPivot.position.set(-boxW * 0.5 + 0.1, 0, 0);
 
-  const highlightColor = resolveMaterialColor('window_glow', paletteOverrides);
+  const highlightEmissive = resolveBeaconColors().diamondEmissive;
   const doorPanelMat = registry.trackMaterial(
     panelMat instanceof THREE.MeshStandardMaterial
       ? panelMat.clone()
-      : new THREE.MeshStandardMaterial({ color: highlightColor, roughness: 0.65 }),
+      : new THREE.MeshStandardMaterial({ roughness: 0.65 }),
   );
+  if (doorPanelMat instanceof THREE.MeshStandardMaterial) {
+    doorPanelMat.emissive.copy(highlightEmissive);
+    doorPanelMat.emissiveIntensity = 0;
+  }
 
   const panelW = Math.max(0.45, boxW - 0.2);
   const panelMesh = new THREE.Mesh(
@@ -257,24 +328,27 @@ function buildPropEntry(
   group.name = `prop_${spec.id}`;
   const targetId = spec.itemId ?? spec.touchAreaId ?? spec.id;
 
-  const boxW = Math.max(0.18, spec.bounds3d.maxX - spec.bounds3d.minX);
-  const boxH = Math.max(0.18, spec.bounds3d.maxY - spec.bounds3d.minY);
-  const boxD = Math.max(0.18, spec.bounds3d.maxZ - spec.bounds3d.minZ);
+  const boxH = Math.max(0.04, spec.bounds3d.maxY - spec.bounds3d.minY);
   const isOccludable = boxH >= 1.15;
 
-  const visualGroup = new THREE.Group();
+  let visualGroup: THREE.Group;
   const gltf = spec.modelId ? modelLookup(spec.modelId) : null;
 
   if (gltf) {
+    visualGroup = new THREE.Group();
     const clone = gltf.scene.clone(true);
     clone.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
+      if (!isMesh(obj)) return;
       obj.castShadow = false;
       obj.receiveShadow = false;
-      if (isOccludable && obj.material instanceof THREE.Material) {
-        const clonedMat = obj.material.clone();
-        getUserData(clonedMat)['isSharedGlbAsset'] = false;
-        obj.material = registry.trackMaterial(clonedMat);
+      if (isOccludable) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const clonedMats = mats.map((m) => {
+          const clonedMat = m.clone();
+          getUserData(clonedMat)['isSharedGlbAsset'] = false;
+          return registry.trackMaterial(clonedMat);
+        });
+        obj.material = Array.isArray(obj.material) ? clonedMats : (clonedMats[0] ?? obj.material);
       }
     });
     registry.trackObjectTree(clone);
@@ -305,23 +379,7 @@ function buildPropEntry(
     visualGroup.position.set(spec.position.x, spec.bounds3d.minY, spec.position.z);
     visualGroup.rotation.y = spec.rotationY;
   } else {
-    const baseMat = createMaterialForPreset(
-      spec.displayKind === 'architecture' ? 'cream_trim' : 'mahogany',
-      registry,
-      paletteOverrides,
-    );
-    const propMat = isOccludable ? registry.trackMaterial(baseMat.clone()) : baseMat;
-    const mesh = new THREE.Mesh(
-      registry.trackGeometry(new THREE.BoxGeometry(boxW, boxH, boxD)),
-      propMat,
-    );
-    mesh.position.set(
-      (spec.bounds3d.minX + spec.bounds3d.maxX) * 0.5,
-      spec.bounds3d.minY + boxH * 0.5,
-      (spec.bounds3d.minZ + spec.bounds3d.maxZ) * 0.5,
-    );
-    mesh.rotation.y = spec.rotationY;
-    visualGroup.add(mesh);
+    visualGroup = buildProceduralPropVisual(spec, isOccludable, registry, paletteOverrides);
   }
 
   disableShadowsAndHit(visualGroup);
@@ -388,45 +446,40 @@ export function buildSceneFromDescriptor(
   const shutterMat = createMaterialForPreset('mahogany_shuttered', registry, paletteOverrides);
   const glassMat = createMaterialForPreset('warm_amber_glass', registry, paletteOverrides);
 
-  // Plinth & Floor
+  // Batch static floor, plinth, and elevation accents by material
+  const floorBuckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const floorW = shell.halfW * 2;
   const floorD = shell.halfD * 2;
-  const plinth = new THREE.Mesh(
-    registry.trackGeometry(new THREE.BoxGeometry(floorW + 0.24, 0.24, floorD + 0.24)),
-    plinthMat,
-  );
-  plinth.position.set(0, -0.14, 0);
-  disableShadowsAndHit(plinth);
-  group.add(plinth);
 
-  const floor = new THREE.Mesh(
-    registry.trackGeometry(new THREE.BoxGeometry(floorW, 0.04, floorD)),
-    floorMat,
-  );
-  floor.position.set(0, -0.02, 0);
-  disableShadowsAndHit(floor);
-  group.add(floor);
+  const plinthGeo = new THREE.BoxGeometry(floorW + 0.24, 0.24, floorD + 0.24);
+  plinthGeo.translate(0, -0.14, 0);
+  addGeometryBucket(floorBuckets, plinthMat, plinthGeo);
+
+  const floorGeo = new THREE.BoxGeometry(floorW, 0.04, floorD);
+  floorGeo.translate(0, -0.02, 0);
+  addGeometryBucket(floorBuckets, floorMat, floorGeo);
 
   if (shell.floorAccentMaterial && descriptor.elevationZones.length > 0) {
     const accentMat = createMaterialForPreset(shell.floorAccentMaterial, registry, paletteOverrides);
     for (const zone of descriptor.elevationZones) {
       const zw = Math.max(0.2, zone.maxX - zone.minX);
       const zd = Math.max(0.2, zone.maxZ - zone.minZ);
-      const zoneMesh = new THREE.Mesh(
-        registry.trackGeometry(new THREE.BoxGeometry(zw, Math.max(0.04, zone.y), zd)),
-        accentMat,
-      );
-      zoneMesh.position.set(
+      const zoneGeo = new THREE.BoxGeometry(zw, Math.max(0.04, zone.y), zd);
+      zoneGeo.translate(
         (zone.minX + zone.maxX) * 0.5,
         zone.y * 0.5,
         (zone.minZ + zone.maxZ) * 0.5,
       );
-      disableShadowsAndHit(zoneMesh);
-      group.add(zoneMesh);
+      addGeometryBucket(floorBuckets, accentMat, zoneGeo);
     }
   }
 
-  // Cutaway perimeter walls
+  const floorGroup = new THREE.Group();
+  flushGeometryBuckets(floorGroup, floorBuckets, registry);
+  disableShadowsAndHit(floorGroup);
+  group.add(floorGroup);
+
+  // Cutaway perimeter walls (with attached windows merged per material inside each wall)
   const cutawayWalls: { side: CutawayWallSide; object: THREE.Object3D }[] = [];
   const isOutdoor = shell.kind === 'outdoor';
   const showNorth = shell.hasNorthWall ?? !isOutdoor;
@@ -441,6 +494,7 @@ export function buildSceneFromDescriptor(
     { side: 'west', enabled: showWest },
   ];
 
+  const shellWindows = shell.windows ?? [];
   for (const entry of sides) {
     if (!entry.enabled) continue;
     const wall = buildCutawayWall(
@@ -450,60 +504,36 @@ export function buildSceneFromDescriptor(
       shell.wallHeight,
       wallMat,
       zocaloMat,
+      shellWindows,
+      trimMat,
+      glassMat,
+      shutterMat,
       registry,
     );
     group.add(wall);
     cutawayWalls.push({ side: entry.side, object: wall });
   }
 
-  // Windows attached to their wall groups when present
-  for (const win of shell.windows ?? []) {
-    const winGroup = new THREE.Group();
-    const frame = new THREE.Mesh(
-      registry.trackGeometry(new THREE.BoxGeometry(win.width + 0.12, win.height + 0.12, 0.16)),
-      trimMat,
-    );
-    winGroup.add(frame);
-    const pane = new THREE.Mesh(
-      registry.trackGeometry(new THREE.BoxGeometry(win.width, win.height, 0.08)),
-      glassMat,
-    );
-    winGroup.add(pane);
-    if (win.hasShutters) {
-      const shutterGeo = registry.trackGeometry(
-        new THREE.BoxGeometry(win.width * 0.28, win.height, 0.06),
-      );
-      const leftShutter = new THREE.Mesh(shutterGeo, shutterMat);
-      leftShutter.position.set(-win.width * 0.64, 0, 0.06);
-      const rightShutter = new THREE.Mesh(shutterGeo, shutterMat);
-      rightShutter.position.set(win.width * 0.64, 0, 0.06);
-      winGroup.add(leftShutter, rightShutter);
+  // Fallback for windows referencing a wall side that was omitted
+  const strayBuckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const builtSides = new Set(cutawayWalls.map((w) => w.side));
+  for (const win of shellWindows) {
+    if (!builtSides.has(win.wall)) {
+      appendWindowParts(strayBuckets, win, trimMat, glassMat, shutterMat);
     }
-    winGroup.position.set(win.position.x, win.position.y, win.position.z);
-    if (win.wall === 'west' || win.wall === 'east') {
-      winGroup.rotation.y = Math.PI / 2;
-    }
-    disableShadowsAndHit(winGroup);
-
-    const parentWall = cutawayWalls.find((w) => w.side === win.wall);
-    if (parentWall) {
-      parentWall.object.add(winGroup);
-    } else {
-      group.add(winGroup);
-    }
+  }
+  if (strayBuckets.size > 0) {
+    const strayGroup = new THREE.Group();
+    flushGeometryBuckets(strayGroup, strayBuckets, registry);
+    disableShadowsAndHit(strayGroup);
+    group.add(strayGroup);
   }
 
   // Doorways
   const doorways: BuiltDoorwayEntry[] = [];
   const doorwaysById = new Map<string, BuiltDoorwayEntry>();
   for (const doorwaySpec of descriptor.doorways) {
-    const entry = buildDoorway(
-      doorwaySpec,
-      trimMat,
-      shutterMat,
-      registry,
-      paletteOverrides,
-    );
+    const entry = buildDoorway(doorwaySpec, trimMat, shutterMat, registry);
     doorways.push(entry);
     doorwaysById.set(doorwaySpec.id, entry);
     group.add(entry.group);

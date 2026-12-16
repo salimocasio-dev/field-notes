@@ -71,12 +71,19 @@ export {
 } from './room-builder.ts';
 export { SfxEngine } from './sfx-engine.ts';
 export {
+  buildProceduralPropVisual,
+  type ColoredGeometryPart,
+  mergeColoredParts,
+  mergeUniformParts,
+} from './sculpts.ts';
+export {
   createTownStageFactory,
   ThreeTownStage,
   ThreeTownStageFactory,
 } from './stage.ts';
 export {
   type CharacterPoseDiagnostics,
+  HITBOX_LAYER,
   MOBILE_STAGE_LIMITS,
   type StageAtmospherePreset,
   type StageBudgetStats,

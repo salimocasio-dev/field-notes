@@ -281,6 +281,8 @@ export type TownStageZoomStep = 1 | 2;
 
 export type TownStageTurnMode = 'quarter_turn_fade' | 'smooth_turn';
 
+export const HITBOX_LAYER = 1 as const;
+
 export const MOBILE_STAGE_LIMITS = Object.freeze({
   maxPixelRatio: 1.5,
   adaptiveFloorPixelRatio: 1.25,
@@ -380,6 +382,7 @@ export interface ThreeTownStageRendererAdapter {
   setSize(width: number, height: number, updateStyle?: boolean): void;
   getContext(): { isContextLost(): boolean } | WebGLRenderingContext | WebGL2RenderingContext;
   render(scene: THREE.Object3D, camera: THREE.Camera): void;
+  forceContextLoss?(): void;
   dispose(): void;
 }
 
@@ -397,6 +400,7 @@ export interface ThreeTownStageFactoryConfig {
   readonly turnMode?: TownStageTurnMode | undefined;
   readonly freeOrbitEnabled?: boolean | undefined;
   readonly maxConcurrentGlbs?: number | undefined;
+  readonly antialias?: boolean | undefined;
   readonly createRenderer?: ThreeTownStageRendererFactory | undefined;
   readonly loadGltf?: ((url: string) => Promise<GLTF>) | undefined;
   readonly sfxEnabled?: boolean | undefined;

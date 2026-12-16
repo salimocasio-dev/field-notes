@@ -1,5 +1,6 @@
 import type { TownStageAssetResolver } from '@coqui/contracts';
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposeTextureSafely } from './materials.ts';
 import { getUserData, isMesh, MOBILE_STAGE_LIMITS } from './types.ts';
@@ -11,6 +12,13 @@ export interface GlbLoaderOptions {
   readonly maxConcurrentGlbs?: number | undefined;
   readonly loadGltf?: GltfLoadFn | undefined;
 }
+
+interface MeshoptDecoderContract {
+  readonly supported?: boolean;
+  readonly ready?: Promise<void>;
+}
+
+const typedMeshoptDecoder = MeshoptDecoder as unknown as MeshoptDecoderContract;
 
 function clampAndTagGltfResources(gltf: GLTF): void {
   gltf.scene.traverse((obj) => {
@@ -61,6 +69,7 @@ function disposeGltf(gltf: GLTF, closedBitmaps: Set<ImageBitmap>): void {
 export class GlbAssetLoader {
   private readonly assets: TownStageAssetResolver;
   private readonly maxConcurrent: number;
+  private readonly loader: GLTFLoader | null;
   private readonly loadFn: GltfLoadFn;
   private readonly cache = new Map<string, GLTF>();
   private readonly inFlight = new Map<string, Promise<GLTF | null>>();
@@ -77,11 +86,31 @@ export class GlbAssetLoader {
       Math.min(MOBILE_STAGE_LIMITS.maxConcurrentGlbs, Math.floor(requested)),
     );
     if (options.loadGltf) {
+      this.loader = null;
       this.loadFn = options.loadGltf;
     } else {
       const loader = new GLTFLoader();
-      this.loadFn = (url: string) => loader.loadAsync(url);
+      (loader as unknown as { setMeshoptDecoder(decoder: unknown): void }).setMeshoptDecoder(
+        typedMeshoptDecoder,
+      );
+      this.loader = loader;
+      this.loadFn = async (url: string) => {
+        if (typedMeshoptDecoder.ready) {
+          await typedMeshoptDecoder.ready;
+        }
+        return loader.loadAsync(url);
+      };
     }
+  }
+
+  get defaultLoader(): GLTFLoader | null {
+    return this.loader;
+  }
+
+  hasMeshoptDecoder(): boolean {
+    if (!this.loader) return false;
+    const stored = (this.loader as unknown as { meshoptDecoder?: unknown }).meshoptDecoder;
+    return stored !== null && stored !== undefined;
   }
 
   get activeConcurrentLoads(): number {

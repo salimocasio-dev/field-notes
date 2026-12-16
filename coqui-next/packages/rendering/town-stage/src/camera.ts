@@ -19,6 +19,10 @@ const CORNER_YAW: Readonly<Record<TownRoomCorner, number>> = {
 };
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const FADE_DOWN_SEC = 0.075;
+const FADE_UP_SEC = 0.105;
+const FADE_TOTAL_SEC = FADE_DOWN_SEC + FADE_UP_SEC;
+const FADE_MIN_OPACITY = 0.55;
 
 export function shortestAngleDiff(from: number, to: number): number {
   let diff = (to - from + Math.PI) % (Math.PI * 2);
@@ -95,11 +99,11 @@ export class TownCameraController {
   private supportsCornerTurn = true;
   private currentYaw = CORNER_YAW.se;
   private targetYaw = CORNER_YAW.se;
+  private pendingCornerSnap = false;
   private orbitYawOffset = 0;
   private orbitPitchOffset = 0;
 
-  private fadeElapsedSec = 1;
-  private readonly fadeDurationSec = 0.16;
+  private fadeElapsedSec = FADE_TOTAL_SEC;
   private fadeOpacity = 1;
 
   private readonly currentPos = new THREE.Vector3(6.2, 5.8, 6.2);
@@ -117,7 +121,7 @@ export class TownCameraController {
     }
   }
 
-  resetForScene(sceneCamera: StageCameraConfig, reducedMotion: boolean): void {
+  resetForScene(sceneCamera: StageCameraConfig): void {
     this.supportsCornerTurn = sceneCamera.supportsCornerTurn;
     this.corner = 'se';
     this.cornerPinnedByUser = false;
@@ -127,11 +131,9 @@ export class TownCameraController {
     this.orbitPitchOffset = 0;
     this.targetYaw = this.supportsCornerTurn ? CORNER_YAW.se : 0;
     this.currentYaw = this.targetYaw;
+    this.pendingCornerSnap = false;
     this.fadeOpacity = 1;
-    this.fadeElapsedSec = this.fadeDurationSec;
-    if (reducedMotion) {
-      this.fadeOpacity = 1;
-    }
+    this.fadeElapsedSec = FADE_TOTAL_SEC;
   }
 
   setCorner(corner: TownRoomCorner, pin = false, reducedMotion = false): boolean {
@@ -140,9 +142,10 @@ export class TownCameraController {
     }
     if (!this.supportsCornerTurn) {
       this.targetYaw = 0;
-      if (this.turnMode === 'quarter_turn_fade' || reducedMotion) {
-        this.currentYaw = 0;
-      }
+      this.currentYaw = 0;
+      this.pendingCornerSnap = false;
+      this.fadeOpacity = 1;
+      this.fadeElapsedSec = FADE_TOTAL_SEC;
       return false;
     }
     if (this.corner === corner) return false;
@@ -151,18 +154,20 @@ export class TownCameraController {
 
     if (reducedMotion) {
       this.currentYaw = this.targetYaw;
+      this.pendingCornerSnap = false;
       this.fadeOpacity = 1;
-      this.fadeElapsedSec = this.fadeDurationSec;
+      this.fadeElapsedSec = FADE_TOTAL_SEC;
       return true;
     }
 
     if (this.turnMode === 'quarter_turn_fade') {
-      this.currentYaw = this.targetYaw;
+      this.pendingCornerSnap = true;
       this.fadeElapsedSec = 0;
-      this.fadeOpacity = 0.72;
-    } else {
       this.fadeOpacity = 1;
-      this.fadeElapsedSec = this.fadeDurationSec;
+    } else {
+      this.pendingCornerSnap = false;
+      this.fadeOpacity = 1;
+      this.fadeElapsedSec = FADE_TOTAL_SEC;
     }
     return true;
   }
@@ -192,10 +197,10 @@ export class TownCameraController {
 
   setTurnMode(mode: TownStageTurnMode): void {
     this.turnMode = mode;
-    if (mode === 'smooth_turn') {
-      this.fadeOpacity = 1;
-      this.fadeElapsedSec = this.fadeDurationSec;
-    } else {
+    this.pendingCornerSnap = false;
+    this.fadeOpacity = 1;
+    this.fadeElapsedSec = FADE_TOTAL_SEC;
+    if (mode === 'quarter_turn_fade') {
       this.currentYaw = this.targetYaw;
     }
   }
@@ -268,7 +273,6 @@ export class TownCameraController {
       };
     }
 
-    // Zoom step 2 follow mode (with optional guided target blend)
     const focusX = inputs.focusTargetPos
       ? inputs.playerPos.x * 0.62 + inputs.focusTargetPos.x * 0.38
       : inputs.playerPos.x * (isPortrait ? 0.38 : 0.55) + roomCenterX * (isPortrait ? 0.62 : 0.45);
@@ -289,8 +293,9 @@ export class TownCameraController {
   snap(camera: THREE.PerspectiveCamera, inputs: CameraUpdateInputs): void {
     this.targetYaw = this.supportsCornerTurn ? CORNER_YAW[this.corner] : 0;
     this.currentYaw = this.targetYaw;
+    this.pendingCornerSnap = false;
     this.fadeOpacity = 1;
-    this.fadeElapsedSec = this.fadeDurationSec;
+    this.fadeElapsedSec = FADE_TOTAL_SEC;
     const { pos, look } = this.computeDesired(camera, inputs);
     this.currentPos.copy(pos);
     this.currentLook.copy(look);
@@ -305,26 +310,46 @@ export class TownCameraController {
       return;
     }
 
+    let snappedThisFrame = false;
+
     if (this.turnMode === 'smooth_turn') {
       const yawDiff = shortestAngleDiff(this.currentYaw, this.targetYaw);
       const yawStep = 1 - Math.exp(-dt * 8.0);
       this.currentYaw += yawDiff * yawStep;
+      this.pendingCornerSnap = false;
       this.fadeOpacity = 1;
-    } else {
-      this.currentYaw = this.targetYaw;
-      if (this.fadeElapsedSec < this.fadeDurationSec) {
-        this.fadeElapsedSec = Math.min(this.fadeDurationSec, this.fadeElapsedSec + dt);
-        const t = this.fadeElapsedSec / this.fadeDurationSec;
-        this.fadeOpacity = 0.72 + (1 - 0.72) * t;
+    } else if (this.fadeElapsedSec < FADE_TOTAL_SEC) {
+      this.fadeElapsedSec = Math.min(FADE_TOTAL_SEC, this.fadeElapsedSec + dt);
+      if (this.fadeElapsedSec < FADE_DOWN_SEC) {
+        const t = this.fadeElapsedSec / FADE_DOWN_SEC;
+        this.fadeOpacity = 1 - (1 - FADE_MIN_OPACITY) * t;
       } else {
-        this.fadeOpacity = 1;
+        if (this.pendingCornerSnap) {
+          this.pendingCornerSnap = false;
+          this.currentYaw = this.targetYaw;
+          snappedThisFrame = true;
+        }
+        const t = Math.min(1, (this.fadeElapsedSec - FADE_DOWN_SEC) / FADE_UP_SEC);
+        this.fadeOpacity = FADE_MIN_OPACITY + (1 - FADE_MIN_OPACITY) * t;
       }
+    } else {
+      if (this.pendingCornerSnap) {
+        this.pendingCornerSnap = false;
+        this.currentYaw = this.targetYaw;
+        snappedThisFrame = true;
+      }
+      this.fadeOpacity = 1;
     }
 
     const { pos, look } = this.computeDesired(camera, inputs);
-    const camLerp = 1 - Math.exp(-dt * 6.5);
-    this.currentPos.lerp(pos, camLerp);
-    this.currentLook.lerp(look, camLerp);
+    if (snappedThisFrame) {
+      this.currentPos.copy(pos);
+      this.currentLook.copy(look);
+    } else {
+      const camLerp = 1 - Math.exp(-dt * 6.5);
+      this.currentPos.lerp(pos, camLerp);
+      this.currentLook.lerp(look, camLerp);
+    }
     camera.position.copy(this.currentPos);
     camera.lookAt(this.currentLook);
     camera.updateMatrixWorld();
