@@ -31,6 +31,10 @@ function upstream(s: Scenario): (input: string) => Promise<Response> {
     );
 }
 
+void test('each recorded legacy outcome has exactly one parity scenario', () => {
+  assert.deepEqual(scenarios.map((s) => s.name).sort(), Object.keys(LEGACY_OUTCOMES).sort());
+});
+
 void test('restricted worker matches the recorded legacy worker responses', async () => {
   for (const s of scenarios) {
     const golden = LEGACY_OUTCOMES[s.name];
