@@ -7,6 +7,7 @@ import type { RunController } from '../start/controller.ts';
 import type { Host } from '../start/host.ts';
 import { Shell } from './Shell.tsx';
 import { BootLoading, LoadFailed } from './states.tsx';
+import { WORDS } from './wording.ts';
 import '../app.css';
 
 export interface AppProps {
@@ -23,7 +24,10 @@ export function App({ host, controller, router, modules }: AppProps) {
       {state.phase === 'loading' ? (
         <BootLoading />
       ) : state.phase === 'failed' ? (
-        <LoadFailed onRetry={controller.retry} />
+        <LoadFailed
+          line={state.reason === 'progress' ? WORDS.progressNotOpened : WORDS.couldNotLoad}
+          onRetry={controller.retry}
+        />
       ) : (
         <Shell key={state.number} run={state.run} host={host} router={router} modules={modules} />
       )}

@@ -1,4 +1,5 @@
-import type { AppRoute } from '@coqui/contracts';
+import { LEGACY_PALABRAS_KEY, type AppRoute } from '@coqui/contracts';
+import { openWebStorage } from '@coqui/platform';
 import { FakeTownStageFactory } from '@coqui/testing';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
@@ -10,7 +11,8 @@ import { createHashRouter } from '../src/nav/hash-router.ts';
 import { tabRoute } from '../src/nav/routes.ts';
 import { App } from '../src/shell/App.tsx';
 import { createRunController } from '../src/start/controller.ts';
-import { fakeHost } from './fake-host.ts';
+import type { Host } from '../src/start/host.ts';
+import { fakeHost, MemoryStorage } from './fake-host.ts';
 
 const close: (() => void)[] = [];
 /** What React and the app reported: a test that means to cause some takes them out. */
@@ -164,6 +166,50 @@ describe('shell', () => {
     expect(document.activeElement?.getAttribute('data-tab')).toBe('library');
     fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowLeft' });
     expect(document.activeElement?.getAttribute('data-tab')).toBe('me');
+  });
+});
+
+describe('a start that fails', () => {
+  const failedWith = async (breaks: Partial<Host>) => {
+    const controller = createRunController(
+      { ...fakeHost().host, ...breaks },
+      { navigator: { go: () => undefined, back: () => undefined } },
+    );
+    const router = createHashRouter(window, () => false);
+    close.push(() => {
+      router.dispose();
+    });
+    render(<App host={fakeHost().host} controller={controller} router={router} modules={[]} />);
+    act(() => {
+      controller.start();
+    });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    });
+    expect(errors.splice(0)).toHaveLength(1);
+    return screen.getByRole('alert').textContent;
+  };
+
+  it('says the course could not load', async () => {
+    const offline = () => Promise.reject(new Error('offline'));
+    expect(await failedWith({ readText: offline })).toBe(
+      'Coquí could not load. Check your connection.',
+    );
+  });
+
+  it('says so when the old progress could not be copied', async () => {
+    // A browser storage that holds the old save and takes nothing new.
+    const memory = new MemoryStorage();
+    memory.values.set(LEGACY_PALABRAS_KEY, '{"v":1}');
+    memory.setItem = () => {
+      throw new DOMException('the storage is full', 'QuotaExceededError');
+    };
+    const openStorage = () => Promise.resolve(openWebStorage(memory));
+    expect(await failedWith({ openStorage })).toBe(
+      'Your saved progress could not be opened. Nothing was lost. ' +
+        'Check that this device has free space.',
+    );
   });
 });
 

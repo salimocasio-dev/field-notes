@@ -1,7 +1,7 @@
 // @vitest-environment node
 // town_save_resilience_test.dart, the AppTownEngine group.
 import type { LoadedTownPack } from '@coqui/content';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { TOWN_SAVE_KEY, TOWN_UNREADABLE_SAVE_KEY } from '../src/start/town-engine.ts';
 import {
@@ -92,6 +92,34 @@ describe('AppTownEngine save resilience', () => {
     expect(store.read(TOWN_UNREADABLE_SAVE_KEY)).toBe(broken);
     expect(storedSave(store).currentBuildingId).toBe('grocery_store');
     expect(storedSave(store).worldFlags['characterCreated']).toBe(true);
+  });
+
+  it.each([
+    ['refused', () => Promise.reject(new Error('no room'))],
+    // As a full browser storage does: the write resolves and nothing is kept.
+    ['dropped', () => Promise.resolve()],
+  ])('leaves a broken save alone while its copy is %s', async (_name, fail) => {
+    const broken = '  {not valid json  ';
+    const store = new ToggleStore({ [TOWN_SAVE_KEY]: broken });
+    const write = store.write.bind(store);
+    const blocked = vi
+      .spyOn(store, 'write')
+      .mockImplementation((key, value) =>
+        key === TOWN_UNREADABLE_SAVE_KEY ? fail() : write(key, value),
+      );
+    const engine = start(store);
+
+    await engine.writeExternalSave(encodeSave(makeSave())).catch(() => undefined);
+    await engine.flushWrites();
+    expect(store.read(TOWN_SAVE_KEY)).toBe(broken);
+    expect(engine.saveFailed.get()).toBe(true);
+
+    blocked.mockRestore();
+    engine.dispatch(travel('grocery_store'));
+    await engine.flushWrites();
+    expect(store.read(TOWN_UNREADABLE_SAVE_KEY)).toBe(broken);
+    expect(storedSave(store).currentBuildingId).toBe('grocery_store');
+    expect(engine.saveFailed.get()).toBe(false);
   });
 
   it('never replaces the first unreadable copy', async () => {

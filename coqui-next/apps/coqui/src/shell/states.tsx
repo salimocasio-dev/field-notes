@@ -34,9 +34,11 @@ export function PartLoading() {
 }
 
 export function LoadFailed({
+  line = WORDS.couldNotLoad,
   onRetry,
   onHome,
 }: {
+  readonly line?: string;
   readonly onRetry: () => void;
   readonly onHome?: () => void;
 }) {
@@ -44,7 +46,7 @@ export function LoadFailed({
     <NocheScreen as="div" className="state-screen">
       <div className="state-column load-arrive">
         <p className={`${typeClass('bodyLarge')} failed-line`} role="alert">
-          {WORDS.couldNotLoad}
+          {line}
         </p>
         <NocheNextButton label={WORDS.tryAgain} onPress={onRetry} />
         {onHome === undefined ? null : (

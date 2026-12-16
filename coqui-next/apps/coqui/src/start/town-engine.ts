@@ -292,7 +292,11 @@ export class AppTownEngine implements TownEngine {
     if (raw === null || raw === '') return null;
     const parsed = decodeSave(raw);
     this.lastRawReadable = parsed !== null;
-    if (parsed === null) void this.enqueue(() => this.keepUnreadable(raw));
+    if (parsed === null) {
+      void this.enqueue(async () => {
+        await this.keepUnreadable(raw);
+      });
+    }
     return parsed;
   }
 
@@ -309,7 +313,12 @@ export class AppTownEngine implements TownEngine {
   ): Promise<void> {
     const encoded = valueOf();
     const unreadable = this.unreadableSaveToKeep();
-    if (unreadable !== null) await this.keepUnreadable(unreadable);
+    // A save that cannot be read is not written over before its copy is stored.
+    if (unreadable !== null && !(await this.keepUnreadable(unreadable))) {
+      this.setFailed(true);
+      if (rethrow) throw new Error('the unreadable Town save could not be kept');
+      return;
+    }
     try {
       await this.options.townStore.write(TOWN_SAVE_KEY, encoded);
     } catch (error) {
@@ -355,14 +364,17 @@ export class AppTownEngine implements TownEngine {
     return kept === null || kept === '' ? current : null;
   }
 
-  private async keepUnreadable(raw: string): Promise<void> {
+  /** False when there was a copy to make and the store does not hold it. */
+  private async keepUnreadable(raw: string): Promise<boolean> {
     const kept = this.read(TOWN_UNREADABLE_SAVE_KEY);
-    if (raw === '' || (kept !== null && kept !== '')) return;
+    if (raw === '' || (kept !== null && kept !== '')) return true;
     try {
       await this.options.townStore.write(TOWN_UNREADABLE_SAVE_KEY, raw);
     } catch {
-      // Best effort: keeping a copy never breaks a read or a write.
+      return false;
     }
+    // A full browser storage drops a write without failing it.
+    return this.read(TOWN_UNREADABLE_SAVE_KEY) === raw;
   }
 
   private setFailed(failed: boolean): void {

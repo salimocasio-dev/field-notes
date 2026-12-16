@@ -1,5 +1,8 @@
 import { ContentCatalog, OfflineDictionary, TownPackLoader, type LoadedTownPack } from '@coqui/content';
 import {
+  languageProgressKey,
+  LEGACY_PALABRAS_KEY,
+  SHARED_PROGRESS_KEY,
   supportsLanguageCatalog,
   SPANISH,
   type AppNavigator,
@@ -13,6 +16,7 @@ import {
   RestoreFailedError,
   type AppLifecycle,
   type AudioCoordinator,
+  type CoquiStorage,
   type CredentialStore,
 } from '@coqui/platform';
 import { AppProgressBackup, ProgressStores } from '@coqui/progress';
@@ -90,6 +94,31 @@ async function loadCourse(
   };
 }
 
+/** An old learner's progress was not copied out of `coqui.palabras.v1`. */
+export class MigrationIncompleteError extends Error {
+  override readonly name = 'MigrationIncompleteError';
+
+  constructor() {
+    super('the old progress was not copied to storage');
+  }
+}
+
+/**
+ * `ProgressStores` copies an old learner's progress as it is made, and swallows a write that
+ * fails: the store would then open empty and be saved empty. So what is stored is read before
+ * anything else writes. The old text is left as it is.
+ */
+async function requireMigrated(stores: ProgressStores, storage: CoquiStorage): Promise<void> {
+  // No language store is open yet: this only waits for the copy's writes.
+  await stores.flush();
+  await storage.reload();
+  const has = (key: string): boolean => (storage.progress.read(key) ?? '') !== '';
+  if (!has(LEGACY_PALABRAS_KEY)) return;
+  if (!has(languageProgressKey(SPANISH.code)) || !has(SHARED_PROGRESS_KEY)) {
+    throw new MigrationIncompleteError();
+  }
+}
+
 /** Takes back one thing a start had already made. */
 type Undo = () => void | Promise<void>;
 
@@ -126,11 +155,22 @@ interface RunParts {
   readonly made: Undo[];
 }
 
-/**
- * Starts one run. A start that fails closes what it had made before it rejects, so that trying
- * again never leaves two live owners of the same storage.
- */
+/** Starts one run, and once more at once when the copy of an old learner's progress failed. */
 export async function startCoqui(host: Host, options: StartOptions): Promise<CoquiRun> {
+  try {
+    return await startOnce(host, options);
+  } catch (error) {
+    // One refused write passes, and the old text is still there to copy.
+    if (!(error instanceof MigrationIncompleteError)) throw error;
+    return startOnce(host, options);
+  }
+}
+
+/**
+ * A start that fails closes what it had made before it rejects, so that trying again never leaves
+ * two live owners of the same storage.
+ */
+async function startOnce(host: Host, options: StartOptions): Promise<CoquiRun> {
   const restarts = restartRequests(host.lifecycle, () => {
     options.restart();
   });
@@ -186,6 +226,7 @@ async function assemble(
   made.push(() => {
     stores.dispose();
   });
+  await requireMigrated(stores, storage);
   const shellNames = await readShellNames(host);
   const requested = stores.currentLanguageCode;
   const packCode = tryNormalizeTownPackCode(requested) ?? 'es';

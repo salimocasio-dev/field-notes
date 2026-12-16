@@ -2,11 +2,17 @@ import type { AppNavigator } from '@coqui/contracts';
 
 import type { Host } from './host.ts';
 import { createIntentInbox, type IntentInbox } from './intents.ts';
-import { startCoqui, type CoquiRun, type StartOptions } from './start.ts';
+import {
+  MigrationIncompleteError,
+  startCoqui,
+  type CoquiRun,
+  type StartOptions,
+} from './start.ts';
 
 export type RunState =
   | { readonly phase: 'loading' }
-  | { readonly phase: 'failed' }
+  /** `progress`: the learner's saved progress could not be opened. */
+  | { readonly phase: 'failed'; readonly reason: 'load' | 'progress' }
   | { readonly phase: 'ready'; readonly run: CoquiRun; readonly number: number };
 
 export interface RunController {
@@ -55,7 +61,8 @@ export function createRunController(host: Host, options: RunControllerOptions): 
       if (askedAgain()) restart();
     } catch (error) {
       console.error('the app could not start', error);
-      set({ phase: 'failed' });
+      const reason = error instanceof MigrationIncompleteError ? 'progress' : 'load';
+      set({ phase: 'failed', reason });
     }
   };
 
@@ -68,7 +75,7 @@ export function createRunController(host: Host, options: RunControllerOptions): 
     // Dispose first: nothing of the old run may still be writing when the new one reads.
     run.dispose().then(begin, (error: unknown) => {
       console.error('the old run did not close', error);
-      set({ phase: 'failed' });
+      set({ phase: 'failed', reason: 'load' });
     });
   }
 
