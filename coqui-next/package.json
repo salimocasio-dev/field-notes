@@ -26,6 +26,7 @@
     "@coqui/contracts": "workspace:*",
     "@coqui/progress": "workspace:*",
     "@coqui/testing": "workspace:*",
+    "@coqui/town-scenes": "workspace:*",
     "@coqui/ui": "workspace:*",
     "@coqui/wiring": "workspace:*",
     "@coqui/world": "workspace:*",
