@@ -1,0 +1,10 @@
+html, body { margin: 0; background: var(--noche-ground); }
+.gallery { max-inline-size: 360px; margin-inline: auto; }
+.gallery__bar { display: flex; gap: 8px; padding: 12px 16px; background: var(--noche-ground); }
+.gallery__specimen { border-block-end: 1px solid var(--noche-line); }
+.gallery__title { margin: 0; padding: 16px 16px 4px; color: var(--noche-label); }
+.gallery__body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 12px 16px 24px; }
+.gallery__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gallery__icons { display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: 4px; }
+.gallery__map { position: relative; block-size: 96px; inline-size: 100%; }
+.gallery__map > button { position: absolute; inset-block-start: 8px; inset-inline-start: 50%; transform: translateX(-50%); }

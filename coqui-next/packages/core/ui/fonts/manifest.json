@@ -1,0 +1,165 @@
+{
+  "spdx": "OFL-1.1",
+  "files": [
+    {
+      "file": "AtkinsonHyperlegibleNext-400.ttf",
+      "family": "Atkinson Hyperlegible Next",
+      "weight": 400,
+      "style": "normal",
+      "sha256": "6f49109465cc7fe0b8e7b024d1691da23619435ff62aa8d22cea9309ac8bfc12",
+      "license": "LICENSE-atkinson-hyperlegible-next.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/atkinsonhyperlegiblenext"
+    },
+    {
+      "file": "AtkinsonHyperlegibleNext-500.ttf",
+      "family": "Atkinson Hyperlegible Next",
+      "weight": 500,
+      "style": "normal",
+      "sha256": "2a55d45073ef880d820e66aae2f6afd8d34907ec4fccb6961a671355cae8f3f3",
+      "license": "LICENSE-atkinson-hyperlegible-next.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/atkinsonhyperlegiblenext"
+    },
+    {
+      "file": "AtkinsonHyperlegibleNext-600.ttf",
+      "family": "Atkinson Hyperlegible Next",
+      "weight": 600,
+      "style": "normal",
+      "sha256": "24ca0384f2fd722e281000e58cf39451db29769500c34fabf49e770faa6090de",
+      "license": "LICENSE-atkinson-hyperlegible-next.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/atkinsonhyperlegiblenext"
+    },
+    {
+      "file": "AtkinsonHyperlegibleNext-700.ttf",
+      "family": "Atkinson Hyperlegible Next",
+      "weight": 700,
+      "style": "normal",
+      "sha256": "db4611243d0cff704b14e187ca7d4d172face34b5a244eacaee8d1c5fd244c82",
+      "license": "LICENSE-atkinson-hyperlegible-next.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/atkinsonhyperlegiblenext"
+    },
+    {
+      "file": "AtkinsonHyperlegibleNext-800.ttf",
+      "family": "Atkinson Hyperlegible Next",
+      "weight": 800,
+      "style": "normal",
+      "sha256": "35c2899d3561137518667b21f73037690a250bfcc0a5cc1b6f4534cabbf77a62",
+      "license": "LICENSE-atkinson-hyperlegible-next.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/atkinsonhyperlegiblenext"
+    },
+    {
+      "file": "BricolageGrotesque-700.ttf",
+      "family": "Bricolage Grotesque",
+      "weight": 700,
+      "style": "normal",
+      "sha256": "878170561c982799d0e95b121069c49e9a9e0729d24346f4de646fd639d148a7",
+      "license": "LICENSE-bricolage-grotesque.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/bricolagegrotesque"
+    },
+    {
+      "file": "BricolageGrotesque-800.ttf",
+      "family": "Bricolage Grotesque",
+      "weight": 800,
+      "style": "normal",
+      "sha256": "ad6a1cee6bffe5f7ce88806dfea8d990b5c2c006d58b1c7553ae0482178cb511",
+      "license": "LICENSE-bricolage-grotesque.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/bricolagegrotesque"
+    },
+    {
+      "file": "BricolageGrotesqueDisplay-800.ttf",
+      "family": "Bricolage Grotesque Display",
+      "weight": 800,
+      "style": "normal",
+      "sha256": "4cb8a8a88502e8a73f2165d0995cbf432ee39cd4e5240e9830fc012452f11a7a",
+      "license": "LICENSE-bricolage-grotesque.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/bricolagegrotesque"
+    },
+    {
+      "file": "Literata-400.ttf",
+      "family": "Literata",
+      "weight": 400,
+      "style": "normal",
+      "sha256": "f1ed91e81da1e917dc196189f1c3100b86cc2b2c89ec598d1399009623ec94bf",
+      "license": "LICENSE-literata.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/literata"
+    },
+    {
+      "file": "Literata-500.ttf",
+      "family": "Literata",
+      "weight": 500,
+      "style": "normal",
+      "sha256": "91b0d774695ed943172fd862e8fe82bdbf003ecd60976b12e28adc5d0bdc4210",
+      "license": "LICENSE-literata.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/literata"
+    },
+    {
+      "file": "Literata-600.ttf",
+      "family": "Literata",
+      "weight": 600,
+      "style": "normal",
+      "sha256": "7ba553082fac410f8160b0ec7509021606c4583812d136ae1ffe96bb154af586",
+      "license": "LICENSE-literata.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/literata"
+    },
+    {
+      "file": "LiterataItalic-400.ttf",
+      "family": "Literata",
+      "weight": 400,
+      "style": "italic",
+      "sha256": "ac784ecb1906774f90911762a4abc0c54f74c866c227cd11f2cc0b454af4b5f6",
+      "license": "LICENSE-literata.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/literata"
+    },
+    {
+      "file": "Lexend-400.ttf",
+      "family": "Lexend",
+      "weight": 400,
+      "style": "normal",
+      "sha256": "729a015ffc44a86c91b26f1352aad1fa73ac8577a2a12d766f42a90c7fb8361c",
+      "license": "LICENSE-lexend.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/lexend"
+    },
+    {
+      "file": "Lexend-500.ttf",
+      "family": "Lexend",
+      "weight": 500,
+      "style": "normal",
+      "sha256": "1c759ea1e81402740a540fc20dfc761d5688fd3952268db86cff791f676e9d19",
+      "license": "LICENSE-lexend.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/lexend"
+    },
+    {
+      "file": "NotoSansArabic-500.ttf",
+      "family": "Noto Sans Arabic",
+      "weight": 500,
+      "style": "normal",
+      "sha256": "27f4f37d69226b587c5fb73b2d650eb950e8edc6b0e5d36e049c54072375c2a0",
+      "license": "LICENSE-noto-sans-arabic.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/notosansarabic"
+    },
+    {
+      "file": "NotoSansArabic-700.ttf",
+      "family": "Noto Sans Arabic",
+      "weight": 700,
+      "style": "normal",
+      "sha256": "9eeee6ef7288012da15e06840725ae3d912d7e2c43636a3a989444a234d40d2a",
+      "license": "LICENSE-noto-sans-arabic.txt",
+      "spdx": "OFL-1.1",
+      "upstream": "https://github.com/google/fonts/tree/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/notosansarabic"
+    }
+  ]
+}

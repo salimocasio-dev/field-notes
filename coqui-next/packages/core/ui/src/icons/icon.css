@@ -1,0 +1,30 @@
+.noche-icon {
+  flex: none;
+  display: block;
+}
+
+.noche-icon-mirror {
+  display: inline-flex;
+  flex: none;
+}
+
+/*
+ * Icons that point (the back chevron) mirror in right-to-left text. This reads the nearest dir
+ * attribute, as far as four directions nested deep. The :dir() selector is not used: the CSS
+ * minifier rewrites it into a list of :lang() rules, which is not the same thing.
+ */
+[dir="rtl"] .noche-icon-mirror[data-mirror="true"] {
+  transform: scaleX(-1);
+}
+
+[dir="rtl"] [dir="ltr"] .noche-icon-mirror[data-mirror="true"] {
+  transform: none;
+}
+
+[dir="rtl"] [dir="ltr"] [dir="rtl"] .noche-icon-mirror[data-mirror="true"] {
+  transform: scaleX(-1);
+}
+
+[dir="rtl"] [dir="ltr"] [dir="rtl"] [dir="ltr"] .noche-icon-mirror[data-mirror="true"] {
+  transform: none;
+}
