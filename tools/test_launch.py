@@ -283,6 +283,45 @@ class Prompts(unittest.TestCase):
         self.assertIn("Neon", gemini)
         self.assertIn("Hydrogen", gemini)
 
+    def test_selective_and_full_check_commands(self):
+        issue = story(1630, ["tool"])
+        branch = "lane/tool/1630"
+        for agent in launch.RUNNERS:
+            with self.subTest(agent=agent):
+                text = launch.render_prompt(agent, issue, branch)
+                checks = text.split("\n4. ", 1)[1].split("\n5. ", 1)[0]
+                selective, full, next_checks = checks.split("\n   - ")[1:]
+                self.assertIn("origin/main...HEAD", checks)
+                for path in ("coqui-next/**", ".github/**", "tools/**", "docs/**", "coqui/requests/**"):
+                    self.assertIn(f"`{path}`", selective)
+                self.assertIn("no `coqui/` Dart/Flutter files changed", selective)
+                self.assertIn("MUST run `bash coqui/tool/test_all.sh --base origin/main`", selective)
+                self.assertIn(f"`python3 .github/scripts/check_lanes.py --base origin/main --head-ref {branch}`", selective)
+                self.assertNotIn("`bash coqui/tool/test_all.sh`", selective)
+                for command in ("dart format --output=none --set-exit-if-changed .", "flutter analyze",
+                                "dart run tool/check_boundaries.dart", "bash coqui/tool/test_all.sh"):
+                    self.assertIn(f"`{command}`", full)
+                self.assertIn("package tests", full)
+                for command in ("install --frozen-lockfile", "check:boundaries", "check:lanes", "check:strict",
+                                "check:size", "check:noche", "check:motion", "check:pedagogy", "check:lint",
+                                "check:types", "test", "build"):
+                    self.assertIn(f"`pnpm --dir coqui-next {command}`", next_checks)
+
+    def test_migration_merge_gate_and_follow_up_notes(self):
+        issue = story(1630, ["tool"])
+        for agent in launch.RUNNERS:
+            with self.subTest(agent=agent):
+                text = launch.render_prompt(agent, issue, "lane/tool/1630")
+                review = text.split("\n6. ", 1)[1].split("\n7. ", 1)[0]
+                self.assertRegex(review, r"P2 findings.*follow-up notes")
+                self.assertIn("no fix commit and do not delay merge", review)
+                self.assertIn("Never treat Codex silence as a pass", review)
+                self.assertRegex(review, r"#1571.*M01–M39.*migration follow-ups.*both deterministic CI checks.*separate cross-company agent.*ChatGPT Codex Connector.*same `HEAD`.*zero blockers or P0/P1")
+                self.assertIn("`gh pr merge <pr> --squash --delete-branch`", review)
+                for lock in (".github/CODEOWNERS", "coqui_contracts", "no_auto_merge", "historia/cuentos/",
+                             "coqui/BUILD", "paid spend", "M40–M42"):
+                    self.assertIn(lock, review)
+
     def test_no_file_an_agent_would_load_as_instructions(self):
         names = {p.name.lower() for p in launch.PROMPTS_DIR.iterdir()}
         self.assertFalse(names & {"claude.md", "gemini.md", "agents.md"})
