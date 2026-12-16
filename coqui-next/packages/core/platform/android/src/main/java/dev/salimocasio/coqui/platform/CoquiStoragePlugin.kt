@@ -138,11 +138,36 @@ class CoquiStoragePlugin : Plugin() {
 
     @PluginMethod
     fun journalClear(call: PluginCall) = PluginWork.run(call) {
-        deleteIfPresent(journalFile())
-        for (file in filesIn(context.filesDir)) {
-            if (JOURNAL_STAGING_NAME.matches(file.name)) deleteIfPresent(file)
+        var failure: Exception? = null
+        try {
+            for (file in filesIn(context.filesDir)) {
+                if (JOURNAL_STAGING_NAME.matches(file.name)) {
+                    try {
+                        deleteIfPresent(file)
+                    } catch (e: Exception) {
+                        if (failure == null) failure = e
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            failure = e
         }
+        try {
+            deleteIfPresent(journalFile())
+        } catch (e: Exception) {
+            if (failure == null) failure = e
+        }
+        failure?.let { throw it }
         null
+    }
+
+    @PluginMethod
+    fun journalStagingNames(call: PluginCall) = PluginWork.run(call) {
+        val names = JSArray()
+        for (file in filesIn(context.filesDir)) {
+            if (JOURNAL_STAGING_NAME.matches(file.name)) names.put(file.name)
+        }
+        JSObject().put("names", names)
     }
 
     private fun filesIn(folder: File): List<File> {

@@ -30,8 +30,9 @@ export function pluginError(code: string, message = code, data?: unknown): Error
   return Object.assign(new Error(message), { code, data });
 }
 
-/** A half-written book, as `AtomicFiles` names it. */
+/** A half-written book or journal, as `AtomicFiles` names it. */
 const STAGING = /^[0-9a-f]+\.book\.[0-9]+-[0-9]+\.tmp$/;
+const JOURNAL_STAGING = /^coqui_restore_journal\.json\.[0-9]+-[0-9]+\.tmp$/;
 
 /** An exclusive lock several instances can share, as the Web Lock is shared by a whole origin. */
 export function fakeLock(): <T>(work: () => Promise<T>) => Promise<T> {
@@ -49,6 +50,8 @@ export class FakeNativeStorage implements NativeStoragePlugin {
   /** Preferences `prefsGetAll` leaves out: not text, or text with a reserved prefix. */
   readonly otherPrefs = new Map<string, unknown>();
   readonly files = new Map<string, string>();
+  /** Files in the support folder beside `coqui_restore_journal.json`. */
+  readonly supportFiles = new Map<string, string>();
   journal: string | null = null;
   readonly calls: string[] = [];
   fail: (call: string) => Error | null = () => null;
@@ -56,7 +59,12 @@ export class FakeNativeStorage implements NativeStoragePlugin {
   private run<T>(call: string, action: () => T): Promise<T> {
     this.calls.push(call);
     const error = this.fail(call);
-    return error === null ? Promise.resolve(action()) : Promise.reject(error);
+    if (error !== null) return Promise.reject(error);
+    try {
+      return Promise.resolve(action());
+    } catch (thrown) {
+      return Promise.reject(thrown instanceof Error ? thrown : new Error(String(thrown)));
+    }
   }
 
   prefsGetAll(): Promise<{ entries: Record<string, string> }> {
@@ -121,7 +129,34 @@ export class FakeNativeStorage implements NativeStoragePlugin {
   }
   journalClear(): Promise<void> {
     return this.run('journalClear', () => {
-      this.journal = null;
+      let failure = this.fail('journalListStaging');
+      if (failure === null) {
+        for (const name of [...this.supportFiles.keys()]) {
+          if (!JOURNAL_STAGING.test(name)) continue;
+          const error = this.fail(`journalDeleteStaging ${name}`);
+          if (error !== null) {
+            failure ??= error;
+          } else {
+            this.supportFiles.delete(name);
+          }
+        }
+      }
+      const finalError = this.fail('journalDeleteFinal');
+      if (finalError !== null) {
+        failure ??= finalError;
+      } else {
+        this.journal = null;
+      }
+      if (failure !== null) throw failure;
+    });
+  }
+  journalStagingNames(): Promise<{ names: string[] }> {
+    return this.run('journalStagingNames', () => {
+      const listingError = this.fail('journalListStaging');
+      if (listingError !== null) throw listingError;
+      return {
+        names: [...this.supportFiles.keys()].filter((name) => JOURNAL_STAGING.test(name)),
+      };
     });
   }
 }

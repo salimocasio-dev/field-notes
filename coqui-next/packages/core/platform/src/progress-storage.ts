@@ -500,6 +500,13 @@ export class ProgressStorage {
     }
     if (!(await this.clearToCommit())) throw new Error('the restore journal could not be cleared');
     this.resume();
+    const stagedJournals = (await this.journal.stagingNames?.()) ?? [];
+    if (stagedJournals.length > 0) {
+      throw new ErasureIncompleteError(
+        [],
+        stagedJournals.map((name) => `journal-staging:${name}`),
+      );
+    }
   }
 
   private async deleteEverything(): Promise<void> {

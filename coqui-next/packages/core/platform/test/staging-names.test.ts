@@ -4,8 +4,12 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createNativeBookFileStore } from '../src/index';
-import { FakeNativeStorage } from './fakes';
+import {
+  createNativeBookFileStore,
+  createNativeRestoreJournal,
+  createWebRestoreJournal,
+} from '../src/index';
+import { FakeIdb, FakeNativeStorage } from './fakes';
 
 const PACKAGE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = (path: string): string => readFileSync(join(PACKAGE, path), 'utf8');
@@ -19,6 +23,7 @@ function pattern(path: string, name: string): RegExp {
 
 const KOTLIN = 'android/src/main/java/dev/salimocasio/coqui/platform/CoquiStoragePlugin.kt';
 const SWIFT = 'ios/Sources/CoquiPlatform/CoquiStoragePlugin.swift';
+const SWIFT_BACKUP = 'ios/Sources/CoquiPlatform/CoquiBackupFilePlugin.swift';
 
 describe.each([
   ['Android', KOTLIN, 'BOOK_STAGING_NAME', 'JOURNAL_STAGING_NAME'],
@@ -59,5 +64,38 @@ describe('the book store', () => {
         stagingNames: ['61.book.manual.tmp', '61.book.177-1.tmp'],
       });
     expect(await createNativeBookFileStore(plugin).stagingNames()).toEqual(['61.book.177-1.tmp']);
+  });
+});
+
+describe('iOS backup staging pattern', () => {
+  it('matches only hidden temporary files emitted by writeAtomically', () => {
+    const backup = pattern(SWIFT_BACKUP, 'backupStagingPattern');
+    expect(backup.test('.coqui-progress-2026-12-08.json.1765843200000-1.tmp')).toBe(true);
+    expect(backup.test('.a.1-1.tmp')).toBe(true);
+    for (const kept of [
+      'coqui-progress-2026-12-08.json',
+      'coqui-progress-2026-12-08.json.1765843200000-1.tmp',
+      '.DS_Store',
+      '..1765843200000-1.tmp',
+      '.1765843200000-1.tmp',
+      '.coqui-progress.json.manual.tmp',
+      '.coqui-progress.json.1.tmp',
+      '.coqui-progress.json.1-2.tmp.bak',
+      '.dir/coqui.json.1-1.tmp',
+      '.dir\\coqui.json.1-1.tmp',
+    ]) {
+      expect(backup.test(kept)).toBe(false);
+    }
+  });
+});
+
+describe('restore journal staging names', () => {
+  it('exists on the native journal and not on the web IndexedDB journal', async () => {
+    const plugin = new FakeNativeStorage();
+    plugin.supportFiles.set('coqui_restore_journal.json.177-1.tmp', 'staged');
+    plugin.supportFiles.set('notes.txt', 'foreign');
+    const native = createNativeRestoreJournal(plugin);
+    expect(await native.stagingNames?.()).toEqual(['coqui_restore_journal.json.177-1.tmp']);
+    expect('stagingNames' in createWebRestoreJournal(new FakeIdb().factory)).toBe(false);
   });
 });

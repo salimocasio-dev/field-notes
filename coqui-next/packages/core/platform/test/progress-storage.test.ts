@@ -945,3 +945,117 @@ describe('a staged backup left in the app', () => {
     await expect(progress.eraseAll()).rejects.toThrow('no listing');
   });
 });
+
+describe('a staged restore journal left in the app', () => {
+  const stagedName = 'coqui_restore_journal.json.177-1.tmp';
+
+  async function nativeDevice(): Promise<{
+    plugin: FakeNativeStorage;
+    storage: CoquiStorage;
+    books: ReturnType<typeof createNativeBookFileStore>;
+    journal: RestoreJournal;
+    progress: ProgressStorage;
+  }> {
+    const { plugin } = await device();
+    const storage = await openNativeStorage(plugin);
+    const books = createNativeBookFileStore(plugin);
+    const journal = createNativeRestoreJournal(plugin);
+    const progress = onPhone({ storage, books, journal });
+    return { plugin, storage, books, journal, progress };
+  }
+
+  it('is deleted before the final journal and foreign files stay untouched', async () => {
+    const { plugin, journal, progress } = await nativeDevice();
+    await journal.write('live');
+    plugin.supportFiles.set(stagedName, JSON.stringify(before));
+    plugin.supportFiles.set('notes.txt', 'foreign');
+    plugin.supportFiles.set('coqui_restore_journal.json.manual.tmp', 'foreign');
+    let finalJournalDuringStagedDelete: string | null = null;
+    plugin.fail = (call) => {
+      if (call === `journalDeleteStaging ${stagedName}`) {
+        finalJournalDuringStagedDelete = plugin.journal;
+      }
+      return null;
+    };
+    await progress.eraseAll();
+    expect(finalJournalDuringStagedDelete).toBe('live');
+    expect(await journal.read()).toBeNull();
+    expect([...plugin.supportFiles.keys()]).toEqual([
+      'notes.txt',
+      'coqui_restore_journal.json.manual.tmp',
+    ]);
+  });
+
+  it('that stays after a failed staged delete fails start over', async () => {
+    const { plugin, storage, books, journal, progress } = await nativeDevice();
+    await journal.write('live');
+    plugin.supportFiles.set(stagedName, JSON.stringify(before));
+    plugin.fail = (call) =>
+      call === `journalDeleteStaging ${stagedName}` ? pluginError('IO', 'busy') : null;
+    await expect(progress.eraseAll()).rejects.toMatchObject({
+      name: 'ErasureIncompleteError',
+      remainingKeys: [],
+      remainingBooks: [`journal-staging:${stagedName}`],
+    });
+    await expect(journal.clear()).rejects.toThrow('busy');
+    expect(await journal.read()).toBeNull();
+    // The final record is gone, so normal writes are not left wedged.
+    await storage.progress.write('coqui.shared.v1', 'fresh');
+    await books.writeBook('a', 'fresh');
+  });
+
+  it('whose listing fails rejects start over', async () => {
+    const { plugin, progress } = await nativeDevice();
+    plugin.supportFiles.set(stagedName, JSON.stringify(before));
+    plugin.fail = (call) =>
+      call === 'journalListStaging' ? pluginError('IO', 'no support listing') : null;
+    await expect(progress.eraseAll()).rejects.toThrow('no support listing');
+  });
+
+  it('does not roll back a committed restore when only staged cleanup fails', async () => {
+    const { plugin, storage, books, journal, progress } = await nativeDevice();
+    plugin.supportFiles.set(stagedName, JSON.stringify(before));
+    plugin.fail = (call) =>
+      call === `journalDeleteStaging ${stagedName}` ? pluginError('IO', 'busy') : null;
+
+    await progress.replaceAll(next);
+    expect(await progress.snapshot()).toEqual(next);
+    expect(await journal.read()).toBeNull();
+    expect(plugin.supportFiles.has(stagedName)).toBe(true);
+    await storage.progress.write('coqui.shared.v1', 'after commit');
+    await books.writeBook('c', 'after commit');
+
+    // The next eraseAll reports the leftover staged journal until it can be deleted.
+    await expect(progress.eraseAll()).rejects.toMatchObject({
+      name: 'ErasureIncompleteError',
+      remainingBooks: [`journal-staging:${stagedName}`],
+    });
+    plugin.fail = () => null;
+    await progress.eraseAll();
+    expect(plugin.supportFiles.size).toBe(0);
+  });
+
+  it('does not fail a verified rollback commit when only staged cleanup fails', async () => {
+    const { plugin, storage, journal, progress } = await nativeDevice();
+    const start = state(plugin);
+    plugin.supportFiles.set(stagedName, 'earlier');
+    let failedWrite = false;
+    plugin.fail = (call) => {
+      if (call === 'booksWrite 63.book' && !failedWrite) {
+        failedWrite = true;
+        return pluginError('IO', 'disk');
+      }
+      if (call === `journalDeleteStaging ${stagedName}`) return pluginError('IO', 'busy');
+      return null;
+    };
+
+    await expect(progress.replaceAll(next)).rejects.toMatchObject({
+      name: 'RestoreFailedError',
+      rolledBack: true,
+    });
+    expect(state(plugin)).toEqual(start);
+    expect(await journal.read()).toBeNull();
+    expect(plugin.supportFiles.has(stagedName)).toBe(true);
+    await storage.progress.write('coqui.shared.v1', 'after rollback');
+  });
+});

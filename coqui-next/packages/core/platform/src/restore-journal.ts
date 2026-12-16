@@ -7,6 +7,8 @@ export interface RestoreJournal {
   /** Replaces the record; a failed write never leaves half a record. */
   write(text: string): Promise<void>;
   clear(): Promise<void>;
+  /** Temporary files an interrupted write left behind. IndexedDB has none. */
+  stagingNames?(): Promise<readonly string[]>;
 }
 
 const DATABASE = 'coqui_restore_journal';
@@ -56,6 +58,7 @@ export function createNativeRestoreJournal(
     read: async () => (await plugin.journalRead()).text ?? null,
     write: (text) => plugin.journalWrite({ text }),
     clear: () => plugin.journalClear(),
+    stagingNames: async () => (await plugin.journalStagingNames()).names,
   };
 }
 

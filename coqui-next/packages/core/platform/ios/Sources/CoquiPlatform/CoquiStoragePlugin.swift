@@ -33,7 +33,8 @@ public class CoquiStoragePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "booksDeleteStaging", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "journalRead", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "journalWrite", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "journalClear", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "journalClear", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "journalStagingNames", returnType: CAPPluginReturnPromise)
     ]
 
     // shared_preferences_foundation (the async API): the app's standard defaults, keys as given.
@@ -134,12 +135,35 @@ public class CoquiStoragePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func journalClear(_ call: CAPPluginCall) {
         run(call) {
-            try deleteIfPresent(try journalFile())
-            for file in try regularFiles(in: try supportFolder())
-            where matches(file.lastPathComponent, journalStagingPattern) {
-                try deleteIfPresent(file)
+            var failure: Error?
+            do {
+                for file in try regularFiles(in: try supportFolder())
+                where matches(file.lastPathComponent, journalStagingPattern) {
+                    do {
+                        try deleteIfPresent(file)
+                    } catch {
+                        if failure == nil { failure = error }
+                    }
+                }
+            } catch {
+                failure = error
             }
+            do {
+                try deleteIfPresent(try journalFile())
+            } catch {
+                if failure == nil { failure = error }
+            }
+            if let failure { throw failure }
             return nil
+        }
+    }
+
+    @objc func journalStagingNames(_ call: CAPPluginCall) {
+        run(call) {
+            let names = try regularFiles(in: try supportFolder())
+                .map { $0.lastPathComponent }
+                .filter { matches($0, journalStagingPattern) }
+            return ["names": names]
         }
     }
 

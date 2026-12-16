@@ -25,6 +25,8 @@ export interface NativeStoragePlugin {
   journalWrite(options: { text: string }): Promise<void>;
   /** Also removes what an interrupted journal write left behind. */
   journalClear(): Promise<void>;
+  /** Temporary files an interrupted journal write left behind. */
+  journalStagingNames(): Promise<{ readonly names: readonly string[] }>;
 }
 
 /** `CoquiCredentials`: Keychain on iOS, Android Keystore on Android. */
