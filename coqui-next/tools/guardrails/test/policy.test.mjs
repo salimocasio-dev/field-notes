@@ -148,6 +148,17 @@ test("Noche counts deeply nested JSX paint once per owning control", () => {
   fails("noche", inputs([screen, '<main>' + button + '<a>' + label + '</a></main>']), screen, "orange");
   fails("noche", inputs([screen, '<div title="button">' + label + '</div>']), screen, "orange");
 });
+test("a component wrapper does not turn orange text into a control", () => {
+  for (const [wrapper, tag] of [["Screen", "p"], ["Layout", "h1"], ["Card", "span"]]) {
+    const content = "<" + tag + " style={{color:NocheColors.next}}>Hi</" + tag + ">";
+    fails("noche", inputs([screen, "<" + wrapper + ">" + content + "</" + wrapper + ">"]), screen, "orange");
+    passes("noche", inputs([screen, "<" + wrapper + "><NocheButton>" + content + "</NocheButton></" + wrapper + ">"]));
+  }
+  const label = '<span style={{color:NocheColors.next}}>Go</span>';
+  passes("noche", inputs([screen, "<Layout><UI.Link>" + label + "</UI.Link></Layout>"]));
+  fails("noche", inputs([screen, "<Layout><Button>" + label + "</Button><Link>" + label + "</Link></Layout>"]),
+    screen, "orange");
+});
 test("Noche counts one orange next action and permits the Map disc", () => {
   fails("noche", inputs([screen, '<main><button style={{color: NocheColors.next}}/><button variant="next"/></main>;']),
     screen, "orange");

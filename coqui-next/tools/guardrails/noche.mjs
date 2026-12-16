@@ -209,10 +209,10 @@ function enclosingElement(node) {
 }
 
 function owningControl(element) {
-  let component;
   for (let current = element; current; current = enclosingElement(current.parent)) {
     const tag = jsxTag(current);
-    if (mapTag.test(tag) || nextTag.test(tag) || ["button", "a", "input"].includes(tag)) return current;
+    if (mapTag.test(tag) || nextTag.test(tag) || ["button", "a", "input"].includes(tag)
+        || /(?:Button|Link)$/.test(tag)) return current;
     const opening = ts.isJsxElement(current) ? current.openingElement : current;
     for (const attr of opening.attributes.properties) {
       if (!ts.isJsxAttribute(attr)) continue;
@@ -222,9 +222,10 @@ function owningControl(element) {
       if (name === "role" && folded(value && ts.isJsxExpression(value) ? value.expression : value) === "button")
         return current;
     }
-    if (!/^[a-z]/.test(tag)) component ??= current;
   }
-  return component;
+  // A custom component can receive its own action props. Wrapping ordinary
+  // text in a layout component does not give that text an action.
+  return /^[A-Z]/.test(jsxTag(element)) ? element : undefined;
 }
 
 function scriptCheck(tree, ui, at, orangeClasses) {
