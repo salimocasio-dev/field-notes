@@ -205,6 +205,48 @@ function computeParentSpaceAxis(
     .normalize();
 }
 
+function measureRestHipHalfWidth(
+  bodyClone: THREE.Object3D,
+  hipsBone: THREE.Bone | null,
+  headBone: THREE.Bone | null,
+): number {
+  if (!hipsBone) return 0.18;
+  const hipsWorld = new THREE.Vector3();
+  hipsBone.getWorldPosition(hipsWorld);
+  const headWorld = new THREE.Vector3();
+  if (headBone) {
+    headBone.getWorldPosition(headWorld);
+  } else {
+    headWorld.set(0, hipsWorld.y + 0.45, 0);
+  }
+  const heightScale = Math.max(0.5, (headWorld.y - hipsWorld.y) / 0.45);
+  const minY = hipsWorld.y - 0.18 * heightScale;
+  const maxY = hipsWorld.y + 0.05 * heightScale;
+  const vtx = new THREE.Vector3();
+  let maxAbsX = 0;
+
+  bodyClone.traverse((obj) => {
+    if (isMesh(obj) && obj.visible) {
+      if (!obj.geometry.hasAttribute('position')) return;
+      const pos = obj.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i += 1) {
+        obj.getVertexPosition(i, vtx);
+        vtx.applyMatrix4(obj.matrixWorld);
+        if (vtx.y >= minY && vtx.y <= maxY && Math.abs(vtx.x) < 0.3) {
+          if (Math.abs(vtx.x) > maxAbsX) {
+            maxAbsX = Math.abs(vtx.x);
+          }
+        }
+      }
+    }
+  });
+
+  if (maxAbsX < 0.1) {
+    return 0.16 * heightScale;
+  }
+  return Math.min(0.26, maxAbsX);
+}
+
 function measureLowestVertexY(bodyClone: THREE.Object3D): number {
   const vtx = new THREE.Vector3();
   let minY = Infinity;
@@ -224,10 +266,24 @@ function measureLowestVertexY(bodyClone: THREE.Object3D): number {
   return minY;
 }
 
+function findRelaxedArmQuat(
+  nodeName: string,
+  relaxedArmQuats: ReadonlyMap<string, THREE.Quaternion>,
+): THREE.Quaternion | undefined {
+  const exact = relaxedArmQuats.get(nodeName);
+  if (exact) return exact;
+  const slashIdx = nodeName.lastIndexOf('/');
+  if (slashIdx >= 0) {
+    return relaxedArmQuats.get(nodeName.slice(slashIdx + 1));
+  }
+  return undefined;
+}
+
 function buildIdleClip(
   walkClip: THREE.AnimationClip,
   cloned: THREE.Object3D,
   restTransforms: ReadonlyMap<string, RestTransform>,
+  relaxedArmQuats: ReadonlyMap<string, THREE.Quaternion>,
   rootWorldQuat: THREE.Quaternion,
 ): THREE.AnimationClip {
   const times: number[] = [];
@@ -237,21 +293,27 @@ function buildIdleClip(
   const constTimes = [0, IDLE_CLIP_DURATION];
   const tracks: THREE.KeyframeTrack[] = [];
   const coveredTracks = new Set<string>();
+  const coveredQuaternionBones = new Set<string>();
   const tmpDelta = new THREE.Quaternion();
   const tmpQuat = new THREE.Quaternion();
 
-  const axisFor = (name: string, x: number, y: number, z: number): THREE.Vector3 | null =>
-    computeParentSpaceAxis(rootWorldQuat, cloned.getObjectByName(name) ?? null, x, y, z);
+  const axisFor = (name: string, shortName: string, x: number, y: number, z: number): THREE.Vector3 | null =>
+    computeParentSpaceAxis(
+      rootWorldQuat,
+      cloned.getObjectByName(shortName) ?? cloned.getObjectByName(name) ?? null,
+      x,
+      y,
+      z,
+    );
 
-  for (const track of walkClip.tracks) {
-    const dotIdx = track.name.lastIndexOf('.');
-    if (dotIdx <= 0) continue;
-    const nodeName = track.name.slice(0, dotIdx);
-    const prop = track.name.slice(dotIdx + 1);
+  const addTrackForProperty = (nodeName: string, prop: string): void => {
     const fullName = `${nodeName}.${prop}`;
-    if (coveredTracks.has(fullName)) continue;
-    const rest = restTransforms.get(nodeName);
-    if (!rest) continue;
+    if (coveredTracks.has(fullName)) return;
+    const slashIdx = nodeName.lastIndexOf('/');
+    const shortName = slashIdx >= 0 ? nodeName.slice(slashIdx + 1) : nodeName;
+    const rest =
+      restTransforms.get(nodeName) ?? (slashIdx >= 0 ? restTransforms.get(shortName) : undefined);
+    if (!rest) return;
     coveredTracks.add(fullName);
 
     if (prop === 'scale') {
@@ -265,7 +327,7 @@ function buildIdleClip(
           rest.scale.z,
         ]),
       );
-      continue;
+      return;
     }
 
     if (prop === 'position') {
@@ -279,11 +341,13 @@ function buildIdleClip(
           rest.pos.z,
         ]),
       );
-      continue;
+      return;
     }
 
     if (prop === 'quaternion') {
-      const lower = nodeName.toLowerCase();
+      coveredQuaternionBones.add(shortName);
+      const baseQuat = findRelaxedArmQuat(nodeName, relaxedArmQuats) ?? rest.quat;
+      const lower = shortName.toLowerCase();
       const lockGrounded =
         lower.includes('upleg') ||
         lower.includes('leg') ||
@@ -293,42 +357,82 @@ function buildIdleClip(
       if (lockGrounded) {
         tracks.push(
           new THREE.QuaternionKeyframeTrack(fullName, constTimes, [
-            rest.quat.x,
-            rest.quat.y,
-            rest.quat.z,
-            rest.quat.w,
-            rest.quat.x,
-            rest.quat.y,
-            rest.quat.z,
-            rest.quat.w,
+            baseQuat.x,
+            baseQuat.y,
+            baseQuat.z,
+            baseQuat.w,
+            baseQuat.x,
+            baseQuat.y,
+            baseQuat.z,
+            baseQuat.w,
           ]),
         );
-        continue;
+        return;
       }
 
-      const pitchAxis = axisFor(nodeName, 1, 0, 0);
-      const yawAxis = axisFor(nodeName, 0, 1, 0);
-      const rollAxis = axisFor(nodeName, 0, 0, 1);
+      const pitchAxis = axisFor(nodeName, shortName, 1, 0, 0);
+      const yawAxis = axisFor(nodeName, shortName, 0, 1, 0);
+      const rollAxis = axisFor(nodeName, shortName, 0, 0, 1);
       const values: number[] = [];
 
       for (const time of times) {
         const phase = (time / IDLE_CLIP_DURATION) * Math.PI * 2;
         const breath = Math.sin(phase);
         const sway = Math.cos(phase);
-        tmpQuat.copy(rest.quat);
+        tmpQuat.copy(baseQuat);
 
-        if (nodeName === 'Spine' || nodeName === 'Spine01') {
+        if (shortName === 'Spine02') {
+          if (rollAxis) {
+            tmpDelta.setFromAxisAngle(rollAxis, breath * 0.012);
+            tmpQuat.premultiply(tmpDelta);
+          }
+        } else if (shortName === 'Spine01') {
+          if (pitchAxis) {
+            tmpDelta.setFromAxisAngle(pitchAxis, breath * 0.018);
+            tmpQuat.premultiply(tmpDelta);
+          }
+        } else if (shortName === 'Spine') {
           if (pitchAxis) {
             tmpDelta.setFromAxisAngle(pitchAxis, breath * 0.016);
             tmpQuat.premultiply(tmpDelta);
           }
-        } else if (nodeName === 'LeftArm' || nodeName === 'RightArm') {
           if (rollAxis) {
-            const sign = nodeName === 'LeftArm' ? -1 : 1;
-            tmpDelta.setFromAxisAngle(rollAxis, sign * breath * 0.016);
+            tmpDelta.setFromAxisAngle(rollAxis, breath * 0.008);
             tmpQuat.premultiply(tmpDelta);
           }
-        } else if (nodeName === 'Head' || nodeName === 'mixamorigHead') {
+        } else if (shortName === 'LeftShoulder' || shortName === 'RightShoulder') {
+          if (rollAxis) {
+            const sign = shortName === 'LeftShoulder' ? -1 : 1;
+            tmpDelta.setFromAxisAngle(rollAxis, sign * breath * 0.014);
+            tmpQuat.premultiply(tmpDelta);
+          }
+        } else if (
+          shortName === 'LeftArm' ||
+          shortName === 'RightArm' ||
+          shortName === 'mixamorigLeftArm' ||
+          shortName === 'mixamorigRightArm'
+        ) {
+          if (rollAxis) {
+            const sign = shortName.includes('Left') ? -1 : 1;
+            tmpDelta.setFromAxisAngle(rollAxis, sign * breath * 0.018);
+            tmpQuat.premultiply(tmpDelta);
+          }
+        } else if (
+          shortName === 'LeftForeArm' ||
+          shortName === 'RightForeArm' ||
+          shortName === 'mixamorigLeftForeArm' ||
+          shortName === 'mixamorigRightForeArm'
+        ) {
+          if (pitchAxis) {
+            tmpDelta.setFromAxisAngle(pitchAxis, -breath * 0.012);
+            tmpQuat.premultiply(tmpDelta);
+          }
+        } else if (shortName === 'neck') {
+          if (pitchAxis) {
+            tmpDelta.setFromAxisAngle(pitchAxis, -breath * 0.009);
+            tmpQuat.premultiply(tmpDelta);
+          }
+        } else if (shortName === 'Head' || shortName === 'mixamorigHead') {
           if (yawAxis) {
             tmpDelta.setFromAxisAngle(yawAxis, sway * 0.008);
             tmpQuat.premultiply(tmpDelta);
@@ -338,6 +442,20 @@ function buildIdleClip(
         values.push(tmpQuat.x, tmpQuat.y, tmpQuat.z, tmpQuat.w);
       }
       tracks.push(new THREE.QuaternionKeyframeTrack(fullName, times, values));
+    }
+  };
+
+  for (const track of walkClip.tracks) {
+    const dotIdx = track.name.lastIndexOf('.');
+    if (dotIdx <= 0) continue;
+    const nodeName = track.name.slice(0, dotIdx);
+    const prop = track.name.slice(dotIdx + 1);
+    addTrackForProperty(nodeName, prop);
+  }
+
+  for (const boneName of relaxedArmQuats.keys()) {
+    if (!coveredQuaternionBones.has(boneName)) {
+      addTrackForProperty(boneName, 'quaternion');
     }
   }
 
@@ -351,6 +469,8 @@ const _ikHead = new THREE.Vector3();
 const _ikRootPos = new THREE.Vector3();
 const _ikForward = new THREE.Vector3();
 const _ikRight = new THREE.Vector3();
+const _ikOutward = new THREE.Vector3();
+const _ikScratch = new THREE.Vector3();
 const _ikUp = new THREE.Vector3(0, 1, 0);
 const _ikTarget = new THREE.Vector3();
 const _ikPole = new THREE.Vector3();
@@ -371,10 +491,15 @@ const _ikPrevArmQuat = new THREE.Quaternion();
 const _ikPrevForeQuat = new THREE.Quaternion();
 
 interface ArmSolveContext {
+  readonly rootPos: THREE.Vector3;
   readonly headPos: THREE.Vector3;
+  readonly shoulderPos: THREE.Vector3;
   readonly forward: THREE.Vector3;
   readonly right: THREE.Vector3;
+  readonly outward: THREE.Vector3;
   readonly up: THREE.Vector3;
+  readonly upperLen: number;
+  readonly foreLen: number;
   readonly scale: number;
   readonly outTarget: THREE.Vector3;
   readonly outPole: THREE.Vector3;
@@ -388,7 +513,9 @@ function solveArmToTarget(
   handBone: THREE.Bone | null,
   restArmQuat: THREE.Quaternion | null,
   restForeArmQuat: THREE.Quaternion | null,
+  side: 'left' | 'right',
   computeTarget: (ctx: ArmSolveContext) => number,
+  blendFromCurrent: boolean,
 ): void {
   if (!armBone || !foreArmBone || !handBone || !restArmQuat || !restForeArmQuat) {
     return;
@@ -417,6 +544,7 @@ function solveArmToTarget(
   root.getWorldQuaternion(_ikRootQuat);
   _ikForward.set(0, 0, 1).applyQuaternion(_ikRootQuat).normalize();
   _ikRight.set(-1, 0, 0).applyQuaternion(_ikRootQuat).normalize();
+  _ikOutward.copy(_ikRight).multiplyScalar(side === 'right' ? 1 : -1);
 
   if (headBone) {
     headBone.getWorldPosition(_ikHead);
@@ -431,10 +559,15 @@ function solveArmToTarget(
     Math.min(
       1,
       computeTarget({
+        rootPos: _ikRootPos,
         headPos: _ikHead,
+        shoulderPos: _ikShoulder,
         forward: _ikForward,
         right: _ikRight,
+        outward: _ikOutward,
         up: _ikUp,
+        upperLen,
+        foreLen,
         scale,
         outTarget: _ikTarget,
         outPole: _ikPole,
@@ -497,7 +630,9 @@ function solveArmToTarget(
   } else {
     _ikTargetLocalQuat.copy(_ikArmWorldQuat);
   }
-  armBone.quaternion.copy(_ikPrevArmQuat).slerp(_ikTargetLocalQuat, blend);
+  armBone.quaternion
+    .copy(blendFromCurrent ? _ikPrevArmQuat : restArmQuat)
+    .slerp(_ikTargetLocalQuat, blend);
   armBone.updateMatrixWorld(true);
 
   foreArmBone.getWorldPosition(_ikElbow);
@@ -510,7 +645,9 @@ function solveArmToTarget(
   _ikForeWorldQuat.premultiply(_ikDeltaWorld);
   armBone.getWorldQuaternion(_ikParentWorldQuatInv).invert();
   _ikTargetLocalQuat.multiplyQuaternions(_ikParentWorldQuatInv, _ikForeWorldQuat);
-  foreArmBone.quaternion.copy(_ikPrevForeQuat).slerp(_ikTargetLocalQuat, blend);
+  foreArmBone.quaternion
+    .copy(blendFromCurrent ? _ikPrevForeQuat : restForeArmQuat)
+    .slerp(_ikTargetLocalQuat, blend);
   foreArmBone.updateMatrixWorld(true);
 }
 
@@ -663,10 +800,20 @@ export function buildRiggedCharacter(
   const spineBone = findBone(cloned, ['Spine01', 'Spine', 'Spine02']);
   const leftArmBone = findBone(cloned, ['LeftArm', 'mixamorigLeftArm']);
   const leftForeArmBone = findBone(cloned, ['LeftForeArm', 'mixamorigLeftForeArm']);
-  const leftHandBone = findBone(cloned, ['LeftHand', 'mixamorigLeftHand', 'LeftForeArm']);
+  const leftHandBone = findBone(cloned, [
+    'LeftHand',
+    'mixamorigLeftHand',
+    'LeftForeArm',
+    'mixamorigLeftForeArm',
+  ]);
   const rightArmBone = findBone(cloned, ['RightArm', 'mixamorigRightArm']);
   const rightForeArmBone = findBone(cloned, ['RightForeArm', 'mixamorigRightForeArm']);
-  const rightHandBone = findBone(cloned, ['RightHand', 'mixamorigRightHand', 'RightForeArm']);
+  const rightHandBone = findBone(cloned, [
+    'RightHand',
+    'mixamorigRightHand',
+    'RightForeArm',
+    'mixamorigRightForeArm',
+  ]);
   const leftFootBone = findBone(cloned, ['LeftFoot', 'mixamorigLeftFoot']);
   const rightFootBone = findBone(cloned, ['RightFoot', 'mixamorigRightFoot']);
 
@@ -681,6 +828,88 @@ export function buildRiggedCharacter(
   const headYawAxisInParent = computeParentSpaceAxis(rootWorldQuat, headBone, 0, 1, 0);
   const headPitchAxisInParent = computeParentSpaceAxis(rootWorldQuat, headBone, 1, 0, 0);
 
+  // Solve natural standing-idle relaxed-arm pose for BOTH left and right arms before building idleClip.
+  const hipHalfWidth = measureRestHipHalfWidth(cloned, hipsBone, headBone);
+  const solveRelaxedArm = (
+    armBone: THREE.Bone | null,
+    foreArmBone: THREE.Bone | null,
+    handBone: THREE.Bone | null,
+    restArm: THREE.Quaternion | null,
+    restFore: THREE.Quaternion | null,
+    side: 'left' | 'right',
+  ): void => {
+    solveArmToTarget(
+      root,
+      headBone,
+      armBone,
+      foreArmBone,
+      handBone,
+      restArm,
+      restFore,
+      side,
+      ({ rootPos, shoulderPos, forward, outward, up, upperLen, foreLen, scale, outTarget, outPole }) => {
+        const totalLen = upperLen + foreLen;
+        const isAdult = totalLen > 0.35;
+        const shoulderOutDist = Math.abs(
+          _ikScratch.subVectors(shoulderPos, rootPos).dot(outward),
+        );
+        const desiredOutFromCenter = isAdult
+          ? hipHalfWidth + 0.012 * scale
+          : Math.max(shoulderOutDist + 0.055 * scale, hipHalfWidth + 0.036 * scale);
+        const dx = isAdult
+          ? Math.min(totalLen * 0.14, Math.max(0.008 * scale, desiredOutFromCenter - shoulderOutDist))
+          : Math.min(totalLen * 0.32, Math.max(0.042 * scale, desiredOutFromCenter - shoulderOutDist));
+        const dz = isAdult ? 0.052 * scale : 0.04;
+        const reach = isAdult ? totalLen * 0.976 : totalLen * 0.988;
+        const dy = -Math.sqrt(Math.max(0.002, reach * reach - dx * dx - dz * dz));
+        outTarget
+          .copy(shoulderPos)
+          .addScaledVector(outward, dx)
+          .addScaledVector(forward, dz)
+          .addScaledVector(up, dy);
+        outPole
+          .copy(outward)
+          .multiplyScalar(isAdult ? 0.38 : 0.55)
+          .addScaledVector(forward, isAdult ? -0.92 : -0.84)
+          .addScaledVector(up, -0.05);
+        return 1;
+      },
+      false,
+    );
+  };
+
+  solveRelaxedArm(
+    leftArmBone,
+    leftForeArmBone,
+    leftHandBone,
+    restLeftArmQuat,
+    restLeftForeArmQuat,
+    'left',
+  );
+  solveRelaxedArm(
+    rightArmBone,
+    rightForeArmBone,
+    rightHandBone,
+    restRightArmQuat,
+    restRightForeArmQuat,
+    'right',
+  );
+
+  const baseLeftArmQuat = leftArmBone ? leftArmBone.quaternion.clone() : null;
+  const baseLeftForeArmQuat = leftForeArmBone ? leftForeArmBone.quaternion.clone() : null;
+  const baseRightArmQuat = rightArmBone ? rightArmBone.quaternion.clone() : null;
+  const baseRightForeArmQuat = rightForeArmBone ? rightForeArmBone.quaternion.clone() : null;
+
+  const relaxedArmQuats = new Map<string, THREE.Quaternion>();
+  if (leftArmBone && baseLeftArmQuat) relaxedArmQuats.set(leftArmBone.name, baseLeftArmQuat);
+  if (leftForeArmBone && baseLeftForeArmQuat) {
+    relaxedArmQuats.set(leftForeArmBone.name, baseLeftForeArmQuat);
+  }
+  if (rightArmBone && baseRightArmQuat) relaxedArmQuats.set(rightArmBone.name, baseRightArmQuat);
+  if (rightForeArmBone && baseRightForeArmQuat) {
+    relaxedArmQuats.set(rightForeArmBone.name, baseRightForeArmQuat);
+  }
+
   const mixer = new THREE.AnimationMixer(cloned);
   let idleAction: THREE.AnimationAction | null = null;
   let walkAction: THREE.AnimationAction | null = null;
@@ -688,7 +917,13 @@ export function buildRiggedCharacter(
   if (bodyGltf.animations.length > 0) {
     const walkClip = bodyGltf.animations[0];
     if (walkClip) {
-      const idleClip = buildIdleClip(walkClip, cloned, restTransforms, rootWorldQuat);
+      const idleClip = buildIdleClip(
+        walkClip,
+        cloned,
+        restTransforms,
+        relaxedArmQuats,
+        rootWorldQuat,
+      );
       idleAction = mixer.clipAction(idleClip);
       idleAction.setLoop(THREE.LoopRepeat, Infinity);
       idleAction.enabled = true;
@@ -757,10 +992,10 @@ export function buildRiggedCharacter(
     leftFootBone,
     rightFootBone,
     handSocket,
-    baseRightArmQuat: restRightArmQuat ? restRightArmQuat.clone() : null,
-    baseRightForeArmQuat: restRightForeArmQuat ? restRightForeArmQuat.clone() : null,
-    baseLeftArmQuat: restLeftArmQuat ? restLeftArmQuat.clone() : null,
-    baseLeftForeArmQuat: restLeftForeArmQuat ? restLeftForeArmQuat.clone() : null,
+    baseRightArmQuat,
+    baseRightForeArmQuat,
+    baseLeftArmQuat,
+    baseLeftForeArmQuat,
     restRightArmQuat,
     restRightForeArmQuat,
     restLeftArmQuat,
@@ -1176,6 +1411,7 @@ export function updateCharacterAnimation(
       char.rightHandBone,
       char.restRightArmQuat,
       char.restRightForeArmQuat,
+      'right',
       ({ headPos, forward, right, up, scale, outTarget, outPole }) => {
         outTarget
           .copy(headPos)
@@ -1185,11 +1421,13 @@ export function updateCharacterAnimation(
         outPole.copy(right).multiplyScalar(0.9).addScaledVector(up, -0.3).addScaledVector(forward, 0.25);
         return char.waveBlend;
       },
+      true,
     );
     return;
   }
 
-  if (char.talkBlend > 0.001) {
+  const idleInfluence = 1 - char.walkWeight;
+  if (char.talkBlend > 0.001 && idleInfluence > 0.01) {
     const sway = Math.sin(elapsedSec * 4.6);
     const lift = Math.cos(elapsedSec * 3.4);
     solveArmToTarget(
@@ -1200,6 +1438,7 @@ export function updateCharacterAnimation(
       char.rightHandBone,
       char.restRightArmQuat,
       char.restRightForeArmQuat,
+      'right',
       ({ headPos, forward, right, up, scale, outTarget, outPole }) => {
         outTarget
           .copy(headPos)
@@ -1207,8 +1446,31 @@ export function updateCharacterAnimation(
           .addScaledVector(right, (0.15 + sway * 0.045) * scale)
           .addScaledVector(up, (-0.24 + lift * 0.028) * scale);
         outPole.copy(right).multiplyScalar(0.8).addScaledVector(up, -0.5).addScaledVector(forward, 0.25);
-        return char.talkBlend * 0.78;
+        return char.talkBlend * 0.78 * idleInfluence;
       },
+      true,
     );
+    if (char.leftArmBone && char.leftForeArmBone && char.leftHandBone) {
+      solveArmToTarget(
+        char.root,
+        char.headBone,
+        char.leftArmBone,
+        char.leftForeArmBone,
+        char.leftHandBone,
+        char.restLeftArmQuat,
+        char.restLeftForeArmQuat,
+        'left',
+        ({ headPos, forward, right, up, scale, outTarget, outPole }) => {
+          outTarget
+            .copy(headPos)
+            .addScaledVector(forward, 0.16 * scale)
+            .addScaledVector(right, (-0.17 - sway * 0.025) * scale)
+            .addScaledVector(up, (-0.29 - lift * 0.02) * scale);
+          outPole.copy(right).multiplyScalar(-0.75).addScaledVector(up, -0.55).addScaledVector(forward, 0.25);
+          return char.talkBlend * 0.42 * idleInfluence;
+        },
+        true,
+      );
+    }
   }
 }
