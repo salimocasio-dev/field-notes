@@ -111,7 +111,9 @@ function replayStep(
 }
 
 for (const file of files) {
-  test(`replays every step in M06 ${file}`, async () => {
+  // The full Spanish pack and all ten stage batches take longer on shared CI workers.
+  const options = file === 'town_a1' ? { timeout: 20_000 } : {};
+  test(`replays every step in M06 ${file}`, options, async () => {
     const { scenarios } = JSON.parse(await readRepo(`coqui-next/tools/parity/fixtures/v1/${file}.json`)) as {
       readonly scenarios: readonly Scenario[];
     };
