@@ -73,6 +73,7 @@ export class GlbAssetLoader {
   private readonly loadFn: GltfLoadFn;
   private readonly cache = new Map<string, GLTF>();
   private readonly inFlight = new Map<string, Promise<GLTF | null>>();
+  private readonly failedAssets = new Set<string>();
   private readonly queue: Array<() => void> = [];
   private activeCount = 0;
   private peakCount = 0;
@@ -133,6 +134,10 @@ export class GlbAssetLoader {
     return this.cache.has(assetId);
   }
 
+  hasFailed(assetId: string): boolean {
+    return this.failedAssets.has(assetId);
+  }
+
   private acquireSlot(): Promise<void> {
     if (this.activeCount < this.maxConcurrent) {
       this.activeCount += 1;
@@ -171,6 +176,9 @@ export class GlbAssetLoader {
     if (this.isDisposed()) {
       return Promise.resolve(null);
     }
+    if (this.failedAssets.has(assetId)) {
+      return Promise.resolve(null);
+    }
     const cached = this.cache.get(assetId);
     if (cached) {
       return Promise.resolve(cached);
@@ -198,6 +206,7 @@ export class GlbAssetLoader {
         return gltf;
       } catch (error: unknown) {
         if (!this.isDisposed()) {
+          this.failedAssets.add(assetId);
           onError?.(assetId, error);
         }
         return null;
@@ -216,7 +225,10 @@ export class GlbAssetLoader {
     onError?: (assetId: string, error: unknown) => void,
   ): Promise<void> {
     if (this.disposed || assetIds.length === 0) return;
-    const unique = Array.from(new Set(assetIds));
+    const unique = Array.from(new Set(assetIds)).filter(
+      (id) => !this.cache.has(id) && !this.failedAssets.has(id),
+    );
+    if (unique.length === 0) return;
     await Promise.all(unique.map((id) => this.loadOne(id, onError)));
   }
 
@@ -228,6 +240,7 @@ export class GlbAssetLoader {
       wake?.();
     }
     this.inFlight.clear();
+    this.failedAssets.clear();
     const closed = new Set<ImageBitmap>();
     for (const gltf of this.cache.values()) {
       disposeGltf(gltf, closed);

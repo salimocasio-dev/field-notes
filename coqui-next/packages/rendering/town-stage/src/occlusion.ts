@@ -35,6 +35,7 @@ const _rayDir = new THREE.Vector3();
  */
 export class OcclusionManager {
   private readonly walls: CutawayWallEntry[] = [];
+  private readonly attachedVisuals: CutawayWallEntry[] = [];
   private readonly occludableProps: THREE.Object3D[] = [];
   private readonly savedMaterials = new Map<THREE.Material, SavedMaterialState>();
   private readonly currentlyFaded = new Set<THREE.Material>();
@@ -45,6 +46,10 @@ export class OcclusionManager {
     center: StageVec3,
     walls: readonly { readonly side: CutawayWallSide; readonly object: THREE.Object3D }[],
     occludableProps: readonly THREE.Object3D[],
+    doorwayWallVisuals: readonly {
+      readonly side: CutawayWallSide;
+      readonly object: THREE.Object3D;
+    }[] = [],
   ): void {
     this.reset();
     this.roomCenter.set(center.x, center.y, center.z);
@@ -53,6 +58,13 @@ export class OcclusionManager {
         side: wall.side,
         object: wall.object,
         outwardNormal: WALL_NORMALS[wall.side],
+      });
+    }
+    for (const item of doorwayWallVisuals) {
+      this.attachedVisuals.push({
+        side: item.side,
+        object: item.object,
+        outwardNormal: WALL_NORMALS[item.side],
       });
     }
     for (const prop of occludableProps) {
@@ -76,9 +88,17 @@ export class OcclusionManager {
     );
     if (_camDir.lengthSq() > 1e-6) {
       _camDir.normalize();
+      const hiddenBySide = new Map<CutawayWallSide, boolean>();
       for (const wall of this.walls) {
-        const dot = wall.outwardNormal.dot(_camDir);
-        wall.object.visible = dot <= 0.12;
+        const isVisible = wall.outwardNormal.dot(_camDir) <= 0.12;
+        wall.object.visible = isVisible;
+        hiddenBySide.set(wall.side, !isVisible);
+      }
+      for (const attached of this.attachedVisuals) {
+        const isWallHidden = hiddenBySide.get(attached.side);
+        const isVisible =
+          isWallHidden !== undefined ? !isWallHidden : attached.outwardNormal.dot(_camDir) <= 0.12;
+        attached.object.visible = isVisible;
       }
     }
 
@@ -151,6 +171,7 @@ export class OcclusionManager {
     this.savedMaterials.clear();
     this.currentlyFaded.clear();
     this.walls.length = 0;
+    this.attachedVisuals.length = 0;
     this.occludableProps.length = 0;
   }
 

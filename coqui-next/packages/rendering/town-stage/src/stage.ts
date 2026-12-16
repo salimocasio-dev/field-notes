@@ -45,11 +45,14 @@ import {
   type ActorState,
   AdaptiveDprController,
   collectSceneAssetIds,
+  createDefaultWebgl2Renderer,
   type DynamicItemEntry,
   measureStageRigDiagnostics,
   reconcileActorsState,
   reconcileDoorwaysState,
   reconcileItemsState,
+  resolveStageCameraInputs,
+  resolveStageTargetWorldPos,
   settleActiveWalksState,
 } from './stage-helpers.ts';
 import {
@@ -95,39 +98,6 @@ function validatedSnapshot(snapshot: TownStageSnapshot): TownStageSnapshot {
     throw new Error(`Invalid TownStage snapshot: ${problems.join(', ')}`);
   }
   return snapshot;
-}
-
-function createDefaultWebgl2Renderer(
-  canvas: HTMLCanvasElement,
-  options: { readonly antialias: boolean; readonly powerPreference: WebGLPowerPreference },
-): ThreeTownStageRendererAdapter | null {
-  let gl2: WebGL2RenderingContext | null = null;
-  try {
-    const raw = canvas.getContext('webgl2', {
-      antialias: options.antialias,
-      powerPreference: options.powerPreference,
-      alpha: false,
-    });
-    if (raw && 'createShader' in raw) {
-      gl2 = raw;
-    }
-  } catch {
-    gl2 = null;
-  }
-  if (!gl2) {
-    return null;
-  }
-
-  try {
-    return new THREE.WebGLRenderer({
-      canvas,
-      context: gl2,
-      antialias: options.antialias,
-      powerPreference: options.powerPreference,
-    });
-  } catch {
-    return null;
-  }
 }
 
 export class ThreeTownStage implements ThreeTownStageController {
@@ -567,6 +537,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       },
       built.cutawayWalls,
       built.occludableProps,
+      built.doorwayWallVisuals,
     );
 
     this.camera.fov = descriptor.camera.fov || 44;
@@ -614,6 +585,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   private clearSceneObjects(): void {
+    this.rejectAllActiveWalks('unreachable');
     this.occlusionManager.reset();
     if (this.scene && this.builtScene) {
       this.scene.remove(this.builtScene.group);
@@ -846,6 +818,10 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   private handleWalkTo(requestId: string, actorId: string, to: TownPoint): void {
+    if (this.loadingSceneId !== null) {
+      this.emit({ type: 'rejected', requestId, reason: 'unreachable' });
+      return;
+    }
     const actor = this.actors.get(actorId);
     if (!actor) {
       this.emit({ type: 'rejected', requestId, reason: 'unknownActor' });
@@ -946,30 +922,13 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   private resolveTargetWorldPos(target: TownStageTarget): StageVec3 | null {
-    if (!this.currentDescriptor || !this.builtScene) return null;
-    if (target.kind === 'point') {
-      if (!Number.isFinite(target.point.x) || !Number.isFinite(target.point.y)) return null;
-      const xz = layoutPointToWorld(this.currentDescriptor.floorSpace, target.point, 0);
-      return { x: xz.x, y: this.builtScene.getFloorY(xz.x, xz.z), z: xz.z };
-    }
-    if (target.kind === 'actor') {
-      const actor = this.actors.get(target.id);
-      return actor ? { ...actor.position } : null;
-    }
-    if (target.kind === 'doorway') {
-      const dw = this.builtScene.doorwaysById.get(target.id);
-      return dw ? { ...dw.spec.position } : null;
-    }
-    const prop = this.builtScene.propsById.get(target.id);
-    if (prop) {
-      return {
-        x: prop.spec.faceTarget.x + prop.group.position.x,
-        y: prop.spec.faceTarget.y + prop.group.position.y,
-        z: prop.spec.faceTarget.z + prop.group.position.z,
-      };
-    }
-    const dyn = this.dynamicItems.get(target.id);
-    return dyn ? { ...dyn.position } : null;
+    return resolveStageTargetWorldPos(
+      target,
+      this.currentDescriptor,
+      this.builtScene,
+      this.actors,
+      this.dynamicItems,
+    );
   }
 
   private resolveCameraInputs(): {
@@ -977,36 +936,15 @@ export class ThreeTownStage implements ThreeTownStageController {
     playerPos: StageVec3;
     focusTargetPos: StageVec3 | null;
   } {
-    const player =
-      Array.from(this.actors.values()).find((a) => a.kind === 'player') ??
-      Array.from(this.actors.values())[0];
-    const playerPos = player ? player.position : { x: 0, y: 0, z: 0 };
-
-    if (this.cameraModeOverride === 'focus' && this.focusTargetOverride) {
-      return {
-        mode: 'focus',
-        playerPos,
-        focusTargetPos: this.resolveTargetWorldPos(this.focusTargetOverride),
-      };
-    }
-
-    const cam = this.snapshot.camera;
-    if (cam.mode === 'overview') {
-      return { mode: 'overview', playerPos, focusTargetPos: null };
-    }
-    if (cam.mode === 'focus') {
-      return {
-        mode: 'focus',
-        playerPos,
-        focusTargetPos: this.resolveTargetWorldPos(cam.target),
-      };
-    }
-    const followActor = this.actors.get(cam.actorId);
-    return {
-      mode: 'follow',
-      playerPos: followActor ? followActor.position : playerPos,
-      focusTargetPos: null,
-    };
+    return resolveStageCameraInputs(
+      this.snapshot,
+      this.currentDescriptor,
+      this.builtScene,
+      this.actors,
+      this.dynamicItems,
+      this.cameraModeOverride,
+      this.focusTargetOverride,
+    );
   }
 
   private syncCamera(snap: boolean): void {

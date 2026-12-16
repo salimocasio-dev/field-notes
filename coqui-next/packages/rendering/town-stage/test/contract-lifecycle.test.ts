@@ -518,4 +518,179 @@ describe('ThreeTownStage contract lifecycle', () => {
     }
     stage.dispose();
   });
+
+  it('rejects walkTo sent during async room switch preload with unreachable once', async () => {
+    const mock = createMockRendererHandle();
+    const roomBResolver: { fn: (() => void) | null } = { fn: null };
+    const makeBoxGltf = (): GLTF => {
+      const scene = new THREE.Group();
+      scene.add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial()));
+      return {
+        scene,
+        scenes: [scene],
+        animations: [],
+        cameras: [],
+        asset: { version: '2.0' },
+        userData: {},
+      } as unknown as GLTF;
+    };
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => {
+        const base = makeTestSceneDescriptor(id);
+        if (id === 'room_a') return base;
+        return {
+          ...base,
+          props: [
+            {
+              id: 'b_prop',
+              touchAreaId: null,
+              itemId: 'b_prop',
+              modelId: 'glb_b_only',
+              displayKind: 'glb',
+              position: { x: 0, y: 0, z: 0 },
+              rotationY: 0,
+              bounds3d: { minX: -0.3, minY: 0, minZ: -0.3, maxX: 0.3, maxY: 0.6, maxZ: 0.3 },
+              hitBox: { minX: -0.3, minY: 0, minZ: -0.3, maxX: 0.3, maxY: 0.7, maxZ: 0.3 },
+              walkTo: null,
+              faceTarget: { x: 0, y: 0.3, z: 0 },
+              interactive: true,
+            },
+          ],
+        };
+      },
+      loadGltf: (url) =>
+        new Promise<GLTF>((resolve) => {
+          if (url.includes('glb_b_only')) {
+            roomBResolver.fn = () => {
+              resolve(makeBoxGltf());
+            };
+            return;
+          }
+          resolve(makeBoxGltf());
+        }),
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({ sceneId: 'room_a' }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => `/models/${id}.glb`,
+    });
+    const events: TownStageEvent[] = [];
+    stage.subscribe((e) => events.push(e));
+    await flushMicrotasks();
+    events.length = 0;
+
+    stage.apply(makeTestSnapshot({ sceneId: 'room_b' }));
+    stage.send({ type: 'walkTo', requestId: 'mid-load-walk', actorId: 'player', to: { x: 120, y: 280 } });
+
+    roomBResolver.fn?.();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(events.filter((e) => 'requestId' in e && e.requestId === 'mid-load-walk')).toEqual([
+      { type: 'rejected', requestId: 'mid-load-walk', reason: 'unreachable' },
+    ]);
+    stage.dispose();
+  });
+
+  it('caches failed actor GLBs so repeated apply() calls do not retry 404 assets until a new valid asset arrives', async () => {
+    const mock = createMockRendererHandle();
+    const loadAttempts = new Map<string, number>();
+
+    const makeRigGltf = (): GLTF => {
+      const root = new THREE.Group();
+      const hips = new THREE.Bone();
+      hips.name = 'Hips';
+      const head = new THREE.Bone();
+      head.name = 'Head';
+      hips.add(head);
+      const geo = new THREE.BoxGeometry(0.3, 1.0, 0.2);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+      root.add(hips, mesh);
+      return {
+        scene: root,
+        scenes: [root],
+        animations: [],
+        cameras: [],
+        asset: { version: '2.0' },
+        userData: {},
+      } as unknown as GLTF;
+    };
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => makeTestSceneDescriptor(id),
+      loadGltf: (url) => {
+        loadAttempts.set(url, (loadAttempts.get(url) ?? 0) + 1);
+        if (url.includes('hair_404')) {
+          return Promise.reject(new Error('404 Not Found'));
+        }
+        return Promise.resolve(makeRigGltf());
+      },
+    });
+
+    const baseSnap = makeTestSnapshot();
+    const playerBase = baseSnap.actors[0];
+    if (!playerBase?.appearance) {
+      throw new Error('Expected test player appearance');
+    }
+    const failingHairSnap = {
+      ...baseSnap,
+      actors: [
+        {
+          ...playerBase,
+          appearance: {
+            ...playerBase.appearance,
+            hairId: 'hair_404',
+          },
+        },
+      ],
+    };
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: failingHairSnap,
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => `/models/${id}.glb`,
+    });
+    const events: TownStageEvent[] = [];
+    stage.subscribe((e) => events.push(e));
+    await flushMicrotasks();
+
+    for (let i = 0; i < 5; i += 1) {
+      stage.apply(failingHairSnap);
+    }
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(loadAttempts.get('/models/hair_404.glb')).toBe(1);
+    const failedEvents = events.filter((e) => e.type === 'error' && e.code === 'assetLoadFailed');
+    expect(failedEvents.length).toBe(1);
+
+    // Switching to a valid new hair ID loads once and succeeds
+    stage.apply({
+      ...baseSnap,
+      actors: [
+        {
+          ...playerBase,
+          appearance: {
+            ...playerBase.appearance,
+            hairId: 'hair_valid_new',
+          },
+        },
+      ],
+    });
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    expect(loadAttempts.get('/models/hair_valid_new.glb')).toBe(1);
+    expect(loadAttempts.get('/models/hair_404.glb')).toBe(1);
+    expect(events.filter((e) => e.type === 'error' && e.code === 'assetLoadFailed').length).toBe(1);
+    stage.dispose();
+  });
 });

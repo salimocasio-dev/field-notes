@@ -13,6 +13,7 @@ import {
   type StageElevationZone,
   type StageSceneDescriptor,
   type StageSceneDoorway,
+  type StageSceneNpcAnchor,
   type StageScenePropPlacement,
   type StageSceneWindowSpec,
   type StageVec3,
@@ -22,7 +23,9 @@ import {
 
 export interface BuiltDoorwayEntry {
   readonly spec: StageSceneDoorway;
+  readonly wallSide: CutawayWallSide;
   readonly group: THREE.Group;
+  readonly visualGroup: THREE.Group;
   readonly panelPivot: THREE.Group;
   readonly hitProxy: THREE.Mesh;
   readonly highlightMaterial: THREE.MeshStandardMaterial | null;
@@ -44,6 +47,10 @@ export interface BuiltScene {
   readonly descriptor: StageSceneDescriptor;
   readonly group: THREE.Group;
   readonly cutawayWalls: readonly { readonly side: CutawayWallSide; readonly object: THREE.Object3D }[];
+  readonly doorwayWallVisuals: readonly {
+    readonly side: CutawayWallSide;
+    readonly object: THREE.Object3D;
+  }[];
   readonly occludableProps: readonly THREE.Object3D[];
   readonly doorways: readonly BuiltDoorwayEntry[];
   readonly doorwaysById: ReadonlyMap<string, BuiltDoorwayEntry>;
@@ -241,14 +248,50 @@ function buildCutawayWall(
   return wallGroup;
 }
 
+function resolveDoorwayWallSide(
+  spec: StageSceneDoorway,
+  halfW: number,
+  halfD: number,
+): CutawayWallSide {
+  if (
+    spec.direction === 'north' ||
+    spec.direction === 'south' ||
+    spec.direction === 'east' ||
+    spec.direction === 'west'
+  ) {
+    return spec.direction;
+  }
+  if (spec.position.z >= halfD * 0.5) {
+    return 'south';
+  }
+  const distances: ReadonlyArray<{ readonly side: CutawayWallSide; readonly dist: number }> = [
+    { side: 'south', dist: Math.abs(halfD - spec.position.z) },
+    { side: 'north', dist: Math.abs(spec.position.z + halfD) },
+    { side: 'east', dist: Math.abs(halfW - spec.position.x) },
+    { side: 'west', dist: Math.abs(spec.position.x + halfW) },
+  ];
+  let best = distances[0];
+  if (!best) return 'south';
+  for (let i = 1; i < distances.length; i += 1) {
+    const candidate = distances[i];
+    if (candidate && candidate.dist < best.dist) {
+      best = candidate;
+    }
+  }
+  return best.side;
+}
+
 function buildDoorway(
   spec: StageSceneDoorway,
+  halfW: number,
+  halfD: number,
   frameMat: THREE.Material,
   panelMat: THREE.Material,
   registry: DisposableRegistry,
 ): BuiltDoorwayEntry {
   const group = new THREE.Group();
   group.name = `doorway_${spec.id}`;
+  const wallSide = resolveDoorwayWallSide(spec, halfW, halfD);
 
   const boxW = Math.max(0.75, spec.hitBox.maxX - spec.hitBox.minX);
   const boxH = Math.max(1.8, spec.hitBox.maxY - spec.hitBox.minY);
@@ -296,6 +339,11 @@ function buildDoorway(
   visualGroup.add(panelPivot);
 
   disableShadowsAndHit(visualGroup);
+  visualGroup.traverse((obj) => {
+    if (isMesh(obj)) {
+      getUserData(obj)['occludable'] = true;
+    }
+  });
   group.add(visualGroup);
 
   const hitProxy = createHitProxy(
@@ -308,7 +356,9 @@ function buildDoorway(
 
   return {
     spec,
+    wallSide,
     group,
+    visualGroup,
     panelPivot,
     hitProxy,
     highlightMaterial: doorPanelMat instanceof THREE.MeshStandardMaterial ? doorPanelMat : null,
@@ -317,8 +367,27 @@ function buildDoorway(
   };
 }
 
+function propOverlapsNpcAnchor(
+  bounds3d: StageWorldBox3,
+  npcs: readonly StageSceneNpcAnchor[],
+): boolean {
+  const margin = 0.2;
+  for (const npc of npcs) {
+    if (
+      npc.position.x >= bounds3d.minX - margin &&
+      npc.position.x <= bounds3d.maxX + margin &&
+      npc.position.z >= bounds3d.minZ - margin &&
+      npc.position.z <= bounds3d.maxZ + margin
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildPropEntry(
   spec: StageScenePropPlacement,
+  npcs: readonly StageSceneNpcAnchor[],
   modelLookup: (modelId: string) => GLTF | null,
   getFloorY: (x: number, z: number) => number,
   registry: DisposableRegistry,
@@ -329,13 +398,12 @@ function buildPropEntry(
   const targetId = spec.itemId ?? spec.touchAreaId ?? spec.id;
 
   const boxH = Math.max(0.04, spec.bounds3d.maxY - spec.bounds3d.minY);
-  const isOccludable = boxH >= 1.15;
+  let isOccludable = boxH >= 1.15;
 
-  let visualGroup: THREE.Group;
   const gltf = spec.modelId ? modelLookup(spec.modelId) : null;
 
   if (gltf) {
-    visualGroup = new THREE.Group();
+    const visualGroup = new THREE.Group();
     const clone = gltf.scene.clone(true);
     clone.traverse((obj) => {
       if (!isMesh(obj)) return;
@@ -378,12 +446,21 @@ function buildPropEntry(
     visualGroup.add(clone);
     visualGroup.position.set(spec.position.x, spec.bounds3d.minY, spec.position.z);
     visualGroup.rotation.y = spec.rotationY;
+    disableShadowsAndHit(visualGroup);
+    group.add(visualGroup);
+  } else if (spec.modelId === null && propOverlapsNpcAnchor(spec.bounds3d, npcs)) {
+    // Keep only the Layer-1 hitbox proxy when a model-less prop marks an authored NPC spot.
+    isOccludable = false;
   } else {
-    visualGroup = buildProceduralPropVisual(spec, isOccludable, registry, paletteOverrides);
+    const visualGroup = buildProceduralPropVisual(
+      spec,
+      isOccludable,
+      registry,
+      paletteOverrides,
+    );
+    disableShadowsAndHit(visualGroup);
+    group.add(visualGroup);
   }
-
-  disableShadowsAndHit(visualGroup);
-  group.add(visualGroup);
 
   const hitProxy = createHitProxy(
     spec.hitBox,
@@ -532,10 +609,19 @@ export function buildSceneFromDescriptor(
   // Doorways
   const doorways: BuiltDoorwayEntry[] = [];
   const doorwaysById = new Map<string, BuiltDoorwayEntry>();
+  const doorwayWallVisuals: { side: CutawayWallSide; object: THREE.Object3D }[] = [];
   for (const doorwaySpec of descriptor.doorways) {
-    const entry = buildDoorway(doorwaySpec, trimMat, shutterMat, registry);
+    const entry = buildDoorway(
+      doorwaySpec,
+      shell.halfW,
+      shell.halfD,
+      trimMat,
+      shutterMat,
+      registry,
+    );
     doorways.push(entry);
     doorwaysById.set(doorwaySpec.id, entry);
+    doorwayWallVisuals.push({ side: entry.wallSide, object: entry.visualGroup });
     group.add(entry.group);
   }
 
@@ -547,6 +633,7 @@ export function buildSceneFromDescriptor(
   for (const propSpec of descriptor.props) {
     const { entry, isOccludable } = buildPropEntry(
       propSpec,
+      descriptor.npcs,
       modelLookup,
       getFloorY,
       registry,
@@ -570,6 +657,7 @@ export function buildSceneFromDescriptor(
     descriptor,
     group,
     cutawayWalls,
+    doorwayWallVisuals,
     occludableProps,
     doorways,
     doorwaysById,

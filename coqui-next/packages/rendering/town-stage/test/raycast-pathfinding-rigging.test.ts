@@ -15,6 +15,7 @@ import {
   createTownStageFactory,
   DisposableRegistry,
   findPath,
+  HITBOX_LAYER,
   runDisconnectedBarrierCheck,
   snapPointToWalkable,
   updateCharacterAnimation,
@@ -235,6 +236,70 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
       (door?.highlightMaterial?.emissive.g ?? 0) +
       (door?.highlightMaterial?.emissive.b ?? 0);
     expect(emissiveSum).toBeGreaterThan(0.05);
+
+    reg.disposeAll();
+  });
+
+  it('skips solid placeholder visual geometry when a model-less prop overlaps an NPC anchor while keeping its Layer-1 hitbox', () => {
+    const base = makeTestSceneDescriptor('living_portrait_overlap');
+    const descriptor = {
+      ...base,
+      npcs: [
+        {
+          id: 'mama',
+          npcId: 'mama',
+          bodyModelId: 'body_woman_casual',
+          hairModelId: 'hair_bun',
+          hairTokenId: 'hair_black',
+          position: { x: -2.0, y: 0, z: 0.0 },
+          rotationY: 0,
+          walkTo: { x: -2.0, y: 0, z: 0.8 },
+          spotId: 'mama_spot',
+          interactive: true,
+        },
+      ],
+      props: [
+        {
+          id: 'living_portrait_mom',
+          touchAreaId: 'living_portrait_mom',
+          itemId: 'living_portrait_mom',
+          modelId: null,
+          displayKind: 'architecture' as const,
+          position: { x: -2.0, y: 0, z: 0.0 },
+          rotationY: 0,
+          bounds3d: { minX: -2.35, minY: 0, minZ: -0.35, maxX: -1.65, maxY: 1.56, maxZ: 0.35 },
+          hitBox: { minX: -2.35, minY: 0, minZ: -0.35, maxX: -1.65, maxY: 1.56, maxZ: 0.35 },
+          walkTo: { x: -2.0, y: 0, z: 0.8 },
+          faceTarget: { x: -2.0, y: 1.1, z: 0.0 },
+          interactive: true,
+        },
+        ...base.props,
+      ],
+    };
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+
+    const overlapProp = built.propsById.get('living_portrait_mom');
+    expect(overlapProp).toBeDefined();
+    expect(overlapProp?.hitProxy.layers.isEnabled(HITBOX_LAYER)).toBe(true);
+    let nonHitMeshes = 0;
+    overlapProp?.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj !== overlapProp.hitProxy) {
+        nonHitMeshes += 1;
+      }
+    });
+    expect(nonHitMeshes).toBe(0);
+
+    const regularProp = built.propsById.get('sofa');
+    expect(regularProp).toBeDefined();
+    let regularVisualMeshes = 0;
+    regularProp?.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj !== regularProp.hitProxy) {
+        regularVisualMeshes += 1;
+      }
+    });
+    expect(regularVisualMeshes).toBeGreaterThan(0);
 
     reg.disposeAll();
   });

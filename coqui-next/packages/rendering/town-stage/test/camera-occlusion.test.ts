@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  buildSceneFromDescriptor,
   createTownStageFactory,
+  DisposableRegistry,
+  HITBOX_LAYER,
+  OcclusionManager,
   suggestCornerForPlayer,
   type TownRoomCorner,
 } from '../src/index.ts';
@@ -268,6 +273,92 @@ describe('4-corner diorama camera, hysteresis, orbit lock, and active occlusion'
     stage.setCorner('nw');
     expect(fadedMat?.opacity).toBe(1);
 
+    stage.dispose();
+  });
+
+  it('hides foreground south doorway visuals when south wall is cut away while keeping Layer-1 doorway picking working', async () => {
+    const southExitDoorway = {
+      id: 'south_exit',
+      targetKind: 'townMap' as const,
+      targetRoomId: null,
+      direction: 'exit' as const,
+      labelKey: null,
+      position: { x: 0, y: 0, z: 2.9 },
+      rotationY: 0,
+      walkTo: { x: 0, y: 0, z: 2.1 },
+      arrival: { x: 0, y: 0, z: 2.1 },
+      hitBox: { minX: -0.6, minY: 0, minZ: 2.75, maxX: 0.6, maxY: 2.1, maxZ: 3.05 },
+    };
+
+    // 1. Unit check: doorway visualGroup hides on SE/SW and reappears on NW/NE
+    const base = makeTestSceneDescriptor('south_doorway_test');
+    const descriptor = {
+      ...base,
+      doorways: [southExitDoorway],
+    };
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+    const doorEntry = built.doorwaysById.get('south_exit');
+    expect(doorEntry).toBeDefined();
+    expect(doorEntry?.wallSide).toBe('south');
+    expect(doorEntry?.hitProxy.layers.isEnabled(HITBOX_LAYER)).toBe(true);
+
+    const occ = new OcclusionManager();
+    occ.configureRoom({ x: 0, y: 0, z: 0 }, built.cutawayWalls, built.occludableProps, built.doorwayWallVisuals);
+    const cam = new THREE.PerspectiveCamera(44, 1.33, 0.1, 100);
+
+    cam.position.set(6, 5, 6); // SE
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(doorEntry?.visualGroup.visible).toBe(false);
+
+    cam.position.set(-6, 5, 6); // SW
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(doorEntry?.visualGroup.visible).toBe(false);
+
+    cam.position.set(-6, 5, -6); // NW
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(doorEntry?.visualGroup.visible).toBe(true);
+
+    cam.position.set(6, 5, -6); // NE
+    occ.update(cam, { x: 0, y: 0, z: 1.6 });
+    expect(doorEntry?.visualGroup.visible).toBe(true);
+
+    occ.dispose();
+    reg.disposeAll();
+
+    // 2. Stage integration: south_exit remains 100% pickable from every corner including SE and SW
+    const mock = createMockRendererHandle();
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => ({
+        ...makeTestSceneDescriptor(id),
+        props: [],
+        doorways: [southExitDoorway],
+      }),
+    });
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        reducedMotion: true,
+        doorways: [{ id: 'south_exit', open: false, highlighted: false }],
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    stage.setZoomStep(1);
+
+    for (const corner of ['se', 'sw', 'nw', 'ne'] as const) {
+      stage.setCorner(corner);
+      const proj = stage.projectTargetToScreen({ kind: 'doorway', id: 'south_exit' });
+      expect(proj).not.toBeNull();
+      if (proj) {
+        expect(stage.pickTargetAtScreenPos(proj.x, proj.y)).toEqual({
+          kind: 'doorway',
+          id: 'south_exit',
+        });
+      }
+    }
     stage.dispose();
   });
 });
