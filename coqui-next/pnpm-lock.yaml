@@ -68,12 +68,21 @@ importers:
       '@capacitor/core':
         specifier: 'catalog:'
         version: 8.6.3
+      '@coqui/content':
+        specifier: workspace:*
+        version: link:packages/core/content
       '@coqui/contracts':
         specifier: workspace:*
         version: link:packages/core/contracts
+      '@coqui/progress':
+        specifier: workspace:*
+        version: link:packages/core/progress
       '@coqui/ui':
         specifier: workspace:*
         version: link:packages/core/ui
+      '@coqui/wiring':
+        specifier: workspace:*
+        version: link:packages/core/wiring
       '@eslint/js':
         specifier: 'catalog:'
         version: 10.0.1(eslint@10.16.0)
@@ -126,9 +135,15 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@22.20.7)(jsdom@31.0.1)(vite@8.4.2(@types/node@22.20.7))
 
+  packages/core/content: {}
+
   packages/core/contracts: {}
 
+  packages/core/progress: {}
+
   packages/core/ui: {}
+
+  packages/core/wiring: {}
 
   services/caption-proxy: {}
 
