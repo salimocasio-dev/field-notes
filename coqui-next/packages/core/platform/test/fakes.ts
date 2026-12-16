@@ -1,0 +1,192 @@
+// Hand-written fakes of the browser objects and native plugins the package uses.
+import type { NativeStoragePlugin } from '../src/index';
+
+export class FakeStorage implements Storage {
+  readonly data = new Map<string, string>();
+  constructor(initial: Readonly<Record<string, string>> = {}) {
+    for (const [key, value] of Object.entries(initial)) this.data.set(key, value);
+  }
+  get length(): number {
+    return this.data.size;
+  }
+  clear(): void {
+    this.data.clear();
+  }
+  getItem(key: string): string | null {
+    return this.data.get(key) ?? null;
+  }
+  key(index: number): string | null {
+    return [...this.data.keys()][index] ?? null;
+  }
+  removeItem(key: string): void {
+    this.data.delete(key);
+  }
+  setItem(key: string, value: string): void {
+    this.data.set(key, value);
+  }
+}
+
+export function pluginError(code: string, message = code, data?: unknown): Error {
+  return Object.assign(new Error(message), { code, data });
+}
+
+/** The `CoquiStorage` plugin over maps. `fail` makes matching calls reject. */
+export class FakeNativeStorage implements NativeStoragePlugin {
+  readonly prefs = new Map<string, string>();
+  readonly files = new Map<string, string>();
+  journal: string | null = null;
+  readonly calls: string[] = [];
+  fail: (call: string) => Error | null = () => null;
+
+  private run<T>(call: string, action: () => T): Promise<T> {
+    this.calls.push(call);
+    const error = this.fail(call);
+    return error === null ? Promise.resolve(action()) : Promise.reject(error);
+  }
+
+  prefsGetAll(): Promise<{ entries: Record<string, string> }> {
+    return this.run('prefsGetAll', () => ({ entries: Object.fromEntries(this.prefs) }));
+  }
+  prefsSet({ key, value }: { key: string; value: string }): Promise<void> {
+    return this.run(`prefsSet ${key}`, () => {
+      this.prefs.set(key, value);
+    });
+  }
+  prefsRemove({ key }: { key: string }): Promise<void> {
+    return this.run(`prefsRemove ${key}`, () => {
+      this.prefs.delete(key);
+    });
+  }
+  booksWrite({ fileName, content }: { fileName: string; content: string }): Promise<void> {
+    return this.run(`booksWrite ${fileName}`, () => {
+      this.files.set(fileName, content);
+    });
+  }
+  booksRead({ fileName }: { fileName: string }): Promise<{ content?: string | null }> {
+    return this.run(`booksRead ${fileName}`, () => {
+      const content = this.files.get(fileName);
+      return content === undefined ? {} : { content };
+    });
+  }
+  booksDelete({ fileName }: { fileName: string }): Promise<void> {
+    return this.run(`booksDelete ${fileName}`, () => {
+      this.files.delete(fileName);
+    });
+  }
+  booksList(): Promise<{ fileNames: string[] }> {
+    return this.run('booksList', () => ({ fileNames: [...this.files.keys()] }));
+  }
+  journalRead(): Promise<{ text?: string | null }> {
+    return this.run('journalRead', () => ({ text: this.journal }));
+  }
+  journalWrite({ text }: { text: string }): Promise<void> {
+    return this.run('journalWrite', () => {
+      this.journal = text;
+    });
+  }
+  journalClear(): Promise<void> {
+    return this.run('journalClear', () => {
+      this.journal = null;
+    });
+  }
+}
+
+interface Handlers {
+  onsuccess?: () => void;
+  onerror?: () => void;
+  onupgradeneeded?: () => void;
+  onblocked?: () => void;
+}
+
+interface FakeRequest extends Handlers {
+  result?: unknown;
+  error?: { name: string; message: string } | null;
+}
+
+/** The IndexedDB surface the package uses; writes apply only when the transaction commits. */
+export class FakeIdb {
+  readonly databases = new Map<string, Map<string, Map<string, unknown>>>();
+  readonly versions = new Map<string, number>();
+  opens = 0;
+  /** A DOMException name the next write's transaction aborts with. */
+  abortNextWrite: string | null = null;
+
+  get factory(): IDBFactory {
+    return { open: (name: string, version: number) => this.open(name, version) } as unknown as IDBFactory;
+  }
+
+  store(database: string, store: string): Map<string, unknown> {
+    const found = this.databases.get(database)?.get(store);
+    if (found === undefined) throw new Error(`no store ${database}/${store}`);
+    return found;
+  }
+
+  private open(name: string, version: number): FakeRequest {
+    this.opens++;
+    const request: FakeRequest = {};
+    queueMicrotask(() => {
+      let stores = this.databases.get(name);
+      const upgrade = stores === undefined;
+      stores ??= new Map();
+      this.databases.set(name, stores);
+      this.versions.set(name, version);
+      request.result = this.connection(stores);
+      if (upgrade) request.onupgradeneeded?.();
+      request.onsuccess?.();
+    });
+    return request;
+  }
+
+  private connection(stores: Map<string, Map<string, unknown>>): unknown {
+    return {
+      objectStoreNames: { contains: (store: string) => stores.has(store) },
+      createObjectStore: (store: string) => {
+        stores.set(store, new Map());
+      },
+      close: () => undefined,
+      transaction: (store: string) => this.transaction(stores, store),
+    };
+  }
+
+  private transaction(stores: Map<string, Map<string, unknown>>, name: string): unknown {
+    const records = stores.get(name);
+    if (records === undefined) throw new Error(`NotFoundError: ${name}`);
+    const transaction: {
+      oncomplete?: () => void;
+      onerror?: () => void;
+      onabort?: () => void;
+      error: { name: string; message: string } | null;
+      objectStore: () => unknown;
+    } = { error: null, objectStore: () => objectStore };
+    const request = (result: () => unknown, write?: () => void): FakeRequest => {
+      const made: FakeRequest = {};
+      queueMicrotask(() => {
+        if (write !== undefined && this.abortNextWrite !== null) {
+          transaction.error = { name: this.abortNextWrite, message: 'aborted' };
+          this.abortNextWrite = null;
+          transaction.onabort?.();
+          return;
+        }
+        write?.();
+        made.result = result();
+        transaction.oncomplete?.();
+      });
+      return made;
+    };
+    const objectStore = {
+      put: (value: unknown, key: string) =>
+        request(
+          () => key,
+          () => records.set(key, value),
+        ),
+      get: (key: string) => request(() => records.get(key)),
+      delete: (key: string) =>
+        request(
+          () => undefined,
+          () => records.delete(key),
+        ),
+      getAllKeys: () => request(() => [...records.keys()].sort()),
+    };
+    return transaction;
+  }
+}
