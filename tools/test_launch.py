@@ -316,7 +316,7 @@ class Prompts(unittest.TestCase):
                 self.assertRegex(review, r"P2 findings.*follow-up notes")
                 self.assertIn("no fix commit and do not delay merge", review)
                 self.assertIn("Never treat Codex silence as a pass", review)
-                self.assertRegex(review, r"#1571.*M01–M39.*migration follow-ups.*both deterministic CI checks.*independent cross-company review.*ChatGPT Codex Connector.*same `HEAD`.*zero blockers or P0/P1")
+                self.assertRegex(review, r"#1571.*M01–M39.*migration follow-ups.*both deterministic CI checks.*separate cross-company agent.*ChatGPT Codex Connector.*same `HEAD`.*zero blockers or P0/P1")
                 self.assertIn("`gh pr merge <pr> --squash --delete-branch`", review)
                 for lock in (".github/CODEOWNERS", "coqui_contracts", "no_auto_merge", "historia/cuentos/",
                              "coqui/BUILD", "paid spend", "M40–M42"):
