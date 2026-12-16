@@ -324,10 +324,8 @@ export class ThreeTownStage implements ThreeTownStageController {
   private releaseLostContextGpuResources(): void {
     const visited = new Set<object>();
     if (this.scene && this.scene.background instanceof THREE.Texture) {
-      if (!visited.has(this.scene.background)) {
-        visited.add(this.scene.background);
-        this.scene.background.dispose();
-      }
+      visited.add(this.scene.background);
+      this.scene.background.dispose();
       this.scene.background = null;
     }
     this.backdropRegistry?.disposeAll();

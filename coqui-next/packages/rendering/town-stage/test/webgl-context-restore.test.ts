@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { access } from 'node:fs/promises';
+import { access, mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
@@ -19,19 +20,20 @@ async function launchHeadlessChromium(): Promise<Browser> {
     '--use-angle=swiftshader',
     '--enable-webgl',
   ];
-  let useChromeChannel = false;
   if (!process.env['CI']) {
-    try {
-      await access(chromium.executablePath());
-    } catch {
-      useChromeChannel = true;
+    const found = await access(chromium.executablePath()).then(
+      () => true,
+      () => false,
+    );
+    if (found) {
+      try {
+        return await chromium.launch({ headless: true, args });
+      } catch {
+        // Fall back to installed Chrome when Playwright's bundled Chromium cannot launch.
+      }
     }
   }
-  return chromium.launch({
-    headless: true,
-    args,
-    ...(useChromeChannel ? { channel: 'chrome' } : {}),
-  });
+  return chromium.launch({ headless: true, args, channel: 'chrome' });
 }
 
 describe('Real headless Chromium WebGL2 context loss & restore regression', () => {
@@ -39,14 +41,17 @@ describe('Real headless Chromium WebGL2 context loss & restore regression', () =
     'restores default WebGLRenderer and injected renderer + cached SkinnedMesh GLB with 0 WebGL/console errors and 0 leaks',
     async () => {
       const pkgDir = path.resolve(import.meta.dirname, '..');
-      const server: ViteDevServer = await createServer({
-        root: pkgDir,
-        server: { host: '127.0.0.1', port: 0, strictPort: false },
-        logLevel: 'silent',
-      });
+      const cacheDir = await mkdtemp(path.join(os.tmpdir(), 'town-stage-vite-'));
+      let server: ViteDevServer | null = null;
       let browser: Browser | null = null;
 
       try {
+        server = await createServer({
+          root: pkgDir,
+          cacheDir,
+          server: { host: '127.0.0.1', port: 0, strictPort: false },
+          logLevel: 'silent',
+        });
         await server.listen();
         const address = server.httpServer?.address();
         if (!address || typeof address === 'string') {
@@ -157,7 +162,10 @@ describe('Real headless Chromium WebGL2 context loss & restore regression', () =
         if (browser) {
           await browser.close();
         }
-        await server.close();
+        if (server) {
+          await server.close();
+        }
+        await rm(cacheDir, { recursive: true, force: true });
       }
     },
     60_000,
