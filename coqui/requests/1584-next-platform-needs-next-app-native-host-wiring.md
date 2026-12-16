@@ -11,17 +11,18 @@ The app host (M22) should:
 - keep `allowBackup` rules that exclude nothing needed for progress;
 - add the iOS keys `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, for the backup
   saved in the Documents folder;
-- call `ProgressStorage.recover()` at start, before anything reads the progress;
+- call `ProgressStorage.recover()` at app start, before any progress read;
 - keep the Flutter app's `dev.salimocasio.coqui` bundle id and application id, or the stored
   progress is not found.
 
-Two things need a decision first:
+If the reader keeps `http://` import, the host must also allow cleartext page fetches. Flutter's
+`dart:io` needed neither of these; without them such a fetch fails with a network error:
 
-- `http://` pages need cleartext traffic allowed on Android (`usesCleartextTraffic` or a network
-  security config) and an App Transport Security exception on iOS. Without them they fail with a
-  network error. The Flutter fetcher was not subject to either rule.
-- `Package.swift` requires `capacitor-swift-pm` from 8.7.1, while the workspace catalog pins
-  `@capacitor/core` 8.6.3. A host that pins the native Capacitor to exactly 8.6.3 will not resolve.
+- Android: `android:usesCleartextTraffic` or a `network_security_config`;
+- iOS: an `NSAppTransportSecurity` exception, `NSAllowsArbitraryLoads`.
+
+The plugin expects Capacitor 8.x, any minor: `Package.swift` requires `capacitor-swift-pm` from
+8.0.0, so a host pinned to the workspace's 8.6.3 resolves.
 
 ## Why
 

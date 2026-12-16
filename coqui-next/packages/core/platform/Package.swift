@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "CoquiPlatform", targets: ["CoquiPlatform"])
     ],
     dependencies: [
-        .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", from: "8.7.1")
+        .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", from: "8.0.0")
     ],
     targets: [
         .target(
