@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Cleartext is allowed for one feature: a learner may import a page whose address is http://,
+        which the native web page fetcher reads (it has its own address checks). The WebView itself
+        stays on the app's own origin, and the page's Content-Security-Policy allows no other.
+    -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

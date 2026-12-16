@@ -6,6 +6,12 @@ const config: CapacitorConfig = {
   appName: 'Coquí',
   webDir: 'dist',
   includePlugins: ['@coqui/platform'],
+  // The Noche ground behind the page, so nothing flashes white.
+  backgroundColor: '#0C1926',
+  plugins: {
+    // The app is dark whatever the phone's theme is: light marks in the system bars.
+    SystemBars: { style: 'DARK' },
+  },
   ios: {
     contentInset: 'never',
   },

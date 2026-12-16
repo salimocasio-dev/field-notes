@@ -1,0 +1,32 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+    }
+}
+
+apply from: "variables.gradle"
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}
+
+// The plugin projects live outside this folder (@coqui/platform, Capacitor in node_modules): keep
+// their build output here, as the Flutter host does. The app's stays where the tools look for it.
+subprojects {
+    if (project.name != 'app') {
+        layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("modules/${project.name}"))
+    }
+}

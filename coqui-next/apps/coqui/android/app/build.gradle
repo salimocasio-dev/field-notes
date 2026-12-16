@@ -1,0 +1,85 @@
+apply plugin: 'com.android.application'
+
+// Release signing as the Flutter host does it: android/key.properties, else COQUI_ANDROID_*.
+def keyProperties = new Properties()
+def keyPropertiesFile = rootProject.file('key.properties')
+if (keyPropertiesFile.exists()) {
+    keyPropertiesFile.withInputStream { keyProperties.load(it) }
+}
+def signingValue = { String property, String variable ->
+    def value = (keyProperties.getProperty(property) ?: System.getenv(variable))?.trim()
+    value ? value : null
+}
+def releaseStoreFile = signingValue('storeFile', 'COQUI_ANDROID_STORE_FILE')
+def releaseStorePassword = signingValue('storePassword', 'COQUI_ANDROID_STORE_PASSWORD')
+def releaseKeyAlias = signingValue('keyAlias', 'COQUI_ANDROID_KEY_ALIAS')
+def releaseKeyPassword = signingValue('keyPassword', 'COQUI_ANDROID_KEY_PASSWORD')
+def hasReleaseSigning = releaseStoreFile && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+// The Flutter host's committed debug key (not a secret), so that a debug build installs over a
+// debug build of the Flutter app and keeps its data. Without the file, Gradle's own debug key.
+def sharedDebugKey = rootProject.file('../../../../coqui/app/android/debug.keystore')
+
+android {
+    namespace = "dev.salimocasio.coqui"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "dev.salimocasio.coqui"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.0.1"
+    }
+    signingConfigs {
+        if (sharedDebugKey.exists()) {
+            debug {
+                storeFile = sharedDebugKey
+                storePassword = 'android'
+                keyAlias = 'androiddebugkey'
+                keyPassword = 'android'
+            }
+        }
+        if (hasReleaseSigning) {
+            release {
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = hasReleaseSigning ? signingConfigs.release : null
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+// Never a release without the release key, and never one signed with the debug key instead.
+gradle.taskGraph.whenReady { graph ->
+    def wantsRelease = graph.allTasks.any { task ->
+        def name = task.name.toLowerCase()
+        name.contains('release') && ['assemble', 'bundle', 'package', 'sign'].any { name.startsWith(it) }
+    }
+    if (wantsRelease && !hasReleaseSigning) {
+        throw new GradleException(
+            'Android release signing is not configured. Provide android/key.properties ' +
+            '(storeFile, storePassword, keyAlias, keyPassword) or the environment variables ' +
+            'COQUI_ANDROID_STORE_FILE, COQUI_ANDROID_STORE_PASSWORD, COQUI_ANDROID_KEY_ALIAS ' +
+            'and COQUI_ANDROID_KEY_PASSWORD.')
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.activity:activity:$androidxActivityVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core:$androidxCoreVersion"
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'

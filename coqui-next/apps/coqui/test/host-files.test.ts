@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { LIBSAMPLERATE_ASSET, LIBSAMPLERATE_WORKLET_GIT_BLOB } from '@coqui/platform';
+import { nocheColors } from '@coqui/ui';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import config from '../capacitor.config.ts';
@@ -63,6 +64,15 @@ describe('capacitor.config.ts', () => {
     expect(config.appId).toBe('dev.salimocasio.coqui');
     expect(config.includePlugins).toEqual(['@coqui/platform']);
     expect(config.webDir).toBe('dist');
+  });
+
+  it('puts the Noche ground behind the page, on both hosts', () => {
+    expect(config.backgroundColor).toBe(nocheColors.ground);
+    const android = readFileSync(
+      resolve(process.cwd(), 'android/app/src/main/res/values/colors.xml'),
+      'utf8',
+    );
+    expect(android).toContain(`<color name="noche_ground">${nocheColors.ground}</color>`);
   });
 });
 
