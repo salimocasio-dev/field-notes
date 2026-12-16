@@ -1,0 +1,18 @@
+# Coquí migration guardrails
+
+From `coqui-next/`, run `pnpm check:<name>` or `pnpm --filter @coqui/guardrails test`. The CLI works from any directory. Exit codes are 0 for success, 1 for policy violations and 2 for invocation or input errors. Diagnostics include the workspace-relative path, line and rule.
+
+| Check | Scope |
+| --- | --- |
+| `lanes` | Package manifests and ownership from the repo's `tools/lanes.json`. The repo's Python lane check handles branch diffs. |
+| `boundaries` | Library exports, manifests, TypeScript aliases and static module references in production, test and development scripts. Use the public package name or package-local relative paths. |
+| `strict` | TypeScript syntax, type-check settings and TS/ESLint suppressions. The root typecheck and lint scripts also run their type-aware rules. |
+| `size` | Every production TS/TSX file, with a hard limit of 1,500 physical lines. |
+| `noche` | CSS and authored script styles. Put raw colors and typography in `packages/core/ui`, use Noche tokens elsewhere, and use the next-action token once per screen. The Map disc in the tab bar is exempt from the count. |
+| `motion` | CSS animation, transitions and smooth scrolling plus scripted motion. Put motion under the OS no-preference query or supply a matching, effective reduce override. Guard scripted motion with `matchMedia` or an imported `useReducedMotion` from the UI package. |
+| `pedagogy` | Translation protection in the app's HTML entry and authored text in scripts, HTML and JSON. Hosted YouTube captions and word-tap meanings keep working. |
+| `release` | Client-exposed `VITE_*` secret names and QA hook markers in production or emitted scripts and HTML. Use tests or `import.meta.env.DEV` for QA hooks. Build first and run the check again to scan package-root `dist/` and `build/`. |
+
+Production checks include all of `src/`, including directories named `build` and `test`. Package-root generated outputs and native hosts follow the workspace ESLint ignore policy, with the release bundle scan described above. The token and motion checks inspect authored code, with orange-action counting over static JSX render trees and stylesheet selector groups. Visual tests cover composed screens and runtime layout.
+
+The pure entry point is `runCheck(name, sources, lanes, directories)` in `checks.mjs`. Supply a map of workspace-relative POSIX paths to text, the parsed lane registry and, when relevant, the directory list. Fixtures run without loading the app or calling services.

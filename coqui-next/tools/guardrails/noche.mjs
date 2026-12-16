@@ -1,0 +1,208 @@
+import ts from "typescript";
+import { cssDeclarations } from "./markup.mjs";
+import { folded, lineAt, memberName, production, propertyName, script, source, walk, within } from "./workspace.mjs";
+
+const colorLiteral = /(?<![\w#])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])|\b(?:rgb|hsl)a?\([^)]*\)/gi;
+const colorProperty = /color|fill|stroke|background|border|shadow|outline|decoration/i;
+const fontProperty = /^(?:font|font-?family|font-?size)$/i;
+const namedRed = /(?<![\w-])(?:red|darkred|firebrick|crimson|indianred|tomato|orangered)(?![\w-])/i;
+const nextToken = /\bvar\(\s*--(?:(?:coqui|noche)-)?(?:colou?rs?-)?(?:next(?:-action)?|orange)\s*[,)]/i;
+const orangeClass = /^(?:(?:noche-)?next-action|(?:noche-)?(?:button|cta)-(?:next|primary)|bg-(?:(?:noche-)?next|orange(?:-\d+)?))$/i;
+const redClass = /^(?:(?:bg|text|border|fill|stroke|outline|ring)-red(?:-\d+)?|(?:noche-)?(?:bg|text)-danger)$/i;
+const mapClass = /^(?:noche-)?map-disc$/i;
+const mapTag = /(?:^|\.)(?:Noche)?MapDisc$/;
+const nextTag = /(?:^|\.)(?:(?:Noche)?Next(?:Action|Button)|PrimaryAction)$/;
+
+function hue(red, green, blue) {
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  if (max < 30 || max - min < 20 || (max - min) / max < 0.24) return undefined;
+  if (max === red) return (60 * (green - blue) / (max - min) + 360) % 360;
+  if (max === green) return 120 + 60 * (blue - red) / (max - min);
+  return 240 + 60 * (red - green) / (max - min);
+}
+
+function colorHue(color) {
+  if (color.startsWith("#")) {
+    let hex = color.slice(1);
+    if (hex.length === 3 || hex.length === 4) hex = [...hex].map((digit) => digit + digit).join("");
+    if (hex.length === 8 && hex.endsWith("00")) return undefined;
+    return hue(...[0, 2, 4].map((start) => parseInt(hex.slice(start, start + 2), 16)));
+  }
+  const [prefix, input] = color.split("(");
+  const fields = input.slice(0, -1).split(/[,\s/]+/).filter(Boolean);
+  if (fields.length < 3 || (fields.length > 3 && parseFloat(fields[3]) === 0)) return undefined;
+  if (/^hsl/i.test(prefix)) {
+    if (parseFloat(fields[1]) < 24 || parseFloat(fields[2]) < 10) return undefined;
+    const unit = /turn$/.test(fields[0]) ? 360 : /grad$/.test(fields[0]) ? 0.9 :
+      /rad$/.test(fields[0]) ? 180 / Math.PI : 1;
+    return (parseFloat(fields[0]) * unit % 360 + 360) % 360;
+  }
+  return hue(...fields.slice(0, 3).map((part) => parseFloat(part) * (part.endsWith("%") ? 2.55 : 1)));
+}
+
+function styleValue(value, property, ui, report) {
+  // CSS url() fragments are references rather than colors.
+  const literals = [...value.replace(/\burl\([^)]*\)/gi, "").matchAll(colorLiteral)].map(([color]) => color);
+  if (!ui && literals.length)
+    report("color", "Use a Noche color token in place of a raw color.");
+  const hues = literals.map(colorHue);
+  if (hues.some((angle) => angle !== undefined && (angle < 15 || angle >= 345))
+    || ((colorProperty.test(property) || property.startsWith("--")) && namedRed.test(value))
+    || /var\(--(?:noche-)?(?:color-)?red\b/i.test(value))
+    report("red", "Noche forbids red.");
+  const font = value.replace(/var\([^(),]+\)/g, "var()").trim();
+  if (!ui && fontProperty.test(property) && !/^(?:inherit|unset|initial|revert(?:-layer)?|var\(\)(?:\s+var\(\))*)$/i.test(font))
+    report("font", "Use Noche typography tokens for font families and sizes.");
+  return nextToken.test(value) || (colorProperty.test(property) && /(?<![\w-])orange(?![\w-])/i.test(value))
+    || hues.some((angle) => angle !== undefined && angle >= 15 && angle < 50);
+}
+
+function tokenExpression(node) {
+  const name = node && memberName(node);
+  if (!name || !node.expression) return false;
+  const context = memberName(node.expression) ?? "";
+  return /^(?:next|orange)$/i.test(name) && /^(?:NocheColou?rs|colou?rs|palette|tokens)$/i.test(context);
+}
+
+function cssCheck(text, ui, at, orangeClasses) {
+  const groups = new Map();
+  for (const declaration of cssDeclarations(text)) {
+    const { value, property, offset, scopes } = declaration;
+    const orange = styleValue(value, property, ui, at(offset));
+    if (!orange || property.startsWith("--")) continue;
+    const selector = scopes.filter((scope) => !scope.startsWith("@")).at(-1);
+    if (!selector) continue;
+    for (const item of selector.split(",")) {
+      const classes = [...item.matchAll(/\.([\w-]+)/g)].map(([, name]) => name);
+      const target = classes.at(-1) ?? item.trim().replace(/:[\w-]+(?:\([^)]*\))?/g, "");
+      if (mapClass.test(target)) continue;
+      if (classes.length) orangeClasses.add(target);
+      const group = classes.length > 1 ? classes.slice(0, -1).join(".") : "";
+      if (!groups.has(group)) groups.set(group, new Set());
+      const actions = groups.get(group);
+      if (!actions.has(target) && actions.size)
+        at(offset)("orange", "A screen may style only one orange next action.");
+      actions.add(target);
+    }
+  }
+}
+
+function jsxTag(node) {
+  const tag = ts.isJsxElement(node) ? node.openingElement.tagName : node.tagName;
+  return tag?.getText() ?? "";
+}
+
+function screenOf(element) {
+  let screen = element;
+  for (let node = element.parent; node; node = node.parent) {
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) screen = node;
+    if (ts.isFunctionLike(node)) break;
+  }
+  return screen;
+}
+
+function enclosingElement(node) {
+  for (; node && !ts.isFunctionLike(node); node = node.parent) {
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) return node;
+  }
+  return undefined;
+}
+
+function scriptCheck(tree, ui, at, orangeClasses) {
+  const screens = new Map();
+  function useOrange(element) {
+    if (!element || mapTag.test(jsxTag(element))) return;
+    const opening = ts.isJsxElement(element) ? element.openingElement : element;
+    const tag = jsxTag(element);
+    if (/^[a-z][\w]*$/.test(tag) && !["button", "a", "input"].includes(tag)
+      && !opening.attributes.properties.some((attribute) => ts.isJsxAttribute(attribute)
+        && (attribute.name.getText() === "onClick" || folded(attribute.initializer) === "button"))) {
+      const container = enclosingElement(element.parent);
+      if (container && ["button", "a"].includes(jsxTag(container))) element = container;
+      else at(element.getStart(tree))("orange", "Orange belongs to the next-action control or the Map disc.");
+    }
+    const screen = screenOf(element);
+    if (!screens.has(screen)) screens.set(screen, new Set());
+    const actions = screens.get(screen);
+    if (!actions.has(element) && actions.size)
+      at(element.getStart(tree))("orange", "A screen may show only one orange next action.");
+    actions.add(element);
+  }
+  walk(tree, (node) => {
+    const report = at(node.getStart(tree));
+    const value = folded(node);
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = jsxTag(node);
+      if (nextTag.test(tag)) useOrange(node);
+      if (tag === "style" && ts.isJsxElement(node)) {
+        for (const child of node.children) {
+          const css = ts.isJsxText(child) ? child.text : ts.isJsxExpression(child) ? folded(child.expression) : undefined;
+          if (css) cssCheck(css, ui, (offset) => at(child.getStart(tree) + offset), orangeClasses);
+        }
+      }
+    }
+    if (ts.isJsxAttribute(node)) {
+      const name = propertyName(node.name) ?? "";
+      const attribute = node.initializer;
+      const string = ts.isJsxExpression(attribute ?? node) ? folded(attribute.expression) : folded(attribute);
+      const element = enclosingElement(node);
+      if (string !== undefined && /^(?:className|class)$/.test(name)) {
+        const classes = string.split(/\s+/);
+        if (classes.some((item) => redClass.test(item))) report("red", "Noche forbids red.");
+        if (!classes.some((item) => mapClass.test(item))
+          && classes.some((item) => orangeClass.test(item) || orangeClasses.has(item))) useOrange(element);
+      }
+      if (string !== undefined && /^(?:tone|kind|variant|data-variant|color|colour)$/.test(name)) {
+        if (/^(?:next|orange|primary)$/.test(string)) useOrange(element);
+        if (namedRed.test(string)) report("red", "Noche forbids red.");
+      }
+      if (name === "style" && string !== undefined) {
+        for (const item of cssDeclarations(string))
+          if (styleValue(item.value, item.property, ui, report)) useOrange(element);
+      }
+    }
+    if (ts.isTaggedTemplateExpression(node) && /^(?:css|styled)$/.test(memberName(node.tag) ?? "")) {
+      const css = folded(node.template) ?? node.template.getText().slice(1, -1).replace(/\$\{[^}]*\}/g, "var(--dynamic)");
+      cssCheck(css, ui, (offset) => at(node.template.getStart(tree) + 1 + offset), orangeClasses);
+    }
+    const styleAssignment = ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && node.left.expression && memberName(node.left.expression) === "style";
+    if (ts.isPropertyAssignment(node) || styleAssignment) {
+      const name = (styleAssignment ? memberName(node.left) : propertyName(node.name)) ?? "";
+      const valueNode = styleAssignment ? node.right : node.initializer;
+      const string = folded(valueNode);
+      const styleName = memberName(valueNode);
+      if (string !== undefined) {
+        if (styleValue(string, name, ui, report)) useOrange(enclosingElement(node));
+      } else if (!ui && fontProperty.test(name) && !/^(?:font|type|nochetype|typography|tokens)/i.test(
+        memberName(valueNode.expression ?? valueNode) ?? "")) {
+        report("font", "Use Noche typography tokens for font families and sizes.");
+      }
+      if (colorProperty.test(name) && /^red$/i.test(styleName ?? ""))
+        report("red", "Noche forbids red.");
+    }
+    if (tokenExpression(node)) useOrange(enclosingElement(node));
+    if (value !== undefined && !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent)
+      && !ts.isPropertyAssignment(node.parent) && !ts.isJsxAttribute(node.parent)) {
+      if (styleValue(value, ui && value.trim() === "red" ? "color" : "", ui, report))
+        useOrange(enclosingElement(node));
+    }
+  });
+}
+
+export function noche(workspace, emit) {
+  const orangeClasses = new Set();
+  const files = [...workspace.files].filter(([file]) => production(file, workspace.owner(file)));
+  const isUI = (file) => within(file, "packages/core/ui");
+  const at = (file, line) => (offset) => (rule, message) => emit(file, line(offset), "noche." + rule, message);
+  for (const [file, text] of files) {
+    if (/\.css$/i.test(file)) cssCheck(text, isUI(file),
+      at(file, (offset) => text.slice(0, offset).split(/\r\n|\n|\r/).length), orangeClasses);
+  }
+  for (const [file, text] of files) {
+    if (!script.test(file)) continue;
+    const tree = source(file, text, emit);
+    scriptCheck(tree, isUI(file), at(file, (offset) => lineAt(tree, offset)), orangeClasses);
+  }
+}

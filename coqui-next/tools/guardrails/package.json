@@ -1,0 +1,16 @@
+{
+  "name": "@coqui/guardrails",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:boundaries": "node cli.mjs boundaries",
+    "check:lanes": "node cli.mjs lanes",
+    "check:strict": "node cli.mjs strict",
+    "check:size": "node cli.mjs size",
+    "check:noche": "node cli.mjs noche",
+    "check:motion": "node cli.mjs motion",
+    "check:pedagogy": "node cli.mjs pedagogy",
+    "check:release": "node cli.mjs release",
+    "test": "node --test test/*.test.mjs"
+  }
+}

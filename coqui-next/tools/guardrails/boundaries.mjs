@@ -1,0 +1,222 @@
+import path from "node:path";
+import ts from "typescript";
+import { checkAliases, outsideWorkspace, resolveAliases, unsafePath } from "./tsconfig.mjs";
+import { folded, lineAt, memberName, record, script, source, unwrap, walk } from "./workspace.mjs";
+
+const posix = path.posix;
+const feature = (root) => root?.startsWith("packages/features/");
+const lowerLayer = (root) => /^packages\/(?:core|rendering)\//.test(root ?? "");
+const townStage = "packages/rendering/town-stage";
+const rawHtml = new Set([["dangerously", "SetInnerHTML"].join(""), ["__", "html"].join("")]);
+
+function validSpecifier(spec, from, file, workspace, report, { glob = false } = {}) {
+  if (!spec || unsafePath(spec) && !spec.startsWith("node:")) {
+    report("path", "Absolute, file URL, encoded and node_modules module paths are forbidden.");
+    return;
+  }
+  if (spec.startsWith(".")) {
+    const clean = glob ? spec : spec.split(/[?#]/, 1)[0];
+    const target = posix.join(posix.dirname(file), clean);
+    const wildcard = clean.search(/[*?{}[\]]/);
+    if (outsideWorkspace(target) || workspace.owner(target) !== from) {
+      report("relative", "A relative module path must stay inside its package and the workspace.");
+    } else if (glob && (wildcard >= 0 && (!from
+        || workspace.owner(posix.join(posix.dirname(file), clean.slice(0, wildcard))) !== from
+        || /(?:^|\/)\.\.(?:\/|$)/.test(clean.slice(wildcard)))
+        || /[{}]/.test(clean))) {
+      report("relative", "Glob expansion must stay inside its package.");
+    }
+    return;
+  }
+  if (glob) {
+    report("relative", "Glob patterns must be relative to the importing package.");
+    return;
+  }
+  if (/(?:^|\/)\.\.(?:\/|$)/.test(spec) || spec.split("/").includes("node_modules")) {
+    report("path", "Module paths cannot traverse directories or node_modules.");
+    return;
+  }
+  if (/^(?:@react-three|react-three-fiber)(?:\/|$)/.test(spec))
+    report("r3f", "React Three Fiber is forbidden.");
+  if (from === townStage && /^(?:@types\/)?react(?:-dom|-reconciler|-is)?(?:\/|$)/.test(spec))
+    report("town-stage", "town-stage must stay free of React.");
+  if (/^@coqui\/[^/]+\//.test(spec))
+    report("deep", "Use the public @coqui package name.");
+  const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+  const to = workspace.names.get(name);
+  if (name !== spec && to && to !== ".") report("deep", "Use the public workspace package name.");
+  if ((feature(from) || lowerLayer(from)) &&
+    (feature(to) || to === "apps/coqui" || /^@coqui\/feature-/.test(name) || name === "@coqui/app")) {
+    report("layers", "Core, rendering and feature packages cannot import a feature or the app.");
+  }
+}
+
+function targetsOf(value) {
+  if (typeof value === "string" || value === null) return [value];
+  if (Array.isArray(value)) return value.flatMap(targetsOf);
+  if (record(value)) return Object.values(value).flatMap(targetsOf);
+  return [undefined];
+}
+
+function checkManifest(file, from, manifest, workspace, report) {
+  if (from?.startsWith("packages/") || manifest.exports !== undefined) {
+    const exports = manifest.exports;
+    const entry = record(exports) && Object.hasOwn(exports, ".") ? exports["."] : exports;
+    const entries = targetsOf(entry);
+    if (!entries.length || entries.every((value) => value === null)
+      || entries.some((value) => value !== "./src/index.ts" && value !== null)
+      || (record(exports) && Object.keys(exports).some((key) => key.startsWith(".") && key !== "."))
+      || (record(exports) && Object.hasOwn(exports, ".") && Object.keys(exports).length !== 1)
+      || !workspace.files.has(posix.join(posix.dirname(file), "src/index.ts"))
+      || ["main", "module", "types", "typings", "browser"].some((key) => manifest[key] !== undefined
+        && manifest[key] !== "./src/index.ts") || manifest.typesVersions !== undefined) {
+      report("exports", "Libraries must expose only their public ./src/index.ts entry point.");
+    }
+  }
+  for (const group of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+    if (manifest[group] === undefined) continue;
+    if (!record(manifest[group])) {
+      report("dependency", `Invalid ${group} record.`);
+      continue;
+    }
+    for (const [name, value] of Object.entries(manifest[group])) {
+      validSpecifier(name, from, file, workspace, report);
+      if (typeof value !== "string" || /^(?:file:|link:|\.\.?[/\\]|\/|[a-z]:[/\\])/i.test(value)) {
+        report("dependency", "Use a named dependency in place of a filesystem dependency.");
+        continue;
+      }
+      const alias = /^(?:npm:|workspace:)((?:@[\w.-]+\/)?[a-z][\w./-]*)(?:@.*)?$/i.exec(value);
+      if (alias) validSpecifier(alias[1], from, file, workspace, report);
+      if (value.startsWith("npm:") && !alias)
+        report("dependency", "Dependency aliases must use a package name.");
+      if (/^workspace:[./\\]/.test(value) || (/^workspace:/.test(value) && !alias
+          && !/^workspace:(?:\*|\^|~|[~^]?\d[\w.+-]*)$/.test(value))) {
+        report("dependency", "Workspace dependencies must use a package name.");
+      }
+    }
+  }
+  if (manifest.imports === undefined) return;
+  if (!record(manifest.imports)) {
+    report("alias", "Package imports must be a record of static mappings.");
+    return;
+  }
+  for (const [key, value] of Object.entries(manifest.imports)) {
+    const targets = targetsOf(value);
+    if (!key.startsWith("#") || !targets.length) report("alias", "Invalid package imports mapping.");
+    for (const target of targets) {
+      if (target === null) continue;
+      if (typeof target !== "string" || target.startsWith("#")
+          || (target.startsWith(".") && (!target.startsWith("./") || target.split("/").includes("..")))) {
+        report("alias", "Package import targets must be inspectable and stay within the package.");
+      } else {
+        validSpecifier(target, from, file, workspace, report);
+      }
+    }
+  }
+}
+
+function isMeta(node) {
+  return node && ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword
+    && node.name.text === "meta";
+}
+
+function moduleLoader(node) {
+  const name = memberName(node);
+  if (name === "require" && ts.isIdentifier(node)) return true;
+  if (!node.expression || (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)))
+    return false;
+  return (name === "require" && memberName(node.expression) === "module")
+    || (["resolve", "glob", "globEager"].includes(name) && isMeta(node.expression));
+}
+
+function directCall(node) {
+  let expression = node;
+  while (expression.parent && unwrap(expression.parent) === node) expression = expression.parent;
+  const parent = expression.parent;
+  return parent && ((ts.isCallExpression(parent) && parent.expression === expression)
+    || (memberName(parent) === "resolve" && parent.expression === expression
+      && ts.isCallExpression(parent.parent) && parent.parent.expression === parent));
+}
+
+export function boundaries(workspace, emit) {
+  const aliases = checkAliases(workspace, emit);
+  for (const [dir, manifest] of workspace.manifests) {
+    const file = posix.join(dir, "package.json");
+    checkManifest(file, workspace.owner(file), manifest, workspace,
+      (rule, message) => emit(file, 1, "boundaries." + rule, message));
+  }
+  for (const [file, text] of workspace.files) {
+    if (!script.test(file)) continue;
+    const from = workspace.owner(file);
+    const tree = source(file, text, emit);
+    function inspect(node, value, glob = false) {
+      const report = (rule, message) => emit(file, lineAt(tree, node.getStart(tree)), "boundaries." + rule, message);
+      // For module paths stay consistent with ESLint's static literal convention.
+      value = unwrap(value);
+      if (!value || !ts.isStringLiteralLike(value)) {
+        report("static", "Module specifiers must be static strings.");
+        return;
+      }
+      const spec = glob ? value.text.replace(/^!/, "") : value.text;
+      const alias = !glob && !spec.startsWith(".") ? resolveAliases(spec, file, from, aliases, workspace) : {};
+      if (alias.escapes)
+        report("alias", "Module alias resolves outside the importing package.");
+      if (spec.startsWith("#") && !glob) {
+        const imports = workspace.manifests.get(from ?? ".")?.imports;
+        const declares = record(imports) && Object.keys(imports).some((key) => {
+          const [prefix, suffix] = key.split("*");
+          return suffix === undefined ? key === spec : spec.startsWith(prefix) && spec.endsWith(suffix);
+        });
+        if (!declares && !alias.declared)
+          report("alias", "Unknown package import or TypeScript path alias.");
+      } else {
+        validSpecifier(spec, from, file, workspace, report, { glob });
+      }
+    }
+    for (const reference of tree.referencedFiles) {
+      const value = ts.factory.createStringLiteral(reference.fileName.startsWith(".") ? reference.fileName :
+        "./" + reference.fileName);
+      if (unsafePath(reference.fileName))
+        emit(file, lineAt(tree, reference.pos), "boundaries.path", "Unsafe TypeScript path reference.");
+      else inspect(tree, value);
+    }
+    for (const reference of tree.typeReferenceDirectives)
+      inspect(tree, ts.factory.createStringLiteral(reference.fileName));
+
+    walk(tree, (node) => {
+      const line = () => lineAt(tree, node.getStart(tree));
+      const html = ts.isIdentifier(node) ? node.text : folded(node);
+      if (rawHtml.has(html))
+        emit(file, line(), "boundaries.raw-html", "Raw HTML injection keys are forbidden.");
+      if (from === townStage && (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)))
+        emit(file, line(), "boundaries.town-stage", "town-stage is vanilla Three.js and cannot render JSX.");
+      if (memberName(node) === "createRequire" || (moduleLoader(node) && !directCall(node)
+        && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)))
+        emit(file, line(), "boundaries.static", "Module loaders must be called directly with a static specifier.");
+      if (ts.isImportDeclaration(node) || (ts.isExportDeclaration(node) && node.moduleSpecifier))
+        inspect(node, node.moduleSpecifier);
+      if (ts.isImportTypeNode(node)) inspect(node, node.argument.literal);
+      if (ts.isExternalModuleReference(node)) inspect(node, node.expression);
+      if (!ts.isCallExpression(node)) return;
+
+      const callee = unwrap(node.expression);
+      const name = memberName(callee);
+      if (ts.isElementAccessExpression(callee) && name === undefined
+        && ["module", "require"].includes(memberName(callee.expression))) {
+        emit(file, line(), "boundaries.static", "Computed module loaders must have a static name.");
+      }
+      if (callee.kind === ts.SyntaxKind.ImportKeyword || name === "require"
+          || (name === "resolve" && callee.expression && ts.isIdentifier(callee.expression) && callee.expression.text === "require"))
+        inspect(node, node.arguments[0]);
+      if (!(ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee))
+          || !isMeta(callee.expression)) return;
+      if (name === "resolve") inspect(node, node.arguments[0]);
+      if (name === undefined) emit(file, line(), "boundaries.static", "Computed module loaders must have a static name.");
+      if (name === "glob" || name === "globEager") {
+        const arg = unwrap(node.arguments[0]);
+        const patterns = arg && ts.isArrayLiteralExpression(arg) ? arg.elements : [arg];
+        for (const pattern of patterns) inspect(node, pattern, true);
+      }
+    });
+  }
+}
