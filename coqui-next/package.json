@@ -21,8 +21,11 @@
   },
   "devDependencies": {
     "@capacitor/core": "catalog:",
+    "@coqui/content": "workspace:*",
     "@coqui/contracts": "workspace:*",
+    "@coqui/progress": "workspace:*",
     "@coqui/ui": "workspace:*",
+    "@coqui/wiring": "workspace:*",
     "@eslint/js": "catalog:",
     "@testing-library/dom": "catalog:",
     "@testing-library/jest-dom": "catalog:",

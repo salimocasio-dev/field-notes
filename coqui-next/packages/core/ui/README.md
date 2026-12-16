@@ -33,6 +33,7 @@ screen in `NocheScreen`. Import only from the package root (`src/index.ts`).
   coordinates from script, because the word is where it is on screen. Pointing icons mirror in rtl.
 - **Motion.** Every transition and animation is inside `prefers-reduced-motion: no-preference`.
   No `requestAnimationFrame`, no `.animate()`.
+  The sheet's dialog clips and never scrolls, so the focus cannot cancel the slide.
 - **No red.** There is no error colour. A miss is an outline and a word.
 - Accessible names are English; the course words are announced in their own language.
 
