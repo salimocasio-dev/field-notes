@@ -20,7 +20,7 @@ interface Box { x: number; y: number; w: number; h: number; r: number; b: number
 interface Captioned { rows: number; overflow: string | undefined; clientH: number; scrollH: number; fit: string | undefined }
 interface DirResult {
   wordHeights: number[];
-  adjacent: Record<string, { runs: Record<string, number>; intersect: boolean }>;
+  scans: Record<string, { words: number; minH: number; minV: number; intersect: boolean; textInside: boolean }>;
   textTops: number[];
   buttons: ({ name: string } & Box)[];
   captions: Record<string, Captioned>;
@@ -32,7 +32,7 @@ interface DirResult {
   viewport: { w: number; h: number };
 }
 interface SheetResult { animations: string[]; dragMoved: number; handleTop: number; closeTransform: string; closeRect: Box | undefined; modal: boolean }
-type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number } };
+type Probe = Record<"ltr" | "rtl", DirResult> & Record<"ltrSheet" | "rtlSheet", SheetResult> & Record<"ltrFocusReturned" | "rtlFocusReturned", boolean> & { fonts: { loaded: number }; gallery: Record<string, string[]> };
 
 const chrome = findChrome();
 if (chrome === undefined && onCi) throw new Error("Chrome is required when CI is set: install it or set CHROME_PATH");
@@ -118,6 +118,14 @@ suite("layout in headless Chrome at 360 px", () => {
         }
       });
 
+      it("only the 14 px step ever scrolls, and the scroll area stays at two 48 px rows", () => {
+        for (const [name, value] of Object.entries(result[direction].captions)) {
+          if (value.overflow !== "true") continue;
+          expect(value.fit, name).toBe("14");
+          expect(value.clientH, name).toBeLessThanOrEqual(96);
+        }
+      });
+
       it("a very long caption shows two rows and scrolls inside", () => {
         for (const size of ["line", "prompt", "body"]) {
           const value = result[direction].captions[`long-${size}`];
@@ -137,12 +145,15 @@ suite("layout in headless Chrome at 360 px", () => {
         for (const hit of result[direction].hits) expect(hit.centre, hit.word).toBe(true);
       });
 
-      it("neighbouring short words each own at least 48 contiguous px of the row, and no boxes meet", () => {
-        for (const size of ["line", "body"]) {
-          const found = result[direction].adjacent[size];
-          expect(Object.keys(found?.runs ?? {}), size).toHaveLength(4);
-          for (const [word, run] of Object.entries(found?.runs ?? {})) expect(run, `${size} ${word}`).toBeGreaterThanOrEqual(47);
-          expect(found?.intersect, size).toBe(false);
+      it("every word of the wrapped captions owns 48 contiguous px on both centre lines, no boxes meet, and its text is inside its box", () => {
+        const names = ["adjacent-line", "adjacent-body", "reviewer-line", "twelve-line", "twelve-prompt", "twelve-body", "seven-line"];
+        for (const name of names) {
+          const scan = result[direction].scans[name];
+          expect(scan?.words, name).toBeGreaterThanOrEqual(4);
+          expect(scan?.minH ?? 0, `${name} horizontal`).toBeGreaterThanOrEqual(47);
+          expect(scan?.minV ?? 0, `${name} vertical`).toBeGreaterThanOrEqual(47);
+          expect(scan?.intersect, `${name} boxes meet`).toBe(false);
+          expect(scan?.textInside, `${name} text outside its box`).toBe(true);
         }
       });
 
@@ -187,6 +198,12 @@ suite("layout in headless Chrome at 360 px", () => {
   it("the tag icon does not mirror (it is not directional)", () => {
     expect(result.ltr.tagIconTransform).toBe("none");
     expect(result.rtl.tagIconTransform).toBe("none");
+  });
+
+  it.each(["ltr", "rtl"] as const)("every control of the gallery, with a popover open and in an open sheet, is reachable along both centre lines (%s)", (direction) => {
+    for (const open of ["none", "popover", "sheet-popover"]) {
+      expect(result.gallery[`${direction}-${open}`], `${direction} ${open}`).toEqual([]);
+    }
   });
 
   it("the fonts load", () => {

@@ -25,7 +25,8 @@
   align-items: center;
   justify-content: center;
   max-inline-size: 100%;
-  block-size: 48px;
+  /* 48, or taller when the line (Arabic at 28 px) plus the highlight needs more: the box holds its text. */
+  block-size: max(48px, calc(1lh + 6px));
   padding-block: 0;
   padding-inline: 3.5px;
   text-align: center;

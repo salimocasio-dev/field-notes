@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { NocheCaption, NocheIconButton, NocheNextButton, NocheRoot, NocheScreen, NocheSheet, NocheTag, NocheMic, NochePill } from "../../../src/index.ts";
 import type { CaptionWord, CourseLanguage } from "../../../src/index.ts";
+import { Gallery } from "../../../dev/gallery/gallery.tsx";
 import "../../../src/tokens/fonts.css";
 import "../../../src/tokens/tokens.css";
 import "../../../src/tokens/base.css";
@@ -28,6 +29,8 @@ const arabic = {
 
 const spanishAdjacent = make(["Voy", "a", "la", "casa"]);
 const arabicAdjacent = make(["ما", "هو", "في", "البيت"]);
+
+const reviewer = make("بيت جدتي له باب كبير قرب البحر".split(" "));
 
 const sizes = ["line", "prompt", "body"] as const;
 
@@ -64,6 +67,9 @@ function Page({ dir, sheet }: { dir: Dir; sheet: boolean }) {
               <NocheCaption course={course} words={dir === "rtl" ? arabicAdjacent : spanishAdjacent} size={size} />
             </div>
           ))}
+          <div data-case="reviewer-line">
+            <NocheCaption course={ar} words={reviewer} size="line" />
+          </div>
           <div data-case="mixed">
             <NocheCaption course={course} words={[{ text: "La", meaning: "the" }, { text: "es" }, { text: "azul", meaning: "blue" }]} />
           </div>
@@ -75,6 +81,70 @@ function Page({ dir, sheet }: { dir: Dir; sheet: boolean }) {
       </div>
     </NocheRoot>
   );
+}
+
+// The px of one line through an element's centre, along an axis, that reach the element.
+function reach(element: Element, axis: "h" | "v"): number {
+  const box = element.getBoundingClientRect();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const hits = (x: number, y: number): boolean => {
+    const target = document.elementFromPoint(x, y);
+    return target !== null && element.contains(target);
+  };
+  if (!hits(cx, cy)) return 0;
+  let count = 1;
+  for (const way of [-1, 1]) {
+    for (let step = 1; step <= 300; step += 1) {
+      if (!(axis === "h" ? hits(cx + way * step, cy) : hits(cx, cy + way * step))) break;
+      count += 1;
+    }
+  }
+  return count;
+}
+
+const meets = (one: DOMRect, two: DOMRect): boolean =>
+  one.left < two.right - 0.01 && two.left < one.right - 0.01 && one.top < two.bottom - 0.01 && two.top < one.bottom - 0.01;
+
+interface Scan { words: number; minH: number; minV: number; intersect: boolean; textInside: boolean }
+
+// Every word of a caption: 48 contiguous px along both centre lines, no meeting boxes, text inside its box.
+function scanWords(holder: Element | null): Scan {
+  const words = [...(holder?.querySelectorAll<HTMLElement>("button[data-word]") ?? [])];
+  let intersect = false;
+  let textInside = true;
+  for (const word of words) {
+    word.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = word.getBoundingClientRect();
+    const text = word.querySelector(".noche-caption__text")?.getBoundingClientRect();
+    if (text && (text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5)) textInside = false;
+    for (const other of words) if (other !== word && meets(box, other.getBoundingClientRect())) intersect = true;
+  }
+  return {
+    words: words.length,
+    minH: Math.min(...words.map((word) => reach(word, "h"))),
+    minV: Math.min(...words.map((word) => reach(word, "v"))),
+    intersect,
+    textInside,
+  };
+}
+
+// Every control of the gallery or an open sheet: 48 contiguous px along both centre lines hit it (counted
+// in whole px from the centre, so a box at a fractional position counts 46 or more).
+function scanControls(scope: ParentNode, exempt: DOMRect | undefined): string[] {
+  const failures: string[] = [];
+  for (const control of scope.querySelectorAll<HTMLElement>("button")) {
+    control.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = control.getBoundingClientRect();
+    // Whatever the open popover covers is covered on purpose; the popover's own buttons are checked.
+    if (exempt && !control.closest("[data-noche-popover]") && meets(box, exempt)) continue;
+    const horizontal = reach(control, "h");
+    const vertical = reach(control, "v");
+    if (horizontal < 46 || vertical < 46) {
+      failures.push(`${control.getAttribute("aria-label") ?? control.textContent} h${String(horizontal)} v${String(vertical)} (${String(Math.round(box.width))}x${String(Math.round(box.height))})`);
+    }
+  }
+  return failures;
 }
 
 const rect = (element: Element) => {
@@ -108,31 +178,9 @@ function measureDir(dir: Dir) {
     const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     hits.push({ word: word.textContent, centre: target !== null && word.contains(target) });
   }
-  // Scan along the middle of the row: every word owns a run of at least 48 contiguous px, and no two boxes meet.
-  const adjacent: Record<string, { runs: Record<string, number>; intersect: boolean }> = {};
-  for (const size of ["line", "body"]) {
-    const holder = scope.querySelector(`[data-case="adjacent-${size}"]`);
-    const words = [...(holder?.querySelectorAll<HTMLElement>("button[data-word]") ?? [])];
-    const first = words[0]?.getBoundingClientRect();
-    const runs: Record<string, number> = {};
-    if (first) {
-      const y = first.y + first.height / 2;
-      const origin = scope.getBoundingClientRect().left;
-      for (let x = 0; x < 360; x += 1) {
-        const hit = document.elementFromPoint(origin + x + 0.5, y)?.closest("button[data-word]");
-        if (hit instanceof HTMLElement && words.includes(hit)) runs[hit.textContent] = (runs[hit.textContent] ?? 0) + 1;
-      }
-    }
-    let intersect = false;
-    for (const left of words) {
-      for (const right of words) {
-        if (left === right) continue;
-        const one = left.getBoundingClientRect();
-        const two = right.getBoundingClientRect();
-        if (one.left < two.right - 0.01 && two.left < one.right - 0.01 && one.top < two.bottom - 0.01 && two.top < one.bottom - 0.01) intersect = true;
-      }
-    }
-    adjacent[size] = { runs, intersect };
+  const scans: Record<string, Scan> = {};
+  for (const name of ["adjacent-line", "adjacent-body", "reviewer-line", "twelve-line", "twelve-prompt", "twelve-body", "seven-line"]) {
+    scans[name] = scanWords(scope.querySelector(`[data-case="${name}"]`));
   }
   // The text of words with and without a meaning sits at the same height.
   const tops = [...scope.querySelectorAll('[data-case="mixed"] [data-word]')].map((word) => {
@@ -153,7 +201,7 @@ function measureDir(dir: Dir) {
   return {
     buttons,
     wordHeights,
-    adjacent,
+    scans,
     textTops: tops,
     captions,
     hits,
@@ -203,6 +251,21 @@ async function run(): Promise<unknown> {
     root.unmount();
     root = createRoot(mount);
   }
+  const gallery: Record<string, string[]> = {};
+  for (const dir of ["ltr", "rtl"] as const) {
+    for (const open of ["none", "popover", "sheet-popover"]) {
+      flushSync(() => { root.render(<Gallery startDirection={dir} startOpen={open === "none" ? null : open} />); });
+      await document.fonts.ready;
+      await new Promise((done) => setTimeout(done, 100));
+      for (const animation of document.getAnimations()) if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
+      const popover = document.querySelector("[data-noche-popover]")?.getBoundingClientRect();
+      const scope = open === "sheet-popover" ? document.querySelector("dialog") : document.body;
+      gallery[`${dir}-${open}`] = scope ? scanControls(scope, popover) : ["no scope"];
+      root.unmount();
+      root = createRoot(mount);
+    }
+  }
+  out["gallery"] = gallery;
   out["fonts"] = { loaded: [...document.fonts].filter((face) => face.status === "loaded").length };
   return out;
 }
