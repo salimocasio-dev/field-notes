@@ -2,17 +2,17 @@
 
 Written Dec 13, 2026; updated Dec 15, 2026 after 3-model architecture review (Carbon, Fable 5.2, Astra 6.3) and Salim's product rulings. No LLM/TTS API call and no spend in this document. Nothing paid runs until Salim approves Section 11.
 
-## Salim's words
+## What Salim decided
 
-- *(Dec 13, 2026)* "is it possible to integrate an llm into the game so that quests and actions are dynamic to the players words?"
-- *(Dec 13, 2026)* "the problem i considered that should be solved is when a learner primarily uses other tools in the app then drops into the game, if its scripted, they will just be bored and have nothing to do"
-- *(Dec 13, 2026)* "i dont understand how prerecorded would work. to me in needs to be voiced."
-- *(Dec 13, 2026)* "i dont think A1 works as scripted as you run into the same problem, people may know words and not want to bother with A1 scripts they already know."
-- *(Dec 15, 2026)* "that progress needs one record in the entire app. if the town save progress separate its completely useless."
-- *(Dec 15, 2026)* "voices is not that big a deal right now because likely if i get the google cloud grant api will move to the company account. so the biggest thing right now is having it able to test and easily swapable for new voices at anytime. that should ALWAYS be the case since there's different language."
-- *(Dec 15, 2026)* "Beginning is super simple. we first prove out these current quests. the first couple quests are also what's going to be free. then thats the formula for all new generates quests. aint that complicated. then we need to develop the same for A2 and B levels."
-- *(Dec 15, 2026)* "Google Cloud is the obviously choice. we are already on TTS, probably going to use Firebase for auth, and they have generous credit grants."
-- *(Dec 15, 2026)* On dynamic Town quests built from saved Video/Book/Palabras words counting toward the daily Town streak: "yo obviously"
+- *(Dec 13, 2026)* Salim asked whether an LLM could make quests and actions respond to the player's own words. This was a question to explore, not an approval.
+- *(Dec 13, 2026)* The problem to solve: a learner who mostly uses the app's other tools and then opens the Town gets bored if it is scripted, with nothing to do.
+- *(Dec 13, 2026)* Quests need to be voiced.
+- *(Dec 13, 2026)* Scripts do not solve it at A1 either. People may already know the words and not want to sit through scripts about them.
+- *(Dec 15, 2026)* The whole app has one progress record. The Town must not save progress separately.
+- *(Dec 15, 2026)* Which voices to use is not urgent. What matters is being able to test voices and swap them easily at any time, always, because there are different languages.
+- *(Dec 15, 2026)* Start simple: prove the current quests first. The first couple are also the free ones. They become the formula for all newly generated quests. Then develop the same for A2 and the B levels.
+- *(Dec 15, 2026)* Google Cloud is the backend. The project already uses it for text-to-speech, and Firebase will probably handle sign-in.
+- *(Dec 15, 2026)* Dynamic Town quests built from saved Video, Book or Palabras words count toward the daily Town streak.
 
 > [!IMPORTANT]
 > **Policy override note:** Once approved by Salim in Section 11, this design overrides the "No LLM in the Town" / "no on-demand audio" rules in [`28-town-epics.md`](28-town-epics.md), [`37-llm-generation.md`](37-llm-generation.md), [`31-town-cast-voices.md`](31-town-cast-voices.md) §1.4, `feature_town/AGENTS.md`, and `coqui_platform/AGENTS.md`. Every other standing guardrail remains locked: zero pet names (`mi amor`, `nene`, `nena`, `papi`, `mijo`, `cariño`), zero honor-system buttons, zero machine-translated lesson pages, deterministic SRS grading in Dart, `historia/cuentos/` untouched, API keys on our Google Cloud Run backend only, and hard daily/monthly spend caps.
